@@ -98,8 +98,9 @@ The check script enforces these too, with the plan's rules 1 to 5.
 
 - **Package `AGENTS.md` holds standing rules only:** A package's `AGENTS.md` holds standing rules only; what a ticket did goes in its PR body and its issue. `tool/check_boundaries.dart` (`[i]`) fails any branch that adds a line containing an issue reference (`#<digits>`) to a package or app `AGENTS.md` (`coqui/**/AGENTS.md`, excluding `coqui/AGENTS.md`).
 - **Project pages hold standing rules only:** The same standing-rules-only policy applies to `docs/proyecto/13-flutter-orders.md`, `docs/proyecto/08-build-log-a1.md`, and `docs/proyecto/00-start-here.md`: do not append per-ticket notes there; put what a ticket did in its PR body and its issue.
-- **Design stories never edit a feature:** A design story never edits a feature. Using a new piece in a screen is a separate story in that feature's lane, and names the board it follows.
-- **Gallery and picture tests for `coqui_ui`:** Every new or changed piece in `coqui_ui` appears in the gallery (`coqui_ui/tool/gallery/`) with a picture test beside it.
+- **Design lane (`lane:design`, branch `lane/design/<n>`) & feature separation:** The `design` lane owns `coqui/packages/core/coqui_ui/` and `docs/proyecto/noche/`, and nothing else (`tools/lanes.json`). A design story never edits a feature. Using a new piece in a screen is a separate story in that feature's lane, and names the board it follows.
+- **Gallery and picture tests for `coqui_ui`:** Design is judged in the gallery (`coqui_ui/tool/gallery/`), not inside a running feature. Every new or changed piece in `coqui_ui` appears in the gallery with a picture test (`matchesGoldenFile`) beside it.
+- **Noche token & `fontSize:` guard (`.github/scripts/check_noche_tokens.py`):** No raw `Color(0x...)`, `fontFamily:`, or raw `fontSize:` outside `coqui_ui` (use `NocheColors` and `NocheType`). Feature `lib/` and `app/lib/` files are checked whole-file for raw `Color(0x...)` and `fontFamily:`; added lines in Dart files outside `coqui_ui` are checked for `Color(0x...)`, `fontFamily:`, and raw `fontSize:`.
 - **Feature screen wording:** A feature's screen wording lives in one file in that feature (`lib/src/wording.dart`); screens and that feature's tests both read from it; no other package's tests look for a feature's wording.
 
 ## Requests

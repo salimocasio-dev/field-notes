@@ -42,13 +42,39 @@ Every Noche story says "Follow the Noche rules". These are those rules. A review
 
 ### 1.4 Look
 
-- Colours, fonts and sizes come only from the Noche tokens in coqui_ui (`NocheColors`, `NocheType`, `NocheSize`, story N1.1). No colour literal (`Color(0x...)`) and no font family name anywhere outside coqui_ui. A reviewer greps for `Color(0x` and `fontFamily` in the changed files.  
+- Colours, fonts and sizes come only from the Noche tokens in coqui_ui (`NocheColors`, `NocheType`, `NocheSize`, story N1.1). No colour literal (`Color(0x...)`), no font family name (`fontFamily:`), and no raw `fontSize:` anywhere outside coqui_ui. `.github/scripts/check_noche_tokens.py` enforces this in CI (alongside reviewer checks for `Color(0x`, `fontFamily`, and `fontSize`).  
 - Shared pieces (tab bar, buttons, chips, cards, sheets, switches, segmented controls, progress dashes, stage bars, mic) come from coqui_ui (stories N1.2 and N1.3). A feature never draws its own copy. If it needs a piece coqui_ui does not have, it files a request (coqui `AGENTS.md`, "Requests") and uses a local copy until the request lands.  
 - One orange thing per screen: the next action. Orange (`NocheColors.next`) is never used for anything else on that screen except the Map disc in the tab bar.  
 - No red, ever. A miss is a white outline and the line plays again.  
 - Every touch target is at least 48 by 48. Spacing is on the 8-point grid (4 is allowed inside a component, as on the boards).  
 - Directional layout only: `EdgeInsetsDirectional`, `AlignmentDirectional`, `PositionedDirectional`, `start` and `end`. Never `left` or `right` in new code. The whole screen must mirror when the course's language runs right to left (Arabic board).  
 - Pixel pictures (map, scenes) are drawn at a whole-number scale with `PixelView` and never mirrored.
+
+### 1.4.1 Design lane, gallery judgement, and existing numeric fontSize inventory
+
+- **Design lane (`lane:design`, branch `lane/design/<n>`):** Owns `coqui/packages/core/coqui_ui/` and `docs/proyecto/noche/`, and nothing else (`tools/lanes.json`). Design stories never edit a feature. Wiring a new or changed piece into a feature screen is a separate story in that feature's lane that names the board it follows.
+- **Gallery judgement & picture tests:** Design is judged in the gallery (`coqui/packages/core/coqui_ui/tool/gallery/`), not inside a running feature. Every new or changed piece in `coqui_ui` appears in the gallery with a picture test (`matchesGoldenFile`) beside it. Existing picture tests in `coqui/packages/core/coqui_ui/test/` cover 8 golden PNGs across 5 tests:
+  - `test/noche_tokens_test.dart`: `goldens/noche_fonts.png` (1 test)
+  - `test/noche_pieces_test.dart`: `goldens/noche_dev_ltr.png`, `goldens/noche_dev_rtl.png`, and `goldens/noche_phone_{390x844,412x915}_{ltr,rtl}.png` (3 tests — single parameterized loop covers the 4 phone goldens)
+  - `test/noche_mic_test.dart`: `goldens/noche_mic_states.png` (1 test)
+- **Noche token guard (`.github/scripts/check_noche_tokens.py`, run by `.github/scripts/pr_guardrails.sh`):**
+  - **Whole-file check:** Scans every `.dart` file in `coqui/packages/features/*/lib/` and `coqui/app/lib/` at `HEAD` for raw `Color(0x...)` and `fontFamily:` (now that the old look `#82` and `feature_speaking`'s raw colours in `call_look.dart` and `voice_test_screen.dart` are gone).
+  - **Added-lines check:** Scans added lines across all non-`coqui_ui` `.dart` files under `coqui/packages/` and `coqui/app/` (and all lines of files moved/renamed into checked scope) for raw `Color(0x...)`, `fontFamily:`, and raw `fontSize:`.
+- **Existing numeric `fontSize:` inventory in `coqui/packages/features/` (not changed in this story — tracked for follow-up cleanup):**
+  - 18 numeric `fontSize:` lines in `features/*/lib/`:
+    - `coqui/packages/features/feature_profile/lib/src/languages_sheet.dart:250` (`fontSize: 14`)
+    - `coqui/packages/features/feature_profile/lib/src/plans_screen.dart:222` (`fontSize: 12`)
+    - `coqui/packages/features/feature_profile/lib/src/yo_screen.dart:445` (`fontSize: 12`), `:597` (`fontSize: 12`), `:935` (`fontSize: 15`), `:944` (`fontSize: 12`), `:987` (`fontSize: 15`)
+    - `coqui/packages/features/feature_library/lib/src/reading_home.dart:671` (`fontSize: 20`)
+    - `coqui/packages/features/feature_library/lib/src/text_reader.dart:1099` (`fontSize: 20`)
+    - `coqui/packages/features/feature_library/lib/src/reader_settings_sheet.dart:248` (`fontSize: 15`), `:266` (`fontSize: 24`), `:358` (`fontSize: 12`), `:966` (`fontSize: 16`)
+    - `coqui/packages/features/feature_library/lib/src/import_screen.dart:640` (`fontSize: 15`)
+    - `coqui/packages/features/feature_library/lib/src/reader_model.dart:272` (`fontSize: 26`)
+    - `coqui/packages/features/feature_words/lib/src/words_tab.dart:491` (`fontSize: 12`)
+    - `coqui/packages/features/feature_map/lib/src/map_screen.dart:2792` (`fontSize: 14`), `:2987` (`fontSize: 14`)
+  - 1 numeric `fontSize:` line in feature `tool/`:
+    - `coqui/packages/features/feature_words/tool/dev_services.dart:113` (`fontSize: 10`)
+  - Note: `feature_library` also has 3 dynamic reader-sizing variable `fontSize:` lines (`reader_settings_sheet.dart:454` `fontSize: fontSize`, `reader_pagination.dart:80` `fontSize: settings.dropCapFontSize`, `reader_model.dart:297` `fontSize: fontSize`).
 
 ### 1.5 Screens not drawn yet
 

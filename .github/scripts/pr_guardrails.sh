@@ -133,27 +133,8 @@ check_branch_boundaries() {
 
 check_noche_tokens() {
   local rc=0
-  local ui_path="coqui/packages/core/coqui_ui/"
-  local dart_files=""
-  local f=""
-  local hits=""
-
-  dart_files="$(git diff --name-only --diff-filter=AM "${DIFF_BASE}...HEAD" -- 'coqui/packages/*.dart' 'coqui/packages/**/*.dart' | grep -v "^${ui_path}" || true)"
-  if [ -z "$dart_files" ]; then
-    echo "No non-coqui_ui Dart files changed."
-    return 0
-  fi
-
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    hits="$(git diff -U0 "${DIFF_BASE}...HEAD" -- "$f" | grep -E '^\+[^+]' | grep -nE 'Color\(0x|fontFamily[[:space:]]*:' || true)"
-    if [ -n "$hits" ]; then
-      echo "::error file=$f::Found raw Color(0x...) or fontFamily outside coqui_ui. Use NocheColors/NocheType."
-      echo "$hits"
-      rc=1
-    fi
-  done <<< "$dart_files"
-
+  python3 "$SCRIPT_DIR/check_noche_tokens.py" --base "$DIFF_BASE" || rc=1
+  python3 "$SCRIPT_DIR/test_check_noche_tokens.py" || rc=1
   return "$rc"
 }
 

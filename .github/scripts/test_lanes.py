@@ -836,6 +836,44 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
                     self.assertNotEqual(res_pg.returncode, 0)
                     self.assertIn("contracts/<number>", res_pg.stdout)
 
+    def test_design_lane_ownership_and_conflicts(self) -> None:
+        lm = lanes.load_lane_map(TOOLS_DIR / "lanes.json", validate=True)
+        design_lane = lm.lanes["design"]
+        self.assertEqual(
+            design_lane.paths,
+            ("coqui/packages/core/coqui_ui/**", "docs/proyecto/noche/**"),
+        )
+        self.assertTrue(lanes.lanes_conflict(lm, "design", "coqui_ui"))
+        self.assertTrue(lanes.lanes_conflict(lm, "design", "docs"))
+        self.assertFalse(lanes.lanes_conflict(lm, "design", "feature_map"))
+        self.assertFalse(lanes.lanes_conflict(lm, "design", "feature_words"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = TempGitRepo(Path(tmp))
+            repo.branch("lane/design/270")
+            repo.write("coqui/packages/core/coqui_ui/lib/src/piece.dart", "// ui piece\n")
+            repo.write("docs/proyecto/noche/Noche-Piece.dc.html", "<div>piece</div>\n")
+            repo.write("coqui/requests/270-note.md", "# req\n")
+            repo.commit("valid design lane changes")
+
+            res_ok = self._run_check_lanes(repo, "lane/design/270")
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+            disallowed = (
+                "coqui/packages/features/feature_map/lib/src/map_screen.dart",
+                "coqui/packages/core/coqui_platform/lib/coqui_platform.dart",
+                "docs/proyecto/22-noche-epics.md",
+            )
+            for path in disallowed:
+                repo.write(path, "// stray\n")
+            repo.commit("stray outside design lane")
+
+            res_fail = self._run_check_lanes(repo, "lane/design/270")
+            self.assertNotEqual(res_fail.returncode, 0)
+            for path in disallowed:
+                self.assertIn(f"::error file={path}::", res_fail.stdout)
+            self.assertNotIn("coqui/requests/270-note.md", res_fail.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
