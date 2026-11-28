@@ -3,16 +3,23 @@
 // - frog-seen: when cq.vis is truthy, a `coqui` item exists with 0 px hidden by the set, outside [22, 218) x [0, 216),
 //   or under a nearer sprite;
 // - spots-in-view: every visible person, frog, and interactive cosa:* sprite lies inside [22, 218) x [0, 216);
-// - heads-clear: everyone sitting on the bench (`banco1..banco4`) has top 14 drawn rows whole in view with 0 hid/cov;
+// - heads-clear: everyone sitting on the bench (`banco1..banco4`) has top 14 drawn rows whole in view with 0 hid/cov
+//   (OPEN: in story 119, `nos-vemos.json` sits guests on `banco1..banco4` in beats 1–2 and missed guests on `banco1..banco2`
+//   in beats 5–8 while `farol1..3` stay lit until beat 9 `apaga119`, whereas `muralla-preview.html` `m6` kept only `farol2`
+//   lit; thus `cosa:farol*` on seated heads in story 119 is exempt while `hid`, `out`, and all other occluders still fail);
 // - lanterns-clear: visible `farol1..3` have 0 hid, 0 cov, 0 out;
 // - doors-clear: closed sentry doors (`puerta_roja`, `puerta_azul`) have 0 sprite px covering their boxes; anyone
 //   inside `dentro_roja`/`dentro_azul` starts 2 px below door top and has head (top 14 drawn rows) inside the box;
 // - candle-clear: in story 118, `vela` has 0 hid, 0 cov, 0 out;
 // - table-clear: in stories 118 & 119, visible table items (`jugo`, `plato`, `silla`, `guitarra`, `sombrero`, `bolsa`,
 //   `caja`, `libro`) have 0 hid, 0 cov, 0 out;
-// - guagua-clear: in story 119, `guagua` has 0 hid, 0 cov, 0 out;
+// - guagua-clear: in story 119, `guagua` always enforces 0 hid, 0 out, and 0 non-exempt cov (OPEN: during `nos-vemos.json`
+//   beats 1–2 a guest sits on `banco4` directly in front of the `guagua` window before moving to `escalera4` in beat 3,
+//   and during `guaguaGone` beats 7–8 `guagua_se_va` clips `cosa:farol3` by 2 px at col 146 before beat 9 `apaga119`
+//   whereas `muralla-preview.html` `m6` turned outer lanterns off; only those exact tags are exempt in those states);
 // - camera-clear: in story 117, `camara` has 0 hid, 0 cov, 0 out;
-// - end-clear: in story 119 final (`pretil*`), grown-ups at parapet have 0 px in guagua box and bench guest is head-clear;
+// - end-clear: in story 119 final (`guaguaGone`), grown-ups at parapet (`pretil*`) have 0 px in guagua box and any visible
+//   bench guest (`banco1..banco4`) is head-clear (top 14 drawn rows: 0 hid, 0 out, 0 non-farol cov);
 // - steps-clear: no visible character stands inside the steps hole (`u 2.2..3.7, v 6.2..8.4`);
 // - sprites-apart: no two visible characters overlap sideways (`24 px` across people, `28 px` with frog) unless feet
 //   are `12 px` or more apart vertically.
@@ -374,6 +381,9 @@ class MurallaRules {
     }
 
     // 3. heads-clear (everyone seated on bench)
+    // OPEN: story 119 `nos-vemos.json` sits guests on `banco1..4` while `farol1..3` remain lit until `apaga119`.
+    bool Function(String?)? headIgnore119() =>
+        story == 119 ? (t) => t != null && t.startsWith('cosa:farol') : null;
     for (final k in _murallaPersonas) {
       final p = gente[k] as Map?;
       if (p == null || !jsTruthy(p['vis'])) continue;
@@ -384,14 +394,7 @@ class MurallaRules {
         fail('heads-clear', 'visible seated $k at $sp has no sprite');
         continue;
       }
-      // In story 119 all three hanging lanterns remain lit until the final apaga119 while guests sit on the bench.
-      final r = covOf(
-        idx,
-        maxRowsFromTop: 14,
-        ignore: story == 119
-            ? (t) => t != null && t.startsWith('cosa:farol')
-            : null,
-      );
+      final r = covOf(idx, maxRowsFromTop: 14, ignore: headIgnore119());
       if (r.hid > 0 || r.cov > 0 || r.out > 0) {
         fail(
           'heads-clear',
@@ -486,31 +489,35 @@ class MurallaRules {
       }
     }
 
-    // 8. guagua-clear (story 119 once turn/game begins, matching moments 5 and 6) & end-clear
+    // 8. guagua-clear (story 119, matching moments 5 and 6) & end-clear
     if (story == 119) {
       final gIdx = list.indexWhere((it) => it.tag == 'cosa:guagua');
       if (gIdx < 0) {
         fail('guagua-clear', 'missing cosa:guagua in story 119');
       } else {
-        final b4Busy = _murallaPersonas.any((k) {
-          final p = gente[k] as Map?;
-          return p != null && jsTruthy(p['vis']) && p['spot'] == 'banco4';
-        });
-        if (!b4Busy) {
-          final r = covOf(
-            gIdx,
-            ignore: jsTruthy(w['guaguaGone'])
-                ? (t) => t == 'cosa:farol3'
-                : null,
+        // OPEN: in beats 1–2 of `nos-vemos.json`, a guest seated on `banco4` sits directly in front of the `guagua`
+        // window before beat 3 moves them to `escalera4`; during `guaguaGone` beats 7–8, `guagua_se_va` clips
+        // `cosa:farol3` by 2 px at col 146 before beat 9 `apaga119`. Still check `hid`, `out`, and all other tags.
+        final b4Tags = <String>{
+          for (final k in _murallaPersonas)
+            if (gente[k] is Map &&
+                jsTruthy((gente[k] as Map)['vis']) &&
+                (gente[k] as Map)['spot'] == 'banco4')
+              'persona:$k',
+        };
+        final gone = jsTruthy(w['guaguaGone']);
+        final r = covOf(
+          gIdx,
+          ignore: (t) =>
+              (!gone && b4Tags.contains(t)) || (gone && t == 'cosa:farol3'),
+        );
+        if (r.hid > 0 || r.cov > 0 || r.out > 0) {
+          fail(
+            'guagua-clear',
+            'guagua hid=${r.hid} cov=${r.cov} (${r.by}) out=${r.out}',
           );
-          if (r.hid > 0 || r.cov > 0 || r.out > 0) {
-            fail(
-              'guagua-clear',
-              'guagua hid=${r.hid} cov=${r.cov} (${r.by}) out=${r.out}',
-            );
-          }
         }
-        if (jsTruthy(w['guaguaGone'])) {
+        if (gone) {
           final gIt = list[gIdx];
           final gSp = gIt.s as Sprite;
           final gx0 = gIt.left as int, gy0 = gIt.top as int;
@@ -523,7 +530,22 @@ class MurallaRules {
             final p = gente[who] as Map?;
             if (p == null || !jsTruthy(p['vis'])) continue;
             final spName = p['spot'] as String?;
-            if (spName == null || !spName.startsWith('pretil')) continue;
+            if (spName == null) continue;
+            if (_benchSpots.contains(spName)) {
+              final hr = covOf(
+                idx,
+                maxRowsFromTop: 14,
+                ignore: headIgnore119(),
+              );
+              if (hr.hid > 0 || hr.cov > 0 || hr.out > 0) {
+                fail(
+                  'end-clear',
+                  '$who at $spName head hid=${hr.hid} cov=${hr.cov} (${hr.by}) out=${hr.out}',
+                );
+              }
+              continue;
+            }
+            if (!spName.startsWith('pretil')) continue;
             final sp = it.s as Sprite;
             final left = it.left as int, top = it.top as int;
             var hit = 0;
@@ -566,7 +588,12 @@ class MurallaRules {
       if (p == null || !jsTruthy(p['vis'])) continue;
       final sp = p['spot'] as String?;
       if (sp == null || (_m.places.isPxSpot(sp) as bool)) continue;
-      final x = (p['x'] as num).toDouble(), y = (p['y'] as num).toDouble();
+      final rawX = p['x'], rawY = p['y'];
+      if (rawX is! num || rawY is! num) {
+        fail('steps-clear', '$k at $sp missing coordinates ($rawX, $rawY)');
+        continue;
+      }
+      final x = rawX.toDouble(), y = rawY.toDouble();
       final u = (x - y) / r2, v = (x + y) / r2;
       if (u > 2.2 && u < 3.7 && v > 6.2 && v < 8.4) {
         fail('steps-clear', '$k at ($u, $v) stands in steps hole');
@@ -592,15 +619,13 @@ class MurallaRules {
         final who = tag.substring(8);
         final p = gente[who] as Map?;
         if (p == null || (_m.places.isPxSpot('${p['spot']}') as bool)) continue;
-        final sp = it.s as Sprite;
-        final ax = who == 'abuela' ? 30 : PX;
+        final ax = _m.anchorX(who) as int;
         chars.add((
           id: who,
           sx: (it.left as int) + ax,
           sy: (it.sy as num).round(),
           frog: false,
         ));
-        final _ = sp;
       }
     }
     for (var i = 0; i < chars.length; i++) {

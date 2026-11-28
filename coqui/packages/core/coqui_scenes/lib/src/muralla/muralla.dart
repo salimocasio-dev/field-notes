@@ -103,6 +103,9 @@ const List<String> MURALLA_COSAS = [
 
 /// La muralla scene (place 10, El fuerte, scene 4, order 77).
 class Muralla extends Escena implements SetScene, SetOverSprites {
+  static const int abuelaAnchorX = 30;
+  int anchorX(String who) => who == 'abuela' ? abuelaAnchorX : PX;
+
   Muralla(this.ss) : sheet = ss.legacy() {
     places = MurallaPlaces(ss);
     _p = places;
@@ -438,7 +441,7 @@ class Muralla extends Escena implements SetScene, SetOverSprites {
           ),
         );
       }
-      return (s: s, ax: 30, ay: murallaInkBottom(s));
+      return (s: s, ax: abuelaAnchorX, ay: murallaInkBottom(s));
     }
 
     final who = MURALLA_WHO[id] ?? MURALLA_WHO['abuelo']!;
