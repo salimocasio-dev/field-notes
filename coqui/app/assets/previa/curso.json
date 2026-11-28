@@ -69,6 +69,20 @@
       "el-postre",
       "la-cuenta-por-favor",
       "buenas-noches"
+    ],
+    "casa2": [
+      "buenos-dias",
+      "a-las-siete",
+      "se-viste",
+      "limpio-y-sucio",
+      "se-bana",
+      "los-dientes",
+      "lee-y-escribe",
+      "el-telefono",
+      "por-la-tarde",
+      "prende-y-apaga",
+      "antes-y-despues",
+      "se-acuesta"
     ]
   },
   "cuentos": {
@@ -310,6 +324,54 @@
     },
     "buenas-noches": {
       "t": "Buenas noches",
+      "min": 6
+    },
+    "buenos-dias": {
+      "t": "Buenos días",
+      "min": 6
+    },
+    "a-las-siete": {
+      "t": "A las siete",
+      "min": 7
+    },
+    "se-viste": {
+      "t": "Se viste",
+      "min": 5
+    },
+    "limpio-y-sucio": {
+      "t": "Limpio y sucio",
+      "min": 7
+    },
+    "se-bana": {
+      "t": "Se baña",
+      "min": 6
+    },
+    "los-dientes": {
+      "t": "Los dientes",
+      "min": 6
+    },
+    "lee-y-escribe": {
+      "t": "Lee y escribe",
+      "min": 6
+    },
+    "el-telefono": {
+      "t": "El teléfono",
+      "min": 6
+    },
+    "por-la-tarde": {
+      "t": "Por la tarde",
+      "min": 6
+    },
+    "prende-y-apaga": {
+      "t": "Prende y apaga",
+      "min": 6
+    },
+    "antes-y-despues": {
+      "t": "Antes y después",
+      "min": 6
+    },
+    "se-acuesta": {
+      "t": "Se acuesta",
       "min": 6
     }
   }
