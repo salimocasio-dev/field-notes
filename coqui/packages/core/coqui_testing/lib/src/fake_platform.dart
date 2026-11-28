@@ -36,7 +36,7 @@ class FakeRng implements Rng {
 }
 
 /// A string store in memory. Writes land at once.
-class FakeKeyValueStore implements KeyValueStore {
+class FakeKeyValueStore implements KeyValueStore, DeletableKeyValueStore {
   FakeKeyValueStore([Map<String, String>? values]) : values = values ?? {};
 
   /// What it holds. Read or seed it in a test.
@@ -52,6 +52,11 @@ class FakeKeyValueStore implements KeyValueStore {
   Future<void> write(String key, String value) async {
     values[key] = value;
     writes.add([key, value]);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
   }
 }
 

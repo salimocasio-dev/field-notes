@@ -60,6 +60,16 @@ void main() {
       expect(s.read('c'), isNull);
     });
 
+    test('FakeKeyValueStore implements DeletableKeyValueStore', () async {
+      final s = FakeKeyValueStore({'a': '1', 'b': '2'});
+      expect(s, isA<DeletableKeyValueStore>());
+      await (s as KeyValueStore).delete('a');
+      expect(s.read('a'), isNull);
+      expect(s.values.containsKey('a'), isFalse);
+      expect(s.read('b'), '2');
+      await s.delete('missing');
+    });
+
     test('FakeHaptics counts', () {
       final h = FakeHaptics()
         ..tick()
