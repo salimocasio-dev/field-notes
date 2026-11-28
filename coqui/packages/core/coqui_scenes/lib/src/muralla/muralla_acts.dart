@@ -338,6 +338,7 @@ extension on Muralla {
             _placePerson('abuelo', 'muro1', sentOverride: 1, pose: 'idle');
           } else {
             // OPEN: move maestra/piraguero with chair/drink/plate clearly to dancers row + muro3.
+            W['sillaAt'] = 'hidden';
             _placePerson(
               who,
               who == 'maestra' ? 'baile6' : 'muro3',

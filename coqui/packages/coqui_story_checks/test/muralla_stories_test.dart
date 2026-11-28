@@ -5,6 +5,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:coqui_contracts/coqui_contracts.dart' show Mulberry32;
+import 'package:coqui_pixel/coqui_pixel.dart' show Thing;
+import 'package:coqui_scenes/coqui_scenes.dart' show StillHost;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:coqui_story_checks/coqui_story_checks.dart';
@@ -51,4 +54,28 @@ void main() {
       }
     }, timeout: const Timeout(Duration(minutes: 20)));
   }
+
+  test(
+    'por-que-no-bailas hides chair from table once a guest takes it',
+    () async {
+      final make = await realSceneFor('muralla');
+      final dynamic scene = make(Mulberry32(1));
+      final host = StillHost(scene);
+      host.W = {
+        ...host.W,
+        'lost': 0,
+        'resp': null,
+        'twinkle': null,
+        ...scene.fresh({'id': 'por-que-no-bailas'}),
+      };
+      await scene.acts['trae118']!({'a': 'maestra', 'que': 'silla', 'ok': 1});
+      expect(host.W['sillaAt'], 'hidden');
+      final s = (scene.cosas as List<Thing>).firstWhere((t) => t.id == 'silla');
+      expect(s.si!(host.W), isFalse);
+      expect(
+        (scene.placed(host.W, 0) as List).where((it) => it.tag == 'cosa:silla'),
+        isEmpty,
+      );
+    },
+  );
 }

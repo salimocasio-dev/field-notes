@@ -42,6 +42,98 @@ Map<String, dynamic> _story(String id) => jsonDecode(
   File('test/support/fixtures/muralla/$id.json').readAsStringSync(),
 ) as Map<String, dynamic>;
 
+const List<String> _murallaSpriteThings = [
+  'camara',
+  'silla',
+  'jugo',
+  'plato',
+  'vela',
+  'guitarra',
+  'sombrero',
+  'bolsa',
+  'caja',
+  'libro',
+  'farol1',
+  'farol2',
+  'farol3',
+  'guagua',
+  ...MURALLA_PERSONAS,
+];
+
+Future<void> walkMurallaSteps(
+  Object? steps,
+  Muralla scene,
+  StillHost host,
+  Map<String, String> v,
+  int pick, {
+  Future<void> Function(String act, Map<String, dynamic> args)? onAct,
+  void Function(String tag)? onBox,
+  bool runBothIfOk = true,
+  bool mutateDecideLost = true,
+}) async {
+  Object? sub(Object? s) => s is String
+      ? s.replaceAllMapped(RegExp(r'\$([a-z]+)'), (m) => v[m[1]!] ?? m[0]!)
+      : s;
+  Future<void> go(Object? list) async {
+    if (list is! List) return;
+    for (final st in list.whereType<Map<String, dynamic>>()) {
+      if (st['set'] is Map) {
+        host.W.addAll((st['set'] as Map).cast<String, dynamic>());
+      } else if (st['draw'] is String) {
+        final ops = [for (final o in st['options'] as List) '$o'];
+        v[st['draw'] as String] = ops[pick % ops.length];
+      } else if (st['reparte'] is List) {
+        final names = (st['reparte'] as List).cast<String>();
+        final ops = [for (final o in st['options'] as List) '$o'];
+        for (var i = 0; i < names.length; i++) {
+          v[names[i]] = ops[(i + pick) % ops.length];
+        }
+      } else if (st['calc'] is String) {
+        final c = (st['cond'] as String).split('=');
+        final eq = (v[c[0]] ?? sub(c[0])) == sub(c[1]);
+        v[st['calc'] as String] = sub(eq ? st['then'] : st['else']) as String;
+      } else if (st['act'] is String) {
+        final act = st['act'] as String;
+        final o = {for (final e in st.entries) e.key: sub(e.value)};
+        await scene.acts[act]!(o);
+        host.F += 3;
+        if (onAct != null) await onAct(act, o);
+      } else if (st['ask'] is String) {
+        await go(st['lead']);
+        onBox?.call(sub(st['ask']) as String);
+        await go(st['after']);
+        await go(st['then']);
+      } else if (st['decide'] is String) {
+        await go(st['lead']);
+        final pk = sub(st['pick']) as String;
+        final ops = [for (final o in st['options'] as List) sub(o) as String];
+        for (final op in ops) {
+          onBox?.call(op);
+        }
+        v['x'] = ops.firstWhere((o) => o != pk);
+        if (mutateDecideLost) host.W['lost'] = (host.W['lost'] as int) + 1;
+        await go(st['wrong']);
+        await go(st['right']);
+      } else if (st['if'] is String) {
+        final cond = st['if'] as String;
+        if (cond == 'ok') {
+          if (runBothIfOk) await go(st['else']);
+          await go(st['then']);
+        } else if (cond.startsWith('lost=')) {
+          await go(st['then']);
+        } else {
+          final c = cond.split('=');
+          await go(
+            (v[c[0]] ?? sub(c[0])) == sub(c[1]) ? st['then'] : st['else'],
+          );
+        }
+      }
+    }
+  }
+
+  await go(steps);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -70,13 +162,6 @@ void main() {
             'twinkle': null,
             ...scene.fresh(story),
           };
-          final v = <String, String>{};
-          Object? sub(Object? s) => s is String
-              ? s.replaceAllMapped(
-                  RegExp(r'\$([a-z]+)'),
-                  (m) => v[m[1]!] ?? m[0]!,
-                )
-              : s;
           final pix = Uint32List(240 * 216), disp = Uint32List(196 * 216);
           var acts = 0;
 
@@ -88,53 +173,34 @@ void main() {
             expect(
               scene.talkAt('coqui', W),
               isNotNull,
-              reason: '$id $at: talkAt(coqui) returned null',
+              reason: '$id $at: talkAt(coqui)',
             );
             final gente = (W['gente'] as Map<String, dynamic>?) ?? const {};
             for (final en in gente.entries) {
-              final p = en.value as Map<String, dynamic>;
-              if (p['vis'] == 0) continue;
-              expect(
-                scene.talkAt(en.key, W),
-                isNotNull,
-                reason: '$id $at: talkAt(${en.key}) returned null',
-              );
+              if ((en.value as Map<String, dynamic>)['vis'] != 0) {
+                expect(
+                  scene.talkAt(en.key, W),
+                  isNotNull,
+                  reason: '$id $at: talkAt(${en.key})',
+                );
+              }
             }
             if (id == 'nos-vemos') {
               expect(
                 scene.talkAt('gente', W),
                 isNotNull,
-                reason: '$id $at: talkAt(gente) returned null',
+                reason: '$id $at: talkAt(gente)',
               );
             }
-
-            // Check visible sprite things match boxes
             final its = scene.placed(W, 0);
-            for (final k in const [
-              'camara',
-              'silla',
-              'jugo',
-              'plato',
-              'vela',
-              'guitarra',
-              'sombrero',
-              'bolsa',
-              'caja',
-              'libro',
-              'farol1',
-              'farol2',
-              'farol3',
-              'guagua',
-              ...MURALLA_PERSONAS,
-            ]) {
+            for (final k in _murallaSpriteThings) {
               final b = scene.box(k, W);
               final t = scene.cosas.firstWhere((t) => t.id == k);
               if ((t.si != null && !t.si!(W)) || b == null) continue;
               final tag = MURALLA_PERSONAS.contains(k)
                   ? 'persona:$k'
                   : 'cosa:$k';
-              for (final it in its) {
-                if (it.tag != tag) continue;
+              for (final it in its.where((it) => it.tag == tag)) {
                 final cb = it.clipBox;
                 for (var py = 0; py < it.s.h; py++) {
                   for (var px = 0; px < it.s.w; px++) {
@@ -154,13 +220,12 @@ void main() {
                           Y >= b[1] &&
                           Y < b[1] + b[3],
                       isTrue,
-                      reason: '$id $at: $k pixel ($X,$Y) outside box $b',
+                      reason: '$id $at: $k ($X,$Y) outside $b',
                     );
                   }
                 }
               }
             }
-
             for (final k in murallaNeeds) {
               if (k == 'coqui') continue;
               final b = scene.box(k, W);
@@ -177,11 +242,7 @@ void main() {
                   if (scene.hit(x, y, W) == k) hits = true;
                 }
               }
-              expect(
-                hits,
-                isTrue,
-                reason: '$id $at: thing $k box $b did not hit',
-              );
+              expect(hits, isTrue, reason: '$id $at: $k $b did not hit');
               answered.add(k);
             }
             final cq = W['cq'] as Map<String, dynamic>?;
@@ -190,84 +251,32 @@ void main() {
               expect(
                 scene.hit(fb.x + fb.w / 2, fb.y + fb.h / 2, W),
                 'coqui',
-                reason: '$id $at: frog did not hit',
+                reason: '$id $at: frog',
               );
               answered.add('coqui');
             }
           }
 
-          Future<void> walk(Object? steps) async {
-            if (steps is! List) return;
-            for (final st in steps) {
-              if (st is! Map<String, dynamic>) continue;
-              if (st['set'] is Map) {
-                host.W.addAll((st['set'] as Map).cast<String, dynamic>());
-              } else if (st['draw'] is String) {
-                final name = st['draw'] as String;
-                final ops = [for (final o in st['options'] as List) '$o'];
-                v[name] = ops[pick % ops.length];
-              } else if (st['reparte'] is List) {
-                final names = (st['reparte'] as List).cast<String>();
-                final ops = [for (final o in st['options'] as List) '$o'];
-                for (var i = 0; i < names.length; i++) {
-                  v[names[i]] = ops[(i + pick) % ops.length];
-                }
-              } else if (st['calc'] is String) {
-                final cond = (st['cond'] as String).split('=');
-                final lhs = v[cond[0]] ?? sub(cond[0]);
-                final rhs = sub(cond[1]);
-                v[st['calc'] as String] =
-                    sub(lhs == rhs ? st['then'] : st['else']) as String;
-              } else if (st['act'] is String) {
-                final o = {for (final e in st.entries) e.key: sub(e.value)};
-                await scene.acts[st['act']]!(o);
-                acts++;
-                host.F += 3;
-                await check('after ${st['act']}');
-              } else if (st['ask'] is String) {
-                await walk(st['lead']);
-                final k = sub(st['ask']) as String;
-                final b = scene.box(k, host.W);
-                expect(b, isNotNull, reason: '$id: asked thing $k has no box');
-                await walk(st['after']);
-                await walk(st['then']);
-              } else if (st['decide'] is String) {
-                await walk(st['lead']);
-                final pk = sub(st['pick']) as String;
-                final ops = [
-                  for (final o in st['options'] as List) sub(o) as String,
-                ];
-                for (final op in ops) {
-                  expect(
-                    scene.box(op, host.W),
-                    isNotNull,
-                    reason: '$id: decide option $op has no box',
-                  );
-                }
-                v['x'] = ops.firstWhere((o) => o != pk);
-                host.W['lost'] = (host.W['lost'] as int) + 1;
-                await walk(st['wrong']);
-                await walk(st['right']);
-              } else if (st['if'] is String) {
-                final cond = st['if'] as String;
-                if (cond == 'ok') {
-                  await walk(st['else']);
-                  await walk(st['then']);
-                } else if (cond.startsWith('lost=')) {
-                  await walk(st['then']);
-                } else {
-                  final parts = cond.split('=');
-                  final lhs = v[parts[0]] ?? sub(parts[0]);
-                  final rhs = sub(parts[1]);
-                  await walk(lhs == rhs ? st['then'] : st['else']);
-                }
-              }
-            }
-          }
-
           await check('at start');
-          await walk(story['beats']);
-          await walk(story['final']);
+          final v = <String, String>{};
+          for (final s in [story['beats'], story['final']]) {
+            await walkMurallaSteps(
+              s,
+              scene,
+              host,
+              v,
+              pick,
+              onAct: (act, _) async {
+                acts++;
+                await check('after $act');
+              },
+              onBox: (k) => expect(
+                scene.box(k, host.W),
+                isNotNull,
+                reason: '$id: $k box',
+              ),
+            );
+          }
           expect(acts, greaterThan(10));
         },
       );

@@ -14,6 +14,7 @@ import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_scenes/src/muralla/muralla.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../test/muralla_acts_test.dart' show walkMurallaSteps;
 import '../test/support/png.dart';
 import '../test/support/sheet_bundle.dart';
 
@@ -46,71 +47,27 @@ void main() {
         'twinkle': null,
         ...scene.fresh(story),
       };
-      final v = <String, String>{};
-      final shots = <Uint32List>[];
-      Object? sub(Object? s) => s is String
-          ? s.replaceAllMapped(RegExp(r'\$([a-z]+)'), (m) => v[m[1]!] ?? m[0]!)
-          : s;
+      final v = <String, String>{}, shots = <Uint32List>[];
       void shot() {
         frame.draw(host.W, F: host.F, cam: host.cam);
         shots.add(Uint32List.fromList(frame.display));
       }
 
-      Future<void> walk(Object? steps) async {
-        if (steps is! List) return;
-        for (final st in steps) {
-          if (st is! Map<String, dynamic>) continue;
-          if (st['set'] is Map) {
-            host.W.addAll((st['set'] as Map).cast<String, dynamic>());
-          } else if (st['draw'] is String) {
-            final name = st['draw'] as String;
-            final ops = [for (final o in st['options'] as List) '$o'];
-            v[name] = ops[pick % ops.length];
-          } else if (st['reparte'] is List) {
-            final names = (st['reparte'] as List).cast<String>();
-            final ops = [for (final o in st['options'] as List) '$o'];
-            for (var i = 0; i < names.length; i++) {
-              v[names[i]] = ops[(i + pick) % ops.length];
-            }
-          } else if (st['calc'] is String) {
-            final c = (st['cond'] as String).split('=');
-            final lhs = v[c[0]] ?? sub(c[0]);
-            final rhs = sub(c[1]);
-            v[st['calc'] as String] =
-                sub(lhs == rhs ? st['then'] : st['else']) as String;
-          } else if (st['act'] is String) {
-            final o = {for (final e in st.entries) e.key: sub(e.value)};
-            await scene.acts[st['act']]!(o);
-            host.F += 3;
-            if (!jsTruthy(o['suelto']) && st['act'] != 'ya') shot();
-          } else if (st['ask'] is String) {
-            await walk(st['lead']);
-            await walk(st['after']);
-            await walk(st['then']);
-          } else if (st['decide'] is String) {
-            await walk(st['lead']);
-            final pk = sub(st['pick']) as String;
-            v['x'] = [for (final o in st['options'] as List) sub(o) as String]
-                .firstWhere((o) => o != pk);
-            await walk(st['wrong']);
-            await walk(st['right']);
-          } else if (st['if'] is String) {
-            final cond = st['if'] as String;
-            if (cond.contains('=') && !cond.startsWith('lost=')) {
-              final c = cond.split('=');
-              final lhs = v[c[0]] ?? sub(c[0]);
-              final rhs = sub(c[1]);
-              await walk(lhs == rhs ? st['then'] : st['else']);
-            } else {
-              await walk(st['then']);
-            }
-          }
-        }
-      }
-
       shot();
-      await walk(story['beats']);
-      await walk(story['final']);
+      for (final s in [story['beats'], story['final']]) {
+        await walkMurallaSteps(
+          s,
+          scene,
+          host,
+          v,
+          pick,
+          runBothIfOk: false,
+          mutateDecideLost: false,
+          onAct: (act, o) async {
+            if (!jsTruthy(o['suelto']) && act != 'ya') shot();
+          },
+        );
+      }
       const cols = 6, w = 196, h = 216;
       final rows = (shots.length + cols - 1) ~/ cols;
       final sheet = Uint32List(cols * w * rows * h);
