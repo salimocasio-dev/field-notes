@@ -512,7 +512,13 @@ extension _CuartoActs on Cuarto {
         wear(otherKey);
         await wait(140);
       } else {
-        // Put the wrong one on first, let Carmen correct, then take it off and put both on in her order.
+        // Put the wrong one on first, let Carmen correct, then take it off and
+        // put it back on the chair so the corrective touch can pick the right one.
+        if (cual == 'ropa_a') {
+          W['sillaA'] = null;
+        } else {
+          W['sillaB'] = null;
+        }
         wear(firstKey);
         await wait(160);
         final luis = _gente['luis'] as Map<String, dynamic>;
@@ -522,13 +528,12 @@ extension _CuartoActs on Cuarto {
         }
         luis['dx'] = 0;
         unwear(firstKey);
+        if (cual == 'ropa_a') {
+          W['sillaA'] = firstKey;
+        } else {
+          W['sillaB'] = firstKey;
+        }
         await wait(90);
-        W['sillaA'] = null;
-        W['sillaB'] = null;
-        wear(otherKey);
-        await wait(100);
-        wear(firstKey);
-        await wait(100);
       }
     }),
     'final98': (o) => _run(o, () async {

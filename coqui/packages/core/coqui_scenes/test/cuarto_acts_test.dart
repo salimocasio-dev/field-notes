@@ -278,6 +278,32 @@ void main() {
                 }
                 v['x'] = ops.firstWhere((o) => o != pk);
                 await walk(st['wrong']);
+                final retryBox = scene.box(pk, host.W);
+                expect(
+                  retryBox,
+                  isNotNull,
+                  reason: '$id: retry target $pk has no box after wrong',
+                );
+                var retryHits = false;
+                for (
+                  var y = retryBox![1].toInt();
+                  y < retryBox[1] + retryBox[3] && !retryHits;
+                  y++
+                ) {
+                  for (
+                    var x = retryBox[0].toInt();
+                    x < retryBox[0] + retryBox[2] && !retryHits;
+                    x++
+                  ) {
+                    if (scene.hit(x, y, host.W) == pk) retryHits = true;
+                  }
+                }
+                expect(
+                  retryHits,
+                  isTrue,
+                  reason:
+                      '$id: retry target $pk box $retryBox answers no touch after wrong',
+                );
                 await walk(st['right']);
               } else if (st['calc'] is String) {
                 final c = (st['cond'] as String).split('=');
