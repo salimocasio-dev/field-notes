@@ -55,6 +55,20 @@
       "como-esta-el-tiempo",
       "esta-lloviendo",
       "la-luna"
+    ],
+    "fonda": [
+      "bienvenidos",
+      "esta-libre",
+      "con-y-sin",
+      "que-hay-de-comer",
+      "tostones-y-mofongo",
+      "las-bebidas",
+      "prueba",
+      "falta-algo",
+      "mas-y-menos",
+      "el-postre",
+      "la-cuenta-por-favor",
+      "buenas-noches"
     ]
   },
   "cuentos": {
@@ -249,6 +263,54 @@
     "la-luna": {
       "t": "La luna",
       "min": 5
+    },
+    "bienvenidos": {
+      "t": "Bienvenidos",
+      "min": 6
+    },
+    "esta-libre": {
+      "t": "¿Está libre?",
+      "min": 6
+    },
+    "con-y-sin": {
+      "t": "Con y sin",
+      "min": 6
+    },
+    "que-hay-de-comer": {
+      "t": "¿Qué hay de comer?",
+      "min": 6
+    },
+    "tostones-y-mofongo": {
+      "t": "Tostones y mofongo",
+      "min": 5
+    },
+    "las-bebidas": {
+      "t": "Las bebidas",
+      "min": 7
+    },
+    "prueba": {
+      "t": "Prueba",
+      "min": 6
+    },
+    "falta-algo": {
+      "t": "Falta algo",
+      "min": 6
+    },
+    "mas-y-menos": {
+      "t": "Más y menos",
+      "min": 7
+    },
+    "el-postre": {
+      "t": "El postre",
+      "min": 6
+    },
+    "la-cuenta-por-favor": {
+      "t": "La cuenta, por favor",
+      "min": 7
+    },
+    "buenas-noches": {
+      "t": "Buenas noches",
+      "min": 6
     }
   }
 }
