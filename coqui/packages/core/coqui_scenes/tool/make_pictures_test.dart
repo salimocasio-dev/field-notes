@@ -16,7 +16,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_scenes/src/frente/frente.dart';
 import 'package:coqui_scenes/src/frente/frente_set.dart';
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../test/support/fixtures/set_refs.dart';

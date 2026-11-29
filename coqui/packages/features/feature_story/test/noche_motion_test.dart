@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_story/src/motion.dart';
 import 'package:feature_story/src/runner/speech_session.dart';
 import 'package:feature_story/src/runner/story_options.dart';

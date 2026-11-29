@@ -13,7 +13,7 @@ import 'package:coqui_scenes/src/registry.dart';
 import 'package:coqui_scenes/src/scene_set.dart';
 import 'package:coqui_scenes/src/still_frame.dart';
 import 'package:coqui_scenes/src/still_host.dart';
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 

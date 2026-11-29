@@ -1,5 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/ui/book_image.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';

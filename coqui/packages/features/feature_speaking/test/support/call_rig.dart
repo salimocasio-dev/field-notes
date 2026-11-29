@@ -4,7 +4,7 @@ import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_speaking/src/call_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 

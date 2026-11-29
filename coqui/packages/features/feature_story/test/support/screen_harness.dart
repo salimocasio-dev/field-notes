@@ -2,7 +2,7 @@
 // marks' length in the test's own time, and the runner and the frame to look inside.
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
-import 'package:coqui_ui/coqui_ui.dart' show PixelView, Services;
+import 'package:coqui_wiring/coqui_wiring.dart' show PixelView, Services;
 import 'package:feature_story/src/runner/speech_session.dart';
 import 'package:feature_story/src/runner/story_options.dart';
 import 'package:feature_story/src/runner/story_runner.dart';

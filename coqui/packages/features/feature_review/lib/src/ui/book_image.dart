@@ -7,7 +7,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Turns a book page's `img` (`img/<file>`) into the address of the file.

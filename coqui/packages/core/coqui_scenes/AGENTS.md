@@ -10,8 +10,8 @@ One folder per scene (its set, its scene), and the pictures other features ask f
 
 ## May depend on
 
-- The plan's row: pixel, contracts, ui.
-- Coquí packages: `coqui_contracts`, `coqui_pixel`, `coqui_ui`.
+- The plan's row: pixel, contracts, wiring.
+- Coquí packages: `coqui_contracts`, `coqui_pixel`, `coqui_wiring`.
 - Third party: `material_ui` ^1.11.1 (and `collection`, allowed anywhere).
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK), and `coqui_testing` (the fakes).
 - `coqui_testing` goes under `dev_dependencies` only. Tests and `tool/` import it. Nothing under `lib/` does.

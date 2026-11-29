@@ -7,6 +7,7 @@ import 'package:app/src/shell.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter/foundation.dart' show DebugPrintCallback, debugPrint;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;

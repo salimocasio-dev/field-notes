@@ -314,6 +314,29 @@ class RealWorkspacePlanTests(unittest.TestCase):
             {p.name for p in plan.packages_to_test},
             {
                 "coqui_ui",
+                "feature_map",
+                "feature_story",
+                "feature_review",
+                "feature_words",
+                "feature_library",
+                "feature_speaking",
+                "feature_profile",
+                "coqui_story_checks",
+                "app",
+            },
+        )
+
+    def test_coqui_wiring_dependents(self) -> None:
+        plan = plan_tests.plan_from_paths(
+            COQUI_DIR,
+            ["coqui/packages/core/coqui_wiring/lib/coqui_wiring.dart"],
+        )
+        self.assertEqual(plan.mode, "selective")
+        self.assertEqual(
+            {p.name for p in plan.packages_to_test},
+            {
+                "coqui_wiring",
+                "coqui_ui",
                 "coqui_testing",
                 "coqui_scenes",
                 "feature_map",

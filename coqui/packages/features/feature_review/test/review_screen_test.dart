@@ -3,6 +3,7 @@
 // The old script's "no page errors" is `tester.takeException()` being null: Flutter fails the test by itself on
 // an error, and these tests say so too.
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/review_session.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';

@@ -12,6 +12,7 @@ dependencies:
   flutter:
     sdk: flutter
   coqui_contracts: any
+  coqui_wiring: any
   material_ui: ^1.11.1
 
 dev_dependencies:

@@ -13,6 +13,7 @@ workspace:
   - packages/core/coqui_platform
   - packages/core/coqui_pixel
   - packages/core/coqui_scenes
+  - packages/core/coqui_wiring
   - packages/core/coqui_ui
   - packages/core/coqui_testing
   - packages/features/feature_map

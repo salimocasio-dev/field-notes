@@ -24,7 +24,7 @@ import 'package:coqui_scenes/src/comer/comer.dart';
 import 'package:coqui_scenes/src/mesa/mesa.dart';
 import 'package:coqui_scenes/src/patio/patio.dart';
 import 'package:coqui_scenes/src/sala/sala.dart';
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../test/support/balcon_preview_remap.dart';

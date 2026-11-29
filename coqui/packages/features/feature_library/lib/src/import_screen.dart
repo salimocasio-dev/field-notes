@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/src/book_coverage.dart';
 import 'package:feature_library/src/book_importer.dart';
 import 'package:feature_library/src/reading.dart';

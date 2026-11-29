@@ -34,6 +34,7 @@ import 'package:coqui_pixel/coqui_pixel.dart'
         jsTruthy,
         pictureToDisplay;
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';

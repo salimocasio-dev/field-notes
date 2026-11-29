@@ -9,7 +9,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The package is the working directory of its tests; historia/ is at the root of the repository.

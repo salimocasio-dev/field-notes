@@ -1,5 +1,6 @@
 // The dev entry opens on the fakes (tool/dev_main.dart), in portrait and on a phone on its side.
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_story/src/screen/story_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/src/about_sheet.dart';
 import 'package:feature_profile/src/install_hint.dart';
 import 'package:feature_profile/src/js.dart';

@@ -7,7 +7,7 @@ import 'package:coqui_testing/src/fake_pictures.dart';
 import 'package:coqui_testing/src/fake_platform.dart';
 import 'package:coqui_testing/src/fake_progress.dart';
 import 'package:coqui_testing/src/fake_speech.dart';
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 
 /// [Services] wired from the fakes. Anything given is used as it is; the rest is a fresh fake:
 /// one [FakeClock] shared by the progress store and the clip player, the sample course

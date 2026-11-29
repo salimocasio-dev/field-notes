@@ -11,7 +11,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_ui/coqui_ui.dart' show PictureRef;
+import 'package:coqui_wiring/coqui_wiring.dart' show PictureRef;
 import 'package:feature_review/src/logic/js_sort.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/review_session.dart' show OptionRing;

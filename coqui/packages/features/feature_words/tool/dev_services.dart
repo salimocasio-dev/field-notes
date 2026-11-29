@@ -13,6 +13,7 @@ import 'dart:async';
 
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'dev_data/course.g.dart';

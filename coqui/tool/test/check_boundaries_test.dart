@@ -351,19 +351,56 @@ import 'package:feature_words/feature_words.dart';
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('coqui_ui lists coqui_pixel'));
-      expect(problems.single, contains('its row allows coqui_contracts'));
+      expect(
+        problems.single,
+        contains('its row allows coqui_contracts, coqui_wiring'),
+      );
     });
 
     test(
-      'passes: material_ui in a feature, coqui_ui, scenes and app',
+      'passes: coqui_wiring lists coqui_contracts and material_ui',
       () async {
-        package('feature_words', deps: ['coqui_ui', 'material_ui']);
-        package('coqui_ui', deps: ['coqui_contracts', 'material_ui']);
-        package('coqui_scenes', deps: ['coqui_ui', 'material_ui']);
-        package('app', deps: ['coqui_ui', 'material_ui']);
+        package('coqui_wiring', deps: ['coqui_contracts', 'material_ui']);
         expect(await check(), isEmpty);
       },
     );
+
+    test(
+      'fails: coqui_wiring lists coqui_ui, coqui_pixel, or coqui_testing',
+      () async {
+        package(
+          'coqui_wiring',
+          deps: ['coqui_contracts', 'coqui_ui', 'coqui_pixel'],
+          devDeps: ['coqui_testing'],
+        );
+        final problems = await check();
+        expect(problems, hasLength(3));
+        expect(problems.join('\n'), contains('coqui_wiring lists coqui_ui'));
+        expect(problems.join('\n'), contains('coqui_wiring lists coqui_pixel'));
+        expect(
+          problems.join('\n'),
+          contains('coqui_wiring lists coqui_testing'),
+        );
+      },
+    );
+
+    test('fails: coqui_scenes and coqui_testing reject coqui_ui', () async {
+      package('coqui_scenes', deps: ['coqui_contracts', 'coqui_ui']);
+      package('coqui_testing', deps: ['coqui_contracts', 'coqui_ui']);
+      final problems = await check();
+      expect(problems, hasLength(2));
+      expect(problems.join('\n'), contains('coqui_scenes lists coqui_ui'));
+      expect(problems.join('\n'), contains('coqui_testing lists coqui_ui'));
+    });
+
+    test('passes: material_ui in a feature, coqui_ui, coqui_wiring, scenes and app', () async {
+      package('feature_words', deps: ['coqui_ui', 'material_ui']);
+      package('coqui_ui', deps: ['coqui_contracts', 'material_ui']);
+      package('coqui_wiring', deps: ['coqui_contracts', 'material_ui']);
+      package('coqui_scenes', deps: ['coqui_wiring', 'material_ui']);
+      package('app', deps: ['coqui_ui', 'material_ui']);
+      expect(await check(), isEmpty);
+    });
 
     test('fails: material_ui in a pure Dart package', () async {
       package('coqui_pixel', deps: ['coqui_contracts', 'material_ui']);
@@ -388,7 +425,11 @@ import 'package:feature_words/feature_words.dart';
           deps: ['coqui_ui'],
           devDeps: ['coqui_testing'],
         );
-        package('coqui_scenes', deps: ['coqui_ui'], devDeps: ['coqui_testing']);
+        package(
+          'coqui_scenes',
+          deps: ['coqui_wiring'],
+          devDeps: ['coqui_testing'],
+        );
         package('app', deps: ['coqui_ui'], devDeps: ['coqui_testing']);
         expect(await check(), isEmpty);
       },
@@ -602,7 +643,7 @@ import 'package:material_ui/material_ui.dart';
     });
 
     test('coqui_testing may import itself in lib/', () async {
-      package('coqui_testing', deps: ['coqui_contracts', 'coqui_ui']);
+      package('coqui_testing', deps: ['coqui_contracts', 'coqui_wiring']);
       src(
         'coqui_testing',
         'lib/src/a.dart',
@@ -793,10 +834,61 @@ import 'package:material_ui/material_ui.dart';
       },
     );
 
+    test(
+      'passes: lane/coqui_wiring changes coqui_wiring and requests/',
+      () async {
+        git.branch('lane/coqui_wiring/264');
+        package('coqui_wiring', deps: ['coqui_contracts', 'material_ui']);
+        src('coqui_wiring', 'lib/coqui_wiring.dart', '// wiring\n');
+        write('requests/264-wiring.md', 'please\n');
+        git.commit('wiring work');
+        expect(await check(branch: null), isEmpty);
+
+        src('coqui_ui', 'lib/coqui_ui.dart', '// stray\n');
+        git.commit('stray into coqui_ui');
+        final problems = await check(branch: null);
+        expect(problems, hasLength(1));
+        expect(problems.single, contains('coqui_ui/lib/coqui_ui.dart'));
+      },
+    );
+
+    test('passes: lane/wiring_move/264 allows multi-package migration and rejects coqui_contracts, docs, and workflows', () async {
+      git.branch('lane/wiring_move/264');
+      package('coqui_wiring', deps: ['coqui_contracts', 'material_ui']);
+      src('coqui_wiring', 'lib/coqui_wiring.dart', '// wiring\n');
+      src('coqui_ui', 'lib/coqui_ui.dart', '// ui\n');
+      src('feature_words', 'lib/src/a.dart', '// words\n');
+      write('app/lib/main.dart', '// app\n');
+      write('pubspec.yaml', 'name: coqui_workspace\n');
+      write('tool/check_boundaries.dart', '// tool\n');
+      writeRepo('tools/lanes.json', realLaneMapFile().readAsStringSync());
+      writeRepo('.github/scripts/test_lanes.py', '# test\n');
+      git.commit('wiring move');
+      expect(await check(branch: null), isEmpty);
+
+      write(
+        'packages/core/coqui_contracts/lib/coqui_contracts.dart',
+        '// stray\n',
+      );
+      writeRepo('.github/workflows/coqui.yml', 'name: ci\n');
+      writeRepo('docs/note.md', '# stray\n');
+      git.commit('stray into contracts, workflow, and docs');
+      final problems = await check(branch: null);
+      expect(problems, hasLength(3));
+      expect(
+        problems.join('\n'),
+        contains(
+          'coqui/packages/core/coqui_contracts/lib/coqui_contracts.dart',
+        ),
+      );
+      expect(problems.join('\n'), contains('.github/workflows/coqui.yml'));
+      expect(problems.join('\n'), contains('docs/note.md'));
+    });
+
     test('passes: story/<n> changes coqui_scenes, feature_story, '
         'coqui_story_checks, ref/pp, and requests/', () async {
       git.branch('story/42');
-      package('coqui_scenes', deps: ['coqui_ui']);
+      package('coqui_scenes', deps: ['coqui_wiring']);
       package('feature_story', deps: ['coqui_ui', 'coqui_scenes']);
       package('coqui_story_checks', deps: ['coqui_scenes', 'feature_story']);
       src('coqui_scenes', 'lib/src/scene.dart', '// scene\n');
@@ -1203,7 +1295,7 @@ import 'package:material_ui/material_ui.dart';
       // Pre-create existing packages and .dart files on main so conformance edits are status M.
       package('coqui_contracts', deps: []);
       package('coqui_platform', deps: ['coqui_contracts']);
-      package('coqui_testing', deps: ['coqui_contracts', 'coqui_ui']);
+      package('coqui_testing', deps: ['coqui_contracts', 'coqui_wiring']);
       package('feature_library', deps: ['coqui_contracts', 'coqui_ui']);
       package('app', deps: ['coqui_contracts']);
       src('coqui_contracts', 'lib/src/platform.dart', '// old contracts\n');
@@ -1636,7 +1728,7 @@ import 'package:material_ui/material_ui.dart';
       package('coqui_ui', deps: ['coqui_contracts']);
       package(
         'coqui_scenes',
-        deps: ['coqui_pixel', 'coqui_contracts', 'coqui_ui'],
+        deps: ['coqui_pixel', 'coqui_contracts', 'coqui_wiring'],
       );
       package('coqui_pixel', deps: ['coqui_contracts']);
       package('feature_words', deps: ['coqui_ui']);
