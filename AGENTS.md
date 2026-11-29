@@ -72,6 +72,16 @@ All commands are run from the repo root. `<you>` is `claude`, `codex` or `gemini
 8. **Automated review-fix-merge loop:** Wait for CI (`coqui.yml` + `coqui-guardrails.yml`) and the automated reviewers (**Claude API** + **Codex**) on the latest `HEAD` commit. If any check fails or either reviewer flags blockers or P0/P1 issues, fix them on the same branch, re-run local checks, push, and **comment `@codex review` on the PR** if Codex does not start automatically on the new `HEAD`. Wait for fresh checks/reviews on `HEAD` (including after updating from `main`). Once the Auto-merge gate below passes and the branch is up to date with `main`, **squash-merge automatically** (`gh pr merge <pr> --squash --delete-branch`).
 9. Take your next story from a different lane (or newly unblocked stories). Yours stays held until the pull request is merged.
 
+## "Execute lanes" (Salim's command)
+
+When Salim says **"execute lanes"** (or "run the lanes", "launch the wave"), any agent does this at once, without asking first and without writing prompts for him to paste:
+
+1. `python3 tools/launch.py --agent <who> --go` from the repo root. `<who>` is `claude` (Opus high plans and decides, Sonnet executes) unless Salim says Gemini, Neon or Hydrogen, then `gemini` (Neon high plans and decides, Hydrogen high executes). His words win: "execute lanes with opus" is `claude`, "execute lanes with neon" is `gemini`. "Only 355 and 366" is `--only 355,366`; "skip 371" is `--skip 371`; "just three" is `--max 3`.
+2. The script picks every ready story that can run at the same time (one per free lane, lowest number first), claims each, starts one T3 Code planner thread per story with the prompt in `tools/prompts/ticket-<who>.txt`, and posts the thread link on the issue.
+3. Reply with what it printed: the stories started (number, lane, thread link), the stories that wait for the next wave and why, and any that failed to start.
+
+If Salim asks to groom first ("groom and execute lanes"), groom the board as usual, then run step 1. If T3 Code is not running, the script says so and releases the claims; tell Salim to open T3 Code and say "execute lanes" again.
+
 ## Reviews and merging
 
 - Automated independent reviews run on PRs via **Claude API** (`claude-pr-review.yml`), **Gemini API** (`gemini-pr-review.yml` — automatically skips Gemini-authored PRs to avoid self-review and save API spend; always runs on Claude-, Codex-, and unattributed PRs, plus manual `workflow_dispatch`), and **Codex** (`ChatGPT Codex Connector`). No model self-approves its own work.
