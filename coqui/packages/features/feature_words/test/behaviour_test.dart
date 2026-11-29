@@ -43,7 +43,7 @@ void main() {
         await pumpTab(tester, rig);
         expect(rowOrder(tester), ['oida']);
 
-        await tester.tap(find.text(WordsWording.speakingTab(0)));
+        await tester.tap(find.text(WordsWording.speaking));
         await tester.pumpAndSettle();
         expect(rowOrder(tester), ['dicha']);
       },
@@ -166,7 +166,7 @@ void main() {
         expect(rowOrder(tester), ['puerta', 'casa']);
         expect(stageBarValues(tester, wordRow('puerta')), [1]);
         expect(stageBarValues(tester, wordRow('casa')), [4]);
-        expect(find.text(WordsWording.listeningTab(1)), findsOneWidget);
+        expect(find.text(WordsWording.listening), findsOneWidget);
       },
     );
 

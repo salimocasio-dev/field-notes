@@ -240,8 +240,8 @@ void main() {
           TextDirection.ltr,
         );
 
-        final listeningLabel = WordsWording.listeningTab(1);
-        final speakingLabel = WordsWording.speakingTab(1);
+        final listeningLabel = WordsWording.listening;
+        final speakingLabel = WordsWording.speaking;
         const readingLabel = WordsWording.readingLockedTab;
 
         // Forward: Listening -> Speaking (+tab)
@@ -337,8 +337,8 @@ void main() {
           TextDirection.rtl,
         );
 
-        final listeningLabel = WordsWording.listeningTab(1);
-        final speakingLabel = WordsWording.speakingTab(1);
+        final listeningLabel = WordsWording.listening;
+        final speakingLabel = WordsWording.speaking;
         const readingLabel = WordsWording.readingLockedTab;
 
         // Forward in RTL: Listening -> Speaking (-tab, end side in RTL)
@@ -441,7 +441,7 @@ void main() {
         expect(find.text(WordsWording.readingLockedMessage), findsOneWidget);
 
         // Reading A2 -> 96-word Listening.
-        await tester.tap(find.text(WordsWording.listeningTab(24)));
+        await tester.tap(find.text(WordsWording.listening));
         await tester.pump();
         for (var i = 0; i < totalSteps; i++) {
           await tester.pump(step);
@@ -528,7 +528,7 @@ void main() {
         expect(_descendantOpacity(tester, arriveNext), closeTo(1.0, 0.01));
 
         // Switching skills afterward does NOT restart bar growth or Start review arrival.
-        await tester.tap(find.text(WordsWording.speakingTab(1)));
+        await tester.tap(find.text(WordsWording.speaking));
         await tester.pump();
         await tester.pump(NocheMotion.followAfter ~/ 2);
         for (var i = 0; i < 5; i++) {
@@ -595,14 +595,14 @@ void main() {
         // Skill switches in Spanish (LTR) under reduced motion: forward & backward.
         await _verifyReducedSkillSwitch(
           tester,
-          tapLabel: WordsWording.speakingTab(1),
+          tapLabel: WordsWording.speaking,
           verifySettledContent: () {
             expect(rowOrder(tester), ['la cuchara', 'la leche']);
           },
         );
         await _verifyReducedSkillSwitch(
           tester,
-          tapLabel: WordsWording.listeningTab(1),
+          tapLabel: WordsWording.listening,
           verifySettledContent: () {
             expect(rowOrder(tester), [
               'la cuchara',
@@ -626,14 +626,14 @@ void main() {
 
         await _verifyReducedSkillSwitch(
           tester,
-          tapLabel: WordsWording.speakingTab(1),
+          tapLabel: WordsWording.speaking,
           verifySettledContent: () {
             expect(rowOrder(tester), ['باب', 'مرحباً']);
           },
         );
         await _verifyReducedSkillSwitch(
           tester,
-          tapLabel: WordsWording.listeningTab(1),
+          tapLabel: WordsWording.listening,
           verifySettledContent: () {
             expect(rowOrder(tester), ['باب', 'مرحباً', 'شمس', 'بيت']);
           },

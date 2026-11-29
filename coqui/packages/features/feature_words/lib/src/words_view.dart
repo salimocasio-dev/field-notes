@@ -70,7 +70,6 @@ class SkillWordsView {
   const SkillWordsView({
     required this.dueToday,
     required this.totalWords,
-    required this.goodCount,
     required this.buckets,
     required this.rows,
   });
@@ -78,14 +77,12 @@ class SkillWordsView {
   static const empty = SkillWordsView(
     dueToday: 0,
     totalWords: 0,
-    goodCount: 0,
     buckets: DueBuckets(),
     rows: [],
   );
 
   final int dueToday;
   final int totalWords;
-  final int goodCount;
   final DueBuckets buckets;
   final List<WordRowEntry> rows;
 }
@@ -110,7 +107,7 @@ class WordsView {
   /// True once the learner reaches A2 or above (`progress.levelResult['cefr']`).
   final bool tracksReading;
 
-  /// Highest stage (`etapa`) for a word's [NocheStageBar] and good counts.
+  /// Highest stage (`etapa`) for a word's [NocheStageBar]; a word there is good.
   final int stageMax;
 
   /// True when Repaso has at least one due word it can serve.
@@ -224,7 +221,6 @@ SkillWordsView _buildSkillView({
   var threeDays = 0;
   var thisWeek = 0;
   var later = 0;
-  var good = 0;
 
   for (var i = 0; i < allWords.length; i++) {
     final record = allWords[i];
@@ -253,7 +249,6 @@ SkillWordsView _buildSkillView({
     }
 
     final isGood = sr.etapa >= stageMax;
-    if (isGood) good++;
 
     indexed.add((
       index: i,
@@ -287,7 +282,6 @@ SkillWordsView _buildSkillView({
   return SkillWordsView(
     dueToday: today,
     totalWords: indexed.length,
-    goodCount: good,
     buckets: DueBuckets(
       today: today,
       tomorrow: tomorrow,
