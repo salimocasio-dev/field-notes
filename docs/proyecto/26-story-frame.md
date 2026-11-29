@@ -1,6 +1,6 @@
 # 26 · The bigger story frame and many views per scene
 
-Written Nov 29 2026 for story #398 (epic #397), with epic #387 (Coquí becomes a kid). Salim approves this page before any code is written.
+Written Nov 29 2026 for story #398 (epic #397), with epic #387 (Coquí becomes a kid). Salim approved this page on Nov 29 2026 (PR #406). No code was written before that.
 
 ## Salim's words
 
@@ -48,17 +48,17 @@ The frame's size is set for each phone by one rule, so every phone gets a whole-
 
 **The phones the app supports.** The smallest is 360 × 640 points, page 09's small phone. The largest is 440 × 956 points, the biggest iPhone. Wider screens (a tablet, a desktop browser) use the largest frame, centred, at the largest scale that fits. Insets are the usual ones: 20–62 points at the top, 0–34 at the bottom.
 
-**Landscape** keeps today's rule. The frame sits at the left at the largest whole scale that fits the height, with the lines and controls at the right.
+**Landscape** uses the same rule, with `w` the start half of the screen (the left half in a left-to-right language) and `h` the height under the header. There is no line strip under the frame. The frame sits at the start, and the lines, cards and controls sit in the end half. On a 844 × 390 phone at ×3 that gives a 216 × 324 frame at scale 3. An old scene keeps today's landscape layout.
 
 ### Where things sit (portrait, top to bottom)
 
-1. **Header, 64 points, as today.** The close cross, the progress dashes, and the TXT button at the right (56 × 48).
+1. **Header, 64 points, as today.** The close cross, the progress dashes, and the TXT button at the end (56 × 48). "Start" and "end" follow the reading direction, so the layout flips in a right-to-left language; #404 builds it with directional insets, never fixed left and right.
 2. **The frame**, right under the header and centred left to right. In picture pixels:
     - **Stage:** rows 0 to H − 97. It is where people stand, move and speak. Speech bubbles stay inside the stage.
     - **Band:** the last 96 rows. It is still the picture (grass, floor, the near end of a path), but no story action happens there while the learner has to choose or speak.
 3. **The line strip, 64 points, under the frame.** "Luis dice:" and the subtitles, one or two lines at today's size, scrolling if longer. The TXT setting decides whether words show, as today.
 4. **The answer cards**, in the band. There are 2 or 3 cards, each 56 × 56 picture pixels with 6 between them, so three fill exactly the safe width of 180. Their top is 14 rows into the band. That makes them 112 points wide on an iPhone, against about 67 today. The art is the kid's card poses from the character sheet (#388), with no words, as #391 asks.
-5. **The mic and the start disc**, over the band and centred: the 96-point NocheMic, or the 72-point start disc, 24 points above the frame's bottom edge. Cards and the mic never show at the same time. When a turn needs both, the cards sit in the band and the mic goes under the frame, in place of the line strip.
+5. **The mic and the start disc**, over the band and centred: the 96-point NocheMic, or the 72-point start disc, 24 points above the frame's bottom edge. Cards and the mic never show at the same time. When a turn needs both, the cards sit in the band and the mic goes under the frame, in place of the line strip. The lines then show in one line between the frame and the mic. If TXT is on, the words are never dropped.
 
 The bubble rule from #383 becomes simple here: **a speech bubble never covers the band.** The runner's `_habCubre` already moves Coquí's own bubble clear of the mic. It now treats the whole band as covered.
 
@@ -90,7 +90,8 @@ The scene's sheet (`docs/proyecto/pixel/<id>-sheet.json`) gets a `frame` number 
       "views": {
         "wide":   { "world": [0.5, 0, 1.2],    "zoom": 1, "what": "the house, the path toward you" },
         "puerta": { "world": [1.475, 0.3, 1.2], "zoom": 2, "what": "the door at 2x, abuela in it" },
-        "ventana": { "world": [-0.86, 0.3, 1],  "zoom": 2, "what": "the window at 2x" }
+        "ventana": { "world": [-0.86, 0.3, 1],  "zoom": 2, "what": "the window at 2x" },
+        "cuadro":  { "world": [-0.86, 0, 2.55], "zoom": 2, "what": "abuela and Coquí in the window, the heart over it" }
       }
     },
     "sala": {
@@ -103,14 +104,14 @@ The scene's sheet (`docs/proyecto/pixel/<id>-sheet.json`) gets a `frame` number 
     }
   },
   "start": "casa.wide",
-  "old_views": { "wide": "casa.wide", "casa": "casa.wide", "puerta": "casa.puerta", "ventana": "casa.ventana" }
+  "old_views": { "wide": "casa.wide", "casa": "casa.wide", "puerta": "casa.puerta", "ventana": "casa.ventana", "cuadro": "casa.cuadro" }
 }
 ```
 
 - **Size.** A space is at least 216 × 384, the largest frame. It may be bigger: a long street can be 480 wide and the camera pans along it. Each space is baked once and cached. Page 11's budget of 500 ms per bake applies to each space.
 - **A view** is a space plus a centre and a zoom of 1, 2 or 3. The centre is a world point for `set` and `near` spaces and a screen point for `close` ones. A view's safe box (180 × 288, divided by the zoom) must lie inside its space. The checker fails a sheet that breaks this. Then the safe box always shows on every phone, even where the window is kept inside the picture at an edge.
 - **Names.** A view is named `space.view`, for example `casa.puerta`. Inside one space, the bare view name is enough.
-- **`old_views`** maps each of today's view names to its new view. Story files that are not edited keep working: `"cam": "puerta"` still goes to the door.
+- **`old_views`** maps each of today's view names to its new view. Story files that are not edited keep working: `"cam": "puerta"` still goes to the door. The checker fails a `frame: 2` sheet that leaves any of the scene's old views unmapped.
 - **Spots, things, touch boxes, the front list and shadows** are kept per space, exactly as the sheet keeps them today for its one picture. A person is in one space at a time. The sprite layer draws only the people of the space on screen.
 - **Shared spaces.** The places whose four scenes are one location draw the shared space once, in their kit, as `cocina-kit.js` already does: El parque, La cocina, the colmado inside, La plaza, La fonda and the fort's courtyard. A scene's sheet can name a kit's space as its own.
 
@@ -197,7 +198,9 @@ Largest iPhone:
 - #404 `feature_story`: the new story layout (stage, band, line strip, cards and mic in the band, bubbles off the band), `cam` steps with `space.view`, and old scenes on today's layout.
 - #405 Pilot: El camino in the new frame with at least three views, together with #391 in one branch, so camino is redrawn once.
 
-## For Salim
+## Salim's answers (Nov 29 2026)
 
-1. **The band.** The bottom 96 rows of the picture hold the answer cards and the mic, over drawn grass or floor. Is that right? The other choice is cards under the picture, which leaves the picture about 25% shorter.
-2. **The smallest phone** is taken as 360 × 640 (page 09). Is any tester's phone smaller?
+He approved the page as written:
+
+1. **The band:** the answer cards and the mic sit in the bottom 96 rows of the picture.
+2. **The smallest phone** is 360 × 640.
