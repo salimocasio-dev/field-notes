@@ -55,6 +55,7 @@ import 'package:coqui_scenes/src/cuarto/cuarto_set.dart';
 import 'package:coqui_scenes/src/bano/bano_set.dart';
 import 'package:coqui_scenes/src/sala_dia/sala_dia_set.dart';
 import 'package:coqui_scenes/src/noche/noche_set.dart';
+import 'package:coqui_scenes/src/subida/subida_set.dart';
 import 'package:coqui_scenes/src/musica/musica_set.dart';
 import 'package:coqui_scenes/src/regalos/regalos_set.dart';
 import 'package:coqui_scenes/src/muralla/muralla_set.dart';
@@ -365,6 +366,7 @@ const Set<String> _newSceneIds = {
   'bano',
   'sala_dia',
   'noche',
+  'subida',
   'musica',
   'regalos',
   'muralla',
@@ -406,6 +408,7 @@ String _setKeyFromQuery(String id, String query) => switch (id) {
   'bano' => BanoState.fromQuery(query).key,
   'sala_dia' => SalaDiaState.fromQuery(query).key,
   'noche' => NocheState.fromQuery(query).key,
+  'subida' => SubidaState.fromQuery(query).key,
   'musica' => MusicaState.fromQuery(query).key,
   'regalos' => RegalosState.fromQuery(query).key,
   'muralla' => MurallaState.fromQuery(query).key,
