@@ -13,10 +13,11 @@ import 'package:coqui_scenes/coqui_scenes.dart'
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Wraps a module (the story's). For a [StoryRoute] whose story is in a place whose scenes are not loaded yet, its screen
-/// is the shell's loading surface while they download, the failed surface with "Try again" if the download fails, and
-/// the module's own screen once they are there. Any other route, and a story of a place already loaded, gets the module's
-/// own screen as it is.
+/// Wraps a module (the story's). A [StoryRoute] whose story is in a course place always gets the same wrapper, so the
+/// shell's rebuilds keep the story's state. While the place's scenes are not loaded the wrapper shows the shell's loading
+/// surface as they download, the failed surface with "Try again" if the download fails, and the module's own screen once
+/// they are there; a place already loaded goes straight to the module's screen, with no load. Any other route, and a
+/// story in no course place, gets the module's own screen as it is.
 class PlaceCodeGate implements FeatureModule {
   PlaceCodeGate(
     this.inner, {
@@ -49,11 +50,14 @@ class PlaceCodeGate implements FeatureModule {
         break;
       }
     }
-    if (place == null || loaded(place)) return screen;
+    if (place == null) return screen;
+    // Always the wrapper, even when the place is loaded: the shell asks again on every rebuild, and a different widget
+    // type here would throw the story's state away.
     return _PlaceCodeLoading(
       key: ValueKey(route),
       place: place,
       load: load,
+      loaded: loaded,
       child: screen,
     );
   }
@@ -64,11 +68,13 @@ class _PlaceCodeLoading extends StatefulWidget {
     super.key,
     required this.place,
     required this.load,
+    required this.loaded,
     required this.child,
   });
 
   final String place;
   final Future<void> Function(String placeId) load;
+  final bool Function(String placeId) loaded;
   final Widget child;
 
   @override
@@ -78,12 +84,14 @@ class _PlaceCodeLoading extends StatefulWidget {
 enum _Phase { pending, failed, ready }
 
 class _PlaceCodeLoadingState extends State<_PlaceCodeLoading> {
-  _Phase _phase = _Phase.pending;
+  late _Phase _phase = widget.loaded(widget.place)
+      ? _Phase.ready
+      : _Phase.pending;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_run());
+    if (_phase == _Phase.pending) unawaited(_run());
   }
 
   Future<void> _run() async {

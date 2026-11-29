@@ -12,6 +12,32 @@ import 'package:material_ui/material_ui.dart';
 
 const _innerKey = ValueKey('inner-story-screen');
 
+int _inits = 0;
+
+class _Counting extends StatefulWidget {
+  const _Counting({super.key});
+
+  @override
+  State<_Counting> createState() => _CountingState();
+}
+
+class _CountingState extends State<_Counting> {
+  @override
+  void initState() {
+    super.initState();
+    _inits++;
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+
+class _InnerCounting extends _Inner {
+  @override
+  Widget? screenFor(AppRoute route, Services s) =>
+      route is StoryRoute ? const _Counting(key: _innerKey) : null;
+}
+
 class _Inner implements FeatureModule {
   @override
   String get id => 'story';
@@ -140,6 +166,68 @@ void main() {
       expect(find.byKey(_innerKey), findsOneWidget);
       expect(gate.screenFor(const PlaceRoute('casa'), services), isNull);
       expect(gate.id, 'story');
+      expect(calls, 0);
+    },
+  );
+
+  // The shell asks screenFor again on every rebuild; the story's State must survive that.
+  Future<void> rebuildKeepsState(
+    WidgetTester tester,
+    PlaceCodeGate gate,
+  ) async {
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return Scaffold(body: gate.screenFor(route, services));
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(_innerKey), findsOneWidget);
+    expect(_inits, 1);
+    final first = tester.state(find.byKey(_innerKey));
+    rebuild(() {});
+    await tester.pump();
+    expect(identical(tester.state(find.byKey(_innerKey)), first), isTrue);
+    expect(_inits, 1);
+  }
+
+  testWidgets(
+    'after the load, a rebuild that asks screenFor again keeps the story\'s state',
+    (tester) async {
+      _inits = 0;
+      var calls = 0;
+      var isLoaded = false;
+      final gate = PlaceCodeGate(
+        _InnerCounting(),
+        load: (_) async {
+          calls++;
+          isLoaded = true;
+        },
+        loaded: (_) => isLoaded,
+      );
+      await rebuildKeepsState(tester, gate);
+      expect(calls, 1);
+    },
+  );
+
+  testWidgets(
+    'a place already loaded goes straight to the story, with no load, and keeps its state across a rebuild',
+    (tester) async {
+      _inits = 0;
+      var calls = 0;
+      final gate = PlaceCodeGate(
+        _InnerCounting(),
+        load: (_) async {
+          calls++;
+        },
+        loaded: (_) => true,
+      );
+      await rebuildKeepsState(tester, gate);
       expect(calls, 0);
     },
   );

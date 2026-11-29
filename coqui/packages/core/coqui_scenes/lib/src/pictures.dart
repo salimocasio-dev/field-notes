@@ -141,9 +141,10 @@ class ScenePictures implements PictureSource {
         final f = StillFrame(scene, still: still);
         f.host.fresh();
         return f;
-      } catch (_) {
-        // a failed frame is not kept: the next request tries again (a place's code that did not download, say)
-        _frames.remove(id);
+      } catch (e) {
+        // a failed frame is not kept, so the next request tries again (a place's code that did not download, say); a
+        // PictureError is the scene's own answer ("not converted yet") and stays cached
+        if (e is! PictureError) _frames.remove(id);
         rethrow;
       }
     }();
