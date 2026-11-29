@@ -1,0 +1,659 @@
+{
+ "id": "de-quien-cuando",
+ "title": "¿De quién? ¿Cuándo?",
+ "place": "El fuerte",
+ "scene": "subida",
+ "next": "vamos-a-jugar",
+ "goal": "Answer each passer-by's question about Luis's paper by touching abuela's face (whose party) or the moon over the clock (when) so that the three people who come up the path become guests at the fort's gate: someone who gets the wrong answer shrugs and walks on.",
+ "stake": {
+  "thing": "invitados",
+  "steps": 3
+ },
+ "dots": 8,
+ "bien": "si_muy_bien",
+ "focus_words": [
+  "invita",
+  "trae",
+  "¿quién?",
+  "¿cuándo?"
+ ],
+ "formas_foco": {
+  "invita": [
+   "invito"
+  ],
+  "trae": [
+   "traigo"
+  ]
+ },
+ "back_again": [
+  "fiesta",
+  "fuerte",
+  "abuela",
+  "mi",
+  "tu",
+  "hoy",
+  "noche",
+  "a las siete",
+  "jugo",
+  "hielo",
+  "voy",
+  "yo",
+  "¿cómo estás?",
+  "bien",
+  "gracias",
+  "hola",
+  "sí",
+  "no"
+ ],
+ "also_heard": [],
+ "names": {
+  "abuela": "abuela",
+  "luis": "p_n_luis",
+  "coqui": "yo_coqui",
+  "piraguero": "b_n_piraguero",
+  "senora": "b_n_senora",
+  "joven": "b_n_joven"
+ },
+ "palabras": {
+  "quien": "¿quién?",
+  "cuando": "¿cuándo?"
+ },
+ "clips": {
+  "si_muy_bien": {
+   "who": "narr",
+   "text": "¡Sí! ¡Muy bien!"
+  },
+  "yo_coqui": {
+   "who": "tu",
+   "text": "¡Coquí!"
+  },
+  "abuela": {
+   "who": "narr",
+   "text": "Esta es abuela."
+  },
+  "p_n_luis": {
+   "who": "narr",
+   "text": "Este es Luis."
+  },
+  "b_n_piraguero": {
+   "who": "narr",
+   "text": "Es el piragüero."
+  },
+  "b_n_senora": {
+   "who": "narr",
+   "text": "Es una señora."
+  },
+  "b_n_joven": {
+   "who": "narr",
+   "text": "Es un joven."
+  },
+  "c109_ab_invito": {
+   "who": "narr",
+   "habla": "abuela",
+   "text": "Abuela dice: Hoy hay una fiesta en el fuerte. Yo invito a todos."
+  },
+  "c109_l_quien": {
+   "who": "narr",
+   "habla": "luis",
+   "text": "Luis dice: Mira, Coquí. ¿De quién es la fiesta? De abuela."
+  },
+  "c109_l_cuando": {
+   "who": "narr",
+   "habla": "luis",
+   "text": "Luis dice: ¿Y cuándo es la fiesta? Hoy, a las siete."
+  },
+  "c109_pe_hola": {
+   "who": "narr",
+   "habla": "pepe",
+   "text": "Don Pepe dice: ¡Hola, Luis! ¿Una fiesta? ¿De quién es?"
+  },
+  "c109_pe_invita": {
+   "who": "narr",
+   "habla": "pepe",
+   "text": "Don Pepe dice: ¡Tu abuela invita! ¿Y cuándo es?"
+  },
+  "c109_l_siete": {
+   "who": "narr",
+   "habla": "luis",
+   "text": "Luis dice: Hoy, a las siete de la noche. Abuela invita a todos."
+  },
+  "c109_pe_voy": {
+   "who": "narr",
+   "habla": "pepe",
+   "text": "Don Pepe dice: Voy. Yo traigo jugo."
+  },
+  "c109_l_trae": {
+   "who": "narr",
+   "habla": "luis",
+   "text": "Luis dice: Don Pepe trae jugo. ¿Y quién trae hielo?"
+  },
+  "c109_pi_yo": {
+   "who": "narr",
+   "habla": "piraguero",
+   "text": "El piragüero dice: ¡Yo! ¿Cuándo?"
+  },
+  "c109_l_hoy": {
+   "who": "narr",
+   "habla": "luis",
+   "text": "Luis dice: Hoy, a las siete."
+  },
+  "c109_pi_hola": {
+   "who": "narr",
+   "habla": "piraguero",
+   "text": "El piragüero dice: ¡Hola, Coquí! ¿Cómo estás?"
+  },
+  "bien_gracias": {
+   "who": "tu",
+   "text": "¡Bien, gracias!",
+   "tu_turno": [
+    {
+     "palabra": "bien",
+     "formas": [
+      "bien",
+      "muy bien",
+      "bien gracias"
+     ]
+    }
+   ]
+  },
+  "c109_pi_hielo": {
+   "who": "narr",
+   "habla": "piraguero",
+   "text": "El piragüero dice: Aquí está el hielo. Coquí, ¿quieres una piragua?"
+  },
+  "cq_si_gracias": {
+   "who": "tu",
+   "text": "¡Sí, gracias!",
+   "tu_turno": [
+    {
+     "palabra": "gracias",
+     "formas": [
+      "gracias",
+      "sí gracias",
+      "si gracias"
+     ]
+    }
+   ]
+  },
+  "c109_fin": {
+   "who": "narr",
+   "text": "Abuela invita. La gente trae jugo y hielo. Hoy, a las siete, hay fiesta."
+  },
+  "c109_senora_quien": {
+   "who": "narr",
+   "habla": "senora",
+   "text": "La señora dice: ¿Una fiesta? ¿De quién es?"
+  },
+  "c109_senora_cuando": {
+   "who": "narr",
+   "habla": "senora",
+   "text": "La señora dice: ¿Una fiesta? ¿Cuándo es?"
+  },
+  "c109_no_senora_quien": {
+   "who": "narr",
+   "habla": "senora",
+   "text": "La señora dice: No... ¿De quién?"
+  },
+  "c109_no_senora_cuando": {
+   "who": "narr",
+   "habla": "senora",
+   "text": "La señora dice: No... ¿Cuándo?"
+  },
+  "c109_voy_senora": {
+   "who": "narr",
+   "habla": "senora",
+   "text": "La señora dice: ¡Ah! Gracias. Voy."
+  },
+  "c109_joven_quien": {
+   "who": "narr",
+   "habla": "joven",
+   "text": "El joven dice: ¿Una fiesta? ¿De quién es?"
+  },
+  "c109_joven_cuando": {
+   "who": "narr",
+   "habla": "joven",
+   "text": "El joven dice: ¿Una fiesta? ¿Cuándo es?"
+  },
+  "c109_no_joven_quien": {
+   "who": "narr",
+   "habla": "joven",
+   "text": "El joven dice: No... ¿De quién?"
+  },
+  "c109_no_joven_cuando": {
+   "who": "narr",
+   "habla": "joven",
+   "text": "El joven dice: No... ¿Cuándo?"
+  },
+  "c109_voy_joven": {
+   "who": "narr",
+   "habla": "joven",
+   "text": "El joven dice: ¡Ah! Gracias. Voy."
+  }
+ },
+ "beats": [
+  {
+   "set": {
+    "hora": "tarde",
+    "fiesta": 0
+   }
+  },
+  {
+   "act": "ir",
+   "a": "piedra"
+  },
+  {
+   "act": "llega",
+   "quien": "abuela",
+   "a": "camino2"
+  },
+  {
+   "wait": 500
+  },
+  {
+   "dots": 1
+  },
+  "c109_ab_invito",
+  {
+   "act": "llega",
+   "quien": "abuela",
+   "a": "puerta_abuela"
+  },
+  {
+   "act": "gesto",
+   "quien": "luis",
+   "que": "senala",
+   "a": "cartel"
+  },
+  {
+   "ask": "cartel_quien",
+   "lead": [],
+   "line": "c109_l_quien",
+   "then": [],
+   "after": [
+    {
+     "act": "cartel109",
+     "cual": "cartel_quien"
+    }
+   ]
+  },
+  {
+   "ask": "cartel_cuando",
+   "lead": [],
+   "line": "c109_l_cuando",
+   "then": [],
+   "after": [
+    {
+     "act": "cartel109",
+     "cual": "cartel_cuando"
+    }
+   ]
+  },
+  {
+   "dots": 2
+  },
+  {
+   "act": "llega",
+   "quien": "pepe",
+   "a": "junto_cartel"
+  },
+  {
+   "ask": "cartel_quien",
+   "lead": [],
+   "line": "c109_pe_hola",
+   "then": [],
+   "after": [
+    {
+     "act": "cartel109",
+     "cual": "cartel_quien"
+    },
+    {
+     "act": "gesto",
+     "quien": "abuela",
+     "que": "saluda"
+    }
+   ]
+  },
+  {
+   "ask": "cartel_cuando",
+   "lead": [],
+   "line": "c109_pe_invita",
+   "then": [],
+   "after": [
+    {
+     "act": "cartel109",
+     "cual": "cartel_cuando"
+    }
+   ]
+  },
+  "c109_l_siete",
+  {
+   "dots": 3
+  },
+  "c109_pe_voy",
+  {
+   "act": "lista109",
+   "que": "jugo"
+  },
+  {
+   "act": "sale",
+   "quien": "pepe"
+  },
+  {
+   "act": "llega",
+   "quien": "piraguero",
+   "a": "junto_cartel"
+  },
+  "c109_l_trae",
+  {
+   "act": "gesto",
+   "quien": "piraguero",
+   "que": "mano"
+  },
+  "c109_pi_yo",
+  "c109_l_hoy",
+  {
+   "act": "lista109",
+   "que": "hielo"
+  },
+  "c109_pi_hola",
+  "bien_gracias",
+  {
+   "dots": 4
+  },
+  {
+   "act": "sale",
+   "quien": "luis"
+  },
+  {
+   "act": "invitados",
+   "n": 0
+  },
+  {
+   "reparte": [
+    "ga",
+    "gb"
+   ],
+   "options": [
+    "senora",
+    "joven"
+   ]
+  },
+  {
+   "act": "llega",
+   "quien": "$ga",
+   "a": "camino1",
+   "suelto": 1
+  },
+  {
+   "act": "llega",
+   "quien": "$gb",
+   "a": "camino2",
+   "suelto": 1
+  },
+  {
+   "act": "llega",
+   "quien": "nino",
+   "a": "camino3",
+   "suelto": 1
+  },
+  {
+   "act": "ya"
+  },
+  {
+   "set": {
+    "tarjeta": "rondas",
+    "marcas": [
+     null,
+     null
+    ]
+   }
+  },
+  {
+   "wait": 400
+  },
+  {
+   "dots": 5
+  },
+  {
+   "draw": "qa",
+   "options": [
+    "quien",
+    "cuando"
+   ]
+  },
+  {
+   "calc": "ka",
+   "cond": "qa=quien",
+   "then": "cartel_quien",
+   "else": "cartel_cuando"
+  },
+  {
+   "act": "llega",
+   "quien": "$ga",
+   "a": "junto_cartel"
+  },
+  {
+   "decide": "do",
+   "options": [
+    "cartel_quien",
+    "cartel_cuando"
+   ],
+   "pick": "$ka",
+   "tests": "$qa",
+   "lock": true,
+   "lead": [],
+   "line": "c109_$ga_$qa",
+   "right": [
+    {
+     "act": "cartel109",
+     "cual": "$ka"
+    },
+    {
+     "if": "ok",
+     "then": [
+      "c109_voy_$ga",
+      {
+       "act": "pregunta109",
+       "quien": "$ga",
+       "ok": 1
+      },
+      {
+       "act": "marca",
+       "que": "ok"
+      }
+     ]
+    }
+   ],
+   "wrong": [
+    {
+     "act": "cartel109",
+     "cual": "$x"
+    },
+    {
+     "act": "gesto",
+     "quien": "$ga",
+     "que": "mira",
+     "a": "$x"
+    },
+    "c109_no_$ga_$qa",
+    {
+     "act": "pregunta109",
+     "quien": "$ga",
+     "ok": 0
+    },
+    {
+     "act": "marca",
+     "que": "x"
+    },
+    {
+     "cost": 1
+    }
+   ]
+  },
+  {
+   "dots": 6
+  },
+  {
+   "draw": "qb",
+   "options": [
+    "quien",
+    "cuando"
+   ]
+  },
+  {
+   "calc": "kb",
+   "cond": "qb=quien",
+   "then": "cartel_quien",
+   "else": "cartel_cuando"
+  },
+  {
+   "act": "llega",
+   "quien": "$gb",
+   "a": "junto_cartel"
+  },
+  {
+   "decide": "do",
+   "options": [
+    "cartel_quien",
+    "cartel_cuando"
+   ],
+   "pick": "$kb",
+   "tests": "$qb",
+   "lock": true,
+   "lead": [],
+   "line": "c109_$gb_$qb",
+   "right": [
+    {
+     "act": "cartel109",
+     "cual": "$kb"
+    },
+    {
+     "if": "ok",
+     "then": [
+      "c109_voy_$gb",
+      {
+       "act": "pregunta109",
+       "quien": "$gb",
+       "ok": 1
+      },
+      {
+       "act": "marca",
+       "que": "ok"
+      }
+     ]
+    }
+   ],
+   "wrong": [
+    {
+     "act": "cartel109",
+     "cual": "$x"
+    },
+    {
+     "act": "gesto",
+     "quien": "$gb",
+     "que": "mira",
+     "a": "$x"
+    },
+    "c109_no_$gb_$qb",
+    {
+     "act": "pregunta109",
+     "quien": "$gb",
+     "ok": 0
+    },
+    {
+     "act": "marca",
+     "que": "x"
+    },
+    {
+     "cost": 1
+    }
+   ]
+  }
+ ],
+ "final": [
+  {
+   "dots": 7
+  },
+  {
+   "act": "llega",
+   "quien": "nino",
+   "a": "junto_cartel"
+  },
+  {
+   "act": "gesto",
+   "quien": "nino",
+   "que": "mira",
+   "a": "cartel"
+  },
+  {
+   "act": "pregunta109",
+   "quien": "nino",
+   "ok": 1
+  },
+  {
+   "if": "lost=0",
+   "then": [
+    {
+     "act": "final109",
+     "n": 3
+    }
+   ],
+   "else": [
+    {
+     "if": "lost=1",
+     "then": [
+      {
+       "act": "final109",
+       "n": 2
+      }
+     ],
+     "else": [
+      {
+       "act": "final109",
+       "n": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "dots": 8
+  },
+  {
+   "act": "llega",
+   "quien": "piraguero",
+   "a": "camino1"
+  },
+  "c109_pi_hielo",
+  "cq_si_gracias",
+  {
+   "act": "piragua109"
+  },
+  "c109_fin",
+  {
+   "act": "fin"
+  }
+ ],
+ "leer": [
+  "c109_ab_invito",
+  "c109_l_quien",
+  "c109_l_cuando",
+  "c109_pe_hola",
+  "c109_pe_invita",
+  "c109_l_siete",
+  "c109_pe_voy",
+  "c109_l_trae",
+  "c109_pi_yo",
+  "c109_l_hoy",
+  "c109_pi_hola",
+  "bien_gracias",
+  "c109_senora_cuando",
+  "c109_voy_senora",
+  "c109_no_senora_cuando",
+  "c109_joven_quien",
+  "c109_voy_joven",
+  "c109_pi_hielo",
+  "cq_si_gracias",
+  "c109_fin"
+ ]
+}
