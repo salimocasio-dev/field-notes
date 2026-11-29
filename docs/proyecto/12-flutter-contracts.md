@@ -288,7 +288,7 @@ For each scene, in `docs/proyecto/pixel/`:
 
 The builder ports `<id>-set.html` to `buildSet` and proves it against the JavaScript, state by state (no more than 0.5% of pixels differ). It ports the old scene file line for line, minus its background drawing (`bg` in frente, balcon and sala; `fondo` in the other eight; `mkPuesto` in mesa). Every screen position in the old file is replaced by the sheet's spot or view of the same name; a position the sheet does not cover is a stop-and-report, not a guess.
 
-**The camera.** The old game draws 240 × 216, then stretches a view rectangle to 196 × 216, by amounts that are not whole numbers. Page 11-pixel-engine, decision 3, forbids that. So:
+**The camera.** (Overridden Nov 29 2026 by Salim, #397, for scenes moved over: page 26 sets the frame per phone, spaces per scene, views at zoom 1 to 3, cut and pan. The bullets below and "The frame, every tick" stay for scenes not yet moved.) The old game draws 240 × 216, then stretches a view rectangle to 196 × 216, by amounts that are not whole numbers. Page 11-pixel-engine, decision 3, forbids that. So:
 
 - (Changed Nov 19 by the orchestrator. The first text here said "a view never zooms". That over-applied decision 3, which forbids only a fractional scale: the old close views are 98 × 108, exactly 2×. Only the old `casa` view was fractional, 1.085×.)
 - A view has a centre and a zoom of 1 or 2. Zoom 1: the 196 × 216 window over the 240 × 216 picture. Zoom 2: a 98 × 108 region, each picture pixel drawn as a 2 × 2 block. No other zoom; a fractional scale is never drawn, not for one frame.

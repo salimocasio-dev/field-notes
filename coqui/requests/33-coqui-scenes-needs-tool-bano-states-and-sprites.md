@@ -6,7 +6,7 @@
    ```json
    { "id": "bano/dia", "kind": "set", "page": "docs/proyecto/pixel/bano-set.html", "query": "?hora=dia" }
    ```
-2. Export `docs/proyecto/pixel/port/bano-sprites.png` and `docs/proyecto/pixel/port/bano-sprites.txt` for the content lane by running:
+2. ~~Export `docs/proyecto/pixel/port/bano-sprites.png` and `docs/proyecto/pixel/port/bano-sprites.txt` for the content lane by running:~~ **(Fulfilled in `#372` on `lane/docs/372`.)**
    `COQUI_OUT=../../../../docs/proyecto/pixel/port flutter test tool/make_bano_sprites_test.dart` (in `coqui/packages/core/coqui_scenes`).
 
 ## Why

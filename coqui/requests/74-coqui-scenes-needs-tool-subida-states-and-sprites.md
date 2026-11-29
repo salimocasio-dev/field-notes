@@ -11,7 +11,7 @@
    { "id": "subida/noche-0", "kind": "set", "page": "docs/proyecto/pixel/subida-set.html", "query": "?hora=noche&fiesta=0" },
    { "id": "subida/noche-1", "kind": "set", "page": "docs/proyecto/pixel/subida-set.html", "query": "?hora=noche&fiesta=1" }
    ```
-2. Export `docs/proyecto/pixel/port/subida-sprites.png` and `docs/proyecto/pixel/port/subida-sprites.txt` for the content lane by running:
+2. ~~Export `docs/proyecto/pixel/port/subida-sprites.png` and `docs/proyecto/pixel/port/subida-sprites.txt` for the content lane by running:~~ **(Fulfilled in `#372` on `lane/docs/372`.)**
    `COQUI_OUT=../../../../docs/proyecto/pixel/port flutter test tool/make_subida_sprites_test.dart` (in `coqui/packages/core/coqui_scenes`).
 
 ## Why

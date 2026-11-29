@@ -1,10 +1,12 @@
-// Runs the pieces of historia/app.html that read or write the word store, against the real
+// Runs the pieces of the page that read or write the word store, against the real
 // historia/palabras.js, and prints what the store is after every call. make_fixture.mjs uses it;
 // it is not run by hand (it needs TZ set in its environment: make_fixture.mjs starts it once per zone).
 //
 //   TZ=UTC node tool/app_sequences.mjs            prints JSON: {zone, pieces, sequences}
 //
-// How: each piece of app.html is cut out of the file by a pattern (the tool stops if a pattern no
+// The page is test/fixtures/historia_app.html: a frozen byte-identical copy of historia/app.html
+// (copied for #368, because #254 retires historia/app.html).
+// How: each piece of app.html is cut out of that copy by a pattern (the tool stops if a pattern no
 // longer matches), run with vm.runInContext in the same context as palabras.js, with the page's
 // globals stubbed (document, location, tick, yo ...). Nothing in app.html or palabras.js is changed.
 //   - marcaLeido(), extra(), listo(), notaHabla() and the `onclick` handlers that write `ajustes`
@@ -20,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../../../..');
-const APP = fs.readFileSync(resolve(repo, 'historia/app.html'), 'utf8');
+const APP = fs.readFileSync(resolve(here, '../test/fixtures/historia_app.html'), 'utf8');
 const PALABRAS = fs.readFileSync(resolve(repo, 'historia/palabras.js'), 'utf8');
 const zone = process.env.TZ === 'America/New_York' ? 'America_New_York' : process.env.TZ === 'UTC' ? 'UTC' : null;
 if (!zone) throw new Error('set TZ=UTC or TZ=America/New_York');
