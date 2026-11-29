@@ -852,7 +852,7 @@ import 'package:material_ui/material_ui.dart';
       },
     );
 
-    test('passes: lane/wiring_move/264 allows multi-package migration and rejects docs/github', () async {
+    test('passes: lane/wiring_move/264 allows multi-package migration and rejects coqui_contracts, docs, and workflows', () async {
       git.branch('lane/wiring_move/264');
       package('coqui_wiring', deps: ['coqui_contracts', 'material_ui']);
       src('coqui_wiring', 'lib/coqui_wiring.dart', '// wiring\n');
@@ -866,11 +866,21 @@ import 'package:material_ui/material_ui.dart';
       git.commit('wiring move');
       expect(await check(branch: null), isEmpty);
 
+      write(
+        'packages/core/coqui_contracts/lib/coqui_contracts.dart',
+        '// stray\n',
+      );
       writeRepo('.github/workflows/coqui.yml', 'name: ci\n');
       writeRepo('docs/note.md', '# stray\n');
-      git.commit('stray into workflow and docs');
+      git.commit('stray into contracts, workflow, and docs');
       final problems = await check(branch: null);
-      expect(problems, hasLength(2));
+      expect(problems, hasLength(3));
+      expect(
+        problems.join('\n'),
+        contains(
+          'coqui/packages/core/coqui_contracts/lib/coqui_contracts.dart',
+        ),
+      );
       expect(problems.join('\n'), contains('.github/workflows/coqui.yml'));
       expect(problems.join('\n'), contains('docs/note.md'));
     });

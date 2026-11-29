@@ -208,6 +208,15 @@ class LaneMapCoreTests(unittest.TestCase):
         self.assertFalse(lanes.lanes_conflict(lm, "coqui_wiring", "coqui_ui"))
         for other in ("coqui_wiring", "coqui_ui", "design", "github", "scene.entrada", "scene_port"):
             self.assertTrue(lanes.lanes_conflict(lm, "wiring_move", other), other)
+        for untouched in (
+            "coqui_contracts",
+            "coqui_progress",
+            "coqui_content",
+            "coqui_platform",
+            "coqui_pixel",
+            "coqui_story_checks",
+        ):
+            self.assertFalse(lanes.lanes_conflict(lm, "wiring_move", untouched), untouched)
 
     def test_touched_packages_and_branch_for_lanes(self) -> None:
         lm = self.lane_map

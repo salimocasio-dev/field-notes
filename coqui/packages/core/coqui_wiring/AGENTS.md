@@ -20,6 +20,7 @@ Widget-level service contracts (`PictureRef`, `PictureSource`, `Services`, `Feat
 - `lib/coqui_wiring.dart` is the one public file. Everything else is under `lib/src/`.
 - Nobody imports another package's `src/`.
 - Exports `PictureRef`, `PictureSource`, `Services`, `FeatureTab`, `FeatureModule`, `PixelView`, `PressablePixelScope`, and `pixelViewScale`.
+- `PressablePixelScope` is exported solely for `coqui_ui`'s `Pressable` widget to disable fractional press scaling around `PixelView`; feature packages must not depend on or use it directly.
 
 ## Run and test it alone
 
