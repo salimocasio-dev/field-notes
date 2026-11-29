@@ -9,8 +9,36 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 
-const _expectedVendorSha256 =
+// During the #290 Step 2 handoff (#366, Step 2a) lib.iife.js may be either the
+// original or the canonical Step 2b output. Step 3 (lane:tool) narrows the set
+// to _strippedVendorSha256, deletes the Step 2b strings and the canonical-edit
+// test, and empties TEMPORARY_ALLOWED_SCRIPT_URLS in tool/check_sitio.mjs.
+const _originalVendorSha256 =
     'ec975ddc738967e53b0e37346eef5488217ff4d50968030bd1c26f9fd63a9c3c';
+const _strippedVendorSha256 =
+    '83679eae446ca9750601c4e3bcdb401fbeb21d2a406f5fb9c87e665933d16ec6';
+const _acceptedVendorSha256s = {_originalVendorSha256, _strippedVendorSha256};
+
+const _step2bEditAOld =
+    '\tconst LIBSAMPLERATE_JS = "https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/dist/libsamplerate.worklet.js";\n'
+    '\tasync function addLibsamplerateModule(context, customPath) {\n'
+    '\t\tconst libsamplerateUrl = customPath || LIBSAMPLERATE_JS;\n'
+    '\t\tawait context.audioWorklet.addModule(libsamplerateUrl);\n';
+const _step2bEditANew =
+    '\tasync function addLibsamplerateModule(context, customPath) {\n'
+    '\t\tif (!customPath) throw new Error("[ConversationalAI] libsampleratePath is required: the resampler worklet is self-hosted");\n'
+    '\t\tawait context.audioWorklet.addModule(customPath);\n';
+const _step2bEditBOld =
+    '\t\t\tworkletPaths: options.workletPaths,\n'
+    '\t\t\taudioContext: audioContext ?? void 0\n';
+const _step2bEditBNew =
+    '\t\t\tworkletPaths: options.workletPaths,\n'
+    '\t\t\tlibsampleratePath: options.libsampleratePath,\n'
+    '\t\t\taudioContext: audioContext ?? void 0\n';
+
+const _expectedWorkletSha256 =
+    'ca6e162f194d3ee5a2d2cd3c3b49641d31e56845aeae507feca1cdf8aa8116cb';
+const _expectedWorkletBytes = 2016428;
 
 const _tempWorkletUrl =
     'https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/dist/libsamplerate.worklet.js';
@@ -336,6 +364,15 @@ ${extraMainJs ?? ''}
   );
   destVendor.parent.createSync(recursive: true);
   realVendor.copySync(destVendor.path);
+
+  final realWorklet = File(
+    '${coquiRoot.path}/packages/core/coqui_platform/assets/elevenlabs/libsamplerate.worklet.js',
+  );
+  final destWorklet = File(
+    '${outDir.path}/assets/packages/coqui_platform/assets/elevenlabs/libsamplerate.worklet.js',
+  );
+  destWorklet.parent.createSync(recursive: true);
+  realWorklet.copySync(destWorklet.path);
 }
 
 void main() {
@@ -393,7 +430,7 @@ void main() {
   });
 
   group('vendored ElevenLabs SDK integrity', () {
-    test('lib.iife.js matches pinned SHA-256 and has no sourceMappingURL', () {
+    test('lib.iife.js matches an accepted SHA-256 pin and has no sourceMappingURL', () {
       final vendorFile = File(
         '${coquiRoot.path}/packages/core/coqui_platform/assets/elevenlabs/lib.iife.js',
       );
@@ -406,14 +443,20 @@ void main() {
       final bytes = vendorFile.readAsBytesSync();
       final actualSha = _sha256Hex(bytes);
       expect(
-        actualSha,
-        _expectedVendorSha256,
+        _acceptedVendorSha256s,
+        contains(actualSha),
         reason:
             'Vendored ElevenLabs SDK lib.iife.js SHA-256 mismatch! '
-            'Per #252/#253, keep lib.iife.js unchanged until '
-            'coqui/requests/253-tool-needs-coqui-platform-self-host-libsamplerate-worklet.md '
-            'lands in coqui_platform (which updates this pinned hash intentionally).',
+            'Accepted are the original $_originalVendorSha256 and the '
+            'canonical Step 2b output $_strippedVendorSha256. See '
+            'coqui/requests/366-tool-needs-coqui-platform-strip-lib-iife-cdn-fallback.md',
       );
+
+      if (actualSha == _strippedVendorSha256) {
+        final text = utf8.decode(bytes);
+        expect(text, isNot(contains('cdn.jsdelivr.net')));
+        expect(text, contains(_step2bEditBNew));
+      }
 
       final tailLines = utf8.decode(bytes).trimRight().split(RegExp(r'\r?\n'));
       expect(
@@ -421,6 +464,57 @@ void main() {
         isFalse,
         reason: 'lib.iife.js must not end with a //# sourceMappingURL= line (#252/#253)',
       );
+    });
+
+    test('canonical Step 2b edit of the original lib.iife.js yields the pinned stripped SHA-256', () {
+      final bytes = File(
+        '${coquiRoot.path}/packages/core/coqui_platform/assets/elevenlabs/lib.iife.js',
+      ).readAsBytesSync();
+      final actualSha = _sha256Hex(bytes);
+      if (actualSha == _strippedVendorSha256) {
+        markTestSkipped('lib.iife.js already carries the Step 2b edit');
+        return;
+      }
+      expect(actualSha, _originalVendorSha256);
+
+      final original = utf8.decode(bytes);
+      expect(_step2bEditAOld.allMatches(original).length, 1);
+      expect(_step2bEditBOld.allMatches(original).length, 1);
+
+      final edited = original
+          .replaceFirst(_step2bEditAOld, _step2bEditANew)
+          .replaceFirst(_step2bEditBOld, _step2bEditBNew);
+      final result = utf8.encode(edited);
+      expect(_sha256Hex(result), _strippedVendorSha256);
+      expect(edited, isNot(contains('cdn.jsdelivr.net')));
+      expect(edited, isNot(contains('LIBSAMPLERATE_JS')));
+      expect(result.length, 1094086);
+    });
+
+    test('libsamplerate.worklet.js matches pinned SHA-256, size, and has no URLs or sourceMappingURL', () {
+      final workletFile = File(
+        '${coquiRoot.path}/packages/core/coqui_platform/assets/elevenlabs/libsamplerate.worklet.js',
+      );
+      expect(
+        workletFile.existsSync(),
+        isTrue,
+        reason: 'Expected vendored worklet at ${workletFile.path} (#290/#366)',
+      );
+
+      final bytes = workletFile.readAsBytesSync();
+      expect(bytes.length, _expectedWorkletBytes);
+      expect(
+        _sha256Hex(bytes),
+        _expectedWorkletSha256,
+        reason:
+            'vendored @alexanderolsen/libsamplerate-js@2.1.2 '
+            'dist/libsamplerate.worklet.js, #290/#366',
+      );
+
+      final text = utf8.decode(bytes);
+      expect(text, isNot(contains('http://')));
+      expect(text, isNot(contains('https://')));
+      expect(text, isNot(contains('sourceMappingURL')));
     });
   });
 
