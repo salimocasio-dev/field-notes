@@ -1,5 +1,5 @@
 // El camino al fuerte's paths: exhaustive fixed-draw combinations across all 3 stories
-// (2 for la-fiesta, 16 for de-quien-cuando, 12 for vamos-a-jugar -> 30 x 4 = 120 fixed paths) plus seeded
+// (2 for la-fiesta, 8 for de-quien-cuando, 12 for vamos-a-jugar -> 22 x 4 = 88 fixed paths) plus seeded
 // multi-round plays, with worker-isolate parallel execution and SubidaRules checked at every act's end and at
 // the story's end.
 import 'dart:io';

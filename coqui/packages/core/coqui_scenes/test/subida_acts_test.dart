@@ -305,4 +305,55 @@ void main() {
     }
     expect(hamDiff, greaterThan(200));
   });
+
+  test('lleva110 moves the frog to the selected destination before returning and fin runs shared celebration', () async {
+    final scene = createSubida() as Subida;
+    final host = _SpyHost(scene);
+    final w = scene.fresh(_story('vamos-a-jugar'));
+    host.W = {...host.W, ...w};
+    await scene.acts['ir']!({'a': 'ante_puerta'});
+    final cq = host.W['cq'] as Map<String, dynamic>;
+    final startSpot = cq['spot'];
+    for (final (dest, ok, expectedSpot) in const [
+      ('comida', 1, 'mesa_comida_frente'),
+      ('jugos', 1, 'mesa_jugos_frente'),
+      ('hamaca', 1, 'hamaca_frente'),
+      ('grama', 0, 'grama3'),
+    ]) {
+      host.seenSpots.clear();
+      await scene.acts['lleva110']!({
+        'quien': 'piraguero',
+        'a': dest,
+        'ok': ok,
+      });
+      expect(
+        host.seenSpots,
+        contains(expectedSpot),
+        reason: 'lleva110($dest, ok:$ok) should move frog to $expectedSpot',
+      );
+      expect(cq['spot'], startSpot);
+    }
+    host.waits.clear();
+    (host.W['fx'] as List).clear();
+    await scene.acts['fin']!(const <String, dynamic>{});
+    expect(
+      host.waits.fold<num>(0, (a, b) => a + b),
+      greaterThanOrEqualTo(1700),
+    );
+    expect(host.W['fx'] as List, isNotEmpty);
+  });
+}
+
+class _SpyHost extends StillHost {
+  _SpyHost(super.scene);
+
+  final List<String?> seenSpots = [];
+  final List<num> waits = [];
+
+  @override
+  Future<void> wait(num ms) async {
+    waits.add(ms);
+    final cq = W['cq'];
+    if (cq is Map) seenSpots.add(cq['spot'] as String?);
+  }
 }

@@ -94,10 +94,6 @@ extension on Subida {
       _loose.clear();
       if (pending.isNotEmpty) await Future.wait(pending);
     },
-    'fin': (_) async {
-      W['talkAt'] = <String, dynamic>{};
-      await wait(120);
-    },
     'llega': (o) => _run(o, () async {
       final quien = o['quien'] as String?;
       final a = o['a'] as String?;
@@ -362,7 +358,27 @@ extension on Subida {
       final quien = (o['quien'] as String?) ?? 'piraguero';
       final a = (o['a'] as String?) ?? 'comida';
       final ok = _n(o['ok']) == 1;
+      Future<void> moveFrogToDest(String dest) async {
+        switch (dest) {
+          case 'comida':
+            await _moveFrogTo('mesa_comida');
+          case 'jugos':
+            await _moveFrogTo(
+              'mesa_jugos_frente',
+              uvOverride: const [2.5, 3.1, 0.0],
+            );
+          case 'hamaca':
+            await _moveFrogTo(
+              'hamaca_frente',
+              uvOverride: const [-0.7, 6.2, 0.0],
+            );
+          default:
+            await _moveFrogTo('grama3');
+        }
+      }
+
       if (ok) {
+        await moveFrogToDest(a);
         if (a == 'hamaca') {
           final p = _person(quien);
           p['vis'] = 0;
@@ -377,6 +393,7 @@ extension on Subida {
         await wait(200);
         await _moveFrogTo('ante_puerta');
       } else {
+        await moveFrogToDest(a);
         // OPEN: if the wrong-touch place already holds a settled guest from round A, place the lost guest at a
         // clear nearby spot (`camino_lado`, `(2.9, 3.6, 0)`, or `(-0.4, 6.4, 0)`); Luis runs in to fetch him.
         switch (a) {
@@ -398,21 +415,12 @@ extension on Subida {
               _placePerson(quien, 'mesa_jugos', pose: 'mira');
             }
           case 'hamaca':
-            if (W['hamacaOccupant'] != null) {
-              _placePerson(
-                quien,
-                'hamaca_lado',
-                pose: 'mira',
-                uvOverride: const [-0.4, 6.4, 0.0],
-              );
-            } else {
-              _placePerson(
-                quien,
-                'hamaca_lado',
-                pose: 'mira',
-                uvOverride: const [-0.4, 6.4, 0.0],
-              );
-            }
+            _placePerson(
+              quien,
+              'hamaca_lado',
+              pose: 'mira',
+              uvOverride: const [-0.4, 6.4, 0.0],
+            );
           default:
             _placePerson(quien, 'grama2', pose: 'mira');
         }

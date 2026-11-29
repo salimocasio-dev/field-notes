@@ -3,8 +3,9 @@
 // - frog-seen: when cq.vis is truthy, a `coqui` item exists with 0 px hidden by the live set (drawLeaves(0)),
 //   outside [22, 218) x [0, 216), or under a nearer sprite;
 // - spots-in-view: every visible person, frog, and interactive cosa:* sprite lies inside [22, 218) x [0, 216);
-// - heads-clear: Carmen by the tree (`arbol` in 108) and anyone in the hammock (`hamacaOccupant != null` in 110)
-//   have top 14 drawn rows whole in view with 0 hid, 0 cov, 0 out;
+// - heads-clear: Carmen by the tree (`arbol` in 108, top 14 drawn rows) and the occupied hammock sprite
+//   (`cosa:hamaca` when `hamacaOccupant != null` in 110, which embeds the occupant's head per `subida-sheet.json`)
+//   are whole in view with 0 hid, 0 cov, 0 out;
 // - hooks-flag: `cosa:bandera` and any visible `cosa:gancho_*` in 108 have 0 hid (live depth t = 0), 0 cov, 0 out;
 // - cartel-clear: in 109, `cosa:cartel` has 0 hid (live depth t = 0), 0 cov, 0 out, and no frog/person px covers
 //   `cartel_quien` or `cartel_cuando` boxes;
@@ -357,21 +358,23 @@ class SubidaRules {
       }
     }
 
-    // 4. hooks-flag (bandera and visible hook lanterns against live depth t = 0)
-    for (final tag in const [
-      'cosa:bandera',
-      if (true) 'cosa:gancho_muralla',
-      'cosa:gancho_puerta',
-      'cosa:gancho_bandera',
-    ]) {
-      final idx = list.indexWhere((it) => it.tag == tag);
-      if (idx < 0) continue;
-      final r = covOf(idx, ignore: (t) => t == 'fx:hook_shine');
-      if (r.hid > 0 || r.cov > 0 || r.out > 0) {
-        fail(
-          'hooks-flag',
-          '$tag hid=${r.hid} cov=${r.cov} (${r.by}) out=${r.out}',
-        );
+    // 4. hooks-flag (story 108: bandera and visible hook lanterns against live depth t = 0)
+    if (story == 108) {
+      for (final tag in const [
+        'cosa:bandera',
+        'cosa:gancho_muralla',
+        'cosa:gancho_puerta',
+        'cosa:gancho_bandera',
+      ]) {
+        final idx = list.indexWhere((it) => it.tag == tag);
+        if (idx < 0) continue;
+        final r = covOf(idx, ignore: (t) => t == 'fx:hook_shine');
+        if (r.hid > 0 || r.cov > 0 || r.out > 0) {
+          fail(
+            'hooks-flag',
+            '$tag hid=${r.hid} cov=${r.cov} (${r.by}) out=${r.out}',
+          );
+        }
       }
     }
 
