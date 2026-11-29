@@ -1,5 +1,6 @@
 // The Dart fixture (test/fixtures/progress_fixture.dart, made by tool/make_fixture.mjs) must equal
-// the recordings it was made from. Chrome cannot read files, so this runs on the VM only.
+// the recordings it was made from, and the frozen copy test/fixtures/historia_app.html must still have
+// every app.html piece. Chrome cannot read files, so this runs on the VM only.
 @TestOn('vm')
 library;
 
@@ -35,36 +36,35 @@ void main() {
     );
   });
 
-  group(
-    'historia/app.html still has what the app.html sequences were run from',
-    () {
-      final app = File('../../../../historia/app.html');
-      test('the page is where the test looks for it', () {
+  // The copy is historia/app.html as it was when the pieces were cut and run. historia/app.html is
+  // retired by #254; tool/app_sequences.mjs cuts the pieces out of this copy.
+  group('test/fixtures/historia_app.html (frozen historia/app.html) still has what the app.html sequences were run from', () {
+    final app = File('test/fixtures/historia_app.html');
+    test('the copy is where the test looks for it', () {
+      expect(
+        app.existsSync(),
+        isTrue,
+        reason: 'looked for ${app.absolute.path}',
+      );
+    });
+    for (final piece in fixtureAppPieces.entries) {
+      test(piece.key, () {
         expect(
-          app.existsSync(),
+          app.readAsStringSync().contains(piece.value),
           isTrue,
-          reason: 'looked for ${app.absolute.path}',
+          reason: 'test/fixtures/historia_app.html changed: run `node tool/make_fixture.mjs` again and read the new diff',
         );
       });
-      for (final piece in fixtureAppPieces.entries) {
-        test(piece.key, () {
-          expect(
-            app.readAsStringSync().contains(piece.value),
-            isTrue,
-            reason: 'app.html changed: run `node tool/make_fixture.mjs` again and read the new diff',
-          );
-        });
-      }
-      test('the same app.html sequences in both zones', () {
-        String ids(String zone) => [
-          for (final k in fixtureAppSequences.keys)
-            if (k.startsWith('$zone/')) k.split('/').last,
-        ].join(',');
-        expect(ids('UTC'), isNotEmpty);
-        expect(ids('America_New_York'), ids('UTC'));
-      });
-    },
-  );
+    }
+    test('the same app.html sequences in both zones', () {
+      String ids(String zone) => [
+        for (final k in fixtureAppSequences.keys)
+          if (k.startsWith('$zone/')) k.split('/').last,
+      ].join(',');
+      expect(ids('UTC'), isNotEmpty);
+      expect(ids('America_New_York'), ids('UTC'));
+    });
+  });
 
   for (final zone in fixtureZones) {
     group(zone, () {
