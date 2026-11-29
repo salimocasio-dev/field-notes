@@ -331,6 +331,9 @@ class StoryRunner implements SceneHost {
   bool VOICE = false;
   Future<void> voiceReady = Future<void>.value();
 
+  /// The sound being opened by the start disc's tap; [run] waits for it with the voice.
+  Future<void> _unlocked = Future<void>.value();
+
   // the words on screen
   bool SINLETRAS = false;
   String? BUBQ;
@@ -368,7 +371,7 @@ class StoryRunner implements SceneHost {
 
   // juego.js: arranca (after the story is fetched and its scene loaded)
   /// Gets the story ready to be played: the scene's views, the progress dashes, the tick, and the voice, which loads while
-  /// the start disc is shown ([run] waits for it, 6 s at most). Call once, before [start].
+  /// the start disc is shown ([run] waits for it and for the sound to be open, 6 s at most). Call once, before [start].
   Future<void> init() async {
     final camOver = S['cam'];
     _cams = {for (final e in E.CAM.entries) e.key: List<num>.of(e.value)};
@@ -1359,9 +1362,11 @@ class StoryRunner implements SceneHost {
     view.changed();
   }
 
-  /// The start disc (juego.js: `#go` click).
+  // juego.js: the `#go` click (`ac().resume(); run();`)
+  /// The start disc. The sound is opened inside the tap (an iPhone opens it only there), and [run] waits for it to be
+  /// open, with the voice, before the first beat (6 s at most for both). Unlike juego.js, which did not wait.
   Future<void> start() {
-    unawaited(clips.unlock().catchError((Object _) {}));
+    _unlocked = clips.unlock().catchError((Object _) {});
     return run();
   }
 
@@ -1384,7 +1389,10 @@ class StoryRunner implements SceneHost {
     estado('play');
     _pantalla('');
     unawaited(_refreshSpeech());
-    await Future.any<void>([voiceReady, sleep(6000)]);
+    await Future.any<void>([
+      Future.wait<void>([voiceReady, _unlocked]),
+      sleep(6000),
+    ]);
     if (my != runId) return;
     try {
       await pasos(S['beats'] as List<Object?>?);
