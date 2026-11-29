@@ -46,9 +46,9 @@ The frame's size is set for each phone by one rule, so every phone gets a whole-
 | Android 412 × 915, ×2.625 (Salim's) | 6 | 180 × 318 | 411 × 727 | 4, 299 × 329 | 36% → 79% |
 | iPhone Pro Max, 440 × 956, ×3 | 7 | 186 × 312 | 434 × 728 | 5, 327 × 360 | 38% → 76% |
 
-**The phones the app supports.** The smallest is 360 × 640 points, page 09's small phone. The largest is 440 × 956 points, the biggest iPhone. Wider screens (a tablet, a desktop browser) use the largest frame, centred, at the largest scale that fits. Insets are the usual ones: 20–62 points at the top, 0–34 at the bottom.
+**The phones the app supports.** The smallest is 360 × 640 points, page 09's small phone. The largest is 440 × 956 points, the biggest iPhone. Wider screens (a tablet, a desktop browser) use the largest frame, centred, at the largest scale that fits. The table takes these insets (top, bottom, in points): small phone 24, 0; iPhone SE 20, 0; Android 360 × 800 and 412 × 915 24, 24; iPhone 390 × 844 47, 34; iPhone Pro Max 62, 34. A phone with other insets gets other numbers from the same rule.
 
-**Landscape** uses the same rule, with `w` the start half of the screen (the left half in a left-to-right language) and `h` the height under the header. There is no line strip under the frame. The frame sits at the start, and the lines, cards and controls sit in the end half. On a 844 × 390 phone at ×3 that gives a 216 × 324 frame at scale 3. An old scene keeps today's landscape layout.
+**Landscape** uses the same rule, with all four safe-area insets taken off first. Then `w` is the start half of what is left (the left half in a left-to-right language) and `h` is the height under the header. There is no line strip under the frame. The frame sits at the start, and the lines, cards and controls sit in the end half. On a 844 × 390 iPhone at ×3, with 47 points off each side and 21 off the bottom, that gives a 216 × 300 frame at scale 3. An old scene keeps today's landscape layout.
 
 ### Where things sit (portrait, top to bottom)
 
@@ -58,7 +58,7 @@ The frame's size is set for each phone by one rule, so every phone gets a whole-
     - **Band:** the last 96 rows. It is still the picture (grass, floor, the near end of a path), but no story action happens there while the learner has to choose or speak.
 3. **The line strip, 64 points, under the frame.** "Luis dice:" and the subtitles, one or two lines at today's size, scrolling if longer. The TXT setting decides whether words show, as today.
 4. **The answer cards**, in the band. There are 2 or 3 cards, each 56 × 56 picture pixels with 6 between them, so three fill exactly the safe width of 180. Their top is 14 rows into the band. That makes them 112 points wide on an iPhone, against about 67 today. The art is the kid's card poses from the character sheet (#388), with no words, as #391 asks.
-5. **The mic and the start disc**, over the band and centred: the 96-point NocheMic, or the 72-point start disc, 24 points above the frame's bottom edge. Cards and the mic never show at the same time. When a turn needs both, the cards sit in the band and the mic goes under the frame, in place of the line strip. The lines then show in one line between the frame and the mic. If TXT is on, the words are never dropped.
+5. **The mic and the start disc**, over the band and centred: the 96-point NocheMic, or the 72-point start disc, 24 points above the frame's bottom edge. Cards and the mic never show at the same time. When a turn needs both, the cards keep the band and the mic sits over the stage, centred, its bottom 8 rows above the band. The line strip stays where it is, so the words are never dropped, and no bubble covers the mic. This fits on every phone, because the stage is at least 192 rows high and the mic is at most 64 of them.
 
 The bubble rule from #383 becomes simple here: **a speech bubble never covers the band.** The runner's `_habCubre` already moves Coquí's own bubble clear of the mic. It now treats the whole band as covered.
 
@@ -126,7 +126,7 @@ A story step today is `{"cam": "puerta", "n": 9}`, and the scene's acts call `ca
 | **Zoom** | `{"cam": "casa.puerta"}` (a 2× view) | Same space, zoom 1 ↔ 2 ↔ 3 | A cut. At 2× every picture pixel is a 2 × 2 block, at 3× a 3 × 3 block. The view shows `W/z × H/z` of the space, centred on its point. People and signs scale with it, as today's 2× views already do | Like a cut |
 
 - **Zoom 3** is new. It is for a thing in a `set` space that needs one quick look: a key on a hook, a bird on a branch. Anything the story stays on for longer gets a `near` or `close` space of its own, drawn at that size.
-- **Where the steps are written.** Story files under `historia/cuentos/` are not edited (#397). An old story reaches the new views through `old_views`, and its scene's acts may cut to a new space when an act begins. A story that needs new camera steps of its own gets them in its game file under `content/games/` (page 23). The story that adds them proves the runner reads that file for this story.
+- **Where the steps are written.** Story files under `historia/cuentos/` are not edited (#397). An old story reaches the new views through `old_views`, and its scene's acts may cut to a new space when an act begins. A story that needs new camera steps of its own gets them in its game file under `content/games/` (page 23). The runner reading that file is part of #404's "Done when".
 - **The hand sign, the heart and the HUD** follow the view as they do today (`frame.dart`), with `zoomOf` taking 1, 2 or 3 and any frame size.
 - **Review pictures and the level check** stay 196 × 104 crops at zoom 1 or 2. For a moved scene, the sheet gives each pair a space, a centre and a zoom, in place of today's crop of the one picture.
 
