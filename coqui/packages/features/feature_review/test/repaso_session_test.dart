@@ -1265,12 +1265,13 @@ void main() {
     await b.leave();
   });
 
-  test('no praise line: a whole session, right and wrong answers in every game, plays neither praise clip; Next is ready the moment the answer shows', () async {
+  test('no praise line: a whole session, right and wrong answers across the scored games and the play items it reaches, plays neither praise clip; Next is ready the moment the answer shows', () async {
     final praise = {
       course.fixedClip('review_praise_right'),
       course.fixedClip('review_praise_after_miss'),
     };
     final b = Bench(seed: 3);
+    expect(b.clips.preloaded, isNotEmpty);
     for (final id in praise) {
       expect(b.clips.preloaded, isNot(contains(id)));
     }
