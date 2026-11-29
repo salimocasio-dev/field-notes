@@ -454,6 +454,42 @@ class ReadingStore {
     return text;
   }
 
+  /// Takes the text [id] off the shelf: its index entry first, then its body,
+  /// chapters and place. Returns false when no text has that id. Throws
+  /// [ReadingStorageFullException] when the index cannot be rewritten, and
+  /// then nothing is removed.
+  Future<bool> remove(String id) {
+    final prev = _writeQueues[storage] ?? Future<void>.value();
+    final next = prev
+        .catchError((Object _) {})
+        .then((_) => _removeSerialized(id));
+    _writeQueues[storage] = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  Future<bool> _removeSerialized(String id) async {
+    final saved = _read('texts');
+    if (saved is! List) return false;
+    final kept = [
+      for (final entry in saved)
+        if (!(entry is Map && entry['id'] == id)) entry,
+    ];
+    if (kept.length == saved.length) return false;
+    final encoded = jsonEncode(kept);
+    try {
+      await storage.write('texts', encoded);
+    } on Object {
+      throw const ReadingStorageFullException();
+    }
+    if (storage.read('texts') != encoded) {
+      throw const ReadingStorageFullException();
+    }
+    for (final key in [bodyKeyFor(id), chaptersKeyFor(id), 'place:$id']) {
+      if (storage.read(key) != null) await _bestEffortDelete(key);
+    }
+    return true;
+  }
+
   Future<void> clearNew(String id) {
     final prev = _writeQueues[storage] ?? Future<void>.value();
     final next = prev
