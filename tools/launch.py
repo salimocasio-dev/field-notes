@@ -15,10 +15,12 @@ Options:
 
 The wave is built with board.py's own lane rules: the oldest ready story in each free
 lane, never two stories whose lanes conflict, never a lane another story holds.
-With --go, each story is claimed first (so no two threads fight over a lane), then a
-planner thread starts in T3. The planner hands the work to its executor, which works
-in its own git worktree on the story's branch, from the newest origin/main. The
-thread's link is posted on the issue. If a thread fails to start, the claim is released.
+With --go, T3 Code is checked first (nothing is claimed if it is not running). Then
+each story is claimed (so no two threads fight over a lane) and a planner thread starts
+in T3. The planner hands the work to its executor, which works in its own git worktree
+on the story's branch, from the newest origin/main. The thread's link is posted on the
+issue. If a thread fails to start, that claim is released and the wave stops, so the
+rest of the board is left untouched.
 
 The prompts live in tools/prompts/ticket-<agent>.txt. Edit them there.
 Needs the T3 Code app running. Set T3_BIN to use another t3 command.
@@ -48,17 +50,22 @@ RUNNERS = {
 NO_AUTO_MERGE_LANES = {"coqui_contracts", "github"}
 
 
+class LaunchError(Exception):
+    """A step of the launch failed. The message says which and why."""
+
+
 def pick_wave(lane_map, agent, ready, held, limit=None, only=None, skip=()):
     """Return (wave, left_out).
 
     wave: [(issue, branch)] that can all be claimed together, oldest first.
     left_out: [(issue, reason)] ready stories that wait for a later wave.
+    only=None means every story; an empty set means none.
     """
     held = list(held)
     wave, left_out = [], []
     for issue in sorted(ready, key=lambda i: i["number"]):
         n = issue["number"]
-        if only and n not in only:
+        if only is not None and n not in only:
             continue
         if n in skip:
             continue
@@ -106,7 +113,7 @@ def project_dir():
     return str(Path(out.stdout.strip()).parent)
 
 
-def t3_start_command(agent, issue, branch, project):
+def t3_start_command(agent, issue, project):
     runner = RUNNERS[agent]
     cmd = [
         t3_bin(), "thread", "start", project, "-",
@@ -120,23 +127,93 @@ def t3_start_command(agent, issue, branch, project):
     return cmd
 
 
-def start_thread(agent, issue, branch, project):
-    """Start the T3 thread. Returns (link_or_id, None) or (None, error)."""
-    cmd = t3_start_command(agent, issue, branch, project)
-    prompt = render_prompt(agent, issue, branch)
+def t3_reachable(project):
+    """(True, None) if the T3 Code server answers, else (False, why)."""
+    try:
+        out = subprocess.run(
+            [t3_bin(), "thread", "list", "--json"],
+            capture_output=True, text=True, timeout=30, cwd=project,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+    if out.returncode != 0:
+        return False, (out.stderr.strip() or out.stdout.strip() or f"exit {out.returncode}")[-400:]
+    return True, None
+
+
+def thread_link(stdout):
+    """The thread's link (or id) from `t3 thread start --json` output, or None."""
+    try:
+        data = json.loads(stdout)
+    except ValueError:
+        return None
+    if isinstance(data, list):
+        data = data[0] if data else None
+    if not isinstance(data, dict):
+        return None
+    return data.get("link") or data.get("threadId")
+
+
+def start_thread(agent, issue, prompt, project):
+    """Start the T3 thread. Returns its link; raises LaunchError if it did not start."""
+    cmd = t3_start_command(agent, issue, project)
     try:
         out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return None, str(exc)
+        raise LaunchError(str(exc)) from exc
     if out.returncode != 0:
-        return None, (out.stderr.strip() or out.stdout.strip() or f"exit {out.returncode}")[-600:]
+        raise LaunchError((out.stderr.strip() or out.stdout.strip() or f"exit {out.returncode}")[-600:])
+    link = thread_link(out.stdout)
+    if link is None:
+        raise LaunchError(f"t3 gave no thread id: {out.stdout.strip()[:300] or '(empty)'}")
+    return link
+
+
+def _board_step(fn, *args):
+    """Run a board.py step. Its sys.exit on a gh failure becomes a LaunchError."""
     try:
-        data = json.loads(out.stdout)
-        if isinstance(data, list):
-            data = data[0]
-        return data.get("link") or data.get("threadId") or out.stdout.strip(), None
-    except (ValueError, AttributeError, IndexError):
-        return out.stdout.strip() or "(started)", None
+        fn(*args)
+    except SystemExit as exc:
+        raise LaunchError(str(exc) or "board.py stopped") from exc
+
+
+def run_wave(agent, wave, project, start=start_thread):
+    """Claim and start each story. Stops at the first thread that fails to start.
+
+    Returns a list of (number, outcome, detail), outcome one of:
+    started, not-claimed, failed (claim released), failed-claim-held, link-not-posted, not-tried.
+    """
+    results = []
+    for idx, (issue, branch) in enumerate(wave):
+        n = issue["number"]
+        try:
+            prompt = render_prompt(agent, issue, branch)
+        except OSError as exc:
+            results.append((n, "failed", f"prompt file unreadable, not claimed: {exc}"))
+            results += [(i["number"], "not-tried", "wave stopped") for i, _ in wave[idx + 1:]]
+            return results
+        try:
+            _board_step(board.cmd_claim, n, agent)
+        except LaunchError as exc:
+            results.append((n, "not-claimed", str(exc)))
+            continue
+        try:
+            link = start(agent, issue, prompt, project)
+        except LaunchError as exc:
+            why = f"launch.py could not start the T3 thread: {exc}"
+            try:
+                _board_step(board.cmd_release, n, agent, why)
+                results.append((n, "failed", f"{exc} (claim released)"))
+            except LaunchError as rel:
+                results.append((n, "failed-claim-held", f"{exc}; release failed too: {rel}"))
+            results += [(i["number"], "not-tried", "wave stopped") for i, _ in wave[idx + 1:]]
+            return results
+        try:
+            _board_step(board.say, n, f"LAUNCHED {agent}\nT3 thread: {link}\nBranch: `{branch}`")
+            results.append((n, "started", link))
+        except LaunchError as exc:
+            results.append((n, "link-not-posted", f"{link} (comment failed: {exc})"))
+    return results
 
 
 def merge_note(issue):
@@ -145,8 +222,14 @@ def merge_note(issue):
     return ""
 
 
-def parse_numbers(text):
-    return {int(x) for x in text.replace(" ", "").split(",") if x}
+def parse_numbers(flag, text):
+    try:
+        numbers = {int(x) for x in text.replace(" ", "").split(",") if x}
+    except ValueError:
+        sys.exit(f"{flag} takes story numbers like 355,366, not {text!r}")
+    if not numbers:
+        sys.exit(f"{flag} needs at least one story number, like {flag} 355")
+    return numbers
 
 
 def parse_args(argv):
@@ -161,7 +244,9 @@ def parse_args(argv):
             args["go"] = True
         elif a == "--prompts":
             args["prompts"] = True
-        elif a in ("--agent", "--max", "--only", "--skip") and i + 1 < len(argv):
+        elif a in ("--agent", "--max", "--only", "--skip"):
+            if i + 1 >= len(argv):
+                sys.exit(f"{a} needs a value\n{__doc__}")
             value = argv[i + 1]
             i += 1
             if a == "--agent":
@@ -169,15 +254,27 @@ def parse_args(argv):
                     sys.exit(f"--agent must be one of {', '.join(RUNNERS)}")
                 args["agent"] = value
             elif a == "--max":
+                if not value.isdigit() or int(value) < 1:
+                    sys.exit(f"--max takes a number of stories like 3, not {value!r}")
                 args["max"] = int(value)
             elif a == "--only":
-                args["only"] = parse_numbers(value)
+                args["only"] = parse_numbers(a, value)
             else:
-                args["skip"] = parse_numbers(value)
+                args["skip"] = parse_numbers(a, value)
         else:
             sys.exit(f"unknown argument {a}\n{__doc__}")
         i += 1
     return args
+
+
+LABELS = {
+    "started": "started",
+    "not-claimed": "skipped, claim failed (check the issue's labels)",
+    "failed": "FAILED",
+    "failed-claim-held": "FAILED, STILL CLAIMED (release it by hand)",
+    "link-not-posted": "started, link not posted on the issue",
+    "not-tried": "not tried",
+}
 
 
 def main(argv):
@@ -208,25 +305,18 @@ def main(argv):
         return
 
     project = project_dir()
+    ok, why = t3_reachable(project)
+    if not ok:
+        sys.exit(f"\nT3 Code is not answering, so nothing was claimed. Open T3 Code and run again.\n{why}")
     subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=project)
     print(f"\nStarting {len(wave)} threads in T3 ({RUNNERS[agent]['model']})...")
-    started = 0
-    for issue, branch in wave:
-        n = issue["number"]
-        try:
-            board.cmd_claim(n, agent)
-        except SystemExit as exc:
-            print(f"  #{n}: not claimed, skipped. {exc}")
-            continue
-        link, err = start_thread(agent, issue, branch, project)
-        if err is not None:
-            board.cmd_release(n, agent, f"launch.py could not start the T3 thread: {err}")
-            print(f"  #{n}: T3 thread failed, claim released. {err}")
-            continue
-        board.say(n, f"LAUNCHED {agent}\nT3 thread: {link}\nBranch: `{branch}`")
-        print(f"  #{n}: started  {link}")
-        started += 1
+    results = run_wave(agent, wave, project)
+    for n, outcome, detail in results:
+        print(f"  #{n}: {LABELS[outcome]}  {detail}")
+    started = sum(1 for _, o, _ in results if o in ("started", "link-not-posted"))
     print(f"\n{started} of {len(wave)} started. Watch them in T3 Code.")
+    if any(o in ("failed", "failed-claim-held") for _, o, _ in results):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
