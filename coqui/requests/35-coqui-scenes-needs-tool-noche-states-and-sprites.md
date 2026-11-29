@@ -9,7 +9,7 @@
    { "id": "noche/1-1-1-0-1-0", "kind": "set", "page": "docs/proyecto/pixel/noche-set.html", "query": "?luz1=1&luz2=1&luz3=1&tele=0&mesa=1&oscuro=0" },
    { "id": "noche/0-0-0-0-0-1", "kind": "set", "page": "docs/proyecto/pixel/noche-set.html", "query": "?luz1=0&luz2=0&luz3=0&tele=0&mesa=0&oscuro=1" }
    ```
-2. Export `docs/proyecto/pixel/port/noche-sprites.png` and `docs/proyecto/pixel/port/noche-sprites.txt` for the content lane by running:
+2. ~~Export `docs/proyecto/pixel/port/noche-sprites.png` and `docs/proyecto/pixel/port/noche-sprites.txt` for the content lane by running:~~ **(Fulfilled in `#372` on `lane/docs/372`.)**
    `COQUI_OUT=../../../../docs/proyecto/pixel/port flutter test tool/make_noche_sprites_test.dart` (in `coqui/packages/core/coqui_scenes`).
 
 ## Why
