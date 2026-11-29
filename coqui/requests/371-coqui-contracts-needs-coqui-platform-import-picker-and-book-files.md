@@ -1,0 +1,26 @@
+# Request: Import file picker and book file store in `coqui_platform`
+
+## What I need
+
+1. `ImportFilePicker` implementations:
+   - Web: an `<input type="file">` through `package:web`, with `accept` built from `allowedExtensions`. Cancel completes with null. A read error throws.
+   - iOS and Android: a native document picker, with the same cancel and error rules. Any new plugin needs the orchestrator to add it to the allowlist first.
+2. `BookFileStore` implementations:
+   - Web: IndexedDB. `QuotaExceededError` becomes `BookStorageFullException`.
+   - iOS and Android: app-private files. Write to a temporary file, then rename it. `ENOSPC` becomes `BookStorageFullException`.
+3. Both stores keep the failure rules in the contract's doc comments: no dropped write, no half-written body, an unreadable body throws, a failed delete throws, deleting a missing body completes normally.
+
+The `SpaceStore` item in `115-feature-library-needs-coqui-platform-book-file-store.md` (implement `DeletableKeyValueStore`) is already on main (#337). Nothing more is asked for it.
+
+## Why
+
+Order #371 added the two contracts for Biblioteca imports (`coqui_contracts/lib/src/book_import.dart`). The picker button has no platform picker yet, and imported books are bound by browser storage limits.
+
+## What I am using meanwhile
+
+`feature_library` keeps its own picker types, shows its "picker unavailable" card when no picker is passed, and stores book bodies in a `KeyValueStore`.
+
+## Order and branch
+
+- Order: #371
+- Branch: `contracts/371`
