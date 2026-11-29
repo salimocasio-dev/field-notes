@@ -42,8 +42,8 @@ abstract interface class BookFileStore {
   ///
   /// Completes once the body can be read back with [readBook]. Throws
   /// [BookStorageFullException] when the device has no room for it; a write
-  /// is never dropped silently. When a write fails, the body stored before
-  /// is either left as it was or removed, never left half-written.
+  /// is never dropped silently. When a write fails, the body stored before,
+  /// if any, is left as it was: a failed write never loses or half-writes it.
   Future<void> writeBook(String id, String content);
 
   /// The body stored under [id], or null when there is none. A body that is
