@@ -10,7 +10,7 @@
    { "id": "orilla/tarde-0-1", "kind": "set", "page": "docs/proyecto/pixel/orilla-set.html", "query": "?hora=tarde&castillo=0&manta=1" },
    { "id": "orilla/ocaso-0-1", "kind": "set", "page": "docs/proyecto/pixel/orilla-set.html", "query": "?hora=ocaso&castillo=0&manta=1" }
    ```
-2. Export `docs/proyecto/pixel/port/orilla-sprites.png` and `docs/proyecto/pixel/port/orilla-sprites.txt` for the content lane by running:
+2. ~~Export `docs/proyecto/pixel/port/orilla-sprites.png` and `docs/proyecto/pixel/port/orilla-sprites.txt` for the content lane by running:~~ **(Fulfilled in `#372` on `lane/docs/372`.)**
    `COQUI_OUT=../../../../docs/proyecto/pixel/port flutter test tool/make_orilla_sprites_test.dart` (in `coqui/packages/core/coqui_scenes`).
 
 ## Why

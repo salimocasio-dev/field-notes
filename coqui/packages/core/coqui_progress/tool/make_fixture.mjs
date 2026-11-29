@@ -11,7 +11,7 @@
 //    `initial.store`) turned into its own JSON text. The test decodes that text to compare the store as
 //    numbers, and compares the text the store wrote byte for byte: it is JSON.stringify of the store, which
 //    is what palabras.js saved.
-//  - the pieces of historia/app.html that read or write the store (marcaLeido, extra, the settings
+//  - the pieces of test/fixtures/historia_app.html (a frozen copy of historia/app.html) that read or write the store (marcaLeido, extra, the settings
 //    handlers, hecho ...), run against the real palabras.js by tool/app_sequences.mjs, once per zone, in
 //    the same format: `fixtureAppSequences`; and `fixtureAppPieces`, the text cut out of app.html, so that a
 //    VM test can tell when app.html no longer has it.
