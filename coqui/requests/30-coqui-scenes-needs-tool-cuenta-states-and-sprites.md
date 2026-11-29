@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the eight `cuenta` state entries to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the eight `cuenta` state entries to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "cuenta/no-abajo", "kind": "set", "page": "docs/proyecto/pixel/cuenta-set.html", "query": "?guagua=no&sillas=abajo" },
    { "id": "cuenta/no-arriba", "kind": "set", "page": "docs/proyecto/pixel/cuenta-set.html", "query": "?guagua=no&sillas=arriba" },

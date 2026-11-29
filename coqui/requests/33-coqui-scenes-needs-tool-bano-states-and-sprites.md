@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the `bano` state entry to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the `bano` state entry to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "bano/dia", "kind": "set", "page": "docs/proyecto/pixel/bano-set.html", "query": "?hora=dia" }
    ```

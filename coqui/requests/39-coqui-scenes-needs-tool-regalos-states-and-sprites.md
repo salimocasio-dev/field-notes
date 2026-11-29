@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the `regalos` state entry to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the `regalos` state entry to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "regalos/noche", "kind": "set", "page": "docs/proyecto/pixel/regalos-set.html", "query": "?" }
    ```

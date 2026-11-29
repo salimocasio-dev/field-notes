@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the ten `cielo` state entries to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the ten `cielo` state entries to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "cielo/azul-arriba", "kind": "set", "page": "docs/proyecto/pixel/cielo-set.html", "query": "?cielo=azul&toldo=arriba" },
    { "id": "cielo/azul-abajo", "kind": "set", "page": "docs/proyecto/pixel/cielo-set.html", "query": "?cielo=azul&toldo=abajo" },

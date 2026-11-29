@@ -564,6 +564,121 @@ class RealWorkspacePlanTests(unittest.TestCase):
             self.assertEqual(data["mode"], "skip")
 
 
+class SmokeSkipDecisionTests(unittest.TestCase):
+    NOT_SET = "real_catalog_smoke_test.dart runs (COQUI_SKIP_SMOKE not set)"
+    APP_CHANGED = (
+        "COQUI_SKIP_SMOKE ignored: the app shell changed; "
+        "real_catalog_smoke_test.dart runs"
+    )
+    NOT_TESTED = "COQUI_SKIP_SMOKE: the app shell is not tested in this run"
+    SKIPPED = (
+        "COQUI_SKIP_SMOKE: real_catalog_smoke_test.dart skipped "
+        "(selective run, app shell unchanged)"
+    )
+
+    def _plan_dict(
+        self,
+        *,
+        mode: str = "selective",
+        changed: tuple[str, ...] = ("feature_alpha",),
+        tested: tuple[tuple[str, str], ...] = (
+            ("app", "app"),
+            ("feature_alpha", "packages/features/feature_alpha"),
+        ),
+    ) -> dict:
+        return {
+            "mode": mode,
+            "changed_packages": list(changed),
+            "packages_to_test": [
+                {"name": name, "rel_dir": rel_dir, "is_flutter": True}
+                for name, rel_dir in tested
+            ],
+        }
+
+    def test_not_requested_runs_smoke(self) -> None:
+        for requested in (None, "", "   ", "0", "false", "no", "off", "2", "skip"):
+            for mode in ("selective", "full"):
+                with self.subTest(requested=requested, mode=mode):
+                    self.assertEqual(
+                        plan_tests.smoke_skip_decision(
+                            self._plan_dict(mode=mode), requested
+                        ),
+                        (False, self.NOT_SET),
+                    )
+
+    def test_requested_selective_with_app_unchanged_skips_smoke(self) -> None:
+        for requested in ("1", "true", "TRUE", " yes ", "On"):
+            with self.subTest(requested=requested):
+                self.assertEqual(
+                    plan_tests.smoke_skip_decision(self._plan_dict(), requested),
+                    (True, self.SKIPPED),
+                )
+
+    def test_requested_is_ignored_outside_selective_runs(self) -> None:
+        for mode in ("full", "content_only", "meta_only", "skip"):
+            with self.subTest(mode=mode):
+                self.assertEqual(
+                    plan_tests.smoke_skip_decision(self._plan_dict(mode=mode), "1"),
+                    (
+                        False,
+                        f"COQUI_SKIP_SMOKE ignored: {mode} run; "
+                        "real_catalog_smoke_test.dart always runs on full-suite runs "
+                        "(main, release, --full)",
+                    ),
+                )
+
+    def test_requested_is_ignored_when_app_shell_changed(self) -> None:
+        plan = self._plan_dict(changed=("app", "feature_alpha"))
+        self.assertEqual(
+            plan_tests.smoke_skip_decision(plan, "1"),
+            (False, self.APP_CHANGED),
+        )
+
+    def test_app_shell_is_found_by_rel_dir_then_by_name(self) -> None:
+        for tested in ((("shell", "app"),), (("app", "apps/shell"),)):
+            name = tested[0][0]
+            with self.subTest(tested=tested):
+                self.assertEqual(
+                    plan_tests.smoke_skip_decision(
+                        self._plan_dict(changed=(name,), tested=tested), "1"
+                    ),
+                    (False, self.APP_CHANGED),
+                )
+                self.assertEqual(
+                    plan_tests.smoke_skip_decision(
+                        self._plan_dict(tested=tested), "1"
+                    ),
+                    (True, self.SKIPPED),
+                )
+
+    def test_requested_with_app_shell_not_tested(self) -> None:
+        plan = self._plan_dict(
+            tested=(("feature_alpha", "packages/features/feature_alpha"),)
+        )
+        self.assertEqual(
+            plan_tests.smoke_skip_decision(plan, "1"),
+            (False, self.NOT_TESTED),
+        )
+
+    def test_real_plan_feature_only_change_skips_smoke(self) -> None:
+        plan = plan_tests.plan_from_paths(
+            COQUI_DIR,
+            ["coqui/packages/features/feature_words/lib/src/wording.dart"],
+        )
+        self.assertEqual(
+            plan_tests.smoke_skip_decision(plan.to_dict(), "1"),
+            (True, self.SKIPPED),
+        )
+
+    def test_real_plan_app_change_runs_smoke(self) -> None:
+        plan = plan_tests.plan_from_paths(COQUI_DIR, ["coqui/app/lib/main.dart"])
+        self.assertEqual(plan.mode, "selective")
+        self.assertEqual(
+            plan_tests.smoke_skip_decision(plan.to_dict(), "1"),
+            (False, self.APP_CHANGED),
+        )
+
+
 class TestAllShIntegrationTests(unittest.TestCase):
     def _run_test_all(
         self,
