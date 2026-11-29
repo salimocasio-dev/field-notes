@@ -163,6 +163,49 @@ class DetectAgentTests(unittest.TestCase):
         self.assertEqual(agent, "claude")
         self.assertEqual(reason, "CLAIM claude")
 
+    def test_in_review_for_matching_pr_and_needs_salim_clearing(self) -> None:
+        comments = [
+            {
+                "id": 1,
+                "created_at": "2026-11-28T10:00:00Z",
+                "user": {"login": "salimocasio-dev"},
+                "body": "IN REVIEW claude\nPR #50. Reviewer: another company.",
+            },
+            {
+                "id": 2,
+                "created_at": "2026-11-28T10:15:00Z",
+                "user": {"login": "salimocasio-dev"},
+                "body": "IN REVIEW gemini\nPR #500. Reviewer: another company.",
+            },
+        ]
+        # Exact PR #50 match must NOT collide with PR #500
+        agent, reason = gpr.detect_issue_agent(
+            labels=["agent:any"],
+            comments=comments,
+            trusted_logins={"salimocasio-dev"},
+            pr_number="50",
+        )
+        self.assertEqual(agent, "claude")
+        self.assertIn("PR #50", reason)
+
+        # NEEDS SALIM clears prior claim & PR match
+        comments_cleared = [
+            *comments,
+            {
+                "id": 3,
+                "created_at": "2026-11-28T10:30:00Z",
+                "user": {"login": "salimocasio-dev"},
+                "body": "NEEDS SALIM (gemini)\nNeed product call.",
+            },
+        ]
+        agent_cleared, _ = gpr.detect_issue_agent(
+            labels=["agent:any"],
+            comments=comments_cleared,
+            trusted_logins={"salimocasio-dev"},
+            pr_number="50",
+        )
+        self.assertIsNone(agent_cleared)
+
 
 class ShouldSkipForSelfReviewTests(unittest.TestCase):
     def test_workflow_dispatch_never_skips(self) -> None:
@@ -296,6 +339,48 @@ class ShouldSkipForSelfReviewTests(unittest.TestCase):
         )
         self.assertFalse(skip)
 
+    def test_linked_issue_404_ignored_and_comment_fetch_error_fails_open(self) -> None:
+        def _fetch_issue(n: int):
+            if n == 404:
+                raise urllib.error.HTTPError(
+                    "https://api.github.com", 404, "not found", {}, io.BytesIO(b"")
+                )
+            return {"number": n, "labels": [{"name": "agent:gemini"}]}
+
+        skip_with_404, reason = gpr.should_skip_for_self_review(
+            event_name="pull_request",
+            repo="salimocasio-dev/field-notes",
+            pr_number="205",
+            pr_title="#404 Ignore missing issue",
+            pr_body="Closes #404\nCloses #12",
+            head_ref="lane/feature_words/12",
+            pr_labels=[],
+            gh_token="tok",
+            issue_fetcher=_fetch_issue,
+            comments_fetcher=lambda n: [],
+        )
+        self.assertTrue(skip_with_404)
+        self.assertIn("issue #12", reason)
+
+        def _comments_boom(_n: int):
+            raise urllib.error.HTTPError(
+                "https://api.github.com", 502, "bad gw", {}, io.BytesIO(b"")
+            )
+
+        skip_comment_err, _ = gpr.should_skip_for_self_review(
+            event_name="pull_request",
+            repo="salimocasio-dev/field-notes",
+            pr_number="206",
+            pr_title="#12 Test",
+            pr_body="Closes #12",
+            head_ref="lane/feature_words/12",
+            pr_labels=[],
+            gh_token="tok",
+            issue_fetcher=lambda n: {"number": n, "labels": [{"name": "agent:gemini"}]},
+            comments_fetcher=_comments_boom,
+        )
+        self.assertFalse(skip_comment_err)
+
 
 class ExtractInteractionTextAndCallTests(unittest.TestCase):
     def test_extracts_steps_model_output_text_and_skips_thoughts(self) -> None:
@@ -340,6 +425,8 @@ class ExtractInteractionTextAndCallTests(unittest.TestCase):
     def test_failed_status_or_empty_text_raises(self) -> None:
         with self.assertRaises(RuntimeError):
             gpr.extract_interaction_text({"status": "failed", "errors": [{"message": "boom"}]})
+        with self.assertRaisesRegex(RuntimeError, "max_output_tokens"):
+            gpr.extract_interaction_text({"status": "incomplete", "steps": []})
         with self.assertRaises(RuntimeError):
             gpr.extract_interaction_text({"status": "completed", "steps": []})
 
@@ -396,7 +483,7 @@ class ExtractInteractionTextAndCallTests(unittest.TestCase):
         self.assertIn("system_instruction", body)
         self.assertEqual(
             body["generation_config"],
-            {"max_output_tokens": 8192, "thinking_level": "medium"},
+            {"max_output_tokens": 16384, "thinking_level": "medium"},
         )
 
     def test_call_gemini_omits_thinking_level_when_default(self) -> None:
@@ -429,7 +516,7 @@ class ExtractInteractionTextAndCallTests(unittest.TestCase):
         with mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen):
             gpr.call_gemini("k", "gemini-4-neon", "hi", thinking_level="default")
 
-        self.assertEqual(captured["body"]["generation_config"], {"max_output_tokens": 8192})
+        self.assertEqual(captured["body"]["generation_config"], {"max_output_tokens": 16384})
 
     def test_upsert_comment_creates_and_updates_marked_comment(self) -> None:
         calls: list[tuple[str, str, dict | None]] = []
@@ -462,6 +549,46 @@ class ExtractInteractionTextAndCallTests(unittest.TestCase):
         self.assertIn(gpr.MARKER, posted_body)
         self.assertIn("`gemini-4-neon`", posted_body)
         self.assertIn("**Reviewed commit:** `abc1234`", posted_body)
+
+
+class MainPathTests(unittest.TestCase):
+    def test_main_missing_api_key_skips_and_writes_step_summary(self) -> None:
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            summary_file = Path(tmp) / "summary.md"
+            with mock.patch.dict(
+                os.environ,
+                {"GEMINI_API_KEY": "", "GITHUB_STEP_SUMMARY": str(summary_file)},
+                clear=False,
+            ):
+                rc = gpr.main()
+            self.assertEqual(rc, 0)
+            self.assertIn("Not a review pass", summary_file.read_text(encoding="utf-8"))
+
+    def test_main_rejects_fork_pr_on_workflow_dispatch(self) -> None:
+        import os
+
+        env = {
+            "GEMINI_API_KEY": "test-key",
+            "GITHUB_TOKEN": "gh-tok",
+            "GITHUB_REPOSITORY": "salimocasio-dev/field-notes",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "PR_NUMBER": "99",
+            "PR_BASE_REF": "",
+            "PR_BASE_SHA": "",
+        }
+        fake_pr = {
+            "head": {"repo": {"full_name": "attacker/field-notes"}, "sha": "deadbeef", "ref": "x"},
+            "base": {"ref": "main", "sha": "cafebabe"},
+        }
+        with (
+            mock.patch.dict(os.environ, env, clear=False),
+            mock.patch.object(gpr.cpr, "gh_request", return_value=fake_pr),
+        ):
+            rc = gpr.main()
+        self.assertEqual(rc, 1)
 
 
 if __name__ == "__main__":

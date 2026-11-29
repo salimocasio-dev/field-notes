@@ -271,11 +271,27 @@ def should_skip_for_self_review(
     return False, summary
 
 
+def _write_step_summary(markdown: str) -> None:
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    if not summary_path:
+        return
+    try:
+        with open(summary_path, "a", encoding="utf-8") as fh:
+            fh.write(markdown.rstrip() + "\n")
+    except OSError:
+        pass
+
+
 def extract_interaction_text(data: dict) -> str:
     """Extract model output text from a Gemini Interactions API response."""
     status = str(data.get("status") or "").lower()
     errors = data.get("errors")
-    if status in ("failed", "cancelled", "incomplete") or errors:
+    if status == "incomplete":
+        raise RuntimeError(
+            "Gemini interaction returned status='incomplete' (likely hit max_output_tokens "
+            f"with thinking enabled; errors={errors!r})."
+        )
+    if status in ("failed", "cancelled") or errors:
         raise RuntimeError(
             f"Gemini interaction did not complete cleanly (status={status!r}, errors={errors!r})."
         )
@@ -310,7 +326,7 @@ def call_gemini(
     user_prompt: str,
     thinking_level: str = DEFAULT_THINKING_LEVEL,
 ) -> str:
-    gen_config: dict[str, object] = {"max_output_tokens": 8192}
+    gen_config: dict[str, object] = {"max_output_tokens": 16384}
     if thinking_level and thinking_level.lower() != "default":
         gen_config["thinking_level"] = thinking_level
 
@@ -391,7 +407,9 @@ def _parse_pr_labels_env(raw: str) -> list[str]:
 def main() -> int:
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
-        print("GEMINI_API_KEY secret is not configured yet; skipping Gemini API review.")
+        msg = "GEMINI_API_KEY secret is not configured yet; skipping Gemini API review."
+        print(msg)
+        _write_step_summary(f"### Gemini API Review Skipped\n\n- **Not a review pass:** {msg}")
         return 0
 
     gh_token = os.environ["GITHUB_TOKEN"]
@@ -455,9 +473,15 @@ def main() -> int:
         gh_token=gh_token,
     )
     if skip:
-        print(
+        msg = (
             f"PR #{pr_number} is Gemini-authored ({skip_reason}); "
             "skipping Gemini API review to avoid self-review and save API spend."
+        )
+        print(msg)
+        _write_step_summary(
+            "### Gemini API Review Skipped (Self-Review Guard)\n\n"
+            f"- **Not a review pass:** {msg}\n"
+            "- Cross-company review from **Claude API** and **Codex** is still required on `HEAD`."
         )
         return 0
     print(f"Running Gemini API review for PR #{pr_number} ({skip_reason}).")
