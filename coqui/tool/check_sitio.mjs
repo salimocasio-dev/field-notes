@@ -7,15 +7,15 @@
 //
 // --build is the build number the app was built with (COQUI_BUILD, the workflow reads it from coqui/BUILD); without
 // it, the number in coqui/BUILD. Pass --build=dev for a build made without COQUI_BUILD.
-// --static-only runs the static build checks (filename rules, no service worker, and built-JS/HTML external host
-// allowlist audit) without launching Chromium or requiring Playwright.
+// --static-only runs the static build checks (filename rules, sw.js + sw-register.js without
+// flutter_service_worker.js, and built-JS/HTML external host allowlist audit) without launching Chromium or requiring Playwright.
 //
 // Serves <build dir> on a free port of 127.0.0.1 at /field-notes/app/, and every other /field-notes/... path from the
 // repository this script is in (so the content the app reads is the real historia/). Playwright is installed globally
 // on this machine; it is not a dependency of the repo. Checks, and exits 1 if any fails:
 //   - the app starts: with the welcome done (the seed of coqui/ref/pantallas/seeds/vacio.json in localStorage, as
 //     check_app.mjs does) it opens on the map: the address is #/tab/map, the tab bar's five names are there, and the
-//     map's place chip ("1 . La casa") is, all read from Flutter's accessibility tree; the screenshot is not blank
+//     map's first place ("UP NEXT · LA CASA" / "La lluvia") is, all read from Flutter's accessibility tree; the screenshot is not blank
 //   - it reads its content from /field-notes/historia/ (datos/curso.json, audio/ready.json, audio/marcas.json,
 //     datos/prueba-voz.json: each asked for there and answered 200), and nothing from inside /field-notes/app/ but the
 //     preview content bundled in the app (assets/assets/previa/: its overlay curso.json is asked for and answered 200)
@@ -24,7 +24,8 @@
 //   - no request leaves 127.0.0.1 (CanvasKit and the fonts come from the build itself)
 //   - the manifest, every icon it names, and the favicon answer 200 and decode as pictures of the
 //     size the manifest says
-//   - no service worker is registered, and none was requested
+//   - network-only sw.js is registered and active at /field-notes/app/sw.js (with no flutter_service_worker.js),
+//     and Chrome CDP Page.getInstallabilityErrors reports zero errors
 //   - no file or folder name in the build starts with "_" or "." (GitHub Pages would drop it)
 //   - no disallowed external URLs or outside script/worklet hosts in built JS/MJS or index.html <script src>
 //   - index.html (the file) has <html lang="en" translate="no">, the notranslate meta, the old app's viewport
@@ -78,6 +79,10 @@ export const ALLOWED_NON_SCRIPT_EXACT_URLS = new Set([
   'https://github.com/rochars/wavefile/blob/master/lib/codecs/mulaw.js', // License/attribution comment embedded inside lib.iife.js's inline AudioWorklet template strings
   'https://web.dev/articles/coop-coep', // Flutter loader doc link
   'https://wicg.github.io/cross-origin-storage/', // Flutter loader doc link
+  'http://www.idpf.org/2008/embedding', // EPUB font obfuscation algorithm URI constant in epub_parser.dart
+  'http://ns.adobe.com/pdf/enc#RC', // Adobe EPUB font obfuscation algorithm URI constant in epub_parser.dart
+  'http://www.w3.org/XML/1998/namespace', // W3C xml namespace URI constant in package:xml
+  'http://www.w3.org/2000/xmlns/', // W3C xmlns namespace URI constant in package:xml
 ]);
 
 export const ALLOWED_NON_SCRIPT_URL_PREFIXES = [
@@ -635,6 +640,18 @@ walk(ROOT);
 const dropped = names.filter((n) => n.split(path.sep).some((part) => part.startsWith('_') || part.startsWith('.')));
 check(dropped.length === 0, 'no file or folder name starts with "_" or "."', dropped.join(', '));
 check(!names.includes('flutter_service_worker.js'), 'no flutter_service_worker.js in the build');
+check(
+  names.includes('sw.js') && names.includes('sw-register.js')
+    && fs.statSync(path.join(ROOT, 'sw.js'), { throwIfNoEntry: false })?.isFile() === true
+    && fs.statSync(path.join(ROOT, 'sw-register.js'), { throwIfNoEntry: false })?.isFile() === true,
+  'sw.js and sw-register.js are in the build',
+);
+const staticIndexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+check(
+  staticIndexHtml.includes('<script src="sw-register.js" defer></script>')
+    && !staticIndexHtml.includes('navigator.serviceWorker'),
+  'index.html loads sw-register.js externally without inline serviceWorker script',
+);
 // ---- static built-JS external host audit ------------------------------------------------------------
 const hostAudit = checkBuiltJsHosts(ROOT);
 check(
@@ -745,18 +762,19 @@ const openApp = async (pg, label) => {
   await pg.goto(`${ORIGIN}${PREFIX}`, { waitUntil: 'load' });
   await pg.waitForSelector('flt-glass-pane', { state: 'attached', timeout: 60000 });
   await enableSemantics(pg);
-  const seen = { label };
+  const seen = { label, mapAddress: new URL(pg.url()).hash, mapWords: [] };
   try {
-    const onMap = await waitSays(pg, /^1 · La casa$/, 'the map\'s place chip', 60000);
+    const onMap = await waitSays(pg, /^UP NEXT · LA CASA$/, 'the map\'s first place ("UP NEXT · LA CASA")', 60000);
     seen.tabBar = ['Biblioteca', 'Palabras', 'Mapa', 'Hablar', 'Yo'].filter((t) => !onMap.some((n) => n.text === t));
     seen.mapAddress = new URL(pg.url()).hash;
     seen.mapWords = onMap.map((n) => n.text);
   } catch (e) {
+    seen.mapWords = await wordsOf(pg);
     seen.mapError = String(e.message || e);
   }
   return seen;
 };
-// Yo is the one place the app shows the build number: its tab, then the line "build <n>".
+// Yo is the one place the app shows the build number: its tab, then the line "build <n>" at the foot of Me.
 const readBuild = async (pg, seen) => {
   try {
     const ns = await nodesOf(pg);
@@ -764,7 +782,22 @@ const readBuild = async (pg, seen) => {
     if (!yo) throw new Error('no Yo in the tab bar');
     await pg.mouse.click(yo.x, yo.y);
     await pg.waitForFunction(() => location.hash === '#/tab/me', null, { timeout: 15000 });
-    const onYo = await waitSays(pg, /^build \S+$/, 'Yo\'s build line', 30000);
+    const t0 = Date.now();
+    let onYo = [];
+    for (let drags = 0; ; drags++) {
+      onYo = await nodesOf(pg);
+      if (onYo.some((n) => says(n, /^build \S+$/))) break;
+      if (Date.now() - t0 > 30000) {
+        throw new Error(`Yo's build line never came; on screen: ${JSON.stringify(onYo.map((n) => n.text)).slice(0, 600)}`);
+      }
+      if (drags > 0 && drags % 3 === 0) {
+        await pg.mouse.move(195, 650);
+        await pg.mouse.down();
+        await pg.mouse.move(195, 150, { steps: 10 });
+        await pg.mouse.up();
+      }
+      await pg.waitForTimeout(250);
+    }
     seen.build = onYo.map((n) => n.text).filter((t) => /^build \S+$/.test(t));
   } catch (e) {
     seen.buildError = String(e.message || e);
@@ -793,10 +826,10 @@ const newContext = async (extra) => {
 };
 // What the checks of one pass say about [seen] (the app's start and its build line).
 const checkApp = (label, seen) => {
-  check(!seen.mapError, `${label}: the app starts on the map (the place chip "1 · La casa")`, seen.mapError || '');
+  check(!seen.mapError, `${label}: the app starts on the map ("UP NEXT · LA CASA")`, seen.mapError || '');
   check(seen.mapAddress === '#/tab/map', `${label}: the address is #/tab/map`, seen.mapAddress);
   check(seen.tabBar && seen.tabBar.length === 0, `${label}: the tab bar names Biblioteca, Palabras, Mapa, Hablar and Yo`,
-    `missing: ${JSON.stringify(seen.tabBar)}; on screen: ${JSON.stringify(seen.mapWords).slice(0, 400)}`);
+    `missing: ${JSON.stringify(seen.tabBar)}; on screen: ${JSON.stringify(seen.mapWords || []).slice(0, 400)}`);
   check(!seen.buildError && JSON.stringify(seen.build) === JSON.stringify([`build ${BUILD}`]),
     `${label}: Yo shows "build ${BUILD}"`, seen.buildError || JSON.stringify(seen.build));
 };
@@ -828,9 +861,10 @@ check(/<html lang="en" translate="no">/.test(html) && /<meta name="google" conte
   'index.html: <html lang="en" translate="no"> and the notranslate meta');
 check(html.includes('<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">'),
   'index.html: the old app\'s viewport, as it is');
-check(html.includes('<meta name="theme-color" content="#5C94FC">') && html.includes('<base href="/field-notes/app/">')
-  && html.includes('<meta name="apple-mobile-web-app-capable" content="yes">') && html.includes('<link rel="apple-touch-icon" href="icons/Icon-192.png">'),
-  'index.html: theme-color, base href, apple web-app meta and touch icon');
+check(html.includes('<meta name="theme-color" content="#0C1926">') && html.includes('<base href="/field-notes/app/">')
+  && html.includes('<meta name="apple-mobile-web-app-capable" content="yes">') && html.includes('<link rel="apple-touch-icon" href="icons/Icon-192.png">')
+  && html.includes('<script src="sw-register.js" defer></script>') && !html.includes('navigator.serviceWorker'),
+  'index.html: Noche theme-color, base href, apple web-app meta, touch icon, and external sw-register.js');
 const head = await page.evaluate(() => ({
   lang: document.documentElement.getAttribute('lang'),
   translate: document.documentElement.getAttribute('translate'),
@@ -846,10 +880,11 @@ console.log(`INFO  running page, after Flutter's engine rewrote them: lang="${he
 // manifest and icons: fetched by the page, as a browser would
 const manifestUrl = head.manifest;
 const manifest = await (await page.request.get(manifestUrl)).json();
-check(manifest.name === 'Coquí' && manifest.short_name === 'Coquí' && manifest.display === 'standalone'
+check(manifest.id === PREFIX && manifest.name === 'Coquí' && manifest.short_name === 'Coquí' && manifest.display === 'standalone'
   && manifest.orientation === 'portrait' && manifest.start_url === PREFIX && manifest.scope === PREFIX,
-  'manifest: name, short_name, display, orientation, start_url, scope');
-check(manifest.theme_color === '#5C94FC' && manifest.background_color === '#F6F5F1', 'manifest: theme and background colours',
+  'manifest: id, name, short_name, display, orientation, start_url, scope',
+  `id=${manifest.id} start_url=${manifest.start_url} scope=${manifest.scope}`);
+check(manifest.theme_color === '#0C1926' && manifest.background_color === '#0C1926', 'manifest: Noche theme and background colours (#0C1926)',
   `${manifest.theme_color} ${manifest.background_color}`);
 const icons = [...manifest.icons.map((i) => ({ src: new URL(i.src, manifestUrl).href, size: i.sizes, purpose: i.purpose || 'any' })),
   { src: new URL('favicon.png', manifestUrl).href, size: '32x32', purpose: 'favicon' },
@@ -866,10 +901,45 @@ for (const icon of icons) {
   check(r.status() === 200 && `${w}x${h}` === icon.size, `${icon.purpose} icon ${path.basename(icon.src)} answers 200 and is ${icon.size}`, `${r.status()} ${w}x${h}`);
 }
 
-// no service worker
-const regs = await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
-check(regs === 0, 'no service worker is registered', `${regs} registrations`);
-check(!served.some((s) => /service_worker/.test(s.url)), 'no service worker file was requested');
+// network-only service worker + Chrome WebAPK installability
+let swReadyError = '';
+let activeSwUrl = '';
+try {
+  activeSwUrl = await page.evaluate(async () => {
+    const reg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('sw.js ready timeout')), 15000)),
+    ]);
+    return reg.active?.scriptURL || '';
+  });
+} catch (e) {
+  swReadyError = String(e.message || e);
+}
+const regs = await page.evaluate(async () =>
+  (await navigator.serviceWorker.getRegistrations()).map((r) => ({
+    scriptURL: r.active?.scriptURL || r.waiting?.scriptURL || r.installing?.scriptURL || '',
+    scope: r.scope,
+    state: r.active?.state || '',
+  })),
+);
+check(
+  !swReadyError
+    && activeSwUrl === `${ORIGIN}${PREFIX}sw.js`
+    && regs.length === 1
+    && regs[0].scriptURL === `${ORIGIN}${PREFIX}sw.js`
+    && regs[0].scope === `${ORIGIN}${PREFIX}`
+    && regs[0].state === 'activated',
+  'network-only sw.js is active at /field-notes/app/sw.js',
+  swReadyError || JSON.stringify(regs),
+);
+check(!served.some((s) => /flutter_service_worker/.test(s.url)), 'no flutter_service_worker.js was requested');
+check(served.some((s) => s.url === `${PREFIX}sw.js` && s.status === 200), 'sw.js answered 200 from /field-notes/app/sw.js');
+const cacheKeys = await page.evaluate(async () => await caches.keys());
+check(cacheKeys.length === 0, 'Cache Storage is empty (sw.js caches zero assets)', JSON.stringify(cacheKeys));
+const cdp = await context.newCDPSession(page);
+const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+await cdp.detach();
+check(installabilityErrors.length === 0, 'PWA installability: Chrome reports zero installability errors', JSON.stringify(installabilityErrors));
 
 // requests (the whole first pass; the server's list started empty)
 checkTraffic('chromium variant', watched, 0);

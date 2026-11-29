@@ -251,10 +251,55 @@ void _populateCleanBuild(
   bool useLocalCanvasKit = true,
   String? extraMainJs = '',
   String? indexHtmlOverride,
+  bool includeSwJs = true,
+  bool includeSwRegisterJs = true,
 }) {
   final realIndexHtml = File('${coquiRoot.path}/app/web/index.html')
       .readAsStringSync();
-  _writeFile('${outDir.path}/index.html', indexHtmlOverride ?? realIndexHtml);
+  final builtIndexHtml = realIndexHtml.replaceFirst(
+    '</body>',
+    '  <script src="sw-register.js" defer></script>\n</body>',
+  );
+  _writeFile('${outDir.path}/index.html', indexHtmlOverride ?? builtIndexHtml);
+
+  if (includeSwJs) {
+    _writeFile('${outDir.path}/sw.js', '''
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
+  );
+});
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).catch(
+        () =>
+          new Response('Offline — connect to the internet to open Coquí.', {
+            status: 503,
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+          }),
+      ),
+    );
+  }
+});
+''');
+  }
+
+  if (includeSwRegisterJs) {
+    _writeFile('${outDir.path}/sw-register.js', '''
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+''');
+  }
 
   _writeFile('${outDir.path}/flutter_bootstrap.js', '''
 _flutter.buildConfig = {"engineRevision":"deadbeef","builds":[{"compileTarget":"dart2js","renderer":"canvaskit"}],"useLocalCanvasKit":$useLocalCanvasKit};
@@ -274,6 +319,7 @@ console.log("Issue https://github.com/flutter/flutter/issues/156910");
 const baseUrl = "https://salimocasio-dev.github.io/field-notes/app/";
 const fontFallback = "https://fonts.gstatic.com/s/";
 const docs = ["https://api.flutter.dev/flutter/widgets/Text-class.html", "https://docs.flutter.dev/get-started", "https://flutter.dev/docs", "https://pub.dev/packages/web"];
+const xmlUris = ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC", "http://www.w3.org/XML/1998/namespace", "http://www.w3.org/2000/xmlns/"];
 ${extraMainJs ?? ''}
 ''');
 
@@ -425,6 +471,7 @@ void main() {
         'https://unpkg.com/@elevenlabs/client@1.25.0/dist/lib.iife.js',
         'https://evil.example/worklet.js',
         'http://evil.example/a.js',
+        'http://www.w3.org/2000/xmlns/evil.js',
       ]) {
         final dir = Directory.systemTemp.createTempSync('coqui_bad_host_');
         try {
@@ -676,6 +723,88 @@ if (obj.if(x) / 2 > 0) /"/.test(y); const e = "https://evil.example/e.js";
       final out = res.stdout as String;
       expect(out, contains('FAIL'));
       expect(out, contains('https://evil.example/injected.js'));
+    });
+
+    test('exits 1 when sw.js is missing', () {
+      _populateCleanBuild(coquiRoot, tmp, includeSwJs: false);
+      final res = Process.runSync('node', [
+        checkSitioFile.path,
+        tmp.path,
+        '--static-only',
+      ]);
+      expect(res.exitCode, 1, reason: '${res.stdout}\n${res.stderr}');
+      final out = res.stdout as String;
+      expect(out, contains('FAIL'));
+      expect(out, contains('sw.js and sw-register.js are in the build'));
+    });
+
+    test('exits 1 when sw-register.js is missing', () {
+      _populateCleanBuild(coquiRoot, tmp, includeSwRegisterJs: false);
+      final res = Process.runSync('node', [
+        checkSitioFile.path,
+        tmp.path,
+        '--static-only',
+      ]);
+      expect(res.exitCode, 1, reason: '${res.stdout}\n${res.stderr}');
+      final out = res.stdout as String;
+      expect(out, contains('FAIL'));
+      expect(out, contains('sw.js and sw-register.js are in the build'));
+    });
+
+    test('exits 1 when flutter_service_worker.js is present', () {
+      _populateCleanBuild(coquiRoot, tmp);
+      _writeFile('${tmp.path}/flutter_service_worker.js', '// stale worker\n');
+      final res = Process.runSync('node', [
+        checkSitioFile.path,
+        tmp.path,
+        '--static-only',
+      ]);
+      expect(res.exitCode, 1, reason: '${res.stdout}\n${res.stderr}');
+      final out = res.stdout as String;
+      expect(out, contains('FAIL'));
+      expect(out, contains('no flutter_service_worker.js in the build'));
+    });
+
+    test('exits 1 when index.html omits sw-register.js or has inline serviceWorker script', () {
+      final rawHtml = File('${coquiRoot.path}/app/web/index.html')
+          .readAsStringSync();
+      _populateCleanBuild(coquiRoot, tmp, indexHtmlOverride: rawHtml);
+      final missingTagRes = Process.runSync('node', [
+        checkSitioFile.path,
+        tmp.path,
+        '--static-only',
+      ]);
+      expect(
+        missingTagRes.exitCode,
+        1,
+        reason: '${missingTagRes.stdout}\n${missingTagRes.stderr}',
+      );
+      expect(
+        missingTagRes.stdout as String,
+        contains('index.html loads sw-register.js externally'),
+      );
+
+      final inlineSwHtml = rawHtml.replaceFirst(
+        '</body>',
+        '  <script src="sw-register.js" defer></script>\n'
+            '  <script>navigator.serviceWorker.register("sw.js")</script>\n'
+            '</body>',
+      );
+      _writeFile('${tmp.path}/index.html', inlineSwHtml);
+      final inlineRes = Process.runSync('node', [
+        checkSitioFile.path,
+        tmp.path,
+        '--static-only',
+      ]);
+      expect(
+        inlineRes.exitCode,
+        1,
+        reason: '${inlineRes.stdout}\n${inlineRes.stderr}',
+      );
+      expect(
+        inlineRes.stdout as String,
+        contains('index.html loads sw-register.js externally'),
+      );
     });
   });
 
