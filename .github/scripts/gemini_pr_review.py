@@ -38,7 +38,7 @@ _BRANCH_ISSUE_RE = re.compile(r"^(?:lane/[^/]+|story|contracts)/(\d+)$")
 _IN_REVIEW_RE = re.compile(r"^IN REVIEW (claude|codex|gemini)\b")
 _CLAIM_RE = re.compile(r"^CLAIM (claude|codex|gemini)\b")
 _CLEAR_CLAIM_RE = re.compile(
-    r"^(?:RELEASE (?:claude|codex|gemini)\b|NEEDS SALIM \((?:claude|codex|gemini)\))"
+    r"^(?:RELEASE (claude|codex|gemini)\b|NEEDS SALIM \((claude|codex|gemini)\))"
 )
 
 
@@ -133,10 +133,14 @@ def detect_issue_agent(
             active_reason = f"CLAIM {agent}"
             continue
 
-        if _CLEAR_CLAIM_RE.match(first_line):
-            active_agent = None
-            active_reason = ""
-            pr_matched_agent = None
+        clear_match = _CLEAR_CLAIM_RE.match(first_line)
+        if clear_match:
+            cleared_agent = clear_match.group(1) or clear_match.group(2)
+            if active_agent is None or active_agent == cleared_agent:
+                active_agent = None
+                active_reason = ""
+            if pr_matched_agent == cleared_agent:
+                pr_matched_agent = None
 
     if pr_matched_agent:
         return pr_matched_agent, f"IN REVIEW {pr_matched_agent} for {pr_marker}"
@@ -224,7 +228,7 @@ def should_skip_for_self_review(
                 file=sys.stderr,
             )
             return False, f"failed to inspect linked issue #{num} (HTTP {code})"
-        except urllib.error.URLError as e:
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
             print(
                 f"Warning: failed to read linked issue #{num} ({e}); failing open.",
                 file=sys.stderr,
@@ -241,7 +245,12 @@ def should_skip_for_self_review(
         ]
         try:
             comments = get_comments(num)
-        except (urllib.error.HTTPError, urllib.error.URLError) as e:
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            TimeoutError,
+            json.JSONDecodeError,
+        ) as e:
             if isinstance(e, urllib.error.HTTPError):
                 e.close()
             print(
@@ -431,7 +440,7 @@ def main() -> int:
     model = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
     thinking_level = os.environ.get("GEMINI_THINKING_LEVEL", DEFAULT_THINKING_LEVEL).strip()
 
-    if not base_ref and not base_sha:
+    if event_name == "workflow_dispatch" or (not base_ref and not base_sha):
         pr_url = f"https://api.github.com/repos/{repo}/pulls/{pr_number}"
         pr_data = cpr.gh_request(pr_url, gh_token)
         head_repo = ((pr_data.get("head") or {}).get("repo") or {}).get("full_name")

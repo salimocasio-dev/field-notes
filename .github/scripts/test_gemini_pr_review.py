@@ -188,14 +188,32 @@ class DetectAgentTests(unittest.TestCase):
         self.assertEqual(agent, "claude")
         self.assertIn("PR #50", reason)
 
-        # NEEDS SALIM clears prior claim & PR match
-        comments_cleared = [
+        # NEEDS SALIM from a different agent does NOT clear claude's PR #50 match
+        comments_other_clear = [
             *comments,
             {
                 "id": 3,
                 "created_at": "2026-11-28T10:30:00Z",
                 "user": {"login": "salimocasio-dev"},
                 "body": "NEEDS SALIM (gemini)\nNeed product call.",
+            },
+        ]
+        agent_still_claude, _ = gpr.detect_issue_agent(
+            labels=["agent:any"],
+            comments=comments_other_clear,
+            trusted_logins={"salimocasio-dev"},
+            pr_number="50",
+        )
+        self.assertEqual(agent_still_claude, "claude")
+
+        # NEEDS SALIM from claude clears claude's own claim & PR match
+        comments_cleared = [
+            *comments_other_clear,
+            {
+                "id": 4,
+                "created_at": "2026-11-28T10:35:00Z",
+                "user": {"login": "salimocasio-dev"},
+                "body": "NEEDS SALIM (claude)\nWaiting on Salim.",
             },
         ]
         agent_cleared, _ = gpr.detect_issue_agent(
@@ -576,6 +594,7 @@ class MainPathTests(unittest.TestCase):
             "GITHUB_REPOSITORY": "salimocasio-dev/field-notes",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
             "PR_NUMBER": "99",
+            "BASE_REF": "main",
             "PR_BASE_REF": "",
             "PR_BASE_SHA": "",
         }
@@ -584,11 +603,13 @@ class MainPathTests(unittest.TestCase):
             "base": {"ref": "main", "sha": "cafebabe"},
         }
         with (
-            mock.patch.dict(os.environ, env, clear=False),
+            mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(gpr.cpr, "gh_request", return_value=fake_pr),
+            mock.patch.object(gpr.subprocess, "run") as mock_run,
         ):
             rc = gpr.main()
         self.assertEqual(rc, 1)
+        mock_run.assert_not_called()
 
 
 if __name__ == "__main__":
