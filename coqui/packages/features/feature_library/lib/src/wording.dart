@@ -30,6 +30,13 @@ abstract final class LibraryWording {
   static const String practiceWordsHelper =
       'Separate words or phrases with commas. Leave blank for review.';
   static const String cancel = 'Cancel';
+  static const String removeBookTitle = 'Remove this book?';
+  static const String removeStoryTitle = 'Remove this story?';
+  static const String removeBody =
+      'It goes off your shelf and off this device, with your place in it.';
+  static const String removeButton = 'Remove';
+  static const String removeFromLibrary = 'Remove from library';
+  static const String removeFailed = "Couldn't remove it. Try again.";
 
   static String keepReadingPageProgress({
     required int page,

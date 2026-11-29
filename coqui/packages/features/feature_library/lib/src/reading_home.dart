@@ -8,6 +8,7 @@ import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/story_generator.dart';
 import 'package:feature_library/src/wording.dart';
 import 'package:feature_library/src/write_story_sheet.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 
 class ReadingHome extends StatefulWidget {
@@ -175,6 +176,41 @@ class _ReadingHomeState extends State<ReadingHome>
     if (!mounted) return;
     _refreshState();
     _s.nav.go(BookRoute(text.id));
+  }
+
+  Future<void> _confirmRemove(ReadingText text) async {
+    if (_busy ||
+        _sheetOpen ||
+        _pendingInsertStoryId != null ||
+        _insertingStoryId != null) {
+      return;
+    }
+    _s.haptics.tick();
+    _sheetOpen = true;
+    var removed = false;
+    try {
+      await showNocheSheet<void>(
+        context,
+        title: text.generated
+            ? LibraryWording.removeStoryTitle
+            : LibraryWording.removeBookTitle,
+        builder: (context, close) => _RemoveSheetBody(
+          key: Key('library-remove-sheet:${text.id}'),
+          title: text.title,
+          lang: _s.course.language,
+          onRemove: () => _store.remove(text.id),
+          onRemoved: () {
+            removed = true;
+            close();
+          },
+          onCancel: close,
+        ),
+      );
+    } finally {
+      _sheetOpen = false;
+    }
+    if (!mounted || !removed) return;
+    _refreshState();
   }
 
   Future<WriteStoryResult> _submitStoryPrompt(
@@ -420,6 +456,7 @@ class _ReadingHomeState extends State<ReadingHome>
                               pair: _storyPair(story),
                               pictures: _s.pictures,
                               onPressed: _busy ? null : () => _open(story),
+                              onLongPress: null,
                             ),
                           )
                         else ...[
@@ -430,6 +467,9 @@ class _ReadingHomeState extends State<ReadingHome>
                             pair: _storyPair(story),
                             pictures: _s.pictures,
                             onPressed: _busy ? null : () => _open(story),
+                            onLongPress: _busy
+                                ? null
+                                : () => _confirmRemove(story),
                           ),
                         ],
                     ],
@@ -477,6 +517,9 @@ class _ReadingHomeState extends State<ReadingHome>
                         book: books[i],
                         lang: lang,
                         onPressed: _busy ? null : () => _open(books[i]),
+                        onLongPress: _busy
+                            ? null
+                            : () => _confirmRemove(books[i]),
                       ),
                     ],
                   ],
@@ -1079,6 +1122,7 @@ class _StoryShelfItem extends StatelessWidget {
     required this.pair,
     required this.pictures,
     required this.onPressed,
+    required this.onLongPress,
   });
 
   final ReadingText text;
@@ -1086,6 +1130,7 @@ class _StoryShelfItem extends StatelessWidget {
   final ReviewPair? pair;
   final PictureSource pictures;
   final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
 
   static const _pictureRadius = BorderRadiusDirectional.only(
     topStart: Radius.circular(12),
@@ -1183,28 +1228,31 @@ class _StoryShelfItem extends StatelessWidget {
       ],
     );
 
-    return Pressable(
-      key: ValueKey('library-book:${text.id}'),
-      onPressed: onPressed,
-      semanticLabel: text.isNew
-          ? '${text.title}, ${LibraryWording.newStoryTag}'
-          : text.title,
-      builder: (context, _) => SizedBox(
-        width: 104,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            tileVisual,
-            const SizedBox(height: 20),
-            Text(
-              text.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              locale: locale,
-              style: titleStyle,
-            ),
-          ],
+    return _RemovableShelfItem(
+      onLongPress: onLongPress,
+      child: Pressable(
+        key: ValueKey('library-book:${text.id}'),
+        onPressed: onPressed,
+        semanticLabel: text.isNew
+            ? '${text.title}, ${LibraryWording.newStoryTag}'
+            : text.title,
+        builder: (context, _) => SizedBox(
+          width: 104,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              tileVisual,
+              const SizedBox(height: 20),
+              Text(
+                text.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                locale: locale,
+                style: titleStyle,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1216,11 +1264,13 @@ class _BookShelfItem extends StatelessWidget {
     required this.book,
     required this.lang,
     required this.onPressed,
+    required this.onLongPress,
   });
 
   final ReadingText book;
   final Language lang;
   final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -1229,21 +1279,147 @@ class _BookShelfItem extends StatelessWidget {
     final height = tall ? 132.0 : 120.0;
     final locale = Locale(lang.code);
 
-    return Pressable(
-      key: ValueKey('library-book:${book.id}'),
-      onPressed: onPressed,
-      semanticLabel: book.title,
-      builder: (context, _) => SizedBox(
-        width: width,
-        height: height,
-        child: NocheCover(
-          bookId: book.id,
-          title: book.title,
-          size: NocheCoverSize.regular,
-          script: lang.script,
-          locale: locale,
+    return _RemovableShelfItem(
+      onLongPress: onLongPress,
+      child: Pressable(
+        key: ValueKey('library-book:${book.id}'),
+        onPressed: onPressed,
+        semanticLabel: book.title,
+        builder: (context, _) => SizedBox(
+          width: width,
+          height: height,
+          child: NocheCover(
+            bookId: book.id,
+            title: book.title,
+            size: NocheCoverSize.regular,
+            script: lang.script,
+            locale: locale,
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Holding a shelf item opens the remove sheet; a screen reader gets the same
+/// as a "Remove from library" action on the item.
+class _RemovableShelfItem extends StatelessWidget {
+  const _RemovableShelfItem({required this.onLongPress, required this.child});
+
+  final VoidCallback? onLongPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final action = onLongPress;
+    if (action == null) return child;
+    return Semantics(
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: LibraryWording.removeFromLibrary):
+            action,
+      },
+      child: GestureDetector(onLongPress: action, child: child),
+    );
+  }
+}
+
+/// The remove sheet's body: what goes, then Cancel and Remove. Remove waits
+/// for the store; a failure keeps the sheet open with one line saying so.
+class _RemoveSheetBody extends StatefulWidget {
+  const _RemoveSheetBody({
+    super.key,
+    required this.title,
+    required this.lang,
+    required this.onRemove,
+    required this.onRemoved,
+    required this.onCancel,
+  });
+
+  final String title;
+  final Language lang;
+  final Future<bool> Function() onRemove;
+  final VoidCallback onRemoved;
+  final VoidCallback onCancel;
+
+  @override
+  State<_RemoveSheetBody> createState() => _RemoveSheetBodyState();
+}
+
+class _RemoveSheetBodyState extends State<_RemoveSheetBody> {
+  bool _removing = false;
+  String? _error;
+
+  Future<void> _remove() async {
+    if (_removing) return;
+    setState(() {
+      _removing = true;
+      _error = null;
+    });
+    try {
+      await widget.onRemove();
+      if (!mounted) return;
+      widget.onRemoved();
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _removing = false;
+        _error = LibraryWording.removeFailed;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final titleStyle = NocheType.forScript(
+      NocheType.cardTitle,
+      widget.lang.script,
+    ).copyWith(color: NocheColors.text);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          widget.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          locale: Locale(widget.lang.code),
+          style: titleStyle,
+        ),
+        const SizedBox(height: 8),
+        NocheLtr(
+          child: Semantics(
+            liveRegion: _error != null,
+            child: Text(
+              _error ?? LibraryWording.removeBody,
+              style: NocheType.body.copyWith(
+                color: _error == null ? NocheColors.label : NocheColors.text,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+        NocheLtr(
+          child: Row(
+            children: [
+              NocheOutlineButton(
+                key: const Key('library-remove-cancel'),
+                label: LibraryWording.cancel,
+                expand: false,
+                onPressed: _removing ? null : widget.onCancel,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: NochePrimaryButton(
+                  key: const Key('library-remove-confirm'),
+                  label: LibraryWording.removeButton,
+                  small: true,
+                  onPressed: _removing ? null : () => unawaited(_remove()),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
