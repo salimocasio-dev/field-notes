@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -22,6 +24,31 @@ class _FailingStore extends FakeKeyValueStore {
   Future<void> write(String key, String value) {
     if (failing && key == failKey) throw StateError('full');
     return super.write(key, value);
+  }
+}
+
+/// A store whose next write to [key] waits until [release] is called.
+class _SlowStore extends FakeKeyValueStore {
+  _SlowStore(this.key);
+
+  final String key;
+  Completer<void>? _gate;
+  bool _armed = false;
+
+  void hold() {
+    _gate = Completer<void>();
+    _armed = true;
+  }
+
+  void release() => _gate?.complete();
+
+  @override
+  Future<void> write(String k, String value) async {
+    if (_armed && k == key) {
+      _armed = false;
+      await _gate!.future;
+    }
+    return super.write(k, value);
   }
 }
 
@@ -231,6 +258,89 @@ void main() {
       expect(find.text(LibraryWording.removeFailed), findsOneWidget);
       expect(find.text(LibraryWording.removeBookTitle), findsOneWidget);
       expect(store.texts().map((t) => t.id), [book.id]);
+    });
+
+    testWidgets('the sheet cannot be closed while removing, and the shelf '
+        'follows once it ends', (tester) async {
+      final kv = _SlowStore('texts');
+      final course = TestCourse();
+      await course.load();
+      final services = fakeServices(
+        course: course,
+        pictures: FakePictureSource(),
+        storage: (_) => kv,
+      );
+      final store = ReadingStore(kv);
+      final book = await _addBook(store, 100, 'Mi libro');
+      await _pumpHome(tester, services);
+
+      await tester.longPress(find.byKey(ValueKey('library-book:${book.id}')));
+      await tester.pumpAndSettle();
+      kv.hold();
+      await tester.tap(find.byKey(const Key('library-remove-confirm')));
+      await tester.pump();
+
+      // Scrim tap and system back are both ignored mid-removal.
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      expect(find.text(LibraryWording.removeBookTitle), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(LibraryWording.removeBookTitle), findsOneWidget);
+
+      kv.release();
+      await settle(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text(LibraryWording.removeBookTitle), findsNothing);
+      expect(find.byKey(ValueKey('library-book:${book.id}')), findsNothing);
+      expect(store.texts(), isEmpty);
+    });
+
+    testWidgets('a text already gone closes the sheet and leaves the shelf', (
+      tester,
+    ) async {
+      final services = await _services();
+      final store = ReadingStore(services.storage(ReadingStore.space));
+      final book = await _addBook(store, 100, 'Mi libro');
+      await _pumpHome(tester, services);
+
+      await tester.longPress(find.byKey(ValueKey('library-book:${book.id}')));
+      await tester.pumpAndSettle();
+      expect(await store.remove(book.id), isTrue);
+      await tester.tap(find.byKey(const Key('library-remove-confirm')));
+      await settle(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text(LibraryWording.removeBookTitle), findsNothing);
+      expect(find.byKey(ValueKey('library-book:${book.id}')), findsNothing);
+      expect(find.text(LibraryWording.emptyShelfBooks), findsOneWidget);
+    });
+
+    testWidgets('removing the book being read takes Continue reading too', (
+      tester,
+    ) async {
+      final services = await _services();
+      final store = ReadingStore(services.storage(ReadingStore.space));
+      final book = await _addBook(store, 100, 'Mi libro');
+      await store.savePlace(
+        book.id,
+        const ReadingPlace(page: 1, openedAt: 200),
+      );
+      await _pumpHome(tester, services);
+      expect(find.text(LibraryWording.continueReading), findsOneWidget);
+
+      await tester.longPress(
+        find.byKey(ValueKey('library-book:${book.id}')).last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('library-remove-confirm')));
+      await settle(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text(LibraryWording.continueReading), findsNothing);
+      expect(find.textContaining('Keep reading'), findsNothing);
+      expect(store.texts(), isEmpty);
     });
 
     testWidgets('a screen reader gets "Remove from library" on each item', (

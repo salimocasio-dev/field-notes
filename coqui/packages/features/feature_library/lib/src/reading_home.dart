@@ -187,29 +187,41 @@ class _ReadingHomeState extends State<ReadingHome>
     }
     _s.haptics.tick();
     _sheetOpen = true;
-    var removed = false;
+    // Locked while the store works, so the sheet cannot close mid-removal.
+    final dismissible = ValueNotifier<bool>(true);
+    Future<bool>? removal;
     try {
       await showNocheSheet<void>(
         context,
         title: text.generated
             ? LibraryWording.removeStoryTitle
             : LibraryWording.removeBookTitle,
+        dismissibleListenable: dismissible,
         builder: (context, close) => _RemoveSheetBody(
           key: Key('library-remove-sheet:${text.id}'),
           title: text.title,
           lang: _s.course.language,
-          onRemove: () => _store.remove(text.id),
-          onRemoved: () {
-            removed = true;
-            close();
-          },
+          dismissible: dismissible,
+          onRemove: () => removal = _store.remove(text.id),
+          onRemoved: close,
           onCancel: close,
         ),
       );
     } finally {
       _sheetOpen = false;
     }
-    if (!mounted || !removed) return;
+    // Whatever closed the sheet, the shelf follows the store once a removal
+    // was asked for: it may have finished after the sheet went.
+    final pending = removal;
+    if (pending != null) {
+      try {
+        await pending;
+      } on Object {
+        // The sheet already said so; the shelf reloads either way.
+      }
+    }
+    dismissible.dispose();
+    if (!mounted || pending == null) return;
     _refreshState();
   }
 
@@ -1330,6 +1342,7 @@ class _RemoveSheetBody extends StatefulWidget {
     super.key,
     required this.title,
     required this.lang,
+    required this.dismissible,
     required this.onRemove,
     required this.onRemoved,
     required this.onCancel,
@@ -1337,6 +1350,9 @@ class _RemoveSheetBody extends StatefulWidget {
 
   final String title;
   final Language lang;
+
+  /// Set false while removing, so the sheet cannot be closed mid-removal.
+  final ValueNotifier<bool> dismissible;
   final Future<bool> Function() onRemove;
   final VoidCallback onRemoved;
   final VoidCallback onCancel;
@@ -1355,12 +1371,15 @@ class _RemoveSheetBodyState extends State<_RemoveSheetBody> {
       _removing = true;
       _error = null;
     });
+    widget.dismissible.value = false;
     try {
       await widget.onRemove();
       if (!mounted) return;
+      widget.dismissible.value = true;
       widget.onRemoved();
     } on Object {
       if (!mounted) return;
+      widget.dismissible.value = true;
       setState(() {
         _removing = false;
         _error = LibraryWording.removeFailed;
