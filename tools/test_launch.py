@@ -85,14 +85,130 @@ class Prompts(unittest.TestCase):
 class T3Command(unittest.TestCase):
     def test_models(self):
         issue = story(355, ["coqui_ui"])
-        claude = launch.t3_start_command("claude", issue, "lane/coqui_ui/355", "/repo")
-        gemini = launch.t3_start_command("gemini", issue, "lane/coqui_ui/355", "/repo")
+        claude = launch.t3_start_command("claude", issue, "/repo")
+        gemini = launch.t3_start_command("gemini", issue, "/repo")
         self.assertEqual(claude[1:5], ["thread", "start", "/repo", "-"])
         self.assertIn("claude-opus-5-5", claude)
         self.assertIn("effort=high", claude)
         self.assertIn("gemini-4-neon", gemini)
         self.assertIn("thought_level=high", gemini)
         self.assertIn("#355 Story 355", claude)
+
+
+class Args(unittest.TestCase):
+    def exits(self, argv):
+        with self.assertRaises(SystemExit) as ctx:
+            launch.parse_args(argv)
+        return str(ctx.exception.code)
+
+    def test_empty_only_is_refused(self):
+        for bad in ("", ",", " , "):
+            self.assertIn("at least one story", self.exits(["--only", bad, "--go"]))
+
+    def test_bad_numbers_exit_cleanly(self):
+        self.assertIn("story numbers", self.exits(["--only", "3a5"]))
+        self.assertIn("story numbers", self.exits(["--skip", "x"]))
+        self.assertIn("--max takes", self.exits(["--max", "three"]))
+        self.assertIn("--max takes", self.exits(["--max", "0"]))
+        self.assertIn("needs a value", self.exits(["--only"]))
+
+    def test_good_args(self):
+        a = launch.parse_args(["--agent", "gemini", "--only", "355, 366", "--max", "2", "--go"])
+        self.assertEqual((a["agent"], a["only"], a["max"], a["go"]), ("gemini", {355, 366}, 2, True))
+
+    def test_empty_only_set_picks_nothing(self):
+        wave, _ = launch.pick_wave(board.load_lanes(), "claude", [story(1, ["docs"])], [], only=set())
+        self.assertEqual(wave, [])
+
+
+class ThreadLink(unittest.TestCase):
+    def test_shapes(self):
+        self.assertEqual(launch.thread_link('{"link": "https://x/t/1", "threadId": "1"}'), "https://x/t/1")
+        self.assertEqual(launch.thread_link('[{"threadId": "abc"}]'), "abc")
+        self.assertIsNone(launch.thread_link("[]"))
+        self.assertIsNone(launch.thread_link("{}"))
+        self.assertIsNone(launch.thread_link("not json"))
+        self.assertIsNone(launch.thread_link('"just a string"'))
+
+
+class RunWave(unittest.TestCase):
+    """The --go path, with board.py and T3 replaced by fakes that record calls."""
+
+    def setUp(self):
+        self.calls = []
+        self.fail_claim, self.fail_release, self.fail_say = set(), set(), set()
+        self.saved = (board.cmd_claim, board.cmd_release, board.say)
+
+        def claim(n, agent):
+            self.calls.append(("claim", n))
+            if n in self.fail_claim:
+                sys.exit(f"Lost the race on #{n}")
+
+        def release(n, agent, why):
+            self.calls.append(("release", n))
+            if n in self.fail_release:
+                sys.exit("gh api failed")
+
+        def say(n, text):
+            self.calls.append(("say", n))
+            if n in self.fail_say:
+                sys.exit("gh api failed")
+
+        board.cmd_claim, board.cmd_release, board.say = claim, release, say
+        self.wave = [(story(n, [lane]), f"lane/{lane}/{n}") for n, lane in
+                     ((1, "docs"), (2, "tool"), (3, "coqui_ui"))]
+
+    def tearDown(self):
+        board.cmd_claim, board.cmd_release, board.say = self.saved
+
+    def starter(self, fail=()):
+        def start(agent, issue, prompt, project):
+            self.calls.append(("start", issue["number"]))
+            self.assertIn(f"#{issue['number']}", prompt)
+            if issue["number"] in fail:
+                raise launch.LaunchError("T3 is closed")
+            return f"https://t3/{issue['number']}"
+        return start
+
+    def outcomes(self, results):
+        return [(n, o) for n, o, _ in results]
+
+    def test_all_start(self):
+        r = launch.run_wave("claude", self.wave, "/repo", start=self.starter())
+        self.assertEqual(self.outcomes(r), [(1, "started"), (2, "started"), (3, "started")])
+        self.assertEqual(self.calls[:3], [("claim", 1), ("start", 1), ("say", 1)])
+
+    def test_thread_failure_releases_and_stops(self):
+        r = launch.run_wave("claude", self.wave, "/repo", start=self.starter(fail={2}))
+        self.assertEqual(self.outcomes(r), [(1, "started"), (2, "failed"), (3, "not-tried")])
+        self.assertIn(("release", 2), self.calls)
+        self.assertNotIn(("claim", 3), self.calls)
+
+    def test_release_failure_is_reported(self):
+        self.fail_release = {1}
+        r = launch.run_wave("claude", self.wave, "/repo", start=self.starter(fail={1}))
+        self.assertEqual(self.outcomes(r), [(1, "failed-claim-held"), (2, "not-tried"), (3, "not-tried")])
+
+    def test_lost_claim_skips_that_story_only(self):
+        self.fail_claim = {1}
+        r = launch.run_wave("claude", self.wave, "/repo", start=self.starter())
+        self.assertEqual(self.outcomes(r), [(1, "not-claimed"), (2, "started"), (3, "started")])
+        self.assertNotIn(("start", 1), self.calls)
+
+    def test_comment_failure_does_not_stop_the_wave(self):
+        self.fail_say = {1}
+        r = launch.run_wave("claude", self.wave, "/repo", start=self.starter())
+        self.assertEqual(self.outcomes(r), [(1, "link-not-posted"), (2, "started"), (3, "started")])
+
+    def test_prompt_is_built_before_the_claim(self):
+        saved = launch.PROMPTS_DIR
+        launch.PROMPTS_DIR = Path("/nonexistent")
+        try:
+            r = launch.run_wave("claude", self.wave, "/repo", start=self.starter())
+        finally:
+            launch.PROMPTS_DIR = saved
+        self.assertEqual(self.outcomes(r), [(1, "failed"), (2, "not-tried"), (3, "not-tried")])
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":
