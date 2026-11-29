@@ -5,7 +5,7 @@
 - `en`: the word's meaning (a string), or `null` when the word has no entry.
 - `no_juntas_en`: the entry's `no_juntas` (a list of words), or `[]`.
 
-When the file does not exist, every word gets `en: null` and `no_juntas_en: []`. The tool fails when the file names a word that is not in `repaso.json`, when a `no_juntas` names a word that is not in `repaso.json`, or when a `no_juntas` is not symmetric (A lists B but B does not list A). `test_all.sh` keeps checking that `repaso.json` is what the tool makes.
+When the file does not exist, every word gets `en: null` and `no_juntas_en: []`. The tool fails when the file names a word that is not in `repaso.json`, when a `no_juntas` names a word that is not in `repaso.json`, or when a `no_juntas` is not symmetric (A lists B but B does not list A). `puntua` does not change: it keeps saying which of ¿Cuál? and ¿Qué oyes? score the word, and the app serves ¿Qué significa? from `en` alone. `test_all.sh` keeps checking that `repaso.json` is what the tool makes.
 
 ## Why
 
