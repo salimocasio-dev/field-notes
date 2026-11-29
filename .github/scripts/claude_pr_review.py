@@ -25,6 +25,12 @@ DIFF_EXCLUDES = [
     ":(exclude)historia/audio/*",
     ":(exclude)historia/libros/*",
     ":(glob,exclude)coqui/packages/core/coqui_platform/assets/elevenlabs/*.worklet.js",
+    # Generated Flutter web build artifacts in retired prueba/ (#254/#373).
+    # Plain :(exclude) on purpose: `*` crosses `/`, so canvaskit/chromium/ is caught too.
+    # prueba/index.html and other prueba files stay reviewed.
+    ":(exclude)prueba/main.dart.js",
+    ":(exclude)prueba/assets/NOTICES",
+    ":(exclude)prueba/canvaskit/*.js",
 ]
 
 SYSTEM_PROMPT = """You are an independent, read-only code and spec reviewer for Coqui (a Flutter language-learning app).
