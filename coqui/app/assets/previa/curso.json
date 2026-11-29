@@ -83,6 +83,20 @@
       "prende-y-apaga",
       "antes-y-despues",
       "se-acuesta"
+    ],
+    "fuerte": [
+      "la-fiesta",
+      "de-quien-cuando",
+      "vamos-a-jugar",
+      "la-musica",
+      "quieres-bailar",
+      "que-bueno",
+      "la-sorpresa",
+      "las-velas",
+      "para-ti",
+      "todos-en-la-foto",
+      "por-que-no-bailas",
+      "nos-vemos"
     ]
   },
   "cuentos": {
@@ -372,6 +386,54 @@
     },
     "se-acuesta": {
       "t": "Se acuesta",
+      "min": 6
+    },
+    "la-fiesta": {
+      "t": "La fiesta",
+      "min": 6
+    },
+    "de-quien-cuando": {
+      "t": "¿De quién? ¿Cuándo?",
+      "min": 5
+    },
+    "vamos-a-jugar": {
+      "t": "Vamos a jugar",
+      "min": 6
+    },
+    "la-musica": {
+      "t": "La música",
+      "min": 6
+    },
+    "quieres-bailar": {
+      "t": "¿Quieres bailar?",
+      "min": 6
+    },
+    "que-bueno": {
+      "t": "¡Qué bueno!",
+      "min": 6
+    },
+    "la-sorpresa": {
+      "t": "La sorpresa",
+      "min": 5
+    },
+    "las-velas": {
+      "t": "Las velas",
+      "min": 5
+    },
+    "para-ti": {
+      "t": "Para ti",
+      "min": 5
+    },
+    "todos-en-la-foto": {
+      "t": "Todos en la foto",
+      "min": 6
+    },
+    "por-que-no-bailas": {
+      "t": "¿Por qué no bailas?",
+      "min": 6
+    },
+    "nos-vemos": {
+      "t": "Nos vemos",
       "min": 6
     }
   }
