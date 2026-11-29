@@ -3,43 +3,9 @@
 library;
 
 import 'package:coqui_ui/src/noche_motion.dart';
+import 'package:coqui_wiring/coqui_wiring.dart' show PressablePixelScope;
 import 'package:flutter/rendering.dart' show ColorFilterLayer, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
-
-/// Package-internal scope allowing `PixelView` descendants to opt enclosing
-/// `Pressable` targets out of fractional press scaling so pixel art always
-/// keeps whole-number device-pixel scaling.
-class PressablePixelScope extends InheritedWidget {
-  const PressablePixelScope({
-    super.key,
-    required this.owner,
-    required this.onAttach,
-    required this.onDetach,
-    required this.parent,
-    required super.child,
-  });
-
-  final Object owner;
-  final VoidCallback onAttach;
-  final VoidCallback onDetach;
-  final PressablePixelScope? parent;
-
-  void attach() {
-    onAttach();
-    parent?.attach();
-  }
-
-  void detach() {
-    onDetach();
-    parent?.detach();
-  }
-
-  static PressablePixelScope? maybeOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<PressablePixelScope>();
-
-  @override
-  bool updateShouldNotify(PressablePixelScope oldWidget) => false;
-}
 
 /// Wraps [builder] in a tap target. [builder] gets `true` while the finger is
 /// down. With a null [onPressed] it is disabled: it reports a disabled button to

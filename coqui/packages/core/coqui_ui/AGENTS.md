@@ -12,7 +12,7 @@ Colours, type, shared widgets, the lesson frame, the widget that shows a pixel p
 
 - The plan's row: contracts, Flutter.
   The plan's table says "Flutter only". The orchestrator changed it on Nov 19, 2026: page 12, section 3 needs the contracts, and contracts depends on nothing.
-- Coquí packages: `coqui_contracts`.
+- Coquí packages: `coqui_contracts`, `coqui_wiring`.
 - Third party: `material_ui` ^1.11.1.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK).
 - Material widgets come from `package:material_ui/material_ui.dart`. Nobody imports `package:flutter/material.dart`.

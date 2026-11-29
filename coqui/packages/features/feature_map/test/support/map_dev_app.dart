@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_map/src/map_perf.dart';
 import 'package:feature_map/src/map_screen.dart';
 import 'package:feature_map/src/motion.dart';

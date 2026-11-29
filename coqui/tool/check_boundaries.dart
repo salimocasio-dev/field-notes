@@ -68,6 +68,7 @@ const _everything = {
   'coqui_platform',
   'coqui_pixel',
   'coqui_scenes',
+  'coqui_wiring',
   'coqui_ui',
   'feature_map',
   'feature_story',
@@ -114,59 +115,70 @@ const packageRules = <String, PackageRule>{
   'coqui_scenes': PackageRule(
     'packages/core/coqui_scenes',
     flutter: true,
-    workspace: {'coqui_pixel', 'coqui_contracts', 'coqui_ui'},
+    workspace: {'coqui_pixel', 'coqui_contracts', 'coqui_wiring'},
     devWorkspace: _testingDev,
+  ),
+  'coqui_wiring': PackageRule(
+    'packages/core/coqui_wiring',
+    flutter: true,
+    workspace: {'coqui_contracts'},
   ),
   'coqui_ui': PackageRule(
     'packages/core/coqui_ui',
     flutter: true,
-    workspace: {'coqui_contracts'},
+    workspace: {'coqui_contracts', 'coqui_wiring'},
   ),
   'coqui_testing': PackageRule(
     'packages/core/coqui_testing',
     flutter: true,
-    workspace: {'coqui_contracts', 'coqui_ui'},
+    workspace: {'coqui_contracts', 'coqui_wiring'},
   ),
   'feature_map': PackageRule(
     'packages/features/feature_map',
     flutter: true,
-    workspace: {'coqui_contracts', 'coqui_ui', 'coqui_pixel'},
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui', 'coqui_pixel'},
     devWorkspace: _testingDev,
   ),
   'feature_story': PackageRule(
     'packages/features/feature_story',
     flutter: true,
-    workspace: {'coqui_contracts', 'coqui_ui', 'coqui_pixel', 'coqui_scenes'},
+    workspace: {
+      'coqui_contracts',
+      'coqui_wiring',
+      'coqui_ui',
+      'coqui_pixel',
+      'coqui_scenes',
+    },
     devWorkspace: _testingDev,
   ),
   'feature_review': PackageRule(
     'packages/features/feature_review',
     flutter: true,
-    workspace: {'coqui_contracts', 'coqui_ui'},
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
     devWorkspace: _testingDev,
   ),
   'feature_words': PackageRule(
     'packages/features/feature_words',
     flutter: true,
-    workspace: {'coqui_contracts', 'coqui_ui'},
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
     devWorkspace: _testingDev,
   ),
   'feature_library': PackageRule(
     'packages/features/feature_library',
     flutter: true,
-    workspace: {'coqui_contracts', 'coqui_ui'},
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
     devWorkspace: _testingDev,
   ),
   'feature_speaking': PackageRule(
     'packages/features/feature_speaking',
     flutter: true,
-    workspace: {'coqui_contracts', 'coqui_ui'},
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
     devWorkspace: _testingDev,
   ),
   'feature_profile': PackageRule(
     'packages/features/feature_profile',
     flutter: true,
-    workspace: {'coqui_contracts', 'coqui_ui'},
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
     devWorkspace: _testingDev,
   ),
   // Scene play-every-path and sheet-rules checks (#65). Depends on coqui_scenes
@@ -202,6 +214,7 @@ const thirdPartyOnly = <String, Set<String>>{
   // The Material widgets (Nov 19, 2026). In every Flutter package that draws
   // widgets: not in coqui_platform, and not in the pure Dart packages.
   'material_ui': {
+    'coqui_wiring',
     'coqui_ui',
     'coqui_testing',
     'coqui_scenes',

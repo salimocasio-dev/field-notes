@@ -5,7 +5,20 @@ library;
 
 export 'package:coqui_ui/src/buttons.dart';
 export 'package:coqui_ui/src/cards.dart';
-export 'package:coqui_ui/src/contracts.dart';
+@Deprecated(
+  'Import PictureRef, PictureSource, Services, FeatureTab, FeatureModule, '
+  'PixelView, and pixelViewScale from package:coqui_wiring/coqui_wiring.dart '
+  'instead. Removed in follow-up #355.',
+)
+export 'package:coqui_wiring/coqui_wiring.dart'
+    show
+        FeatureModule,
+        FeatureTab,
+        PictureRef,
+        PictureSource,
+        PixelView,
+        Services,
+        pixelViewScale;
 export 'package:coqui_ui/src/fades.dart';
 export 'package:coqui_ui/src/game_tiles.dart';
 export 'package:coqui_ui/src/icons.dart';
@@ -21,7 +34,6 @@ export 'package:coqui_ui/src/noche_mic.dart';
 export 'package:coqui_ui/src/noche_motion.dart';
 export 'package:coqui_ui/src/noche_motion_pieces.dart';
 export 'package:coqui_ui/src/noche_tokens.dart';
-export 'package:coqui_ui/src/pixel_view.dart' show PixelView, pixelViewScale;
 export 'package:coqui_ui/src/pressable.dart' show Pressable;
 export 'package:coqui_ui/src/speech_bubble.dart';
 export 'package:coqui_ui/src/tab_bar.dart';

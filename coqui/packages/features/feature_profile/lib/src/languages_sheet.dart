@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/src/languages_data.dart';
 import 'package:feature_profile/src/motion.dart';
 import 'package:material_ui/material_ui.dart';

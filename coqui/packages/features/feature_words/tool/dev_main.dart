@@ -7,6 +7,7 @@
 // level check). The tab is drawn above the Noche floating tab bar, matching AppShell.
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/feature_words.dart';
 import 'package:material_ui/material_ui.dart';
 

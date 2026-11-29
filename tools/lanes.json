@@ -174,6 +174,12 @@
         "coqui/packages/core/coqui_scenes/**"
       ]
     },
+    "coqui_wiring": {
+      "kind": "package",
+      "paths": [
+        "coqui/packages/core/coqui_wiring/**"
+      ]
+    },
     "coqui_ui": {
       "kind": "package",
       "paths": [
@@ -596,6 +602,44 @@
         "coqui/packages/features/feature_story/**",
         "coqui/packages/coqui_story_checks/**",
         "coqui/ref/pp/**"
+      ]
+    },
+    "wiring_move": {
+      "kind": "multi_package",
+      "spans": [
+        "coqui_contracts",
+        "coqui_progress",
+        "coqui_content",
+        "coqui_platform",
+        "coqui_pixel",
+        "coqui_scenes",
+        "coqui_wiring",
+        "coqui_ui",
+        "coqui_testing",
+        "feature_map",
+        "feature_story",
+        "feature_review",
+        "feature_words",
+        "feature_library",
+        "feature_speaking",
+        "feature_profile",
+        "coqui_story_checks",
+        "app",
+        "tool"
+      ],
+      "multi_package_ok": true,
+      "paths": [
+        "coqui/packages/**",
+        "coqui/app/**",
+        "coqui/pubspec.yaml",
+        "coqui/tool/**",
+        "tools/lanes.json",
+        ".github/scripts/test_lanes.py"
+      ],
+      "conflicts_with": [
+        "github",
+        "scene_port",
+        "design"
       ]
     }
   }

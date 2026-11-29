@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_speaking/src/call_look.dart';
 import 'package:feature_speaking/src/voice_test_controller.dart';
 import 'package:feature_speaking/src/wording.dart';

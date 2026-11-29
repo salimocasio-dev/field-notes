@@ -88,8 +88,10 @@ class LaneMapCoreTests(unittest.TestCase):
         self.assertEqual(lanes.validate_lane_map(self.lane_map), [])
         pkgs = [l for l in self.lane_map.lanes.values() if l.kind == "package"]
         scenes = [l for l in self.lane_map.lanes.values() if l.kind == "scene"]
-        self.assertEqual(len(pkgs), 17)
+        self.assertEqual(len(pkgs), 18)
         self.assertEqual(len(scenes), 40)
+        self.assertIn("coqui_wiring", self.lane_map.lanes)
+        self.assertIn("wiring_move", self.lane_map.lanes)
         self.assertIn("scene.sala", self.lane_map.lanes)
         self.assertIn("scene.sala_dia", self.lane_map.lanes)
         self.assertFalse(lanes.lanes_conflict(self.lane_map, "scene.sala", "scene.sala_dia"))
@@ -203,6 +205,9 @@ class LaneMapCoreTests(unittest.TestCase):
         self.assertTrue(lanes.lanes_conflict(lm, "content.lines.ar", "content"))
         self.assertTrue(lanes.lanes_conflict(lm, "design", "coqui_ui"))
         self.assertTrue(lanes.lanes_conflict(lm, "design", "docs"))
+        self.assertFalse(lanes.lanes_conflict(lm, "coqui_wiring", "coqui_ui"))
+        for other in ("coqui_wiring", "coqui_ui", "design", "github", "scene.entrada", "scene_port"):
+            self.assertTrue(lanes.lanes_conflict(lm, "wiring_move", other), other)
 
     def test_touched_packages_and_branch_for_lanes(self) -> None:
         lm = self.lane_map

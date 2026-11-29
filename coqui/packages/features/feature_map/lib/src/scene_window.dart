@@ -9,6 +9,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Native scene picture width in picture pixels.

@@ -10,8 +10,8 @@ A fake for every interface, and a tiny sample course.
 
 ## May depend on
 
-- The plan's row: contracts, ui.
-- Coquí packages: `coqui_contracts`, `coqui_ui`.
+- The plan's row: contracts, wiring.
+- Coquí packages: `coqui_contracts`, `coqui_wiring`.
 - Third party: `material_ui` ^1.11.1.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK).
 - Material widgets come from `package:material_ui/material_ui.dart`. Nobody imports `package:flutter/material.dart`.

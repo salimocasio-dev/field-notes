@@ -14,7 +14,7 @@ import 'dart:ui' as ui;
 
 import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_scenes/src/camino/camino.dart';
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/channels.dart';

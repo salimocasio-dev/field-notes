@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter/gestures.dart' show kPressTimeout;
 import 'package:flutter/rendering.dart'
     show ColorFilterLayer, ContainerLayer, Layer, RendererBinding;

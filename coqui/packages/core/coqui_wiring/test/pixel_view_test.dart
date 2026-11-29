@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_ui/src/pixel_view.dart' show RenderPixelView;
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:coqui_wiring/src/pixel_view.dart' show RenderPixelView;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -492,47 +492,49 @@ void main() {
   });
 
   group('PixelView taps', () {
-    testWidgets('onTapPixel returns the picture pixel at the corners and the '
-        'centre', (tester) async {
-      tester.view.devicePixelRatio = 2.625;
-      tester.view.physicalSize = const Size(412 * 2.625, 915 * 2.625);
-      addTearDown(tester.view.reset);
-      final taps = <(int, int)>[];
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: PixelView(
-              pixels: Uint32List(196 * 216),
-              width: 196,
-              height: 216,
-              onTapPixel: (x, y) => taps.add((x, y)),
+    testWidgets(
+      'onTapPixel returns the picture pixel at the corners and the centre',
+      (tester) async {
+        tester.view.devicePixelRatio = 2.625;
+        tester.view.physicalSize = const Size(412 * 2.625, 915 * 2.625);
+        addTearDown(tester.view.reset);
+        final taps = <(int, int)>[];
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: PixelView(
+                pixels: Uint32List(196 * 216),
+                width: 196,
+                height: 216,
+                onTapPixel: (x, y) => taps.add((x, y)),
+              ),
             ),
           ),
-        ),
-      );
-      final topLeft = tester.getTopLeft(find.byType(PixelView));
-      // One device pixel is 1/2.625 logical; a picture pixel is 5 device pixels.
-      Offset dev(double dx, double dy) =>
-          topLeft + Offset(dx / 2.625, dy / 2.625);
-      await tester.tapAt(dev(0.5, 0.5)); // the first device pixel
-      await tester.tapAt(dev(979.5, 1079.5)); // the last device pixel
-      await tester.tapAt(dev(979.5, 0.5)); // top right
-      await tester.tapAt(dev(0.5, 1079.5)); // bottom left
-      await tester.tapAt(dev(490, 540)); // the centre: 98, 108
-      await tester.tapAt(dev(4.5, 4.5)); // still pixel 0, 0
-      await tester.tapAt(dev(5.5, 5.5)); // 1, 1
-      expect(taps, [
-        (0, 0),
-        (195, 215),
-        (195, 0),
-        (0, 215),
-        (98, 108),
-        (0, 0),
-        (1, 1),
-      ]);
-    });
+        );
+        final topLeft = tester.getTopLeft(find.byType(PixelView));
+        // One device pixel is 1/2.625 logical; a picture pixel is 5 device pixels.
+        Offset dev(double dx, double dy) =>
+            topLeft + Offset(dx / 2.625, dy / 2.625);
+        await tester.tapAt(dev(0.5, 0.5)); // the first device pixel
+        await tester.tapAt(dev(979.5, 1079.5)); // the last device pixel
+        await tester.tapAt(dev(979.5, 0.5)); // top right
+        await tester.tapAt(dev(0.5, 1079.5)); // bottom left
+        await tester.tapAt(dev(490, 540)); // the centre: 98, 108
+        await tester.tapAt(dev(4.5, 4.5)); // still pixel 0, 0
+        await tester.tapAt(dev(5.5, 5.5)); // 1, 1
+        expect(taps, [
+          (0, 0),
+          (195, 215),
+          (195, 0),
+          (0, 215),
+          (98, 108),
+          (0, 0),
+          (1, 1),
+        ]);
+      },
+    );
 
     testWidgets('no onTapPixel: a tap does nothing and nothing breaks', (
       tester,
@@ -544,6 +546,35 @@ void main() {
         ),
       );
       await tester.tap(find.byType(PixelView));
+    });
+  });
+
+  group('PressablePixelScope', () {
+    testWidgets('receives onAttach on mount and onDetach on unmount', (
+      tester,
+    ) async {
+      var attached = 0;
+      var detached = 0;
+      final owner = Object();
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: PressablePixelScope(
+            owner: owner,
+            onAttach: () => attached++,
+            onDetach: () => detached++,
+            parent: null,
+            child: PixelView(pixels: Uint32List(4), width: 2, height: 2),
+          ),
+        ),
+      );
+      expect(attached, 1);
+      expect(detached, 0);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(attached, 1);
+      expect(detached, 1);
     });
   });
 }

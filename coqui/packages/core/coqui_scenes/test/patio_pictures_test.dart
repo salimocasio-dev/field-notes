@@ -9,7 +9,7 @@ import 'package:coqui_contracts/coqui_contracts.dart'
     show PictureSpec, ReviewPair;
 import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_scenes/src/pictures.dart' show sheetPictureName;
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

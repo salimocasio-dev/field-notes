@@ -3,6 +3,7 @@
 // shows nothing else in the header but the close X. Any other failure to open
 // a story keeps the lessonGround header and its X, as before.
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_story/src/screen/story_not_ready.dart';
 import 'package:feature_story/src/screen/story_screen.dart';
 import 'package:flutter_test/flutter_test.dart';

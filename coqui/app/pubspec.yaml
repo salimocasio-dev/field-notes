@@ -16,6 +16,7 @@ dependencies:
   coqui_progress: any
   coqui_scenes: any
   coqui_ui: any
+  coqui_wiring: any
   feature_library: any
   feature_map: any
   feature_profile: any
