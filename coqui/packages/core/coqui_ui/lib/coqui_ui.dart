@@ -1,24 +1,10 @@
-/// Noche tokens and shared widgets, widget-level contracts, [PixelView], and
-/// the minimal legacy compatibility pieces still referenced by downstream
+/// Noche tokens and shared widgets, widget-level contracts, and the
+/// minimal legacy compatibility pieces still referenced by downstream
 /// packages pending their Noche migration (story N1.4 / #82).
 library;
 
 export 'package:coqui_ui/src/buttons.dart';
 export 'package:coqui_ui/src/cards.dart';
-@Deprecated(
-  'Import PictureRef, PictureSource, Services, FeatureTab, FeatureModule, '
-  'PixelView, and pixelViewScale from package:coqui_wiring/coqui_wiring.dart '
-  'instead. Removed in follow-up #355.',
-)
-export 'package:coqui_wiring/coqui_wiring.dart'
-    show
-        FeatureModule,
-        FeatureTab,
-        PictureRef,
-        PictureSource,
-        PixelView,
-        Services,
-        pixelViewScale;
 export 'package:coqui_ui/src/fades.dart';
 export 'package:coqui_ui/src/game_tiles.dart';
 export 'package:coqui_ui/src/icons.dart';
