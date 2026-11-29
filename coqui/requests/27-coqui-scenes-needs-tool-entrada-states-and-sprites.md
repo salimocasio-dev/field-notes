@@ -11,7 +11,7 @@
    { "id": "entrada/tarde_noche-puesta", "kind": "set", "page": "docs/proyecto/pixel/entrada-set.html", "query": "?hora=tarde_noche&cuerda=puesta" },
    { "id": "entrada/tarde_noche-abierta", "kind": "set", "page": "docs/proyecto/pixel/entrada-set.html", "query": "?hora=tarde_noche&cuerda=abierta" }
    ```
-2. Export `docs/proyecto/pixel/port/entrada-sprites.png` and `docs/proyecto/pixel/port/entrada-sprites.txt` for the content lane by running:
+2. ~~Export `docs/proyecto/pixel/port/entrada-sprites.png` and `docs/proyecto/pixel/port/entrada-sprites.txt` for the content lane by running:~~ **(Fulfilled in `#372` on `lane/docs/372`.)**
    `COQUI_OUT=../../../../docs/proyecto/pixel/port flutter test tool/make_entrada_sprites_test.dart` (in `coqui/packages/core/coqui_scenes`).
 
 ## Why

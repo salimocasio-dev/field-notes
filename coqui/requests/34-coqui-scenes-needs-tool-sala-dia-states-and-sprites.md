@@ -7,7 +7,7 @@
    { "id": "sala_dia/0", "kind": "set", "page": "docs/proyecto/pixel/sala_dia-set.html", "query": "?pantalla=0" },
    { "id": "sala_dia/1", "kind": "set", "page": "docs/proyecto/pixel/sala_dia-set.html", "query": "?pantalla=1" }
    ```
-2. Export `docs/proyecto/pixel/port/sala_dia-sprites.png` and `docs/proyecto/pixel/port/sala_dia-sprites.txt` for the content lane by running:
+2. ~~Export `docs/proyecto/pixel/port/sala_dia-sprites.png` and `docs/proyecto/pixel/port/sala_dia-sprites.txt` for the content lane by running:~~ **(Fulfilled in `#372` on `lane/docs/372`.)**
    `COQUI_OUT=../../../../docs/proyecto/pixel/port flutter test tool/make_sala_dia_sprites_test.dart` (in `coqui/packages/core/coqui_scenes`).
 
 ## Why

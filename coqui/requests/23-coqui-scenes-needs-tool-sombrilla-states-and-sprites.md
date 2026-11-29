@@ -11,7 +11,7 @@
    { "id": "sombrilla/tarde-figura", "kind": "set", "page": "docs/proyecto/pixel/sombrilla-set.html", "query": "?hora=tarde&dibujo=figura" },
    { "id": "sombrilla/sol-figura", "kind": "set", "page": "docs/proyecto/pixel/sombrilla-set.html", "query": "?hora=sol&dibujo=figura" }
    ```
-2. Export `docs/proyecto/pixel/port/sombrilla-sprites.png` and `docs/proyecto/pixel/port/sombrilla-sprites.txt` for the content lane by running:
+2. ~~Export `docs/proyecto/pixel/port/sombrilla-sprites.png` and `docs/proyecto/pixel/port/sombrilla-sprites.txt` for the content lane by running:~~ **(Fulfilled in `#372` on `lane/docs/372`.)**
    `COQUI_OUT=../../../../docs/proyecto/pixel/port flutter test tool/make_sombrilla_sprites_test.dart` (in `coqui/packages/core/coqui_scenes`).
 
 ## Why
