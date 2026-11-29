@@ -192,6 +192,11 @@ void main(List<String> args) {
       constant: 'nocheSetRefs',
       what: "noche's baked states",
     ),
+    'subida': (
+      file: 'subida_set_refs.dart',
+      constant: 'subidaSetRefs',
+      what: "subida's baked states",
+    ),
     'musica': (
       file: 'musica_set_refs.dart',
       constant: 'musicaSetRefs',

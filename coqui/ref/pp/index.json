@@ -1,7 +1,7 @@
 {
   "what": "engine reference: renders of docs/proyecto/pixel/ in headless Chrome, the island, and unit values",
-  "files": 1868,
-  "totalBytes": 114842797,
+  "files": 1916,
+  "totalBytes": 117736744,
   "entries": [
     {
       "path": "balcon/door-open-win-open/kinds.bin",
@@ -8772,6 +8772,246 @@
       "path": "sombrilla/tarde-figura/zb.json",
       "bytes": 322,
       "sha256": "b26bce06283182b880f3b5b78cbbd8bd0217a30e6961396a370fe9c9f3c6aa57"
+    },
+    {
+      "path": "subida/noche-0/kinds.bin",
+      "bytes": 51840,
+      "sha256": "f92a85bd7de745bf029ab6f0c0702cbc3293fb8e0be90a75f20e0b32065719b7"
+    },
+    {
+      "path": "subida/noche-0/kinds.json",
+      "bytes": 305,
+      "sha256": "e547c2b9ad6f60c1a2d0739aacbb2a72757291433f709c4b4cc8d6c5da076e3c"
+    },
+    {
+      "path": "subida/noche-0/pix.bin",
+      "bytes": 207360,
+      "sha256": "e1654c97ffe8411bd9f968d6d79a90b4707bb8713cf93d33a10b3bf749a81c00"
+    },
+    {
+      "path": "subida/noche-0/pix.json",
+      "bytes": 370,
+      "sha256": "44170454cd653c0ba1b47f2dcc24ff01d7ee4e361e5fdc5ee37bc2c02034b178"
+    },
+    {
+      "path": "subida/noche-0/pix.png",
+      "bytes": 13257,
+      "sha256": "f8453ad5e250fbfd0d0b3b87b3dfd8f2c7ea417d06791af01cf7561fb477839d"
+    },
+    {
+      "path": "subida/noche-0/state.json",
+      "bytes": 931,
+      "sha256": "8a407a5cc8daf2fad6f3e120fa425e81d0ed94fd5b73fc577ee16bd274d91508"
+    },
+    {
+      "path": "subida/noche-0/zb.bin",
+      "bytes": 207360,
+      "sha256": "61068a72a5616657ee5e4f3d131245e1242803a143d0cc6a4804c3def226d60f"
+    },
+    {
+      "path": "subida/noche-0/zb.json",
+      "bytes": 322,
+      "sha256": "cb9259b65c112f23a6dd47dce51506afd1fbc3a2400d940049849aee719cf0b9"
+    },
+    {
+      "path": "subida/noche-1/kinds.bin",
+      "bytes": 51840,
+      "sha256": "f92a85bd7de745bf029ab6f0c0702cbc3293fb8e0be90a75f20e0b32065719b7"
+    },
+    {
+      "path": "subida/noche-1/kinds.json",
+      "bytes": 305,
+      "sha256": "e547c2b9ad6f60c1a2d0739aacbb2a72757291433f709c4b4cc8d6c5da076e3c"
+    },
+    {
+      "path": "subida/noche-1/pix.bin",
+      "bytes": 207360,
+      "sha256": "6370037a180fd13702c7f27ea7940b2537cf58ea9cd6dbba16d1be9daf51e2b4"
+    },
+    {
+      "path": "subida/noche-1/pix.json",
+      "bytes": 370,
+      "sha256": "3de52bb58ccc1be00f4e5d6f2d5ee96f5b43557e96d901eb2887cc061502d931"
+    },
+    {
+      "path": "subida/noche-1/pix.png",
+      "bytes": 13998,
+      "sha256": "4c60293c671699eead1f790b8ef0477a0249a4416515285e100e38a0e298ab37"
+    },
+    {
+      "path": "subida/noche-1/state.json",
+      "bytes": 931,
+      "sha256": "6d1f92fda868b02581791b271ee958408e240d46ec74865712fa7e32b3992cb0"
+    },
+    {
+      "path": "subida/noche-1/zb.bin",
+      "bytes": 207360,
+      "sha256": "3d88da831ec7df4c02e61ed6076a21514a2780c28c1d5983fdc2ca692e4e20b6"
+    },
+    {
+      "path": "subida/noche-1/zb.json",
+      "bytes": 322,
+      "sha256": "97b47d4e65219f539f2ec359c0e7e96b235bcd283bbd5affb0f479c51b63f340"
+    },
+    {
+      "path": "subida/ocaso-0/kinds.bin",
+      "bytes": 51840,
+      "sha256": "f92a85bd7de745bf029ab6f0c0702cbc3293fb8e0be90a75f20e0b32065719b7"
+    },
+    {
+      "path": "subida/ocaso-0/kinds.json",
+      "bytes": 305,
+      "sha256": "e547c2b9ad6f60c1a2d0739aacbb2a72757291433f709c4b4cc8d6c5da076e3c"
+    },
+    {
+      "path": "subida/ocaso-0/pix.bin",
+      "bytes": 207360,
+      "sha256": "e7eb3518c08f6d0eb9ddd9cba3eb7687cd1ee1c0127c4afdbb7438b274f945f9"
+    },
+    {
+      "path": "subida/ocaso-0/pix.json",
+      "bytes": 370,
+      "sha256": "8cfa332378b952429e7a2b93a28d129aba9f21c6d28bf1f893fe09549da8c9f5"
+    },
+    {
+      "path": "subida/ocaso-0/pix.png",
+      "bytes": 13458,
+      "sha256": "ef988eef2e6cddc6ab8ca0b924ad5e8ddc720f9803f81076679644b4140a9995"
+    },
+    {
+      "path": "subida/ocaso-0/state.json",
+      "bytes": 931,
+      "sha256": "cad4df80da61c3890ababdfa0e136002bf126dca24b2d47247d5c9bc3c4cbbb4"
+    },
+    {
+      "path": "subida/ocaso-0/zb.bin",
+      "bytes": 207360,
+      "sha256": "61068a72a5616657ee5e4f3d131245e1242803a143d0cc6a4804c3def226d60f"
+    },
+    {
+      "path": "subida/ocaso-0/zb.json",
+      "bytes": 322,
+      "sha256": "cb9259b65c112f23a6dd47dce51506afd1fbc3a2400d940049849aee719cf0b9"
+    },
+    {
+      "path": "subida/ocaso-1/kinds.bin",
+      "bytes": 51840,
+      "sha256": "f92a85bd7de745bf029ab6f0c0702cbc3293fb8e0be90a75f20e0b32065719b7"
+    },
+    {
+      "path": "subida/ocaso-1/kinds.json",
+      "bytes": 305,
+      "sha256": "e547c2b9ad6f60c1a2d0739aacbb2a72757291433f709c4b4cc8d6c5da076e3c"
+    },
+    {
+      "path": "subida/ocaso-1/pix.bin",
+      "bytes": 207360,
+      "sha256": "d3317fe799cb9906ca3d183d727d4924db3a904a03538aa429027bfe46fe8576"
+    },
+    {
+      "path": "subida/ocaso-1/pix.json",
+      "bytes": 370,
+      "sha256": "06daffa447adc9ec583efb59fddeb5fdfb57f9bfd903ca05c54c912cdcc273ca"
+    },
+    {
+      "path": "subida/ocaso-1/pix.png",
+      "bytes": 14201,
+      "sha256": "8c2f41d5b1b694f29cc86edf12c470fcf301bded446b82836739bda0bb1066d7"
+    },
+    {
+      "path": "subida/ocaso-1/state.json",
+      "bytes": 931,
+      "sha256": "79697209e2aa1b7c9c3de31211097338183b7c6249d88ff4112f0538187d9e52"
+    },
+    {
+      "path": "subida/ocaso-1/zb.bin",
+      "bytes": 207360,
+      "sha256": "3d88da831ec7df4c02e61ed6076a21514a2780c28c1d5983fdc2ca692e4e20b6"
+    },
+    {
+      "path": "subida/ocaso-1/zb.json",
+      "bytes": 322,
+      "sha256": "97b47d4e65219f539f2ec359c0e7e96b235bcd283bbd5affb0f479c51b63f340"
+    },
+    {
+      "path": "subida/tarde-0/kinds.bin",
+      "bytes": 51840,
+      "sha256": "f92a85bd7de745bf029ab6f0c0702cbc3293fb8e0be90a75f20e0b32065719b7"
+    },
+    {
+      "path": "subida/tarde-0/kinds.json",
+      "bytes": 305,
+      "sha256": "e547c2b9ad6f60c1a2d0739aacbb2a72757291433f709c4b4cc8d6c5da076e3c"
+    },
+    {
+      "path": "subida/tarde-0/pix.bin",
+      "bytes": 207360,
+      "sha256": "27eb38ed24d937039654ce6e2adb98c740020292a3a98e8f281e3898345a232b"
+    },
+    {
+      "path": "subida/tarde-0/pix.json",
+      "bytes": 370,
+      "sha256": "fe432cdcf4b85b4792f1d032d01ee6c9db3c03e4d482437b3e405ce7fac920f1"
+    },
+    {
+      "path": "subida/tarde-0/pix.png",
+      "bytes": 13680,
+      "sha256": "3c0e5e83132940d39cc4acf50ac940917d7eed6ce5e71e9f6a845a86d30d1a0f"
+    },
+    {
+      "path": "subida/tarde-0/state.json",
+      "bytes": 931,
+      "sha256": "0f63b3d84c79ba8f25016dd95283df9d2388ff5dbc847de7746d4936abdf950a"
+    },
+    {
+      "path": "subida/tarde-0/zb.bin",
+      "bytes": 207360,
+      "sha256": "61068a72a5616657ee5e4f3d131245e1242803a143d0cc6a4804c3def226d60f"
+    },
+    {
+      "path": "subida/tarde-0/zb.json",
+      "bytes": 322,
+      "sha256": "cb9259b65c112f23a6dd47dce51506afd1fbc3a2400d940049849aee719cf0b9"
+    },
+    {
+      "path": "subida/tarde-1/kinds.bin",
+      "bytes": 51840,
+      "sha256": "f92a85bd7de745bf029ab6f0c0702cbc3293fb8e0be90a75f20e0b32065719b7"
+    },
+    {
+      "path": "subida/tarde-1/kinds.json",
+      "bytes": 305,
+      "sha256": "e547c2b9ad6f60c1a2d0739aacbb2a72757291433f709c4b4cc8d6c5da076e3c"
+    },
+    {
+      "path": "subida/tarde-1/pix.bin",
+      "bytes": 207360,
+      "sha256": "d030e6d29aa04441aedf0b5d63f3c4e0fe105b03c3cc32c401dc62abb4a5e8b3"
+    },
+    {
+      "path": "subida/tarde-1/pix.json",
+      "bytes": 370,
+      "sha256": "db60033426955b82d161081dc91654c3ce52776989ac3620ee2250a3cb686fad"
+    },
+    {
+      "path": "subida/tarde-1/pix.png",
+      "bytes": 14425,
+      "sha256": "d1af5a62da1902a8e9c63e3c7e64866340d3a736b8e500bf8693ba6c552866e4"
+    },
+    {
+      "path": "subida/tarde-1/state.json",
+      "bytes": 931,
+      "sha256": "b8ec1af786f72d3a4bd88f1c3741399fa861eb3a00390aa3f94b8e0979171085"
+    },
+    {
+      "path": "subida/tarde-1/zb.bin",
+      "bytes": 207360,
+      "sha256": "3d88da831ec7df4c02e61ed6076a21514a2780c28c1d5983fdc2ca692e4e20b6"
+    },
+    {
+      "path": "subida/tarde-1/zb.json",
+      "bytes": 322,
+      "sha256": "97b47d4e65219f539f2ec359c0e7e96b235bcd283bbd5affb0f479c51b63f340"
     },
     {
       "path": "tiendas/a-der-manana/kinds.bin",
