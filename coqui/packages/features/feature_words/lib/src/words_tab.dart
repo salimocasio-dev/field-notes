@@ -108,6 +108,10 @@ class _WordsTabState extends State<WordsTab> {
         pair: pair,
         lines: lines,
         stageMax: _view?.stageMax ?? widget.stageMax ?? defaultStageMax,
+        inStory: [
+          for (final e in _view?.listening.rows ?? const <WordRowEntry>[])
+            if (e.record.w == w && e.inStory) e,
+        ].isNotEmpty,
       );
       await showNocheSheet<void>(context, title: r.w, builder: sheet.build);
       sheet.closed();

@@ -70,6 +70,7 @@ abstract final class WordsWording {
   // Word row due line & semantics.
   static const String good = 'good';
   static const String backToday = 'back today';
+  static const String backInStory = 'back in a story';
   static const String backTomorrow = 'back tomorrow';
   static String backInDays(int days) => 'back in $days days';
   static String backInWeeks(int weeks) => 'back in $weeks weeks';
@@ -89,6 +90,7 @@ abstract final class WordsWording {
   static const String mouth = 'Mouth';
   static const String heardIn = 'Heard in';
   static const String comesBackToday = 'Comes back today';
+  static const String comesBackInStory = 'Comes back in a story';
   static String comesBackInDays(int days) =>
       'Comes back in $days day${days > 1 ? 's' : ''}';
   static String playLineSemantic(String lineText) => 'Play: $lineText';
