@@ -2,7 +2,8 @@
 /// header with language label, "Words" title and "+ Add a word or goal" pill,
 /// due-today summary card, 5-column return bar chart, Listening/Speaking/Reading
 /// segmented switch, soonest-first word list with stage bars, and the orange
-/// "Start review" / "Practice" button above the tab bar.
+/// "Start review" button above the tab bar (or, when nothing is due, the
+/// "Done for today" line in its place).
 library;
 
 import 'dart:async';
@@ -140,9 +141,9 @@ class _WordsTabState extends State<WordsTab> {
     });
   }
 
-  void _review(WordsView v) {
+  void _review() {
     _s.haptics.tick();
-    _s.nav.go(ReviewRoute(practice: v.reviewPractice));
+    _s.nav.go(const ReviewRoute());
   }
 
   @override
@@ -326,11 +327,25 @@ class _WordsTabState extends State<WordsTab> {
           padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
           child: NocheArrive(
             delay: WordsMotion.reviewActionDelay,
-            next: NochePrimaryButton(
-              key: const Key('words-review-button'),
-              label: v.reviewButtonLabel,
-              onPressed: v.reviewEnabled ? () => _review(v) : null,
-            ),
+            next: v.hasReviewDue
+                ? NochePrimaryButton(
+                    key: const Key('words-review-button'),
+                    label: WordsWording.startReview,
+                    onPressed: _review,
+                  )
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: NocheSize.primaryHeight,
+                    ),
+                    child: Center(
+                      child: Text(
+                        v.reviewDoneLine,
+                        key: const Key('words-review-done'),
+                        textAlign: TextAlign.center,
+                        style: NocheType.row.copyWith(color: NocheColors.label),
+                      ),
+                    ),
+                  ),
             children: const [],
           ),
         ),

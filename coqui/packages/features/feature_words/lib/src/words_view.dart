@@ -96,7 +96,9 @@ class WordsView {
     required this.tracksReading,
     required this.stageMax,
     required this.hasReviewDue,
-    required this.reviewEnabled,
+    required this.hasReviewWords,
+    required this.nextBackDays,
+    required this.nextBackCount,
     required this.added,
   });
 
@@ -113,9 +115,17 @@ class WordsView {
   /// True when Repaso has at least one due word it can serve.
   final bool hasReviewDue;
 
-  /// True when either [hasReviewDue] is true or Repaso has askable words for
-  /// practice.
-  final bool reviewEnabled;
+  /// True when Repaso can serve at least one word he has met (ear stage above
+  /// zero).
+  final bool hasReviewWords;
+
+  /// Days until the nearest return of a word Repaso can serve, `null` when
+  /// none of them is scheduled ahead.
+  final int? nextBackDays;
+
+  /// How many words Repaso can serve read the same "back ..." wording as
+  /// [nextBackDays] (so 20 and 22 days both count under "back in 3 weeks").
+  final int nextBackCount;
 
   /// Saved entries from "Add a word or goal" (`db.extra`).
   final List<String> added;
@@ -126,12 +136,16 @@ class WordsView {
     WordsSkill.reading => reading,
   };
 
-  /// Button label: "Start review" when words are due, "Practice" otherwise.
-  String get reviewButtonLabel =>
-      hasReviewDue ? WordsWording.startReview : WordsWording.practice;
-
-  /// Route parameter for [ReviewRoute].
-  bool get reviewPractice => !hasReviewDue;
+  /// What the button area says when nothing is due (there is no Practice):
+  /// "Nothing to review yet" before Repaso has a word, "Done for today" when
+  /// none returns ahead, else "Done for today · N back WHEN". About Repaso
+  /// (ear), whatever skill tab is open.
+  String get reviewDoneLine {
+    if (!hasReviewWords) return WordsWording.nothingToReview;
+    final d = nextBackDays;
+    if (d == null) return WordsWording.reviewDone;
+    return WordsWording.reviewDoneNext(nextBackCount, whenBackLine(d));
+  }
 }
 
 /// Whether reading progress tracking is open (A2 and above).
@@ -181,18 +195,16 @@ DueBucket? dueBucketFor(num dueMs, int nowMs) =>
 /// - top stage (`isGood`): prefixed with `"good · "` (or `"good"` if unscheduled)
 String formatWordDueLine({required int? days, required bool isGood}) {
   if (days == null) return isGood ? WordsWording.good : '';
-  final String when;
-  if (days <= 0) {
-    when = WordsWording.backToday;
-  } else if (days == 1) {
-    when = WordsWording.backTomorrow;
-  } else if (days < 14) {
-    when = WordsWording.backInDays(days);
-  } else {
-    final weeks = (days / 7 + 0.5).floor();
-    when = WordsWording.backInWeeks(weeks);
-  }
+  final when = whenBackLine(days);
   return isGood ? WordsWording.goodDue(when) : when;
+}
+
+/// "back today", "back tomorrow", "back in N days" or "back in N weeks".
+String whenBackLine(int days) {
+  if (days <= 0) return WordsWording.backToday;
+  if (days == 1) return WordsWording.backTomorrow;
+  if (days < 14) return WordsWording.backInDays(days);
+  return WordsWording.backInWeeks((days / 7 + 0.5).floor());
 }
 
 // app.html: pares().m (CU.items by `w`, the last one of a word wins, as Map.set does)
@@ -331,6 +343,20 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
       if (r.ear.etapa > 0 && serves(r.w)) r,
   ];
 
+  // The nearest return among the words Repaso can serve, and how many read the
+  // same wording as it ("back in 3 weeks" holds 20 and 22 days).
+  final ahead = <int>[];
+  for (final r in askable) {
+    final days = daysUntilDue(effectiveDueMs(r.ear, nowMs), nowMs);
+    if (days != null && days > 0) ahead.add(days);
+  }
+  final int? nextBackDays = ahead.isEmpty ? null : ahead.reduce(math.min);
+  final nextBackCount = nextBackDays == null
+      ? 0
+      : ahead
+            .where((d) => whenBackLine(d) == whenBackLine(nextBackDays))
+            .length;
+
   return WordsView(
     listening: listening,
     speaking: speaking,
@@ -338,7 +364,9 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
     tracksReading: tracksReading(progress),
     stageMax: resolvedStageMax,
     hasReviewDue: repasoDue.isNotEmpty,
-    reviewEnabled: repasoDue.isNotEmpty || askable.isNotEmpty,
+    hasReviewWords: askable.isNotEmpty,
+    nextBackDays: nextBackDays,
+    nextBackCount: nextBackCount,
     added: progress.added,
   );
 }
