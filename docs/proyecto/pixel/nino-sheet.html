@@ -57,7 +57,7 @@ window.addEventListener('error',e=>{document.getElementById('checks').textConten
 
   if(SOLO){   // the cards alone, in a fixed shuffled order: a number under each, no word and no key anywhere
     document.body.className='solo';const grid=el('grid');grid.hidden=false;
-    CARDS.map((c,i)=>[hs(i,3887),i,c]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).forEach((q,n)=>{const d=make('div',grid);d.appendChild(zoom(q[2],2));make('span',d,'',String(n+1));});
+    CARDS.map((c,i)=>[hs(i,3889),i,c]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).forEach((q,n)=>{const d=make('div',grid);d.appendChild(zoom(q[2],2));make('span',d,'',String(n+1));});
     return;}
 
   /* ---- measuring ---- */

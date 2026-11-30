@@ -52,13 +52,13 @@ A pose is data: `NINO_POSES[name] = {vista, card?, solo?, frames}`. `vista` is `
 - `head:[dx,dy]`, `tilt`, `inclina` (a bowed head: more crown, the face that many px lower), `look:[ex,ey]`, `face`, `torso:[neck x,y, hip x,y]`
 - `armL`, `armR`: shoulder, elbow, hand. `legL`, `legR`: hip, knee, foot. L/R are the picture's left/right; in `lado`, L is the far (darker) side.
 - `extra`: `[[name, numbers…]]`, props and marks drawn as pixels, never letters.
-- Also: `rot` (-90, lying), `giro` (face shifted aside), `ojos` (replaces the face's eyes), `manos` (hand kinds), `pies` (tiptoe, or the heel dug in), `detras` / `abraza` / `delante` / `sentado` (drawing order and seats).
+- Also: `rot` (-90, lying), `giro` (face shifted aside), `ojos` (replaces the face's eyes), `manos` (hand kinds), `pies` (tiptoe), `detras` / `abraza` / `delante` / `sentado` (drawing order and seats).
 
 Calls: `mkNino(pose, f, o)` with `o = {open, blink, lleva, capa}`; `ninoAnchors(pose, f)` gives `{manoD, manoI, cabeza, cuello}` (right hand = the picture's right) so scenes draw held things, hats, scarves, cameras and lanterns; `mkNinoCard(word)`; `mkNinoCara(expr)`; `mkNinoMano(kind)`. Overlays (`o.capa`, front poses): `barro`, `espuma`, `mojado`, `toalla`. Faces: normal, sonrisa, abierta, ojos_cerrados, ceno, triste, bostezo, lengua, asombro, cansado, agrio, rojo, three more for `por_favor`, `frio` and `contento`: suplica, frio, risa; and two for `quieto` and `momento`: labios, cejas.
 
 **Port (#389):** line for line. `nino.js` uses only the engine’s `Buf`, `RP` and `bay` (and `OUT`, through `outline()`): no randomness, no time, no other DOM. Follow page 12, section 6 (`Math.round`, `Math.floor`, `Math.hypot`). Limbs, things and hair curls are drawn on their own layer and pasted with a 1 px inner line (`ninoPegar`), then `outline()` runs once.
 
-**Marks added so a pose reads from one frame** (beyond the pose table; Salim may veto any): `salta` 3 lines under his feet, `ven` 2 curl strokes pointing back to him, `tu` 3 strokes bursting from the fingertip, `cuidado` 3 alarm strokes, `habla` 3 voice strokes (frame 0), `recibe` the ball’s trail, `picante` 3 fanning strokes, `jalado` dust at his heels.
+**Marks added so a pose reads from one frame** (beyond the pose table; Salim may veto any): `salta` 3 lines under his feet, `ven` a curved arrow from the hand back to his body, `saca` 2 upward arcs over the ball, `pone` 2 downward arcs over the box, `otra` a ring with an arrowhead ("again") over his head, `tu` 3 strokes bursting from the fingertip, `cuidado` 3 alarm strokes, `habla` 3 voice strokes (frame 0), `recibe` the ball’s trail, `picante` 3 fanning strokes, `jalado` dust at his heels.
 
 ## 5. Every frog act today → the kid
 
@@ -153,12 +153,12 @@ Story poses on the page: reposo, habla, camina, corre, brinco, agachado, lleva, 
 | escribe | write | bent over, pencil to paper | lado | lee-y-escribe |
 | lava | wash | hands rubbing in front, 3 bubbles | frente | se-bana |
 | habla | talk | mouth open, one open hand out; 2 frames | frente | el-telefono |
-| ven | come here | hand low at the waist, palm up, fingers curled towards himself, 2 curl ticks, leaning back a little | frente | hasta-manana, que-es-esto |
+| ven | come here | side on, leaning forward a little, one arm reaching out ahead, palm up, fingers curled back towards his chest, a curved arrow from the hand back to his body, smile | lado | hasta-manana, que-es-esto |
 | vamos | let's go | stepping, arm pointing forward and up | lado | hasta-manana |
 | cuidado | careful! | both arms raised, eyes wide | frente | cuidado |
 | tira | throw | arm back over the head with a ball, front leg forward | lado | h-campo, la-bola, otra-vez |
 | recibe | catch | both hands out, cupped, a ball arriving | frente | para-ti |
-| pone | put down | bending, a box set down at knee height | lado | se-pone-y-se-quita |
+| pone | put down | bending, a box set down at knee height, 2 short downward arcs over it | lado | se-pone-y-se-quita |
 | quita | take away | leaning back, pulling a cloth | lado | se-pone-y-se-quita |
 | aguanta | hold on | hugging a big box, knees bent | frente | otra-vez |
 | descansa | rest | on the ground leaning back, hands behind the head, elbows out, legs straight and crossed at the ankles, eyes closed, smile | lado | se-acuesta |
@@ -166,13 +166,13 @@ Story poses on the page: reposo, habla, camina, corre, brinco, agachado, lleva, 
 | tu | you | pointing at the viewer, leaning in a little: a big hand with a light fingertip, raised to shoulder height beside him, 3 strokes bursting from it, eyes on us, small smile, the other arm down | frente | otra-vez, para-donde-vas |
 | gracias | thank you | a bow: head and upper body lowered forward, eyes closed, smile, one hand flat on the heart, the other arm straight down | frente | que-calor |
 | por_favor | please | hands pressed under the chin, eyes big | frente | que-calor |
-| para | stop | leaning back, front leg braced straight forward with the heel down, back knee bent, both arms flung back, 2 skid dust puffs at the front heel | lado | rapido-despacio |
+| para | stop | both arms straight out in front, both palms toward the viewer, legs braced wide, a small skid puff at each foot | frente | rapido-despacio |
 | quieto | keep still | standing stiff and straight, feet together, arms pressed down at the sides, lips pressed, eyes wide, 2 short upright "frozen" lines on each side | frente | el-bebe-duerme |
-| saca | take out | an open box in front at waist height, one hand lifting a ball up out of it, the other hand on the box rim | lado | cuidado |
+| saca | take out | an open box in front at waist height, one hand lifting a ball up out of it, the other hand on the box rim, 2 short upward arcs over the ball | lado | cuidado |
 | adelante | go ahead / come in | one arm swept wide out to the side at waist height, palm up, body turned a little that way, smile, the other arm down | frente | bienvenidos |
 | momento | one moment | one index finger straight up beside the face, the other hand held flat out low, palm down, eyebrows up, mouth closed | frente | bienvenidos |
-| ya | now! | one arm chopping forward and down from overhead, 2 arcs along the chop, the other fist at the hip, open eager mouth | lado | cuidado |
-| otra | another one / again | on tiptoe, holding the ball up above his head with both hands, big eager smile | frente | otra-vez |
+| ya | now! | one thumb up at chest height, above a closed fist, the other hand on the hip, a wink, smile | frente | cuidado |
+| otra | another one / again | holding the ball out in front with both hands at the chest, eager smile, a ring about 9 px wide with an arrowhead at its open end over his head | frente | otra-vez |
 | nomas | no more | both forearms crossed in an X in front of the chest, palms out, frown, head turned a little | frente | otra-vez |
 
 Aliases (same card): `comer` → `come` (vamos-a-jugar); `tomar` → `bebe` (vamos-a-jugar); `dormir` → `duerme` (vamos-a-jugar); `acuesta` → `duerme` (se-acuesta); `saluda` → `hola` (—); `ver` → `mira` (que-es-esto); `ir` → `vamos` (que-es-esto). The story idle pose is `reposo` and has no card; `quieto` is the word "keep still".
@@ -187,15 +187,15 @@ Aliases (same card): `comer` → `come` (vamos-a-jugar); `tomar` → `bebe` (vam
 | pair | as placed | mirrored |
 | --- | --- | --- |
 | come / bebe | 0.818 | 0.570 |
+| yo / ya | 0.812 | 0.558 |
 | da / senala | 0.812 | 0.182 |
 | sed / yo | 0.801 | 0.572 |
+| come / ya | 0.799 | 0.571 |
 | triste / gracias | 0.788 | 0.785 |
 | come / yo | 0.786 | 0.603 |
 | cansado / gracias | 0.780 | 0.708 |
+| lee / otra | 0.773 | 0.773 |
 | lee / por_favor | 0.758 | 0.758 |
-| espera / habla | 0.757 | 0.421 |
-| lee / yo | 0.754 | 0.754 |
-| si / por_favor | 0.752 | 0.699 |
 
 ## 8. Close-ups
 
@@ -241,7 +241,7 @@ The sheet page runs these and prints them at the bottom:
 - PASS anchors: 4 on each of 95 frames, all inside the sprite
 - counts: 19 story poses (3 of them also word poses), 57 word poses, 73 poses in all, 95 frames, 57 cards
 
-Repository checks, from `coqui/`, on a Mac, after round 4:
+Repository checks, from `coqui/`, on a Mac, after round 5:
 
 - `flutter pub get`: passes. It also rewrites `coqui/pubspec.lock` on this base; that change is not committed.
 - `dart format --output=none --set-exit-if-changed .`: 1260 files, 0 changed.
@@ -250,7 +250,7 @@ Repository checks, from `coqui/`, on a Mac, after round 4:
 - `TZ=UTC bash tool/test_all.sh` with `/usr/bin/python3`: the tool tests pass (165 Dart, 31 Python) and it stops at `arrastra.py --check`: 37 faults, 37 words (a clean copy of `origin/main`, 3e9de7a9, stops with the same 37 faults).
 - `git status --porcelain historia/`: empty.
 
-Run in round 1 and not run again (rounds 2 to 4 change only files under `docs/proyecto/pixel/`):
+Run in round 1 and not run again (rounds 2 to 5 change only files under `docs/proyecto/pixel/`):
 
 - The steps after it, one by one: `make_repaso.py … --check` ok; word-alone tests 40 and check ok; preview tests 3 ok; split tests 14 and check ok (70 stories); web build ok.
 - Package tests that pass (VM / Chrome where two): app 103; contracts 110 / 108; progress 696 / 611; content 92 / 62; platform 176; pixel 602 / 554; scenes 4414; wiring 31; testing 57; map 127; story 442; review 329; words 76; library 178; speaking 212; story checks 87.
@@ -264,4 +264,6 @@ Round 2: a fresh reader with all 49 words matched 44 of 49. `tu` was read as a h
 
 Round 3: 47 of 49. Every pair of words that the stories offer together was read right (yo/tu, ven/vamos, ven/mira, habla/escucha, camina/corre/espera, despacio/rapido); the two misses were `corre` and `rapido` swapped with each other, and no story offers those two together. `tu` was matched by elimination. Round 4 adds eight more word cards the stories ask for.
 
-Round 4: (pending)
+Round 4: 47 of 57 with the eight new cards. Misses came in three chains: the hand gestures (`tu`, `ven`, `espera`, `para`, `adelante`), `ya` / `tira` / `otra`, and `saca` / `pone` (a still frame shows no direction). `ya`, `otra`, `para` and `ven` were redrawn and `saca` / `pone` got direction marks.
+
+Round 5: (pending)

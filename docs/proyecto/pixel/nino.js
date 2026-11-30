@@ -28,7 +28,7 @@ const NINO_TINTA="#20140A",NINO_BOCA="#7A2A1A",NINO_DENTRO="#7A1C1C",NINO_LENGUA
    frame = {head:[dx,dy], tilt (px the hair leans), rot (-90: lying, hair to the left), giro (face shifted aside), look:[ex,ey],
      inclina (px: a bowed head, front view),
      face, ojos (replaces the face's eyes), torso:[neck x,y, hip x,y], armL/armR:[shoulder x,y, elbow x,y, hand x,y],
-     legL/legR:[hip x,y, knee x,y, foot x,y], manos:[left kind,right kind], pies:[left,right] ("punta" = on tiptoe, "talon" = heel dug in, toe up),
+     legL/legR:[hip x,y, knee x,y, foot x,y], manos:[left kind,right kind], pies:[left,right] ("punta" = on tiptoe),
      detras:"L"/"R"/"LR" (arms behind the body),
      abraza:1 (arms over the things), delante:1 (legs towards us, over the body), sentado:1 (on a seat) or 2 (on the ground), extra:[[name,numbers...]]}
    Every joint is in buffer pixels. ---------- */
@@ -149,8 +149,8 @@ const NINO_POSES=(()=>{
   P.habla=frente(
     f({face:"abierta",armR:[29,30,34,35,40,31.5],manos:["puno","cuenco"],extra:[["trazos",33,19,1]]}),
     f({face:"normal",armR:[29,30,34,35,39.5,33],manos:["puno","cuenco"]}));
-  P.ven=frente(f({head:[-4,-1],tilt:-1,torso:[20.5,29,22,37],face:"sonrisa",armL:[15.5,30,13,33.5,13.5,37],armR:[25.5,30.5,29,36.5,35,37],
-    legL:[19.2,37,18.5,40.5,18,44.5],legR:[24.8,37,26,40.5,27,44.5],manos:["puno","llama"],extra:[["vaiven",34,27]]}));
+  P.ven=lado(l({head:[3,1],torso:[26,29.5,23,37],face:"sonrisa",armL:[25.5,31,21,34,19.5,37.5],armR:[26.5,31,33,34.5,39.5,31],
+    legL:[22.5,37,20.5,40.5,18.5,44.5],legR:[23.5,37,26,40.5,27,44.5],manos:["puno","llama"],extra:[["vuelve",33,36]]}));
   P.vamos=lado(l({head:[2,0],torso:[26,29,23,37],face:"sonrisa",armR:[26,30,32,26.5,37.5,20],armL:[25,30.5,19,32,14,35.5],
     legL:[22,37,17,40,12,43],legR:[24,37,31,39,33,44.5],manos:["puno","dedo"]}));
   P.cuidado=frente(f({head:[0,-1],face:"asombro",armL:[19,29,9.5,29,9,19],armR:[29,29,38.5,29,39,19],manos:["alto","alto"],
@@ -160,7 +160,7 @@ const NINO_POSES=(()=>{
   P.recibe=frente(f({head:[-5,2],look:[1,-1],face:"asombro",torso:[19,31,19,38],armL:[15,31.5,22,36.5,29.5,31],armR:[23,31.5,32,32.5,37.5,26],
     legL:[16,38,14,41,13,44.5],legR:[22,38,25,41,26,44.5],manos:["cuenco","cuenco"],extra:[["pelota",36,17.5,4.2],["caida",40,12]]}));
   P.pone=lado(l({head:[5,6],torso:[28,34,19,38],look:[0,1],armL:[27,34,31,36,35,37],armR:[27,36,30,39,34,39],
-    abraza:1,legL:[18,38,25,40,21,44.5],legR:[19,39,27,42,23,45],extra:[["caja",34,33,11,9]]}));
+    abraza:1,legL:[18,38,25,40,21,44.5],legR:[19,39,27,42,23,45],extra:[["caja",34,33,11,9],["arcos",42,21,1],["arcos",42,26,1]]}));
   P.quita=lado(l({head:[-7,1],tilt:-1,torso:[18,30,23,37],face:"sonrisa",armL:[19,31,25,33,30,31],armR:[18,32,22,36,28,34],
     legL:[22.5,37,29,40,32,44.5],legR:[23.5,37,32,38.5,37,44],extra:[["tela",28,30,45,38]]}));
   P.aguanta=frente(f({abraza:1,head:[0,0],ojos:"cerrados",face:"ceno",armL:[19,30,9,33,17,40],armR:[29,30,39,33,31,40],
@@ -174,20 +174,19 @@ const NINO_POSES=(()=>{
     legL:[22,39,22,41.5,22,44.5],legR:[26,39,26,41.5,26,44.5],manos:["puno","plana"]}));
   P.por_favor=frente(f({head:[0,0],tilt:2,face:"suplica",armL:[19.5,31,17,37,23,31],armR:[28.5,31,31,37,25,31],
     legL:[22.5,37,22.5,40.5,22.5,44.5],legR:[25.5,37,25.5,40.5,25.5,44.5],manos:["junta","junta"]}));
-  P.para=lado(l({head:[-5,1],tilt:-1,torso:[19.5,30,23.5,37],armR:[20,31.5,14,31,9,27.5],armL:[20.5,32.5,15,35.5,9.5,36.5],detras:"R",
-    legL:[22.5,37.5,24,41.5,17.5,44],legR:[24.5,37.5,30,40.5,36,43.5],pies:["plano","talon"],extra:[["derrape",40,44]]}));
+  P.para=frente(f({armL:[19,30.5,15,35,14.5,32],armR:[29,30.5,33,35,33.5,32],manos:["alto","alto"],
+    legL:[20.5,37,17,40.5,15,44.5],legR:[27.5,37,31,40.5,33,44.5],extra:[["derrape",7,44,-1],["derrape",40,44,1]]}));
   P.quieto=frente(f({ojos:"grandes",face:"labios",armL:[19,30,17.5,34,17.5,38.5],armR:[29,30,30.5,34,30.5,38.5],
     legL:[22.5,37,22.5,40.5,22.5,44.5],legR:[25.5,37,25.5,40.5,25.5,44.5],extra:[["hielo",24,26]]}));
   P.saca=lado(l({head:[-6,1],torso:[18.5,30,18,37],look:[0,1],armL:[19,31.5,23.5,36,29,34.5],armR:[18,31.5,26,33,34,29.5],
     legL:[17.5,37,16,40.5,14.5,44.5],legR:[19,37,21,40.5,22,44.5],manos:["puno","cuenco"],
-    extra:[["caja_abierta",29,34,13,9],["pelota",35.5,25,3.8],["mano_lejos",29.5,34.5]]}));
+    extra:[["caja_abierta",29,34,13,9],["pelota",35.5,25,3.8],["mano_lejos",29.5,34.5],["arcos",35,15,-1],["arcos",35,9,-1]]}));
   P.adelante=frente(f({head:[2,0],giro:2,face:"sonrisa",torso:[25,29,23,37],armL:[20,30,17,34,16.5,38.5],armR:[29.5,30.5,34,35,41.5,34.5],
     legL:[20.2,37,19.5,40.5,19,44.5],legR:[25.8,37,28,40.5,30,44.5],manos:["puno","ofrece"]}));
   P.momento=frente(f({face:"cejas",armR:[29,30,36.5,31.5,36,24],armL:[19,30,15,35,12,37.5],manos:["boca_abajo","dedo"]}));
-  P.ya=lado(l({head:[-4,0],torso:[20.5,29,20,37],face:"abierta",armL:[21,30.5,28.5,28,36,31.5],armR:[19.5,30.5,13.5,33,19,36.5],
-    legL:[19.5,37,17,40.5,15,44.5],legR:[20.5,37,23.5,40.5,25,44.5],manos:["plana","fuerte"],extra:[["corte",29,11]]}));
-  P.otra=frente(f({abraza:1,head:[0,1],face:"risa",torso:[24,29,24,36],armL:[19,30,12.5,21,17.5,9],armR:[29,30,35.5,21,30.5,9],
-    legL:[21.7,36,21.5,39.5,22,43.5],legR:[26.3,36,26.5,39.5,26,43.5],pies:["punta","punta"],manos:["ancha","ancha"],extra:[["pelota",24,6.8,5]]}));
+  P.ya=frente(f({ojos:"guino",face:"sonrisa",armL:[19,30,12,33.5,18,36.5],armR:[29,30,35.5,36,37.5,32],manos:["puno","pulgar"]}));
+  P.otra=frente(f({abraza:1,head:[0,2],face:"risa",torso:[24,30,24,37],armL:[19,31,12.5,35.5,16.5,34.5],armR:[29,31,35.5,35.5,31.5,34.5],
+    manos:["ancha","ancha"],extra:[["pelota",24,34,5.2],["otra_vez",20,2]]}));
   P.nomas=frente(f({giro:-1,face:"ceno",armL:[19,30,16,38.5,33,28],armR:[29,30,32,38.5,15,28],manos:["palma","palma"],extra:[["aspa",29.5,37,19,30.5]],
     legL:[21.2,37,20.5,40.5,20,44.5],legR:[26.8,37,27.5,40.5,28,44.5]}));
   return P;
@@ -222,10 +221,11 @@ function ninoPuno(b,tipo,x,y,ux,uy,lado,S){const X=Math.round(x),Y=Math.round(y)
   else if(tipo==="oreja"){b.ell(x,y,2.4,3.4,S);b.rect(X-2,Y-1,1,3,S[0]);b.px(X-1,Y-4,m);}
   else if(tipo==="ancha"){b.ell(x,y,2.9,2.3,S);b.px(X-1,Y+1,S[1]);b.px(X+1,Y+1,S[1]);}
   else if(tipo==="junta"){b.cap(x,y-3,x,y+1,1.7,S);b.rect(X,Y-3,1,5,S[0]);}
-  else if(tipo==="llama"){b.ell(x,y+.8,4.2,2.2,S);b.rect(X-2,Y,4,1,S[4]);b.cap(x+3.2,y,x+3.6,y-3,1.1,[m]);b.cap(x+3.6,y-3,x+.8,y-3.8,1,[m]);b.px(X,Y-3,S[1]);}   // palm up, the fingers curled back towards him
+  else if(tipo==="llama"){b.ell(x,y+.8,3.8,1.8,S);b.rect(X-2,Y,4,1,S[4]);b.cap(x+3,y,x+3.4,y-2.6,1.1,[m]);b.cap(x+3.4,y-2.6,x+1,y-3.4,1,[m]);}   // palm up, the fingers curled back towards him
   else if(tipo==="hacia_ti"){b.ell(x,y,3,3,[S[1],S[2],S[2]]);b.rect(X-1,Y-1,2,2,S[4]);b.rect(X-2,Y+1,1,2,S[0]);b.rect(X+1,Y+1,1,2,S[0]);}                               // a hand coming at us: bigger, the fingertip a light dot in its middle
   else if(tipo==="al_pecho"){b.ell(x,y+.5,2.3,2.4,S);b.rect(X-7,Y-1,6,2,S[S.length-1]);b.rect(X-7,Y,2,1,m);b.px(X-1,Y+1,S[0]);b.px(X+1,Y+1,S[0]);}   // the index finger, straight onto the middle of his chest
   else if(tipo==="fuerte"){b.ell(x,y,3,2.9,S);b.rect(X-2,Y-2,1,2,S[1]);b.rect(X,Y-2,1,2,S[1]);b.rect(X-(lado>0?2:1),Y+1,3,1,S[0]);}   // a closed fist: knuckles and the thumb across
+  else if(tipo==="pulgar"){b.ell(x,y,3,2.9,S);b.rect(X-2,Y-6,2,3,S[3]);b.rect(X-2,Y-3,2,1,S[3]);b.rect(X-1,Y-1,4,1,S[0]);b.rect(X-1,Y+1,4,1,S[0]);}   // thumb up: a 2 x 3 thumb above a closed fist, the curled fingers across
   else if(tipo==="ofrece"){b.ell(x,y+.8,4.2,1.9,S);b.rect(X-3,Y,6,1,S[S.length-1]);b.rect(X-lado*3-1,Y-2,2,2,m);}   // a flat open palm, up: light on top, the thumb standing at the wrist
   else if(tipo==="boca_abajo"){b.ell(x,y,4.6,1.6,S);b.rect(X-2,Y-1,5,1,m);b.rect(X+lado*5,Y,1,2,S[1]);}   // a flat hand, palm down: knuckles on top, the fingertips dipped
   else b.ell(x,y,2.1,2.1,S);}
@@ -239,8 +239,7 @@ function ninoPierna(b,p,tipo,lado,vista,lejos){const S=lejos?NINO_PIEL.slice(0,3
   const t=ninoCapa(),hx=p[0],hy=p[1],kx=p[2],ky=p[3],fx=p[4],fy=p[5];
   t.cap(hx,hy,kx,ky,1.9,S);t.cap(kx,ky,fx,fy,1.9,S);t.cap(hx,hy,hx+(kx-hx)*.55,hy+(ky-hy)*.55,2.3,A);
   const X=Math.round(fx),Y=Math.round(fy);
-  if(tipo==="talon"){t.cap(fx,fy+.7,fx+2.6,fy-1.8,1.7,[Z]);t.px(X+3,Y-2,NINO_BLANCO);}   // the heel dug in, the toe up
-  else if(tipo==="punta"){t.ell(fx+(vista==="lado"?.8:0),fy+.3,1.9,2.4,[Z]);t.px(X+(vista==="lado"?1:0),Y+2,NINO_BLANCO);}
+  if(tipo==="punta"){t.ell(fx+(vista==="lado"?.8:0),fy+.3,1.9,2.4,[Z]);t.px(X+(vista==="lado"?1:0),Y+2,NINO_BLANCO);}
   else if(vista==="lado"){t.ell(fx+1.2,fy+.6,3.2,1.8,[Z]);t.px(X+3,Y,NINO_BLANCO);}
   else{t.ell(fx+lado*.6,fy+.5,3.1,1.8,[Z]);t.px(lado<0?X-2:X+1,Y+1,NINO_BLANCO);}
   ninoPegar(b,t,NINO_RAYA,[hx,hy],2.6);}
@@ -253,6 +252,7 @@ function ninoRostro(b,expr,ojos,g,ex,ey){const L=21+g,R=26+g,Y=20,ojo=(x)=>b.px(
   else if(o==="grandes"){b.rect(L-1,Y-1,3,3,"#FFFFFF");b.rect(R-1,Y-1,3,3,"#FFFFFF");b.rect(L+(ex>0?1:0),Y+(ey<0?-1:0),expr==="suplica"?2:1,2,NINO_TINTA);b.rect(R-(expr==="suplica"?1:0)+(ex>0?1:0),Y+(ey<0?-1:0),expr==="suplica"?2:1,2,NINO_TINTA);}
   else if(o==="medio"){b.rect(L-1,Y-1,3,1,NINO_PIEL[0]);b.rect(R-1,Y-1,3,1,NINO_PIEL[0]);b.rect(L-1,Y,3,1,NINO_PIEL[0]);b.rect(R-1,Y,3,1,NINO_PIEL[0]);b.rect(L,Y+1,2,1,NINO_TINTA);b.rect(R-1,Y+1,2,1,NINO_TINTA);}
   else if(o==="apretados"){ninoPuntos(b,[L-1,Y-1,L,Y,L+1,Y,L-1,Y+1,R+1,Y-1,R,Y,R-1,Y,R+1,Y+1],NINO_TINTA);}
+  else if(o==="guino"){ninoPuntos(b,[L-2,Y,L-1,Y-1,L,Y-1,L+1,Y-1,L+2,Y],NINO_TINTA);b.rect(R+ex,Y-1+ey,1,2,NINO_TINTA);}   // a wink: one eye shut, one open
   else{ojo(L);ojo(R);}
   b.px(20+g,22,NINO_MEJILLA);b.px(27+g,22,NINO_MEJILLA);
   const sonrie=()=>{b.rect(22+g,24,4,1,NINO_BOCA);b.px(21+g,23,NINO_BOCA);b.px(26+g,23,NINO_BOCA);};
@@ -334,17 +334,20 @@ function ninoCosa(b,e){const n=e[0],x=e[1],y=e[2],B="#FFFFFF",Am=RP.yel[3],Az="#
   else if(n==="correa"){b.line(x,y,e[3],e[4],W[3]);}
   else if(n==="impulso"){[[-8,0,5],[0,0,6],[8,0,5]].forEach(p=>b.rect(x+p[0],y+p[1],1,p[2],B));}
   else if(n==="colchon"){const w=e[3],h=e[4],C=RP.cream;b.rect(x,y,w,h,C[2]);b.rect(x,y,w,1,C[4]);b.rect(x,y+h-1,w,1,C[0]);for(let i=3;i<w-1;i+=4)b.rect(x+i,y+1,1,h-2,RP.orng[3]);}   // a flat mattress on the ground
-  else if(n==="vaiven"){for(const p of [[0,3],[6,0]]){const X=x+p[0],Y=y+p[1];ninoTrazo(b,X+4,Y+3,X+3,Y+1,B);ninoTrazo(b,X+3,Y+1,X,Y,B);}}   // two curls, bending back towards him
+  else if(n==="vuelve"){const p=[x+10,y-1,x+9,y+2,x+6,y+4,x,y+3];for(let i=0;i+3<p.length;i+=2)ninoTrazo(b,p[i],p[i+1],p[i+2],p[i+3],B);
+    ninoTrazo(b,x,y+3,x+2,y+1,B);ninoTrazo(b,x,y+3,x+2,y+5,B);}   // an arrow curving from the hand back to his body
   else if(n==="mano_lejos"){b.ell(x,y,2.9,2.3,NINO_PIEL.slice(0,4));b.px(x-1,y+1,NINO_PIEL[0]);b.px(x+1,y+1,NINO_PIEL[0]);}   // the far hand alone, round the front of the belly
   else if(n==="rafaga"){b.rect(x-1,y-9,2,4,B);ninoTrazo(b,x+4,y-4,x+7,y-7,B);b.rect(x+6,y-1,4,2,B);}   // three strokes bursting from a fingertip
   else if(n==="alarma"){const Y=RP.yel[3];ninoTrazo(b,x-1,y-5,x-1,y-2,Y);ninoTrazo(b,x-9,y-3,x-6,y,Y);ninoTrazo(b,x+7,y-3,x+4,y,Y);}
   else if(n==="manos_dar"){const S=NINO_PIEL;for(const d of [-1,1]){const t=ninoCapa(),cx=x+d*4.2;t.ell(cx,y,4,3,S.slice(2));t.ell(cx-d*.3,y-.3,2.5,1.5,[S[1]]);
       for(let k=-1;k<=1;k++)t.rect(Math.round(cx+k*2-.5),y+2,1,3,S[4]);t.cap(cx+d*3,y-1,cx+d*5.5,y-3.5,1,[S[3]]);ninoPegar(b,t,NINO_RAYA);}}
   else if(n==="caida"){ninoTrazo(b,x,y,x+2,y-2,B);ninoTrazo(b,x+2,y+4,x+4,y+4,B);ninoTrazo(b,x-4,y-3,x-4,y-5,B);}
-  else if(n==="derrape"){b.ell(x+.5,y+1,2.3,1.9,[RP.stone[3]]);b.ell(x+4,y-2.5,1.8,1.7,[RP.stone[4]]);}   // two puffs thrown up by a skid
+  else if(n==="derrape"){const d=e[3];b.ell(x+.5,y+1,2.3,1.9,[RP.stone[3]]);b.ell(x+.5+3.5*d,y-2.5,1.8,1.7,[RP.stone[4]]);}   // two puffs thrown up by a skid, away to the side d
   else if(n==="hielo"){for(const d of [-1,1]){b.rect(x-1+d*12,y+2,2,6,B);b.rect(x-1+d*16,y+6,2,6,B);}}   // two straight lines each side: not moving
   else if(n==="caja_abierta"){const w=e[3],h=e[4],M=RP.purp;b.rect(x,y,w,h,M[2]);b.rect(x,y+h-2,w,2,M[1]);b.rect(x+(w>>1)-1,y+3,3,h-3,Am);b.rect(x,y,w,3,M[4]);b.rect(x+1,y+1,w-2,2,M[0]);}   // no lid, no bow: dark inside
-  else if(n==="corte"){for(const a of [[0,0,5,1,9,4,11,8],[5,-1,11,1,14,5,15,10]])for(let i=0;i+3<a.length;i+=2)ninoTrazo(b,x+a[i],y+a[i+1],x+a[i+2],y+a[i+3],B);}   // the sweep of an arm coming down
+  else if(n==="arcos"){const d=e[3];for(let i=-3;i<=3;i++){const s=[0,0,0,1,2][Math.abs(i)+1];b.rect(x+i,y+(d<0?s:2-s),1,2,B);}}   // a short motion arc: d -1 points up, 1 points down
+  else if(n==="otra_vez"){["..###....",".#...#...","#.....#..","#...#####","#....###.","#.....#..",".#.......","..####..."]
+    .forEach((r,j)=>{for(let i=0;i<r.length;i++)if(r[i]==="#")b.px(x+i,y+j,Am);});}   // "again": an open ring, a 3 px arrowhead at its open end
   else if(n==="aspa"){b.cap(x,y,e[3],e[4],2.2,[OUT]);b.cap(x,y,e[3],e[4],1.3,NINO_PIEL.slice(2));}   // the top forearm of a cross, edged so the X reads
   else if(n==="taza_inclinada"){const C={W:"#FFFFFF",a:RP.blue[2],c:RP.blue[3],d:RP.blue[0]};
     [".....ddd...","....aaadd..","...caaaadd.","WWcccaaaad.",".WWccaaaa..","..WWcaaa.d.","...WWaa.d.d","....WW..dd."].forEach((r,j)=>{for(let i=0;i<r.length;i++)if(r[i]!==".")b.px(x+i-1,y+j-4,C[r[i]]);});}}
