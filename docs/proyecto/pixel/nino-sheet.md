@@ -58,7 +58,7 @@ Calls: `mkNino(pose, f, o)` with `o = {open, blink, lleva, capa}`; `ninoAnchors(
 
 **Port (#389):** line for line. `nino.js` uses only the engine’s `Buf`, `RP` and `bay` (and `OUT`, through `outline()`): no randomness, no time, no other DOM. Follow page 12, section 6 (`Math.round`, `Math.floor`, `Math.hypot`). Limbs, things and hair curls are drawn on their own layer and pasted with a 1 px inner line (`ninoPegar`), then `outline()` runs once.
 
-**Marks added so a pose reads from one frame** (beyond the pose table; Salim may veto any): `salta` 3 lines under his feet, `levanta` 2 upward lines, `ven` 2 curl strokes pointing back to him, `cuidado` 3 alarm strokes, `habla` 3 voice strokes (frame 0), `recibe` the ball’s trail, `picante` 3 fanning strokes, `jalado` dust at his heels.
+**Marks added so a pose reads from one frame** (beyond the pose table; Salim may veto any): `salta` 3 lines under his feet, `ven` 2 curl strokes pointing back to him, `tu` 3 strokes bursting from the fingertip, `cuidado` 3 alarm strokes, `habla` 3 voice strokes (frame 0), `recibe` the ball’s trail, `picante` 3 fanning strokes, `jalado` dust at his heels.
 
 ## 5. Every frog act today → the kid
 
@@ -139,7 +139,7 @@ Story poses on the page: quieto, habla, camina, corre, brinco, agachado, lleva, 
 | canta | sing | mouth wide, hand on chest, other arm out, a note | frente | el-bebe-duerme, que-bueno, quieres-bailar |
 | duerme | sleep | lying on a pillow, eyes closed | lado | el-bebe-duerme |
 | despierta | wake up | sitting, both arms stretched high, yawning | frente | a-las-siete |
-| levanta | get up | one knee on the ground, the other foot planted forward, one hand pushing on that knee, the other arm swinging up, 2 upward ticks | lado | a-las-siete |
+| levanta | get up | standing up out of a low bed behind him (mattress and pillow): one foot on the floor, the other still on the mattress, body upright, arms out for balance, eyes open, small smile | lado | a-las-siete |
 | sube | go up | one foot high on a step, arms forward and up | lado | se-monta-y-se-baja |
 | baja | go down | stepping down, arms back | lado | se-monta-y-se-baja |
 | cansado | tired | shoulders low, head down, sweat drop, half-closed eyes | frente | el-bebe-duerme, por-que-no-bailas |
@@ -147,7 +147,7 @@ Story poses on the page: quieto, habla, camina, corre, brinco, agachado, lleva, 
 | triste | sad | head down, hands low together, a tear, frown | frente | el-bebe-duerme |
 | hambre | hungry | hands on belly, mouth open, eyes up, 2 rumble lines | frente | por-que-no-bailas, tengo-hambre |
 | sed | thirsty | tongue out, hand at the throat, sweat drop | frente | por-que-no-bailas, tengo-hambre |
-| lleno | full | leaning back, round belly, hands on it, eyes closed | frente | buen-provecho, jugo-de-china |
+| lleno | full | standing side on, leaning back, a round belly sticking out, one hand on top of it and one under it, eyes closed, smile | lado | buen-provecho, jugo-de-china |
 | frio | cold | hugging himself, knees together, shiver lines | frente | cuidado, esta-lloviendo |
 | lee | read | open book held at the chest, eyes down | frente | lee-y-escribe |
 | escribe | write | bent over, pencil to paper | lado | lee-y-escribe |
@@ -163,7 +163,7 @@ Story poses on the page: quieto, habla, camina, corre, brinco, agachado, lleva, 
 | aguanta | hold on | hugging a big box, knees bent | frente | otra-vez |
 | descansa | rest | on the ground leaning back, hands behind the head, elbows out, legs straight and crossed at the ankles, eyes closed, smile | lado | se-acuesta |
 | yo | me | index finger on the middle of his chest, elbow out, the other arm down, head a little down, small smile | frente | para-donde-vas |
-| tu | you | pointing straight at the viewer: a big hand in front of the chest with a light fingertip, a short arm, that shoulder 1 px higher | frente | otra-vez, para-donde-vas |
+| tu | you | pointing at the viewer, leaning in a little: a big hand with a light fingertip, raised to shoulder height beside him, 3 strokes bursting from it, eyes on us, small smile, the other arm down | frente | otra-vez, para-donde-vas |
 | gracias | thank you | a bow: head and upper body lowered forward, eyes closed, smile, one hand flat on the heart, the other arm straight down | frente | que-calor |
 | por_favor | please | hands pressed under the chin, eyes big | frente | que-calor |
 
@@ -177,15 +177,15 @@ Aliases (same card): `comer` → `come` (vamos-a-jugar); `tomar` → `bebe` (vam
 | pair | as placed | mirrored |
 | --- | --- | --- |
 | come / bebe | 0.818 | 0.570 |
-| tu / por_favor | 0.817 | 0.787 |
 | da / senala | 0.812 | 0.182 |
 | sed / yo | 0.801 | 0.572 |
 | triste / gracias | 0.788 | 0.785 |
 | come / yo | 0.786 | 0.603 |
 | cansado / gracias | 0.780 | 0.708 |
-| lee / tu | 0.764 | 0.764 |
 | lee / por_favor | 0.758 | 0.758 |
 | espera / habla | 0.757 | 0.421 |
+| lee / yo | 0.754 | 0.754 |
+| si / por_favor | 0.752 | 0.699 |
 
 ## 8. Close-ups
 
@@ -231,16 +231,16 @@ The sheet page runs these and prints them at the bottom:
 - PASS anchors: 4 on each of 87 frames, all inside the sprite
 - counts: 19 story poses (3 of them also word poses), 49 word poses, 65 poses in all, 87 frames, 49 cards
 
-Repository checks, from `coqui/`, on a Mac, after round 2:
+Repository checks, from `coqui/`, on a Mac, after round 3:
 
 - `flutter pub get`: passes. It also rewrites `coqui/pubspec.lock` on this base; that change is not committed.
 - `dart format --output=none --set-exit-if-changed .`: 1260 files, 0 changed.
 - `flutter analyze`: no issues (after `dart run tool/make_scenes.dart`, 40 scenes).
 - `dart run tool/check_boundaries.dart --base origin/main`: ok.
-- `TZ=UTC bash tool/test_all.sh` with `/usr/bin/python3`: the tool tests pass (165 Dart, 31 Python) and it stops at `arrastra.py --check`: 37 faults, 37 words (the same stop as in round 1, where clean `origin/main` did the same).
+- `TZ=UTC bash tool/test_all.sh` with `/usr/bin/python3`: the tool tests pass (165 Dart, 31 Python) and it stops at `arrastra.py --check`: 37 faults, 37 words (clean `origin/main`, 3e9de7a9, stops with the same 37 faults).
 - `git status --porcelain historia/`: empty.
 
-Run in round 1 and not run again (round 2 changes only files under `docs/proyecto/pixel/`):
+Run in round 1 and not run again (rounds 2 and 3 change only files under `docs/proyecto/pixel/`):
 
 - The steps after it, one by one: `make_repaso.py … --check` ok; word-alone tests 40 and check ok; preview tests 3 ok; split tests 14 and check ok (70 stories); web build ok.
 - Package tests that pass (VM / Chrome where two): app 103; contracts 110 / 108; progress 696 / 611; content 92 / 62; platform 176; pixel 602 / 554; scenes 4414; wiring 31; testing 57; map 127; story 442; review 329; words 76; library 178; speaking 212; story checks 87.
@@ -250,4 +250,6 @@ Run in round 1 and not run again (round 2 changes only files under `docs/proyect
 
 Round 1: a fresh reader given the unlabelled cards and the word list matched 41 of 48 (the list given to it had left out `tira`; it still read card 26 as a throw). Misread: levanta, descansa, sienta, contento, gracias, yo; weak: tu. Those seven and `ven`, 8 poses, were redrawn in round 2. The cards were reshuffled, so round 1's card numbers do not match today's `nino-cards.png`.
 
-Round 2: (pending)
+Round 2: a fresh reader with all 49 words matched 44 of 49. `tu` was read as a hand on the belly, `lleno` as a squat, `levanta` as "let's go"; `senala` and `vamos` swapped as a knock-on. Those three were redrawn in round 3.
+
+Round 3: (pending)
