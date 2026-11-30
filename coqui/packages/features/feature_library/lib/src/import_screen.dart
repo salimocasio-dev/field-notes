@@ -6,8 +6,13 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/src/book_coverage.dart';
 import 'package:feature_library/src/book_importer.dart';
+import 'package:feature_library/src/entry_screen.dart';
+import 'package:feature_library/src/import_sources.dart';
 import 'package:feature_library/src/reading.dart';
+import 'package:feature_library/src/web_page_parser.dart';
+import 'package:feature_library/src/web_page_screen.dart';
 import 'package:feature_library/src/wording.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 /// Full-screen importer for adding the learner's own books and texts (`ImportRoute`).
@@ -16,6 +21,10 @@ class ImportScreen extends StatefulWidget {
     super.key,
     required this.services,
     this.filePicker,
+    this.scannedPageReader,
+    this.webPageFetcher,
+    this.shareInbox,
+    this.isWeb,
     this.stepYield,
     this.initialJobs = const [],
     this.initialErrors = const [],
@@ -23,6 +32,18 @@ class ImportScreen extends StatefulWidget {
 
   final Services services;
   final ImportFilePicker? filePicker;
+
+  /// Reads scanned PDF pages; null where that is not built (always on the web).
+  final ScannedPageReader? scannedPageReader;
+
+  /// Fetches web pages; null where that is not built.
+  final WebPageFetcher? webPageFetcher;
+
+  /// What other apps shared into Coquí; null where sharing is not built.
+  final ShareInbox? shareInbox;
+
+  /// Whether this is the web build; null asks the platform.
+  final bool? isWeb;
   final Future<void> Function()? stepYield;
   final List<ImportJobState> initialJobs;
   final List<ImportErrorItem> initialErrors;
@@ -43,8 +64,12 @@ class _ImportScreenState extends State<ImportScreen> {
   );
   final Map<String, BookCoverage> _coverageCache = {};
   StreamSubscription<void>? _changes;
+  StreamSubscription<void>? _shares;
+  Future<void> _shareQueue = Future<void>.value();
   int _jobCounter = 0;
   bool _picking = false;
+
+  bool get _isWeb => widget.isWeb ?? kIsWeb;
 
   BookCoverage _coverageFor(ReadingText book, Language lang) =>
       _coverageCache.putIfAbsent(
@@ -77,10 +102,44 @@ class _ImportScreenState extends State<ImportScreen> {
     });
   }
 
+  /// Imports what is waiting in the share inbox, and what arrives later.
+  void _listenShares() {
+    unawaited(_shares?.cancel());
+    final inbox = widget.shareInbox;
+    _shares = inbox?.arrived.listen((_) => _takeShared(inbox));
+    if (inbox != null) _takeShared(inbox);
+  }
+
+  /// Taking empties the inbox, so each item is imported even if the screen
+  /// closes meanwhile; one at a time, in the order shared. An item that fails
+  /// never stops the ones after it.
+  void _takeShared(ShareInbox inbox) {
+    for (final item in inbox.takePending()) {
+      _shareQueue = _shareQueue
+          .then((_) => _importShared(item))
+          .catchError((Object _) {});
+    }
+  }
+
+  Future<void> _importShared(SharedImport item) async {
+    switch (item) {
+      case SharedFile(:final file):
+        await _importFile(file);
+      case SharedText(:final text, :final subject):
+        final address = sharedWebAddress(text);
+        if (address != null) {
+          await _importWebPage(address);
+        } else {
+          await _importPasted(text: text, title: subject);
+        }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _listenProgress();
+    _listenShares();
   }
 
   @override
@@ -91,6 +150,9 @@ class _ImportScreenState extends State<ImportScreen> {
       _coverageCache.clear();
       _books = _loadBooks();
       _listenProgress();
+    }
+    if (widget.shareInbox != oldWidget.shareInbox) {
+      _listenShares();
     }
   }
 
@@ -105,6 +167,7 @@ class _ImportScreenState extends State<ImportScreen> {
   @override
   void dispose() {
     unawaited(_changes?.cancel());
+    unawaited(_shares?.cancel());
     super.dispose();
   }
 
@@ -113,6 +176,8 @@ class _ImportScreenState extends State<ImportScreen> {
     progress: _s.progress,
     language: _s.course.language,
     clock: _s.clock,
+    scannedPageReader: widget.scannedPageReader,
+    isWeb: _isWeb,
     stepYield: widget.stepYield,
   );
 
@@ -200,7 +265,10 @@ class _ImportScreenState extends State<ImportScreen> {
     }
     _picking = false;
     if (picked == null || !mounted) return;
+    await _importFile(picked);
+  }
 
+  Future<void> _importFile(PickedImportFile picked) async {
     final jobId = _nextJobId();
     final importer = _makeImporter();
     try {
@@ -237,17 +305,19 @@ class _ImportScreenState extends State<ImportScreen> {
       ),
     );
     if (result == null || !mounted) return;
+    await _importPasted(text: result.text, title: result.title);
+  }
 
+  Future<void> _importPasted({required String text, String? title}) async {
     final jobId = _nextJobId();
-    final displayName =
-        (result.title != null && result.title!.trim().isNotEmpty)
-        ? result.title!.trim()
+    final displayName = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
         : LibraryWording.pasteTextTile;
     final importer = _makeImporter();
     try {
       final imported = await importer.importPastedText(
-        rawText: result.text,
-        title: result.title,
+        rawText: text,
+        title: title,
         jobId: jobId,
         onProgress: _upsertJob,
       );
@@ -268,6 +338,68 @@ class _ImportScreenState extends State<ImportScreen> {
         jobId,
         fileName: displayName,
         reason: LibraryWording.errorCouldNotAdd,
+      );
+    }
+  }
+
+  Future<void> _openWebPageScreen() async {
+    final typed = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => WebPageScreen(language: _s.course.language),
+      ),
+    );
+    if (typed == null || !mounted) return;
+    await _importWebPage(typed);
+  }
+
+  Future<void> _importWebPage(String typed) async {
+    final url = parseWebPageAddress(typed);
+    if (url == null) {
+      _finishJobError(
+        _nextJobId(),
+        fileName: typed.trim(),
+        reason: LibraryWording.errorWebPageAddress,
+      );
+      return;
+    }
+    final fetcher = widget.webPageFetcher;
+    if (fetcher == null) {
+      _finishJobError(
+        _nextJobId(),
+        fileName: url.host,
+        reason: _isWeb
+            ? LibraryWording.errorWebPageOnWeb
+            : LibraryWording.errorWebPageUnavailable,
+      );
+      return;
+    }
+
+    final jobId = _nextJobId();
+    final importer = _makeImporter();
+    try {
+      final result = await importer.importWebPage(
+        url,
+        fetcher: fetcher,
+        jobId: jobId,
+        onProgress: _upsertJob,
+      );
+      _finishJobSuccess(
+        jobId,
+        bookId: result.book.id,
+        coverage: result.coverage,
+      );
+    } on ImportFailure catch (e) {
+      _finishJobError(
+        jobId,
+        fileName: url.host,
+        reason: e.reason,
+        locked: e.locked,
+      );
+    } on Object {
+      _finishJobError(
+        jobId,
+        fileName: url.host,
+        reason: LibraryWording.errorWebPageCouldNotOpen,
       );
     }
   }
@@ -388,13 +520,39 @@ class _ImportScreenState extends State<ImportScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _PasteTextTile(onPressed: _openPasteScreen),
+          Row(
+            children: [
+              Expanded(
+                child: _SourceTile(
+                  icon: NocheIcons.clipboard,
+                  label: LibraryWording.pasteTextTile,
+                  onPressed: _openPasteScreen,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _SourceTile(
+                  icon: NocheIcons.link,
+                  label: LibraryWording.webPageTile,
+                  onPressed: _openWebPageScreen,
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           NochePrimaryButton(
             label: LibraryWording.chooseFileButton,
             small: true,
             onPressed: _chooseFile,
           ),
+          if (widget.shareInbox != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              LibraryWording.shareLine,
+              textAlign: TextAlign.center,
+              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+            ),
+          ],
         ],
       ),
     );
@@ -434,11 +592,19 @@ class _AddingNowCard extends StatelessWidget {
   String _stepDetail() {
     switch (job.step) {
       case 1:
-        return LibraryWording.stepOpeningDetail;
+        return job.webPage
+            ? LibraryWording.stepOpeningPageDetail
+            : LibraryWording.stepOpeningDetail;
       case 2:
         if (job.pagesDone != null &&
             job.pagesTotal != null &&
             job.pagesTotal! > 0) {
+          if (job.scannedPages) {
+            return LibraryWording.stepReadingScannedPagesDetail(
+              job.pagesDone!,
+              job.pagesTotal!,
+            );
+          }
           return LibraryWording.stepReadingPagesDetail(
             job.pagesDone!,
             job.pagesTotal!,
@@ -469,17 +635,20 @@ class _AddingNowCard extends StatelessWidget {
                   style: NocheType.rowTitle.copyWith(color: NocheColors.text),
                 ),
               ),
-              const SizedBox(width: 16),
-              Text(
-                LibraryWording.formatFileSize(job.byteSize),
-                maxLines: 1,
-                softWrap: false,
-                style: NocheType.label.copyWith(
-                  letterSpacing: 0,
-                  height: 20 / 12,
-                  color: NocheColors.label,
+              // A web page has no size until it has arrived.
+              if (job.byteSize > 0) ...[
+                const SizedBox(width: 16),
+                Text(
+                  LibraryWording.formatFileSize(job.byteSize),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: NocheType.label.copyWith(
+                    letterSpacing: 0,
+                    height: 20 / 12,
+                    color: NocheColors.label,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -660,16 +829,23 @@ class _ImportErrorCard extends StatelessWidget {
   }
 }
 
-class _PasteTextTile extends StatelessWidget {
-  const _PasteTextTile({required this.onPressed});
+/// One of the tiles above "Choose a file": another way to add a text.
+class _SourceTile extends StatelessWidget {
+  const _SourceTile({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
 
+  final NocheIconData icon;
+  final String label;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     return Pressable(
       onPressed: onPressed,
-      semanticLabel: LibraryWording.pasteTextTile,
+      semanticLabel: label,
       builder: (context, _) => Container(
         height: 64,
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
@@ -681,10 +857,10 @@ class _PasteTextTile extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            NocheIcon(NocheIcons.clipboard, size: 22, color: NocheColors.text),
+            NocheIcon(icon, size: 22, color: NocheColors.text),
             const SizedBox(height: 6),
             Text(
-              LibraryWording.pasteTextTile,
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: NocheType.bodySmall.copyWith(
@@ -754,147 +930,48 @@ class _PasteTextScreenState extends State<PasteTextScreen> {
     final courseDirection = widget.language.direction == LanguageDirection.rtl
         ? TextDirection.rtl
         : TextDirection.ltr;
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-      borderSide: const BorderSide(color: NocheColors.line),
-    );
-    final focusedBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-      borderSide: const BorderSide(color: NocheColors.text),
-    );
-
-    TextStyle fieldStyle(TextStyle base, Color color) =>
-        base.copyWith(color: color, textBaseline: TextBaseline.alphabetic);
-
-    final inputTextStyle = fieldStyle(
+    final inputTextStyle = entryFieldStyle(
       NocheType.forScript(NocheType.body, widget.language.script),
       NocheColors.text,
     );
 
-    return Directionality(
-      textDirection: courseDirection,
-      child: Scaffold(
-        backgroundColor: NocheColors.ground,
-        body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 64,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 16, 0),
-                  child: Row(
-                    children: [
-                      Pressable(
-                        onPressed: () => Navigator.of(context).pop(),
-                        semanticLabel: LibraryWording.importClose,
-                        disc: true,
-                        builder: (context, _) => const SizedBox(
-                          width: NocheSize.touch,
-                          height: NocheSize.touch,
-                          child: Center(
-                            child: NocheIcon(
-                              NocheIcons.close,
-                              size: 24,
-                              strokeWidth: 2.4,
-                              color: NocheColors.text,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            LibraryWording.pasteScreenTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NocheType.pageTitle.copyWith(
-                              color: NocheColors.text,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextFormField(
-                        controller: _titleController,
-                        cursorColor: NocheColors.next,
-                        textDirection: courseDirection,
-                        style: inputTextStyle,
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: NocheColors.panel,
-                          labelText: LibraryWording.pasteTitleLabel,
-                          labelStyle: fieldStyle(
-                            NocheType.body,
-                            NocheColors.label,
-                          ),
-                          floatingLabelStyle: fieldStyle(
-                            NocheType.label,
-                            NocheColors.text,
-                          ),
-                          contentPadding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          border: border,
-                          enabledBorder: border,
-                          focusedBorder: focusedBorder,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _bodyController,
-                          expands: true,
-                          maxLines: null,
-                          minLines: null,
-                          textAlignVertical: TextAlignVertical.top,
-                          cursorColor: NocheColors.next,
-                          textDirection: courseDirection,
-                          style: inputTextStyle,
-                          decoration: InputDecoration(
-                            filled: true,
-                            fillColor: NocheColors.panel,
-                            hintText: LibraryWording.pasteBodyHint,
-                            hintStyle: fieldStyle(
-                              NocheType.body,
-                              NocheColors.label,
-                            ),
-                            alignLabelWithHint: true,
-                            contentPadding: const EdgeInsetsDirectional.all(16),
-                            border: border,
-                            enabledBorder: border,
-                            focusedBorder: focusedBorder,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 24),
-                child: NochePrimaryButton(
-                  label: LibraryWording.pasteAddButton,
-                  small: true,
-                  onPressed: _hasText ? _submit : null,
-                ),
-              ),
-            ],
+    return EntryScreen(
+      language: widget.language,
+      title: LibraryWording.pasteScreenTitle,
+      buttonLabel: LibraryWording.pasteAddButton,
+      onSubmit: _hasText ? _submit : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            controller: _titleController,
+            cursorColor: NocheColors.next,
+            textDirection: courseDirection,
+            style: inputTextStyle,
+            textInputAction: TextInputAction.next,
+            decoration: entryDecoration(
+              labelText: LibraryWording.pasteTitleLabel,
+            ),
           ),
-        ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: TextField(
+              controller: _bodyController,
+              expands: true,
+              maxLines: null,
+              minLines: null,
+              textAlignVertical: TextAlignVertical.top,
+              cursorColor: NocheColors.next,
+              textDirection: courseDirection,
+              style: inputTextStyle,
+              decoration: entryDecoration(
+                hintText: LibraryWording.pasteBodyHint,
+                alignLabelWithHint: true,
+                contentPadding: const EdgeInsetsDirectional.all(16),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

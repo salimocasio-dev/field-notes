@@ -64,6 +64,8 @@ abstract final class LibraryWording {
   static const String formatTxt = 'TXT';
   static const String formatWord = 'Word';
   static const String formatPasted = 'Text';
+  static const String formatPdf = 'PDF';
+  static const String formatWebPage = 'Web page';
 
   static const String coveragePhraseStretch =
       'A stretch for now. Reading gets easy near 98%.';
@@ -79,6 +81,16 @@ abstract final class LibraryWording {
   static const String pasteAddButton = 'Add';
   static const String untitledBook = 'Untitled text';
 
+  // The "Web page" tile, its screen (`WebPageScreen`), and the Share line.
+  static const String webPageTile = 'Web page';
+  static const String webPageScreenTitle = 'Web page';
+  static const String webPageAddressLabel = 'Page address';
+  static const String webPageAddressHint = 'https://';
+  static const String webPageAddButton = 'Add';
+  static const String shareLine = 'Or from any app: Share, then Coquí.';
+  static const String stepOpeningPageDetail =
+      'Opening the page. Then: reading the pages.';
+
   static const String errorLockedBook =
       "Locked by the store it came from. Coquí can't open locked books.";
   static const String errorInvalidText =
@@ -92,6 +104,26 @@ abstract final class LibraryWording {
       "Couldn't save this book on this device.";
   static const String errorPickerUnavailable =
       "Choosing a file isn't available here yet. Use Paste text meanwhile.";
+  static const String errorInvalidPdf = "Couldn't read this PDF file.";
+  static const String errorProtectedPdf =
+      "This PDF is protected. Coquí can't open protected PDFs.";
+  static const String errorScannedOnWeb =
+      'This PDF is scanned pages. Coquí reads scanned pages in the phone app.';
+  static const String errorScannedUnavailable =
+      "Reading scanned pages isn't available here yet.";
+  static const String errorScannedFailed =
+      "Couldn't read the text on these scanned pages.";
+  static const String errorWebPageOnWeb =
+      "This site can't be read from the web app. Use the phone app, or copy its text into Paste text.";
+  static const String errorWebPageUnavailable =
+      "Adding web pages isn't available here yet. Use Paste text meanwhile.";
+  static const String errorWebPageAddress =
+      "That doesn't look like a web address.";
+  static const String errorWebPageCouldNotOpen =
+      "Couldn't open this page. Check the address and your connection.";
+  static const String errorWebPageNoText = 'This page has no text to read.';
+  static const String errorWebPageUnsupported =
+      "Coquí can't read what's at this address.";
 
   static String formatList(List<String> formats) {
     if (formats.isEmpty) return '';
@@ -112,6 +144,9 @@ abstract final class LibraryWording {
 
   static String stepReadingPagesDetail(int done, int total) =>
       'Reading the pages, $done of $total. Then: checking its words against yours.';
+
+  static String stepReadingScannedPagesDetail(int done, int total) =>
+      'Reading the scanned pages, $done of $total. Then: checking its words against yours.';
 
   static String bookMetaLine({
     required String format,
