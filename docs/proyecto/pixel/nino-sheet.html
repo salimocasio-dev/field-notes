@@ -42,7 +42,7 @@ window.addEventListener('error',e=>{document.getElementById('checks').textConten
   const A=new URLSearchParams(location.search),STILL=A.get('still')==='1',SOLO=A.get('cards')==='1',el=id=>document.getElementById(id);
   const EN={camina:'walk',corre:'run',rapido:'quickly',despacio:'slowly',espera:'wait',si:'yes',no:'no',da:'give',coge:'take',dame:'give me',come:'eat',bebe:'drink',sienta:'sit',senala:'point',hola:'wave / hello',mira:'look',escucha:'listen',salta:'jump',baila:'dance',canta:'sing',duerme:'sleep',despierta:'wake up',levanta:'get up',sube:'go up',baja:'go down',
     cansado:'tired',contento:'happy',triste:'sad',hambre:'hungry',sed:'thirsty',lleno:'full',frio:'cold',lee:'read',escribe:'write',lava:'wash',habla:'talk',ven:'come here',vamos:"let's go",cuidado:'careful!',tira:'throw',recibe:'catch',pone:'put down',quita:'take away',aguanta:'hold on',descansa:'rest',yo:'me',tu:'you',gracias:'thank you',por_favor:'please',
-    para:'stop',quieto:'keep still',saca:'take out',adelante:'go ahead / come in',momento:'one moment',ya:'now!',otra:'another one / again',nomas:'no more'};
+    para:'stop',quieto:'keep still',saca:'take out',adelante:'go ahead / come in',momento:'one moment',ya:'all done!',otra:'another one / again',nomas:'no more'};
   const HISTORIA=['reposo','habla','camina','corre','brinco','agachado','lleva','carga','sobre_cabeza','piensa','espalda','sentado','sentado_lado','boca_arriba','tapa_ojos','picante','jalado','cuenta','cabeza'];
   const WORDS=NINO_PALABRAS,POSES=Object.keys(NINO_POSES),N=NINO.CARD;
   const zoom=(src,z)=>{const c=document.createElement('canvas');c.width=src.width*z;c.height=src.height*z;const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(src,0,0,c.width,c.height);return c;};

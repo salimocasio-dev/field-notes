@@ -171,7 +171,7 @@ Story poses on the page: reposo, habla, camina, corre, brinco, agachado, lleva, 
 | saca | take out | an open box in front at waist height, one hand lifting a ball up out of it, the other hand on the box rim, 2 short upward arcs over the ball | lado | cuidado |
 | adelante | go ahead / come in | one arm swept wide out to the side at waist height, palm up, body turned a little that way, smile, the other arm down | frente | bienvenidos |
 | momento | one moment | one index finger straight up beside the face, the other hand held flat out low, palm down, eyebrows up, mouth closed | frente | bienvenidos |
-| ya | now! | one thumb up at chest height, above a closed fist, the other hand on the hip, a wink, smile | frente | cuidado |
+| ya | all done! | one thumb up at chest height, above a closed fist, the other hand on the hip, a wink, smile | frente | cuidado |
 | otra | another one / again | holding the ball out in front with both hands at the chest, eager smile, a ring about 9 px wide with an arrowhead at its open end over his head | frente | otra-vez |
 | nomas | no more | both forearms crossed in an X in front of the chest, palms out, frown, head turned a little | frente | otra-vez |
 
@@ -266,4 +266,4 @@ Round 3: 47 of 49. Every pair of words that the stories offer together was read 
 
 Round 4: 47 of 57 with the eight new cards. Misses came in three chains: the hand gestures (`tu`, `ven`, `espera`, `para`, `adelante`), `ya` / `tira` / `otra`, and `saca` / `pone` (a still frame shows no direction). `ya`, `otra`, `para` and `ven` were redrawn and `saca` / `pone` got direction marks.
 
-Round 5: (pending)
+Round 5: 51 of 57. The six misses were two three-way swaps: `tu` → `ven` → `adelante` (the hand gestures) and `contento` → `ya` → `si` (the happy faces). No miss confused two words that a story offers on the same question (yo/tu, ven/vamos, ven/mira, adelante/momento, habla/escucha, camina/corre/espera, despacio/rapido, corre/para, cuidado/ya, si/no, otra/dame/nomas all read right). These are the weakest cards and Salim may want them redrawn.
