@@ -1,0 +1,44 @@
+/// YouTube links: the video id a pasted link names.
+library;
+
+final RegExp _videoId = RegExp(r'^[A-Za-z0-9_-]{11}$');
+
+/// Whether [id] has the shape of a YouTube video id (11 letters, digits, `-`
+/// or `_`).
+bool isYouTubeVideoId(String id) => _videoId.hasMatch(id);
+
+/// The video id in a YouTube link, or null when [link] is not a link to one
+/// YouTube video.
+///
+/// Takes `youtube.com/watch?v=<id>`, `youtu.be/<id>`, `youtube.com/shorts/<id>`,
+/// `youtube.com/embed/<id>` and `youtube.com/live/<id>`, with or without
+/// `https://`, `www.` or `m.`, and with other parameters (`&t=30s`, `?si=...`).
+String? youTubeVideoId(String link) {
+  var text = link.trim();
+  if (text.isEmpty) return null;
+  if (!text.contains('://')) text = 'https://$text';
+  final Uri uri;
+  try {
+    uri = Uri.parse(text);
+  } on FormatException {
+    return null;
+  }
+  if (uri.scheme != 'https' && uri.scheme != 'http') return null;
+  final host = uri.host.toLowerCase();
+  final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+  String? id;
+  if (host == 'youtu.be' || host == 'www.youtu.be') {
+    if (segments.length == 1) id = segments.single;
+  } else if (host == 'youtube.com' ||
+      host == 'www.youtube.com' ||
+      host == 'm.youtube.com' ||
+      host == 'music.youtube.com') {
+    if (segments.length == 1 && segments.single == 'watch') {
+      id = uri.queryParameters['v'];
+    } else if (segments.length == 2 &&
+        const {'shorts', 'embed', 'live'}.contains(segments.first)) {
+      id = segments.last;
+    }
+  }
+  return id != null && isYouTubeVideoId(id) ? id : null;
+}

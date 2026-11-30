@@ -52,6 +52,7 @@ String addressOf(AppRoute route) => switch (route) {
   PlansRoute() => '/planes',
   ImportRoute() => '/importar',
   PlaceRoute(:final placeId) => '/lugar/$placeId',
+  VideoRoute(:final videoId) => '/video/$videoId',
 };
 
 /// The route an address names, or null when it names none.
@@ -78,6 +79,8 @@ AppRoute? routeOf(Uri address) {
         return _callId.hasMatch(callId) ? CallRoute(id, callId: callId) : null;
       case 'lugar':
         return _id.hasMatch(id) ? PlaceRoute(id) : null;
+      case 'video':
+        return isYouTubeVideoId(id) ? VideoRoute(id) : null;
     }
     return null;
   }
