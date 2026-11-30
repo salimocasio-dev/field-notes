@@ -10,7 +10,7 @@ class _TableCatalog extends _LegacyCatalog implements WordTableCatalog {
   @override
   Map<String, String> get wordTable => const {
     'bebe': 'bebe',
-    'tu': 'tu',
+    'tu': 'tú',
     'vacio': '',
   };
 
@@ -49,7 +49,8 @@ void main() {
     final CourseCatalog course = _TableCatalog();
 
     test('wordTable is the catalog table', () {
-      expect(course.wordTable, {'bebe': 'bebe', 'tu': 'tu', 'vacio': ''});
+      expect(course.wordTable, {'bebe': 'bebe', 'tu': 'tú', 'vacio': ''});
+      expect(course.wordTable['tu'], 'tú');
     });
 
     test('resolveWord delegates and passes storyPalabras through', () {
@@ -57,7 +58,8 @@ void main() {
         course.resolveWord('bebe', storyPalabras: {'bebe': 'bebé'}),
         'bebé',
       );
-      expect(course.resolveWord('tu'), 'tu');
+      expect(course.resolveWord('tu'), 'tú');
+      expect(course.resolveWord('tu', storyPalabras: {'tu': 'tu'}), 'tu');
       expect(course.resolveWord('vacio'), 'vacio');
       expect(course.resolveWord('nada'), 'nada');
     });
