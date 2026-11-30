@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('app.html: vuelve (comesBack)', () {
-    const now = 1795104000000;
+    final now = DateTime(2026, 11, 19, 23, 59, 59, 999).millisecondsSinceEpoch;
     const dayMs = 86400000;
 
     test('no return date: nothing is said', () {
@@ -18,7 +18,16 @@ void main() {
       expect(comesBack(now - 5 * dayMs, now), WordsWording.comesBackToday);
     });
 
-    test('a day or less (rounded, at least one): "Comes back in 1 day"', () {
+    test('later on today\'s local date: "Comes back today"', () {
+      final noon = DateTime(2026, 11, 19, 12).millisecondsSinceEpoch;
+      expect(comesBack(noon + 1, noon), WordsWording.comesBackToday);
+      expect(
+        comesBack(noon + 10 * 60 * 1000, noon),
+        WordsWording.comesBackToday,
+      );
+    });
+
+    test('on a later local date: a day or less (rounded, at least one): "Comes back in 1 day"', () {
       expect(comesBack(now + 1, now), WordsWording.comesBackInDays(1));
       expect(
         comesBack(now + dayMs ~/ 2 - 1, now),
