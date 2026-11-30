@@ -260,8 +260,8 @@ void main() {
           findsOneWidget,
         );
 
-        expect(find.text(WordsWording.listeningTab(1)), findsOneWidget);
-        expect(find.text(WordsWording.speakingTab(1)), findsOneWidget);
+        expect(find.text(WordsWording.listening), findsOneWidget);
+        expect(find.text(WordsWording.speaking), findsOneWidget);
         expect(find.text(WordsWording.readingLockedTab), findsOneWidget);
 
         // Soonest-first rows with exact due lines and colours.
@@ -317,6 +317,21 @@ void main() {
       },
     );
 
+    testWidgets('skill tabs carry no count', (tester) async {
+      await pumpTab(tester, _buildFewWordsRig());
+
+      // 'la mesa' is at the top stage, and its row is what says so.
+      expect(
+        find.text(WordsWording.goodDue(WordsWording.backInWeeks(3))),
+        findsOneWidget,
+      );
+      expect(find.text(WordsWording.listening), findsOneWidget);
+      expect(find.text(WordsWording.speaking), findsOneWidget);
+      expect(find.text(WordsWording.readingLockedTab), findsOneWidget);
+      expect(find.textContaining('${WordsWording.listening} ·'), findsNothing);
+      expect(find.textContaining('${WordsWording.speaking} ·'), findsNothing);
+    });
+
     testWidgets(
       'switching skills updates due card, chart, and word list; Reading shows A2 gate message below A2',
       (tester) async {
@@ -326,17 +341,17 @@ void main() {
         rig.word('tres', ear: 1, due: 0);
         await pumpTab(tester, rig);
 
-        // Listening: 2 due today, 3 total, 1 good.
+        // Listening: 2 due today, 3 total.
         expect(dueCardCount(tester), '2');
         expect(
           find.text(WordsWording.chartHeading(3).toUpperCase()),
           findsOneWidget,
         );
-        expect(find.text(WordsWording.listeningTab(1)), findsOneWidget);
-        expect(find.text(WordsWording.speakingTab(1)), findsOneWidget);
+        expect(find.text(WordsWording.listening), findsOneWidget);
+        expect(find.text(WordsWording.speaking), findsOneWidget);
 
         // Switch to Speaking: 0 due today, 2 total, rows ['uno', 'dos'].
-        await tester.tap(find.text(WordsWording.speakingTab(1)));
+        await tester.tap(find.text(WordsWording.speaking));
         await tester.pumpAndSettle();
         expect(dueCardCount(tester), '0');
         expect(
@@ -362,7 +377,7 @@ void main() {
         // Once learner reaches A2, Reading is unmuted and does not show the gate line.
         rig.setCefr('A2');
         await tester.pumpAndSettle();
-        expect(find.text(WordsWording.readingTab(0)), findsOneWidget);
+        expect(find.text(WordsWording.reading), findsOneWidget);
         expect(find.text(WordsWording.readingLockedMessage), findsNothing);
       },
     );
@@ -376,7 +391,7 @@ void main() {
         await pumpTab(tester, rig, stageMax: 5);
 
         // With stageMax = 5, stage 4 is NOT good yet; only stage 5 is good.
-        expect(find.text(WordsWording.listeningTab(1)), findsOneWidget);
+        expect(find.text(WordsWording.listening), findsOneWidget);
         expect(find.text(WordsWording.backInDays(5)), findsOneWidget);
         expect(
           find.text(WordsWording.goodDue(WordsWording.backInWeeks(3))),

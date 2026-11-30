@@ -39,6 +39,7 @@ The following keys are standing contracts relied on by cross-package and shell t
 ## What is where (order 23)
 
 - `lib/src/logic/`: the lessons as plain Dart taking `Rng`, `Clock`, the catalog, the store, a clip player and the host's `wait`: `review_session.dart` (cual.js), `level_check.dart` (nivel.js), `lesson_base.dart` (the voice, captions and sounds of juego.js), `js_sort.dart` (V8's `Array.prototype.sort`, so that `list.sort(() => Math.random() - .5)` draws as the old page does).
+- Where the review differs from cual.js, by Salim's word: no praise line (`bien`) after an answer, and no wait in its place. `ReviewSession(praise: true)` turns cual.js's praise back on for `review_differential_test.dart` only, so the rest of the port is still compared line for line with the recorded runs; `review_no_praise_test.dart` checks the app's side. Nothing under `lib/` sets it.
 - `lib/src/ui/`: the screens from coqui_ui (`review_screen.dart`, `level_check_screen.dart`), the page's layout arithmetic (`block_layout.dart`), local stand-ins that stay local (`lesson_parts.dart`: the lesson's text screen, the choice that takes the touch when the finger goes down; the Repaso end list): the answer to order 23's requests. The level check's cells are `PictureRef.ofLevel` pictures, asked for 96 x 106 (`test/level_picture_ref_test.dart` checks that ref against the crop this package made itself, over every item of `historia/datos/nivel.json`).
 - `test/`: the differential tests (`*_differential_test.dart`, `js_sort_test.dart`, `layout_test.dart`) against the old code run in Node, and the widget tests (`review_screen_test.dart`, `review_end_test.dart`, `level_screen_test.dart`, `strings_test.dart`), one for each check of `repaso_check.py`, `cual_check.py` and `nivel_check.py`.
 - `tool/diff/`: the Node scripts that run cual.js and nivel.js (`old_harness.mjs`, `runs.mjs`) and write `test/fixtures/` (`make_fixture.mjs`, `sort_probe.mjs`). Re-run: `node tool/diff/make_fixture.mjs`; the files come out byte for byte the same.
@@ -71,8 +72,8 @@ Page 15 (docs/proyecto/15-repaso-juegos.md) is the design; where it and page 10 
   the same size and place in every game that plays a sentence; (3) the game's own area; (4) the reveal, a place of its
   own (key `reveal`) that holds the sentence and its story picture after the answer; (5) Next's place (key `next-slot`),
   empty until Next shows (Dilo's "Can't speak now" stands in it until then). Every item ends with Next (it shows at once
-  after a right answer, and after a wrong one when the right thing has been touched; the praise plays meanwhile and Next
-  cuts it short); no text of the sentence shows before the answer (the session's captions are off). A wrong touch has
+  after a right answer, and after a wrong one when the right thing has been touched; no praise line plays, by Salim's word: the
+  right-answer sound and the sign stay); no text of the sentence shows before the answer (the session's captions are off). A wrong touch has
   the red-orange ring and the X badge; the right one then has the pointing hand (inside a picture's bottom-right corner,
   12 px from both edges; at the right end of a word tile, inside it, the word still centred and whole) and no ring until
   it is touched. A picture's ring is drawn inside its box (`PictureChoice(inside: true)`), so a picture is the same size
