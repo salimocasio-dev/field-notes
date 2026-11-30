@@ -150,10 +150,13 @@ void main() {
       final key = GlobalKey();
       final s = await open(tester, key);
       await startAndReach(s, tester, _cardsLine);
+      // the picture shows the cards from its first frame, about 300 ms after the line starts; then let the caption settle
+      await s.advance(300);
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
       final bytes = await tester.runAsync(() async {
         final boundary =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
