@@ -13,7 +13,8 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// Picture-bearing targets can dim without scaling (`scaleOnPress: false`), and
 /// `PixelView` descendants automatically disable press scaling to preserve
-/// whole-number pixel rendering.
+/// whole-number pixel rendering. Any descendant that needs the same attaches to
+/// [PressScaleLock].
 class Pressable extends StatefulWidget {
   const Pressable({
     super.key,
@@ -114,12 +115,18 @@ class _PressableState extends State<Pressable>
             excluding: widget.semanticLabel != null,
             child: AnimatedBuilder(
               animation: _controller,
-              child: PressablePixelScope(
+              child: PressScaleLock(
                 owner: this,
                 onAttach: _addPixelView,
                 onDetach: _removePixelView,
-                parent: PressablePixelScope.maybeOf(context),
-                child: widget.builder(context, _down && enabled),
+                parent: PressScaleLock.maybeOf(context),
+                child: PressablePixelScope(
+                  owner: this,
+                  onAttach: _addPixelView,
+                  onDetach: _removePixelView,
+                  parent: PressablePixelScope.maybeOf(context),
+                  child: widget.builder(context, _down && enabled),
+                ),
               ),
               builder: (context, child) {
                 final allowScale = widget.scaleOnPress && _pixelViewCount == 0;
@@ -138,6 +145,51 @@ class _PressableState extends State<Pressable>
       ),
     );
   }
+}
+
+/// The scope every [Pressable] puts over its child. Descendants that must keep
+/// whole-number pixel scaling (such as `PixelView`) attach to it to stop the
+/// press scale of that target and of every [Pressable] around it; the target
+/// still dims. A descendant calls [detach] once for each [attach], when it
+/// leaves the scope.
+class PressScaleLock extends InheritedWidget {
+  const PressScaleLock({
+    super.key,
+    required this.owner,
+    required this.onAttach,
+    required this.onDetach,
+    required this.parent,
+    required super.child,
+  });
+
+  /// The state of the [Pressable] that made this scope: a descendant compares it
+  /// to know whether it has moved to another target.
+  final Object owner;
+
+  final VoidCallback onAttach;
+  final VoidCallback onDetach;
+
+  /// The scope of the [Pressable] around this one, if any.
+  final PressScaleLock? parent;
+
+  /// Stops the press scale of this target and of every one around it.
+  void attach() {
+    onAttach();
+    parent?.attach();
+  }
+
+  /// Takes back one [attach].
+  void detach() {
+    onDetach();
+    parent?.detach();
+  }
+
+  /// The nearest scope above [context]. It makes no dependency on it.
+  static PressScaleLock? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PressScaleLock>();
+
+  @override
+  bool updateShouldNotify(PressScaleLock oldWidget) => false;
 }
 
 /// Permanent render wrapper that applies a brightness [ColorFilterLayer] only

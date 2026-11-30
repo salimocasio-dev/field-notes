@@ -1,3 +1,5 @@
+// These tests pass the deprecated `language:` input on purpose: they are the old path's coverage.
+// ignore_for_file: deprecated_member_use_from_same_package
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;

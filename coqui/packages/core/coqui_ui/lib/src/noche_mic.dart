@@ -143,6 +143,14 @@ class _MicVisualSpec {
 /// (or [micWords] when constructed via [NocheMic.custom]) and formatted with
 /// [NocheType.forScript].
 class NocheMic extends StatefulWidget {
+  /// A mic that reads its words, script, direction, locale and accessibility
+  /// words from a `coqui_contracts` [Language].
+  ///
+  /// Deprecated: the replacement is [NocheMic.custom], which takes those values
+  /// themselves. (Not annotated with `@Deprecated` yet because other packages
+  /// still call this constructor and `flutter analyze` fails on
+  /// `deprecated_member_use` infos. The annotation comes with the follow-up
+  /// story once the requests `coqui/requests/269-*.md` are closed.)
   const NocheMic({
     super.key,
     required this.state,
@@ -177,6 +185,15 @@ class NocheMic extends StatefulWidget {
   }) : language = null;
 
   final NocheMicState state;
+
+  /// The language given to the unnamed constructor; null for [NocheMic.custom].
+  ///
+  /// Deprecated: the replacement is [NocheMic.custom] and its [micWords],
+  /// [script], [textDirection], [locale] and [a11yWords]. (Not annotated with
+  /// `@Deprecated` yet because other packages still call the unnamed
+  /// constructor and `flutter analyze` fails on `deprecated_member_use` infos.
+  /// The annotation comes with the follow-up story once the requests
+  /// `coqui/requests/269-*.md` are closed.)
   final Language? language;
   final Map<String, String>? micWords;
   final String? script;

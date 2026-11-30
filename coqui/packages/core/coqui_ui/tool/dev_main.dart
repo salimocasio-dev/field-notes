@@ -1,5 +1,5 @@
-/// The coqui_ui gallery: Noche shared pieces, Noche mic states, and lesson
-/// direction proofs.
+/// The coqui_ui gallery: Noche shared pieces, Noche mic states, lesson
+/// direction proofs, and the script inputs.
 ///
 ///   flutter run -d chrome -t tool/dev_main.dart
 ///   flutter run -d chrome -t tool/dev_main.dart --web-launch-url "/?section=noche-ltr"
@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'gallery/lesson_direction.dart';
 import 'gallery/noche_mic.dart';
 import 'gallery/noche_pieces.dart';
+import 'gallery/script_inputs.dart';
 
 void main() => runApp(const GalleryApp());
 
@@ -89,6 +90,28 @@ class GalleryApp extends StatelessWidget {
         ),
       );
     }
+    if (name == 'script-inputs-ltr') {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Coqui UI · Script Inputs LTR',
+        theme: coquiTheme(),
+        home: const Scaffold(
+          backgroundColor: NocheColors.lessonGround,
+          body: ScriptInputsGalleryPage(rtl: false),
+        ),
+      );
+    }
+    if (name == 'script-inputs-rtl') {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Coqui UI · Script Inputs RTL',
+        theme: coquiTheme(),
+        home: const Scaffold(
+          backgroundColor: NocheColors.lessonGround,
+          body: ScriptInputsGalleryPage(rtl: true),
+        ),
+      );
+    }
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Coqui UI gallery',
@@ -116,8 +139,9 @@ class _Index extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'Noche shared pieces (?section=noche-ltr, ?section=noche-rtl), '
-            'Noche mic (?section=noche-mic, ?section=noche-mic-rtl), and '
-            'lesson direction (?section=lesson-direction-es, ?section=lesson-direction-ar).',
+            'Noche mic (?section=noche-mic, ?section=noche-mic-rtl), '
+            'lesson direction (?section=lesson-direction-es, ?section=lesson-direction-ar), and '
+            'script inputs (?section=script-inputs-ltr, ?section=script-inputs-rtl).',
             style: NocheType.body.copyWith(color: NocheColors.label),
           ),
           for (final entry in <(String, String, Widget)>[
@@ -152,6 +176,16 @@ class _Index extends StatelessWidget {
               LessonDirectionGalleryPage(
                 language: lessonDirectionArabicLanguage,
               ),
+            ),
+            (
+              'script-inputs-ltr',
+              'Script inputs · Spanish (LTR)',
+              const ScriptInputsGalleryPage(rtl: false),
+            ),
+            (
+              'script-inputs-rtl',
+              'Script inputs · Arabic (RTL)',
+              const ScriptInputsGalleryPage(rtl: true),
             ),
           ]) ...[
             const SizedBox(height: 32),

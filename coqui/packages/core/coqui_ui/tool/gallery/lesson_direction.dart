@@ -133,7 +133,9 @@ class LessonDirectionGalleryPage extends StatelessWidget {
                                 alignment: AlignmentDirectional.topCenter,
                                 child: LessonSpeechBubble(
                                   text: bubbleText,
-                                  language: language,
+                                  textDirection: language.textDirection,
+                                  script: language.script,
+                                  locale: language.locale,
                                   tailSide: BubbleTailSide.bottom,
                                   maxWidth: 230,
                                   dark: true,
