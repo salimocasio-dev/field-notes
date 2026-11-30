@@ -13,6 +13,7 @@ Implementations of the seams in `117-feature-library-needs-coqui-contracts-scann
    - Phones: `dart:io` `HttpClient`: GET, at most 5 redirects, a 20 s timeout, a 20 MB cap, and a generic User-Agent that names no person.
    - Web: `fetch` through `package:web`. A network-level `TypeError` becomes `WebPageBlockedException`.
    - `FetchedWebPage.url` is the address after redirects; an HTTP error status throws.
+   - On phones and on the web, the fetcher enforces the 20 MB cap while the body streams in: it stops reading as soon as the body passes the cap and throws. It never buffers the whole body and checks its size afterwards.
 3. `ShareInbox`: phones only. The plugin is chosen per Part 1.8 (candidates: `receive_sharing_intent`, `share_handler`). It takes text, URLs and files (PDF, EPUB, .docx, TXT).
 
 ## Why

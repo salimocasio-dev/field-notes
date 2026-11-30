@@ -81,6 +81,10 @@ final class SharedFile extends SharedImport {
 /// The OS Share sheet's inbox (coqui_platform; the shell opens ImportRoute on
 /// [arrived]). Null where sharing into Coquí is not built.
 abstract interface class ShareInbox {
+  /// Whether something is waiting, without taking it. The shell checks this at
+  /// start and opens ImportRoute when true.
+  bool get hasPending;
+
   /// Everything shared since the last call, oldest first; empties the inbox.
   List<SharedImport> takePending();
 

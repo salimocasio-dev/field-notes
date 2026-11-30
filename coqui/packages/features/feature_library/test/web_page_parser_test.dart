@@ -58,6 +58,12 @@ void main() {
         'hola mundo.com',
         'ftp://ejemplo.pr',
         'mailto:ana@ejemplo.pr',
+        '.com',
+        'a..b',
+        'com.',
+        'example',
+        'https://.com/nota',
+        'http://a..b',
         'javascript:alert(1)',
         'file:///etc/hosts',
         'https://',
@@ -303,6 +309,34 @@ void main() {
       expect(one.paragraphs, ['Solo uno', 'Texto.']);
     });
 
+    test('a heading with nothing under it is no chapter', () {
+      final book = _parse(
+        '<h2>El mar</h2><p>Azul.</p><h2>Vacío</h2><h3>La arena</h3><p>Fina.</p>',
+      );
+      expect([for (final c in book.chapters!) c.title], ['El mar', 'La arena']);
+      expect(book.paragraphs, ['Azul.', 'Fina.']);
+    });
+
+    test('fewer than two chapters with words leave the page flat, preamble '
+        'included', () {
+      for (final empty in ['h2', 'h3']) {
+        final book = _parse(
+          '<p>Antes.</p><$empty>Vacío</$empty><h2>La arena</h2><p>Fina.</p>',
+        );
+        expect(book.chapters, isNull, reason: empty);
+        expect(book.paragraphs, [
+          'Antes.',
+          'Vacío',
+          'La arena',
+          'Fina.',
+        ], reason: empty);
+        expect(book.body, book.paragraphs.join('\n\n'), reason: empty);
+      }
+      final none = _parse('<p>Antes.</p><h2>Uno</h2><h3>Dos</h3>');
+      expect(none.chapters, isNull);
+      expect(none.paragraphs, ['Antes.', 'Uno', 'Dos']);
+    });
+
     test('content root: <main>, then role=main, then <body>', () {
       expect(_parse('<div>fuera</div><main><p>dentro</p></main>').paragraphs, [
         'dentro',
@@ -394,7 +428,8 @@ void main() {
     );
 
     test(
-      'a PDF address goes through the PDF flow, named by its path',
+      'a PDF address goes through the PDF flow, titled by its path and shown '
+      'under its host',
       () async {
         for (final type in ['application/pdf', null]) {
           final states = <ImportJobState>[];
@@ -413,7 +448,10 @@ void main() {
           expect(result.book.format, LibraryWording.formatPdf);
           expect(result.book.title, 'Recetario');
           expect(result.book.body, 'Arroz con gandules.');
-          expect(states.map((s) => s.fileName), contains('Recetario.pdf'));
+          expect(states.map((s) => s.step).toSet(), {1, 2, 3});
+          expect(states.map((s) => (s.fileName, s.webPage)).toSet(), {
+            ('ejemplo.pr', true),
+          });
         }
       },
     );
@@ -421,6 +459,7 @@ void main() {
     test(
       'plain text goes through the text file flow, in its charset',
       () async {
+        final states = <ImportJobState>[];
         final result = await _importer().importWebPage(
           Uri.parse('https://ejemplo.pr/poemas/mar'),
           fetcher: FakeWebPageFetcher(
@@ -431,7 +470,12 @@ void main() {
             ),
           ),
           jobId: 'j',
+          onProgress: states.add,
         );
+        expect(states.map((s) => s.step).toSet(), {1, 2, 3});
+        expect(states.map((s) => (s.fileName, s.webPage)).toSet(), {
+          ('ejemplo.pr', true),
+        });
         expect(result.book.format, LibraryWording.formatTxt);
         expect(result.book.title, 'mar');
         expect(result.book.body, 'El niño mira.\n\nEl mar.');

@@ -2295,7 +2295,8 @@ ParsedBook buildPdfBook(
         ),
       );
     }
-    if (built.isNotEmpty) {
+    // One chapter with words in it is no division: the book stays flat.
+    if (built.length >= 2) {
       final preamble = _joinPages(byPage, 0, starts.first.page);
       chapters = [
         if (preamble.isNotEmpty)

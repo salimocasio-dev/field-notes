@@ -1,5 +1,5 @@
-/// Web pages: the address he types or shares, what it answers with, and the
-/// words of an HTML page.
+/// Web pages: the address the learner types or shares, what it answers with,
+/// and the words of an HTML page.
 library;
 
 import 'dart:convert';
@@ -45,9 +45,9 @@ Uri? parseWebPageAddress(String typed) {
   }
   final host = uri.host;
   if (host.contains('%')) return null;
-  if (host != 'localhost' &&
-      !(host.contains('.') && host.split('.').any((p) => p.isNotEmpty))) {
-    return null;
+  if (host != 'localhost') {
+    final labels = host.split('.');
+    if (labels.length < 2 || labels.any((l) => l.isEmpty)) return null;
   }
   return uri;
 }
@@ -622,7 +622,7 @@ _Element _contentRoot(_Element document) {
 }
 
 /// Reads an HTML page into a [ParsedBook]: its title and author, its
-/// paragraphs, and chapters where it has two headings or more.
+/// paragraphs, and chapters where two headings or more have words under them.
 ParsedBook parseWebPage({
   required Uint8List bytes,
   required String? contentType,
@@ -695,7 +695,8 @@ ParsedBook parseWebPage({
             paragraphs: chapter.paragraphs,
           ),
     ];
-    if (filled.isNotEmpty) {
+    // One chapter with words in it is no division: the page stays flat.
+    if (filled.length >= 2) {
       chapters = [
         if (preamble.isNotEmpty)
           ReadingChapter(label: null, title: title, paragraphs: preamble),

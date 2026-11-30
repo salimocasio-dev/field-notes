@@ -88,6 +88,9 @@ class FakeShareInbox implements ShareInbox {
   }
 
   @override
+  bool get hasPending => _pending.isNotEmpty;
+
+  @override
   List<SharedImport> takePending() {
     takes++;
     final out = List<SharedImport>.of(_pending);

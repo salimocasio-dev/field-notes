@@ -75,6 +75,19 @@ class ImportJobState {
   /// [pagesDone] and [pagesTotal] count scanned pages being read off their
   /// pictures.
   final bool scannedPages;
+
+  /// This progress shown as the web address at [host].
+  ImportJobState asWebPage(String host) => ImportJobState(
+    id: id,
+    fileName: host,
+    byteSize: byteSize,
+    step: step,
+    stepProgress: stepProgress,
+    pagesDone: pagesDone,
+    pagesTotal: pagesTotal,
+    webPage: true,
+    scannedPages: scannedPages,
+  );
 }
 
 /// A failed import displayed as a calm error card on the import screen.
@@ -584,6 +597,11 @@ class BookImporter {
       throw const ImportFailure(LibraryWording.errorWebPageCouldNotOpen);
     }
 
+    // A document fetched from the web stays under its address while it goes
+    // through the file steps.
+    void fileProgress(ImportJobState state) =>
+        onProgress?.call(state.asWebPage(url.host));
+
     switch (webContentKind(page.contentType, page.bytes)) {
       case WebContentKind.pdf:
         return importFile(
@@ -592,7 +610,7 @@ class BookImporter {
             bytes: page.bytes,
           ),
           jobId: jobId,
-          onProgress: onProgress,
+          onProgress: fileProgress,
         );
       case WebContentKind.text:
         // The text file flow reads UTF-8: another named charset is turned
@@ -604,7 +622,7 @@ class BookImporter {
         return importFile(
           PickedImportFile(name: webFileName(page.url, 'txt'), bytes: bytes),
           jobId: jobId,
-          onProgress: onProgress,
+          onProgress: fileProgress,
         );
       case WebContentKind.html:
         report(2, page.bytes.length);

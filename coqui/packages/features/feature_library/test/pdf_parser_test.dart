@@ -471,6 +471,47 @@ end
       expect(book.paragraphs.length, 4);
     });
 
+    test('an entry on a blank page makes no chapter', () async {
+      final book = await _read(
+        outlined(
+          3,
+          pages: [
+            textAt(72, 720, 'Antes.'),
+            textAt(72, 720, 'Texto del amanecer.'),
+            '',
+            textAt(72, 720, 'Texto de la noche.'),
+          ],
+        ),
+      );
+      expect(
+        [for (final c in book.chapters!) c.title],
+        ['El día', 'Amanecer', 'La noche'],
+      );
+      expect(book.paragraphs, [
+        'Antes.',
+        'Texto del amanecer.',
+        'Texto de la noche.',
+      ]);
+    });
+
+    test('one chapter left with words leaves the book flat, preamble '
+        'included', () async {
+      final book = await _read(
+        outlined(
+          3,
+          pages: [
+            textAt(72, 720, 'Antes.'),
+            textAt(72, 720, 'Texto del amanecer.'),
+            '',
+            '',
+          ],
+        ),
+      );
+      expect(book.chapters, isNull);
+      expect(book.paragraphs, ['Antes.', 'Texto del amanecer.']);
+      expect(book.body, book.paragraphs.join('\n\n'));
+    });
+
     test('named destinations in /Dests, a later item taking a shared page, an '
         'item that leads nowhere', () async {
       final book = await _read(

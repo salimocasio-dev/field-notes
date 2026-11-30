@@ -111,10 +111,13 @@ class _ImportScreenState extends State<ImportScreen> {
   }
 
   /// Taking empties the inbox, so each item is imported even if the screen
-  /// closes meanwhile; one at a time, in the order shared.
+  /// closes meanwhile; one at a time, in the order shared. An item that fails
+  /// never stops the ones after it.
   void _takeShared(ShareInbox inbox) {
     for (final item in inbox.takePending()) {
-      _shareQueue = _shareQueue.then((_) => _importShared(item));
+      _shareQueue = _shareQueue
+          .then((_) => _importShared(item))
+          .catchError((Object _) {});
     }
   }
 

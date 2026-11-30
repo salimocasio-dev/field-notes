@@ -31,6 +31,15 @@ const String _page =
     '<body><nav>Inicio</nav><article>'
     '<p>Casa árbol agua.</p><p>Perro desconocido.</p></article></body></html>';
 
+/// A shared file that cannot even say its name, so that its import throws past
+/// the screen's own error handling.
+class _GoneFile extends PickedImportFile {
+  _GoneFile() : super(name: '', bytes: Uint8List(0));
+
+  @override
+  String get name => throw StateError('the file is gone');
+}
+
 /// [_words] as a PDF of two pages.
 Uint8List _wordsPdf({String? infoEntries, bool compress = false}) => pagedPdf(
   [textAt(72, 720, 'Casa árbol agua.'), textAt(72, 720, 'Perro desconocido.')],
@@ -290,6 +299,11 @@ void main() {
           '%PDF-1.4',
           contentType: 'application/pdf',
         ),
+        'nulo.pr': () async => fetched(
+          'https://nulo.pr/a.txt',
+          Uint8List(4),
+          contentType: 'text/plain',
+        ),
       };
       final reasons = {
         'bloqueado.pr': LibraryWording.errorWebPageOnWeb,
@@ -297,6 +311,7 @@ void main() {
         'foto.pr': LibraryWording.errorWebPageUnsupported,
         'vacio.pr': LibraryWording.errorWebPageNoText,
         'roto.pr': LibraryWording.errorInvalidPdf,
+        'nulo.pr': LibraryWording.errorInvalidText,
       };
       final app = _App();
       await app.pump(
@@ -349,6 +364,45 @@ void main() {
       expect(book.format, LibraryWording.formatPdf);
       expect(_coverage(60), findsOneWidget);
       await _openInReader(tester, app, book);
+    });
+  });
+
+  group('Web documents', () {
+    testWidgets('a fetched PDF keeps the host on its job card and its error '
+        'card', (tester) async {
+      final app = _App();
+      final gate = Completer<void>();
+      await app.pump(
+        tester,
+        webPageFetcher: FakeWebPageFetcher(
+          (url) async => fetched(
+            '$url',
+            scannedPdf([drawPicture]),
+            contentType: 'application/pdf',
+          ),
+        ),
+        scannedPageReader: FakeScannedPageReader([''], gates: [gate]),
+      );
+      await _addWebPage(tester, 'ejemplo.pr/docs/Escaneo.pdf');
+
+      expect(find.text('ejemplo.pr'), findsOneWidget);
+      expect(find.text('Escaneo.pdf'), findsNothing);
+      expect(
+        find.text(
+          '${LibraryWording.stepOfTotal(2)} '
+          '${LibraryWording.stepReadingScannedPagesDetail(0, 1)}',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+
+      // No words come off the page, so the import fails.
+      gate.complete();
+      await settle(tester);
+      expect(find.text(LibraryWording.errorEmptyText), findsOneWidget);
+      expect(find.text('ejemplo.pr'), findsOneWidget);
+      expect(find.text('Escaneo.pdf'), findsNothing);
+      expect(app.books, isEmpty);
     });
   });
 
@@ -571,6 +625,87 @@ void main() {
         );
       },
     );
+
+    testWidgets('a shared import still running when the screen is disposed '
+        'ends without an exception, whether it fails or succeeds', (
+      tester,
+    ) async {
+      final app = _App();
+      final arrives = Completer<FetchedWebPage>();
+      final gate = Completer<void>();
+      final reader = FakeScannedPageReader(['Casa árbol agua.'], gates: [gate]);
+      await app.pump(
+        tester,
+        shareInbox: FakeShareInbox([
+          const SharedText('https://ejemplo.pr/nota'),
+          SharedFile(
+            PickedImportFile(
+              name: 'Escaneo.pdf',
+              bytes: scannedPdf([drawPicture]),
+            ),
+          ),
+        ]),
+        webPageFetcher: FakeWebPageFetcher((_) => arrives.future),
+        scannedPageReader: reader,
+      );
+      expect(find.text('ejemplo.pr'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(find.byType(ImportScreen), findsNothing);
+      // The first fails with the screen gone.
+      arrives.completeError(StateError('offline'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      // The second is being read: it reports its progress and finishes.
+      expect(reader.asked, hasLength(1));
+      gate.complete();
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(app.books.single.title, 'Escaneo');
+    });
+
+    testWidgets('a first shared item that fails shows its card and the second '
+        'still imports', (tester) async {
+      final app = _App();
+      await app.pump(
+        tester,
+        scannedPageReader: FakeScannedPageReader.failing(),
+        shareInbox: FakeShareInbox([
+          SharedFile(
+            PickedImportFile(
+              name: 'Escaneo.pdf',
+              bytes: scannedPdf([drawPicture]),
+            ),
+          ),
+          const SharedText(_words, subject: 'Segundo'),
+        ]),
+      );
+      await settle(tester);
+
+      expect(find.text('Escaneo.pdf'), findsOneWidget);
+      expect(find.text(LibraryWording.errorScannedFailed), findsOneWidget);
+      expect(app.books.single.title, 'Segundo');
+    });
+
+    testWidgets("an item that throws past the screen's own handling does not "
+        'stop the next one', (tester) async {
+      final app = _App();
+      final inbox = FakeShareInbox([
+        SharedFile(_GoneFile()),
+        const SharedText(_words, subject: 'Segundo'),
+      ]);
+      await app.pump(tester, shareInbox: inbox);
+      await settle(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(inbox.hasPending, isFalse);
+      expect(app.books.single.title, 'Segundo');
+
+      // The queue still takes what is shared later.
+      inbox.share(const SharedText('Después.', subject: 'Tercero'));
+      await settle(tester);
+      expect(app.books, hasLength(2));
+    });
 
     testWidgets('a new inbox replaces the old one', (tester) async {
       final app = _App();
