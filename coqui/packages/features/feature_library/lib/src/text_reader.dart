@@ -98,7 +98,7 @@ class _TextReaderState extends State<TextReader>
   SelectedWord? _selectedWord;
   bool _missing = false;
   bool _loading = true;
-  Future<void> _writes = Future.value();
+  bool _finished = false;
   Future<void> _settingsWrites = Future.value();
   StreamSubscription<void>? _changes;
 
@@ -325,15 +325,13 @@ class _TextReaderState extends State<TextReader>
       page: clampedPage,
       words: Set.of(_met),
       openedAt: _s.clock.nowMs(),
-      finished: finished,
+      finished: finished || _finished,
       totalPages: _pages.length,
       chapterIndex: currentPage.chapterIndex,
       paragraphIndex: anchorSlice?.paragraphIndex,
       charOffset: anchorSlice?.charStart,
     );
-    _writes = _writes
-        .then<void>((_) => _store.savePlace(widget.id, place))
-        .catchError((Object _) {});
+    unawaited(_store.savePlace(widget.id, place).catchError((Object _) {}));
   }
 
   void _updateSettings(ReaderSettings next) {
@@ -445,6 +443,8 @@ class _TextReaderState extends State<TextReader>
   }
 
   void _finishBook() {
+    if (_finished) return;
+    _finished = true;
     if (tracksReading(_s.progress)) _s.progress.markRead(widget.id);
     _stopNarration();
     _savePlace(finished: true);
@@ -452,6 +452,7 @@ class _TextReaderState extends State<TextReader>
   }
 
   void _close() {
+    if (_finished) return;
     _stopNarration();
     _savePlace();
     _s.nav.back();

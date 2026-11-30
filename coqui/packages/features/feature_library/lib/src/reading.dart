@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -329,6 +330,17 @@ class ReadingStore {
     'ReadingStore.writeQueue',
   );
 
+  static final Expando<Map<String, ReadingPlace>> _unsavedPlaces =
+      Expando<Map<String, ReadingPlace>>('ReadingStore.unsavedPlaces');
+  static final Expando<StreamController<String>> _changeControllers =
+      Expando<StreamController<String>>('ReadingStore.changes');
+
+  /// Fires the id of a text whose place was saved, as soon as [savePlace] is
+  /// called (before the write lands), and again if that write fails.
+  Stream<String> get changes =>
+      (_changeControllers[storage] ??= StreamController<String>.broadcast())
+          .stream;
+
   Future<ReadingText> add({
     required int now,
     required String title,
@@ -518,6 +530,8 @@ class ReadingStore {
   }
 
   ReadingPlace place(String id) {
+    final unsaved = _unsavedPlaces[storage]?[id];
+    if (unsaved != null) return unsaved;
     final saved = _read('place:$id');
     if (saved case {'page': final int page, 'words': final List words}) {
       final rawOpened = saved['openedAt'];
@@ -551,9 +565,14 @@ class ReadingStore {
     return const ReadingPlace();
   }
 
-  Future<void> savePlace(String id, ReadingPlace place) => storage.write(
-    'place:$id',
-    jsonEncode({
+  /// From the moment this is called, [place] returns [place] for [id], before
+  /// the write lands. Writes land in the order asked, after any [add],
+  /// [remove] or [clearNew] asked first.
+  Future<void> savePlace(String id, ReadingPlace place) {
+    final unsaved = _unsavedPlaces[storage] ??= <String, ReadingPlace>{};
+    unsaved[id] = place;
+    _changeControllers[storage]?.add(id);
+    final encoded = jsonEncode({
       'page': place.page,
       'words': place.words.toList(),
       if (place.openedAt > 0) 'openedAt': place.openedAt,
@@ -562,8 +581,24 @@ class ReadingStore {
       if (place.chapterIndex != null) 'chapterIndex': place.chapterIndex,
       if (place.paragraphIndex != null) 'paragraphIndex': place.paragraphIndex,
       if (place.charOffset != null) 'charOffset': place.charOffset,
-    }),
-  );
+    });
+    final prev = _writeQueues[storage] ?? Future<void>.value();
+    final next = prev
+        .catchError((Object _) {})
+        .then<void>((_) => storage.write('place:$id', encoded))
+        .then<void>(
+          (_) {
+            if (identical(unsaved[id], place)) unsaved.remove(id);
+          },
+          onError: (Object error, StackTrace stack) {
+            if (identical(unsaved[id], place)) unsaved.remove(id);
+            _changeControllers[storage]?.add(id);
+            Error.throwWithStackTrace(error, stack);
+          },
+        );
+    _writeQueues[storage] = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
 
   Future<void> markOpened(String id, int now) async {
     final existing = place(id);
