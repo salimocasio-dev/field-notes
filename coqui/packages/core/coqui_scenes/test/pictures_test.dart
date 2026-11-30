@@ -8,7 +8,8 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart' show Sheet;
 import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_scenes/src/old_pictures.dart';
-import 'package:coqui_scenes/src/pictures.dart' show sheetPictureName;
+import 'package:coqui_scenes/src/pictures.dart'
+    show PictureFailed, sheetPictureName;
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,7 +49,7 @@ Future<void> show(WidgetTester tester, Widget w) async {
     await tester.runAsync(() async => tester.pump());
     await tester.pump();
     if (find.byType(PixelView).evaluate().isNotEmpty ||
-        find.byType(Text).evaluate().isNotEmpty) {
+        find.byType(PictureFailed).evaluate().isNotEmpty) {
       return;
     }
   }
@@ -80,8 +81,10 @@ Uint32List blocks(
 }
 
 String errorText(WidgetTester tester) {
-  final texts = tester.widgetList<Text>(find.byType(Text)).toList();
-  return texts.map((t) => t.data ?? '').join('\n');
+  return tester
+      .widgetList<PictureFailed>(find.byType(PictureFailed))
+      .map((w) => '${w.error}')
+      .join('\n');
 }
 
 void main() {
@@ -278,7 +281,7 @@ void main() {
           final reason = 'picture $k, animated: $animated';
           expect(tester.takeException(), isNull, reason: reason);
           expect(
-            find.byType(Text),
+            find.byType(PictureFailed),
             findsNothing,
             reason: '$reason: no error box (${errorText(tester)})',
           );
@@ -449,6 +452,9 @@ void main() {
           ),
         );
         expect(errorText(tester), contains('"luna" is not a scene'));
+        expect(find.byType(PictureFailed), findsOneWidget);
+        // a picture that cannot be drawn shows no words, only an empty cell
+        expect(find.byType(Text), findsNothing);
         await settle(tester);
       },
     );
