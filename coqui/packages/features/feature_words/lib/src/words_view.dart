@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_words/src/text_rules.dart';
 import 'package:feature_words/src/wording.dart';
 
 /// Fallback maximum word mastery stage until request 87
@@ -67,6 +68,9 @@ class WordRowEntry {
   final int? daysUntilDue;
   final DueBucket? bucket;
   final String dueLine;
+
+  /// True only when the word is due now (not later today): Repaso can ask it
+  /// now.
   final bool isDueToday;
   final bool isGood;
 
@@ -131,8 +135,8 @@ class WordsView {
   /// zero).
   final bool hasReviewWords;
 
-  /// Days until the nearest return of a word Repaso can serve, `null` when
-  /// none of them is scheduled ahead.
+  /// Days until the nearest return of a word Repaso can serve (`0` when it is
+  /// later today), `null` when none of them is scheduled ahead.
   final int? nextBackDays;
 
   /// How many words Repaso can serve read the same "back ..." wording as
@@ -177,11 +181,12 @@ num effectiveDueMs(SkillRecord skill, int nowMs) {
 }
 
 /// Whole days until [dueMs] from [nowMs], matching `comesBack`'s rounding:
-/// `null` when unscheduled (`0` or `NaN`), `0` when due now or overdue,
-/// `>= 1` otherwise.
+/// `null` when unscheduled (`0` or `NaN`), `0` when due now, overdue, or later
+/// on today's local calendar date, `>= 1` otherwise.
 int? daysUntilDue(num dueMs, int nowMs) {
   if (dueMs == 0 || dueMs.isNaN) return null;
   if (dueMs <= nowMs) return 0;
+  if (sameLocalDate(dueMs, nowMs)) return 0;
   return math.max(1, ((dueMs - nowMs) / _dayMs + 0.5).floor());
 }
 
@@ -296,7 +301,7 @@ SkillWordsView _buildSkillView({
         daysUntilDue: days,
         bucket: bucket,
         dueLine: dueLine,
-        isDueToday: days == 0 && !inStory,
+        isDueToday: days == 0 && effDue <= nowMs && !inStory,
         isGood: isGood,
         inStory: inStory,
       ),
@@ -373,8 +378,9 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
   // same wording as it ("back in 3 weeks" holds 20 and 22 days).
   final ahead = <int>[];
   for (final r in askable) {
-    final days = daysUntilDue(effectiveDueMs(r.ear, nowMs), nowMs);
-    if (days != null && days > 0) ahead.add(days);
+    final eff = effectiveDueMs(r.ear, nowMs);
+    final days = daysUntilDue(eff, nowMs);
+    if (days != null && eff > nowMs) ahead.add(days);
   }
   final int? nextBackDays = ahead.isEmpty ? null : ahead.reduce(math.min);
   final nextBackCount = nextBackDays == null
