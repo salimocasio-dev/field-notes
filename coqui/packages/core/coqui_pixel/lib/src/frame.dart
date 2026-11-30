@@ -46,6 +46,10 @@ const int _displayBackground = 0xFF241A0E;
 ///    points in the picture, [Signs.handPoint]; null: no hand) are drawn on [display] through [dc]. Any other size of
 ///    [cam] throws: a fractional scale is never drawn.
 ///
+/// A frame-2 scene (page 26) gives its frame size, [frameW] × [frameH] (a [StoryFrame]'s): [display] is then that
+/// size, and [cam] is a view of it at zoom 1, 2 or 3 over the engine's picture (the space on screen). Without them the
+/// frame is today's, 196 × 216, and every pixel is as before.
+///
 /// [c] draws on [engine]'s `pix`, [dc] on [display]. One engine can serve every state of a set: each frame starts by
 /// putting its state back.
 void drawFrame({
@@ -62,6 +66,8 @@ void drawFrame({
   required Ctx dc,
   required void Function(Ctx c, int a) signs,
   List<num>? handPoint,
+  int frameW = displayW,
+  int frameH = displayH,
 }) {
   final a = F >> 1;
   // 1. the baked set
@@ -88,36 +94,37 @@ void drawFrame({
   scene.draw(c, W, a);
   signs(c, a);
   // 5. the window at cam, then hud and the hand
-  _copyView(engine, display, cam);
+  _copyView(engine, display, cam, frameW, frameH);
   scene.hud(dc, W, a);
   // juego.js line 77: `E.handAt[W.spot]` with no such key is a TypeError there; here no hand is drawn (the caller gives
   // no handPoint, or `Signs.handPoint` gives null)
   if (handPoint != null) {
-    // juego.js: `z = DW / cam[2]` is 1 or 2, `hx = Math.round((p[0] - cam[0]) * z) - 4 * k`
+    // juego.js: `z = DW / cam[2]` is 1 or 2 (1 to 3 in a frame-2 scene), `hx = Math.round((p[0] - cam[0]) * z) - 4 * k`
     const k = 3;
-    final z = zoomOf(cam);
+    final z = zoomOf(cam, frameW: frameW, frameH: frameH);
     final hx = ((handPoint[0] - cam[0]) * z + 0.5).floor() - 4 * k,
         hy = ((handPoint[1] - cam[1]) * z + 0.5).floor();
     hand(dc, hx, hy, (F >> 2) % 2 == 1, k);
   }
 }
 
-/// The display picture: the part of the engine's picture the view [cam] shows, each pixel 1 × 1 at zoom 1 and 2 × 2 at
-/// zoom 2. What the view lies outside the picture (never, for a view the camera made) is the old background colour.
-void _copyView(PpEngine e, Uint32List display, List<num> cam) {
-  final zoom = zoomOf(cam);
-  if (display.length != displayW * displayH) {
-    throw ArgumentError('the display picture is $displayW x $displayH');
+/// The display picture: the part of the engine's picture the view [cam] shows, each pixel a `zoom` × `zoom` block (1 × 1
+/// at zoom 1, 2 × 2 at zoom 2, 3 × 3 at zoom 3). What the view lies outside the picture (never, for a view the camera
+/// made) is the old background colour. [display] is [fw] × [fh], the frame.
+void _copyView(PpEngine e, Uint32List display, List<num> cam, int fw, int fh) {
+  final zoom = zoomOf(cam, frameW: fw, frameH: fh);
+  if (display.length != fw * fh) {
+    throw ArgumentError('the display picture is $fw x $fh');
   }
   final x0 = (cam[0] + 0.5).floor(), y0 = (cam[1] + 0.5).floor();
   display.fillRange(0, display.length, _displayBackground);
-  for (var j = 0; j < displayH; j++) {
+  for (var j = 0; j < fh; j++) {
     final sy = y0 + j ~/ zoom;
     if (sy < 0 || sy >= e.H) continue;
-    for (var i = 0; i < displayW; i++) {
+    for (var i = 0; i < fw; i++) {
       final sx = x0 + i ~/ zoom;
       if (sx < 0 || sx >= e.W) continue;
-      display[j * displayW + i] = e.pix[sy * e.W + sx];
+      display[j * fw + i] = e.pix[sy * e.W + sx];
     }
   }
 }

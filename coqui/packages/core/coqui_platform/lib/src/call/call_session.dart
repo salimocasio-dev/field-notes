@@ -1,6 +1,19 @@
 import 'dart:async';
 
-import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_contracts/coqui_contracts.dart'
+    show
+        AgentLine,
+        CallBrief,
+        CallError,
+        CallEvent,
+        CallSession,
+        CallStartError,
+        CallStartFailure,
+        Connected,
+        Ended,
+        Heard,
+        Mode,
+        Tool;
 import 'package:coqui_platform/src/call/call_token.dart';
 import 'package:coqui_platform/src/call/conv.dart';
 
