@@ -8,6 +8,14 @@ import 'package:coqui_ui/src/tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// UI layout helpers for [LanguageDirection].
+///
+/// Deprecated: the replacement is `LanguageDirectionLayout.uiTextDirection` in
+/// `coqui_wiring`, asked for in
+/// `coqui/requests/269-coqui-ui-needs-coqui-wiring-language-layout.md`.
+/// (Not annotated with `@Deprecated` yet because other packages still call this
+/// extension and `flutter analyze` fails on `deprecated_member_use` infos. The
+/// annotation comes with the follow-up story once the requests
+/// `coqui/requests/269-*.md` are closed.)
 extension LanguageDirectionUi on LanguageDirection {
   /// Flutter [TextDirection] for this language direction.
   TextDirection get textDirection =>
@@ -15,6 +23,14 @@ extension LanguageDirectionUi on LanguageDirection {
 }
 
 /// UI direction and locale helpers for [Language].
+///
+/// Deprecated: the replacement is `LanguageLayout.uiTextDirection` and
+/// `LanguageLayout.uiLocale` in `coqui_wiring`, asked for in
+/// `coqui/requests/269-coqui-ui-needs-coqui-wiring-language-layout.md`.
+/// (Not annotated with `@Deprecated` yet because other packages still call this
+/// extension and `flutter analyze` fails on `deprecated_member_use` infos. The
+/// annotation comes with the follow-up story once the requests
+/// `coqui/requests/269-*.md` are closed.)
 extension LanguageUi on Language {
   /// Flutter [TextDirection] for [Language.direction].
   TextDirection get textDirection => direction.textDirection;
@@ -28,18 +44,49 @@ enum BubbleTailSide { bottom, start, end, none }
 
 /// A speech bubble rendered in lesson or Noche styling, with script-aware type
 /// and directional tail placement.
+///
+/// [textDirection], [script] (an ISO 15924 code, as [NocheType.forScript]
+/// takes) and [locale] say how [text] is written. Without them the direction is
+/// the one around the bubble (left to right if there is none), the script is
+/// `Latn` and there is no locale.
 class LessonSpeechBubble extends StatelessWidget {
   const LessonSpeechBubble({
     super.key,
     required this.text,
+    this.textDirection,
+    this.script,
+    this.locale,
+    @Deprecated(
+      'Pass textDirection, script and locale instead; see coqui/requests/269-coqui-ui-needs-tool-boundaries-final-step.md',
+    )
     this.language,
     this.tailSide = BubbleTailSide.bottom,
     this.textAlign = TextAlign.start,
     this.maxWidth,
     this.dark = false,
-  });
+  }) : assert(
+         language == null ||
+             (textDirection == null && script == null && locale == null),
+       );
 
   final String text;
+
+  /// The text direction of the text and of the tail's side. Null: the direction
+  /// around the bubble.
+  final TextDirection? textDirection;
+
+  /// The text's script, an ISO 15924 code such as `Latn` or `Arab`, as
+  /// [NocheType.forScript] takes it. Null: `Latn`.
+  final String? script;
+
+  /// The text's locale.
+  final Locale? locale;
+
+  /// The old way to give [textDirection], [script] and [locale]; never together
+  /// with any of them.
+  @Deprecated(
+    'Pass textDirection, script and locale instead; see coqui/requests/269-coqui-ui-needs-tool-boundaries-final-step.md',
+  )
   final Language? language;
   final BubbleTailSide tailSide;
   final TextAlign textAlign;
@@ -49,11 +96,12 @@ class LessonSpeechBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textDirection =
+        this.textDirection ??
         language?.textDirection ??
         Directionality.maybeOf(context) ??
         TextDirection.ltr;
-    final script = language?.script ?? 'Latn';
-    final locale = language?.locale;
+    final script = this.script ?? language?.script ?? 'Latn';
+    final locale = this.locale ?? language?.locale;
 
     final baseStyle = dark
         ? NocheType.bodyLarge.copyWith(
