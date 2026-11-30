@@ -41,6 +41,7 @@ class _ReadingHomeState extends State<ReadingHome>
 
   late List<ReadingText> _texts;
   StreamSubscription<void>? _changes;
+  StreamSubscription<String>? _placeChanges;
   StoryGenerator? _generator;
   bool? _canWrite;
   bool _busy = false;
@@ -62,9 +63,17 @@ class _ReadingHomeState extends State<ReadingHome>
     }
   }
 
+  void _subscribePlaces() {
+    unawaited(_placeChanges?.cancel());
+    _placeChanges = _store.changes.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    _subscribePlaces();
     _texts = _store.texts();
     _generator = widget.generator;
     if (_generator != null) {
@@ -127,6 +136,7 @@ class _ReadingHomeState extends State<ReadingHome>
     final servicesChanged = oldWidget.services != widget.services;
     final generatorChanged = oldWidget.generator != widget.generator;
     if (servicesChanged) {
+      _subscribePlaces();
       _subscribeProgress();
     }
     if (generatorChanged) {
@@ -165,6 +175,7 @@ class _ReadingHomeState extends State<ReadingHome>
       ..dispose();
     _storiesScrollController.dispose();
     unawaited(_changes?.cancel());
+    unawaited(_placeChanges?.cancel());
     super.dispose();
   }
 
