@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_contracts/coqui_contracts.dart'
+    show AppInfo, CallSession, ClipPlayer, Haptics, SpeechListener;
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
 import 'package:coqui_platform/src/call/call_session.dart';

@@ -5,7 +5,22 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_contracts/coqui_contracts.dart'
+    show
+        AgentLine,
+        CallBrief,
+        CallError,
+        CallEvent,
+        CallStartError,
+        CallStartFailure,
+        Connected,
+        Ended,
+        Heard,
+        Language,
+        LanguageDirection,
+        Mode,
+        spanishCallAgentId,
+        Tool;
 import 'package:coqui_platform/coqui_platform.dart';
 import 'package:coqui_platform/src/call/call_session.dart';
 import 'package:coqui_platform/src/call/conv.dart';
