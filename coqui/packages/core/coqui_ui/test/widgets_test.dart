@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +19,16 @@ Future<void> _phone(
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
 }
+
+// Lines 7, 331, 365 and 374 of historia/app.html (v=39) as they were at commit
+// 8e0b561d, frozen here because historia/app.html is retired by #254; the
+// labels in lib/src/labels.dart name these lines.
+const Map<int, String> _appHtmlLines = {
+  7: r'''<title>Coquí</title>''',
+  331: r'''    return {l,rows:[...jug.map(c=>[c,"&oir=1",""]),...dib.map(c=>[c,"","Cuento con dibujos"]),...haz.map(c=>[c,"","Haz esto",1])]};}).filter(x=>x.rows.length);   // a routine (Haz esto) has no book: Listen only, and no request for a book''',
+  365: r'''  f.innerHTML=(last?'<div class="lbfin" id="lbfin">Fin</div>':"")+`<div class="lbrow"><button class="lbb sec${last?" ar":""}" id="lbback" aria-label="Previous page"${L.i?"":" disabled"}>${SVG(IC.izq)}</button>`+(last?`<button class="lbb tx" id="lbagain">${SVG(IC.otra)}Otra vez</button><button class="lbb" id="lbshelf">Biblioteca</button>`:`<button class="lbb" id="lbnext" aria-label="Next page">${SVG(IC.der)}</button>`)+"</div>";''',
+  374: r'''  if(cl.who==="tu"){const w=document.createElement("span");w.className="who";w.textContent="Coquí";lt.appendChild(w);}''',
+};
 
 void main() {
   group('tokens', () {
@@ -69,8 +77,7 @@ void main() {
       },
     );
     test('each label is copied from the line of the old page it names', () {
-      final lines = File('../../../../historia/app.html').readAsLinesSync();
-      String line(int n) => lines[n - 1];
+      String line(int n) => _appHtmlLines[n]!;
       expect(line(7), contains('<title>${CoquiLabels.appName}</title>'));
       expect(line(374), contains('"${CoquiLabels.appName}"'));
       expect(line(331), contains('"${CoquiLabels.pictureStory}"'));
