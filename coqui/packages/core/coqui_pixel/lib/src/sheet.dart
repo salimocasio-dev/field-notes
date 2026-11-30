@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:coqui_pixel/src/camera.dart';
 import 'package:coqui_pixel/src/frame.dart';
 import 'package:coqui_pixel/src/pp_engine.dart';
+import 'package:coqui_pixel/src/spaces.dart';
 import 'package:coqui_pixel/src/sprite.dart';
 
 /// Something is wrong with a sheet, or the sheet does not say. The message names the path in the sheet, or the
@@ -1385,6 +1386,7 @@ class Sheet {
     this.patch = const {},
     this.carro,
     this.storyMoves = const [],
+    this.spaces,
   });
 
   /// Parses the text of a sheet. Throws [SheetError], naming where, when it is not a sheet.
@@ -1399,9 +1401,23 @@ class Sheet {
   }
 
   /// A sheet from decoded JSON.
+  ///
+  /// A frame-2 sheet (page 26: `"frame": 2`) gives its `spaces`, `start` and `old_views` ([spaces]); each space keeps
+  /// its own spots, things, front and shadows ([space]). The sheet as a whole reads as its start space: a per-space
+  /// part it does not give at the top level (`S`, `origin`, `picture`, `view`, `spots`, `things`, `front`, `shadows`,
+  /// `views`) is the start space's. A sheet without `frame: 2` is read exactly as before.
   factory Sheet.fromJson(Object? json) {
-    final m = _obj(json, 'the sheet');
+    final written = _obj(json, 'the sheet');
     const at = r'$';
+    final spaces = SheetSpaces.read(written, at);
+    final m = spaces == null
+        ? written
+        : spaceAsSheet(
+            written,
+            spaces.startSpace,
+            fill: true,
+            emptyFront: const {'things': <dynamic>[]},
+          );
     final origin = _obj(_need(m, 'origin', at), '$at.origin');
     final picture = _ints(_need(m, 'picture', at), '$at.picture', length: 2);
     final view = _ints(_need(m, 'view', at), '$at.view', length: 2);
@@ -1819,14 +1835,16 @@ class Sheet {
                 }(),
             ]
           : const [],
-      raw: m,
+      raw: written,
       unknown: {
-        for (final e in m.entries)
+        for (final e in written.entries)
           if (!known.contains(e.key) &&
               !numbers.containsKey(e.key) &&
-              !(e.key == 'behind' && behindPart != null))
+              !(e.key == 'behind' && behindPart != null) &&
+              !(spaces != null && _frame2Parts.contains(e.key)))
             e.key: e.value,
       },
+      spaces: spaces,
     );
     sheet._checkReferences();
     return sheet;
@@ -1998,6 +2016,55 @@ class Sheet {
   /// The sheet as decoded, every field; and the top-level fields this reader does not know.
   final Map<String, dynamic> raw;
   final Map<String, dynamic> unknown;
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // the spaces of a frame-2 sheet (page 26)
+
+  static const Set<String> _frame2Parts = {
+    'frame',
+    'spaces',
+    'start',
+    'old_views',
+  };
+
+  /// A frame-2 sheet's spaces, its start view and its `old_views`; null for every sheet without `frame: 2`.
+  final SheetSpaces? spaces;
+
+  /// The sheet's frame: 2 for a sheet with spaces (page 26), 1 for every other (today's 196 × 216 frame).
+  int get frame => spaces == null ? 1 : SheetSpaces.frame;
+
+  /// The space [name] of a frame-2 sheet, read as a sheet of its own: the space's scale, origin and size, its spots,
+  /// things, front and shadows (the sheet's front and shadows when it gives none), and nothing that names a place of
+  /// the whole sheet (no lugar, frames, points, views, remap, pictures, level or clips: those are this sheet's). Throws
+  /// [SheetError] for a sheet without spaces or a space it does not have.
+  Sheet space(String name) {
+    final s = spaces ?? (throw SheetError('$scene: not a frame-2 sheet'));
+    final sp = s.space(name);
+    return Sheet.fromJson(
+      spaceAsSheet(
+        raw,
+        sp,
+        fill: false,
+        emptyFront: const {'things': <dynamic>[]},
+        sheetWide: const {
+          'lugar': <String, dynamic>{},
+          'frames': <String, dynamic>{},
+          'points': <String, dynamic>{},
+          'remap': <dynamic>[],
+          'pictures': <String, dynamic>{},
+          'level': <dynamic>[],
+          'clips': <String, dynamic>{},
+        },
+      ),
+    );
+  }
+
+  /// The checker of page 26 for a frame-2 sheet ([SheetSpaces.problems]): a view whose safe box is not inside its
+  /// space, a space smaller than 216 × 384, and an old view left unmapped. The old views are [oldNames], or with none
+  /// given the sheet's top-level `views` (today's views, kept in the old shape). Empty for a sheet that passes, and
+  /// for every sheet without `frame: 2`.
+  List<String> frameProblems({Iterable<String>? oldNames}) =>
+      spaces?.problems(oldNames: oldNames ?? views.keys) ?? const [];
 
   // -------------------------------------------------------------------------------------------------------------------
   // what the engine gives
