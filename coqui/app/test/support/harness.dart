@@ -122,6 +122,9 @@ class TestApp {
   /// Explicit entitlements passed to [AppPlatform.entitlements].
   Entitlements? entitlements;
 
+  /// The browser's `history.back()` passed to [AppPlatform.historyBack] (a web build); null: a phone build.
+  void Function()? historyBack;
+
   /// The stored progress for the active language, read back (falling back to
   /// the legacy key when no per-language record has been written yet).
   String? get stored {
@@ -223,6 +226,7 @@ class TestApp {
     clock: clock,
     previa: previa,
     loadCourse: loadCourse,
+    historyBack: historyBack,
   );
 
   /// Opens the app at [location] with the stored progress [stored] (a seed's text, or nothing) and optional extra
