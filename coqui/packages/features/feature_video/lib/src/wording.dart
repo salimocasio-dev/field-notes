@@ -1,0 +1,32 @@
+/// Every English line the video screen shows or says. Screens and tests read them from here.
+abstract final class VideoWording {
+  static const countsAsListening = 'Counts as listening';
+  static const minutesNote =
+      "Minutes count here. Words don't yet: Coquí has no text for this video.";
+  static const back5 = '5 s back';
+  static const speed = 'Speed';
+  static const play = 'Play';
+  static const pause = 'Pause';
+  static const loop = 'Loop';
+  static const playback = 'Playback';
+  static const onYouTube = 'on YouTube';
+
+  /// "3 of 9 min" once the length is known, "3 min" before.
+  static String minutesListened(int listened, int? total) =>
+      total == null ? '$listened min' : '$listened of $total min';
+
+  /// What a screen reader says for the listening bar.
+  static String minutesListenedLabel(int listened, int? total) => total == null
+      ? '$listened minutes watched'
+      : '$listened of $total minutes watched';
+
+  /// "1.25×": the speed as the button shows it.
+  static String rate(double r) {
+    final s = r == r.roundToDouble() ? r.toStringAsFixed(0) : '$r';
+    return '$s×';
+  }
+
+  /// What a screen reader says for the speed button.
+  static String speedNow(double r) =>
+      '$speed, now ${rate(r).replaceAll('×', '')}';
+}
