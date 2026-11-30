@@ -87,4 +87,49 @@ void main() {
     );
     expect(placeAboveMic(null, 56), isNull);
   });
+
+  group('the bubble against a box', () {
+    const above = BubblePlacement(
+      left: 100,
+      top: 80,
+      mode: BubbleSideMode.above,
+    );
+    const right = BubblePlacement(
+      left: 50,
+      top: 60,
+      mode: BubbleSideMode.right,
+    );
+    const left = BubblePlacement(left: 150, top: 60, mode: BubbleSideMode.left);
+
+    test('bubbleRectOf: the bubble with its tail, in each mode', () {
+      expect(bubbleRectOf(right, 80, 40), [39, 40, 91, 40]);
+      expect(bubbleRectOf(left, 80, 40), [70, 40, 91, 40]);
+      expect(bubbleRectOf(above, 80, 40), [60, 30, 80, 51]);
+    });
+
+    test('stageBoxOf: grown by the margin, moved by the view, scaled', () {
+      // the view [22, 0, 196, 216] on a 392 x 432 stage: twice as big
+      expect(stageBoxOf([64, 14, 40, 36], 3, [22, 0, 196, 216], 392, 432), [
+        78,
+        22,
+        92,
+        84,
+      ]);
+      expect(stageBoxOf([10, 10, 20, 20], 0, [0, 0, 100, 100], 100, 100), [
+        10,
+        10,
+        20,
+        20,
+      ]);
+    });
+
+    test('boxesMeet: overlap meets, touching and apart do not', () {
+      const a = [0.0, 0.0, 10.0, 10.0];
+      expect(boxesMeet(a, [5, 5, 10, 10]), isTrue);
+      expect(boxesMeet(a, [2, 2, 3, 3]), isTrue);
+      expect(boxesMeet(a, [10, 0, 10, 10]), isFalse);
+      expect(boxesMeet(a, [0, 10, 10, 10]), isFalse);
+      expect(boxesMeet(a, [20, 20, 5, 5]), isFalse);
+    });
+  });
 }

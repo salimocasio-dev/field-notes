@@ -14,6 +14,7 @@ import 'package:feature_story/src/runner/bubble_place.dart';
 import 'package:feature_story/src/runner/story_runner.dart';
 import 'package:feature_story/src/runner/story_view.dart';
 import 'package:feature_story/src/screen/story_bubble.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:material_ui/material_ui.dart';
 
 /// Computes the whole-number scaled logical [Size] of the `196 × 216` display
@@ -449,7 +450,7 @@ BubblePlacement? placeFor(
   if (who == null) return null;
   if (who == 'mic') return placeAboveMic(mic ?? r.micAnchor, bubble.width);
   final q = r.W['cq'] as Map<String, dynamic>;
-  return placeBubble(
+  final pl = placeBubble(
     who: who,
     cam: r.cam,
     cw: stage.width,
@@ -460,4 +461,20 @@ BubblePlacement? placeFor(
     frogDy: q['dy'] as num,
     at: r.donde(who),
   );
+  // a words bubble that would sit over the answer cards is not drawn: the whole line goes to the caption
+  if (pl != null &&
+      r.view.bubbleKind == BubbleKind.words &&
+      !r.MBUB &&
+      !bubble.isEmpty &&
+      r.bubbleCoversCards(
+        pl,
+        bubble.width,
+        bubble.height,
+        stage.width,
+        stage.height,
+      )) {
+    SchedulerBinding.instance.addPostFrameCallback((_) => r.wordsToCaption());
+    return null;
+  }
+  return pl;
 }

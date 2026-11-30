@@ -1,5 +1,5 @@
 // La ropa's rules (ropa-sheet.json's rules and checks, and page 13's "The sheet's rules hold in the scene"), checked
-// on the real scene's frame at every act's end and at the story's end:
+// on the real scene's frame at every act's end and at the story's end, with the frog at rest (his hop `cq.dy` taken as 0):
 // - frog-seen: 0 px of the frog hidden by the live set (including swaying palm fronds: drawLeaves(0)), outside the
 //   picture/window [22, 218), or under a nearer sprite (excluding his own held/fx overlays);
 // - spots-in-view: every visible person, dog, look-alike child, and interactive small thing lies inside [22, 218) x [0, 216);
@@ -145,7 +145,19 @@ class RopaRules {
       ));
       return;
     }
-    final rawItems = (_m.placed(W, 0) as List);
+    // Measure the frog where he stands: `cq.dy` is the runner's passing hop
+    // (the right-answer bounce), not a place, so it is 0 while the frame's
+    // items are placed (frog-seen, and the frog as a coverer in pieces-on-line
+    // and things-afloat), and restored right after.
+    final cqMap = W['cq'] as Map?;
+    final oldDy = cqMap?['dy'];
+    if (cqMap != null) cqMap['dy'] = 0;
+    final List rawItems;
+    try {
+      rawItems = (_m.placed(W, 0) as List);
+    } finally {
+      if (cqMap != null) cqMap['dy'] = oldDy;
+    }
     final setKey = scene.setKey(W);
     final story = rawStory.toInt();
     final gente = (W['gente'] as Map?) ?? const {};

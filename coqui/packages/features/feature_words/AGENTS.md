@@ -25,9 +25,11 @@ Palabras.
 - Nobody imports another package's `src/`.
 - It exports one thing: its module, `WordsModule` (boundary rule 4). Its id is `words`; `tab(s)` is the Palabras tab; `screenFor` answers `TabRoute('words')` with the same screen and every other route with null.
 - Since order 21 the screen is the Palabras tab of v=39 (`lib/src/`): `words_view.dart` (app.html `palabras`: what is shown, worked out from `Services.progress` and `Services.course`), `words_tab.dart` (the tab), `word_sheet.dart` (`palabra` and `oyeLinea`: the word sheet's content, opened with coqui_ui's `showCoquiSheet` so that its scrim dims the tab bar), `add_box.dart` (`extra`), `balanced_key_line.dart` (the key line, see "Stand-ins"), `text_rules.dart` (`occs`, `vuelve`). The tab reads the store again after every save of it. "Palabras" and "Repaso" come from `CoquiLabels`.
-- The Repaso card's count ("N words today") and Practice are the words Repaso can serve (`repasoServing` in coqui_contracts:
+- The Repaso card's count ("N words today") and the done line's "back" count use the words Repaso can serve (`repasoServing` in coqui_contracts:
   the session asks the same rule), not only the words with a picture pair; with no games' data (`repasoServing` null),
   today's rule. `test/repaso_count_test.dart`.
+- The due card, the chart's Today column and each Listening row's "back today" use the same rule: a due word Repaso can't serve counts in none of them; its row reads "back in a story" in grey, after the words with a date, and its word sheet says "Comes back in a story". Speaking is unchanged. `test/repaso_count_test.dart`.
+- Nothing due: no Practice. The button area says `Done for today · <N> back <when>` (or `Nothing to review yet` before Repaso has a word). Salim's override (Nov 30, 2026) of page 10's "Practice" line: practice ran the same games he had just finished and changed no schedule.
 - The dev entry is `tool/dev_main.dart` (below); `web/` is there for it.
 
 ## Stable widget keys
@@ -36,7 +38,8 @@ Keep these keys stable as shell and integration test contracts:
 
 - `Key('words-tab')` — root of `WordsTab`.
 - `Key('words-due-count')` — due-today count in the summary card.
-- `Key('words-review-button')` — primary review/practice action button.
+- `Key('words-review-button')` — the Start review button, shown only when Repaso has words due.
+- `Key('words-review-done')` — the done line shown instead when nothing is due (no Practice).
 - `ValueKey('word-row:<word>')` — each word row in the skill list.
 
 Words tab copy assertions (due-words caption, "Start review" label, section headings, word detail sheets) are owned and verified in `feature_words/test/` rather than `app/test/`.

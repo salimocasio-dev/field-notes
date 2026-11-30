@@ -1,4 +1,4 @@
-import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_contracts/coqui_contracts.dart' show CallBrief;
 
 /// A short-lived call credential minted by the call-token server (issue #249,
 /// `docs/proyecto/25-call-token-server.md`).

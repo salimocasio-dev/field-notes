@@ -59,13 +59,18 @@ abstract final class WordsWording {
       'Words you say in stories and calls show up here.';
   static const String emptyReading = 'Words you read show up here.';
 
-  // Review action button.
+  // Review action: the Start review button when Repaso has words due; when
+  // nothing is due there is no button, only the done line (no Practice).
   static const String startReview = 'Start review';
-  static const String practice = 'Practice';
+  static const String reviewDone = 'Done for today';
+  static const String nothingToReview = 'Nothing to review yet';
+  static String reviewDoneNext(int count, String when) =>
+      '$reviewDone · $count $when';
 
   // Word row due line & semantics.
   static const String good = 'good';
   static const String backToday = 'back today';
+  static const String backInStory = 'back in a story';
   static const String backTomorrow = 'back tomorrow';
   static String backInDays(int days) => 'back in $days days';
   static String backInWeeks(int weeks) => 'back in $weeks weeks';
@@ -85,6 +90,7 @@ abstract final class WordsWording {
   static const String mouth = 'Mouth';
   static const String heardIn = 'Heard in';
   static const String comesBackToday = 'Comes back today';
+  static const String comesBackInStory = 'Comes back in a story';
   static String comesBackInDays(int days) =>
       'Comes back in $days day${days > 1 ? 's' : ''}';
   static String playLineSemantic(String lineText) => 'Play: $lineText';

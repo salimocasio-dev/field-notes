@@ -264,12 +264,18 @@ List<String> rowOrder(WidgetTester tester) {
   return words;
 }
 
-/// The bottom "Start review" / "Practice" button state.
+/// The bottom "Start review" button state (present only when words are due).
 ({String label, bool enabled}) reviewButton(WidgetTester tester) {
   final button = tester.widget<NochePrimaryButton>(
     find.byKey(const Key('words-review-button')),
   );
   return (label: button.label, enabled: button.onPressed != null);
+}
+
+/// The done line shown in the button's place when nothing is due, or null.
+String? reviewDoneText(WidgetTester tester) {
+  final f = find.byKey(const Key('words-review-done'));
+  return f.evaluate().isEmpty ? null : tester.widget<Text>(f).data;
 }
 
 /// The number shown in the due card.

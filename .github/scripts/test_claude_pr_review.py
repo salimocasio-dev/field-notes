@@ -316,6 +316,106 @@ class DiffExcludesTests(unittest.TestCase):
                 reviewed,
             )
 
+    PRUEBA_EXCLUDED = [
+        "prueba/main.dart.js",
+        "prueba/assets/NOTICES",
+        "prueba/canvaskit/canvaskit.js",
+        "prueba/canvaskit/chromium/canvaskit.js",
+    ]
+    PRUEBA_REVIEWED = [
+        "prueba/index.html",
+        "prueba/flutter.js",
+        "prueba/flutter_bootstrap.js",
+        "prueba/coqui_meter.js",
+        "prueba/manifest.json",
+        "prueba/assets/FontManifest.json",
+        "prueba/canvaskit/canvaskit.wasm",
+        "main.dart.js",
+        "coqui/app/web/main.dart.js",
+        "historia/NOTICES",
+    ]
+
+    def _reviewed_paths(self, *, delete: bool) -> list:
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        files = self.PRUEBA_EXCLUDED + self.PRUEBA_REVIEWED
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+
+            def git(*args: str) -> None:
+                subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+
+            def write_all() -> None:
+                for rel in files:
+                    p = repo / rel
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text("x\n", encoding="utf-8")
+
+            git("init", "-q", "-b", "main")
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+            if delete:
+                write_all()
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            base_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+            if delete:
+                for rel in files:
+                    (repo / rel).unlink()
+            else:
+                write_all()
+            git("add", "-A")
+            git("commit", "-q", "-m", "head")
+            head_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(repo)
+                chunks, _ = cpr.get_diff_chunks(base_sha, head_ref=head_sha)
+            finally:
+                os.chdir(old_cwd)
+        return [path for chunk_files, _ in chunks for path in chunk_files]
+
+    def _assert_prueba_split(self, reviewed: list) -> None:
+        for rel in self.PRUEBA_EXCLUDED:
+            self.assertNotIn(rel, reviewed)
+        for rel in self.PRUEBA_REVIEWED:
+            self.assertIn(rel, reviewed)
+
+    def test_generated_prueba_build_artifacts_excluded_narrowly(self) -> None:
+        self._assert_prueba_split(self._reviewed_paths(delete=False))
+
+    def test_generated_prueba_build_artifacts_excluded_on_deletion(self) -> None:
+        self._assert_prueba_split(self._reviewed_paths(delete=True))
+
+    def test_prueba_excludes_listed_and_not_blanket(self) -> None:
+        for entry in (
+            ":(exclude)prueba/main.dart.js",
+            ":(exclude)prueba/assets/NOTICES",
+            ":(exclude)prueba/canvaskit/*.js",
+        ):
+            self.assertIn(entry, cpr.DIFF_EXCLUDES)
+        for blanket in (
+            ":(exclude)prueba/*",
+            ":(exclude)prueba/**",
+            ":(exclude)prueba/",
+            ":(exclude)prueba",
+        ):
+            self.assertNotIn(blanket, cpr.DIFF_EXCLUDES)
+
 
 if __name__ == "__main__":
     unittest.main()

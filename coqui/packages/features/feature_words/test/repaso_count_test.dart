@@ -1,8 +1,12 @@
-// The "Start review" / "Practice" button uses the one serving rule in
+// The "Start review" button or the done line uses the one serving rule in
 // coqui_contracts (page 15: picture pair OR a heard sentence that scores it).
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_words/src/words_view.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show Text;
+import 'package:flutter/foundation.dart' show Key;
 
 import 'support.dart';
 
@@ -60,58 +64,129 @@ Rig _rig({
   return rig;
 }
 
+Text _dueText(WidgetTester tester, String word, String line) =>
+    tester.widget<Text>(
+      find.descendant(of: wordRow(word), matching: find.text(line)),
+    );
+
 void main() {
   testWidgets(
-    'with games data: a due word with no picture pair that a heard sentence can score enables Start review',
+    'a due word Repaso cannot serve is in no count and reads back in a story; answering the served word clears the card',
+    (tester) async {
+      final rig = _rig(games: _games(), puertaDue: false, mesaDue: true);
+      // sol: due, no pair, no sentence.
+      rig.word('sol', ear: 1, due: -1);
+      await pumpTab(tester, rig);
+
+      expect(dueCardCount(tester), '1');
+      final btn = reviewButton(tester);
+      expect((btn.label, btn.enabled), (WordsWording.startReview, true));
+      final chart = tester.widget<NocheBarChart>(find.byType(NocheBarChart));
+      expect(chart.items.first.label, WordsWording.bucketToday);
+      expect(chart.items.first.value, 1);
+
+      final sol = _dueText(tester, 'sol', WordsWording.backInStory);
+      expect(sol.style?.color, NocheColors.label);
+      expect(sol.style?.color, isNot(NocheColors.next));
+      final mesa = _dueText(tester, 'mesa', WordsWording.backToday);
+      expect(mesa.style?.color, NocheColors.next);
+
+      // mesa is answered. The fake store keeps no schedule, so the test sets
+      // the return date the real store would have set.
+      rig.progress.answer('mesa', Skill.ear, ok: true);
+      rig.word('mesa', ear: 2, due: 3);
+      await tester.pumpAndSettle();
+
+      expect(dueCardCount(tester), '0');
+      expect(find.byKey(const Key('words-review-button')), findsNothing);
+      expect(find.byKey(const Key('words-review-done')), findsOneWidget);
+      expect(
+        _dueText(tester, 'sol', WordsWording.backInStory).style?.color,
+        NocheColors.label,
+      );
+    },
+  );
+
+  testWidgets(
+    'buildWordsViewSync: an unservable due-today listening row is in a story, in no column, after dated rows; the counts agree with hasReviewDue',
+    (tester) async {
+      final rig = _rig(games: _games(), puertaDue: false, mesaDue: true);
+      rig.word('sol', ear: 1, due: -1);
+      rig.word('luna', ear: 1, due: 30);
+      final v = buildWordsViewSync(rig.services);
+      final sol = v.listening.rows.firstWhere((r) => r.record.w == 'sol');
+      expect(sol.inStory, isTrue);
+      expect(sol.bucket, isNull);
+      expect(sol.isDueToday, isFalse);
+      expect(sol.daysUntilDue, 0);
+      expect(sol.dueLine, WordsWording.backInStory);
+      final order = [for (final r in v.listening.rows) r.record.w];
+      expect(order.indexOf('sol'), greaterThan(order.indexOf('luna')));
+      expect(v.listening.totalWords, 4);
+      expect(v.listening.dueToday, 1);
+      expect(v.listening.buckets.today, 1);
+      expect(v.hasReviewDue, isTrue);
+      // Speaking is unchanged.
+      expect(v.speaking.rows.any((r) => r.inStory), isFalse);
+    },
+  );
+
+  testWidgets(
+    'with games data: a due word with no picture pair that a heard sentence can score shows Start review',
     (tester) async {
       await pumpTab(tester, _rig(games: _games(), puertaDue: false));
       final btn = reviewButton(tester);
       expect((btn.label, btn.enabled), (WordsWording.startReview, true));
+      expect(reviewDoneText(tester), isNull);
       expect(dueCardCount(tester), '1');
     },
   );
 
   testWidgets(
-    'with no games data: only picture-pair due words trigger Start review; otherwise Practice',
+    'with no games data: only picture-pair due words show Start review; otherwise the done line',
     (tester) async {
       await pumpTab(tester, _rig(puertaDue: false, mesaDue: true));
-      final btn = reviewButton(tester);
-      expect((btn.label, btn.enabled), (WordsWording.practice, true));
-      // The due card still reflects the skill's due word (mesa).
-      expect(dueCardCount(tester), '1');
+      expect(find.byKey(const Key('words-review-button')), findsNothing);
+      // puerta (a pair word) returns in 30 days; mesa has no pair.
+      expect(
+        reviewDoneText(tester),
+        WordsWording.reviewDoneNext(1, WordsWording.backInWeeks(4)),
+      );
+      // mesa is due but has no pair and there is no games data: Repaso can't
+      // serve it, so the due card does not count it.
+      expect(dueCardCount(tester), '0');
     },
   );
 
   testWidgets(
-    'a word Repaso cannot serve (its sentence is of an unplayed story) does not trigger Start review',
+    'a word Repaso cannot serve (its sentence is of an unplayed story) does not show Start review',
     (tester) async {
       await pumpTab(
         tester,
         _rig(games: _games(), played: false, puertaDue: false, mesaDue: true),
       );
-      final btn = reviewButton(tester);
-      expect((btn.label, btn.enabled), (WordsWording.practice, true));
+      expect(find.byKey(const Key('words-review-button')), findsNothing);
+      expect(reviewDoneText(tester), isNotNull);
+      expect(find.text('Practice'), findsNothing);
     },
   );
 
   testWidgets(
-    'Practice is enabled when only a word with no pair could be asked with games data; disabled without',
+    'only a word with no pair that games data can ask counts for the done line; without it Repaso has nothing yet',
     (tester) async {
       final withData = _rig(games: _games(), puertaDue: false, mesaDue: false);
       withData.word('puerta', ear: 0);
       await pumpTab(tester, withData);
+      // mesa (served by a sentence) returns in 30 days; sol, luna are not served.
       expect(
-        (reviewButton(tester).label, reviewButton(tester).enabled),
-        (WordsWording.practice, true),
+        reviewDoneText(tester),
+        WordsWording.reviewDoneNext(1, WordsWording.backInWeeks(4)),
       );
 
       final without = _rig(puertaDue: false, mesaDue: false);
       without.word('puerta', ear: 0);
       await pumpTab(tester, without);
-      expect(
-        (reviewButton(tester).label, reviewButton(tester).enabled),
-        (WordsWording.practice, false),
-      );
+      expect(reviewDoneText(tester), WordsWording.nothingToReview);
     },
   );
 }
