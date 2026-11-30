@@ -9,7 +9,8 @@
 import 'dart:typed_data';
 
 import 'package:coqui_scenes/coqui_scenes.dart';
-import 'package:coqui_scenes/src/pictures.dart' show sheetPictureName;
+import 'package:coqui_scenes/src/pictures.dart'
+    show PictureFailed, sheetPictureName;
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,7 +42,7 @@ Future<void> show(WidgetTester tester, Widget w) async {
     await tester.runAsync(() async => tester.pump());
     await tester.pump();
     if (find.byType(PixelView).evaluate().isNotEmpty ||
-        find.byType(Text).evaluate().isNotEmpty) {
+        find.byType(PictureFailed).evaluate().isNotEmpty) {
       return;
     }
   }
@@ -71,8 +72,8 @@ Uint32List blocks(
 }
 
 String errorText(WidgetTester tester) => tester
-    .widgetList<Text>(find.byType(Text))
-    .map((t) => t.data ?? '')
+    .widgetList<PictureFailed>(find.byType(PictureFailed))
+    .map((w) => '${w.error}')
     .join('\n');
 
 void main() {
