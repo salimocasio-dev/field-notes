@@ -799,17 +799,17 @@ def smoke_skip_decision(
         return False, "real_catalog_smoke_test.dart runs (COQUI_SKIP_SMOKE not set)"
 
     mode = plan.get("mode")
-    if mode != "selective":
+    if mode == "full":
         return False, (
-            f"COQUI_SKIP_SMOKE ignored: {mode} run; real_catalog_smoke_test.dart "
+            "COQUI_SKIP_SMOKE ignored: full run; real_catalog_smoke_test.dart "
             "always runs on full-suite runs (main, release, --full)"
         )
+    if mode != "selective":
+        return False, f"COQUI_SKIP_SMOKE ignored: {mode} run tests no packages"
 
+    # By rel_dir only: test_all.sh adds the define only in the `app` directory.
     tested = plan.get("packages_to_test") or []
-    app_pkg = next(
-        (p for p in tested if p.get("rel_dir") == "app"),
-        next((p for p in tested if p.get("name") == "app"), None),
-    )
+    app_pkg = next((p for p in tested if p.get("rel_dir") == "app"), None)
     if app_pkg is not None and app_pkg.get("name") in (plan.get("changed_packages") or []):
         return False, (
             "COQUI_SKIP_SMOKE ignored: the app shell changed; "

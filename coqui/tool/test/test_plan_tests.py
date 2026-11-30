@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOL_DIR = Path(__file__).resolve().parents[1]
 COQUI_DIR = TOOL_DIR.parent
@@ -29,7 +30,12 @@ def _write(path: Path, content: str) -> None:
 
 def _clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env = os.environ.copy()
-    for key in ("COQUI_FULL_SUITE", "COQUI_CHANGED_PATHS_FILE", "COQUI_CI_EVENT"):
+    for key in (
+        "COQUI_FULL_SUITE",
+        "COQUI_CHANGED_PATHS_FILE",
+        "COQUI_CI_EVENT",
+        "COQUI_SKIP_SMOKE",
+    ):
         env.pop(key, None)
     if extra:
         env.update(extra)
@@ -614,17 +620,25 @@ class SmokeSkipDecisionTests(unittest.TestCase):
                     (True, self.SKIPPED),
                 )
 
-    def test_requested_is_ignored_outside_selective_runs(self) -> None:
-        for mode in ("full", "content_only", "meta_only", "skip"):
+    def test_requested_is_ignored_on_full_runs(self) -> None:
+        self.assertEqual(
+            plan_tests.smoke_skip_decision(self._plan_dict(mode="full"), "1"),
+            (
+                False,
+                "COQUI_SKIP_SMOKE ignored: full run; "
+                "real_catalog_smoke_test.dart always runs on full-suite runs "
+                "(main, release, --full)",
+            ),
+        )
+
+    def test_requested_is_ignored_when_the_run_tests_no_packages(self) -> None:
+        for mode in ("content_only", "meta_only", "skip"):
             with self.subTest(mode=mode):
                 self.assertEqual(
-                    plan_tests.smoke_skip_decision(self._plan_dict(mode=mode), "1"),
-                    (
-                        False,
-                        f"COQUI_SKIP_SMOKE ignored: {mode} run; "
-                        "real_catalog_smoke_test.dart always runs on full-suite runs "
-                        "(main, release, --full)",
+                    plan_tests.smoke_skip_decision(
+                        self._plan_dict(mode=mode, changed=(), tested=()), "1"
                     ),
+                    (False, f"COQUI_SKIP_SMOKE ignored: {mode} run tests no packages"),
                 )
 
     def test_requested_is_ignored_when_app_shell_changed(self) -> None:
@@ -634,22 +648,25 @@ class SmokeSkipDecisionTests(unittest.TestCase):
             (False, self.APP_CHANGED),
         )
 
-    def test_app_shell_is_found_by_rel_dir_then_by_name(self) -> None:
-        for tested in ((("shell", "app"),), (("app", "apps/shell"),)):
-            name = tested[0][0]
-            with self.subTest(tested=tested):
-                self.assertEqual(
-                    plan_tests.smoke_skip_decision(
-                        self._plan_dict(changed=(name,), tested=tested), "1"
-                    ),
-                    (False, self.APP_CHANGED),
-                )
-                self.assertEqual(
-                    plan_tests.smoke_skip_decision(
-                        self._plan_dict(tested=tested), "1"
-                    ),
-                    (True, self.SKIPPED),
-                )
+    def test_app_shell_is_found_by_rel_dir_only(self) -> None:
+        tested = (("shell", "app"),)
+        self.assertEqual(
+            plan_tests.smoke_skip_decision(
+                self._plan_dict(changed=("shell",), tested=tested), "1"
+            ),
+            (False, self.APP_CHANGED),
+        )
+        self.assertEqual(
+            plan_tests.smoke_skip_decision(self._plan_dict(tested=tested), "1"),
+            (True, self.SKIPPED),
+        )
+        # A package merely named `app` is not the shell: test_all.sh keys on rel_dir.
+        self.assertEqual(
+            plan_tests.smoke_skip_decision(
+                self._plan_dict(tested=(("app", "apps/shell"),)), "1"
+            ),
+            (False, self.NOT_TESTED),
+        )
 
     def test_requested_with_app_shell_not_tested(self) -> None:
         plan = self._plan_dict(
@@ -757,6 +774,43 @@ class TestAllShIntegrationTests(unittest.TestCase):
         # 6. Unknown option exits 2
         res_bad = self._run_test_all(["--not-a-real-flag"])
         self.assertEqual(res_bad.returncode, 2)
+
+    def _dry_run_smoke_line(
+        self,
+        changed_path: str,
+        *,
+        extra_env: dict[str, str] | None = None,
+    ) -> str:
+        res = self._run_test_all(
+            ["--dry-run", "--changed", changed_path],
+            extra_env=extra_env,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        lines = [ln for ln in res.stdout.splitlines() if ln.startswith("Smoke: ")]
+        self.assertEqual(len(lines), 1, res.stdout)
+        return lines[0]
+
+    def test_dry_run_smoke_is_skipped_for_a_feature_only_change(self) -> None:
+        line = self._dry_run_smoke_line(
+            "coqui/packages/features/feature_words/lib/src/wording.dart",
+            extra_env={"COQUI_SKIP_SMOKE": "1"},
+        )
+        self.assertIn("skipped", line)
+
+    def test_dry_run_smoke_runs_when_the_app_shell_changed(self) -> None:
+        line = self._dry_run_smoke_line(
+            "coqui/app/lib/main.dart",
+            extra_env={"COQUI_SKIP_SMOKE": "1"},
+        )
+        self.assertIn("the app shell changed", line)
+
+    def test_dry_run_smoke_runs_when_not_requested(self) -> None:
+        # Set in this process, so the test proves it is not inherited.
+        with mock.patch.dict(os.environ, {"COQUI_SKIP_SMOKE": "1"}):
+            line = self._dry_run_smoke_line(
+                "coqui/packages/features/feature_words/lib/src/wording.dart"
+            )
+        self.assertIn("COQUI_SKIP_SMOKE not set", line)
 
     def test_real_execution_content_only_runs_split_stories_and_skips_dart(self) -> None:
         res = self._run_test_all(
