@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the four `noche` state entries to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the four `noche` state entries to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "noche/0-1-0-0-0-0", "kind": "set", "page": "docs/proyecto/pixel/noche-set.html", "query": "?luz1=0&luz2=1&luz3=0&tele=0&mesa=0&oscuro=0" },
    { "id": "noche/0-1-0-1-0-0", "kind": "set", "page": "docs/proyecto/pixel/noche-set.html", "query": "?luz1=0&luz2=1&luz3=0&tele=1&mesa=0&oscuro=0" },

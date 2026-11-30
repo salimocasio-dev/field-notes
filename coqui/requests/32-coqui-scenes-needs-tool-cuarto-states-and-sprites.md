@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the 4 `cuarto` state entries to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the 4 `cuarto` state entries to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "cuarto/alba-0-0-0", "kind": "set", "page": "docs/proyecto/pixel/cuarto-set.html", "query": "?hora=alba&luz=0&cuna=0&butaca=0" },
    { "id": "cuarto/alba-1-0-0", "kind": "set", "page": "docs/proyecto/pixel/cuarto-set.html", "query": "?hora=alba&luz=1&cuna=0&butaca=0" },

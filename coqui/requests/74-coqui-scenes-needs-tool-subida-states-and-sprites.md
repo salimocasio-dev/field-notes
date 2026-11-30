@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the 6 `subida` state entries to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the 6 `subida` state entries to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "subida/tarde-0", "kind": "set", "page": "docs/proyecto/pixel/subida-set.html", "query": "?hora=tarde&fiesta=0" },
    { "id": "subida/tarde-1", "kind": "set", "page": "docs/proyecto/pixel/subida-set.html", "query": "?hora=tarde&fiesta=1" },

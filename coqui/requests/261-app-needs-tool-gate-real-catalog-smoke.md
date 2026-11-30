@@ -2,6 +2,8 @@
 
 ## What I need
 
+The `coqui/tool/test_all.sh` part is fulfilled in `#367` on `lane/tool/367` (`COQUI_SKIP_SMOKE=1` is honoured only on selective runs where the app shell did not change). The `.github/workflows/coqui.yml` opt-in is still open (the orchestrator's `.github/`; CI runs the full suite today, so the smoke test runs on every PR).
+
 In `coqui/tool/test_all.sh` and `.github/workflows/coqui.yml`:
 
 Optionally pass `--dart-define=COQUI_SKIP_SMOKE=true` when running `coqui/app` tests on fast feature-lane PR checks, while running `coqui/app/test/real_catalog_smoke_test.dart` without `COQUI_SKIP_SMOKE` on `main`, `lane:app` PRs, and release builds.

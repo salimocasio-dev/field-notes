@@ -7,6 +7,9 @@
 #   bash coqui/tool/test_all.sh --changed-file <file>        (selective from newline-separated paths)
 #   bash coqui/tool/test_all.sh --dry-run [selection flags]  (print plan and exit 0)
 #
+# COQUI_SKIP_SMOKE=1 skips the app's real-catalog smoke test, only on selective runs that leave the app
+# shell unchanged.
+#
 # Chrome: `dart test -p chrome` needs a Chrome. If it is not on the PATH, set CHROME_EXECUTABLE first
 # (see AGENTS.md, "Machine notes").
 set -euo pipefail
@@ -30,6 +33,11 @@ Options:
 Environment (used only when no CLI selection flags or paths are given):
   COQUI_FULL_SUITE=1               Force the full check suite
   COQUI_CHANGED_PATHS_FILE=<file>  Path to newline-separated changed repo paths
+
+Environment (with or without selection flags):
+  COQUI_SKIP_SMOKE=1               Skip app/test/real_catalog_smoke_test.dart. Honoured only in
+                                   selective runs where the app shell did not change; ignored on
+                                   full runs
 EOF
 }
 
@@ -188,6 +196,21 @@ with open(sys.argv[1], encoding="utf-8") as fh:
     print(plan_tests.format_human_dict(json.load(fh)))
 PY
 
+smoke_decision="$(python3 - "$plan_json" "${COQUI_SKIP_SMOKE:-}" <<'PY'
+import json
+import sys
+
+sys.path.insert(0, "tool")
+import plan_tests
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    skip, reason = plan_tests.smoke_skip_decision(json.load(fh), sys.argv[2])
+print(f"{int(skip)}\t{reason}")
+PY
+)"
+skip_smoke="${smoke_decision%%$'\t'*}"
+printf 'Smoke: %s\n' "${smoke_decision#*$'\t'}"
+
 if [ "$dry_run" -eq 1 ]; then
   exit 0
 fi
@@ -275,7 +298,11 @@ while IFS=$'\t' read -r rel_dir is_flutter pkg_name; do
   [ -n "$rel_dir" ] || continue
   if [ "$is_flutter" = "1" ]; then
     step "tests: $rel_dir ($pkg_name, flutter test)"
-    (cd "$rel_dir" && flutter test)
+    if [ "$rel_dir" = "app" ] && [ "$skip_smoke" = "1" ]; then
+      (cd "$rel_dir" && flutter test --dart-define=COQUI_SKIP_SMOKE=true)
+    else
+      (cd "$rel_dir" && flutter test)
+    fi
   else
     step "tests: $rel_dir ($pkg_name, dart test, vm)"
     (cd "$rel_dir" && dart test -p vm)

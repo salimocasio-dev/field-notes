@@ -38,6 +38,8 @@ HISTORIA_DATA_PREFIXES = (
     "historia/libros",
 )
 
+SMOKE_SKIP_REQUEST_VALUES = frozenset({"1", "true", "yes", "on"})
+
 
 @dataclass(frozen=True)
 class PackageInfo:
@@ -782,6 +784,43 @@ def plan_from_paths(
         packages_to_test=(),
         skipped_packages=skipped_packages,
         skipped_steps=tuple(skipped_steps),
+    )
+
+
+def smoke_skip_decision(
+    plan: Mapping[str, Any], requested: str | None
+) -> tuple[bool, str]:
+    """Decide whether `COQUI_SKIP_SMOKE` skips the app's real-catalog smoke test.
+
+    `plan` is a serialized TestPlan dict and `requested` the raw env value.
+    Returns `(skip, reason)`.
+    """
+    if (requested or "").strip().lower() not in SMOKE_SKIP_REQUEST_VALUES:
+        return False, "real_catalog_smoke_test.dart runs (COQUI_SKIP_SMOKE not set)"
+
+    mode = plan.get("mode")
+    if mode == "full":
+        return False, (
+            "COQUI_SKIP_SMOKE ignored: full run; real_catalog_smoke_test.dart "
+            "always runs on full-suite runs (main, release, --full)"
+        )
+    if mode != "selective":
+        return False, f"COQUI_SKIP_SMOKE ignored: {mode} run tests no packages"
+
+    # By rel_dir only: test_all.sh adds the define only in the `app` directory.
+    tested = plan.get("packages_to_test") or []
+    app_pkg = next((p for p in tested if p.get("rel_dir") == "app"), None)
+    if app_pkg is not None and app_pkg.get("name") in (plan.get("changed_packages") or []):
+        return False, (
+            "COQUI_SKIP_SMOKE ignored: the app shell changed; "
+            "real_catalog_smoke_test.dart runs"
+        )
+    if app_pkg is None:
+        return False, "COQUI_SKIP_SMOKE: the app shell is not tested in this run"
+
+    return True, (
+        "COQUI_SKIP_SMOKE: real_catalog_smoke_test.dart skipped "
+        "(selective run, app shell unchanged)"
     )
 
 

@@ -1,6 +1,6 @@
 # Request: `muralla` states & sprite export (Order 77 / #40)
 
-1. Append to `coqui/tool/ref/pp/states.json`:
+1. ~~Append to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    - `{"id":"muralla/noche","kind":"set","page":"docs/proyecto/pixel/muralla-set.html","query":"?hora=noche"}`
    - `{"id":"muralla/tarde_noche","kind":"set","page":"docs/proyecto/pixel/muralla-set.html","query":"?hora=tarde_noche"}`
 2. ~~Export `docs/proyecto/pixel/port/muralla-sprites.{png,txt}` via:~~ **(Fulfilled in `#372` on `lane/docs/372`.)**

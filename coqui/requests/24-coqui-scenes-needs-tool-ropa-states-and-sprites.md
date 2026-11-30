@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the two `ropa` state entries to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the two `ropa` state entries to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "ropa/tarde-0", "kind": "set", "page": "docs/proyecto/pixel/ropa-set.html", "query": "?hora=tarde&guagua=0" },
    { "id": "ropa/ocaso-1", "kind": "set", "page": "docs/proyecto/pixel/ropa-set.html", "query": "?hora=ocaso&guagua=1" }

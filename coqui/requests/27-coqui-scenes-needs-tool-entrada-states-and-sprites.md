@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the six `entrada` state entries to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the six `entrada` state entries to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "entrada/ocaso-puesta", "kind": "set", "page": "docs/proyecto/pixel/entrada-set.html", "query": "?hora=ocaso&cuerda=puesta" },
    { "id": "entrada/ocaso-abierta", "kind": "set", "page": "docs/proyecto/pixel/entrada-set.html", "query": "?hora=ocaso&cuerda=abierta" },

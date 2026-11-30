@@ -2,7 +2,7 @@
 
 ## What I need
 
-1. Append the two `sala_dia` state entries to `coqui/tool/ref/pp/states.json`:
+1. ~~Append the two `sala_dia` state entries to `coqui/tool/ref/pp/states.json`:~~ **(Fulfilled in `#367` on `lane/tool/367`.)**
    ```json
    { "id": "sala_dia/0", "kind": "set", "page": "docs/proyecto/pixel/sala_dia-set.html", "query": "?pantalla=0" },
    { "id": "sala_dia/1", "kind": "set", "page": "docs/proyecto/pixel/sala_dia-set.html", "query": "?pantalla=1" }
