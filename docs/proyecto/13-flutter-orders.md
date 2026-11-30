@@ -52,7 +52,7 @@ Every "Done when" includes, without saying so each time: `flutter analyze` clean
 | 62 to 65 | La playa's four new scenes in Dart (sets and sheets are done) | builder, coqui_scenes, one at a time | 61b |
 | 66 to 69 | La fonda's four new scenes in Dart (sets and sheets are done) | builder, coqui_scenes, one at a time | 65b |
 | 70 to 73 | La casa, un día entero: four new scenes in Dart (sets and sheets are done) | builder, coqui_scenes, one at a time | 69b |
-| 74 to 77 | El fuerte's four new scenes in Dart (sets and sheets are done); then the fort check (a first design is with the orders) | builder, coqui_scenes, one at a time | 73b |
+| 74 to 77 | El fuerte's four new scenes in Dart (sets and sheets are done); then the fort check (its design is page 27) | builder, coqui_scenes, one at a time | 73b |
 | 40 | Every story against its recorded runs | orchestrator | 39b |
 | 41 | Books' pictures captured again | orchestrator | 40 |
 | 42 | Cutover | orchestrator | 41 |
@@ -1366,15 +1366,9 @@ New scenes, as La casa's. Step a (design) is the content lane's; step b is this 
 - The level's last story (119) ends with the lanterns going out one by one; after its `fin` the map's last stop opens (the fort check, below).
 - Voices: `musico1`, `musico2`, `maestra`, `piraguero`, `senor`, `senora`, `joven`, `gente` (small voices from the guagua), and `pepe`.
 
-### The fort check (the A1 final check): a first design, for an order after 77
+### The fort check (the A1 final check)
 
-The plan names it ("the level check and the fort check") and page 02 puts it after El fuerte's call; the plan's own page is not in this repo, so what follows is the content lane's reading, and Salim has been told it is a guess. It is the last stop on the map, at the fort, and it opens after story 119.
-- The same form as the level check (`historia/nivel.js`): a sentence, four pictures, he touches one; nothing says right or wrong while it runs. It is not a lesson and not a game: no stake, no stars.
-- 40 items, one for each scene of the ten places, in the order of the places, each on a word of that scene in a recorded sentence he has not been asked in Repaso. About ten minutes. He can stop and come back.
-- Then ten spoken items, one for each place: a question from that place's call, heard, answered aloud; the accepted answers are the call's. Only where the microphone works and "Speak in stories" is on.
-- At the end, no mark out of 40: the map of the ten places, each shown as strong or as coming back, and the words he missed go into Repaso as due now. A place with two or more of its four items missed is "coming back".
-- A1 is done, and the road to A2 shows, when no more than two places are coming back and six or more of the ten spoken items were heard right. He can take it again the next day. (These two numbers are first guesses.)
-- What it needs from the content lane, once the ten places play in the app: the 40 items (word, sentence, four pictures from the scenes' own picture pairs) and the ten questions. Nothing new is recorded.
+Its design is page 27 (`27-fort-check.md`): a four-paper check modelled on the DELE A1 (reading, listening, writing, speaking), chosen by Salim on Nov 30 2026. It replaces the 40-picture first design that was here. It is the last stop on the map and opens after story 119.
 
 ## Where this lane stopped on Nov 22 (pick up here)
 
