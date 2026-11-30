@@ -150,6 +150,14 @@ function glasses(f, c = INKC) {
   cap([f.head[0] + f.F[0] * .26 * k, f.head[1] + f.F[1] * .26 * k, f.head[2] + .07 * k], [f.head[0] + f.F[0] * .26 * k + f.L[0] * .04 * k, f.head[1] + f.F[1] * .26 * k + f.L[1] * .04 * k, f.head[2] + .07 * k], .016 * k, .016 * k, c, 'solid', false);
 }
 
+// thin light rims with the skin showing through and around them (no dark block over the face)
+function rimGlasses(f, c) {
+  const k = f.k;
+  for (const s of [-1, 1]) {
+    const cx = f.head[0] + f.F[0] * .27 * k + f.L[0] * .1 * k * s, cy = f.head[1] + f.F[1] * .27 * k + f.L[1] * .1 * k * s, cz = f.head[2] + .07 * k;
+    for (let t = 0; t < TAU; t += .55) sphere(cx + (RIGHT[0] * cos(t) + UP[0] * sin(t)) * .085 * k, cy + (RIGHT[1] * cos(t) + UP[1] * sin(t)) * .085 * k, cz + UP[2] * sin(t) * .085 * k, .016 * k, c, 'solid');
+  }
+}
 /* ---------- the recipes ---------- */
 const RECIPES = {};
 let OPTIONS = {};
@@ -515,10 +523,11 @@ const vis = d => { const s = [-d[1], d[0]]; return dotc(s, TOCAM) > 0 ? s : [-s[
 const SK = { a: SKIN, b: SKINM, c: SKIND };
 const GREY_HAIR = K(212, 212, 218), DARKH = K(54, 38, 32), BLK = K(36, 30, 32);
 RECIPES.abuela = () => {
-  const f = person(0, 0, { shirt: K(150, 92, 172), stripe: K(142, 84, 164), legs: K(150, 92, 172), skin: SKIN, hair: GREY_HAIR }, { k: .95 });
+  const f = person(0, 0, { shirt: K(150, 92, 172), stripe: K(142, 84, 164), legs: K(150, 92, 172), skin: SKIN, hair: GREY_HAIR }, { k: .95, eyes: false });
+  for (const s of [-1, 1]) ball(f.head[0] + f.F[0] * .27 * f.k + f.L[0] * .1 * f.k * s, f.head[1] + f.F[1] * .27 * f.k + f.L[1] * .1 * f.k * s, f.head[2] + .07 * f.k, .022 * f.k, INKC, 'solid', false);
   skirt(f, K(150, 92, 172), 1.4, .22, .3, .56);
   hair(f, GREY_HAIR, [[-.24, 0, .24, .13]]);
-  glasses(f);
+  rimGlasses(f, K(214, 214, 224));
   for (const s of [-1, 1]) ball(f.head[0] + f.F[0] * .2 * f.k + f.L[0] * .12 * f.k * s, f.head[1] + f.F[1] * .2 * f.k + f.L[1] * .12 * f.k * s, f.head[2] - .08 * f.k, .05 * f.k, K(236, 140, 130), 'solid', false);
 };
 RECIPES.mamá = () => {
@@ -556,18 +565,30 @@ RECIPES.abuelo = () => {
   cap([f.head[0] + f.F[0] * .22 * f.k + f.L[0] * -.1 * f.k, f.head[1] + f.F[1] * .22 * f.k + f.L[1] * -.1 * f.k, f.head[2] - .07 * f.k], [f.head[0] + f.F[0] * .22 * f.k + f.L[0] * .1 * f.k, f.head[1] + f.F[1] * .22 * f.k + f.L[1] * .1 * f.k, f.head[2] - .07 * f.k], .04 * f.k, .04 * f.k, WHITE, 'solid', false);
 };
 RECIPES.bebé = () => {
-  const BLN = K(252, 226, 140), SK1 = SKIN;
-  lathe(0, 0, [[0, 0], [.7, 0], [.82, .35], [.7, 1.0], [.5, 1.4], [.32, 1.55]], (z, f, r, seg, lx, ly) => (hash(Math.floor(lx * 5), Math.floor(ly * 5)) > .86 && z > .2 ? K(250, 150, 160) : BLN), { g: .2 });
-  const h = [0, 0, 2.15], F = [cos(FACE_YAW), sin(FACE_YAW)], L = [-F[1], F[0]];
-  ball(h[0], h[1], h[2], .62, SK1, 'solid');
-  ball(h[0] - F[0] * .14, h[1] - F[1] * .14, h[2] + .3, .5, K(150, 200, 236), 'solid', false);
-  for (const s of [-1, 1]) {
-    ball(h[0] + F[0] * .52 + L[0] * .22 * s, h[1] + F[1] * .52 + L[1] * .22 * s, h[2] + .02, .06, INKC, 'solid', false);
-    ball(h[0] + F[0] * .5 + L[0] * .36 * s, h[1] + F[1] * .5 + L[1] * .36 * s, h[2] - .16, .09, K(246, 150, 150), 'solid', false);
+  const BLN = K(250, 240, 214), BLD = K(236, 222, 190), SK1 = SKIN, R = RIGHT, B = gd(PI / 2);
+  const n0 = [TOCAM[0] * .5, TOCAM[1] * .5, .85], nl = hyp(...n0), n = n0.map(v => v / nl);
+  const hc = [R[0] * -1.75, R[1] * -1.75, .7];
+  // a soft pillow, then the swaddled body lying on its back, the head at the left end
+  lathe(hc[0], hc[1], [[0, 0], [1.2, 0], [1.1, .22], [0, .3]], K(190, 220, 240), { g: .2 });
+  cap([R[0] * -.9, R[1] * -.9, .62], [R[0] * 1.9, R[1] * 1.9, .6], .62, .5, BLN, 'solid');
+  ball(R[0] * 1.95, R[1] * 1.95, .6, .5, BLN, 'solid', false);
+  cap([R[0] * -.55, R[1] * -.55, .7], [R[0] * -.15, R[1] * -.15, .72], .67, .66, BLD, 'solid', false);
+  for (const [t, b] of [[.3, .35], [.9, -.3], [1.4, .3], [.6, -.52], [1.7, -.2]]) ball(R[0] * t + B[0] * b, R[1] * t + B[1] * b, 1.05 - Math.abs(b) * .5, .08, K(244, 160, 170), 'solid', false);
+  const at = (a, b, r) => { const v = [n[0] + B[0] * a + R[0] * b, n[1] + B[1] * a + R[1] * b, n[2] + 0], l = hyp(...v); return [hc[0] + v[0] / l * r, hc[1] + v[1] / l * r, hc[2] + n[2] / l * r]; };
+  ball(...hc, .62, SK1, 'solid');
+  ball(hc[0] - R[0] * .32, hc[1] - R[1] * .32, hc[2] - .1, .45, BLD, 'solid', false);
+  for (const sg of [-1, 1]) {
+    const e = at(.34 * sg, -.12, .6);
+    ball(e[0], e[1], e[2], .06, INKC, 'solid', false);
+    const c = at(.62 * sg, .42, .58);
+    ball(c[0], c[1], c[2], .1, K(246, 150, 150), 'solid', false);
   }
-  ball(h[0] + F[0] * .6, h[1] + F[1] * .6, h[2] - .22, .05, K(220, 100, 110), 'solid', false);
-  ball(h[0] + F[0] * .2, h[1] + F[1] * .2, h[2] + .66, .1, K(120, 80, 50), 'solid', false);
-  for (const s of [-1, 1]) ball(F[0] * .5 + L[0] * .55 * s, F[1] * .5 + L[1] * .55 * s, 1.05, .2, SK1, 'solid', false);
+  const nose = at(0, .12, .62), mouth = at(0, .62, .6);
+  ball(nose[0], nose[1], nose[2], .05, K(226, 140, 130), 'solid', false);
+  ball(mouth[0], mouth[1], mouth[2], .06, K(214, 90, 100), 'solid', false);
+  const tuft = at(0, -.75, .6);
+  ball(tuft[0], tuft[1], tuft[2], .12, K(120, 80, 50), 'solid', false);
+  for (const sg of [-1, 1]) { const ear = at(1.4 * sg, -.05, .62); ball(ear[0], ear[1], ear[2] - .05, .1, SK1, 'solid', false); }
 };
 RECIPES.familia = () => {
   const at = t => [RIGHT[0] * t, RIGHT[1] * t];
@@ -585,9 +606,24 @@ RECIPES.familia = () => {
   });
 };
 RECIPES.niño = () => {
-  const f = person(0, 0, { shirt: K(220, 60, 60), stripe: K(250, 244, 236), legs: K(70, 100, 170), skin: SKINM, hair: BROWN }, { k: .85, pose: { armR: 2.85 } });
-  hair(f, BROWN, [[.05, .1, .26, .1], [-.05, -.1, .27, .1], [.1, -.05, .22, .09]]);
-  ball(f.head[0] + f.F[0] * .2 * f.k, f.head[1] + f.F[1] * .2 * f.k, f.head[2] - .08 * f.k, .03 * f.k, K(190, 70, 70), 'solid', false);
+  // a child: a big head on a short body and short legs
+  const k = .8, pal = { shirt: K(220, 60, 60), stripe: K(250, 244, 236), legs: K(70, 100, 170), skin: SKINM, hair: BROWN };
+  const f = person(0, 0, pal, { k, eyes: false, skip: [1, 2, 3, 4, 5, 6], pose: { z: -.4 * k } });
+  for (const b of [.15, -.15]) {
+    const hp = f.P(0, b, 1.28), kn = f.P(.05, b, .55);
+    const foot = [hp[0], hp[1], .1];
+    cap(hp, foot, .17 * k, .13 * k, pal.legs, 'solid');
+    ball(foot[0] + f.F[0] * .12, foot[1] + f.F[1] * .12, .1, .15 * k, K(236, 232, 222), 'solid', false);
+  }
+  const hd = f.head, r = .34, F = f.F, L = f.L;
+  ball(hd[0] + F[0] * .03, hd[1] + F[1] * .03, hd[2] + .02, r, SKINM, 'solid');
+  ball(hd[0] - F[0] * .05, hd[1] - F[1] * .05, hd[2] + .13, r * .96, BROWN, 'solid', false);
+  for (const [a, b, z] of [[.05, .22, .36], [-.05, -.2, .38], [.14, 0, .38], [-.2, 0, .3]]) ball(hd[0] + F[0] * a + L[0] * b, hd[1] + F[1] * a + L[1] * b, hd[2] + z, .11, BROWN, 'solid', false);
+  for (const s of [-1, 1]) {
+    ball(hd[0] + F[0] * (r + .02) + L[0] * .13 * s, hd[1] + F[1] * (r + .02) + L[1] * .13 * s, hd[2] - .02, .05, INKC, 'solid', false);
+    ball(hd[0] + F[0] * (r - .02) + L[0] * .24 * s, hd[1] + F[1] * (r - .02) + L[1] * .24 * s, hd[2] - .12, .06, K(232, 130, 120), 'solid', false);
+  }
+  ball(hd[0] + F[0] * (r + .0), hd[1] + F[1] * (r + .0), hd[2] - .17, .045, K(200, 80, 80), 'solid', false);
 };
 RECIPES.niña = () => {
   const f = person(0, 0, { shirt: K(240, 130, 170), stripe: K(240, 130, 170), legs: K(240, 130, 170), skin: SKIN, hair: DARKH }, { k: .85 });
