@@ -185,7 +185,6 @@ class ShellNavigator implements AppNavigator {
   // is, the shell ends on [target].
   void _arriveLeaving(AppRoute route, AppRoute target) {
     _backGuard?.cancel();
-    final prev = _current;
     final fromPlace = _originPlace;
     _historyDepth = _historyDepth > 0 ? _historyDepth - 1 : 0;
     _originPlace = null;
@@ -218,7 +217,7 @@ class ShellNavigator implements AppNavigator {
       _historyDepth = 0;
     }
     _current = target;
-    if (prev != target) _later(() => _replace(target));
+    _later(() => _replace(target));
   }
 
   void _leaveToTab(String tab) => _leaveTo(TabRoute(tab));
