@@ -1,0 +1,139 @@
+<!doctype html><html lang="en" translate="no"><head><meta charset="utf-8"><title>Coquí, the kid · character sheet</title>
+<style>
+body{margin:0;padding:16px;width:1368px;background:#EEF3EA;color:#1F2A24;font:13px/1.4 system-ui,sans-serif}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:20px 0 8px;border-bottom:2px solid #9CC8B8}
+canvas{image-rendering:pixelated;background:#B5D6C6;vertical-align:bottom}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.box{background:#fff;border:1px solid #CBDACF;border-radius:6px;padding:6px}
+.box .cap{margin-top:3px;font-size:12px}.box .row{gap:4px}
+.sw{display:inline-block;text-align:center;font:11px ui-monospace,monospace;margin-right:2px}.sw i{display:block;width:62px;height:28px}
+table{border-collapse:collapse}td,th{border:1px solid #CBDACF;padding:2px 10px;text-align:left;background:#fff}
+#banner{display:none;padding:14px;background:#B3261E;color:#fff;font-weight:700;font-size:18px;margin:8px 0}
+pre{background:#fff;border:1px solid #CBDACF;padding:8px;margin:8px 0;white-space:pre-wrap}
+body.solo{width:896px;padding:8px;background:#A9CDBB}body.solo>*{display:none}body.solo>#grid{display:grid;grid-template-columns:repeat(7,112px);gap:12px 16px}
+#grid div{text-align:center;font-size:10px}#grid canvas{background:none;display:block}
+</style></head><body>
+<canvas id="cv" width="196" height="216" hidden></canvas>
+<div hidden><button id="go"></button><button id="again"></button><button id="next"></button><button id="snd"></button><button id="close"></button><button id="home"></button><button id="map"></button></div>
+<div id="grid" hidden></div>
+<h1>Coquí, the kid — character sheet (#388). Waiting for Salim's approval.</h1>
+<div>Drawn by <code>nino.js</code> (the reference for #389). Add <code>?still=1</code> to stop the animation. The checks are at the bottom.</div>
+<div id="banner"></div>
+<h2>1. Line-up, on one ground line (1× and 4×)</h2><div class="row" id="lineup"></div>
+<h2>2. His colours</h2><div class="row" id="colours"></div>
+<h2>3. Story poses (1× and 4×)</h2><div class="row" id="story"></div>
+<h2>Overlays, faces and things in his hand (4×)</h2><div class="row" id="extra"></div>
+<h2>Anchors: right hand (red), left hand (blue), top of the hair (yellow), neck (white), 1 px each (3×)</h2><div class="row" id="anchors"></div>
+<h2>4. Word poses: the sprite at 4× and the card at 2×</h2><div class="row" id="words"></div>
+<h2>5. Close-ups (1× and 2×)</h2><div class="row" id="closeups"></div>
+<h2>6. Phone size: every card at 2×</h2><div class="row" id="phone2"></div>
+<h2>Every card at 3×</h2><div class="row" id="phone3"></div>
+<h2>The stage sprites at 3× (1× on the stage, as a phone at scale 3 shows it)</h2><div class="row" id="stage3"></div>
+<h2>7. Checks</h2><div id="checktable"></div><pre id="checks"></pre>
+<script src="../../../historia/engine.js"></script>
+<script src="../../../historia/palabras.js"></script>
+<script src="../../../historia/juego.js"></script>
+<script src="../../../historia/escenas/kit.js"></script>
+<script src="nino.js"></script>
+<script>
+'use strict';
+window.addEventListener('error',e=>{document.getElementById('checks').textContent+='FAIL script error: '+e.message+' line '+e.lineno+'\n';});
+(()=>{
+  const A=new URLSearchParams(location.search),STILL=A.get('still')==='1',SOLO=A.get('cards')==='1',el=id=>document.getElementById(id);
+  const EN={camina:'walk',corre:'run',rapido:'quickly',despacio:'slowly',espera:'wait',si:'yes',no:'no',da:'give',coge:'take',dame:'give me',come:'eat',bebe:'drink',sienta:'sit',senala:'point',hola:'wave / hello',mira:'look',escucha:'listen',salta:'jump',baila:'dance',canta:'sing',duerme:'sleep',despierta:'wake up',levanta:'get up',sube:'go up',baja:'go down',
+    cansado:'tired',contento:'happy',triste:'sad',hambre:'hungry',sed:'thirsty',lleno:'full',frio:'cold',lee:'read',escribe:'write',lava:'wash',habla:'talk',ven:'come here',vamos:"let's go",cuidado:'careful!',tira:'throw',recibe:'catch',pone:'put down',quita:'take away',aguanta:'hold on',descansa:'rest',yo:'me',tu:'you',gracias:'thank you',por_favor:'please'};
+  const HISTORIA=['quieto','habla','camina','corre','brinco','agachado','lleva','carga','sobre_cabeza','piensa','espalda','sentado','sentado_lado','boca_arriba','tapa_ojos','picante','jalado','cuenta','cabeza'];
+  const WORDS=NINO_PALABRAS,POSES=Object.keys(NINO_POSES),N=NINO.CARD;
+  const zoom=(src,z)=>{const c=document.createElement('canvas');c.width=src.width*z;c.height=src.height*z;const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(src,0,0,c.width,c.height);return c;};
+  const make=(tag,parent,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;if(parent)parent.appendChild(e);return e;};
+  const box=(parent,label)=>{const b=make('div',parent,'box'),r=make('div',b,'row');make('div',b,'cap',label);return r;};
+
+  /* ---- the cards, with every text call counted while they are drawn ---- */
+  let textCalls=0;const P=CanvasRenderingContext2D.prototype,keep=[P.fillText,P.strokeText];
+  P.fillText=P.strokeText=function(){textCalls++;};
+  const CARDS=WORDS.map(w=>mkNinoCard(w));
+  P.fillText=keep[0];P.strokeText=keep[1];
+
+  if(SOLO){   // the cards alone, in a fixed shuffled order: a number under each, no word and no key anywhere
+    document.body.className='solo';const grid=el('grid');grid.hidden=false;
+    CARDS.map((c,i)=>[hs(i,388),i,c]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).forEach((q,n)=>{const d=make('div',grid);d.appendChild(zoom(q[2],2));make('span',d,'',String(n+1));});
+    return;}
+
+  /* ---- measuring ---- */
+  const pixels=cv=>cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;
+  const bounds=cv=>{const d=pixels(cv);let x0=cv.width,y0=cv.height,x1=-1,y1=-1,n=0;for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++)if(d[(y*cv.width+x)*4+3]){n++;x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}return {x0,y0,x1,y1,n,w:x1-x0+1,h:y1-y0+1};};
+
+  /* ---- 1. line-up ---- */
+  const who=[['Carmen',KIT.mkPersona(KIT.FAM.hermana,'idle')],['Luis',KIT.mkPersona(KIT.FAM.hermano,'idle')],['Coquí',mkNino('quieto',0)],['today',mkCoqui(1,0,0)]];
+  const line=document.createElement('canvas');line.width=232;line.height=52;
+  {const g=line.getContext('2d');who.forEach((p,i)=>{const b=bounds(p[1]);g.drawImage(p[1],i*56+4+Math.floor((48-b.w)/2)-b.x0,49-b.y1);});g.fillStyle='#2E8A34';g.fillRect(0,50,line.width,1);}
+  for(const z of [1,4]){const r=box(el('lineup'),z+'×: '+who.map(p=>p[0]+' '+bounds(p[1]).h+' px').join(' · ')+' (the frog is today, for reference only)');r.appendChild(zoom(line,z));}
+
+  /* ---- 2. colours ---- */
+  [['NINO_PIEL skin',NINO_PIEL],['NINO_PELO hair',NINO_PELO],['NINO_CAMISA tee',NINO_CAMISA],['NINO_PANTALON shorts',NINO_PANTALON],['NINO_ZAPATO shoes, white toe',[NINO_ZAPATO,'#F2F2F8']]].forEach(c=>{const r=box(el('colours'),c[0]);const d=make('div',r);c[1].forEach(h=>{const s=make('span',d,'sw');make('i',s).style.background=h;s.appendChild(document.createTextNode(h));});});
+
+  /* ---- 3. story poses ---- */
+  const moving=[];
+  for(const name of HISTORIA){const fr=NINO_POSES[name].frames,r=box(el('story'),name+' · '+NINO_POSES[name].vista+' · '+fr.length+(fr.length>1?' frames':' frame'));
+    const o=name==='lleva'?{lleva:'taza'}:name==='carga'?{lleva:'caja'}:name==='sobre_cabeza'?{lleva:'caja'}:{};
+    fr.forEach((_,i)=>r.appendChild(zoom(mkNino(name,i,o),1)));
+    fr.forEach((_,i)=>r.appendChild(zoom(mkNino(name,i,o),4)));
+    if(!STILL&&fr.length>1){const c=zoom(mkNino(name,0,o),4);c.style.outline='2px solid #E0A020';r.appendChild(c);moving.push({c,name,o,n:fr.length});}}
+  if(moving.length){let t=0;setInterval(()=>{t++;for(const m of moving){const g=m.c.getContext('2d');g.imageSmoothingEnabled=false;g.clearRect(0,0,192,192);g.drawImage(mkNino(m.name,t%m.n,m.o),0,0,192,192);}},140);}
+
+  /* ---- overlays, faces, things ---- */
+  NINO_CAPAS.forEach(k=>box(el('extra'),'capa '+k).appendChild(zoom(mkNino('quieto',0,{capa:k}),4)));
+  NINO_CARAS.forEach(k=>{NINO_POSES.__cara={vista:'frente',frames:[Object.assign({},NINO_POSES.quieto.frames[0],{face:k})]};box(el('extra'),'face '+k).appendChild(zoom(mkNino('__cara',0),4));delete NINO_POSES.__cara;});
+  box(el('extra'),'quieto, o.blink').appendChild(zoom(mkNino('quieto',0,{blink:1}),4));
+  box(el('extra'),'camina, o.open').appendChild(zoom(mkNino('camina',0,{open:1}),4));
+  ['pan','pelota','libro','papel','lapiz'].forEach(k=>box(el('extra'),'lleva '+k).appendChild(zoom(mkNino('lleva',0,{lleva:k}),4)));
+
+  /* ---- anchors ---- */
+  const badAnchors=[];
+  for(const name of POSES){const c=zoom(mkNino(name,0),3),g=c.getContext('2d'),a=ninoAnchors(name,0);
+    [[a.manoD,'#FF0000'],[a.manoI,'#0030FF'],[a.cabeza,'#FFF000'],[a.cuello,'#FFFFFF']].forEach(p=>{g.fillStyle=p[1];g.fillRect(p[0][0]*3,p[0][1]*3,3,3);});box(el('anchors'),name).appendChild(c);}
+  let frames=0;for(const name of POSES)NINO_POSES[name].frames.forEach((_,i)=>{frames++;const a=ninoAnchors(name,i);for(const k of ['manoD','manoI','cabeza','cuello'])if(!a[k]||a[k].some(v=>!(v>=0&&v<48)))badAnchors.push(name+' '+i+' '+k);});
+
+  /* ---- 4. word poses ---- */
+  WORDS.forEach((w,i)=>{const r=box(el('words'),w+' · '+EN[w]);r.appendChild(zoom(mkNino(w,NINO_POSES[w].card||0),4));r.appendChild(zoom(CARDS[i],2));});
+
+  /* ---- 5. close-ups ---- */
+  for(const k of ['normal','abierta','sonrisa','ojos_cerrados']){const r=box(el('closeups'),'mkNinoCara("'+k+'")'),c=mkNinoCara(k);r.appendChild(zoom(c,1));r.appendChild(zoom(c,2));}
+  for(const k of ['abierta','moneda']){const r=box(el('closeups'),'mkNinoMano("'+k+'")'),c=mkNinoMano(k);r.appendChild(zoom(c,1));r.appendChild(zoom(c,2));}
+
+  /* ---- 6. phone size ---- */
+  CARDS.forEach(c=>{el('phone2').appendChild(zoom(c,2));el('phone3').appendChild(zoom(c,3));});
+  for(const name of POSES)el('stage3').appendChild(zoom(mkNino(name,NINO_POSES[name].card||0),3));
+
+  /* ---- 7. checks ---- */
+  const out=[],check=(ok,text)=>{out.push((ok?'PASS ':'FAIL ')+text);if(!ok){const b=el('banner');b.style.display='block';b.textContent+='FAIL: '+text+'  ';}};
+  const mask=CARDS.map(c=>{const d=pixels(c),m=new Uint8Array(N*N);for(let i=0;i<N*N;i++)m[i]=d[i*4+3]?1:0;return m;});
+  const iou=(a,b,mirror)=>{let both=0,any=0;for(let y=0;y<N;y++)for(let x=0;x<N;x++){const p=a[y*N+x],q=b[y*N+(mirror?N-1-x:x)];both+=p&q;any+=p|q;}return both/any;};
+  const pairs=[];for(let i=0;i<WORDS.length;i++)for(let j=i+1;j<WORDS.length;j++){const s=iou(mask[i],mask[j],0),m=iou(mask[i],mask[j],1);pairs.push({a:i,b:j,s,m,top:Math.max(s,m)});}
+  pairs.sort((x,y)=>y.top-x.top);
+  const over=pairs.filter(p=>p.top>=.85);
+  check(!over.length,'silhouettes: '+pairs.length+' pairs, '+over.length+' at or above 0.85; highest '+WORDS[pairs[0].a]+' / '+WORDS[pairs[0].b]+' = '+pairs[0].top.toFixed(3));
+  {const t=make('table',el('checktable')),h=make('tr',t);['#','pair','cards','as placed','one mirrored'].forEach(x=>make('th',h,'',x));
+    pairs.slice(0,10).forEach((p,n)=>{const r=make('tr',t);make('td',r,'',String(n+1));make('td',r,'',WORDS[p.a]+' / '+WORDS[p.b]);const d=make('td',r);d.appendChild(zoom(CARDS[p.a],1));d.appendChild(zoom(CARDS[p.b],1));make('td',r,'',p.s.toFixed(3));make('td',r,'',p.m.toFixed(3));
+      out.push('  pair '+(n+1)+': '+WORDS[p.a]+' / '+WORDS[p.b]+' as placed '+p.s.toFixed(3)+', mirrored '+p.m.toFixed(3));});}
+  const wordPoses=POSES.filter(p=>WORDS.indexOf(p)>=0);
+  check(CARDS.length===wordPoses.length&&wordPoses.length===WORDS.length,'cards: '+CARDS.length+' cards for '+wordPoses.length+' word poses');
+  check(textCalls===0,'no words: '+textCalls+' text calls while the cards were drawn');
+  const B=CARDS.map(bounds),least=B.reduce((m,b,i)=>b.n<B[m].n?i:m,0);
+  check(B.every(b=>b.n>=300),'every card has at least 300 opaque pixels; fewest '+B[least].n+' ('+WORDS[least]+')');
+  const edge=WORDS.filter((w,i)=>B[i].x0<1||B[i].x1>N-2||B[i].y0<1||B[i].y1!==NINO.CARD_BOTTOM);
+  check(!edge.length,'no card touches an edge and every lowest pixel is on row '+NINO.CARD_BOTTOM+(edge.length?'; not: '+edge.join(' '):''));
+  // the drawing before the card: nothing may be cut off by the 48 x 48 buffer
+  const cut=[];for(const name of POSES)NINO_POSES[name].frames.forEach((_,i)=>{const b=bounds(mkNino(name,i));if(b.x0<=0||b.x1>=NINO.W-1||b.y0<=0)cut.push(name+' '+i+' ('+b.x0+'..'+b.x1+', top '+b.y0+')');});
+  check(!cut.length,'no frame reaches the left, right or top edge of the 48 x 48 sprite'+(cut.length?': '+cut.join(', '):''));
+  const heights=who.slice(0,3).map(p=>bounds(p[1]).h);
+  check(heights[2]<heights[0]&&heights[2]<heights[1],'scale: Carmen '+heights[0]+' px, Luis '+heights[1]+' px, Coquí '+heights[2]+' px standing');
+  check(heights[2]>=38&&heights[2]<=40,'Coquí standing is 38 to 40 rows: '+heights[2]);
+  check(bounds(who[2][1]).y1===NINO.H-1,'standing, the lowest pixel is on row '+(NINO.H-1));
+  check(!badAnchors.length,'anchors: 4 on each of '+frames+' frames, all inside the sprite'+(badAnchors.length?'; not: '+badAnchors.join(', '):''));
+  out.push('counts: '+HISTORIA.length+' story poses ('+HISTORIA.filter(n=>WORDS.indexOf(n)>=0).length+' of them also word poses), '+WORDS.length+' word poses, '+POSES.length+' poses in all, '+frames+' frames, '+CARDS.length+' cards');
+  out.push('every pose is on the page: '+(POSES.every(p=>HISTORIA.indexOf(p)>=0||WORDS.indexOf(p)>=0)?'yes':'NO'));
+  el('checks').textContent+=out.join('\n')+'\n';
+  el('checks').textContent+='page height: '+document.documentElement.scrollHeight+' px\n';
+})();
+</script></body></html>
