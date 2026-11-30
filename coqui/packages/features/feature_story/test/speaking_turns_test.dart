@@ -201,14 +201,14 @@ void main() {
       ); // the marked clips inside the decide were not turns
       // a plain line with a new word: the coquí's recording first, then "Ahora tú."
       expect(ok.seq('hola_q', 'ahora_no'), ['cq_si', 'ahora_tu']);
-      // an ask: the question, then the turn; said[t] did not play; bien came
-      expect(ok.seq('puerta_q', 'mira'), ['muy_bien']);
+      // an ask: the question, then the turn; said[t] did not play; no praise plays
+      expect(ok.seq('puerta_q', 'mira'), isEmpty);
       // an elige: said[option] did not play again, the option's steps ran
       expect(ok.seq('bizcocho_q', 'cq_mmm'), ['toma']);
       // once per play: a later occurrence of a clip that was a turn plays as today
       expect(ok.seq('abre_puerta', 'fin'), ['cq_si']);
       // the decide's said clip was not a turn: it plays
-      expect(ok.seq('dq', 'abre_puerta'), ['cq_no', 'muy_bien']);
+      expect(ok.seq('dq', 'abre_puerta'), ['cq_no']);
       expect(ok.mouth('sí'), [2, 2]);
       expect(ok.mouth('no'), [1, 1]);
       // only the mouth record, three answers, right, the ms of the recogniser's first sound (120 on the stub)

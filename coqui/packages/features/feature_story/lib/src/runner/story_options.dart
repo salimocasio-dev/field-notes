@@ -16,6 +16,7 @@ class StoryOptions {
     this.recordsProgress = true,
     this.forced = const {},
     this.mem = const {},
+    this.praise = false,
   });
 
   /// `?fast=`: how much faster time runs (FAST). 1 in play.
@@ -47,4 +48,8 @@ class StoryOptions {
 
   /// `?mem=<key>:<value>,...`: story memory fixed from outside (`V.mem_<key>`).
   final Map<String, String> mem;
+
+  /// False: no praise line plays after a right answer, by Salim's word. True only for the parity checks against the
+  /// old page's recorded runs (juego.js plays `bien`).
+  final bool praise;
 }

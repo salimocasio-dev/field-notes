@@ -69,7 +69,7 @@ void main() {
         'ok': true,
         'ms': 700,
       });
-      expect(r.clips, ['q', 'muy_bien', 'ok']);
+      expect(r.clips, ['q', 'ok']);
       expect(r.sounds, ['calla', 'right']);
       expect(scene.stakes, isEmpty);
       expect(r.runner.W['lost'], 0);
@@ -100,7 +100,7 @@ void main() {
         'ok': false,
         'ms': 700,
       });
-      expect(r.clips, ['q', 'mal', 'q', 'muy_bien', 'ok']);
+      expect(r.clips, ['q', 'mal', 'q', 'ok']);
       expect(scene.stakes, [
         [1, 3, 'ventana'],
       ]);
@@ -239,6 +239,7 @@ void main() {
           final r = await Rig.make(
             decision({'bien': bien}),
             scene: StandInScene(things: things),
+            praise: true,
           );
           await r.finish((pn) => 'puerta');
           return r.clips;
@@ -251,6 +252,7 @@ void main() {
         final own = await Rig.make(
           decision({}, extra: {'bien': 'ok'}),
           scene: StandInScene(things: things),
+          praise: true,
         );
         await own.finish((pn) => 'puerta');
         expect(own.clips, ['q', 'ok']);
@@ -315,7 +317,7 @@ void main() {
       expect(r.runner.LOG, isEmpty);
       expect(r.runner.W['lost'], 0);
       expect(scene.stakes, isEmpty);
-      expect(r.clips, ['q', 'otra', 'q', 'muy_bien']);
+      expect(r.clips, ['q', 'otra', 'q']);
       expect(r.sounds, contains('bonk'));
     });
 
@@ -363,7 +365,7 @@ void main() {
       r.touch('si');
       await r.until(() => !r.runner.running);
       expect(r.runner.W['resp'], isNull);
-      expect(r.clips, ['q', 'si_dice', 'muy_bien']);
+      expect(r.clips, ['q', 'si_dice']);
     });
   });
 
