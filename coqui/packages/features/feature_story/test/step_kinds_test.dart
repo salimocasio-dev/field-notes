@@ -320,7 +320,7 @@ void main() {
           clips: {'q': 'Q', 'muy_bien': 'M', 'z': 'Z'},
         ),
       );
-      expect(r.clips, ['q', 'muy_bien', 'z']);
+      expect(r.clips, ['q', 'z']);
       expect(r.sounds.where((s) => s == 'right'), hasLength(1));
       expect(r.runner.LOG, isEmpty);
     });
@@ -594,7 +594,7 @@ void main() {
         ),
       );
       // `$nada` is not set, so it stays as it is: a line with no recording, told by its timing alone
-      expect(r.clips, ['a_uno', 'b_uno', 'q_uno', 'muy_bien', 'c_uno']);
+      expect(r.clips, ['a_uno', 'b_uno', 'q_uno', 'c_uno']);
       expect(r.runner.LINES.containsKey(r'$nada'), isFalse);
     });
 

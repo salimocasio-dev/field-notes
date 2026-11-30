@@ -49,7 +49,7 @@ void main() {
       expect(scene.pokes, isEmpty);
       r.runner.tap(20, 20); // the door
       await r.until(() => !r.runner.running);
-      expect(r.clips, ['q', 'muy_bien']);
+      expect(r.clips, ['q']);
     });
 
     test('a thing that is not the answer is poked: a blip, three stars, the scene\'s own poke; it is named, then the question again', () async {
@@ -126,7 +126,7 @@ void main() {
         r.touch('puerta');
         await r.until(() => !r.runner.running);
         expect(r.runner.W['lost'], 0);
-        expect(r.clips, ['otra', 'muy_bien']);
+        expect(r.clips, ['otra']);
       },
     );
 
@@ -145,7 +145,7 @@ void main() {
       await r.untilAsked();
       r.touch('puerta');
       await r.until(() => !r.runner.running);
-      expect(r.clips, ['q', 'muy_bien']);
+      expect(r.clips, ['q']);
       final strict = await Rig.make(
         story(
           beats: [
@@ -250,12 +250,17 @@ void main() {
     test(
       'a sound, a bounce and six stars; not when the story is quiet (callado)',
       () async {
-        final r = await Rig.make(ask({}), scene: StandInScene(things: things));
+        final r = await Rig.make(
+          ask({}),
+          scene: StandInScene(things: things),
+          praise: true,
+        );
         await r.finish((pn) => 'puerta');
         expect(r.sounds.where((s) => s == 'right'), hasLength(1));
         final q = await Rig.make(
           ask({}, extra: {'callado': true}),
           scene: StandInScene(things: things),
+          praise: true,
         );
         await q.finish((pn) => 'puerta');
         expect(q.sounds.where((s) => s == 'right'), isEmpty);

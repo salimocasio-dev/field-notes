@@ -508,6 +508,7 @@ Future<Map<String, dynamic>> play({
   ({int x, int y, num scale}) Function(Scene scene)? startFrog,
   bool Function(Scene scene)? frogShadow,
   String? letters,
+  bool praise = false,
   void Function(Map<String, dynamic> W, void Function(num x, num y) tap)?
   onInit,
   void Function(Scene scene, Map<String, dynamic> W, int F)? onFrame,
@@ -549,6 +550,7 @@ Future<Map<String, dynamic>> play({
       allOpen: allOpen,
       recordsProgress: true,
       forced: draws,
+      praise: praise,
     ),
     timers: timers,
     renderer: HeadlessRenderer(onFrame: onFrame),

@@ -81,6 +81,7 @@ Future<String?> compareWithScene(
   final trace = await play(
     story: file,
     plan: plan,
+    praise: true,
     seed: committed['seed'] as int,
     sceneFor: sceneFor,
     course: course,
@@ -128,6 +129,7 @@ Future<String?> compareRun(
   final trace = await play(
     story: file,
     plan: plan,
+    praise: true,
     seed: committed['seed'] as int,
     sceneFor: (rng) => scene = ReplayScene(
       sceneId: file['scene'] as String,

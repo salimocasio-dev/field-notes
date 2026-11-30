@@ -43,6 +43,7 @@ void main() {
     final r = await Rig.make(
       s,
       listen: true,
+      praise: true,
       scene: StandInScene(things: things),
     );
     await r.finish((pn) => fail('a question was waited for: ${pn.live}'));
