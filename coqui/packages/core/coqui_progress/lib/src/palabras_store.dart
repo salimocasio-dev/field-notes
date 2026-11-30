@@ -28,15 +28,19 @@ class PalabrasStore
   /// added in the current session and returns 0 after restart). When [language] is provided,
   /// stores words and stories under `coqui.<lang>.palabras.v1` and coordinates shared streak
   /// and minutes under [sharedStorageKey] across all stores on the same [kv].
-  PalabrasStore(this._kv, this._clock, {Language? language})
-    : _language = language ?? Language.spanish,
-      _storageKey = language == null
-          ? storageKey
-          : shared_store.languageStorageKey(language.code),
-      _shared = language == null
-          ? null
-          : shared_store.SharedProgress.forStorage(_kv),
-      _onSaved = null {
+  PalabrasStore(
+    this._kv,
+    this._clock, {
+    Language? language,
+    this._palabrasJsIntroMiss = false,
+  }) : _language = language ?? Language.spanish,
+       _storageKey = language == null
+           ? storageKey
+           : shared_store.languageStorageKey(language.code),
+       _shared = language == null
+           ? null
+           : shared_store.SharedProgress.forStorage(_kv),
+       _onSaved = null {
     if (language != null) {
       shared_store.migrateLegacySpanish(_kv, _shared!);
     }
@@ -54,7 +58,8 @@ class PalabrasStore
     this._onSaved,
   }) : _language = language,
        _storageKey = shared_store.languageStorageKey(language.code),
-       _shared = shared {
+       _shared = shared,
+       _palabrasJsIntroMiss = false {
     _load();
     shared.addListener(_onSharedChanged);
   }
@@ -81,6 +86,11 @@ class PalabrasStore
   final String _storageKey;
   final shared_store.SharedProgress? _shared;
   final void Function()? _onSaved;
+
+  /// When true, a wrong intro answer keeps palabras.js's rule (due the next morning, like a
+  /// right one). Only the replay of the palabras.js recordings (test/replay_test.dart) sets it;
+  /// the app never does.
+  final bool _palabrasJsIntroMiss;
   final Map<String, dynamic> _legacyMinutesByDay = <String, dynamic>{};
   final StreamController<void> _changes = StreamController<void>.broadcast();
   late Map<String, dynamic> _db;
@@ -270,6 +280,11 @@ class PalabrasStore
       if (!jsTruthy(e['due'])) {
         e['due'] = _nextMorning(t);
         e['gap'] = 1;
+      }
+      // Coquí, not palabras.js: a missed word comes back sooner than a right one (back later in
+      // this session), unless parked.
+      if (!ok && !_palabrasJsIntroMiss && !(jsNumberAt(e, 'aparcada') > t)) {
+        e['due'] = t + 10 * 60000;
       }
       _save();
       return e;
