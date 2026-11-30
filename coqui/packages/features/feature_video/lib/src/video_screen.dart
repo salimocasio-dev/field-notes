@@ -66,10 +66,13 @@ class _VideoScreenState extends State<VideoScreen> {
       _flush();
     }
     if (p.state == VideoPlayState.playing) {
-      _tick ??= Timer.periodic(const Duration(seconds: 15), (_) {
-        _flush();
-        if (mounted) setState(() {});
-      });
+      _tick ??= Timer.periodic(
+        const Duration(seconds: 15), // non-motion
+        (_) {
+          _flush();
+          if (mounted) setState(() {});
+        },
+      );
     } else {
       _tick?.cancel();
       _tick = null;
@@ -77,7 +80,11 @@ class _VideoScreenState extends State<VideoScreen> {
     if (p.state == VideoPlayState.ended &&
         was != VideoPlayState.ended &&
         _loop) {
-      unawaited(_player.seekTo(0).then((_) => _player.play()));
+      unawaited(
+        _player.seekTo(0).then((_) {
+          if (mounted) return _player.play();
+        }),
+      );
     }
     if (mounted) setState(() => _now = p);
   }
@@ -100,6 +107,7 @@ class _VideoScreenState extends State<VideoScreen> {
 
   Future<void> _back5() async {
     final at = await _player.currentSeconds();
+    if (!mounted) return;
     await _player.seekTo(math.max(0, at - 5));
   }
 
