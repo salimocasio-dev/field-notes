@@ -15,9 +15,9 @@ const NINO={W:48,H:48,X:24,CARD:56,CARD_BOTTOM:52};
 /* ---------- his five colour ramps ---------- */
 const NINO_PIEL=["#8A5A38","#AE7A50","#CC9868","#E2B484","#F2CEA4"];   // kit.js PIEL.c
 const NINO_PELO=["#2A1608","#44260E","#643A1A"];                       // kit.js PELO.castano
-const NINO_CAMISA=RP.orng;       // the tee, a nod to the frog's tan
-const NINO_PANTALON=RP.teal;     // the shorts
-const NINO_ZAPATO=RP.blue[1];    // the shoes, with a 1 px white toe
+const NINO_CAMISA=RP.teal;       // the tee
+const NINO_PANTALON=["#14244A","#1E3466","#2A4A8A","#3A62AA","#5A82C8"];   // the shorts, navy
+const NINO_ZAPATO=RP.red[1];     // the shoes, with a 1 px white toe
 
 /* ---------- small fixed colours ---------- */
 const NINO_TINTA="#20140A",NINO_BOCA="#7A2A1A",NINO_DENTRO="#7A1C1C",NINO_LENGUA="#F06E84",NINO_MEJILLA="#E08A70",NINO_BLANCO="#F2F2F8",
@@ -26,6 +26,7 @@ const NINO_TINTA="#20140A",NINO_BOCA="#7A2A1A",NINO_DENTRO="#7A1C1C",NINO_LENGUA
 
 /* ---------- poses. A pose is data: {vista, card?, solo?, frames:[frame]}.
    frame = {head:[dx,dy], tilt (px the hair leans), rot (-90: lying, hair to the left), giro (face shifted aside), look:[ex,ey],
+     inclina (px: a bowed head, front view),
      face, ojos (replaces the face's eyes), torso:[neck x,y, hip x,y], armL/armR:[shoulder x,y, elbow x,y, hand x,y],
      legL/legR:[hip x,y, knee x,y, foot x,y], manos:[left kind,right kind], pies:[left,right] ("punta" = on tiptoe),
      detras:"L"/"R"/"LR" (arms behind the body),
@@ -100,8 +101,8 @@ const NINO_POSES=(()=>{
     legL:[21,37,19,40.5,18,44.5],legR:[27,37,29,40.5,30,44.5],extra:[["manos_dar",24,37]]}));
   P.come=frente(f({face:"abierta",armR:[29,30,36,30.5,33,25.5],armL:[19,30,16,34,16,37.5],extra:[["pan",30,24]]}));
   P.bebe=frente(f({head:[0,-1],tilt:-1,ojos:"cerrados",armR:[29,30,37,29,34,24.5],armL:[19,30,12,33.5,18,36.5],extra:[["taza_inclinada",24,24]]}));
-  P.sienta=frente(f({head:[0,5],torso:[24,34,24,40],face:"sonrisa",armL:[19,35,12.5,37.5,12.5,41.5],armR:[29,35,35.5,37.5,35.5,41.5],
-    legL:[19.5,41.5,11,43,28,45],legR:[28.5,41.5,37,43,20,45],delante:1,sentado:2,extra:[["zapato",18,45],["zapato",30,45]]}));
+  P.sienta=frente(f({head:[0,0],torso:[24,29,24,36],face:"sonrisa",armL:[19,30,14,33.5,17,37.5],armR:[29,30,34,33.5,31,37.5],
+    legL:[21,37,17,38.5,18,44.5],legR:[27,37,31,38.5,30,44.5],manos:["ancha","ancha"],delante:1,sentado:1,extra:[["banco",8,39,32,8]]}));
   P.senala=lado(l({head:[-4,0],torso:[20.5,29,20,37],armR:[21,30.5,28,30.5,36,30],armL:[20,30.5,18,34,19,37],
     legL:[20.5,37,22,40.5,23,44.5],legR:[19.5,37,18,40.5,17,44.5],manos:["puno","dedo"]}));
   P.hola=frente(f({face:"sonrisa",tilt:-1,armR:[29,30,36,28,37.5,20],manos:["puno","palma"],extra:[["ticks_ola",40,15,1]]}));
@@ -119,16 +120,16 @@ const NINO_POSES=(()=>{
     legL:[29,41,36,37.5,40,43],legR:[29,42,37,40,42,44],extra:[["almohada",12,43.5,9.5,3.5]]}));
   P.despierta=frente(f({head:[0,7],torso:[24,36,24,42],face:"bostezo",armL:[19,37,11,32,10.5,21],armR:[29,37,37,32,37.5,21],
     legL:[20.5,42.5,15,43,12.5,45],legR:[27.5,42.5,33,43,35.5,45],manos:["palma","palma"],delante:1,sentado:2}));
-  P.levanta=lado(l({head:[3,3],torso:[26,32,19.5,38],look:[0,1],armL:[26,33,30,36,30.5,39.5],armR:[24.5,33.5,26,37.5,29,40],
-    legL:[19,38,28,39.5,21.5,44.5],legR:[20,38.5,29,41,23.5,45],extra:[["impulso_arriba",8,20]]}));
+  P.levanta=lado(l({head:[3,0],torso:[26,30,20.5,37],armL:[27,30.5,34,28,39,21],armR:[25,31.5,24,35.5,30,35.5],
+    legL:[20,37.5,19,44.5,11,44.5],legR:[22,37.5,30,36.5,30.5,44.5],extra:[["impulso_arriba",8,24]]}));
   P.sube=lado(l({head:[-1,-1],torso:[23.5,28,21,36],armL:[23.5,29.5,29.5,30,35.5,26],armR:[23,30.5,27.5,34,33.5,31.5],
     legL:[20.5,36,19,40,17,44.5],legR:[22,36,30,33.5,31,37.5],extra:[["escalon",27,39,18,8]]}));
   P.baja=lado(l({head:[-2,-5],torso:[23,24,20.5,32],look:[0,1],armL:[22.5,25.5,16.5,27,10.5,25],armR:[22,27,16.5,31,10,32],
     legL:[20,32,25,34,18,37.5],legR:[22,32,28,37.5,32,43.5],pies:["plano","punta"],extra:[["escalon",3,39,20,8]]}));
   P.cansado=frente(f({head:[0,4],torso:[24,32,24,39],face:"cansado",armL:[18.5,33.5,15.5,38,15,43.5],armR:[29.5,33.5,32.5,38,33,43.5],
     legL:[21,39,19,42,19.5,45],legR:[27,39,29,42,28.5,45],extra:[["gota",35,14]]}));
-  P.contento=frente(f({ojos:"feliz",face:"sonrisa",armL:[19,30,12,33,22.5,31.5],armR:[29,30,36,33,25.5,31.5],
-    legL:[21.2,37,19,40.5,17.5,44.5],legR:[26.8,37,29,40.5,30.5,44.5],extra:[["brillo",8,13],["brillo",40,17]]}));
+  P.contento=frente(f({ojos:"feliz",face:"risa",armL:[19,30,12,32.5,12,22],armR:[29,30,36,32.5,36,22],manos:["fuerte","fuerte"],
+    legL:[21.2,37,19.5,40.5,19,44.5],legR:[26.8,37,28.5,40.5,29,44.5],extra:[["brillo",7,11],["brillo",41,11]]}));
   P.triste=frente(f({head:[0,5],torso:[24,32,24,38],face:"triste",look:[0,1],armL:[19.5,33,18,38,23,41],armR:[28.5,33,30,38,25,41],
     legL:[22,38,22.5,41,21.5,44.5],legR:[26,38,25.5,41,26.5,44.5],extra:[["gota",19,28]]}));
   P.hambre=frente(f({face:"abierta",look:[0,-1],armL:[19,30,11.5,33,20,35.5],armR:[29,30,36.5,33,28,35.5],manos:["ancha","ancha"],
@@ -148,8 +149,8 @@ const NINO_POSES=(()=>{
   P.habla=frente(
     f({face:"abierta",armR:[29,30,34,35,40,31.5],manos:["puno","cuenco"],extra:[["trazos",33,19,1]]}),
     f({face:"normal",armR:[29,30,34,35,39.5,33],manos:["puno","cuenco"]}));
-  P.ven=frente(f({head:[-4,2],torso:[21,30,21,37],face:"sonrisa",armL:[16,31,13.5,34.5,13.5,38],armR:[26,31,31,39,36.5,32],
-    legL:[18.2,37,17.5,40.5,17,44.5],legR:[23.8,37,24.5,40.5,25,44.5],manos:["puno","llama"],extra:[["vaiven",35,21]]}));
+  P.ven=frente(f({head:[-4,-1],tilt:-1,torso:[20.5,29,22,37],face:"sonrisa",armL:[15.5,30,13,33.5,13.5,37],armR:[25.5,30.5,29,36.5,35,37],
+    legL:[19.2,37,18.5,40.5,18,44.5],legR:[24.8,37,26,40.5,27,44.5],manos:["puno","llama"],extra:[["vaiven",34,27]]}));
   P.vamos=lado(l({head:[2,0],torso:[26,29,23,37],face:"sonrisa",armR:[26,30,32,26.5,37.5,20],armL:[25,30.5,19,32,14,35.5],
     legL:[22,37,17,40,12,43],legR:[24,37,31,39,33,44.5],manos:["puno","dedo"]}));
   P.cuidado=frente(f({head:[0,-1],face:"asombro",armL:[19,29,9.5,29,9,19],armR:[29,29,38.5,29,39,19],manos:["alto","alto"],
@@ -164,14 +165,12 @@ const NINO_POSES=(()=>{
     legL:[22.5,37,29,40,32,44.5],legR:[23.5,37,32,38.5,37,44],extra:[["tela",28,30,45,38]]}));
   P.aguanta=frente(f({abraza:1,head:[0,0],ojos:"cerrados",face:"ceno",armL:[19,30,9,33,17,40],armR:[29,30,39,33,31,40],
     legL:[21,38,15,40.5,17,44.5],legR:[27,38,33,40.5,31,44.5],extra:[["caja",14,27,20,13]],manos:["ancha","ancha"]}));
-  P.descansa=lado(l({head:[-7,6],tilt:-2,ojos:"cerrados",torso:[17.5,35,22,43],armL:[17,36,13,41,10,45],armR:[19,36.5,15,41,13,45],
-    legL:[22,42.5,30,42,40,43],legR:[23,43.5,31,44,41,45],detras:"L"}));
-  P.yo=frente(f({face:"sonrisa",armL:[19,30,10,34,21.5,32.5],armR:[29,30,38,34,26.5,32.5],manos:["ancha","ancha"],
-    legL:[21.2,37,19,40.5,17.5,44.5],legR:[26.8,37,29,40.5,30.5,44.5]}));
-  P.tu=frente(f({face:"sonrisa",head:[-2,0],torso:[22,29,22,37],armL:[17,30,14.5,33.5,15,37],armR:[27,30,33,31.5,35,34.5],
-    legL:[19.2,37,18,40.5,17,44.5],legR:[24.8,37,27,40.5,29,44.5],manos:["puno","hacia_ti"]}));
-  P.gracias=frente(f({head:[0,5],tilt:1,torso:[24,32,24,38],ojos:"feliz",armR:[29,33,34,37,25,34.5],armL:[19,33,12,35,8,39],
-    legL:[22,38,22,41,22,44.5],legR:[26,38,26,41,26,44.5],manos:["cuenco","ancha"]}));
+  P.descansa=lado(l({head:[-8,7],tilt:-1,ojos:"feliz",face:"sonrisa",torso:[17,35.5,22.5,43],armL:[16,34,5,29,11,25],armR:[17,36,6,38,9,30],
+    legL:[22,42,31,42,41.5,44.5],legR:[23,43.5,31,44,39.5,41]}));
+  P.yo=frente(f({head:[0,1],armR:[29,30,36.5,37.5,30.5,33.5],manos:["puno","al_pecho"]}));
+  P.tu=frente(f({face:"sonrisa",armR:[29,29,32.5,31.5,27,34],manos:["puno","hacia_ti"]}));
+  P.gracias=frente(f({head:[0,5],inclina:1,torso:[24,32,24,39],ojos:"feliz",armL:[18.5,33.5,17,38,16,43],armR:[29,33.5,34.5,38,26.5,35.5],
+    legL:[22,39,22,41.5,22,44.5],legR:[26,39,26,41.5,26,44.5],manos:["puno","plana"]}));
   P.por_favor=frente(f({head:[0,0],tilt:2,face:"suplica",armL:[19.5,31,17,37,23,31],armR:[28.5,31,31,37,25,31],
     legL:[22.5,37,22.5,40.5,22.5,44.5],legR:[25.5,37,25.5,40.5,25.5,44.5],manos:["junta","junta"]}));
   return P;
@@ -180,7 +179,7 @@ const NINO_ALIAS={comer:"come",tomar:"bebe",dormir:"duerme",acuesta:"duerme",sal
 const NINO_PALABRAS=["camina","corre","rapido","despacio","espera","si","no","da","coge","dame","come","bebe","sienta","senala","hola","mira","escucha","salta","baila","canta","duerme","despierta","levanta","sube","baja",
   "cansado","contento","triste","hambre","sed","lleno","frio","lee","escribe","lava","habla","ven","vamos","cuidado","tira","recibe","pone","quita","aguanta","descansa","yo","tu","gracias","por_favor"];
 const NINO_CAPAS=["barro","espuma","mojado","toalla"];
-const NINO_CARAS=["normal","sonrisa","abierta","ojos_cerrados","ceno","triste","bostezo","lengua","asombro","cansado","agrio","rojo","suplica","frio"];
+const NINO_CARAS=["normal","sonrisa","abierta","ojos_cerrados","ceno","triste","bostezo","lengua","asombro","cansado","agrio","rojo","suplica","frio","risa"];
 
 /* ---------- drawing helpers ---------- */
 // paste layer t over b; where t covers something already drawn, a line of colour c is left round it (not within r of the point q)
@@ -205,8 +204,10 @@ function ninoPuno(b,tipo,x,y,ux,uy,lado,S){const X=Math.round(x),Y=Math.round(y)
   else if(tipo==="oreja"){b.ell(x,y,2.4,3.4,S);b.rect(X-2,Y-1,1,3,S[0]);b.px(X-1,Y-4,m);}
   else if(tipo==="ancha"){b.ell(x,y,2.9,2.3,S);b.px(X-1,Y+1,S[1]);b.px(X+1,Y+1,S[1]);}
   else if(tipo==="junta"){b.cap(x,y-3,x,y+1,1.7,S);b.rect(X,Y-3,1,5,S[0]);}
-  else if(tipo==="llama"){b.ell(x,y+.5,4.6,2.8,S);b.ell(x,y+.4,3,1.5,[S[4]]);for(let i=-4;i<=2;i+=3){b.rect(X+i,Y-4,2,3,m);b.rect(X+i,Y-2,2,1,S[0]);}}
-  else if(tipo==="hacia_ti"){b.ell(x,y,3,3,S);b.cap(x+1.5,y+1.5,x+5,y+5,1.3,[S[3]]);b.ell(x+5.8,y+5.8,2,2,[S[4]]);b.px(X+5,Y+5,"#FFFFFF");b.px(X-1,Y+3,S[1]);}   // kit.js mkPersona "tu", bigger at the near end
+  else if(tipo==="llama"){b.ell(x,y+.8,4.2,2.2,S);b.rect(X-2,Y,4,1,S[4]);b.cap(x+3.2,y,x+3.6,y-3,1.1,[m]);b.cap(x+3.6,y-3,x+.8,y-3.8,1,[m]);b.px(X,Y-3,S[1]);}   // palm up, the fingers curled back towards him
+  else if(tipo==="hacia_ti"){b.ell(x,y,3,3,[S[1],S[2],S[2]]);b.rect(X-1,Y-1,2,2,S[4]);b.rect(X-2,Y+1,1,2,S[0]);b.rect(X+1,Y+1,1,2,S[0]);}                               // a hand coming at us: bigger, the fingertip a light dot in its middle
+  else if(tipo==="al_pecho"){b.ell(x,y+.5,2.3,2.4,S);b.rect(X-7,Y-1,6,2,S[S.length-1]);b.rect(X-7,Y,2,1,m);b.px(X-1,Y+1,S[0]);b.px(X+1,Y+1,S[0]);}   // the index finger, straight onto the middle of his chest
+  else if(tipo==="fuerte"){b.ell(x,y,3,2.9,S);b.rect(X-2,Y-2,1,2,S[1]);b.rect(X,Y-2,1,2,S[1]);b.rect(X-(lado>0?2:1),Y+1,3,1,S[0]);}   // a closed fist: knuckles and the thumb across
   else b.ell(x,y,2.1,2.1,S);}
 
 /* ---------- limbs ---------- */
@@ -214,7 +215,7 @@ function ninoBrazo(b,a,tipo,lado,lejos,mojado){const R=mojado?[NINO_CAMISA[0],NI
   const t=ninoCapa(),sx=a[0],sy=a[1],ex=a[2],ey=a[3],hx=a[4],hy=a[5],d=Math.hypot(hx-ex,hy-ey)||1;
   t.cap(ex,ey,hx,hy,1.6,S);t.cap(sx,sy,ex,ey,1.9,R);
   ninoPuno(t,tipo,hx,hy,(hx-ex)/d,(hy-ey)/d,lado,S);ninoPegar(b,t,NINO_RAYA,[sx,sy],3);}
-function ninoPierna(b,p,tipo,lado,vista,lejos){const S=lejos?NINO_PIEL.slice(0,3):NINO_PIEL.slice(0,4),A=lejos?NINO_PANTALON.slice(0,2):NINO_PANTALON.slice(1,4),Z=lejos?RP.blue[0]:NINO_ZAPATO;
+function ninoPierna(b,p,tipo,lado,vista,lejos){const S=lejos?NINO_PIEL.slice(0,3):NINO_PIEL.slice(0,4),A=lejos?NINO_PANTALON.slice(0,2):NINO_PANTALON.slice(1,4),Z=lejos?RP.red[0]:NINO_ZAPATO;
   const t=ninoCapa(),hx=p[0],hy=p[1],kx=p[2],ky=p[3],fx=p[4],fy=p[5];
   t.cap(hx,hy,kx,ky,1.9,S);t.cap(kx,ky,fx,fy,1.9,S);t.cap(hx,hy,hx+(kx-hx)*.55,hy+(ky-hy)*.55,2.3,A);
   const X=Math.round(fx),Y=Math.round(fy);
@@ -247,6 +248,7 @@ function ninoRostro(b,expr,ojos,g,ex,ey){const L=21+g,R=26+g,Y=20,ojo=(x)=>b.px(
   else if(expr==="rojo"){b.rect(22+g,23,4,3,NINO_DENTRO);b.rect(23+g,25,2,1,NINO_LENGUA);b.rect(20+g,22,2,1,RP.red[2]);b.rect(26+g,22,2,1,RP.red[2]);}
   else if(expr==="frio"){b.rect(22+g,23,4,2,"#FFFFFF");b.rect(22+g,25,4,1,NINO_BOCA);b.px(23+g,24,NINO_BOCA);b.px(25+g,23,NINO_BOCA);}
   else if(expr==="suplica"){b.rect(23+g,24,2,1,NINO_BOCA);b.px(22+g,23,NINO_BOCA);}
+  else if(expr==="risa"){b.px(20+g,23,NINO_BOCA);b.px(27+g,23,NINO_BOCA);b.rect(21+g,23,6,1,"#FFFFFF");b.rect(21+g,24,6,1,NINO_DENTRO);b.rect(22+g,25,4,1,NINO_DENTRO);b.rect(23+g,25,2,1,NINO_LENGUA);b.rect(23+g,26,2,1,NINO_DENTRO);}
   else sonrie();}
 // the same face in profile: one eye
 function ninoPerfil(b,expr,ojos,ex,ey){const x=28,o=ojos||({ojos_cerrados:"feliz",bostezo:"cerrados",asombro:"grandes",cansado:"cerrados"})[expr]||"puntos";
@@ -266,7 +268,9 @@ function ninoCabeza(vista,fr,expr,ojos){const t=ninoCapa(),P=NINO_PELO,rojo=expr
   if(vista==="espalda"){t.ell(17.8,21.4,1.5,2,NINO_PIEL.slice(1,4));t.ell(30.2,21.4,1.5,2,NINO_PIEL.slice(1,4));t.ell(24,18.8,6.8,6.6,P);rizos();}
   else if(vista==="lado"){t.ell(22.4,17.6,6.2,5.8,P);t.ell(24.8,20.4,5.8,6.4,S);t.px(31,21,S[3]);t.px(31,22,S[2]);t.ell(23.2,15.4,6.2,2.6,P);t.ell(21,18.6,3.4,4.4,P);rizos();
     t.ell(22.8,21.4,1.4,1.7,[S[1]]);t.px(22,21,S[3]);ninoPerfil(t,expr,ojos,fr.look[0],fr.look[1]);}
-  else{t.ell(24,17,6.9,5,P);t.ell(24,20.4,6,6.4,S);t.ell(24,15.2,6.2,2.2,P);rizos();ninoRostro(t,expr,ojos,fr.giro,fr.look[0],fr.look[1]);}
+  else{const k=fr.inclina||0;t.ell(24,17,6.9,5,P);t.ell(24,20.4,6,6.4,S);t.ell(24,15.2+k,6.2+k*.4,2.2+k,P);rizos();   // bowed: more crown, the face k px lower in the head
+    const r=ninoCapa();ninoRostro(r,expr,ojos,fr.giro,fr.look[0],fr.look[1]);
+    for(let y=0;y+k<r.h;y++)for(let x=0;x<r.w;x++)if(r.has(x,y)){const i=(y*r.w+x)*4,j=((y+k)*t.w+x)*4;t.d[j]=r.d[i];t.d[j+1]=r.d[i+1];t.d[j+2]=r.d[i+2];t.d[j+3]=255;}}
   return t;}
 // move the head to its place; tilt leans the hair aside, rot -90 lays it down with the hair to the left
 function ninoColoca(t,fr){const u=ninoCapa(),dx=fr.head[0],dy=fr.head[1];
@@ -277,7 +281,7 @@ function ninoColoca(t,fr){const u=ninoCapa(),dx=fr.head[0],dy=fr.head[1];
   return u;}
 
 /* ---------- things and marks, drawn by name. Pixels only: never a letter or a word ---------- */
-const NINO_FONDO={almohada:1,escalon:1};
+const NINO_FONDO={almohada:1,escalon:1,banco:1};
 function ninoCosa(b,e){const n=e[0],x=e[1],y=e[2],B="#FFFFFF",Am=RP.yel[3],Az="#7CC0FF",W=RP.wood;
   if(n==="libro"){b.rect(x-10,y+1,20,10,RP.blue[0]);b.rect(x-9,y,8,9,"#FBF0D2");b.rect(x+1,y,8,9,"#FFFBEA");b.rect(x-1,y+1,2,10,RP.blue[2]);
     for(let j=2;j<8;j+=2){b.rect(x-7,y+j,5,1,"#B89A6A");b.rect(x+2,y+j,5,1,"#B89A6A");}}
@@ -300,17 +304,17 @@ function ninoCosa(b,e){const n=e[0],x=e[1],y=e[2],B="#FFFFFF",Am=RP.yel[3],Az="#
   else if(n==="temblor"){for(let j=0;j<11;j++){const s=[0,1,2,1][j%4];b.rect(x+s,y+j,2,1,"#D0EAFF");}}
   else if(n==="polvo"){b.ell(x,y,2.3,2,[RP.stone[3]]);b.ell(x-6,y-1,1.6,1.5,[RP.stone[4]]);b.ell(x-3,y-6,1.2,1.2,[RP.stone[4]]);}
   else if(n==="escalon"){const w=e[3],h=e[4];b.rect(x,y,w,h,RP.stone[2]);b.rect(x,y,w,2,RP.stone[4]);b.rect(x,y+h-1,w,1,RP.stone[0]);for(let i=5;i<w;i+=7)b.rect(x+i,y+3,1,h-4,RP.stone[1]);}
+  else if(n==="banco"){const w=e[3],h=e[4];for(const lx of [x+1,x+w-4]){b.rect(lx,y+3,3,h-3,W[2]);b.rect(lx+2,y+3,1,h-3,W[1]);}b.rect(x,y,w,3,W[3]);b.rect(x,y,w,1,W[4]);b.rect(x,y+2,w,1,W[1]);}
   else if(n==="tela"){const x1=e[3],y1=e[4];for(let i=0;i<=x1-x;i++){const t=i/(x1-x),yy=y+(y1-y)*t+Math.floor(Math.sin(i*.6)*1.6+.5),h=2+Math.floor(t*5+.5);b.rect(x+i,yy,1,h,i%6<3?RP.blue[3]:RP.blue[2]);}}
   else if(n==="ondas"){b.rect(x,y-1,1,4,B);b.rect(x+1,y-3,1,2,B);b.rect(x+1,y+3,1,2,B);b.rect(x+5,y-3,1,8,B);b.rect(x+6,y-5,1,2,B);b.rect(x+7,y-6,1,1,B);b.rect(x+6,y+5,1,2,B);b.rect(x+7,y+7,1,1,B);}
   else if(n==="rugido"){for(let i=0;i<8;i++){const s=[0,1,2,2,1,0,0,1][i];b.rect(x+i,y-s,1,2,B);}}
   else if(n==="correa"){b.line(x,y,e[3],e[4],W[3]);}
   else if(n==="impulso"){[[-8,0,5],[0,0,6],[8,0,5]].forEach(p=>b.rect(x+p[0],y+p[1],1,p[2],B));}
-  else if(n==="impulso_arriba"){[[0,6,9],[5,2,9]].forEach(p=>b.rect(x+p[0],y+p[1],1,p[2],B));}
-  else if(n==="vaiven"){ninoTrazo(b,x,y+3,x+1,y,B);ninoTrazo(b,x+5,y+3,x+8,y+1,B);}
+  else if(n==="impulso_arriba"){[[0,4],[5,0]].forEach(p=>b.rect(x+p[0],y+p[1],1,6,B));}
+  else if(n==="vaiven"){for(const p of [[0,3],[6,0]]){const X=x+p[0],Y=y+p[1];ninoTrazo(b,X+4,Y+3,X+3,Y+1,B);ninoTrazo(b,X+3,Y+1,X,Y,B);}}   // two curls, bending back towards him
   else if(n==="alarma"){const Y=RP.yel[3];ninoTrazo(b,x-1,y-5,x-1,y-2,Y);ninoTrazo(b,x-9,y-3,x-6,y,Y);ninoTrazo(b,x+7,y-3,x+4,y,Y);}
   else if(n==="manos_dar"){const S=NINO_PIEL;for(const d of [-1,1]){const t=ninoCapa(),cx=x+d*4.2;t.ell(cx,y,4,3,S.slice(2));t.ell(cx-d*.3,y-.3,2.5,1.5,[S[1]]);
       for(let k=-1;k<=1;k++)t.rect(Math.round(cx+k*2-.5),y+2,1,3,S[4]);t.cap(cx+d*3,y-1,cx+d*5.5,y-3.5,1,[S[3]]);ninoPegar(b,t,NINO_RAYA);}}
-  else if(n==="zapato"){b.ell(x,y+.5,3.1,1.8,[NINO_ZAPATO]);b.px(x<24?x-2:x+1,y+1,NINO_BLANCO);}
   else if(n==="caida"){ninoTrazo(b,x,y,x+2,y-2,B);ninoTrazo(b,x+2,y+4,x+4,y+4,B);ninoTrazo(b,x-4,y-3,x-4,y-5,B);}
   else if(n==="taza_inclinada"){const C={W:"#FFFFFF",a:RP.blue[2],c:RP.blue[3],d:RP.blue[0]};
     [".....ddd...","....aaadd..","...caaaadd.","WWcccaaaad.",".WWccaaaa..","..WWcaaa.d.","...WWaa.d.d","....WW..dd."].forEach((r,j)=>{for(let i=0;i<r.length;i++)if(r[i]!==".")b.px(x+i-1,y+j-4,C[r[i]]);});}}
@@ -325,7 +329,7 @@ function ninoEncima(b,capa,fr){const T=fr.torso,hx=24+fr.head[0],hy=fr.head[1];
 
 /* ---------- one frame ---------- */
 function ninoDibuja(pose,f,o){o=o||{};const P=NINO_POSES[pose]||NINO_POSES[NINO_ALIAS[pose]],n=P.frames.length,fr=P.frames[((f%n)+n)%n],v=P.vista,b=ninoCapa();
-  const expr=o.open&&["abierta","bostezo","rojo","asombro","lengua"].indexOf(fr.face)<0?"abierta":fr.face,ojos=o.blink?"cerrados":fr.ojos,mojado=o.capa==="mojado",T=fr.torso;
+  const expr=o.open&&["abierta","bostezo","rojo","asombro","lengua","risa"].indexOf(fr.face)<0?"abierta":fr.face,ojos=o.blink?"cerrados":fr.ojos,mojado=o.capa==="mojado",T=fr.torso;
   const cabeza=()=>ninoPegar(b,ninoColoca(ninoCabeza(v,fr,expr,ojos),fr),NINO_RAYA);
   if(P.solo){cabeza();b.outline();return b;}
   for(const e of fr.extra)if(NINO_FONDO[e[0]])ninoCosa(b,e);
