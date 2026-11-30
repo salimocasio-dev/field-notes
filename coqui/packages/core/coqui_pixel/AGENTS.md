@@ -166,6 +166,33 @@ The Pixel Plays engine, the set-building helpers, the sprite library, the softwa
     and sizes; no places, no pictures; the start frog `juego.js:16` the runner's own).
   - `test/scene_sheet_test.dart` (vm): all 28 new sheets parse and every spot's world point projects onto the screen
     point its sheet writes; El mostrador's parts in detail.
+- Since page 26 (the bigger story frame, approved Nov 29 2026), beside today's camera and sheets, which read and draw
+  exactly as before when called as before:
+  - `camera.dart`: `StoryFrame`, the frame rule of page 26 section 1 (`StoryFrame.fit(w, h)` in device pixels:
+    `k = min(floor(w / 180), floor(h / 288))`, the frame `min(216, floor(w / k))` × `min(384, floor(h / k))`, each down
+    to a multiple of 6; `portrait` and `landscape` take points, the device-pixel ratio and the insets; `old` is today's
+    196 × 216), `safeW`/`safeH`, `frameMaxW`/`frameMaxH`, `bandH`, `headerPt`, `lineStripPt`, `viewZooms`. `viewAt`,
+    `zoomOf`, `pictureToDisplay` and `displayToPicture` take a frame size (`frameW`, `frameH`; `viewAt` the space size
+    as `picW`, `picH`) and then zoom 1, 2 or 3, whichever divides the frame; with none they are today's (196 × 216, zoom
+    1 or 2). `CamSlide.inFrame` is a frame-2 `cam` step: a cut on a change of space or zoom, a pan in whole pixels inside
+    one space, and with no `n` `CamSlide.panFrames` (9 frames, or 1 per 12 px for a pan over 108 px, at most 24). The
+    old `CamSlide` keeps 9 frames for every slide. The review and level-check crop stays 196 × 104 at zoom 1 or 2.
+  - `frame.dart`: `drawFrame` takes `frameW`, `frameH` (the display is then that size, the view 1×, 2× or 3×).
+  - `spaces.dart`: a frame-2 sheet's spaces (`"frame": 2`; any other sheet is read as before and its `spaces`, `start`
+    and `old_views` stay unknown parts): `SheetSpaces.read` (`spaces`, `start`, `oldViews`; `view` takes `space.view`, a
+    bare name in a space, or an old name), `StorySpace` (kind `set`, `near` or `close`, size, origin, `s`, views;
+    `centreOf`, `camOf`, `safeBoxOf`), `SpaceView`. `SheetSpaces.problems` is the checker: a space smaller than 216 ×
+    384, a view whose safe box (180 × 288 over its zoom, centred on its point) is not inside its space, an old view
+    left unmapped (or mapped to no view), a start that names no view; `check` throws them as one `SheetError`.
+  - `Sheet` and `SceneSheet` read a frame-2 sheet: `spaces`, `frame` (1 or 2), `space(name)` (the space as a sheet of
+    its own: its scale, origin, size, spots, things, front and shadows, the sheet's top-level front and shadows when it
+    gives none; `Sheet.space` has none of the sheet-wide lugar, frames, points, views, remap, pictures, level and
+    clips), `frameProblems` (the checker, the old views being the sheet's top-level `views` unless named). The sheet as a
+    whole reads as its start space wherever it gives no top-level `S`, `origin`, `picture`, `view`, `spots`, `things`,
+    `front`, `shadows` or `views`.
+  - `test/story_frame_test.dart` (page 26's six phones and its landscape example, views at 1× to 3×, cuts and pans, a
+    3× frame drawn) and `test/frame2_sheet_test.dart` (page 26's example sheet and El camino's sheet moved into spaces,
+    both readers, the checker).
 - Since order 12b it also holds `hexColour` (`colour.dart`): `"#RRGGBB"` as the int `0xFFBBGGRR`, for a colour that is made once. `hexColours` (a list of them) stays under `src/`.
 
 ## Run and test it alone

@@ -6,7 +6,20 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_contracts/coqui_contracts.dart'
+    show
+        AgentLine,
+        AppInfo,
+        CallBrief,
+        CallError,
+        CallEvent,
+        CallStartError,
+        CallStartFailure,
+        Connected,
+        Ended,
+        Heard,
+        Mode,
+        Tool;
 import 'package:coqui_platform/coqui_platform.dart'
     show CallStub, CallStubScript, CallToken, CallTokenSource;
 import 'package:coqui_platform/src/call/call_session.dart';

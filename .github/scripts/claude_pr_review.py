@@ -25,6 +25,12 @@ DIFF_EXCLUDES = [
     ":(exclude)historia/audio/*",
     ":(exclude)historia/libros/*",
     ":(glob,exclude)coqui/packages/core/coqui_platform/assets/elevenlabs/*.worklet.js",
+    # Generated Flutter web build artifacts in retired prueba/ (#254/#373).
+    # Plain :(exclude) on purpose: `*` crosses `/`, so canvaskit/chromium/ is caught too.
+    # prueba/index.html and other prueba files stay reviewed.
+    ":(exclude)prueba/main.dart.js",
+    ":(exclude)prueba/assets/NOTICES",
+    ":(exclude)prueba/canvaskit/*.js",
 ]
 
 SYSTEM_PROMPT = """You are an independent, read-only code and spec reviewer for Coqui (a Flutter language-learning app).
@@ -32,7 +38,7 @@ Review ONLY the provided PR metadata and diff against these non-negotiable rules
 1. Package boundaries: one branch changes one package under coqui/; feature branches must not edit coqui_contracts (must use coqui/requests/).
 2. Paid-audio lock: never change historia/cuentos/ unless explicitly authorized.
 3. Danny security lock: never relax ElevenLabs allowlist/origin/rate-limit or add pet names (mi amor, nene).
-4. Product rules: no honor-system / "I said it" buttons, no translation pop-ups, no machine-translated lesson screens, no story screenshots reused as UI/book pictures.
+4. Product rules: no honor-system / "I said it" buttons, no machine-translated lesson screens, no story screenshots reused as UI/book pictures. Showing the meaning of a single word the learner taps is allowed and is not a violation (Salim, Nov 30, #434).
 5. Noche UI rules (for Flutter UI diffs): no Color(0x...), fontFamily, or raw fontSize outside coqui_ui; use directional layout (start/end, EdgeInsetsDirectional) not left/right; no red anywhere; one orange primary action per screen; no hardcoded Spanish strings in Dart code; no sample data baked in.
 6. Rename/private readiness: do not introduce new hardcoded public repo/Pages URLs without a build-time override.
 7. Bugs & regressions: flag logic bugs, broken edge cases, missing tests, or security issues.
