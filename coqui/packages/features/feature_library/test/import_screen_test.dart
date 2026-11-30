@@ -328,7 +328,7 @@ void main() {
   group('ImportScreen layout and copy', () {
     for (final size in _viewports) {
       testWidgets(
-        'renders cleanly at ${size.width.toInt()}x${size.height.toInt()} with exact N5.4 controls',
+        'renders cleanly at ${size.width.toInt()}x${size.height.toInt()} with exact N5.6 controls',
         (tester) async {
           final rig = Rig();
           await _pumpImport(tester, services: rig.services, size: size);
@@ -337,7 +337,7 @@ void main() {
           expect(find.text(LibraryWording.importTitle), findsOneWidget);
           expect(
             find.text(
-              'Books and documents in EPUB, TXT or Word. Only you can see what you add.',
+              'Books and documents in EPUB, PDF, TXT or Word. Only you can see what you add.',
             ),
             findsOneWidget,
           );
@@ -347,13 +347,11 @@ void main() {
           // Exactly one orange primary button on screen.
           expect(find.byType(NochePrimaryButton), findsOneWidget);
 
-          // Unshipped N5.8/N5.9/Share items must be absent.
-          expect(find.text('Web page'), findsNothing);
+          // The Web page tile is on every platform. YouTube (epic N7) is not
+          // built, and the Share line shows only where sharing is wired.
+          expect(find.text(LibraryWording.webPageTile), findsOneWidget);
           expect(find.text('YouTube video'), findsNothing);
-          expect(
-            find.text('Or from any app: Share, then Coquí.'),
-            findsNothing,
-          );
+          expect(find.text(LibraryWording.shareLine), findsNothing);
           expect(
             find.text(LibraryWording.addingNowHeading.toUpperCase()),
             findsNothing,
@@ -552,7 +550,7 @@ void main() {
         await settle(tester);
 
         expect(picker.requestedExtensions, [
-          ['epub', 'txt', 'docx'],
+          ['epub', 'pdf', 'txt', 'docx'],
         ]);
 
         // Verify stored ReadingText structure: 2 paragraphs, chapters == null.
@@ -769,7 +767,7 @@ void main() {
 
   group('Error cards (calm 1 px text border, no red)', () {
     testWidgets(
-      'handles locked .azw3, unsupported .pdf, invalid UTF-8/NUL .txt, empty .txt, storage full, and unavailable picker',
+      'handles locked .azw3, unsupported .rtf, invalid UTF-8/NUL .txt, empty .txt, storage full, and unavailable picker',
       (tester) async {
         final rig = Rig();
         final picker = _FakeFilePicker([
@@ -778,8 +776,8 @@ void main() {
             bytes: Uint8List.fromList(utf8.encode('locked')),
           ),
           PickedImportFile(
-            name: 'Guia.pdf',
-            bytes: Uint8List.fromList(utf8.encode('%PDF-1.4')),
+            name: 'Guia.rtf',
+            bytes: Uint8List.fromList(utf8.encode(r'{\rtf1 Hola}')),
           ),
           PickedImportFile(
             name: 'Roto.txt',
@@ -821,10 +819,10 @@ void main() {
             });
         expect(errorContainer, isNotEmpty);
 
-        // 2. Unsupported .pdf
+        // 2. Unsupported .rtf
         await tester.tap(find.text(LibraryWording.chooseFileButton));
         await settle(tester);
-        expect(find.text('Guia.pdf'), findsOneWidget);
+        expect(find.text('Guia.rtf'), findsOneWidget);
         expect(
           find.text(
             LibraryWording.errorUnsupportedFormat(supportedImportFormats),
