@@ -41,8 +41,9 @@ window.addEventListener('error',e=>{document.getElementById('checks').textConten
 (()=>{
   const A=new URLSearchParams(location.search),STILL=A.get('still')==='1',SOLO=A.get('cards')==='1',el=id=>document.getElementById(id);
   const EN={camina:'walk',corre:'run',rapido:'quickly',despacio:'slowly',espera:'wait',si:'yes',no:'no',da:'give',coge:'take',dame:'give me',come:'eat',bebe:'drink',sienta:'sit',senala:'point',hola:'wave / hello',mira:'look',escucha:'listen',salta:'jump',baila:'dance',canta:'sing',duerme:'sleep',despierta:'wake up',levanta:'get up',sube:'go up',baja:'go down',
-    cansado:'tired',contento:'happy',triste:'sad',hambre:'hungry',sed:'thirsty',lleno:'full',frio:'cold',lee:'read',escribe:'write',lava:'wash',habla:'talk',ven:'come here',vamos:"let's go",cuidado:'careful!',tira:'throw',recibe:'catch',pone:'put down',quita:'take away',aguanta:'hold on',descansa:'rest',yo:'me',tu:'you',gracias:'thank you',por_favor:'please'};
-  const HISTORIA=['quieto','habla','camina','corre','brinco','agachado','lleva','carga','sobre_cabeza','piensa','espalda','sentado','sentado_lado','boca_arriba','tapa_ojos','picante','jalado','cuenta','cabeza'];
+    cansado:'tired',contento:'happy',triste:'sad',hambre:'hungry',sed:'thirsty',lleno:'full',frio:'cold',lee:'read',escribe:'write',lava:'wash',habla:'talk',ven:'come here',vamos:"let's go",cuidado:'careful!',tira:'throw',recibe:'catch',pone:'put down',quita:'take away',aguanta:'hold on',descansa:'rest',yo:'me',tu:'you',gracias:'thank you',por_favor:'please',
+    para:'stop',quieto:'keep still',saca:'take out',adelante:'go ahead / come in',momento:'one moment',ya:'now!',otra:'another one / again',nomas:'no more'};
+  const HISTORIA=['reposo','habla','camina','corre','brinco','agachado','lleva','carga','sobre_cabeza','piensa','espalda','sentado','sentado_lado','boca_arriba','tapa_ojos','picante','jalado','cuenta','cabeza'];
   const WORDS=NINO_PALABRAS,POSES=Object.keys(NINO_POSES),N=NINO.CARD;
   const zoom=(src,z)=>{const c=document.createElement('canvas');c.width=src.width*z;c.height=src.height*z;const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(src,0,0,c.width,c.height);return c;};
   const make=(tag,parent,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;if(parent)parent.appendChild(e);return e;};
@@ -56,7 +57,7 @@ window.addEventListener('error',e=>{document.getElementById('checks').textConten
 
   if(SOLO){   // the cards alone, in a fixed shuffled order: a number under each, no word and no key anywhere
     document.body.className='solo';const grid=el('grid');grid.hidden=false;
-    CARDS.map((c,i)=>[hs(i,3883),i,c]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).forEach((q,n)=>{const d=make('div',grid);d.appendChild(zoom(q[2],2));make('span',d,'',String(n+1));});
+    CARDS.map((c,i)=>[hs(i,3887),i,c]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).forEach((q,n)=>{const d=make('div',grid);d.appendChild(zoom(q[2],2));make('span',d,'',String(n+1));});
     return;}
 
   /* ---- measuring ---- */
@@ -64,7 +65,7 @@ window.addEventListener('error',e=>{document.getElementById('checks').textConten
   const bounds=cv=>{const d=pixels(cv);let x0=cv.width,y0=cv.height,x1=-1,y1=-1,n=0;for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++)if(d[(y*cv.width+x)*4+3]){n++;x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}return {x0,y0,x1,y1,n,w:x1-x0+1,h:y1-y0+1};};
 
   /* ---- 1. line-up ---- */
-  const who=[['Carmen',KIT.mkPersona(KIT.FAM.hermana,'idle')],['Luis',KIT.mkPersona(KIT.FAM.hermano,'idle')],['Coquí',mkNino('quieto',0)],['today',mkCoqui(1,0,0)]];
+  const who=[['Carmen',KIT.mkPersona(KIT.FAM.hermana,'idle')],['Luis',KIT.mkPersona(KIT.FAM.hermano,'idle')],['Coquí',mkNino('reposo',0)],['today',mkCoqui(1,0,0)]];
   const line=document.createElement('canvas');line.width=232;line.height=52;
   {const g=line.getContext('2d');who.forEach((p,i)=>{const b=bounds(p[1]);g.drawImage(p[1],i*56+4+Math.floor((48-b.w)/2)-b.x0,49-b.y1);});g.fillStyle='#2E8A34';g.fillRect(0,50,line.width,1);}
   for(const z of [1,4]){const r=box(el('lineup'),z+'×: '+who.map(p=>p[0]+' '+bounds(p[1]).h+' px').join(' · ')+' (the frog is today, for reference only)');r.appendChild(zoom(line,z));}
@@ -82,9 +83,9 @@ window.addEventListener('error',e=>{document.getElementById('checks').textConten
   if(moving.length){let t=0;setInterval(()=>{t++;for(const m of moving){const g=m.c.getContext('2d');g.imageSmoothingEnabled=false;g.clearRect(0,0,192,192);g.drawImage(mkNino(m.name,t%m.n,m.o),0,0,192,192);}},140);}
 
   /* ---- overlays, faces, things ---- */
-  NINO_CAPAS.forEach(k=>box(el('extra'),'capa '+k).appendChild(zoom(mkNino('quieto',0,{capa:k}),4)));
-  NINO_CARAS.forEach(k=>{NINO_POSES.__cara={vista:'frente',frames:[Object.assign({},NINO_POSES.quieto.frames[0],{face:k})]};box(el('extra'),'face '+k).appendChild(zoom(mkNino('__cara',0),4));delete NINO_POSES.__cara;});
-  box(el('extra'),'quieto, o.blink').appendChild(zoom(mkNino('quieto',0,{blink:1}),4));
+  NINO_CAPAS.forEach(k=>box(el('extra'),'capa '+k).appendChild(zoom(mkNino('reposo',0,{capa:k}),4)));
+  NINO_CARAS.forEach(k=>{NINO_POSES.__cara={vista:'frente',frames:[Object.assign({},NINO_POSES.reposo.frames[0],{face:k})]};box(el('extra'),'face '+k).appendChild(zoom(mkNino('__cara',0),4));delete NINO_POSES.__cara;});
+  box(el('extra'),'reposo, o.blink').appendChild(zoom(mkNino('reposo',0,{blink:1}),4));
   box(el('extra'),'camina, o.open').appendChild(zoom(mkNino('camina',0,{open:1}),4));
   ['pan','pelota','libro','papel','lapiz'].forEach(k=>box(el('extra'),'lleva '+k).appendChild(zoom(mkNino('lleva',0,{lleva:k}),4)));
 

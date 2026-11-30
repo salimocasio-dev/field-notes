@@ -8,7 +8,7 @@ The learner's character stops being a frog and becomes a boy of about five, stil
 
 ![The whole sheet](nino-sheet.png)
 
-![The 49 cards, no labels](nino-cards.png)
+![The 57 cards, no labels](nino-cards.png)
 
 ## 2. Why a boy
 
@@ -52,9 +52,9 @@ A pose is data: `NINO_POSES[name] = {vista, card?, solo?, frames}`. `vista` is `
 - `head:[dx,dy]`, `tilt`, `inclina` (a bowed head: more crown, the face that many px lower), `look:[ex,ey]`, `face`, `torso:[neck x,y, hip x,y]`
 - `armL`, `armR`: shoulder, elbow, hand. `legL`, `legR`: hip, knee, foot. L/R are the picture's left/right; in `lado`, L is the far (darker) side.
 - `extra`: `[[name, numbers…]]`, props and marks drawn as pixels, never letters.
-- Also: `rot` (-90, lying), `giro` (face shifted aside), `ojos` (replaces the face's eyes), `manos` (hand kinds), `pies` (tiptoe), `detras` / `abraza` / `delante` / `sentado` (drawing order and seats).
+- Also: `rot` (-90, lying), `giro` (face shifted aside), `ojos` (replaces the face's eyes), `manos` (hand kinds), `pies` (tiptoe, or the heel dug in), `detras` / `abraza` / `delante` / `sentado` (drawing order and seats).
 
-Calls: `mkNino(pose, f, o)` with `o = {open, blink, lleva, capa}`; `ninoAnchors(pose, f)` gives `{manoD, manoI, cabeza, cuello}` (right hand = the picture's right) so scenes draw held things, hats, scarves, cameras and lanterns; `mkNinoCard(word)`; `mkNinoCara(expr)`; `mkNinoMano(kind)`. Overlays (`o.capa`, front poses): `barro`, `espuma`, `mojado`, `toalla`. Faces: normal, sonrisa, abierta, ojos_cerrados, ceno, triste, bostezo, lengua, asombro, cansado, agrio, rojo, and three more for `por_favor`, `frio` and `contento`: suplica, frio, risa.
+Calls: `mkNino(pose, f, o)` with `o = {open, blink, lleva, capa}`; `ninoAnchors(pose, f)` gives `{manoD, manoI, cabeza, cuello}` (right hand = the picture's right) so scenes draw held things, hats, scarves, cameras and lanterns; `mkNinoCard(word)`; `mkNinoCara(expr)`; `mkNinoMano(kind)`. Overlays (`o.capa`, front poses): `barro`, `espuma`, `mojado`, `toalla`. Faces: normal, sonrisa, abierta, ojos_cerrados, ceno, triste, bostezo, lengua, asombro, cansado, agrio, rojo, three more for `por_favor`, `frio` and `contento`: suplica, frio, risa; and two for `quieto` and `momento`: labios, cejas.
 
 **Port (#389):** line for line. `nino.js` uses only the engine’s `Buf`, `RP` and `bay` (and `OUT`, through `outline()`): no randomness, no time, no other DOM. Follow page 12, section 6 (`Math.round`, `Math.floor`, `Math.hypot`). Limbs, things and hair curls are drawn on their own layer and pasted with a 1 px inner line (`ninoPegar`), then `outline()` runs once.
 
@@ -66,14 +66,14 @@ The 497 acts that change the frog, each with its kid pose, are in [`nino-acts.js
 
 | frog state today | acts | beats | kid | note |
 | --- | --- | --- | --- | --- |
-| placed at the start place (no animation) | 20 | 27 | quieto |  |
+| placed at the start place (no animation) | 20 | 27 | reposo |  |
 | hop to a named place | 230 | 874 | camina (corre for long or hurried moves) | which one, and the speed, is #390’s |
 | little bounce / hop in place | 202 | 635 | brinco | the chirp sound itself is #389/#390’s, not a pose |
 | high jump (dy about -12 or more) | 13 | 35 | salta | a kid jumps about 10 px at most; the campo jumps of 40–46 px change in that place’s story |
 | celebration hop (fin / final) | 16 | 46 | salta, face sonrisa |  |
 | size changes | 18 | 40 | agachado | where he ducks or peeks. Drawing him smaller for distance is not in this sheet: open point for #389/#403; those moves keep the walking pose |
 | hidden / appears (vis) | 45 | 141 | camina / corre |  |
-| fades out (al) | 3 | 4 | quieto | the engine fades him |
+| fades out (al) | 3 | 4 | reposo | the engine fades him |
 | speech bubble over his head (bub) | 28 | 70 | habla |  |
 | thought cloud (piensa) | 18 | 47 | piensa | the cloud is the scene’s |
 | eating / drinking (mouth chatters, hace come/bebe) | 49 | 109 | come / bebe |  |
@@ -84,7 +84,7 @@ The 497 acts that change the frog, each with its kid pose, are in [`nino-acts.js
 | tired / yawn / tongue-out sign / sweat | 9 | 23 | cansado | yawn: face bostezo; tongue: sed |
 | belly swell / falls on back / sour face (comer) | 21 | 81 | lleno / boca_arriba / face agrio |  |
 | wet: rain or water drops on him | 3 | 11 | capa mojado |  |
-| eyes wide, looking aside (ojos) | 4 | 11 | quieto, face asombro | with a look offset |
+| eyes wide, looking aside (ojos) | 4 | 11 | reposo, face asombro | with a look offset |
 | eyes covered by wings/hands | 6 | 16 | tapa_ojos |  |
 | asleep sprite | 2 | 7 | duerme |  |
 | costume / accessory drawn on him (towel, hat, necklace, napkin, camera, lantern) | 36 | 142 | anchors; towel: capa toalla | the scene draws the hat, necklace, napkin, camera or lantern at the anchors |
@@ -103,15 +103,15 @@ Set by the engine, not by an act:
 
 | frog today | kid |
 | --- | --- |
-| idle; touch | quieto; touch: brinco |
-| blink | quieto with `blink`, same timing |
+| idle; touch | reposo; touch: brinco |
+| blink | reposo with `blink`, same timing |
 | talking mouth, spoken-line bubble | habla, or `open` on the current pose |
 | bounce on a right answer or a pick | brinco |
 | answer bubble with a mini frog (voice answers) | cabeza, mouth frames |
 | sí / no bubble with a nodding or shaking mini frog | cabeza nod / turn frames |
 | map marker (3D frog) | not in this sheet: #392 |
 
-Story poses on the page: quieto, habla, camina, corre, brinco, agachado, lleva, carga, sobre_cabeza, piensa, espalda, sentado, sentado_lado, boca_arriba, tapa_ojos, picante, jalado, cuenta (frames 0–4 = 1–5 fingers), cabeza.
+Story poses on the page: reposo, habla, camina, corre, brinco, agachado, lleva, carga, sobre_cabeza, piensa, espalda, sentado, sentado_lado, boca_arriba, tapa_ojos, picante, jalado, cuenta (frames 0–4 = 1–5 fingers), cabeza.
 
 ## 6. Word poses
 
@@ -166,13 +166,23 @@ Story poses on the page: quieto, habla, camina, corre, brinco, agachado, lleva, 
 | tu | you | pointing at the viewer, leaning in a little: a big hand with a light fingertip, raised to shoulder height beside him, 3 strokes bursting from it, eyes on us, small smile, the other arm down | frente | otra-vez, para-donde-vas |
 | gracias | thank you | a bow: head and upper body lowered forward, eyes closed, smile, one hand flat on the heart, the other arm straight down | frente | que-calor |
 | por_favor | please | hands pressed under the chin, eyes big | frente | que-calor |
+| para | stop | leaning back, front leg braced straight forward with the heel down, back knee bent, both arms flung back, 2 skid dust puffs at the front heel | lado | rapido-despacio |
+| quieto | keep still | standing stiff and straight, feet together, arms pressed down at the sides, lips pressed, eyes wide, 2 short upright "frozen" lines on each side | frente | el-bebe-duerme |
+| saca | take out | an open box in front at waist height, one hand lifting a ball up out of it, the other hand on the box rim | lado | cuidado |
+| adelante | go ahead / come in | one arm swept wide out to the side at waist height, palm up, body turned a little that way, smile, the other arm down | frente | bienvenidos |
+| momento | one moment | one index finger straight up beside the face, the other hand held flat out low, palm down, eyebrows up, mouth closed | frente | bienvenidos |
+| ya | now! | one arm chopping forward and down from overhead, 2 arcs along the chop, the other fist at the hip, open eager mouth | lado | cuidado |
+| otra | another one / again | on tiptoe, holding the ball up above his head with both hands, big eager smile | frente | otra-vez |
+| nomas | no more | both forearms crossed in an X in front of the chest, palms out, frown, head turned a little | frente | otra-vez |
 
-Aliases (same card): `comer` → `come` (vamos-a-jugar); `tomar` → `bebe` (vamos-a-jugar); `dormir` → `duerme` (vamos-a-jugar); `acuesta` → `duerme` (se-acuesta); `saluda` → `hola` (—); `ver` → `mira` (que-es-esto). `quieto` is the story idle and has no card.
+Aliases (same card): `comer` → `come` (vamos-a-jugar); `tomar` → `bebe` (vamos-a-jugar); `dormir` → `duerme` (vamos-a-jugar); `acuesta` → `duerme` (se-acuesta); `saluda` → `hola` (—); `ver` → `mira` (que-es-esto); `ir` → `vamos` (que-es-esto). The story idle pose is `reposo` and has no card; `quieto` is the word "keep still".
+
+`prende` / `apaga` (prende-y-apaga) are the light switched on and off: object cards, not kid poses.
 
 ## 7. Cards
 
 - `mkNinoCard(word)`: 56 × 56, the pose's card frame (frame 0) drawn 1:1, centred, lowest pixel on row 52, transparent. The same sprite as the story pose. No words.
-- Silhouettes: for each of the 1176 pairs, intersection over union of the alpha masks, as placed and with one mirrored; a pair fails at 0.85. **None fails; the highest is come / bebe, 0.818.**
+- Silhouettes: for each of the 1596 pairs, intersection over union of the alpha masks, as placed and with one mirrored; a pair fails at 0.85. **None fails; the highest is come / bebe, 0.818.**
 
 | pair | as placed | mirrored |
 | --- | --- | --- |
@@ -219,8 +229,8 @@ All 12 lines (13 uses) and the 5 weak ones still fit a kid. Three need a scene c
 
 The sheet page runs these and prints them at the bottom:
 
-- PASS silhouettes: 1176 pairs, 0 at or above 0.85; highest come / bebe = 0.818
-- PASS cards: 49 cards for 49 word poses
+- PASS silhouettes: 1596 pairs, 0 at or above 0.85; highest come / bebe = 0.818
+- PASS cards: 57 cards for 57 word poses
 - PASS no words: 0 text calls while the cards were drawn
 - PASS every card has at least 300 opaque pixels; fewest 468 (triste)
 - PASS no card touches an edge and every lowest pixel is on row 52
@@ -228,19 +238,19 @@ The sheet page runs these and prints them at the bottom:
 - PASS scale: Carmen 41 px, Luis 41 px, Coquí 38 px standing
 - PASS Coquí standing is 38 to 40 rows: 38
 - PASS standing, the lowest pixel is on row 47
-- PASS anchors: 4 on each of 87 frames, all inside the sprite
-- counts: 19 story poses (3 of them also word poses), 49 word poses, 65 poses in all, 87 frames, 49 cards
+- PASS anchors: 4 on each of 95 frames, all inside the sprite
+- counts: 19 story poses (3 of them also word poses), 57 word poses, 73 poses in all, 95 frames, 57 cards
 
-Repository checks, from `coqui/`, on a Mac, after round 3:
+Repository checks, from `coqui/`, on a Mac, after round 4:
 
 - `flutter pub get`: passes. It also rewrites `coqui/pubspec.lock` on this base; that change is not committed.
 - `dart format --output=none --set-exit-if-changed .`: 1260 files, 0 changed.
 - `flutter analyze`: no issues (after `dart run tool/make_scenes.dart`, 40 scenes).
 - `dart run tool/check_boundaries.dart --base origin/main`: ok.
-- `TZ=UTC bash tool/test_all.sh` with `/usr/bin/python3`: the tool tests pass (165 Dart, 31 Python) and it stops at `arrastra.py --check`: 37 faults, 37 words (clean `origin/main`, 3e9de7a9, stops with the same 37 faults).
+- `TZ=UTC bash tool/test_all.sh` with `/usr/bin/python3`: the tool tests pass (165 Dart, 31 Python) and it stops at `arrastra.py --check`: 37 faults, 37 words (a clean copy of `origin/main`, 3e9de7a9, stops with the same 37 faults).
 - `git status --porcelain historia/`: empty.
 
-Run in round 1 and not run again (rounds 2 and 3 change only files under `docs/proyecto/pixel/`):
+Run in round 1 and not run again (rounds 2 to 4 change only files under `docs/proyecto/pixel/`):
 
 - The steps after it, one by one: `make_repaso.py … --check` ok; word-alone tests 40 and check ok; preview tests 3 ok; split tests 14 and check ok (70 stories); web build ok.
 - Package tests that pass (VM / Chrome where two): app 103; contracts 110 / 108; progress 696 / 611; content 92 / 62; platform 176; pixel 602 / 554; scenes 4414; wiring 31; testing 57; map 127; story 442; review 329; words 76; library 178; speaking 212; story checks 87.
@@ -252,4 +262,6 @@ Round 1: a fresh reader given the unlabelled cards and the word list matched 41 
 
 Round 2: a fresh reader with all 49 words matched 44 of 49. `tu` was read as a hand on the belly, `lleno` as a squat, `levanta` as "let's go"; `senala` and `vamos` swapped as a knock-on. Those three were redrawn in round 3.
 
-Round 3: (pending)
+Round 3: 47 of 49. Every pair of words that the stories offer together was read right (yo/tu, ven/vamos, ven/mira, habla/escucha, camina/corre/espera, despacio/rapido); the two misses were `corre` and `rapido` swapped with each other, and no story offers those two together. `tu` was matched by elimination. Round 4 adds eight more word cards the stories ask for.
+
+Round 4: (pending)
