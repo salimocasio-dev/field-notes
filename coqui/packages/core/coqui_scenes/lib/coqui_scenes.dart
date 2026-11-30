@@ -10,7 +10,9 @@ export 'package:coqui_scenes/src/converted_scenes.dart' show convertedScenes;
 export 'package:coqui_scenes/src/load_scene.dart' show loadScene;
 export 'package:coqui_scenes/src/picture_error.dart' show PictureError;
 export 'package:coqui_scenes/src/pictures.dart' show ScenePictures, pictureF;
-export 'package:coqui_scenes/src/registry.dart' show sceneRegistry;
+export 'package:coqui_scenes/src/scene_code.dart'
+    show loadPlaceScenes, placeScenesLoaded, sceneRegistry;
+export 'package:coqui_scenes/src/scene_places.dart' show scenePlaces;
 export 'package:coqui_scenes/src/scene_set.dart' show SetBakes, SetScene;
 export 'package:coqui_scenes/src/sheets.dart' show loadSheet, sheetAsset;
 export 'package:coqui_scenes/src/still_frame.dart' show StillFrame;

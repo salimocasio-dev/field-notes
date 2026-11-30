@@ -48,6 +48,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   (`isLessonRoute`: story, review, level check, book, call, voice test) while keeping all five tabs, `NocheTabBar`, and
   non-lesson routes (`PlaceRoute`, `LanguagesRoute`, `PlansRoute`, `ImportRoute`) LTR; a `PopScope` that turns the
   system back on a lesson into `nav.back()`.
+- `lib/src/place_gate.dart`: a story opens behind the place gate (`PlaceCodeGate` around the story module in `modules.dart`): on the web its place's scenes download first, with the shell's loading surface (`lib/src/loading.dart`) and the course-load failed surface (Try again) if the download fails; phones load nothing. The gate finds a story's place from the course (`Place.stories`), while `loadSheet` loads the scene's place from `scenePlaces`; `place_scenes_course_test.dart` keeps the two the same.
 - `lib/src/navigator.dart`: `ShellNavigator`, the `AppNavigator` (see "Addresses" below).
 - `lib/src/content.dart`: the content base and the cache rules. `lib/src/previa.dart`: the preview content (below), the
   fetch the catalog is given. `lib/src/switches.dart`: the address switches.
