@@ -1,5 +1,7 @@
 // The map tab on the fakes: Noche layout, camera centering/clamping, chips, You are here pill,
-// Up next card, frog hops, PlaceRoute navigation, reduceMotion, and RTL mirroring.
+// Up next card, frog hops, PlaceRoute navigation, reduceMotion, RTL mirroring, and dragging the map.
+import 'dart:math' as math;
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -10,6 +12,7 @@ import 'package:feature_map/src/map_perf.dart';
 import 'package:feature_map/src/map_picture.dart';
 import 'package:feature_map/src/map_screen.dart';
 import 'package:feature_map/src/wording.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kTouchSlop;
 import 'package:flutter/rendering.dart' show RendererBinding;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -110,6 +113,92 @@ Future<Offset> stopPos(WidgetTester tester, int k) async {
 Future<void> tapStop(WidgetTester tester, int k) async {
   await tester.tapAt(await stopPos(tester, k));
   await tester.pump();
+}
+
+/// Where the stop of place [k] (0 to 9) is on the screen now, wherever the map is scrolled.
+Offset stopOnScreen(WidgetTester tester, int k) {
+  final view = find.byType(PixelView);
+  final scale = tester.getSize(view).width / mapW;
+  final p = MapPicture().stopOnPicture(k);
+  return tester.getTopLeft(view) + Offset(p.sx * scale, p.sy * scale);
+}
+
+/// The part of the screen between the top chips and the Up next card, across its whole width.
+Rect clearBand(WidgetTester tester) {
+  var top = tester.getRect(find.byKey(const Key('language-chip'))).bottom;
+  final streak = find.byKey(const Key('streak-chip'));
+  if (streak.evaluate().isNotEmpty) {
+    top = math.max(top, tester.getRect(streak).bottom);
+  }
+  return Rect.fromLTRB(
+    0,
+    top,
+    tester.getSize(find.byType(MapScreen)).width,
+    tester.getTopLeft(find.byKey(const Key('up-next-card'))).dy,
+  );
+}
+
+/// A slow drag from [start] by [delta] with a pointer of [kind]: 60 moves a second for 1500 ms.
+/// `WidgetTester.timedDragFrom` does the same but takes no pointer kind (it is always a touch).
+Future<void> slowDrag(
+  WidgetTester tester,
+  Offset start,
+  Offset delta,
+  PointerDeviceKind kind,
+) async {
+  const total = Duration(milliseconds: 1500);
+  const moves = 90;
+  final gesture = await tester.startGesture(start, kind: kind);
+  for (var i = 1; i <= moves; i++) {
+    await tester.pump(total ~/ moves);
+    await gesture.moveTo(
+      start + delta * (i / moves),
+      timeStamp: total * i ~/ moves,
+    );
+  }
+  await gesture.up(timeStamp: total);
+  await gesture.removePointer(timeStamp: total);
+  await tester.pump();
+}
+
+/// Drags the map with [kind] until each stop in turn, 1 to 10 and back to 1, stands in the middle of
+/// the clear band (or as near as the map scrolls), and checks that it then shows clear of the chips and
+/// the card. A drag moves the map one way only (it is one scroll view inside another), so each stop takes
+/// a sideways drag and then an up or down drag. A drag shorter than twice the touch slop is left out: it
+/// would be a tap, and the stop is already that close to the middle.
+Future<void> dragToEveryStop(
+  WidgetTester tester,
+  PointerDeviceKind kind,
+) async {
+  final f = fixture(seed: 'vacio');
+  await showMap(tester, f);
+  await run(tester, 600);
+  final order = [
+    for (var k = 0; k < placeCount; k++) k,
+    for (var k = placeCount - 2; k >= 0; k--) k,
+  ];
+  for (final k in order) {
+    for (final axis in Axis.values) {
+      final middle = clearBand(tester).center;
+      final to = middle - stopOnScreen(tester, k);
+      final delta = axis == Axis.horizontal
+          ? Offset(to.dx, 0)
+          : Offset(0, to.dy);
+      if (delta.distance <= 2 * kTouchSlop) continue;
+      await slowDrag(tester, middle, delta, kind);
+      await run(tester, 600);
+    }
+    final at = stopOnScreen(tester, k);
+    final clear = clearBand(tester).deflate(8);
+    expect(
+      clear.contains(at),
+      isTrue,
+      reason: 'stop ${k + 1} is at $at, outside the clear band $clear',
+    );
+  }
+  // No drag counted as a tap on a stop.
+  expect(f.haptics.ticks, 0);
+  expect(f.nav.routes, isEmpty);
 }
 
 /// The reddish pixels of the picture inside the rectangle where the flag of stop [k] is drawn.
@@ -871,6 +960,53 @@ void main() {
       expect(f.nav.routes, [const StoryRoute('la-lluvia', listen: true)]);
     },
   );
+
+  group('the map scrolls to every stop with a drag', () {
+    for (final (size, dpr) in const [
+      (Size(375, 667), 2.0),
+      (Size(360, 640), 1.0),
+      (Size(1280, 800), 1.0),
+    ]) {
+      mapTest(
+        'a mouse reaches every stop at ${size.width.toInt()} x ${size.height.toInt()}, ratio $dpr',
+        (tester) async {
+          phone(tester, size: size, dpr: dpr);
+          await dragToEveryStop(tester, PointerDeviceKind.mouse);
+        },
+      );
+    }
+
+    mapTest('a finger reaches every stop at 375 x 667, ratio 2.0', (
+      tester,
+    ) async {
+      phone(tester, size: const Size(375, 667), dpr: 2);
+      await dragToEveryStop(tester, PointerDeviceKind.touch);
+    });
+
+    mapTest('a mouse click on a stop still shows its card and opens it', (
+      tester,
+    ) async {
+      phone(tester);
+      final f = fixture(seed: 'vacio');
+      await showMap(tester, f);
+      await tester.tapAt(
+        await stopPos(tester, 2),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(f.haptics.ticks, 1);
+      await run(tester, 2500);
+      expect(f.nav.routes, isEmpty);
+      expect(find.byKey(const Key('map-place-card')), findsOneWidget);
+      expect(find.text('La cocina'), findsOneWidget);
+      await tester.tapAt(
+        await stopPos(tester, 2),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(f.nav.routes, [const PlaceRoute('cocina')]);
+    });
+  });
 }
 
 class _PairsCourse extends MapFixtureCourse {
