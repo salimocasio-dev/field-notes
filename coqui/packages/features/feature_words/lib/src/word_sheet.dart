@@ -23,6 +23,7 @@ class WordSheet {
     required this.pair,
     required this.lines,
     this.stageMax = defaultStageMax,
+    this.inStory = false,
   });
 
   final Services services;
@@ -30,6 +31,10 @@ class WordSheet {
   final ReviewPair? pair;
   final List<HeardLine> lines;
   final int stageMax;
+
+  /// True for a Listening word due today that Repaso can't serve: its return
+  /// reads "Comes back in a story" instead of "Comes back today".
+  final bool inStory;
 
   // app.html: LOOP (what is playing now is the run of the player that has this
   // number; a run that another has overtaken, or that the closing of the sheet
@@ -105,7 +110,10 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
         : TextDirection.ltr;
     final courseLocale = Locale(lang.code);
     final tokens = wordTokens(r.w, language: lang);
-    final back = comesBack(r.ear.due, _s.clock.nowMs());
+    var back = comesBack(r.ear.due, _s.clock.nowMs());
+    if (_sheet.inStory && back == WordsWording.comesBackToday) {
+      back = WordsWording.comesBackInStory;
+    }
     final wordStyle = NocheType.forScript(
       NocheType.placeTitle,
       lang.script,

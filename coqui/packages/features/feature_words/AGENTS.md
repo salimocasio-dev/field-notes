@@ -28,6 +28,7 @@ Palabras.
 - The Repaso card's count ("N words today") and the done line's "back" count use the words Repaso can serve (`repasoServing` in coqui_contracts:
   the session asks the same rule), not only the words with a picture pair; with no games' data (`repasoServing` null),
   today's rule. `test/repaso_count_test.dart`.
+- The due card, the chart's Today column and each Listening row's "back today" use the same rule: a due word Repaso can't serve counts in none of them; its row reads "back in a story" in grey, after the words with a date, and its word sheet says "Comes back in a story". Speaking is unchanged. `test/repaso_count_test.dart`.
 - Nothing due: no Practice. The button area says `Done for today · <N> back <when>` (or `Nothing to review yet` before Repaso has a word). Salim's override (Nov 30, 2026) of page 10's "Practice" line: practice ran the same games he had just finished and changed no schedule.
 - The dev entry is `tool/dev_main.dart` (below); `web/` is there for it.
 
