@@ -2,6 +2,7 @@
 // marks' length in the test's own time, and the runner and the frame to look inside.
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart' show coquiTheme;
 import 'package:coqui_wiring/coqui_wiring.dart' show PixelView, Services;
 import 'package:feature_story/src/runner/speech_session.dart';
 import 'package:feature_story/src/runner/story_options.dart';
@@ -157,6 +158,9 @@ Future<Screen> openScreen(
   Object habla = 1,
   SceneFactory? scenes,
   bool showPerf = false,
+
+  /// When given, the screen is wrapped in a [RepaintBoundary] with this key and the app theme, to take its picture.
+  GlobalKey? boundaryKey,
 }) async {
   tester.view.physicalSize = Size(size.width * ratio, size.height * ratio);
   tester.view.devicePixelRatio = ratio;
@@ -183,23 +187,26 @@ Future<Screen> openScreen(
     reduceMotion: reduceMotion,
   );
   final screen = Screen(tester, clock, nav, c, services);
-  await tester.pumpWidget(
-    MaterialApp(
-      home: StoryScreen(
-        services: services,
-        route: StoryRoute(id, listen: listen),
-        scenes: scenes ?? fakeScenes(stories),
-        txt: txt,
-        session: SpeechSession(),
-        options: options,
-        showPerf: showPerf,
-        onOpen: (r, f) {
-          screen.runner = r;
-          screen.frame = f;
-          screen.opened = true;
-        },
-      ),
+  final app = MaterialApp(
+    debugShowCheckedModeBanner: boundaryKey == null,
+    theme: boundaryKey == null ? null : coquiTheme(),
+    home: StoryScreen(
+      services: services,
+      route: StoryRoute(id, listen: listen),
+      scenes: scenes ?? fakeScenes(stories),
+      txt: txt,
+      session: SpeechSession(),
+      options: options,
+      showPerf: showPerf,
+      onOpen: (r, f) {
+        screen.runner = r;
+        screen.frame = f;
+        screen.opened = true;
+      },
     ),
+  );
+  await tester.pumpWidget(
+    boundaryKey == null ? app : RepaintBoundary(key: boundaryKey, child: app),
   );
   // the screen is open when it has told us (reading the story, the scene's sheet and baking its first set take real time);
   // a story whose scene cannot be made never tells: give it a moment
