@@ -1,0 +1,27 @@
+name: feature_video
+description: "YouTube videos: YouTube's own player and Coquí's controls under it."
+version: 0.0.1
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+  flutter: 3.50.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  coqui_contracts: any
+  coqui_ui: any
+  coqui_wiring: any
+  material_ui: ^1.11.1
+  youtube_player_iframe: ^6.0.4
+
+dev_dependencies:
+  coqui_testing: any
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

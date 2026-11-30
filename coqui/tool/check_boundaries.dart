@@ -77,6 +77,7 @@ const _everything = {
   'feature_library',
   'feature_speaking',
   'feature_profile',
+  'feature_video',
 };
 
 /// The plan's package table. "plugins" in coqui_platform's row is the
@@ -181,6 +182,14 @@ const packageRules = <String, PackageRule>{
     workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
     devWorkspace: _testingDev,
   ),
+  // YouTube (#458): the player and its controls, behind VideoRoute. The only
+  // package that knows YouTube; app lists its module, nothing else imports it.
+  'feature_video': PackageRule(
+    'packages/features/feature_video',
+    flutter: true,
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
+    devWorkspace: _testingDev,
+  ),
   // Scene play-every-path and sheet-rules checks (#65). Depends on coqui_scenes
   // and feature_story; never depended on by app or any other package.
   'coqui_story_checks': PackageRule(
@@ -211,6 +220,8 @@ const thirdPartyOnly = <String, Set<String>>{
   'go_router': {'app'},
   'archive': {'feature_library'},
   'xml': {'feature_library'},
+  // YouTube's own embedded player (#458): BSD-3, Android, iOS and web.
+  'youtube_player_iframe': {'feature_video'},
   // The Material widgets (Nov 19, 2026). In every Flutter package that draws
   // widgets: not in coqui_platform, and not in the pure Dart packages.
   'material_ui': {
@@ -225,6 +236,7 @@ const thirdPartyOnly = <String, Set<String>>{
     'feature_library',
     'feature_speaking',
     'feature_profile',
+    'feature_video',
     'app',
   },
 };
