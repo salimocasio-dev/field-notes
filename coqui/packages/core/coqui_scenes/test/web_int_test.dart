@@ -1,9 +1,11 @@
 // A 32-bit multiply must go through imul (page 12, section 6): on the web `*` on integers is a double product, which loses
 // the low bits past 2^53, so a hash written with it differs from the VM's (A comer's moves hash did, and every comer
 // picture failed in the browser). This guard is narrow: the FNV prime may only appear in a line that calls imul.
+@TestOn('vm')
+library;
+
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -26,5 +28,5 @@ void main() {
     }
     expect(files, greaterThan(100), reason: 'lib/ was scanned');
     expect(bad, isEmpty, reason: bad.join('\n'));
-  }, skip: kIsWeb);
+  });
 }
