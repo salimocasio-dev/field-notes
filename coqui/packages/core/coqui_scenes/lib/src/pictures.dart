@@ -9,7 +9,7 @@ import 'package:coqui_scenes/src/load_scene.dart';
 import 'package:coqui_scenes/src/old_pictures.dart';
 import 'package:coqui_scenes/src/picture_cut.dart';
 import 'package:coqui_scenes/src/picture_error.dart';
-import 'package:coqui_scenes/src/registry.dart';
+import 'package:coqui_scenes/src/scene_places.dart';
 import 'package:coqui_scenes/src/scene_set.dart';
 import 'package:coqui_scenes/src/still_frame.dart';
 import 'package:coqui_scenes/src/still_host.dart';
@@ -133,13 +133,20 @@ class ScenePictures implements PictureSource {
       return Future.error(PictureError('$id: not converted yet'));
     }
     return _frames[id] ??= () async {
-      final scene = await loadScene(id, bundle: bundle);
-      if (scene is! SetScene) {
-        throw PictureError('$id: not converted yet');
+      try {
+        final scene = await loadScene(id, bundle: bundle);
+        if (scene is! SetScene) {
+          throw PictureError('$id: not converted yet');
+        }
+        final f = StillFrame(scene, still: still);
+        f.host.fresh();
+        return f;
+      } catch (e) {
+        // a failed frame is not kept, so the next request tries again (a place's code that did not download, say); a
+        // PictureError is the scene's own answer ("not converted yet") and stays cached
+        if (e is! PictureError) _frames.remove(id);
+        rethrow;
       }
-      final f = StillFrame(scene, still: still);
-      f.host.fresh();
-      return f;
     }();
   }
 
@@ -267,9 +274,9 @@ class ScenePictures implements PictureSource {
     int? height,
   ) async {
     final id = ref.scene;
-    // an id the registry does not hold is a scene only when the bundle holds its old pictures: a test's own scene, which
+    // an id no place holds is a scene only when the bundle holds its old pictures: a test's own scene, which
     // is never converted (order 36b), or a scene the content names before its port (A comer, order 06)
-    if (!sceneRegistry.containsKey(id)) {
+    if (!scenePlaces.containsKey(id)) {
       try {
         await _old.indexOf(id);
       } on PictureError {

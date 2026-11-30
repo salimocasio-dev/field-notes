@@ -1,14 +1,15 @@
 /// The one list of feature modules. The shell holds the only such list.
 ///
 /// The five tabs first, in the tab bar's order (Biblioteca, Palabras, Mapa, Hablar, Yo), then the two features that
-/// are not tabs (the story, opened by `StoryRoute`; Repaso and the level check, opened by `ReviewRoute` and
-/// `LevelCheckRoute`). A route opens the screen of the first module whose `screenFor` answers it.
+/// are not tabs (the story, opened by `StoryRoute` behind the place gate: on the web its place's scenes download first,
+/// `PlaceCodeGate`; Repaso and the level check, opened by `ReviewRoute` and `LevelCheckRoute`). A route opens the screen of the first module whose `screenFor` answers it.
 library;
 
+import 'package:app/src/place_gate.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/voice_test_data.dart';
 import 'package:coqui_contracts/coqui_contracts.dart' show Entitlements, Rng;
-import 'package:coqui_scenes/coqui_scenes.dart' show sceneRegistry;
+import 'package:coqui_scenes/coqui_scenes.dart' show scenePlaces;
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/feature_library.dart';
 import 'package:feature_map/feature_map.dart';
@@ -39,7 +40,13 @@ List<FeatureModule> coquiModules({
   ),
   speakingModule(voiceTest: voiceTest),
   const ProfileModule(),
-  StoryModule(scenes: storyScenes, showPerf: switches.perf, txt: switches.txt),
+  PlaceCodeGate(
+    StoryModule(
+      scenes: storyScenes,
+      showPerf: switches.perf,
+      txt: switches.txt,
+    ),
+  ),
   ReviewModule(imageUrl: bookImageUrl),
 ];
 
@@ -70,8 +77,8 @@ VoiceTestContent voiceTestContent(VoiceTestData data) => VoiceTestContent(
   ),
 );
 
-/// The scene a story names, as feature_story makes it from coqui_scenes' registry (its default), except that a scene id the
-/// registry does not have (a preview story whose scene is not ported yet, `previa.dart`) is "not converted yet", as a scene
+/// The scene a story names, as feature_story makes it from coqui_scenes' registry (its default; the story's place has
+/// been loaded by the place gate and by `loadSheet`), except that a scene id no place has (a preview story whose scene is not ported yet, `previa.dart`) is "not converted yet", as a scene
 /// in the registry that is not converted is: the story screen says "This story is not in the new app yet." instead of
 /// showing an empty frame.
 final storyScenes = _unknownNotConverted(const StoryModule().scenes);
@@ -79,6 +86,6 @@ final storyScenes = _unknownNotConverted(const StoryModule().scenes);
 Future<S> Function(String sceneId, Rng rng) _unknownNotConverted<S>(
   Future<S> Function(String sceneId, Rng rng) make,
 ) =>
-    (sceneId, rng) async => sceneRegistry.containsKey(sceneId)
+    (sceneId, rng) async => scenePlaces.containsKey(sceneId)
     ? await make(sceneId, rng)
     : throw UnimplementedError('not converted yet');
