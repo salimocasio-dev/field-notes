@@ -49,9 +49,6 @@ abstract final class WordsWording {
   static const String listening = 'Listening';
   static const String speaking = 'Speaking';
   static const String reading = 'Reading';
-  static String listeningTab(int goodCount) => '$listening · $goodCount';
-  static String speakingTab(int goodCount) => '$speaking · $goodCount';
-  static String readingTab(int goodCount) => '$reading · $goodCount';
   static const String readingLockedTab = '$reading · A2';
   static const String readingLockedMessage =
       'Reading opens for tracking at A2.';

@@ -289,20 +289,16 @@ class _WordsTabState extends State<WordsTab> {
                         options: [
                           NocheSegmentOption(
                             value: WordsSkill.listening,
-                            label: WordsWording.listeningTab(
-                              v.listening.goodCount,
-                            ),
+                            label: WordsWording.listening,
                           ),
                           NocheSegmentOption(
                             value: WordsSkill.speaking,
-                            label: WordsWording.speakingTab(
-                              v.speaking.goodCount,
-                            ),
+                            label: WordsWording.speaking,
                           ),
                           NocheSegmentOption(
                             value: WordsSkill.reading,
                             label: v.tracksReading
-                                ? WordsWording.readingTab(v.reading.goodCount)
+                                ? WordsWording.reading
                                 : WordsWording.readingLockedTab,
                             muted: !v.tracksReading,
                           ),
