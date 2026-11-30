@@ -643,6 +643,28 @@ void main() {
     });
 
     testWidgets(
+      'a due word Repaso cannot serve says it comes back in a story',
+      (tester) async {
+        final rig = Rig(
+          course: madeCourse(
+            places: [
+              place('a', 1, 'Place one', ['s1']),
+            ],
+            stories: {
+              's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
+            },
+          ),
+        );
+        rig.word('sol', ear: 2, due: -1);
+        await pumpTab(tester, rig);
+        await tapWordRow(tester, 'sol');
+        final finder = inSheet(find.byKey(const Key('word-sheet-comes-back')));
+        expect(tester.widget<Text>(finder).data, WordsWording.comesBackInStory);
+        expect(find.text(WordsWording.comesBackToday), findsNothing);
+      },
+    );
+
+    testWidgets(
       'Heard in play button preloads, plays, toggles pause, switches lines, and stops on close',
       (tester) async {
         final clips = GateClips();
