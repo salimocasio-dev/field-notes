@@ -941,6 +941,8 @@ Salim, Nov 23: "youtube is backlog stuff along with the integration." The integr
 
 Boards: [`Noche-Video.dc.html`](noche/Noche-Video.dc.html), [`Noche-Video-Ver.dc.html`](noche/Noche-Video-Ver.dc.html), [`Noche-Video-Texto.dc.html`](noche/Noche-Video-Texto.dc.html), and the YouTube parts of [`Noche-Biblioteca.dc.html`](noche/Noche-Biblioteca.dc.html) and [`Noche-Importar.dc.html`](noche/Noche-Importar.dc.html). Page 21, "YouTube: what is allowed", holds the rules checked on Nov 23.
 
+Salim, Nov 30, gave the go for the first piece: paste a YouTube link and watch it (parts of N7.2, N7.3 and N7.4), #458. The rest still waits for him.
+
 Stories to write when he says go (outline only):
 
 | Story | What | Blocks on |
@@ -948,11 +950,13 @@ Stories to write when he says go (outline only):
 | N7.1 | YouTube Data API v3 key in a Google Cloud project; privacy policy; the link to YouTube's Terms | Salim: his Google account and the key (he enters it) |
 | N7.2 | The player: YouTube's own embedded player, at least 200 by 200, nothing over it, untouched; our controls under it drive it through the player API (5 s back, speed, pause, loop, save) | the player package, chosen as Part 1.8 says |
 | N7.3 | Find a video: search (100 a day for the whole app until YouTube's audit), paste a link, and Share from YouTube; filters Subtitles, Under 4 min, 4–20 min | N7.1, N7.2 |
-| N7.4 | Watching any video: Spanish subtitles inside the player, never English; minutes count as listening; words do not | N7.2 |
+| N7.4 | Watching any video: YouTube's own subtitles inside the player, in any language it has; minutes count as listening; words do not | N7.2 |
 | N7.5 | Videos with their text: transcripts from channels that publish them, with each creator's written OK (Dreaming Spanish, StoryLearning Spanish first); tappable lines, lit current line, words count | Salim: the creators' permission |
 | N7.6 | The known-words filter: score each video's transcript by the share of words the learner knows (98% is easy reading; few videos pass at A1); show the ones he can follow | N7.5 |
 | N7.7 | The Library's YouTube filter and video items, and the "YouTube video" tile in Add your own | N7.3 |
 | N7.8 | YouTube's compliance audit before quota above the default | N7.1 to N7.4 built |
+
+**Differs from the board.** `Noche-Video-Ver` has a "Spanish subtitles" switch with the line "Shown inside the player, never English". Spanish-only subtitles were Claude's idea, never Salim's rule (Salim, Nov 30: "no one said this but you"). Subtitles are not limited to Spanish. Which language is on when a video starts is not decided.
 
 ---
 
