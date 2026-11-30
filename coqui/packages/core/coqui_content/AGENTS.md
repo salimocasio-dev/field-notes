@@ -60,7 +60,7 @@ Quoted exactly from the pages. Where this file and a page differ, the page wins.
 
 From 10-leer-y-repaso, "Rules that bind this (his)":
 
-- No English in learning content: no translation, no gloss. English only in menus, labels, the welcome, the stuck line.
+- English only in menus, labels, the welcome, the stuck line, and the meaning of a word the learner taps. Salim never banned translation (Nov 30, #434).
 - Spanish text is shown exactly as recorded.
 
 From 03-requirements, "Audio and voice (Nov 13)":
