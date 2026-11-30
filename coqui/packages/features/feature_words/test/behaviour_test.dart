@@ -138,6 +138,32 @@ void main() {
       );
     });
 
+    testWidgets('nothing due: words whose wording reads the same are counted', (
+      tester,
+    ) async {
+      final rig = Rig(course: _caseCourse(['casa', 'puerta', 'mesa']));
+      rig.played('s1');
+      rig.word('casa', ear: 3, due: 20);
+      rig.word('puerta', ear: 2, due: 22);
+      rig.word('mesa', ear: 2, due: 40);
+      await pumpTab(tester, rig);
+      expect(
+        reviewDoneText(tester),
+        WordsWording.reviewDoneNext(2, WordsWording.backInWeeks(3)),
+      );
+    });
+
+    testWidgets('nothing due and no return scheduled: plain "Done for today"', (
+      tester,
+    ) async {
+      final rig = Rig(course: _caseCourse(['casa']));
+      rig.played('s1');
+      rig.word('casa', ear: 2);
+      await pumpTab(tester, rig);
+      expect(find.byKey(const Key('words-review-button')), findsNothing);
+      expect(reviewDoneText(tester), WordsWording.reviewDone);
+    });
+
     testWidgets('the done line stays the same when the skill switch changes', (
       tester,
     ) async {

@@ -3,7 +3,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show Key;
 
 import 'support.dart';
 

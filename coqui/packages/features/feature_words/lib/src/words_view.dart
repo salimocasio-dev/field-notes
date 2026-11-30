@@ -123,7 +123,8 @@ class WordsView {
   /// none of them is scheduled ahead.
   final int? nextBackDays;
 
-  /// How many words Repaso can serve return exactly [nextBackDays] from now.
+  /// How many words Repaso can serve read the same "back ..." wording as
+  /// [nextBackDays] (so 20 and 22 days both count under "back in 3 weeks").
   final int nextBackCount;
 
   /// Saved entries from "Add a word or goal" (`db.extra`).
@@ -342,19 +343,19 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
       if (r.ear.etapa > 0 && serves(r.w)) r,
   ];
 
-  // The nearest return among the words Repaso can serve, and how many share it.
-  int? nextBackDays;
-  var nextBackCount = 0;
+  // The nearest return among the words Repaso can serve, and how many read the
+  // same wording as it ("back in 3 weeks" holds 20 and 22 days).
+  final ahead = <int>[];
   for (final r in askable) {
     final days = daysUntilDue(effectiveDueMs(r.ear, nowMs), nowMs);
-    if (days == null || days <= 0) continue;
-    if (nextBackDays == null || days < nextBackDays) {
-      nextBackDays = days;
-      nextBackCount = 1;
-    } else if (days == nextBackDays) {
-      nextBackCount++;
-    }
+    if (days != null && days > 0) ahead.add(days);
   }
+  final int? nextBackDays = ahead.isEmpty ? null : ahead.reduce(math.min);
+  final nextBackCount = nextBackDays == null
+      ? 0
+      : ahead
+            .where((d) => whenBackLine(d) == whenBackLine(nextBackDays))
+            .length;
 
   return WordsView(
     listening: listening,
