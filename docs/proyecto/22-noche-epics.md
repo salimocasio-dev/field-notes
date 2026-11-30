@@ -705,7 +705,7 @@ One story per screen. Each follows Part 1, names its board, and changes only its
 - `"When your <N> words come back"`: a `NocheBarChart` with five columns: Today (due today or earlier; next colour), Tomorrow, 3 days (due in 2 or 3 days), This week (4 to 7 days), Later (more than 7). Counts for the chosen skill.  
 - The skill switch (`NocheSegmented`, a tab list): `"Listening"`, `"Speaking"`, `"Reading · A2"` (`"Reading"` once reading is tracked). No count on the tabs: Salim's override (Nov 29, 2026, #400), because `"Listening · 0"` read as "you have 0 words"; a word at the top ear (or mouth) stage already says `"good · …"` on its row. Reading shows, in label colour, and on tap the list says "Reading opens for tracking at A2." while the learner is below A2.  
 - The word list for the chosen skill, soonest first: 56-high rows, the word (`row`, content language) over its due line (`"back today"` in next; `"back tomorrow"`, `"back in <N> days"`, `"back in <N> weeks"`; `"good · back in <N> weeks"` at the top stage; label colour), and the `NocheStageBar` at the end. Tap → today's word sheet.  
-- The orange "Start review" button above the tab bar → `ReviewRoute()`. When nothing is due: "Practice" → `ReviewRoute(practice: true)`.
+- The orange "Start review" button above the tab bar → `ReviewRoute()`, shown only when Repaso has words due. When nothing is due there is no Practice: the button area says `"Done for today · <N> back tomorrow"` (or `"back in <N> days"`, `"back in <N> weeks"`; `"Nothing to review yet"` before Repaso has a word), in label colour, not a button. Salim's override (Nov 30, 2026, #401), because practice ran the same games he had just finished and changed no schedule.  
 
 **Differs from the board**
 
