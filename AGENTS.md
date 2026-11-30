@@ -31,7 +31,7 @@ Salim's words come first. If anything here disagrees with what he said, do what 
 2. One branch changes **one package** under `coqui/`. Never edit `coqui_contracts` from a feature branch — write a request in `coqui/requests/`.
 3. **NEVER** modify or push under `historia/cuentos/` unless explicitly authorized (triggers paid Azure audio).
 4. **NEVER** modify Danny's ElevenLabs allowlist, origin lock, rate limit, or add pet names (`mi amor`, `nene`).
-5. **NEVER** add honor-system / self-report buttons ("I said it", swipe-to-rate), translation pop-ups, machine-translated lesson pages, or story screenshots reused as UI/book pictures.
+5. **NEVER** add honor-system / self-report buttons ("I said it", swipe-to-rate), machine-translated lesson pages, or story screenshots reused as UI/book pictures. Translation itself is not banned (Salim, Nov 30: "i didnt ban transliation, thats a misrepresentation of my position"): a word the learner taps should show what it means (#434).
 6. **NEVER** spend money (Azure, ElevenLabs, paid APIs/tests) without stating the exact amount and getting Salim's explicit yes.
 7. Keep `historia/` frozen (bug fixes only).
 8. Every package PR must pass `dart run tool/check_boundaries.dart`, `dart format`, `flutter analyze`, and its package tests.

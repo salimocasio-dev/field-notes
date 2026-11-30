@@ -133,7 +133,7 @@ Which word was in it needs him to read the tiles or to hear them. He was offered
 
 - No new story text. The only new recordings are the single words he approved; the only new file under `historia/cuentos/` is their list.
 - No change to the schedule or to what Ear and Mouth mean.
-- No English outside menus and the meanings of ¿Qué significa?, no translation, no typing.
+- No English outside menus and word meanings (Salim never banned translation, #434), no typing.
 - Biblioteca is a separate question (order 27).
 
 ## Guesses

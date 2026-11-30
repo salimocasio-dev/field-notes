@@ -10,7 +10,7 @@ His ask: "Reading and flash card parts of the app need design and feature work. 
 - ¿Cuál?: a word always shows the same two pictures; a miss never comes back in the session; nothing happens if he waits; the end screen is a number.
 
 ## Rules that bind this (his)
-- No English in learning content: no translation, no gloss. English only in menus, labels, the welcome, the stuck line.
+- English only in menus, labels, the welcome, the stuck line, and the meaning of a word the learner taps. Salim never banned translation (Nov 30, #434).
 - No self-report: no swipe-to-rate, no "I knew it". The app finds out by asking.
 - Reading from day 1, not tracked until A2: reading writes no word record.
 - Original pixel art; pictures must read with zero words known.
@@ -29,7 +29,7 @@ His ask: "Reading and flash card parts of the app need design and feature work. 
 - One page at a time: the picture on top (whole-number scaled, the scene as it was at that moment of the story), up to three lines of text below, large type (20 px, 30 px line height; a text-size button toggles 20 / 24 px and is remembered).
 - The speaker shows as it is in the text (the recording says "Abuela dice: …"); the coquí's lines carry a small "Coquí" label as today.
 - Opening a page plays its lines in order; the line playing is lit (line level, not word level: Puerto Rican speech drops sounds the spelling keeps). Then it waits. He can tap any line to hear it again. Next / back: big arrow buttons at the bottom and a swipe; no auto-advance. The last page ends with "Otra vez" (read again) and "Biblioteca".
-- Tapping a word that has a picture (the 128 words with a ¿Cuál? pair, matched on the normalised word, multi-word words as phrases): a small card pops over the page with that word's picture (its "sí" picture) and the word; every place the word occurs on the page is underlined for a moment; the card closes on any tap. Other words: the tap plays the line. No translation, ever.
+- Tapping a word that has a picture (the 128 words with a ¿Cuál? pair, matched on the normalised word, multi-word words as phrases): a small card pops over the page with that word's picture (its "sí" picture) and the word; every place the word occurs on the page is underlined for a moment; the card closes on any tap. Other words: the tap plays the line. The tap should also show the word's meaning (Salim, Nov 30, #434); not built yet.
 - Audio loads per page (the page's clips and the next page's), not the whole story.
 
 ### What goes in a book (the text)
@@ -45,7 +45,7 @@ His ask: "Reading and flash card parts of the app need design and feature work. 
 ### The tab
 - Top: the review card (as today, renamed "Repaso"): "N words today · about M min" and Start; when nothing is due: "Nothing due today" and "Practice" (asks his weakest heard words, schedule untouched, as now).
 - Then words grouped by place, in story order. Each word is a card: its picture (pair words) or a plain tile (words with no picture), the word, and two small four-dot meters with labels "Ear" and "Mouth" (dots = stage 1 to 4). The word is always spelled (decided Nov 19 after the fresh read: the "?" before stage 2 read as a bug, and the books show every word written from day 1 anyway, so hiding it protected nothing).
-- Tap a card: a word sheet opens: the big picture, the word, Ear and Mouth meters with the next return in English ("Comes back in 2 days"), and "Heard in" — up to five lines from stories he has played that contain the word, each with a play button (the story's own recording). No translation.
+- Tap a card: a word sheet opens: the big picture, the word, Ear and Mouth meters with the next return in English ("Comes back in 2 days"), and "Heard in" — up to five lines from stories he has played that contain the word, each with a play button (the story's own recording). (The old "no translation" rule here was not Salim's, #434.)
 - "Add a word or a goal" stays (his vision) with honest text: "Saved. Material for it comes later." and the saved list.
 
 ## Repaso (¿Cuál?): the session
