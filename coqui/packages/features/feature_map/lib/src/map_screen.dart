@@ -2031,6 +2031,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         return NocheLtr(
           child: GestureDetector(
             supportedDevices: const {PointerDeviceKind.mouse},
+            excludeFromSemantics: true,
             onPanUpdate: _panByMouse,
             child: SingleChildScrollView(
               controller: _scrollV,

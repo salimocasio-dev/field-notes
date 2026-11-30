@@ -1,6 +1,7 @@
 // The map tab on the fakes: Noche layout, camera centering/clamping, chips, You are here pill,
 // Up next card, frog hops, PlaceRoute navigation, reduceMotion, RTL mirroring, and dragging the map.
 import 'dart:math' as math;
+import 'dart:ui' show SemanticsAction;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -13,7 +14,7 @@ import 'package:feature_map/src/map_picture.dart';
 import 'package:feature_map/src/map_screen.dart';
 import 'package:feature_map/src/wording.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kTouchSlop;
-import 'package:flutter/rendering.dart' show RendererBinding;
+import 'package:flutter/rendering.dart' show RendererBinding, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1047,6 +1048,33 @@ void main() {
       expect(v.pixels, closeTo(200 + 150, 1));
       expect(f.haptics.ticks, 0);
       expect(f.nav.routes, isEmpty);
+    });
+
+    mapTest('the mouse pan adds no screen-reader scroll actions', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      phone(tester, size: const Size(375, 667), dpr: 2);
+      await showMap(tester, fixture(seed: 'vacio'));
+      await run(tester, 600);
+      var upOrDown = 0;
+      void count(SemanticsNode node) {
+        final data = node.getSemanticsData();
+        if (data.hasAction(SemanticsAction.scrollUp) ||
+            data.hasAction(SemanticsAction.scrollDown)) {
+          upOrDown++;
+        }
+        node.visitChildren((child) {
+          count(child);
+          return true;
+        });
+      }
+
+      count(tester.getSemantics(find.byKey(const Key('map-screen'))));
+      // One node, the up and down scroll view's own: the number the map has with no mouse pan
+      // detector. A detector that is not excluded from semantics makes it two.
+      expect(upOrDown, 1);
+      handle.dispose();
     });
 
     mapTest('a mouse click on a stop still shows its card and opens it', (
