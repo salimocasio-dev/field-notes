@@ -35,6 +35,10 @@ void main() {
       'https://youtu.be/',
       'https://notyoutube.com/watch?v=$id',
       'ftp://youtube.com/watch?v=$id',
+      'https://youtu.be/%FF',
+      'youtube.com/watch?v=%FF',
+      'https://www.youtube.com/shorts/%E0%A4%A',
+      'https://[::1',
     ]) {
       expect(youTubeVideoId(link), isNull, reason: link);
     }
