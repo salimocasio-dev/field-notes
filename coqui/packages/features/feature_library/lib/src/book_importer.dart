@@ -5,19 +5,24 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_library/src/book_coverage.dart';
 import 'package:feature_library/src/docx_parser.dart';
 import 'package:feature_library/src/epub_parser.dart';
+import 'package:feature_library/src/import_sources.dart';
+import 'package:feature_library/src/pdf_parser.dart';
 import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reading.dart';
+import 'package:feature_library/src/web_page_parser.dart';
 import 'package:feature_library/src/wording.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// File formats accepted by the importer.
 const List<String> supportedImportFormats = [
   LibraryWording.formatEpub,
+  LibraryWording.formatPdf,
   LibraryWording.formatTxt,
   LibraryWording.formatWord,
 ];
 
 /// File extensions accepted by the importer.
-const List<String> supportedImportExtensions = ['epub', 'txt', 'docx'];
+const List<String> supportedImportExtensions = ['epub', 'pdf', 'txt', 'docx'];
 
 const Set<String> _lockedStoreExtensions = {'azw', 'azw3', 'kfx', 'acsm'};
 
@@ -48,6 +53,8 @@ class ImportJobState {
     required this.stepProgress,
     this.pagesDone,
     this.pagesTotal,
+    this.webPage = false,
+    this.scannedPages = false,
   });
 
   final String id;
@@ -61,6 +68,13 @@ class ImportJobState {
   final double stepProgress;
   final int? pagesDone;
   final int? pagesTotal;
+
+  /// The job is a web address being added, not a file.
+  final bool webPage;
+
+  /// [pagesDone] and [pagesTotal] count scanned pages being read off their
+  /// pictures.
+  final bool scannedPages;
 }
 
 /// A failed import displayed as a calm error card on the import screen.
@@ -142,7 +156,7 @@ List<String> parsePlainTextParagraphs(String rawText) {
   return paragraphs;
 }
 
-/// Derives a display title from a `.txt`, `.epub`, or `.docx` file name.
+/// Derives a display title from a `.txt`, `.epub`, `.docx`, or `.pdf` file name.
 String deriveBookTitleFromFileName(String fileName) {
   var name = fileName.trim();
   final slash = name.lastIndexOf(_pathSeparatorRe);
@@ -150,7 +164,7 @@ String deriveBookTitleFromFileName(String fileName) {
     name = name.substring(slash + 1).trim();
   }
   final lower = name.toLowerCase();
-  for (final suffix in const ['.txt', '.epub', '.docx']) {
+  for (final suffix in const ['.txt', '.epub', '.docx', '.pdf']) {
     if (lower.endsWith(suffix)) {
       name = name.substring(0, name.length - suffix.length).trim();
       break;
@@ -312,6 +326,8 @@ class BookImporter {
     required this.progress,
     required this.language,
     required this.clock,
+    this.scannedPageReader,
+    this.isWeb = kIsWeb,
     Future<void> Function()? stepYield,
   }) : _stepYield = stepYield ?? _defaultYield;
 
@@ -319,6 +335,10 @@ class BookImporter {
   final ProgressStore progress;
   final Language language;
   final Clock clock;
+
+  /// Reads scanned PDF pages; null where that is not built.
+  final ScannedPageReader? scannedPageReader;
+  final bool isWeb;
   final Future<void> Function() _stepYield;
 
   static Future<void> _defaultYield() => Future<void>.delayed(Duration.zero);
@@ -426,6 +446,8 @@ class BookImporter {
         await _stepYield();
 
         parsed = parseOpenedDocx(opened, language);
+      case 'pdf':
+        parsed = await _readPdf(file, jobId: jobId, onProgress: onProgress);
       default:
         throw ImportFailure(
           LibraryWording.errorUnsupportedFormat(supportedImportFormats),
@@ -438,6 +460,170 @@ class BookImporter {
       displayName: file.name,
       onProgress: onProgress,
     );
+  }
+
+  /// Opens a PDF, reads the words of its pages and, where there is a reader
+  /// for them, the words of its scanned pages.
+  Future<ParsedBook> _readPdf(
+    PickedImportFile file, {
+    required String jobId,
+    void Function(ImportJobState state)? onProgress,
+  }) async {
+    final opened = openPdfDocument(file);
+    void step2(double stepProgress, {int? done, int? total, bool? scanned}) {
+      onProgress?.call(
+        ImportJobState(
+          id: jobId,
+          fileName: file.name,
+          byteSize: file.byteSize,
+          step: 2,
+          stepProgress: stepProgress,
+          pagesDone: done,
+          pagesTotal: total,
+          scannedPages: scanned ?? false,
+        ),
+      );
+    }
+
+    step2(0.5);
+    await _stepYield();
+
+    final extraction = await extractPdfPages(
+      opened,
+      stepYield: _stepYield,
+      onPageProgress: (done, total) =>
+          step2(total > 0 ? done / total : 1.0, done: done, total: total),
+    );
+    final scanned = extraction.scannedPageIndexes;
+    final reader = scannedPageReader;
+    if (scanned.isEmpty || (reader == null && extraction.hasTextPages)) {
+      return buildPdfBook(opened, extraction, language);
+    }
+    if (reader == null) {
+      throw ImportFailure(
+        isWeb
+            ? LibraryWording.errorScannedOnWeb
+            : LibraryWording.errorScannedUnavailable,
+      );
+    }
+
+    var reading = true;
+    void scannedProgress(int done) {
+      final count = done.clamp(0, scanned.length);
+      step2(
+        count / scanned.length,
+        done: count,
+        total: scanned.length,
+        scanned: true,
+      );
+    }
+
+    scannedProgress(0);
+    await _stepYield();
+    final List<String> texts;
+    try {
+      texts = await reader.readPages(
+        file.bytes,
+        scanned,
+        onPage: (done, total) {
+          // A late report must not bring a finished job back.
+          if (reading) scannedProgress(done);
+        },
+      );
+    } on Object {
+      throw const ImportFailure(LibraryWording.errorScannedFailed);
+    } finally {
+      reading = false;
+    }
+    if (texts.length != scanned.length) {
+      throw const ImportFailure(LibraryWording.errorScannedFailed);
+    }
+    return buildPdfBook(
+      opened,
+      extraction,
+      language,
+      scannedText: {
+        for (var i = 0; i < scanned.length; i++) scanned[i]: texts[i],
+      },
+    );
+  }
+
+  /// Fetches the page at [url] and imports what it answers with: an HTML page,
+  /// a PDF, or plain text.
+  Future<({ReadingText book, BookCoverage coverage})> importWebPage(
+    Uri url, {
+    required WebPageFetcher fetcher,
+    required String jobId,
+    void Function(ImportJobState state)? onProgress,
+  }) async {
+    void report(int step, int byteSize) {
+      onProgress?.call(
+        ImportJobState(
+          id: jobId,
+          fileName: url.host,
+          byteSize: byteSize,
+          step: step,
+          stepProgress: 0.5,
+          webPage: true,
+        ),
+      );
+    }
+
+    report(1, 0);
+    await _stepYield();
+
+    final FetchedWebPage page;
+    try {
+      page = await fetcher.fetch(url);
+    } on WebPageBlockedException {
+      throw const ImportFailure(LibraryWording.errorWebPageOnWeb);
+    } on Object {
+      throw const ImportFailure(LibraryWording.errorWebPageCouldNotOpen);
+    }
+    if (page.bytes.length > maxWebPageBytes) {
+      throw const ImportFailure(LibraryWording.errorWebPageCouldNotOpen);
+    }
+
+    switch (webContentKind(page.contentType, page.bytes)) {
+      case WebContentKind.pdf:
+        return importFile(
+          PickedImportFile(
+            name: webFileName(page.url, 'pdf'),
+            bytes: page.bytes,
+          ),
+          jobId: jobId,
+          onProgress: onProgress,
+        );
+      case WebContentKind.text:
+        // The text file flow reads UTF-8: another named charset is turned
+        // into it first.
+        final charset = headerCharset(page.contentType);
+        final bytes = charset == null || charset == 'utf-8' || charset == 'utf8'
+            ? page.bytes
+            : utf8.encode(decodeCharset(page.bytes, charset));
+        return importFile(
+          PickedImportFile(name: webFileName(page.url, 'txt'), bytes: bytes),
+          jobId: jobId,
+          onProgress: onProgress,
+        );
+      case WebContentKind.html:
+        report(2, page.bytes.length);
+        await _stepYield();
+        final parsed = parseWebPage(
+          bytes: page.bytes,
+          contentType: page.contentType,
+          url: page.url,
+          language: language,
+        );
+        return _checkAndSave(
+          parsed: parsed,
+          jobId: jobId,
+          displayName: url.host,
+          onProgress: onProgress,
+        );
+      case WebContentKind.unsupported:
+        throw const ImportFailure(LibraryWording.errorWebPageUnsupported);
+    }
   }
 
   Future<({ReadingText book, BookCoverage coverage})> importPastedText({
