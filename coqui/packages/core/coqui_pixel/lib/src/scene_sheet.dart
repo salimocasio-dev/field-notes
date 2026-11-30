@@ -20,6 +20,7 @@ import 'dart:math' as math;
 
 import 'package:coqui_pixel/src/pp_engine.dart';
 import 'package:coqui_pixel/src/sheet.dart';
+import 'package:coqui_pixel/src/spaces.dart';
 
 Map<String, dynamic> _o(Object? v, String at) {
   if (v is Map<String, dynamic>) return v;
@@ -246,6 +247,7 @@ class SceneSheet {
     required this.notes,
     required this.extras,
     required this.raw,
+    this.spaces,
   });
 
   final String scene, made;
@@ -272,6 +274,19 @@ class SceneSheet {
 
   /// The whole sheet, as written.
   final Map<String, dynamic> raw;
+
+  /// A frame-2 sheet's spaces, its start view and its `old_views` (page 26); null for every sheet without `frame: 2`.
+  final SheetSpaces? spaces;
+
+  /// The sheet's frame: 2 for a sheet with spaces (page 26), 1 for every other (today's 196 × 216 frame).
+  int get frame => spaces == null ? 1 : SheetSpaces.frame;
+
+  static const Set<String> _frame2Parts = {
+    'frame',
+    'spaces',
+    'start',
+    'old_views',
+  };
 
   static const Set<String> _typed = {
     'scene',
@@ -304,11 +319,27 @@ class SceneSheet {
   }
 
   /// A sheet from decoded JSON; [parent]: the sheet a part ([part]) belongs to, whose parts fill what it does not give.
+  ///
+  /// A frame-2 sheet (page 26: `"frame": 2`) gives its `spaces`, `start` and `old_views` ([spaces]); each space keeps
+  /// its own spots, things, front and shadows ([space]). The sheet as a whole reads as its start space: a per-space
+  /// part it does not give at the top level (`S`, `origin`, `picture`, `view`, `spots`, `things`, `front`, `shadows`,
+  /// `views`) is the start space's. A sheet without `frame: 2` is read exactly as before.
   factory SceneSheet.fromJson(
-    Map<String, dynamic> m, {
+    Map<String, dynamic> written, {
     SceneSheet? parent,
     String at = r'$',
   }) {
+    final spaces = parent == null
+        ? SheetSpaces.read(written, at)
+        : parent.spaces;
+    final m = spaces == null || parent != null
+        ? written
+        : spaceAsSheet(
+            written,
+            spaces.startSpace,
+            fill: true,
+            emptyFront: const {},
+          );
     Object? need(String k) =>
         m.containsKey(k) || parent == null ? _need(m, k, at) : null;
     final origin = m.containsKey('origin') || parent == null
@@ -464,8 +495,10 @@ class SceneSheet {
     final checksRaw = m['checks'];
     final results = checksRaw is Map ? checksRaw['results'] : null;
     final extras = <String, Object?>{
-      for (final e in m.entries)
-        if (!_typed.contains(e.key)) e.key: e.value,
+      for (final e in written.entries)
+        if (!_typed.contains(e.key) &&
+            !(spaces != null && _frame2Parts.contains(e.key)))
+          e.key: e.value,
     };
     return SceneSheet._(
       scene:
@@ -513,9 +546,44 @@ class SceneSheet {
           ? [for (final n in m['notes'] as List) _words(n)]
           : const [],
       extras: extras,
-      raw: m,
+      raw: written,
+      spaces: spaces,
     );
   }
+
+  /// The space [name] of a frame-2 sheet, read as a sheet of its own: the space's scale, origin and size, its spots and
+  /// things (none when it gives none), its front and shadows (the sheet's when it gives none); its views are in
+  /// [spaces]. What it does not give is the sheet's, as for a [part]. Throws [SheetError] for a sheet without spaces or
+  /// a space it does not have.
+  SceneSheet space(String name) {
+    final s = spaces ?? (throw SheetError('$scene: not a frame-2 sheet'));
+    final own = spaceAsSheet(raw, s.space(name), fill: false, emptyFront: {});
+    return SceneSheet.fromJson(
+      {
+        for (final k in const [
+          'S',
+          'origin',
+          'picture',
+          'view',
+          'spots',
+          'things',
+          'front',
+          'shadows',
+          'views',
+        ])
+          k: own[k],
+      },
+      parent: this,
+      at: '\$.spaces.$name',
+    );
+  }
+
+  /// The checker of page 26 for a frame-2 sheet ([SheetSpaces.problems]): a view whose safe box is not inside its
+  /// space, a space smaller than 216 × 384, and an old view left unmapped ([oldNames]: the scene's views of today,
+  /// with none given the sheet's top-level `views`). Empty for a sheet that passes, and for every sheet without
+  /// `frame: 2`.
+  List<String> frameProblems({Iterable<String>? oldNames}) =>
+      spaces?.problems(oldNames: oldNames ?? views.keys) ?? const [];
 
   /// A state the sheet gives as a part of its own (El mostrador's `calle`): read as a sheet, its missing parts the
   /// sheet's. Throws [SheetError] when the sheet has no such part.
