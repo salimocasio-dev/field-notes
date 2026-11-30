@@ -1,0 +1,220 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_video/src/player.dart';
+import 'package:feature_video/src/video_screen.dart';
+import 'package:feature_video/src/wording.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_player.dart';
+
+void main() {
+  late FakeClock clock;
+  late FakeProgressStore progress;
+  late FakeNavigator nav;
+  late Services s;
+  FakePlayer? player;
+
+  setUp(() {
+    clock = FakeClock();
+    progress = FakeProgressStore(clock: clock);
+    nav = FakeNavigator();
+    s = fakeServices(clock: clock, progress: progress, nav: nav);
+    player = null;
+  });
+
+  Future<FakePlayer> open(
+    WidgetTester t, {
+    Size size = const Size(390, 844),
+  }) async {
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        home: VideoScreen(
+          services: s,
+          videoId: 'dQw4w9WgXcQ',
+          player: (id, {required captionLanguage}) =>
+              player = FakePlayer(id, captionLanguage: captionLanguage),
+        ),
+      ),
+    );
+    return player!;
+  }
+
+  Future<void> close(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+  }
+
+  const playing = VideoPlayback(state: VideoPlayState.playing);
+  const paused = VideoPlayback(state: VideoPlayState.paused);
+
+  testWidgets(
+    'the player gets the video, at least 200 by 200, nothing over it',
+    (t) async {
+      final p = await open(t);
+      expect(p.videoId, 'dQw4w9WgXcQ');
+      final box = t.getSize(find.byKey(const Key('video-player')));
+      expect(box.width, greaterThanOrEqualTo(200));
+      expect(box.height, greaterThanOrEqualTo(200));
+      // Nothing else is drawn inside the player's box.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('video-player')),
+          matching: find.byType(Text),
+        ),
+        findsNothing,
+      );
+      await close(t);
+    },
+  );
+
+  testWidgets('on a narrow phone the player is still 200 high', (t) async {
+    await open(t, size: const Size(320, 640));
+    final box = t.getSize(find.byKey(const Key('video-player')));
+    expect(box.width, 320);
+    expect(box.height, 200);
+    expect(player!.lastAspectRatio, closeTo(320 / 200, 1e-9));
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('a short screen scrolls instead of overflowing', (t) async {
+    await open(t, size: const Size(844, 390));
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('subtitles: a preference for the course language, no limit', (
+    t,
+  ) async {
+    final p = await open(t);
+    expect(p.captionLanguage, s.course.language.code);
+    await close(t);
+  });
+
+  testWidgets('back goes back', (t) async {
+    await open(t);
+    await t.tap(find.byKey(const Key('video-back')));
+    expect(nav.backs, 1);
+    await close(t);
+  });
+
+  testWidgets('play and pause drive the player', (t) async {
+    final p = await open(t);
+    await t.tap(find.byKey(const Key('video-play')));
+    expect(p.commands, ['play']);
+    p.report(playing);
+    await t.pump();
+    expect(find.bySemanticsLabel(VideoWording.pause), findsOneWidget);
+    await t.tap(find.byKey(const Key('video-play')));
+    expect(p.commands, ['play', 'pause']);
+    await close(t);
+  });
+
+  testWidgets('5 s back seeks five seconds back, never before the start', (
+    t,
+  ) async {
+    final p = await open(t);
+    p.at = 42;
+    await t.tap(find.byKey(const Key('video-back5')));
+    await t.pump();
+    p.at = 3;
+    await t.tap(find.byKey(const Key('video-back5')));
+    await t.pump();
+    expect(p.commands, ['seek 37.0', 'seek 0.0']);
+    await close(t);
+  });
+
+  testWidgets('speed steps 1, 1.25, 0.75, 1', (t) async {
+    final p = await open(t);
+    expect(find.text('1×'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.byKey(const Key('video-speed')));
+      await t.pump();
+    }
+    expect(p.commands, ['rate 1.25', 'rate 0.75', 'rate 1.0']);
+    expect(find.text('1×'), findsOneWidget);
+    // A speed chosen in YouTube's own menu shows too.
+    p.report(const VideoPlayback(state: VideoPlayState.playing, rate: 0.75));
+    await t.pump();
+    expect(find.text('0.75×'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('loop: when on, the end starts the video again', (t) async {
+    final p = await open(t);
+    p.report(const VideoPlayback(state: VideoPlayState.ended));
+    await t.pump();
+    expect(p.commands, isEmpty);
+
+    await t.tap(find.byKey(const Key('video-loop')));
+    await t.pump();
+    p.report(playing);
+    p.report(const VideoPlayback(state: VideoPlayState.ended));
+    await t.pump();
+    expect(p.commands, ['seek 0.0', 'play']);
+    await close(t);
+  });
+
+  testWidgets('minutes played count as listening; paused time does not', (
+    t,
+  ) async {
+    final p = await open(t);
+    final before = progress.minutes;
+    p.report(playing);
+    clock.advance(const Duration(seconds: 90));
+    p.report(paused);
+    clock.advance(const Duration(minutes: 10));
+    p.report(const VideoPlayback(state: VideoPlayState.buffering));
+    clock.advance(const Duration(minutes: 1));
+    expect(progress.minutes - before, closeTo(1.5, 1e-9));
+    await t.pump();
+    expect(find.text(VideoWording.minutesListened(1, null)), findsOneWidget);
+    await close(t);
+    expect(progress.minutes - before, closeTo(1.5, 1e-9));
+  });
+
+  testWidgets('leaving the screen while playing counts the minutes so far', (
+    t,
+  ) async {
+    final p = await open(t);
+    final before = progress.minutes;
+    p.report(playing);
+    clock.advance(const Duration(seconds: 30));
+    await close(t);
+    expect(progress.minutes - before, closeTo(0.5, 1e-9));
+    expect(p.closed, isTrue);
+  });
+
+  testWidgets('words are not counted', (t) async {
+    final p = await open(t);
+    final words = progress.words.length;
+    p.report(playing);
+    clock.advance(const Duration(minutes: 2));
+    await close(t);
+    expect(progress.words.length, words);
+  });
+
+  testWidgets('shows the length and title YouTube gives', (t) async {
+    final p = await open(t);
+    p.report(
+      const VideoPlayback(
+        state: VideoPlayState.paused,
+        title: 'La receta de mi abuela',
+        author: 'Cocina',
+        duration: Duration(minutes: 8, seconds: 30),
+      ),
+    );
+    await t.pump();
+    expect(find.text('La receta de mi abuela'), findsOneWidget);
+    expect(
+      find.text('Cocina · 9 min · ${VideoWording.onYouTube}'),
+      findsOneWidget,
+    );
+    expect(find.text(VideoWording.minutesListened(0, 9)), findsOneWidget);
+    await close(t);
+  });
+}

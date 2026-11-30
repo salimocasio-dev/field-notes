@@ -88,7 +88,7 @@ class LaneMapCoreTests(unittest.TestCase):
         self.assertEqual(lanes.validate_lane_map(self.lane_map), [])
         pkgs = [l for l in self.lane_map.lanes.values() if l.kind == "package"]
         scenes = [l for l in self.lane_map.lanes.values() if l.kind == "scene"]
-        self.assertEqual(len(pkgs), 18)
+        self.assertEqual(len(pkgs), 19)
         self.assertEqual(len(scenes), 40)
         self.assertIn("coqui_wiring", self.lane_map.lanes)
         self.assertIn("wiring_move", self.lane_map.lanes)
