@@ -25,12 +25,14 @@ One folder per scene (its set, its scene), and the pictures other features ask f
 - Nobody imports another package's `src/`.
 - It exports:
   - `loadScene` (makes a scene from its sheet, read from this package's assets),
-  - `convertedScenes` and `sceneRegistry`,
+  - `convertedScenes`, `scenePlaces` (scene id to place id) and `sceneRegistry` (from `lib/src/scene_code.dart`, built from the place libraries),
+  - `loadPlaceScenes` and `placeScenesLoaded` (make a place's scenes' code available, and ask whether it is),
   - `SetScene` (a converted scene: its sheet, its engine, its set built from a key, its characters' shadows) and `SetBakes` (a scene's baked states, cached by set key),
-  - `loadSheet` and `sheetAsset`,
+  - `loadSheet` (it also makes the scene's code ready) and `sheetAsset`,
   - `StillFrame` and `StillHost` (plus `frogOfCode`),
   - `PictureError`, and `ScenePictures` (plus `pictureF`), the `PictureSource` of page 12, section 3: `of(ref, {width = 196, height = 104, animated = false})`, sizes in PICTURE pixels, no scale.
 - `lib/src/registry.dart` and `lib/src/converted_scenes.dart` are generated (and gitignored) by `dart run tool/make_scenes.dart` at `coqui/` from `lib/src/<id>/<id>.dart`. Never edit them by hand or commit them.
+- Every scene belongs to one place library, `lib/src/places/<place>.dart`, and has its line in `lib/src/scene_places.dart`. On the web each place library is deferred (`lib/src/scene_code_web.dart`): it is downloaded when a sheet of one of its scenes is first loaded (`loadSheet`); everywhere else all of them are linked in (`lib/src/scene_code_io.dart`). Nothing under `lib/` imports the generated `lib/src/registry.dart`; a test fails when a scene is in no place. No `deferred-components` entry is ever added to a pubspec.
 
 ## Scene layout and porting rules
 
