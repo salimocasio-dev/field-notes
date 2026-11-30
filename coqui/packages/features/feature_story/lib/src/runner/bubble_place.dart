@@ -120,6 +120,41 @@ BubblePlacement? placeBubble({
   );
 }
 
+/// The bubble with its tail, as `[x, y, w, h]` in the stage's pixels, for a bubble of size [bw] by [bh] at [pl].
+List<double> bubbleRectOf(BubblePlacement pl, double bw, double bh) {
+  final l = pl.left, t = pl.top;
+  return switch (pl.mode) {
+    BubbleSideMode.right => [l - 11, t - bh / 2, bw + 11, bh],
+    BubbleSideMode.left => [l - bw, t - bh / 2, bw + 11, bh],
+    BubbleSideMode.above => [l - bw / 2, t - 10 - bh, bw, bh + 11],
+  };
+}
+
+/// A box [b] (`[x, y, w, h]` in the scene's picture), grown by [margin] on every side, in the stage's pixels. [cam] is
+/// the view `[x, y, w, h]`; [cw], [ch] the stage's size.
+List<double> stageBoxOf(
+  List<num> b,
+  num margin,
+  List<num> cam,
+  double cw,
+  double ch,
+) {
+  final zx = cw / cam[2], zy = ch / cam[3];
+  return [
+    (b[0] - margin - cam[0]) * zx,
+    (b[1] - margin - cam[1]) * zy,
+    (b[2] + 2 * margin) * zx,
+    (b[3] + 2 * margin) * zy,
+  ];
+}
+
+/// Do two `[x, y, w, h]` boxes in the stage's pixels overlap? Boxes that only touch do not.
+bool boxesMeet(List<double> a, List<double> b) =>
+    a[0] < b[0] + b[2] &&
+    a[0] + a[2] > b[0] &&
+    a[1] < b[1] + b[3] &&
+    a[1] + a[3] > b[1];
+
 /// What the screen measures for the runner (juego.js read these from the page's elements): the stage's size, the
 /// speech bubble's size, and where the mic button is. Asked when a turn decides where its bubble sits.
 class BubbleMetrics {

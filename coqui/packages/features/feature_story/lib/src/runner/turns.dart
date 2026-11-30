@@ -168,6 +168,24 @@ extension _Turns on StoryRunner {
     view.changed();
   }
 
+  /// `StoryRunner.bubbleCoversCards`: would the bubble cover one of the answer cards? False when no cards are up.
+  bool _coversCards(
+    BubblePlacement pl,
+    double bw,
+    double bh,
+    double cw,
+    double ch,
+  ) {
+    final resp = W['resp'];
+    if (resp is! List || resp.isEmpty) return false;
+    final r = bubbleRectOf(pl, bw, bh);
+    for (final k in resp) {
+      final b = respBox(k as String);
+      if (b != null && boxesMeet(r, stageBoxOf(b, 3, cam, cw, ch))) return true;
+    }
+    return false;
+  }
+
   // juego.js: habCubre
   /// Would the bubble, where it stands beside or above the frog, cover a person or one of the answer bubbles? With no
   /// screen to measure it (`bubbleMetrics` null) it covers nothing.
@@ -187,32 +205,8 @@ extension _Turns on StoryRunner {
       at: donde('coqui'),
     );
     if (pl == null) return false;
-    final l = pl.left, t = pl.top, bw = m.bw, bh = m.bh;
-    // the bubble with its tail
-    final List<double> r = switch (pl.mode) {
-      BubbleSideMode.right => [l - 11, t - bh / 2, bw + 11, bh],
-      BubbleSideMode.left => [l - bw, t - bh / 2, bw + 11, bh],
-      BubbleSideMode.above => [l - bw / 2, t - 10 - bh, bw, bh + 11],
-    };
-    final zx = m.cw / cam[2], zy = m.ch / cam[3];
-    bool hit(List<double> a) =>
-        r[0] < a[0] + a[2] &&
-        r[0] + r[2] > a[0] &&
-        r[1] < a[1] + a[3] &&
-        r[1] + r[3] > a[1];
-    List<double> art(List<num> b, num mg) => [
-      (b[0] - mg - cam[0]) * zx,
-      (b[1] - mg - cam[1]) * zy,
-      (b[2] + 2 * mg) * zx,
-      (b[3] + 2 * mg) * zy,
-    ];
-    final resp = W['resp'];
-    if (resp is List) {
-      for (final k in resp) {
-        final b = respBox(k as String);
-        if (b != null && hit(art(b, 3))) return true;
-      }
-    }
+    if (_coversCards(pl, m.bw, m.bh, m.cw, m.ch)) return true;
+    final r = bubbleRectOf(pl, m.bw, m.bh);
     final gente = W['gente'];
     final who = <String>[if (gente is Map) ...gente.keys.cast<String>()];
     if (jsTruthy(W['ab'])) who.add('abuela');
@@ -233,7 +227,7 @@ extension _Turns on StoryRunner {
           math.max(24, y is num ? y - a[1] - 1 : 36),
         ];
       }
-      return hit(art(b, 4));
+      return boxesMeet(r, stageBoxOf(b, 4, cam, m.cw, m.ch));
     });
   }
 

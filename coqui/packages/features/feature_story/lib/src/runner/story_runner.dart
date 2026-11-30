@@ -911,9 +911,42 @@ class StoryRunner implements SceneHost {
     return E.talkAt(quien, W);
   }
 
+  /// The line [muestra] showed last.
+  String? _shownLine;
+
+  /// Would a bubble of size [bw] by [bh] at [pl], on a stage [cw] by [ch], cover one of the answer cards? False when no
+  /// cards are up.
+  bool bubbleCoversCards(
+    BubblePlacement pl,
+    double bw,
+    double bh,
+    double cw,
+    double ch,
+  ) => _coversCards(pl, bw, bh, cw, ch);
+
+  /// The words bubble goes away and the whole line shows in the caption instead (the screen does this when the bubble
+  /// would cover the answer cards). Does nothing when no words bubble is up or a turn's bubble is.
+  void wordsToCaption() {
+    if (MBUB ||
+        !view.bubbleOn ||
+        view.bubbleKind != BubbleKind.words ||
+        _shownLine == null) {
+      return;
+    }
+    final p = partes(_shownLine!);
+    view.caption = p.all;
+    view.captionOn = p.all.isNotEmpty;
+    BUBQ = null;
+    view.bubbleOn = false;
+    view.bubbleWho = null;
+    view.bubbleEstate = '';
+    view.changed();
+  }
+
   // juego.js: muestra
   @override
   void muestra(String id) {
+    _shownLine = id;
     final p = partes(id);
     var cap = p.cap, bub = p.bub;
     if (bub != null && bub.isNotEmpty && donde(p.quien) == null) {
