@@ -18,6 +18,20 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
+/// A rig whose course has a review pair for each of [pairs], so that Repaso
+/// serves those words (a due word Repaso can't serve is not counted as due).
+Rig _rigWithPairs(List<String> pairs) => Rig(
+  course: madeCourse(
+    places: [
+      place('casa', 1, 'La casa', ['s1']),
+    ],
+    stories: {
+      's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
+    },
+    pairs: pairs,
+  ),
+);
+
 /// Builds a deterministic 96-word rig matching the distribution on
 /// `Noche-Palabras.dc.html` (14 today, 9 tomorrow, 21 in 3 days, 30 this week,
 /// 22 later) plus speaking words across buckets.
@@ -197,7 +211,7 @@ void main() {
     testWidgets(
       'rendered NocheBarChart puts yesterday, today, tomorrow, 3d, 5d, and 20d in exact columns',
       (tester) async {
-        final rig = Rig();
+        final rig = _rigWithPairs(['ayer', 'hoy']);
         rig.word('ayer', ear: 1, due: -1); // Today
         rig.word('hoy', ear: 2, due: 0); // Today
         rig.word('manana', ear: 2, due: 1); // Tomorrow
@@ -335,7 +349,7 @@ void main() {
     testWidgets(
       'switching skills updates due card, chart, and word list; Reading shows A2 gate message below A2',
       (tester) async {
-        final rig = Rig();
+        final rig = _rigWithPairs(['uno', 'tres']);
         rig.word('uno', ear: 4, due: 0, mouth: 2, mouthN: 1, mouthDue: 3);
         rig.word('dos', ear: 2, due: 1, mouth: 4, mouthN: 3, mouthDue: 20);
         rig.word('tres', ear: 1, due: 0);
