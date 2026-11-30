@@ -70,7 +70,7 @@ Quoted exactly from the pages. Where this file and a page differ, the page wins,
 
 From 10-leer-y-repaso, "Rules that bind this (his)":
 
-- English only in menus, labels, the welcome, the stuck line, and the meaning of a word the learner taps. Salim never banned translation (Nov 30, #434).
+- No English in learning content: no gloss, no translated pages. One exception: a single word the learner taps shows its meaning (Salim, Nov 30, #434: "otherwise there would be no reason to tap it"). Otherwise English only in menus, labels, the welcome, the stuck line.
 - No self-report: no swipe-to-rate, no "I knew it". The app finds out by asking.
 - Reading from day 1, not tracked until A2: reading writes no word record.
 - Original pixel art; pictures must read with zero words known.
@@ -89,7 +89,7 @@ From 10-leer-y-repaso, "The book":
 - One page at a time: the picture on top (whole-number scaled, the scene as it was at that moment of the story), up to three lines of text below, large type (20 px, 30 px line height; a text-size button toggles 20 / 24 px and is remembered).
 - The speaker shows as it is in the text (the recording says "Abuela dice: …"); the coquí's lines carry a small "Coquí" label as today.
 - Opening a page plays its lines in order; the line playing is lit (line level, not word level: Puerto Rican speech drops sounds the spelling keeps). Then it waits. He can tap any line to hear it again. Next / back: big arrow buttons at the bottom and a swipe; no auto-advance. The last page ends with "Otra vez" (read again) and "Biblioteca".
-- Tapping a word that has a picture (the 128 words with a ¿Cuál? pair, matched on the normalised word, multi-word words as phrases): a small card pops over the page with that word's picture (its "sí" picture) and the word; every place the word occurs on the page is underlined for a moment; the card closes on any tap. Other words: the tap plays the line. The tap should also show the word's meaning (Salim, Nov 30, #434); not built yet.
+- Tapping a word that has a picture (the 128 words with a ¿Cuál? pair, matched on the normalised word, multi-word words as phrases): a small card pops over the page with that word's picture (its "sí" picture) and the word; every place the word occurs on the page is underlined for a moment; the card closes on any tap. Other words: the tap plays the line. Any tapped word should also show its meaning (Salim, Nov 30, #434); not built yet, and where meanings come from is not decided.
 - Audio loads per page (the page's clips and the next page's), not the whole story.
 
 From 10-leer-y-repaso, "After the first fresh read (Nov 19)":
@@ -113,7 +113,7 @@ From 10-leer-y-repaso, "Not now (said so it is not invented)":
 
 From 09-ui-plan, "Where the build differs from the doc, and why (told to him in one line each)":
 
-- The translation tooltip in reading was left out, wrongly, as if Salim had banned translation. He had not (Nov 30, #434); not built yet.
+- The translation tooltip in reading was left out as if Salim had banned translation. He had not (Nov 30, #434), so it is no longer ruled out. Not built yet; its design is not decided.
 
 From 09-ui-plan, "Reading and review (Nov 19, v=39)":
 
