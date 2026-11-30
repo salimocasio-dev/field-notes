@@ -397,3 +397,50 @@ extension CourseMinApp on CourseCatalog {
     return courseMin >= storyMin ? courseMin : storyMin;
   }
 }
+
+/// Optional interface for a [CourseCatalog] that holds the course language's
+/// ID-to-word table (`content/lines/<lang>/words.json`, its `"words"`): a
+/// language-neutral game ID to the target-language word.
+///
+/// Kept separate from [CourseCatalog] (same pattern as [CallsCatalog] and
+/// [MinAppCatalog]): adding an abstract member directly to [CourseCatalog]
+/// would break every catalog implemented in other packages. Catalogs that do
+/// not implement this have an empty table via [CourseWordTable.wordTable].
+abstract interface class WordTableCatalog {
+  /// Game ID -> target-language word.
+  Map<String, String> get wordTable;
+
+  /// The word a tested ID stands for, by page 23's precedence
+  /// (`docs/proyecto/23-split-story-format.md`, "Word resolution precedence"):
+  /// `storyPalabras[testedId]` when a non-empty string, else
+  /// `wordTable[testedId]` when a non-empty string, else [testedId]. A `"-"`
+  /// is returned as it is (the story runner then logs nothing).
+  String resolveWord(String testedId, {Map<String, dynamic>? storyPalabras});
+}
+
+/// The word table on [CourseCatalog], delegating to [WordTableCatalog] when
+/// implemented.
+extension CourseWordTable on CourseCatalog {
+  /// [WordTableCatalog.wordTable], or an empty table when the catalog does not
+  /// implement [WordTableCatalog].
+  Map<String, String> get wordTable {
+    final c = this;
+    return c is WordTableCatalog ? (c as WordTableCatalog).wordTable : const {};
+  }
+
+  /// [WordTableCatalog.resolveWord] when implemented; otherwise the same
+  /// precedence with an empty table: `storyPalabras[testedId]` when a
+  /// non-empty string, else [testedId].
+  String resolveWord(String testedId, {Map<String, dynamic>? storyPalabras}) {
+    final c = this;
+    if (c is WordTableCatalog) {
+      return (c as WordTableCatalog).resolveWord(
+        testedId,
+        storyPalabras: storyPalabras,
+      );
+    }
+    final storyValue = storyPalabras?[testedId];
+    if (storyValue is String && storyValue.isNotEmpty) return storyValue;
+    return testedId;
+  }
+}

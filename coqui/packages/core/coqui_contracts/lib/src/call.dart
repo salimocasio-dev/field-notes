@@ -67,6 +67,18 @@ enum CallStartFailure {
   /// No calls here: a phone build, or a build with calls off (`AppInfo.callsAllowed`). The old page has no
   /// such case; the call screen is never opened there (the card says calls come later).
   unavailable,
+
+  /// The call-token server refused: the caller's daily call cap is reached
+  /// (`429 daily_limit_reached`, `docs/proyecto/25-call-token-server.md`).
+  dailyLimit,
+
+  /// The call-token server refused the caller's credential: missing, expired,
+  /// revoked or invalid (`401 auth_required` / `auth_invalid`).
+  authRequired,
+
+  /// The call-token server's global daily circuit breaker is reached
+  /// (`503 service_busy`). Any other token-server refusal is [failed].
+  serviceBusy,
 }
 
 /// What [CallSession.start] throws when the call cannot start (order 19b). Its text is `<name>: <message>`:
@@ -82,6 +94,12 @@ class CallStartError implements Exception {
               ? 'LibraryError'
               : kind == CallStartFailure.unavailable
               ? 'NotAvailable'
+              : kind == CallStartFailure.dailyLimit
+              ? 'DailyLimitError'
+              : kind == CallStartFailure.authRequired
+              ? 'AuthRequiredError'
+              : kind == CallStartFailure.serviceBusy
+              ? 'ServiceBusyError'
               : 'Error');
 
   final CallStartFailure kind;
@@ -94,11 +112,126 @@ class CallStartError implements Exception {
   String toString() => '$name: $message';
 }
 
+/// A short-lived call credential minted by the call-token server
+/// (`docs/proyecto/25-call-token-server.md`). Holds either [signedUrl]
+/// (WebSocket) or [conversationToken] (WebRTC by default), never both and never
+/// neither. The constructors throw [ArgumentError] otherwise.
+class CallToken {
+  CallToken({
+    this.signedUrl,
+    this.conversationToken,
+    String? connectionType,
+    this.expiresAt,
+    this.maxDurationSeconds,
+    this.dailyLimit,
+    this.remainingToday,
+  }) : connectionType =
+           connectionType ?? (signedUrl != null ? 'websocket' : 'webrtc') {
+    if (signedUrl != null && signedUrl!.trim().isEmpty) {
+      throw ArgumentError.value(signedUrl, 'signedUrl', 'Must not be empty.');
+    }
+    if (conversationToken != null && conversationToken!.trim().isEmpty) {
+      throw ArgumentError.value(
+        conversationToken,
+        'conversationToken',
+        'Must not be empty.',
+      );
+    }
+    if ((signedUrl == null) == (conversationToken == null)) {
+      throw ArgumentError(
+        'Provide exactly one of signedUrl or conversationToken.',
+      );
+    }
+    if (this.connectionType.trim().isEmpty) {
+      throw ArgumentError.value(
+        this.connectionType,
+        'connectionType',
+        'Must not be empty.',
+      );
+    }
+    if (signedUrl != null && this.connectionType != 'websocket') {
+      throw ArgumentError.value(
+        this.connectionType,
+        'connectionType',
+        'signedUrl requires connectionType "websocket".',
+      );
+    }
+  }
+
+  /// Creates a token backed by a signed WebSocket URL.
+  CallToken.signedUrl(
+    String signedUrl, {
+    String connectionType = 'websocket',
+    DateTime? expiresAt,
+    int? maxDurationSeconds,
+    int? dailyLimit,
+    int? remainingToday,
+  }) : this(
+         signedUrl: signedUrl,
+         connectionType: connectionType,
+         expiresAt: expiresAt,
+         maxDurationSeconds: maxDurationSeconds,
+         dailyLimit: dailyLimit,
+         remainingToday: remainingToday,
+       );
+
+  /// Creates a token backed by a WebRTC conversation token.
+  CallToken.conversationToken(
+    String conversationToken, {
+    String connectionType = 'webrtc',
+    DateTime? expiresAt,
+    int? maxDurationSeconds,
+    int? dailyLimit,
+    int? remainingToday,
+  }) : this(
+         conversationToken: conversationToken,
+         connectionType: connectionType,
+         expiresAt: expiresAt,
+         maxDurationSeconds: maxDurationSeconds,
+         dailyLimit: dailyLimit,
+         remainingToday: remainingToday,
+       );
+
+  /// Short-lived signed WebSocket URL (`wss://...`). Mutually exclusive with [conversationToken].
+  final String? signedUrl;
+
+  /// Short-lived conversation token (WebRTC). Mutually exclusive with [signedUrl].
+  final String? conversationToken;
+
+  /// Connection transport passed to ElevenLabs `startSession` (`'websocket'` or `'webrtc'`).
+  final String connectionType;
+
+  /// When the minted token expires, if supplied by the server.
+  final DateTime? expiresAt;
+
+  /// Server-enforced hard duration cap for this call, in seconds.
+  final int? maxDurationSeconds;
+
+  /// Caller's daily call cap, if reported by the server.
+  final int? dailyLimit;
+
+  /// Remaining calls for the caller today, if reported by the server.
+  final int? remainingToday;
+}
+
+/// Fetches a short-lived [CallToken] for a call from the token server. A
+/// refusal is thrown as a [CallStartError] (for the server's own refusals,
+/// [CallStartFailure.dailyLimit], [CallStartFailure.authRequired] or
+/// [CallStartFailure.serviceBusy]); it never returns a token it did not get.
+abstract interface class CallTokenSource {
+  Future<CallToken> fetchToken(
+    CallBrief brief, {
+    List<String> wordsOpen = const [],
+    List<String> wordsHeard = const [],
+  });
+}
+
 /// The call with Danny (llamada.js: startSession and the conversation it returns).
 abstract interface class CallSession {
   bool get available; // false in a phone build until there is a token server
   /// Starts the session. Throws [CallStartError], and nothing else, when the call cannot start: the
-  /// microphone is refused, the voice library did not load, the call fails, or there are no calls here.
+  /// microphone is refused, the voice library did not load, the call fails, there are no calls here, or the call-token server refuses (daily limit,
+  /// credential, busy).
   Future<void> start(CallBrief brief, Map<String, String> variables);
   Stream<CallEvent> get events;
   void send(String text);
