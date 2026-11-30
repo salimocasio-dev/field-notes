@@ -2,7 +2,6 @@
 // the screen. Driven on the web path: the navigator's `historyBack` is a browser-like history ([FakeBrowserHistory])
 // that answers with the address behind.
 import 'package:app/src/navigator.dart';
-import 'package:app/src/shell.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
