@@ -4,6 +4,7 @@ import 'package:app/src/addresses.dart';
 import 'package:app/src/content.dart';
 import 'package:app/src/entitlements.dart';
 import 'package:app/src/modules.dart';
+import 'package:app/src/place_gate.dart';
 import 'package:app/src/scripted_speech.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/voice_test_data.dart';
@@ -352,7 +353,8 @@ void main() {
         );
         final map = modules.whereType<MapModule>().single;
         final speaking = modules.whereType<SpeakingModule>().single;
-        final story = modules.whereType<StoryModule>().single;
+        final story =
+            modules.whereType<PlaceCodeGate>().single.inner as StoryModule;
         expect(map.showPerf, expectedPerf, reason: '$query');
         expect(map.overlayOpacity, isNull, reason: '$query');
         expect(map.animateColdLoad, isFalse, reason: '$query');
