@@ -33,14 +33,14 @@ The DELE A1 is Instituto Cervantes' official A1 exam. It has four papers ("prueb
 - Options per multiple-choice item: three or four.
 - Writing task 2's word count: this page uses 20 to 30 words.
 
-None of these change the shape below. If the guide says otherwise, the build follows the guide and this page is corrected in the same story.
+They change the point split, the clocks and every item, so story 10.1 settles them first: no item is written (10.2) and no marking is built (10.5) until it is merged. If the guide says otherwise, the build follows the guide and this page is corrected in 10.1.
 
 ## 3. What the fort check is
 
 - The last stop on the map, at the fort. It opens after story 119 (El fuerte's last story), as before.
 - Four papers, with the real exam's names, times, tasks, item counts, points, groups and pass rule. One check is one sitting of four papers.
 - It is a check, not a lesson or a game. No stake, no stars, no "right" or "wrong" while it runs, no hints. The coquí does not play.
-- Each paper is taken in one go, with the real time on a visible clock. When the clock ends the paper ends, and what is answered counts. The clock keeps running if the app is closed or the phone locks, as time runs in a real exam room; on return the paper resumes at the same item. A listening recording cut off mid-play plays that play again from its start, once.
+- Each paper is taken in one go, with the real time on a visible clock. When the clock ends the paper ends, and what is answered counts. The clock keeps running if the app is closed or the phone locks, as time runs in a real exam room. Times (the paper clock, the 7-day window, the retake wait) count from a stored start time; setting the phone's clock back gives no extra time. On return the paper resumes at the same item. A listening recording cut off mid-play plays that play again from its start, once.
 - The four papers are taken in any order, all within 7 days of starting the first. The result shows only when all four are done. A sitting that runs past 7 days is void and starts again with the other form.
 - Each task opens with its "Ejemplo 0", worked and not scored, as on the real exam.
 - The items are Spanish, with the simple Spanish instructions the real exam uses ("Lea el texto y conteste a las preguntas"). Each paper starts with one English screen, in the app's own words, that says how it works: the time, the tasks, how many times audio plays, that nothing is marked until the end. Nothing in an item is translated while the paper runs.
@@ -86,7 +86,7 @@ He types. The keyboard row above the phone's keyboard gives á é í ó ú ü ñ
 **Task 2, a short text (15 points).** A message from a character asks for something with three points ("Escribe a Luis: saluda, dile qué día puedes ir y pregúntale a qué hora es la fiesta"). He writes 20 to 30 words.
 - Content, 9 points: 3 for each of the three points that is there. Each point has a list of accepted ways to say it, written by the content lane from the course's words (a day of the week for "qué día", a question with "¿a qué hora" for the last).
 - Length, 3 points: 3 for 20 to 30 words, 2 for 15 to 19 or 31 to 40, 1 for 10 to 14 or 41 to 50, 0 below 10 or over 50.
-- Correctness, 3 points: words not in the course list or misspelt (a missing accent or ñ counts as one): 0 or 1 is 3, 2 to 3 is 2, 4 to 5 is 1, 6 or more is 0. Names are not errors: the names in the prompt, and any capitalised word that is not the first of a sentence. Correctness scores only when the text has 10 or more words and at least one content point; otherwise it is 0.
+- Correctness, 3 points: words not in the course list or misspelt (a missing accent or ñ counts as one): 0 or 1 is 3, 2 to 3 is 2, 4 to 5 is 1, 6 or more is 0. Names are not errors: the names in the prompt and the name he gave in task 1's form. Every other word is checked, capitalised or not. Correctness scores only when the text has 10 or more words and at least one content point; otherwise it is 0.
 
 The marking is done by the app from fixed rules and lists, so it costs nothing and gives the same mark every time. It is cruder than a human rater; that is the known trade-off (section 9).
 
@@ -102,7 +102,8 @@ He prepares tasks 1 and 2 for up to 15 minutes with the two task cards on screen
 | 4 | Picture cards: six cards; on three the examiner asks him for the pictured thing, on three he asks the examiner for it | 6: one for each card done |
 
 - **How it is heard.** The phone's speech recognition writes what he says, as in Hablar. The app marks the text from fixed rules: each point and each question has a list of accepted answers, matched leniently, as Hablar's accepted forms are. No button takes his word for anything.
-- **Open answers (his name, his town, his family, his work).** These cannot be on a list. A point is heard when its frame or key word is heard: "me llamo", "soy" or "mi nombre es" followed by any word for the name; "soy de" or "vivo en" followed by any word for where; a family word from the course for family; "trabajo", "estudio" or "soy" followed by any word for what he does. The open word itself is not checked, because speech recognition is weak on names.
+- **Open answers (his name, his town, his family, his work).** These cannot be on a list. A point is heard when its frame or key word is heard: "me llamo" or "mi nombre es" followed by any word for the name; "soy de" or "vivo en" followed by any word for where; a family word from the course for family; "trabajo" or "estudio" followed by any word, or "soy" followed by a job word from the course, for what he does. The frames do not overlap: "soy de" is only where, and one phrase scores one point. The open word itself is not checked, because speech recognition is weak on names.
+- **Picture cards (task 4).** Each card names its thing and its accepted forms. On the three cards where he asks, the point is a request heard with the thing's word ("¿Tiene…?", "Quiero…", "¿Me da…?", "Un/una… por favor"). On the three where the examiner asks, it is an answer heard with the thing's word or a handing-over line ("Sí, aquí tiene"). Nothing on screen is tapped to count a card.
 - **The examiner, version 1: recorded.** The examiner's lines are recorded (section 4) and played by the app in a fixed order, waiting for his answer each time. This needs no call, costs nothing per sitting and is built first.
 - **The examiner, version 2: Danny.** Danny runs the same four tasks on a call, from the same script, and the app marks what it heard by the same rules. A sitting is about 12 minutes on the call: about 7,800 ElevenLabs credits a sitting at about 650 credits a minute (page 05), about $1.30. It waits for the call-token server (page 25) and for Salim's yes on that spend. Until then, version 1 is the speaking paper.
 - Speaking needs a microphone that works and "Speak in stories" on. Without it the paper cannot be taken, so group 2 cannot pass. There is no stand-in.
@@ -112,7 +113,7 @@ He prepares tasks 1 and 2 for up to 15 minutes with the two task cards on screen
 - No score while a paper runs. When all four papers are done: each paper out of 25, each group out of 50, and the outcome.
 - **A1 is done** when both groups have 30 or more. The map's road to A2 opens. That is stored in the progress store.
 - **Not yet** otherwise: the screen says which group was under 30 and by how much, and when he can take it again (after 7 days, with the other form).
-- Every item is tagged with the place and the words it is about. The result also shows the ten places as strong or coming back (a place is coming back when half or more of its tagged items were missed) and puts the words of every missed item into Repaso as due now. A miss in listening goes to the word's ear record, a miss in speaking to its mouth record, as the course's records already work.
+- Every item is tagged with the place and the words it is about. The result also shows the ten places as strong or coming back (a place is coming back when half or more of its tagged items were missed) and puts the words of every missed item into Repaso as due now. A miss in listening goes to the word's ear record, a miss in speaking to its mouth record, as the course's records already work. A miss in reading or writing makes the word due and changes no record (the course tracks no reading record at A1).
 - Known trade-off: the app's writing and speaking marks follow fixed rules, not a trained rater. A pass here is not a DELE certificate and the screen does not say it is. An AI rater for writing and speaking would mark closer to a real one but costs money per sitting; it is left out until Salim asks for it (section 11).
 
 ## 10. Build stories this page needs
