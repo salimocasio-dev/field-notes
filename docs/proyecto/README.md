@@ -7,4 +7,5 @@ Start with 00-start-here.md. 01-plan, 02-all-40-scenes and 06-stories-1-3-game a
 A session that changes the build updates 00 and 08 here (and in the Project, if it can reach it).
 The move to Flutter (Nov 19 2026): 14-flutter-handoff.md is the first message for the session that runs it; 11-flutter-plan, 12-flutter-contracts, 13-flutter-orders, 11-pixel-engine and pixel/ are its pages.
 The bigger story frame and many views per scene (Nov 29 2026, #397): 26-story-frame.md, with its mock-ups in frame/.
+The fort check, A1's final check (Nov 30 2026, #42): 27-fort-check.md.
 Writing a story (Nov 20 2026): 16-story-kit.md and the sheet for the scene in kit/ are all a writer reads. The checker and the sheet maker are historia/tools/revisa_cuento.py and hojas_escena.py.
