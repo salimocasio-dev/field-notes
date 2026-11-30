@@ -130,6 +130,7 @@ bool isLessonRoute(AppRoute route) => switch (route) {
   LevelCheckRoute() ||
   BookRoute() ||
   CallRoute() ||
+  VideoRoute() ||
   VoiceTestRoute() => true,
   TabRoute() ||
   PlaceRoute() ||

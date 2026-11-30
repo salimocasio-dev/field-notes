@@ -23,3 +23,4 @@ export 'package:coqui_contracts/src/progress.dart';
 export 'package:coqui_contracts/src/repaso.dart';
 export 'package:coqui_contracts/src/routes.dart';
 export 'package:coqui_contracts/src/speech.dart';
+export 'package:coqui_contracts/src/video_link.dart';

@@ -152,6 +152,21 @@ final class PlaceRoute extends AppRoute {
   String toString() => 'PlaceRoute($placeId)';
 }
 
+/// A YouTube video, watched in YouTube's own player (`#/video/<videoId>`).
+/// [videoId] is YouTube's 11-character id; see [youTubeVideoId].
+final class VideoRoute extends AppRoute {
+  const VideoRoute(this.videoId);
+  final String videoId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is VideoRoute && other.videoId == videoId;
+  @override
+  int get hashCode => Object.hash(VideoRoute, videoId);
+  @override
+  String toString() => 'VideoRoute($videoId)';
+}
+
 /// Moves between screens. Only the shell implements it.
 abstract interface class AppNavigator {
   void go(AppRoute route);

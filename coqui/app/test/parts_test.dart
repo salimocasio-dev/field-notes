@@ -40,6 +40,7 @@ void main() {
       PlansRoute(),
       ImportRoute(),
       PlaceRoute('casa'),
+      VideoRoute('dQw4w9WgXcQ'),
     ];
     test(
       'each route has one address, and the address gives the route back',
@@ -106,6 +107,7 @@ void main() {
         '/llamada/casa?call=casa.agua',
         '/llamada/casa?call=a&call=b',
         '/llamada/Casa?call=casa_agua',
+        '/video/short',
       ]) {
         expect(routeOf(Uri.parse(a)), isNull, reason: a);
       }
