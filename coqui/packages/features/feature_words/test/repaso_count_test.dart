@@ -1,8 +1,9 @@
-// The "Start review" / "Practice" button uses the one serving rule in
+// The "Start review" button or the done line uses the one serving rule in
 // coqui_contracts (page 15: picture pair OR a heard sentence that scores it).
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
@@ -62,56 +63,60 @@ Rig _rig({
 
 void main() {
   testWidgets(
-    'with games data: a due word with no picture pair that a heard sentence can score enables Start review',
+    'with games data: a due word with no picture pair that a heard sentence can score shows Start review',
     (tester) async {
       await pumpTab(tester, _rig(games: _games(), puertaDue: false));
       final btn = reviewButton(tester);
       expect((btn.label, btn.enabled), (WordsWording.startReview, true));
+      expect(reviewDoneText(tester), isNull);
       expect(dueCardCount(tester), '1');
     },
   );
 
   testWidgets(
-    'with no games data: only picture-pair due words trigger Start review; otherwise Practice',
+    'with no games data: only picture-pair due words show Start review; otherwise the done line',
     (tester) async {
       await pumpTab(tester, _rig(puertaDue: false, mesaDue: true));
-      final btn = reviewButton(tester);
-      expect((btn.label, btn.enabled), (WordsWording.practice, true));
+      expect(find.byKey(const Key('words-review-button')), findsNothing);
+      // puerta (a pair word) returns in 30 days; mesa has no pair.
+      expect(
+        reviewDoneText(tester),
+        WordsWording.reviewDoneNext(1, WordsWording.backInWeeks(4)),
+      );
       // The due card still reflects the skill's due word (mesa).
       expect(dueCardCount(tester), '1');
     },
   );
 
   testWidgets(
-    'a word Repaso cannot serve (its sentence is of an unplayed story) does not trigger Start review',
+    'a word Repaso cannot serve (its sentence is of an unplayed story) does not show Start review',
     (tester) async {
       await pumpTab(
         tester,
         _rig(games: _games(), played: false, puertaDue: false, mesaDue: true),
       );
-      final btn = reviewButton(tester);
-      expect((btn.label, btn.enabled), (WordsWording.practice, true));
+      expect(find.byKey(const Key('words-review-button')), findsNothing);
+      expect(reviewDoneText(tester), isNotNull);
+      expect(find.text('Practice'), findsNothing);
     },
   );
 
   testWidgets(
-    'Practice is enabled when only a word with no pair could be asked with games data; disabled without',
+    'only a word with no pair that games data can ask counts for the done line; without it Repaso has nothing yet',
     (tester) async {
       final withData = _rig(games: _games(), puertaDue: false, mesaDue: false);
       withData.word('puerta', ear: 0);
       await pumpTab(tester, withData);
+      // mesa (served by a sentence) returns in 30 days; sol, luna are not served.
       expect(
-        (reviewButton(tester).label, reviewButton(tester).enabled),
-        (WordsWording.practice, true),
+        reviewDoneText(tester),
+        WordsWording.reviewDoneNext(1, WordsWording.backInWeeks(4)),
       );
 
       final without = _rig(puertaDue: false, mesaDue: false);
       without.word('puerta', ear: 0);
       await pumpTab(tester, without);
-      expect(
-        (reviewButton(tester).label, reviewButton(tester).enabled),
-        (WordsWording.practice, false),
-      );
+      expect(reviewDoneText(tester), WordsWording.nothingToReview);
     },
   );
 }

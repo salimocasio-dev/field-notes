@@ -31,6 +31,16 @@ Map<String, Object?> story(
   'leer': ?leer,
 };
 
+/// A one-place course whose story `s1` brings [focus]; [pairs] default to it.
+FakeCourseCatalog _caseCourse(List<String> focus, {List<String>? pairs}) =>
+    madeCourse(
+      places: [
+        place('a', 1, 'Place one', ['s1']),
+      ],
+      stories: {'s1': story('S1', focus: focus)},
+      pairs: pairs ?? focus,
+    );
+
 void main() {
   group('WordsTab reactivity and review actions', () {
     testWidgets(
@@ -50,7 +60,7 @@ void main() {
     );
 
     testWidgets(
-      'nothing met: empty message, due card 0, and Practice is disabled',
+      'nothing met: empty message, due card 0, no button, "Nothing to review yet"',
       (tester) async {
         final rig = Rig();
         await pumpTab(tester, rig);
@@ -61,78 +71,97 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(WordsWording.emptyListening), findsOneWidget);
-        expect(
-          (reviewButton(tester).label, reviewButton(tester).enabled),
-          (WordsWording.practice, false),
-        );
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(reviewDoneText(tester), WordsWording.nothingToReview);
+        expect(find.text('Practice'), findsNothing);
         expect(find.text(WordsWording.addPillLabel), findsOneWidget);
       },
     );
 
-    testWidgets(
-      'Start review asks for ReviewRoute() and ticks; Practice asks for ReviewRoute(practice: true)',
-      (tester) async {
-        final due = Rig(
-          course: madeCourse(
-            places: [
-              place('a', 1, 'Place one', ['s1']),
-            ],
-            stories: {
-              's1': story('S1', focus: ['casa']),
-            },
-            pairs: ['casa'],
-          ),
-        );
-        due.played('s1');
-        due.word('casa', ear: 3, due: -1);
-        await pumpTab(tester, due);
-        await tester.tap(find.text(WordsWording.startReview));
-        await tester.pump();
-        expect(due.nav.routes, [const ReviewRoute()]);
-        expect(due.haptics.ticks, 1);
+    testWidgets('words due: Start review asks for ReviewRoute() and ticks', (
+      tester,
+    ) async {
+      final due = Rig(course: _caseCourse(['casa']));
+      due.played('s1');
+      due.word('casa', ear: 3, due: -1);
+      await pumpTab(tester, due);
+      expect(reviewDoneText(tester), isNull);
+      await tester.tap(find.text(WordsWording.startReview));
+      await tester.pump();
+      expect(due.nav.routes, [const ReviewRoute()]);
+      expect(due.haptics.ticks, 1);
+    });
 
-        final none = Rig(
-          course: madeCourse(
-            places: [
-              place('a', 1, 'Place one', ['s1']),
-            ],
-            stories: {
-              's1': story('S1', focus: ['casa']),
-            },
-            pairs: ['casa'],
-          ),
+    testWidgets(
+      'nothing due: no button and no Practice; the done line counts the words back tomorrow and is not tappable',
+      (tester) async {
+        final rig = Rig(course: _caseCourse(['casa', 'puerta', 'mesa']));
+        rig.played('s1');
+        rig.word('casa', ear: 3, due: 1);
+        rig.word('puerta', ear: 2, due: 1);
+        rig.word('mesa', ear: 2, due: 5);
+        await pumpTab(tester, rig);
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(find.text('Practice'), findsNothing);
+        expect(
+          reviewDoneText(tester),
+          WordsWording.reviewDoneNext(2, WordsWording.backTomorrow),
         );
-        none.played('s1');
-        none.word('casa', ear: 3, due: 4);
-        await pumpTab(tester, none);
-        await tester.tap(find.text(WordsWording.practice));
+        await tester.tap(find.byKey(const Key('words-review-done')));
         await tester.pump();
-        expect(none.nav.routes, [const ReviewRoute(practice: true)]);
+        expect(rig.nav.routes, isEmpty);
+        expect(rig.haptics.ticks, 0);
       },
     );
 
+    testWidgets('nothing due: the nearest return in days, then in weeks', (
+      tester,
+    ) async {
+      final days = Rig(course: _caseCourse(['casa', 'puerta']));
+      days.played('s1');
+      days.word('casa', ear: 3, due: 5);
+      days.word('puerta', ear: 2, due: 9);
+      await pumpTab(tester, days);
+      expect(
+        reviewDoneText(tester),
+        WordsWording.reviewDoneNext(1, WordsWording.backInDays(5)),
+      );
+
+      final weeks = Rig(course: _caseCourse(['casa', 'puerta']));
+      weeks.played('s1');
+      weeks.word('casa', ear: 3, due: 21);
+      weeks.word('puerta', ear: 2, due: 21);
+      await pumpTab(tester, weeks);
+      expect(
+        reviewDoneText(tester),
+        WordsWording.reviewDoneNext(2, WordsWording.backInWeeks(3)),
+      );
+    });
+
+    testWidgets('the done line stays the same when the skill switch changes', (
+      tester,
+    ) async {
+      final rig = Rig(course: _caseCourse(['casa']));
+      rig.played('s1');
+      rig.word('casa', ear: 3, due: 1, mouth: 1, mouthDue: 6);
+      await pumpTab(tester, rig);
+      final before = reviewDoneText(tester);
+      expect(before, WordsWording.reviewDoneNext(1, WordsWording.backTomorrow));
+      await tester.tap(find.text(WordsWording.speaking));
+      await tester.pumpAndSettle();
+      expect(reviewDoneText(tester), before);
+    });
+
     testWidgets(
-      'Practice is disabled when nothing is due and nothing can be asked; tapping does nothing',
+      'a tracked word Repaso cannot serve: "Nothing to review yet", and tapping does nothing',
       (tester) async {
-        final rig = Rig(
-          course: madeCourse(
-            places: [
-              place('a', 1, 'Place one', ['s1']),
-            ],
-            stories: {
-              's1': story('S1', focus: ['con']),
-            },
-            pairs: ['casa'],
-          ),
-        );
+        final rig = Rig(course: _caseCourse(['con'], pairs: ['casa']));
         rig.played('s1');
         rig.word('con', ear: 1, due: 2);
         await pumpTab(tester, rig);
-        expect(
-          (reviewButton(tester).label, reviewButton(tester).enabled),
-          (WordsWording.practice, false),
-        );
-        await tester.tap(find.text(WordsWording.practice));
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(reviewDoneText(tester), WordsWording.nothingToReview);
+        await tester.tap(find.byKey(const Key('words-review-done')));
         await tester.pump();
         expect(rig.nav.routes, isEmpty);
       },

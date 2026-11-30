@@ -59,9 +59,13 @@ abstract final class WordsWording {
       'Words you say in stories and calls show up here.';
   static const String emptyReading = 'Words you read show up here.';
 
-  // Review action button.
+  // Review action: the Start review button when Repaso has words due; when
+  // nothing is due there is no button, only the done line (no Practice).
   static const String startReview = 'Start review';
-  static const String practice = 'Practice';
+  static const String reviewDone = 'Done for today';
+  static const String nothingToReview = 'Nothing to review yet';
+  static String reviewDoneNext(int count, String when) =>
+      '$reviewDone · $count $when';
 
   // Word row due line & semantics.
   static const String good = 'good';
