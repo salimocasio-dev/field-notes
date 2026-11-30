@@ -205,7 +205,7 @@ In short: his voice test number and his next La casa call; A comer (picture roun
 - His word comes before a research rule or a plan doc. Where they disagree, do what he said and tell him in one line. His words: "This needs to stop happening."
 - Anything he says must be heard by the app or by Danny. No button that takes his word for it (so no swipe-to-rate cards).
 - The coquí has his own voice and speaks his own lines. Speech bubbles and captions, Spanish only, shown with the sound (his call over "sound first"; one setting, TXT).
-- English only for menus, the welcome, the stuck line and the one line before a new grammar pattern. Never while Spanish plays. No page may be machine-translated. A word the learner taps should show its meaning: Salim never banned translation (Nov 30, #434).
+- English only for menus, the welcome, the stuck line, the one line before a new grammar pattern, and the meaning of a single word the learner taps (Salim, Nov 30, #434). Never while Spanish plays. No page may be machine-translated.
 - The mosque is off the map. Original pixel art only. Wyner's 625-word list: method only, never copied.
 
 ## Mistakes already made here. Do not repeat them.

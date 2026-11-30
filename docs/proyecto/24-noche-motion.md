@@ -562,7 +562,7 @@ Gone from the page: the topic pills and "Write my story" (they are in the sheet,
 
 - **A page turn:** the page's text is in a `NocheFollow` with distance `page`. The page number changes in place; the progress bar's fill changes in `move` on `travel`. A swipe turns the page the same way.
 - **Listening:** the sentence being read has the lit fill; when the voice moves on the old one loses it and the new one gets it, both in `quick`. At the end of a page it turns by itself and the first sentence is lit as it arrives. The play disc's icon swaps play and pause by a `quick` fade.
-- **A word** (N5.1): its fill and text colour change in `quick`; its bubble rises by `row` and fades in over `quick`; it leaves in `press`. The bubble holds what N5.1 gives it and nothing more: a speaker, the word, one dot per stage, and the word's meaning once N5.1 adds it (#434: the old "no translation" guardrail was not Salim's). The bubble stays inside the page: centred on the word, or tied to the word's start or end when it would cross the page's edge.
+- **A word** (N5.1): its fill and text colour change in `quick`; its bubble rises by `row` and fades in over `quick`; it leaves in `press`. The bubble holds what N5.1 gives it and nothing more: a speaker, the word, one dot per stage, and the word's meaning once N5.1 adds it (#434). The bubble stays inside the page: centred on the word, or tied to the word's start or end when it would cross the page's edge.
 
 **Done when**
 
