@@ -135,7 +135,7 @@ Quoted exactly from the pages. Where this file and a page differ, the page wins.
 
 From 10-leer-y-repaso, "Rules that bind this (his)":
 
-- No English in learning content: no translation, no gloss. English only in menus, labels, the welcome, the stuck line.
+- English only in menus, labels, the welcome, the stuck line, and the meaning of a word the learner taps. Salim never banned translation (Nov 30, #434).
 - No self-report: no swipe-to-rate, no "I knew it". The app finds out by asking.
 - Reading from day 1, not tracked until A2: reading writes no word record.
 - Original pixel art; pictures must read with zero words known.
