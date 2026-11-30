@@ -132,13 +132,6 @@ double _slotDy(WidgetTester tester, Key key) {
   return transform.transform.getTranslation().y;
 }
 
-double _slotScale(WidgetTester tester, Key key) {
-  final finder = find.byKey(key);
-  expect(finder, findsOneWidget);
-  final transform = tester.widget<Transform>(finder);
-  return transform.transform.storage[0];
-}
-
 Future<void> _runFrames(WidgetTester tester, int ms, {int step = 50}) async {
   var remaining = ms;
   while (remaining > 0) {
@@ -1199,7 +1192,7 @@ void main() {
 
   group('N8.5 Map trips, lock pill, house clearance, and MapArrivalScope', () {
     mapTest(
-      '1. Open place tap (3 -> 2 in 4 hops): dest pill enters in press, here fades in quick, 90 ms delay, smooth camera travel, 250 ms settle, here rises, card swaps; second tap opens PlaceScreen',
+      '1. Open place tap (place 3 -> El parque): the frog and "You are here" stay on the real place, the card swaps; second tap opens PlaceScreen',
       (tester) async {
         _phone(tester, size: const Size(390, 844), dpr: 3.0);
         final f = fixtureDemoWith('place3');
@@ -1223,66 +1216,29 @@ void main() {
         expect(picture.FROG.at, 2);
         expect(find.text('UP NEXT · LA COCINA'), findsOneWidget);
 
-        // Tap stop 1 (El parque) directly on screen without pre-scrolling so camera travels from stop 2 -> stop 1.
+        // Tap stop 1 (El parque) directly on screen without pre-scrolling: no trip.
         final scrollH = tester.state<ScrollableState>(
           find.byType(Scrollable).at(1),
         );
         final startScrollX = scrollH.position.pixels;
-        expect(startScrollX, greaterThan(0.0));
         await _tapStopOnMap(tester, 1, scrollFirst: false);
 
-        // At 45 ms: dest pill mid-enter (press = 90 ms), here pill mid-fade-out (quick = 140 ms),
-        // frog still waiting on 90 ms tripStartDelay.
         await tester.pump(const Duration(milliseconds: 45));
-        expect(find.byKey(const Key('map-dest-pill')), findsOneWidget);
-        expect(find.text('El parque'), findsOneWidget);
-        final destOp45 = _slotOpacity(tester, const Key('map-dest-motion'));
-        final destScale45 = _slotScale(tester, const Key('map-dest-motion'));
-        expect(destOp45, greaterThan(0.0));
-        expect(destOp45, lessThan(1.0));
-        expect(destScale45, greaterThan(MapMotion.destEnterScale));
-        expect(destScale45, lessThan(1.0));
-        final hereOp45 = _slotOpacity(tester, const Key('map-here-motion'));
-        expect(hereOp45, greaterThan(0.0));
-        expect(hereOp45, lessThan(1.0));
+        expect(find.byKey(const Key('map-dest-pill')), findsNothing);
+        expect(_slotOpacity(tester, const Key('map-here-motion')), 1.0);
         expect(picture.FROG.path, isNull);
 
-        // Past 90 ms delay (135 ms total): dest pill settled, frog hopping 4 hops.
-        await _runFrames(tester, 90, step: 45);
-        expect(_slotOpacity(tester, const Key('map-dest-motion')), 1.0);
-        expect(
-          _slotScale(tester, const Key('map-dest-motion')),
-          closeTo(1.0, 1e-3),
-        );
-        expect(picture.FROG.path, isNotNull);
-
-        // Mid-travel (~400 ms into 800 ms travel): horizontal scroll is strictly between start and 0.
-        await _runFrames(tester, 400);
-        final midTravelX = scrollH.position.pixels;
-        expect(midTravelX, lessThan(startScrollX));
-        expect(midTravelX, greaterThan(0.0));
-        expect(find.byKey(const Key('map-place-card')), findsNothing);
-
-        // Land at ~890 ms (total ~935 ms): frog has landed (4 tones), in 250 ms settle pause.
-        await _runFrames(tester, 450);
+        await _runFrames(tester, 1500);
         expect(picture.FROG.path, isNull);
-        expect(picture.FROG.at, 1);
-        expect(clips.tones, hasLength(4));
-        expect(nav.routes, isEmpty);
-
-        // After 250 ms settle + 70 ms: dest pill mid-exit (quick), card swapped to El parque,
-        // "You are here" waiting on hereRiseAfter (120 ms).
-        await _runFrames(tester, 300, step: 50);
-        expect(find.byKey(const Key('map-place-card')), findsOneWidget);
-        expect(find.text('PLACE 2 OF 10'), findsOneWidget);
-        expect(find.text('El parque'), findsAtLeastNWidgets(1));
-        expect(nav.routes, isEmpty);
-
-        // Complete here rise and dest pill exit.
-        await _runFrames(tester, 500);
+        expect(picture.FROG.at, 2);
+        expect(scrollH.position.pixels, startScrollX);
+        expect(clips.tones, isEmpty);
         expect(find.byKey(const Key('map-dest-pill')), findsNothing);
         expect(_slotOpacity(tester, const Key('map-here-motion')), 1.0);
         expect(_slotDy(tester, const Key('map-here-motion')), 0.0);
+        expect(find.byKey(const Key('map-place-card')), findsOneWidget);
+        expect(find.text('PLACE 2 OF 10'), findsOneWidget);
+        expect(find.text('El parque'), findsAtLeastNWidgets(1));
         expect(nav.routes, isEmpty);
 
         // Tapping stop 1 again opens PlaceScreen for El parque.
@@ -1338,7 +1294,7 @@ void main() {
     );
 
     mapTest(
-      '3. Far place (> 6 legs, 0 -> 9 with todo): 0 hop tones, frog fades out in quick, camera travels in pageIn, frog fades in in quick, card updates',
+      '3. Far place (0 -> 9 with todo): the frog stays, no fade, no tones, the card updates',
       (tester) async {
         _phone(tester, size: const Size(390, 844), dpr: 3.0);
         final f = fixture(seed: 'vacio', todo: true);
@@ -1362,34 +1318,9 @@ void main() {
         expect(picture.FROG.at, 0);
 
         await _tapStopOnMap(tester, 9);
-
-        // Past 90 ms start delay -> fade-out starts on next frame, then 70 ms into quick (140 ms): frog fading out.
-        await tester.pump(const Duration(milliseconds: 95));
-        await tester.pump(Duration.zero);
-        await tester.pump(const Duration(milliseconds: 70));
+        await _runFrames(tester, 1200);
+        expect(picture.FROG.at, 0);
         expect(picture.FROG.path, isNull);
-        expect(picture.FROG.hideArrow, isTrue);
-        expect(picture.FROG.opacity, greaterThan(0.0));
-        expect(picture.FROG.opacity, lessThan(1.0));
-        expect(clips.tones, isEmpty);
-
-        // Finish fade out (+90 ms) and enter pageIn (320 ms) camera travel: frog placed at 9 at opacity 0.
-        await tester.pump(const Duration(milliseconds: 90));
-        expect(picture.FROG.at, 9);
-        expect(picture.FROG.opacity, 0.0);
-        expect(picture.FROG.hideArrow, isTrue);
-
-        // Complete pageIn (320 ms) camera travel, start quick fade-in, sample at 70 ms.
-        await tester.pump(Duration.zero);
-        await _runFrames(tester, 340, step: 40);
-        await tester.pump(Duration.zero);
-        await tester.pump(const Duration(milliseconds: 70));
-        expect(picture.FROG.opacity, greaterThan(0.0));
-        expect(picture.FROG.opacity, lessThan(1.0));
-
-        // Finish fade-in, settle (250 ms), and card swap.
-        await _runFrames(tester, 800);
-        expect(picture.FROG.at, 9);
         expect(picture.FROG.opacity, 1.0);
         expect(picture.FROG.hideArrow, isFalse);
         expect(clips.tones, isEmpty);
@@ -1520,7 +1451,7 @@ void main() {
     );
 
     mapTest(
-      '6. Reduced motion (disableAnimations: true): open tap places coqui immediately, jumps camera, swaps card via quick fade (dy == 0) without auto-opening',
+      '6. Reduced motion (disableAnimations: true): open tap leaves coqui where he is, swaps card via quick fade (dy == 0) without auto-opening',
       (tester) async {
         _phone(tester, size: const Size(390, 844), dpr: 3.0);
         final f = fixture(seed: 'vacio');
@@ -1547,10 +1478,10 @@ void main() {
         final camsBefore = cameras.length;
 
         await _tapStopOnMap(tester, 2);
-        // Immediate frog placement, immediate camera jump, no dest pill, no hop tones, no auto-open.
-        expect(picture.FROG.at, 2);
+        // The frog stays on the real place: no dest pill, no hop tones, no auto-open.
+        expect(picture.FROG.at, 0);
         expect(picture.FROG.path, isNull);
-        expect(cameras.length, greaterThan(camsBefore));
+        expect(cameras.length, greaterThanOrEqualTo(camsBefore));
         expect(clips.tones, isEmpty);
         expect(nav.routes, isEmpty);
         expect(find.byKey(const Key('map-dest-pill')), findsNothing);
@@ -1634,10 +1565,10 @@ void main() {
         // Tap open place 2 (index 1, الحديقة).
         await _tapStopOnMap(tester, 1);
         await _runFrames(tester, 50);
-        expect(find.byKey(const Key('map-dest-pill')), findsOneWidget);
+        expect(find.byKey(const Key('map-dest-pill')), findsNothing);
         expect(tester.takeException(), isNull);
         await _runFrames(tester, 2200);
-        expect(picture.FROG.at, 1);
+        expect(picture.FROG.at, 0);
         expect(find.byKey(const Key('map-place-card')), findsOneWidget);
         expect(find.text('الحديقة'), findsOneWidget);
         expect(
@@ -1651,7 +1582,7 @@ void main() {
         await _runFrames(tester, 150);
         expect(find.byKey(const Key('map-lock-pill')), findsOneWidget);
         expect(find.text('After الحديقة', findRichText: true), findsOneWidget);
-        expect(picture.FROG.at, 1);
+        expect(picture.FROG.at, 0);
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1843,7 +1774,7 @@ void main() {
     );
 
     mapTest(
-      '9. Multi-leg capped trip (0 -> 3: 4 legs, 6 hops): camera travels for full 6 * hop (1200 ms), still moving past 4 * hop (800 ms)',
+      '9. Tap a far stop without pre-scrolling (0 -> 3): no trip, the camera and the frog stay on the real place',
       (tester) async {
         _phone(tester, size: const Size(390, 844), dpr: 3.0);
         final f = fixture(seed: 'todo', todo: true);
@@ -1863,40 +1794,27 @@ void main() {
         );
         await _pumpMapReady(tester);
         expect(picture.FROG.at, 0);
-        // Verify 0 -> 3 has 4 legs but 6 total hops ([1, 2, 1, 2]).
-        expect(picture.planHops(0, 3), hasLength(6));
 
         final scrollV = tester.state<ScrollableState>(
           find.byType(Scrollable).at(0),
         );
         final startScrollY = scrollV.position.pixels;
 
-        // Tap stop 3 directly without pre-scrolling so camera starts at stop 0.
         await _tapStopOnMap(tester, 3, scrollFirst: false);
-
-        // Advance past 90 ms tripStartDelay + 800 ms (4 * hop = leg count) = 900 ms.
-        // Because camera duration is 6 * hop (1200 ms), camera must still be mid-travel
-        // and not yet at stop 3's final scrollY.
-        await _runFrames(tester, 900, step: 50);
-        final scrollAt900 = scrollV.position.pixels;
-        expect(scrollAt900, lessThan(startScrollY));
-        expect(picture.FROG.path, isNotNull);
-
-        // Advance another 450 ms (total 1350 ms > 90 + 1200 ms): camera finishes moving
-        // further north and frog lands after 6 hops.
-        await _runFrames(tester, 450, step: 50);
-        final finalScrollY = scrollV.position.pixels;
-        expect(finalScrollY, lessThan(scrollAt900));
+        await _runFrames(tester, 1400, step: 50);
+        expect(scrollV.position.pixels, startScrollY);
         expect(picture.FROG.path, isNull);
-        expect(picture.FROG.at, 3);
-        expect(clips.tones, hasLength(6));
+        expect(picture.FROG.at, 0);
+        expect(clips.tones, isEmpty);
+        expect(find.byKey(const Key('map-place-card')), findsOneWidget);
+        expect(find.text('El colmado'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
 
     mapTest(
-      '10. Plan-locked stop on Plan.free preserves N3.4: tapping place 2 hops and focuses place card; opening it opens PlaceRoute(parque) with plan card',
+      '10. Plan-locked stop on Plan.free preserves N3.4: tapping place 2 focuses its place card (the frog stays); opening it opens PlaceRoute(parque) with plan card',
       (tester) async {
         _phone(tester, size: const Size(390, 844), dpr: 3.0);
         final entitlements = FakeEntitlements(plan: Plan.free);
@@ -1920,9 +1838,8 @@ void main() {
         expect(picture.FROG.at, 0);
 
         await _tapStopOnMap(tester, 1);
-        // 90 ms delay + 1200 ms (6 hops) + 250 ms settle + 360 ms card swap
         await _runFrames(tester, 2200, step: 50);
-        expect(picture.FROG.at, 1);
+        expect(picture.FROG.at, 0);
         expect(nav.routes, isEmpty);
         expect(find.byKey(const Key('map-place-card')), findsOneWidget);
         expect(find.text('PLACE 2 OF 10'), findsOneWidget);
