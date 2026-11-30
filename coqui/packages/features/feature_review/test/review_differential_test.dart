@@ -4,6 +4,10 @@
 // every call to the progress store with its arguments and its time, every clip played and every tone, the pictures'
 // state at every instant (dimmed, ringed, checked, the caption under them), the bar, the end screen.
 //
+// Where the app differs from cual.js, by Salim's word: the app plays no praise line (`bien`) after an answer, and
+// waits nothing in its place. The recorded runs are cual.js as it was, so this test turns the praise on
+// (`praise: true`) to compare everything else line for line; review_no_praise_test.dart checks the app's side.
+//
 // Expected values: test/fixtures/review_sessions.json, made by `node tool/diff/make_fixture.mjs`.
 import 'dart:async';
 import 'dart:convert';
@@ -96,6 +100,7 @@ void main() {
           (sc['query'] as Map?)?.cast<String, dynamic>() ?? {},
         ),
         warm: shown.add,
+        praise: true,
       );
 
       // the start screen

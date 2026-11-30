@@ -1264,4 +1264,41 @@ void main() {
     expect(b.clips.plays.last['id'], w.say.first.clip);
     await b.leave();
   });
+
+  test('no praise line: a whole session, right and wrong answers across the scored games and the play items it reaches, plays neither praise clip; Next is ready the moment the answer shows', () async {
+    final praise = {
+      course.fixedClip('review_praise_right'),
+      course.fixedClip('review_praise_after_miss'),
+    };
+    final b = Bench(seed: 3);
+    expect(b.clips.preloaded, isNotEmpty);
+    for (final id in praise) {
+      expect(b.clips.preloaded, isNot(contains(id)));
+    }
+    final reveals = <(int, bool)>[];
+    var showing = false;
+    b.s.addListener(() {
+      if (b.s.showText && !showing) reveals.add((b.vt.now, b.s.canNext));
+      showing = b.s.showText;
+    });
+    await b.play(plan: (e, n) => n % 3 == 1 ? 'w' : 'r');
+    expect(b.s.end, isNotNull);
+    final kinds = {for (final q in b.s.played) q.item!.kind};
+    expect(kinds.length, greaterThanOrEqualTo(3));
+    expect(
+      b.answersOf(Skill.ear).any((c) => (c['args'] as List)[2] == false),
+      isTrue,
+      reason: 'a wrong answer was given',
+    );
+    expect(reveals, isNotEmpty);
+    expect(
+      [for (final r in reveals) r.$2],
+      everyElement(isTrue),
+      reason: 'Next is there the moment the answer shows',
+    );
+    final ids = [for (final p in b.clips.plays) p['id']];
+    for (final id in praise) {
+      expect(ids, isNot(contains(id)));
+    }
+  });
 }

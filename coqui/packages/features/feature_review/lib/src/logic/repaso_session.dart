@@ -359,8 +359,6 @@ class RepasoSession extends LessonBase {
       // plays one, and must not wait for a fetch)
       for (final q in queue)
         if (q.item case final it?) ...[?it.clip, ..._clipsOf(it)],
-      course.fixedClip('review_praise_right'),
-      course.fixedClip('review_praise_after_miss'),
     });
   }
 
@@ -467,7 +465,6 @@ class RepasoSession extends LessonBase {
     heardRight = false;
     notHeard = false;
     replayCount = 0;
-    _praiseToken++;
     _onChoice = null;
     _onSpeaker = null;
     _onSentence = null;
@@ -585,34 +582,18 @@ class RepasoSession extends LessonBase {
     _onNext = null;
   }
 
-  // the praise that plays while the item waits for Next; Next cuts it short, and a praise that has not started yet
-  // when Next is pressed never does
-  int _praiseToken = 0;
-
-  Future<void> _praise(String clip) async {
-    final my = ++_praiseToken;
-    try {
-      await waitMs(300);
-      if (my != _praiseToken) return;
-      await say(clip, 0);
-    } on SessionStopped {
-      // the lesson was left
-    }
-  }
-
   /// The item is answered: its reveal (the sentence as text, its story picture where it has one) and the Next button
-  /// show at once, the praise plays meanwhile, and the item waits for Next.
-  Future<void> _revealAndNext(String praiseClip) async {
+  /// show at once, and the item waits for Next. No praise line plays, by Salim's word; the right-answer sound and the
+  /// sign are the game's own. Next still cuts any replay that is playing.
+  Future<void> _revealAndNext() async {
     showText = true;
     canNext = true;
     changed();
-    unawaited(_praise(praiseClip));
     final p = Completer<void>();
     _onNext = () {
       if (!p.isCompleted) p.complete();
     };
     await p.future;
-    _praiseToken++;
     hush();
     canNext = false;
     _onNext = null;
@@ -686,7 +667,7 @@ class RepasoSession extends LessonBase {
       choices[1 - got!].dim = true;
       changed();
       sfxRight();
-      await _revealAndNext(course.fixedClip('review_praise_right'));
+      await _revealAndNext();
     } else {
       _wrong();
       final k = choices.indexWhere((c) => c.right);
@@ -700,7 +681,7 @@ class RepasoSession extends LessonBase {
       }
       await _touchShown(k);
       sfxRight();
-      await _revealAndNext(course.fixedClip('review_praise_after_miss'));
+      await _revealAndNext();
     }
     return right;
   }
@@ -773,7 +754,7 @@ class RepasoSession extends LessonBase {
       }
       changed();
       sfxRight();
-      await _revealAndNext(course.fixedClip('review_praise_right'));
+      await _revealAndNext();
     } else {
       _wrong();
       if (!auto) {
@@ -789,7 +770,7 @@ class RepasoSession extends LessonBase {
         if (k != it.answer && k != got) choices[k].dim = true;
       }
       sfxRight();
-      await _revealAndNext(course.fixedClip('review_praise_after_miss'));
+      await _revealAndNext();
     }
     return right;
   }
@@ -860,7 +841,7 @@ class RepasoSession extends LessonBase {
       _wrong();
     }
     sfxRight();
-    await _revealAndNext(course.fixedClip('review_praise_right'));
+    await _revealAndNext();
     return wrongs == 0;
   }
 
@@ -964,7 +945,7 @@ class RepasoSession extends LessonBase {
     _onSpeaker = null;
     _mark(wrongs == 0 ? DashMark.right : DashMark.wrong);
     if (wrongs == 0) _right();
-    await _revealAndNext(course.fixedClip('review_praise_right'));
+    await _revealAndNext();
     return wrongs == 0;
   }
 
@@ -1015,7 +996,7 @@ class RepasoSession extends LessonBase {
       }
       changed();
       sfxRight();
-      await _revealAndNext(course.fixedClip('review_praise_right'));
+      await _revealAndNext();
     } else {
       _wrong();
       sfxBonk();
@@ -1029,7 +1010,7 @@ class RepasoSession extends LessonBase {
         if (k != answer && k != got) choices[k].dim = true;
       }
       sfxRight();
-      await _revealAndNext(course.fixedClip('review_praise_after_miss'));
+      await _revealAndNext();
     }
     _onSentence = null;
     return right;
