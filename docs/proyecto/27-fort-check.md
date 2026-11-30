@@ -40,7 +40,7 @@ None of these change the shape below. If the guide says otherwise, the build fol
 - The last stop on the map, at the fort. It opens after story 119 (El fuerte's last story), as before.
 - Four papers, with the real exam's names, times, tasks, item counts, points, groups and pass rule. One check is one sitting of four papers.
 - It is a check, not a lesson or a game. No stake, no stars, no "right" or "wrong" while it runs, no hints. The coquí does not play.
-- Each paper is taken in one go, with the real time on a visible clock. When the clock ends the paper ends, and what is answered counts. If the app is closed or the phone locks mid-paper, the paper resumes where it was with the clock where it was (a dropped phone is not a fail).
+- Each paper is taken in one go, with the real time on a visible clock. When the clock ends the paper ends, and what is answered counts. The clock keeps running if the app is closed or the phone locks, as time runs in a real exam room; on return the paper resumes at the same item. A listening recording cut off mid-play plays that play again from its start, once.
 - The four papers are taken in any order, all within 7 days of starting the first. The result shows only when all four are done. A sitting that runs past 7 days is void and starts again with the other form.
 - Each task opens with its "Ejemplo 0", worked and not scored, as on the real exam.
 - The items are Spanish, with the simple Spanish instructions the real exam uses ("Lea el texto y conteste a las preguntas"). Each paper starts with one English screen, in the app's own words, that says how it works: the time, the tasks, how many times audio plays, that nothing is marked until the end. Nothing in an item is translated while the paper runs.
@@ -50,8 +50,9 @@ None of these change the shape below. If the guide says otherwise, the build fol
 - Every text, recording and prompt is new: not a story line and not a Repaso sentence. The real exam checks that a learner can use the language on things he has not seen.
 - The words come from the course: the ten places' words (page 02) plus the small A1 words any text needs (articles, prepositions, common verbs, numbers, days, times). No other word appears. The checker for this is part of story 10.2.
 - The situations are the exam's A1 situations set in the course's town: a message from abuela, a notice at La parada, an ad at Las tiendas, an announcement at the fort, a form at the library. The voices are the course's characters.
+- Pictures (reading task 2, listening task 1, the speaking cards) are drawn with the Pixel Plays engine from the course's own set and sprite art, as the scenes' picture pairs are. Never a story screenshot.
 - Two forms, A and B, built to the same plan. A first sitting uses A, the next B, then A again with its items and options in a new order.
-- Recordings: the listening paper (about 10 min of unique audio) and the examiner's lines in the speaking paper (section 8). About 10,000 characters a form, 20,000 for both, on the existing Azure route. That is inside the free 500,000 characters a month, but per the money rule the content story states the exact character count and waits for Salim's yes before anything is pushed under `historia/cuentos/` or recorded.
+- Recordings: the listening paper (about 6 to 7 min of unique audio, so that two plays, the pauses, the examples and reading the options fit the 20 min clock) and the examiner's lines in the speaking paper (section 8). About 7,000 characters a form, 14,000 for both, on the existing Azure route. That is inside the free 500,000 characters a month, but per the money rule the content story states the exact character count and waits for Salim's yes before anything is pushed under `historia/cuentos/` or recorded.
 
 ## 5. Reading (Lectura): 45 min, 25 items, 25 points
 
@@ -80,12 +81,12 @@ One point an item. Nothing is typed.
 
 He types. The keyboard row above the phone's keyboard gives á é í ó ú ü ñ ¿ ¡.
 
-**Task 1, a form (10 points).** A form for something in the town (the library card, the fort's music night, a bus pass): ten fields. Some are facts about himself (name, nationality, where he lives, age, phone), some are short answers to a question ("¿Qué te gusta hacer los domingos?"). One point a field that is filled with an answer of the right kind: a name where the name goes, a number where a number goes, a short answer that uses a word from the question's set of accepted words.
+**Task 1, a form (10 points).** A form for something in the town (the library card, the fort's music night, a bus pass): ten fields. Some are facts about himself (name, nationality, where he lives, age, phone), some are short answers to a question ("¿Qué te gusta hacer los domingos?"). One point a field that is filled with an answer of the right kind: a name where the name goes, a number where a number goes, a short answer that uses a word from the question's set of accepted words. Personal facts are not checked for truth: any name is a name, any town is a town.
 
 **Task 2, a short text (15 points).** A message from a character asks for something with three points ("Escribe a Luis: saluda, dile qué día puedes ir y pregúntale a qué hora es la fiesta"). He writes 20 to 30 words.
 - Content, 9 points: 3 for each of the three points that is there. Each point has a list of accepted ways to say it, written by the content lane from the course's words (a day of the week for "qué día", a question with "¿a qué hora" for the last).
-- Length, 3 points: 3 for 20 to 30 words, 2 for 15 to 19 or 31 to 40, 1 for 10 to 14, 0 below 10.
-- Correctness, 3 points: words not in the course list or misspelt (a missing accent or ñ counts as one): 0 or 1 is 3, 2 to 3 is 2, 4 to 5 is 1, 6 or more is 0.
+- Length, 3 points: 3 for 20 to 30 words, 2 for 15 to 19 or 31 to 40, 1 for 10 to 14 or 41 to 50, 0 below 10 or over 50.
+- Correctness, 3 points: words not in the course list or misspelt (a missing accent or ñ counts as one): 0 or 1 is 3, 2 to 3 is 2, 4 to 5 is 1, 6 or more is 0. Names are not errors: the names in the prompt, and any capitalised word that is not the first of a sentence. Correctness scores only when the text has 10 or more words and at least one content point; otherwise it is 0.
 
 The marking is done by the app from fixed rules and lists, so it costs nothing and gives the same mark every time. It is cruder than a human rater; that is the known trade-off (section 9).
 
@@ -101,6 +102,7 @@ He prepares tasks 1 and 2 for up to 15 minutes with the two task cards on screen
 | 4 | Picture cards: six cards; on three the examiner asks him for the pictured thing, on three he asks the examiner for it | 6: one for each card done |
 
 - **How it is heard.** The phone's speech recognition writes what he says, as in Hablar. The app marks the text from fixed rules: each point and each question has a list of accepted answers, matched leniently, as Hablar's accepted forms are. No button takes his word for anything.
+- **Open answers (his name, his town, his family, his work).** These cannot be on a list. A point is heard when its frame or key word is heard: "me llamo", "soy" or "mi nombre es" followed by any word for the name; "soy de" or "vivo en" followed by any word for where; a family word from the course for family; "trabajo", "estudio" or "soy" followed by any word for what he does. The open word itself is not checked, because speech recognition is weak on names.
 - **The examiner, version 1: recorded.** The examiner's lines are recorded (section 4) and played by the app in a fixed order, waiting for his answer each time. This needs no call, costs nothing per sitting and is built first.
 - **The examiner, version 2: Danny.** Danny runs the same four tasks on a call, from the same script, and the app marks what it heard by the same rules. A sitting is about 12 minutes on the call: about 7,800 ElevenLabs credits a sitting at about 650 credits a minute (page 05), about $1.30. It waits for the call-token server (page 25) and for Salim's yes on that spend. Until then, version 1 is the speaking paper.
 - Speaking needs a microphone that works and "Speak in stories" on. Without it the paper cannot be taken, so group 2 cannot pass. There is no stand-in.
@@ -118,7 +120,7 @@ He prepares tasks 1 and 2 for up to 15 minutes with the two task cards on screen
 For the board, to be written as stories (one lane each). Numbers are this page's, not issue numbers.
 
 1. **docs:** check sections 2, 5 to 8 against the official DELE A1 guide (2020) and fix this page where it differs.
-2. **content:** the item plan and form A (all four papers' texts, items, options, accepted answers, place and word tags, task cards, the examiner script), the checker that every word is a course word, and the recording count. Then form B.
+2. **content:** the item plan and form A (all four papers' texts, items, options, accepted answers, place and word tags, task cards, the examiner script), the pictures it needs (drawn from the course's set and sprite art, no story screenshots), the checker that every word is a course word, a timing check that the listening paper fits 20 min, and the recording count. Then form B.
 3. **coqui_contracts** (Claude): the check's content types (form, paper, task, item, accepted answers) and the result record in progress. Requested from the feature lane through `coqui/requests/`.
 4. **app / tool** (Claude): add the new feature package `feature_check` (the lane, the boundary table row, the module in the shell's list).
 5. **feature_check:** the four papers on the fakes: clocks, resume, "Ejemplo 0", the typing row, the marking rules as pure Dart with tests, the result screen.
