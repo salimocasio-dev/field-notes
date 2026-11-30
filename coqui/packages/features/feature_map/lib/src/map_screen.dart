@@ -13,7 +13,8 @@ import 'package:feature_map/src/motion.dart';
 import 'package:feature_map/src/scene_window.dart';
 import 'package:feature_map/src/wording.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, PointerDeviceKind;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
@@ -990,6 +991,26 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       );
     }
     widget.onCamera?.call(cam);
+  }
+
+  /// A mouse drags the map both ways at once; a finger scrolls it through the scroll views.
+  void _panByMouse(DragUpdateDetails d) {
+    if (_scrollH.hasClients) {
+      _scrollH.jumpTo(
+        (_scrollH.offset - d.delta.dx).clamp(
+          0.0,
+          _scrollH.position.maxScrollExtent,
+        ),
+      );
+    }
+    if (_scrollV.hasClients) {
+      _scrollV.jumpTo(
+        (_scrollV.offset - d.delta.dy).clamp(
+          0.0,
+          _scrollV.position.maxScrollExtent,
+        ),
+      );
+    }
   }
 
   Future<bool> _animateCameraTo(
@@ -2008,231 +2029,240 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         final lockIdx = _lockPlaceIndex;
 
         return NocheLtr(
-          child: SingleChildScrollView(
-            controller: _scrollV,
+          child: GestureDetector(
+            supportedDevices: const {PointerDeviceKind.mouse},
+            excludeFromSemantics: true,
+            onPanUpdate: _panByMouse,
             child: SingleChildScrollView(
-              controller: _scrollH,
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: contentW,
-                height: contentH,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    PositionedDirectional(
-                      start: 0,
-                      top: 0,
-                      width: cam.mapWidth,
-                      height: cam.mapHeight,
-                      child: Align(
-                        alignment: AlignmentDirectional.topStart,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: availWidth),
-                          child: PixelView(
-                            pixels: _map.pix,
-                            width: mapW,
-                            height: mapH,
-                            repaint: _frames,
-                            onTapPixel: _onTapPixel,
-                            semanticLabel: MapWording.courseMapSemantic,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (_unlockOldPix != null)
+              controller: _scrollV,
+              child: SingleChildScrollView(
+                controller: _scrollH,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: contentW,
+                  height: contentH,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
                       PositionedDirectional(
                         start: 0,
                         top: 0,
                         width: cam.mapWidth,
                         height: cam.mapHeight,
-                        child: IgnorePointer(
-                          child: ExcludeSemantics(
-                            child: Align(
-                              alignment: AlignmentDirectional.topStart,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: availWidth,
-                                ),
-                                child: AnimatedBuilder(
-                                  animation: _unlockCrossfadeController,
-                                  builder: (context, child) {
-                                    final op =
-                                        (1.0 -
-                                                motion.enter.transform(
-                                                  _unlockCrossfadeController
-                                                      .value
-                                                      .clamp(0.0, 1.0),
-                                                ))
-                                            .clamp(0.0, 1.0);
-                                    return Opacity(
-                                      key: const Key('map-unlock-crossfade'),
-                                      opacity: op,
-                                      child: child,
-                                    );
-                                  },
-                                  child: PixelView(
-                                    pixels: _unlockOldPix!,
-                                    width: mapW,
-                                    height: mapH,
-                                  ),
-                                ),
-                              ),
+                        child: Align(
+                          alignment: AlignmentDirectional.topStart,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: availWidth),
+                            child: PixelView(
+                              pixels: _map.pix,
+                              width: mapW,
+                              height: mapH,
+                              repaint: _frames,
+                              onTapPixel: _onTapPixel,
+                              semanticLabel: MapWording.courseMapSemantic,
                             ),
                           ),
                         ),
                       ),
-                    if (_baked)
-                      PositionedDirectional(
-                        start: _pillStartForStop(_hereStopIndex, cam, contentW),
-                        width: _pillAnchorWidth,
-                        top: _pillTopForStop(
-                          _hereStopIndex,
-                          cam,
-                          pillHeight: _herePillHeight,
-                          minTop: minPillTop,
-                        ),
-                        child: Center(
-                          child: Directionality(
-                            textDirection: ambientDir,
-                            child: AnimatedBuilder(
-                              animation: Listenable.merge([
-                                _hereController,
-                                _coldLoadController,
-                                ?overlayListenable,
-                              ]),
-                              builder: (context, child) {
-                                final here = _herePillMotion(motion);
-                                final cold = _coldSlotMotion(
-                                  motion,
-                                  MapMotion.loadHereAfter,
-                                );
-                                final op =
-                                    (_currentOverlayOpacity() *
-                                            cold.opacity *
-                                            here.opacity)
-                                        .clamp(0.0, 1.0);
-                                return ExcludeSemantics(
-                                  excluding: op == 0.0,
-                                  child: Transform.translate(
-                                    key: const Key('map-here-motion'),
-                                    offset: Offset(0, cold.dy + here.dy),
-                                    child: Opacity(opacity: op, child: child),
+                      if (_unlockOldPix != null)
+                        PositionedDirectional(
+                          start: 0,
+                          top: 0,
+                          width: cam.mapWidth,
+                          height: cam.mapHeight,
+                          child: IgnorePointer(
+                            child: ExcludeSemantics(
+                              child: Align(
+                                alignment: AlignmentDirectional.topStart,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: availWidth,
                                   ),
-                                );
-                              },
-                              child: const _YouAreHerePill(
-                                key: Key('you-are-here'),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (_baked &&
-                        destIdx != null &&
-                        destIdx >= 0 &&
-                        destIdx < places.length)
-                      PositionedDirectional(
-                        start: _pillStartForStop(destIdx, cam, contentW),
-                        width: _pillAnchorWidth,
-                        top: _pillTopForStop(
-                          destIdx,
-                          cam,
-                          pillHeight: _flatPillHeight,
-                          minTop: minPillTop,
-                        ),
-                        child: Center(
-                          child: Directionality(
-                            textDirection: ambientDir,
-                            child: AnimatedBuilder(
-                              animation: overlayListenable == null
-                                  ? _destController
-                                  : Listenable.merge([
-                                      _destController,
-                                      overlayListenable,
-                                    ]),
-                              builder: (context, child) {
-                                final dest = _destPillMotion(motion);
-                                final op =
-                                    (_currentOverlayOpacity() * dest.opacity)
-                                        .clamp(0.0, 1.0);
-                                return ExcludeSemantics(
-                                  excluding: op == 0.0,
-                                  child: Transform(
-                                    key: const Key('map-dest-motion'),
-                                    alignment: AlignmentDirectional.center,
-                                    transform: Matrix4.diagonal3Values(
-                                      dest.scale,
-                                      dest.scale,
-                                      1.0,
-                                    )..setTranslationRaw(0.0, dest.dy, 0.0),
-                                    child: Opacity(opacity: op, child: child),
-                                  ),
-                                );
-                              },
-                              child: _destIsNewPlace
-                                  ? _NewPlacePill(
-                                      key: const Key('map-new-place-pill'),
-                                      placeName: places[destIdx].name,
-                                      language: lang,
-                                    )
-                                  : _DestPlacePill(
-                                      key: const Key('map-dest-pill'),
-                                      placeName: places[destIdx].name,
-                                      language: lang,
+                                  child: AnimatedBuilder(
+                                    animation: _unlockCrossfadeController,
+                                    builder: (context, child) {
+                                      final op =
+                                          (1.0 -
+                                                  motion.enter.transform(
+                                                    _unlockCrossfadeController
+                                                        .value
+                                                        .clamp(0.0, 1.0),
+                                                  ))
+                                              .clamp(0.0, 1.0);
+                                      return Opacity(
+                                        key: const Key('map-unlock-crossfade'),
+                                        opacity: op,
+                                        child: child,
+                                      );
+                                    },
+                                    child: PixelView(
+                                      pixels: _unlockOldPix!,
+                                      width: mapW,
+                                      height: mapH,
                                     ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (_baked &&
-                        lockIdx != null &&
-                        lockIdx >= 0 &&
-                        lockIdx < places.length)
-                      PositionedDirectional(
-                        start: _pillStartForStop(lockIdx, cam, contentW),
-                        width: _pillAnchorWidth,
-                        top: _pillTopForStop(
-                          lockIdx,
-                          cam,
-                          pillHeight: _flatPillHeight,
-                          minTop: minPillTop,
-                        ),
-                        child: Center(
-                          child: Directionality(
-                            textDirection: ambientDir,
-                            child: AnimatedBuilder(
-                              animation: overlayListenable == null
-                                  ? _lockController
-                                  : Listenable.merge([
-                                      _lockController,
-                                      overlayListenable,
-                                    ]),
-                              builder: (context, child) {
-                                final lock = _lockPillMotion(motion);
-                                final op =
-                                    (_currentOverlayOpacity() * lock.opacity)
-                                        .clamp(0.0, 1.0);
-                                return ExcludeSemantics(
-                                  excluding: op == 0.0,
-                                  child: Transform.translate(
-                                    key: const Key('map-lock-motion'),
-                                    offset: Offset(0, lock.dy),
-                                    child: Opacity(opacity: op, child: child),
                                   ),
-                                );
-                              },
-                              child: _LockPlacePill(
-                                key: const Key('map-lock-pill'),
-                                prevPlaceName: lockIdx > 0
-                                    ? places[lockIdx - 1].name
-                                    : null,
-                                language: lang,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                      if (_baked)
+                        PositionedDirectional(
+                          start: _pillStartForStop(
+                            _hereStopIndex,
+                            cam,
+                            contentW,
+                          ),
+                          width: _pillAnchorWidth,
+                          top: _pillTopForStop(
+                            _hereStopIndex,
+                            cam,
+                            pillHeight: _herePillHeight,
+                            minTop: minPillTop,
+                          ),
+                          child: Center(
+                            child: Directionality(
+                              textDirection: ambientDir,
+                              child: AnimatedBuilder(
+                                animation: Listenable.merge([
+                                  _hereController,
+                                  _coldLoadController,
+                                  ?overlayListenable,
+                                ]),
+                                builder: (context, child) {
+                                  final here = _herePillMotion(motion);
+                                  final cold = _coldSlotMotion(
+                                    motion,
+                                    MapMotion.loadHereAfter,
+                                  );
+                                  final op =
+                                      (_currentOverlayOpacity() *
+                                              cold.opacity *
+                                              here.opacity)
+                                          .clamp(0.0, 1.0);
+                                  return ExcludeSemantics(
+                                    excluding: op == 0.0,
+                                    child: Transform.translate(
+                                      key: const Key('map-here-motion'),
+                                      offset: Offset(0, cold.dy + here.dy),
+                                      child: Opacity(opacity: op, child: child),
+                                    ),
+                                  );
+                                },
+                                child: const _YouAreHerePill(
+                                  key: Key('you-are-here'),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_baked &&
+                          destIdx != null &&
+                          destIdx >= 0 &&
+                          destIdx < places.length)
+                        PositionedDirectional(
+                          start: _pillStartForStop(destIdx, cam, contentW),
+                          width: _pillAnchorWidth,
+                          top: _pillTopForStop(
+                            destIdx,
+                            cam,
+                            pillHeight: _flatPillHeight,
+                            minTop: minPillTop,
+                          ),
+                          child: Center(
+                            child: Directionality(
+                              textDirection: ambientDir,
+                              child: AnimatedBuilder(
+                                animation: overlayListenable == null
+                                    ? _destController
+                                    : Listenable.merge([
+                                        _destController,
+                                        overlayListenable,
+                                      ]),
+                                builder: (context, child) {
+                                  final dest = _destPillMotion(motion);
+                                  final op =
+                                      (_currentOverlayOpacity() * dest.opacity)
+                                          .clamp(0.0, 1.0);
+                                  return ExcludeSemantics(
+                                    excluding: op == 0.0,
+                                    child: Transform(
+                                      key: const Key('map-dest-motion'),
+                                      alignment: AlignmentDirectional.center,
+                                      transform: Matrix4.diagonal3Values(
+                                        dest.scale,
+                                        dest.scale,
+                                        1.0,
+                                      )..setTranslationRaw(0.0, dest.dy, 0.0),
+                                      child: Opacity(opacity: op, child: child),
+                                    ),
+                                  );
+                                },
+                                child: _destIsNewPlace
+                                    ? _NewPlacePill(
+                                        key: const Key('map-new-place-pill'),
+                                        placeName: places[destIdx].name,
+                                        language: lang,
+                                      )
+                                    : _DestPlacePill(
+                                        key: const Key('map-dest-pill'),
+                                        placeName: places[destIdx].name,
+                                        language: lang,
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_baked &&
+                          lockIdx != null &&
+                          lockIdx >= 0 &&
+                          lockIdx < places.length)
+                        PositionedDirectional(
+                          start: _pillStartForStop(lockIdx, cam, contentW),
+                          width: _pillAnchorWidth,
+                          top: _pillTopForStop(
+                            lockIdx,
+                            cam,
+                            pillHeight: _flatPillHeight,
+                            minTop: minPillTop,
+                          ),
+                          child: Center(
+                            child: Directionality(
+                              textDirection: ambientDir,
+                              child: AnimatedBuilder(
+                                animation: overlayListenable == null
+                                    ? _lockController
+                                    : Listenable.merge([
+                                        _lockController,
+                                        overlayListenable,
+                                      ]),
+                                builder: (context, child) {
+                                  final lock = _lockPillMotion(motion);
+                                  final op =
+                                      (_currentOverlayOpacity() * lock.opacity)
+                                          .clamp(0.0, 1.0);
+                                  return ExcludeSemantics(
+                                    excluding: op == 0.0,
+                                    child: Transform.translate(
+                                      key: const Key('map-lock-motion'),
+                                      offset: Offset(0, lock.dy),
+                                      child: Opacity(opacity: op, child: child),
+                                    ),
+                                  );
+                                },
+                                child: _LockPlacePill(
+                                  key: const Key('map-lock-pill'),
+                                  prevPlaceName: lockIdx > 0
+                                      ? places[lockIdx - 1].name
+                                      : null,
+                                  language: lang,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
