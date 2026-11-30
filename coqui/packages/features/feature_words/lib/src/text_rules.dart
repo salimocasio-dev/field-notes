@@ -53,12 +53,20 @@ List<String> wordTokens(String word, {Language? language}) {
   return norm.isEmpty ? const [] : norm.split(' ');
 }
 
+/// Whether two times (ms) fall on the same local calendar date.
+bool sameLocalDate(num aMs, num bMs) {
+  final a = DateTime.fromMillisecondsSinceEpoch(aMs.toInt());
+  final b = DateTime.fromMillisecondsSinceEpoch(bMs.toInt());
+  return a.year == b.year && a.month == b.month && a.day == b.day;
+}
+
 // app.html: vuelve
 /// What the word sheet says about the next return of the ear: [due] is the stored `due` (ms, 0 = none), [now]
-/// the palabras clock.
+/// the palabras clock. A return later on today's local date says "Comes back today".
 String comesBack(num due, int now) {
   if (due == 0 || due.isNaN) return '';
   if (due <= now) return WordsWording.comesBackToday;
+  if (sameLocalDate(due, now)) return WordsWording.comesBackToday;
   // Math.round: the number is positive here
   final n = math.max(1, ((due - now) / 864e5 + 0.5).floor());
   return WordsWording.comesBackInDays(n);

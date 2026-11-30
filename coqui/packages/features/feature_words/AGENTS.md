@@ -29,6 +29,7 @@ Palabras.
   the session asks the same rule), not only the words with a picture pair; with no games' data (`repasoServing` null),
   today's rule. `test/repaso_count_test.dart`.
 - The due card, the chart's Today column and each Listening row's "back today" use the same rule: a due word Repaso can't serve counts in none of them; its row reads "back in a story" in grey, after the words with a date, and its word sheet says "Comes back in a story". Speaking is unchanged. `test/repaso_count_test.dart`.
+- A word due later today (after now, on the same local calendar date) reads "back today", counts in the Today column and the due card, and the done line says "back today"; its row is grey until it is due (orange only when Repaso can ask it now). The word sheet says "Comes back today". A word due on a later date reads as before.
 - Nothing due: no Practice. The button area says `Done for today · <N> back <when>` (or `Nothing to review yet` before Repaso has a word). Salim's override (Nov 30, 2026) of page 10's "Practice" line: practice ran the same games he had just finished and changed no schedule.
 - The dev entry is `tool/dev_main.dart` (below); `web/` is there for it.
 
