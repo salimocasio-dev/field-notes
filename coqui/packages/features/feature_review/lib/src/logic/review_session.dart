@@ -134,11 +134,18 @@ class ReviewSession extends LessonBase {
     super.captions,
     this.options = const ReviewOptions(),
     this.warm,
+    this.praise = false,
   });
 
   final Rng rng;
   final ProgressStore progress;
   final ReviewOptions options;
+
+  /// cual.js praised every answer (`bien`: 300 ms, "¡Sí! ¡Muy bien!" after a right one, "¡Muy bien!" after a miss,
+  /// 350 ms). Salim removed it from the app (Nov 2026: it slows the review down and gets old). It is off unless set,
+  /// and only the differential test sets it, so the rest of the port can still be compared with cual.js's recorded
+  /// runs (test/fixtures/review_sessions.json). Nothing in lib/ sets it.
+  final bool praise;
 
   /// Called with the next ask's pictures while a sentence plays, so they can be made ready (PictureSource.warm).
   final void Function(List<PictureRef> refs)? warm;
@@ -196,8 +203,10 @@ class ReviewSession extends LessonBase {
     ]);
     loadVoice([
       for (final p in list) p.say,
-      course.fixedClip('review_praise_right'),
-      course.fixedClip('review_praise_after_miss'),
+      if (praise) ...[
+        course.fixedClip('review_praise_right'),
+        course.fixedClip('review_praise_after_miss'),
+      ],
     ]);
   }
 
@@ -368,7 +377,7 @@ class ReviewSession extends LessonBase {
       panels![1 - got!].dim = true;
       changed();
       sfxRight();
-      await bien(course.fixedClip('review_praise_right'));
+      if (praise) await bien(course.fixedClip('review_praise_right'));
     } else {
       int k;
       if (auto) {
@@ -397,7 +406,9 @@ class ReviewSession extends LessonBase {
       panels![k].sign = false;
       changed();
       sfxRight();
-      await bien(course.fixedClip('review_praise_after_miss'));
+      if (praise) {
+        await bien(course.fixedClip('review_praise_after_miss'));
+      }
     }
     await waitMs(400);
     return right;
