@@ -314,6 +314,9 @@ class _TouchSignState extends State<TouchSign>
 /// a tile that is only as wide as its word grows by that room when the sign comes (a tile given its row, [expand],
 /// does not change). A speaker gives its place to the sign while the sign shows: a touch on the sign is a touch on
 /// the tile, never on the speaker.
+///
+/// [textDirection], [script] (an ISO 15924 code, as [NocheType.forScript] takes) and [locale] say how the word is
+/// written. With none of them the word is plain [CoquiText.lessonTile], in the direction and locale around it.
 class WordTile extends StatelessWidget {
   const WordTile({
     super.key,
@@ -329,8 +332,17 @@ class WordTile extends StatelessWidget {
     this.shake = 0,
     this.still = false,
     this.expand = false,
+    this.textDirection,
+    this.script,
+    this.locale,
+    @Deprecated(
+      'Pass textDirection, script and locale instead; see coqui/requests/269-coqui-ui-needs-tool-boundaries-final-step.md',
+    )
     this.language,
-  });
+  }) : assert(
+         language == null ||
+             (textDirection == null && script == null && locale == null),
+       );
 
   final String word;
   final VoidCallback? onTap;
@@ -349,19 +361,32 @@ class WordTile extends StatelessWidget {
   /// As wide as its row gives (a column of answers); otherwise as wide as its word.
   final bool expand;
 
-  /// Optional language for word script, text direction, and locale.
+  /// The word's text direction. Null: the direction around the tile.
+  final TextDirection? textDirection;
+
+  /// The word's script, an ISO 15924 code such as `Latn` or `Arab`, as [NocheType.forScript] takes it.
+  final String? script;
+
+  /// The word's locale.
+  final Locale? locale;
+
+  /// The old way to give [textDirection], [script] and [locale]; never together with any of them.
+  @Deprecated(
+    'Pass textDirection, script and locale instead; see coqui/requests/269-coqui-ui-needs-tool-boundaries-final-step.md',
+  )
   final Language? language;
 
   @override
   Widget build(BuildContext context) {
-    final wordStyle = language == null
+    final effScript = script ?? language?.script;
+    final wordStyle = effScript == null
         ? CoquiText.lessonTile
-        : NocheType.forScript(CoquiText.lessonTile, language!.script);
+        : NocheType.forScript(CoquiText.lessonTile, effScript);
     final text = Text(
       word,
       textAlign: TextAlign.center,
-      textDirection: language?.textDirection,
-      locale: language?.locale,
+      textDirection: textDirection ?? language?.textDirection,
+      locale: locale ?? language?.locale,
       style: wordStyle,
     );
     final empty = look == TileLook.empty;
