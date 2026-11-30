@@ -161,15 +161,45 @@ Future<void> slowDrag(
   await tester.pump();
 }
 
-/// Drags the map with [kind] until each stop in turn, 1 to 10 and back to 1, stands in the middle of
-/// the clear band (or as near as the map scrolls), and checks that it then shows clear of the chips and
-/// the card. A drag moves the map one way only (it is one scroll view inside another), so each stop takes
-/// a sideways drag and then an up or down drag. A drag shorter than twice the touch slop is left out: it
-/// would be a tap, and the stop is already that close to the middle.
-Future<void> dragToEveryStop(
-  WidgetTester tester,
-  PointerDeviceKind kind,
-) async {
+/// Stop [k] shows clear of the chips and the card, 8 px in from the band's edges.
+void expectStopClear(WidgetTester tester, int k) {
+  final at = stopOnScreen(tester, k);
+  final clear = clearBand(tester).deflate(8);
+  expect(
+    clear.contains(at),
+    isTrue,
+    reason: 'stop ${k + 1} is at $at, outside the clear band $clear',
+  );
+}
+
+/// Drags the map with a mouse until each stop in turn, 1 to 10, stands in the middle of the clear band
+/// (or as near as the map scrolls): one straight, slanted drag from that middle for each stop.
+Future<void> mouseToEveryStop(WidgetTester tester) async {
+  final f = fixture(seed: 'vacio');
+  await showMap(tester, f);
+  await run(tester, 600);
+  for (var k = 0; k < placeCount; k++) {
+    final middle = clearBand(tester).center;
+    await slowDrag(
+      tester,
+      middle,
+      middle - stopOnScreen(tester, k),
+      PointerDeviceKind.mouse,
+    );
+    await run(tester, 600);
+    expectStopClear(tester, k);
+  }
+  // No drag counted as a tap on a stop.
+  expect(f.haptics.ticks, 0);
+  expect(f.nav.routes, isEmpty);
+}
+
+/// Drags the map with a finger until each stop in turn, 1 to 10 and back to 1, stands in the middle of
+/// the clear band (or as near as the map scrolls). A finger's drag moves the map one way only (it is one
+/// scroll view inside another), so each stop takes a sideways drag and then an up or down drag. A drag
+/// shorter than twice the touch slop is left out: it would be a tap, and the stop is already that close
+/// to the middle.
+Future<void> fingerToEveryStop(WidgetTester tester) async {
   final f = fixture(seed: 'vacio');
   await showMap(tester, f);
   await run(tester, 600);
@@ -185,16 +215,10 @@ Future<void> dragToEveryStop(
           ? Offset(to.dx, 0)
           : Offset(0, to.dy);
       if (delta.distance <= 2 * kTouchSlop) continue;
-      await slowDrag(tester, middle, delta, kind);
+      await slowDrag(tester, middle, delta, PointerDeviceKind.touch);
       await run(tester, 600);
     }
-    final at = stopOnScreen(tester, k);
-    final clear = clearBand(tester).deflate(8);
-    expect(
-      clear.contains(at),
-      isTrue,
-      reason: 'stop ${k + 1} is at $at, outside the clear band $clear',
-    );
+    expectStopClear(tester, k);
   }
   // No drag counted as a tap on a stop.
   expect(f.haptics.ticks, 0);
@@ -971,7 +995,7 @@ void main() {
         'a mouse reaches every stop at ${size.width.toInt()} x ${size.height.toInt()}, ratio $dpr',
         (tester) async {
           phone(tester, size: size, dpr: dpr);
-          await dragToEveryStop(tester, PointerDeviceKind.mouse);
+          await mouseToEveryStop(tester);
         },
       );
     }
@@ -980,7 +1004,49 @@ void main() {
       tester,
     ) async {
       phone(tester, size: const Size(375, 667), dpr: 2);
-      await dragToEveryStop(tester, PointerDeviceKind.touch);
+      await fingerToEveryStop(tester);
+    });
+
+    mapTest('one mouse drag moves the map sideways and up at once', (
+      tester,
+    ) async {
+      phone(tester, size: const Size(375, 667), dpr: 2);
+      final f = fixture(seed: 'vacio');
+      await showMap(tester, f);
+      await run(tester, 600);
+      final v = tester
+          .state<ScrollableState>(find.byType(Scrollable).at(0))
+          .position;
+      final h = tester
+          .state<ScrollableState>(find.byType(Scrollable).at(1))
+          .position;
+      // A start with room for the whole drag both ways, so neither way stops at an edge.
+      h.jumpTo(40);
+      v.jumpTo(200);
+      await tester.pump();
+      expect(h.maxScrollExtent, greaterThanOrEqualTo(70));
+      expect(v.maxScrollExtent, greaterThanOrEqualTo(350));
+
+      final gesture = await tester.startGesture(
+        clearBand(tester).center,
+        kind: PointerDeviceKind.mouse,
+      );
+      // The first move is sideways only. It is what starts the drag: the map does not move for it.
+      await gesture.moveBy(const Offset(-3, 0));
+      await tester.pump();
+      expect((h.pixels, v.pixels), (40.0, 200.0));
+      for (var i = 0; i < 30; i++) {
+        await gesture.moveBy(const Offset(-1, -5));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await gesture.removePointer();
+      await run(tester, 600);
+
+      expect(h.pixels, closeTo(40 + 30, 1));
+      expect(v.pixels, closeTo(200 + 150, 1));
+      expect(f.haptics.ticks, 0);
+      expect(f.nav.routes, isEmpty);
     });
 
     mapTest('a mouse click on a stop still shows its card and opens it', (

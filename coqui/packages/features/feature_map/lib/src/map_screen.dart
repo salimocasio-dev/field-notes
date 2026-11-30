@@ -19,16 +19,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 
-/// The map is dragged with any pointer: a mouse or trackpad on a laptop, a finger on a phone.
-const _mapDragDevices = <PointerDeviceKind>{
-  PointerDeviceKind.touch,
-  PointerDeviceKind.mouse,
-  PointerDeviceKind.trackpad,
-  PointerDeviceKind.stylus,
-  PointerDeviceKind.invertedStylus,
-  PointerDeviceKind.unknown,
-};
-
 /// Camera geometry for the Noche home map: whole-number device scale, scaled map
 /// dimensions, clamped scroll offsets, and screen coordinates of the active stop.
 @visibleForTesting
@@ -1001,6 +991,26 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       );
     }
     widget.onCamera?.call(cam);
+  }
+
+  /// A mouse drags the map both ways at once; a finger scrolls it through the scroll views.
+  void _panByMouse(DragUpdateDetails d) {
+    if (_scrollH.hasClients) {
+      _scrollH.jumpTo(
+        (_scrollH.offset - d.delta.dx).clamp(
+          0.0,
+          _scrollH.position.maxScrollExtent,
+        ),
+      );
+    }
+    if (_scrollV.hasClients) {
+      _scrollV.jumpTo(
+        (_scrollV.offset - d.delta.dy).clamp(
+          0.0,
+          _scrollV.position.maxScrollExtent,
+        ),
+      );
+    }
   }
 
   Future<bool> _animateCameraTo(
@@ -2019,9 +2029,9 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         final lockIdx = _lockPlaceIndex;
 
         return NocheLtr(
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context)
-                .copyWith(dragDevices: _mapDragDevices),
+          child: GestureDetector(
+            supportedDevices: const {PointerDeviceKind.mouse},
+            onPanUpdate: _panByMouse,
             child: SingleChildScrollView(
               controller: _scrollV,
               child: SingleChildScrollView(
