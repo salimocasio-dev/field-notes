@@ -24,6 +24,9 @@ import 'package:go_router/go_router.dart';
 ///   not opened from a tab (its address was opened or reloaded as it is), it goes to the map, as the old page's
 ///   origen() does with no page before it.
 /// - [go] to a tab from a lesson (the end screen's Map, Repaso's way back to Palabras) leaves the lesson for that tab.
+///   On the web that is the browser's back too; the step behind is not always the tab (Plans, an old story, a lesson
+///   that took another's place, nothing), so whatever address the browser answers with, the shell ends on the tab
+///   asked for, in place of that step.
 /// - [back] on a tab leaves the app.
 ///
 /// Android's system back and the browser's back do what [back] does: the shell wraps the screens in a `PopScope`
@@ -59,8 +62,10 @@ class ShellNavigator implements AppNavigator {
   // How many browser history steps sit above the origin tab (e.g. 1 for Place
   // or Lesson over Tab, 2 for Lesson over Place over Tab).
   int _historyDepth = 0;
-  // after the browser's back from a lesson: the tab to go to once the origin's address is back
-  String? _pendingTab;
+  // While the browser's back is in flight: where it is going (a tab, or the
+  // place a lesson was opened from). Whatever address the browser answers
+  // with, the shell ends there.
+  AppRoute? _pending;
   Timer? _backGuard;
 
   @override
@@ -113,18 +118,18 @@ class ShellNavigator implements AppNavigator {
   }
 
   void _arrive(AppRoute route) {
+    final target = _pending;
+    if (target != null) {
+      _arriveLeaving(route, target);
+      return;
+    }
     final prev = _current;
     if (route is TabRoute) {
       _backGuard?.cancel();
       _current = route;
       _originPlace = null;
       _historyDepth = 0;
-      final pending = _pendingTab;
-      _pendingTab = null;
       _origin = route.tab;
-      if (pending != null && pending != route.tab) {
-        _later(() => _replace(TabRoute(pending)));
-      }
       return;
     }
     if (!answers(route)) {
@@ -140,36 +145,8 @@ class ShellNavigator implements AppNavigator {
       _later(() => _replace(tab));
       return;
     }
+    _backGuard?.cancel();
     if (route is PlaceRoute) {
-      _backGuard?.cancel();
-      if (_pendingTab != null) {
-        _historyDepth = _historyDepth > 0 ? _historyDepth - 1 : 0;
-        _originPlace = null;
-        _current = route;
-        final hb = historyBack;
-        if (hb != null && _historyDepth > 0) {
-          final step = _current;
-          final pendingTab = _pendingTab!;
-          hb();
-          _backGuard?.cancel();
-          _backGuard = Timer(
-            const Duration(milliseconds: 800), // non-motion
-            () {
-              if (_current == step) {
-                _originPlace = null;
-                _historyDepth = 0;
-                _pendingTab = null;
-                _replace(TabRoute(pendingTab));
-              }
-            },
-          );
-        } else {
-          final pending = _pendingTab!;
-          _pendingTab = null;
-          _later(() => _replace(TabRoute(pending)));
-        }
-        return;
-      }
       if (prev == null) {
         _origin = startTab;
         _originPlace = null;
@@ -187,7 +164,6 @@ class ShellNavigator implements AppNavigator {
       _current = route;
       return;
     }
-    _backGuard?.cancel();
     if (prev == null) {
       _origin = startTab;
       _originPlace = null;
@@ -203,51 +179,93 @@ class ShellNavigator implements AppNavigator {
     _current = route;
   }
 
-  void _leaveToTab(String tab) {
+  // The browser's back, on its way to [target], came in at [route]: one step
+  // back in the history. The step behind is not always the one the screen was
+  // opened from (Plans, an old story, a lesson, nothing at all), so whatever it
+  // is, the shell ends on [target].
+  void _arriveLeaving(AppRoute route, AppRoute target) {
+    _backGuard?.cancel();
+    final fromPlace = _originPlace;
+    _historyDepth = _historyDepth > 0 ? _historyDepth - 1 : 0;
+    _originPlace = null;
+    if (route == target) {
+      _pending = null;
+      _current = route;
+      if (route is TabRoute) {
+        _origin = route.tab;
+        _historyDepth = 0;
+      }
+      return;
+    }
     final hb = historyBack;
-    if (hb != null && _historyDepth > 0) {
-      _pendingTab = (_originPlace != null || tab != _origin) ? tab : null;
-      final lesson = _current;
-      hb();
-      // the browser answers with the tab's address; should it not, the tab is shown anyway
-      _backGuard?.cancel();
-      _backGuard = Timer(
-        const Duration(milliseconds: 800), // non-motion
-        () {
-          if (_current == lesson) {
-            _originPlace = null;
-            _historyDepth = 0;
-            _pendingTab = null;
-            _replace(TabRoute(tab));
-          }
-        },
-      );
-    } else {
-      _originPlace = null;
+    if (target is TabRoute &&
+        route == fromPlace &&
+        hb != null &&
+        _historyDepth > 0) {
+      // a lesson opened from a place: the place, then the tab behind it
+      _current = route;
+      _stepBack(hb, target);
+      return;
+    }
+    // anywhere else: the target, in place of the step the browser shows
+    _pending = null;
+    if (target is TabRoute) {
+      _origin = target.tab;
       _historyDepth = 0;
-      _pendingTab = null;
-      _replace(TabRoute(tab));
+    } else if (route is TabRoute) {
+      _origin = route.tab;
+      _historyDepth = 0;
+    }
+    _current = target;
+    _later(() => _replace(target));
+  }
+
+  void _leaveToTab(String tab) => _leaveTo(TabRoute(tab));
+
+  void _leaveToRoute(AppRoute target) => _leaveTo(target);
+
+  // Leaves the screen shown for [target]: the browser's back when the screen
+  // is a step in the history above where it was opened from, so the history
+  // stays as it was; in place of the screen otherwise.
+  void _leaveTo(AppRoute target) {
+    final hb = historyBack;
+    if (_pending != null) {
+      // a back already in flight: it ends on the newest target
+      _pending = target;
+      return;
+    }
+    if (hb != null && _historyDepth > 0) {
+      _stepBack(hb, target);
+    } else {
+      if (target is TabRoute) {
+        _originPlace = null;
+        _historyDepth = 0;
+      }
+      _replace(target);
     }
   }
 
-  void _leaveToRoute(AppRoute target) {
-    final hb = historyBack;
-    if (hb != null && _historyDepth > 0) {
-      _pendingTab = null;
-      final lesson = _current;
-      hb();
-      _backGuard?.cancel();
-      _backGuard = Timer(
-        const Duration(milliseconds: 800), // non-motion
-        () {
-          if (_current == lesson) {
-            _replace(target);
+  // The browser's `history.back()` on the way to [target]. Should the browser
+  // not answer (nothing behind), the target is shown anyway.
+  void _stepBack(void Function() hb, AppRoute target) {
+    _pending = target;
+    final step = _current;
+    hb();
+    _backGuard?.cancel();
+    _backGuard = Timer(
+      const Duration(milliseconds: 800), // non-motion
+      () {
+        if (_pending != null && _current == step) {
+          final to = _pending!;
+          _pending = null;
+          if (to is TabRoute) {
+            _originPlace = null;
+            _historyDepth = 0;
           }
-        },
-      );
-    } else {
-      _replace(target);
-    }
+          _replace(to);
+        }
+      },
+    );
   }
 
   // a new step in the browser's history

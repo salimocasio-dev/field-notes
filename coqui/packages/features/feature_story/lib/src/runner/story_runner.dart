@@ -325,6 +325,9 @@ class StoryRunner implements SceneHost {
   final Map<Object, void Function(bool)> _ends = {};
   int _t0 = 0;
 
+  /// A run has started and its minutes are not in the progress store yet: [leave] (or a new [run]) adds them.
+  bool _minutesOwed = false;
+
   // the voice
   Map<String, dynamic> LINES = {};
   final Set<String> _have = {};
@@ -1409,7 +1412,10 @@ class StoryRunner implements SceneHost {
   // juego.js: run
   /// Plays the story from its beginning. Completes when the end screen is up, or at once when the play was left.
   Future<void> run() async {
+    // a run started while another is under way counts that one's minutes first
+    _addLeftMinutes();
     _t0 = now();
+    _minutesOwed = true;
     runId++;
     final my = runId;
     hush();
@@ -1436,6 +1442,7 @@ class StoryRunner implements SceneHost {
     } on StopSignal {
       return;
     }
+    _minutesOwed = false;
     if (options.recordsProgress) {
       if (!OIR && !jsTruthy(S['tipo'])) {
         S['_lost'] = W['lost'];
@@ -1478,6 +1485,7 @@ class StoryRunner implements SceneHost {
   // juego.js: salir
   /// The X: all sound stops. The caller then goes where he came from.
   void leave() {
+    _addLeftMinutes();
     runId++;
     try {
       hush();
@@ -1488,6 +1496,15 @@ class StoryRunner implements SceneHost {
     habLimpia();
     view.touchFeedback = null;
     callaLetras();
+  }
+
+  /// The minutes of a run left before its end count in "minutes listened" too (PAL.minutos), once. On purpose unlike
+  /// juego.js, whose `salir` dropped them. Nothing is added for a run that took no time.
+  void _addLeftMinutes() {
+    if (!_minutesOwed) return;
+    _minutesOwed = false;
+    final m = (now() - _t0) / 6e4;
+    if (options.recordsProgress && m > 0) progress.addMinutes(m);
   }
 
   // ---------- what a test or a player reads (juego.js: window.Story) ----------

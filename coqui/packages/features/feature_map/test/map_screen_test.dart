@@ -201,42 +201,42 @@ void main() {
   });
 
   mapTest(
-    'tap an open place: the frog hops there and focuses the card; tapping again opens PlaceRoute',
+    'tap a later open place: "You are here" stays on La casa, the card shows that place; tapping again opens PlaceRoute',
     (tester) async {
       phone(tester);
       final f = fixture(seed: 'vacio');
       final s = await showMap(tester, f);
       final m = s.picture;
+      expect(m.STATE.aqui, 0);
       expect(m.FROG.at, 0);
       expect(m.STATE.abierto.take(4), [true, true, true, false]);
+      Offset hereInMap() =>
+          tester.getCenter(find.byKey(const Key('you-are-here'))) -
+          tester.getTopLeft(find.byType(PixelView));
+      final hereBefore = hereInMap();
       await tapStop(tester, 2);
-      expect(find.byKey(const Key('map-dest-pill')), findsOneWidget);
-      expect(f.nav.routes, isEmpty);
       expect(f.haptics.ticks, 1);
-      // After 90 ms tripStartDelay, the frog is mid-hop
-      await run(tester, 150);
-      expect(m.FROG.path, isNotNull);
-      expect(f.nav.routes, isEmpty);
       await run(tester, 2500);
+      // The marker and its label did not move
+      expect(find.byKey(const Key('map-dest-pill')), findsNothing);
       expect(m.FROG.path, isNull);
-      expect(m.FROG.at, 2);
-      final stop = XY(PADS[2][0], PADS[2][1]);
+      expect(m.FROG.at, 0);
+      final stop = XY(PADS[0][0], PADS[0][1]);
       expect(m.FROG.x, closeTo(stop.x, 1e-9));
       expect(m.FROG.y, closeTo(stop.y, 1e-9));
+      expect(find.byKey(const Key('you-are-here')), findsOneWidget);
+      final hereAfter = hereInMap();
+      expect(hereAfter.dx, closeTo(hereBefore.dx, 0.5));
+      expect(hereAfter.dy, closeTo(hereBefore.dy, 0.5));
+      expect(f.clips.tones, isEmpty);
       expect(f.nav.routes, isEmpty);
-      expect(f.clips.tones, hasLength(6));
-      for (final t in f.clips.tones) {
-        expect(
-          (t.hz, t.dur, t.wave, t.vol, t.toHz),
-          (320.0, .07, 'square', .025, 520.0),
-        );
-      }
-      // Card switched to the visited place without opening PlaceRoute
+      // The card shows the tapped place
       expect(find.byKey(const Key('map-place-card')), findsOneWidget);
       expect(find.text('La cocina'), findsOneWidget);
       // Tapping the focused stop again opens PlaceRoute
       await tapStop(tester, 2);
       expect(f.nav.routes, [const PlaceRoute('cocina')]);
+      expect(m.FROG.at, 0);
     },
   );
 
@@ -261,7 +261,7 @@ void main() {
   );
 
   mapTest(
-    '"Open every place" opens a place with no stories: the frog hops and focuses card; tapping again opens PlaceRoute',
+    '"Open every place" opens a place with no stories: the frog stays and the card focuses it; tapping again opens PlaceRoute',
     (tester) async {
       phone(tester);
       final f = fixture(seed: 'todo', todo: true);
@@ -269,7 +269,7 @@ void main() {
       expect(s.picture.STATE.abierto, everyElement(isTrue));
       await tapStop(tester, 3);
       await run(tester, 2500);
-      expect(s.picture.FROG.at, 3);
+      expect(s.picture.FROG.at, 0);
       expect(f.nav.routes, isEmpty);
       expect(find.byKey(const Key('map-place-card')), findsOneWidget);
       expect(find.text('El colmado'), findsOneWidget);
@@ -499,7 +499,7 @@ void main() {
   });
 
   mapTest(
-    'reduceMotion: everything stands still; first tap moves immediately and focuses card, second opens PlaceRoute',
+    'reduceMotion: everything stands still; first tap focuses the card without moving the frog, second opens PlaceRoute',
     (tester) async {
       phone(tester);
       final f = fixture(seed: 'vacio', reduceMotion: true);
@@ -513,7 +513,7 @@ void main() {
       await tapStop(tester, 2);
       await run(tester, 200);
       expect(m.FROG.path, isNull);
-      expect(m.FROG.at, 2);
+      expect(m.FROG.at, 0);
       expect(f.clips.tones, isEmpty);
       expect(f.nav.routes, isEmpty);
       expect(find.byKey(const Key('map-place-card')), findsOneWidget);
@@ -634,7 +634,11 @@ void main() {
       expect(pictures.last.e.STILL, isFalse);
       expect(tester.binding.hasScheduledFrame, isTrue);
 
-      await tapStop(tester, 2);
+      // Finishing La casa walks the frog to the next place, with hop tones
+      for (final id in moved.services.course.places[0].stories) {
+        finishStory(moved.progress, id);
+      }
+      await tester.pump();
       await run(tester, 3000);
       expect(first.clips.tones, isEmpty);
       expect(still.clips.tones, isEmpty);

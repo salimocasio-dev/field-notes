@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -389,6 +390,17 @@ class ScenePictures implements PictureSource {
   );
 }
 
+/// A picture that could not be drawn, as the learner sees it: an empty cell, no words. [error] is why (for tests and
+/// the debugger, never on screen).
+class PictureFailed extends StatelessWidget {
+  const PictureFailed({super.key, required this.error});
+
+  final Object error;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
+}
+
 class _ScenePicture extends StatefulWidget {
   const _ScenePicture({
     required this.source,
@@ -491,7 +503,13 @@ class _ScenePictureState extends State<_ScenePicture>
         _ticker = ticker;
         unawaited(ticker.start());
       }
-    } catch (e) {
+    } catch (e, st) {
+      developer.log(
+        'a picture could not be drawn: $e',
+        name: 'coqui_scenes.pictures',
+        error: e,
+        stackTrace: st,
+      );
       if (mounted && gen == _gen) setState(() => _error = e);
     }
   }
@@ -532,13 +550,7 @@ class _ScenePictureState extends State<_ScenePicture>
         aspectRatio: aspect,
         child: ColoredBox(
           color: const Color(0xFF3A1E24),
-          child: Center(
-            child: Text(
-              '$err',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 11),
-            ),
-          ),
+          child: PictureFailed(error: err),
         ),
       );
     }

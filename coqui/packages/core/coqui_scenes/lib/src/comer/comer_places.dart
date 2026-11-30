@@ -134,7 +134,7 @@ class ComerPlaces {
     for (final m in sheet.moves) {
       for (final u in '${m.line}\u0000${m.src}\u0000${m.to}\u0001'.codeUnits) {
         h ^= u;
-        h = (h * 0x01000193) & 0xFFFFFFFF;
+        h = imul(h, 0x01000193) & 0xFFFFFFFF;
       }
     }
     return h;

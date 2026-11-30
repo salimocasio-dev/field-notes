@@ -222,6 +222,12 @@
         "coqui/packages/features/feature_library/**"
       ]
     },
+    "feature_video": {
+      "kind": "package",
+      "paths": [
+        "coqui/packages/features/feature_video/**"
+      ]
+    },
     "feature_speaking": {
       "kind": "package",
       "paths": [
@@ -278,7 +284,8 @@
       "paths": [
         "coqui/tool/**",
         "tools/**",
-        "tool/**"
+        "tool/**",
+        "coqui/pubspec.yaml"
       ]
     },
     "design": {
