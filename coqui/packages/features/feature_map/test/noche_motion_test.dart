@@ -1481,7 +1481,7 @@ void main() {
         // The frog stays on the real place: no dest pill, no hop tones, no auto-open.
         expect(picture.FROG.at, 0);
         expect(picture.FROG.path, isNull);
-        expect(cameras.length, greaterThanOrEqualTo(camsBefore));
+        expect(cameras.length, equals(camsBefore));
         expect(clips.tones, isEmpty);
         expect(nav.routes, isEmpty);
         expect(find.byKey(const Key('map-dest-pill')), findsNothing);
