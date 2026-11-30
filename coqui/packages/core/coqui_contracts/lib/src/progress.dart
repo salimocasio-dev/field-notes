@@ -326,6 +326,34 @@ extension LanguageProgress on ProgressStore {
   }
 }
 
+/// Optional interface for a [ProgressStore] that can hold changes in memory
+/// and write them on request.
+///
+/// Kept separate from [ProgressStore] (same pattern as [CallProgressStore] and
+/// [LanguageProgressStore]): adding an abstract member directly to
+/// [ProgressStore] would break every store implemented in other packages.
+abstract interface class FlushableProgressStore {
+  /// Writes any changes still held in memory to storage now.
+  void flush();
+}
+
+/// Flush helper on [ProgressStore], delegating to [FlushableProgressStore]
+/// when implemented.
+extension ProgressFlush on ProgressStore {
+  /// Writes pending changes when the store implements
+  /// [FlushableProgressStore].
+  ///
+  /// A no-op otherwise: a [ProgressStore] that does not implement
+  /// [FlushableProgressStore] saves each change as it makes it
+  /// ([ProgressStore.changes] fires after every save), so nothing is pending.
+  void flush() {
+    final p = this;
+    if (p is FlushableProgressStore) {
+      (p as FlushableProgressStore).flush();
+    }
+  }
+}
+
 /// Multi-language collection of [ProgressStore] instances sharing streak,
 /// study minutes, and the active language code across languages.
 abstract interface class ProgressStoreCollection {

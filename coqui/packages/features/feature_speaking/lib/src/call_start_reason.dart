@@ -34,6 +34,9 @@ CallStartReason callStartReason(Object error) {
       CallStartFailure.library => CallStartReason.library,
       CallStartFailure.failed => CallStartReason.failed,
       CallStartFailure.unavailable => CallStartReason.unavailable,
+      CallStartFailure.dailyLimit ||
+      CallStartFailure.authRequired ||
+      CallStartFailure.serviceBusy => CallStartReason.failed,
     };
   }
   final text = '$error';

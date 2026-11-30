@@ -320,8 +320,8 @@ void main() {
   });
 
   group('a call that cannot start (order 19b)', () {
-    test('four kinds; the text is <name>: <message>, the name the client\'s own or one for the kind', () {
-      expect(CallStartFailure.values, hasLength(4));
+    test('seven kinds; the text is <name>: <message>, the name the client\'s own or one for the kind', () {
+      expect(CallStartFailure.values, hasLength(7));
       expect(
         '${const CallStartError(CallStartFailure.microphone, 'Permission denied')}',
         'NotAllowedError: Permission denied',
@@ -342,6 +342,33 @@ void main() {
         '${const CallStartError(CallStartFailure.unavailable, 'z')}',
         'NotAvailable: z',
       );
+      expect(
+        '${const CallStartError(CallStartFailure.dailyLimit, 'x')}',
+        'DailyLimitError: x',
+      );
+      expect(
+        '${const CallStartError(CallStartFailure.authRequired, 'x')}',
+        'AuthRequiredError: x',
+      );
+      expect(
+        '${const CallStartError(CallStartFailure.serviceBusy, 'x')}',
+        'ServiceBusyError: x',
+      );
+      // feature_speaking reads names by these tests; the new kinds match none.
+      final mic = RegExp(
+        'NotAllowed|PermissionDenied|NotFound|Permission|microphone|denied',
+        caseSensitive: false,
+      );
+      for (final kind in [
+        CallStartFailure.dailyLimit,
+        CallStartFailure.authRequired,
+        CallStartFailure.serviceBusy,
+      ]) {
+        final name = CallStartError(kind, 'x').name;
+        expect(mic.hasMatch(name), isFalse, reason: name);
+        expect(name, isNot(contains('LibraryError')));
+        expect(name, isNot(contains('NotAvailable')));
+      }
     });
     test('llamada.js\'s microphone test still reads it', () {
       final mic = RegExp(

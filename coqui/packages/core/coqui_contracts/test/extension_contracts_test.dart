@@ -151,7 +151,31 @@ class _DeletableStore extends _LegacyKeyValueStore
   }
 }
 
+class _FlushableStore extends _LegacyProgressStore
+    implements FlushableProgressStore {
+  int flushes = 0;
+
+  @override
+  void flush() => flushes++;
+}
+
 void main() {
+  group('FlushableProgressStore and ProgressFlush', () {
+    test('flush is a no-op on a legacy ProgressStore', () {
+      final ProgressStore store = _LegacyProgressStore();
+      expect(() => store.flush(), returnsNormally);
+    });
+
+    test('flush delegates once per call when implemented', () {
+      final flushable = _FlushableStore();
+      final ProgressStore store = flushable;
+      store.flush();
+      expect(flushable.flushes, 1);
+      store.flush();
+      expect(flushable.flushes, 2);
+    });
+  });
+
   group('LanguageProgressStore and LanguageProgress', () {
     test('returns backward-compatible defaults on legacy ProgressStore', () {
       final ProgressStore store = _LegacyProgressStore();
