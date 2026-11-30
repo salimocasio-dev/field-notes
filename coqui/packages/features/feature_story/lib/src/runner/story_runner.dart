@@ -1300,9 +1300,12 @@ class StoryRunner implements SceneHost {
   }
 
   // juego.js: bien
+  // The app plays it only under `StoryOptions.praise`.
   @override
   Future<void> bien([String? id]) {
-    if (OIR || jsTruthy(S['callado'])) return Future<void>.value();
+    if (!options.praise || OIR || jsTruthy(S['callado'])) {
+      return Future<void>.value();
+    }
     return wait(300).then((_) {
       final own = S['bien'];
       return say(

@@ -543,6 +543,7 @@ void main() {
             final legacyTrace = await play(
               story: legacyStory,
               plan: plan,
+              praise: true,
               seed: seed,
               sceneFor: (rng) => legacyScene = ReplayScene(
                 sceneId: legacyStory['scene'] as String,
@@ -563,6 +564,7 @@ void main() {
               lines: lines,
               wordTable: splitCourse.wordTable,
               plan: plan,
+              praise: true,
               seed: seed,
               sceneFor: (rng) => splitScene = ReplayScene(
                 sceneId: game['scene'] as String,
@@ -655,6 +657,7 @@ void main() {
             final legacyTrace = await play(
               story: legacyStory,
               plan: plan,
+              praise: true,
               seed: seed,
               sceneFor: sceneFactory,
               course: legacyCourse,
@@ -669,6 +672,7 @@ void main() {
               lines: lines,
               wordTable: splitCourse.wordTable,
               plan: plan,
+              praise: true,
               seed: seed,
               sceneFor: sceneFactory,
               course: splitCourse,

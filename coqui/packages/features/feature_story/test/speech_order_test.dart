@@ -55,6 +55,7 @@ void main() {
       final trace = await play(
         story: file,
         plan: plan,
+        praise: true,
         seed: committed['seed'] as int,
         sceneFor: (rng) => ReplayScene(
           sceneId: file['scene'] as String,
