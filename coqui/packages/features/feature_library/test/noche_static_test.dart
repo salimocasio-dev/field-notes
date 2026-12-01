@@ -19,6 +19,7 @@ void main() {
     'lib/src/text_encodings.dart',
     'lib/src/web_page_parser.dart',
     'lib/src/web_page_screen.dart',
+    'lib/src/youtube_link_screen.dart',
     'lib/src/entry_screen.dart',
     'lib/src/import_sources.dart',
     'lib/src/import_screen.dart',

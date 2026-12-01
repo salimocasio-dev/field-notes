@@ -617,8 +617,14 @@ class _CallScreenState extends State<CallScreen> with TickerProviderStateMixin {
   }
 
   /// One plain error line in the middle with calm arrival.
-  Widget _error() => _CallErrorArrival(
+  Widget _error(Language lang) => _CallErrorArrival(
     errorLine: c.errorLine,
+    backLabel: c.errorBack
+        ? SpeakWording.backToSpeak(
+            lang.tabNames[CoquiTabs.speakId] ?? CoquiLabels.speak,
+          )
+        : null,
+    onBack: c.close,
     serviceReduceMotion: widget.services.reduceMotion,
   );
 
@@ -781,7 +787,7 @@ class _CallScreenState extends State<CallScreen> with TickerProviderStateMixin {
     required bool land,
   }) {
     final incoming = c.state == CallState.err
-        ? _error()
+        ? _error(lang)
         : _summary(lang, size, safe, land: land);
     final snap = _outgoingSnapshot;
     return Stack(
@@ -1314,9 +1320,15 @@ class _CallErrorArrival extends StatefulWidget {
   const _CallErrorArrival({
     required this.errorLine,
     required this.serviceReduceMotion,
+    required this.onBack,
+    this.backLabel,
   });
 
   final String errorLine;
+
+  /// The calm back button's label, or null when the error has no button.
+  final String? backLabel;
+  final VoidCallback onBack;
   final bool serviceReduceMotion;
 
   @override
@@ -1356,6 +1368,13 @@ class _CallErrorArrivalState extends State<_CallErrorArrival>
 
   @override
   Widget build(BuildContext context) {
+    final line = Text(
+      widget.errorLine,
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+      style: CallText.error,
+    );
+    final backLabel = widget.backLabel;
     return Semantics(
       liveRegion: true,
       child: Center(
@@ -1381,12 +1400,20 @@ class _CallErrorArrivalState extends State<_CallErrorArrival>
                 child: Opacity(opacity: p, child: child),
               );
             },
-            child: Text(
-              widget.errorLine,
-              textAlign: TextAlign.center,
-              textDirection: TextDirection.ltr,
-              style: CallText.error,
-            ),
+            child: backLabel == null
+                ? line
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      line,
+                      const SizedBox(height: 16),
+                      NochePrimaryButton(
+                        key: const Key('call-error-back'),
+                        label: backLabel,
+                        onPressed: widget.onBack,
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),

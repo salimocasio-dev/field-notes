@@ -23,6 +23,7 @@ dependencies:
   feature_review: any
   feature_speaking: any
   feature_story: any
+  feature_video: any
   feature_words: any
   flutter:
     sdk: flutter

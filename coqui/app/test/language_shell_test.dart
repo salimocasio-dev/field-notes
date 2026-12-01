@@ -523,6 +523,7 @@ void main() {
         BookRoute('la-lluvia'),
         CallRoute('casa'),
         VoiceTestRoute(),
+        VideoRoute('dQw4w9WgXcQ'),
       ];
       const chromeRoutes = <AppRoute>[
         TabRoute('library'),

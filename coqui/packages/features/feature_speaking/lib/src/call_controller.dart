@@ -166,6 +166,9 @@ class CallController extends ChangeNotifier {
   /// `.lerr`, the plain line of the error state.
   String errorLine = '';
 
+  /// The error state shows the calm back button (a call-token server refusal).
+  bool errorBack = false;
+
   /// `.ls1`, the summary's line.
   String summaryLine = '';
 
@@ -356,7 +359,11 @@ class CallController extends ChangeNotifier {
       await session.start(b, vars);
     } catch (e) {
       if (my != _run) return;
-      _fallo(callStartLine(callStartReason(e)));
+      final reason = callStartReason(e);
+      _fallo(
+        callStartLine(reason, partnerName: course.language.partnerName),
+        back: reason.isServerRefusal,
+      );
       return;
     }
     if (my != _run) {
@@ -709,11 +716,12 @@ class CallController extends ChangeNotifier {
   }
 
   // llamada.js: fallo. One plain line and the X.
-  void _fallo(String text) {
+  void _fallo(String text, {bool back = false}) {
     if (_closed) return;
     _done = true;
     _stopTimers();
     errorLine = text;
+    errorBack = back;
     _est(CallState.err);
     _locked = false;
   }
