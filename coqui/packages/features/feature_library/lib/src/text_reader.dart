@@ -56,7 +56,10 @@ typedef _WordIndex = ({
 class _TextReaderState extends State<TextReader>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   Services get _s => widget.services;
-  late final _store = ReadingStore(_s.storage(ReadingStore.space));
+  late final _store = ReadingStore(
+    _s.storage(ReadingStore.space),
+    bookFiles: _s.bookFiles,
+  );
   late final _audio = ReadingAudio(_s.course);
   late final _courseWordIndex = _buildCourseWordIndex();
   late final _settingsStore = _s.storage('leer');
@@ -127,7 +130,21 @@ class _TextReaderState extends State<TextReader>
     final id = widget.id;
     ReaderDocument? doc;
     if (id.startsWith(personalBookPrefix)) {
-      final saved = _store.text(id);
+      ReadingText? saved = _store.text(id);
+      if (saved == null && _s.bookFiles != null) {
+        try {
+          saved = await _store.loadText(id);
+        } on Object {
+          if (mounted) {
+            setState(() {
+              _missing = true;
+              _loading = false;
+            });
+          }
+          return;
+        }
+        if (!mounted) return;
+      }
       if (saved == null) {
         if (mounted) {
           setState(() {

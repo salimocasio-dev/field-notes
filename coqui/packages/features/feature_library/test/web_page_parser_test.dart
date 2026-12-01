@@ -2,15 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:coqui_contracts/coqui_contracts.dart'
-    hide
-        ImportFilePicker,
-        PickedImportFile,
-        FetchedWebPage,
-        WebPageBlockedException;
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_library/src/book_importer.dart';
-import 'package:feature_library/src/import_sources.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/web_page_parser.dart';
 import 'package:feature_library/src/wording.dart';

@@ -4,12 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-// dart format off
-import 'package:coqui_contracts/coqui_contracts.dart'
-    hide ImportFilePicker, PickedImportFile, FetchedWebPage, ScannedPageReader, ShareInbox, SharedImport, WebPageFetcher;
-// dart format on
-import 'package:feature_library/src/book_importer.dart';
-import 'package:feature_library/src/import_sources.dart';
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 
 /// Answers with [texts], reporting each page done. With [gates], it waits for

@@ -1,8 +1,7 @@
 /// The screen the "Web page" tile opens: one field for the page's address.
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart'
-    hide ImportFilePicker, PickedImportFile;
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_library/src/entry_screen.dart';
 import 'package:feature_library/src/wording.dart';

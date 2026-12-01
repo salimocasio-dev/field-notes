@@ -3,17 +3,12 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-// dart format off
-import 'package:coqui_contracts/coqui_contracts.dart'
-    hide ImportFilePicker, PickedImportFile, FetchedWebPage, ScannedPageReader, ShareInbox, SharedFile, SharedText, WebPageBlockedException, WebPageFetcher;
-// dart format on
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/feature_library.dart';
-import 'package:feature_library/src/book_importer.dart';
 import 'package:feature_library/src/import_screen.dart';
-import 'package:feature_library/src/import_sources.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/text_reader.dart';
 import 'package:feature_library/src/web_page_screen.dart';

@@ -205,7 +205,10 @@ class _DevAppState extends State<_DevApp> {
       ),
     );
     await _seedShelf(
-      ReadingStore(services.storage(ReadingStore.space)),
+      ReadingStore(
+        services.storage(ReadingStore.space),
+        bookFiles: services.bookFiles,
+      ),
       course,
       clock.nowMs(),
       o.shelf,
