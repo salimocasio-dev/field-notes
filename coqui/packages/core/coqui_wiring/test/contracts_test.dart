@@ -314,6 +314,44 @@ void main() {
     });
   });
 
+  group('Services Town seams', () {
+    test('townEngine and townPack default to null', () {
+      final direct = Services(
+        progress: _StubProgressStore(),
+        course: _StubCourseCatalog(),
+        clips: _StubClipPlayer(),
+        speech: _StubSpeechListener(),
+        call: _StubCallSession(),
+        nav: _StubAppNavigator(),
+        clock: _StubClock(),
+        rng: _StubRng(),
+        haptics: _StubHaptics(),
+        info: _StubAppInfo(),
+        pictures: _RecordingSource(),
+        storage: (_) => _StubKeyValueStore(),
+        entitlements: _StubEntitlements(),
+      );
+      expect(direct.townEngine, isNull);
+      expect(direct.townPack, isNull);
+
+      final s = _stubServices(entitlements: _StubEntitlements());
+      expect(s.townEngine, isNull);
+      expect(s.townPack, isNull);
+    });
+
+    test('townEngine and townPack pass through when given', () {
+      final engine = _StubTownEngine();
+      final pack = _StubTownPack();
+      final s = _stubServices(
+        entitlements: _StubEntitlements(),
+        townEngine: engine,
+        townPack: pack,
+      );
+      expect(identical(s.townEngine, engine), isTrue);
+      expect(identical(s.townPack, pack), isTrue);
+    });
+  });
+
   group('FeatureTab and FeatureModule', () {
     test('module exposes tab and route screen', () {
       final module = _StubFeatureModule();
@@ -343,6 +381,8 @@ Services _stubServices({
   ScannedPageReader? scannedPages,
   WebPageFetcher? webPages,
   ShareInbox? shareInbox,
+  TownEngine? townEngine,
+  TownPack? townPack,
 }) => Services(
   progress: _StubProgressStore(),
   course: _StubCourseCatalog(),
@@ -364,6 +404,8 @@ Services _stubServices({
   scannedPages: scannedPages,
   webPages: webPages,
   shareInbox: shareInbox,
+  townEngine: townEngine,
+  townPack: townPack,
 );
 
 class _StubFeatureModule implements FeatureModule {
@@ -489,6 +531,16 @@ class _StubWebPageFetcher implements WebPageFetcher {
 }
 
 class _StubShareInbox implements ShareInbox {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StubTownEngine implements TownEngine {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StubTownPack implements TownPack {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

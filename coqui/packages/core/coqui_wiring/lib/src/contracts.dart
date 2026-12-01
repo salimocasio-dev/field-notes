@@ -210,6 +210,8 @@ class Services {
     this.scannedPages,
     this.webPages,
     this.shareInbox,
+    this.townEngine,
+    this.townPack,
   });
 
   final ProgressStore progress;
@@ -247,6 +249,12 @@ class Services {
   /// The OS Share sheet's inbox for content shared into Coquí. Null when the
   /// shell provides none.
   final ShareInbox? shareInbox;
+
+  /// The Town world state machine. Null when the shell provides none.
+  final TownEngine? townEngine;
+
+  /// The active language's Town content pack. Null when the shell provides none.
+  final TownPack? townPack;
 }
 
 /// A feature's tab in the tab bar.
