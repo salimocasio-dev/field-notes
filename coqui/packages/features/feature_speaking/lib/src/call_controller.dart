@@ -129,6 +129,30 @@ class CallController extends ChangeNotifier {
   bool get available =>
       place != null && brief != null && entitlements.has(Feature.calls);
 
+  /// Soft goodbye threshold in seconds for this call's [brief].
+  ///
+  /// Scales from `brief.minutes` (clamped `>= 1`) as
+  /// `min(finAtSeconds, (minutes + 1) * 60)` (180 s for 2-minute calls;
+  /// 360 s for 5- and 6-minute calls).
+  int get effectiveFinAtSeconds {
+    final b = brief;
+    if (b == null) return finAtSeconds;
+    final minutes = math.min(maxAtSeconds, math.max(1, b.minutes));
+    return math.min(finAtSeconds, (minutes + 1) * 60);
+  }
+
+  /// Hard duration ceiling in seconds for this call's [brief].
+  ///
+  /// Scales from `brief.minutes` (clamped `>= 1`) as
+  /// `min(maxAtSeconds, (minutes + 2) * 60)` (240 s for 2-minute calls;
+  /// 420 s for 5- and 6-minute calls, matching `docs/proyecto/25-call-token-server.md`).
+  int get effectiveMaxAtSeconds {
+    final b = brief;
+    if (b == null) return maxAtSeconds;
+    final minutes = math.min(maxAtSeconds, math.max(1, b.minutes));
+    return math.min(maxAtSeconds, (minutes + 2) * 60);
+  }
+
   // ---- what the screen shows ----
 
   CallState _state = CallState.idle;
@@ -178,7 +202,7 @@ class CallController extends ChangeNotifier {
   /// The words of the place the learner has said, in the order they were said (llamada.js: `Llamada.dicho`).
   List<String> get said => [..._said.keys];
 
-  /// llamada.js: `Llamada.fin`: the call is being ended (a goodbye was heard or the six minutes passed).
+  /// llamada.js: `Llamada.fin`: the call is being ended (a goodbye was heard or the soft time limit passed).
   bool get ending => _fin != null;
 
   /// llamada.js: `Llamada.ocupado`: one call at a time, from the tap until everything is cleaned up.
@@ -637,8 +661,8 @@ class CallController extends ChangeNotifier {
       }
     }
     if (changed) _changed();
-    if (_fin == null && el >= finAtSeconds) _enviaFin();
-    if (el >= maxAtSeconds) finish('max');
+    if (_fin == null && el >= effectiveFinAtSeconds) _enviaFin();
+    if (el >= effectiveMaxAtSeconds) finish('max');
   }
 
   // llamada.js: cuenta. A call counts like a story: its minutes go into the minutes listened, and a day with

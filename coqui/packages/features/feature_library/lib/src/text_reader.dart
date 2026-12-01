@@ -687,7 +687,7 @@ class _TextReaderState extends State<TextReader>
     if (!mounted || request != _playback) return false;
     if (missing.contains(clipId)) return false;
     _beginAudioTiming();
-    final played = await _s.clips.play(clipId);
+    final played = await _s.clips.playAtRate(clipId, rate: _settings.speed);
     if (!mounted || request != _playback) return false;
     _finishAudioTiming(clipId, played: played);
     return played;

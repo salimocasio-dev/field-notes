@@ -15,6 +15,8 @@ class _FakeSpeechPlugin implements SpeechPlugin {
   bool initResult = true;
   SpeechErrorListener? onError;
   SpeechStatusListener? onStatus;
+  final List<Duration?> listenForCalls = [];
+  final List<Duration?> pauseForCalls = [];
   final List<SpeechListenOptions?> listenCalls = [];
   bool throwOnDevice = false;
   bool throwAlways = false;
@@ -38,8 +40,12 @@ class _FakeSpeechPlugin implements SpeechPlugin {
   @override
   Future<void> listen({
     SpeechResultListener? onResult,
+    Duration? listenFor,
+    Duration? pauseFor,
     SpeechListenOptions? listenOptions,
   }) async {
+    listenForCalls.add(listenFor);
+    pauseForCalls.add(pauseFor);
     listenCalls.add(listenOptions);
     if (throwAlways) {
       throw ListenFailedException('failed');
@@ -216,5 +222,79 @@ void main() {
         expect(plugin.listenCalls.map((o) => o!.onDevice), [true, false]);
       },
     );
+
+    test('falls back to onDevice: false on error_assets_not_installed, remembers locale, and stays available', () async {
+      final plugin = _FakeSpeechPlugin()
+        ..errorOnDeviceMsg = 'error_assets_not_installed';
+      final phone = PhoneSpeech(plugin: plugin);
+      final listener = phone.listener();
+
+      final res1 = await listener
+          .listen(locale: 'es-PR', limit: const Duration(seconds: 6))
+          .result;
+      expect(res1.alternatives, ['hola']);
+      expect(res1.error, isNull);
+      expect(plugin.listenCalls.map((o) => o!.onDevice), [true, false]);
+      expect(await listener.available(), isTrue);
+
+      final res2 = await listener
+          .listen(locale: 'es-PR', limit: const Duration(seconds: 6))
+          .result;
+      expect(res2.alternatives, ['hola']);
+      expect(res2.error, isNull);
+      expect(plugin.listenCalls.map((o) => o!.onDevice), [true, false, false]);
+    });
+
+    test('falls back to onDevice: false on error_listen_failed, remembers locale, and stays available', () async {
+      final plugin = _FakeSpeechPlugin()
+        ..errorOnDeviceMsg = 'error_listen_failed';
+      final phone = PhoneSpeech(plugin: plugin);
+      final listener = phone.listener();
+
+      final res1 = await listener
+          .listen(locale: 'es-PR', limit: const Duration(seconds: 6))
+          .result;
+      expect(res1.alternatives, ['hola']);
+      expect(res1.error, isNull);
+      expect(plugin.listenCalls.map((o) => o!.onDevice), [true, false]);
+      expect(await listener.available(), isTrue);
+
+      final res2 = await listener
+          .listen(locale: 'es-PR', limit: const Duration(seconds: 6))
+          .result;
+      expect(res2.alternatives, ['hola']);
+      expect(res2.error, isNull);
+      expect(plugin.listenCalls.map((o) => o!.onDevice), [true, false, false]);
+    });
+
+    test('passes explicit listenFor (10s) and pauseFor (3s) on initial and fallback listen', () async {
+      final plugin = _FakeSpeechPlugin()
+        ..errorOnDeviceMsg = 'error_listen_failed';
+      final phone = PhoneSpeech(plugin: plugin);
+      final listener = phone.listener();
+
+      final res = await listener
+          .listen(locale: 'es-US', limit: const Duration(seconds: 6))
+          .result;
+      expect(res.alternatives, ['hola']);
+      expect(res.error, isNull);
+      expect(plugin.listenCalls.map((o) => o!.onDevice), [true, false]);
+      expect(plugin.listenForCalls, [
+        const Duration(seconds: 10),
+        const Duration(seconds: 10),
+      ]);
+      expect(plugin.pauseForCalls, [
+        const Duration(seconds: 3),
+        const Duration(seconds: 3),
+      ]);
+      expect(plugin.listenCalls.map((o) => o!.listenFor), [
+        const Duration(seconds: 10),
+        const Duration(seconds: 10),
+      ]);
+      expect(plugin.listenCalls.map((o) => o!.pauseFor), [
+        const Duration(seconds: 3),
+        const Duration(seconds: 3),
+      ]);
+    });
   });
 }
