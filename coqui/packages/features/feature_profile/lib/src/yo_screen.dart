@@ -46,16 +46,16 @@ class YoScreen extends StatefulWidget {
   /// screen is up.
   final bool aboutOpen;
 
-  /// Optional daily-minutes reader until request 87
-  /// (`LanguageProgressStore.minutesOn`) lands in `coqui_contracts`.
+  /// Optional daily-minutes override; defaults to `readMinutesOn`
+  /// (`LanguageProgress.minutesOn` with `raw['minutosDia']` fallback).
   final double Function(DateTime day)? minutesOn;
 
-  /// Optional saved streak freezes count (`int?`, null today per Part 1.7)
-  /// until request 87 (`LanguageProgressStore.streakFreezes`) lands.
+  /// Optional saved streak freezes override (`int?`, null today per Part 1.7);
+  /// defaults to `LanguageProgress.streakFreezes`.
   final int? streakFreezes;
 
-  /// Optional maximum mastery stage until request 87
-  /// (`LanguageProgressStore.stageMax`) lands; defaults to [defaultStageMax].
+  /// Optional maximum mastery stage override; defaults to
+  /// `LanguageProgress.stageMax`.
   final int? stageMax;
 
   /// Optional entitlements override; defaults to [Services.entitlements].
