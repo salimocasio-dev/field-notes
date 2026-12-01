@@ -1,6 +1,6 @@
 // The story screen of a frame-2 scene (page 26, section 1) on page 26's six phones and on its side: the header, the
-// frame right under it, the line strip, the answer cards in the band and the mic or the start disc over the frame,
-// never both in the band.
+// frame right under it, the line strip with the words to say in view, the answer cards in the band and the mic or the
+// start disc over the frame, never both in the band.
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -8,6 +8,7 @@ import 'package:coqui_wiring/coqui_wiring.dart' show PixelView;
 import 'package:feature_story/src/runner/story_options.dart';
 import 'package:feature_story/src/screen/story_bubble.dart';
 import 'package:feature_story/src/screen/story_header.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,7 +16,8 @@ import 'support/frame2_scene.dart';
 import 'support/frame2_story.dart';
 import 'support/screen_harness.dart';
 
-/// One of page 26's phones: its size, ratio and insets in points, and the table's frame and "On screen" numbers.
+/// One of page 26's phones: its size, ratio and insets in points, the table's frame and "On screen" numbers, and how
+/// far above the frame's foot the mic stands: 24, or less where that would take it over the band's top.
 typedef _Phone = ({
   String name,
   Size size,
@@ -24,6 +26,7 @@ typedef _Phone = ({
   double bottom,
   StoryFrame frame,
   Size shown,
+  double micBottom,
 });
 
 const List<_Phone> _phones = [
@@ -35,6 +38,7 @@ const List<_Phone> _phones = [
     bottom: 0,
     frame: StoryFrame(216, 324, 3),
     shown: Size(324, 486),
+    micBottom: 18,
   ),
   (
     name: 'the iPhone SE',
@@ -44,6 +48,7 @@ const List<_Phone> _phones = [
     bottom: 0,
     frame: StoryFrame(216, 342, 3),
     shown: Size(324, 513),
+    micBottom: 18,
   ),
   (
     name: 'the Android 360 × 800',
@@ -53,6 +58,7 @@ const List<_Phone> _phones = [
     bottom: 24,
     frame: StoryFrame(180, 312, 6),
     shown: Size(360, 624),
+    micBottom: 24,
   ),
   (
     name: 'the testers\' iPhone',
@@ -62,6 +68,7 @@ const List<_Phone> _phones = [
     bottom: 34,
     frame: StoryFrame(192, 312, 6),
     shown: Size(384, 624),
+    micBottom: 24,
   ),
   (
     name: 'the Android 412 × 915',
@@ -71,6 +78,7 @@ const List<_Phone> _phones = [
     bottom: 24,
     frame: StoryFrame(180, 318, 6),
     shown: Size(411, 727),
+    micBottom: 24,
   ),
   (
     name: 'the iPhone Pro Max',
@@ -80,6 +88,7 @@ const List<_Phone> _phones = [
     bottom: 34,
     frame: StoryFrame(186, 312, 7),
     shown: Size(434, 728),
+    micBottom: 24,
   ),
 ];
 
@@ -120,6 +129,41 @@ Rect _picture(WidgetTester tester) => tester.getRect(find.byType(PixelView));
 
 Rect _controls(WidgetTester tester) =>
     tester.getRect(find.byKey(const ValueKey('story_frame_controls')));
+
+Finder get _stripScrollable => find.descendant(
+  of: find.byKey(const ValueKey('story_play_body_slot')),
+  matching: find.byType(Scrollable),
+);
+
+/// What of the line strip's text is seen.
+Rect _stripView(WidgetTester tester) => tester.getRect(_stripScrollable);
+
+ScrollPosition _stripPosition(WidgetTester tester) =>
+    tester.state<ScrollableState>(_stripScrollable).position;
+
+/// Where the words to say stand on the screen, in the strip's prompt line.
+Rect _wordsToSay(WidgetTester tester, Screen s) {
+  final words = s.runner.view.turnPromptWords,
+      line = '${s.runner.view.turnPromptPrefix}$words',
+      paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: _stripScrollable,
+          matching: find.byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText() == line,
+          ),
+        ),
+      );
+  return paragraph
+      .getBoxesForSelection(
+        TextSelection(
+          baseOffset: line.length - words.length,
+          extentOffset: line.length,
+        ),
+      )
+      .map((b) => b.toRect())
+      .map((r) => paragraph.localToGlobal(r.topLeft) & r.size)
+      .reduce((a, b) => a.expandToInclude(b));
+}
 
 /// Where the display box [b] stands on the screen.
 Rect _onScreen(WidgetTester tester, Screen s, List<num> b) {
@@ -184,12 +228,17 @@ void main() {
       expect(disc.bottom, closeTo(pic.bottom - 24, 1e-6));
       expect(disc.center.dx, closeTo(pic.center.dx, 1e-6));
 
-      // the mic, no cards: over the band, 24 above the frame's foot
+      // the mic, no cards: wholly inside the band, 24 above the frame's foot
+      // or as much lower as that takes
       await tester.tap(find.byKey(const Key('story-start-disc')));
       await s.until(() => s.runner.HAB.est == 'ready', what: 'the mic');
       await tester.pump();
       expect(s.runner.hasAnswerCards, isFalse);
-      expect(_controls(tester).bottom, closeTo(pic.bottom - 24, 1e-6));
+      expect(
+        _controls(tester).bottom,
+        closeTo(pic.bottom - phone.micBottom, 1e-6),
+      );
+      expect(_controls(tester).top, greaterThanOrEqualTo(bandTop - 1e-6));
       expect(
         tester.getRect(find.byType(NocheMic)).center.dx,
         closeTo(pic.center.dx, .5),
@@ -231,7 +280,92 @@ void main() {
         what: 'the mic with no cards',
       );
       await tester.pump();
-      expect(_controls(tester).bottom, closeTo(pic.bottom - 24, 1e-6));
+      expect(
+        _controls(tester).bottom,
+        closeTo(pic.bottom - phone.micBottom, 1e-6),
+      );
+      expect(_controls(tester).top, greaterThanOrEqualTo(bandTop - 1e-6));
+      await _close(tester);
+    });
+  }
+
+  testWidgets('controls too tall for the band stand 8 above the frame\'s foot '
+      'and reach over it', (tester) async {
+    // smaller than any supported phone: scale 2, a band of 96 points
+    _insets(tester, 2, top: 20);
+    final s = await _open(
+      tester,
+      [turnBeat],
+      size: const Size(320, 568),
+      ratio: 2,
+    );
+    expect(s.runner.frame.scale, 2);
+    await tester.tap(find.byKey(const Key('story-start-disc')));
+    await s.until(() => s.runner.HAB.est == 'ready', what: 'the mic');
+    await s.advance(600);
+    final pic = _picture(tester), controls = _controls(tester);
+    expect(controls.height, greaterThan(96 - 8));
+    expect(controls.bottom, closeTo(pic.bottom - 8, 1e-6));
+    expect(controls.top, lessThan(pic.bottom - 96));
+    await _close(tester);
+  });
+
+  for (final phone in [_phones[0], _phones[3]]) {
+    testWidgets('on ${phone.name} the strip keeps the words to say in view, '
+        'and else starts at the top', (tester) async {
+      _insets(tester, phone.ratio, top: phone.top, bottom: phone.bottom);
+      final s = await _open(
+        tester,
+        ['luis', turnBeat, 'luis', otherTurnBeat],
+        size: phone.size,
+        ratio: phone.ratio,
+        stub: ['hola', 'none'],
+      );
+      void expectWordsInView(String words) {
+        expect(s.runner.view.turnSpeaker, 'Luis');
+        expect(s.runner.view.turnPromptWords, words);
+        final strip = _stripView(tester), said = _wordsToSay(tester, s);
+        expect(strip.height, 64);
+        expect(said.top, greaterThanOrEqualTo(strip.top - 1e-6));
+        expect(said.bottom, lessThanOrEqualTo(strip.bottom + 1e-6));
+        expect(said.left, greaterThanOrEqualTo(strip.left));
+        expect(said.right, lessThanOrEqualTo(strip.right));
+        final at = _stripPosition(tester);
+        // there is more text than the strip holds, and it stands at its end
+        expect(at.maxScrollExtent, greaterThan(0));
+        expect(at.pixels, closeTo(at.maxScrollExtent, 1e-6));
+      }
+
+      await tester.tap(find.byKey(const Key('story-start-disc')));
+      await s.until(() => s.runner.HAB.est == 'ready', what: 'the mic');
+      await s.advance(600);
+      expectWordsInView('hola');
+      // the TXT button takes the words away and brings them back
+      s.runner.toggleTxt();
+      await s.advance(600);
+      s.runner.toggleTxt();
+      await s.advance(600);
+      expectWordsInView('hola');
+
+      await tester.tap(find.byType(NocheMic));
+      await s.until(
+        () => s.runner.HAB.est == '' && s.runner.view.caption.isNotEmpty,
+        what: 'the line after the turn',
+      );
+      await s.advance(600);
+      expect(find.byType(NocheMic), findsNothing);
+      final after = _stripPosition(tester);
+      expect(after.maxScrollExtent, greaterThan(0));
+      expect(after.pixels, 0);
+
+      await s.until(
+        () =>
+            s.runner.HAB.est == 'ready' &&
+            s.runner.view.turnPromptWords == 'adiós',
+        what: 'the second turn',
+      );
+      await s.advance(600);
+      expectWordsInView('adiós');
       await _close(tester);
     });
   }

@@ -164,6 +164,75 @@ void main() {
       expect(r.runner.W['space'], 'sala');
     });
 
+    for (final (view, zoom) in [
+      ('casa.wide', 1),
+      ('casa.puerta', 2),
+      ('casa.llave', 3),
+    ]) {
+      for (final (keys, xs) in [
+        (['a', 'b', 'c'], [18, 80, 142]),
+        (['a', 'b'], [49, 111]),
+      ]) {
+        test('at $zoom× a touch just inside any edge of one of ${keys.length} '
+            'cards is that card, and 3 display pixels round it', () async {
+          /// The answer a tap at ([x], [y]) of the display picture gives, or null when it gives none.
+          Future<String?> touched(int x, int y) async {
+            final (r, _, _) = await _rig(
+              beats: [
+                {
+                  'elige': true,
+                  'kind': 'say',
+                  'options': keys,
+                  for (final k in keys) k: <dynamic>[],
+                },
+              ],
+              extra: {'cam': view},
+            );
+            await r.start();
+            await r.untilAsked();
+            expect(zoomOf(r.runner.cam, frameW: 216, frameH: 384), zoom);
+            final asked = r.runner.pendingNow!,
+                p = displayToPicture(
+                  r.runner.cam,
+                  x,
+                  y,
+                  frameW: 216,
+                  frameH: 384,
+                );
+            r.runner.tap(p.x, p.y);
+            final got = asked.got;
+            r.runner.leave();
+            return got;
+          }
+
+          const top = 302, side = 56, middle = 28;
+          for (final (i, k) in keys.indexed) {
+            final x = xs[i];
+            // the edge's own pixel, and the one inside it
+            for (final into in [0, 1]) {
+              for (final (name, at) in [
+                ('left', (x + into, top + middle)),
+                ('right', (x + side - 1 - into, top + middle)),
+                ('top', (x + middle, top + into)),
+                ('bottom', (x + middle, top + side - 1 - into)),
+              ]) {
+                expect(
+                  await touched(at.$1, at.$2),
+                  k,
+                  reason: '$k, $into inside the $name edge',
+                );
+              }
+            }
+            // 2 outside it is still the card, 4 outside it is not
+            expect(await touched(x - 2, top + middle), k);
+            expect(await touched(x + side + 1, top + middle), k);
+            expect(await touched(x + middle, top - 2), k);
+            expect(await touched(x + middle, top - 4), isNull);
+          }
+        });
+      }
+    }
+
     test('the hand stands over them', () async {
       final (r, _, renderer) = await _rig();
       r.runner.W['resp'] = ['a', 'b', 'c'];

@@ -1281,8 +1281,12 @@ class StoryRunner implements SceneHost {
     String? what;
     final resp = W['resp'];
     if (resp is List) {
+      // a frame-2 scene's cards in the band have their own, narrower room round them
+      final band = _band;
       for (final k in resp) {
-        if (inb(respBox(k as String))) {
+        if (band != null
+            ? band.touches(k as String, x, y)
+            : inb(respBox(k as String))) {
           what = k;
           break;
         }

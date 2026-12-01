@@ -16,6 +16,10 @@ class BandSigns extends Signs {
   /// The side of a card, the room between two, and the rows from the band's top to a card's top (page 26, section 1).
   static const int cardSide = 56, cardGap = 6, cardRowsIntoBand = 14;
 
+  /// The room round a card where a touch still counts as on it, in pixels of the display picture at every zoom: half the
+  /// room between two cards, so that a touch is never on two.
+  static const int cardTouch = cardGap ~/ 2;
+
   /// The frame the story is on now.
   final StoryFrame Function() frame;
 
@@ -47,6 +51,18 @@ class BandSigns extends Signs {
         z = zoomOf(cam, frameW: f.w, frameH: f.h),
         at = displayToPicture(cam, d[0], d[1], frameW: f.w, frameH: f.h);
     return [at.x, at.y, d[2] / z, d[3] / z];
+  }
+
+  /// Whether a touch at ([x], [y]) of the picture is on card [k], [cardTouch] display pixels round it included.
+  bool touches(String k, num x, num y) {
+    final b = respBox(k);
+    if (b == null) return false;
+    final f = frame(),
+        s = cardTouch / zoomOf(host.cam, frameW: f.w, frameH: f.h);
+    return x >= b[0] - s &&
+        x < b[0] + b[2] + s &&
+        y >= b[1] - s &&
+        y < b[1] + b[3] + s;
   }
 
   @override

@@ -581,6 +581,106 @@ class _StoryArriveSlotState extends State<_StoryArriveSlot>
   }
 }
 
+/// A frame-2 scene's line strip under the frame (page 26, section 1): it
+/// scrolls when its text is longer. While a speaking turn shows the words to
+/// say it stands at its end, so that they are in view; else it starts at the
+/// top.
+class _FrameLineStrip extends StatefulWidget {
+  const _FrameLineStrip({required this.turnText, required this.child});
+
+  /// What the speaking turn on screen shows, the words to say among it; null
+  /// when none are shown.
+  final String? turnText;
+  final Widget child;
+
+  @override
+  State<_FrameLineStrip> createState() => _FrameLineStripState();
+}
+
+class _FrameLineStripState extends State<_FrameLineStrip> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _placeAfterLayout();
+  }
+
+  @override
+  void didUpdateWidget(_FrameLineStrip old) {
+    super.didUpdateWidget(old);
+    if (widget.turnText != old.turnText) _placeAfterLayout();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _placeAfterLayout() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => _place());
+
+  void _place() {
+    if (!mounted || !_scroll.hasClients) return;
+    _scroll.jumpTo(
+      widget.turnText == null ? 0 : _scroll.position.maxScrollExtent,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // the text's height changes within a turn too (the TXT button, the turn
+    // before fading out): told after the layout, back to the end
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) {
+        if (widget.turnText != null) _place();
+        return false;
+      },
+      child: SingleChildScrollView(
+        controller: _scroll,
+        physics: const ClampingScrollPhysics(),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Where a frame-2 scene's mic and start disc stand on the frame (page 26,
+/// section 1), centred. While the answer cards are up: over the stage,
+/// [StoryScreen.controlsRowsOverBand] rows above the band. Else over the band,
+/// their bottom [StoryScreen.controlsOverFrame] above the frame's bottom edge;
+/// lower, down to [StoryScreen.controlsOverFrameLeast], when their own height
+/// would take them over the band's top; ones too tall even so reach over it.
+class _FrameControlsPlace extends SingleChildLayoutDelegate {
+  const _FrameControlsPlace({required this.pixel, required this.cardsUp});
+
+  /// The side of one picture pixel of the frame, in points.
+  final double pixel;
+  final bool cardsUp;
+
+  double _bottom(double height) => cardsUp
+      ? (bandH + StoryScreen.controlsRowsOverBand) * pixel
+      : math.max(
+          StoryScreen.controlsOverFrameLeast,
+          math.min(StoryScreen.controlsOverFrame, bandH * pixel - height),
+        );
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(
+    (size.width - childSize.width) / 2,
+    size.height - _bottom(childSize.height) - childSize.height,
+  );
+
+  @override
+  bool shouldRelayout(_FrameControlsPlace old) =>
+      old.pixel != pixel || old.cardsUp != cardsUp;
+}
+
 /// Plays [route]'s story. Full screen on `NocheColors.lessonGround`, no tab bar.
 ///
 /// [scenes] makes the scene the story file names. [txt] is the initial TXT
@@ -604,9 +704,10 @@ class StoryScreen extends StatefulWidget {
   static const double controlsBottom = 32;
   static const double startDiscSize = 72;
 
-  /// A frame-2 scene (page 26): how far above the frame's bottom edge the mic and the start disc stand, in points, and
-  /// how many picture rows above the band they stand when the answer cards are up.
-  static const double controlsOverFrame = 24;
+  /// A frame-2 scene (page 26): how far above the frame's bottom edge the mic and the start disc stand, in points
+  /// (less, down to [controlsOverFrameLeast], where that keeps them inside the band), and how many picture rows above
+  /// the band they stand when the answer cards are up.
+  static const double controlsOverFrame = 24, controlsOverFrameLeast = 8;
   static const int controlsRowsOverBand = 8;
 
   final Services services;
@@ -1515,6 +1616,10 @@ class _StoryScreenState extends State<StoryScreen>
     final playSceneH = picSize.height;
     final endSceneH = math.min(StoryScreen.endSceneHeight, playSceneH);
     final windowTag = StoryMotion.storyWindowTag(widget.route.id);
+    // what a speaking turn shows in the strip, when it has words to say
+    final turnText = mic != null && !isEnd && v.turnPromptWords.isNotEmpty
+        ? '${playText.key}|${v.turnPromptPrefix}'
+        : null;
 
     return ColoredBox(
       color: NocheColors.lessonGround,
@@ -1544,8 +1649,8 @@ class _StoryScreenState extends State<StoryScreen>
                       curve: motion.exit,
                       child: Align(
                         alignment: AlignmentDirectional.topStart,
-                        child: SingleChildScrollView(
-                          physics: const ClampingScrollPhysics(),
+                        child: _FrameLineStrip(
+                          turnText: turnText,
                           child: _StoryTurnTransition(
                             turnKey: playText.key,
                             reduceMotion: _s.reduceMotion,
@@ -1659,20 +1764,14 @@ class _StoryScreenState extends State<StoryScreen>
                       // the cards come and go with a frame of the story
                       child: ListenableBuilder(
                         listenable: _repaint,
-                        builder: (context, _) => Align(
-                          alignment: AlignmentDirectional.bottomCenter,
-                          child: Padding(
-                            padding: EdgeInsetsDirectional.only(
-                              bottom: r.hasAnswerCards
-                                  ? (bandH + StoryScreen.controlsRowsOverBand) *
-                                        r.frame.scale /
-                                        dpr
-                                  : StoryScreen.controlsOverFrame,
-                            ),
-                            child: KeyedSubtree(
-                              key: const ValueKey('story_frame_controls'),
-                              child: controls ?? const SizedBox.shrink(),
-                            ),
+                        builder: (context, _) => CustomSingleChildLayout(
+                          delegate: _FrameControlsPlace(
+                            pixel: r.frame.scale / dpr,
+                            cardsUp: r.hasAnswerCards,
+                          ),
+                          child: KeyedSubtree(
+                            key: const ValueKey('story_frame_controls'),
+                            child: controls ?? const SizedBox.shrink(),
                           ),
                         ),
                       ),
