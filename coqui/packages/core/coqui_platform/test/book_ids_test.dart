@@ -2,7 +2,7 @@ import 'package:coqui_platform/src/books/book_ids.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final safe = RegExp(r'^[A-Za-z0-9_-]+\.book$');
+  final safe = RegExp(r'^[0-9a-f]+\.book$');
 
   test('an empty id throws', () {
     expect(() => checkBookId(''), throwsArgumentError);
@@ -45,8 +45,17 @@ void main() {
     expect(names.length, ids.length);
   });
 
-  test('a too long id throws', () {
-    expect(() => bookFileName('x' * 1000), throwsArgumentError);
+  test('ids that differ only in case stay distinct, also lower-cased', () {
+    final ids = ['Abc', 'abc', 'ABC', 'aBc'];
+    expect(ids.map(bookFileName).toSet(), hasLength(4));
+    expect(ids.map((i) => bookFileName(i).toLowerCase()).toSet(), hasLength(4));
+  });
+
+  test('100 bytes is the longest id', () {
     expect(bookFileName('x' * 100), matches(safe));
+    expect(() => bookFileName('x' * 101), throwsArgumentError);
+    expect(() => checkBookId('x' * 101), throwsArgumentError);
+    expect(bookFileName('ñ' * 50), matches(safe));
+    expect(() => bookFileName('ñ' * 51), throwsArgumentError);
   });
 }

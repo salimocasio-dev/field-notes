@@ -37,6 +37,25 @@ class WebBookFileStore implements BookFileStore {
 
   Future<web.IDBDatabase>? _db;
 
+  web.IDBDatabase? _opened;
+
+  /// Drops the cached connection if it is [db], so the next call reopens.
+  void _forget(web.IDBDatabase db) {
+    if (identical(_opened, db)) {
+      _opened = null;
+      _db = null;
+    }
+  }
+
+  /// Closes the cached connection, as the browser may do. For tests.
+  @visibleForTesting
+  void debugCloseConnection() {
+    final db = _opened;
+    if (db == null) return;
+    db.close();
+    _forget(db);
+  }
+
   Future<web.IDBDatabase> _open() {
     final cached = _db;
     if (cached != null) return cached;
@@ -70,7 +89,15 @@ class WebBookFileStore implements BookFileStore {
         }
       }).toJS;
       request.onsuccess = ((web.Event _) {
-        if (!done.isCompleted) done.complete(request.result as web.IDBDatabase);
+        if (done.isCompleted) return;
+        final db = request.result as web.IDBDatabase;
+        db.onversionchange = ((web.Event _) {
+          db.close();
+          _forget(db);
+        }).toJS;
+        db.onclose = ((web.Event _) => _forget(db)).toJS;
+        _opened = db;
+        done.complete(db);
       }).toJS;
       request.onerror = ((web.Event _) {
         fail('${request.error?.name}: ${request.error?.message}');
@@ -122,6 +149,10 @@ class WebBookFileStore implements BookFileStore {
       t.onabort = ((web.Event _) => fail()).toJS;
       request = action(t.objectStore(_storeName), t);
     } catch (e) {
+      if (tx == null) {
+        _db = null;
+        _opened = null;
+      }
       if (!done.isCompleted) done.completeError(onError(null, '$e'));
     }
     return done.future;

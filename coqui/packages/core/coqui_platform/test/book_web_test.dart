@@ -57,6 +57,19 @@ void main() {
       await expectLater(store.deleteBook(''), throwsArgumentError);
     });
 
+    test('an id over 100 bytes throws', () async {
+      final long = 'x' * 101;
+      await expectLater(store.writeBook(long, 'x'), throwsArgumentError);
+      await expectLater(store.readBook(long), throwsArgumentError);
+      await expectLater(store.deleteBook(long), throwsArgumentError);
+    });
+
+    test('a closed connection is reopened', () async {
+      await store.writeBook('a', 'kept');
+      store.debugCloseConnection();
+      expect(await store.readBook('a'), 'kept');
+    });
+
     test('a failed write keeps the earlier body', () async {
       await store.writeBook('a', 'old');
       final failing = WebBookFileStore(
