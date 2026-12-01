@@ -145,6 +145,7 @@ List<(String, Rect)> geometry(WidgetTester t) {
 }
 
 String? sentenceOf(GameItem it) => switch (it) {
+  MeaningItem() => null,
   SayItem() => it.line.text,
   _ => it.text,
 };
@@ -247,7 +248,7 @@ void main() {
     'C: a wrong touch has the white-outline ring and a round X at the corner where a right one has its check; the right one then has the hand (inside the bottom-right corner of a picture, 12 px from both edges; at the right end of a word tile with the word clear of it), no ring and no check; touched, it gets the green ring and the check',
     (t) async {
       final standIn = await wordAssetStandIn(t);
-      for (final kind in [GameKind.cual, GameKind.hear]) {
+      for (final kind in [GameKind.cual, GameKind.hear, GameKind.meaning]) {
         final sc = Screen(
           t,
           wordAssets: kind == GameKind.cual ? dedicatedWordAssets() : const {},
@@ -261,12 +262,13 @@ void main() {
         await sc.settle();
         await sc.vt.runUntil(() => sc.s.yourTurn);
         await sc.settle();
-        final tiles = kind == GameKind.hear
+        final isTile = kind == GameKind.hear || kind == GameKind.meaning;
+        final tiles = isTile
             ? find.byType(NocheWordTile)
             : find.byType(NochePictureChoice);
         final r = sc.s.choices.indexWhere((c) => c.right);
         final w = r == 0 ? 1 : 0;
-        if (kind == GameKind.hear) {
+        if (isTile) {
           await t.tap(tiles.at(w));
         } else {
           await sc.down(tiles.at(w));
@@ -277,7 +279,7 @@ void main() {
         expect(find.byType(NocheWrongBadge), findsOneWidget, reason: '$kind');
         final wrongRect = t.getRect(tiles.at(w));
         final x = t.getRect(find.byType(NocheWrongBadge));
-        if (kind == GameKind.hear) {
+        if (isTile) {
           expect(x.right, closeTo(wrongRect.right + 6, .5));
           expect(x.top, closeTo(wrongRect.top - 10, .5));
         } else {
@@ -293,7 +295,7 @@ void main() {
         expect(find.byType(NocheTouchSign), findsOneWidget);
         final rightRect = t.getRect(tiles.at(r));
         final hand = t.getCenter(find.byType(NocheTouchSign));
-        if (kind == GameKind.hear) {
+        if (isTile) {
           // on a word: at the right end of its tile, inside it, level with its middle, and the word is not under it
           final sign = t.getRect(find.byType(NocheTouchSign));
           final word = t.getRect(
@@ -331,7 +333,7 @@ void main() {
             reason: '$kind: the sign is over the middle of the picture',
           );
         }
-        if (kind == GameKind.hear) {
+        if (isTile) {
           expect(t.widget<NocheWordTile>(tiles.at(r)).ring, ChoiceRing.none);
         } else {
           expect(
@@ -340,7 +342,7 @@ void main() {
           );
         }
         // touched: the green ring and the check, the hand gone
-        if (kind == GameKind.hear) {
+        if (isTile) {
           await t.tap(tiles.at(r));
         } else {
           await sc.down(tiles.at(r));
@@ -354,7 +356,7 @@ void main() {
           findsOneWidget,
           reason: 'his keeps its X',
         );
-        if (kind == GameKind.hear) {
+        if (isTile) {
           expect(t.widget<NocheWordTile>(tiles.at(r)).ring, ChoiceRing.right);
         } else {
           expect(
@@ -435,7 +437,10 @@ void main() {
           },
         );
         // the round speaker: the same size and place in every game that plays a sentence
-        expect(speakers.keys, containsAll([GameKind.hear, GameKind.build]));
+        expect(
+          speakers.keys,
+          containsAll([GameKind.hear, GameKind.meaning, GameKind.build]),
+        );
         expect(speakers.values.toSet(), hasLength(1), reason: '$speakers');
         expect(
           speakers.values.first.size,
@@ -445,7 +450,12 @@ void main() {
           ),
         );
         // every active game ended with Next
-        for (final k in [GameKind.hear, GameKind.build, GameKind.match]) {
+        for (final k in [
+          GameKind.hear,
+          GameKind.meaning,
+          GameKind.build,
+          GameKind.match,
+        ]) {
           expect(seen, contains('next ${k.name}'));
         }
       },
@@ -975,9 +985,12 @@ void main() {
           for (final r in g.rows) r,
       ];
       expect(rows, hasLength(10));
+      String rowLabel(RepasoEndRow r) => (r.text.isNotEmpty && r.text != r.word)
+          ? '${r.word}: ${r.text}'
+          : r.word;
       for (final r in rows) {
         expect(
-          find.bySemanticsLabel('${r.word}: ${r.text}'),
+          find.bySemanticsLabel(rowLabel(r)),
           findsOneWidget,
           reason: r.word,
         );
@@ -1006,16 +1019,12 @@ void main() {
         of: find.byType(Scrollbar),
         matching: find.byType(Scrollable),
       );
-      final before = t.getRect(
-        find.bySemanticsLabel('${rows.last.word}: ${rows.last.text}'),
-      );
+      final before = t.getRect(find.bySemanticsLabel(rowLabel(rows.last)));
       // the last row is not above the button until the list is scrolled
       expect(before.bottom, greaterThan(buttonTop));
       await t.drag(scroll, const Offset(0, -2000));
       await t.pump();
-      final after = t.getRect(
-        find.bySemanticsLabel('${rows.last.word}: ${rows.last.text}'),
-      );
+      final after = t.getRect(find.bySemanticsLabel(rowLabel(rows.last)));
       expect(after.bottom, lessThanOrEqualTo(buttonTop));
       expect(t.getRect(back).top, buttonTop);
       expect(t.getRect(back).bottom, lessThanOrEqualTo(844));
@@ -1101,7 +1110,9 @@ void main() {
       ];
       // the pictures or the tiles of the item on screen, whichever it has
       Finder choice(int k) =>
-          (sc.s.item is HearItem
+          ((sc.s.item is HearItem ||
+                      (sc.s.item is MeaningItem &&
+                          !(sc.s.item! as MeaningItem).usePictures))
                   ? find.byType(NocheWordTile)
                   : find.byType(NochePictureChoice))
               .at(k);

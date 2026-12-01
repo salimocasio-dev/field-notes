@@ -96,6 +96,7 @@ void main() {
         expect(find.text('9 of 10 words right the first time'), findsOneWidget);
         for (final k in [
           'turn hear',
+          'turn meaning',
           'turn build',
           'turn match',
           'next hear',
@@ -104,9 +105,12 @@ void main() {
         }
         expect(moments, isNot(contains('turn cual')));
         expect(moments, isNot(contains('turn where')));
-        // the end lists each word with its sentence; a touch plays it
+        // the end lists each word (with its sentence when not ¿Qué significa?); a touch plays it
         final row = sc.s.end!.groups.first.rows.first;
-        await t.tap(find.bySemanticsLabel('${row.word}: ${row.text}'));
+        final rowLabel = (row.text.isNotEmpty && row.text != row.word)
+            ? '${row.word}: ${row.text}'
+            : row.word;
+        await t.tap(find.bySemanticsLabel(rowLabel));
         await sc.settle();
         expect(sc.clips.plays.last['id'], row.clip);
         await t.tap(find.text('Back to Palabras'));

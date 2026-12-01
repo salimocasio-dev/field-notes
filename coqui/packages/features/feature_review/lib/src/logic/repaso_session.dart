@@ -415,6 +415,7 @@ class RepasoSession extends LessonBase {
   GameItem _rearranged(GameItem it) => switch (it) {
     CualItem() => it.rearranged(),
     HearItem() => it.rearranged(planner.rng.next()),
+    MeaningItem() => it.rearranged(planner.rng.next()),
     _ => it,
   };
 
@@ -482,6 +483,7 @@ class RepasoSession extends LessonBase {
     return switch (it) {
       CualItem() => _cual(it, q.again),
       HearItem() => _hear(it, q.again),
+      MeaningItem() => _meaning(it, q.again),
       BuildItem() => _build(it),
       MatchItem() => _match(it),
       WhereItem() => _where(it),
@@ -686,9 +688,9 @@ class RepasoSession extends LessonBase {
     return right;
   }
 
-  // ---- ¿Qué oyes? (scored)
+  // ---- ¿Qué oyes? and ¿Qué significa? (scored)
 
-  Future<bool> _hear(HearItem it, bool again) async {
+  Future<bool> _hear(HearItem it, bool again) {
     choices = [
       for (var k = 0; k < it.tiles.length; k++)
         Choice(
@@ -698,6 +700,29 @@ class RepasoSession extends LessonBase {
           right: k == it.answer,
         ),
     ];
+    return _playScoredChoices(
+      it,
+      again: again,
+      answer: it.answer,
+      tileSpeakers: true,
+    );
+  }
+
+  Future<bool> _meaning(MeaningItem it, bool again) {
+    choices = [
+      for (var k = 0; k < it.words.length; k++)
+        Choice(label: it.meanings[k], right: k == it.answer),
+    ];
+    return _playScoredChoices(it, again: again, answer: it.answer);
+  }
+
+  Future<bool> _playScoredChoices(
+    GameItem it, {
+    required bool again,
+    required int answer,
+    bool tileSpeakers = false,
+  }) async {
+    final clip = it.clip!;
     changed();
     await waitMs(500);
     int? got;
@@ -711,23 +736,25 @@ class RepasoSession extends LessonBase {
       if (!p.isCompleted) p.complete();
     };
     _lastSpeakerTap = -1;
-    // a tile's speaker plays the word alone, once the sentence has ended
-    _onSpeaker = (k) {
-      final c = choices[k].clip;
-      if (tEnd == null || c == null || got != null) return;
-      _lastSpeakerTap = clock.nowMs();
-      hush();
-      unawaited(playClip(c));
-    };
-    _replayWith(it.clip, () => tEnd != null && got == null, silence: true);
-    await say(it.clip, 0);
+    if (tileSpeakers) {
+      // a tile's speaker plays the word alone, once the clip has ended
+      _onSpeaker = (k) {
+        final c = choices[k].clip;
+        if (tEnd == null || c == null || got != null) return;
+        _lastSpeakerTap = clock.nowMs();
+        hush();
+        unawaited(playClip(c));
+      };
+    }
+    _replayWith(clip, () => tEnd != null && got == null, silence: true);
+    await say(clip, 0);
     tEnd = clock.nowMs();
     for (final c in choices) {
       c.pre = false;
     }
     yourTurn = true;
     changed();
-    final touched = await _silence(p, it.clip);
+    final touched = await _silence(p, clip);
     final auto = !touched;
     if (auto) {
       ms = clock.nowMs() - tEnd;
@@ -762,12 +789,12 @@ class RepasoSession extends LessonBase {
         _markWrong(choices[got!]);
         replayCount++;
         changed();
-        unawaited(playClip(it.clip));
+        unawaited(playClip(clip));
         await waitMs(500);
       }
-      await _touchShown(it.answer);
+      await _touchShown(answer);
       for (var k = 0; k < choices.length; k++) {
-        if (k != it.answer && k != got) choices[k].dim = true;
+        if (k != answer && k != got) choices[k].dim = true;
       }
       sfxRight();
       await _revealAndNext();
