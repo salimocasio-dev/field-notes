@@ -29,9 +29,9 @@ The story game: the step runner, the play screen, Listen mode, speaking turns.
     - `txt` (`TxtMode`: `con`, `tras`, `no`) controls when captions appear (matching `?txt=` / `juego.js` `TXT`).
     - `showPerf` (`StoryScreen.showPerf`, off by default) shows a small bake-time chip under the top bar for `?perf=1`.
   - `TxtMode` (exported with `show`) for the shell's `?txt=` flag.
-  - `play` (exported with `show`) for `coqui_story_checks` (where all per-scene play-every-path and sheet-rules checks live).
+  - `play` (exported with `show`) for `coqui_story_checks` (where all per-scene play-every-path and sheet-rules checks live). A frame-2 scene is played with its sheet's spaces (`play(spaces:)`); without them it is read as an old scene.
 - Package layout under `lib/src/`:
-  - `runner/` (pure Dart): `StoryRunner` (port of `historia/juego.js` and `SceneHost`), `StoryTimers`, `StoryView`, `bubble_place.dart`.
+  - `runner/` (pure Dart): `StoryRunner` (port of `historia/juego.js` and `SceneHost`), `StoryTimers`, `StoryView`, `bubble_place.dart`, `band_signs.dart`.
   - `play/` (pure Dart): `play(story, plan, draws, seed, {letters, ...})` trace runner.
   - `screen/` (Flutter): `StoryScreen` and its widgets.
 - Screen wording lives in `lib/src/wording.dart` (`StoryWording`), and screen-local motion waits and hero tags live in `lib/src/motion.dart` (`StoryMotion`, the only file under `lib/` allowed to call `NocheMotion.ms`).
@@ -65,6 +65,17 @@ When the end screen's primary action itself returns to the map (listen mode or n
 - **Position remapping:** A set step's positions (`x`/`y` maps and `respEn`) pass through the scene's `remap` (`remapPositions`).
 - **End screen "Next story":** Unlike `juego.js`, the runner shows "Next story" only when `course.meta(next) != null` so staged stories remain invisible to the app (`test/differential_test.dart`).
 - **Touch pass-through:** Overlays that take no touch in the old page (`#bub`, `#fin`, `#mic[data-s=ok]`, and the `?perf=1` chip) pass pointer events through to the picture underneath (`test/touch_through_test.dart`).
+
+## Old scenes and frame-2 scenes (page 26)
+
+- **Two ways, one switch:** `StoryScene.spaces` (the sheet at `frame: 2`) picks them. Null is an old scene: it plays, draws, times and lays out as juego.js and the Noche boards say. A change for frame-2 scenes is its own branch of code (`StoryRunner.isFrame2`); it never moves an old scene.
+- **`W['space']` is the runner's channel to the scene:** the runner writes the name of the space on screen into the world at every new play and as soon as the camera cuts to another space. A frame-2 scene's `setKey`, `buildSet`, `draw`, `box`, `hit` and `talkAt` read it to know which space they are in; neither the scene nor a story writes it.
+- **A frame-2 scene's picture size** (`Scene.SW`, `Scene.SH`) is the size of the space `W['space']` names: the signs of `coqui_pixel` dim the picture by it.
+- **The frame** is the runner's (`StoryRunner.frame`): the screen sets it from its size and insets (`setFrame`); with no screen it is the largest, 216 × 384. Every function of the camera is given its size.
+- **Camera:** a `cam` step names `space.view`, a view of the current space, or one of the sheet's `old_views`. A story's own `cam` that is a name is its start view; a map of view rectangles is nothing to a frame-2 scene.
+- **Answer cards** are drawn on the display picture in the band (`BandSigns`), under the hand; a scene's `respIcon` gets a 56 × 56 box there, and `respEn` places nothing. `respBox` is still a box of the picture.
+- **The band** is covered ground for speech bubbles, and the cards and the mic are never both in it (`test/frame2_layout_test.dart`).
+- **Pictures:** `test/goldens/` are made with `flutter test --update-goldens test/frame2_golden_test.dart`, in the test font, from the fake scene (`test/support/frame2_scene.dart`).
 
 ## Run and test it alone
 
