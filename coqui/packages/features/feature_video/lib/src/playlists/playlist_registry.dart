@@ -130,7 +130,55 @@ const List<Playlist> kPlaylists = [
     enabled: true,
     // Report: season 1 playlist link (list= id as printed in the report).
     youTubePlaylistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
-    // Report names no verified per-video titles or lengths for the queue.
+    // Videos: youtube.com/playlist?list=PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U, read 2026-12-01, in YouTube's
+    // order. Minutes are YouTube's lengths, rounded (at least 1).
+    items: [
+      VideoItem(
+        videoId: 'LtCorVH5ukU',
+        title: 'Learn Spanish Video Series Buena Gente S1 E1',
+        minutes: 6,
+      ),
+      VideoItem(
+        videoId: 'lTDFYd8OhS8',
+        title: 'Learn Spanish Video Series Buena Gente S1 E2',
+        minutes: 7,
+      ),
+      VideoItem(
+        videoId: '4UZ0FYAxn0s',
+        title: 'Learn Spanish Video Series Buena Gente S1 E3',
+        minutes: 4,
+      ),
+      VideoItem(
+        videoId: 'Jj0YuP3oxaw',
+        title: 'Learn Spanish Video Series Buena Gente S1 E4',
+        minutes: 7,
+      ),
+      VideoItem(
+        videoId: 'vM-DcZbd2Vc',
+        title: 'Learn Spanish Video Series Buena Gente S1 E5',
+        minutes: 5,
+      ),
+      VideoItem(
+        videoId: '6tMetbapGPM',
+        title: 'Learn Spanish Video Series Buena Gente S1 E6',
+        minutes: 10,
+      ),
+      VideoItem(
+        videoId: 'FO2VKAnR9yw',
+        title: 'Spanish Vocabulary Words | Buena Gente Season 1 | Learn Spanish Video Series',
+        minutes: 2,
+      ),
+      VideoItem(
+        videoId: 't93pRR2LxM0',
+        title: 'Buena Gente Theme Song Lyrics',
+        minutes: 2,
+      ),
+      VideoItem(
+        videoId: 'DZxWr_rV2Wo',
+        title: 'Trailer Buena Gente Season 2',
+        minutes: 1,
+      ),
+    ],
   ),
   Playlist(
     id: 'fabulaudit-spanish-course',
@@ -185,6 +233,317 @@ const List<Playlist> kPlaylists = [
     attribution: 'Spanish with Kerry on YouTube',
     enabled: true,
     youTubePlaylistId: 'PLROaD0qlVIRJh40X3uf5SFROMGWXJGmlO',
+    // Videos: youtube.com/playlist?list=PLROaD0qlVIRJh40X3uf5SFROMGWXJGmlO, read 2026-12-01, in YouTube's
+    // order. Minutes are YouTube's lengths, rounded (at least 1).
+    items: [
+      VideoItem(
+        videoId: 'vAqMBNWYvW0',
+        title: 'Christmas in PUERTO RICO | Ep 1- La Parranda',
+        minutes: 19,
+      ),
+      VideoItem(
+        videoId: 'Pnj033X6dAA',
+        title: 'Have you heard a Puerto Rican “arrastrar la R”?',
+        minutes: 1,
+      ),
+      VideoItem(
+        videoId: 'MxRoGHjhrLg',
+        title: 'CLASS- Christmas in PUERTO RICO | Ep 2. Clase- La Parranda',
+        minutes: 42,
+      ),
+      VideoItem(
+        videoId: 'LxQYZbPfXyg',
+        title: 'Ep 3. Conversación- Los apodos & El Carnaval Ponceño',
+        minutes: 23,
+      ),
+      VideoItem(
+        videoId: 'S7qR99Vf1qM',
+        title: 'Ep 4. Clase- Los Apodos & El Carnaval',
+        minutes: 33,
+      ),
+      VideoItem(
+        videoId: 'ZDa-rUwqRd4',
+        title: 'Ep 5. Conversación- Mujeres Ilustres de Puerto Rico',
+        minutes: 21,
+      ),
+      VideoItem(
+        videoId: 'RjH0JR0T1x4',
+        title: 'Ep 6.  Clase "Las Mujeres Ilustres de PR"',
+        minutes: 48,
+      ),
+      VideoItem(
+        videoId: '19ve8JTaJKw',
+        title: 'Ep 7. Conversación- La comida típica de Puero Rico',
+        minutes: 20,
+      ),
+      VideoItem(
+        videoId: 'IblQsprbgSQ',
+        title: 'Ep 8. Clase- La comida típica de Puerto Rico',
+        minutes: 41,
+      ),
+      VideoItem(
+        videoId: 'ZjZG178j4MU',
+        title: 'Ep 10. Clase- El cine y la nostaliga de Super Mario Bros',
+        minutes: 44,
+      ),
+      VideoItem(
+        videoId: 'y_4kdt31Ps0',
+        title: 'Ep 11. Conversación- Tu personalidad en Español y el WWE',
+        minutes: 21,
+      ),
+      VideoItem(
+        videoId: 'f1NmzGK6epQ',
+        title: 'Ep 12. Clase- Tu personalidad en Español y el WWE',
+        minutes: 37,
+      ),
+      VideoItem(
+        videoId: '4Ghb8eVmPzo',
+        title:
+            'Ep 14. Clase- Choque cultural para Alfredo en Carolina del Norte',
+        minutes: 31,
+      ),
+      VideoItem(
+        videoId: 'oysekdajTLc',
+        title:
+            'Ep 15. Conversación- Mi maestra original del Español a lo Boricua',
+        minutes: 28,
+      ),
+      VideoItem(
+        videoId: '7WKg2HPQey0',
+        title: 'Ep 16. Clase- Mi maestra original del Español a lo Boricua',
+        minutes: 52,
+      ),
+      VideoItem(
+        videoId: 'qH3faxeSr1o',
+        title: 'Never miss a WORD again! 🇵🇷',
+        minutes: 1,
+      ),
+      VideoItem(
+        videoId: 'cEEIZSBwQnY',
+        title: 'Ep 17. Conversación- Ningún día de independencia',
+        minutes: 20,
+      ),
+      VideoItem(
+        videoId: 'Dwu3modc_VA',
+        title: 'Ep 18. Clase- Ningún Día de Independencia',
+        minutes: 29,
+      ),
+      VideoItem(
+        videoId: 'TZOEENhUwHk',
+        title: 'Ep 20. Clase- Día de playa & La serie "Quarterback"',
+        minutes: 39,
+      ),
+      VideoItem(
+        videoId: 'jLMMekMm0zs',
+        title: 'Ep 21. Conversación- "El que quiere, puede" con Dean Huertas',
+        minutes: 31,
+      ),
+      VideoItem(
+        videoId: 'GYirEfnncuc',
+        title: 'Ep. 22 Clase- "El que quiere, puede" con Dean Huertas',
+        minutes: 27,
+      ),
+      VideoItem(
+        videoId: 'kl9MB-Dk6qQ',
+        title: 'Ep 23. Conversación- El gym & Ser consistentes',
+        minutes: 18,
+      ),
+      VideoItem(
+        videoId: 'y5lsEuAQATk',
+        title: 'Ep. 24 Clase- El Gym & Ser consistentes',
+        minutes: 38,
+      ),
+      VideoItem(
+        videoId: 'dXjSKuvhtLc',
+        title: 'Ep 25 Conversación- El primer tatuaje de Alfredo',
+        minutes: 19,
+      ),
+      VideoItem(
+        videoId: 'v6C5E1cs1nM',
+        title: 'Ep 26 Clase- El primer tatuaje de Alfredo',
+        minutes: 33,
+      ),
+      VideoItem(
+        videoId: 'cwJj4zzaUlI',
+        title: 'Ep 27. Conversación- Jugando trivia en Español',
+        minutes: 15,
+      ),
+      VideoItem(
+        videoId: 'UP8txZIuK8A',
+        title: 'Ep 28 Clase- Jugando Trivia en Español',
+        minutes: 24,
+      ),
+      VideoItem(
+        videoId: 'rGFtv5Jb2JM',
+        title: '3 years later, Puerto Rico still challenges me',
+        minutes: 15,
+      ),
+      VideoItem(
+        videoId: 'PB-1CFwGJLk',
+        title: 'When my Puerto Rican boyfriend laughs at me 😭',
+        minutes: 25,
+      ),
+      VideoItem(
+        videoId: '0ZuE_4HOJpI',
+        title: 'Allow Bad Bunny (and me) to Teach You Spanish',
+        minutes: 13,
+      ),
+      VideoItem(
+        videoId: 'YMvS5sXyUEg',
+        title: 'PART 2- Allow Bad Bunny (and me) to Teach You Spanish',
+        minutes: 11,
+      ),
+      VideoItem(
+        videoId: 'dkfa-vGAqn0',
+        title: 'Allow Bad Bunny (and me) to Teach You Spanish- PART 3',
+        minutes: 21,
+      ),
+      VideoItem(
+        videoId: '2jux8QeRLUQ',
+        title: 'Allow Bad Bunny (and me) to Teach You Spanish- PART 4',
+        minutes: 16,
+      ),
+      VideoItem(
+        videoId: 'dAZkTYmja1E',
+        title: 'Allow Bad Bunny (and me) to Teach You Spanish- PART 5',
+        minutes: 32,
+      ),
+      VideoItem(
+        videoId: 'SqJPg-ePKAQ',
+        title: 'Ep 36- PRACTICE RESPONDING IN SPANISH! Basic Trivia questions',
+        minutes: 7,
+      ),
+      VideoItem(
+        videoId: 'BgoTmakyxi0',
+        title: 'Ep 37 CLASS- Basic Trivia',
+        minutes: 21,
+      ),
+      VideoItem(
+        videoId: 'KpdSNVAoWqk',
+        title: 'Ep 38. Learn Parranda Songs 🎵',
+        minutes: 20,
+      ),
+      VideoItem(
+        videoId: 'ghbeDtzs22I',
+        title: 'Ep 39. CLASS- Learn Parranda Songs 🎵',
+        minutes: 32,
+      ),
+      VideoItem(
+        videoId: 'gYiBNPlv3lw',
+        title: 'Ep 40- What we REALLY think about La SanSe',
+        minutes: 21,
+      ),
+      VideoItem(
+        videoId: 'R_iIQwuikfw',
+        title: 'Ep 41. CLASE- What we REALLY think about La SanSe',
+        minutes: 10,
+      ),
+      VideoItem(
+        videoId: 'Fdhlxej4kk0',
+        title: 'Ep 42 Ordering in a restaurant A LO BORICUA',
+        minutes: 26,
+      ),
+      VideoItem(
+        videoId: 'w6OEEraEeu0',
+        title: 'Ep 43. CLASS- Ordering in a restaurant A LO BORICUA',
+        minutes: 29,
+      ),
+      VideoItem(
+        videoId: 'vnk94Rhl-0I',
+        title: 'Ep 44. Shopping A LO BORICUA- Grocery store, pharmacy, mall',
+        minutes: 12,
+      ),
+      VideoItem(
+        videoId: '2y-ou2vTNDE',
+        title: '"Before I had friends, I had cashiers" 😂 | Ep 45. CLASS- Shopping a lo Boricua',
+        minutes: 20,
+      ),
+      VideoItem(
+        videoId: 'RMG48CoBrBs',
+        title: 'SAVE THE DATE | Ep 46',
+        minutes: 3,
+      ),
+      VideoItem(
+        videoId: 'dO21F4U3YEk',
+        title: 'Getting Gas in PR | Ep. 48',
+        minutes: 6,
+      ),
+      VideoItem(
+        videoId: '1ZIgHMug_Sw',
+        title: 'The ONLY METHOD You Need to Learn Spanish- "The Slight Edge"',
+        minutes: 12,
+      ),
+      VideoItem(
+        videoId: '1i17fIGrJu4',
+        title: '9 Actitudes de Mindfulness | Ep 51',
+        minutes: 22,
+      ),
+      VideoItem(
+        videoId: 's1MdR_DIhuo',
+        title: 'PUERTO RICAN SPANISH- Short Convos | Ep 52',
+        minutes: 9,
+      ),
+      VideoItem(
+        videoId: '3QciIlWfYR0',
+        title: 'PUERTO RICAN SPANISH- How was your morning? | Ep 53',
+        minutes: 10,
+      ),
+      VideoItem(
+        videoId: '8fx359V_C4w',
+        title: 'PUERTO RICAN SPANISH- La Bomba 💃 | Ep 54',
+        minutes: 7,
+      ),
+      VideoItem(
+        videoId: 'ZjOcr7EUgPs',
+        title: 'Puerto Rico Spanish- Halloween | Ep 55',
+        minutes: 8,
+      ),
+      VideoItem(
+        videoId: 'InikUYhfY1E',
+        title: 'Historic elections in Puerto Rico | Ep 56',
+        minutes: 10,
+      ),
+      VideoItem(
+        videoId: 'IdKd5HLBOxQ',
+        title: 'Bad Bunny\'s New Album! | Ep 57',
+        minutes: 12,
+      ),
+      VideoItem(
+        videoId: '1s7T789QsWk',
+        title: 'Our 1st PR Spanish Immersion Retreat | Ep 58',
+        minutes: 20,
+      ),
+      VideoItem(
+        videoId: 'wBq2VpzWDN8',
+        title: 'APPLICATIONS OPEN- 2026 Spanish Immersion Retreat in Ponce, Puerto Rico',
+        minutes: 18,
+      ),
+      VideoItem(
+        videoId: '3ZwQjkUCwNQ',
+        title: 'Puerto Rican Spanish for Beginners 1 Course | Ep 60',
+        minutes: 13,
+      ),
+      VideoItem(
+        videoId: 'QkJvG6b4mBI',
+        title: 'APPLICATIONS OPEN- 2027 Spanish Immersion Retreat in Ponce, Puerto Rico',
+        minutes: 14,
+      ),
+      VideoItem(
+        videoId: 'x0sKUpwWkgE',
+        title: 'Ep 9. Conversación- El cine & la nostalgia de Super Mario Bros',
+        minutes: 22,
+      ),
+      VideoItem(
+        videoId: '-gvEkdowykk',
+        title: 'Ep 13. Conversation - Cultural shock for Alfredo in North Carolina',
+        minutes: 24,
+      ),
+      VideoItem(
+        videoId: 'BOTC7eZM5I8',
+        title: 'Ep 19. Conversation - Beach Day & The "Quarterback" series',
+        minutes: 23,
+      ),
+    ],
   ),
   Playlist(
     id: 'slow-dominican-spanish',

@@ -107,4 +107,25 @@ void main() {
       expect(id == null || verified.contains(id), isTrue, reason: p.id);
     }
   });
+
+  test('the two verified playlists list their real videos', () {
+    final valid = RegExp(r'^[A-Za-z0-9_-]{11}$');
+    final sp = playlistFor('PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U')!;
+    final kerry = playlistFor('PLROaD0qlVIRJh40X3uf5SFROMGWXJGmlO')!;
+    expect(sp.items, hasLength(9));
+    expect(sp.items.first.videoId, 'LtCorVH5ukU');
+    expect(kerry.items, hasLength(61));
+    expect(kerry.items.first.videoId, 'vAqMBNWYvW0');
+    for (final p in kPlaylists) {
+      // Only a playlist with a verified list= id may have videos.
+      if (p.youTubePlaylistId == null) expect(p.items, isEmpty, reason: p.id);
+      final ids = <String>{};
+      for (final v in p.items) {
+        expect(valid.hasMatch(v.videoId), isTrue, reason: v.videoId);
+        expect(ids.add(v.videoId), isTrue, reason: 'repeated ${v.videoId}');
+        expect(v.title.trim(), isNotEmpty);
+        expect(v.minutes, greaterThan(0));
+      }
+    }
+  });
 }
