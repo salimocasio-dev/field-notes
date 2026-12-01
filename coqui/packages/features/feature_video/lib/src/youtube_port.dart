@@ -2,22 +2,186 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:feature_video/src/player.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+const youtubeNoCookieHost = 'https://www.youtube-nocookie.com';
+const youtubeStandardHost = 'https://www.youtube.com';
+const webPlayerHostAssetPath =
+    'assets/packages/feature_video/assets/youtube_player.html';
+
+final _validPlayerId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+const _allowedYoutubeHosts = {youtubeNoCookieHost, youtubeStandardHost};
+
+/// Builds player params with an explicit mobile embed origin matching [host].
+YoutubePlayerParams buildYoutubePlayerParams({
+  required String captionLanguage,
+  bool privacyEnhancedMode = true,
+}) {
+  final host = privacyEnhancedMode ? youtubeNoCookieHost : youtubeStandardHost;
+  return YoutubePlayerParams(
+    // YouTube's own controls, subtitles and logo stay as YouTube shows them.
+    showControls: true,
+    enableCaption: true,
+    captionLanguage: captionLanguage,
+    privacyEnhancedMode: privacyEnhancedMode,
+    origin: host,
+  );
+}
+
+/// Builds the same-origin static asset URI that hosts the YouTube player on web.
+Uri buildWebPlayerHostUri({
+  required YoutubePlayerParams params,
+  required String playerId,
+  Uri? baseUri,
+}) {
+  if (!_validPlayerId.hasMatch(playerId)) {
+    throw ArgumentError.value(
+      playerId,
+      'playerId',
+      'Must match ${_validPlayerId.pattern}.',
+    );
+  }
+  if (!_allowedYoutubeHosts.contains(params.host)) {
+    throw ArgumentError.value(
+      params.host,
+      'params.host',
+      'Must be one of ${_allowedYoutubeHosts.join(', ')}.',
+    );
+  }
+
+  final resolved = (baseUri ?? Uri.base).resolve(webPlayerHostAssetPath);
+  if (!resolved.hasScheme ||
+      (resolved.scheme != 'http' && resolved.scheme != 'https')) {
+    throw ArgumentError.value(
+      resolved.toString(),
+      'baseUri',
+      'Resolved web player host URI must use http or https.',
+    );
+  }
+
+  final playerVars = Map<String, dynamic>.from(params.toMap())
+    ..['origin'] = resolved.origin
+    ..['widget_referrer'] = resolved.origin;
+
+  return resolved.replace(
+    queryParameters: <String, String>{
+      'playerId': playerId,
+      'host': params.host,
+      'pointerEvents': params.pointerEvents.name,
+      'playerVars': jsonEncode(playerVars),
+      'videoStateUpdateInterval': params.videoStateUpdateInterval.toString(),
+    },
+  );
+}
+
+/// Loads the player via the same-origin host page on web or HTML fallback on mobile.
+Future<void> loadYoutubePlayer({
+  required YoutubePlayerParams params,
+  required String id,
+  String? baseUrl,
+  required bool isWeb,
+  Uri? baseUri,
+  required Future<void> Function(Uri uri) loadRequest,
+  required Future<void> Function(
+    YoutubePlayerParams params, {
+    String? baseUrl,
+    required String id,
+  })
+  loadHtmlFallback,
+}) async {
+  if (isWeb) {
+    await loadRequest(
+      buildWebPlayerHostUri(params: params, playerId: id, baseUri: baseUri),
+    );
+    return;
+  }
+  await loadHtmlFallback(params, baseUrl: baseUrl, id: id);
+}
+
+/// [YoutubePlayerController] that loads a same-origin static host page on web
+/// to comply with strict CSP while preserving the mobile WebView behavior.
+class CoquiYoutubePlayerController extends YoutubePlayerController {
+  CoquiYoutubePlayerController({
+    super.params,
+    super.onWebResourceError,
+    super.key,
+    super.credentialless,
+    this.isWeb = kIsWeb,
+    this.baseUri,
+  });
+
+  factory CoquiYoutubePlayerController.fromVideoId({
+    required String videoId,
+    YoutubePlayerParams params = const YoutubePlayerParams(),
+    bool autoPlay = false,
+    double? startSeconds,
+    double? endSeconds,
+    bool credentialless = false,
+    bool isWeb = kIsWeb,
+    Uri? baseUri,
+  }) {
+    final controller = CoquiYoutubePlayerController(
+      params: params,
+      key: videoId,
+      credentialless: credentialless,
+      isWeb: isWeb,
+      baseUri: baseUri,
+    );
+
+    if (autoPlay) {
+      unawaited(
+        controller.loadVideoById(
+          videoId: videoId,
+          startSeconds: startSeconds,
+          endSeconds: endSeconds,
+        ),
+      );
+    } else {
+      unawaited(
+        controller.cueVideoById(
+          videoId: videoId,
+          startSeconds: startSeconds,
+          endSeconds: endSeconds,
+        ),
+      );
+    }
+
+    return controller;
+  }
+
+  final bool isWeb;
+  final Uri? baseUri;
+
+  @override
+  Future<void> load({
+    required YoutubePlayerParams params,
+    String? baseUrl,
+    String id = 'player',
+  }) {
+    return loadYoutubePlayer(
+      params: params,
+      id: id,
+      baseUrl: baseUrl,
+      isWeb: isWeb,
+      baseUri: baseUri,
+      loadRequest: webViewController.loadRequest,
+      loadHtmlFallback: (p, {baseUrl, required id}) =>
+          super.load(params: p, baseUrl: baseUrl, id: id),
+    );
+  }
+}
 
 /// [VideoPlayerPort] on YouTube's own embedded player (IFrame API).
 class YouTubePort implements VideoPlayerPort {
   YouTubePort(String videoId, {required String captionLanguage})
-    : _controller = YoutubePlayerController.fromVideoId(
+    : _controller = CoquiYoutubePlayerController.fromVideoId(
         videoId: videoId,
-        params: YoutubePlayerParams(
-          // YouTube's own controls, subtitles and logo stay as YouTube shows them.
-          showControls: true,
-          enableCaption: true,
-          captionLanguage: captionLanguage,
-        ),
+        params: buildYoutubePlayerParams(captionLanguage: captionLanguage),
       );
 
   final YoutubePlayerController _controller;
