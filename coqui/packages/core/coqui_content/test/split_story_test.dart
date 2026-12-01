@@ -749,4 +749,48 @@ void main() {
       },
     );
   });
+
+  group('WordTableCatalog (#475)', () {
+    // Calls go through the CourseCatalog static type (the CourseWordTable
+    // extension in coqui_contracts), not ContentCatalog's own members.
+    CourseCatalog asCourse(CourseCatalog c) => c;
+
+    test('loaded catalog with words.json is a WordTableCatalog', () async {
+      final catalog = ContentCatalog(
+        Files(smallTree).call,
+        fetchSplit: Files({
+          'lines/es/words.json': jsonEncode({
+            'format': splitWordsFormat,
+            'lang': 'es',
+            'words': {'puerta': 'door', 'nomas': '-'},
+          }),
+        }).call,
+      );
+      await catalog.load();
+      expect(catalog, isA<WordTableCatalog>());
+      final course = asCourse(catalog);
+      expect(course.wordTable, {'puerta': 'door', 'nomas': '-'});
+      expect(course.wordTable, catalog.wordTable);
+      expect(course.resolveWord('puerta'), 'door');
+      expect(
+        course.resolveWord('puerta', storyPalabras: {'puerta': 'gate'}),
+        'gate',
+      );
+      expect(course.resolveWord('puerta', storyPalabras: {'puerta': '-'}), '-');
+      expect(
+        course.resolveWord('puerta', storyPalabras: {'puerta': ''}),
+        'door',
+      );
+      expect(course.resolveWord('unmapped'), 'unmapped');
+    });
+
+    test('catalog without fetchSplit has an empty table', () async {
+      final catalog = ContentCatalog(Files(smallTree).call);
+      await catalog.load();
+      final course = asCourse(catalog);
+      expect(course.wordTable, isEmpty);
+      expect(course.resolveWord('x', storyPalabras: {'x': 'equis'}), 'equis');
+      expect(course.resolveWord('x'), 'x');
+    });
+  });
 }

@@ -87,6 +87,15 @@ abstract final class LibraryWording {
   static const String webPageAddressLabel = 'Page address';
   static const String webPageAddressHint = 'https://';
   static const String webPageAddButton = 'Add';
+  // The "YouTube video" tile and its screen (`YouTubeLinkScreen`). A link that
+  // is not a YouTube video gets one plain line, no red.
+  static const String youTubeTile = 'YouTube video';
+  static const String youTubeScreenTitle = 'YouTube video';
+  static const String youTubeLinkLabel = 'Video link';
+  static const String youTubeLinkHint = 'https://youtu.be/…';
+  static const String youTubeWatchButton = 'Watch';
+  static const String errorYouTubeLink =
+      "That isn't a link to a YouTube video.";
   static const String shareLine = 'Or from any app: Share, then Coquí.';
   static const String stepOpeningPageDetail =
       'Opening the page. Then: reading the pages.';
