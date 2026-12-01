@@ -305,6 +305,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "coqui_scenes",
                 "feature_map",
                 "feature_story",
+                "feature_town",
                 "coqui_story_checks",
                 "app",
             },
@@ -328,6 +329,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "feature_speaking",
                 "feature_profile",
                 "feature_video",
+                "feature_town",
                 "coqui_story_checks",
                 "app",
             },
@@ -354,6 +356,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "feature_speaking",
                 "feature_profile",
                 "feature_video",
+                "feature_town",
                 "coqui_story_checks",
                 "app",
             },
@@ -370,10 +373,23 @@ class RealWorkspacePlanTests(unittest.TestCase):
         self.assertIn("coqui_scenes", selected)
         self.assertIn("feature_words", selected)
         self.assertIn("feature_story", selected)
+        self.assertIn("feature_town", selected)
         self.assertIn("coqui_story_checks", selected)
         self.assertIn("app", selected)
         self.assertNotIn("coqui_pixel", selected)
         self.assertNotIn("coqui_progress", selected)
+        self.assertNotIn("coqui_world", selected)
+
+    def test_coqui_progress_dev_dependents(self) -> None:
+        plan = plan_tests.plan_from_paths(
+            COQUI_DIR,
+            ["coqui/packages/core/coqui_progress/lib/coqui_progress.dart"],
+        )
+        self.assertEqual(plan.mode, "selective")
+        self.assertEqual(
+            {p.name for p in plan.packages_to_test},
+            {"coqui_progress", "coqui_world", "app"},
+        )
 
     def test_feature_story_dependents(self) -> None:
         plan = plan_tests.plan_from_paths(
@@ -398,6 +414,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
                         "coqui_scenes",
                         "feature_map",
                         "feature_story",
+                        "feature_town",
                         "coqui_story_checks",
                         "app",
                     },

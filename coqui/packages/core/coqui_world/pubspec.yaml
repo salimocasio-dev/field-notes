@@ -1,0 +1,17 @@
+name: coqui_world
+description: "Headless Town simulation engine: clocks, needs, slump, economy, interactions, and dialogue. Pure Dart."
+version: 0.0.1
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  coqui_contracts: any
+  collection: ^1.19.1
+
+dev_dependencies:
+  coqui_progress: any
+  lints: ^6.0.0
+  test: ^1.32.0
