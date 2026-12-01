@@ -1,0 +1,536 @@
+/// The Videos hub: paste a link, videos suggested for the learner's level, and
+/// the saved shelf. No player here; a tap opens [VideoRoute].
+library;
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_video/src/learner.dart';
+import 'package:feature_video/src/playlists/playlist_registry.dart';
+import 'package:feature_video/src/transcript_scorer.dart';
+import 'package:feature_video/src/video_feed.dart';
+import 'package:feature_video/src/video_shelf.dart';
+import 'package:feature_video/src/wording.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Reads the transcript at an asset path; null: none.
+typedef TranscriptLoader = Future<String?> Function(String asset);
+
+class VideosScreen extends StatefulWidget {
+  const VideosScreen({
+    super.key,
+    required this.services,
+    this.loadTranscript,
+    this.playlists,
+    this.enablePending = kEnablePendingPermissionPlaylists,
+  });
+
+  final Services services;
+
+  /// Reads transcripts for scoring; null: no transcripts, so no scores.
+  final TranscriptLoader? loadTranscript;
+
+  /// Where playlists are read from; null: [kPlaylists]. Tests give their own.
+  final List<Playlist>? playlists;
+
+  /// Tests flip the master switch here; the app uses the constant.
+  final bool enablePending;
+
+  @override
+  State<VideosScreen> createState() => _VideosScreenState();
+}
+
+class _VideosScreenState extends State<VideosScreen> {
+  final _link = TextEditingController();
+  late final VideoShelf _shelf;
+  List<SavedItem> _saved = const [];
+  String? _line;
+  bool _linkHasText = false;
+  final Map<String, double> _percents = {};
+  bool _disposed = false;
+
+  Services get _s => widget.services;
+  List<Playlist> get _all => widget.playlists ?? kPlaylists;
+
+  @override
+  void initState() {
+    super.initState();
+    _shelf = VideoShelf(_s.storage(videoStorageSpace));
+    _saved = _shelf.read();
+    _link.addListener(() {
+      final has = _link.text.trim().isNotEmpty;
+      if (has != _linkHasText || _line != null) {
+        setState(() {
+          _linkHasText = has;
+          _line = null;
+        });
+      }
+    });
+    unawaited(_score());
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _link.dispose();
+    super.dispose();
+  }
+
+  List<Playlist> get _enabled =>
+      enabledPlaylists(all: _all, enablePending: widget.enablePending);
+
+  /// Scores every transcribed video of the enabled playlists; a playlist
+  /// keeps its best score.
+  Future<void> _score() async {
+    final load = widget.loadTranscript;
+    if (load == null) return;
+    final scorer = TranscriptScorer(
+      normalize: _s.course.language.normalize,
+      knownWords: knownWordsFrom(
+        _s.progress.words,
+        _s.course.language.normalize,
+      ),
+    );
+    final found = <String, double>{};
+    for (final p in _enabled) {
+      ComprehensionScore? best;
+      for (final v in p.items) {
+        final asset = v.transcriptAsset;
+        if (asset == null) continue;
+        final text = await load(asset);
+        if (text == null || text.trim().isEmpty) continue;
+        final sc = scorer.score(text);
+        if (best == null ||
+            sc.distanceFromSweetSpot < best.distanceFromSweetSpot) {
+          best = sc;
+        }
+      }
+      if (best != null) found[p.id] = best.knownPercent;
+    }
+    if (_disposed || !mounted) return;
+    setState(() => _percents.addAll(found));
+  }
+
+  void _openVideo(String id, {String? playlistId}) =>
+      _s.nav.go(VideoRoute(id, playlistId: playlistId));
+
+  void _openPlaylist(Playlist p) {
+    if (p.items.isEmpty) return;
+    _openVideo(p.items.first.videoId, playlistId: p.youTubePlaylistId ?? p.id);
+  }
+
+  Future<void> _saveLink(SavedKind kind, String id) async {
+    final next = await _shelf.save(kind, id, _s.clock.nowMs());
+    if (!mounted) return;
+    setState(() => _saved = next);
+  }
+
+  void _open() {
+    final text = _link.text;
+    final video = youTubeVideoId(text);
+    final list = youTubePlaylistId(text);
+    if (video != null) {
+      _openVideo(video, playlistId: list);
+      return;
+    }
+    if (list != null) {
+      final p = playlistFor(
+        list,
+        all: _all,
+        enablePending: widget.enablePending,
+      );
+      if (p != null && p.items.isNotEmpty) {
+        _openPlaylist(p);
+        return;
+      }
+      unawaited(_saveLink(SavedKind.playlist, list));
+      setState(() => _line = VideoWording.playlistSaved);
+      return;
+    }
+    setState(() => _line = VideoWording.badLink);
+  }
+
+  void _saveOnly() {
+    final text = _link.text;
+    final video = youTubeVideoId(text);
+    final list = youTubePlaylistId(text);
+    if (video != null) {
+      unawaited(_saveLink(SavedKind.video, video));
+    } else if (list != null) {
+      unawaited(_saveLink(SavedKind.playlist, list));
+    } else {
+      setState(() => _line = VideoWording.badLink);
+    }
+  }
+
+  Future<void> _remove(SavedItem i) async {
+    final next = await _shelf.remove(i.kind, i.id);
+    if (!mounted) return;
+    setState(() => _saved = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ranked = rankFeed([
+      for (final p in _enabled)
+        FeedEntry(playlist: p, knownPercent: _percents[p.id]),
+    ], learnerCefrLevel(_s.progress.levelResult));
+    return Material(
+      color: NocheColors.ground,
+      child: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              key: const Key('videos-list'),
+              padding: const EdgeInsetsDirectional.only(bottom: 24),
+              children: [
+                _header(),
+                _paste(),
+                _section(VideoWording.suggested),
+                if (ranked.isEmpty)
+                  _plain(VideoWording.noSuggestions)
+                else
+                  for (final e in ranked) _card(e),
+                if (_saved.isNotEmpty) ...[
+                  _section(VideoWording.savedShelf),
+                  for (final i in _saved) _savedRow(i),
+                ],
+                const SizedBox(height: 24),
+                _legal(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header() => SizedBox(
+    height: 56,
+    child: Padding(
+      padding: const EdgeInsetsDirectional.only(start: 4, end: 16),
+      child: Row(
+        children: [
+          Pressable(
+            key: const Key('videos-back'),
+            disc: true,
+            onPressed: _s.nav.back,
+            semanticLabel: NocheA11y.label(
+              NocheA11y.back,
+              courseWords: _s.course.language.a11yWords,
+            ),
+            builder: (context, _) => const SizedBox(
+              width: NocheSize.touch,
+              height: NocheSize.touch,
+              child: Center(
+                child: NocheIcon(
+                  NocheIcons.back,
+                  size: 24,
+                  strokeWidth: 2.2,
+                  color: NocheColors.text,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            VideoWording.hubTitle,
+            style: NocheType.pageTitle.copyWith(color: NocheColors.text),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _plain(String line, {Key? key}) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
+    child: Text(
+      line,
+      key: key,
+      style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+    ),
+  );
+
+  Widget _section(String title) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 24, 16, 4),
+    child: Text(title, style: NocheType.row.copyWith(color: NocheColors.text)),
+  );
+
+  Widget _paste() {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+      borderSide: const BorderSide(color: NocheColors.line),
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('videos-link'),
+            controller: _link,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) => _open(),
+            autocorrect: false,
+            enableSuggestions: false,
+            cursorColor: NocheColors.next,
+            // A web link reads left to right in every course.
+            textDirection: TextDirection.ltr,
+            style: _field(NocheType.body, NocheColors.text),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: NocheColors.panel,
+              labelText: VideoWording.pasteLabel,
+              labelStyle: _field(NocheType.body, NocheColors.label),
+              floatingLabelStyle: _field(NocheType.label, NocheColors.text),
+              hintText: VideoWording.pasteHint,
+              hintStyle: _field(NocheType.body, NocheColors.label),
+              contentPadding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 16,
+                vertical: 14,
+              ),
+              border: border,
+              enabledBorder: border,
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+                borderSide: const BorderSide(color: NocheColors.text),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _Pill(
+                  key: const Key('videos-open'),
+                  label: VideoWording.open,
+                  primary: true,
+                  onPressed: _linkHasText ? _open : null,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _Pill(
+                  key: const Key('videos-save'),
+                  label: VideoWording.save,
+                  onPressed: _linkHasText ? _saveOnly : null,
+                ),
+              ),
+            ],
+          ),
+          if (_line != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 12),
+              child: Text(
+                _line!,
+                key: const Key('videos-line'),
+                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _card(FeedEntry e) {
+    final p = e.playlist;
+    final percent = e.knownPercent;
+    final empty = p.items.isEmpty;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
+      child: Pressable(
+        key: Key('videos-card-${p.id}'),
+        onPressed: empty ? null : () => _openPlaylist(p),
+        semanticLabel: '${p.title}, ${p.creator}',
+        builder: (context, _) => Container(
+          padding: const EdgeInsetsDirectional.all(16),
+          decoration: BoxDecoration(
+            color: NocheColors.panel,
+            border: Border.all(color: NocheColors.line),
+            borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      p.title,
+                      style: NocheType.row.copyWith(color: NocheColors.text),
+                    ),
+                  ),
+                  if (percent != null)
+                    Semantics(
+                      label: VideoWording.percentKnownLabel(percent),
+                      excludeSemantics: true,
+                      child: Text(
+                        VideoWording.percentKnown(percent),
+                        key: Key('videos-badge-${p.id}'),
+                        style: NocheType.labelStrong.copyWith(
+                          color: NocheColors.listening,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                p.creator,
+                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+              ),
+              Text(
+                VideoWording.levelAccent(p.cefrLevel, p.accent),
+                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+              ),
+              Text(
+                p.attribution,
+                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+              ),
+              if (empty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  VideoWording.noVideosYet,
+                  key: Key('videos-empty-${p.id}'),
+                  style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _savedRow(SavedItem i) {
+    final video = i.kind == SavedKind.video;
+    final p = video
+        ? null
+        : playlistFor(i.id, all: _all, enablePending: widget.enablePending);
+    final canOpen = video || (p != null && p.items.isNotEmpty);
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Pressable(
+              key: Key('videos-saved-${i.kind.name}-${i.id}'),
+              onPressed: !canOpen
+                  ? null
+                  : video
+                  ? () => _openVideo(i.id)
+                  : () => _openPlaylist(p!),
+              semanticLabel: video
+                  ? VideoWording.savedVideo
+                  : VideoWording.savedPlaylist,
+              builder: (context, _) => SizedBox(
+                height: NocheSize.touch,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${video ? VideoWording.savedVideo : VideoWording.savedPlaylist}'
+                        ' · ${i.id}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: NocheType.body.copyWith(color: NocheColors.text),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Pressable(
+            key: Key('videos-remove-${i.kind.name}-${i.id}'),
+            onPressed: () => unawaited(_remove(i)),
+            semanticLabel: VideoWording.remove,
+            builder: (context, _) => SizedBox(
+              height: NocheSize.touch,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 12,
+                  ),
+                  child: Text(
+                    VideoWording.remove,
+                    style: NocheType.body.copyWith(color: NocheColors.label),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _legal() => Padding(
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+    child: Column(
+      key: const Key('videos-legal'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final line in const [
+          VideoWording.youTubeTerms,
+          VideoWording.googlePrivacy,
+        ])
+          Text(
+            line,
+            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+          ),
+      ],
+    ),
+  );
+}
+
+/// A field's text style; the field needs a text baseline.
+TextStyle _field(TextStyle base, Color color) =>
+    base.copyWith(color: color, textBaseline: TextBaseline.alphabetic);
+
+/// A pill button: orange when primary, panel otherwise; grey when off.
+class _Pill extends StatelessWidget {
+  const _Pill({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.primary = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = onPressed != null;
+    return Pressable(
+      onPressed: onPressed,
+      semanticLabel: label,
+      builder: (context, _) => Container(
+        height: math.max(NocheSize.touch, 48),
+        alignment: AlignmentDirectional.center,
+        decoration: BoxDecoration(
+          color: primary && on ? NocheColors.next : NocheColors.panel,
+          border: Border.all(color: NocheColors.line),
+          borderRadius: BorderRadius.circular(NocheSize.touch / 2),
+        ),
+        child: Text(
+          label,
+          style: NocheType.button.copyWith(
+            color: !on
+                ? NocheColors.label
+                : primary
+                ? NocheColors.onAccent
+                : NocheColors.text,
+          ),
+        ),
+      ),
+    );
+  }
+}

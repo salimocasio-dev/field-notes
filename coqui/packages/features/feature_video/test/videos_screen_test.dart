@@ -1,0 +1,283 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_video/src/playlists/playlist_registry.dart';
+import 'package:feature_video/src/videos_screen.dart';
+import 'package:feature_video/src/wording.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _fakeVideo = 'aaaaaaaaaaa';
+const _fakeList = 'PLfakefakefake';
+
+Playlist _list(
+  String id, {
+  String level = 'A1',
+  bool enabled = true,
+  LicenseStatus status = LicenseStatus.ccBy,
+  List<VideoItem>? items,
+  String? listId,
+}) => Playlist(
+  id: id,
+  title: 'Title $id',
+  creator: 'Creator $id',
+  language: 'es',
+  cefrLevel: level,
+  accent: 'Accent $id',
+  licenseStatus: status,
+  creatorContact: 'c@example.test',
+  attribution: 'Attribution $id',
+  enabled: enabled,
+  youTubePlaylistId: listId,
+  items:
+      items ??
+      [
+        VideoItem(
+          videoId: 'v${id.padRight(10, 'x')}'.substring(0, 11),
+          title: 'T',
+          minutes: 3,
+        ),
+      ],
+);
+
+void main() {
+  late FakeNavigator nav;
+  late FakeProgressStore progress;
+  late FakeClock clock;
+  late FakeKeyValueStore store;
+  late Services s;
+
+  setUp(() {
+    clock = FakeClock();
+    nav = FakeNavigator();
+    progress = FakeProgressStore(clock: clock);
+    store = FakeKeyValueStore();
+    s = fakeServices(
+      clock: clock,
+      progress: progress,
+      nav: nav,
+      storage: (space) => space == 'video' ? store : FakeKeyValueStore(),
+    );
+  });
+
+  Future<void> show(
+    WidgetTester t, {
+    List<Playlist> playlists = const [],
+    bool enablePending = true,
+    TranscriptLoader? load,
+  }) async {
+    t.view.physicalSize = const Size(390, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        home: VideosScreen(
+          services: s,
+          playlists: playlists,
+          enablePending: enablePending,
+          loadTranscript: load,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+  }
+
+  Future<void> paste(WidgetTester t, String text, String button) async {
+    await t.enterText(find.byKey(const Key('videos-link')), text);
+    await t.pump();
+    await t.tap(find.byKey(Key(button)));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('a video link opens that video', (t) async {
+    await show(t);
+    await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-open');
+    expect(nav.last, const VideoRoute(_fakeVideo));
+  });
+
+  testWidgets('a watch link with a list carries the playlist id', (t) async {
+    await show(t);
+    await paste(
+      t,
+      'https://www.youtube.com/watch?v=$_fakeVideo&list=$_fakeList',
+      'videos-open',
+    );
+    expect(nav.last, const VideoRoute(_fakeVideo, playlistId: _fakeList));
+  });
+
+  testWidgets('a bad link shows a plain line and goes nowhere', (t) async {
+    await show(t);
+    await paste(t, 'not a link', 'videos-open');
+    expect(nav.routes, isEmpty);
+    final line = t.widget<Text>(find.byKey(const Key('videos-line')));
+    expect(line.data, VideoWording.badLink);
+    expect(line.style!.color, NocheColors.label);
+  });
+
+  testWidgets('a playlist-only link saves to the shelf', (t) async {
+    await show(t);
+    await paste(
+      t,
+      'https://www.youtube.com/playlist?list=$_fakeList',
+      'videos-open',
+    );
+    expect(nav.routes, isEmpty);
+    expect(find.text(VideoWording.playlistSaved), findsOneWidget);
+    expect(store.values['saved'], contains(_fakeList));
+    expect(store.values['saved'], contains('"kind":"playlist"'));
+  });
+
+  testWidgets('a playlist link the registry knows opens its first video', (
+    t,
+  ) async {
+    final p = _list('known', listId: _fakeList);
+    await show(t, playlists: [p]);
+    await paste(
+      t,
+      'https://www.youtube.com/playlist?list=$_fakeList',
+      'videos-open',
+    );
+    expect(nav.last, VideoRoute(p.items.first.videoId, playlistId: _fakeList));
+  });
+
+  testWidgets('A1 learner sees A1 before B1', (t) async {
+    await show(
+      t,
+      playlists: [
+        _list('bee', level: 'B1'),
+        _list('aye', level: 'A1'),
+      ],
+    );
+    final a = t.getTopLeft(find.byKey(const Key('videos-card-aye'))).dy;
+    final b = t.getTopLeft(find.byKey(const Key('videos-card-bee'))).dy;
+    expect(a, lessThan(b));
+    expect(find.text('Title aye'), findsOneWidget);
+    expect(find.text('Creator aye'), findsOneWidget);
+    expect(find.text('Level A1 · Accent aye'), findsOneWidget);
+    expect(find.text('Attribution aye'), findsOneWidget);
+  });
+
+  testWidgets('a card opens its first video with the playlist id', (t) async {
+    final p = _list('aye');
+    await show(t, playlists: [p]);
+    await t.tap(find.byKey(const Key('videos-card-aye')));
+    await t.pump();
+    expect(nav.last, VideoRoute(p.items.first.videoId, playlistId: 'aye'));
+  });
+
+  testWidgets('a playlist with no videos is a plain, untappable card', (
+    t,
+  ) async {
+    await show(t, playlists: [_list('none', items: const [])]);
+    expect(find.byKey(const Key('videos-empty-none')), findsOneWidget);
+    expect(find.text(VideoWording.noVideosYet), findsOneWidget);
+    await t.tap(find.byKey(const Key('videos-card-none')));
+    await t.pump();
+    expect(nav.routes, isEmpty);
+  });
+
+  testWidgets('transcripts score, badge and sort best fit first', (t) async {
+    for (final w in ['a', 'b']) {
+      progress.heard(w);
+    }
+    final far = _list(
+      'far',
+      items: const [
+        VideoItem(
+          videoId: 'fffffffffff',
+          title: 'F',
+          minutes: 1,
+          transcriptAsset: 'far.txt',
+        ),
+      ],
+    );
+    final near = _list(
+      'near',
+      level: 'B1',
+      items: const [
+        VideoItem(
+          videoId: 'nnnnnnnnnnn',
+          title: 'N',
+          minutes: 1,
+          transcriptAsset: 'near.txt',
+        ),
+      ],
+    );
+    final loads = {
+      'far.txt': 'a b c d',
+      // 40 tokens, 1 unknown: 97.5 per cent.
+      'near.txt': '${'a ' * 39}c',
+    };
+    await show(t, playlists: [far, near], load: (a) async => loads[a]);
+    expect(find.text('98% known'), findsOneWidget);
+    expect(find.text('50% known'), findsOneWidget);
+    expect(
+      t.getTopLeft(find.byKey(const Key('videos-card-near'))).dy,
+      lessThan(t.getTopLeft(find.byKey(const Key('videos-card-far'))).dy),
+    );
+  });
+
+  testWidgets('no loader means no badge', (t) async {
+    await show(t, playlists: [_list('aye')]);
+    expect(find.textContaining('% known'), findsNothing);
+  });
+
+  testWidgets('kill switches hide registry playlists, not saved videos', (
+    t,
+  ) async {
+    await store.write(
+      'saved',
+      '[{"kind":"video","id":"$_fakeVideo","savedAt":1}]',
+    );
+    await show(
+      t,
+      enablePending: false,
+      playlists: [
+        _list('off', enabled: false),
+        _list('pending', status: LicenseStatus.personalUsePendingPermission),
+        _list('ok'),
+      ],
+    );
+    expect(find.byKey(const Key('videos-card-off')), findsNothing);
+    expect(find.byKey(const Key('videos-card-pending')), findsNothing);
+    expect(find.byKey(const Key('videos-card-ok')), findsOneWidget);
+    expect(
+      find.byKey(const Key('videos-saved-video-$_fakeVideo')),
+      findsOneWidget,
+    );
+    await t.tap(find.byKey(const Key('videos-saved-video-$_fakeVideo')));
+    await t.pump();
+    expect(nav.last, const VideoRoute(_fakeVideo));
+  });
+
+  testWidgets('saving and removing persists in the video namespace', (t) async {
+    await show(t);
+    await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
+    expect(store.values['saved'], contains(_fakeVideo));
+    expect(nav.routes, isEmpty);
+    // Saving again does not duplicate.
+    await t.tap(find.byKey(const Key('videos-save')));
+    await t.pumpAndSettle();
+    expect(RegExp(_fakeVideo).allMatches(store.values['saved']!).length, 1);
+
+    await t.tap(find.byKey(const Key('videos-remove-video-$_fakeVideo')));
+    await t.pumpAndSettle();
+    expect(store.values['saved'], '[]');
+    expect(
+      find.byKey(const Key('videos-saved-video-$_fakeVideo')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('the footer shows the YouTube and Google lines', (t) async {
+    await show(t);
+    await t.scrollUntilVisible(
+      find.text(VideoWording.googlePrivacy),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text(VideoWording.youTubeTerms), findsOneWidget);
+    expect(find.text(VideoWording.googlePrivacy), findsOneWidget);
+  });
+}
