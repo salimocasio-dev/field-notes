@@ -142,7 +142,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   }
 
   int _indexAt(double seconds) {
-    final at = Duration(milliseconds: (seconds * 1000).round());
+    final at = Duration(milliseconds: (seconds * 1000).round()); // non-motion
     final cues = _cues;
     for (var i = cues.length - 1; i >= 0; i--) {
       if (cues[i].start <= at) return at < cues[i].end ? i : -1;
@@ -173,8 +173,8 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       unawaited(
         _scroll.animateTo(
           to,
-          duration: const Duration(milliseconds: 250), // non-motion
-          curve: Curves.easeOut,
+          duration: NocheMotion.move,
+          curve: NocheMotion.travel,
         ),
       );
     }

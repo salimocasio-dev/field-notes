@@ -105,10 +105,6 @@ Duration? _duration(String s) {
   if (seconds == null || millis == null || minutes == null || hours == null) {
     return null;
   }
-  return Duration(
-    hours: hours,
-    minutes: minutes,
-    seconds: seconds,
-    milliseconds: millis,
-  );
+  final ms = ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis;
+  return Duration(milliseconds: ms); // non-motion
 }
