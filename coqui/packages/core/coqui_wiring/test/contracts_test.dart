@@ -271,6 +271,47 @@ void main() {
       expect(identical(s.filePicker, picker), isTrue);
       expect(identical(s.bookFiles, files), isTrue);
     });
+
+    test('scannedPages, webPages, and shareInbox default to null', () {
+      final direct = Services(
+        progress: _StubProgressStore(),
+        course: _StubCourseCatalog(),
+        clips: _StubClipPlayer(),
+        speech: _StubSpeechListener(),
+        call: _StubCallSession(),
+        nav: _StubAppNavigator(),
+        clock: _StubClock(),
+        rng: _StubRng(),
+        haptics: _StubHaptics(),
+        info: _StubAppInfo(),
+        pictures: _RecordingSource(),
+        storage: (_) => _StubKeyValueStore(),
+        entitlements: _StubEntitlements(),
+      );
+      expect(direct.scannedPages, isNull);
+      expect(direct.webPages, isNull);
+      expect(direct.shareInbox, isNull);
+
+      final s = _stubServices(entitlements: _StubEntitlements());
+      expect(s.scannedPages, isNull);
+      expect(s.webPages, isNull);
+      expect(s.shareInbox, isNull);
+    });
+
+    test('scannedPages, webPages, and shareInbox pass through when given', () {
+      final scanned = _StubScannedPageReader();
+      final web = _StubWebPageFetcher();
+      final inbox = _StubShareInbox();
+      final s = _stubServices(
+        entitlements: _StubEntitlements(),
+        scannedPages: scanned,
+        webPages: web,
+        shareInbox: inbox,
+      );
+      expect(identical(s.scannedPages, scanned), isTrue);
+      expect(identical(s.webPages, web), isTrue);
+      expect(identical(s.shareInbox, inbox), isTrue);
+    });
   });
 
   group('FeatureTab and FeatureModule', () {
@@ -299,6 +340,9 @@ Services _stubServices({
   List<CourseCatalog> availableCourses = const [],
   ImportFilePicker? filePicker,
   BookFileStore? bookFiles,
+  ScannedPageReader? scannedPages,
+  WebPageFetcher? webPages,
+  ShareInbox? shareInbox,
 }) => Services(
   progress: _StubProgressStore(),
   course: _StubCourseCatalog(),
@@ -317,6 +361,9 @@ Services _stubServices({
   availableCourses: availableCourses,
   filePicker: filePicker,
   bookFiles: bookFiles,
+  scannedPages: scannedPages,
+  webPages: webPages,
+  shareInbox: shareInbox,
 );
 
 class _StubFeatureModule implements FeatureModule {
@@ -427,6 +474,21 @@ class _StubImportFilePicker implements ImportFilePicker {
 }
 
 class _StubBookFileStore implements BookFileStore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StubScannedPageReader implements ScannedPageReader {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StubWebPageFetcher implements WebPageFetcher {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StubShareInbox implements ShareInbox {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
