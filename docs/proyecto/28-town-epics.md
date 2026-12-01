@@ -44,7 +44,7 @@ Derived from Drive doc **`20 The Town (A1–B2): draft spec`** (Dec 1, 2026) and
 8. **Lane & spend guardrails.**
    - One story = one package/lane (`check_boundaries.dart`, `dart format`, `flutter analyze`, `bash tool/test_all.sh`).
    - Never modify `coqui_contracts` from a feature lane (file a request in `coqui/requests/`; `coqui_contracts` changes require Claude sign-off + cross-company review).
-   - **Never touch `historia/cuentos/`** and **never spend money/credits** (Azure, ElevenLabs, Meshy) without Salim's explicit approval of the exact cost.
+   - **Never touch `historia/cuentos/`** and **never spend money/credits** (Google/Gemini TTS, Azure, ElevenLabs, Meshy) without Salim's explicit approval of the exact cost.
    - Keep A1 untouched and shipping until Town v1 passes all gates.
 
 ---
@@ -101,9 +101,9 @@ flowchart TD
     T7["Epic T7: A1 Kid+Mamá in Same World & Retire Old A1 (BLOCKED until v1 passes)"]
     T8["Epic T8: A2->B1->B2 Life Arcs (BLOCKED backlog)"]
 
-    T01 --> T02
     T01 --> T03
     T01 --> T04
+    T01 --> T11
     T01 --> T21
     T01 --> T22
     T01 --> T31
@@ -149,8 +149,8 @@ flowchart TD
 
 | Wave | Stories Running in Parallel | Distinct Lanes | Gate at End of Wave |
 | --- | --- | --- | --- |
-| **Wave 0** | `T0.1` (Contracts) + `T2.4` (Meshy Baker & Kid Gap Audit) + `T6.0` (Cast & Azure Voice Map) | `coqui_contracts`, `tool`, `docs` | Contracts merged (Claude sign-off); Cast/Voice map approved |
-| **Wave 1** | `T0.2`, `T0.3`, `T0.4`, `T2.1`, `T2.2`, `T3.1`, `T4.1`, `T6.2` | 8 independent lanes! | Scaffolding + scheduler + pixel v2 + speech + UI kit ready |
+| **Wave 0** | `T0.1` (`#521` Contracts) + `T0.2` (`#522` Scaffolding) + `T2.4` (`#531` Meshy Baker, queued after `T0.2` on `lane:tool`) + `T6.0` (`#538` Cast Bible & Gemini 3.8 TTS Voice Map) | `coqui_contracts`, `tool`, `docs` | Contracts merged (Claude sign-off); new lanes live; Cast/Voice map approved |
+| **Wave 1** | `T0.3`, `T0.4`, `T2.1`, `T2.2`, `T3.1`, `T4.1`, `T6.2` | 7 independent lanes! | Scheduler + pixel v2 + speech + UI kit + pack loader ready |
 | **Wave 2 (Go/No-Go)** | `T1.1→T1.2→T1.3` (30-day sim), `T2.3` (Phone speed test), `T3.2` (Speech test), `T6.3` (ES pack), `T6.4a` (FR pack), `T6.4b` (AR pack) | `coqui_world`, `app`, `tool`, `content` | **3 hard gates pass:** 30-day sim green, Phone speed test green on Android+iOS, Speech accuracy green |
 | **Wave 3** | `T4.2` (Character Creator), `T6.1` (L4D2 Dialogue), `T5.1` (Home + El colmado) | `feature_town`, `coqui_world` | First two rooms playable on fakes & real engine |
 | **Wave 4 (v1 Done)** | `T5.2` (Map + 3rd place + sleep), `T5.3` (App wiring behind toggle) | `feature_town`, `app` | **Town v1 complete** & playable on Salim's phone |
@@ -732,11 +732,11 @@ Drive doc `20` (Sections 6, 7, 10, 12.5).
 **What to build**
 - Wire concrete `TownWorldEngine` (`coqui_world`), `TownPackLoader` (`coqui_content`), `PalabrasStore` (`coqui_progress`), and `FeatureTownModule` into `app` (`Services` + `go_router`).
 - Gate entry behind an explicit opt-in toggle in **Me (Yo)** (or build-time flag) so Salim can test full Town v1 on Android Chrome, WebAPK, Android APK, and iOS while regular A1 users see zero change.
-- Add language switcher hook in dev/Town settings to load either the Spanish v1 pack (`T6.3`) or the tiny 2nd-language proof pack (`T6.4`).
+- Add language switcher hook in dev/Town settings to load the Spanish v1 pack (`T6.3`), the tiny French proof pack (`T6.4a`), or the tiny Arabic proof pack (`T6.4b`).
 
 **Done when**
 - Existing A1 smoke tests and routes pass completely unchanged when the toggle is off.
-- End-to-end app test with toggle on opens Character Creator → Home → Town Map → El colmado → 3rd place → Sleep, and switches cleanly to the tiny 2nd-language pack.
+- End-to-end app test with toggle on opens Character Creator → Home → Town → El colmado → La plaza → Sleep, and switches cleanly to both the French (`T6.4a`) and Arabic (`T6.4b`) proof packs.
 - `(cd coqui/app && flutter build web --no-web-resources-cdn)` succeeds cleanly.
 - `check_boundaries.dart`, `dart format`, `flutter analyze`, `bash tool/test_all.sh` pass.
 
