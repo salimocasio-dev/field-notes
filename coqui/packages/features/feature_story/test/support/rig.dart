@@ -3,8 +3,10 @@
 import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' show SheetSpaces;
 import 'package:feature_story/src/play/virtual_parts.dart';
 import 'package:feature_story/src/runner/pending.dart';
+import 'package:feature_story/src/runner/renderer.dart';
 import 'package:feature_story/src/runner/speech_session.dart';
 import 'package:feature_story/src/runner/story_options.dart';
 import 'package:feature_story/src/runner/story_runner.dart';
@@ -206,6 +208,8 @@ class Rig {
     SpeechSession? session,
     VirtualClipPlayer Function(StoryTimers, CourseCatalog)? playerFor,
     SpeechListener? speech,
+    SheetSpaces? spaces,
+    StoryRenderer? renderer,
   }) async {
     final timers = StoryTimers();
     final c = course ?? TestCourse();
@@ -243,6 +247,8 @@ class Rig {
       timers: timers,
       sfx: RecordingSfx(player, sounds),
       session: session,
+      spaces: spaces,
+      renderer: renderer,
     );
     await runner.init();
     await runner.voiceReady; // the voice loads while the start disc is shown

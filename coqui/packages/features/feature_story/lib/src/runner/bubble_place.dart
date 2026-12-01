@@ -60,8 +60,14 @@ class MicAnchor {
   final double viewLeft, viewRight;
 }
 
-/// juego.js: `placeBub` for a bubble that points at the mic button. Null: there is no button to sit above.
-BubblePlacement? placeAboveMic(MicAnchor? mic, double bw) {
+// the lowest anchor of a bubble that stands above its point: its tail ends 1 under the anchor, so at the band's top, in
+// whole pixels
+double _aboveBand(double top, double? bandTop) =>
+    bandTop == null ? top : math.min(top, (bandTop - 1).floorToDouble());
+
+/// juego.js: `placeBub` for a bubble that points at the mic button. Null: there is no button to sit above. With
+/// [bandTop] (a frame-2 scene, in the stage's pixels) the bubble never reaches under it.
+BubblePlacement? placeAboveMic(MicAnchor? mic, double bw, {double? bandTop}) {
   if (mic == null) return null;
   final l = math.max(
     bw / 2 + 4 + mic.viewLeft,
@@ -69,7 +75,7 @@ BubblePlacement? placeAboveMic(MicAnchor? mic, double bw) {
   );
   return BubblePlacement(
     left: _round(l),
-    top: _round(mic.top - 24),
+    top: _aboveBand(_round(mic.top - 24), bandTop),
     mode: BubbleSideMode.above,
     tail: _round(math.max(14, math.min(bw - 14, mic.cx - l + bw / 2))),
   );
@@ -78,6 +84,9 @@ BubblePlacement? placeAboveMic(MicAnchor? mic, double bw) {
 /// juego.js: `placeBub` for a bubble that points at [at] in the picture (`donde(BUBQ)`), or beside the frog when [who]
 /// is "coqui" and there is room. [cam] is the view `[x, y, w, h]`; [cw], [ch] the stage's size; [bw], [bh] the
 /// bubble's. [frog] is `frogBox(W.cq)` and [frogDy] `W.cq.dy`. Null: the speaker is not seen (the bubble is hidden).
+///
+/// [bandTop] is where a frame-2 scene's band begins, in the stage's pixels (page 26): the bubble stays above it. Null (an
+/// old scene): the whole stage, as the old function.
 BubblePlacement? placeBubble({
   required String who,
   required List<num> cam,
@@ -88,6 +97,7 @@ BubblePlacement? placeBubble({
   required ({num x, num y, num w, num h}) frog,
   required num frogDy,
   required List<num>? at,
+  double? bandTop,
 }) {
   if (at == null) return null;
   double x(num v) => (v - cam[0]) / cam[2] * cw;
@@ -104,7 +114,9 @@ BubblePlacement? placeBubble({
     if (room >= 110) {
       return BubblePlacement(
         left: _round(right ? xr + 12 : xl - 12),
-        top: _round(math.max(bh / 2 + 4, math.min(ch - bh / 2 - 4, yy))),
+        top: _round(
+          math.max(bh / 2 + 4, math.min((bandTop ?? ch) - bh / 2 - 4, yy)),
+        ),
         mode: right ? BubbleSideMode.right : BubbleSideMode.left,
         maxWidth: room.floorToDouble(),
       );
@@ -114,7 +126,7 @@ BubblePlacement? placeBubble({
   final l = math.max(bw / 2 + 4, math.min(cw - bw / 2 - 4, ax));
   return BubblePlacement(
     left: _round(l),
-    top: _round(math.max(bh + 4, ay)),
+    top: _aboveBand(_round(math.max(bh + 4, ay)), bandTop),
     mode: BubbleSideMode.above,
     tail: _round(math.max(14, math.min(bw - 14, ax - l + bw / 2))),
   );
@@ -164,8 +176,12 @@ class BubbleMetrics {
     required this.bw,
     required this.bh,
     this.mic,
+    this.bandTop,
   });
 
   final double cw, ch, bw, bh;
   final MicAnchor? mic;
+
+  /// Where a frame-2 scene's band begins, in the stage's pixels (page 26); null for an old scene.
+  final double? bandTop;
 }
