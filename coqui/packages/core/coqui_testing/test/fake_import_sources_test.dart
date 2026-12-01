@@ -99,64 +99,70 @@ void main() {
       expect(progress, [(1, 2)]);
     });
 
-    test('failing constructor and custom error record call, skip onPage, and recover when cleared', () async {
-      final defaultFailing = FakeScannedPageReader.failing();
-      var called = false;
+    test(
+      'failing and custom error record call, skip onPage, recover',
+      () async {
+        final defaultFailing = FakeScannedPageReader.failing();
+        var called = false;
 
-      await expectLater(
-        defaultFailing.readPages(Uint8List.fromList([4]), [
-          0,
-          1,
-        ], onPage: (_, _) => called = true),
-        throwsStateError,
-      );
-      expect(called, isFalse);
-      expect(defaultFailing.asked, [
-        [0, 1],
-      ]);
-      expect(defaultFailing.pdfs, [
-        Uint8List.fromList([4]),
-      ]);
+        await expectLater(
+          defaultFailing.readPages(Uint8List.fromList([4]), [
+            0,
+            1,
+          ], onPage: (_, _) => called = true),
+          throwsStateError,
+        );
+        expect(called, isFalse);
+        expect(defaultFailing.asked, [
+          [0, 1],
+        ]);
+        expect(defaultFailing.pdfs, [
+          Uint8List.fromList([4]),
+        ]);
 
-      final customErr = FormatException('bad pdf');
-      final customFailing = FakeScannedPageReader.failing(customErr)
-        ..texts.add('recovered');
-      await expectLater(
-        customFailing.readPages(Uint8List.fromList([5]), [
+        final customErr = FormatException('bad pdf');
+        final customFailing = FakeScannedPageReader.failing(customErr)
+          ..texts.add('recovered');
+        await expectLater(
+          customFailing.readPages(Uint8List.fromList([5]), [
+            3,
+          ], onPage: (_, _) => called = true),
+          throwsA(same(customErr)),
+        );
+        expect(called, isFalse);
+
+        customFailing.error = null;
+        final progress = <(int, int)>[];
+        final texts = await customFailing.readPages(Uint8List.fromList([6]), [
           3,
-        ], onPage: (_, _) => called = true),
-        throwsA(same(customErr)),
-      );
-      expect(called, isFalse);
-
-      customFailing.error = null;
-      final progress = <(int, int)>[];
-      final texts = await customFailing.readPages(Uint8List.fromList([6]), [
-        3,
-      ], onPage: (done, total) => progress.add((done, total)));
-      expect(texts, ['recovered']);
-      expect(progress, [(1, 1)]);
-    });
+        ], onPage: (done, total) => progress.add((done, total)));
+        expect(texts, ['recovered']);
+        expect(progress, [(1, 1)]);
+      },
+    );
   });
 
   group('FakeWebPageFetcher', () {
-    test('returns configured page including redirect url, nullable contentType, and bytes', () async {
-      final requested = Uri.parse('https://example.com/start');
-      final finalUrl = Uri.parse('https://example.com/final');
-      final page = FetchedWebPage(
-        url: finalUrl,
-        contentType: null,
-        bytes: Uint8List.fromList([65, 66, 67]),
-      );
-      final fetcher = FakeWebPageFetcher(pages: {requested: page});
+    test(
+      'returns page with redirect url, null contentType, and bytes',
+      () async {
+        final requested = Uri.parse('https://example.com/start');
+        final finalUrl = Uri.parse('https://example.com/final');
+        final page = FetchedWebPage(
+          url: finalUrl,
+          contentType: null,
+          bytes: Uint8List.fromList([65, 66, 67]),
+        );
+        final fetcher = FakeWebPageFetcher(pages: {requested: page});
 
-      final fetched = await fetcher.fetch(requested);
-      expect(fetched, same(page));
-      expect(fetched.url, finalUrl);
-      expect(fetched.contentType, isNull);
-      expect(fetched.bytes, Uint8List.fromList([65, 66, 67]));
-      expect(fetcher.asked, [requested]);
-    });
+        final fetched = await fetcher.fetch(requested);
+        expect(fetched, same(page));
+        expect(fetched.url, finalUrl);
+        expect(fetched.contentType, isNull);
+        expect(fetched.bytes, Uint8List.fromList([65, 66, 67]));
+        expect(fetcher.asked, [requested]);
+      },
+    );
 
     test('pages map can be mutated after construction', () async {
       final uri = Uri.parse('https://example.com/added');
@@ -193,7 +199,7 @@ void main() {
       },
     );
 
-    test('error takes precedence over handler and pages, and clearing error recovers', () async {
+    test('error overrides handler and pages, clearing recovers', () async {
       final uri = Uri.parse('https://example.com/page');
       final page = FetchedWebPage(
         url: uri,

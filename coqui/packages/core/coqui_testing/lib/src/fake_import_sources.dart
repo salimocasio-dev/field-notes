@@ -140,7 +140,8 @@ class FakeShareInbox implements ShareInbox {
     if (!_arrived.isClosed) _arrived.add(null);
   }
 
-  /// Enqueues all [items] as one batch and notifies [arrived] once if non-empty.
+  /// Enqueues all [items] as one batch and notifies [arrived] once if
+  /// non-empty.
   void shareAll(Iterable<SharedImport> items) {
     final batch = List<SharedImport>.of(items);
     if (batch.isEmpty) return;
