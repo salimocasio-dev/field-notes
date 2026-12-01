@@ -56,6 +56,10 @@ class YouTubePort implements VideoPlayerPort {
   Future<void> setRate(double rate) => _controller.setPlaybackRate(rate);
 
   @override
+  Future<void> loadVideo(String videoId) =>
+      _controller.loadVideoById(videoId: videoId);
+
+  @override
   Widget view({required double aspectRatio}) =>
       YoutubePlayer(controller: _controller, aspectRatio: aspectRatio);
 
