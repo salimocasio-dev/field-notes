@@ -229,6 +229,8 @@ void main() {
       (tester) async {
         final rig = await opened(stub: {'manual'});
         final c = rig.controller;
+        expect(c.effectiveFinAtSeconds, 360);
+        expect(c.effectiveMaxAtSeconds, 420);
         c.start();
         await tester.pump();
         rig.call
@@ -275,6 +277,168 @@ void main() {
         rig.dispose();
       },
     );
+
+    testWidgets(
+      '2-minute call soft (fin) at 180 s (sent once) and natural goodbye finish (why == fin)',
+      (tester) async {
+        final h = await _createMultiCallHarness(
+          tester,
+          callId: 'cocina_tomar',
+          stub: {'manual'},
+          withYou: true,
+        );
+        final c = h.controller;
+        expect(c.effectiveFinAtSeconds, 180);
+        expect(c.effectiveMaxAtSeconds, 240);
+
+        h.clock.advance(const Duration(seconds: 179));
+        c.tick();
+        expect(h.call.sent, isEmpty);
+        expect(c.ending, isFalse);
+
+        h.clock.advance(const Duration(seconds: 1));
+        c.tick();
+        expect(h.call.sent, [CallTexts.sendEnd]);
+        expect(c.ending, isTrue);
+
+        h.clock.advance(const Duration(seconds: 1));
+        c.tick();
+        expect(h.call.sent, [CallTexts.sendEnd]);
+
+        await _pumpControllerUntil(
+          tester,
+          c,
+          h.clock,
+          () => c.state == CallState.done,
+        );
+        expect(c.state, CallState.done);
+        expect(c.why, 'fin');
+        expect(h.call.sent, [CallTexts.sendEnd]);
+        expect(h.call.ended, isTrue);
+        h.dispose();
+      },
+    );
+
+    testWidgets(
+      '2-minute call hard-stop at 240 s when unanswered (why == max)',
+      (tester) async {
+        final h = await _createMultiCallHarness(
+          tester,
+          callId: 'cocina_tomar',
+          stub: {'manual', 'nofin'},
+        );
+        final c = h.controller;
+
+        h.clock.advance(const Duration(seconds: 239));
+        c.tick();
+        expect(h.call.sent, [CallTexts.sendEnd]);
+        expect(c.state, isNot(CallState.done));
+
+        h.clock.advance(const Duration(seconds: 1));
+        c.tick();
+        expect(c.state, CallState.done);
+        expect(c.why, 'max');
+        expect(h.call.sent, [CallTexts.sendEnd]);
+        expect(h.call.ended, isTrue);
+        h.dispose();
+      },
+    );
+
+    testWidgets(
+      '6-minute call caps at 360 s soft (fin) and 420 s hard-stop (why == max)',
+      (tester) async {
+        final soft = await _createMultiCallHarness(
+          tester,
+          callId: 'cocina_long',
+          stub: {'manual'},
+          withYou: true,
+        );
+        expect(soft.controller.effectiveFinAtSeconds, 360);
+        expect(soft.controller.effectiveMaxAtSeconds, 420);
+
+        soft.clock.advance(const Duration(seconds: 359));
+        soft.controller.tick();
+        expect(soft.call.sent, isEmpty);
+
+        soft.clock.advance(const Duration(seconds: 1));
+        soft.controller.tick();
+        expect(soft.call.sent, [CallTexts.sendEnd]);
+
+        await _pumpControllerUntil(
+          tester,
+          soft.controller,
+          soft.clock,
+          () => soft.controller.state == CallState.done,
+        );
+        expect(soft.controller.state, CallState.done);
+        expect(soft.controller.why, 'fin');
+        soft.dispose();
+
+        final hard = await _createMultiCallHarness(
+          tester,
+          callId: 'cocina_long',
+          stub: {'manual', 'nofin'},
+        );
+        hard.clock.advance(const Duration(seconds: 419));
+        hard.controller.tick();
+        expect(hard.call.sent, [CallTexts.sendEnd]);
+        expect(hard.controller.state, isNot(CallState.done));
+
+        hard.clock.advance(const Duration(seconds: 1));
+        hard.controller.tick();
+        expect(hard.controller.state, CallState.done);
+        expect(hard.controller.why, 'max');
+        expect(hard.call.ended, isTrue);
+        hard.dispose();
+      },
+    );
+
+    testWidgets('clamping minutes < 1 to 1 (120 s soft, 180 s hard)', (
+      tester,
+    ) async {
+      final soft = await _createMultiCallHarness(
+        tester,
+        callId: 'cocina_zero',
+        stub: {'manual'},
+        withYou: true,
+      );
+      expect(soft.controller.effectiveFinAtSeconds, 120);
+      expect(soft.controller.effectiveMaxAtSeconds, 180);
+
+      soft.clock.advance(const Duration(seconds: 119));
+      soft.controller.tick();
+      expect(soft.call.sent, isEmpty);
+
+      soft.clock.advance(const Duration(seconds: 1));
+      soft.controller.tick();
+      expect(soft.call.sent, [CallTexts.sendEnd]);
+
+      await _pumpControllerUntil(
+        tester,
+        soft.controller,
+        soft.clock,
+        () => soft.controller.state == CallState.done,
+      );
+      expect(soft.controller.state, CallState.done);
+      expect(soft.controller.why, 'fin');
+      soft.dispose();
+
+      final hard = await _createMultiCallHarness(
+        tester,
+        callId: 'cocina_zero',
+        stub: {'manual', 'nofin'},
+      );
+      hard.clock.advance(const Duration(seconds: 179));
+      hard.controller.tick();
+      expect(hard.call.sent, [CallTexts.sendEnd]);
+      expect(hard.controller.state, isNot(CallState.done));
+
+      hard.clock.advance(const Duration(seconds: 1));
+      hard.controller.tick();
+      expect(hard.controller.state, CallState.done);
+      expect(hard.controller.why, 'max');
+      hard.dispose();
+    });
   });
 
   group('the tap and what it starts', () {
@@ -1054,6 +1218,70 @@ void main() {
   });
 }
 
+Future<void> _pumpControllerUntil(
+  WidgetTester tester,
+  CallController controller,
+  FakeClock clock,
+  bool Function() done, {
+  int maxMs = 10000,
+  int stepMs = 50,
+}) async {
+  var elapsed = 0;
+  while (!done() && elapsed < maxMs) {
+    clock.advance(Duration(milliseconds: stepMs));
+    await tester.pump(Duration(milliseconds: stepMs));
+    if (controller.ticking) controller.tick();
+    elapsed += stepMs;
+  }
+}
+
+class _MultiCallHarness {
+  _MultiCallHarness({
+    required this.clock,
+    required this.call,
+    required this.controller,
+  });
+
+  final FakeClock clock;
+  final ScriptedCall call;
+  final CallController controller;
+
+  void dispose() {
+    controller.dispose();
+    call.dispose();
+  }
+}
+
+Future<_MultiCallHarness> _createMultiCallHarness(
+  WidgetTester tester, {
+  required String callId,
+  required Set<String> stub,
+  bool withYou = false,
+}) async {
+  final course = _MultiCallCourse();
+  await course.load();
+  final clock = FakeClock();
+  final progress = RecordingProgress(clock: clock);
+  final call = ScriptedCall(stub: stub);
+  final controller = CallController(
+    session: call,
+    clock: clock,
+    course: course,
+    progress: progress,
+    placeId: 'cocina',
+    callId: callId,
+  )..open();
+  controller.start();
+  await tester.pump();
+  call
+    ..go('connect')
+    ..go('danny1');
+  if (withYou) call.go('you1');
+  await tester.pump();
+  controller.tick();
+  return _MultiCallHarness(clock: clock, call: call, controller: controller);
+}
+
 class _MultiCallCourse extends FixtureCourse implements CallsCatalog {
   @override
   Future<Map<String, dynamic>> story(String id) async {
@@ -1097,6 +1325,26 @@ class _MultiCallCourse extends FixtureCourse implements CallsCatalog {
         job: 'Order food.',
         opening: '¡Hola! ¿Tienes hambre?',
         isMain: true,
+      ),
+      CallBrief(
+        id: 'cocina_long',
+        placeId: 'cocina',
+        title: 'En la cocina',
+        jobEn: 'Talk about cooking.',
+        minutes: 6,
+        job: 'Cook together.',
+        opening: '¡Hola! ¿Qué cocinamos hoy?',
+        isMain: false,
+      ),
+      CallBrief(
+        id: 'cocina_zero',
+        placeId: 'cocina',
+        title: 'Saludo',
+        jobEn: 'Say hello.',
+        minutes: 0,
+        job: 'Quick hello.',
+        opening: '¡Hola!',
+        isMain: false,
       ),
     ],
     'parque': [
