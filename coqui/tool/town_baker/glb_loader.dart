@@ -635,6 +635,25 @@ int _readComponentAsInt(ByteData bd, int byteOffset, int componentType) {
   }
 }
 
+void _visitAccessorOffsets(
+  Map<String, dynamic> spec,
+  List<Map<String, dynamic>> bufferViews,
+  int numComps,
+  int compSize,
+  int count,
+  void Function(int idx, int elemOffset) onElem,
+) {
+  final bvIdx = spec['bufferView'] as int?;
+  if (bvIdx == null) return;
+  final bv = bufferViews[bvIdx];
+  final baseOffset =
+      (bv['byteOffset'] as int? ?? 0) + (spec['byteOffset'] as int? ?? 0);
+  final stride = bv['byteStride'] as int? ?? (numComps * compSize);
+  for (var i = 0; i < count; i++) {
+    onElem(i, baseOffset + i * stride);
+  }
+}
+
 Float32List _readAccessorFloats(
   int accessorIndex,
   List<Map<String, dynamic>> accessors,
@@ -643,74 +662,62 @@ Float32List _readAccessorFloats(
 ) {
   final acc = accessors[accessorIndex];
   final count = acc['count'] as int;
-  final type = acc['type'] as String;
-  final numComps = _typeComponentCount(type);
+  final numComps = _typeComponentCount(acc['type'] as String);
   final compType = acc['componentType'] as int;
   final normalized = acc['normalized'] as bool? ?? false;
   final compSize = _componentByteSize(compType);
-
   final out = Float32List(count * numComps);
-  final bvIdx = acc['bufferView'] as int?;
-  if (bvIdx != null) {
-    final bv = bufferViews[bvIdx];
-    final baseOffset =
-        (bv['byteOffset'] as int? ?? 0) + (acc['byteOffset'] as int? ?? 0);
-    final stride = bv['byteStride'] as int? ?? (numComps * compSize);
-    final bd = ByteData.sublistView(binChunk);
-    for (var i = 0; i < count; i++) {
-      final elemOffset = baseOffset + i * stride;
-      for (var c = 0; c < numComps; c++) {
-        out[i * numComps + c] = _readComponentAsDouble(
-          bd,
-          elemOffset + c * compSize,
-          compType,
-          normalized,
-        );
-      }
+  final bd = ByteData.sublistView(binChunk);
+
+  _visitAccessorOffsets(acc, bufferViews, numComps, compSize, count, (i, off) {
+    for (var c = 0; c < numComps; c++) {
+      out[i * numComps + c] = _readComponentAsDouble(
+        bd,
+        off + c * compSize,
+        compType,
+        normalized,
+      );
     }
-  }
+  });
 
   final sparse = acc['sparse'] as Map<String, dynamic>?;
   if (sparse != null) {
     final sparseCount = sparse['count'] as int;
-    final indicesSpec = sparse['indices'] as Map<String, dynamic>;
-    final valuesSpec = sparse['values'] as Map<String, dynamic>;
-    final idxBv = bufferViews[indicesSpec['bufferView'] as int];
-    final idxCompType = indicesSpec['componentType'] as int;
-    final idxCompSize = _componentByteSize(idxCompType);
-    final idxBase =
-        (idxBv['byteOffset'] as int? ?? 0) +
-        (indicesSpec['byteOffset'] as int? ?? 0);
-    final idxStride = idxBv['byteStride'] as int? ?? idxCompSize;
-
-    final valBv = bufferViews[valuesSpec['bufferView'] as int];
-    final valBase =
-        (valBv['byteOffset'] as int? ?? 0) +
-        (valuesSpec['byteOffset'] as int? ?? 0);
-    final valStride = valBv['byteStride'] as int? ?? (numComps * compSize);
-    final bd = ByteData.sublistView(binChunk);
-
-    for (var si = 0; si < sparseCount; si++) {
-      final targetIdx = _readComponentAsInt(
-        bd,
-        idxBase + si * idxStride,
-        idxCompType,
-      );
-      final valOff = valBase + si * valStride;
-      for (var c = 0; c < numComps; c++) {
-        out[targetIdx * numComps + c] = _readComponentAsDouble(
-          bd,
-          valOff + c * compSize,
-          compType,
-          normalized,
-        );
-      }
-    }
+    final idxSpec = sparse['indices'] as Map<String, dynamic>;
+    final valSpec = sparse['values'] as Map<String, dynamic>;
+    final idxCompType = idxSpec['componentType'] as int;
+    final idxTargets = Int32List(sparseCount);
+    _visitAccessorOffsets(
+      idxSpec,
+      bufferViews,
+      1,
+      _componentByteSize(idxCompType),
+      sparseCount,
+      (si, off) => idxTargets[si] = _readComponentAsInt(bd, off, idxCompType),
+    );
+    _visitAccessorOffsets(
+      valSpec,
+      bufferViews,
+      numComps,
+      compSize,
+      sparseCount,
+      (si, off) {
+        final targetIdx = idxTargets[si];
+        for (var c = 0; c < numComps; c++) {
+          out[targetIdx * numComps + c] = _readComponentAsDouble(
+            bd,
+            off + c * compSize,
+            compType,
+            normalized,
+          );
+        }
+      },
+    );
   }
   return out;
 }
 
-Uint16List _readAccessorUint16(
+List<int> _readAccessorIntList(
   int accessorIndex,
   List<Map<String, dynamic>> accessors,
   List<Map<String, dynamic>> bufferViews,
@@ -721,49 +728,34 @@ Uint16List _readAccessorUint16(
   final numComps = _typeComponentCount(acc['type'] as String);
   final compType = acc['componentType'] as int;
   final compSize = _componentByteSize(compType);
-  final out = Uint16List(count * numComps);
-  final bvIdx = acc['bufferView'] as int?;
-  if (bvIdx != null) {
-    final bv = bufferViews[bvIdx];
-    final baseOffset =
-        (bv['byteOffset'] as int? ?? 0) + (acc['byteOffset'] as int? ?? 0);
-    final stride = bv['byteStride'] as int? ?? (numComps * compSize);
-    final bd = ByteData.sublistView(binChunk);
-    for (var i = 0; i < count; i++) {
-      final elemOffset = baseOffset + i * stride;
-      for (var c = 0; c < numComps; c++) {
-        out[i * numComps + c] = _readComponentAsInt(
-          bd,
-          elemOffset + c * compSize,
-          compType,
-        );
-      }
+  final out = List<int>.filled(count * numComps, 0);
+  final bd = ByteData.sublistView(binChunk);
+  _visitAccessorOffsets(acc, bufferViews, numComps, compSize, count, (i, off) {
+    for (var c = 0; c < numComps; c++) {
+      out[i * numComps + c] = _readComponentAsInt(
+        bd,
+        off + c * compSize,
+        compType,
+      );
     }
-  }
+  });
   return out;
 }
+
+Uint16List _readAccessorUint16(
+  int accessorIndex,
+  List<Map<String, dynamic>> accessors,
+  List<Map<String, dynamic>> bufferViews,
+  Uint8List binChunk,
+) => Uint16List.fromList(
+  _readAccessorIntList(accessorIndex, accessors, bufferViews, binChunk),
+);
 
 Uint32List _readAccessorIndices(
   int accessorIndex,
   List<Map<String, dynamic>> accessors,
   List<Map<String, dynamic>> bufferViews,
   Uint8List binChunk,
-) {
-  final acc = accessors[accessorIndex];
-  final count = acc['count'] as int;
-  final compType = acc['componentType'] as int;
-  final compSize = _componentByteSize(compType);
-  final out = Uint32List(count);
-  final bvIdx = acc['bufferView'] as int?;
-  if (bvIdx != null) {
-    final bv = bufferViews[bvIdx];
-    final baseOffset =
-        (bv['byteOffset'] as int? ?? 0) + (acc['byteOffset'] as int? ?? 0);
-    final stride = bv['byteStride'] as int? ?? compSize;
-    final bd = ByteData.sublistView(binChunk);
-    for (var i = 0; i < count; i++) {
-      out[i] = _readComponentAsInt(bd, baseOffset + i * stride, compType);
-    }
-  }
-  return out;
-}
+) => Uint32List.fromList(
+  _readAccessorIntList(accessorIndex, accessors, bufferViews, binChunk),
+);

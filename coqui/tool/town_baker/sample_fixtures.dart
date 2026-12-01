@@ -18,29 +18,62 @@ class _MeshBuilder {
     required Vec3 min,
     required Vec3 max,
     int jointIndex = 0,
-    double uMin = 0.0,
-    double vMin = 0.0,
-    double uMax = 1.0,
-    double vMax = 1.0,
-    double frontUMin = 0.0,
-    double frontVMin = 0.0,
-    double frontUMax = 1.0,
-    double frontVMax = 1.0,
+    (double, double, double, double) uv = const (0.0, 0.0, 1.0, 1.0),
+    (double, double, double, double)? frontUv,
   }) {
     final x0 = min.x, y0 = min.y, z0 = min.z;
     final x1 = max.x, y1 = max.y, z1 = max.z;
-
-    void quad(
-      Vec3 a,
-      Vec3 b,
-      Vec3 c,
-      Vec3 d,
-      Vec3 n,
-      double qu0,
-      double qv0,
-      double qu1,
-      double qv1,
-    ) {
+    final faces = [
+      (
+        Vec3(x0, y0, z1),
+        Vec3(x1, y0, z1),
+        Vec3(x1, y1, z1),
+        Vec3(x0, y1, z1),
+        const Vec3(0, 0, 1),
+        frontUv ?? uv,
+      ),
+      (
+        Vec3(x1, y0, z0),
+        Vec3(x0, y0, z0),
+        Vec3(x0, y1, z0),
+        Vec3(x1, y1, z0),
+        const Vec3(0, 0, -1),
+        uv,
+      ),
+      (
+        Vec3(x1, y0, z1),
+        Vec3(x1, y0, z0),
+        Vec3(x1, y1, z0),
+        Vec3(x1, y1, z1),
+        const Vec3(1, 0, 0),
+        uv,
+      ),
+      (
+        Vec3(x0, y0, z0),
+        Vec3(x0, y0, z1),
+        Vec3(x0, y1, z1),
+        Vec3(x0, y1, z0),
+        const Vec3(-1, 0, 0),
+        uv,
+      ),
+      (
+        Vec3(x0, y1, z1),
+        Vec3(x1, y1, z1),
+        Vec3(x1, y1, z0),
+        Vec3(x0, y1, z0),
+        const Vec3(0, 1, 0),
+        uv,
+      ),
+      (
+        Vec3(x0, y0, z0),
+        Vec3(x1, y0, z0),
+        Vec3(x1, y0, z1),
+        Vec3(x0, y0, z1),
+        const Vec3(0, -1, 0),
+        uv,
+      ),
+    ];
+    for (final (a, b, c, d, n, (qu0, qv0, qu1, qv1)) in faces) {
       final base = positions.length ~/ 3;
       for (final p in [a, b, c, d]) {
         positions.addAll([p.x, p.y, p.z]);
@@ -51,79 +84,6 @@ class _MeshBuilder {
       uvs.addAll([qu0, qv1, qu1, qv1, qu1, qv0, qu0, qv0]);
       indices.addAll([base, base + 1, base + 2, base, base + 2, base + 3]);
     }
-
-    // +Z Front
-    quad(
-      Vec3(x0, y0, z1),
-      Vec3(x1, y0, z1),
-      Vec3(x1, y1, z1),
-      Vec3(x0, y1, z1),
-      const Vec3(0, 0, 1),
-      frontUMin,
-      frontVMin,
-      frontUMax,
-      frontVMax,
-    );
-    // -Z Back
-    quad(
-      Vec3(x1, y0, z0),
-      Vec3(x0, y0, z0),
-      Vec3(x0, y1, z0),
-      Vec3(x1, y1, z0),
-      const Vec3(0, 0, -1),
-      uMin,
-      vMin,
-      uMax,
-      vMax,
-    );
-    // +X Left
-    quad(
-      Vec3(x1, y0, z1),
-      Vec3(x1, y0, z0),
-      Vec3(x1, y1, z0),
-      Vec3(x1, y1, z1),
-      const Vec3(1, 0, 0),
-      uMin,
-      vMin,
-      uMax,
-      vMax,
-    );
-    // -X Right
-    quad(
-      Vec3(x0, y0, z0),
-      Vec3(x0, y0, z1),
-      Vec3(x0, y1, z1),
-      Vec3(x0, y1, z0),
-      const Vec3(-1, 0, 0),
-      uMin,
-      vMin,
-      uMax,
-      vMax,
-    );
-    // +Y Top
-    quad(
-      Vec3(x0, y1, z1),
-      Vec3(x1, y1, z1),
-      Vec3(x1, y1, z0),
-      Vec3(x0, y1, z0),
-      const Vec3(0, 1, 0),
-      uMin,
-      vMin,
-      uMax,
-      vMax,
-    );
-    // -Y Bottom
-    quad(
-      Vec3(x0, y0, z0),
-      Vec3(x1, y0, z0),
-      Vec3(x1, y0, z1),
-      Vec3(x0, y0, z1),
-      const Vec3(0, -1, 0),
-      uMin,
-      vMin,
-      uMax,
-      vMax,
-    );
   }
 }
 
@@ -310,14 +270,6 @@ Uint8List _buildBodyAtlasPng() {
   return encodeRgbaPng(w, h, px);
 }
 
-class _BoneDef {
-  const _BoneDef(this.name, this.parent, this.t, [this.r = Quat.identity]);
-  final String name;
-  final int parent;
-  final Vec3 t;
-  final Quat r;
-}
-
 Uint8List _buildCharacterRigGlb({
   required double scaleFactor,
   required double headScale,
@@ -337,31 +289,39 @@ Uint8List _buildCharacterRigGlb({
   // 12 RightShoulder, 13 RightArm, 14 RightForeArm, 15 RightHand,
   // 16 LeftUpLeg, 17 LeftLeg, 18 LeftFoot, 19 LeftToeBase,
   // 20 RightUpLeg, 21 RightLeg, 22 RightFoot, 23 RightToeBase
-  final bones = <_BoneDef>[
-    const _BoneDef('Hips', -1, Vec3(0, 94, 0)),
-    const _BoneDef('Spine02', 0, Vec3(0, 11, 0)),
-    const _BoneDef('Spine01', 1, Vec3(0, 11, 0)),
-    const _BoneDef('Spine', 2, Vec3(0, 11, 0)),
-    const _BoneDef('neck', 3, Vec3(0, 8, 0)),
-    const _BoneDef('Head', 4, Vec3(0, 7, 0)),
-    _BoneDef('head_end', 5, Vec3(0, 27 * headScale, 0)),
-    _BoneDef('headfront', 5, Vec3(0, 8 * headScale, 14 * headScale)),
-    _BoneDef('LeftShoulder', 3, Vec3(5, 4, 0), lShoulderRot),
-    _BoneDef('LeftArm', 8, Vec3(0, 14, 0)),
-    const _BoneDef('LeftForeArm', 9, Vec3(0, 22, 0)),
-    const _BoneDef('LeftHand', 10, Vec3(0, 22, 0)),
-    _BoneDef('RightShoulder', 3, Vec3(-5, 4, 0), rShoulderRot),
-    _BoneDef('RightArm', 12, Vec3(0, 14, 0)),
-    const _BoneDef('RightForeArm', 13, Vec3(0, 22, 0)),
-    const _BoneDef('RightHand', 14, Vec3(0, 22, 0)),
-    const _BoneDef('LeftUpLeg', 0, Vec3(9, -8, 0)),
-    const _BoneDef('LeftLeg', 16, Vec3(0, -40, 0)),
-    const _BoneDef('LeftFoot', 17, Vec3(0, -38, 0)),
-    const _BoneDef('LeftToeBase', 18, Vec3(0, -8, 12)),
-    const _BoneDef('RightUpLeg', 0, Vec3(-9, -8, 0)),
-    const _BoneDef('RightLeg', 20, Vec3(0, -40, 0)),
-    const _BoneDef('RightFoot', 21, Vec3(0, -38, 0)),
-    const _BoneDef('RightToeBase', 22, Vec3(0, -8, 12)),
+  ({String name, int parent, Vec3 t, Quat r}) b(
+    String n,
+    int p,
+    double x,
+    double y,
+    double z, [
+    Quat r = Quat.identity,
+  ]) => (name: n, parent: p, t: Vec3(x, y, z), r: r);
+  final bones = [
+    b('Hips', -1, 0, 94, 0),
+    b('Spine02', 0, 0, 11, 0),
+    b('Spine01', 1, 0, 11, 0),
+    b('Spine', 2, 0, 11, 0),
+    b('neck', 3, 0, 8, 0),
+    b('Head', 4, 0, 7, 0),
+    b('head_end', 5, 0, 27 * headScale, 0),
+    b('headfront', 5, 0, 8 * headScale, 14 * headScale),
+    b('LeftShoulder', 3, 5, 4, 0, lShoulderRot),
+    b('LeftArm', 8, 0, 14, 0),
+    b('LeftForeArm', 9, 0, 22, 0),
+    b('LeftHand', 10, 0, 22, 0),
+    b('RightShoulder', 3, -5, 4, 0, rShoulderRot),
+    b('RightArm', 12, 0, 14, 0),
+    b('RightForeArm', 13, 0, 22, 0),
+    b('RightHand', 14, 0, 22, 0),
+    b('LeftUpLeg', 0, 9, -8, 0),
+    b('LeftLeg', 16, 0, -40, 0),
+    b('LeftFoot', 17, 0, -38, 0),
+    b('LeftToeBase', 18, 0, -8, 12),
+    b('RightUpLeg', 0, -9, -8, 0),
+    b('RightLeg', 20, 0, -40, 0),
+    b('RightFoot', 21, 0, -38, 0),
+    b('RightToeBase', 22, 0, -8, 12),
   ];
 
   // Compute rest world matrices for bones (under Armature scale = armScale).
@@ -389,257 +349,199 @@ Uint8List _buildCharacterRigGlb({
   final s = scaleFactor;
   final hs = headScale * s;
 
-  // Skin UV quadrant: (0.1..0.4, 0.1..0.4); Face front UV: (0.0..0.48, 0.0..0.48)
-  // Shirt UV quadrant: (0.6..0.9, 0.1..0.4)
-  // Pants UV quadrant: (0.1..0.4, 0.6..0.9)
-  // Shoes UV quadrant: (0.6..0.9, 0.6..0.9)
+  // UV quadrants: skin, face, shirt, pants, shoes.
+  const skinUv = (0.03, 0.03, 0.08, 0.08);
+  const faceUv = (0.02, 0.02, 0.46, 0.46);
+  const shirtUv = (0.6, 0.1, 0.9, 0.4);
+  const pantsUv = (0.1, 0.6, 0.4, 0.9);
+  const shoeUv = (0.6, 0.6, 0.9, 0.9);
 
-  // Head box (joint 5)
+  void part(
+    double x0,
+    double y0,
+    double z0,
+    double x1,
+    double y1,
+    double z1,
+    int j,
+    (double, double, double, double) uv, [
+    (double, double, double, double)? fUv,
+  ]) => mb.addBox(
+    min: Vec3(x0, y0, z0),
+    max: Vec3(x1, y1, z1),
+    jointIndex: j,
+    uv: uv,
+    frontUv: fUv,
+  );
+
+  // Head (5) & Neck (4)
   final headCenterY = 1.42 * s + 0.135 * hs;
-  mb.addBox(
-    min: Vec3(-0.125 * hs, headCenterY - 0.135 * hs, -0.125 * hs),
-    max: Vec3(0.125 * hs, headCenterY + 0.135 * hs, 0.125 * hs),
-    jointIndex: 5,
-    uMin: 0.03,
-    vMin: 0.03,
-    uMax: 0.08,
-    vMax: 0.08,
-    frontUMin: 0.02,
-    frontVMin: 0.02,
-    frontUMax: 0.46,
-    frontVMax: 0.46,
+  part(
+    -0.125 * hs,
+    headCenterY - 0.135 * hs,
+    -0.125 * hs,
+    0.125 * hs,
+    headCenterY + 0.135 * hs,
+    0.125 * hs,
+    5,
+    skinUv,
+    faceUv,
   );
-  // Neck (joint 4)
-  mb.addBox(
-    min: Vec3(-0.05 * s, 1.35 * s, -0.05 * s),
-    max: Vec3(0.05 * s, 1.42 * s, 0.05 * s),
-    jointIndex: 4,
-    uMin: 0.03,
-    vMin: 0.03,
-    uMax: 0.08,
-    vMax: 0.08,
-    frontUMin: 0.03,
-    frontVMin: 0.03,
-    frontUMax: 0.08,
-    frontVMax: 0.08,
-  );
+  part(-0.05 * s, 1.35 * s, -0.05 * s, 0.05 * s, 1.42 * s, 0.05 * s, 4, skinUv);
   // Torso: Spine02 (1), Spine01 (2), Spine (3)
-  mb.addBox(
-    min: Vec3(-0.14 * s, 0.98 * s, -0.09 * s),
-    max: Vec3(0.14 * s, 1.12 * s, 0.09 * s),
-    jointIndex: 1,
-    uMin: 0.6,
-    vMin: 0.1,
-    uMax: 0.9,
-    vMax: 0.4,
-    frontUMin: 0.6,
-    frontVMin: 0.1,
-    frontUMax: 0.9,
-    frontVMax: 0.4,
+  part(
+    -0.14 * s,
+    0.98 * s,
+    -0.09 * s,
+    0.14 * s,
+    1.12 * s,
+    0.09 * s,
+    1,
+    shirtUv,
   );
-  mb.addBox(
-    min: Vec3(-0.15 * s, 1.12 * s, -0.095 * s),
-    max: Vec3(0.15 * s, 1.24 * s, 0.095 * s),
-    jointIndex: 2,
-    uMin: 0.6,
-    vMin: 0.1,
-    uMax: 0.9,
-    vMax: 0.4,
-    frontUMin: 0.6,
-    frontVMin: 0.1,
-    frontUMax: 0.9,
-    frontVMax: 0.4,
+  part(
+    -0.15 * s,
+    1.12 * s,
+    -0.095 * s,
+    0.15 * s,
+    1.24 * s,
+    0.095 * s,
+    2,
+    shirtUv,
   );
-  mb.addBox(
-    min: Vec3(-0.16 * s, 1.24 * s, -0.10 * s),
-    max: Vec3(0.16 * s, 1.35 * s, 0.10 * s),
-    jointIndex: 3,
-    uMin: 0.6,
-    vMin: 0.1,
-    uMax: 0.9,
-    vMax: 0.4,
-    frontUMin: 0.6,
-    frontVMin: 0.1,
-    frontUMax: 0.9,
-    frontVMax: 0.4,
+  part(
+    -0.16 * s,
+    1.24 * s,
+    -0.10 * s,
+    0.16 * s,
+    1.35 * s,
+    0.10 * s,
+    3,
+    shirtUv,
   );
-
   // Left Arm (9), LeftForeArm (10), LeftHand (11)
-  mb.addBox(
-    min: Vec3(0.16 * s, 1.24 * s, -0.055 * s),
-    max: Vec3(0.41 * s, 1.34 * s, 0.055 * s),
-    jointIndex: 9,
-    uMin: 0.6,
-    vMin: 0.1,
-    uMax: 0.9,
-    vMax: 0.4,
-    frontUMin: 0.6,
-    frontVMin: 0.1,
-    frontUMax: 0.9,
-    frontVMax: 0.4,
+  part(
+    0.16 * s,
+    1.24 * s,
+    -0.055 * s,
+    0.41 * s,
+    1.34 * s,
+    0.055 * s,
+    9,
+    shirtUv,
   );
-  mb.addBox(
-    min: Vec3(0.41 * s, 1.25 * s, -0.045 * s),
-    max: Vec3(0.63 * s, 1.33 * s, 0.045 * s),
-    jointIndex: 10,
-    uMin: 0.03,
-    vMin: 0.03,
-    uMax: 0.08,
-    vMax: 0.08,
-    frontUMin: 0.03,
-    frontVMin: 0.03,
-    frontUMax: 0.08,
-    frontVMax: 0.08,
+  part(
+    0.41 * s,
+    1.25 * s,
+    -0.045 * s,
+    0.63 * s,
+    1.33 * s,
+    0.045 * s,
+    10,
+    skinUv,
   );
-  mb.addBox(
-    min: Vec3(0.63 * s, 1.245 * s, -0.045 * s),
-    max: Vec3(0.73 * s, 1.335 * s, 0.045 * s),
-    jointIndex: 11,
-    uMin: 0.03,
-    vMin: 0.03,
-    uMax: 0.08,
-    vMax: 0.08,
-    frontUMin: 0.03,
-    frontVMin: 0.03,
-    frontUMax: 0.08,
-    frontVMax: 0.08,
+  part(
+    0.63 * s,
+    1.245 * s,
+    -0.045 * s,
+    0.73 * s,
+    1.335 * s,
+    0.045 * s,
+    11,
+    skinUv,
   );
-
   // Right Arm (13), RightForeArm (14), RightHand (15)
-  mb.addBox(
-    min: Vec3(-0.41 * s, 1.24 * s, -0.055 * s),
-    max: Vec3(-0.16 * s, 1.34 * s, 0.055 * s),
-    jointIndex: 13,
-    uMin: 0.6,
-    vMin: 0.1,
-    uMax: 0.9,
-    vMax: 0.4,
-    frontUMin: 0.6,
-    frontVMin: 0.1,
-    frontUMax: 0.9,
-    frontVMax: 0.4,
+  part(
+    -0.41 * s,
+    1.24 * s,
+    -0.055 * s,
+    -0.16 * s,
+    1.34 * s,
+    0.055 * s,
+    13,
+    shirtUv,
   );
-  mb.addBox(
-    min: Vec3(-0.63 * s, 1.25 * s, -0.045 * s),
-    max: Vec3(-0.41 * s, 1.33 * s, 0.045 * s),
-    jointIndex: 14,
-    uMin: 0.03,
-    vMin: 0.03,
-    uMax: 0.08,
-    vMax: 0.08,
-    frontUMin: 0.03,
-    frontVMin: 0.03,
-    frontUMax: 0.08,
-    frontVMax: 0.08,
+  part(
+    -0.63 * s,
+    1.25 * s,
+    -0.045 * s,
+    -0.41 * s,
+    1.33 * s,
+    0.045 * s,
+    14,
+    skinUv,
   );
-  mb.addBox(
-    min: Vec3(-0.73 * s, 1.245 * s, -0.045 * s),
-    max: Vec3(-0.63 * s, 1.335 * s, 0.045 * s),
-    jointIndex: 15,
-    uMin: 0.03,
-    vMin: 0.03,
-    uMax: 0.08,
-    vMax: 0.08,
-    frontUMin: 0.03,
-    frontVMin: 0.03,
-    frontUMax: 0.08,
-    frontVMax: 0.08,
+  part(
+    -0.73 * s,
+    1.245 * s,
+    -0.045 * s,
+    -0.63 * s,
+    1.335 * s,
+    0.045 * s,
+    15,
+    skinUv,
   );
-
-  // Hips (0) + Legs (16,17,18 & 20,21,22)
-  mb.addBox(
-    min: Vec3(-0.14 * s, 0.86 * s, -0.09 * s),
-    max: Vec3(0.14 * s, 0.98 * s, 0.09 * s),
-    jointIndex: 0,
-    uMin: 0.1,
-    vMin: 0.6,
-    uMax: 0.4,
-    vMax: 0.9,
-    frontUMin: 0.1,
-    frontVMin: 0.6,
-    frontUMax: 0.4,
-    frontVMax: 0.9,
+  // Hips (0) & Left/Right Legs (16,17,18 & 20,21,22)
+  part(
+    -0.14 * s,
+    0.86 * s,
+    -0.09 * s,
+    0.14 * s,
+    0.98 * s,
+    0.09 * s,
+    0,
+    pantsUv,
   );
-  // LeftUpLeg (16), LeftLeg (17), LeftFoot (18)
-  mb.addBox(
-    min: Vec3(0.03 * s, 0.46 * s, -0.07 * s),
-    max: Vec3(0.15 * s, 0.86 * s, 0.07 * s),
-    jointIndex: 16,
-    uMin: 0.1,
-    vMin: 0.6,
-    uMax: 0.4,
-    vMax: 0.9,
-    frontUMin: 0.1,
-    frontVMin: 0.6,
-    frontUMax: 0.4,
-    frontVMax: 0.9,
+  part(
+    0.03 * s,
+    0.46 * s,
+    -0.07 * s,
+    0.15 * s,
+    0.86 * s,
+    0.07 * s,
+    16,
+    pantsUv,
   );
-  mb.addBox(
-    min: Vec3(0.035 * s, 0.08 * s, -0.06 * s),
-    max: Vec3(0.145 * s, 0.46 * s, 0.06 * s),
-    jointIndex: 17,
-    uMin: 0.1,
-    vMin: 0.6,
-    uMax: 0.4,
-    vMax: 0.9,
-    frontUMin: 0.1,
-    frontVMin: 0.6,
-    frontUMax: 0.4,
-    frontVMax: 0.9,
+  part(
+    0.035 * s,
+    0.08 * s,
+    -0.06 * s,
+    0.145 * s,
+    0.46 * s,
+    0.06 * s,
+    17,
+    pantsUv,
   );
-  mb.addBox(
-    min: Vec3(0.03 * s, 0.0 * s, -0.06 * s),
-    max: Vec3(0.15 * s, 0.08 * s, 0.13 * s),
-    jointIndex: 18,
-    uMin: 0.6,
-    vMin: 0.6,
-    uMax: 0.9,
-    vMax: 0.9,
-    frontUMin: 0.6,
-    frontVMin: 0.6,
-    frontUMax: 0.9,
-    frontVMax: 0.9,
+  part(0.03 * s, 0.0 * s, -0.06 * s, 0.15 * s, 0.08 * s, 0.13 * s, 18, shoeUv);
+  part(
+    -0.15 * s,
+    0.46 * s,
+    -0.07 * s,
+    -0.03 * s,
+    0.86 * s,
+    0.07 * s,
+    20,
+    pantsUv,
   );
-
-  // RightUpLeg (20), RightLeg (21), RightFoot (22)
-  mb.addBox(
-    min: Vec3(-0.15 * s, 0.46 * s, -0.07 * s),
-    max: Vec3(-0.03 * s, 0.86 * s, 0.07 * s),
-    jointIndex: 20,
-    uMin: 0.1,
-    vMin: 0.6,
-    uMax: 0.4,
-    vMax: 0.9,
-    frontUMin: 0.1,
-    frontVMin: 0.6,
-    frontUMax: 0.4,
-    frontVMax: 0.9,
+  part(
+    -0.145 * s,
+    0.08 * s,
+    -0.06 * s,
+    -0.035 * s,
+    0.46 * s,
+    0.06 * s,
+    21,
+    pantsUv,
   );
-  mb.addBox(
-    min: Vec3(-0.145 * s, 0.08 * s, -0.06 * s),
-    max: Vec3(-0.035 * s, 0.46 * s, 0.06 * s),
-    jointIndex: 21,
-    uMin: 0.1,
-    vMin: 0.6,
-    uMax: 0.4,
-    vMax: 0.9,
-    frontUMin: 0.1,
-    frontVMin: 0.6,
-    frontUMax: 0.4,
-    frontVMax: 0.9,
-  );
-  mb.addBox(
-    min: Vec3(-0.15 * s, 0.0 * s, -0.06 * s),
-    max: Vec3(-0.03 * s, 0.08 * s, 0.13 * s),
-    jointIndex: 22,
-    uMin: 0.6,
-    vMin: 0.6,
-    uMax: 0.9,
-    vMax: 0.9,
-    frontUMin: 0.6,
-    frontVMin: 0.6,
-    frontUMax: 0.9,
-    frontVMax: 0.9,
+  part(
+    -0.15 * s,
+    0.0 * s,
+    -0.06 * s,
+    -0.03 * s,
+    0.08 * s,
+    0.13 * s,
+    22,
+    shoeUv,
   );
 
   final gb = _GlbBuilder();
@@ -745,27 +647,27 @@ Uint8List _buildCharacterRigGlb({
     final kneePeak = walkCycle ? 34.0 : 70.0;
     final armZ = walkCycle ? 68.0 : 62.0;
 
-    // LeftArm (9) & RightArm (13) lowered + swinging
+    // LeftArm (9), RightArm (13), LeftUpLeg (16), RightUpLeg (20), LeftLeg (17), RightLeg (21)
     addRotChannel(9, [
-      rx(0) * rz(-armZ),
-      rx(swing * 0.8) * rz(-armZ),
-      rx(0) * rz(-armZ),
-      rx(-swing * 0.8) * rz(-armZ),
-      rx(0) * rz(-armZ),
+      for (final a in [0.0, swing * 0.8, 0.0, -swing * 0.8, 0.0])
+        rx(a) * rz(-armZ),
     ]);
     addRotChannel(13, [
-      rx(0) * rz(armZ),
-      rx(-swing * 0.8) * rz(armZ),
-      rx(0) * rz(armZ),
-      rx(swing * 0.8) * rz(armZ),
-      rx(0) * rz(armZ),
+      for (final a in [0.0, -swing * 0.8, 0.0, swing * 0.8, 0.0])
+        rx(a) * rz(armZ),
     ]);
-    // LeftUpLeg (16) & RightUpLeg (20)
-    addRotChannel(16, [rx(0), rx(-swing), rx(0), rx(swing), rx(0)]);
-    addRotChannel(20, [rx(0), rx(swing), rx(0), rx(-swing), rx(0)]);
-    // LeftLeg (17) & RightLeg (21)
-    addRotChannel(17, [rx(10), rx(kneePeak), rx(10), rx(12), rx(10)]);
-    addRotChannel(21, [rx(10), rx(12), rx(10), rx(kneePeak), rx(10)]);
+    addRotChannel(16, [
+      for (final a in [0.0, -swing, 0.0, swing, 0.0]) rx(a),
+    ]);
+    addRotChannel(20, [
+      for (final a in [0.0, swing, 0.0, -swing, 0.0]) rx(a),
+    ]);
+    addRotChannel(17, [
+      for (final a in [10.0, kneePeak, 10.0, 12.0, 10.0]) rx(a),
+    ]);
+    addRotChannel(21, [
+      for (final a in [10.0, 12.0, 10.0, kneePeak, 10.0]) rx(a),
+    ]);
 
     animationsJson.add({
       'channels': channels,
@@ -830,18 +732,37 @@ Uint8List _buildCharacterRigGlb({
   });
 }
 
+typedef _StaticPart = ({
+  _MeshBuilder mesh,
+  String matName,
+  List<double> baseColorFactor,
+  String alphaMode,
+  bool doubleSided,
+});
+
+_StaticPart _part(
+  List<List<double>> boxes,
+  String matName,
+  List<double> baseColorFactor, {
+  String alphaMode = 'OPAQUE',
+  bool doubleSided = false,
+}) {
+  final mb = _MeshBuilder();
+  for (final b in boxes) {
+    mb.addBox(min: Vec3(b[0], b[1], b[2]), max: Vec3(b[3], b[4], b[5]));
+  }
+  return (
+    mesh: mb,
+    matName: matName,
+    baseColorFactor: baseColorFactor,
+    alphaMode: alphaMode,
+    doubleSided: doubleSided,
+  );
+}
+
 Uint8List _buildStaticGlb({
   required String name,
-  required List<
-    ({
-      _MeshBuilder mesh,
-      String matName,
-      List<double> baseColorFactor,
-      String alphaMode,
-      bool doubleSided,
-    })
-  >
-  parts,
+  required List<_StaticPart> parts,
 }) {
   final gb = _GlbBuilder();
   final primsJson = <Map<String, dynamic>>[];
@@ -894,280 +815,140 @@ Uint8List _buildStaticGlb({
   });
 }
 
-Uint8List _buildHairBobGlb() {
-  final mb = _MeshBuilder();
-  // Hollow head cavity centered at (0, 0, 0) with inner radius ~0.13m:
-  // Crown cap (above head)
-  mb.addBox(
-    min: const Vec3(-0.16, 0.08, -0.16),
-    max: const Vec3(0.16, 0.17, 0.16),
-  );
-  // Back drape (behind head: z in [-0.17, -0.08], extends below jaw)
-  mb.addBox(
-    min: const Vec3(-0.16, -0.16, -0.17),
-    max: const Vec3(0.16, 0.14, -0.08),
-  );
-  // Left side bob lock
-  mb.addBox(
-    min: const Vec3(0.12, -0.14, -0.12),
-    max: const Vec3(0.17, 0.14, 0.10),
-  );
-  // Right side bob lock
-  mb.addBox(
-    min: const Vec3(-0.17, -0.14, -0.12),
-    max: const Vec3(-0.12, 0.14, 0.10),
-  );
-  // Front bangs (in front of forehead: z in [0.11, 0.16], y in [0.05, 0.15])
-  mb.addBox(
-    min: const Vec3(-0.14, 0.05, 0.11),
-    max: const Vec3(0.14, 0.15, 0.16),
-  );
+Uint8List _buildHairBobGlb() => _buildStaticGlb(
+  name: 'hair_bob',
+  parts: [
+    _part(
+      [
+        [-0.16, 0.08, -0.16, 0.16, 0.17, 0.16],
+        [-0.16, -0.16, -0.17, 0.16, 0.14, -0.08],
+        [0.12, -0.14, -0.12, 0.17, 0.14, 0.10],
+        [-0.17, -0.14, -0.12, -0.12, 0.14, 0.10],
+        [-0.14, 0.05, 0.11, 0.14, 0.15, 0.16],
+      ],
+      'HairMat',
+      [0.22, 0.15, 0.12, 1.0],
+      doubleSided: true,
+    ),
+  ],
+);
 
-  return _buildStaticGlb(
-    name: 'hair_bob',
-    parts: [
-      (
-        mesh: mb,
-        matName: 'HairMat',
-        baseColorFactor: [0.22, 0.15, 0.12, 1.0],
-        alphaMode: 'OPAQUE',
-        doubleSided: true,
-      ),
-    ],
-  );
-}
+Uint8List _buildGlassesRoundGlb() => _buildStaticGlb(
+  name: 'acc_glasses_round',
+  parts: [
+    _part(
+      [
+        [-0.11, -0.02, 0.14, -0.02, 0.04, 0.155],
+        [0.02, -0.02, 0.14, 0.11, 0.04, 0.155],
+        [-0.02, 0.005, 0.14, 0.02, 0.025, 0.155],
+        [0.11, 0.0, -0.04, 0.13, 0.02, 0.15],
+        [-0.13, 0.0, -0.04, -0.11, 0.02, 0.15],
+      ],
+      'FrameMat',
+      [0.16, 0.14, 0.18, 1.0],
+      doubleSided: true,
+    ),
+    _part(
+      [
+        [-0.10, -0.01, 0.156, -0.03, 0.03, 0.164],
+        [0.03, -0.01, 0.156, 0.10, 0.03, 0.164],
+      ],
+      'LensGlass',
+      [0.68, 0.86, 0.96, 0.45],
+      alphaMode: 'BLEND',
+      doubleSided: true,
+    ),
+  ],
+);
 
-Uint8List _buildGlassesRoundGlb() {
-  final frame = _MeshBuilder();
-  // Bridge & rims around eye level (z ~ 0.145)
-  frame.addBox(
-    min: const Vec3(-0.11, -0.02, 0.14),
-    max: const Vec3(-0.02, 0.04, 0.155),
-  );
-  frame.addBox(
-    min: const Vec3(0.02, -0.02, 0.14),
-    max: const Vec3(0.11, 0.04, 0.155),
-  );
-  frame.addBox(
-    min: const Vec3(-0.02, 0.005, 0.14),
-    max: const Vec3(0.02, 0.025, 0.155),
-  );
-  // Side temples
-  frame.addBox(
-    min: const Vec3(0.11, 0.0, -0.04),
-    max: const Vec3(0.13, 0.02, 0.15),
-  );
-  frame.addBox(
-    min: const Vec3(-0.13, 0.0, -0.04),
-    max: const Vec3(-0.11, 0.02, 0.15),
-  );
+Uint8List _buildHelmetMotoGlb() => _buildStaticGlb(
+  name: 'acc_helmet_moto',
+  parts: [
+    _part(
+      [
+        [-0.16, 0.07, -0.16, 0.16, 0.18, 0.16],
+        [-0.16, -0.13, -0.17, 0.16, 0.08, -0.07],
+        [0.12, -0.13, -0.11, 0.17, 0.08, 0.12],
+        [-0.17, -0.13, -0.11, -0.12, 0.08, 0.12],
+        [-0.14, -0.13, 0.09, 0.14, -0.05, 0.17],
+      ],
+      'HelmetShell',
+      [0.85, 0.22, 0.20, 1.0],
+      doubleSided: true,
+    ),
+    _part(
+      [
+        [-0.13, -0.05, 0.145, 0.13, 0.075, 0.172],
+      ],
+      'HelmetVisor',
+      [0.18, 0.24, 0.34, 0.58],
+      alphaMode: 'BLEND',
+      doubleSided: true,
+    ),
+  ],
+);
 
-  final lens = _MeshBuilder();
-  // Semi-transparent lenses slightly in front of frame inner openings
-  lens.addBox(
-    min: const Vec3(-0.10, -0.01, 0.156),
-    max: const Vec3(-0.03, 0.03, 0.164),
-  );
-  lens.addBox(
-    min: const Vec3(0.03, -0.01, 0.156),
-    max: const Vec3(0.10, 0.03, 0.164),
-  );
+Uint8List _buildPropMugGlb() => _buildStaticGlb(
+  name: 'prop_mug',
+  parts: [
+    _part(
+      [
+        [-0.06, 0.0, -0.06, 0.06, 0.12, 0.06],
+        [0.06, 0.03, -0.015, 0.10, 0.09, 0.015],
+      ],
+      'Ceramic',
+      [0.92, 0.88, 0.80, 1.0],
+    ),
+  ],
+);
 
-  return _buildStaticGlb(
-    name: 'acc_glasses_round',
-    parts: [
-      (
-        mesh: frame,
-        matName: 'FrameMat',
-        baseColorFactor: [0.16, 0.14, 0.18, 1.0],
-        alphaMode: 'OPAQUE',
-        doubleSided: true,
-      ),
-      (
-        mesh: lens,
-        matName: 'LensGlass',
-        baseColorFactor: [0.68, 0.86, 0.96, 0.45],
-        alphaMode: 'BLEND',
-        doubleSided: true,
-      ),
-    ],
-  );
-}
+Uint8List _buildVehSedanGlb() => _buildStaticGlb(
+  name: 'veh_car_sedan',
+  parts: [
+    _part(
+      [
+        [-0.9, 0.25, -2.0, 0.9, 0.85, 2.0],
+        [-0.78, 0.85, -1.0, 0.78, 1.38, 0.7],
+      ],
+      'CarPaint',
+      [0.18, 0.56, 0.78, 1.0],
+    ),
+    _part(
+      [
+        for (final z in [-1.25, 1.25])
+          for (final x in [-0.92, 0.72])
+            [x, 0.0, z - 0.28, x + 0.20, 0.56, z + 0.28],
+      ],
+      'Rubber',
+      [0.16, 0.16, 0.20, 1.0],
+    ),
+  ],
+);
 
-Uint8List _buildHelmetMotoGlb() {
-  final shell = _MeshBuilder();
-  // Top dome, back, sides, chin bar (leaving front face opening for visor)
-  shell.addBox(
-    min: const Vec3(-0.16, 0.07, -0.16),
-    max: const Vec3(0.16, 0.18, 0.16),
-  );
-  shell.addBox(
-    min: const Vec3(-0.16, -0.13, -0.17),
-    max: const Vec3(0.16, 0.08, -0.07),
-  );
-  shell.addBox(
-    min: const Vec3(0.12, -0.13, -0.11),
-    max: const Vec3(0.17, 0.08, 0.12),
-  );
-  shell.addBox(
-    min: const Vec3(-0.17, -0.13, -0.11),
-    max: const Vec3(-0.12, 0.08, 0.12),
-  );
-  shell.addBox(
-    min: const Vec3(-0.14, -0.13, 0.09),
-    max: const Vec3(0.14, -0.05, 0.17),
-  );
-
-  final visor = _MeshBuilder();
-  // Front semi-transparent visor covering upper face
-  visor.addBox(
-    min: const Vec3(-0.13, -0.05, 0.145),
-    max: const Vec3(0.13, 0.075, 0.172),
-  );
-
-  return _buildStaticGlb(
-    name: 'acc_helmet_moto',
-    parts: [
-      (
-        mesh: shell,
-        matName: 'HelmetShell',
-        baseColorFactor: [0.85, 0.22, 0.20, 1.0],
-        alphaMode: 'OPAQUE',
-        doubleSided: true,
-      ),
-      (
-        mesh: visor,
-        matName: 'HelmetVisor',
-        baseColorFactor: [0.18, 0.24, 0.34, 0.58],
-        alphaMode: 'BLEND',
-        doubleSided: true,
-      ),
-    ],
-  );
-}
-
-Uint8List _buildPropMugGlb() {
-  final mb = _MeshBuilder();
-  mb.addBox(
-    min: const Vec3(-0.06, 0.0, -0.06),
-    max: const Vec3(0.06, 0.12, 0.06),
-  );
-  mb.addBox(
-    min: const Vec3(0.06, 0.03, -0.015),
-    max: const Vec3(0.10, 0.09, 0.015),
-  );
-  return _buildStaticGlb(
-    name: 'prop_mug',
-    parts: [
-      (
-        mesh: mb,
-        matName: 'Ceramic',
-        baseColorFactor: [0.92, 0.88, 0.80, 1.0],
-        alphaMode: 'OPAQUE',
-        doubleSided: false,
-      ),
-    ],
-  );
-}
-
-Uint8List _buildVehSedanGlb() {
-  final body = _MeshBuilder();
-  body.addBox(
-    min: const Vec3(-0.9, 0.25, -2.0),
-    max: const Vec3(0.9, 0.85, 2.0),
-  );
-  body.addBox(
-    min: const Vec3(-0.78, 0.85, -1.0),
-    max: const Vec3(0.78, 1.38, 0.7),
-  );
-
-  final wheels = _MeshBuilder();
-  for (final z in [-1.25, 1.25]) {
-    for (final x in [-0.92, 0.72]) {
-      wheels.addBox(
-        min: Vec3(x, 0.0, z - 0.28),
-        max: Vec3(x + 0.20, 0.56, z + 0.28),
-      );
-    }
-  }
-
-  return _buildStaticGlb(
-    name: 'veh_car_sedan',
-    parts: [
-      (
-        mesh: body,
-        matName: 'CarPaint',
-        baseColorFactor: [0.18, 0.56, 0.78, 1.0],
-        alphaMode: 'OPAQUE',
-        doubleSided: false,
-      ),
-      (
-        mesh: wheels,
-        matName: 'Rubber',
-        baseColorFactor: [0.16, 0.16, 0.20, 1.0],
-        alphaMode: 'OPAQUE',
-        doubleSided: false,
-      ),
-    ],
-  );
-}
-
-Uint8List _buildAniCoquiGlb() {
-  final frog = _MeshBuilder();
-  // Body & head
-  frog.addBox(
-    min: const Vec3(-0.10, 0.04, -0.12),
-    max: const Vec3(0.10, 0.16, 0.12),
-  );
-  // Hind legs
-  frog.addBox(
-    min: const Vec3(-0.15, 0.0, -0.14),
-    max: const Vec3(-0.08, 0.09, -0.02),
-  );
-  frog.addBox(
-    min: const Vec3(0.08, 0.0, -0.14),
-    max: const Vec3(0.15, 0.09, -0.02),
-  );
-  // Front legs
-  frog.addBox(
-    min: const Vec3(-0.12, 0.0, 0.04),
-    max: const Vec3(-0.07, 0.08, 0.11),
-  );
-  frog.addBox(
-    min: const Vec3(0.07, 0.0, 0.04),
-    max: const Vec3(0.12, 0.08, 0.11),
-  );
-
-  final eyes = _MeshBuilder();
-  eyes.addBox(
-    min: const Vec3(-0.08, 0.15, 0.05),
-    max: const Vec3(-0.03, 0.20, 0.11),
-  );
-  eyes.addBox(
-    min: const Vec3(0.03, 0.15, 0.05),
-    max: const Vec3(0.08, 0.20, 0.11),
-  );
-
-  return _buildStaticGlb(
-    name: 'ani_coqui',
-    parts: [
-      (
-        mesh: frog,
-        matName: 'FrogSkin',
-        baseColorFactor: [0.62, 0.44, 0.24, 1.0],
-        alphaMode: 'OPAQUE',
-        doubleSided: false,
-      ),
-      (
-        mesh: eyes,
-        matName: 'FrogEyes',
-        baseColorFactor: [0.12, 0.10, 0.10, 1.0],
-        alphaMode: 'OPAQUE',
-        doubleSided: false,
-      ),
-    ],
-  );
-}
+Uint8List _buildAniCoquiGlb() => _buildStaticGlb(
+  name: 'ani_coqui',
+  parts: [
+    _part(
+      [
+        [-0.10, 0.04, -0.12, 0.10, 0.16, 0.12],
+        [-0.15, 0.0, -0.14, -0.08, 0.09, -0.02],
+        [0.08, 0.0, -0.14, 0.15, 0.09, -0.02],
+        [-0.12, 0.0, 0.04, -0.07, 0.08, 0.11],
+        [0.07, 0.0, 0.04, 0.12, 0.08, 0.11],
+      ],
+      'FrogSkin',
+      [0.62, 0.44, 0.24, 1.0],
+    ),
+    _part(
+      [
+        [-0.08, 0.15, 0.05, -0.03, 0.20, 0.11],
+        [0.03, 0.15, 0.05, 0.08, 0.20, 0.11],
+      ],
+      'FrogEyes',
+      [0.12, 0.10, 0.10, 1.0],
+    ),
+  ],
+);
 
 Map<String, Uint8List> generateSampleFixtures() {
   return {

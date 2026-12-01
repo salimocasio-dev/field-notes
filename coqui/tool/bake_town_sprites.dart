@@ -78,10 +78,8 @@ const Set<String> _headAccessoryTokens = {
   'beanie',
 };
 
-bool isHeadAccessoryId(String id) {
-  final tokens = id.toLowerCase().split('_');
-  return tokens.any(_headAccessoryTokens.contains);
-}
+bool isHeadAccessoryId(String id) =>
+    id.toLowerCase().split('_').any(_headAccessoryTokens.contains);
 
 List<BakeDirection> _dedupeDirections(List<BakeDirection> directions) =>
     {...directions}.toList();
@@ -99,20 +97,15 @@ String semiTransparentRuleFor(AssetCategory category, String assetId) {
   return 'none';
 }
 
-({int width, int height}) defaultCellSizeFor(AssetCategory category) {
-  switch (category) {
-    case AssetCategory.body:
-    case AssetCategory.hair:
-    case AssetCategory.accessory:
-      return (width: 48, height: 64);
-    case AssetCategory.prop:
-    case AssetCategory.animal:
-      return (width: 48, height: 48);
-    case AssetCategory.vehicle:
-    case AssetCategory.exterior:
-      return (width: 96, height: 64);
-  }
-}
+({int width, int height}) defaultCellSizeFor(AssetCategory category) =>
+    switch (category) {
+      AssetCategory.body ||
+      AssetCategory.hair ||
+      AssetCategory.accessory => (width: 48, height: 64),
+      AssetCategory.prop || AssetCategory.animal => (width: 48, height: 48),
+      AssetCategory.vehicle ||
+      AssetCategory.exterior => (width: 96, height: 64),
+    };
 
 class _DiscoveredAssetSpec {
   const _DiscoveredAssetSpec({
@@ -128,6 +121,67 @@ class _DiscoveredAssetSpec {
   final String primaryPath;
   final String? walkPath;
   final String? runPath;
+}
+
+class _BakeSharedParams {
+  const _BakeSharedParams({
+    required this.spritesDirPath,
+    required this.cellSizeOverride,
+    required this.directions,
+    required this.headMetrics,
+  });
+
+  final String spritesDirPath;
+  final ({int width, int height})? cellSizeOverride;
+  final List<BakeDirection> directions;
+  final _HeadMetrics headMetrics;
+}
+
+class _HeadMetrics {
+  const _HeadMetrics({
+    this.adultRadius = 0.135,
+    this.adultRadiusPx = 4.65,
+    this.childRadius = 0.136,
+    this.childRadiusPx = 6.35,
+    this.foundAdult = false,
+    this.foundChild = false,
+  });
+
+  final double adultRadius;
+  final double adultRadiusPx;
+  final double childRadius;
+  final double childRadiusPx;
+  final bool foundAdult;
+  final bool foundChild;
+
+  _HeadMetrics merge(_SingleAssetResult res) {
+    final r = res.bodyHeadRadius;
+    final px = res.bodyHeadRadiusPx;
+    if (r == null || px == null) return this;
+    if (res.isChildBody && !foundChild) {
+      return _HeadMetrics(
+        adultRadius: adultRadius,
+        adultRadiusPx: adultRadiusPx,
+        childRadius: r,
+        childRadiusPx: px,
+        foundAdult: foundAdult,
+        foundChild: true,
+      );
+    }
+    if (!res.isChildBody && !foundAdult) {
+      return _HeadMetrics(
+        adultRadius: r,
+        adultRadiusPx: px,
+        childRadius: childRadius,
+        childRadiusPx: childRadiusPx,
+        foundAdult: true,
+        foundChild: childHead(this),
+      );
+    }
+    return this;
+  }
+
+  static bool childHead(_HeadMetrics m) => m.foundChild;
 }
 
 class _SingleAssetResult {
@@ -184,9 +238,7 @@ List<_DiscoveredAssetSpec> _discoverAssets(Directory inputDir) {
     if (m != null) {
       final base = m.group(1)!;
       final kind = m.group(2)!;
-      final hasRigged =
-          byStem.containsKey('${base}_rigged') || byStem.containsKey(base);
-      if (hasRigged) {
+      if (byStem.containsKey('${base}_rigged') || byStem.containsKey(base)) {
         companionMap.putIfAbsent(base, () => {})[kind] = byStem[stem]!;
         continue;
       }
@@ -212,12 +264,10 @@ List<_DiscoveredAssetSpec> _discoverAssets(Directory inputDir) {
     );
   }
 
-  // Sort bodies first so adult/child head metrics are measured before hair/gear.
   assets.sort((a, b) {
     final pa = a.category == AssetCategory.body ? 0 : 1;
     final pb = b.category == AssetCategory.body ? 0 : 1;
-    if (pa != pb) return pa.compareTo(pb);
-    return a.id.compareTo(b.id);
+    return pa != pb ? pa.compareTo(pb) : a.id.compareTo(b.id);
   });
   return assets;
 }
@@ -238,9 +288,12 @@ Uint8List _assembleSpriteSheet({
     for (var c = 0; c < cols; c++) {
       final cell = gridColsByRow[r][c];
       for (var y = 0; y < cellHeight; y++) {
-        final dstOff = (r * cellHeight + y) * sheetW + c * cellWidth;
-        final srcOff = y * cellWidth;
-        sheetIndices.setRange(dstOff, dstOff + cellWidth, cell, srcOff);
+        sheetIndices.setRange(
+          (r * cellHeight + y) * sheetW + c * cellWidth,
+          (r * cellHeight + y) * sheetW + (c + 1) * cellWidth,
+          cell,
+          y * cellWidth,
+        );
       }
     }
   }
@@ -249,18 +302,15 @@ Uint8List _assembleSpriteSheet({
 
 dynamic _sortJsonKeys(dynamic value) {
   if (value is Map<String, dynamic>) {
-    final sorted = <String, dynamic>{};
     final keys = value.keys.toList()..sort();
-    for (final k in keys) {
-      sorted[k] = _sortJsonKeys(value[k]);
-    }
-    return sorted;
+    return {for (final k in keys) k: _sortJsonKeys(value[k])};
   }
-  if (value is List) {
-    return value.map(_sortJsonKeys).toList();
-  }
+  if (value is List) return value.map(_sortJsonKeys).toList();
   return value;
 }
+
+double _round2(double v) => double.parse(v.toStringAsFixed(2));
+double _round4(double v) => double.parse(v.toStringAsFixed(4));
 
 double _estimateSourceInnerRadius(String id, Bbox3d bbox) {
   final lower = id.toLowerCase();
@@ -270,37 +320,71 @@ double _estimateSourceInnerRadius(String id, Bbox3d bbox) {
   return math.max(0.03, 0.39 * math.max(bbox.size.x, bbox.size.z));
 }
 
-_SingleAssetResult _bakeSingleAsset({
-  required _DiscoveredAssetSpec item,
-  required String spritesDirPath,
-  required ({int width, int height})? cellSizeOverride,
-  required List<BakeDirection> directions,
-  required double adultHeadRadius,
-  required double adultHeadRadiusPx,
-  required double childHeadRadius,
-  required double childHeadRadiusPx,
-}) {
+Map<String, dynamic> _paletteSlotsFor(AssetCategory category) =>
+    switch (category) {
+      AssetCategory.body => {
+        'accent': [14, 17],
+        'fixed': [22, 255],
+        'glassesLens': [18, 19],
+        'hair': [6, 9],
+        'helmetVisor': [20, 21],
+        'outline': 1,
+        'primary': [10, 13],
+        'skin': [2, 5],
+        'transparent': 0,
+      },
+      AssetCategory.hair => {
+        'fixed': [22, 255],
+        'hair': [6, 9],
+        'outline': 1,
+        'transparent': 0,
+      },
+      _ => {
+        'accent': [14, 17],
+        'fixed': [22, 255],
+        'glassesLens': [18, 19],
+        'helmetVisor': [20, 21],
+        'outline': 1,
+        'transparent': 0,
+      },
+    };
+
+BakedFrameData _overrideHeadRadiusPx(RasterizedCell cell, double radiusPx) =>
+    BakedFrameData(
+      indices: cell.indices,
+      anchors: FrameAnchors(
+        feet: cell.anchors.feet,
+        head: cell.anchors.head,
+        headRadiusPx: radiusPx,
+        handLeft: cell.anchors.handLeft,
+        handRight: cell.anchors.handRight,
+        bbox2d: cell.anchors.bbox2d,
+      ),
+    );
+
+_SingleAssetResult _bakeSingleAsset(
+  _DiscoveredAssetSpec item,
+  _BakeSharedParams params,
+) {
   final model = loadGlb(File(item.primaryPath).readAsBytesSync());
   final evaluator = SkeletonEvaluator(model);
-  final size = cellSizeOverride ?? defaultCellSizeFor(item.category);
+  final size = params.cellSizeOverride ?? defaultCellSizeFor(item.category);
   final cellW = size.width;
   final cellH = size.height;
+  final dirs = params.directions;
+  final hm = params.headMetrics;
   final semiRule = semiTransparentRuleFor(item.category, item.id);
 
-  final GlbAnimation? walkAnim = item.walkPath != null
+  GlbAnimation? loadAnim(String? path) => path != null
       ? loadGlb(
-          File(item.walkPath!).readAsBytesSync(),
-          decodeImages: false,
-        ).animations.firstOrNull
-      : null;
-  final GlbAnimation? runAnim = item.runPath != null
-      ? loadGlb(
-          File(item.runPath!).readAsBytesSync(),
+          File(path).readAsBytesSync(),
           decodeImages: false,
         ).animations.firstOrNull
       : null;
 
   if (item.category == AssetCategory.body) {
+    final walkAnim = loadAnim(item.walkPath);
+    final runAnim = loadAnim(item.runPath);
     final idlePose = evaluator.evaluatePose(TownPoseId.idle, 0);
     final camera = OrthoCamera.forCharacter(
       idleBbox: idlePose.metrics.bbox3d,
@@ -314,7 +398,6 @@ _SingleAssetResult _bakeSingleAsset({
       bodyProfile: profile,
     );
     final quantizer = FixedPaletteQuantizer();
-
     final hr = idlePose.metrics.headRadius;
     final hrPx = hr * camera.pixelsPerMeter;
     final lowerId = item.id.toLowerCase();
@@ -330,11 +413,10 @@ _SingleAssetResult _bakeSingleAsset({
         >{};
 
     for (final poseId in TownPoseId.values) {
-      final dirMap =
-          <BakeDirection, List<({RawCellBuffer raw, FrameAnchors anchors})>>{};
-      for (final dir in directions) {
-        dirMap[dir] = [];
-      }
+      final dirMap = {
+        for (final dir in dirs)
+          dir: <({RawCellBuffer raw, FrameAnchors anchors})>[],
+      };
       for (var f = 0; f < poseId.frameCount; f++) {
         final evaluated = evaluator.evaluatePose(
           poseId,
@@ -343,9 +425,9 @@ _SingleAssetResult _bakeSingleAsset({
           runAnim: runAnim,
         );
         final yShift = idlePose.metrics.bbox3d.min.y - evaluated.metrics.feetY;
-        for (final dir in directions) {
+        for (final dir in dirs) {
           final raw = RawCellBuffer(cellW, cellH);
-          final preAnchors = OrthoPixelRasterizer.rasterizePose(
+          final pre = OrthoPixelRasterizer.rasterizePose(
             model: model,
             pose: evaluated,
             camera: camera,
@@ -355,49 +437,43 @@ _SingleAssetResult _bakeSingleAsset({
             quantizer: quantizer,
             yShift: yShift,
           );
-          dirMap[dir]!.add((raw: raw, anchors: preAnchors));
+          dirMap[dir]!.add((raw: raw, anchors: pre));
         }
       }
       rawCells[poseId] = dirMap;
     }
 
-    final basePal = TownPalettes.buildBasePalette(
-      skinRamp: profile.skinRamp,
-      primaryRamp: profile.primaryRamp,
-      accentRamp: profile.accentRamp,
+    final lookup = quantizer.buildPalette(
+      TownPalettes.buildBasePalette(
+        skinRamp: profile.skinRamp,
+        primaryRamp: profile.primaryRamp,
+        accentRamp: profile.accentRamp,
+      ),
     );
-    final lookup = quantizer.buildPalette(basePal);
-
     final finalizedFrames =
         <String, Map<BakeDirection, List<BakedFrameData>>>{};
-    final gridByDir = List<List<Uint8List>>.generate(
-      directions.length,
-      (_) => [],
-    );
+    final gridByDir = List<List<Uint8List>>.generate(dirs.length, (_) => []);
     final posesManifest = <String, dynamic>{};
 
     var colStart = 0;
     for (final poseId in TownPoseId.values) {
       final poseDirMap = <BakeDirection, List<BakedFrameData>>{};
       final dirAnchorsJson = <String, dynamic>{};
-      for (var di = 0; di < directions.length; di++) {
-        final dir = directions[di];
+      for (var di = 0; di < dirs.length; di++) {
+        final dir = dirs[di];
         final frameList = <BakedFrameData>[];
         final anchorsList = <Map<String, dynamic>>[];
         for (final entry in rawCells[poseId]![dir]!) {
-          final finalized = OrthoPixelRasterizer.finalizeCell(
+          final fin = OrthoPixelRasterizer.finalizeCell(
             raw: entry.raw,
             lookup: lookup,
             preAnchors: entry.anchors,
           );
           frameList.add(
-            BakedFrameData(
-              indices: finalized.indices,
-              anchors: finalized.anchors,
-            ),
+            BakedFrameData(indices: fin.indices, anchors: fin.anchors),
           );
-          gridByDir[di].add(finalized.indices);
-          anchorsList.add(finalized.anchors.toJson());
+          gridByDir[di].add(fin.indices);
+          anchorsList.add(fin.anchors.toJson());
         }
         poseDirMap[dir] = frameList;
         dirAnchorsJson[dir.id] = anchorsList;
@@ -414,15 +490,15 @@ _SingleAssetResult _bakeSingleAsset({
       colStart += poseId.frameCount;
     }
 
-    final sheetBytes = _assembleSpriteSheet(
-      gridColsByRow: gridByDir,
-      cellWidth: cellW,
-      cellHeight: cellH,
-      paletteRgba: lookup.paletteRgba,
+    final sheetPath = '${params.spritesDirPath}/${item.id}.png';
+    File(sheetPath).writeAsBytesSync(
+      _assembleSpriteSheet(
+        gridColsByRow: gridByDir,
+        cellWidth: cellW,
+        cellHeight: cellH,
+        paletteRgba: lookup.paletteRgba,
+      ),
     );
-    final relSheet = 'sprites/${item.id}.png';
-    final sheetFile = File('$spritesDirPath/${item.id}.png')
-      ..writeAsBytesSync(sheetBytes);
 
     return _SingleAssetResult(
       id: item.id,
@@ -431,7 +507,7 @@ _SingleAssetResult _bakeSingleAsset({
         category: item.category,
         cellWidth: cellW,
         cellHeight: cellH,
-        directions: directions,
+        directions: dirs,
         paletteRgba: lookup.paletteRgba,
         frames: finalizedFrames,
       ),
@@ -439,226 +515,33 @@ _SingleAssetResult _bakeSingleAsset({
         'category': item.category.id,
         'cellHeight': cellH,
         'cellWidth': cellW,
-        'directions': directions.map((d) => d.id).toList(),
-        'headRadius': double.parse(hr.toStringAsFixed(4)),
-        'headRadiusPx': double.parse(hrPx.toStringAsFixed(2)),
-        'paletteSlots': {
-          'accent': [14, 17],
-          'fixed': [22, 255],
-          'glassesLens': [18, 19],
-          'hair': [6, 9],
-          'helmetVisor': [20, 21],
-          'outline': 1,
-          'primary': [10, 13],
-          'skin': [2, 5],
-          'transparent': 0,
-        },
+        'directions': dirs.map((d) => d.id).toList(),
+        'headRadius': _round4(hr),
+        'headRadiusPx': _round2(hrPx),
+        'paletteSlots': _paletteSlotsFor(item.category),
         'poses': posesManifest,
         'semiTransparentRule': semiRule,
-        'sheet': relSheet,
+        'sheet': 'sprites/${item.id}.png',
       },
-      spritePaths: [sheetFile.path],
+      spritePaths: [sheetPath],
       bodyHeadRadius: hr,
       bodyHeadRadiusPx: hrPx,
       isChildBody: isChild,
     );
   }
 
-  if (item.category == AssetCategory.hair) {
-    final restPose = evaluator.evaluateRest();
-    final bbox = restPose.metrics.bbox3d;
-    final sourceInnerRadius = _estimateSourceInnerRadius(item.id, bbox);
-    final camera = OrthoCamera.forHeadMount(
-      bbox: bbox,
-      targetHeadRadiusPx: adultHeadRadiusPx,
-      sourceInnerRadius: sourceInnerRadius,
-      cellWidth: cellW,
-      cellHeight: cellH,
-    );
-    final classifier = PixelClassifier(
-      category: AssetCategory.hair,
-      assetId: item.id,
-      maxModelZ: math.max(0.05, bbox.max.z),
-    );
-    final quantizer = FixedPaletteQuantizer();
-
-    final rawAll =
-        <BakeDirection, ({RawCellBuffer raw, FrameAnchors anchors})>{};
-    final rawBack =
-        <BakeDirection, ({RawCellBuffer raw, FrameAnchors anchors})>{};
-    final rawFront =
-        <BakeDirection, ({RawCellBuffer raw, FrameAnchors anchors})>{};
-
-    for (final dir in directions) {
-      for (final entry in [
-        (filter: HairLayerFilter.all, map: rawAll),
-        (filter: HairLayerFilter.backOnly, map: rawBack),
-        (filter: HairLayerFilter.frontOnly, map: rawFront),
-      ]) {
-        final raw = RawCellBuffer(cellW, cellH);
-        final pre = OrthoPixelRasterizer.rasterizePose(
-          model: model,
-          pose: restPose,
-          camera: camera,
-          direction: dir,
-          classifier: classifier,
-          outBuffer: raw,
-          quantizer: quantizer,
-          hairFilter: entry.filter,
-          hairSplitViewZ: 0.0,
-        );
-        entry.map[dir] = (raw: raw, anchors: pre);
-      }
-    }
-
-    final lookup = quantizer.buildPalette(TownPalettes.buildBasePalette());
-    final gridAll = <List<Uint8List>>[];
-    final gridBack = <List<Uint8List>>[];
-    final gridFront = <List<Uint8List>>[];
-    final framesDefault = <BakeDirection, List<BakedFrameData>>{};
-    final backFrames = <BakeDirection, BakedFrameData>{};
-    final frontFrames = <BakeDirection, BakedFrameData>{};
-    final anchorsJson = <String, dynamic>{};
-
-    for (final dir in directions) {
-      final cAll = OrthoPixelRasterizer.finalizeCell(
-        raw: rawAll[dir]!.raw,
-        lookup: lookup,
-        preAnchors: rawAll[dir]!.anchors,
-      );
-      final cBack = OrthoPixelRasterizer.finalizeCell(
-        raw: rawBack[dir]!.raw,
-        lookup: lookup,
-        preAnchors: rawBack[dir]!.anchors,
-      );
-      final cFront = OrthoPixelRasterizer.finalizeCell(
-        raw: rawFront[dir]!.raw,
-        lookup: lookup,
-        preAnchors: rawFront[dir]!.anchors,
-      );
-      final fixedHeadRadius = sourceInnerRadius * camera.pixelsPerMeter;
-      BakedFrameData withMountRadius(RasterizedCell c) => BakedFrameData(
-        indices: c.indices,
-        anchors: FrameAnchors(
-          feet: c.anchors.feet,
-          head: c.anchors.head,
-          headRadiusPx: fixedHeadRadius,
-          handLeft: c.anchors.handLeft,
-          handRight: c.anchors.handRight,
-          bbox2d: c.anchors.bbox2d,
-        ),
-      );
-
-      final fAll = withMountRadius(cAll);
-      framesDefault[dir] = [fAll];
-      backFrames[dir] = withMountRadius(cBack);
-      frontFrames[dir] = withMountRadius(cFront);
-      gridAll.add([cAll.indices]);
-      gridBack.add([cBack.indices]);
-      gridFront.add([cFront.indices]);
-      anchorsJson[dir.id] = [fAll.anchors.toJson()];
-    }
-
-    final fMain = File('$spritesDirPath/${item.id}.png')
-      ..writeAsBytesSync(
-        _assembleSpriteSheet(
-          gridColsByRow: gridAll,
-          cellWidth: cellW,
-          cellHeight: cellH,
-          paletteRgba: lookup.paletteRgba,
-        ),
-      );
-    final fBack = File('$spritesDirPath/${item.id}_back.png')
-      ..writeAsBytesSync(
-        _assembleSpriteSheet(
-          gridColsByRow: gridBack,
-          cellWidth: cellW,
-          cellHeight: cellH,
-          paletteRgba: lookup.paletteRgba,
-        ),
-      );
-    final fFront = File('$spritesDirPath/${item.id}_front.png')
-      ..writeAsBytesSync(
-        _assembleSpriteSheet(
-          gridColsByRow: gridFront,
-          cellWidth: cellW,
-          cellHeight: cellH,
-          paletteRgba: lookup.paletteRgba,
-        ),
-      );
-
-    final adultScale = adultHeadRadius / sourceInnerRadius;
-    final childScale = childHeadRadius / sourceInnerRadius;
-
-    return _SingleAssetResult(
-      id: item.id,
-      baked: BakedAssetData(
-        id: item.id,
-        category: item.category,
-        cellWidth: cellW,
-        cellHeight: cellH,
-        directions: directions,
-        paletteRgba: lookup.paletteRgba,
-        frames: {'default': framesDefault},
-        hairBackFrames: backFrames,
-        hairFrontFrames: frontFrames,
-        sourceInnerRadius: sourceInnerRadius,
-        adultHeadScale: adultScale,
-        childHeadScale: childScale,
-      ),
-      manifestJson: {
-        'category': item.category.id,
-        'cellHeight': cellH,
-        'cellWidth': cellW,
-        'directions': directions.map((d) => d.id).toList(),
-        'hairBackSheet': 'sprites/${item.id}_back.png',
-        'hairFrontSheet': 'sprites/${item.id}_front.png',
-        'headMount': {
-          'adultHeadRadiusPx': double.parse(
-            adultHeadRadiusPx.toStringAsFixed(2),
-          ),
-          'adultScale': double.parse(adultScale.toStringAsFixed(4)),
-          'childHeadRadiusPx': double.parse(
-            childHeadRadiusPx.toStringAsFixed(2),
-          ),
-          'childScale': double.parse(childScale.toStringAsFixed(4)),
-          'sourceInnerRadius': double.parse(
-            sourceInnerRadius.toStringAsFixed(4),
-          ),
-        },
-        'paletteSlots': {
-          'fixed': [22, 255],
-          'hair': [6, 9],
-          'outline': 1,
-          'transparent': 0,
-        },
-        'poses': {
-          'default': {
-            'anchors': anchorsJson,
-            'fps': 1,
-            'frameCount': 1,
-            'frameDurationMs': 1000,
-            'loop': false,
-            'startColumn': 0,
-          },
-        },
-        'semiTransparentRule': semiRule,
-        'sheet': 'sprites/${item.id}.png',
-      },
-      spritePaths: [fMain.path, fBack.path, fFront.path],
-    );
-  }
-
-  // Accessories, props, animals, vehicles, exteriors.
+  // Hair, accessories, props, animals, vehicles, exteriors.
   final restPose = evaluator.evaluateRest();
   final bbox = restPose.metrics.bbox3d;
+  final isHair = item.category == AssetCategory.hair;
   final isHeadAccessory =
       item.category == AssetCategory.accessory && isHeadAccessoryId(item.id);
+  final useHeadMount = isHair || isHeadAccessory;
   final sourceInnerRadius = _estimateSourceInnerRadius(item.id, bbox);
-  final camera = isHeadAccessory
+  final camera = useHeadMount
       ? OrthoCamera.forHeadMount(
           bbox: bbox,
-          targetHeadRadiusPx: adultHeadRadiusPx,
+          targetHeadRadiusPx: hm.adultRadiusPx,
           sourceInnerRadius: sourceInnerRadius,
           cellWidth: cellW,
           cellHeight: cellH,
@@ -674,65 +557,96 @@ _SingleAssetResult _bakeSingleAsset({
     maxModelZ: math.max(0.05, bbox.max.z),
   );
   final quantizer = FixedPaletteQuantizer();
+  final filters = isHair
+      ? const [
+          HairLayerFilter.all,
+          HairLayerFilter.backOnly,
+          HairLayerFilter.frontOnly,
+        ]
+      : const [HairLayerFilter.all];
 
-  final rawByDir =
-      <BakeDirection, ({RawCellBuffer raw, FrameAnchors anchors})>{};
-  for (final dir in directions) {
-    final raw = RawCellBuffer(cellW, cellH);
-    final pre = OrthoPixelRasterizer.rasterizePose(
-      model: model,
-      pose: restPose,
-      camera: camera,
-      direction: dir,
-      classifier: classifier,
-      outBuffer: raw,
-      quantizer: quantizer,
-    );
-    rawByDir[dir] = (raw: raw, anchors: pre);
+  final rawByFilter =
+      <
+        HairLayerFilter,
+        Map<BakeDirection, ({RawCellBuffer raw, FrameAnchors anchors})>
+      >{for (final f in filters) f: {}};
+
+  for (final dir in dirs) {
+    for (final filter in filters) {
+      final raw = RawCellBuffer(cellW, cellH);
+      final pre = OrthoPixelRasterizer.rasterizePose(
+        model: model,
+        pose: restPose,
+        camera: camera,
+        direction: dir,
+        classifier: classifier,
+        outBuffer: raw,
+        quantizer: quantizer,
+        hairFilter: filter,
+        hairSplitViewZ: isHair ? 0.0 : null,
+      );
+      rawByFilter[filter]![dir] = (raw: raw, anchors: pre);
+    }
   }
 
   final lookup = quantizer.buildPalette(TownPalettes.buildBasePalette());
-  final grid = <List<Uint8List>>[];
   final framesDefault = <BakeDirection, List<BakedFrameData>>{};
+  final backFrames = isHair ? <BakeDirection, BakedFrameData>{} : null;
+  final frontFrames = isHair ? <BakeDirection, BakedFrameData>{} : null;
+  final grids = <HairLayerFilter, List<List<Uint8List>>>{
+    for (final f in filters) f: [],
+  };
   final anchorsJson = <String, dynamic>{};
 
-  for (final dir in directions) {
-    final c = OrthoPixelRasterizer.finalizeCell(
-      raw: rawByDir[dir]!.raw,
-      lookup: lookup,
-      preAnchors: rawByDir[dir]!.anchors,
-    );
-    final radiusPx = isHeadAccessory
-        ? sourceInnerRadius * camera.pixelsPerMeter
-        : c.anchors.headRadiusPx;
-    final frameData = BakedFrameData(
-      indices: c.indices,
-      anchors: FrameAnchors(
-        feet: c.anchors.feet,
-        head: c.anchors.head,
-        headRadiusPx: radiusPx,
-        handLeft: c.anchors.handLeft,
-        handRight: c.anchors.handRight,
-        bbox2d: c.anchors.bbox2d,
-      ),
-    );
-    framesDefault[dir] = [frameData];
-    grid.add([c.indices]);
-    anchorsJson[dir.id] = [frameData.anchors.toJson()];
+  for (final dir in dirs) {
+    for (final filter in filters) {
+      final rawEntry = rawByFilter[filter]![dir]!;
+      final c = OrthoPixelRasterizer.finalizeCell(
+        raw: rawEntry.raw,
+        lookup: lookup,
+        preAnchors: rawEntry.anchors,
+      );
+      final radiusPx = useHeadMount
+          ? sourceInnerRadius * camera.pixelsPerMeter
+          : c.anchors.headRadiusPx;
+      final fd = _overrideHeadRadiusPx(c, radiusPx);
+      grids[filter]!.add([c.indices]);
+      if (filter == HairLayerFilter.all) {
+        framesDefault[dir] = [fd];
+        anchorsJson[dir.id] = [fd.anchors.toJson()];
+      } else if (filter == HairLayerFilter.backOnly) {
+        backFrames![dir] = fd;
+      } else {
+        frontFrames![dir] = fd;
+      }
+    }
   }
 
-  final fSheet = File('$spritesDirPath/${item.id}.png')
-    ..writeAsBytesSync(
+  final writtenPaths = <String>[];
+  String writeLayerSheet(HairLayerFilter filter, String suffix) {
+    final path = '${params.spritesDirPath}/${item.id}$suffix.png';
+    File(path).writeAsBytesSync(
       _assembleSpriteSheet(
-        gridColsByRow: grid,
+        gridColsByRow: grids[filter]!,
         cellWidth: cellW,
         cellHeight: cellH,
         paletteRgba: lookup.paletteRgba,
       ),
     );
+    writtenPaths.add(path);
+    return 'sprites/${item.id}$suffix.png';
+  }
 
-  final adultScale = adultHeadRadius / sourceInnerRadius;
-  final childScale = childHeadRadius / sourceInnerRadius;
+  final relMain = writeLayerSheet(HairLayerFilter.all, '');
+  final relBack = isHair
+      ? writeLayerSheet(HairLayerFilter.backOnly, '_back')
+      : null;
+  final relFront = isHair
+      ? writeLayerSheet(HairLayerFilter.frontOnly, '_front')
+      : null;
+
+  final adultScale = hm.adultRadius / sourceInnerRadius;
+  final childScale = hm.childRadius / sourceInnerRadius;
 
   return _SingleAssetResult(
     id: item.id,
@@ -741,9 +655,11 @@ _SingleAssetResult _bakeSingleAsset({
       category: item.category,
       cellWidth: cellW,
       cellHeight: cellH,
-      directions: directions,
+      directions: dirs,
       paletteRgba: lookup.paletteRgba,
       frames: {'default': framesDefault},
+      hairBackFrames: backFrames,
+      hairFrontFrames: frontFrames,
       sourceInnerRadius: sourceInnerRadius,
       adultHeadScale: adultScale,
       childHeadScale: childScale,
@@ -752,29 +668,18 @@ _SingleAssetResult _bakeSingleAsset({
       'category': item.category.id,
       'cellHeight': cellH,
       'cellWidth': cellW,
-      'directions': directions.map((d) => d.id).toList(),
-      if (isHeadAccessory)
+      'directions': dirs.map((d) => d.id).toList(),
+      'hairBackSheet': ?relBack,
+      'hairFrontSheet': ?relFront,
+      if (useHeadMount)
         'headMount': {
-          'adultHeadRadiusPx': double.parse(
-            adultHeadRadiusPx.toStringAsFixed(2),
-          ),
-          'adultScale': double.parse(adultScale.toStringAsFixed(4)),
-          'childHeadRadiusPx': double.parse(
-            childHeadRadiusPx.toStringAsFixed(2),
-          ),
-          'childScale': double.parse(childScale.toStringAsFixed(4)),
-          'sourceInnerRadius': double.parse(
-            sourceInnerRadius.toStringAsFixed(4),
-          ),
+          'adultHeadRadiusPx': _round2(hm.adultRadiusPx),
+          'adultScale': _round4(adultScale),
+          'childHeadRadiusPx': _round2(hm.childRadiusPx),
+          'childScale': _round4(childScale),
+          'sourceInnerRadius': _round4(sourceInnerRadius),
         },
-      'paletteSlots': {
-        'accent': [14, 17],
-        'fixed': [22, 255],
-        'glassesLens': [18, 19],
-        'helmetVisor': [20, 21],
-        'outline': 1,
-        'transparent': 0,
-      },
+      'paletteSlots': _paletteSlotsFor(item.category),
       'poses': {
         'default': {
           'anchors': anchorsJson,
@@ -786,9 +691,9 @@ _SingleAssetResult _bakeSingleAsset({
         },
       },
       'semiTransparentRule': semiRule,
-      'sheet': 'sprites/${item.id}.png',
+      'sheet': relMain,
     },
-    spritePaths: [fSheet.path],
+    spritePaths: writtenPaths,
   );
 }
 
@@ -797,13 +702,11 @@ BakeResult _finalizeCatalogOutput({
   required List<_SingleAssetResult> results,
   required Stopwatch stopwatch,
 }) {
-  // Sort deterministically by asset id for stable manifest/spritePaths/contactSheets.
   final sorted = List<_SingleAssetResult>.from(results)
     ..sort((a, b) {
       final pa = a.baked.category == AssetCategory.body ? 0 : 1;
       final pb = b.baked.category == AssetCategory.body ? 0 : 1;
-      if (pa != pb) return pa.compareTo(pb);
-      return a.id.compareTo(b.id);
+      return pa != pb ? pa.compareTo(pb) : a.id.compareTo(b.id);
     });
 
   final bakedAssets = <BakedAssetData>[];
@@ -820,17 +723,7 @@ BakeResult _finalizeCatalogOutput({
     'assets': manifestAssets,
     'assetCount': bakedAssets.length,
     'directions': config.directions.map((d) => d.id).toList(),
-    'paletteIndexContract': {
-      'accent': [14, 17],
-      'fixed': [22, 255],
-      'glassesLens': [18, 19],
-      'hair': [6, 9],
-      'helmetVisor': [20, 21],
-      'outline': 1,
-      'primary': [10, 13],
-      'skin': [2, 5],
-      'transparent': 0,
-    },
+    'paletteIndexContract': _paletteSlotsFor(AssetCategory.body),
     'version': 1,
   });
 
@@ -902,133 +795,90 @@ BakeResult _finalizeCatalogOutput({
   );
 }
 
-BakeResult bakeTownCatalog(BakeConfig config) {
-  final sw = Stopwatch()..start();
+({
+  BakeConfig effectiveConfig,
+  String spritesDirPath,
+  List<_DiscoveredAssetSpec> bodies,
+  List<_DiscoveredAssetSpec> others,
+})
+_prepareCatalog(BakeConfig config) {
   if (!config.inputDir.existsSync()) {
     throw FileSystemException(
       'Input directory does not exist',
       config.inputDir.path,
     );
   }
-
-  final directions = _dedupeDirections(config.directions);
   final effectiveConfig = BakeConfig(
     inputDir: config.inputDir,
     outputDir: config.outputDir,
     contactSheets: config.contactSheets,
     auditMissing: config.auditMissing,
     cellSizeOverride: config.cellSizeOverride,
-    directions: directions,
+    directions: _dedupeDirections(config.directions),
   );
-
   effectiveConfig.outputDir.createSync(recursive: true);
   final spritesDir = Directory('${effectiveConfig.outputDir.path}/sprites')
     ..createSync(recursive: true);
-
   final discovered = _discoverAssets(effectiveConfig.inputDir);
-  final results = <_SingleAssetResult>[];
+  return (
+    effectiveConfig: effectiveConfig,
+    spritesDirPath: spritesDir.path,
+    bodies: discovered.where((a) => a.category == AssetCategory.body).toList(),
+    others: discovered.where((a) => a.category != AssetCategory.body).toList(),
+  );
+}
 
-  var adultHeadRadius = 0.135;
-  var adultHeadRadiusPx = 4.65;
-  var childHeadRadius = 0.136;
-  var childHeadRadiusPx = 6.35;
-  var foundAdult = false;
-  var foundChild = false;
+BakeResult bakeTownCatalog(BakeConfig config) {
+  final sw = Stopwatch()..start();
+  final prep = _prepareCatalog(config);
+  var headMetrics = const _HeadMetrics();
 
-  for (final item in discovered) {
+  final bodyResults = <_SingleAssetResult>[];
+  for (final item in prep.bodies) {
     final res = _bakeSingleAsset(
-      item: item,
-      spritesDirPath: spritesDir.path,
-      cellSizeOverride: effectiveConfig.cellSizeOverride,
-      directions: directions,
-      adultHeadRadius: adultHeadRadius,
-      adultHeadRadiusPx: adultHeadRadiusPx,
-      childHeadRadius: childHeadRadius,
-      childHeadRadiusPx: childHeadRadiusPx,
+      item,
+      _BakeSharedParams(
+        spritesDirPath: prep.spritesDirPath,
+        cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
+        directions: prep.effectiveConfig.directions,
+        headMetrics: headMetrics,
+      ),
     );
-    results.add(res);
-    if (res.bodyHeadRadius != null && res.bodyHeadRadiusPx != null) {
-      if (res.isChildBody && !foundChild) {
-        childHeadRadius = res.bodyHeadRadius!;
-        childHeadRadiusPx = res.bodyHeadRadiusPx!;
-        foundChild = true;
-      } else if (!res.isChildBody && !foundAdult) {
-        adultHeadRadius = res.bodyHeadRadius!;
-        adultHeadRadiusPx = res.bodyHeadRadiusPx!;
-        foundAdult = true;
-      }
-    }
+    bodyResults.add(res);
+    headMetrics = headMetrics.merge(res);
   }
 
+  final otherParams = _BakeSharedParams(
+    spritesDirPath: prep.spritesDirPath,
+    cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
+    directions: prep.effectiveConfig.directions,
+    headMetrics: headMetrics,
+  );
+  final otherResults = [
+    for (final item in prep.others) _bakeSingleAsset(item, otherParams),
+  ];
+
   return _finalizeCatalogOutput(
-    config: effectiveConfig,
-    results: results,
+    config: prep.effectiveConfig,
+    results: [...bodyResults, ...otherResults],
     stopwatch: sw,
   );
 }
 
-Future<_SingleAssetResult> _runBakeAssetInIsolate({
-  required String id,
-  required AssetCategory category,
-  required String primaryPath,
-  required String? walkPath,
-  required String? runPath,
-  required String spritesDirPath,
-  required ({int width, int height})? cellSizeOverride,
-  required List<BakeDirection> directions,
-  required double adultHeadRadius,
-  required double adultHeadRadiusPx,
-  required double childHeadRadius,
-  required double childHeadRadiusPx,
-}) {
-  return Isolate.run(
-    () => _bakeSingleAsset(
-      item: _DiscoveredAssetSpec(
-        id: id,
-        category: category,
-        primaryPath: primaryPath,
-        walkPath: walkPath,
-        runPath: runPath,
-      ),
-      spritesDirPath: spritesDirPath,
-      cellSizeOverride: cellSizeOverride,
-      directions: directions,
-      adultHeadRadius: adultHeadRadius,
-      adultHeadRadiusPx: adultHeadRadiusPx,
-      childHeadRadius: childHeadRadius,
-      childHeadRadiusPx: childHeadRadiusPx,
-    ),
-  );
-}
+Future<_SingleAssetResult> _runBakeAssetInIsolate(
+  _DiscoveredAssetSpec item,
+  _BakeSharedParams params,
+) => Isolate.run(() => _bakeSingleAsset(item, params));
 
-Future<List<_SingleAssetResult>> _runBatchInIsolates({
-  required List<_DiscoveredAssetSpec> items,
-  required int jobs,
-  required String spritesDirPath,
-  required ({int width, int height})? cellSizeOverride,
-  required List<BakeDirection> directions,
-  required double adultHeadRadius,
-  required double adultHeadRadiusPx,
-  required double childHeadRadius,
-  required double childHeadRadiusPx,
-}) async {
+Future<List<_SingleAssetResult>> _runBatchInIsolates(
+  List<_DiscoveredAssetSpec> items,
+  _BakeSharedParams params,
+  int jobs,
+) async {
   if (items.isEmpty) return const [];
   if (jobs <= 1 || items.length == 1) {
-    return [
-      for (final item in items)
-        _bakeSingleAsset(
-          item: item,
-          spritesDirPath: spritesDirPath,
-          cellSizeOverride: cellSizeOverride,
-          directions: directions,
-          adultHeadRadius: adultHeadRadius,
-          adultHeadRadiusPx: adultHeadRadiusPx,
-          childHeadRadius: childHeadRadius,
-          childHeadRadiusPx: childHeadRadiusPx,
-        ),
-    ];
+    return [for (final item in items) _bakeSingleAsset(item, params)];
   }
-
   final out = List<_SingleAssetResult?>.filled(items.length, null);
   var nextIndex = 0;
 
@@ -1036,26 +886,13 @@ Future<List<_SingleAssetResult>> _runBatchInIsolates({
     while (true) {
       final idx = nextIndex++;
       if (idx >= items.length) return;
-      final item = items[idx];
-      out[idx] = await _runBakeAssetInIsolate(
-        id: item.id,
-        category: item.category,
-        primaryPath: item.primaryPath,
-        walkPath: item.walkPath,
-        runPath: item.runPath,
-        spritesDirPath: spritesDirPath,
-        cellSizeOverride: cellSizeOverride,
-        directions: directions,
-        adultHeadRadius: adultHeadRadius,
-        adultHeadRadiusPx: adultHeadRadiusPx,
-        childHeadRadius: childHeadRadius,
-        childHeadRadiusPx: childHeadRadiusPx,
-      );
+      out[idx] = await _runBakeAssetInIsolate(items[idx], params);
     }
   }
 
-  final workerCount = math.min(jobs, items.length);
-  await Future.wait(List.generate(workerCount, (_) => workerLoop()));
+  await Future.wait(
+    List.generate(math.min(jobs, items.length), (_) => workerLoop()),
+  );
   return out.cast<_SingleAssetResult>();
 }
 
@@ -1063,86 +900,38 @@ Future<BakeResult> bakeTownCatalogAsync(
   BakeConfig config, {
   int jobs = 1,
 }) async {
-  if (jobs <= 1) {
-    return bakeTownCatalog(config);
-  }
+  if (jobs <= 1) return bakeTownCatalog(config);
   final sw = Stopwatch()..start();
-  if (!config.inputDir.existsSync()) {
-    throw FileSystemException(
-      'Input directory does not exist',
-      config.inputDir.path,
-    );
-  }
-
-  final directions = _dedupeDirections(config.directions);
-  final effectiveConfig = BakeConfig(
-    inputDir: config.inputDir,
-    outputDir: config.outputDir,
-    contactSheets: config.contactSheets,
-    auditMissing: config.auditMissing,
-    cellSizeOverride: config.cellSizeOverride,
-    directions: directions,
-  );
-
-  effectiveConfig.outputDir.createSync(recursive: true);
-  final spritesDir = Directory('${effectiveConfig.outputDir.path}/sprites')
-    ..createSync(recursive: true);
-
-  final discovered = _discoverAssets(effectiveConfig.inputDir);
-  final bodies = discovered
-      .where((a) => a.category == AssetCategory.body)
-      .toList();
-  final others = discovered
-      .where((a) => a.category != AssetCategory.body)
-      .toList();
-
-  var adultHeadRadius = 0.135;
-  var adultHeadRadiusPx = 4.65;
-  var childHeadRadius = 0.136;
-  var childHeadRadiusPx = 6.35;
-  var foundAdult = false;
-  var foundChild = false;
+  final prep = _prepareCatalog(config);
+  var headMetrics = const _HeadMetrics();
 
   final bodyResults = await _runBatchInIsolates(
-    items: bodies,
-    jobs: jobs,
-    spritesDirPath: spritesDir.path,
-    cellSizeOverride: effectiveConfig.cellSizeOverride,
-    directions: directions,
-    adultHeadRadius: adultHeadRadius,
-    adultHeadRadiusPx: adultHeadRadiusPx,
-    childHeadRadius: childHeadRadius,
-    childHeadRadiusPx: childHeadRadiusPx,
+    prep.bodies,
+    _BakeSharedParams(
+      spritesDirPath: prep.spritesDirPath,
+      cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
+      directions: prep.effectiveConfig.directions,
+      headMetrics: headMetrics,
+    ),
+    jobs,
   );
-
   for (final res in bodyResults) {
-    if (res.bodyHeadRadius != null && res.bodyHeadRadiusPx != null) {
-      if (res.isChildBody && !foundChild) {
-        childHeadRadius = res.bodyHeadRadius!;
-        childHeadRadiusPx = res.bodyHeadRadiusPx!;
-        foundChild = true;
-      } else if (!res.isChildBody && !foundAdult) {
-        adultHeadRadius = res.bodyHeadRadius!;
-        adultHeadRadiusPx = res.bodyHeadRadiusPx!;
-        foundAdult = true;
-      }
-    }
+    headMetrics = headMetrics.merge(res);
   }
 
   final otherResults = await _runBatchInIsolates(
-    items: others,
-    jobs: jobs,
-    spritesDirPath: spritesDir.path,
-    cellSizeOverride: effectiveConfig.cellSizeOverride,
-    directions: directions,
-    adultHeadRadius: adultHeadRadius,
-    adultHeadRadiusPx: adultHeadRadiusPx,
-    childHeadRadius: childHeadRadius,
-    childHeadRadiusPx: childHeadRadiusPx,
+    prep.others,
+    _BakeSharedParams(
+      spritesDirPath: prep.spritesDirPath,
+      cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
+      directions: prep.effectiveConfig.directions,
+      headMetrics: headMetrics,
+    ),
+    jobs,
   );
 
   return _finalizeCatalogOutput(
-    config: effectiveConfig,
+    config: prep.effectiveConfig,
     results: [...bodyResults, ...otherResults],
     stopwatch: sw,
   );
@@ -1181,66 +970,47 @@ Future<void> main(List<String> args) async {
     BakeDirection.left,
   ];
 
+  String nextArg(int index, String flag) {
+    if (index + 1 >= args.length) {
+      stderr.writeln('Error: $flag requires an argument.');
+      exit(2);
+    }
+    return args[index + 1];
+  }
+
   for (var i = 0; i < args.length; i++) {
-    final arg = args[i];
-    switch (arg) {
+    switch (args[i]) {
       case '-h':
       case '--help':
         _printUsage();
         return;
       case '--input':
-        if (i + 1 >= args.length) {
-          stderr.writeln('Error: --input requires a directory path.');
-          exit(2);
-        }
-        inputPath = args[++i];
+        inputPath = nextArg(i++, '--input');
       case '--output':
-        if (i + 1 >= args.length) {
-          stderr.writeln('Error: --output requires a directory path.');
-          exit(2);
-        }
-        outputPath = args[++i];
+        outputPath = nextArg(i++, '--output');
       case '--contact-sheets':
         contactSheets = true;
       case '--audit-missing':
         auditMissing = true;
       case '--jobs':
-        if (i + 1 >= args.length) {
-          stderr.writeln('Error: --jobs requires a positive integer.');
-          exit(2);
-        }
-        final parsedJobs = int.tryParse(args[++i]);
-        if (parsedJobs == null || parsedJobs <= 0) {
+        final parsed = int.tryParse(nextArg(i++, '--jobs'));
+        if (parsed == null || parsed <= 0) {
           stderr.writeln('Error: --jobs must be a positive integer.');
           exit(2);
         }
-        jobs = parsedJobs;
+        jobs = parsed;
       case '--cell-size':
-        if (i + 1 >= args.length) {
-          stderr.writeln('Error: --cell-size requires WxH.');
-          exit(2);
-        }
-        final parts = args[++i].toLowerCase().split('x');
-        if (parts.length != 2) {
-          stderr.writeln('Error: --cell-size must be WxH (e.g. 48x64).');
-          exit(2);
-        }
-        final w = int.tryParse(parts[0]);
-        final h = int.tryParse(parts[1]);
+        final parts = nextArg(i++, '--cell-size').toLowerCase().split('x');
+        final w = parts.length == 2 ? int.tryParse(parts[0]) : null;
+        final h = parts.length == 2 ? int.tryParse(parts[1]) : null;
         if (w == null || h == null || w <= 0 || h <= 0) {
-          stderr.writeln('Error: invalid --cell-size dimensions.');
+          stderr.writeln('Error: --cell-size must be positive WxH.');
           exit(2);
         }
         cellOverride = (width: w, height: h);
       case '--directions':
-        if (i + 1 >= args.length) {
-          stderr.writeln(
-            'Error: --directions requires a comma-separated list.',
-          );
-          exit(2);
-        }
         directions = _dedupeDirections(
-          args[++i]
+          nextArg(i++, '--directions')
               .split(',')
               .where((s) => s.trim().isNotEmpty)
               .map(BakeDirection.parse)
@@ -1251,7 +1021,7 @@ Future<void> main(List<String> args) async {
           exit(2);
         }
       default:
-        stderr.writeln('Error: unknown argument "$arg".');
+        stderr.writeln('Error: unknown argument "${args[i]}".');
         _printUsage();
         exit(2);
     }

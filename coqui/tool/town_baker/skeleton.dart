@@ -322,197 +322,183 @@ class SkeletonEvaluator {
 
     switch (pose) {
       case TownPoseId.idle:
-        final breath = f == 0 ? 0.0 : 1.0;
+        final b = f == 0 ? 0.0 : 1.0;
         return ProceduralPoseSpec(
-          hipsWorldOffset: Vec3(0, breath * 0.006 * _hipsRestY, 0),
+          hipsWorldOffset: Vec3(0, b * 0.006 * _hipsRestY, 0),
           worldRotDeltas: {
-            'spine': rx(-breath * 1.5),
-            'head': rx(breath * 1.0),
-            'leftshoulder': rz(-4.0 - breath * 1.5),
-            'rightshoulder': rz(4.0 + breath * 1.5),
-            'leftarm': rx(-4.0) * rz(-68.0 - breath * 1.5),
-            'rightarm': rx(-4.0) * rz(68.0 + breath * 1.5),
-            'leftforearm': rz(4.0) * rx(-10.0),
-            'rightforearm': rz(-4.0) * rx(-10.0),
+            'spine': rx(-b * 1.5),
+            'head': rx(b),
+            'leftshoulder': rz(-4 - b * 1.5),
+            'rightshoulder': rz(4 + b * 1.5),
+            'leftarm': rx(-4) * rz(-68 - b * 1.5),
+            'rightarm': rx(-4) * rz(68 + b * 1.5),
+            'leftforearm': rz(4) * rx(-10),
+            'rightforearm': rz(-4) * rx(-10),
           },
         );
-
       case TownPoseId.walk:
-        final phase = (f / pose.frameCount) * 2.0 * math.pi;
-        final s = math.sin(phase);
-        final bob = math.cos(phase * 2.0) * 0.018 * _hipsRestY;
-        final legA = -28.0 * s;
-        final legB = 28.0 * s;
-        final kneeA = math.max(0.0, s) * 32.0 + 8.0;
-        final kneeB = math.max(0.0, -s) * 32.0 + 8.0;
+        final s = math.sin((f / pose.frameCount) * 2 * math.pi);
+        final bob =
+            math.cos((f / pose.frameCount) * 4 * math.pi) * 0.018 * _hipsRestY;
+        final kA = math.max(0.0, s) * 32 + 8, kB = math.max(0.0, -s) * 32 + 8;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, bob, 0),
           worldRotDeltas: {
-            'hips': ry(4.0 * s),
-            'spine01': ry(-4.0 * s) * rx(3.0),
-            'leftarm': rx(24.0 * s) * rz(-68.0),
-            'rightarm': rx(-24.0 * s) * rz(68.0),
-            'leftforearm': rx(-14.0 - math.max(0.0, -s) * 14.0),
-            'rightforearm': rx(-14.0 - math.max(0.0, s) * 14.0),
-            'leftupleg': rx(legA),
-            'rightupleg': rx(legB),
-            'leftleg': rx(kneeA),
-            'rightleg': rx(kneeB),
-            'leftfoot': rx(-kneeA * 0.4),
-            'rightfoot': rx(-kneeB * 0.4),
+            'hips': ry(4 * s),
+            'spine01': ry(-4 * s) * rx(3),
+            'leftarm': rx(24 * s) * rz(-68),
+            'rightarm': rx(-24 * s) * rz(68),
+            'leftforearm': rx(-14 - math.max(0.0, -s) * 14),
+            'rightforearm': rx(-14 - math.max(0.0, s) * 14),
+            'leftupleg': rx(-28 * s),
+            'rightupleg': rx(28 * s),
+            'leftleg': rx(kA),
+            'rightleg': rx(kB),
+            'leftfoot': rx(-kA * 0.4),
+            'rightfoot': rx(-kB * 0.4),
           },
         );
-
       case TownPoseId.run:
-        final phase = (f / pose.frameCount) * 2.0 * math.pi;
-        final s = math.sin(phase);
-        final bob = -math.cos(phase * 2.0) * 0.032 * _hipsRestY;
-        final legA = -46.0 * s - 8.0;
-        final legB = 46.0 * s - 8.0;
-        final kneeA = math.max(0.0, s) * 65.0 + 18.0;
-        final kneeB = math.max(0.0, -s) * 65.0 + 18.0;
+        final s = math.sin((f / pose.frameCount) * 2 * math.pi);
+        final bob =
+            -math.cos((f / pose.frameCount) * 4 * math.pi) * 0.032 * _hipsRestY;
+        final kA = math.max(0.0, s) * 65 + 18, kB = math.max(0.0, -s) * 65 + 18;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, bob, 0),
           worldRotDeltas: {
-            'hips': ry(7.0 * s) * rx(8.0),
-            'spine01': ry(-6.0 * s) * rx(10.0),
-            'head': rx(-8.0),
-            'leftarm': rx(42.0 * s) * rz(-62.0),
-            'rightarm': rx(-42.0 * s) * rz(62.0),
-            'leftforearm': rx(-65.0),
-            'rightforearm': rx(-65.0),
-            'leftupleg': rx(legA),
-            'rightupleg': rx(legB),
-            'leftleg': rx(kneeA),
-            'rightleg': rx(kneeB),
-            'leftfoot': rx(-18.0),
-            'rightfoot': rx(-18.0),
+            'hips': ry(7 * s) * rx(8),
+            'spine01': ry(-6 * s) * rx(10),
+            'head': rx(-8),
+            'leftarm': rx(42 * s) * rz(-62),
+            'rightarm': rx(-42 * s) * rz(62),
+            'leftforearm': rx(-65),
+            'rightforearm': rx(-65),
+            'leftupleg': rx(-46 * s - 8),
+            'rightupleg': rx(46 * s - 8),
+            'leftleg': rx(kA),
+            'rightleg': rx(kB),
+            'leftfoot': rx(-18),
+            'rightfoot': rx(-18),
           },
         );
-
       case TownPoseId.hungry:
         final sway = f == 0 ? 0.0 : 2.0;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, -0.02 * _hipsRestY, 0),
           worldRotDeltas: {
-            'spine02': rx(8.0 + sway),
-            'spine01': rx(10.0),
-            'spine': rx(6.0),
-            'head': rx(16.0 + sway) * rz(4.0),
-            'leftarm': rx(-6.0) * rz(-70.0),
-            'leftforearm': rx(-16.0),
-            'rightarm': rx(-20.0) * rz(52.0),
-            'rightforearm': rz(64.0) * rx(-72.0),
-            'righthand': rz(15.0),
+            'spine02': rx(8 + sway),
+            'spine01': rx(10),
+            'spine': rx(6),
+            'head': rx(16 + sway) * rz(4),
+            'leftarm': rx(-6) * rz(-70),
+            'leftforearm': rx(-16),
+            'rightarm': rx(-20) * rz(52),
+            'rightforearm': rz(64) * rx(-72),
+            'righthand': rz(15),
           },
         );
-
       case TownPoseId.tired:
         final droop = f == 0 ? 0.0 : 2.5;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, -0.05 * _hipsRestY, 0),
           worldRotDeltas: {
-            'spine02': rx(8.0),
-            'spine01': rx(10.0 + droop),
-            'spine': rx(8.0),
-            'head': rx(22.0 + droop),
-            'leftshoulder': rz(-8.0),
-            'rightshoulder': rz(8.0),
-            'leftarm': rx(-8.0) * rz(-76.0),
-            'rightarm': rx(-8.0) * rz(76.0),
-            'leftforearm': rx(-8.0),
-            'rightforearm': rx(-8.0),
-            'leftupleg': rx(-12.0),
-            'rightupleg': rx(-12.0),
-            'leftleg': rx(22.0),
-            'rightleg': rx(22.0),
-            'leftfoot': rx(-10.0),
-            'rightfoot': rx(-10.0),
+            'spine02': rx(8),
+            'spine01': rx(10 + droop),
+            'spine': rx(8),
+            'head': rx(22 + droop),
+            'leftshoulder': rz(-8),
+            'rightshoulder': rz(8),
+            'leftarm': rx(-8) * rz(-76),
+            'rightarm': rx(-8) * rz(76),
+            'leftforearm': rx(-8),
+            'rightforearm': rx(-8),
+            'leftupleg': rx(-12),
+            'rightupleg': rx(-12),
+            'leftleg': rx(22),
+            'rightleg': rx(22),
+            'leftfoot': rx(-10),
+            'rightfoot': rx(-10),
           },
         );
-
       case TownPoseId.unwell:
         final shiver = f == 0 ? -2.0 : 2.0;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, -0.04 * _hipsRestY, 0),
           worldRotDeltas: {
-            'spine02': rx(9.0),
-            'spine01': rx(11.0),
-            'spine': rx(8.0) * ry(shiver),
-            'head': rx(24.0) * rz(-5.0),
-            'leftarm': rx(-28.0) * rz(-68.0),
-            'leftforearm': rz(-54.0) * rx(-72.0),
-            'rightarm': rx(-52.0) * rz(66.0),
-            'rightforearm': rz(26.0) * rx(-92.0),
-            'leftupleg': rx(-10.0),
-            'rightupleg': rx(-10.0),
-            'leftleg': rx(18.0),
-            'rightleg': rx(18.0),
+            'spine02': rx(9),
+            'spine01': rx(11),
+            'spine': rx(8) * ry(shiver),
+            'head': rx(24) * rz(-5),
+            'leftarm': rx(-28) * rz(-68),
+            'leftforearm': rz(-54) * rx(-72),
+            'rightarm': rx(-52) * rz(66),
+            'rightforearm': rz(26) * rx(-92),
+            'leftupleg': rx(-10),
+            'rightupleg': rx(-10),
+            'leftleg': rx(18),
+            'rightleg': rx(18),
           },
         );
-
       case TownPoseId.slump:
         final nod = f == 0 ? 0.0 : 3.0;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, -0.38 * _hipsRestY, 0),
           worldRotDeltas: {
-            'hips': rx(10.0),
-            'spine02': rx(14.0),
-            'spine01': rx(16.0),
-            'spine': rx(14.0),
-            'head': rx(26.0 + nod),
-            'leftshoulder': rz(-10.0),
-            'rightshoulder': rz(10.0),
-            'leftarm': rx(-12.0) * rz(-74.0),
-            'rightarm': rx(-12.0) * rz(74.0),
-            'leftforearm': rx(-18.0),
-            'rightforearm': rx(-18.0),
-            'leftupleg': rx(-68.0),
-            'rightupleg': rx(-68.0),
-            'leftleg': rx(102.0),
-            'rightleg': rx(102.0),
-            'leftfoot': rx(-34.0),
-            'rightfoot': rx(-34.0),
+            'hips': rx(10),
+            'spine02': rx(14),
+            'spine01': rx(16),
+            'spine': rx(14),
+            'head': rx(26 + nod),
+            'leftshoulder': rz(-10),
+            'rightshoulder': rz(10),
+            'leftarm': rx(-12) * rz(-74),
+            'rightarm': rx(-12) * rz(74),
+            'leftforearm': rx(-18),
+            'rightforearm': rx(-18),
+            'leftupleg': rx(-68),
+            'rightupleg': rx(-68),
+            'leftleg': rx(102),
+            'rightleg': rx(102),
+            'leftfoot': rx(-34),
+            'rightfoot': rx(-34),
           },
         );
-
       case TownPoseId.seated:
-        final breath = f == 0 ? 0.0 : 1.5;
+        final b = f == 0 ? 0.0 : 1.5;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, -0.28 * _hipsRestY, 0),
           worldRotDeltas: {
-            'spine01': rx(4.0 + breath),
-            'head': rx(2.0 - breath),
-            'leftarm': rx(-30.0) * rz(-66.0),
-            'rightarm': rx(-30.0) * rz(66.0),
-            'leftforearm': rz(-18.0) * rx(-32.0),
-            'rightforearm': rz(18.0) * rx(-32.0),
-            'leftupleg': rx(-85.0),
-            'rightupleg': rx(-85.0),
-            'leftleg': rx(85.0),
-            'rightleg': rx(85.0),
+            'spine01': rx(4 + b),
+            'head': rx(2 - b),
+            'leftarm': rx(-30) * rz(-66),
+            'rightarm': rx(-30) * rz(66),
+            'leftforearm': rz(-18) * rx(-32),
+            'rightforearm': rz(18) * rx(-32),
+            'leftupleg': rx(-85),
+            'rightupleg': rx(-85),
+            'leftleg': rx(85),
+            'rightleg': rx(85),
           },
         );
-
       case TownPoseId.mamaKneeling:
         final reach = f == 0 ? 0.0 : 3.0;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, -0.42 * _hipsRestY, 0),
           worldRotDeltas: {
-            'spine02': rx(8.0),
-            'spine01': rx(8.0),
-            'spine': rx(6.0),
-            'head': rx(-10.0),
-            'leftarm': rx(-30.0 - reach) * rz(-54.0),
-            'rightarm': rx(-30.0 - reach) * rz(54.0),
-            'leftforearm': rz(-12.0) * rx(-34.0),
-            'rightforearm': rz(12.0) * rx(-34.0),
-            'leftupleg': rx(-75.0),
-            'leftleg': rx(86.0),
-            'leftfoot': rx(-11.0),
-            'rightupleg': rx(8.0),
-            'rightleg': rx(95.0),
-            'rightfoot': rx(28.0),
+            'spine02': rx(8),
+            'spine01': rx(8),
+            'spine': rx(6),
+            'head': rx(-10),
+            'leftarm': rx(-30 - reach) * rz(-54),
+            'rightarm': rx(-30 - reach) * rz(54),
+            'leftforearm': rz(-12) * rx(-34),
+            'rightforearm': rz(12) * rx(-34),
+            'leftupleg': rx(-75),
+            'leftleg': rx(86),
+            'leftfoot': rx(-11),
+            'rightupleg': rx(8),
+            'rightleg': rx(95),
+            'rightfoot': rx(28),
           },
         );
     }
@@ -528,6 +514,15 @@ class SkeletonEvaluator {
     var maxY = -double.infinity;
     var maxZ = -double.infinity;
 
+    void updateBbox(double x, double y, double z) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    }
+
     for (var ni = 0; ni < model.nodes.length; ni++) {
       final node = model.nodes[ni];
       final meshIdx = node.meshIndex;
@@ -542,14 +537,14 @@ class SkeletonEvaluator {
       List<Mat4>? skinMatrices;
       List<String>? jointLowerNames;
       if (skin != null) {
-        skinMatrices = List<Mat4>.generate(skin.joints.length, (j) {
-          final jNode = skin.joints[j];
-          return world[jNode] * skin.inverseBindMatrices[j];
-        });
-        jointLowerNames = List<String>.generate(
+        skinMatrices = List<Mat4>.generate(
           skin.joints.length,
-          (j) => model.nodes[skin.joints[j]].name.toLowerCase(),
+          (j) => world[skin.joints[j]] * skin.inverseBindMatrices[j],
         );
+        jointLowerNames = [
+          for (final jNode in skin.joints)
+            model.nodes[jNode].name.toLowerCase(),
+        ];
       }
 
       for (final prim in mesh.primitives) {
@@ -557,31 +552,22 @@ class SkeletonEvaluator {
         final outPos = Float32List(vCount * 3);
         final outNorm = prim.normals != null ? Float32List(vCount * 3) : null;
         final domBones = List<String>.filled(vCount, '');
+        final inPos = prim.positions;
+        final inNorm = prim.normals;
 
         if (skinMatrices != null &&
             prim.joints != null &&
             prim.weights != null) {
           final jData = prim.joints!;
           final wData = prim.weights!;
-          final inPos = prim.positions;
-          final inNorm = prim.normals;
-
           for (var v = 0; v < vCount; v++) {
             final pBase = v * 3;
             final jBase = v * 4;
-            final px = inPos[pBase];
-            final py = inPos[pBase + 1];
-            final pz = inPos[pBase + 2];
-
-            var sx = 0.0;
-            var sy = 0.0;
-            var sz = 0.0;
-            var nx = 0.0;
-            var ny = 0.0;
-            var nz = 0.0;
-            var totalW = 0.0;
-            var bestW = -1.0;
-            var bestJoint = 0;
+            final px = inPos[pBase],
+                py = inPos[pBase + 1],
+                pz = inPos[pBase + 2];
+            var sx = 0.0, sy = 0.0, sz = 0.0, nx = 0.0, ny = 0.0, nz = 0.0;
+            var totalW = 0.0, bestW = -1.0, bestJoint = 0;
 
             for (var k = 0; k < 4; k++) {
               final w = wData[jBase + k];
@@ -598,9 +584,9 @@ class SkeletonEvaluator {
               sy += w * (m[1] * px + m[5] * py + m[9] * pz + m[13]);
               sz += w * (m[2] * px + m[6] * py + m[10] * pz + m[14]);
               if (inNorm != null) {
-                final inx = inNorm[pBase];
-                final iny = inNorm[pBase + 1];
-                final inz = inNorm[pBase + 2];
+                final inx = inNorm[pBase],
+                    iny = inNorm[pBase + 1],
+                    inz = inNorm[pBase + 2];
                 nx += w * (m[0] * inx + m[4] * iny + m[8] * inz);
                 ny += w * (m[1] * inx + m[5] * iny + m[9] * inz);
                 nz += w * (m[2] * inx + m[6] * iny + m[10] * inz);
@@ -632,12 +618,7 @@ class SkeletonEvaluator {
             outPos[pBase] = sx;
             outPos[pBase + 1] = sy;
             outPos[pBase + 2] = sz;
-            if (sx < minX) minX = sx;
-            if (sy < minY) minY = sy;
-            if (sz < minZ) minZ = sz;
-            if (sx > maxX) maxX = sx;
-            if (sy > maxY) maxY = sy;
-            if (sz > maxZ) maxZ = sz;
+            updateBbox(sx, sy, sz);
 
             if (outNorm != null) {
               final len = math.sqrt(nx * nx + ny * ny + nz * nz);
@@ -654,8 +635,6 @@ class SkeletonEvaluator {
           }
         } else {
           final wm = world[ni];
-          final inPos = prim.positions;
-          final inNorm = prim.normals;
           for (var v = 0; v < vCount; v++) {
             final pBase = v * 3;
             final wp = wm.transformPoint(
@@ -664,13 +643,7 @@ class SkeletonEvaluator {
             outPos[pBase] = wp.x;
             outPos[pBase + 1] = wp.y;
             outPos[pBase + 2] = wp.z;
-            if (wp.x < minX) minX = wp.x;
-            if (wp.y < minY) minY = wp.y;
-            if (wp.z < minZ) minZ = wp.z;
-            if (wp.x > maxX) maxX = wp.x;
-            if (wp.y > maxY) maxY = wp.y;
-            if (wp.z > maxZ) maxZ = wp.z;
-
+            updateBbox(wp.x, wp.y, wp.z);
             if (outNorm != null && inNorm != null) {
               final wn = wm
                   .transformDirection(
@@ -780,20 +753,26 @@ class SkeletonEvaluator {
   }
 }
 
-Vec3 _sampleVec3(GlbAnimationSampler sampler, double time) {
+({int idx, double dt, double u, bool clamped, int base}) _sampleTiming(
+  GlbAnimationSampler sampler,
+  double time,
+  int comps,
+) {
   final times = sampler.inputTimes;
-  final out = sampler.outputValues;
-  if (times.isEmpty || out.length < 3) return Vec3.zero;
+  final isCubic = sampler.interpolation == 'CUBICSPLINE';
   if (times.length == 1 || time <= times.first) {
-    final base = sampler.interpolation == 'CUBICSPLINE' ? 3 : 0;
-    return Vec3(out[base], out[base + 1], out[base + 2]);
+    return (idx: 0, dt: 0, u: 0, clamped: true, base: isCubic ? comps : 0);
   }
   if (time >= times.last) {
     final k = times.length - 1;
-    final base = sampler.interpolation == 'CUBICSPLINE' ? (k * 9 + 3) : (k * 3);
-    return Vec3(out[base], out[base + 1], out[base + 2]);
+    return (
+      idx: k,
+      dt: 0,
+      u: 0,
+      clamped: true,
+      base: isCubic ? (k * comps * 3 + comps) : (k * comps),
+    );
   }
-
   var idx = 0;
   for (var i = 0; i < times.length - 1; i++) {
     if (time <= times[i + 1]) {
@@ -801,128 +780,76 @@ Vec3 _sampleVec3(GlbAnimationSampler sampler, double time) {
       break;
     }
   }
-  final t0 = times[idx];
-  final t1 = times[idx + 1];
-  final dt = t1 - t0;
-  final u = dt > 1e-8 ? ((time - t0) / dt).clamp(0.0, 1.0) : 0.0;
+  final dt = times[idx + 1] - times[idx];
+  final u = dt > 1e-8 ? ((time - times[idx]) / dt).clamp(0.0, 1.0) : 0.0;
+  return (idx: idx, dt: dt, u: u, clamped: false, base: idx * comps);
+}
 
-  if (sampler.interpolation == 'STEP') {
-    final base = idx * 3;
-    return Vec3(out[base], out[base + 1], out[base + 2]);
+List<double> _evalCubic(
+  Float32List out,
+  int idx,
+  int comps,
+  double dt,
+  double u,
+) {
+  final b0 = idx * comps * 3;
+  final b1 = (idx + 1) * comps * 3;
+  final u2 = u * u;
+  final u3 = u2 * u;
+  final h00 = 2 * u3 - 3 * u2 + 1;
+  final h10 = u3 - 2 * u2 + u;
+  final h01 = -2 * u3 + 3 * u2;
+  final h11 = u3 - u2;
+  return [
+    for (var c = 0; c < comps; c++)
+      h00 * out[b0 + comps + c] +
+          h10 * dt * out[b0 + comps * 2 + c] +
+          h01 * out[b1 + comps + c] +
+          h11 * dt * out[b1 + c],
+  ];
+}
+
+Vec3 _sampleVec3(GlbAnimationSampler sampler, double time) {
+  final out = sampler.outputValues;
+  if (sampler.inputTimes.isEmpty || out.length < 3) return Vec3.zero;
+  final s = _sampleTiming(sampler, time, 3);
+  if (s.clamped || sampler.interpolation == 'STEP') {
+    return Vec3(out[s.base], out[s.base + 1], out[s.base + 2]);
   }
   if (sampler.interpolation == 'CUBICSPLINE') {
-    final b0 = idx * 9;
-    final b1 = (idx + 1) * 9;
-    final u2 = u * u;
-    final u3 = u2 * u;
-    final h00 = 2 * u3 - 3 * u2 + 1;
-    final h10 = u3 - 2 * u2 + u;
-    final h01 = -2 * u3 + 3 * u2;
-    final h11 = u3 - u2;
-    return Vec3(
-      h00 * out[b0 + 3] +
-          h10 * dt * out[b0 + 6] +
-          h01 * out[b1 + 3] +
-          h11 * dt * out[b1],
-      h00 * out[b0 + 4] +
-          h10 * dt * out[b0 + 7] +
-          h01 * out[b1 + 4] +
-          h11 * dt * out[b1 + 1],
-      h00 * out[b0 + 5] +
-          h10 * dt * out[b0 + 8] +
-          h01 * out[b1 + 5] +
-          h11 * dt * out[b1 + 2],
-    );
+    final v = _evalCubic(out, s.idx, 3, s.dt, s.u);
+    return Vec3(v[0], v[1], v[2]);
   }
-  final b0 = idx * 3;
-  final b1 = (idx + 1) * 3;
+  final b0 = s.idx * 3;
+  final b1 = (s.idx + 1) * 3;
   return Vec3.lerp(
     Vec3(out[b0], out[b0 + 1], out[b0 + 2]),
     Vec3(out[b1], out[b1 + 1], out[b1 + 2]),
-    u,
+    s.u,
   );
 }
 
 Quat _sampleQuat(GlbAnimationSampler sampler, double time) {
-  final times = sampler.inputTimes;
   final out = sampler.outputValues;
-  if (times.isEmpty || out.length < 4) return Quat.identity;
-  if (times.length == 1 || time <= times.first) {
-    final base = sampler.interpolation == 'CUBICSPLINE' ? 4 : 0;
+  if (sampler.inputTimes.isEmpty || out.length < 4) return Quat.identity;
+  final s = _sampleTiming(sampler, time, 4);
+  if (s.clamped || sampler.interpolation == 'STEP') {
     return Quat(
-      out[base],
-      out[base + 1],
-      out[base + 2],
-      out[base + 3],
-    ).normalized();
-  }
-  if (time >= times.last) {
-    final k = times.length - 1;
-    final base = sampler.interpolation == 'CUBICSPLINE'
-        ? (k * 12 + 4)
-        : (k * 4);
-    return Quat(
-      out[base],
-      out[base + 1],
-      out[base + 2],
-      out[base + 3],
-    ).normalized();
-  }
-
-  var idx = 0;
-  for (var i = 0; i < times.length - 1; i++) {
-    if (time <= times[i + 1]) {
-      idx = i;
-      break;
-    }
-  }
-  final t0 = times[idx];
-  final t1 = times[idx + 1];
-  final dt = t1 - t0;
-  final u = dt > 1e-8 ? ((time - t0) / dt).clamp(0.0, 1.0) : 0.0;
-
-  if (sampler.interpolation == 'STEP') {
-    final base = idx * 4;
-    return Quat(
-      out[base],
-      out[base + 1],
-      out[base + 2],
-      out[base + 3],
+      out[s.base],
+      out[s.base + 1],
+      out[s.base + 2],
+      out[s.base + 3],
     ).normalized();
   }
   if (sampler.interpolation == 'CUBICSPLINE') {
-    final b0 = idx * 12;
-    final b1 = (idx + 1) * 12;
-    final u2 = u * u;
-    final u3 = u2 * u;
-    final h00 = 2 * u3 - 3 * u2 + 1;
-    final h10 = u3 - 2 * u2 + u;
-    final h01 = -2 * u3 + 3 * u2;
-    final h11 = u3 - u2;
-    return Quat(
-      h00 * out[b0 + 4] +
-          h10 * dt * out[b0 + 8] +
-          h01 * out[b1 + 4] +
-          h11 * dt * out[b1],
-      h00 * out[b0 + 5] +
-          h10 * dt * out[b0 + 9] +
-          h01 * out[b1 + 5] +
-          h11 * dt * out[b1 + 1],
-      h00 * out[b0 + 6] +
-          h10 * dt * out[b0 + 10] +
-          h01 * out[b1 + 6] +
-          h11 * dt * out[b1 + 2],
-      h00 * out[b0 + 7] +
-          h10 * dt * out[b0 + 11] +
-          h01 * out[b1 + 7] +
-          h11 * dt * out[b1 + 3],
-    ).normalized();
+    final q = _evalCubic(out, s.idx, 4, s.dt, s.u);
+    return Quat(q[0], q[1], q[2], q[3]).normalized();
   }
-  final b0 = idx * 4;
-  final b1 = (idx + 1) * 4;
+  final b0 = s.idx * 4;
+  final b1 = (s.idx + 1) * 4;
   return Quat.slerp(
     Quat(out[b0], out[b0 + 1], out[b0 + 2], out[b0 + 3]).normalized(),
     Quat(out[b1], out[b1 + 1], out[b1 + 2], out[b1 + 3]).normalized(),
-    u,
+    s.u,
   );
 }

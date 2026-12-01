@@ -87,19 +87,36 @@ class RgbaCanvas {
 
   void blendPixel(int x, int y, int sr, int sg, int sb, int sa) {
     if (x < 0 || x >= width || y < 0 || y >= height || sa == 0) return;
-    final i = (y * width + x) * 4;
-    if (sa == 255) {
-      pixels[i] = sr;
-      pixels[i + 1] = sg;
-      pixels[i + 2] = sb;
-      pixels[i + 3] = 255;
-      return;
+    _blendPixelAt(pixels, (y * width + x) * 4, sr, sg, sb, sa);
+  }
+
+  void blitRgbaScaled(
+    Uint8List rgbaBuf,
+    int srcW,
+    int srcH,
+    int dstX,
+    int dstY,
+    int scale,
+  ) {
+    for (var py = 0; py < srcH; py++) {
+      for (var px = 0; px < srcW; px++) {
+        final o = (py * srcW + px) * 4;
+        final sa = rgbaBuf[o + 3];
+        if (sa == 0) continue;
+        for (var dy = 0; dy < scale; dy++) {
+          for (var dx = 0; dx < scale; dx++) {
+            blendPixel(
+              dstX + px * scale + dx,
+              dstY + py * scale + dy,
+              rgbaBuf[o],
+              rgbaBuf[o + 1],
+              rgbaBuf[o + 2],
+              sa,
+            );
+          }
+        }
+      }
     }
-    final invA = 255 - sa;
-    pixels[i] = ((sr * sa + pixels[i] * invA) ~/ 255).clamp(0, 255);
-    pixels[i + 1] = ((sg * sa + pixels[i + 1] * invA) ~/ 255).clamp(0, 255);
-    pixels[i + 2] = ((sb * sa + pixels[i + 2] * invA) ~/ 255).clamp(0, 255);
-    pixels[i + 3] = math.min(255, sa + ((pixels[i + 3] * invA) ~/ 255));
   }
 
   void blitIndexedScaled(
@@ -170,6 +187,22 @@ class RgbaCanvas {
   }
 }
 
+void _blendPixelAt(Uint8List buf, int i, int sr, int sg, int sb, int sa) {
+  if (sa == 0) return;
+  if (sa == 255) {
+    buf[i] = sr;
+    buf[i + 1] = sg;
+    buf[i + 2] = sb;
+    buf[i + 3] = 255;
+    return;
+  }
+  final invA = 255 - sa;
+  buf[i] = ((sr * sa + buf[i] * invA) ~/ 255).clamp(0, 255);
+  buf[i + 1] = ((sg * sa + buf[i + 1] * invA) ~/ 255).clamp(0, 255);
+  buf[i + 2] = ((sb * sa + buf[i + 2] * invA) ~/ 255).clamp(0, 255);
+  buf[i + 3] = math.min(255, sa + ((buf[i + 3] * invA) ~/ 255));
+}
+
 /// Composites an indexed [overlay] onto a [dstW]x[dstH] RGBA buffer aligned via Head anchor.
 void compositeHeadOverlay({
   required Uint8List dstRgba,
@@ -181,10 +214,9 @@ void compositeHeadOverlay({
   required int overlayH,
   required List<int> overlayPalette,
 }) {
-  final srcR = math.max(1.0, overlay.anchors.headRadiusPx);
-  final dstR = math.max(1.0, bodyAnchors.headRadiusPx);
-  final scale = dstR / srcR;
-
+  final scale =
+      math.max(1.0, bodyAnchors.headRadiusPx) /
+      math.max(1.0, overlay.anchors.headRadiusPx);
   final hx = bodyAnchors.head.x;
   final hy = bodyAnchors.head.y;
   final ox = overlay.anchors.head.x;
@@ -199,30 +231,14 @@ void compositeHeadOverlay({
       final idx = overlay.indices[sy * overlayW + sx];
       if (idx == 0) continue;
       final c = idx < overlayPalette.length ? overlayPalette[idx] : 0;
-      final sa = rgbaA(c);
-      if (sa == 0) continue;
-      final sr = rgbaR(c);
-      final sg = rgbaG(c);
-      final sb = rgbaB(c);
-      final di = (py * dstW + px) * 4;
-      if (sa == 255) {
-        dstRgba[di] = sr;
-        dstRgba[di + 1] = sg;
-        dstRgba[di + 2] = sb;
-        dstRgba[di + 3] = 255;
-      } else {
-        final invA = 255 - sa;
-        dstRgba[di] = ((sr * sa + dstRgba[di] * invA) ~/ 255).clamp(0, 255);
-        dstRgba[di + 1] = ((sg * sa + dstRgba[di + 1] * invA) ~/ 255).clamp(
-          0,
-          255,
-        );
-        dstRgba[di + 2] = ((sb * sa + dstRgba[di + 2] * invA) ~/ 255).clamp(
-          0,
-          255,
-        );
-        dstRgba[di + 3] = math.min(255, sa + ((dstRgba[di + 3] * invA) ~/ 255));
-      }
+      _blendPixelAt(
+        dstRgba,
+        (py * dstW + px) * 4,
+        rgbaR(c),
+        rgbaG(c),
+        rgbaB(c),
+        rgbaA(c),
+      );
     }
   }
 }
@@ -249,110 +265,43 @@ Uint8List composeCharacterCell({
   int? helmetH,
 }) {
   final out = Uint8List(cellW * cellH * 4);
-  if (direction == BakeDirection.back &&
-      glasses != null &&
-      glassesPalette != null &&
-      glassesW != null &&
-      glassesH != null) {
+  void overlayIf(BakedFrameData? f, List<int>? pal, int? w, int? h) {
+    if (f == null || pal == null || w == null || h == null) return;
     compositeHeadOverlay(
       dstRgba: out,
       dstW: cellW,
       dstH: cellH,
       bodyAnchors: bodyFrame.anchors,
-      overlay: glasses,
-      overlayW: glassesW,
-      overlayH: glassesH,
-      overlayPalette: glassesPalette,
-    );
-  }
-  if (hairBack != null &&
-      hairPalette != null &&
-      hairW != null &&
-      hairH != null) {
-    compositeHeadOverlay(
-      dstRgba: out,
-      dstW: cellW,
-      dstH: cellH,
-      bodyAnchors: bodyFrame.anchors,
-      overlay: hairBack,
-      overlayW: hairW,
-      overlayH: hairH,
-      overlayPalette: hairPalette,
+      overlay: f,
+      overlayW: w,
+      overlayH: h,
+      overlayPalette: pal,
     );
   }
 
-  // Blend body over hairBack.
+  if (direction == BakeDirection.back) {
+    overlayIf(glasses, glassesPalette, glassesW, glassesH);
+  }
+  overlayIf(hairBack, hairPalette, hairW, hairH);
+
   final bodyRgba = materializeIndexedRgba(bodyFrame.indices, bodyPalette);
   for (var i = 0; i < cellW * cellH; i++) {
     final o = i * 4;
-    final sa = bodyRgba[o + 3];
-    if (sa == 0) continue;
-    if (sa == 255) {
-      out[o] = bodyRgba[o];
-      out[o + 1] = bodyRgba[o + 1];
-      out[o + 2] = bodyRgba[o + 2];
-      out[o + 3] = 255;
-    } else {
-      final invA = 255 - sa;
-      out[o] = ((bodyRgba[o] * sa + out[o] * invA) ~/ 255).clamp(0, 255);
-      out[o + 1] = ((bodyRgba[o + 1] * sa + out[o + 1] * invA) ~/ 255).clamp(
-        0,
-        255,
-      );
-      out[o + 2] = ((bodyRgba[o + 2] * sa + out[o + 2] * invA) ~/ 255).clamp(
-        0,
-        255,
-      );
-      out[o + 3] = math.min(255, sa + ((out[o + 3] * invA) ~/ 255));
-    }
+    _blendPixelAt(
+      out,
+      o,
+      bodyRgba[o],
+      bodyRgba[o + 1],
+      bodyRgba[o + 2],
+      bodyRgba[o + 3],
+    );
   }
 
-  if (hairFront != null &&
-      hairPalette != null &&
-      hairW != null &&
-      hairH != null) {
-    compositeHeadOverlay(
-      dstRgba: out,
-      dstW: cellW,
-      dstH: cellH,
-      bodyAnchors: bodyFrame.anchors,
-      overlay: hairFront,
-      overlayW: hairW,
-      overlayH: hairH,
-      overlayPalette: hairPalette,
-    );
+  overlayIf(hairFront, hairPalette, hairW, hairH);
+  if (direction != BakeDirection.back) {
+    overlayIf(glasses, glassesPalette, glassesW, glassesH);
   }
-  if (direction != BakeDirection.back &&
-      glasses != null &&
-      glassesPalette != null &&
-      glassesW != null &&
-      glassesH != null) {
-    compositeHeadOverlay(
-      dstRgba: out,
-      dstW: cellW,
-      dstH: cellH,
-      bodyAnchors: bodyFrame.anchors,
-      overlay: glasses,
-      overlayW: glassesW,
-      overlayH: glassesH,
-      overlayPalette: glassesPalette,
-    );
-  }
-  if (helmet != null &&
-      helmetPalette != null &&
-      helmetW != null &&
-      helmetH != null) {
-    compositeHeadOverlay(
-      dstRgba: out,
-      dstW: cellW,
-      dstH: cellH,
-      bodyAnchors: bodyFrame.anchors,
-      overlay: helmet,
-      overlayW: helmetW,
-      overlayH: helmetH,
-      overlayPalette: helmetPalette,
-    );
-  }
+  overlayIf(helmet, helmetPalette, helmetW, helmetH);
   return out;
 }
 
@@ -552,26 +501,14 @@ Uint8List buildHairGearAlignmentSheet({
         for (var ci = 0; ci < combos.length; ci++) {
           final cx = labelW + ci * (cellW + pad);
           canvas.fillRect(cx, ry, cellW, cellH, rgba(46, 52, 70, 255));
-          final rgbaBuf = combos[ci];
-          for (var py = 0; py < body.cellHeight; py++) {
-            for (var px = 0; px < body.cellWidth; px++) {
-              final o = (py * body.cellWidth + px) * 4;
-              final sa = rgbaBuf[o + 3];
-              if (sa == 0) continue;
-              for (var dy = 0; dy < scale; dy++) {
-                for (var dx = 0; dx < scale; dx++) {
-                  canvas.blendPixel(
-                    cx + px * scale + dx,
-                    ry + py * scale + dy,
-                    rgbaBuf[o],
-                    rgbaBuf[o + 1],
-                    rgbaBuf[o + 2],
-                    sa,
-                  );
-                }
-              }
-            }
-          }
+          canvas.blitRgbaScaled(
+            combos[ci],
+            body.cellWidth,
+            body.cellHeight,
+            cx,
+            ry,
+            scale,
+          );
         }
       }
       row++;
@@ -654,25 +591,14 @@ Uint8List buildPaletteSwapsSheet({
           hairW: hair?.cellWidth,
           hairH: hair?.cellHeight,
         );
-        for (var py = 0; py < body.cellHeight; py++) {
-          for (var px = 0; px < body.cellWidth; px++) {
-            final o = (py * body.cellWidth + px) * 4;
-            final sa = composed[o + 3];
-            if (sa == 0) continue;
-            for (var dy = 0; dy < scale; dy++) {
-              for (var dx = 0; dx < scale; dx++) {
-                canvas.blendPixel(
-                  cx + px * scale + dx,
-                  ry + py * scale + dy,
-                  composed[o],
-                  composed[o + 1],
-                  composed[o + 2],
-                  sa,
-                );
-              }
-            }
-          }
-        }
+        canvas.blitRgbaScaled(
+          composed,
+          body.cellWidth,
+          body.cellHeight,
+          cx,
+          ry,
+          scale,
+        );
       }
     }
   }

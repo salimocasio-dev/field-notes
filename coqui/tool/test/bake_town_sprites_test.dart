@@ -55,6 +55,94 @@ Uint8List _buildCustomFilteredPng({
   return out.toBytes();
 }
 
+FrameAnchors _parseAnchors(Map<String, dynamic> j) {
+  PixelPoint pt(String k) =>
+      PixelPoint((j[k]['x'] as num).toDouble(), (j[k]['y'] as num).toDouble());
+  return FrameAnchors(
+    feet: pt('feet'),
+    head: pt('head'),
+    headRadiusPx: (j['headRadiusPx'] as num).toDouble(),
+    handLeft: pt('handLeft'),
+    handRight: pt('handRight'),
+    bbox2d: PixelRect(
+      x: j['bbox2d']['x'] as int,
+      y: j['bbox2d']['y'] as int,
+      width: j['bbox2d']['width'] as int,
+      height: j['bbox2d']['height'] as int,
+    ),
+  );
+}
+
+Uint8List _firstCell(DecodedPng sheet, int cellW, int cellH) =>
+    Uint8List(cellW * cellH)..setAll(0, [
+      for (var y = 0; y < cellH; y++)
+        ...sheet.indices!.sublist(y * sheet.width, y * sheet.width + cellW),
+    ]);
+
+void _expectGlbSemanticallyEqual(GlbModel diskGlb, GlbModel genGlb) {
+  expect(diskGlb.rootNodes, equals(genGlb.rootNodes));
+  expect(diskGlb.nodes.length, equals(genGlb.nodes.length));
+  for (var i = 0; i < genGlb.nodes.length; i++) {
+    expect(diskGlb.nodes[i].name, equals(genGlb.nodes[i].name));
+    expect(diskGlb.nodes[i].children, equals(genGlb.nodes[i].children));
+    expect(diskGlb.nodes[i].meshIndex, equals(genGlb.nodes[i].meshIndex));
+    expect(diskGlb.nodes[i].skinIndex, equals(genGlb.nodes[i].skinIndex));
+  }
+  expect(diskGlb.meshes.length, equals(genGlb.meshes.length));
+  for (var mi = 0; mi < genGlb.meshes.length; mi++) {
+    final gm = genGlb.meshes[mi], dm = diskGlb.meshes[mi];
+    expect(dm.primitives.length, equals(gm.primitives.length));
+    for (var pi = 0; pi < gm.primitives.length; pi++) {
+      final gp = gm.primitives[pi], dp = dm.primitives[pi];
+      expect(dp.positions, equals(gp.positions));
+      expect(dp.normals, equals(gp.normals));
+      expect(dp.texCoords, equals(gp.texCoords));
+      expect(dp.indices, equals(gp.indices));
+      expect(dp.materialIndex, equals(gp.materialIndex));
+    }
+  }
+  expect(diskGlb.skins.length, equals(genGlb.skins.length));
+  for (var si = 0; si < genGlb.skins.length; si++) {
+    expect(
+      diskGlb.skins[si].joints.length,
+      equals(genGlb.skins[si].joints.length),
+    );
+    expect(
+      diskGlb.skins[si].joints.map((j) => diskGlb.nodes[j].name).toList(),
+      equals(genGlb.skins[si].joints.map((j) => genGlb.nodes[j].name).toList()),
+    );
+  }
+  expect(diskGlb.animations.length, equals(genGlb.animations.length));
+  for (var ai = 0; ai < genGlb.animations.length; ai++) {
+    expect(diskGlb.animations[ai].name, equals(genGlb.animations[ai].name));
+    expect(
+      diskGlb.animations[ai].channels.length,
+      equals(genGlb.animations[ai].channels.length),
+    );
+    expect(
+      diskGlb.animations[ai].duration,
+      closeTo(genGlb.animations[ai].duration, 1e-6),
+    );
+  }
+  expect(diskGlb.materials.length, equals(genGlb.materials.length));
+  for (var mati = 0; mati < genGlb.materials.length; mati++) {
+    final gm = genGlb.materials[mati], dm = diskGlb.materials[mati];
+    expect(dm.name, equals(gm.name));
+    expect(dm.alphaMode, equals(gm.alphaMode));
+    expect(dm.baseColorFactor.x, closeTo(gm.baseColorFactor.x, 1e-6));
+    expect(dm.baseColorFactor.y, closeTo(gm.baseColorFactor.y, 1e-6));
+    expect(dm.baseColorFactor.z, closeTo(gm.baseColorFactor.z, 1e-6));
+    expect(dm.baseColorFactor.w, closeTo(gm.baseColorFactor.w, 1e-6));
+    if (gm.baseColorTexture == null) {
+      expect(dm.baseColorTexture, isNull);
+    } else {
+      expect(dm.baseColorTexture!.width, equals(gm.baseColorTexture!.width));
+      expect(dm.baseColorTexture!.height, equals(gm.baseColorTexture!.height));
+      expect(dm.baseColorTexture!.rgba, equals(gm.baseColorTexture!.rgba));
+    }
+  }
+}
+
 void main() {
   final fixturesDir = Directory('tool/test/fixtures/town_baker');
 
@@ -262,93 +350,7 @@ void main() {
         totalBytes += diskBytes.length;
 
         // OS-independent semantic GLB equivalence (handles macOS vs Linux libz).
-        final genGlb = loadGlb(entry.value);
-        final diskGlb = loadGlb(diskBytes);
-
-        expect(diskGlb.rootNodes, equals(genGlb.rootNodes));
-        expect(diskGlb.nodes.length, equals(genGlb.nodes.length));
-        for (var i = 0; i < genGlb.nodes.length; i++) {
-          expect(diskGlb.nodes[i].name, equals(genGlb.nodes[i].name));
-          expect(diskGlb.nodes[i].children, equals(genGlb.nodes[i].children));
-          expect(diskGlb.nodes[i].meshIndex, equals(genGlb.nodes[i].meshIndex));
-          expect(diskGlb.nodes[i].skinIndex, equals(genGlb.nodes[i].skinIndex));
-        }
-
-        expect(diskGlb.meshes.length, equals(genGlb.meshes.length));
-        for (var mi = 0; mi < genGlb.meshes.length; mi++) {
-          final gm = genGlb.meshes[mi];
-          final dm = diskGlb.meshes[mi];
-          expect(dm.primitives.length, equals(gm.primitives.length));
-          for (var pi = 0; pi < gm.primitives.length; pi++) {
-            final gp = gm.primitives[pi];
-            final dp = dm.primitives[pi];
-            expect(dp.positions, equals(gp.positions));
-            expect(dp.normals, equals(gp.normals));
-            expect(dp.texCoords, equals(gp.texCoords));
-            expect(dp.indices, equals(gp.indices));
-            expect(dp.materialIndex, equals(gp.materialIndex));
-          }
-        }
-
-        expect(diskGlb.skins.length, equals(genGlb.skins.length));
-        for (var si = 0; si < genGlb.skins.length; si++) {
-          expect(
-            diskGlb.skins[si].joints.length,
-            equals(genGlb.skins[si].joints.length),
-          );
-          final diskJointNames = diskGlb.skins[si].joints
-              .map((j) => diskGlb.nodes[j].name)
-              .toList();
-          final genJointNames = genGlb.skins[si].joints
-              .map((j) => genGlb.nodes[j].name)
-              .toList();
-          expect(diskJointNames, equals(genJointNames));
-        }
-
-        expect(diskGlb.animations.length, equals(genGlb.animations.length));
-        for (var ai = 0; ai < genGlb.animations.length; ai++) {
-          expect(
-            diskGlb.animations[ai].name,
-            equals(genGlb.animations[ai].name),
-          );
-          expect(
-            diskGlb.animations[ai].channels.length,
-            equals(genGlb.animations[ai].channels.length),
-          );
-          expect(
-            diskGlb.animations[ai].duration,
-            closeTo(genGlb.animations[ai].duration, 1e-6),
-          );
-        }
-
-        expect(diskGlb.materials.length, equals(genGlb.materials.length));
-        for (var mati = 0; mati < genGlb.materials.length; mati++) {
-          final gm = genGlb.materials[mati];
-          final dm = diskGlb.materials[mati];
-          expect(dm.name, equals(gm.name));
-          expect(dm.alphaMode, equals(gm.alphaMode));
-          expect(dm.baseColorFactor.x, closeTo(gm.baseColorFactor.x, 1e-6));
-          expect(dm.baseColorFactor.y, closeTo(gm.baseColorFactor.y, 1e-6));
-          expect(dm.baseColorFactor.z, closeTo(gm.baseColorFactor.z, 1e-6));
-          expect(dm.baseColorFactor.w, closeTo(gm.baseColorFactor.w, 1e-6));
-          if (gm.baseColorTexture == null) {
-            expect(dm.baseColorTexture, isNull);
-          } else {
-            expect(dm.baseColorTexture, isNotNull);
-            expect(
-              dm.baseColorTexture!.width,
-              equals(gm.baseColorTexture!.width),
-            );
-            expect(
-              dm.baseColorTexture!.height,
-              equals(gm.baseColorTexture!.height),
-            );
-            expect(
-              dm.baseColorTexture!.rgba,
-              equals(gm.baseColorTexture!.rgba),
-            );
-          }
-        }
+        _expectGlbSemanticallyEqual(loadGlb(diskBytes), loadGlb(entry.value));
       }
       expect(totalBytes, lessThan(80 * 1024));
     });
@@ -600,60 +602,21 @@ void main() {
                 as List;
         final hA = hairAnchorJson.first as Map<String, dynamic>;
 
-        FrameAnchors parseAnchors(Map<String, dynamic> j) => FrameAnchors(
-          feet: PixelPoint(
-            (j['feet']['x'] as num).toDouble(),
-            (j['feet']['y'] as num).toDouble(),
-          ),
-          head: PixelPoint(
-            (j['head']['x'] as num).toDouble(),
-            (j['head']['y'] as num).toDouble(),
-          ),
-          headRadiusPx: (j['headRadiusPx'] as num).toDouble(),
-          handLeft: PixelPoint(
-            (j['handLeft']['x'] as num).toDouble(),
-            (j['handLeft']['y'] as num).toDouble(),
-          ),
-          handRight: PixelPoint(
-            (j['handRight']['x'] as num).toDouble(),
-            (j['handRight']['y'] as num).toDouble(),
-          ),
-          bbox2d: PixelRect(
-            x: j['bbox2d']['x'] as int,
-            y: j['bbox2d']['y'] as int,
-            width: j['bbox2d']['width'] as int,
-            height: j['bbox2d']['height'] as int,
-          ),
-        );
-
-        Uint8List firstCell(DecodedPng sheet, int cellW, int cellH) {
-          final out = Uint8List(cellW * cellH);
-          for (var y = 0; y < cellH; y++) {
-            out.setRange(
-              y * cellW,
-              (y + 1) * cellW,
-              sheet.indices!,
-              y * sheet.width,
-            );
-          }
-          return out;
-        }
-
         final composed = composeCharacterCell(
           bodyFrame: BakedFrameData(
-            indices: firstCell(bodyPng, 48, 64),
-            anchors: parseAnchors(frontAnchorJson),
+            indices: _firstCell(bodyPng, 48, 64),
+            anchors: _parseAnchors(frontAnchorJson),
           ),
           cellW: 48,
           cellH: 64,
           bodyPalette: bodyPng.paletteRgba!,
           hairBack: BakedFrameData(
-            indices: firstCell(backPng, 48, 64),
-            anchors: parseAnchors(hA),
+            indices: _firstCell(backPng, 48, 64),
+            anchors: _parseAnchors(hA),
           ),
           hairFront: BakedFrameData(
-            indices: firstCell(frontPng, 48, 64),
-            anchors: parseAnchors(hA),
+            indices: _firstCell(frontPng, 48, 64),
+            anchors: _parseAnchors(hA),
           ),
           hairPalette: backPng.paletteRgba!,
           hairW: 48,
