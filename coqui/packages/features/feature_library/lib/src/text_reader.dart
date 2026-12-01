@@ -61,6 +61,7 @@ class _TextReaderState extends State<TextReader>
     bookFiles: _s.bookFiles,
   );
   late final _audio = ReadingAudio(_s.course);
+  late final _meanings = ReaderWordMeanings(_s.course);
   late final _courseWordIndex = _buildCourseWordIndex();
   late final _settingsStore = _s.storage('leer');
   final _viewportKey = GlobalKey();
@@ -750,13 +751,8 @@ class _TextReaderState extends State<TextReader>
     String token,
     Rect rectInViewport,
   ) async {
-    final earIndex = ReaderEarIndex(
-      _s.progress.words,
-      _s.course.language,
-      stageMax: widget.stageMax,
-    );
     final wordMatch = _audio.word(token);
-    final stage = earIndex.stageOf(token);
+    final meaning = _meanings.meaningOf(token);
 
     _playback++;
     _flushListeningProgress();
@@ -768,9 +764,9 @@ class _TextReaderState extends State<TextReader>
         charOffset: charOffset,
         token: token,
         rectInViewport: rectInViewport,
-        stage: stage,
         clipId: wordMatch?.clip,
         audioWord: wordMatch?.word,
+        meaning: meaning,
       );
     });
 
@@ -1238,7 +1234,6 @@ class _TextReaderState extends State<TextReader>
                                   settings: _settings,
                                   palette: palette,
                                   language: lang,
-                                  stageMax: widget.stageMax,
                                   onReplay: (selected) =>
                                       unawaited(_replaySelectedWord(selected)),
                                 ),

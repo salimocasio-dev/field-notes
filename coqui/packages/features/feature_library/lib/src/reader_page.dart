@@ -4,6 +4,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reader_pagination.dart';
+import 'package:feature_library/src/wording.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,9 +15,9 @@ class SelectedWord {
     required this.charOffset,
     required this.token,
     required this.rectInViewport,
-    required this.stage,
     required this.clipId,
     this.audioWord,
+    this.meaning,
   });
 
   final int chapterIndex;
@@ -24,9 +25,9 @@ class SelectedWord {
   final int charOffset;
   final String token;
   final Rect rectInViewport;
-  final int stage;
   final String? clipId;
   final String? audioWord;
+  final String? meaning;
 }
 
 class ReaderPageView extends StatelessWidget {
@@ -992,10 +993,12 @@ typedef WordBubblePlacement = ({
   double pointerOffsetFromBubbleStart,
   bool placeAbove,
   bool hasClip,
-  TextStyle textStyle,
+  String meaningText,
+  bool hasMeaning,
+  TextStyle wordStyle,
+  TextStyle meaningStyle,
   TextDirection wordDirection,
   Locale locale,
-  int dotsCount,
 });
 
 class ReaderWordBubbleOverlay extends StatefulWidget {
@@ -1006,7 +1009,6 @@ class ReaderWordBubbleOverlay extends StatefulWidget {
     required this.settings,
     this.palette,
     required this.language,
-    required this.stageMax,
     required this.onReplay,
   });
 
@@ -1015,7 +1017,6 @@ class ReaderWordBubbleOverlay extends StatefulWidget {
   final ReaderSettings settings;
   final ReaderPalette? palette;
   final Language language;
-  final int stageMax;
   final ValueChanged<SelectedWord>? onReplay;
 
   @override
@@ -1105,7 +1106,6 @@ class _ReaderWordBubbleOverlayState extends State<ReaderWordBubbleOverlay>
       selected: displayed,
       viewportSize: widget.viewportSize,
       language: widget.language,
-      stageMax: widget.stageMax,
       color: activePalette.bubbleText,
     );
 
@@ -1115,7 +1115,6 @@ class _ReaderWordBubbleOverlayState extends State<ReaderWordBubbleOverlay>
       settings: widget.settings,
       palette: activePalette,
       language: widget.language,
-      stageMax: widget.stageMax,
       positioned: false,
       onTap: _exiting || displayed.clipId == null || widget.onReplay == null
           ? null
@@ -1167,7 +1166,6 @@ class ReaderWordBubble extends StatelessWidget {
     required this.settings,
     this.palette,
     required this.language,
-    required this.stageMax,
     required this.onTap,
     this.positioned = true,
   });
@@ -1177,7 +1175,6 @@ class ReaderWordBubble extends StatelessWidget {
   final ReaderSettings settings;
   final ReaderPalette? palette;
   final Language language;
-  final int stageMax;
   final VoidCallback? onTap;
   final bool positioned;
 
@@ -1186,38 +1183,68 @@ class ReaderWordBubble extends StatelessWidget {
     required SelectedWord selected,
     required Size viewportSize,
     required Language language,
-    required int stageMax,
     required Color color,
   }) {
     final hasClip = selected.clipId != null;
-    final textStyle = NocheType.forScript(
+    final trimmedMeaning = selected.meaning?.trim();
+    final hasMeaning = trimmedMeaning != null && trimmedMeaning.isNotEmpty;
+    final meaningText = hasMeaning
+        ? trimmedMeaning
+        : LibraryWording.wordNoMeaning;
+    final wordStyle = NocheType.forScript(
       NocheType.primarySmall,
       language.script,
     ).copyWith(color: color);
+    final meaningStyle = NocheType.body.copyWith(
+      color: hasMeaning ? color : color.withValues(alpha: 0.75),
+    );
     final stackDirection = Directionality.of(context);
     final wordDirection = language.direction == LanguageDirection.rtl
         ? TextDirection.rtl
         : TextDirection.ltr;
     final locale = Locale(language.code);
-
-    final tp = TextPainter(
-      text: TextSpan(text: selected.token, style: textStyle),
-      textDirection: wordDirection,
-      locale: locale,
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-
-    final dotsCount = math.max(1, stageMax);
-    final dotsWidth = dotsCount * 6.0 + (dotsCount - 1) * 3.0;
-    final contentWidth =
-        (hasClip ? 20.0 + 8.0 : 0.0) + tp.width + 10.0 + dotsWidth;
-    final bubbleWidth = (contentWidth + (hasClip ? 12.0 : 14.0) + 14.0)
-        .clamp(72.0, math.max(72.0, viewportSize.width - 32.0))
-        .toDouble();
-    const bubbleHeight = 44.0;
+    final textScaler = MediaQuery.textScalerOf(context);
     const pointerGap = 8.0;
     const minInset = 16.0;
     const pageEdgeInset = 24.0;
+    const padTop = 10.0;
+    const padBottom = 10.0;
+    const rowGap = 4.0;
+    const padEnd = 14.0;
+    final padStart = hasClip ? 12.0 : 14.0;
+    final maxBubbleWidth = math.max(96.0, viewportSize.width - minInset * 2);
+    final maxContentWidth = math.max(40.0, maxBubbleWidth - padStart - padEnd);
+    final speakerWidth = hasClip ? 20.0 + 8.0 : 0.0;
+
+    final wordTp = TextPainter(
+      text: TextSpan(text: selected.token, style: wordStyle),
+      textDirection: wordDirection,
+      locale: locale,
+      maxLines: 1,
+      ellipsis: '…',
+      textScaler: textScaler,
+    )..layout(maxWidth: math.max(16.0, maxContentWidth - speakerWidth));
+
+    final meaningTp = TextPainter(
+      text: TextSpan(text: meaningText, style: meaningStyle),
+      textDirection: TextDirection.ltr,
+      locale: const Locale('en'),
+      maxLines: 3,
+      ellipsis: '…',
+      textScaler: textScaler,
+    )..layout(maxWidth: maxContentWidth);
+
+    final topRowWidth = speakerWidth + wordTp.width.ceilToDouble();
+    final topRowHeight = math.max(hasClip ? 20.0 : 0.0, wordTp.height);
+    final meaningWidth = meaningTp.width.ceilToDouble();
+    final meaningHeight = meaningTp.height;
+    final contentWidth = math.max(topRowWidth, meaningWidth);
+    final bubbleWidth = (contentWidth + padStart + padEnd + 2.0)
+        .clamp(72.0, maxBubbleWidth)
+        .toDouble();
+    final bubbleHeight =
+        (padTop + topRowHeight + rowGap + meaningHeight + padBottom)
+            .ceilToDouble();
 
     final wordRect = selected.rectInViewport;
     final wordCenterX = wordRect.center.dx;
@@ -1259,7 +1286,7 @@ class ReaderWordBubble extends StatelessWidget {
 
     final pointerOffsetFromBubbleStart =
         (wordCenterFromStart - bubbleStart - 6.0)
-            .clamp(12.0, math.max(12.0, bubbleWidth - 24.0))
+            .clamp(16.0, math.max(16.0, bubbleWidth - 28.0))
             .toDouble();
 
     return (
@@ -1270,10 +1297,12 @@ class ReaderWordBubble extends StatelessWidget {
       pointerOffsetFromBubbleStart: pointerOffsetFromBubbleStart,
       placeAbove: placeAbove,
       hasClip: hasClip,
-      textStyle: textStyle,
+      meaningText: meaningText,
+      hasMeaning: hasMeaning,
+      wordStyle: wordStyle,
+      meaningStyle: meaningStyle,
       wordDirection: wordDirection,
       locale: locale,
-      dotsCount: dotsCount,
     );
   }
 
@@ -1285,18 +1314,17 @@ class ReaderWordBubble extends StatelessWidget {
       selected: selected,
       viewportSize: viewportSize,
       language: language,
-      stageMax: stageMax,
       color: activePalette.bubbleText,
     );
 
     final bubbleBody = Container(
       key: const Key('reader-word-bubble-body'),
       width: p.bubbleWidth,
-      height: p.bubbleHeight,
-      padding: EdgeInsetsDirectional.only(start: p.hasClip ? 12 : 14, end: 14),
+      constraints: BoxConstraints(minHeight: p.bubbleHeight),
+      padding: EdgeInsetsDirectional.fromSTEB(p.hasClip ? 12 : 14, 10, 14, 10),
       decoration: BoxDecoration(
         color: activePalette.bubbleFill,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(NocheSize.tileRadius),
         boxShadow: [
           BoxShadow(
             color: activePalette.bubbleShadowColor.withValues(
@@ -1307,58 +1335,54 @@ class ReaderWordBubble extends StatelessWidget {
           ),
         ],
       ),
-      child: Row(
+      child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (p.hasClip) ...[
-            NocheIcon(
-              NocheIcons.speaker,
-              size: 20,
-              strokeWidth: 2.2,
-              color: activePalette.bubbleText,
-            ),
-            const SizedBox(width: 8),
-          ],
-          Flexible(
-            child: Text(
-              selected.token,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textDirection: p.wordDirection,
-              locale: p.locale,
-              style: p.textStyle,
-            ),
-          ),
-          const SizedBox(width: 10),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (var i = 0; i < p.dotsCount; i++) ...[
-                if (i > 0) const SizedBox(width: 3),
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: i < selected.stage ? activePalette.bubbleText : null,
-                    border: i >= selected.stage
-                        ? Border.all(
-                            color: activePalette.bubbleText,
-                            width: 1.5,
-                          )
-                        : null,
-                  ),
+              if (p.hasClip) ...[
+                NocheIcon(
+                  NocheIcons.speaker,
+                  size: 20,
+                  strokeWidth: 2.2,
+                  color: activePalette.bubbleText,
                 ),
+                const SizedBox(width: 8),
               ],
+              Flexible(
+                child: Text(
+                  selected.token,
+                  key: const Key('reader-word-bubble-word'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: p.wordDirection,
+                  locale: p.locale,
+                  style: p.wordStyle,
+                ),
+              ),
             ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            p.meaningText,
+            key: const Key('reader-word-bubble-meaning'),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            textDirection: TextDirection.ltr,
+            locale: const Locale('en'),
+            style: p.meaningStyle,
           ),
         ],
       ),
     );
 
     final content = Semantics(
+      container: true,
       button: p.hasClip,
-      label: selected.token,
+      label: '${selected.token}, ${p.meaningText}',
+      excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -1368,7 +1392,8 @@ class ReaderWordBubble extends StatelessWidget {
             bubbleBody,
             PositionedDirectional(
               start: p.pointerOffsetFromBubbleStart,
-              top: p.placeAbove ? p.bubbleHeight - 7.0 : -5.0,
+              top: p.placeAbove ? null : -5.0,
+              bottom: p.placeAbove ? -5.0 : null,
               child: Transform.rotate(
                 angle: math.pi / 4,
                 child: Container(
