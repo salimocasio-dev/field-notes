@@ -221,7 +221,12 @@ class StoryRunner implements SceneHost {
          expectedLang: lines != null ? course.language.code : null,
        ),
        timers = timers ?? StoryTimers(),
-       renderer = renderer ?? HeadlessRenderer(),
+       renderer =
+           renderer ??
+           HeadlessRenderer(
+             displayWidth: spaces == null ? displayW : frameMaxW,
+             displayHeight: spaces == null ? displayH : frameMaxH,
+           ),
        obs = observer,
        session = session ?? SpeechSession(),
        view = view ?? StoryView() {
@@ -232,7 +237,12 @@ class StoryRunner implements SceneHost {
     if (spaces == null) {
       _signs = Signs(host: this, scene: E);
     } else {
-      _signs = _band = BandSigns(host: this, scene: E, frame: () => _frame);
+      _signs = _band = BandSigns(
+        host: this,
+        scene: E,
+        frame: () => _frame,
+        inBand: () => _cardsInBand,
+      );
       cam = [0, 0, DW, DH];
     }
     _origin = clock.nowMs() - this.timers.now;
@@ -289,6 +299,7 @@ class StoryRunner implements SceneHost {
   // ---------- the frame, and the view of a frame-2 scene ----------
 
   StoryFrame _frame;
+  bool _cardsInBand = true;
 
   /// The view of a frame-2 scene the camera is at or is going to; null before the first play.
   SpaceView? _view;
@@ -299,15 +310,26 @@ class StoryRunner implements SceneHost {
 
   bool get isFrame2 => spaces != null;
 
-  /// The screen's frame for a frame-2 scene. A change ends the camera move going on at once (whoever waits for it goes
-  /// on) and cuts to the current view in the new frame. An old scene keeps today's frame.
-  void setFrame(StoryFrame f) {
-    if (spaces == null || f == _frame) return;
+  /// Whether a frame-2 scene draws its answer cards in the frame's band (portrait and headless) or leaves them for the
+  /// end-half widget (landscape).
+  bool get cardsInBand => _cardsInBand;
+
+  /// The screen's frame for a frame-2 scene. A frame change ends the camera move going on at once (whoever waits for it
+  /// goes on) and cuts to the current view in the new frame. An old scene keeps today's frame.
+  void setFrame(StoryFrame f, {bool? cardsInBand}) {
+    if (spaces == null) return;
+    final nextCards = cardsInBand ?? _cardsInBand;
+    final frameChanged = f != _frame;
+    final cardsChanged = nextCards != _cardsInBand;
+    if (!frameChanged && !cardsChanged) return;
     _frame = f;
-    final m = _camA;
-    _camA = null;
-    cam = _camOf(_here);
-    m?.done.complete();
+    _cardsInBand = nextCards;
+    if (frameChanged) {
+      final m = _camA;
+      _camA = null;
+      cam = _camOf(_here);
+      m?.done.complete();
+    }
   }
 
   SpaceView get _here => _view ?? spaces!.startView;
@@ -331,6 +353,38 @@ class StoryRunner implements SceneHost {
   bool get hasAnswerCards {
     final r = W['resp'];
     return r is List && r.isNotEmpty;
+  }
+
+  bool _isAnswerCard(String k) {
+    final r = W['resp'];
+    return r is List && r.contains(k);
+  }
+
+  /// The answer card keys currently up (`W.resp`), or an empty list when none are up.
+  List<String> get answerCards {
+    final r = W['resp'];
+    if (r is! List || r.isEmpty) return const [];
+    return [for (final k in r) k as String];
+  }
+
+  /// The answer card currently spotted (`W.spot`), or null if none or if `W.spot` names a scene thing.
+  String? get spottedAnswerCard {
+    final sp = W['spot'];
+    return sp is String && _isAnswerCard(sp) ? sp : null;
+  }
+
+  /// Draws answer card [k] into a `58 × 58` (`BandSigns.cardPictureSide`) context [g].
+  void drawAnswerCard(String k, Ctx g) {
+    final band = _band;
+    if (band == null) return;
+    band.drawCard(k, g, F >> 1);
+  }
+
+  /// Answers with card [k] when it is up in `W.resp` (used by off-band landscape cards).
+  void tapAnswerCard(String k) {
+    if (!_isAnswerCard(k)) return;
+    final b = bx(k);
+    tapThing(k, b[0] + b[2] / 2, b[1] + b[3] / 2);
   }
 
   // ---------- the globals of juego.js ----------
@@ -740,6 +794,16 @@ class StoryRunner implements SceneHost {
   }
 
   void _emitTouchFeedback(TouchFeedbackKind kind, String thing) {
+    if (!_cardsInBand && _isAnswerCard(thing)) {
+      view.touchFeedback = TouchFeedback(
+        seq: ++_touchSeq,
+        kind: kind,
+        thing: thing,
+        box: const [],
+      );
+      view.changed();
+      return;
+    }
     final box = respBox(thing) ?? _signs.hintBoxOf(thing) ?? bx(thing);
     if (box.length < 4) return;
     view.touchFeedback = TouchFeedback(
@@ -1388,15 +1452,15 @@ class StoryRunner implements SceneHost {
       if (!quieto) bounce(4);
       return;
     }
-    final rb = respBox(t);
+    final isResp = respBox(t) != null || _isAnswerCard(t);
     List<num> b;
-    if (rb != null) {
+    if (isResp) {
       final f = px.frogBox(W['cq'] as Map<String, dynamic>);
       b = [f.x, f.y, f.w, f.h];
     } else {
       b = bx(t);
     }
-    if (rb != null || p == null) {
+    if (isResp || p == null) {
       p = (x: jsRound(b[0] + b[2] / 2), y: jsRound(b[1] + b[3] / 2));
     }
     final callado = jsTruthy(S['callado']);

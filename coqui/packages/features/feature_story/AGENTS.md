@@ -73,7 +73,7 @@ When the end screen's primary action itself returns to the map (listen mode or n
 - **A frame-2 scene's picture size** (`Scene.SW`, `Scene.SH`) is the size of the space `W['space']` names: the signs of `coqui_pixel` dim the picture by it.
 - **The frame** is the runner's (`StoryRunner.frame`): the screen sets it from its size and insets (`setFrame`); with no screen it is the largest, 216 × 384. Every function of the camera is given its size.
 - **Camera:** a `cam` step names `space.view`, a view of the current space, or one of the sheet's `old_views`. A story's own `cam` that is a name is its start view; a map of view rectangles is nothing to a frame-2 scene.
-- **Answer cards** are drawn on the display picture in the band (`BandSigns`), under the hand; a scene's `respIcon` gets a 56 × 56 box there, and `respEn` places nothing. `respBox` is still a box of the picture.
+- **Answer cards:** in portrait and headless runs, answer cards are drawn on the display picture in the band (`BandSigns`), under the hand, and `respBox` is still a box of the picture; in landscape (`cardsInBand == false`), they sit in the end half (`StoryLandscapeCards`) and answer through `tapAnswerCard` instead of the band. In both, a scene's `respIcon` gets a 56 × 56 box (`respEn` places nothing), and the headless display picture is frame-sized (`216 × 384`).
 - **The band** is covered ground for speech bubbles, and the cards and the mic are never both in it (`test/frame2_layout_test.dart`).
 - **Pictures:** `test/goldens/` are made with `flutter test --update-goldens test/frame2_golden_test.dart`, in the test font, from the fake scene (`test/support/frame2_scene.dart`).
 
