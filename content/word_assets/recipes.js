@@ -100,14 +100,16 @@ const screenPt = (cx, cy, cz, u, v) => [cx + RIGHT[0] * u + UP[0] * v, cy + RIGH
 const dither = (a, b, ix, iy, t) => (bayerAt(ix, iy) < t ? b : a);
 
 /* ---------- a ground tile for the three place pictures ---------- */
-function tile(h, colorFn, thick, sideC) {
+function tile(hh, colorFn, thick, sideC) {
+  const hx = hh[0] || hh, hy = hh[1] || hh, h = hx; // a number: a square; [hx, hy]: a rectangle (story #379)
   for (let iy = 0; iy < H; iy++) for (let ix = 0; ix < W; ix++) {
     const gp = unproject(ix + .5, iy + .5);
-    if (Math.abs(gp.x) > h || Math.abs(gp.y) > h) continue;
+    if (Math.abs(gp.x) > hx || Math.abs(gp.y) > hy) continue;
     const i = iy * W + ix, c = colorFn(gp.x, gp.y, ix, iy, i);
     pix[i] = c; zb[i] = groundZ[i] = (gp.x + gp.y) / R2 * COS;
   }
-  for (let a = -h; a <= h; a += ST) for (let z = -thick; z <= 0; z += ST) { plot(a, h, z, shade(sideC, 2.4, a, z)); plot(h, a, z, shade(sideC, 1.3, a, z)); }
+  for (let a = -hx; a <= hx; a += ST) for (let z = -thick; z <= 0; z += ST) plot(a, hy, z, shade(sideC, 2.4, a, z));
+  for (let a = -hy; a <= hy; a += ST) for (let z = -thick; z <= 0; z += ST) plot(hx, a, z, shade(sideC, 1.3, a, z));
 }
 
 /* ---------- people: the engine's figure(), with a face and the extras each word needs ---------- */
@@ -522,14 +524,16 @@ const vis = d => { const s = [-d[1], d[0]]; return dotc(s, TOCAM) > 0 ? s : [-s[
 /* ---------- people ---------- */
 const SK = { a: SKIN, b: SKINM, c: SKIND };
 const GREY_HAIR = K(212, 212, 218), DARKH = K(54, 38, 32), BLK = K(36, 30, 32);
-RECIPES.abuela = () => {
-  const f = person(0, 0, { shirt: K(150, 92, 172), stripe: K(142, 84, 164), legs: K(150, 92, 172), skin: SKIN, hair: GREY_HAIR }, { k: .95, eyes: false });
+const abuelaAt = (pose, skip) => {
+  const f = person(0, 0, { shirt: K(150, 92, 172), stripe: K(142, 84, 164), legs: K(150, 92, 172), skin: SKIN, hair: GREY_HAIR }, { k: .95, eyes: false, pose, skip });
   for (const s of [-1, 1]) ball(f.head[0] + f.F[0] * .27 * f.k + f.L[0] * .1 * f.k * s, f.head[1] + f.F[1] * .27 * f.k + f.L[1] * .1 * f.k * s, f.head[2] + .07 * f.k, .022 * f.k, INKC, 'solid', false);
   skirt(f, K(150, 92, 172), 1.4, .22, .3, .56);
   hair(f, GREY_HAIR, [[-.24, 0, .24, .13]]);
   rimGlasses(f, K(214, 214, 224));
   for (const s of [-1, 1]) ball(f.head[0] + f.F[0] * .2 * f.k + f.L[0] * .12 * f.k * s, f.head[1] + f.F[1] * .2 * f.k + f.L[1] * .12 * f.k * s, f.head[2] - .08 * f.k, .05 * f.k, K(236, 140, 130), 'solid', false);
+  return f;
 };
+RECIPES.abuela = () => { abuelaAt(); };
 RECIPES.mamá = () => {
   const f = person(0, 0, { shirt: K(240, 190, 70), stripe: K(236, 180, 60), legs: K(70, 96, 150), skin: SKINM, hair: DARKH }, { k: 1, pose: { armR: .95, armL: .95, stance: .12 } });
   hair(f, DARKH, [[-.2, .17, -.08, .15], [-.2, -.17, -.08, .15], [-.26, 0, -.2, .18], [-.28, .1, -.42, .16], [-.28, -.1, -.42, .16], [-.28, 0, -.62, .14]]);
@@ -669,8 +673,8 @@ RECIPES.señora = () => {
 };
 
 /* ---------- animals ---------- */
-RECIPES.pájaro = () => {
-  const d = gd(-.35), s = vis(d), B = K(70, 130, 212), BD = K(36, 78, 168), BEL = K(252, 232, 190), OR = K(240, 150, 40);
+const birdAt = (B, BD, BEL, OR) => {
+  const d = gd(-.35), s = vis(d);
   const at = (a, z, b = 0) => [d[0] * a + s[0] * b, d[1] * a + s[1] * b, z];
   for (const sg of [-1, 1]) cap(at(0, .75, .15 * sg), at(.05, .06, .15 * sg), .05, .05, OR, 'solid');
   for (const sg of [-1, 1]) cap(at(.05, .06, .15 * sg), at(.4, .06, .15 * sg), .045, .04, OR, 'solid', false);
@@ -682,6 +686,7 @@ RECIPES.pájaro = () => {
   cap(at(1.2, 1.98), at(1.75, 1.85), .15, .03, OR, 'solid', false);
   ball(...at(1.0, 2.15, .38), .08, INKC, 'solid', false);
 };
+RECIPES.pájaro = () => birdAt(K(70, 130, 212), K(36, 78, 168), K(252, 232, 190), K(240, 150, 40));
 RECIPES.perro = () => {
   const d = gd(-.15), s = vis(d), CO = K(190, 124, 66), CD = K(110, 66, 38), CL = K(236, 200, 150);
   const at = (a, z, b = 0) => [d[0] * a + s[0] * b, d[1] * a + s[1] * b, z];
@@ -720,8 +725,8 @@ RECIPES.gato = () => {
   }
   ball(hd[0] + F[0] * .68, hd[1] + F[1] * .68, hd[2] - .05, .07, K(240, 120, 140), 'solid', false);
 };
-RECIPES.pato = () => {
-  const d = gd(-.2), s = vis(d), Y = K(252, 214, 50), YD = K(226, 164, 30), OR = K(244, 128, 30);
+const duckAt = (Y, YD, OR) => {
+  const d = gd(-.2), s = vis(d);
   const at = (a, z, b = 0) => [d[0] * a + s[0] * b, d[1] * a + s[1] * b, z];
   for (const sg of [-1, 1]) { cap(at(.1, .6, .3 * sg), at(.15, .08, .3 * sg), .08, .07, OR, 'solid', false); cap(at(.15, .08, .3 * sg), at(.6, .06, .3 * sg), .09, .06, OR, 'solid', false); }
   ball(...at(0, 1.1), .95, Y, 'solid');
@@ -732,6 +737,7 @@ RECIPES.pato = () => {
   cap(at(.0, 1.3, .8), at(-.9, 1.3, .6), .35, .15, YD, 'solid', false);
   ball(...at(1.1, 2.62, .42), .09, INKC, 'solid', false);
 };
+RECIPES.pato = () => duckAt(K(252, 214, 50), K(226, 164, 30), K(244, 128, 30));
 RECIPES.pez = () => {
   const d = gd(.25), s = vis(d), OR = K(250, 130, 30), WH = K(250, 248, 240), BK = K(36, 30, 40);
   const at = (a, z, b = 0) => [d[0] * a + s[0] * b, d[1] * a + s[1] * b, z];
@@ -905,5 +911,10 @@ function render(slug, bg) {
   shadeEdges();
 }
 
-globalThis.__W = { render, RECIPES };
+/* Story #379 (thumbnails and place heroes) draws these same recipes and helpers at an offset and a scale: see content/story_thumbs. */
+const kit = { K, lathe, bx, ball, cap, tile, person, skirt, hair, glasses, rimGlasses, hat, patch, leafAt, screenPt, FIG, mixc, gd, vis, heap, dome, vessel, eggProf,
+  handleArc, plateProf, plateCol, abuelaAt, birdAt, duckAt, grassAt, pathAt, EARTH, RIGHT, UP, TOCAM, sh, shLine, pl, nb, ringAt, tumbler, wedge, cutlery, paintPot,
+  c: { WHITE, INKC, WOOD, WOODD, WOODL, STEEL, GLASS, SKIN, SKIND, SKINM, RED, ORANGE, YELLOW, GREEN, BLUE, CREAM, BROWN, PINK, PURPLE, GREY, GREY_HAIR, DARKH, BLK },
+  shadows: v => { const o = shadowsOn; if (v !== undefined) shadowsOn = v; return o; } };
+globalThis.__W = { render, RECIPES, kit };
 })();

@@ -154,7 +154,7 @@ const FONT = {
   k: '101 101 110 101 101', l: '100 100 100 100 111', m: '101 111 111 101 101', n: '110 101 101 101 101', o: '010 101 101 101 010',
   p: '110 101 110 100 100', q: '010 101 101 110 011', r: '110 101 110 101 101', s: '011 100 010 001 110', t: '111 010 010 010 010',
   u: '101 101 101 101 111', v: '101 101 101 101 010', w: '101 101 111 111 101', x: '101 101 010 101 101', y: '101 101 010 010 010',
-  z: '111 001 010 100 111',
+  z: '111 001 010 100 111', '-': '000 000 111 000 000',
 };
 const ACCENT = { á: ['a', '001'], é: ['e', '001'], í: ['i', '001'], ó: ['o', '001'], ú: ['u', '001'], ü: ['u', '101'], ñ: ['n', '111'] };
 function glyph(ch) {
@@ -261,5 +261,5 @@ function main() {
   console.log(`wrote ${b.pictures.size} pictures (${bytes} bytes), the index and the contact sheet (${counts.draw} draw, ${counts.pose} pose, ${counts.none} none)`);
 }
 
-module.exports = { drawWord, png, slugOf, contactSheet };
+module.exports = { drawWord, png, slugOf, contactSheet, putText, textWidth };
 if (require.main === module) main();
