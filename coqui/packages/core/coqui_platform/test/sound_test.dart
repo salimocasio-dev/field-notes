@@ -635,6 +635,51 @@ void main() {
         expect(() => p.playAtRate('ok', rate: bad), throwsArgumentError);
       }
     });
+
+    test('ClipPlayerSpeed.playAtRate dispatches 0.75 through ClipPlayer on GraphClipPlayer', () async {
+      final r = _Rig();
+      await r.player.preload(['ab_bien_y_tu']);
+      final ClipPlayer clipPlayer = r.player;
+      expect(clipPlayer, isA<VariableSpeedClipPlayer>());
+
+      final p = clipPlayer.playAtRate('ab_bien_y_tu', rate: 0.75);
+      await Future<void>.delayed(Duration.zero);
+      r.endLast();
+      expect(await p, isTrue);
+
+      expect(
+        r.log,
+        containsAllInOrder([
+          ['source1.playbackRate', '=', 0.75],
+          ['source1', 'start', 0.0, 0.198, 4.462 - 0.198],
+        ]),
+      );
+    });
+
+    test('ClipPlayerSpeed.playAtRate dispatches 0.75 through ClipPlayer on PhoneClipPlayer', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((rq) async {
+        rq.response.add([1, 2, 3, 4]);
+        await rq.response.close();
+      });
+      final created = <_FakePhonePlayer>[];
+      final p = PhoneClipPlayer(
+        effects: SoundCore(() => RecordingGraph([])),
+        clipInfo: (id) => id == 'ok' ? _info(id, 100, 1100) : null,
+        base: Uri.parse('http://127.0.0.1:${server.port}/'),
+        makePlayer: () {
+          final fp = _FakePhonePlayer();
+          created.add(fp);
+          return fp;
+        },
+      );
+      final ClipPlayer clipPlayer = p;
+      expect(clipPlayer, isA<VariableSpeedClipPlayer>());
+
+      expect(await clipPlayer.playAtRate('ok', rate: 0.75), isTrue);
+      expect(created.single.speeds, [0.75]);
+    });
   });
 }
 
