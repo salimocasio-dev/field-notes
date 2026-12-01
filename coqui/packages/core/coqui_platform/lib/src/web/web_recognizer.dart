@@ -1,6 +1,7 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:coqui_contracts/coqui_contracts.dart' show SpeechResult;
 import 'package:coqui_platform/src/speech/recognition.dart';
 import 'package:web/web.dart' as web;
 
@@ -20,6 +21,7 @@ class WebRecognizer implements Recognizer {
     : r = cls.callAsConstructor<web.SpeechRecognition>();
 
   final web.SpeechRecognition r;
+  int _max = 5;
 
   static JSFunction _fn(void Function() f) => ((web.Event _) => f()).toJS;
 
@@ -30,7 +32,10 @@ class WebRecognizer implements Recognizer {
   set interimResults(bool v) => r.interimResults = v;
 
   @override
-  set maxAlternatives(int v) => r.maxAlternatives = v;
+  set maxAlternatives(int v) {
+    _max = v < 1 ? 1 : v;
+    r.maxAlternatives = _max;
+  }
 
   @override
   set continuous(bool v) => r.continuous = v;
@@ -48,12 +53,30 @@ class WebRecognizer implements Recognizer {
       r.onaudioend = f == null ? null : _fn(f);
 
   @override
-  set onresult(void Function(List<String> alternatives)? f) {
+  set onresult(
+    void Function(List<String> alternatives, double? confidence)? f,
+  ) {
     r.onresult = f == null
         ? null
         : ((web.SpeechRecognitionEvent e) {
+            if (e.results.length == 0) {
+              f(const [], null);
+              return;
+            }
             final rs = e.results.item(e.results.length - 1);
-            f([for (var i = 0; i < rs.length; i++) rs.item(i).transcript]);
+            final count = rs.length < _max ? rs.length : _max;
+            final alts = [
+              for (var i = 0; i < count; i++) rs.item(i).transcript,
+            ];
+            double? rawConfidence;
+            if (count > 0) {
+              final first = rs.item(0) as JSObject;
+              final raw = first.getProperty<JSAny?>('confidence'.toJS);
+              if (raw != null && raw.isA<JSNumber>()) {
+                rawConfidence = (raw as JSNumber).toDartDouble;
+              }
+            }
+            f(alts, SpeechResult.normalizeConfidence(rawConfidence));
           }).toJS;
   }
 
