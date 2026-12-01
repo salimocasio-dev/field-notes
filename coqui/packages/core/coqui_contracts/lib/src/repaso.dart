@@ -120,17 +120,20 @@ class RepasoSay {
 }
 
 /// One tracked word (`palabras`): [word] (`w`), its [place] (`lugar`, a place id), how it is scored ([scoring],
-/// `puntua`), the clip of the word said alone when there is one ([solo]), the other words never shown beside
-/// it ([apart], `no_juntas`), its ¿Cuál? sentences ([pairLines], `cual`), its sentences for ¿Qué oyes? and Arma la
-/// frase in their fixed order ([sentences], `frases`: places in [RepasoData.sentences]), its ¿Dónde? items
-/// ([where], `donde`) and its Dilo lines ([say], `dilo`).
+/// `puntua`), the clip of the word said alone when there is one ([solo]), its English meaning when the file has one
+/// ([meaning], `en`), the other words never shown beside it ([apart], `no_juntas`), the other words never offered
+/// beside it as a meaning choice ([meaningApart], `no_juntas_en`), its ¿Cuál? sentences ([pairLines], `cual`), its
+/// sentences for ¿Qué oyes? and Arma la frase in their fixed order ([sentences], `frases`: places in
+/// [RepasoData.sentences]), its ¿Dónde? items ([where], `donde`) and its Dilo lines ([say], `dilo`).
 class RepasoWord {
   RepasoWord({
     required this.word,
     required this.place,
     required this.scoring,
     this.solo,
+    this.meaning,
     this.apart = const [],
+    this.meaningApart = const [],
     this.pairLines = const [],
     this.sentences = const [],
     this.where = const [],
@@ -142,7 +145,9 @@ class RepasoWord {
     place: j['lugar'] as String,
     scoring: _scoring(j['puntua']),
     solo: j['solo'] as String?,
+    meaning: j['en'] as String?,
     apart: jsonStrings(j['no_juntas']),
+    meaningApart: jsonStrings(j['no_juntas_en']),
     pairLines: [
       for (final x in (j['cual'] as List?) ?? const [])
         RepasoPairLine.fromJson(jsonMap(x)),
@@ -162,7 +167,9 @@ class RepasoWord {
   final String place;
   final RepasoScoring scoring;
   final String? solo;
+  final String? meaning;
   final List<String> apart;
+  final List<String> meaningApart;
   final List<RepasoPairLine> pairLines;
   final List<int> sentences;
   final List<RepasoWhere> where;
