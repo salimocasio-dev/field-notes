@@ -17,6 +17,7 @@ class ProgressStores implements ProgressStoreCollection {
     this._kv,
     this._clock, {
     Iterable<Language> languages = const [],
+    this._utcOffset = Duration.zero,
   }) : _shared = SharedProgress.forStorage(_kv) {
     migrateLegacySpanish(_kv, _shared);
     _knownCodes.add(Language.spanish.code);
@@ -30,6 +31,7 @@ class ProgressStores implements ProgressStoreCollection {
   final KeyValueStore _kv;
   final Clock _clock;
   final SharedProgress _shared;
+  final Duration _utcOffset;
   final Map<String, PalabrasStore> _stores = <String, PalabrasStore>{};
   final Set<String> _knownCodes = <String>{};
   final StreamController<void> _changes = StreamController<void>.broadcast();
@@ -62,6 +64,7 @@ class ProgressStores implements ProgressStoreCollection {
         language,
         _shared,
         onSaved: _onStoreSaved,
+        utcOffset: _utcOffset,
       ),
     );
   }

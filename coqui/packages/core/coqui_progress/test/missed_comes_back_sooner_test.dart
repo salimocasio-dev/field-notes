@@ -25,10 +25,10 @@ Map<String, dynamic> _ear(PalabrasStore s, String w) =>
 
 int _due(PalabrasStore s, String w) => (_ear(s, w)['due'] as num).toInt();
 
-/// "Today 4:00 local, plus 24 hours" from [t].
+/// "Today 4:00 UTC, plus 24 hours" from [t].
 int _nextMorning(int t) {
-  final d = DateTime.fromMillisecondsSinceEpoch(t);
-  return DateTime(d.year, d.month, d.day, 4).millisecondsSinceEpoch +
+  final d = DateTime.fromMillisecondsSinceEpoch(t, isUtc: true);
+  return DateTime.utc(d.year, d.month, d.day, 4).millisecondsSinceEpoch +
       const Duration(days: 1).inMilliseconds;
 }
 
