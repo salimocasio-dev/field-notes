@@ -1,0 +1,109 @@
+import 'package:feature_video/src/learner.dart';
+import 'package:feature_video/src/playlists/playlist_registry.dart';
+import 'package:feature_video/src/video_feed.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Playlist _p(
+  String id, {
+  String? listId,
+  bool enabled = true,
+  LicenseStatus status = LicenseStatus.ccBy,
+  String level = 'A1',
+  bool empty = false,
+}) => Playlist(
+  id: id,
+  title: id,
+  creator: 'c',
+  language: 'es',
+  cefrLevel: level,
+  accent: 'x',
+  licenseStatus: status,
+  creatorContact: 'c@example.test',
+  attribution: 'a',
+  enabled: enabled,
+  youTubePlaylistId: listId,
+  items: empty
+      ? const []
+      : const [VideoItem(videoId: 'aaaaaaaaaaa', title: 'One', minutes: 1)],
+);
+
+void main() {
+  group('playlistFor', () {
+    final all = [
+      _p('on', listId: 'PLfake_on'),
+      _p('off', listId: 'PLfake_off', enabled: false),
+      _p(
+        'pend',
+        listId: 'PLfake_pend',
+        status: LicenseStatus.personalUsePendingPermission,
+      ),
+    ];
+
+    test('matches the registry id', () {
+      expect(playlistFor('on', all: all)?.id, 'on');
+    });
+
+    test('matches the YouTube list id', () {
+      expect(playlistFor('PLfake_on', all: all)?.id, 'on');
+    });
+
+    test('a disabled playlist is null by either id', () {
+      expect(playlistFor('off', all: all), isNull);
+      expect(playlistFor('PLfake_off', all: all), isNull);
+    });
+
+    test('a pending playlist is null when pending is off, by either id', () {
+      expect(playlistFor('pend', all: all, enablePending: false), isNull);
+      expect(
+        playlistFor('PLfake_pend', all: all, enablePending: false),
+        isNull,
+      );
+      expect(playlistFor('pend', all: all)?.id, 'pend');
+      expect(playlistFor('PLfake_pend', all: all)?.id, 'pend');
+    });
+
+    test('an unknown id is null', () {
+      expect(playlistFor('nope', all: all), isNull);
+    });
+  });
+
+  group('learnerCefrLevel', () {
+    test('null and junk give A1', () {
+      expect(learnerCefrLevel(null), 'A1');
+      expect(learnerCefrLevel({'cefr': 'Z9', 'level': 3}), 'A1');
+      expect(learnerCefrLevel({'t': 5}), 'A1');
+    });
+
+    test('reads cefr or level, upper-cased', () {
+      expect(learnerCefrLevel({'cefr': 'b1'}), 'B1');
+      expect(learnerCefrLevel({'level': 'A2'}), 'A2');
+    });
+  });
+
+  group('rankFeed', () {
+    test('scored come before unscored, best fit first', () {
+      final out = rankFeed([
+        FeedEntry(playlist: _p('plain', level: 'A1')),
+        FeedEntry(playlist: _p('far'), knownPercent: 60),
+        FeedEntry(playlist: _p('near'), knownPercent: 96),
+      ], 'A1');
+      expect(out.map((e) => e.playlist.id), ['near', 'far', 'plain']);
+    });
+
+    test('equal level distance: empty playlists go after ones with items', () {
+      final out = rankFeed([
+        FeedEntry(playlist: _p('empty', empty: true)),
+        FeedEntry(playlist: _p('full')),
+      ], 'A1');
+      expect(out.map((e) => e.playlist.id), ['full', 'empty']);
+    });
+
+    test('closer level wins before emptiness', () {
+      final out = rankFeed([
+        FeedEntry(playlist: _p('b1', level: 'B1')),
+        FeedEntry(playlist: _p('a1', level: 'A1', empty: true)),
+      ], 'A1');
+      expect(out.map((e) => e.playlist.id), ['a1', 'b1']);
+    });
+  });
+}

@@ -45,6 +45,7 @@ class VideosScreen extends StatefulWidget {
 
 class _VideosScreenState extends State<VideosScreen> {
   final _link = TextEditingController();
+  String _lastLink = '';
   late final VideoShelf _shelf;
   List<SavedItem> _saved = const [];
   String? _line;
@@ -60,7 +61,11 @@ class _VideosScreenState extends State<VideosScreen> {
     super.initState();
     _shelf = VideoShelf(_s.storage(videoStorageSpace));
     _saved = _shelf.read();
+    _lastLink = _link.text;
     _link.addListener(() {
+      final changed = _link.text != _lastLink;
+      _lastLink = _link.text;
+      if (!changed) return;
       final has = _link.text.trim().isNotEmpty;
       if (has != _linkHasText || _line != null) {
         setState(() {
@@ -100,7 +105,13 @@ class _VideosScreenState extends State<VideosScreen> {
       for (final v in p.items) {
         final asset = v.transcriptAsset;
         if (asset == null) continue;
-        final text = await load(asset);
+        String? text;
+        try {
+          text = await load(asset);
+        } on Object {
+          continue; // a failing asset is skipped; the others still count
+        }
+        if (!mounted) return;
         if (text == null || text.trim().isEmpty) continue;
         final sc = scorer.score(text);
         if (best == null ||
@@ -275,7 +286,9 @@ class _VideosScreenState extends State<VideosScreen> {
             controller: _link,
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.go,
-            onSubmitted: (_) => _open(),
+            onSubmitted: (v) {
+              if (v.trim().isNotEmpty) _open();
+            },
             autocorrect: false,
             enableSuggestions: false,
             cursorColor: NocheColors.next,
