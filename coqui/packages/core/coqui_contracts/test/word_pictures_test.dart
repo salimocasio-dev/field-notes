@@ -137,6 +137,10 @@ void main() {
         WordPictureEntry.isValidAssetPath(' word_assets/casa.png '),
         isTrue,
       );
+      expect(
+        WordPictureEntry.isValidAssetPath('word_assets/bebe_1-a.png'),
+        isTrue,
+      );
 
       const padded = WordPictureEntry(
         word: 'casa',
@@ -146,6 +150,15 @@ void main() {
       );
       expect(padded.hasPicture, isTrue);
       expect(padded.picturePath, 'word_assets/casa.png');
+
+      const underscored = WordPictureEntry(
+        word: 'bebé',
+        place: 'casa',
+        picturable: true,
+        image: 'word_assets/bebe_1-a.png',
+      );
+      expect(underscored.hasPicture, isTrue);
+      expect(underscored.picturePath, 'word_assets/bebe_1-a.png');
     });
 
     test('rejects picturable: false even with a valid word_assets path', () {
@@ -168,11 +181,18 @@ void main() {
         'img/story-1.png',
         'libros/word_assets/casa.png',
         'word_assets/../img/x.png',
+        'word_assets/%2e%2e/img/x.png',
         r'word_assets\casa.png',
         'word_assets/dir/',
         'word_assets//casa.png',
         'word_assets/.',
         'word_assets/./casa.png',
+        'word_assets/casa.png?v=1',
+        'word_assets/casa.png#frag',
+        'word_assets/sub/casa.png',
+        'word_assets/casa.jpg',
+        'word_assets/Casa.png',
+        'word_assets/.png',
       ];
       for (final path in invalidPaths) {
         expect(
@@ -188,6 +208,16 @@ void main() {
         );
         expect(entry.hasPicture, isFalse, reason: 'Path: "$path"');
         expect(entry.picturePath, isNull, reason: 'Path: "$path"');
+
+        final parsed = WordPictureEntry.fromJson({
+          'w': 'casa',
+          'lugar': 'casa',
+          'picturable': true,
+          'img': path,
+        });
+        expect(parsed.image, path, reason: 'Path: "$path"');
+        expect(parsed.hasPicture, isFalse, reason: 'Path: "$path"');
+        expect(parsed.picturePath, isNull, reason: 'Path: "$path"');
       }
     });
   });

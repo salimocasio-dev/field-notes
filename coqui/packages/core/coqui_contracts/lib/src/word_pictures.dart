@@ -26,28 +26,25 @@ final class WordPictureEntry {
   /// Sentinel value for [espera] when a picturable word is awaiting a pose.
   static const String waitingPose = 'pose';
 
+  static final RegExp _assetPathPattern = RegExp(
+    r'^word_assets/[a-z0-9_-]+\.png$',
+  );
+
   /// Validates that [path] is a safe relative dedicated word-asset path
-  /// (`word_assets/<slug>.png`).
-  static bool isValidAssetPath(String path) {
-    final trimmed = path.trim();
-    if (trimmed.isEmpty ||
-        trimmed.startsWith('/') ||
-        trimmed.startsWith('img/') ||
-        trimmed.startsWith('libros/') ||
-        trimmed.contains('..') ||
-        trimmed.contains(r'\') ||
-        trimmed.contains('//') ||
-        trimmed.contains('/./') ||
-        trimmed.endsWith('/') ||
-        trimmed.endsWith('/.') ||
-        !trimmed.startsWith(assetPrefix) ||
-        trimmed.length <= assetPrefix.length) {
-      return false;
-    }
-    return true;
-  }
+  /// (`word_assets/<slug>.png`, lowercase ASCII slug with `.png` extension).
+  ///
+  /// Rejects nested paths, uppercase/non-slug characters, query/fragment
+  /// suffixes (`?`, `#`), path traversal (including percent-encoded `%2e%2e`),
+  /// backslashes, and story-book paths (`img/...`, `libros/...`).
+  static bool isValidAssetPath(String path) =>
+      _assetPathPattern.hasMatch(path.trim());
 
   /// Parses one entry from `libros/word_assets/index.json`.
+  ///
+  /// A non-null `img` string with an invalid path is intentionally preserved
+  /// during JSON parsing and fails closed via [hasPicture] (`false`) and
+  /// [picturePath] (`null`), so a single bad path never causes the entire
+  /// index to fail to load while still blocking non-dedicated assets.
   factory WordPictureEntry.fromJson(Map<String, dynamic> j) {
     final word = j['w'];
     if (word is! String || word.trim().isEmpty) {
@@ -209,11 +206,20 @@ final class WordPictureIndex {
   /// Entries in index / repaso order (unmodifiable).
   final List<WordPictureEntry> entries;
 
-  /// Entries keyed by exact [WordPictureEntry.word] (unmodifiable) so accented
-  /// pairs like `bebé` and `bebe` stay distinct.
+  /// Entries keyed by exact [WordPictureEntry.word] (unmodifiable).
+  ///
+  /// Lookup uses exact UTF-16 string equality with no Unicode normalization;
+  /// callers and index producers (`repaso.json` / `draw.js`) must use
+  /// canonical NFC strings, keeping accented pairs like `bebé` and `bebe`
+  /// distinct.
   final Map<String, WordPictureEntry> byWord;
 
-  /// Returns the entry for [word] by exact match, or `null` if absent.
+  /// Returns the entry for [word], or `null` if absent.
+  ///
+  /// Lookup uses exact UTF-16 string equality with no Unicode normalization;
+  /// callers and index producers (`repaso.json` / `draw.js`) must use
+  /// canonical NFC strings, keeping accented pairs like `bebé` and `bebe`
+  /// distinct.
   WordPictureEntry? entryFor(String word) => byWord[word];
 
   /// Whether there are no entries.
