@@ -7,9 +7,11 @@
     python3 coqui/tool/make_repaso.py --out <dir> --veredictos <veredictos> --hojas-par
     python3 coqui/tool/make_repaso.py --out <dir> --valida-veredictos-par <veredictos-par>
     python3 coqui/tool/make_repaso.py --out <dir> --veredictos <veredictos> [--veredictos-par <veredictos-par>] --final <file>
+    python3 coqui/tool/make_repaso.py --out <dir> --veredictos <veredictos> [--veredictos-par <veredictos-par>] --app <file> [--check]
 
 Reads the repo it sits in (or --repo): historia/datos/curso.json, historia/cuentos/*.json, historia/audio/ready.json,
-historia/libros/*.json and libros/img/, docs/hablar/02-marcas.json. A file of historia/cuentos/ is one of three kinds:
+historia/libros/*.json and libros/img/, docs/hablar/02-marcas.json, and (for --app, when present) historia/datos/significados.json
+(`en` and `no_juntas_en` per word). A file of historia/cuentos/ is one of three kinds:
   - named by the course (curso.json: a story, picture story or routine of a place, or a review set of `cual`): read as a story;
   - the word list, palabras-solas.json (`tipo` "palabras": each tracked word said alone, made by make_palabras_solas.py): not a story, it makes
     no candidate sentence and no page, and is read only for the clips of the words alone (solo_clips);
@@ -2200,6 +2202,91 @@ def build_final(R, V, PV=None):
 # historia/datos/repaso.json: only what the games of page 15 need, read by the app (coqui_content). Written with --app.
 
 APP_VERSION = 1
+SIGNIFICADOS_VERSION = 1
+SIGNIFICADOS_MIN_WORDS = 1
+SIGNIFICADOS_MAX_WORDS = 4
+
+
+def validate_significados(data, words):
+    """Validate historia/datos/significados.json against the course's tracked words -> list of fault messages."""
+    if not isinstance(data, dict):
+        return ["root must be a JSON object"]
+    faults = []
+    v = data.get("v")
+    if isinstance(v, bool) or v != SIGNIFICADOS_VERSION:
+        faults.append("`v` must be %d, not %r" % (SIGNIFICADOS_VERSION, v))
+    palabras = data.get("palabras")
+    if not isinstance(palabras, dict):
+        faults.append("`palabras` must be a JSON object")
+        return faults
+    word_set = set(words)
+    extra = [k for k in palabras if k not in word_set]
+    if extra:
+        faults.append("unknown word(s) not in repaso.json: " + ", ".join(extra))
+    missing = [w for w in words if w not in palabras]
+    if missing:
+        faults.append("missing word(s) from repaso.json: " + ", ".join(missing))
+    nj_by_word = {}
+    for w in words:
+        if w not in palabras:
+            continue
+        entry = palabras[w]
+        if not isinstance(entry, dict):
+            faults.append("%s: entry must be a JSON object" % w)
+            continue
+        en = entry.get("en")
+        if not isinstance(en, str):
+            faults.append("%s: `en` must be a string, not %r" % (w, en))
+        else:
+            if en != en.strip():
+                faults.append("%s: `en` has leading or trailing whitespace: %r" % (w, en))
+            n_words = len(en.split())
+            if n_words < SIGNIFICADOS_MIN_WORDS or n_words > SIGNIFICADOS_MAX_WORDS or not any(ch.isalnum() for ch in en):
+                faults.append("%s: `en` must be %d to %d words, got %r (%d)" % (
+                    w, SIGNIFICADOS_MIN_WORDS, SIGNIFICADOS_MAX_WORDS, en, n_words))
+        nj = entry.get("no_juntas")
+        if not isinstance(nj, list) or not all(isinstance(o, str) for o in nj):
+            faults.append("%s: `no_juntas` must be a list of strings" % w)
+        else:
+            nj_by_word[w] = nj
+            seen = set()
+            for o in nj:
+                if o in seen:
+                    faults.append("%s: duplicate `no_juntas` entry %r" % (w, o))
+                else:
+                    seen.add(o)
+                if o == w:
+                    faults.append("%s: `no_juntas` lists itself" % w)
+                elif o not in word_set:
+                    faults.append("%s: `no_juntas` names unknown word %r (not in repaso.json)" % (w, o))
+    for w in words:
+        if w not in nj_by_word:
+            continue
+        checked = set()
+        for o in nj_by_word[w]:
+            if o in checked or o == w or o not in nj_by_word:
+                continue
+            checked.add(o)
+            if w not in nj_by_word[o]:
+                faults.append("%s: `no_juntas` lists %r, but %r does not list %r" % (w, o, o, w))
+    return faults
+
+
+def load_significados(D, words):
+    """Read and validate historia/datos/significados.json if present -> OrderedDict word -> (en, no_juntas_en)."""
+    p = D.H / "datos" / "significados.json"
+    if not p.exists():
+        return OrderedDict((w, (None, [])) for w in words)
+    try:
+        data = read_json(p)
+    except (OSError, ValueError) as e:
+        raise SystemExit("STOP: %s: cannot read JSON: %s" % (p, e))
+    faults = validate_significados(data, words)
+    if faults:
+        raise SystemExit("STOP: %s has %d fault%s:\n  - %s" % (
+            p, len(faults), "" if len(faults) == 1 else "s", "\n  - ".join(faults)))
+    palabras = data["palabras"]
+    return OrderedDict((w, (palabras[w]["en"], list(palabras[w]["no_juntas"]))) for w in words)
 
 
 def solo_clips(D, words):
@@ -2236,13 +2323,16 @@ def solo_clips(D, words):
 def build_app(R, final):
     """The app's file from the final data: {"v", "frases": [sentence], "palabras": [word]}. A sentence (clip, cuento, text, tokens, `prohibidas`:
     the tracked words in it, `img`: its book picture when the readers judged it to show the sentence, else null, `oyes`, `arma`) is kept once
-    and named by its place in `frases`. A word: `w`, `lugar` (its place), `puntua`, `solo` (the clip of the word alone, in a story or in palabras-solas.json, or null), `no_juntas`,
-    `cual` (its picture pair's sentences: clip, text, cuento, null for the pair's own), `frases` (its sentences for ¿Qué oyes? and Arma la
-    frase, in the fixed order, as indexes), `donde` (sentence index, `otras`: the fair wrong pictures), `dilo` (clip, cuento, text, formas,
-    antes: the clip before it, img)."""
+    and named by its place in `frases`. A word: `w`, `lugar` (its place), `puntua`, `solo` (the clip of the word alone, in a story or in
+    palabras-solas.json, or null), `en` (English gloss from historia/datos/significados.json, or null if absent), `no_juntas`,
+    `no_juntas_en` (confusable meanings from historia/datos/significados.json, or [] if absent), `cual` (its picture pair's sentences:
+    clip, text, cuento, null for the pair's own), `frases` (its sentences for ¿Qué oyes? and Arma la frase, in the fixed order, as indexes),
+    `donde` (sentence index, `otras`: the fair wrong pictures), `dilo` (clip, cuento, text, formas, antes: the clip before it, img)."""
     D = R["D"]
     place = {w["word"]: w["place"] for w in R["words"]}
-    solo = solo_clips(D, [w["word"] for w in R["words"]])
+    words_list = [w["word"] for w in R["words"]]
+    solo = solo_clips(D, words_list)
+    significados = load_significados(D, words_list)
     frases, index = [], {}
 
     def sentence(it):
@@ -2279,8 +2369,10 @@ def build_app(R, final):
             img = frases[k]["img"] if k is not None else None
             dilo.append(OrderedDict([("clip", d["clip"]), ("cuento", d["cuento"]), ("text", clip_text(D, d["cuento"], d["clip"])),
                                      ("formas", d["formas"]), ("antes", d["antes"]["clip"]), ("img", img)]))
+        en, no_juntas_en = significados[w["word"]]
         palabras.append(OrderedDict([("w", w["word"]), ("lugar", place[w["word"]]), ("puntua", w["puntua"]), ("solo", solo.get(w["word"])),
-                                     ("no_juntas", w["no_juntas"]), ("cual", cual), ("frases", refs), ("donde", donde), ("dilo", dilo)]))
+                                     ("en", en), ("no_juntas", w["no_juntas"]), ("no_juntas_en", no_juntas_en),
+                                     ("cual", cual), ("frases", refs), ("donde", donde), ("dilo", dilo)]))
     return OrderedDict([("v", APP_VERSION), ("frases", frases), ("palabras", palabras)])
 
 
