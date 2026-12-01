@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:feature_video/src/learner.dart';
 import 'package:feature_video/src/transcript_scorer.dart';
 import 'package:feature_video/src/transcripts/word_lookup.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,20 +35,29 @@ void main() {
     expect(l.statusOf('PAJARO,'), WordStatus.known);
   });
 
-  test('unknown is the same set the comprehension score treats as unknown', () {
+  test('known and new are the same sets the hub score uses', () {
     progress.heard('casa');
     progress.answer('puerta', Skill.ear, ok: true);
+    progress.answer('sol', Skill.ear, ok: false);
     final l = _lookup(progress);
+    final n = Language.spanish.normalize;
     final scorer = TranscriptScorer(
-      normalize: Language.spanish.normalize,
-      knownWords: [for (final r in progress.words) r.w],
+      normalize: n,
+      knownWords: knownWordsFrom(progress.words, n),
+      seenWords: seenWordsFrom(progress.words, n),
     );
     const line = 'La casa y la puerta y el sol';
-    final unknown = l
+    final known = l
         .wordsOf(line)
-        .where((w) => l.statusOf(w) == WordStatus.unknown);
+        .where((w) => l.statusOf(w) == WordStatus.known);
     final s = scorer.score(line);
-    expect(unknown.length, s.totalTokens - s.knownTokens);
+    expect(s.knownTokens, known.length, reason: 'only puerta is known');
+    expect(s.knownTokens, 1);
+    // New words: la, y, la, y, el (casa and sol are learning).
+    expect(l.isIPlusOne(line), isFalse);
+    expect(s.iPlusOneSentences, 0);
+    expect(l.isIPlusOne('casa sol luna'), isTrue);
+    expect(scorer.score('casa sol luna').iPlusOneSentences, 1);
   });
 
   test('meaning comes from the course data, trimmed; none when absent', () {

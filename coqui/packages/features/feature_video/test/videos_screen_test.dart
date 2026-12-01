@@ -141,7 +141,25 @@ void main() {
     expect(nav.last, VideoRoute(p.items.first.videoId, playlistId: _fakeList));
   });
 
-  testWidgets('A1 learner sees A1 before B1', (t) async {
+  testWidgets('no recorded level: no A1 is assumed, registry order kept', (
+    t,
+  ) async {
+    progress.presume(const [], const ['s1', 's2'], const []);
+    await show(
+      t,
+      playlists: [
+        _list('bee', level: 'B1'),
+        _list('aye', level: 'A1'),
+      ],
+    );
+    final a = t.getTopLeft(find.byKey(const Key('videos-card-aye'))).dy;
+    final b = t.getTopLeft(find.byKey(const Key('videos-card-bee'))).dy;
+    expect(b, lessThan(a));
+  });
+
+  testWidgets('a recorded A1 level puts A1 before B1', (t) async {
+    progress.import('{"nivel": {"cefr": "A1"}}');
+    expect(progress.levelResult?['cefr'], 'A1');
     await show(
       t,
       playlists: [
@@ -179,7 +197,7 @@ void main() {
 
   testWidgets('transcripts score, badge and sort best fit first', (t) async {
     for (final w in ['a', 'b']) {
-      progress.heard(w);
+      progress.answer(w, Skill.ear, ok: true);
     }
     final far = _list(
       'far',
@@ -216,6 +234,24 @@ void main() {
       t.getTopLeft(find.byKey(const Key('videos-card-near'))).dy,
       lessThan(t.getTopLeft(find.byKey(const Key('videos-card-far'))).dy),
     );
+  });
+
+  testWidgets('a word only heard does not count toward % known', (t) async {
+    progress.answer('a', Skill.ear, ok: true);
+    progress.heard('b');
+    final one = _list(
+      'one',
+      items: const [
+        VideoItem(
+          videoId: 'ooooooooooo',
+          title: 'O',
+          minutes: 1,
+          transcriptAsset: 'one.txt',
+        ),
+      ],
+    );
+    await show(t, playlists: [one], load: (a) async => 'a b');
+    expect(find.text('50% known'), findsOneWidget);
   });
 
   testWidgets('no loader means no badge', (t) async {

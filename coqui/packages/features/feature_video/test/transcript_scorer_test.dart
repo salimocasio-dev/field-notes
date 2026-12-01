@@ -69,4 +69,14 @@ void main() {
     expect(s.iPlusOneSentences, 1);
     expect(s.totalTokens, 4 + 5 + 3 + 1);
   });
+
+  test('learning words are not known, and are not new for i+1', () {
+    final s = TranscriptScorer(
+      normalize: Language.spanish.normalize,
+      knownWords: ['yo'],
+      seenWords: ['tengo', 'un'],
+    ).score('Yo tengo un perro. Yo tengo un gato grande.');
+    expect(s.knownTokens, 2, reason: 'only yo is known');
+    expect(s.iPlusOneSentences, 1, reason: 'perro is the one new word');
+  });
 }

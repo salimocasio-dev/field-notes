@@ -15,7 +15,8 @@ class ComprehensionScore {
   /// How many of them the learner knows.
   final int knownTokens;
 
-  /// Sentences with exactly one word the learner does not know.
+  /// Sentences with exactly one new word (no progress record at all), the
+  /// same i+1 rule as the transcript panel.
   final int iPlusOneSentences;
 
   /// Share of known words, 0 to 100. An empty transcript is 0.
@@ -36,19 +37,31 @@ class ComprehensionScore {
 
 /// Scores a transcript against the words a learner knows.
 class TranscriptScorer {
-  /// [normalize] is the course language's word rule; [knownWords] are
-  /// normalized here the same way, so callers may pass raw words.
+  /// [normalize] is the course language's word rule; [knownWords] (answered
+  /// right) and [seenWords] (any progress record) are normalized here the same
+  /// way, so callers may pass raw words. A known word is always seen. With no
+  /// [seenWords], only the known words are seen.
   TranscriptScorer({
     required String Function(String?) normalize,
     required Iterable<String> knownWords,
+    Iterable<String> seenWords = const [],
   }) : _normalize = normalize,
-       _known = {
-         for (final w in knownWords)
-           if (normalize(w).trim().isNotEmpty) normalize(w).trim(),
-       };
+       _known = _keys(knownWords, normalize) {
+    _seen.addAll(_known);
+    _seen.addAll(_keys(seenWords, normalize));
+  }
+
+  static Set<String> _keys(
+    Iterable<String> words,
+    String Function(String?) normalize,
+  ) => {
+    for (final w in words)
+      if (normalize(w).trim().isNotEmpty) normalize(w).trim(),
+  };
 
   final String Function(String?) _normalize;
   final Set<String> _known;
+  final _seen = <String>{};
 
   static final _sentenceBreak = RegExp('[.!?¿¡…\n\r]+');
   static final _space = RegExp(r'\s+');
@@ -63,10 +76,9 @@ class TranscriptScorer {
           if (t.isNotEmpty) t,
       ];
       if (tokens.isEmpty) continue;
-      final unknown = tokens.where((t) => !_known.contains(t)).length;
       total += tokens.length;
-      known += tokens.length - unknown;
-      if (unknown == 1) iPlusOne++;
+      known += tokens.where(_known.contains).length;
+      if (tokens.where((t) => !_seen.contains(t)).length == 1) iPlusOne++;
     }
     return ComprehensionScore(
       totalTokens: total,
