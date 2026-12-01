@@ -3,11 +3,14 @@
 // start disc over the frame, never both in the band.
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart' show PixelView;
+import 'package:feature_story/src/runner/band_signs.dart';
 import 'package:feature_story/src/runner/story_options.dart';
 import 'package:feature_story/src/screen/story_bubble.dart';
 import 'package:feature_story/src/screen/story_header.dart';
+import 'package:feature_story/src/screen/story_picture.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -115,17 +118,87 @@ Future<Screen> _open(
   required double ratio,
   Frame2Scene? scene,
   List<String> stub = const ['none'],
+  CourseCatalog? course,
+  bool showPerf = false,
 }) => openScreen(
   tester,
   id: frame2StoryId,
-  course: Frame2Course(beats),
+  course: course ?? Frame2Course(beats),
   scenes: (String _, Rng _) async => frame2StoryScene(scene),
   options: StoryOptions(micStub: stub, allOpen: true),
   size: size,
   ratio: ratio,
+  showPerf: showPerf,
 );
 
-Rect _picture(WidgetTester tester) => tester.getRect(find.byType(PixelView));
+class _ArabicFrame2Course extends FakeCourseCatalog {
+  _ArabicFrame2Course(this.beats) : super.arabic();
+
+  final List<Object?> beats;
+
+  @override
+  Future<Map<String, dynamic>> story(String id) async {
+    if (id != frame2StoryId) return super.story(id);
+    return {
+      'id': frame2StoryId,
+      'title': 'Prueba',
+      'scene': 'prueba',
+      'dots': 5,
+      'clips': <String, dynamic>{
+        'turno': {
+          'who': 'tu',
+          'text': 'مرحبا',
+          'tu_turno': [
+            {
+              'palabra': 'مرحبا',
+              'formas': ['مرحبا'],
+            },
+          ],
+        },
+        'ta': {
+          'who': 'tu',
+          'text': 'واحد',
+          'tu_turno': [
+            {
+              'palabra': 'واحد',
+              'formas': ['واحد'],
+            },
+          ],
+        },
+        'tb': {
+          'who': 'tu',
+          'text': 'اثنان',
+          'tu_turno': [
+            {
+              'palabra': 'اثنان',
+              'formas': ['اثنان'],
+            },
+          ],
+        },
+        'tc': {
+          'who': 'tu',
+          'text': 'ثلاثة',
+          'tu_turno': [
+            {
+              'palabra': 'ثلاثة',
+              'formas': ['ثلاثة'],
+            },
+          ],
+        },
+        'pregunta': {'who': 'narr', 'text': 'اختر.'},
+      },
+      'beats': beats,
+      'final': <dynamic>[],
+    };
+  }
+}
+
+Rect _picture(WidgetTester tester) => tester.getRect(
+  find.descendant(
+    of: find.byType(StoryPicture),
+    matching: find.byType(PixelView),
+  ),
+);
 
 Rect _controls(WidgetTester tester) =>
     tester.getRect(find.byKey(const ValueKey('story_frame_controls')));
@@ -435,6 +508,7 @@ void main() {
       [cardsBeat],
       size: const Size(390, 844),
       ratio: 3,
+      showPerf: true,
     );
     await tester.tap(find.byKey(const Key('story-start-disc')));
     await s.until(() => s.runner.hasAnswerCards, what: 'the cards');
@@ -442,6 +516,7 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2400);
     _insets(tester, 3, top: 24, bottom: 24);
     await tester.pump();
+    expect(tester.takeException(), isNull);
     expect(s.runner.frame, const StoryFrame(180, 312, 6));
     expect(s.runner.cam, [30, 36, 180, 312]);
     expect(s.frame.display.length, 180 * 312);
@@ -450,8 +525,8 @@ void main() {
     await _close(tester);
   });
 
-  testWidgets('on its side: the frame at the start, the lines and the mic in '
-      'the end half, the cards in the band', (tester) async {
+  testWidgets('on its side: the frame at the start, the lines, the cards and '
+      'the mic in the end half', (tester) async {
     _insets(tester, 3, left: 47, right: 47, bottom: 21);
     final s = await _open(
       tester,
@@ -460,6 +535,7 @@ void main() {
       ratio: 3,
     );
     expect(s.runner.frame, const StoryFrame(216, 300, 3));
+    expect(s.runner.cardsInBand, isFalse);
     await tester.tap(find.byKey(const Key('story-start-disc')));
     await s.until(
       () => s.runner.hasAnswerCards && s.runner.HAB.est == 'ready',
@@ -468,7 +544,10 @@ void main() {
     await tester.pump();
     final pic = _picture(tester),
         header = tester.getRect(find.byType(StoryHeader)),
-        mic = tester.getRect(find.byType(NocheMic));
+        mic = tester.getRect(find.byType(NocheMic)),
+        cardsRow = tester.getRect(
+          find.byKey(const ValueKey('story_landscape_cards')),
+        );
     expect(pic.size, const Size(216, 300));
     expect(pic.left, 47);
     expect(pic.center.dy, closeTo((390 - 21) / 2, .5));
@@ -476,9 +555,245 @@ void main() {
     expect(header.top, 0);
     expect(mic.left, greaterThan(pic.right));
     expect(find.byKey(const ValueKey('story_play_body_slot')), findsNothing);
-    final card = _onScreen(tester, s, s.runner.respBox('b')!);
-    expect(card.top, closeTo(pic.top + (300 - 82), 1e-6));
-    expect(pic.contains(card.bottomRight), isTrue);
+    expect(s.runner.respBox('b'), isNull);
+    // the band in the display picture stays empty (ground colour, not white card)
+    expect(
+      s.frame.display[(300 - 82 + 4) * 216 + (18 + 2)],
+      frame2Colours['casa']!.near,
+    );
+    expect(cardsRow.left, greaterThanOrEqualTo(pic.right));
+    expect(cardsRow.overlaps(pic), isFalse);
+    expect(cardsRow.overlaps(header), isFalse);
+    expect(cardsRow.overlaps(mic), isFalse);
+    for (final k in ['a', 'b', 'c']) {
+      final cardRect = tester.getRect(
+        find.byKey(ValueKey('story_landscape_card_$k')),
+      );
+      expect(cardRect.left, greaterThanOrEqualTo(pic.right));
+      expect(cardRect.overlaps(pic), isFalse);
+      expect(cardRect.overlaps(header), isFalse);
+      expect(cardRect.overlaps(mic), isFalse);
+    }
+
+    // tapping where card 'b' would have been in the portrait band does nothing
+    await tester.tapAt(
+      pic.topLeft + Offset(108 * pic.width / 216, 246 * pic.height / 300),
+    );
+    await s.advance(100);
+    expect(s.runner.V['elegido'], isNull);
+
+    // tapping card 'b' in the end half answers and dismisses the cards
+    await tester.tap(find.byKey(const ValueKey('story_landscape_card_b')));
+    await s.until(() => s.runner.V['elegido'] != null);
+    expect(s.runner.V['elegido'], 'b');
+    await s.until(() => !s.runner.hasAnswerCards, what: 'cards dismissed');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('story_landscape_cards')), findsNothing);
+    await _close(tester);
+  });
+
+  for (final device in [
+    (
+      name: 'iPhone landscape',
+      size: const Size(844, 390),
+      ratio: 3.0,
+      left: 47.0,
+      right: 47.0,
+      bottom: 21.0,
+    ),
+    (
+      name: 'small phone landscape',
+      size: const Size(640, 360),
+      ratio: 2.0,
+      left: 0.0,
+      right: 0.0,
+      bottom: 0.0,
+    ),
+  ]) {
+    for (final mode in [
+      (name: 'cards only', beat: cardsBeat),
+      (name: 'cards and mic', beat: cardsAndTurnBeat),
+    ]) {
+      testWidgets('${device.name} (${mode.name}): zero overflow, whole-number '
+          'card pixel scale, tap answers', (tester) async {
+        _insets(
+          tester,
+          device.ratio,
+          left: device.left,
+          right: device.right,
+          bottom: device.bottom,
+        );
+        final s = await _open(
+          tester,
+          [mode.beat],
+          size: device.size,
+          ratio: device.ratio,
+        );
+        await tester.tap(find.byKey(const Key('story-start-disc')));
+        await s.until(
+          () => s.runner.hasAnswerCards && s.runner.pendingNow?.tEnd != null,
+          what: mode.name,
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        final cardsFinder = find.byKey(const ValueKey('story_landscape_cards'));
+        expect(cardsFinder, findsOneWidget);
+        final cardPixelViews = tester
+            .renderObjectList<RenderBox>(
+              find.descendant(
+                of: cardsFinder,
+                matching: find.byType(PixelView),
+              ),
+            )
+            .toList();
+        expect(cardPixelViews, hasLength(3));
+        for (final ro in cardPixelViews) {
+          final logical = ro.size.width;
+          final pxPerCell = logical * device.ratio / BandSigns.cardPictureSide;
+          expect(pxPerCell, closeTo(pxPerCell.roundToDouble(), 1e-6));
+          expect(pxPerCell.round(), greaterThanOrEqualTo(1));
+        }
+
+        await tester.tap(find.byKey(const ValueKey('story_landscape_card_b')));
+        await s.until(() => s.runner.V['elegido'] != null);
+        expect(s.runner.V['elegido'], 'b');
+        await s.until(() => !s.runner.hasAnswerCards, what: 'cards dismissed');
+        await tester.pump();
+        expect(cardsFinder, findsNothing);
+        expect(tester.takeException(), isNull);
+        await _close(tester);
+      });
+    }
+  }
+
+  testWidgets('landscape ask with resp: picture stays un-dimmed, spotted card '
+      'is highlighted, wrong card is ignored, right card finishes', (
+    tester,
+  ) async {
+    _insets(tester, 3, left: 47, right: 47, bottom: 21);
+    final s = await _open(
+      tester,
+      [
+        {
+          'ask': 'b',
+          'resp': ['a', 'b', 'c'],
+          'line': 'pregunta',
+        },
+      ],
+      size: const Size(844, 390),
+      ratio: 3,
+    );
+    await tester.tap(find.byKey(const Key('story-start-disc')));
+    await s.until(
+      () => s.runner.hasAnswerCards && s.runner.pendingNow?.tEnd != null,
+      what: 'ask with resp',
+    );
+    await tester.pump();
+    expect(s.runner.spottedAnswerCard, 'b');
+    // picture is not dimmed and has no hand drawn over it
+    expect(s.frame.display[10 * 216 + 10], frame2Colours['casa']!.sky);
+
+    Border? borderOf(String k) {
+      final box = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byKey(ValueKey('story_landscape_card_$k')),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      return (box.decoration as BoxDecoration).border as Border?;
+    }
+
+    expect(borderOf('b')?.top.color, NocheColors.next);
+    expect(borderOf('b')?.top.width, 3);
+    expect(borderOf('a'), isNull);
+    expect(borderOf('c'), isNull);
+
+    // wrong card does nothing and leaves the ask open
+    await tester.tap(find.byKey(const ValueKey('story_landscape_card_a')));
+    await s.advance(100);
+    expect(s.runner.running, isTrue);
+    expect(s.runner.pendingNow, isNotNull);
+
+    // right card finishes the ask
+    await tester.tap(find.byKey(const ValueKey('story_landscape_card_b')));
+    await s.until(() => !s.runner.running, what: 'ask finished');
+    expect(tester.takeException(), isNull);
+    await _close(tester);
+  });
+
+  testWidgets('rotating portrait <-> landscape moves cards between band and '
+      'end half with showPerf', (tester) async {
+    _insets(tester, 3, top: 47, bottom: 34);
+    final s = await _open(
+      tester,
+      [cardsBeat],
+      size: const Size(390, 844),
+      ratio: 3,
+      showPerf: true,
+    );
+    await tester.tap(find.byKey(const Key('story-start-disc')));
+    await s.until(
+      () => s.runner.hasAnswerCards && s.runner.pendingNow?.tEnd != null,
+      what: 'portrait cards',
+    );
+    await tester.pump();
+    expect(s.runner.frame, const StoryFrame(192, 312, 6));
+    expect(s.runner.cardsInBand, isTrue);
+    expect(s.frame.display[(312 - 82 + 2) * 192 + (6 + 2)], 0xFFFFFFFF);
+    expect(find.byKey(const ValueKey('story_landscape_cards')), findsNothing);
+
+    // rotate to landscape
+    tester.view.physicalSize = const Size(844 * 3, 390 * 3);
+    _insets(tester, 3, left: 47, right: 47, bottom: 21);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(s.runner.frame, const StoryFrame(216, 300, 3));
+    expect(s.runner.cardsInBand, isFalse);
+    expect(
+      s.frame.display[(300 - 82 + 4) * 216 + (18 + 2)],
+      frame2Colours['casa']!.near,
+    );
+    expect(find.byKey(const ValueKey('story_landscape_cards')), findsOneWidget);
+
+    // rotate back to portrait
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    _insets(tester, 3, top: 47, bottom: 34);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(s.runner.frame, const StoryFrame(192, 312, 6));
+    expect(s.runner.cardsInBand, isTrue);
+    expect(s.frame.display[(312 - 82 + 2) * 192 + (6 + 2)], 0xFFFFFFFF);
+    expect(find.byKey(const ValueKey('story_landscape_cards')), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('RTL Arabic landscape puts the frame on the right (start) and '
+      'cards, header, and mic on the left (end)', (tester) async {
+    _insets(tester, 3, left: 47, right: 47, bottom: 21);
+    final s = await _open(
+      tester,
+      [cardsAndTurnBeat],
+      size: const Size(844, 390),
+      ratio: 3,
+      course: _ArabicFrame2Course([cardsAndTurnBeat]),
+    );
+    await tester.tap(find.byKey(const Key('story-start-disc')));
+    await s.until(
+      () => s.runner.hasAnswerCards && s.runner.HAB.est == 'ready',
+      what: 'Arabic landscape cards and mic',
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final pic = _picture(tester),
+        header = tester.getRect(find.byType(StoryHeader)),
+        mic = tester.getRect(find.byType(NocheMic)),
+        cardsRow = tester.getRect(
+          find.byKey(const ValueKey('story_landscape_cards')),
+        );
+    expect(pic.right, closeTo(844 - 47, .5));
+    expect(header.right, closeTo(pic.left, .5));
+    expect(cardsRow.right, lessThanOrEqualTo(pic.left));
+    expect(mic.right, lessThanOrEqualTo(pic.left));
     await _close(tester);
   });
 

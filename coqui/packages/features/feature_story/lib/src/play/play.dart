@@ -14,7 +14,15 @@ import 'dart:collection';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart'
-    show Scene, SheetSpaces, Thing, jsTruthy;
+    show
+        Scene,
+        SheetSpaces,
+        Thing,
+        displayH,
+        displayW,
+        frameMaxH,
+        frameMaxW,
+        jsTruthy;
 import 'package:feature_story/src/play/virtual_parts.dart';
 import 'package:feature_story/src/runner/observer.dart';
 import 'package:feature_story/src/runner/pending.dart';
@@ -537,6 +545,7 @@ Future<Map<String, dynamic>> play({
   final rec = RecordingProgress(progress, timers);
   final stub = micStub ?? <String>['none'];
   final mem = memory ?? _KeyValueMemory();
+  final sceneSpaces = spaces?.call(scene);
   final runner = StoryRunner(
     storyId: id,
     story: assembled,
@@ -557,13 +566,17 @@ Future<Map<String, dynamic>> play({
       praise: praise,
     ),
     timers: timers,
-    renderer: HeadlessRenderer(onFrame: onFrame),
+    renderer: HeadlessRenderer(
+      displayWidth: sceneSpaces == null ? displayW : frameMaxW,
+      displayHeight: sceneSpaces == null ? displayH : frameMaxH,
+      onFrame: onFrame,
+    ),
     view: view,
     observer: watcher,
     sfx: RecordingSfx(player, sounds),
     startFrog: startFrog == null ? null : () => startFrog(scene),
     frogShadow: frogShadow?.call(scene) ?? true,
-    spaces: spaces?.call(scene),
+    spaces: sceneSpaces,
   );
   final errors = <String>[];
   final done = Completer<Map<String, dynamic>?>();
