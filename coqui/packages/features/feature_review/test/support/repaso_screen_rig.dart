@@ -256,7 +256,7 @@ class Screen {
         await each?.call('turn ${it.kind.name}');
         final r = s.choices.indexWhere((c) => c.right);
         switch (it) {
-          case CualItem() || HearItem() || WhereItem():
+          case CualItem() || HearItem() || MeaningItem() || WhereItem():
             await _touch(it, n == 0 ? (r == 0 ? 1 : 0) : r);
           case BuildItem():
             for (final w in it.order) {
@@ -298,7 +298,7 @@ class Screen {
   }
 
   Future<void> _touch(GameItem it, int k) async {
-    if (it is HearItem) {
+    if (it is HearItem || (it is MeaningItem && !it.usePictures)) {
       await t.tap(find.byType(NocheWordTile).at(k));
       await settle();
     } else {
