@@ -141,11 +141,14 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     }());
   }
 
+  /// The cue playing at [seconds]: of the cues showing now, the one that
+  /// started last (cues are sorted by start). With overlapping cues an earlier
+  /// one still showing is found once a later, shorter one has ended.
   int _indexAt(double seconds) {
     final at = Duration(milliseconds: (seconds * 1000).round()); // non-motion
     final cues = _cues;
     for (var i = cues.length - 1; i >= 0; i--) {
-      if (cues[i].start <= at) return at < cues[i].end ? i : -1;
+      if (cues[i].start <= at && at < cues[i].end) return i;
     }
     return -1;
   }
@@ -181,10 +184,12 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   }
 
   /// Parses [raw] and, when it holds cues, keeps it as the learner's track.
-  Future<bool> _commit(String raw) async {
+  /// The "no subtitles found" note is for what the learner pasted or loaded
+  /// ([note]); generated text that fails says so on its own line instead.
+  Future<bool> _commit(String raw, {bool note = true}) async {
     final cues = parseSubtitles(raw);
     if (cues.isEmpty) {
-      setState(() => _editorNote = VideoWording.noSubtitlesFound);
+      if (note) setState(() => _editorNote = VideoWording.noSubtitlesFound);
       return false;
     }
     await _store.save(widget.videoId, raw);
@@ -232,7 +237,12 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     try {
       final raw = await provider.generate(id);
       if (!mounted || id != widget.videoId) return;
-      if (!await _commit(raw)) {
+      // The learner added a track while this ran: theirs stays.
+      if (_userRaw != null) {
+        setState(() => _auto = _Auto.idle);
+        return;
+      }
+      if (!await _commit(raw, note: false)) {
         if (mounted) setState(() => _auto = _Auto.failed);
       }
     } on Object {
@@ -284,7 +294,10 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                   label: _userRaw == null
                       ? VideoWording.addSubtitles
                       : VideoWording.replaceSubtitles,
-                  onPressed: () => setState(() => _editing = true),
+                  onPressed: () => setState(() {
+                    _editing = true;
+                    _editorNote = null;
+                  }),
                 ),
                 if (_userRaw != null)
                   _PanelButton(
@@ -501,7 +514,9 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
         ),
       );
     }
-    final status = _lookup.statusOf(written);
+    // One lookup gives the colour and the card, so they always agree.
+    final info = _lookup.infoFor(written);
+    final status = info.status;
     final color = switch (status) {
       WordStatus.known => NocheColors.text,
       WordStatus.learning => NocheColors.next,
@@ -510,7 +525,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     return GestureDetector(
       key: Key('transcript-word-$i-$j'),
       behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _card = _lookup.infoFor(_trim(written))),
+      onTap: () => setState(() => _card = info),
       child: Semantics(
         button: true,
         label: VideoWording.wordLabel(written, _statusLabel(status)),
@@ -532,12 +547,6 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       ),
     );
   }
-
-  static final _edges = RegExp(
-    r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$',
-    unicode: true,
-  );
-  String _trim(String w) => w.replaceAll(_edges, '');
 
   String _statusLabel(WordStatus s) => switch (s) {
     WordStatus.known => VideoWording.statusKnown,

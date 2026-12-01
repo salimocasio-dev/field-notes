@@ -28,6 +28,9 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 
 - The transcript panel sits under the player, never over it. Lines follow the playback position; tapping a line seeks; tapping a word opens a card with its meaning (from the course's Repaso data, when it has one) and its status.
 - Status comes from `Services.progress`: no record is new, a record never answered right is learning, otherwise known. The comprehension score and the i+1 mark (a line with exactly one new word) use the same unknown set.
+- A word's key trims its edge punctuation (Spanish `¿` and `¡` too) before the language rule, and one lookup gives both its colour and its card, so they always agree.
+- With overlapping cues, the current line is the one that started last among those showing.
+- A failed playback-position read is ignored; it never breaks the panel. Once the learner has a track, the "no subtitles found" note does not come back for that video.
 - The learner pastes or loads a `.srt` or `.vtt` track for any video. It is kept as raw text under `transcript.<videoId>` in the `video` storage space and parsed when read (`parseSubtitles`, pure Dart, never throws).
 - A registry transcript (`transcriptAsset`) is used only while its playlist is enabled. The learner's own track always shows.
 - `AutoTranscriptProvider` is the seam for generated subtitles. `kEnableAutoTranscripts` is `false`: the Generate button never shows until a provider exists and the switch is turned on, and turning it on needs Salim's yes on any cost.

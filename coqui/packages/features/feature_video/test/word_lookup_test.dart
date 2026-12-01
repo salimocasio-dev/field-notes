@@ -60,6 +60,23 @@ void main() {
     expect(scorer.score('casa sol luna').iPlusOneSentences, 1);
   });
 
+  test('edge punctuation is trimmed before any language rule sees it', () {
+    progress.answer('amigos', Skill.ear, ok: true);
+    progress.heard('qué');
+    // A rule that keeps punctuation, unlike Spanish's.
+    final l = WordLookup(
+      normalize: (s) => (s ?? '').toLowerCase(),
+      records: progress.words,
+    );
+    expect(l.statusOf('amigos.'), WordStatus.known);
+    expect(l.infoFor('amigos.').status, WordStatus.known);
+    expect(l.infoFor('amigos.').word, 'amigos');
+    expect(l.statusOf('¿Qué'), WordStatus.learning);
+    expect(l.infoFor('¡¿Qué?!').word, 'Qué');
+    expect(l.keyOf('¿?'), isEmpty);
+    expect(l.isIPlusOne('¿Qué tal, amigos.'), isTrue, reason: 'tal is new');
+  });
+
   test('meaning comes from the course data, trimmed; none when absent', () {
     progress.heard('casa');
     final l = _lookup(progress, meanings: {'Casa': ' house ', 'sol': ''});
