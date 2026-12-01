@@ -10,6 +10,17 @@ abstract final class VideoWording {
   static const loop = 'Loop';
   static const playback = 'Playback';
   static const onYouTube = 'on YouTube';
+  static const previous = 'Previous';
+  static const next = 'Next';
+  static const upNext = 'Up next';
+  static const showQueue = 'Show the list';
+  static const hideQueue = 'Hide the list';
+  static const youTubeTerms = 'YouTube Terms of Service: youtube.com/t/terms';
+  static const googlePrivacy =
+      'Google Privacy Policy: policies.google.com/privacy';
+
+  /// "2 of 5": where the video is in its playlist.
+  static String position(int index, int total) => '${index + 1} of $total';
 
   /// "3 of 9 min" once the length is known, "3 min" before.
   static String minutesListened(int listened, int? total) =>

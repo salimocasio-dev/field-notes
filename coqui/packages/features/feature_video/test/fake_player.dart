@@ -38,6 +38,9 @@ class FakePlayer implements VideoPlayerPort {
   Future<void> setRate(double rate) async => commands.add('rate $rate');
 
   @override
+  Future<void> loadVideo(String videoId) async => commands.add('load $videoId');
+
+  @override
   Widget view({required double aspectRatio}) {
     lastAspectRatio = aspectRatio;
     return const SizedBox.expand(key: Key('fake-player'));
