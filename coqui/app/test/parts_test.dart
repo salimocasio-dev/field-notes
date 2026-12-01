@@ -41,6 +41,10 @@ void main() {
       ImportRoute(),
       PlaceRoute('casa'),
       VideoRoute('dQw4w9WgXcQ'),
+      VideoRoute(
+        'dQw4w9WgXcQ',
+        playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+      ),
       VideosRoute(),
     ];
     test(
@@ -70,6 +74,20 @@ void main() {
         expect(addressOf(const PlansRoute()), '/planes');
         expect(addressOf(const ImportRoute()), '/importar');
         expect(addressOf(const PlaceRoute('casa')), '/lugar/casa');
+        expect(addressOf(const VideosRoute()), '/videos');
+        expect(
+          addressOf(const VideoRoute('dQw4w9WgXcQ')),
+          '/video/dQw4w9WgXcQ',
+        );
+        expect(
+          addressOf(
+            const VideoRoute(
+              'dQw4w9WgXcQ',
+              playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+            ),
+          ),
+          '/video/dQw4w9WgXcQ?list=PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+        );
       },
     );
     test('unrelated query parameters on /llamada/<placeId> are ignored', () {
@@ -80,6 +98,23 @@ void main() {
       expect(
         routeOf(Uri.parse('/llamada/casa?call=casa_agua&other=1')),
         const CallRoute('casa', callId: 'casa_agua'),
+      );
+    });
+    test('unrelated query parameters on /video/<videoId> are ignored', () {
+      expect(
+        routeOf(Uri.parse('/video/dQw4w9WgXcQ?t=30')),
+        const VideoRoute('dQw4w9WgXcQ'),
+      );
+      expect(
+        routeOf(
+          Uri.parse(
+            '/video/dQw4w9WgXcQ?list=PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U&index=2',
+          ),
+        ),
+        const VideoRoute(
+          'dQw4w9WgXcQ',
+          playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+        ),
       );
     });
     test('addressOf encodes special characters in callId safely', () {
@@ -109,6 +144,12 @@ void main() {
         '/llamada/casa?call=a&call=b',
         '/llamada/Casa?call=casa_agua',
         '/video/short',
+        '/video/dQw4w9WgXcQ/x',
+        '/video/dQw4w9WgXcQ?list=',
+        '/video/dQw4w9WgXcQ?list=short',
+        '/video/dQw4w9WgXcQ?list=PL%20bad%20list%20id',
+        '/video/dQw4w9WgXcQ?list=PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U&list=PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+        '/videos/x',
       ]) {
         expect(routeOf(Uri.parse(a)), isNull, reason: a);
       }

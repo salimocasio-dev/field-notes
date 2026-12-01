@@ -330,6 +330,86 @@ void main() {
   );
 
   testWidgets(
+    'VideosRoute opens over the tab, a playlist video keeps its playlistId in the address, and back returns to the tab',
+    (tester) async {
+      const playlist = 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U';
+      final course = FakeCourseCatalog();
+      await course.load();
+      final nav = ShellNavigator();
+      late final List<FeatureModule> modules;
+      late final Services services;
+      final router = GoRouter(
+        initialLocation: '/tab/library',
+        routes: [
+          for (final path in addressPatterns)
+            GoRoute(
+              path: path,
+              builder: (_, state) => Material(
+                child: AppShell(
+                  services: services,
+                  modules: modules,
+                  nav: nav,
+                  route: routeOf(state.uri)!,
+                ),
+              ),
+            ),
+        ],
+      );
+      addTearDown(router.dispose);
+      addTearDown(nav.dispose);
+      nav.router = router;
+
+      modules = _stubModules(
+        onRoute: (route, s) => switch (route) {
+          VideosRoute() => const Center(child: Text('screen:videos')),
+          VideoRoute(:final videoId, :final playlistId) => Center(
+            child: Text('screen:video:$videoId:$playlistId'),
+          ),
+          _ => null,
+        },
+      );
+      services = fakeServices(course: course, nav: nav);
+      nav.answers = (r) => modules.any((m) => m.screenFor(r, services) != null);
+
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      expect(find.text('tab:library'), findsOneWidget);
+
+      nav.go(const VideosRoute());
+      await tester.pumpAndSettle();
+      expect(find.text('screen:videos'), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.toString(), '/videos');
+
+      nav.go(const VideoRoute('dQw4w9WgXcQ', playlistId: playlist));
+      await tester.pumpAndSettle();
+      expect(find.text('screen:video:dQw4w9WgXcQ:$playlist'), findsOneWidget);
+      expect(
+        router.routeInformationProvider.value.uri.toString(),
+        '/video/dQw4w9WgXcQ?list=$playlist',
+      );
+
+      // The navigator stacks screens only on a tab or a place, so the video replaced the hub: back goes to the tab.
+      nav.back();
+      await tester.pumpAndSettle();
+      expect(find.text('screen:videos'), findsNothing);
+      expect(find.text('tab:library'), findsOneWidget);
+      expect(find.byType(NocheTabBar), findsOneWidget);
+      expect(
+        tester.widget<NocheTabBar>(find.byType(NocheTabBar)).selectedId,
+        NocheTabs.library,
+      );
+
+      nav.go(const VideosRoute());
+      await tester.pumpAndSettle();
+      expect(find.text('screen:videos'), findsOneWidget);
+      expect(find.byType(NocheTabBar), findsNothing);
+      nav.back();
+      await tester.pumpAndSettle();
+      expect(find.text('tab:library'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'unknown PlaceRoute falls back and logs; LanguagesRoute, PlaceRoute, PlansRoute, and ImportRoute behave cleanly',
     (tester) async {
       final logs = <String>[];

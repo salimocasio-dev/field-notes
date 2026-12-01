@@ -524,6 +524,10 @@ void main() {
         CallRoute('casa'),
         VoiceTestRoute(),
         VideoRoute('dQw4w9WgXcQ'),
+        VideoRoute(
+          'dQw4w9WgXcQ',
+          playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+        ),
       ];
       const chromeRoutes = <AppRoute>[
         TabRoute('library'),
@@ -535,6 +539,7 @@ void main() {
         LanguagesRoute(),
         PlansRoute(),
         ImportRoute(),
+        VideosRoute(),
       ];
 
       for (final route in lessonRoutes) {

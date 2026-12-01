@@ -17,12 +17,14 @@
 /// | the subscription plans         | `#/planes`                          | `PlansRoute()`                       |
 /// | adding own books/texts         | `#/importar`                        | `ImportRoute()`                      |
 /// | one place on the map           | `#/lugar/<placeId>`                 | `PlaceRoute(placeId)`                |
+/// | the videos hub                 | `#/videos`                          | `VideosRoute()`                      |
 /// | a YouTube video                | `#/video/<videoId>`                 | `VideoRoute(videoId)`                |
+/// | a video, from a playlist       | `#/video/<videoId>?list=<listId>`   | `VideoRoute(videoId, playlistId: listId)` |
 ///
 /// Tab ids are `library`, `words`, `map`, `speak`, `me`. Story, book and place ids are the course's (lower-case
 /// letters, digits and hyphens). Call ids also allow underscores (`[a-z0-9][a-z0-9_-]*`). Video ids are YouTube's 11-character ids
-/// (`isYouTubeVideoId`). Anything else is not an
-/// address of the app.
+/// (`isYouTubeVideoId`); playlist ids pass `isYouTubePlaylistId`, and only one `list=` is allowed. Anything else is
+/// not an address of the app.
 library;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -48,6 +50,7 @@ const List<String> addressPatterns = [
   '/importar',
   '/lugar/:id',
   '/video/:id',
+  '/videos',
 ];
 
 final RegExp _id = RegExp(r'^[a-z0-9][a-z0-9-]*$');
@@ -71,7 +74,10 @@ String addressOf(AppRoute route) => switch (route) {
   ImportRoute() => '/importar',
   PlaceRoute(:final placeId) => '/lugar/$placeId',
   VideosRoute() => '/videos',
-  VideoRoute(:final videoId) => '/video/$videoId',
+  VideoRoute(:final videoId, :final playlistId) =>
+    playlistId == null
+        ? '/video/$videoId'
+        : '/video/$videoId?list=${Uri.encodeQueryComponent(playlistId)}',
 };
 
 /// The route an address names, or null when it names none.
@@ -99,7 +105,14 @@ AppRoute? routeOf(Uri address) {
       case 'lugar':
         return _id.hasMatch(id) ? PlaceRoute(id) : null;
       case 'video':
-        return isYouTubeVideoId(id) ? VideoRoute(id) : null;
+        if (!isYouTubeVideoId(id)) return null;
+        final lists = address.queryParametersAll['list'];
+        if (lists == null || lists.isEmpty) return VideoRoute(id);
+        if (lists.length != 1) return null;
+        final listId = lists.single;
+        return isYouTubePlaylistId(listId)
+            ? VideoRoute(id, playlistId: listId)
+            : null;
     }
     return null;
   }

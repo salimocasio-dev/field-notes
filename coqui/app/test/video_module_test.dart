@@ -73,6 +73,11 @@ void main() {
       StoryRoute('la-lluvia', listen: true),
       CallRoute('casa', callId: 'casa_agua'),
       _video,
+      VideoRoute(
+        'dQw4w9WgXcQ',
+        playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+      ),
+      VideosRoute(),
     ];
     for (final route in routes) {
       final router = GoRouter(
