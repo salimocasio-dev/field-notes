@@ -9,3 +9,4 @@ The move to Flutter (Nov 19 2026): 14-flutter-handoff.md is the first message fo
 The bigger story frame and many views per scene (Nov 29 2026, #397): 26-story-frame.md, with its mock-ups in frame/.
 The fort check, A1's final check (Nov 30 2026, #42): 27-fort-check.md.
 Writing a story (Nov 20 2026): 16-story-kit.md and the sheet for the scene in kit/ are all a writer reads. The checker and the sheet maker are historia/tools/revisa_cuento.py and hojas_escena.py.
+YouTube playlists, transcripts, the 1-line kill switch, the speech-to-text comparison and the permission ledger (Dec 1 2026, #506): 29-youtube-playlists-transcripts.md. Informs #511.
