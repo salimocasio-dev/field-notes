@@ -205,6 +205,8 @@ class Services {
     required this.entitlements,
     this.progressStores,
     this.availableCourses = const [],
+    this.filePicker,
+    this.bookFiles,
   });
 
   final ProgressStore progress;
@@ -223,6 +225,13 @@ class Services {
   final Entitlements entitlements;
   final ProgressStoreCollection? progressStores;
   final List<CourseCatalog> availableCourses;
+
+  /// The platform's file picker for importing a book into the library. Null when the
+  /// shell provides none; a feature then hides or disables its import.
+  final ImportFilePicker? filePicker;
+
+  /// Where imported book bodies are kept. Null when the shell provides none.
+  final BookFileStore? bookFiles;
 }
 
 /// A feature's tab in the tab bar.
