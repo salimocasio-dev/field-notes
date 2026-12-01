@@ -11,19 +11,25 @@ library;
 
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart'
     show
         Scene,
         SheetSpaces,
+        StoryFrame,
         Thing,
+        bandH,
         displayH,
         displayW,
         frameMaxH,
         frameMaxW,
         jsTruthy;
+import 'package:feature_story/src/play/bubble_measure.dart'
+    if (dart.library.ui) 'package:feature_story/src/play/bubble_measure_ui.dart';
 import 'package:feature_story/src/play/virtual_parts.dart';
+import 'package:feature_story/src/runner/bubble_place.dart';
 import 'package:feature_story/src/runner/observer.dart';
 import 'package:feature_story/src/runner/pending.dart';
 import 'package:feature_story/src/runner/renderer.dart';
@@ -470,6 +476,57 @@ List<Map<String, dynamic>> speechInTimeOrder(
   return [for (final i in order) all[i]];
 }
 
+/// What the story screen would draw for speech bubbles and answer cards on one
+/// frame of [play] while `W.resp` holds answer cards.
+class BubbleFrame {
+  const BubbleFrame({
+    required this.frame,
+    required this.cards,
+    required this.cardKeys,
+    required this.bubble,
+    required this.who,
+    required this.kind,
+    required this.clipId,
+  });
+
+  /// Frame counter `F`.
+  final int frame;
+
+  /// Each answer card's rectangle `[x, y, w, h]` in stage pixels, grown by the
+  /// 3 px margin (`stageBoxOf(respBox(k), 3, cam, cw, ch)`), in `W.resp` order.
+  final List<List<double>> cards;
+
+  /// Card keys corresponding 1-to-1 with [cards].
+  final List<String> cardKeys;
+
+  /// The measured speech bubble rectangle `[x, y, w, h]` in stage pixels with
+  /// its tail (`bubbleRectOf(placeFor(...), bw, bh)`), or null when no bubble
+  /// is drawn (including after `wordsToCaption` moves a words bubble to the
+  /// caption).
+  final List<double>? bubble;
+
+  /// Who the bubble points at (`BUBQ`: a person's id, `'coqui'`, or `'mic'`),
+  /// or null when no bubble is drawn.
+  final String? who;
+
+  /// The bubble's kind (`words`, `mic`, `dots`, `tick`), or null when no bubble
+  /// is drawn.
+  final BubbleKind? kind;
+
+  /// The active line's or speaking turn's clip id, or null if none.
+  final String? clipId;
+
+  /// Whether [bubble] overlaps any rectangle in [cards].
+  bool get coversCard {
+    final b = bubble;
+    if (b == null) return false;
+    for (final c in cards) {
+      if (boxesMeet(b, c)) return true;
+    }
+    return false;
+  }
+}
+
 /// Plays [story] by [plan] (`right`, `wrong` or `alternate`) with every random draw from `Mulberry32(seed)`, and returns
 /// its trace: the same fields as `coqui/ref/trazas/<story>/<plan>.json`.
 ///
@@ -495,6 +552,8 @@ List<Map<String, dynamic>> speechInTimeOrder(
 ///   given, or null, for an old scene.
 /// - [onInit]: optional callback run right after `runner.init()`, given the world `W` and a `tap(x, y)` helper.
 /// - [onFrame]: optional callback run after each headless frame `(scene, W, F)` is drawn.
+/// - [stageSize]: optional `(width, height)` in logical stage pixels used when [onBubble] is set; defaults to portrait `390 × 844 @ 3×`.
+/// - [onBubble]: optional callback run on each headless frame while `W.resp` holds answer cards, reporting card and measured bubble rectangles in stage pixels.
 Future<Map<String, dynamic>> play({
   required Map<String, dynamic> story,
   Map<String, dynamic>? lines,
@@ -524,6 +583,8 @@ Future<Map<String, dynamic>> play({
   void Function(Map<String, dynamic> W, void Function(num x, num y) tap)?
   onInit,
   void Function(Scene scene, Map<String, dynamic> W, int F)? onFrame,
+  ({double width, double height})? stageSize,
+  void Function(BubbleFrame frame)? onBubble,
 }) async {
   if (!playPlans.contains(plan)) {
     throw ArgumentError.value(plan, 'plan', 'right, wrong or alternate');
@@ -546,7 +607,89 @@ Future<Map<String, dynamic>> play({
   final stub = micStub ?? <String>['none'];
   final mem = memory ?? _KeyValueMemory();
   final sceneSpaces = spaces?.call(scene);
-  final runner = StoryRunner(
+  late final StoryRunner runner;
+  late final double cw;
+  late final double ch;
+  if (onBubble != null) {
+    final resolved =
+        stageSize ??
+        (sceneSpaces == null
+            ? storyStageSize()
+            : () {
+                final f = StoryFrame.portrait(
+                  width: 390,
+                  height: 844,
+                  ratio: 3.0,
+                );
+                return (
+                  width: f.w * f.scale / 3.0,
+                  height: f.h * f.scale / 3.0,
+                );
+              }());
+    cw = resolved.width;
+    ch = resolved.height;
+  } else {
+    cw = 0;
+    ch = 0;
+  }
+
+  void handleFrame(Scene scene, Map<String, dynamic> W, int F) {
+    onFrame?.call(scene, W, F);
+    if (onBubble == null || !runner.hasAnswerCards) return;
+    final resp = W['resp'] as List;
+    final cards = <List<double>>[];
+    final cardKeys = <String>[];
+    for (final rawKey in resp) {
+      final k = rawKey as String;
+      final b = runner.respBox(k);
+      if (b != null) {
+        cards.add(stageBoxOf(b, 3, runner.cam, cw, ch));
+        cardKeys.add(k);
+      }
+    }
+    final clipId = runner.activeBubbleClipId;
+    List<double>? bubble;
+    String? who;
+    BubbleKind? bubbleKind;
+    if (runner.view.bubbleOn &&
+        runner.view.screen != StoryScreenState.end &&
+        runner.BUBQ != null) {
+      final first = runner.placeBubbleFor(cw: cw, ch: ch, bw: 0, bh: 0);
+      if (first != null) {
+        final kind = runner.view.bubbleKind;
+        final measured = measureBubbleBox(
+          kind: kind,
+          text: runner.view.bubbleText,
+          maxWidth: bubbleMaxWidth(cw, first),
+          language: course.language,
+        );
+        final pl = runner.placeBubbleFor(
+          cw: cw,
+          ch: ch,
+          bw: measured.width,
+          bh: measured.height,
+        );
+        if (pl != null) {
+          bubble = bubbleRectOf(pl, measured.width, measured.height);
+          who = runner.BUBQ;
+          bubbleKind = kind;
+        }
+      }
+    }
+    onBubble(
+      BubbleFrame(
+        frame: F,
+        cards: cards,
+        cardKeys: cardKeys,
+        bubble: bubble,
+        who: who,
+        kind: bubbleKind,
+        clipId: clipId,
+      ),
+    );
+  }
+
+  runner = StoryRunner(
     storyId: id,
     story: assembled,
     wordTable: wordTable,
@@ -569,7 +712,7 @@ Future<Map<String, dynamic>> play({
     renderer: HeadlessRenderer(
       displayWidth: sceneSpaces == null ? displayW : frameMaxW,
       displayHeight: sceneSpaces == null ? displayH : frameMaxH,
-      onFrame: onFrame,
+      onFrame: onBubble != null ? handleFrame : onFrame,
     ),
     view: view,
     observer: watcher,
@@ -578,6 +721,46 @@ Future<Map<String, dynamic>> play({
     frogShadow: frogShadow?.call(scene) ?? true,
     spaces: sceneSpaces,
   );
+  if (onBubble != null) {
+    if (sceneSpaces == null) {
+      final sidePad = math.max(0.0, (390.0 - cw) / 2);
+      final playSceneH = math.max(ch, 400.0);
+      final stageTop = 64.0 + (playSceneH - ch) / 2;
+      final micTopInViewport = math.max(
+        stageTop + ch + 40.0,
+        844.0 - 24.0 - 132.0,
+      );
+      runner.micAnchor = MicAnchor(
+        cx: cw / 2,
+        top: micTopInViewport - stageTop,
+        viewLeft: -sidePad,
+        viewRight: cw + sidePad,
+      );
+    } else {
+      final pixel = ch / runner.DH;
+      final bottom = (bandH + 8) * pixel;
+      runner.micAnchor = MicAnchor(
+        cx: cw / 2,
+        top: ch - bottom - 132.0,
+        viewLeft: 0,
+        viewRight: cw,
+      );
+    }
+    final micBox = measureBubbleBox(
+      kind: BubbleKind.mic,
+      text: '',
+      maxWidth: double.infinity,
+      language: course.language,
+    );
+    runner.bubbleMetrics = () => BubbleMetrics(
+      cw: cw,
+      ch: ch,
+      bw: micBox.width,
+      bh: micBox.height,
+      mic: runner.micAnchor,
+      bandTop: runner.bandTopOn(ch),
+    );
+  }
   final errors = <String>[];
   final done = Completer<Map<String, dynamic>?>();
   runZonedGuarded(

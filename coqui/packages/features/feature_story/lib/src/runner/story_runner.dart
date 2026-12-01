@@ -1055,6 +1055,60 @@ class StoryRunner implements SceneHost {
   /// The line [muestra] showed last.
   String? _shownLine;
 
+  /// The clip id of the line [muestra] showed last, or the active speaking
+  /// turn's clip id while [MBUB] is up; null when none has been shown.
+  String? get activeBubbleClipId {
+    if (MBUB && HAB.log.isNotEmpty) {
+      final id = HAB.log.last['id'];
+      if (id is String && id.isNotEmpty) return id;
+    }
+    return _shownLine;
+  }
+
+  /// Where the speech bubble stands now (juego.js `placeBub`): beside or above
+  /// who speaks, or above the mic button. Null: hidden (including when a words
+  /// bubble would cover answer cards, in which case [onWordsCoverCards] runs —
+  /// defaulting to [wordsToCaption]).
+  BubblePlacement? placeBubbleFor({
+    required double cw,
+    required double ch,
+    required double bw,
+    required double bh,
+    MicAnchor? mic,
+    void Function()? onWordsCoverCards,
+  }) {
+    final who = BUBQ;
+    if (who == null) return null;
+    final bandTop = bandTopOn(ch);
+    if (who == 'mic') {
+      return placeAboveMic(mic ?? micAnchor, bw, bandTop: bandTop);
+    }
+    final q = W['cq'] as Map<String, dynamic>;
+    final pl = placeBubble(
+      who: who,
+      cam: cam,
+      cw: cw,
+      ch: ch,
+      bw: bw,
+      bh: bh,
+      frog: frogBox(q),
+      frogDy: q['dy'] as num,
+      at: donde(who),
+      bandTop: bandTop,
+    );
+    // a words bubble that would sit over the answer cards is not drawn: the whole line goes to the caption
+    if (pl != null &&
+        view.bubbleKind == BubbleKind.words &&
+        !MBUB &&
+        bw > 0 &&
+        bh > 0 &&
+        bubbleCoversCards(pl, bw, bh, cw, ch)) {
+      (onWordsCoverCards ?? wordsToCaption)();
+      return null;
+    }
+    return pl;
+  }
+
   /// Would a bubble of size [bw] by [bh] at [pl], on a stage [cw] by [ch], cover one of the answer cards? False when no
   /// cards are up.
   bool bubbleCoversCards(
@@ -1159,6 +1213,7 @@ class StoryRunner implements SceneHost {
   void callaLetras() {
     timers.clear(_capT);
     timers.clear(_bubT);
+    _shownLine = null;
     view.captionOn = false;
     view.speaker = '';
     view.bubbleOn = false;

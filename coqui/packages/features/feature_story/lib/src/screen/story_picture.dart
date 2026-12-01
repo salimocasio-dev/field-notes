@@ -458,40 +458,12 @@ BubblePlacement? placeFor(
   Size stage,
   Size bubble, {
   MicAnchor? mic,
-}) {
-  final who = r.BUBQ;
-  if (who == null) return null;
-  final bandTop = r.bandTopOn(stage.height);
-  if (who == 'mic') {
-    return placeAboveMic(mic ?? r.micAnchor, bubble.width, bandTop: bandTop);
-  }
-  final q = r.W['cq'] as Map<String, dynamic>;
-  final pl = placeBubble(
-    who: who,
-    cam: r.cam,
-    cw: stage.width,
-    ch: stage.height,
-    bw: bubble.width,
-    bh: bubble.height,
-    frog: r.frogBox(q),
-    frogDy: q['dy'] as num,
-    at: r.donde(who),
-    bandTop: bandTop,
-  );
-  // a words bubble that would sit over the answer cards is not drawn: the whole line goes to the caption
-  if (pl != null &&
-      r.view.bubbleKind == BubbleKind.words &&
-      !r.MBUB &&
-      !bubble.isEmpty &&
-      r.bubbleCoversCards(
-        pl,
-        bubble.width,
-        bubble.height,
-        stage.width,
-        stage.height,
-      )) {
-    SchedulerBinding.instance.addPostFrameCallback((_) => r.wordsToCaption());
-    return null;
-  }
-  return pl;
-}
+}) => r.placeBubbleFor(
+  cw: stage.width,
+  ch: stage.height,
+  bw: bubble.width,
+  bh: bubble.height,
+  mic: mic,
+  onWordsCoverCards: () =>
+      SchedulerBinding.instance.addPostFrameCallback((_) => r.wordsToCaption()),
+);

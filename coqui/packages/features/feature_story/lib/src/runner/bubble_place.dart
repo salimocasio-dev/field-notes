@@ -7,6 +7,8 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:coqui_pixel/coqui_pixel.dart' show displayH, displayW;
+
 /// Where the bubble's tail comes from.
 enum BubbleSideMode {
   /// Above the point it speaks from, tail down (`#bub.on`).
@@ -184,4 +186,28 @@ class BubbleMetrics {
 
   /// Where a frame-2 scene's band begins, in the stage's pixels (page 26); null for an old scene.
   final double? bandTop;
+}
+
+/// The widest a bubble can be: `max-width:72%` of the stage, or the room beside the frog.
+double bubbleMaxWidth(double stageWidth, BubblePlacement? p) =>
+    p?.maxWidth ?? math.max(0, stageWidth * .72);
+
+/// The stage's size `(width, height)` in logical pixels as `StoryScreen` lays
+/// out the `196 × 216` picture on a portrait viewport of [viewportWidth] ×
+/// [viewportHeight] at [devicePixelRatio] (default: 390 × 844 @ 3×).
+({double width, double height}) storyStageSize({
+  double viewportWidth = 390,
+  double viewportHeight = 844,
+  double devicePixelRatio = 3.0,
+}) {
+  final playSceneH = viewportHeight.isFinite
+      ? math.min(400.0, math.max(180.0, viewportHeight - 64.0 - 200.0))
+      : 400.0;
+  final maxW = math.min(viewportWidth, playSceneH * displayW / displayH);
+  final raw = (maxW * devicePixelRatio / displayW + 1e-6).floor();
+  final scale = raw < 1 ? 1 : raw;
+  return (
+    width: displayW * scale / devicePixelRatio,
+    height: displayH * scale / devicePixelRatio,
+  );
 }
