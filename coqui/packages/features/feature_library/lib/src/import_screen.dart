@@ -867,7 +867,7 @@ class _SourceTile extends StatelessWidget {
       semanticLabel: label,
       builder: (context, _) => Container(
         height: 64,
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
         decoration: BoxDecoration(
           color: NocheColors.panel,
           border: Border.all(color: NocheColors.line, width: 1),
