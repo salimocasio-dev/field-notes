@@ -544,6 +544,14 @@ void main() {
       final level = s.levelResult!;
       expect(() => level['cefr'] = 'C2', throwsUnsupportedError);
       expect(() => level['extra'] = 1, throwsUnsupportedError);
+
+      s.presume(['tú'], ['la-lluvia'], [
+        {'w': 'tú', 'ok': true},
+      ]);
+      expect(
+        () => (s.levelResult!['log'] as List).add('x'),
+        throwsUnsupportedError,
+      );
     });
 
     test('palabrasJsLevel: true restores palabras.js behavior with no default nivel', () {

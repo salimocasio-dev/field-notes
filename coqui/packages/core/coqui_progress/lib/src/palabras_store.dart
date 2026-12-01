@@ -857,13 +857,21 @@ class PalabrasStore
     _save();
   }
 
-  /// The stored `nivel` (initialized with `cefr`, updated by [presume] and [markA1Done]), or null.
+  /// The stored `nivel` (written by [presume] or initialized with default
+  /// CEFR level `'A1'`), or null when `palabrasJsLevel: true` and [presume]
+  /// has not run. app.html yo: `db().nivel?"Done: "+db().nivel.historias`.
   @override
   Map<String, dynamic>? get levelResult {
     final n = _db['nivel'];
-    return jsTruthy(n) && n is Map<String, dynamic>
-        ? UnmodifiableMapView<String, dynamic>(n)
-        : null;
+    if (!jsTruthy(n) || n is! Map<String, dynamic>) return null;
+    final log = n['log'];
+    if (log is List) {
+      return UnmodifiableMapView<String, dynamic>(<String, dynamic>{
+        ...n,
+        'log': List<Object?>.unmodifiable(log),
+      });
+    }
+    return UnmodifiableMapView<String, dynamic>(n);
   }
 
   /// The text palabras.js would keep under [storageKey]: `JSON.stringify(db)`.

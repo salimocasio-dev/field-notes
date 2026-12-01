@@ -8,10 +8,9 @@ Update `FakeProgressStore` in `coqui/packages/core/coqui_testing/lib/src/fake_pr
 - Update `presume(words, stories, log, {String? cefr})` to record `'cefr'` (defaulting to `'A1'`), never lower an existing higher CEFR level, and preserve `a1Done` and any extra fields on `nivel` across level-check retakes.
 - Expose `String get cefrLevel`, `bool get a1Done`, and `void markA1Done()` (and implement `LevelProgressStore` once `coqui_contracts` adds it).
 
-Coordinate this change with the two feature call sites/tests that currently assume `FakeProgressStore` starts with `levelResult == null`:
+Coordinate this change with the feature test that currently assumes `FakeProgressStore` starts with `levelResult == null` (`coqui/packages/features/feature_profile/lib/src/yo_screen.dart`'s `historias` guard already landed in #589 / PR #592):
 
-- `coqui/packages/features/feature_profile/lib/src/yo_screen.dart` (see `584-coqui-progress-needs-feature-profile-level-check-done-guard.md`).
-- `coqui/packages/features/feature_video/test/videos_screen_test.dart` (`'no recorded level: no A1 is assumed, registry order kept'`).
+- `coqui/packages/features/feature_video/test/videos_screen_test.dart` (`'no recorded level: no A1 is assumed, registry order kept'`) still assumes `FakeProgressStore` starts with `levelResult == null` and should be coordinated when updating `FakeProgressStore`.
 
 ## Why
 
