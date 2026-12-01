@@ -82,7 +82,7 @@ class _VideoScreenState extends State<VideoScreen> {
   Playlist? _resolvePlaylist() {
     final id = widget.playlistId;
     if (id == null) return null;
-    final p = playlistById(
+    final p = playlistFor(
       id,
       all: widget.playlists ?? kPlaylists,
       enablePending: widget.enablePending,

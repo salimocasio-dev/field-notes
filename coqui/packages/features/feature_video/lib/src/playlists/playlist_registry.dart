@@ -225,3 +225,16 @@ Playlist? playlistById(
   }
   return null;
 }
+
+/// The enabled playlist whose registry id or YouTube `list=` id is
+/// [idOrListId]; null when missing or removed.
+Playlist? playlistFor(
+  String idOrListId, {
+  List<Playlist> all = kPlaylists,
+  bool enablePending = kEnablePendingPermissionPlaylists,
+}) {
+  for (final p in enabledPlaylists(all: all, enablePending: enablePending)) {
+    if (p.id == idOrListId || p.youTubePlaylistId == idOrListId) return p;
+  }
+  return null;
+}

@@ -19,6 +19,33 @@ abstract final class VideoWording {
   static const googlePrivacy =
       'Google Privacy Policy: policies.google.com/privacy';
 
+  static const hubTitle = 'Videos';
+  static const pasteLabel = 'YouTube link';
+  static const pasteHint = 'Paste a video or playlist link';
+  static const open = 'Open';
+  static const save = 'Save';
+  static const remove = 'Remove';
+  static const badLink = 'That is not a YouTube video or playlist link.';
+  static const playlistSaved =
+      'Saved. This list has no videos Coquí can queue yet.';
+  static const savedShelf = 'Saved';
+  static const savedVideo = 'Saved video';
+  static const savedPlaylist = 'Saved playlist';
+  static const suggested = 'Suggested for your level';
+  static const noVideosYet = 'No videos yet';
+  static const noSuggestions = 'Nothing to suggest yet.';
+
+  /// "92% known": the comprehension badge.
+  static String percentKnown(double p) => '${p.round()}% known';
+
+  /// What a screen reader says for the badge.
+  static String percentKnownLabel(double p) =>
+      '${p.round()} percent of the words known';
+
+  /// "Level A1 · Spain".
+  static String levelAccent(String level, String accent) =>
+      'Level $level · $accent';
+
   /// "2 of 5": where the video is in its playlist.
   static String position(int index, int total) => '${index + 1} of $total';
 
