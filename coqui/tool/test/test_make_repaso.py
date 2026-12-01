@@ -1302,8 +1302,10 @@ class AppFile(PairBase):
         self.assertEqual(app["v"], 1)
         self.assertEqual([w["w"] for w in app["palabras"]], [w["word"] for w in self.R["words"]])                 # every word, course order
         for w in app["palabras"]:
-            self.assertEqual(list(w), ["w", "lugar", "puntua", "solo", "no_juntas", "cual", "frases", "donde", "dilo"])
+            self.assertEqual(list(w), ["w", "lugar", "puntua", "solo", "en", "no_juntas", "no_juntas_en", "cual", "frases", "donde", "dilo"])
             self.assertEqual(w["lugar"], "casa")
+            self.assertIsNone(w["en"])
+            self.assertEqual(w["no_juntas_en"], [])
         for x in app["frases"]:
             self.assertEqual(list(x), ["clip", "cuento", "text", "tokens", "prohibidas", "img", "oyes", "arma"])
         # one record per (clip, story), however many words share it
@@ -1406,6 +1408,181 @@ class AppFile(PairBase):
         # no such file: the stories alone
         D.palabras = {}
         self.assertEqual(mr.solo_clips(D, ["hola", "casa"]), {"hola": "a"})
+
+
+class Significados(PairBase):
+    """historia/datos/significados.json: `en` and `no_juntas_en` in repaso.json, validation, and fallback when absent."""
+
+    def tearDown(self):
+        p = self.root / "historia" / "datos" / "significados.json"
+        if p.exists():
+            p.unlink()
+
+    def sig_path(self):
+        return self.root / "historia" / "datos" / "significados.json"
+
+    def valid_data(self):
+        # 1-, 2-, 3-, and 4-word meanings, contractions, punctuation, and symmetric no_juntas links.
+        meanings = {
+            "él": "he",
+            "el": "the",
+            "tú": "you",
+            "tu": "your",
+            "está": "is",
+            "esta": "this",
+            "bebé": "baby",
+            "bebe": "drinks",
+            "no hay": "there is no",
+            "no": "no",
+            "hay": "there is",
+            "de nada": "you're welcome",
+            "nada": "nothing",
+            "abuela": "what do you want?",
+            "mira": "look",
+            "hola": "hello",
+            "flor": "flower",
+            "casa": "house",
+            "pan": "bread",
+            "perro": "dog",
+            "gato": "I'm hungry",
+        }
+        pairs = {
+            "tú": ["tu"],
+            "tu": ["tú"],
+            "no": ["no hay"],
+            "no hay": ["no", "hay"],
+            "hay": ["no hay"],
+        }
+        palabras = {
+            w: {"en": meanings[w], "no_juntas": pairs.get(w, [])}
+            for w in TRACKED
+        }
+        return {"v": 1, "palabras": palabras}
+
+    def write_sig(self, obj):
+        self.sig_path().write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+
+    def run_app(self, name, check=False, target=None):
+        bd, _ = self.sheets()
+        pd = self.pair_files(name + "-par")
+        f = target or (self.root / (name + "-app") / "repaso.json")
+        args = ["--veredictos", str(bd), "--veredictos-par", str(pd), "--app", str(f)] + (["--check"] if check else [])
+        return f, self.run_cli(*args)
+
+    def test_absent_significados_fallback(self):
+        self.assertFalse(self.sig_path().exists())
+        f, (code, text) = self.run_app("sig-absent")
+        self.assertEqual(code, 0, text)
+        app = json.loads(f.read_text(encoding="utf-8"))
+        fin, _, _ = self.merge("sig-absent-m", self.root / "pbook", self.root / "sig-absent-par")
+        for w, fw in zip(app["palabras"], fin["palabras"]):
+            self.assertIsNone(w["en"])
+            self.assertEqual(w["no_juntas_en"], [])
+            self.assertEqual(w["puntua"], fw["puntua"])
+
+    def test_valid_significados_check_and_determinism(self):
+        data = self.valid_data()
+        self.write_sig(data)
+        f1, (code1, text1) = self.run_app("sig-ok-1")
+        f2, (code2, text2) = self.run_app("sig-ok-2")
+        self.assertEqual(code1, 0, text1)
+        self.assertEqual(code2, 0, text2)
+        self.assertEqual(f1.read_bytes(), f2.read_bytes())
+
+        _, (chk_code, chk_text) = self.run_app("sig-ok-1", check=True, target=f1)
+        self.assertEqual(chk_code, 0, chk_text)
+        self.assertIn("ok:", chk_text)
+
+        app = json.loads(f1.read_text(encoding="utf-8"))
+        fin, _, _ = self.merge("sig-ok-m", self.root / "pbook", self.root / "sig-ok-1-par")
+        by_w = {w["w"]: w for w in app["palabras"]}
+        for w, fw in zip(app["palabras"], fin["palabras"]):
+            self.assertEqual(list(w), ["w", "lugar", "puntua", "solo", "en", "no_juntas", "no_juntas_en", "cual", "frases", "donde", "dilo"])
+            self.assertEqual(w["en"], data["palabras"][w["w"]]["en"])
+            self.assertEqual(w["no_juntas_en"], data["palabras"][w["w"]]["no_juntas"])
+            self.assertEqual(w["puntua"], fw["puntua"])
+        self.assertEqual(by_w["abuela"]["en"], "what do you want?")
+        self.assertEqual(by_w["de nada"]["en"], "you're welcome")
+        self.assertEqual(by_w["gato"]["en"], "I'm hungry")
+        self.assertEqual(by_w["hay"]["puntua"], "nada")
+        self.assertEqual(by_w["hay"]["en"], "there is")
+
+    def assert_app_stops(self, tag, expect_substr):
+        target = self.root / ("sig-bad-" + tag) / "repaso.json"
+        with self.assertRaises(SystemExit) as e:
+            self.run_app("sig-bad-" + tag, target=target)
+        msg = str(e.exception)
+        self.assertIn("STOP:", msg)
+        self.assertIn(expect_substr, msg)
+        self.assertFalse(target.exists())
+
+    def test_extra_and_missing_words_stop(self):
+        d1 = self.valid_data()
+        d1["palabras"]["sol"] = {"en": "sun", "no_juntas": []}
+        self.write_sig(d1)
+        self.assert_app_stops("extra", "unknown word(s) not in repaso.json: sol")
+
+        d2 = self.valid_data()
+        del d2["palabras"]["casa"]
+        self.write_sig(d2)
+        self.assert_app_stops("missing", "missing word(s) from repaso.json: casa")
+
+    def test_bad_en_values_stop(self):
+        bad_ens = [
+            ("empty", "", "1 to 4 words"),
+            ("spaces", "   ", "1 to 4 words"),
+            ("five", "one two three four five", "1 to 4 words"),
+            ("none", None, "`en` must be a string"),
+            ("int", 42, "`en` must be a string"),
+            ("leadws", " house", "leading or trailing whitespace"),
+            ("trailws", "house ", "leading or trailing whitespace"),
+            ("punct", "???", "1 to 4 words"),
+        ]
+        for tag, val, expect in bad_ens:
+            d = self.valid_data()
+            d["palabras"]["casa"]["en"] = val
+            self.write_sig(d)
+            self.assert_app_stops("en-" + tag, expect)
+
+    def test_bad_no_juntas_links_stop(self):
+        d1 = self.valid_data()
+        d1["palabras"]["casa"]["no_juntas"] = ["sol"]
+        self.write_sig(d1)
+        self.assert_app_stops("nj-unknown", "names unknown word 'sol'")
+
+        d2 = self.valid_data()
+        d2["palabras"]["casa"]["no_juntas"] = ["pan"]
+        self.write_sig(d2)
+        self.assert_app_stops("nj-asym", "does not list 'casa'")
+
+        d3 = self.valid_data()
+        d3["palabras"]["casa"]["no_juntas"] = ["casa"]
+        self.write_sig(d3)
+        self.assert_app_stops("nj-self", "`no_juntas` lists itself")
+
+        d4 = self.valid_data()
+        d4["palabras"]["casa"]["no_juntas"] = ["pan", "pan"]
+        d4["palabras"]["pan"]["no_juntas"] = ["casa"]
+        self.write_sig(d4)
+        self.assert_app_stops("nj-dup", "duplicate `no_juntas` entry 'pan'")
+
+    def test_bad_structure_and_json_stop(self):
+        for tag, obj, expect in [
+            ("v2", {**self.valid_data(), "v": 2}, "`v` must be 1"),
+            ("vbool", {**self.valid_data(), "v": True}, "`v` must be 1"),
+            ("rootlist", [], "root must be a JSON object"),
+            ("palabraslist", {"v": 1, "palabras": []}, "`palabras` must be a JSON object"),
+            ("entrystr", {**self.valid_data(), "palabras": {**self.valid_data()["palabras"], "casa": "house"}}, "entry must be a JSON object"),
+            ("njstr", {**self.valid_data(), "palabras": {**self.valid_data()["palabras"], "casa": {"en": "house", "no_juntas": "pan"}}},
+             "`no_juntas` must be a list of strings"),
+            ("njint", {**self.valid_data(), "palabras": {**self.valid_data()["palabras"], "casa": {"en": "house", "no_juntas": [1]}}},
+             "`no_juntas` must be a list of strings"),
+        ]:
+            self.write_sig(obj)
+            self.assert_app_stops(tag, expect)
+
+        self.sig_path().write_text("{ not json", encoding="utf-8")
+        self.assert_app_stops("badjson", "cannot read JSON")
 
 
 PALABRAS = {"w_pan": "Pan.", "w_tu": "Tu.", "w_tu_a": "Tú.", "w_bebe_a": "Bebé.", "w_gato": "Gato.", "w_perro": "Perro."}   # w_perro has no recording
@@ -1807,6 +1984,20 @@ class RealData(unittest.TestCase):
         self.assertIn("esta", nj["este"])
         self.assertIn("abuela", nj["abuelo"])
         self.assertIn("tú", nj["tu"])
+
+    def test_significados_matches_real_repaso(self):
+        D = self.R["D"]
+        words = [w["word"] for w in self.R["words"]]
+        self.assertEqual(len(words), 167)
+        sig = mr.load_significados(D, words)
+        self.assertEqual(list(sig), words)
+        repaso = mr.read_json(self.root / "historia" / "datos" / "repaso.json")
+        self.assertEqual([w["w"] for w in repaso["palabras"]], words)
+        for w in repaso["palabras"]:
+            en, nj_en = sig[w["w"]]
+            self.assertIsInstance(en, str)
+            self.assertEqual(w["en"], en)
+            self.assertEqual(w["no_juntas_en"], nj_en)
 
 
 if __name__ == "__main__":
