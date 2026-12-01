@@ -41,13 +41,18 @@ typedef FetchText = Future<String> Function(String path);
 ///
 /// Implements [MinAppCatalog]: reads optional top-level `minApp` from `datos/curso.json` into [minApp] (missing or
 /// null means `null`, any app) alongside per-story [StoryMeta.minApp].
+///
+/// Implements [WordTableCatalog]: [wordTable] is the course language's `lines/<lang>/words.json` table (empty
+/// without `fetchSplit` or that file), and [resolveWord] follows page 23's precedence, so a caller holding a
+/// [CourseCatalog] reads both through [CourseWordTable].
 class ContentCatalog
     implements
         CourseCatalog,
         RepasoCatalog,
         LanguageCatalog,
         CallsCatalog,
-        MinAppCatalog {
+        MinAppCatalog,
+        WordTableCatalog {
   ContentCatalog(this._fetch, {this._fetchSplit});
 
   final FetchText _fetch;
@@ -94,10 +99,12 @@ class ContentCatalog
 
   /// Language-wide ID-to-word table (`lines/<lang>/words.json`), or empty when
   /// split loading is disabled or no `words.json` exists for [language].
+  @override
   Map<String, String> get wordTable => _wordTable;
 
   /// Resolves [testedId] to the target-language word using [storyPalabras],
   /// then [wordTable], falling back to [testedId].
+  @override
   String resolveWord(String testedId, {Map<String, dynamic>? storyPalabras}) =>
       resolveTestedWord(
         testedId,

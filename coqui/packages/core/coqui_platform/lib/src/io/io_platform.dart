@@ -1,7 +1,14 @@
 import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart'
-    show AppInfo, CallSession, ClipPlayer, Haptics, SpeechListener;
+    show
+        AppInfo,
+        BookFileStore,
+        CallSession,
+        ClipPlayer,
+        Haptics,
+        ImportFilePicker,
+        SpeechListener;
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
 import 'package:coqui_platform/src/audio/pcm_graph.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
@@ -9,6 +16,7 @@ import 'package:coqui_platform/src/call/call_session.dart';
 import 'package:coqui_platform/src/call/call_stub.dart';
 import 'package:coqui_platform/src/call/call_token.dart';
 import 'package:coqui_platform/src/info/app_info.dart';
+import 'package:coqui_platform/src/io/io_book_file_store.dart';
 import 'package:coqui_platform/src/io/just_audio_sink.dart';
 import 'package:coqui_platform/src/io/phone_clip_player.dart';
 import 'package:coqui_platform/src/io/phone_speech.dart';
@@ -89,3 +97,11 @@ CallSession createCallSession({
   callsAllowed: false,
   tokenSource: tokenSource,
 );
+
+/// No file picker in a phone build yet: no native document picker plugin is allowlisted, so this is
+/// null and `feature_library` shows its "picker unavailable" card.
+ImportFilePicker? createImportFilePicker() => null;
+
+/// The book bodies of a phone build: app-private files in [defaultBookDirectory], each written to a
+/// temporary file and renamed, a full disk reported as `BookStorageFullException`.
+BookFileStore createBookFileStore() => IoBookFileStore(defaultBookDirectory());

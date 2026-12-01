@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -15,6 +16,8 @@ import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/text_reader.dart';
 import 'package:feature_library/src/wording.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -125,6 +128,23 @@ void _seedEarWords(FakeProgressStore store, Map<String, int> stages) {
         ear: SkillRecord(etapa: entry.value),
       ),
     );
+  }
+}
+
+/// Loads the real Noche fonts, so label widths are the ones a phone draws
+/// (the test font is much wider).
+Future<void> _loadNocheFonts() async {
+  for (final entry in nocheFontFiles.entries) {
+    for (final prefix in ['', 'packages/coqui_ui/']) {
+      final loader = FontLoader('$prefix${entry.key}');
+      for (final relPath in entry.value.values) {
+        final file = File('../../core/coqui_ui/$relPath');
+        loader.addFont(
+          Future.value(ByteData.sublistView(file.readAsBytesSync())),
+        );
+      }
+      await loader.load();
+    }
   }
 }
 
@@ -347,10 +367,10 @@ void main() {
           // Exactly one orange primary button on screen.
           expect(find.byType(NochePrimaryButton), findsOneWidget);
 
-          // The Web page tile is on every platform. YouTube (epic N7) is not
-          // built, and the Share line shows only where sharing is wired.
+          // The Web page and YouTube video tiles are on every platform; the
+          // Share line shows only where sharing is wired.
           expect(find.text(LibraryWording.webPageTile), findsOneWidget);
-          expect(find.text('YouTube video'), findsNothing);
+          expect(find.text(LibraryWording.youTubeTile), findsOneWidget);
           expect(find.text(LibraryWording.shareLine), findsNothing);
           expect(
             find.text(LibraryWording.addingNowHeading.toUpperCase()),
@@ -360,6 +380,28 @@ void main() {
             find.text(LibraryWording.readyHeading.toUpperCase()),
             findsNothing,
           );
+        },
+      );
+    }
+
+    for (final size in _viewports) {
+      testWidgets(
+        'source tile labels are not cut off at ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          await tester.runAsync(_loadNocheFonts);
+          final rig = Rig();
+          await _pumpImport(tester, services: rig.services, size: size);
+          for (final label in [
+            LibraryWording.pasteTextTile,
+            LibraryWording.webPageTile,
+            LibraryWording.youTubeTile,
+          ]) {
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.text(label),
+            );
+            expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+          }
+          expect(tester.takeException(), isNull);
         },
       );
     }
