@@ -70,7 +70,7 @@ class _PhonePlayerPool {
 /// [PcmGraph] (each rendered once, then played by the plugin). A clip's file is fetched once into the
 /// phone's temporary storage ([preload], or the first [play]) and played by just_audio from its start
 /// mark to its end mark (at least 50 ms, as juego.js's `Math.max(.05, t1 - t0)`).
-class PhoneClipPlayer implements ClipPlayer {
+class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   PhoneClipPlayer({
     required this.effects,
     required this.clipInfo,
@@ -187,6 +187,7 @@ class PhoneClipPlayer implements ClipPlayer {
     }
   }
 
+  @override
   Future<bool> playAtRate(
     String clipId, {
     double rate = 1.0,

@@ -18,6 +18,8 @@ abstract interface class SpeechPlugin {
   });
   Future<void> listen({
     SpeechResultListener? onResult,
+    Duration? listenFor,
+    Duration? pauseFor,
     SpeechListenOptions? listenOptions,
   });
   Future<void> stop();
@@ -40,8 +42,18 @@ class _SpeechToTextPlugin implements SpeechPlugin {
   @override
   Future<void> listen({
     SpeechResultListener? onResult,
+    Duration? listenFor,
+    Duration? pauseFor,
     SpeechListenOptions? listenOptions,
-  }) => _stt.listen(onResult: onResult, listenOptions: listenOptions);
+  }) {
+    final options = (listenFor != null || pauseFor != null)
+        ? (listenOptions ?? SpeechListenOptions()).copyWith(
+            listenFor: listenFor,
+            pauseFor: pauseFor,
+          )
+        : listenOptions;
+    return _stt.listen(onResult: onResult, listenOptions: options);
+  }
 
   @override
   Future<void> stop() => _stt.stop();
@@ -183,7 +195,12 @@ class _PluginRecognizer implements Recognizer {
     'onDeviceError',
     'error_language_unavailable',
     'error_language_not_supported',
+    'error_assets_not_installed',
+    'error_listen_failed',
   };
+
+  static const _listenFor = Duration(seconds: 10);
+  static const _pauseFor = Duration(seconds: 3);
 
   @override
   set lang(String v) => _lang = v;
@@ -279,12 +296,16 @@ class _PluginRecognizer implements Recognizer {
     try {
       await o._stt.listen(
         onResult: _onResult,
+        listenFor: _listenFor,
+        pauseFor: _pauseFor,
         listenOptions: SpeechListenOptions(
           partialResults: false,
           cancelOnError: true,
           localeId: _lang,
           listenMode: ListenMode.confirmation,
           onDevice: onDevice,
+          listenFor: _listenFor,
+          pauseFor: _pauseFor,
         ),
       );
       _retrying = false;
