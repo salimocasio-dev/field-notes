@@ -49,14 +49,41 @@ class TimedClips extends FakeClipPlayer {
       );
 
   @override
-  Future<bool> play(String clipId, {Duration? limit}) async {
-    final len = lengthOf!(clipId);
-    final ok = await super.play(clipId, limit: limit);
+  Future<bool> play(String clipId, {Duration? limit}) => _playTimed(
+    clipId,
+    rate: 1.0,
+    limit: limit,
+    callSuper: () => super.play(clipId, limit: limit),
+  );
+
+  @override
+  Future<bool> playAtRate(
+    String clipId, {
+    double rate = 1.0,
+    Duration? limit,
+  }) => _playTimed(
+    clipId,
+    rate: rate,
+    limit: limit,
+    callSuper: () => super.playAtRate(clipId, rate: rate, limit: limit),
+  );
+
+  Future<bool> _playTimed(
+    String clipId, {
+    required double rate,
+    required Duration? limit,
+    required Future<bool> Function() callSuper,
+  }) async {
+    final ok = await callSuper();
     played[played.length - 1] = ScopedClipPlayer.unscope(played.last);
+    final len = lengthOf!(clipId);
     if (len != null) {
+      final scaledLen = (len / rate).round();
       final cap = limit?.inMilliseconds;
       await Future<void>.delayed(
-        Duration(milliseconds: cap != null && cap < len ? cap : len),
+        Duration(
+          milliseconds: cap != null && cap < scaledLen ? cap : scaledLen,
+        ),
       );
     }
     return ok;
