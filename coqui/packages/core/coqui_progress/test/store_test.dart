@@ -128,6 +128,23 @@ void main() {
       expect(reloadedAfterFlush.word('fuego')?.oida, 1);
     });
 
+    test('typed as ProgressStore, progress.flush() (coqui_contracts extension) writes pending heard() and fires 1 changes event', () async {
+      final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+      final s = _store(kv: kv);
+      expect(s, isA<FlushableProgressStore>());
+      final ProgressStore progress = s;
+      final before = kv.writes;
+      progress.heard('fuego'); // pending: not saved yet
+      expect(kv.writes, before);
+      expect(_store(kv: kv).word('fuego'), isNull);
+      expect(
+        await events(s, progress.flush),
+        1,
+      ); // resolves to the ProgressFlush extension
+      expect(kv.writes, before + 1);
+      expect(_store(kv: kv).word('fuego')?.oida, 1);
+    });
+
     test('presume and setSetting and import save too', () async {
       final s = _store();
       expect(await events(s, () => s.presume(['casa'], ['la-lluvia'], [])), 1);

@@ -2,7 +2,8 @@
 ///
 /// The five tabs first, in the tab bar's order (Biblioteca, Palabras, Mapa, Hablar, Yo), then the two features that
 /// are not tabs (the story, opened by `StoryRoute` behind the place gate: on the web its place's scenes download first,
-/// `PlaceCodeGate`; Repaso and the level check, opened by `ReviewRoute` and `LevelCheckRoute`). A route opens the screen of the first module whose `screenFor` answers it.
+/// `PlaceCodeGate`; Repaso and the level check, opened by `ReviewRoute` and `LevelCheckRoute`; a YouTube video, opened
+/// by `VideoRoute`). A route opens the screen of the first module whose `screenFor` answers it.
 library;
 
 import 'package:app/src/place_gate.dart';
@@ -17,6 +18,7 @@ import 'package:feature_profile/feature_profile.dart';
 import 'package:feature_review/feature_review.dart';
 import 'package:feature_speaking/feature_speaking.dart';
 import 'package:feature_story/feature_story.dart';
+import 'package:feature_video/feature_video.dart';
 import 'package:feature_words/feature_words.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 
@@ -48,6 +50,7 @@ List<FeatureModule> coquiModules({
     ),
   ),
   ReviewModule(imageUrl: bookImageUrl),
+  const VideoModule(),
 ];
 
 /// Hablar's module. There is no entry to the voice test on the tab (v=39 links it from nowhere): it opens by its

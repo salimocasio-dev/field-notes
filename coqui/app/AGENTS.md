@@ -23,8 +23,9 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
 - None. This is the app, not a library.
 - `lib/main.dart` starts it: the address switches, read once, and the real platform (`lib/src/real_platform.dart`).
 - `lib/src/modules.dart` is the one list of feature modules: the five tabs in v=39's order (Biblioteca, Palabras,
-  Mapa, Hablar, Yo), then the story and Repaso / the level check. A route opens the first module whose `screenFor`
-  answers it.
+  Mapa, Hablar, Yo), then the story and Repaso / the level check, then the YouTube video module (`VideoModule`,
+  feature_video), opened by `VideoRoute`. A route opens the first module whose `screenFor` answers it. Removing YouTube
+  from the app is removing that one line and the dependency.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
   player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language).
   `coquiTheme()` with `NocheColors.ground` background and `SystemUiOverlayStyle` status bars; a ground `ColoredBox`
@@ -88,6 +89,10 @@ Noche route whose module does not yet have its screen), opens the map and logs a
 | the subscription plans | `#/planes` |
 | adding own books/texts | `#/importar` |
 | one place on the map | `#/lugar/<placeId>` |
+| a YouTube video | `#/video/<videoId>` |
+
+go_router's paths are `addressPatterns` in `lib/src/addresses.dart`; every address needs its pattern there, or the address
+matches no route.
 
 How the app moves, as the old pages do:
 
