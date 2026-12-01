@@ -6,6 +6,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_speaking/src/call_controller.dart';
 import 'package:feature_speaking/src/call_text.dart';
+import 'package:feature_speaking/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/call_rig.dart';
@@ -667,6 +668,46 @@ void main() {
         rig.dispose();
       },
     );
+
+    for (final e in {
+      CallStartFailure.dailyLimit: (SpeakWording.callsDoneToday),
+      CallStartFailure.authRequired: (SpeakWording.callsNotOpenForYou),
+      CallStartFailure.serviceBusy: (SpeakWording.partnerBusy),
+    }.entries) {
+      testWidgets('${e.key}: the calm line and the back button, no retry', (
+        tester,
+      ) async {
+        final rig = await CallRig.create(
+          stub: {'manual'},
+          startError: CallStartError(e.key, 'refused'),
+        );
+        final c = rig.controller..open();
+        c.start();
+        await rig.until(tester, () => c.state == CallState.err, maxMs: 3000);
+        expect(c.errorLine, e.value(rig.course.language.partnerName));
+        expect(c.errorBack, isTrue);
+        expect(c.busy, isFalse);
+        expect(rig.call.starts, 1);
+        await rig.elapse(tester, 2000);
+        expect(rig.call.starts, 1);
+        c.closeX();
+        expect(c.closed, isTrue);
+        rig.dispose();
+      });
+    }
+
+    testWidgets('a generic failed start has no back button', (tester) async {
+      final rig = await CallRig.create(
+        stub: {'manual'},
+        startError: const CallStartError(CallStartFailure.failed, 'nope'),
+      );
+      final c = rig.controller..open();
+      c.start();
+      await rig.until(tester, () => c.state == CallState.err, maxMs: 3000);
+      expect(c.errorLine, CallTexts.notStarted);
+      expect(c.errorBack, isFalse);
+      rig.dispose();
+    });
 
     testWidgets('failed start: a plain line', (tester) async {
       final rig = await opened(stub: {'fail'});

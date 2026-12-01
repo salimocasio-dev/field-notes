@@ -38,6 +38,7 @@ Keep these widget keys stable as standing shell and integration test contracts:
 - `Key('call-screen')` — root semantics container of `CallScreen` (alongside the route's `ValueKey('call-<placeId>-<callId>')` on `CallScreen`)
 - `Key('call-mic-stage')` — shared `NocheMic` call stage (`CallMicStage`) in `CallScreen`
 - `Key('call-end-back')` — primary back-to-Speak button on the `CallScreen` end summary
+- `Key('call-error-back')` — calm back-to-Speak button on the `CallScreen` error state for a call-token server refusal (daily limit, credential, busy)
 - `Key('voice-test-screen')` — root surface of `VoiceTestScreen`
 - `Key('voice-test-mic')` — shared `NocheMic` control in `VoiceTestScreen`
 
