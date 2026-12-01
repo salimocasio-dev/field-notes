@@ -70,6 +70,7 @@ String addressOf(AppRoute route) => switch (route) {
   PlansRoute() => '/planes',
   ImportRoute() => '/importar',
   PlaceRoute(:final placeId) => '/lugar/$placeId',
+  VideosRoute() => '/videos',
   VideoRoute(:final videoId) => '/video/$videoId',
 };
 
@@ -116,6 +117,8 @@ AppRoute? routeOf(Uri address) {
         return const PlansRoute();
       case 'importar':
         return const ImportRoute();
+      case 'videos':
+        return const VideosRoute();
     }
   }
   return null;

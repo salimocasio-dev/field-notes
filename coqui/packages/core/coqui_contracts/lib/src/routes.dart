@@ -152,19 +152,39 @@ final class PlaceRoute extends AppRoute {
   String toString() => 'PlaceRoute($placeId)';
 }
 
+/// The YouTube hub (`#/videos`): paste a video or playlist link, level-matched suggestions.
+final class VideosRoute extends AppRoute {
+  const VideosRoute();
+
+  @override
+  bool operator ==(Object other) => other is VideosRoute;
+  @override
+  int get hashCode => (VideosRoute).hashCode;
+  @override
+  String toString() => 'VideosRoute()';
+}
+
 /// A YouTube video, watched in YouTube's own player (`#/video/<videoId>`).
 /// [videoId] is YouTube's 11-character id; see [youTubeVideoId].
 final class VideoRoute extends AppRoute {
-  const VideoRoute(this.videoId);
+  const VideoRoute(this.videoId, {this.playlistId});
   final String videoId;
+
+  /// YouTube's `list=` id the video was opened from; see [youTubePlaylistId].
+  /// Null: a single video.
+  final String? playlistId;
 
   @override
   bool operator ==(Object other) =>
-      other is VideoRoute && other.videoId == videoId;
+      other is VideoRoute &&
+      other.videoId == videoId &&
+      other.playlistId == playlistId;
   @override
-  int get hashCode => Object.hash(VideoRoute, videoId);
+  int get hashCode => Object.hash(VideoRoute, videoId, playlistId);
   @override
-  String toString() => 'VideoRoute($videoId)';
+  String toString() => playlistId == null
+      ? 'VideoRoute($videoId)'
+      : 'VideoRoute($videoId, playlistId: $playlistId)';
 }
 
 /// Moves between screens. Only the shell implements it.

@@ -41,6 +41,7 @@ void main() {
       ImportRoute(),
       PlaceRoute('casa'),
       VideoRoute('dQw4w9WgXcQ'),
+      VideosRoute(),
     ];
     test(
       'each route has one address, and the address gives the route back',

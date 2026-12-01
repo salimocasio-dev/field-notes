@@ -352,6 +352,16 @@ void main() {
     });
   });
 
+  group('VideosRoute', () {
+    test('compares by value and belongs to AppRoute', () {
+      const AppRoute route = VideosRoute();
+      expect(route, const VideosRoute());
+      expect(route.hashCode, const VideosRoute().hashCode);
+      expect('$route', 'VideosRoute()');
+      expect(route, isNot(const VideoRoute('dQw4w9WgXcQ')));
+    });
+  });
+
   group('CallBrief.agentId', () {
     test('defaults to Spanish agent id and keeps LLAMADAS JSON unchanged', () {
       final ll = jsonDecode(llamadasJson) as Map<String, dynamic>;

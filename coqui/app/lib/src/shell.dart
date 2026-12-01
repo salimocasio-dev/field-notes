@@ -136,7 +136,8 @@ bool isLessonRoute(AppRoute route) => switch (route) {
   PlaceRoute() ||
   LanguagesRoute() ||
   PlansRoute() ||
-  ImportRoute() => false,
+  ImportRoute() ||
+  VideosRoute() => false,
 };
 
 class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
