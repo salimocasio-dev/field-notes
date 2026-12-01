@@ -36,6 +36,7 @@ Reads the course, stories, review sets, books, clip list. Pure Dart.
 - Issue #6 (`CallsCatalog`): `ContentCatalog` implements `CallsCatalog` (`callsFor(placeId)`) and parses both legacy single-object entries and multi-call JSON arrays in `datos/llamadas.json` (`callFor(placeId)` returns the `isMain` call, or the first call when none sets `isMain`). The 31 reviewed calls (10 main + 21 smaller) live as pure course JSON data in `data/llamadas.json` until promoted to `historia/datos/llamadas.json` (see `coqui/requests/6-coqui-content-needs-content-publish-llamadas-data.md`).
 - Issue #175 (`MinAppCatalog`): `ContentCatalog` implements `MinAppCatalog`, reading optional top-level `minApp` from `datos/curso.json` into `minApp` (`null` when missing or null) alongside per-story `StoryMeta.minApp`.
 - Issue #59 (split-story format & word table): `ContentCatalog` accepts optional `fetchSplit` (`games/<id>.json`, `lines/<lang>/<id>.json`, `lines/<lang>/words.json`), joins split game/lines for the course's `language.code` with legacy `cuentos/<id>.json` fallback, and exposes `wordTable`, `resolveWord`, and split helpers (`joinSplitStory`, `parseWordTable`, `resolveTestedWord`).
+- Issue #475 (`WordTableCatalog`, contract #370): `ContentCatalog` implements `WordTableCatalog`, so a `CourseCatalog` holder reads `course.wordTable` and `course.resolveWord(testedId, storyPalabras: ...)` through the `CourseWordTable` extension.
 
 ## Run and test it alone
 
