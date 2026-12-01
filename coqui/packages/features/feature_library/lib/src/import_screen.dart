@@ -1,15 +1,11 @@
 import 'dart:async';
 
-// dart format off
-import 'package:coqui_contracts/coqui_contracts.dart'
-    hide ImportFilePicker, PickedImportFile, ScannedPageReader, ShareInbox, SharedFile, SharedImport, SharedText, WebPageFetcher;
-// dart format on
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/src/book_coverage.dart';
 import 'package:feature_library/src/book_importer.dart';
 import 'package:feature_library/src/entry_screen.dart';
-import 'package:feature_library/src/import_sources.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/web_page_parser.dart';
 import 'package:feature_library/src/web_page_screen.dart';
@@ -24,6 +20,7 @@ class ImportScreen extends StatefulWidget {
     super.key,
     required this.services,
     this.filePicker,
+    this.bookFiles,
     this.scannedPageReader,
     this.webPageFetcher,
     this.shareInbox,
@@ -35,6 +32,9 @@ class ImportScreen extends StatefulWidget {
 
   final Services services;
   final ImportFilePicker? filePicker;
+
+  /// Where imported book bodies live; null falls back to [Services.bookFiles].
+  final BookFileStore? bookFiles;
 
   /// Reads scanned PDF pages; null where that is not built (always on the web).
   final ScannedPageReader? scannedPageReader;
@@ -57,7 +57,11 @@ class ImportScreen extends StatefulWidget {
 
 class _ImportScreenState extends State<ImportScreen> {
   Services get _s => widget.services;
-  late ReadingStore _store = ReadingStore(_s.storage(ReadingStore.space));
+  ImportFilePicker? get _filePicker => widget.filePicker ?? _s.filePicker;
+  BookFileStore? get _bookFiles => widget.bookFiles ?? _s.bookFiles;
+  ReadingStore _makeStore() =>
+      ReadingStore(_s.storage(ReadingStore.space), bookFiles: _bookFiles);
+  late ReadingStore _store = _makeStore();
   late List<ReadingText> _books = _loadBooks();
   late final List<ImportJobState> _jobs = List<ImportJobState>.of(
     widget.initialJobs,
@@ -70,6 +74,7 @@ class _ImportScreenState extends State<ImportScreen> {
   StreamSubscription<void>? _shares;
   Future<void> _shareQueue = Future<void>.value();
   int _jobCounter = 0;
+  int _loadVersion = 0;
   bool _picking = false;
 
   bool get _isWeb => widget.isWeb ?? kIsWeb;
@@ -80,8 +85,8 @@ class _ImportScreenState extends State<ImportScreen> {
         () => coverageOfText(book, _s.progress.words, lang),
       );
 
-  List<ReadingText> _loadBooks() {
-    final raw = _store.texts().where((t) => !t.generated).toList();
+  List<ReadingText> _sortBooks(List<ReadingText> all) {
+    final raw = all.where((t) => !t.generated).toList();
     final indexed = [
       for (var i = 0; i < raw.length; i++)
         (index: i, book: raw[i], importedAt: raw[i].importedAt ?? 0),
@@ -93,14 +98,31 @@ class _ImportScreenState extends State<ImportScreen> {
     return [for (final item in indexed) item.book];
   }
 
+  List<ReadingText> _loadBooks() => _sortBooks(_store.texts());
+
+  Future<void> _refreshBooksAsync() async {
+    if (_bookFiles == null) return;
+    final version = ++_loadVersion;
+    final store = _store;
+    final loaded = await store.loadTexts();
+    if (!mounted || version != _loadVersion || !identical(store, _store)) {
+      return;
+    }
+    setState(() {
+      _books = _sortBooks(loaded);
+    });
+  }
+
   void _listenProgress() {
     unawaited(_changes?.cancel());
     _changes = _s.progress.changes.listen((_) {
       if (mounted) {
+        ++_loadVersion;
         setState(() {
           _coverageCache.clear();
           _books = _loadBooks();
         });
+        unawaited(_refreshBooksAsync());
       }
     });
   }
@@ -143,16 +165,21 @@ class _ImportScreenState extends State<ImportScreen> {
     super.initState();
     _listenProgress();
     _listenShares();
+    unawaited(_refreshBooksAsync());
   }
 
   @override
   void didUpdateWidget(ImportScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.services != oldWidget.services) {
-      _store = ReadingStore(_s.storage(ReadingStore.space));
+    final servicesChanged = widget.services != oldWidget.services;
+    final bookFilesChanged = widget.bookFiles != oldWidget.bookFiles;
+    if (servicesChanged || bookFilesChanged) {
+      _store = _makeStore();
+      ++_loadVersion;
       _coverageCache.clear();
       _books = _loadBooks();
-      _listenProgress();
+      if (servicesChanged) _listenProgress();
+      unawaited(_refreshBooksAsync());
     }
     if (widget.shareInbox != oldWidget.shareInbox) {
       _listenShares();
@@ -163,7 +190,9 @@ class _ImportScreenState extends State<ImportScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (TickerMode.valuesOf(context).enabled) {
+      ++_loadVersion;
       _books = _loadBooks();
+      unawaited(_refreshBooksAsync());
     }
   }
 
@@ -204,11 +233,13 @@ class _ImportScreenState extends State<ImportScreen> {
     required BookCoverage coverage,
   }) {
     if (!mounted) return;
+    ++_loadVersion;
     setState(() {
       _jobs.removeWhere((j) => j.id == jobId);
       _coverageCache[bookId] = coverage;
       _books = _loadBooks();
     });
+    unawaited(_refreshBooksAsync());
   }
 
   void _finishJobError(
@@ -234,7 +265,7 @@ class _ImportScreenState extends State<ImportScreen> {
 
   Future<void> _chooseFile() async {
     if (_picking) return;
-    final picker = widget.filePicker;
+    final picker = _filePicker;
     if (picker == null) {
       setState(() {
         _errors.removeWhere(

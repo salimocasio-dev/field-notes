@@ -21,7 +21,6 @@ void main() {
     'lib/src/web_page_screen.dart',
     'lib/src/youtube_link_screen.dart',
     'lib/src/entry_screen.dart',
-    'lib/src/import_sources.dart',
     'lib/src/import_screen.dart',
     'lib/src/reading.dart',
     'lib/src/story_generator.dart',

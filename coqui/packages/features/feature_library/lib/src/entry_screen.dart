@@ -2,8 +2,7 @@
 /// "Web page": a close button and a title, the fields, and one orange button.
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart'
-    hide ImportFilePicker, PickedImportFile;
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_library/src/wording.dart';
 import 'package:material_ui/material_ui.dart';

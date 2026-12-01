@@ -127,6 +127,7 @@ class ReadingText {
   static ReadingText? fromJson(
     Object? value, {
     String? Function(String key)? readBody,
+    String? bodyOverride,
   }) {
     if (value
         case {
@@ -135,10 +136,12 @@ class ReadingText {
           'generated': final bool generated,
         }
         when id.startsWith(personalBookPrefix)) {
-      String? body;
-      final rawBodyKey = value['bodyKey'];
-      if (rawBodyKey is String && rawBodyKey.isNotEmpty && readBody != null) {
-        body = readBody(rawBodyKey);
+      String? body = bodyOverride;
+      if (body == null) {
+        final rawBodyKey = value['bodyKey'];
+        if (rawBodyKey is String && rawBodyKey.isNotEmpty && readBody != null) {
+          body = readBody(rawBodyKey);
+        }
       }
       if (body == null) {
         final rawBody = value['body'];
@@ -239,14 +242,46 @@ class ReadingPlace {
 }
 
 class ReadingStore {
-  ReadingStore(this.storage);
+  ReadingStore(this.storage, {this.bookFiles});
 
   final KeyValueStore storage;
+  final BookFileStore? bookFiles;
   static const space = 'biblioteca';
 
   static String bodyKeyFor(String id) => 'body:$id';
 
   static String chaptersKeyFor(String id) => 'chapters:$id';
+
+  static final Expando<Map<String, String>> _bookFileCache =
+      Expando<Map<String, String>>('ReadingStore.bookFileCache');
+
+  String? _cachedBody(String id) {
+    final files = bookFiles;
+    if (files == null) return null;
+    return _bookFileCache[files]?[id];
+  }
+
+  void _cacheBody(String id, String body) {
+    final files = bookFiles;
+    if (files == null) return;
+    (_bookFileCache[files] ??= <String, String>{})[id] = body;
+  }
+
+  void _evictCachedBody(String id) {
+    final files = bookFiles;
+    if (files == null) return;
+    _bookFileCache[files]?.remove(id);
+  }
+
+  Future<void> _bestEffortDeleteBookFile(String id) async {
+    final files = bookFiles;
+    if (files == null) return;
+    try {
+      await files.deleteBook(id);
+    } on Object {
+      // Best-effort cleanup after a failed write or removal.
+    }
+  }
 
   Object? _read(String key) {
     final text = storage.read(key);
@@ -258,9 +293,9 @@ class ReadingStore {
     }
   }
 
-  Map<String, Object> _indexEntry(ReadingText item) {
+  Map<String, Object> _indexEntry(ReadingText item, {bool bodyInFile = false}) {
     final bodyKey = bodyKeyFor(item.id);
-    final hasSeparateBody = storage.read(bodyKey) != null;
+    final hasSeparateBody = !bodyInFile && storage.read(bodyKey) != null;
     final chaptersKey = chaptersKeyFor(item.id);
     final storedChapters = storage.read(chaptersKey);
     final hasSeparateChapters =
@@ -273,7 +308,12 @@ class ReadingStore {
       'title': item.title,
       if (item.author != null && item.author!.isNotEmpty)
         'author': item.author!,
-      if (hasSeparateBody) 'bodyKey': bodyKey else 'body': item.body,
+      if (bodyInFile)
+        'bodyFile': true
+      else if (hasSeparateBody)
+        'bodyKey': bodyKey
+      else
+        'body': item.body,
       'generated': item.generated,
       if (item.isNew) 'isNew': true,
       if (hasSeparateChapters)
@@ -306,13 +346,22 @@ class ReadingStore {
     }
   }
 
+  ReadingText? _parseSyncEntry(Object? entry) {
+    String? cached;
+    if (entry is Map && entry['id'] is String && entry['bodyFile'] == true) {
+      cached = _cachedBody(entry['id'] as String);
+    }
+    return ReadingText.fromJson(
+      entry,
+      readBody: storage.read,
+      bodyOverride: cached,
+    );
+  }
+
   List<ReadingText> texts() {
     final saved = _read('texts');
     if (saved is! List) return [];
-    return [
-      for (final entry in saved)
-        ?ReadingText.fromJson(entry, readBody: storage.read),
-    ];
+    return [for (final entry in saved) ?_parseSyncEntry(entry)];
   }
 
   ReadingText? text(String id) {
@@ -320,10 +369,80 @@ class ReadingStore {
     if (saved is! List) return null;
     for (final entry in saved) {
       if (entry is Map && entry['id'] == id) {
+        return _parseSyncEntry(entry);
+      }
+    }
+    return null;
+  }
+
+  Future<ReadingText?> loadText(String id) async {
+    final saved = _read('texts');
+    if (saved is! List) return null;
+    for (final entry in saved) {
+      if (entry is Map && entry['id'] == id) {
+        final files = bookFiles;
+        if (entry['bodyFile'] == true && files != null) {
+          final fileBody = await files.readBook(id);
+          if (fileBody != null) {
+            _cacheBody(id, fileBody);
+            return ReadingText.fromJson(
+              entry,
+              readBody: storage.read,
+              bodyOverride: fileBody,
+            );
+          }
+          _evictCachedBody(id);
+        }
         return ReadingText.fromJson(entry, readBody: storage.read);
       }
     }
     return null;
+  }
+
+  Future<List<ReadingText>> loadTexts() async {
+    final saved = _read('texts');
+    if (saved is! List) return [];
+    final files = bookFiles;
+    final out = <ReadingText>[];
+    for (final entry in saved) {
+      final ReadingText? parsed;
+      if (entry is Map &&
+          entry['id'] is String &&
+          entry['bodyFile'] == true &&
+          files != null) {
+        final id = entry['id'] as String;
+        final cached = _cachedBody(id);
+        if (cached != null) {
+          parsed = ReadingText.fromJson(
+            entry,
+            readBody: storage.read,
+            bodyOverride: cached,
+          );
+        } else {
+          final String? fileBody;
+          try {
+            fileBody = await files.readBook(id);
+          } on Object {
+            continue;
+          }
+          if (fileBody != null) {
+            _cacheBody(id, fileBody);
+            parsed = ReadingText.fromJson(
+              entry,
+              readBody: storage.read,
+              bodyOverride: fileBody,
+            );
+          } else {
+            _evictCachedBody(id);
+            parsed = ReadingText.fromJson(entry, readBody: storage.read);
+          }
+        }
+      } else {
+        parsed = ReadingText.fromJson(entry, readBody: storage.read);
+      }
+      if (parsed != null) out.add(parsed);
+    }
+    return out;
   }
 
   static final Expando<Future<void>> _writeQueues = Expando<Future<void>>(
@@ -387,26 +506,42 @@ class ReadingStore {
     int? importedAt,
     int? estimatedPages,
   }) async {
-    final previous = texts();
-    final existingIds = {for (final item in previous) item.id};
-    var suffix = previous.length;
+    final rawSaved = _read('texts');
+    final existingEntries = rawSaved is List ? rawSaved : const <Object?>[];
+    final existingIds = <String>{
+      for (final entry in existingEntries)
+        if (entry is Map && entry['id'] is String) entry['id'] as String,
+    };
+    var suffix = existingEntries.length;
     var id = '$personalBookPrefix$now-$suffix';
     while (existingIds.contains(id)) {
       suffix++;
       id = '$personalBookPrefix$now-$suffix';
     }
 
+    final files = bookFiles;
     final bodyKey = bodyKeyFor(id);
-    try {
-      await storage.write(bodyKey, body);
-    } on Object {
-      await _bestEffortDelete(bodyKey);
-      throw const ReadingStorageFullException();
+    if (files != null) {
+      // BookFileStore.writeBook guarantees atomic failure without half-writing,
+      // so BookStorageFullException and other write errors propagate directly
+      // without calling deleteBook.
+      await files.writeBook(id, body);
+    } else {
+      try {
+        await storage.write(bodyKey, body);
+      } on Object {
+        await _bestEffortDelete(bodyKey);
+        throw const ReadingStorageFullException();
+      }
+      if (storage.read(bodyKey) != body) {
+        await _bestEffortDelete(bodyKey);
+        throw const ReadingStorageFullException();
+      }
     }
-    if (storage.read(bodyKey) != body) {
-      await _bestEffortDelete(bodyKey);
-      throw const ReadingStorageFullException();
-    }
+
+    Future<void> cleanupBody() => files != null
+        ? _bestEffortDeleteBookFile(id)
+        : _bestEffortDelete(bodyKey);
 
     final chaptersKey = chaptersKeyFor(id);
     final hasChapters = chapters != null && chapters.isNotEmpty;
@@ -417,12 +552,12 @@ class ReadingStore {
       try {
         await storage.write(chaptersKey, encodedChapters);
       } on Object {
-        await _bestEffortDelete(bodyKey);
+        await cleanupBody();
         await _bestEffortDelete(chaptersKey);
         throw const ReadingStorageFullException();
       }
       if (storage.read(chaptersKey) != encodedChapters) {
-        await _bestEffortDelete(bodyKey);
+        await cleanupBody();
         await _bestEffortDelete(chaptersKey);
         throw const ReadingStorageFullException();
       }
@@ -448,21 +583,25 @@ class ReadingStore {
     );
 
     final encoded = jsonEncode([
-      for (final item in [text, ...previous]) _indexEntry(item),
+      _indexEntry(text, bodyInFile: files != null),
+      ...existingEntries,
     ]);
     try {
       await storage.write('texts', encoded);
     } on Object {
-      await _bestEffortDelete(bodyKey);
+      await cleanupBody();
       if (hasChapters) await _bestEffortDelete(chaptersKey);
       throw const ReadingStorageFullException();
     }
     if (storage.read('texts') != encoded) {
-      await _bestEffortDelete(bodyKey);
+      await cleanupBody();
       if (hasChapters) await _bestEffortDelete(chaptersKey);
       throw const ReadingStorageFullException();
     }
 
+    if (files != null) {
+      _cacheBody(id, body);
+    }
     return text;
   }
 
@@ -482,6 +621,8 @@ class ReadingStore {
   Future<bool> _removeSerialized(String id) async {
     final saved = _read('texts');
     if (saved is! List) return false;
+    // Keep raw JSON entries verbatim so uncached bodyFile: true and legacy
+    // entries are preserved intact without needing synchronous re-serialization.
     final kept = [
       for (final entry in saved)
         if (!(entry is Map && entry['id'] == id)) entry,
@@ -495,6 +636,10 @@ class ReadingStore {
     }
     if (storage.read('texts') != encoded) {
       throw const ReadingStorageFullException();
+    }
+    if (bookFiles != null) {
+      _evictCachedBody(id);
+      await _bestEffortDeleteBookFile(id);
     }
     for (final key in [bodyKeyFor(id), chaptersKeyFor(id), 'place:$id']) {
       if (storage.read(key) != null) await _bestEffortDelete(key);

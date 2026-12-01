@@ -3,8 +3,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:coqui_contracts/coqui_contracts.dart'
-    hide ImportFilePicker, PickedImportFile;
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
@@ -113,7 +112,7 @@ void main() {
         tester,
         ImportScreen(
           services: services,
-          shareInbox: FakeShareInbox(),
+          shareInbox: StubShareInbox(),
           initialErrors: const [
             ImportErrorItem(
               id: 'locked',
@@ -169,7 +168,7 @@ void main() {
         tester,
         ImportScreen(
           services: services,
-          shareInbox: FakeShareInbox(),
+          shareInbox: StubShareInbox(),
           initialJobs: [
             ImportJobState(
               id: 'scan',
