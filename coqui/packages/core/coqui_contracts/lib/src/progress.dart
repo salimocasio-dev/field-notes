@@ -1,8 +1,10 @@
 import 'package:coqui_contracts/src/json.dart';
 import 'package:coqui_contracts/src/language.dart';
+import 'package:coqui_contracts/src/platform.dart';
 
-/// The two skills a word has a record for: listening (ear) and speaking (mouth).
-enum Skill { ear, mouth }
+/// The three skills a word has a record for: listening (ear), speaking (mouth),
+/// and reading (read).
+enum Skill { ear, mouth, read }
 
 /// One skill of one word. Field for field today's record (historia/palabras.js, skill()).
 ///
@@ -56,6 +58,23 @@ class SkillRecord {
   List<int> aciertos;
   int? presunta;
 
+  /// Whether this record is still at its untouched defaults (no attempts, no
+  /// schedule, no stage, no presumption).
+  bool get isUntouched =>
+      etapa == 0 &&
+      paso == 1 &&
+      seguidas == 0 &&
+      fallos == 0 &&
+      gap == 0 &&
+      due == 0 &&
+      aciertos.isEmpty &&
+      ultima == 0 &&
+      aparcada == 0 &&
+      marca == 0 &&
+      n == 0 &&
+      bien == 0 &&
+      presunta == null;
+
   /// The keys in skill()'s order; `presunta` only when PAL.presume set it.
   Map<String, dynamic> toJson() => {
     'etapa': etapa,
@@ -82,6 +101,7 @@ class WordRecord {
     this.oida = 0,
     SkillRecord? ear,
     SkillRecord? mouth,
+    this.read,
   }) : ear = ear ?? SkillRecord(),
        mouth = mouth ?? SkillRecord();
 
@@ -91,6 +111,7 @@ class WordRecord {
     oida: jsonInt(j['oida']),
     ear: SkillRecord.fromJson(jsonMap(j['ear'])),
     mouth: SkillRecord.fromJson(jsonMap(j['mouth'])),
+    read: j['read'] == null ? null : SkillRecord.fromJson(jsonMap(j['read'])),
   );
 
   String w;
@@ -98,9 +119,18 @@ class WordRecord {
   int oida;
   SkillRecord ear;
   SkillRecord mouth;
+  SkillRecord? read;
 
   /// The record of one skill.
-  SkillRecord of(Skill skill) => skill == Skill.ear ? ear : mouth;
+  ///
+  /// For [Skill.read], lazily initializes [read] when null. An untouched
+  /// [read] record is still omitted from [toJson] so existing A1 JSON saves
+  /// remain byte-identical.
+  SkillRecord of(Skill skill) => switch (skill) {
+    Skill.ear => ear,
+    Skill.mouth => mouth,
+    Skill.read => read ??= SkillRecord(),
+  };
 
   Map<String, dynamic> toJson() => {
     'w': w,
@@ -108,6 +138,7 @@ class WordRecord {
     'oida': oida,
     'ear': ear.toJson(),
     'mouth': mouth.toJson(),
+    if (read != null && !read!.isUntouched) 'read': read!.toJson(),
   };
 }
 
@@ -384,4 +415,100 @@ abstract interface class ProgressStoreCollection {
 
   /// Fires after any store save or shared-state change.
   Stream<void> get changes;
+}
+
+/// Optional interface for a [ProgressStore] that tracks Town word-meeting,
+/// same-session re-checks, full spoken mastery, and spread level-check
+/// presumption.
+///
+/// Kept separate from [ProgressStore] (same pattern as [CallProgressStore]
+/// and [LanguageProgressStore]) so existing stores keep compiling unchanged.
+abstract interface class TownProgressStore {
+  /// True once the learner has actively acted on [w] (ambient audio and free
+  /// taps never mark a word met).
+  bool isMet(String w);
+
+  /// True after [markMet] until the learner completes the initial same-session
+  /// re-check before normal spacing takes over.
+  bool needsSessionRecheck(String w);
+
+  /// Records an initial interactive encounter with [w] and flags
+  /// [needsSessionRecheck]. Never called on ambient [ProgressStore.heard] or
+  /// free taps.
+  void markMet(String w);
+
+  /// True only when [Skill.mouth] has succeeded for [w]. Listening
+  /// ([Skill.ear]), reading ([Skill.read]), and Quiet-mode replies never make
+  /// a word fully learned.
+  bool isFullyLearned(String w);
+
+  /// Mirrors [ProgressStore.presume] while deterministically spreading initial
+  /// due dates across [minDays]..[maxDays] using [rng] to avoid Day-2 spikes.
+  void presumeSpread(
+    List<String> words,
+    List<String> stories,
+    List<Object?> log, {
+    required Rng rng,
+    int minDays = 14,
+    int maxDays = 21,
+  });
+}
+
+/// Town progress helpers on [ProgressStore], delegating to
+/// [TownProgressStore] when implemented.
+extension TownProgress on ProgressStore {
+  /// Delegates to [TownProgressStore.isMet], defaulting to `false`.
+  bool isMet(String w) {
+    final p = this;
+    return p is TownProgressStore ? (p as TownProgressStore).isMet(w) : false;
+  }
+
+  /// Delegates to [TownProgressStore.needsSessionRecheck], defaulting to `false`.
+  bool needsSessionRecheck(String w) {
+    final p = this;
+    return p is TownProgressStore
+        ? (p as TownProgressStore).needsSessionRecheck(w)
+        : false;
+  }
+
+  /// Delegates to [TownProgressStore.markMet], or acts as a no-op otherwise.
+  void markMet(String w) {
+    final p = this;
+    if (p is TownProgressStore) {
+      (p as TownProgressStore).markMet(w);
+    }
+  }
+
+  /// Delegates to [TownProgressStore.isFullyLearned], defaulting to `false`.
+  bool isFullyLearned(String w) {
+    final p = this;
+    return p is TownProgressStore
+        ? (p as TownProgressStore).isFullyLearned(w)
+        : false;
+  }
+
+  /// Delegates to [TownProgressStore.presumeSpread], falling back to
+  /// [ProgressStore.presume] on legacy stores.
+  void presumeSpread(
+    List<String> words,
+    List<String> stories,
+    List<Object?> log, {
+    required Rng rng,
+    int minDays = 14,
+    int maxDays = 21,
+  }) {
+    final p = this;
+    if (p is TownProgressStore) {
+      (p as TownProgressStore).presumeSpread(
+        words,
+        stories,
+        log,
+        rng: rng,
+        minDays: minDays,
+        maxDays: maxDays,
+      );
+      return;
+    }
+    presume(words, stories, log);
+  }
 }
