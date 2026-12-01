@@ -13,7 +13,8 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart' show Scene, Thing, jsTruthy;
+import 'package:coqui_pixel/coqui_pixel.dart'
+    show Scene, SheetSpaces, Thing, jsTruthy;
 import 'package:feature_story/src/play/virtual_parts.dart';
 import 'package:feature_story/src/runner/observer.dart';
 import 'package:feature_story/src/runner/pending.dart';
@@ -482,6 +483,8 @@ List<Map<String, dynamic>> speechInTimeOrder(
 ///   plans give three). [plan] is still the trace's name.
 /// - [startFrog], [frogShadow]: where the frog starts and whether he keeps the old shadow, for a converted scene (what its
 ///   sheet says); the old numbers and the old shadow when not given.
+/// - [spaces]: the spaces of a frame-2 scene (what its sheet says, page 26), which then plays in the largest frame; not
+///   given, or null, for an old scene.
 /// - [onInit]: optional callback run right after `runner.init()`, given the world `W` and a `tap(x, y)` helper.
 /// - [onFrame]: optional callback run after each headless frame `(scene, W, F)` is drawn.
 Future<Map<String, dynamic>> play({
@@ -507,6 +510,7 @@ Future<Map<String, dynamic>> play({
   StoryView? view,
   ({int x, int y, num scale}) Function(Scene scene)? startFrog,
   bool Function(Scene scene)? frogShadow,
+  SheetSpaces? Function(Scene scene)? spaces,
   String? letters,
   bool praise = false,
   void Function(Map<String, dynamic> W, void Function(num x, num y) tap)?
@@ -559,6 +563,7 @@ Future<Map<String, dynamic>> play({
     sfx: RecordingSfx(player, sounds),
     startFrog: startFrog == null ? null : () => startFrog(scene),
     frogShadow: frogShadow?.call(scene) ?? true,
+    spaces: spaces?.call(scene),
   );
   final errors = <String>[];
   final done = Completer<Map<String, dynamic>?>();
