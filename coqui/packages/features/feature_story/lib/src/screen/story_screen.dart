@@ -22,6 +22,7 @@ import 'package:feature_story/src/runner/story_runner.dart';
 import 'package:feature_story/src/runner/story_view.dart';
 import 'package:feature_story/src/screen/frame_renderer.dart';
 import 'package:feature_story/src/screen/scene_frame.dart';
+import 'package:feature_story/src/screen/story_cards.dart';
 import 'package:feature_story/src/screen/story_end.dart';
 import 'package:feature_story/src/screen/story_header.dart';
 import 'package:feature_story/src/screen/story_mic.dart';
@@ -735,6 +736,7 @@ class _StoryScreenState extends State<StoryScreen>
   StoryRunner? _runner;
   FrameRenderer? _frame;
   Ticker? _ticker;
+  ui.FlutterView? _view;
   final _Repaint _repaint = _Repaint();
   Size _stage = Size.zero;
   final GlobalKey _stageKey = GlobalKey(), _micKey = GlobalKey();
@@ -791,6 +793,36 @@ class _StoryScreenState extends State<StoryScreen>
     _held = lifecycle != null && lifecycle != AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     unawaited(_open());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _view = View.maybeOf(context);
+    final dpr =
+        MediaQuery.maybeDevicePixelRatioOf(context) ??
+        _view?.devicePixelRatio ??
+        1.0;
+    _applyFrameMetrics(
+      size: MediaQuery.sizeOf(context),
+      insets: MediaQuery.paddingOf(context),
+      dpr: dpr,
+      notify: false,
+    );
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    final view = _view;
+    if (!mounted || view == null) return;
+    final mq = MediaQueryData.fromView(view);
+    _applyFrameMetrics(
+      size: mq.size,
+      insets: mq.padding,
+      dpr: mq.devicePixelRatio,
+      notify: true,
+    );
   }
 
   // The story's clock does not advance while the app is out of sight: the runner stops pumping its timers and
@@ -976,7 +1008,10 @@ class _StoryScreenState extends State<StoryScreen>
         frogShadow: scene.frogShadow,
         spaces: scene.spaces,
       );
-      if (runner.isFrame2 && mounted) runner.setFrame(_storyFrameOf(context));
+      if (runner.isFrame2 && mounted) {
+        final (:frame, :landscape) = _storyFrameOf(context);
+        runner.setFrame(frame, cardsInBand: !landscape);
+      }
       _snapshotBeforeRun(runner.S);
       runner.view.addListener(_onRunnerViewChanged);
       runner.bubbleMetrics = () => _metrics(runner);
@@ -985,6 +1020,14 @@ class _StoryScreenState extends State<StoryScreen>
       if (!mounted) {
         runner.leave();
         return;
+      }
+      if (runner.isFrame2) {
+        final (:frame, :landscape) = _storyFrameOf(context);
+        final cardsInBand = !landscape;
+        if (frame != runner.frame || cardsInBand != runner.cardsInBand) {
+          runner.setFrame(frame, cardsInBand: cardsInBand);
+          runner.draw();
+        }
       }
       widget.onOpen?.call(runner, frame);
       _ticker = createTicker((_) => runner.pump())..start();
@@ -1014,15 +1057,13 @@ class _StoryScreenState extends State<StoryScreen>
     );
   }
 
-  /// A frame-2 scene's frame on this screen (page 26, section 1): from its size,
-  /// its safe-area insets and which way up it is held.
-  StoryFrame _storyFrameOf(BuildContext context) {
-    final size = MediaQuery.sizeOf(context),
-        insets = MediaQuery.paddingOf(context),
-        dpr =
-            MediaQuery.maybeDevicePixelRatioOf(context) ??
-            View.of(context).devicePixelRatio;
-    return CoquiLayout.lessonLandscape(context)
+  ({StoryFrame frame, bool landscape}) _frameForMetrics({
+    required Size size,
+    required EdgeInsets insets,
+    required double dpr,
+  }) {
+    final landscape = size.width > size.height && size.height <= 600;
+    final frame = landscape
         ? StoryFrame.landscape(
             width: size.width,
             height: size.height,
@@ -1039,6 +1080,48 @@ class _StoryScreenState extends State<StoryScreen>
             top: insets.top,
             bottom: insets.bottom,
           );
+    return (frame: frame, landscape: landscape);
+  }
+
+  /// A frame-2 scene's frame on this screen (page 26, section 1): from its size,
+  /// its safe-area insets and which way up it is held.
+  ({StoryFrame frame, bool landscape}) _storyFrameOf(BuildContext context) {
+    final size = MediaQuery.sizeOf(context),
+        insets = MediaQuery.paddingOf(context),
+        dpr =
+            MediaQuery.maybeDevicePixelRatioOf(context) ??
+            View.of(context).devicePixelRatio;
+    return _frameForMetrics(size: size, insets: insets, dpr: dpr);
+  }
+
+  void _applyFrameMetrics({
+    required Size size,
+    required EdgeInsets insets,
+    required double dpr,
+    required bool notify,
+  }) {
+    final r = _runner;
+    if (r == null || !r.isFrame2) return;
+    final (:frame, :landscape) = _frameForMetrics(
+      size: size,
+      insets: insets,
+      dpr: dpr,
+    );
+    final cardsInBand = !landscape;
+    if (frame == r.frame && cardsInBand == r.cardsInBand) return;
+    final prevDisplay = _frame?.display;
+    r.setFrame(frame, cardsInBand: cardsInBand);
+    r.draw();
+    if (notify) {
+      setState(() {});
+      if (identical(prevDisplay, _frame?.display)) {
+        _repaint.ping();
+      }
+    } else if (identical(prevDisplay, _frame?.display)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _repaint.ping();
+      });
+    }
   }
 
   MicAnchor? _anchor() {
@@ -1787,8 +1870,8 @@ class _StoryScreenState extends State<StoryScreen>
   }
 
   /// A frame-2 scene held on its side (page 26, section 1): the frame at the
-  /// start, and the header, the lines and the controls in the end half. The
-  /// answer cards stay in the frame's band.
+  /// start, and the header, lines, answer cards and controls in the end half
+  /// (cards are NOT in the frame's band).
   Widget _buildFrameLandscape(
     BuildContext context,
     StoryRunner r,
@@ -1866,32 +1949,72 @@ class _StoryScreenState extends State<StoryScreen>
                         ? _buildEndPanel(r, lang)
                         : v.screen == StoryScreenState.start && controls != null
                         ? Center(child: controls)
-                        : Column(
-                            children: [
-                              Expanded(
-                                child: Align(
-                                  alignment: AlignmentDirectional.topStart,
-                                  child: SingleChildScrollView(
-                                    physics: const ClampingScrollPhysics(),
-                                    padding: const EdgeInsetsDirectional.only(
-                                      bottom: 8,
-                                    ),
-                                    child: _StoryTurnTransition(
-                                      turnKey: playText.key,
-                                      reduceMotion: _s.reduceMotion,
-                                      child: playText.child,
+                        : LayoutBuilder(
+                            builder: (context, bodyConstraints) {
+                              final cards = r.answerCards;
+                              final maxCardHeight = controls != null
+                                  ? math.min(
+                                      84.0,
+                                      math.max(
+                                        58.0,
+                                        bodyConstraints.maxHeight * 0.30,
+                                      ),
+                                    )
+                                  : math.min(
+                                      112.0,
+                                      math.max(
+                                        58.0,
+                                        bodyConstraints.maxHeight * 0.45,
+                                      ),
+                                    );
+                              return Column(
+                                children: [
+                                  Expanded(
+                                    child: Align(
+                                      alignment: AlignmentDirectional.topStart,
+                                      child: SingleChildScrollView(
+                                        physics: const ClampingScrollPhysics(),
+                                        padding:
+                                            const EdgeInsetsDirectional.only(
+                                              bottom: 8,
+                                            ),
+                                        child: _StoryTurnTransition(
+                                          turnKey: playText.key,
+                                          reduceMotion: _s.reduceMotion,
+                                          child: playText.child,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
-                              if (controls != null)
-                                Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    bottom: 16,
-                                  ),
-                                  child: Center(child: controls),
-                                ),
-                            ],
+                                  if (cards.isNotEmpty)
+                                    Padding(
+                                      padding: EdgeInsetsDirectional.fromSTEB(
+                                        16,
+                                        4,
+                                        16,
+                                        controls != null ? 8 : 16,
+                                      ),
+                                      child: StoryLandscapeCards(
+                                        runner: r,
+                                        cards: cards,
+                                        repaint: _repaint,
+                                        maxCardHeight: maxCardHeight,
+                                        onTapCard: (k) {
+                                          r.pump();
+                                          r.tapAnswerCard(k);
+                                        },
+                                      ),
+                                    ),
+                                  if (controls != null)
+                                    Padding(
+                                      padding: const EdgeInsetsDirectional.only(
+                                        bottom: 16,
+                                      ),
+                                      child: Center(child: controls),
+                                    ),
+                                ],
+                              );
+                            },
                           ),
                   ),
                 ],
@@ -1957,14 +2080,6 @@ class _StoryScreenState extends State<StoryScreen>
           ),
         ),
       );
-    }
-    if (r.isFrame2) {
-      // the screen turned or changed size: a new frame, drawn at once so that the picture is never shown empty
-      final f = _storyFrameOf(context);
-      if (f != r.frame) {
-        r.setFrame(f);
-        r.draw();
-      }
     }
     final story = ListenableBuilder(
       listenable: _repaint,

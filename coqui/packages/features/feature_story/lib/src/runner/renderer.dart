@@ -28,13 +28,19 @@ abstract interface class StoryRenderer {
 
 /// The frame of a player with no screen: no set, no baking, no crop. The scene's `draw` and the signs run on a scratch
 /// picture, as they do in the old page, so that whatever they do besides drawing (a scene that draws a random number or
-/// moves something in `draw`) happens as it did. Then the hud on a scratch display picture.
+/// moves something in `draw`) happens as it did. Then the hud on a scratch display picture (`196 × 216` by default,
+/// or `216 × 384` for a frame-2 scene).
 class HeadlessRenderer implements StoryRenderer {
-  HeadlessRenderer({int w = pictureW, int h = pictureH, this.onFrame})
-    : pix = Uint32List(w * h),
-      display = Uint32List(displayW * displayH) {
+  HeadlessRenderer({
+    int w = pictureW,
+    int h = pictureH,
+    int displayWidth = displayW,
+    int displayHeight = displayH,
+    this.onFrame,
+  }) : pix = Uint32List(w * h),
+       display = Uint32List(displayWidth * displayHeight) {
     c = Ctx(pix, w, h);
-    dc = Ctx(display, displayW, displayH);
+    dc = Ctx(display, displayWidth, displayHeight);
   }
 
   final Uint32List pix;

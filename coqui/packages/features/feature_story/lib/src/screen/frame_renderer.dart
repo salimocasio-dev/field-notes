@@ -22,7 +22,14 @@ class FrameRenderer implements StoryRenderer {
     this.storyFrame,
     this.reduceMotion = false,
     this.tick = 70,
-  });
+  }) : _w = spaces == null ? displayW : frameMaxW,
+       _h = spaces == null ? displayH : frameMaxH,
+       _display = Uint32List(
+         (spaces == null ? displayW : frameMaxW) *
+             (spaces == null ? displayH : frameMaxH),
+       ) {
+    _dc = Ctx(_display, _w, _h);
+  }
 
   final SceneFrameSetup setup;
 
@@ -41,9 +48,10 @@ class FrameRenderer implements StoryRenderer {
   final Map<String, Ctx> _spaceCtx = {};
   final Map<String, BakedSet> _baked = {};
 
-  int _w = displayW, _h = displayH;
-  Uint32List _display = Uint32List(displayW * displayH);
-  late Ctx _dc = Ctx(_display, displayW, displayH);
+  int _w;
+  int _h;
+  Uint32List _display;
+  late Ctx _dc;
 
   StoryFrame get _frameNow => spaces == null
       ? StoryFrame.old
@@ -60,16 +68,10 @@ class FrameRenderer implements StoryRenderer {
   }
 
   /// The display picture, what the screen shows: 196 × 216, or the size of a frame-2 scene's frame.
-  Uint32List get display {
-    _fit();
-    return _display;
-  }
+  Uint32List get display => _display;
 
   /// Draws on [display].
-  Ctx get dc {
-    _fit();
-    return _dc;
-  }
+  Ctx get dc => _dc;
 
   /// How many sets were baked.
   int bakes = 0;
@@ -150,6 +152,7 @@ class FrameRenderer implements StoryRenderer {
     List<num>? handPoint,
     void Function(Ctx dc, int a)? overView,
   ) {
+    _fit();
     final f = _frameNow;
     final sp = spaces!.space(W['space'] as String);
     final e = _spaceEngine(sp);
@@ -164,13 +167,13 @@ class FrameRenderer implements StoryRenderer {
       cam: cam,
       shadows: setup.shadows(W),
       c: _spaceCtx[sp.name] ??= Ctx(e.pix, e.W, e.H),
-      display: display,
-      dc: dc,
+      display: _display,
+      dc: _dc,
       signs: signs,
       frameW: f.w,
       frameH: f.h,
     );
-    overView?.call(dc, F >> 1);
+    overView?.call(_dc, F >> 1);
     // the hand, as drawFrame draws it, after [overView] so that it is over the cards. [signs] has placed [handPoint]
     // with the view as it is now
     if (handPoint != null) {
@@ -178,7 +181,7 @@ class FrameRenderer implements StoryRenderer {
       final z = zoomOf(cam, frameW: f.w, frameH: f.h);
       final hx = ((handPoint[0] - cam[0]) * z + 0.5).floor() - 4 * k,
           hy = ((handPoint[1] - cam[1]) * z + 0.5).floor();
-      hand(dc, hx, hy, (F >> 2) % 2 == 1, k);
+      hand(_dc, hx, hy, (F >> 2) % 2 == 1, k);
     }
   }
 }

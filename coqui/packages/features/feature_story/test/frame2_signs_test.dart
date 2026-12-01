@@ -1,14 +1,19 @@
 // What stands over a frame-2 scene (page 26, section 1): the answer cards in the band, drawn on the display picture
 // under the hand, and speech bubbles that never cover the band.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_story/src/play/play.dart';
+import 'package:feature_story/src/runner/band_signs.dart';
 import 'package:feature_story/src/runner/bubble_place.dart';
+import 'package:feature_story/src/runner/renderer.dart';
 import 'package:feature_story/src/screen/frame_renderer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/stand_in_scene.dart';
 import 'support/frame2_scene.dart';
+import 'support/frame2_story.dart' show cardsBeat;
 import 'support/rig.dart';
 import 'support/stories.dart';
 
@@ -264,10 +269,109 @@ void main() {
     test('the no-screen player draws them on its scratch picture', () async {
       final scene = Frame2Scene();
       final r = await Rig.make(story(), scene: scene, spaces: scene.spaces);
+      final headless = r.runner.renderer as HeadlessRenderer;
+      expect(headless.display.length, 216 * 384);
       r.runner.W['resp'] = ['a', 'b', 'c'];
       r.runner.W['spot'] = 'b';
       r.runner.draw();
-      expect(scene.cardBoxes, hasLength(3));
+      expect(scene.cardBoxes, [
+        [18, 302, 56, 56],
+        [80, 302, 56, 56],
+        [142, 302, 56, 56],
+      ]);
+      int at(int x, int y) => headless.display[y * 216 + x];
+      for (final (i, k) in ['a', 'b', 'c'].indexed) {
+        final x = 18 + 62 * i;
+        expect(at(x + 2, 304), _white, reason: 'card $k border/fill');
+        expect(at(x + 28, 330), cardColours[k], reason: 'card $k icon');
+      }
+    });
+
+    test('play(spaces:) runs a frame-2 story with cardsBeat on a 216 × 384 '
+        'scratch display picture', () async {
+      final scene = Frame2Scene();
+      final trace = await play(
+        story: story(beats: [cardsBeat], clips: {'pregunta': 'Elige.'}),
+        plan: 'right',
+        seed: 1,
+        sceneFor: (_) => scene,
+        course: TestCourse(),
+        progress: TestProgress(),
+        spaces: (s) => (s as Frame2Scene).spaces,
+      );
+      expect(trace['finished'], isTrue);
+      expect(scene.cardBoxes, isNotEmpty);
+      expect(scene.cardBoxes.take(3).toList(), [
+        [18, 302, 56, 56],
+        [80, 302, 56, 56],
+        [142, 302, 56, 56],
+      ]);
+    });
+
+    test(
+      'an old scene (no spaces) keeps a 196 × 216 headless display',
+      () async {
+        final r = await Rig.make(story(), scene: StandInScene());
+        final headless = r.runner.renderer as HeadlessRenderer;
+        expect(headless.display.length, 196 * 216);
+      },
+    );
+
+    test('BandSigns with inBand: false keeps cards off-band and draws single '
+        '58 × 58 cards cleanly', () async {
+      final scene = Frame2Scene();
+      final r = await Rig.make(story(), scene: scene, spaces: scene.spaces);
+      final band = BandSigns(
+        host: r.runner,
+        scene: scene,
+        frame: () => r.runner.frame,
+        inBand: () => false,
+      );
+      r.runner.W['resp'] = ['a', 'b', 'c'];
+      r.runner.W['spot'] = 'b';
+      expect(band.respBox('b'), isNull);
+      final p = displayToPicture(
+        r.runner.cam,
+        108,
+        330,
+        frameW: 216,
+        frameH: 384,
+      );
+      expect(band.touches('b', p.x, p.y), isFalse);
+
+      final dcPix = Uint32List(216 * 384);
+      final dc = Ctx(dcPix, 216, 384);
+      band.drawCards(dc, 0);
+      expect(dcPix.every((px) => px == 0), isTrue);
+
+      const side = BandSigns.cardPictureSide;
+      expect(side, 58);
+      final cardPix = Uint32List(side * side);
+      final cardCtx = Ctx(cardPix, side, side);
+      band.drawCard('b', cardCtx, 0);
+      expect(cardPix[0 * side + 1], OUT);
+      expect(cardPix[1 * side + 0], OUT);
+      expect(cardPix[2 * side + 2], _white);
+      expect(cardPix[29 * side + 29], cardColours['b']);
+      // W['resp'] and W['respEn'] are restored
+      expect(r.runner.W['resp'], ['a', 'b', 'c']);
+      expect(r.runner.W.containsKey('respEn'), isFalse);
+
+      // spotted answer card does not place a hand or dim the picture
+      expect(band.handPoint(), isNull);
+      final picPix = Uint32List(scene.SW * scene.SH)
+        ..fillRange(0, scene.SW * scene.SH, frame2Colours['casa']!.sky);
+      final picCtx = Ctx(picPix, scene.SW, scene.SH);
+      band.drawSigns(picCtx, 0);
+      expect(picPix[10 * scene.SW + 10], frame2Colours['casa']!.sky);
+      expect(r.runner.W['spot'], 'b');
+
+      // non-card scene thing still gets hand and spot dimming
+      r.runner.W['spot'] = 'puerta';
+      expect(band.handPoint(), isNotNull);
+      band.drawSigns(picCtx, 0);
+      expect(picPix[10 * scene.SW + 10], isNot(frame2Colours['casa']!.sky));
+      expect(r.runner.W['spot'], 'puerta');
     });
 
     test('the display picture is the frame\'s size', () async {
