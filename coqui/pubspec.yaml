@@ -16,6 +16,7 @@ workspace:
   - packages/core/coqui_wiring
   - packages/core/coqui_ui
   - packages/core/coqui_testing
+  - packages/core/coqui_world
   - packages/features/feature_map
   - packages/features/feature_story
   - packages/features/feature_review
@@ -24,6 +25,7 @@ workspace:
   - packages/features/feature_speaking
   - packages/features/feature_profile
   - packages/features/feature_video
+  - packages/features/feature_town
   - packages/coqui_story_checks
 
 dev_dependencies:

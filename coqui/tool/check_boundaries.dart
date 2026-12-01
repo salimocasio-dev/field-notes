@@ -20,7 +20,8 @@
 // Added by the orchestrator on Nov 19, 2026 (not in the plan's rules):
 //   [f] a Dart file imports package:flutter/material.dart (deprecated in
 //       Flutter 3.50; the code uses package:material_ui/material_ui.dart)
-//   [g] a file under lib/ imports coqui_testing (it is a dev dependency, for
+//   [g] a file under lib/ imports a dev-only workspace dependency (e.g.
+//       coqui_testing or coqui_progress where listed in devWorkspace, for
 //       tests and tool/ only)
 // Added in #55:
 //   [h] added lines in feature packages or coqui_ui introduce non-directional
@@ -70,6 +71,7 @@ const _everything = {
   'coqui_scenes',
   'coqui_wiring',
   'coqui_ui',
+  'coqui_world',
   'feature_map',
   'feature_story',
   'feature_review',
@@ -78,6 +80,7 @@ const _everything = {
   'feature_speaking',
   'feature_profile',
   'feature_video',
+  'feature_town',
 };
 
 /// The plan's package table. "plugins" in coqui_platform's row is the
@@ -133,6 +136,12 @@ const packageRules = <String, PackageRule>{
     'packages/core/coqui_testing',
     flutter: true,
     workspace: {'coqui_contracts', 'coqui_wiring'},
+  ),
+  'coqui_world': PackageRule(
+    'packages/core/coqui_world',
+    flutter: false,
+    workspace: {'coqui_contracts'},
+    devWorkspace: {'coqui_progress'},
   ),
   'feature_map': PackageRule(
     'packages/features/feature_map',
@@ -190,6 +199,12 @@ const packageRules = <String, PackageRule>{
     workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
     devWorkspace: _testingDev,
   ),
+  'feature_town': PackageRule(
+    'packages/features/feature_town',
+    flutter: true,
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui', 'coqui_pixel'},
+    devWorkspace: _testingDev,
+  ),
   // Scene play-every-path and sheet-rules checks (#65). Depends on coqui_scenes
   // and feature_story; never depended on by app or any other package.
   'coqui_story_checks': PackageRule(
@@ -237,6 +252,7 @@ const thirdPartyOnly = <String, Set<String>>{
     'feature_speaking',
     'feature_profile',
     'feature_video',
+    'feature_town',
     'app',
   },
 };
@@ -327,7 +343,7 @@ Future<List<String>> checkBoundaries(
       continue;
     }
     problems.addAll(_checkPubspec(package, rule));
-    problems.addAll(_checkImports(root, package));
+    problems.addAll(_checkImports(root, package, rule));
   }
   problems.addAll(
     await _checkLane(
@@ -538,7 +554,7 @@ String _list(Set<String> names) =>
 
 // --- [b], [c] and [e]: the imports ------------------------------------------
 
-List<String> _checkImports(Directory root, _Package package) {
+List<String> _checkImports(Directory root, _Package package, PackageRule rule) {
   final problems = <String>[];
   final isFeature = package.name.startsWith('feature_');
   final listed = {
@@ -558,10 +574,13 @@ List<String> _checkImports(Directory root, _Package package) {
           'it is deprecated; import package:material_ui/material_ui.dart',
         );
       }
-      if (target == 'coqui_testing' && inLib) {
+      if (inLib &&
+          (target == 'coqui_testing' || rule.devWorkspace.contains(target))) {
+        final why = target == 'coqui_testing'
+            ? 'the fakes are for tests and tool/ only'
+            : 'it is a dev dependency only, for tests and tool/ only';
         problems.add(
-          '$where: [g] ${package.name} imports package:coqui_testing in lib/: '
-          'the fakes are for tests and tool/ only',
+          '$where: [g] ${package.name} imports package:$target in lib/: $why',
         );
       }
       if (isFeature && target.startsWith('feature_')) {

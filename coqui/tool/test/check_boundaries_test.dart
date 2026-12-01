@@ -2133,6 +2133,256 @@ final s = 'value: \${Alignment.centerLeft}';
     );
   });
 
+  group('coqui_world and feature_town boundaries', () {
+    test('coqui_world passes with coqui_contracts, collection, and dev coqui_progress', () async {
+      package(
+        'coqui_world',
+        deps: ['coqui_contracts', 'collection'],
+        devDeps: ['coqui_progress'],
+      );
+      src('coqui_world', 'lib/coqui_world.dart', '''
+import 'package:collection/collection.dart';
+import 'package:coqui_contracts/coqui_contracts.dart';
+''');
+      src(
+        'coqui_world',
+        'test/coqui_world_test.dart',
+        "import 'package:coqui_progress/coqui_progress.dart';\n",
+      );
+      src(
+        'coqui_world',
+        'tool/sim.dart',
+        "import 'package:coqui_progress/coqui_progress.dart';\n",
+      );
+      expect(await check(), isEmpty);
+    });
+
+    test(
+      'coqui_world fails [a] when coqui_progress is under dependencies',
+      () async {
+        package('coqui_world', deps: ['coqui_contracts', 'coqui_progress']);
+        final problems = await check();
+        expect(problems, hasLength(1));
+        expect(problems.single, contains('[a]'));
+        expect(
+          problems.single,
+          contains(
+            'coqui_world lists coqui_progress in dependencies: '
+            'it is a dev dependency only',
+          ),
+        );
+      },
+    );
+
+    test('coqui_world fails [g] when lib/ imports coqui_progress', () async {
+      package(
+        'coqui_world',
+        deps: ['coqui_contracts'],
+        devDeps: ['coqui_progress'],
+      );
+      src(
+        'coqui_world',
+        'lib/src/sim.dart',
+        "import 'package:coqui_progress/coqui_progress.dart';\n",
+      );
+      final problems = await check();
+      expect(problems, hasLength(1));
+      expect(problems.single, contains('[g]'));
+      expect(
+        problems.single,
+        contains(
+          'coqui_world imports package:coqui_progress in lib/: '
+          'it is a dev dependency only, for tests and tool/ only',
+        ),
+      );
+    });
+
+    test(
+      'coqui_world fails [a] on Flutter SDK and [b]/[f] on Flutter imports',
+      () async {
+        package('coqui_world', deps: ['coqui_contracts'], flutter: true);
+        final pubspecProblems = await check();
+        expect(pubspecProblems.where((p) => p.contains('[a]')), hasLength(3));
+        expect(pubspecProblems.join('\n'), contains('the Flutter SDK'));
+
+        package('coqui_world', deps: ['coqui_contracts']);
+        src('coqui_world', 'lib/src/ui.dart', '''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+''');
+        final importProblems = await check();
+        expect(importProblems, hasLength(3));
+        final joined = importProblems.join('\n');
+        expect(importProblems.where((p) => p.contains('[b]')), hasLength(2));
+        expect(joined, contains('[b] coqui_world imports package:flutter'));
+        expect(
+          joined,
+          contains('[f] coqui_world imports package:flutter/material.dart'),
+        );
+      },
+    );
+
+    test(
+      'feature_town passes with allowed deps and dev coqui_testing',
+      () async {
+        package(
+          'feature_town',
+          deps: [
+            'coqui_contracts',
+            'coqui_pixel',
+            'coqui_ui',
+            'coqui_wiring',
+            'material_ui',
+          ],
+          devDeps: ['coqui_testing'],
+        );
+        src('feature_town', 'lib/src/module.dart', '''
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:material_ui/material_ui.dart';
+''');
+        src(
+          'feature_town',
+          'test/feature_town_test.dart',
+          "import 'package:coqui_testing/coqui_testing.dart';\n",
+        );
+        src(
+          'feature_town',
+          'tool/dev_main.dart',
+          "import 'package:coqui_testing/coqui_testing.dart';\n",
+        );
+        expect(await check(), isEmpty);
+      },
+    );
+
+    test('feature_town fails [a] and [b] when depending on or importing coqui_world', () async {
+      package('feature_town', deps: ['coqui_contracts', 'coqui_world']);
+      src(
+        'feature_town',
+        'lib/src/module.dart',
+        "import 'package:coqui_world/coqui_world.dart';\n",
+      );
+      final problems = await check();
+      expect(problems, hasLength(1));
+      expect(problems.single, contains('[a]'));
+      expect(problems.single, contains('feature_town lists coqui_world'));
+
+      package('feature_town', deps: ['coqui_contracts']);
+      final importProblems = await check();
+      expect(importProblems, hasLength(1));
+      expect(importProblems.single, contains('[b]'));
+      expect(
+        importProblems.single,
+        contains('feature_town imports package:coqui_world'),
+      );
+    });
+
+    test(
+      'feature_town fails [e] when listing or importing another feature',
+      () async {
+        package('feature_town', deps: ['coqui_contracts', 'feature_map']);
+        src(
+          'feature_town',
+          'lib/src/module.dart',
+          "import 'package:feature_map/feature_map.dart';\n",
+        );
+        final problems = await check();
+        expect(problems, hasLength(2));
+        expect(problems.where((p) => p.contains('[e]')), hasLength(2));
+        expect(problems.join('\n'), contains('feature_town lists feature_map'));
+        expect(
+          problems.join('\n'),
+          contains('feature_town imports feature_map'),
+        );
+      },
+    );
+
+    test('feature_town fails [g] when lib/ imports coqui_testing', () async {
+      package(
+        'feature_town',
+        deps: ['coqui_contracts'],
+        devDeps: ['coqui_testing'],
+      );
+      src(
+        'feature_town',
+        'lib/src/module.dart',
+        "import 'package:coqui_testing/coqui_testing.dart';\n",
+      );
+      final problems = await check();
+      expect(problems, hasLength(1));
+      expect(problems.single, contains('[g]'));
+      expect(
+        problems.single,
+        contains('feature_town imports package:coqui_testing in lib/'),
+      );
+    });
+
+    test('app passes when depending on coqui_world and feature_town', () async {
+      package(
+        'app',
+        deps: ['coqui_contracts', 'coqui_world', 'feature_town'],
+        devDeps: ['coqui_testing'],
+      );
+      expect(await check(), isEmpty);
+    });
+
+    test('lane boundaries pass for coqui_world, feature_town, and town_scaffold and reject straying', () async {
+      installRealLaneMap();
+      final git = Git(repo)..init();
+
+      git.branch('lane/coqui_world/525');
+      package('coqui_world', deps: ['coqui_contracts']);
+      src('coqui_world', 'lib/coqui_world.dart', '// world\n');
+      write('requests/525-note.md', '# req\n');
+      git.commit('valid coqui_world');
+      expect(await check(branch: null), isEmpty);
+
+      src('feature_town', 'lib/feature_town.dart', '// stray\n');
+      git.commit('stray into feature_town');
+      final worldStray = await check(branch: null);
+      expect(worldStray, hasLength(1));
+      expect(worldStray.single, contains('[d]'));
+      expect(worldStray.single, contains('feature_town/lib/feature_town.dart'));
+
+      git.run(['checkout', '-q', 'main']);
+      git.branch('lane/feature_town/540');
+      package('feature_town', deps: ['coqui_contracts']);
+      src('feature_town', 'lib/feature_town.dart', '// town\n');
+      write('requests/540-note.md', '# req\n');
+      git.commit('valid feature_town');
+      expect(await check(branch: null), isEmpty);
+
+      src('coqui_world', 'lib/coqui_world.dart', '// stray\n');
+      git.commit('stray into coqui_world');
+      final townStray = await check(branch: null);
+      expect(townStray, hasLength(1));
+      expect(townStray.single, contains('[d]'));
+      expect(townStray.single, contains('coqui_world/lib/coqui_world.dart'));
+
+      git.run(['checkout', '-q', 'main']);
+      git.branch('lane/town_scaffold/522');
+      package('coqui_world', deps: ['coqui_contracts']);
+      package('feature_town', deps: ['coqui_contracts']);
+      write('pubspec.yaml', 'name: coqui_workspace\n');
+      write('tool/check_boundaries.dart', '// tool\n');
+      write('AGENTS.md', '# Coquí runbook\n');
+      writeRepo('tools/lanes.json', realLaneMapFile().readAsStringSync());
+      writeRepo('.github/scripts/test_lanes.py', '# test\n');
+      git.commit('valid town_scaffold');
+      expect(await check(branch: null), isEmpty);
+
+      writeRepo('docs/stray.md', '# stray\n');
+      write('app/lib/main.dart', '// stray app\n');
+      git.commit('stray out of town_scaffold');
+      final scaffoldStray = await check(branch: null);
+      expect(scaffoldStray, hasLength(2));
+      expect(scaffoldStray.join('\n'), contains('docs/stray.md'));
+      expect(scaffoldStray.join('\n'), contains('coqui/app/lib/main.dart'));
+    });
+  });
+
   group('as a command', () {
     Future<ProcessResult> run() => Process.run(
       Platform.resolvedExecutable,
