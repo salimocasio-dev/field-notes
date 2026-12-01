@@ -23,6 +23,7 @@ class _FakeSpeechPlugin implements SpeechPlugin {
   String? errorOnDeviceMsg;
   String? errorAlwaysMsg;
   bool emitDoneAfterOnDeviceError = false;
+  SpeechRecognitionResult? nextResult;
 
   @override
   Future<bool> get hasPermission async => permission;
@@ -70,9 +71,10 @@ class _FakeSpeechPlugin implements SpeechPlugin {
     }
     scheduleMicrotask(() {
       onResult?.call(
-        SpeechRecognitionResult([
-          SpeechRecognitionWords('hola', null, 1.0),
-        ], ResultType.finalResult.value),
+        nextResult ??
+            SpeechRecognitionResult([
+              SpeechRecognitionWords('hola', null, 1.0),
+            ], ResultType.finalResult.value),
       );
       onStatus?.call(SpeechToText.doneStatus);
     });
@@ -296,5 +298,177 @@ void main() {
         const Duration(seconds: 3),
       ]);
     });
+  });
+
+  group('PhoneSpeech confidence & maxAlternatives (T3.1)', () {
+    test('preserves positive confidence and sets topGuess', () async {
+      final plugin = _FakeSpeechPlugin()
+        ..nextResult = SpeechRecognitionResult([
+          SpeechRecognitionWords('hola', null, 0.86),
+        ], ResultType.finalResult.value);
+      final listener = PhoneSpeech(plugin: plugin).listener();
+      final res = await listener
+          .listen(locale: 'es-US', limit: const Duration(seconds: 6))
+          .result;
+      expect(res.alternatives, ['hola']);
+      expect(res.topGuess, 'hola');
+      expect(res.confidence, 0.86);
+    });
+
+    test(
+      'maps SpeechRecognitionWords.missingConfidence (-1.0) to null',
+      () async {
+        final plugin = _FakeSpeechPlugin()
+          ..nextResult = SpeechRecognitionResult([
+            SpeechRecognitionWords(
+              'hola',
+              null,
+              SpeechRecognitionWords.missingConfidence,
+            ),
+          ], ResultType.finalResult.value);
+        final listener = PhoneSpeech(plugin: plugin).listener();
+        final res = await listener
+            .listen(locale: 'es-US', limit: const Duration(seconds: 6))
+            .result;
+        expect(res.alternatives, ['hola']);
+        expect(res.topGuess, 'hola');
+        expect(res.confidence, isNull);
+      },
+    );
+
+    test(
+      'normalizes 0.0, negative, NaN, Infinity to null and clamps > 1.0',
+      () async {
+        for (final raw in [0.0, -0.5, double.nan, double.infinity]) {
+          final plugin = _FakeSpeechPlugin()
+            ..nextResult = SpeechRecognitionResult([
+              SpeechRecognitionWords('hola', null, raw),
+            ], ResultType.finalResult.value);
+          final res = await PhoneSpeech(plugin: plugin)
+              .listener()
+              .listen(locale: 'es-US', limit: const Duration(seconds: 6))
+              .result;
+          expect(res.confidence, isNull, reason: 'raw=$raw');
+        }
+
+        final clampedPlugin = _FakeSpeechPlugin()
+          ..nextResult = SpeechRecognitionResult([
+            SpeechRecognitionWords('hola', null, 1.35),
+          ], ResultType.finalResult.value);
+        final clampedRes = await PhoneSpeech(plugin: clampedPlugin)
+            .listener()
+            .listen(locale: 'es-US', limit: const Duration(seconds: 6))
+            .result;
+        expect(clampedRes.confidence, 1.0);
+      },
+    );
+
+    test(
+      'maxAlternatives: 1 returns only the first alternate and top confidence',
+      () async {
+        final plugin = _FakeSpeechPlugin()
+          ..nextResult = SpeechRecognitionResult([
+            SpeechRecognitionWords('casa', null, 0.91),
+            SpeechRecognitionWords('caza', null, 0.72),
+            SpeechRecognitionWords('cosa', null, 0.55),
+            SpeechRecognitionWords('pasa', null, 0.40),
+            SpeechRecognitionWords('tasa', null, 0.25),
+          ], ResultType.finalResult.value);
+        final listener = PhoneSpeech(plugin: plugin).listener();
+        final res = await listener
+            .listen(
+              locale: 'es-US',
+              limit: const Duration(seconds: 6),
+              maxAlternatives: 1,
+            )
+            .result;
+        expect(res.alternatives, ['casa']);
+        expect(res.topGuess, 'casa');
+        expect(res.confidence, 0.91);
+      },
+    );
+
+    test('default maxAlternatives (5) preserves up to 5 alternates with confidence and topGuess', () async {
+      final plugin = _FakeSpeechPlugin()
+        ..nextResult = SpeechRecognitionResult([
+          SpeechRecognitionWords('uno', null, 0.84),
+          SpeechRecognitionWords('dos', null, 0.70),
+          SpeechRecognitionWords('tres', null, 0.60),
+          SpeechRecognitionWords('cuatro', null, 0.50),
+          SpeechRecognitionWords('cinco', null, 0.40),
+          SpeechRecognitionWords('seis', null, 0.30),
+        ], ResultType.finalResult.value);
+      final listener = PhoneSpeech(plugin: plugin).listener();
+      final res = await listener
+          .listen(locale: 'es-US', limit: const Duration(seconds: 6))
+          .result;
+      expect(res.alternatives, ['uno', 'dos', 'tres', 'cuatro', 'cinco']);
+      expect(res.topGuess, 'uno');
+      expect(res.confidence, 0.84);
+    });
+
+    test(
+      'empty alternates yields empty list, topGuess null, confidence null',
+      () async {
+        final plugin = _FakeSpeechPlugin()
+          ..nextResult = SpeechRecognitionResult(
+            const [],
+            ResultType.finalResult.value,
+          );
+        final listener = PhoneSpeech(plugin: plugin).listener();
+        final res = await listener
+            .listen(locale: 'es-US', limit: const Duration(seconds: 6))
+            .result;
+        expect(res.alternatives, isEmpty);
+        expect(res.topGuess, isNull);
+        expect(res.confidence, isNull);
+      },
+    );
+
+    test(
+      'digit transcript passes through verbatim (no hardcoded mapping)',
+      () async {
+        final plugin = _FakeSpeechPlugin()
+          ..nextResult = SpeechRecognitionResult([
+            SpeechRecognitionWords('3', null, 0.95),
+          ], ResultType.finalResult.value);
+        final listener = PhoneSpeech(plugin: plugin).listener();
+        final res = await listener
+            .listen(
+              locale: 'es-US',
+              limit: const Duration(seconds: 6),
+              maxAlternatives: 1,
+            )
+            .result;
+        expect(res.alternatives, ['3']);
+        expect(res.topGuess, '3');
+        expect(res.confidence, 0.95);
+      },
+    );
+
+    test(
+      'onDevice fallback preserves confidence and maxAlternatives: 1',
+      () async {
+        final plugin = _FakeSpeechPlugin()
+          ..errorOnDeviceMsg = 'error_language_unavailable'
+          ..nextResult = SpeechRecognitionResult([
+            SpeechRecognitionWords('agua', null, 0.89),
+            SpeechRecognitionWords('hagua', null, 0.41),
+          ], ResultType.finalResult.value);
+        final listener = PhoneSpeech(plugin: plugin).listener();
+        final res = await listener
+            .listen(
+              locale: 'es-PR',
+              limit: const Duration(seconds: 6),
+              maxAlternatives: 1,
+            )
+            .result;
+        expect(plugin.listenCalls.map((o) => o!.onDevice), [true, false]);
+        expect(res.alternatives, ['agua']);
+        expect(res.topGuess, 'agua');
+        expect(res.confidence, 0.89);
+        expect(res.error, isNull);
+      },
+    );
   });
 }

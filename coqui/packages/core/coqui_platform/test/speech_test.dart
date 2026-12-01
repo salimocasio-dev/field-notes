@@ -12,7 +12,7 @@ class FakeRecognizer implements Recognizer {
   final Map<String, Object> set = {};
   final List<String> calls = [];
   void Function()? speechstart, speechend, audioend, end;
-  void Function(List<String>)? result;
+  void Function(List<String>, double?)? result;
   void Function(String?)? error;
   bool throwOnStart = false;
 
@@ -31,7 +31,7 @@ class FakeRecognizer implements Recognizer {
   @override
   set onaudioend(void Function()? f) => audioend = f;
   @override
-  set onresult(void Function(List<String>)? f) => result = f;
+  set onresult(void Function(List<String>, double?)? f) => result = f;
   @override
   set onerror(void Function(String?)? f) => error = f;
   @override
@@ -162,12 +162,14 @@ void main() {
         r.rec!.speechend!();
         await Future<void>.delayed(Duration.zero);
         expect(ended, isTrue);
-        r.rec!.result!(['hola abuela', 'ola abuela']);
+        r.rec!.result!(['hola abuela', 'ola abuela'], null);
         r.rec!.end!();
         final res = await t.result;
         expect(res.alternatives, ['hola abuela', 'ola abuela']);
         expect(res.error, isNull);
         expect(res.msToSound, 712);
+        expect(res.confidence, isNull);
+        expect(res.topGuess, 'hola abuela');
         expect(r.resumes, 1); // the iPhone guard
         expect(r.timers.every((x) => !x.isActive), isTrue);
       },
@@ -202,13 +204,147 @@ void main() {
     test('only "end" ends it; later events change nothing', () async {
       final r = _Rig();
       final t = r.listen();
-      r.rec!.result!(['sí']);
+      r.rec!.result!(['sí'], 0.9);
       r.rec!.end!();
-      r.rec!.result!(['no']);
+      r.rec!.result!(['no'], 0.2);
       r.rec!.end!();
-      expect((await t.result).alternatives, ['sí']);
+      final res = await t.result;
+      expect(res.alternatives, ['sí']);
+      expect(res.confidence, 0.9);
       expect(r.resumes, 1);
     });
+  });
+
+  group('confidence & maxAlternatives (T3.1)', () {
+    test('preserves valid confidence and clamps > 1.0', () async {
+      for (final (raw, expected) in [(0.87, 0.87), (1.0, 1.0), (1.4, 1.0)]) {
+        final r = _Rig();
+        final t = r.listen();
+        r.rec!.result!(['hola'], raw);
+        r.rec!.end!();
+        final res = await t.result;
+        expect(res.confidence, expected, reason: 'raw=$raw');
+        expect(res.topGuess, 'hola');
+      }
+    });
+
+    test('normalizes 0, negative, NaN, Infinity, and null to null', () async {
+      for (final raw in [0.0, -1.0, double.nan, double.infinity, null]) {
+        final r = _Rig();
+        final t = r.listen();
+        r.rec!.result!(['hola'], raw);
+        r.rec!.end!();
+        final res = await t.result;
+        expect(res.confidence, isNull, reason: 'raw=$raw');
+        expect(res.topGuess, 'hola');
+      }
+    });
+
+    test('multiple onresult calls before onend replace alternatives and confidence', () async {
+      final r1 = _Rig();
+      final t1 = r1.listen();
+      r1.rec!.result!(['uno'], 0.45);
+      r1.rec!.result!(['dos', 'tos'], 0.92);
+      r1.rec!.end!();
+      final res1 = await t1.result;
+      expect(res1.alternatives, ['dos', 'tos']);
+      expect(res1.confidence, 0.92);
+
+      // Latest null confidence clears prior confidence.
+      final r2 = _Rig();
+      final t2 = r2.listen();
+      r2.rec!.result!(['uno'], 0.8);
+      r2.rec!.result!(['dos'], null);
+      r2.rec!.end!();
+      final res2 = await t2.result;
+      expect(res2.alternatives, ['dos']);
+      expect(res2.confidence, isNull);
+
+      // Latest empty alternatives clears prior confidence even if raw != null.
+      final r3 = _Rig();
+      final t3 = r3.listen();
+      r3.rec!.result!(['uno'], 0.8);
+      r3.rec!.result!(const [], 0.95);
+      r3.rec!.end!();
+      final res3 = await t3.result;
+      expect(res3.alternatives, isEmpty);
+      expect(res3.topGuess, isNull);
+      expect(res3.confidence, isNull);
+    });
+
+    test('listen(maxAlternatives: 1) sets recognizer maxAlternatives=1 and caps emitted list', () async {
+      final r = _Rig();
+      final t = r.listener.listen(
+        locale: 'es-US',
+        limit: const Duration(seconds: 6),
+        maxAlternatives: 1,
+      );
+      expect(r.rec!.set['maxAlternatives'], 1);
+      r.rec!.result!(['pollo', 'bollo', 'rollo'], 0.91);
+      r.rec!.end!();
+      final res = await t.result;
+      expect(res.alternatives, ['pollo']);
+      expect(res.topGuess, 'pollo');
+      expect(res.confidence, 0.91);
+    });
+
+    test('maxAlternatives <= 0 clamps defensively to 1', () async {
+      for (final asked in [0, -3]) {
+        final r = _Rig();
+        final t = r.listener.listen(
+          locale: 'es-US',
+          limit: const Duration(seconds: 6),
+          maxAlternatives: asked,
+        );
+        expect(r.rec!.set['maxAlternatives'], 1, reason: 'asked=$asked');
+        r.rec!.result!(['uno', 'dos'], 0.77);
+        r.rec!.end!();
+        final res = await t.result;
+        expect(res.alternatives, ['uno']);
+        expect(res.topGuess, 'uno');
+        expect(res.confidence, 0.77);
+      }
+    });
+
+    test(
+      'error and cancel results keep confidence == null and topGuess == null',
+      () async {
+        final rErr = _Rig();
+        final tErr = rErr.listen();
+        rErr.rec!.error!('no-speech');
+        rErr.rec!.end!();
+        final errRes = await tErr.result;
+        expect(errRes.error, 'no-speech');
+        expect(errRes.confidence, isNull);
+        expect(errRes.topGuess, isNull);
+
+        final rCan = _Rig();
+        final tCan = rCan.listen();
+        tCan.cancel();
+        final canRes = await tCan.result;
+        expect(canRes.error, 'aborted');
+        expect(canRes.confidence, isNull);
+        expect(canRes.topGuess, isNull);
+      },
+    );
+
+    test(
+      'digit transcript passes through verbatim (language-agnostic)',
+      () async {
+        final r = _Rig();
+        final t = r.listener.listen(
+          locale: 'es-US',
+          limit: const Duration(seconds: 6),
+          maxAlternatives: 1,
+        );
+        r.rec!.result!(['3'], 0.88);
+        r.rec!.end!();
+        final res = await t.result;
+        expect(res.alternatives, ['3']);
+        expect(res.topGuess, '3');
+        expect(res.confidence, 0.88);
+      },
+    );
   });
 
   group('the time limit', () {
@@ -216,7 +352,7 @@ void main() {
       final r = _Rig();
       final t = r.listen();
       r.fire(); // 6 s: stop()
-      r.rec!.result!(['gracias']);
+      r.rec!.result!(['gracias'], null);
       r.rec!.end!();
       final res = await t.result;
       expect(res.alternatives, ['gracias']);
@@ -243,7 +379,7 @@ void main() {
         final r = _Rig();
         final t = r.listen();
         r.fire();
-        r.rec!.result!(['adiós']);
+        r.rec!.result!(['adiós'], null);
         r.fire();
         final res = await t.result;
         expect(res.alternatives, ['adiós']);
@@ -379,10 +515,11 @@ void main() {
       }
       expect(r.rec!.set['lang'], Language.spanish.recognitionLocale);
       expect(r.rec!.set['lang'], 'es-US');
-      r.rec!.result!(['hola']);
+      r.rec!.result!(['hola'], 0.93);
       r.rec!.end!();
       final probe = await future;
       expect(probe.report['locale'], 'es-US');
+      expect(probe.report['confidence'], 0.93);
       expect(probe.summary, contains('listen(es-US, 6 s)'));
     });
 
@@ -420,7 +557,7 @@ void main() {
           await Future<void>.delayed(Duration.zero);
         }
         expect(r.rec!.set['lang'], 'ar-EG');
-        r.rec!.result!(['أهلاً']);
+        r.rec!.result!(['أهلاً'], null);
         r.rec!.end!();
         final probe = await future;
         expect(probe.report['locale'], 'ar-EG');

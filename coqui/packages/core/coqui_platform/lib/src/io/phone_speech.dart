@@ -184,7 +184,7 @@ class _PluginRecognizer implements Recognizer {
   String _lang = '';
   int _max = 5;
   void Function()? _speechEnd, _audioEnd, _end;
-  void Function(List<String>)? _result;
+  void Function(List<String> alternatives, double? confidence)? _result;
   void Function(String?)? _err;
   bool _ended = false;
   bool _usedOnDevice = false;
@@ -209,7 +209,7 @@ class _PluginRecognizer implements Recognizer {
   set interimResults(bool v) {}
 
   @override
-  set maxAlternatives(int v) => _max = v;
+  set maxAlternatives(int v) => _max = v < 1 ? 1 : v;
 
   @override
   set continuous(bool v) {}
@@ -224,7 +224,9 @@ class _PluginRecognizer implements Recognizer {
   set onaudioend(void Function()? f) => _audioEnd = f;
 
   @override
-  set onresult(void Function(List<String> alternatives)? f) => _result = f;
+  set onresult(
+    void Function(List<String> alternatives, double? confidence)? f,
+  ) => _result = f;
 
   @override
   set onerror(void Function(String? error)? f) => _err = f;
@@ -267,7 +269,13 @@ class _PluginRecognizer implements Recognizer {
 
   void _onResult(SpeechRecognitionResult r) {
     final alts = [for (final a in r.alternates.take(_max)) a.recognizedWords];
-    _result?.call(alts);
+    final confidence = alts.isEmpty
+        ? null
+        : SpeechResult.normalizeConfidence(
+            r.confidence,
+            hasRating: r.hasConfidenceRating,
+          );
+    _result?.call(alts, confidence);
   }
 
   @override
