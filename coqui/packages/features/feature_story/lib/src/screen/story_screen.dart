@@ -9,7 +9,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart' show displayH, displayW;
+import 'package:coqui_pixel/coqui_pixel.dart'
+    show StoryFrame, bandH, displayH, displayW, lineStripPt;
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_story/src/motion.dart';
@@ -603,6 +604,11 @@ class StoryScreen extends StatefulWidget {
   static const double controlsBottom = 32;
   static const double startDiscSize = 72;
 
+  /// A frame-2 scene (page 26): how far above the frame's bottom edge the mic and the start disc stand, in points, and
+  /// how many picture rows above the band they stand when the answer cards are up.
+  static const double controlsOverFrame = 24;
+  static const int controlsRowsOverBand = 8;
+
   final Services services;
   final StoryRoute route;
   final SceneFactory scenes;
@@ -833,12 +839,15 @@ class _StoryScreenState extends State<StoryScreen>
         if (mounted) setState(() => _needsUpdate = true);
         return;
       }
+      late final StoryRunner runner;
       final frame = FrameRenderer(
         setup: scene.frame,
+        spaces: scene.spaces,
+        storyFrame: () => runner.frame,
         reduceMotion: _s.reduceMotion,
       );
       final base = widget.options ?? const StoryOptions();
-      final runner = StoryRunner(
+      runner = StoryRunner(
         storyId: widget.route.id,
         story: story,
         E: scene.scene,
@@ -864,10 +873,12 @@ class _StoryScreenState extends State<StoryScreen>
         session: widget.session,
         startFrog: scene.startFrog,
         frogShadow: scene.frogShadow,
+        spaces: scene.spaces,
       );
+      if (runner.isFrame2 && mounted) runner.setFrame(_storyFrameOf(context));
       _snapshotBeforeRun(runner.S);
       runner.view.addListener(_onRunnerViewChanged);
-      runner.bubbleMetrics = _metrics;
+      runner.bubbleMetrics = () => _metrics(runner);
       if (_held) runner.holdClock(); // opened while the app was out of sight
       await runner.init();
       if (!mounted) {
@@ -890,7 +901,7 @@ class _StoryScreenState extends State<StoryScreen>
   }
 
   // what juego.js read from the page's elements when a turn's bubble chose where to stand
-  BubbleMetrics? _metrics() {
+  BubbleMetrics? _metrics(StoryRunner r) {
     if (_stage == Size.zero) return null;
     return BubbleMetrics(
       cw: _stage.width,
@@ -898,7 +909,35 @@ class _StoryScreenState extends State<StoryScreen>
       bw: 56,
       bh: 45,
       mic: _anchor(),
+      bandTop: r.bandTopOn(_stage.height),
     );
+  }
+
+  /// A frame-2 scene's frame on this screen (page 26, section 1): from its size,
+  /// its safe-area insets and which way up it is held.
+  StoryFrame _storyFrameOf(BuildContext context) {
+    final size = MediaQuery.sizeOf(context),
+        insets = MediaQuery.paddingOf(context),
+        dpr =
+            MediaQuery.maybeDevicePixelRatioOf(context) ??
+            View.of(context).devicePixelRatio;
+    return CoquiLayout.lessonLandscape(context)
+        ? StoryFrame.landscape(
+            width: size.width,
+            height: size.height,
+            ratio: dpr,
+            top: insets.top,
+            bottom: insets.bottom,
+            left: insets.left,
+            right: insets.right,
+          )
+        : StoryFrame.portrait(
+            width: size.width,
+            height: size.height,
+            ratio: dpr,
+            top: insets.top,
+            bottom: insets.bottom,
+          );
   }
 
   MicAnchor? _anchor() {
@@ -1449,6 +1488,322 @@ class _StoryScreenState extends State<StoryScreen>
     );
   }
 
+  /// A frame-2 scene held upright (page 26, section 1): the 64 header, the
+  /// frame right under it, the 64 strip for the line under the frame, and the
+  /// mic or the start disc over the frame: over the band, or over the stage
+  /// just above the band while the answer cards are up.
+  Widget _buildFramePortrait(
+    BuildContext context,
+    StoryRunner r,
+    FrameRenderer frame,
+    Language lang,
+  ) {
+    final v = r.view;
+    final mic = nocheMicStateOf(v);
+    final isEnd = v.screen == StoryScreenState.end;
+    final motion = StoryMotion.resolve(
+      context,
+      serviceReduceMotion: _s.reduceMotion,
+    );
+    final dpr =
+        MediaQuery.maybeDevicePixelRatioOf(context) ??
+        View.of(context).devicePixelRatio;
+    final controls = _buildPlayControls(r, lang, mic, motion);
+    final playText = _buildPlayTextArea(r, lang, mic);
+    final showBubble = mic == null && !isEnd;
+    final picSize = storyFrameSize(r.frame, dpr);
+    final playSceneH = picSize.height;
+    final endSceneH = math.min(StoryScreen.endSceneHeight, playSceneH);
+    final windowTag = StoryMotion.storyWindowTag(widget.route.id);
+
+    return ColoredBox(
+      color: NocheColors.lessonGround,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, viewport) {
+            final viewW = viewport.maxWidth.isFinite
+                ? viewport.maxWidth
+                : picSize.width;
+
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                // 1. The line strip under the frame (fades out in quick at end)
+                PositionedDirectional(
+                  key: const ValueKey('story_play_body_slot'),
+                  start: 0,
+                  end: 0,
+                  top: StoryHeader.height + playSceneH,
+                  height: lineStripPt.toDouble(),
+                  child: IgnorePointer(
+                    ignoring: isEnd,
+                    child: AnimatedOpacity(
+                      key: const ValueKey('story_play_body_opacity'),
+                      opacity: isEnd ? 0.0 : 1.0,
+                      duration: motion.quick,
+                      curve: motion.exit,
+                      child: Align(
+                        alignment: AlignmentDirectional.topStart,
+                        child: SingleChildScrollView(
+                          physics: const ClampingScrollPhysics(),
+                          child: _StoryTurnTransition(
+                            turnKey: playText.key,
+                            reduceMotion: _s.reduceMotion,
+                            child: playText.child,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // 2. End-of-story summary panel under the 296-high window
+                if (isEnd)
+                  PositionedDirectional(
+                    key: const ValueKey('story_end_panel_slot'),
+                    start: 0,
+                    end: 0,
+                    top: endSceneH,
+                    bottom: 0,
+                    child: _buildEndPanel(r, lang),
+                  )
+                else
+                  const SizedBox.shrink(key: ValueKey('story_end_empty_slot')),
+
+                // 3. 64-high header
+                PositionedDirectional(
+                  key: const ValueKey('story_header_slot'),
+                  start: 0,
+                  end: 0,
+                  top: 0,
+                  height: StoryHeader.height,
+                  child: IgnorePointer(
+                    ignoring: isEnd,
+                    child: AnimatedOpacity(
+                      key: const ValueKey('story_header_opacity'),
+                      opacity: isEnd ? 0.0 : 1.0,
+                      duration: motion.quick,
+                      curve: motion.exit,
+                      child: StoryHeader(
+                        onClose: _close,
+                        language: lang,
+                        dots: v.dots,
+                        dotsLit: _displayedDotsLit(v),
+                        txtOn: v.txtOn,
+                        onToggleTxt: r.toggleTxt,
+                        reduceMotion: _s.reduceMotion,
+                      ),
+                    ),
+                  ),
+                ),
+
+                // 4. Shared NocheWindow (the frame under the header -> 296 at
+                //    top in pageIn, at the frame's own scale throughout)
+                AnimatedBuilder(
+                  key: const ValueKey('story_scene_window_slot'),
+                  animation: _endWindowAnim,
+                  builder: (context, child) {
+                    final p = motion.reduced
+                        ? _endWindowAnim.value
+                        : motion.enter.transform(_endWindowAnim.value);
+                    final winTop = ui.lerpDouble(StoryHeader.height, 0.0, p)!;
+                    final winH = ui.lerpDouble(playSceneH, endSceneH, p)!;
+                    final offset = Offset(
+                      (viewW - picSize.width) / 2,
+                      (winH - picSize.height) / 2,
+                    );
+                    return PositionedDirectional(
+                      start: 0,
+                      end: 0,
+                      top: winTop,
+                      height: winH,
+                      child: NocheLtr(
+                        child: NocheWindow(
+                          tag: windowTag,
+                          borderRadius: 0,
+                          pictureSize: picSize,
+                          pictureOffset: offset,
+                          child: child!,
+                        ),
+                      ),
+                    );
+                  },
+                  child: KeyedSubtree(
+                    key: _stageKey,
+                    child: StoryPicture(
+                      runner: r,
+                      pixels: frame.display,
+                      repaint: _repaint,
+                      reduceMotion: _s.reduceMotion,
+                      language: lang,
+                      showBubble: showBubble,
+                      onSize: (s) => _stage = s,
+                    ),
+                  ),
+                ),
+
+                // 5. The mic or the start disc over the frame. Only they take
+                //    a touch: beside them it goes through to the picture.
+                PositionedDirectional(
+                  key: const ValueKey('story_frame_controls_slot'),
+                  start: 0,
+                  end: 0,
+                  top: StoryHeader.height,
+                  height: playSceneH,
+                  child: IgnorePointer(
+                    ignoring: isEnd,
+                    child: AnimatedOpacity(
+                      opacity: isEnd ? 0.0 : 1.0,
+                      duration: motion.quick,
+                      curve: motion.exit,
+                      // the cards come and go with a frame of the story
+                      child: ListenableBuilder(
+                        listenable: _repaint,
+                        builder: (context, _) => Align(
+                          alignment: AlignmentDirectional.bottomCenter,
+                          child: Padding(
+                            padding: EdgeInsetsDirectional.only(
+                              bottom: r.hasAnswerCards
+                                  ? (bandH + StoryScreen.controlsRowsOverBand) *
+                                        r.frame.scale /
+                                        dpr
+                                  : StoryScreen.controlsOverFrame,
+                            ),
+                            child: KeyedSubtree(
+                              key: const ValueKey('story_frame_controls'),
+                              child: controls ?? const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// A frame-2 scene held on its side (page 26, section 1): the frame at the
+  /// start, and the header, the lines and the controls in the end half. The
+  /// answer cards stay in the frame's band.
+  Widget _buildFrameLandscape(
+    BuildContext context,
+    StoryRunner r,
+    FrameRenderer frame,
+    Language lang,
+  ) {
+    final v = r.view;
+    final mic = nocheMicStateOf(v);
+    final isEnd = v.screen == StoryScreenState.end;
+    final motion = StoryMotion.resolve(
+      context,
+      serviceReduceMotion: _s.reduceMotion,
+    );
+    final dpr =
+        MediaQuery.maybeDevicePixelRatioOf(context) ??
+        View.of(context).devicePixelRatio;
+    final controls = _buildPlayControls(r, lang, mic, motion);
+    final playText = _buildPlayTextArea(r, lang, mic);
+    final showBubble = mic == null && !isEnd;
+    final picSize = storyFrameSize(r.frame, dpr);
+    final windowTag = StoryMotion.storyWindowTag(widget.route.id);
+
+    return ColoredBox(
+      color: NocheColors.lessonGround,
+      child: SafeArea(
+        child: Row(
+          children: [
+            SizedBox(
+              width: picSize.width,
+              height: picSize.height,
+              child: NocheLtr(
+                child: NocheWindow(
+                  tag: windowTag,
+                  borderRadius: 0,
+                  pictureSize: picSize,
+                  pictureOffset: Offset.zero,
+                  child: KeyedSubtree(
+                    key: _stageKey,
+                    child: StoryPicture(
+                      runner: r,
+                      pixels: frame.display,
+                      repaint: _repaint,
+                      reduceMotion: _s.reduceMotion,
+                      language: lang,
+                      showBubble: showBubble,
+                      onSize: (s) => _stage = s,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                children: [
+                  IgnorePointer(
+                    ignoring: isEnd,
+                    child: AnimatedOpacity(
+                      key: const ValueKey('story_header_opacity'),
+                      opacity: isEnd ? 0.0 : 1.0,
+                      duration: motion.quick,
+                      curve: motion.exit,
+                      child: StoryHeader(
+                        onClose: _close,
+                        language: lang,
+                        dots: v.dots,
+                        dotsLit: _displayedDotsLit(v),
+                        txtOn: v.txtOn,
+                        onToggleTxt: r.toggleTxt,
+                        reduceMotion: _s.reduceMotion,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: isEnd
+                        ? _buildEndPanel(r, lang)
+                        : v.screen == StoryScreenState.start && controls != null
+                        ? Center(child: controls)
+                        : Column(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: AlignmentDirectional.topStart,
+                                  child: SingleChildScrollView(
+                                    physics: const ClampingScrollPhysics(),
+                                    padding: const EdgeInsetsDirectional.only(
+                                      bottom: 8,
+                                    ),
+                                    child: _StoryTurnTransition(
+                                      turnKey: playText.key,
+                                      reduceMotion: _s.reduceMotion,
+                                      child: playText.child,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (controls != null)
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                    bottom: 16,
+                                  ),
+                                  child: Center(child: controls),
+                                ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final lang = _s.course.language;
@@ -1504,6 +1859,14 @@ class _StoryScreenState extends State<StoryScreen>
         ),
       );
     }
+    if (r.isFrame2) {
+      // the screen turned or changed size: a new frame, drawn at once so that the picture is never shown empty
+      final f = _storyFrameOf(context);
+      if (f != r.frame) {
+        r.setFrame(f);
+        r.draw();
+      }
+    }
     final story = ListenableBuilder(
       listenable: _repaint,
       builder: (context, _) {
@@ -1511,8 +1874,13 @@ class _StoryScreenState extends State<StoryScreen>
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => r.micAnchor = mounted ? _anchor() : null,
         );
-        return CoquiLayout.lessonLandscape(context)
-            ? _buildLandscape(context, r, frame, lang)
+        if (CoquiLayout.lessonLandscape(context)) {
+          return r.isFrame2
+              ? _buildFrameLandscape(context, r, frame, lang)
+              : _buildLandscape(context, r, frame, lang);
+        }
+        return r.isFrame2
+            ? _buildFramePortrait(context, r, frame, lang)
             : _buildPortrait(context, r, frame, lang);
       },
     );
