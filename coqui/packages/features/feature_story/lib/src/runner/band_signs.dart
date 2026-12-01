@@ -11,10 +11,21 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 /// the bubbles find a card as they find anything in the picture. [drawSigns] draws no card on the picture; [drawCards]
 /// draws them on the display picture, over the view.
 class BandSigns extends Signs {
-  BandSigns({required super.host, required super.scene, required this.frame});
+  BandSigns({
+    required super.host,
+    required super.scene,
+    required this.frame,
+    bool Function()? inBand,
+  }) : _inBand = inBand ?? _alwaysInBand;
+
+  static bool _alwaysInBand() => true;
+  final bool Function() _inBand;
 
   /// The side of a card, the room between two, and the rows from the band's top to a card's top (page 26, section 1).
   static const int cardSide = 56, cardGap = 6, cardRowsIntoBand = 14;
+
+  /// One card's own picture, with its 1-pixel outline on all four sides (58 × 58).
+  static const int cardPictureSide = cardSide + 2;
 
   /// The room round a card where a touch still counts as on it, in pixels of the display picture at every zoom: half the
   /// room between two cards, so that a touch is never on two.
@@ -25,10 +36,18 @@ class BandSigns extends Signs {
 
   // while [drawCards] draws, [respBox] gives the box on the display picture
   bool _onDisplay = false;
+  List<int>? _singleBox;
 
-  /// The box `[x, y, w, h]` of card [k] on the display picture, or null when it is not up. A scene's `respEn` places
-  /// nothing here.
+  bool _isCard(Object? k) {
+    final resp = host.W['resp'];
+    return k is String && resp is List && resp.contains(k);
+  }
+
+  /// The box `[x, y, w, h]` of card [k] on the display picture, or null when it is not up (or when cards are shown off
+  /// the band in landscape). A scene's `respEn` places nothing here.
   List<int>? displayBox(String k) {
+    if (_singleBox != null) return _singleBox;
+    if (!_inBand()) return null;
     final resp = host.W['resp'] as List<dynamic>?;
     if (resp == null || !resp.contains(k)) return null;
     final f = frame(),
@@ -72,7 +91,7 @@ class BandSigns extends Signs {
   /// tail (the old code draws none when a scene places the bubbles, `respEn`).
   void drawCards(Ctx dc, int a) {
     final W = host.W;
-    if (W['resp'] == null) return;
+    if (!_inBand() || W['resp'] == null) return;
     final had = W.containsKey('respEn'), en = W['respEn'];
     _onDisplay = true;
     W['respEn'] = true;
@@ -86,5 +105,72 @@ class BandSigns extends Signs {
         W.remove('respEn');
       }
     }
+  }
+
+  /// Draws a single answer card [k] into a [cardPictureSide] × [cardPictureSide] (`58 × 58`) context [g].
+  void drawCard(String k, Ctx g, int a) {
+    final W = host.W;
+    final resp = W['resp'];
+    if (resp is! List || !resp.contains(k)) return;
+    final hadEn = W.containsKey('respEn'), en = W['respEn'];
+    _onDisplay = true;
+    _singleBox = const [1, 1, cardSide, cardSide];
+    W['resp'] = [k];
+    W['respEn'] = true;
+    try {
+      super.respDraw(g, a);
+    } finally {
+      _onDisplay = false;
+      _singleBox = null;
+      W['resp'] = resp;
+      if (hadEn) {
+        W['respEn'] = en;
+      } else {
+        W.remove('respEn');
+      }
+    }
+  }
+
+  @override
+  void drawSigns(Ctx c, int a) {
+    if (_inBand()) {
+      super.drawSigns(c, a);
+      return;
+    }
+    final W = host.W;
+    final spotCard = _isCard(W['spot']);
+    final twinkleCard = _isCard(W['twinkle']);
+    if (!spotCard && !twinkleCard) {
+      super.drawSigns(c, a);
+      return;
+    }
+    final hadSpot = W.containsKey('spot'), prevSpot = W['spot'];
+    final hadTwinkle = W.containsKey('twinkle'), prevTwinkle = W['twinkle'];
+    if (spotCard) W['spot'] = null;
+    if (twinkleCard) W['twinkle'] = null;
+    try {
+      super.drawSigns(c, a);
+    } finally {
+      if (spotCard) {
+        if (hadSpot) {
+          W['spot'] = prevSpot;
+        } else {
+          W.remove('spot');
+        }
+      }
+      if (twinkleCard) {
+        if (hadTwinkle) {
+          W['twinkle'] = prevTwinkle;
+        } else {
+          W.remove('twinkle');
+        }
+      }
+    }
+  }
+
+  @override
+  List<num>? handPoint() {
+    if (!_inBand() && _isCard(host.W['spot'])) return null;
+    return super.handPoint();
   }
 }
