@@ -3,8 +3,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+// dart format off
 import 'package:coqui_contracts/coqui_contracts.dart'
-    hide ImportFilePicker, PickedImportFile;
+    hide ImportFilePicker, PickedImportFile, FetchedWebPage, ScannedPageReader, ShareInbox, SharedFile, SharedText, WebPageBlockedException, WebPageFetcher;
+// dart format on
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';

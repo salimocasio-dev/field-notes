@@ -65,4 +65,41 @@ void main() {
     ((bad['palabras'] as List)[0] as Map)['frases'] = [5];
     expect(() => RepasoData.fromJson(bad), throwsA(isA<FormatException>()));
   });
+
+  test(
+    'a word reads its English meaning and the words never offered beside it',
+    () {
+      final j = jsonDecode(_file) as Map<String, dynamic>;
+      ((j['palabras'] as List)[0] as Map)
+        ..['en'] = 'the water'
+        ..['no_juntas_en'] = ['el agua', 'la leche'];
+      final w = RepasoData.fromJson(j).word('puerta')!;
+      expect(w.meaning, 'the water');
+      expect(w.meaningApart, ['el agua', 'la leche']);
+    },
+  );
+
+  test('a word without the meaning keys has no meaning and nothing apart', () {
+    final d = RepasoData.fromJson(jsonDecode(_file) as Map<String, dynamic>);
+    for (final w in d.words) {
+      expect(w.meaning, isNull);
+      expect(w.meaningApart, isEmpty);
+    }
+  });
+
+  test('"en": null reads as no meaning', () {
+    final j = jsonDecode(_file) as Map<String, dynamic>;
+    ((j['palabras'] as List)[0] as Map)['en'] = null;
+    expect(RepasoData.fromJson(j).word('puerta')!.meaning, isNull);
+  });
+
+  test('the constructor defaults to no meaning', () {
+    final w = RepasoWord(
+      word: 'agua',
+      place: 'casa',
+      scoring: RepasoScoring.none,
+    );
+    expect(w.meaning, isNull);
+    expect(w.meaningApart, isEmpty);
+  });
 }

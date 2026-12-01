@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:coqui_contracts/coqui_contracts.dart';
+// dart format off
+import 'package:coqui_contracts/coqui_contracts.dart'
+    hide FetchedWebPage, ScannedPageReader, WebPageBlockedException, WebPageFetcher;
+// dart format on
 import 'package:feature_library/src/book_coverage.dart';
 import 'package:feature_library/src/docx_parser.dart';
 import 'package:feature_library/src/epub_parser.dart';
