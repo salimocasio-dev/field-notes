@@ -13,3 +13,10 @@ export 'package:coqui_content/src/split_story.dart'
         splitGameFormat,
         splitLinesFormat,
         splitWordsFormat;
+export 'package:coqui_content/src/town_pack_loader.dart'
+    show
+        LoadedTownPack,
+        TownAudioEntry,
+        TownPackLoader,
+        TownPackValidationException,
+        TownPackValidationIssue;
