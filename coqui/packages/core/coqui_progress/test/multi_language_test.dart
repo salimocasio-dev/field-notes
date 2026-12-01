@@ -388,7 +388,8 @@ void main() {
       expect(ar.played('es-intro'), isFalse);
 
       expect(es.levelResult?['historias'], 1);
-      expect(ar.levelResult, isNull);
+      expect(ar.levelResult, {'cefr': 'A1'});
+      expect(ar.levelResult?['historias'], isNull);
 
       final futureAt = _t0 + 10 * _dayMs;
       expect(es.due(Skill.ear, at: futureAt), contains('casa'));

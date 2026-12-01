@@ -37,6 +37,7 @@ class PalabrasStore
     this._clock, {
     Language? language,
     this._palabrasJsIntroMiss = false,
+    this._palabrasJsLevel = false,
   }) : _language = language ?? Language.spanish,
        _storageKey = language == null
            ? storageKey
@@ -63,7 +64,8 @@ class PalabrasStore
   }) : _language = language,
        _storageKey = shared_store.languageStorageKey(language.code),
        _shared = shared,
-       _palabrasJsIntroMiss = false {
+       _palabrasJsIntroMiss = false,
+       _palabrasJsLevel = false {
     _load();
     shared.addListener(_onSharedChanged);
   }
@@ -76,6 +78,19 @@ class PalabrasStore
 
   /// Maximum mastery stage (`etapa` 0..4).
   static const int maxStage = 4;
+
+  /// Ordered CEFR levels from lowest (`'A1'`) to highest (`'C2'`).
+  static const List<String> cefrLevels = <String>[
+    'A1',
+    'A2',
+    'B1',
+    'B2',
+    'C1',
+    'C2',
+  ];
+
+  /// Default CEFR level for a learner who has not yet unlocked a higher level.
+  static const String defaultCefrLevel = 'A1';
 
   /// Storage key for a language's word/story store: `coqui.<lang>.palabras.v1`.
   static String storageKeyFor(String languageCode) =>
@@ -95,6 +110,11 @@ class PalabrasStore
   /// right one). Only the replay of the palabras.js recordings (test/replay_test.dart) sets it;
   /// the app never does.
   final bool _palabrasJsIntroMiss;
+
+  /// When true, omits the default CEFR level in `_db['nivel']` so the store matches
+  /// palabras.js byte-for-byte. Only the replay of the palabras.js recordings
+  /// (test/replay_test.dart) sets it; the app never does.
+  final bool _palabrasJsLevel;
   final Map<String, dynamic> _legacyMinutesByDay = <String, dynamic>{};
   final StreamController<void> _changes = StreamController<void>.broadcast();
   late Map<String, dynamic> _db;
@@ -127,6 +147,7 @@ class PalabrasStore
     'ajustes': _defaultAjustes(),
     'minutos': 0,
     'v': 1,
+    if (!_palabrasJsLevel) 'nivel': <String, dynamic>{'cefr': defaultCefrLevel},
   };
 
   Map<String, dynamic> _defaultAjustes() => <String, dynamic>{
@@ -136,6 +157,45 @@ class PalabrasStore
     'habla': 1,
   };
 
+  static String? _normalizeCefr(Object? value) {
+    if (value is! String) return null;
+    final upper = value.trim().toUpperCase();
+    return cefrLevels.contains(upper) ? upper : null;
+  }
+
+  static int _cefrRank(String cefr) => cefrLevels.indexOf(cefr);
+
+  static String _higherCefr(String a, String b) =>
+      _cefrRank(b) > _cefrRank(a) ? b : a;
+
+  String _storedCefr() {
+    final nivel = _db['nivel'];
+    if (nivel is! Map) return defaultCefrLevel;
+    var level = _normalizeCefr(nivel['cefr']) ?? defaultCefrLevel;
+    if (jsTruthy(nivel['a1Done'])) {
+      level = _higherCefr(level, 'A2');
+    }
+    return level;
+  }
+
+  Map<String, dynamic> _ensureNivelCefr() {
+    final existing = _db['nivel'];
+    final Map<String, dynamic> nivel;
+    if (existing is Map<String, dynamic>) {
+      nivel = existing;
+    } else if (existing is Map) {
+      nivel = Map<String, dynamic>.from(existing);
+    } else {
+      nivel = <String, dynamic>{};
+    }
+    nivel['cefr'] = _higherCefr(
+      _normalizeCefr(nivel['cefr']) ?? defaultCefrLevel,
+      jsTruthy(nivel['a1Done']) ? 'A2' : defaultCefrLevel,
+    );
+    _db['nivel'] = nivel;
+    return nivel;
+  }
+
   // palabras.js line 19
   void _fixLoaded() {
     _db['cuentos'] = jsTruthy(_db['cuentos'])
@@ -144,6 +204,9 @@ class PalabrasStore
     final ajustes = _defaultAjustes();
     jsAssign(ajustes, jsTruthy(_db['ajustes']) ? _db['ajustes'] : null);
     _db['ajustes'] = ajustes;
+    if (!_palabrasJsLevel) {
+      _ensureNivelCefr();
+    }
   }
 
   // palabras.js: save. A store that cannot be written is ignored: the data stays in memory.
@@ -437,15 +500,30 @@ class PalabrasStore
         c['presunto'] = 1;
       }
     }
-    final resolvedCefr = (cefr != null && cefr.isNotEmpty)
-        ? cefr
-        : (_shared != null ? 'A1' : null);
-    _db['nivel'] = <String, dynamic>{
+    final existingNivel = _db['nivel'];
+    final String? resolvedCefr;
+    if (_palabrasJsLevel) {
+      resolvedCefr = (cefr != null && cefr.isNotEmpty) ? cefr : null;
+    } else {
+      final existingCefr = _storedCefr();
+      final requestedCefr = _normalizeCefr(cefr) ?? defaultCefrLevel;
+      resolvedCefr = _higherCefr(existingCefr, requestedCefr);
+    }
+    final nextNivel = <String, dynamic>{
       't': t,
       'log': [...log],
       'historias': stories.length,
       'cefr': ?resolvedCefr,
     };
+    if (!_palabrasJsLevel && existingNivel is Map) {
+      for (final entry in existingNivel.entries) {
+        final key = entry.key;
+        if (key is String && !nextNivel.containsKey(key)) {
+          nextNivel[key] = entry.value;
+        }
+      }
+    }
+    _db['nivel'] = nextNivel;
     if (_shared != null) {
       _shared.recordDayActivity(
         t,
@@ -753,11 +831,39 @@ class PalabrasStore
     _save();
   }
 
-  /// The stored `nivel` (written by [presume]), or null. app.html yo: `db().nivel?"Done: "+db().nivel.historias`.
+  /// The learner's current CEFR level (`'A1'`..`'C2'`), defaulting to [defaultCefrLevel].
+  String get cefrLevel => _storedCefr();
+
+  /// Whether the learner has unlocked A2 or higher (via [markA1Done] or a higher [presume] level).
+  bool get a1Done => _cefrRank(_storedCefr()) >= _cefrRank('A2');
+
+  /// Records that the learner passed the A1 fort check (page 27, section 9):
+  /// upgrades `db.nivel['cefr']` to at least `'A2'` without lowering a higher level,
+  /// records `db.nivel['a1Done']` if not yet set, and saves. Idempotent.
+  void markA1Done() {
+    final targetCefr = _higherCefr(_storedCefr(), 'A2');
+    final existing = _db['nivel'];
+    if (existing is Map<String, dynamic> &&
+        jsTruthy(existing['a1Done']) &&
+        existing['cefr'] == targetCefr) {
+      return;
+    }
+    final nivel = _ensureNivelCefr();
+    nivel['cefr'] = targetCefr;
+    if (!jsTruthy(nivel['a1Done'])) {
+      final t = _now();
+      nivel['a1Done'] = t == 0 ? 1 : t;
+    }
+    _save();
+  }
+
+  /// The stored `nivel` (initialized with `cefr`, updated by [presume] and [markA1Done]), or null.
   @override
   Map<String, dynamic>? get levelResult {
     final n = _db['nivel'];
-    return jsTruthy(n) && n is Map<String, dynamic> ? n : null;
+    return jsTruthy(n) && n is Map<String, dynamic>
+        ? UnmodifiableMapView<String, dynamic>(n)
+        : null;
   }
 
   /// The text palabras.js would keep under [storageKey]: `JSON.stringify(db)`.
