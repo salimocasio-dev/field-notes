@@ -75,8 +75,19 @@ class WordLookup {
   final Map<String, String> _meanings;
   final _status = <String, WordStatus>{};
 
+  static final _edges = RegExp(
+    r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$',
+    unicode: true,
+  );
+
+  /// [written] without the punctuation at its edges ("¿Qué" is "Qué",
+  /// "amigos." is "amigos"). The card shows this form.
+  static String trimEdges(String written) => written.replaceAll(_edges, '');
+
   /// The key a written word is looked up by; empty for pure punctuation.
-  String keyOf(String written) => _normalize(written).trim();
+  /// Edge punctuation is trimmed first, so a word's colour, its i+1 count and
+  /// its card never depend on what the course language's rule does with it.
+  String keyOf(String written) => _normalize(trimEdges(written)).trim();
 
   WordStatus statusOf(String written) =>
       _status[keyOf(written)] ?? WordStatus.unknown;
@@ -84,7 +95,7 @@ class WordLookup {
   WordInfo infoFor(String written) {
     final k = keyOf(written);
     return WordInfo(
-      word: written,
+      word: trimEdges(written),
       status: _status[k] ?? WordStatus.unknown,
       meaning: _meanings[k],
     );

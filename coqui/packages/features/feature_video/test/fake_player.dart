@@ -23,7 +23,14 @@ class FakePlayer implements VideoPlayerPort {
   Stream<VideoPlayback> get changes => _changes.stream;
 
   @override
-  Future<double> currentSeconds() async => at;
+  Future<double> currentSeconds() async {
+    final e = positionError;
+    if (e != null) throw e;
+    return at;
+  }
+
+  /// When set, [currentSeconds] throws it, as a broken player might.
+  Object? positionError;
 
   @override
   Future<void> play() async => commands.add('play');

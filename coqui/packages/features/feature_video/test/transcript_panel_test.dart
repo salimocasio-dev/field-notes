@@ -211,6 +211,178 @@ void main() {
     await close(t);
   });
 
+  testWidgets('a word\'s colour and card agree whatever punctuation it has', (
+    t,
+  ) async {
+    progress
+      ..answer('amigos', Skill.ear, ok: true)
+      ..heard('que');
+    await TranscriptStore(
+      store,
+    ).save(_id, '1\n00:00:01,000 --> 00:00:03,000\n¿Qué tal, amigos. ¡Hola!\n');
+    await open(t);
+    String? cardStatus() =>
+        t.widget<Text>(find.byKey(const Key('transcript-card-status'))).data;
+    Future<void> tapWord(String key) async {
+      await reveal(t, find.byKey(Key(key)));
+      await t.tap(find.byKey(Key(key)));
+      await t.pump();
+    }
+
+    // ¿Qué: learning; tal,: new; amigos.: known; ¡Hola!: new.
+    final expected = {
+      'transcript-word-0-0': (
+        NocheColors.next,
+        VideoWording.statusLearning,
+        'Qué',
+      ),
+      'transcript-word-0-1': (
+        NocheColors.listening,
+        VideoWording.statusNew,
+        'tal',
+      ),
+      'transcript-word-0-2': (
+        NocheColors.text,
+        VideoWording.statusKnown,
+        'amigos',
+      ),
+      'transcript-word-0-3': (
+        NocheColors.listening,
+        VideoWording.statusNew,
+        'Hola',
+      ),
+    };
+    for (final e in expected.entries) {
+      expect(colorOf(t, e.key), e.value.$1, reason: e.key);
+      await tapWord(e.key);
+      expect(cardStatus(), e.value.$2, reason: e.key);
+      expect(
+        t.widget<Text>(find.byKey(const Key('transcript-card-word'))).data,
+        e.value.$3,
+      );
+    }
+    await close(t);
+  });
+
+  testWidgets('overlapping cues: the latest one started is highlighted', (
+    t,
+  ) async {
+    await TranscriptStore(store).save(
+      _id,
+      'WEBVTT\n\n00:00:01.000 --> 00:00:06.000\nUna línea larga\n\n'
+      '00:00:02.000 --> 00:00:03.000\nOtra corta\n',
+    );
+    final p = await open(t);
+    Color? bg(int i) =>
+        (t.widget<Container>(find.byKey(Key('transcript-line-$i'))).color);
+    p.at = 2.5;
+    p.report(const VideoPlayback(state: VideoPlayState.playing));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(bg(1), NocheColors.litSentence, reason: 'both show; 1 started last');
+    p.at = 4;
+    await t.pump(const Duration(milliseconds: 600));
+    expect(bg(0), NocheColors.litSentence, reason: 'the long one still shows');
+    p.at = 7;
+    await t.pump(const Duration(milliseconds: 600));
+    expect(
+      find.byType(Container).evaluate().where((e) {
+        final w = e.widget as Container;
+        return w.color == NocheColors.litSentence;
+      }),
+      isEmpty,
+    );
+    p.report(const VideoPlayback(state: VideoPlayState.paused));
+    await close(t);
+  });
+
+  testWidgets('a failing position check is caught; the panel keeps working', (
+    t,
+  ) async {
+    await seed();
+    final p = await open(t);
+    p.positionError = StateError('player gone');
+    p.report(const VideoPlayback(state: VideoPlayState.playing));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 1100));
+    expect(t.takeException(), isNull);
+    expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+    p.positionError = null;
+    p.at = 5;
+    await t.pump(const Duration(milliseconds: 600));
+    expect(
+      t.widget<Container>(find.byKey(const Key('transcript-line-1'))).color,
+      NocheColors.litSentence,
+    );
+    p.report(const VideoPlayback(state: VideoPlayState.paused));
+    await close(t);
+  });
+
+  testWidgets('once subtitles are pasted, "no subtitles found" never returns', (
+    t,
+  ) async {
+    await open(t);
+    await pasteAndSave(t, 'nothing here');
+    expect(find.text(VideoWording.noSubtitlesFound), findsOneWidget);
+    await t.enterText(find.byKey(const Key('transcript-text')), _srt);
+    await reveal(t, find.byKey(const Key('transcript-save')));
+    await t.tap(find.byKey(const Key('transcript-save')));
+    await t.pump();
+    await t.pump();
+    expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+    expect(find.text(VideoWording.noSubtitlesFound), findsNothing);
+    await reveal(t, find.byKey(const Key('transcript-add')));
+    await t.tap(find.byKey(const Key('transcript-add')));
+    await t.pump();
+    expect(find.byKey(const Key('transcript-text')), findsOneWidget);
+    expect(find.text(VideoWording.noSubtitlesFound), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('generated text with no cues leaves no stale note for later', (
+    t,
+  ) async {
+    final provider = _Provider();
+    await open(t, provider: provider, auto: true);
+    await reveal(t, find.byKey(const Key('transcript-generate')));
+    await t.tap(find.byKey(const Key('transcript-generate')));
+    await t.pump();
+    provider.pending!.complete('nothing here');
+    await t.pump();
+    await t.pump();
+    await reveal(t, find.byKey(const Key('transcript-add')));
+    await t.tap(find.byKey(const Key('transcript-add')));
+    await t.pump();
+    expect(find.byKey(const Key('transcript-text')), findsOneWidget);
+    expect(find.text(VideoWording.noSubtitlesFound), findsNothing);
+    await close(t);
+  });
+
+  testWidgets(
+    'a generate that ends after the learner pasted keeps their track',
+    (t) async {
+      final provider = _Provider();
+      await open(t, provider: provider, auto: true);
+      await reveal(t, find.byKey(const Key('transcript-generate')));
+      await t.tap(find.byKey(const Key('transcript-generate')));
+      await t.pump();
+      await pasteAndSave(t, _srt);
+      await t.pump();
+      expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+      provider.pending!.complete('nothing here');
+      await t.pump();
+      await t.pump();
+      expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+      expect(find.text(VideoWording.noSubtitlesFound), findsNothing);
+      expect(store.values['transcript.$_id'], _srt);
+      await reveal(t, find.byKey(const Key('transcript-add')));
+      await t.tap(find.byKey(const Key('transcript-add')));
+      await t.pump();
+      expect(find.text(VideoWording.noSubtitlesFound), findsNothing);
+      await close(t);
+    },
+  );
+
   testWidgets('tapping a word opens a card with its meaning and status', (
     t,
   ) async {

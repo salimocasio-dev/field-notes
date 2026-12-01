@@ -183,12 +183,24 @@ class _VideoScreenState extends State<VideoScreen> {
     );
   }
 
+  /// Bumped on every transcript seek, so a read already in flight cannot
+  /// snap the highlight back to the old line.
+  int _seekCount = 0;
+
+  /// A failed read leaves the position as it was; the panel keeps working.
   Future<void> _readPosition() async {
-    final at = await _player.currentSeconds();
-    if (mounted) _position.value = at;
+    final seek = _seekCount;
+    double at;
+    try {
+      at = await _player.currentSeconds();
+    } on Object {
+      return;
+    }
+    if (mounted && seek == _seekCount && at.isFinite) _position.value = at;
   }
 
   void _seekFromTranscript(double seconds) {
+    _seekCount++;
     _position.value = seconds;
     unawaited(_player.seekTo(seconds));
   }
