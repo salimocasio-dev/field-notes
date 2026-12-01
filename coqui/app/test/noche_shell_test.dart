@@ -566,8 +566,43 @@ void main() {
       );
       expect(indexHtml, contains('background:#0C1926'));
       // S8: Content-Security-Policy with local scripts/WASM + ElevenLabs endpoints and zero external script CDNs.
-      expect(indexHtml, contains('<meta http-equiv="Content-Security-Policy"'));
-      expect(indexHtml, contains("script-src 'self' 'wasm-unsafe-eval'"));
+      final cspMatch = RegExp(
+        r'<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"',
+      ).firstMatch(indexHtml);
+      expect(cspMatch, isNotNull);
+      final directives = <String, List<String>>{};
+      for (final raw in cspMatch!.group(1)!.split(';')) {
+        final trimmed = raw.trim();
+        if (trimmed.isEmpty) continue;
+        final tokens = trimmed.split(RegExp(r'\s+'));
+        directives[tokens.first] = tokens.sublist(1);
+      }
+      expect(
+        directives['frame-src'],
+        containsAll([
+          "'self'",
+          'https://www.youtube.com',
+          'https://www.youtube-nocookie.com',
+        ]),
+      );
+      expect(
+        directives['img-src'],
+        containsAll(["'self'", 'data:', 'blob:', 'https://i.ytimg.com']),
+      );
+      expect(
+        directives['script-src'],
+        containsAll(["'self'", "'wasm-unsafe-eval'", 'blob:']),
+      );
+      expect(
+        directives['script-src']!.where((t) => RegExp(r'https?:').hasMatch(t)),
+        isEmpty,
+      );
+      expect(directives['script-src'], isNot(contains("'unsafe-inline'")));
+      expect(directives['worker-src'], containsAll(["'self'", 'blob:']));
+      expect(
+        directives['worker-src']!.where((t) => RegExp(r'https?:').hasMatch(t)),
+        isEmpty,
+      );
       expect(indexHtml, contains('https://*.elevenlabs.io'));
       expect(indexHtml, contains('wss://*.elevenlabs.io'));
       expect(indexHtml, isNot(contains('cdn.jsdelivr.net')));
