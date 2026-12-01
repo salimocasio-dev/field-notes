@@ -94,7 +94,7 @@ Quoted exactly from the pages. Where this file and a page differ, the page wins.
 
 From 10-leer-y-repaso, "Rules that bind this (his)":
 
-- No English in learning content: no translation, no gloss. English only in menus, labels, the welcome, the stuck line.
+- No English in learning content: no gloss, no translated pages. One exception: a single word the learner taps shows its meaning (Salim, Nov 30: "otherwise there would be no reason to tap it"). Otherwise English only in menus, labels, the welcome, the stuck line.
 - No self-report: no swipe-to-rate, no "I knew it". The app finds out by asking.
 - Reading from day 1, not tracked until A2: reading writes no word record.
 - Original pixel art; pictures must read with zero words known.
@@ -105,7 +105,7 @@ From 10-leer-y-repaso, "The tab":
 
 - Top: the review card (as today, renamed "Repaso"): "N words today · about M min" and Start; when nothing is due: "Nothing due today" and "Practice" (asks his weakest heard words, schedule untouched, as now).
 - Then words grouped by place, in story order. Each word is a card: its picture (pair words) or a plain tile (words with no picture), the word, and two small four-dot meters with labels "Ear" and "Mouth" (dots = stage 1 to 4). The word is always spelled (decided Nov 19 after the fresh read: the "?" before stage 2 read as a bug, and the books show every word written from day 1 anyway, so hiding it protected nothing).
-- Tap a card: a word sheet opens: the big picture, the word, Ear and Mouth meters with the next return in English ("Comes back in 2 days"), and "Heard in" — up to five lines from stories he has played that contain the word, each with a play button (the story's own recording). No translation.
+- Tap a card: a word sheet opens: the big picture, the word, Ear and Mouth meters with the next return in English ("Comes back in 2 days"), and "Heard in" — up to five lines from stories he has played that contain the word, each with a play button (the story's own recording). Whether the sheet also shows the word's meaning is not decided.
 - "Add a word or a goal" stays (his vision) with honest text: "Saved. Material for it comes later." and the saved list.
 
 From 10-leer-y-repaso, "After the first fresh read (Nov 19)":
