@@ -38,7 +38,7 @@ Derived from Drive doc **`20 The Town (A1–B2): draft spec`** (Dec 1, 2026) and
 6. **Puerto Rican Spanish pack & A2 Research Syllabus (final — see `docs/proyecto/30-a2-pr-lexicon.md`).**
    - Everyday Puerto Rican Spanish everywhere in the Spanish pack (including all PR A2 words, `coger`, **ustedes** only — never *vosotros* — and **pretérito indefinido** + **imperfecto** for A2 active speaking; *pretérito perfecto* receptive-only until B1).
    - **Authoritative audited A2 syllabus (`docs/proyecto/30-a2-pr-lexicon.md`):** **426 net new A2 SRS items** across **10 situations (`S1`–`S10`)** in dependency order = **364** genuinely new core lexical/phrase items (after deduplicating 135 A1 overlaps against `02-all-40-scenes.md` and removing `#498 salir con alguien` per Salim's no-dating rule, with `#453 el novio / la novia` scoped to fiancé(e)/groom & bride) + **14** PCIC A1 gap-audit words missing from A1 (`ayer, segundo, tercero, cero, mil, alguno, ninguno, restaurante, hijo, hija, ayudar, edad, nacionalidad, idioma`) + **48** standalone irregular past, imperfect, and polite-request verb forms (`ItemKind.verbForm`: **34 Active** speaking + **14 Receptive-first**).
-   - **Receptive vs. productive tiering:** Target **100% listening & reading** across all 426 new A2 items and **60%–70% active speaking** (`SpeakingTier.active`); keep `SpeakingTier.receptiveFirst` items (14 verb forms + specialized/late-A2 nouns) in listening/reading before prompting spoken production.
+   - **Receptive vs. productive tiering:** Target **100% listening & reading** across all 426 new A2 items and **60%–70% active speaking** (`SpeakingTier.active`: **256–298** items including all 34 active irregular verb forms, all 43 kept set phrases, all 24 S2 small words/connectors, core verbs, and high-frequency concrete nouns); keep the remaining **30%–40%** (`SpeakingTier.receptiveFirst`: **128–170** items including the 14 receptive-first verb forms + specialized/late-A2 nouns) in listening/reading before prompting spoken production. Default for non-A2 items when omitted in JSON: `speakingTier = SpeakingTier.active`, `isFalseFriend = false`.
    - Synonym pairs (`espejuelos`/`gafas`, `traje`/`vestido`, plus the 45 `PR Confirm = Yes` pairs in page 30) accept either spoken variant (townspeople use PR defaults); `cabello` stands alone; 33 false friends carry `isFalseFriend: true`. B1/B2 draw from Instituto Cervantes *Plan curricular* adapted to everyday PR Spanish.
 7. **Visuals & Noche conformance.**
    - Built on `coqui_pixel` (`frame: 2`, integer scaling, 14 fps) **gated on passing the Phone Speed Test (`T2.3`)**.
@@ -822,7 +822,7 @@ Drive doc `20` (Sections 1, 4, 12.6).
 **What to build**
 - `TownPackLoader` in `coqui_content` loading language-pack JSON (`items.json`, `rooms/*.json`, `dialogue_rules.json`, `numbers.json`, `places.json`, `npcs.json`) into `TownPack`.
 - Strict load-time validator failing loudly on:
-  - Missing `level` (`A1`–`B2`), `kind` (`word`/`phrase`/`pattern`/`verbForm`), or `speakingTier` (`active`/`receptiveFirst`),
+  - Missing `level` (`A1`–`B2`) or `kind` (`word`/`phrase`/`pattern`/`verbForm`), or missing explicit `speakingTier` (`active`/`receptiveFirst`) on `level: a2` items (A1/B1/B2 items default to `speakingTier: active` and all items default `isFalseFriend: false` when omitted),
   - Missing required morphological forms referenced by any dialogue rule template,
   - Any graded dialogue rule that can bind > 1 due word,
   - Invalid room layout (empty walkable polygon, out-of-bounds sign anchors/touch areas),
@@ -856,13 +856,16 @@ Drive doc `20` (Sections 1, 2, 4, 10).
     - **14** PCIC A1 gap-audit words missing from `02-all-40-scenes.md` (`ayer, segundo, tercero, cero, mil, alguno, ninguno, restaurante, hijo, hija, ayudar, edad, nacionalidad, idioma`) added as ordinary A2 items,
     - **48** standalone irregular past, imperfect, and polite-request verb forms (`ItemKind.verbForm`: 34 `SpeakingTier.active` + 14 `SpeakingTier.receptiveFirst`),
     - Synonym pairs (`espejuelos`/`gafas`, `traje`/`vestido`, plus all 45 `PR Confirm = Yes` pairs), `cabello` standalone, `isFalseFriend: true` on all 33 flagged false friends, complete morphological forms (`singular`, `plural`, `gender`, `article`, `measureWord`), and `1–5` number-word agreement table.
-  - **Town layout & rooms (`town_layout.json`, `rooms/`):** Coherent small-town street layout mapping `S1`–`S10` venues, with Home (`S1`), El colmado (`S3`), and La plaza (`S7`) open in v1 (plus locked A2+/B1/B2 buildings for `S4`, `S5`, `S6`, `S8`, `S9`, `S10` visible along the streets), with spots, touch areas, crisp sign text anchors, walkable floors, and dynamic overlay definitions.
+  - **Town layout & rooms (`town_layout.json`, `rooms/`):** Coherent small-town street layout mapping all 10 situations (`S1`–`S10`): `S2` (Calendar, Weather & Connectors) is **town-wide** (clocks, weather, plans across all streets/buildings); the v1 playable vertical slice opens Home (`S1`), town-wide `S2`, El colmado (`S3`), and La plaza (`S7` for the `lonely` need & plans) while keeping `S4`, `S5`, `S6`, `S8`, `S9`, and `S10` visible as locked buildings along the streets; full A2 learner progression unlocks `S1 → S2 → S3 → S4 → S5 → S6 → S7 → S8 → S9 → S10` in dependency order.
   - **Dialogue rules (`dialogue_rules.json`):** L4D2-style everyday PR Spanish lines (anchored on *pretérito indefinido* + *imperfecto* + *ustedes*, never *vosotros*, drawing from page 30's Part 7 "Must Say / Must Understand" utterances) for greetings, needs, shopping (`1–5` full natural phrases), wrong-item reaction (`¿Un bollo?`), ASR repeat (`¿Perdón?`, `¿Cómo?`), plans (`mañana después del almuerzo`), and Quiet-mode A2 bubbles.
   - **Audio manifest (Gemini 3.8 Flash TTS):** Maps every clip to its `T6.0` character Voice ID + `speech_metadata.style` cue and outputs an exact batch audio duration & dollar cost estimate (**zero TTS calls executed without Salim's explicit approval**).
 
 **Done when**
 - Pack passes `TownPackLoader` validation with zero errors or warnings.
-- Automated content test verifies: all 426 net new A2 items present (364 core + 14 PCIC A1 gap words + 48 standalone verb forms split 34 active / 14 receptiveFirst), zero A1 duplicates tagged `a2`, zero dating items (`salir con alguien` absent), `espejuelos`/`gafas` and `traje`/`vestido` synonym rules verified, all 33 false friends tagged, zero *vosotros* or Mexican/Peninsular overrides of PR defaults, every graded rule has ≤ 1 due word.
+- Automated content test verifies:
+  - All 426 net new A2 items present (364 core + 14 PCIC A1 gap words superseding the earlier 13-word estimate + 48 standalone verb forms split 34 `active` / 14 `receptiveFirst`), with 60%–70% (`256–298`) tagged `active` and 30%–40% (`128–170`) tagged `receptiveFirst`.
+  - All 40 Puerto Rican A2 words cited by Salim in Drive doc `20` Section 4 remain present verbatim.
+  - Zero A1 duplicates tagged `a2`, zero dating items (`salir con alguien` absent; `novio`/`novia` scoped to fiancé(e)/groom & bride), `espejuelos`/`gafas` and `traje`/`vestido` synonym rules verified, all 33 false friends tagged, zero *vosotros* or Mexican/Peninsular overrides of PR defaults, every graded rule has ≤ 1 due word.
 - `historia/cuentos/` untouched.
 
 **Lane**

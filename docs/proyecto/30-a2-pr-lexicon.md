@@ -54,7 +54,7 @@ Letting the A2 lexicon determine boundaries rather than starting from fixed text
 - **S7: Friends, Neighbors and Free Time** (*Amigos, vecinos y tiempo libre*, 48 items) — Social plans, outings, sports, music, and casual Puerto Rican conversation.
 - **S8: Health and Medical Care** (*Salud y citas médicas*, 50 items) — Body parts, symptoms, clinic visits, prescriptions, health insurance, and emergencies.
 - **S9: Work and Earning a Living** (*Trabajo y dinero*, 46 items) — Job applications, workplace duties, schedules, and pay.
-- **S10: Love, Family and Marriage** (*Amor, familia y matrimonio*, 49 items) — Extended family, physical and character description, dating, and life milestones.
+- **S10: Family and Marriage** (*Familia y matrimonio*, 48 active items; `#498` excluded per Salim’s no-dating rule) — Extended family, physical and character description, getting to know someone, marriage, and life milestones.
 
 Four main uncertainties and source limitations must be flagged before importing this syllabus into your app. First, neither attached file (02-all-40-scenes nor Spanish A1-B2 Vocabulary Lists) was present in the working environment; standard PCIC A1 core vocabulary plus the seven Puerto Rican A1 words you cited (*guagua, chavos, china, habichuelas, mantecado, carro, nevera*) were excluded from the A2 list, and a 60-item **PCIC A1 Gap-Audit Checklist** is provided at the end so you can diff directly against 02-all-40-scenes. Second, direct HTML pages on cvc.cervantes.es returned access errors, and raw downloadable tables for SUBTLEX-ESP, CORPES XXI oral, PRESEEA San Juan transcripts, and the full 5,000-entry Davies database could not be opened. Substitutes used—the official UNED/Instituto Cervantes PCIC A1–A2 lexicon *Las palabras del español*, Wiktionary's 27.4M-word *Spanish Subtitles Frequency List (Subtitles10K)*, verified Davies rank excerpts, OpenSubtitles verified ranks, *Tesoro lexicográfico del español de Puerto Rico* (*Tesoro.pr*), and ASALE's *Diccionario de americanismos* (*DAMER*)—anchor the list tightly, while every item lacking verified rank evidence in opened excerpts is explicitly marked Unverified (judgment). Third, items marked Yes in PR Confirm involve competing generational or register variants (e.g., *rentar* vs. *alquilar*, *fregar* vs. *lavar los platos*, *el especial* vs. *la oferta*, *sacar cita* vs. *pedir cita*, *el traje* as "dress" vs. "suit") that a Puerto Rican speaker should verify for your target voice. Fourth, unlike Spain-centered DELE/PCIC tables, everyday Puerto Rican speech uses the *pretérito indefinido* rather than *pretérito perfecto compuesto* for completed same-day actions, and Part 4 calibrates A2 verb targets accordingly.
 
@@ -98,7 +98,7 @@ Clustering the A2 vocabulary bottom-up from PCIC (*Nociones generales* and *Noci
 | Friends, neighbors and free time | **Keep (S7, 48)** | PCIC Tema 4.2 + Tema 8 and Waystage Themes 4 & 6. Invitations, PR social terms (*corillo, pana, janguear, chévere*), outings, sports, and casual media. |
 | Health | **Keep (S8, 50)** | PCIC Tema 1.1 + Tema 13 and Waystage Theme 7. Combines body parts, symptoms (*doler, fiebre, catarro*), pharmacy (*receta, pastilla*), and PR medical terms (*plan médico, sala de emergencia*). |
 | Work | **Keep (S9, 46)** | PCIC Tema 7 + personal pay slice of Tema 15; DELE A2 *ámbito profesional*. Applications (*resumé, entrevista*), workplace tasks (*reunión, bregar, atender*), and pay (*sueldo, cobrar*). |
-| Love, family and marriage | **Keep (S10, 49)** | PCIC Temas 1.2, 1.4, 2.1, 2.2, 4.1. Extended family, life stages (*casarse, divorciarse, embarazada, nacer*), appearance, character, and relationship repair. |
+| Family and marriage | **Keep (S10, 48 active; no dating)** | PCIC Temas 1.2, 1.4, 2.1, 2.2, 4.1. Extended family, life stages (*casarse, divorciarse, embarazada, nacer*), appearance, character, and relationship repair. |
 
 ### Instituto Cervantes PCIC A2 Themes Not Covered (and Why)
 
@@ -648,16 +648,16 @@ Every item appears in **one** primary situation (IDs 1–500, zero repeats). The
 | 450 | tiempo completo | — | phrase | full-time | Unverified (judgment) | No |
 | 451 | medio tiempo | media jornada / medio tiempo | phrase | part-time | Unverified (judgment) | Yes |
 
-### S10. Love, Family and Marriage (Amor, familia y matrimonio — 49 items)
+### S10. Family and Marriage (Familia y matrimonio — 48 active items; no dating)
 
-- **Without these words, a person cannot:** Describe people's looks and personalities, talk about extended relatives, navigate dating, marriage, or having children, or resolve relationship disagreements.
+- **Without these words, a person cannot:** Describe people's looks and personalities, talk about extended relatives, navigate getting to know someone, marriage, or having children, or resolve family/relationship disagreements.
 - **Reuses from A1 + S1–S9:** *familia, madre/mamá, padre/papá, hermano/a, hijo/a, niño/a, vivir, querer; apartamento, mudarse, compartir, meses, fecha, el año pasado, regalo, sortija, traje, fiesta, cumpleaños, celebrar, juntos, sentirse, cuidar*.
 - **Tenses needed:** Full **Preterite vs. Imperfect** narrative contrast (*nos conocimos en mayo cuando vivía en Ponce*), *ser vs. estar* (appearance/character vs. emotional/marital states), and reflexive/reciprocal verbs (*nos conocimos, nos casamos, nos llevamos bien*).
 
 | \# | Spanish (PR Everyday) | Gen. Spanish | POS | English Meaning | Spoken Freq. Band & Source | PR Confirm |
 | --- | --- | --- | --- | --- | --- | --- |
 | 452 | la pareja | — | n.f. | partner, couple | 1,000–2,000 (Sub10K \#1477) | No |
-| 453 | el novio / la novia | — | n.m./f. | boyfriend/girlfriend; fiancé(e) | Unverified (judgment) | No |
+| 453 | el novio / la novia | — | n.m./f. | fiancé(e); groom / bride *(scoped — no dating)* | Unverified (judgment) | No |
 | 454 | el esposo / la esposa | el marido / mujer / esposo | n.m./f. | husband, wife | Top 500 (Sub10K \#328) | No |
 | 455 | la boda | — | n.f. | wedding | Beyond (Sub10K \#4052) | No |
 | 456 | el matrimonio | — | n.m. | marriage | Unverified (judgment) | No |
@@ -702,7 +702,7 @@ Every item appears in **one** primary situation (IDs 1–500, zero repeats). The
 | 495 | nervioso / nerviosa | — | adj. | nervous | 1,000–2,000 (Sub10K \#1540) | No |
 | 496 | enojado / enojada | enfadado / enojado (PR: molesto) | adj. | angry, upset | 2,000–3,000 (Sub10K \#2118) | Yes |
 | 497 | llevarse bien / mal | — | phrase | to get along well / poorly | Unverified (judgment) | No |
-| 498 | salir con alguien | — | phrase | to date someone | Unverified (judgment) | No |
+| 498 | ~~salir con alguien~~ | — | phrase | ~~to date someone~~ **[EXCLUDED — Salim no-dating rule]** | Unverified (judgment) | No |
 | 499 | pedir perdón | — | phrase | to apologize | Unverified (judgment) | No |
 | 500 | tener miedo | — | phrase | to be afraid | Unverified (judgment) | No |
 
@@ -824,7 +824,7 @@ Formulaic multiword chunks account for over half of natural spoken discourse in 
 |  | **tener una reunión / entrevista** | to have a meeting / interview | Pan-Hispanic | — | Chunk (A1+\#418/\#417) |
 |  | **bregar con (+ noun)** | to deal with / handle | **PR** | *encargarse de / lidiar con* | Chunk (\#433) |
 | **S10 Family** | **llevarse bien / mal** | to get along well / poorly | Pan-Hispanic | — | Core \#497 |
-|  | **salir con alguien** | to date someone | Pan-Hispanic | — | Core \#498 |
+|  | ~~**salir con alguien**~~ | ~~to date someone~~ **[EXCLUDED — Salim no-dating rule]** | Pan-Hispanic | — | Excluded (\#498) |
 |  | **pedir perdón** | to apologize | Pan-Hispanic | *disculparse* | Core \#499 |
 |  | **tener miedo (a/de)** | to be afraid (of) | Pan-Hispanic | — | Core \#500 |
 
@@ -1125,15 +1125,15 @@ Each situation provides 10 short player utterances (**Must Say**) and 10 short N
 - La gerente me dijo que el proyecto está muy bien.
 - Gracias por bregar con las facturas de la empresa hoy.
 
-### S10. Love, Family and Marriage
+### S10. Family and Marriage (no dating)
 
 **Must Say (Player Output)**
 
-- Te quiero presentar a mi pareja; salimos juntos desde mayo.
+- Te quiero presentar a mi prometido; nos conocimos en mayo y nos llevamos muy bien.
 - Mis abuelos y mis tíos viven en el mismo pueblo.
 - Tengo dos primos jóvenes y una sobrina bebé.
 - Mi esposa es alta, delgada y tiene el cabello largo.
-- Mi novio es muy simpático, alegre y tranquilo.
+- Mi futuro esposo es muy simpático, alegre y tranquilo.
 - Nos conocimos el año pasado y nos enamoramos rápido.
 - Nos vamos a casar en diciembre; la boda es en la playa.
 - Hoy celebramos nuestro aniversario de matrimonio.
@@ -1148,7 +1148,7 @@ Each situation provides 10 short player utterances (**Must Say**) and 10 short N
 - Mis suegros son un poco serios, pero muy buenas personas.
 - Mi tío era bajo y un poco gordo; murió el año pasado.
 - Sus padres se divorciaron cuando ella era joven.
-- Me pongo nervioso cuando conozco a la familia de mi novia.
+- Me pongo nervioso cuando conozco a la familia de mi prometida.
 - Nunca voy a olvidar nuestro primer beso ni nuestra boda.
 - ¿Recuerdas cuando teníamos miedo de vivir juntos?
 - Mis nietos están felices porque tienen una buena relación con todos.
@@ -1168,7 +1168,7 @@ The sequence **S1 through S10** balances daily usefulness, spoken-frequency payo
 | **7** | **S7. Friends, Neighbors and Free Time** | A1, S2, S3, S5 | Opens the social network and weekend narratives; introduces the **imperfect** via its highest-frequency states (*era, estaba, había*) alongside preterite outings. |
 | **8** | **S8. Health and Medical Care** | A1, S1, S2, S6 | Combines *doler* (*gustar*-type), appointment and insurance logistics from S6, and the first functional **imperfect vs. preterite** split (ongoing *tenía fiebre / me sentía mal* vs. sudden *me caí / me rompí*). |
 | **9** | **S9. Work and Earning a Living** | A1, S2, S6, S7 | Shifts to workplace register; uses imperfect for past job routines (*trabajaba, atendía*) and preterite for hiring and task milestones (*empecé, terminé, supe*). |
-| **10** | **S10. Love, Family and Marriage** | A1, S2, S7, S8, S9 | Richest biographical and emotional lexicon; integrates full **Preterite vs. Imperfect** storytelling, *ser vs. estar* (traits vs. states), and reciprocal reflexives (*nos conocimos, nos casamos, nos llevamos bien*). |
+| **10** | **S10. Family and Marriage** | A1, S2, S7, S8, S9 | Richest biographical and emotional lexicon; integrates full **Preterite vs. Imperfect** storytelling, *ser vs. estar* (traits vs. states), and reciprocal reflexives (*nos conocimos, nos casamos, nos llevamos bien*). |
 
 ## Part 9. What Holds for Any Language vs. What Is Specific to Spanish
 
@@ -1648,7 +1648,7 @@ This flat table contains all 500 new core A2 items with every column requested i
 | 450 | tiempo completo | — | phrase | full-time | S9 Work & Money | Unverified (judgment) | Waystage; Judgment | Partial cognate | No | No |
 | 451 | medio tiempo | media jornada / medio tiempo | phrase | part-time | S9 Work & Money | Unverified (judgment) | Waystage; Judgment | No | No | Yes |
 | 452 | la pareja | — | n.f. | partner, couple | S10 Love & Family | 1,000–2,000 (Sub10K \#1477) | PCIC; Waystage; Frequency | No | Yes | No |
-| 453 | el novio / la novia | — | n.m./f. | boyfriend/girlfriend; fiancé(e) | S10 Love & Family | Unverified (judgment) | PCIC; Waystage; DELE A2 | No | Yes | No |
+| 453 | el novio / la novia | — | n.m./f. | fiancé(e); groom / bride *(scoped — no dating)* | S10 Family & Marriage | Unverified (judgment) | PCIC; Waystage; DELE A2 | No | Yes | No |
 | 454 | el esposo / la esposa | el marido / mujer / esposo | n.m./f. | husband, wife | S10 Love & Family | Top 500 (Sub10K \#328) | PCIC; Waystage; Frequency | Partial cognate | Yes | No |
 | 455 | la boda | — | n.f. | wedding | S10 Love & Family | Beyond (Sub10K \#4052) | PCIC; Waystage | False friend (*body*) | Yes | No |
 | 456 | el matrimonio | — | n.m. | marriage | S10 Love & Family | Unverified (judgment) | PCIC; Waystage | Cognate | Partly | No |
@@ -1693,7 +1693,7 @@ This flat table contains all 500 new core A2 items with every column requested i
 | 495 | nervioso / nerviosa | — | adj. | nervous | S10 Love & Family | 1,000–2,000 (Sub10K \#1540) | PCIC; Frequency | Cognate | Partly | No |
 | 496 | enojado / enojada | enfadado / enojado (PR: molesto) | adj. | angry, upset | S10 Love & Family | 2,000–3,000 (Sub10K \#2118) | PCIC; Frequency | No | Partly | Yes |
 | 497 | llevarse bien / mal | — | phrase | to get along well / poorly | S10 Love & Family | Unverified (judgment) | PCIC; Judgment | No | No | No |
-| 498 | salir con alguien | — | phrase | to date someone | S10 Love & Family | Unverified (judgment) | Judgment | No | Partly | No |
+| 498 | ~~salir con alguien~~ | — | phrase | ~~to date someone~~ **[EXCLUDED — Salim no-dating rule]** | S10 Family & Marriage | Unverified (judgment) | Excluded | No | Partly | No |
 | 499 | pedir perdón | — | phrase | to apologize | S10 Love & Family | Unverified (judgment) | PCIC (Funciones A2) | Partial cognate | No | No |
 | 500 | tener miedo | — | phrase | to be afraid | S10 Love & Family | Unverified (judgment) | PCIC | No | Partly | No |
 
