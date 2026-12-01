@@ -3,7 +3,14 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:coqui_contracts/coqui_contracts.dart'
-    show AppInfo, CallSession, ClipPlayer, Haptics, SpeechListener;
+    show
+        AppInfo,
+        BookFileStore,
+        CallSession,
+        ClipPlayer,
+        Haptics,
+        ImportFilePicker,
+        SpeechListener;
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
 import 'package:coqui_platform/src/call/call_session.dart';
@@ -14,6 +21,8 @@ import 'package:coqui_platform/src/info/app_info.dart';
 import 'package:coqui_platform/src/speech/recognition.dart';
 import 'package:coqui_platform/src/storage/spaces.dart';
 import 'package:coqui_platform/src/web/web_audio_graph.dart';
+import 'package:coqui_platform/src/web/web_book_file_store.dart';
+import 'package:coqui_platform/src/web/web_import_file_picker.dart';
 import 'package:coqui_platform/src/web/web_recognizer.dart';
 import 'package:web/web.dart' as web;
 
@@ -189,3 +198,10 @@ void _suspendSound() {
     );
   }
 }
+
+/// The browser's `<input type="file">`, opened inside the learner's tap.
+ImportFilePicker? createImportFilePicker() => WebImportFilePicker();
+
+/// The book bodies of the web: IndexedDB (database `coqui_books`), a full quota reported as
+/// `BookStorageFullException`.
+BookFileStore createBookFileStore() => WebBookFileStore();
