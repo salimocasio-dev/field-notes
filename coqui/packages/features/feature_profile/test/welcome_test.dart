@@ -24,6 +24,12 @@ import 'support/harness.dart';
 Map<String, dynamic> m(Object? o) => (o as Map).cast<String, dynamic>();
 List<String> strings(Object? o) => (o as List).cast<String>();
 
+List<String> expectedWelcomeTexts(Map<String, dynamic> fact) {
+  final footer = strings(fact['footer']);
+  final orderedFooter = fact['dot'] == 2 ? footer.reversed.toList() : footer;
+  return [...strings(fact['texts']), ...orderedFooter];
+}
+
 Finder _closeButton() =>
     find.bySemanticsLabel(NocheA11y.label(NocheA11y.closeSheet));
 
@@ -45,10 +51,10 @@ void main() {
         (tester) async {
           final f = fixture(json: w['stored'] as String);
           await pumpWelcome(tester, f, seen: seen, step: w['k'] as int);
-          expect(textsOf(tester, find.byType(NocheSheet)), [
-            ...strings(w['texts']),
-            ...strings(w['footer']),
-          ]);
+          expect(
+            textsOf(tester, find.byType(NocheSheet)),
+            expectedWelcomeTexts(w),
+          );
           if (w['k'] == 1) {
             expect(
               pillsOf(tester, find.byType(NocheSheet)),
@@ -120,10 +126,10 @@ void main() {
           if (w != null) {
             // bienvenida(n): the sheet shows the next step, or the same one with the pill changed
             final want = m(w);
-            expect(textsOf(tester, find.byType(NocheSheet)), [
-              ...strings(want['texts']),
-              ...strings(want['footer']),
-            ]);
+            expect(
+              textsOf(tester, find.byType(NocheSheet)),
+              expectedWelcomeTexts(want),
+            );
             expect(dotOf(tester), want['dot']);
             if (want['pills'] != null && (want['pills'] as List).isNotEmpty) {
               expect(
@@ -220,6 +226,72 @@ void main() {
       expect(find.text('Next'), findsNothing);
       expect(f.progress.saves, saves);
     });
+
+    testWidgets(
+      'tapping the step 1 Next position three times selects beginner at both phone sizes',
+      (tester) async {
+        for (final screen in const [
+          (size: Size(390, 844), dpr: 3.0),
+          (size: Size(412, 915), dpr: 2.625),
+        ]) {
+          tester.view.physicalSize = screen.size * screen.dpr;
+          tester.view.devicePixelRatio = screen.dpr;
+          addTearDown(tester.view.reset);
+
+          final f = fixture();
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: coquiTheme(),
+              home: Scaffold(
+                backgroundColor: NocheColors.ground,
+                body: WelcomeGate(
+                  services: f.services,
+                  child: const ColoredBox(
+                    color: NocheColors.ground,
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await settle(tester);
+
+          expect(dotOf(tester), 0);
+          final step0NextRect = tester.getRect(
+            find.byKey(const Key('welcome-next-button')),
+          );
+          final tapPoint = step0NextRect.center;
+
+          await tester.tapAt(tapPoint);
+          await settle(tester);
+          expect(dotOf(tester), 1);
+          expect(
+            tester.getRect(find.byKey(const Key('welcome-next-button'))),
+            step0NextRect,
+          );
+
+          await tester.tapAt(tapPoint);
+          await settle(tester);
+          expect(dotOf(tester), 2);
+          final newRect = tester.getRect(
+            find.byKey(const Key('welcome-new-button')),
+          );
+          final someRect = tester.getRect(
+            find.byKey(const Key('welcome-some-button')),
+          );
+          expect(newRect, step0NextRect);
+          expect(someRect.bottom, lessThan(newRect.top));
+
+          await tester.tapAt(tapPoint);
+          await settle(tester);
+          expect(sheetOpen(tester), isFalse);
+          expect(f.progress.setting('bienvenida'), 1);
+          expect(f.nav.routes, isEmpty);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 
   // ---- W3 ----
