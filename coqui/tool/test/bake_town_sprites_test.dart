@@ -590,5 +590,83 @@ void main() {
         ]),
       );
     });
+
+    test('manifest emits frame timings and semiTransparentRule per asset', () {
+      final manifest = json.decode(
+        File(resA.manifestPath).readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final assets = manifest['assets'] as Map<String, dynamic>;
+
+      final bodyMeta = assets['body_casual_tee_rigged'] as Map<String, dynamic>;
+      expect(bodyMeta['semiTransparentRule'], 'none');
+      final bodyPoses = bodyMeta['poses'] as Map<String, dynamic>;
+      for (final poseId in TownPoseId.values) {
+        final p = bodyPoses[poseId.id] as Map<String, dynamic>;
+        expect(p['fps'], poseId.fps);
+        expect(p['frameDurationMs'], poseId.frameDurationMs);
+        expect(p['loop'], poseId.loop);
+      }
+      expect((bodyPoses['idle'] as Map)['fps'], 4);
+      expect((bodyPoses['idle'] as Map)['frameDurationMs'], 250);
+      expect((bodyPoses['idle'] as Map)['loop'], isTrue);
+      expect((bodyPoses['walk'] as Map)['fps'], 10);
+      expect((bodyPoses['walk'] as Map)['frameDurationMs'], 100);
+      expect((bodyPoses['run'] as Map)['fps'], 14);
+      expect((bodyPoses['run'] as Map)['frameDurationMs'], 71);
+
+      final glassesMeta = assets['acc_glasses_round'] as Map<String, dynamic>;
+      expect(glassesMeta['semiTransparentRule'], 'glasses_lens');
+      final glassesDefault =
+          (glassesMeta['poses'] as Map)['default'] as Map<String, dynamic>;
+      expect(glassesDefault['fps'], 1);
+      expect(glassesDefault['frameDurationMs'], 1000);
+      expect(glassesDefault['loop'], isFalse);
+
+      final helmetMeta = assets['acc_helmet_moto'] as Map<String, dynamic>;
+      expect(helmetMeta['semiTransparentRule'], 'helmet_visor');
+
+      final propMeta = assets['prop_mug'] as Map<String, dynamic>;
+      expect(propMeta['semiTransparentRule'], 'none');
+    });
+
+    test('parallel bakeTownCatalogAsync(jobs: 2) is byte-for-byte identical to jobs: 1', () async {
+      final outParallel = Directory.systemTemp.createTempSync('town_bake_p2_');
+      try {
+        final resParallel = await bakeTownCatalogAsync(
+          BakeConfig(
+            inputDir: fixturesDir,
+            outputDir: outParallel,
+            contactSheets: true,
+            auditMissing: true,
+          ),
+          jobs: 2,
+        );
+        expect(resParallel.assetsBaked, resA.assetsBaked);
+
+        final filesSerial =
+            outA
+                .listSync(recursive: true)
+                .whereType<File>()
+                .map((f) => f.path.substring(outA.path.length + 1))
+                .toList()
+              ..sort();
+        final filesParallel =
+            outParallel
+                .listSync(recursive: true)
+                .whereType<File>()
+                .map((f) => f.path.substring(outParallel.path.length + 1))
+                .toList()
+              ..sort();
+        expect(filesParallel, equals(filesSerial));
+
+        for (final rel in filesSerial) {
+          final aBytes = File('${outA.path}/$rel').readAsBytesSync();
+          final pBytes = File('${outParallel.path}/$rel').readAsBytesSync();
+          expect(pBytes, equals(aBytes), reason: 'Parallel mismatch on $rel');
+        }
+      } finally {
+        if (outParallel.existsSync()) outParallel.deleteSync(recursive: true);
+      }
+    });
   });
 }

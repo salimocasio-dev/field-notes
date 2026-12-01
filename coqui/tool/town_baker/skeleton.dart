@@ -5,20 +5,29 @@ import 'glb_loader.dart';
 import 'math3d.dart';
 
 enum TownPoseId {
-  idle('idle', 2),
-  walk('walk', 6),
-  run('run', 6),
-  hungry('hungry', 2),
-  tired('tired', 2),
-  unwell('unwell', 2),
-  slump('slump', 2),
-  seated('seated', 2),
-  mamaKneeling('mama_kneeling', 2);
+  idle('idle', 2, fps: 4, frameDurationMs: 250, loop: true),
+  walk('walk', 6, fps: 10, frameDurationMs: 100, loop: true),
+  run('run', 6, fps: 14, frameDurationMs: 71, loop: true),
+  hungry('hungry', 2, fps: 4, frameDurationMs: 250, loop: true),
+  tired('tired', 2, fps: 4, frameDurationMs: 250, loop: true),
+  unwell('unwell', 2, fps: 4, frameDurationMs: 250, loop: true),
+  slump('slump', 2, fps: 4, frameDurationMs: 250, loop: true),
+  seated('seated', 2, fps: 4, frameDurationMs: 250, loop: true),
+  mamaKneeling('mama_kneeling', 2, fps: 4, frameDurationMs: 250, loop: true);
 
-  const TownPoseId(this.id, this.frameCount);
+  const TownPoseId(
+    this.id,
+    this.frameCount, {
+    required this.fps,
+    required this.frameDurationMs,
+    required this.loop,
+  });
 
   final String id;
   final int frameCount;
+  final int fps;
+  final int frameDurationMs;
+  final bool loop;
 }
 
 class Bbox3d {
@@ -390,10 +399,10 @@ class SkeletonEvaluator {
             'spine01': rx(10.0),
             'spine': rx(6.0),
             'head': rx(16.0 + sway) * rz(4.0),
-            'leftarm': rx(-6.0) * rz(-72.0),
+            'leftarm': rx(-6.0) * rz(-70.0),
             'leftforearm': rx(-16.0),
-            'rightarm': rx(-22.0) * rz(68.0),
-            'rightforearm': rz(56.0) * rx(-68.0),
+            'rightarm': rx(-20.0) * rz(52.0),
+            'rightforearm': rz(64.0) * rx(-72.0),
             'righthand': rz(15.0),
           },
         );
