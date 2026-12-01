@@ -42,7 +42,7 @@ typedef FetchText = Future<String> Function(String path);
 /// Implements [MinAppCatalog]: reads optional top-level `minApp` from `datos/curso.json` into [minApp] (missing or
 /// null means `null`, any app) alongside per-story [StoryMeta.minApp].
 ///
-/// Implements [WordTableCatalog] (#475): [wordTable] is the course language's `lines/<lang>/words.json` table (empty
+/// Implements [WordTableCatalog]: [wordTable] is the course language's `lines/<lang>/words.json` table (empty
 /// without `fetchSplit` or that file), and [resolveWord] follows page 23's precedence, so a caller holding a
 /// [CourseCatalog] reads both through [CourseWordTable].
 class ContentCatalog
