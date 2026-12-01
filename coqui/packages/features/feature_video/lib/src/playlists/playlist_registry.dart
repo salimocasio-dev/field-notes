@@ -24,8 +24,8 @@ enum LicenseStatus {
 
 /// One video of a [Playlist].
 @immutable
-class PlaylistVideo {
-  const PlaylistVideo({
+class VideoItem {
+  const VideoItem({
     required this.videoId,
     required this.title,
     required this.minutes,
@@ -85,7 +85,7 @@ class Playlist {
   final String? youTubePlaylistId;
 
   /// Verified videos, in order. Empty: nothing to queue yet.
-  final List<PlaylistVideo> items;
+  final List<VideoItem> items;
 
   /// Index of [videoId] in [items], or -1.
   int indexOf(String videoId) => items.indexWhere((v) => v.videoId == videoId);
@@ -96,7 +96,8 @@ class Playlist {
 const bool kEnablePendingPermissionPlaylists = true;
 
 /// Every playlist. Each has `enabled:` on its own line.
-// Sources: Salim's report "Beginner Spanish Channels for Coquí" (Drive
+// Sources: docs/proyecto/29-youtube-playlists-transcripts.md (the ledger) and
+// Salim's report "Beginner Spanish Channels for Coquí" (Drive
 // 1X9lvVQCVdvKxJrAZ01xYF4KR_9ZGG4HuDexdEn73oJc, read 2026-12-01). The report
 // marks most YouTube list= and video ids "Not confirmed", so those stay null
 // and `items` stays empty until a verified id is added.
@@ -117,13 +118,14 @@ const List<Playlist> kPlaylists = [
   ),
   Playlist(
     id: 'spanish-playground-buena-gente',
-    title: 'Buena Gente',
+    title: 'Buena Gente, season 1',
     creator: 'Spanish Playground',
     language: 'es',
+    // Doc: beginner, no CEFR label.
     cefrLevel: 'A1',
-    accent: 'Mexico',
+    accent: 'Mexico (Guanajuato)',
     licenseStatus: LicenseStatus.personalUsePendingPermission,
-    creatorContact: 'playground.spanish@gmail.com',
+    creatorContact: 'https://spanishplayground.net/contact',
     attribution: 'Spanish Playground, spanishplayground.net',
     enabled: true,
     // Report: season 1 playlist link (list= id as printed in the report).
@@ -138,7 +140,8 @@ const List<Playlist> kPlaylists = [
     cefrLevel: 'A1',
     accent: 'Argentina',
     licenseStatus: LicenseStatus.personalUsePendingPermission,
-    creatorContact: 'frangsinatra@gmail.com',
+    // Doc: the contact address is in the video descriptions.
+    creatorContact: 'https://www.youtube.com/@Fabulaudit',
     attribution: 'Fabulaudit on YouTube',
     enabled: true,
     // Report: exact list= URL "Not confirmed".
@@ -168,6 +171,34 @@ const List<Playlist> kPlaylists = [
     attribution: 'Easy Spanish on YouTube',
     enabled: true,
     // Report: this list= URL "Not confirmed".
+  ),
+  Playlist(
+    id: 'spanish-with-kerry-boricua',
+    title: 'Learn Spanish a lo Boricua',
+    creator: 'Spanish with Kerry',
+    language: 'es',
+    // Doc: mixed-level podcast, no CEFR label.
+    cefrLevel: 'A2',
+    accent: 'Puerto Rico',
+    licenseStatus: LicenseStatus.personalUsePendingPermission,
+    creatorContact: 'https://courses.spanishwithkerry.com/contact',
+    attribution: 'Spanish with Kerry on YouTube',
+    enabled: true,
+    youTubePlaylistId: 'PLROaD0qlVIRJh40X3uf5SFROMGWXJGmlO',
+  ),
+  Playlist(
+    id: 'slow-dominican-spanish',
+    title: 'Slow Dominican Spanish',
+    creator: 'Slow Dominican Spanish',
+    language: 'es',
+    // Doc: slow learner Spanish, no CEFR label.
+    cefrLevel: 'A2',
+    accent: 'Dominican Republic',
+    licenseStatus: LicenseStatus.personalUsePendingPermission,
+    creatorContact: 'https://www.patreon.com/cw/SlowDominicanSpanish',
+    attribution: 'Slow Dominican Spanish on YouTube',
+    enabled: true,
+    // Doc: exact list= URL "Not confirmed".
   ),
 ];
 

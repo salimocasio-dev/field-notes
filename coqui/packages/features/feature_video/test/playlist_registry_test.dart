@@ -5,7 +5,7 @@ Playlist _p(
   String id, {
   bool enabled = true,
   LicenseStatus status = LicenseStatus.ccBy,
-  List<PlaylistVideo> items = const [],
+  List<VideoItem> items = const [],
 }) => Playlist(
   id: id,
   title: id,
@@ -78,5 +78,33 @@ void main() {
   test('real playlists have unique ids', () {
     final ids = kPlaylists.map((p) => p.id).toList();
     expect(ids.toSet().length, ids.length);
+  });
+
+  test('every seeded playlist has no items or only non-empty video ids', () {
+    for (final p in kPlaylists) {
+      for (final v in p.items) {
+        expect(v.videoId, isNotEmpty, reason: p.id);
+      }
+    }
+  });
+
+  test('flipping one enabled to false hides it from list and lookup', () {
+    final on = [_p('a'), _p('b')];
+    final flipped = [_p('a'), _p('b', enabled: false)];
+    expect(enabledPlaylists(all: on).map((p) => p.id), ['a', 'b']);
+    expect(enabledPlaylists(all: flipped).map((p) => p.id), ['a']);
+    expect(playlistById('b', all: on)?.id, 'b');
+    expect(playlistById('b', all: flipped), isNull);
+  });
+
+  test('every seeded youTubePlaylistId is one of the two verified ids', () {
+    const verified = {
+      'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+      'PLROaD0qlVIRJh40X3uf5SFROMGWXJGmlO',
+    };
+    for (final p in kPlaylists) {
+      final id = p.youTubePlaylistId;
+      expect(id == null || verified.contains(id), isTrue, reason: p.id);
+    }
   });
 }

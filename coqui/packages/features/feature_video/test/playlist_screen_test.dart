@@ -9,22 +9,28 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_player.dart';
 
-Playlist _list({bool enabled = true}) => Playlist(
+Playlist _list({
+  bool enabled = true,
+  LicenseStatus status = LicenseStatus.ccBy,
+  bool empty = false,
+}) => Playlist(
   id: 'pl',
   title: 'Course',
   creator: 'c',
   language: 'es',
   cefrLevel: 'A1',
   accent: 'x',
-  licenseStatus: LicenseStatus.ccBy,
+  licenseStatus: status,
   creatorContact: 'c@example.test',
   attribution: 'a',
   enabled: enabled,
-  items: const [
-    PlaylistVideo(videoId: 'aaaaaaaaaaa', title: 'One', minutes: 3),
-    PlaylistVideo(videoId: 'bbbbbbbbbbb', title: 'Two', minutes: 4),
-    PlaylistVideo(videoId: 'ccccccccccc', title: 'Three', minutes: 5),
-  ],
+  items: empty
+      ? const []
+      : const [
+          VideoItem(videoId: 'aaaaaaaaaaa', title: 'One', minutes: 3),
+          VideoItem(videoId: 'bbbbbbbbbbb', title: 'Two', minutes: 4),
+          VideoItem(videoId: 'ccccccccccc', title: 'Three', minutes: 5),
+        ],
 );
 
 void main() {
@@ -46,6 +52,7 @@ void main() {
     String videoId = 'aaaaaaaaaaa',
     String? playlistId = 'pl',
     Playlist? list,
+    bool enablePending = true,
   }) async {
     t.view.physicalSize = const Size(390, 1200);
     t.view.devicePixelRatio = 1;
@@ -57,6 +64,7 @@ void main() {
           videoId: videoId,
           playlistId: playlistId,
           playlists: [list ?? _list()],
+          enablePending: enablePending,
           player: (id, {required captionLanguage}) =>
               player = FakePlayer(id, captionLanguage: captionLanguage),
         ),
@@ -153,6 +161,28 @@ void main() {
   ) async {
     await open(t, videoId: 'zzzzzzzzzzz');
     expect(find.byKey(const Key('video-queue')), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('a playlist with items: [] shows no queue', (t) async {
+    await open(t, list: _list(empty: true));
+    expect(find.byKey(const Key('video-queue')), findsNothing);
+    expect(find.byKey(const Key('video-player')), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('master switch false: a pending playlist shows no queue', (
+    t,
+  ) async {
+    await open(
+      t,
+      list: _list(status: LicenseStatus.personalUsePendingPermission),
+      enablePending: false,
+    );
+    expect(find.byKey(const Key('video-queue')), findsNothing);
+    expect(find.byKey(const Key('video-player')), findsOneWidget);
+    expect(t.takeException(), isNull);
     await close(t);
   });
 }
