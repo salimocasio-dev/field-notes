@@ -21,19 +21,20 @@ PalabrasStore _store({
 
 void main() {
   group('the empty store', () {
-    test('is what palabras.js starts with', () {
+    test('is what palabras.js starts with (plus default cefr level)', () {
       final s = _store();
       expect(
         jsonEncode(s.raw),
         '{"palabras":{},"dias":{},"cuentos":{},'
-        '"ajustes":{"min":30,"todo":0,"bienvenida":0,"habla":1},"minutos":0,"v":1}',
+        '"ajustes":{"min":30,"todo":0,"bienvenida":0,"habla":1},"minutos":0,"v":1,'
+        '"nivel":{"cefr":"A1"}}',
       );
       expect(s.words, isEmpty);
       expect(s.word('casa'), isNull);
       expect(s.story('la-lluvia'), isNull);
       expect(s.minutes, 0);
       expect(s.streak, 0);
-      expect(s.levelResult, isNull);
+      expect(s.levelResult, {'cefr': 'A1'});
       expect(s.added, isEmpty);
       expect(s.setting('min'), 30);
       expect(s.setting('habla'), 1);
@@ -195,7 +196,7 @@ void main() {
         kv.data[PalabrasStore.storageKey],
         '{"palabras":{},"dias":{"2026-03-02":1},"cuentos":{},'
         '"ajustes":{"min":30,"todo":0,"bienvenida":0,"habla":1},"minutos":1,"v":1,'
-        '"futuro":{"x":[1,2.5]},"otro":null}',
+        '"nivel":{"cefr":"A1"},"futuro":{"x":[1,2.5]},"otro":null}',
       );
     });
   });
@@ -225,7 +226,7 @@ void main() {
         jsonEncode(s.raw),
         '{"palabras":{},"dias":{},"cuentos":{},'
         '"ajustes":{"min":10,"todo":0,"bienvenida":0,"habla":1},"minutos":0,"v":1,'
-        '"extra":["la playa"]}',
+        '"nivel":{"cefr":"A1"},"extra":["la playa"]}',
       );
       expect(s.added, ['la playa']);
     });
@@ -257,7 +258,8 @@ void main() {
         expect(
           kv.data[PalabrasStore.storageKey],
           '{"palabras":{},"dias":{},"cuentos":{},'
-          '"ajustes":{"min":30,"todo":0,"bienvenida":0,"habla":1},"minutos":0,"v":1}',
+          '"ajustes":{"min":30,"todo":0,"bienvenida":0,"habla":1},"minutos":0,"v":1,'
+          '"nivel":{"cefr":"A1"}}',
         );
         expect(s.words, isEmpty);
       },
@@ -321,8 +323,8 @@ void main() {
             {'w': 'tú', 'ok': true},
           ],
           'historias': 1,
+          'cefr': 'A1',
         });
-        expect(s.levelResult!.containsKey('cefr'), isFalse);
       },
     );
 
@@ -669,7 +671,8 @@ void main() {
       expect(
         kvB.data[PalabrasStore.storageKey],
         '{"palabras":{},"dias":{},"cuentos":{},'
-        '"ajustes":{"min":30,"todo":0,"bienvenida":0,"habla":1},"minutos":0,"v":1}',
+        '"ajustes":{"min":30,"todo":0,"bienvenida":0,"habla":1},"minutos":0,"v":1,'
+        '"nivel":{"cefr":"A1"}}',
       );
       final bAfterReset = _store(kv: kvB);
       expect(bAfterReset.callDone('parque'), isFalse);

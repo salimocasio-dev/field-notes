@@ -151,8 +151,14 @@ int _replay(
     key: PalabrasStore.storageKey,
   );
   final clock = SettableClock(((steps.first['now']) as num).toInt());
-  // The recordings are palabras.js, which sends a missed intro word to the next morning.
-  final store = PalabrasStore(kv, clock, palabrasJsIntroMiss: true);
+  // The recordings are palabras.js, which sends a missed intro word to the next morning
+  // and leaves db.nivel absent until presume() is called.
+  final store = PalabrasStore(
+    kv,
+    clock,
+    palabrasJsIntroMiss: true,
+    palabrasJsLevel: true,
+  );
 
   // Before any call: what palabras.js had after loading.
   final initial = seq['initial'] as Map<String, dynamic>;

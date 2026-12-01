@@ -25,6 +25,7 @@ Word records and the scheduler. Pure Dart.
 - `PalabrasStore` also implements `CallProgressStore` (`callDone` / `markCallDone`, persisted under per-language `db.llamadas`).
 - The store is the JSON object of palabras.js kept as a map, so unknown keys and half-empty records stay as they are; `WordRecord` and the other typed records are copies made from it.
 - One rule differs from palabras.js: a wrong intro answer (a word not due yet) is due again in 10 minutes, unless parked; a right one keeps the next morning. `palabrasJsIntroMiss: true` restores palabras.js for the recorded replay only.
+- The store keeps the learner's CEFR level in `db.nivel['cefr']` (`'A1'` from the first run and on load, never lowered by `presume`, upgraded to `'A2'` via `markA1Done`). `palabrasJsLevel: true` restores palabras.js's absent `nivel` for the recorded replay only.
 
 ## Run and test it alone
 
