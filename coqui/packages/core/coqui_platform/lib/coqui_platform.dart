@@ -10,7 +10,8 @@
 ///
 /// Biblioteca imports: `createImportFilePicker()` is the browser's file input on the web and null in a
 /// phone build (no native picker plugin yet); `createBookFileStore()` keeps book bodies in IndexedDB on
-/// the web and in app-private files in a phone build.
+/// the web and in app-private files in a phone build; `createWebPageFetcher()` fetches web pages with
+/// a 20 MiB streaming cap (CORS `fetch` on the web, `dart:io` `HttpClient` in a phone build).
 ///
 /// Storage spaces: `CoquiStorage.progress` is the progress store's (its own key, `coqui.palabras.v1`, is
 /// the key in storage); `space('juego')` holds `ult` and `mem` (the old `coqui.juego.ult`,
@@ -37,5 +38,6 @@ export 'package:coqui_platform/src/io/io_platform.dart'
         createHaptics,
         createImportFilePicker,
         createSpeechListener,
+        createWebPageFetcher,
         openStorage;
 export 'package:coqui_platform/src/storage/spaces.dart' show CoquiStorage;
