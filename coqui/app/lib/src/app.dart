@@ -142,19 +142,7 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
           ? addressOf(const TabRoute(startTab))
           : null,
       routes: [
-        for (final path in const [
-          '/tab/:id',
-          '/cuento/:id',
-          '/repaso',
-          '/nivel',
-          '/libro/:id',
-          '/llamada/:id',
-          '/prueba-voz',
-          '/idiomas',
-          '/planes',
-          '/importar',
-          '/lugar/:id',
-        ])
+        for (final path in addressPatterns)
           GoRoute(
             path: path,
             pageBuilder: (context, state) => NoTransitionPage(

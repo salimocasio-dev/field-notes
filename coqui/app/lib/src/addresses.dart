@@ -17,9 +17,11 @@
 /// | the subscription plans         | `#/planes`                          | `PlansRoute()`                       |
 /// | adding own books/texts         | `#/importar`                        | `ImportRoute()`                      |
 /// | one place on the map           | `#/lugar/<placeId>`                 | `PlaceRoute(placeId)`                |
+/// | a YouTube video                | `#/video/<videoId>`                 | `VideoRoute(videoId)`                |
 ///
 /// Tab ids are `library`, `words`, `map`, `speak`, `me`. Story, book and place ids are the course's (lower-case
-/// letters, digits and hyphens). Call ids also allow underscores (`[a-z0-9][a-z0-9_-]*`). Anything else is not an
+/// letters, digits and hyphens). Call ids also allow underscores (`[a-z0-9][a-z0-9_-]*`). Video ids are YouTube's 11-character ids
+/// (`isYouTubeVideoId`). Anything else is not an
 /// address of the app.
 library;
 
@@ -31,6 +33,22 @@ const List<String> tabIds = NocheTabs.order;
 
 /// The tab the app starts on, and where an unknown address goes.
 const String startTab = NocheTabs.map;
+
+/// The go_router path of every address above, one per route kind.
+const List<String> addressPatterns = [
+  '/tab/:id',
+  '/cuento/:id',
+  '/repaso',
+  '/nivel',
+  '/libro/:id',
+  '/llamada/:id',
+  '/prueba-voz',
+  '/idiomas',
+  '/planes',
+  '/importar',
+  '/lugar/:id',
+  '/video/:id',
+];
 
 final RegExp _id = RegExp(r'^[a-z0-9][a-z0-9-]*$');
 final RegExp _callId = RegExp(r'^[a-z0-9][a-z0-9_-]*$');
