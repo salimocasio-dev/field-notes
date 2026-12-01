@@ -24,7 +24,7 @@
 ## Where the build differs from the doc, and why (told to him in one line each)
 
 - No swipe-to-rate flashcards: that is the learner telling the app he knows a word. Review stays the picture check (¿Cuál?), where the app finds out. His rule against self-report buttons.
-- No English translation tooltip in reading: his rule that English is only for menus, the welcome and the stuck line.
+- The translation tooltip in reading was left out as if Salim had banned translation. He had not (Nov 30), so it is no longer ruled out. Not built yet; its design is not decided.
 
 ## What is built (v=34, Nov 14)
 
