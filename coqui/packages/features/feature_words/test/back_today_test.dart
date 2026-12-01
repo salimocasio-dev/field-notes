@@ -60,12 +60,22 @@ void main() {
       expect(chart.items[0].value, 1);
       expect(chart.items[1].value, 1);
 
-      expect(find.byKey(const Key('words-review-button')), findsNothing);
-      expect(
-        reviewDoneText(tester),
-        WordsWording.reviewDoneNext(1, WordsWording.backToday),
-      );
+      expect(reviewButton(tester), (
+        label: WordsWording.startReview,
+        enabled: true,
+      ));
+      expect(reviewDoneText(tester), isNull);
       expect(dueCardCount(tester), '1');
+
+      await tester.tap(find.byKey(const Key('words-review-button')));
+      await tester.pump();
+      expect(rig.nav.routes, [const ReviewRoute()]);
+      expect(rig.haptics.ticks, 1);
+
+      await tester.tap(find.byKey(const Key('words-due-card')));
+      await tester.pump();
+      expect(rig.nav.routes, [const ReviewRoute(), const ReviewRoute()]);
+      expect(rig.haptics.ticks, 2);
     },
   );
 

@@ -185,6 +185,7 @@ class _WordsTabState extends State<WordsTab> {
     final skillView = v.of(_skill);
     final b = skillView.buckets;
     final dueLabel = WordsWording.dueTodayLabel(skillView.dueToday);
+    final canTapDueCard = v.hasReviewDue && skillView.dueToday > 0;
     final chartHeading = WordsWording.chartHeading(skillView.totalWords);
     final chartSemanticLabel = WordsWording.chartSemanticLabel(
       today: b.today,
@@ -214,7 +215,14 @@ class _WordsTabState extends State<WordsTab> {
                         horizontal: 16,
                       ),
                       child: NocheCard(
+                        key: const Key('words-due-card'),
                         padding: const EdgeInsetsDirectional.all(16),
+                        onPressed: canTapDueCard ? _review : null,
+                        semanticLabel: canTapDueCard
+                            ? WordsWording.dueCardSemanticLabel(
+                                skillView.dueToday,
+                              )
+                            : null,
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
