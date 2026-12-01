@@ -12,6 +12,7 @@ import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/web_page_parser.dart';
 import 'package:feature_library/src/web_page_screen.dart';
 import 'package:feature_library/src/wording.dart';
+import 'package:feature_library/src/youtube_link_screen.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
@@ -352,6 +353,16 @@ class _ImportScreenState extends State<ImportScreen> {
     await _importWebPage(typed);
   }
 
+  Future<void> _openYouTubeScreen() async {
+    final id = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => YouTubeLinkScreen(language: _s.course.language),
+      ),
+    );
+    if (id == null || !mounted) return;
+    _s.nav.go(VideoRoute(id));
+  }
+
   Future<void> _importWebPage(String typed) async {
     final url = parseWebPageAddress(typed);
     if (url == null) {
@@ -535,6 +546,14 @@ class _ImportScreenState extends State<ImportScreen> {
                   icon: NocheIcons.link,
                   label: LibraryWording.webPageTile,
                   onPressed: _openWebPageScreen,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _SourceTile(
+                  icon: NocheIcons.video,
+                  label: LibraryWording.youTubeTile,
+                  onPressed: _openYouTubeScreen,
                 ),
               ),
             ],

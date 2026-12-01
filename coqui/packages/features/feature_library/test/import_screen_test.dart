@@ -347,10 +347,10 @@ void main() {
           // Exactly one orange primary button on screen.
           expect(find.byType(NochePrimaryButton), findsOneWidget);
 
-          // The Web page tile is on every platform. YouTube (epic N7) is not
-          // built, and the Share line shows only where sharing is wired.
+          // The Web page and YouTube video tiles are on every platform; the
+          // Share line shows only where sharing is wired.
           expect(find.text(LibraryWording.webPageTile), findsOneWidget);
-          expect(find.text('YouTube video'), findsNothing);
+          expect(find.text(LibraryWording.youTubeTile), findsOneWidget);
           expect(find.text(LibraryWording.shareLine), findsNothing);
           expect(
             find.text(LibraryWording.addingNowHeading.toUpperCase()),

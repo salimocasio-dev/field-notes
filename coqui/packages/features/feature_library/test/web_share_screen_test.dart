@@ -159,7 +159,7 @@ void main() {
   group('Web page', () {
     for (final size in const [Size(390, 844), Size(412, 915)]) {
       testWidgets(
-        'two equal tiles 8 apart at ${size.width.toInt()}x${size.height.toInt()}',
+        'three equal tiles 8 apart at ${size.width.toInt()}x${size.height.toInt()}',
         (tester) async {
           final app = _App();
           await app.pump(tester, size: size);
@@ -169,11 +169,14 @@ void main() {
           );
           final paste = tester.getRect(tile(LibraryWording.pasteTextTile));
           final web = tester.getRect(tile(LibraryWording.webPageTile));
+          final video = tester.getRect(tile(LibraryWording.youTubeTile));
           expect(paste.size, web.size);
+          expect(web.size, video.size);
           expect(paste.height, 64);
           expect(web.left - paste.right, 8);
+          expect(video.left - web.right, 8);
           expect(paste.left, 16);
-          expect(web.right, size.width - 16);
+          expect(video.right, closeTo(size.width - 16, 0.001));
           expect(find.byType(NochePrimaryButton), findsOneWidget);
           expect(tester.takeException(), isNull);
         },
