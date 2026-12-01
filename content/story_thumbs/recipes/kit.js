@@ -151,8 +151,16 @@ function glassOf(x, y, z, liq, h = 2.4, r = .55, s = 1, straw = false) {
 }
 function jar(x, y, z, r = .8, h = 1.8, s = 1, coins = false) {
   put(() => {
-    lathe(0, 0, [[0, 0], [r * .9, 0], [r, .1], [r, h], [r * .8, h + .06], [r * .7, h + .35], [r * .6, h + .35]], (zz, f, rr, seg) => (seg === 5 ? STEEL : coins && zz < h * .72 && seg < 4 ? (hash(Math.floor(f * 7), Math.floor(zz * 6)) > .3 ? K(244, 196, 60) : K(206, 150, 40)) : seg > 3 ? K(210, 230, 240) : K(196, 224, 236)), { g: .2, spec: .06 });
-    if (coins) for (let k = 0; k < 16; k++) { const a = hash(k, 1) * TAU, q = Math.sqrt(hash(k, 2)) * r * .7; ball(cos(a) * q, sin(a) * q, .2 + hash(k, 3) * h * .65, .17, K(244, 196, 60), 'gloss', false); }
+    const GL = K(214, 240, 252);
+    // a clear glass jar: only its rim, its base and a few glints are drawn, so what is inside shows through
+    lathe(0, 0, [[0, 0], [r * .9, 0], [r, .1], [r, h], [r * .8, h + .06], [r * .7, h + .35], [r * .6, h + .35]], (zz, f, rr, seg) => (seg === 5 ? STEEL : seg > 3 ? (coins ? null : GL) : (!coins || zz < .14 || zz > h - .12 || (Math.floor(f * 3.2) % 8 === 0 && zz > .3) ? GL : null)), { g: .2, spec: .06 });
+    if (coins) {
+      const GOLD = K(244, 196, 60), SILV = K(214, 220, 232);
+      for (let k = 0; k < 15; k++) for (let n = 0; n < 6; n++) {
+        const a = hash(k, n * 3 + 1) * TAU, q = Math.sqrt(hash(k, n * 3 + 2)) * (r - .38), c = hash(k, n * 3 + 3) > .5 ? GOLD : SILV, zc = .14 + k * (h * .72 - .14) / 15;
+        lathe(cos(a) * q, sin(a) * q, [[0, zc], [.34, zc], [.34, zc + .07], [0, zc + .07]], (zz, f, rr) => (rr > .27 ? mixc(c, INKC, .35) : c), { g: .1, shadow: false });
+      }
+    }
   }, x, y, z, s);
 }
 function basket(x, y, z, r = 1.1, h = .9, s = 1, c = K(196, 142, 72)) {

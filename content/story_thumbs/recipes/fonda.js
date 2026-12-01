@@ -14,11 +14,14 @@ function bowlL(fill, r = 1.1) { lathe(0, 0, vessel([[0, 0], [r * .45, 0], [r, r 
 function potL() { lathe(0, 0, vessel([[0, 0], [1.1, 0], [1.2, .1], [1.2, 1.5]], .1, [[1.1, 1.4], [1.05, .2], [0, .15]]), (z, f, r, seg) => (seg < 3 ? K(166, 174, 192) : K(120, 126, 140)), { g: .2, spec: .05 }); lathe(0, 0, [[1.1, 1.3], [0, 1.3]], K(220, 120, 60), { g: .2, shadow: false }); for (const a of [0, PI]) { const d = KT.gd(a); bx(d[0] * 1.15 - .12, d[1] * 1.15 - .12, 1.0, d[0] * 1.6 + .12, d[1] * 1.6 + .12, 1.15, INKC); } }
 
 T.place('fonda', [200, 156, 214], ['The diner: tables with tablecloths and the counter', () => {
-  dinerFloor(3.6);
-  put(() => { bx(-3.0, -.8, 0, 3.0, .8, 1.7, K(176, 100, 70), K(176, 100, 70)); bx(-3.1, -.9, 1.7, 3.1, .9, 1.9, WOODL, WOODL); onWall('y', .8, -2.8, 2.8, .3, 1.4, rampOf(K(140, 76, 54))[2]); for (const x of [-1.8, 0, 1.8]) at(R.plato, x * .9, 0, 1.9, .3); at(R.taza, 1.0, .1, 1.9, .24); }, 0, -2.6, 0, .8);
-  tableCl(-1.6, 1.0, .7); tableCl(1.6, 1.6, .7, CLOTH2);
-  for (const [u, v] of [[-1.6, 1.0], [1.6, 1.6]]) { glassOf(u - .3, v, 1.4 * .7, K(120, 190, 250), 1.2, .3, .6); candle(u + .3, v, 1.4 * .7, .7, K(250, 240, 220), .7); }
-  word('silla', -3.1, 1.3, .5); word('silla', 3.1, 2.0, .5);
+  dinerFloor(4.0);
+  const WL = K(246, 214, 186);
+  bx(-4.0, -4.0, 0, 4.0, -3.75, 5.6, WL, WL, false); bx(-4.0, -4.0, 0, -3.75, 4.0, 5.6, WL, WL, false);
+  windowOn('y', -3.75, 2.6, 3.4, 1.8, 1.5); windowOn('x', -3.75, .8, 3.4, 1.8, 1.5);
+  at(() => { bx(-3.0, -.8, 0, 3.0, .8, 1.7, K(176, 100, 70), K(176, 100, 70)); bx(-3.1, -.9, 1.7, 3.1, .9, 1.9, WOODL, WOODL); onWall('y', .8, -2.8, 2.8, .3, 1.4, rampOf(K(140, 76, 54))[2]); for (const x of [-1.8, 0, 1.8]) at(R.plato, x * .9, 0, 1.9, .3); at(R.taza, 1.0, .1, 1.9, .24); }, .2, -2.8, 0, .75);
+  tableCl(-1.9, 1.0, .85); tableCl(1.7, 1.9, .85, CLOTH2);
+  for (const [u, v] of [[-1.9, 1.0], [1.7, 1.9]]) { glassOf(u - .3, v, 1.4 * .85, K(120, 190, 250), 1.2, .3, .7); candle(u + .3, v, 1.4 * .85, .7, K(250, 240, 220), .8); }
+  word('silla', -3.3, 1.8, .55); word('silla', 3.0, 3.0, .55);
 }], [
   ['bienvenidos', 'The diner\'s open door, a table with flowers inside', () => {
     dinerFloor(2.8);

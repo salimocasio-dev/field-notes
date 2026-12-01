@@ -21,7 +21,7 @@ const INDEX = path.join(THUMB_DIR, 'index.json');
 const SHEET = path.join(ROOT, 'content/story_thumbs/contact-sheet.png');
 const CURSO = path.join(ROOT, 'historia/datos/curso.json');
 const PREVIA = path.join(ROOT, 'coqui/app/assets/previa/curso.json');
-const SIZES = { thumb: { w: 128, h: 96, maxW: 122, maxH: 88 }, hero: { w: 256, h: 192, maxW: 150, maxH: 168 } };
+const SIZES = { thumb: { w: 128, h: 96, maxW: 122, maxH: 88 }, hero: { w: 256, h: 192, maxW: 228, maxH: 172 } };
 
 /* ---------- the course: what the pictures are checked against ---------- */
 function loadCourse(problems) {
@@ -91,7 +91,7 @@ function drawFramed(id, kind) {
     r = drawOnce(id, size, s, ox, oy); b = bounds(r.data, size, r.bg);
   }
   if (b.x0 < 2 || b.y0 < 2 || b.x1 > size.w - 2 || b.y1 > size.h - 2) throw new Error(`${id}: cut off at the edge ${JSON.stringify(b)}`);
-  if (kind === 'hero' && (b.x0 < size.w * .2 || b.x1 > size.w * .8)) throw new Error(`${id}: outside the central 60% of the width ${JSON.stringify(b)}`);
+  if (kind === 'hero' && (b.x0 < size.w * .04 || b.x1 > size.w * .96 || b.y0 < size.h * .04 || b.y1 > size.h * .96)) throw new Error(`${id}: less than a 4% margin ${JSON.stringify(b)}`);
   return { data: r.data, bg: r.bg, b };
 }
 

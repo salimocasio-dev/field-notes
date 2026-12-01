@@ -24,9 +24,9 @@ function umbrellaL() { cap([0, 0, 0], [0, 0, 3.2], .07, .07, WOODD, 'solid'); la
 function blanketL(w = 2.6, d = 2.0) { bx(-w, -d, 0, w, d, .08, K(240, 240, 232), K(240, 240, 232), false); flat(-w, -d, w, d, .09, null, (a, b) => ((Math.floor((a + 9) * 1.3) + Math.floor((b + 9) * 1.3)) % 2 ? K(220, 70, 70) : K(246, 240, 230))); }
 
 T.place('playa', [142, 204, 240], ['The beach: the sea, the sand, an umbrella and a sand castle', () => {
-  T.land(3.6, (x, y) => (x + y < -2.4 ? 'sea' : (x + y < -1.4 ? 'wet' : 'sand')));
-  put(umbrellaL, 1.6, -.4, 0, .75); put(castleL, -1.3, 1.2, 0, .5); put(() => blanketL(1.5, 1.1), 2.4, 1.8, 0, .6);
-  T.boat(-.6, -2.9, K(214, 60, 52), .5); shellAt(-.1, 2.4, PINK, .8);
+  T.land(4.0, (x, y) => (x + y < -2.8 ? 'sea' : (x + y < -1.7 ? 'wet' : 'sand')));
+  T.palmAt(-2.2, -1.2, 1.3, 5.6, .6); put(umbrellaL, 1.6, -.5, 0, .85); put(castleL, -1.1, 1.5, 0, .55); put(() => blanketL(1.5, 1.1), 2.2, 1.9, 0, .6);
+  T.boat(0, -3.2, K(214, 60, 52), .55); shellAt(.2, 2.6, PINK, .8); put(() => T.sun(0, 0, 0, .6), 3.0, -2.8, 4.6);
 }], [
   ['la-playa', 'A sand castle with three towers and a pink shell', () => { beach(2.6); put(castleL, -.2, -.1, 0, .9); shellAt(2.0, 1.4, PINK, 1.0); }],
   ['flota', 'A toy boat floating on the waves, shells beside it', () => {

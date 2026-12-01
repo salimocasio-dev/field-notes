@@ -30,11 +30,11 @@ function hatObj(c, band) {
 }
 
 T.place('parque', [168, 214, 162], ['The park: a path, a big tree, a pond with a duck and a bench', () => {
-  land(3.6, (x, y) => (hyp(x + 1.7, y - 1.9) < 1.5 ? 'pond' : (Math.abs(x - y) < .7 && x + y > -2 ? 'path' : 'grass')));
-  tree(-2.2, -1.2, .9, 380);
-  bench(2.2, -2.5, 0, 2.4, .9);
-  put(() => KT.duckAt(...DUCKY), -2.5, .15, -.05, .6);
-  put(() => { ball(0, 0, .4, .5, K(70, 140, 64), 'rough'); ball(.6, -.2, .3, .35, K(84, 156, 70), 'rough'); }, 1.2, 3.6);
+  land(4.4, (x, y) => (hyp(x + .6, y - 1.4) < 1.5 ? 'pond' : (Math.abs(x - y) < .7 && x + y > -2 ? 'path' : 'grass')));
+  tree(-2.0, -1.4, .95, 380);
+  bench(1.8, -2.4, 0, 2.4, .9);
+  put(() => KT.duckAt(...DUCKY), -1.4, 1.4, -.05, .6);
+  put(() => { ball(0, 0, .4, .5, K(70, 140, 64), 'rough'); ball(.6, -.2, .3, .35, K(84, 156, 70), 'rough'); }, 2.4, 3.4);
 }], [
   ['uno-dos-tres', 'Canelo trotting along a path to a big tree', () => {
     land(2.8, pathAlong); tree(2.6, -.3, .85, 320); word('perro', -.9, .3, .7);

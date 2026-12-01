@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const T = __T, { K, lathe, bx, ball, cap, tile, mixc, vessel, patch, leafAt, screenPt } = T.KT, CL = T.KT.c;
-const { put, word, at, land, cloud, rain, sun, glow, basket, rtable, palmAt } = T;
+const R = T.R, { put, word, at, land, cloud, rain, sun, glow, basket, rtable, palmAt } = T;
 const { WHITE, INKC, WOOD, WOODD, WOODL, RED, YELLOW, BROWN, PINK, GREEN } = CL;
 const hyp = Math.hypot, sin = Math.sin, cos = Math.cos, PI = Math.PI;
 
@@ -43,11 +43,11 @@ function house(sc = 1) { // the whole house for the hero: two floors, a door, a 
 T.houseHero = house;
 
 T.place('casa', [244, 198, 170], ['Abuela\'s house: the front door, the balcony and a palm tree', () => {
-  land(3.6, 'grass');
-  put(() => { house(); }, -1.2, -.6, 0, .9);
-  palmAt(3.0, 1.2, 1.1, 5.4, .6);
+  land(4.4, 'grass');
+  put(() => { house(); }, -1.6, -1.0, 0, .9);
+  palmAt(2.4, 1.4, 1.1, 5.4, .6);
   for (const [x, y, c] of [[-2.4, 2.3, K(240, 90, 130)], [-1.6, 2.6, K(250, 210, 60)], [-.8, 2.3, K(250, 120, 60)]]) put(() => ball(0, 0, .16, .12, c, 'solid', false), x - 1, y + 1.6, 0);
-  put(() => { ball(0, 0, .4, .5, K(70, 140, 64), 'rough'); ball(.6, -.2, .3, .35, K(84, 156, 70), 'rough'); }, -3.8, 2.4);
+  put(() => { ball(0, 0, .4, .5, K(70, 140, 64), 'rough'); ball(.6, -.2, .3, .35, K(84, 156, 70), 'rough'); }, -2.6, 3.2);
 }], [
   ['la-lluvia', 'Abuela\'s front door, closed, under a grey rain cloud', () => {
     land(2.4, 'grass'); word('puerta', 0, 0.5, 1.15); cloud(0, 0, 6.4, 1.1); rain(0, 0, 5.6, 1.1, 9);
@@ -105,10 +105,18 @@ T.place('casa', [244, 198, 170], ['Abuela\'s house: the front door, the balcony 
   ['que-es-esto', 'An open sack with a ball and a fruit tumbling out, beside a basket', () => {
     land(3.2, 'grass');
     put(() => {
-      const SK = K(196, 164, 104);
-      lathe(0, 0, vessel([[0, 0], [1.1, 0], [1.4, 1.4], [1.2, 2.5]], .08, [[1.1, 2.4], [1.3, 1.4], [0, .3]]), (z, f, r, seg, lx, ly) => (hash(Math.floor(lx * 12), Math.floor(ly * 12 + z * 12)) > .55 ? SK : mixc(SK, BROWN, .3)), { g: .25 });
-    }, -.8, -.5);
-    word('bola', 1.0, 1.0, .42); word('manzana', -.9, 2.1, .5); basket(1.2 * 1.414, -.6, 0, 1.3, 1.1);
+      const SK = K(214, 184, 130), SD = K(150, 118, 76), weave = (z, f, r, seg, lx, ly) => (((Math.floor(lx * 9) + Math.floor((ly + z) * 9)) % 2) ? SK : mixc(SK, SD, .25));
+      // a slumped cloth sack: a baggy belly, and a floppy neck that leans to one side, its mouth open and dark inside
+      lathe(0, 0, [[0, 0], [1.1, 0], [1.5, .5], [1.4, 1.2], [1.0, 1.9]], weave, { g: .3, ex: 1.12 });
+      at(() => {
+        lathe(0, 0, [[1.0, -.15], [.8, .4], [.75, .8], [1.0, 1.2], [1.25, 1.15]], weave, { g: .3 });
+        lathe(0, 0, [[1.2, 1.15], [1.0, 1.08], [.7, .8], [0, .7]], SD, { g: .2, shadow: false });
+        for (const a of [.6, 1.6, 2.7, 3.9, 5.1]) ball(Math.cos(a) * 1.18, Math.sin(a) * 1.18, 1.17, .22, SK, 'rough', false);
+      }, -.55, .45, 1.9, 1.0);
+      ball(1.2, 1.2, 1.1, .45, SK, 'rough', false); ball(-1.2, .6, 1.3, .4, mixc(SK, SD, .3), 'rough', false);
+      at(R.manzana, .35, 1.3, 2.7, .6);
+    }, -1.0, -.8, 0, 1.0);
+    word('bola', .9, 1.0, .46, .0); basket(2.5, .5, 0, 1.0, .7);
   }],
   ['hasta-manana', 'Abuela\'s gate at dusk, with fireflies around it', () => {
     land(3.2, 'grass');

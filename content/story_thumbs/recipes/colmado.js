@@ -8,7 +8,7 @@ const hyp = Math.hypot, sin = Math.sin, cos = Math.cos, PI = Math.PI;
 const shop = (h = 2.8) => T.land(h, 'pave', K(168, 160, 144));
 const CANC = [RED, K(240, 180, 40), GREEN, BLUE, K(236, 120, 40)], BOTC = [K(70, 150, 70), K(200, 120, 40), K(60, 100, 190), K(190, 60, 60)];
 const wood = K(176, 124, 72);
-const coin = (x, y, z) => lathe(x, y, [[0, z], [.3, z], [.3, z + .07], [0, z + .07]], K(244, 196, 60), { g: .15, shadow: false });
+const coin = (x, y, z, c = K(244, 196, 60)) => lathe(x, y, [[0, z], [.3, z], [.3, z + .07], [0, z + .07]], (zz, f, rr) => (rr > .23 ? mixc(c, INKC, .3) : c), { g: .15, shadow: false });
 function counterL(w = 3.0) { bx(-w, -.9, 0, w, .9, 2.0, wood, wood); bx(-w - .1, -1.0, 2.0, w + .1, 1.0, 2.2, K(236, 226, 206), K(236, 226, 206)); onWall('y', .9, -w + .3, w - .3, .3, 1.7, rampOf(K(150, 100, 60))[2]); }
 function shelfL(rows = 2, w = 2.4) {
   for (const x of [-w, w]) bx(x - .12, -.5, 0, x + .12, .5, rows * 1.7 + .3, WOODD);
@@ -22,10 +22,10 @@ const veg = {
 };
 
 T.place('colmado', [226, 138, 160], ['The corner shop: the counter, shelves of cans and bottles, crates of fruit', () => {
-  shop(3.6);
-  put(() => { counterL(2.2); at(() => { bx(-1.2, -.5, 0, 1.2, .5, .3, STEEL, STEEL, false); for (const x of [-.7, 0, .7]) bx(x - .25, -.25, .3, x + .25, .25, .6, K(240, 190, 80), K(250, 214, 110), false); }, 0, 0, 2.2, .8); }, 0, 2.0, 0, .8);
-  put(() => { shelfL(2, 2.0); for (let k = 0; k < 4; k++) { can(...xy(-1.5 + k * .8, 0), 1.84, CANC[k % 5], 1.0, .35); bottle(...xy(-1.5 + k * .8, 0), .14, BOTC[k % 4], 1.4, .28); bottle(...xy(-1.5 + k * .8, 0), 3.54, BOTC[(k + 1) % 4], 1.4, .28); } }, -2.0, -2.2, 0, .8);
-  put(() => { bx(-1.1, -.8, 0, 1.1, .8, .8, wood, WOODL); for (const [x, y, c] of [[-.5, -.2, K(240, 140, 34)], [.4, .1, K(240, 140, 34)], [-.1, .35, K(250, 216, 60)], [.5, -.4, K(212, 44, 40)]]) ball(x, y, 1.15, .42, c, 'rough'); }, 2.8, -.5, 0, .8);
+  shop(4.0);
+  put(() => { counterL(2.2); at(() => { bx(-1.2, -.5, 0, 1.2, .5, .3, STEEL, STEEL, false); for (const x of [-.7, 0, .7]) bx(x - .25, -.25, .3, x + .25, .25, .6, K(240, 190, 80), K(250, 214, 110), false); }, 0, 0, 2.2, .8); }, 0, 2.0, 0, .85);
+  put(() => { shelfL(2, 2.0); for (let k = 0; k < 4; k++) { can(...xy(-1.5 + k * .8, 0), 1.84, CANC[k % 5], 1.0, .35); bottle(...xy(-1.5 + k * .8, 0), .14, BOTC[k % 4], 1.4, .28); bottle(...xy(-1.5 + k * .8, 0), 3.54, BOTC[(k + 1) % 4], 1.4, .28); } }, -1.6, -2.4, 0, .85);
+  put(() => { bx(-1.1, -.8, 0, 1.1, .8, .8, wood, WOODL); for (const [x, y, c] of [[-.5, -.2, K(240, 140, 34)], [.4, .1, K(240, 140, 34)], [-.1, .35, K(250, 216, 60)], [.5, -.4, K(212, 44, 40)]]) ball(x, y, 1.15, .42, c, 'rough'); }, 2.3, -.3, 0, .8);
 }], [
   ['el-colmado', 'The shop counter with a tray of warm quesitos', () => {
     shop(2.8);
@@ -108,7 +108,8 @@ T.place('colmado', [226, 138, 160], ['The corner shop: the counter, shelves of c
   }],
   ['el-cambio', 'A jar of coins beside a new ball', () => {
     shop(2.5);
-    jar(-1.3, -.1, 0, 1.0, 2.2, 1.0, true); word('bola', 1.6, .8, .55);
+    jar(-1.4, -.5, 0, 1.0, 2.2, 1.1, true); word('bola', 1.8, -.2, .55);
+    put(() => { coin(0, 0, 0); coin(1.1, .5, 0, K(214, 220, 232)); }, .4, 1.2, 0, 1.5);
   }],
 ]);
 const RIGHT0 = KT.RIGHT;

@@ -29,16 +29,16 @@ function towerL() {
 }
 
 T.place('plaza', [122, 206, 192], ['The town square: the clock tower, the kiosk, a bench and pigeons', () => {
-  sq(3.6);
-  put(towerL, -.9, -2.7, 0, .7);
+  sq(4.0);
+  put(towerL, -.6, -2.4, 0, .8);
   put(() => {
     bx(-2.0, -1.0, 0, 2.0, 1.0, 1.6, K(214, 100, 80), K(214, 100, 80)); bx(-2.1, -1.1, 1.6, 2.1, 1.1, 1.78, STONE, STONE);
     for (let a = -2.0; a < 2.0; a += .5) bx(a, 1.0, 3.4, a + .5, 1.6, 3.5, Math.round((a + 2) / .5) % 2 ? RED : WHITE, Math.round((a + 2) / .5) % 2 ? RED : WHITE, false);
     for (const a of [-1.9, 1.9]) bx(a - .08, .9, 1.6, a + .08, 1.1, 3.4, WOODD);
     bx(-2.0, -1.0, 3.4, 2.0, 1.0, 3.5, RED, RED, false);
-  }, 2.6, .3, 0, .6);
-  put(() => benchL(2.6), -3.0, 1.0, 0, .75);
-  pigeon(-1.0, 2.2, .45); pigeon(.2, 2.6, .45);
+  }, 2.0, .3, 0, .6);
+  put(() => benchL(2.6), -2.3, .9, 0, .8);
+  pigeon(-.9, 2.2, .5); pigeon(.4, 2.6, .5);
 }], [
   ['mucho-gusto', 'Pigeons walking along a bench towards a bag of bread', () => {
     sq(2.8);

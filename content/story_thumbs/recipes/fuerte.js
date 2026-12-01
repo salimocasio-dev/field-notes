@@ -22,10 +22,13 @@ const notes = [[-1.2, 0, 4.4, RED], [0, .0, 5.0, K(250, 200, 60)], [1.2, 0, 4.4,
 function noteL(c) { sheet(0, 0, 0, .3, .22, (a, b) => (hyp(a + .08, b + .1) < .17 ? c : (a > .05 && a < .13 && b > -.1 && b < .5 ? c : null)), 3.1, .1); sheet(.1, 0, .35, .3, .2, (a, b) => (b > .0 && b < .2 && a > -.05 && a < .3 ? c : null)); }
 
 T.place('fuerte', [208, 142, 92], ['The fort\'s wall and its sentry box at evening, paper lanterns lit', () => {
-  T.land(3.6, 'stone');
-  put(() => wallL(3.2, 3.0), 2.4, -2.4, 0, .85);
-  put(sentryL, 3.8, 0, 0, .8);
-  for (let k = 0; k < 5; k++) put(() => lantern(0, 0, 0, LC[k], 1.0), ...xy((-2.2 + k * 1.1) * .85, -3.4 + .4), 2.2 - Math.sin(k * PI / 4) * .4);
+  T.land(3.8, 'stone');
+  // a corner of the fort: two walls and the sentry box where they meet
+  const H = 4.4;
+  bx(-3.8, -3.8, 0, 1.0, -3.1, H, FORT, FORT); bx(-3.8, -3.8, 0, -3.1, 1.0, H, FORT, FORT);
+  for (let a = -3.3; a < 1.0; a += .9) { bx(a, -3.85, H, a + .5, -3.05, H + .6, FORT, FORT); bx(-3.85, a, H, -3.05, a + .5, H + .6, FORT, FORT); }
+  at(sentryL, -3.0, -3.0, H, .9);
+  for (let k = 0; k < 4; k++) { put(() => lantern(0, 0, 0, LC[k], 1.2), ...xy(-2.3 + k * 1.0, -2.75), 2.4 - Math.sin(k * 1.0) * .4); put(() => lantern(0, 0, 0, LC[(k + 2) % 5], 1.2), ...xy(-2.75, -2.3 + k * 1.0), 2.4 - Math.sin(k * 1.0) * .4); }
 }, true], [
   ['la-fiesta', 'Paper lanterns hanging on the fort\'s wall', () => {
     T.land([3.4, 3.0], 'stone'); put(() => wallL(3.0, 3.2), 1.63, -1.63, 0, 1.0);

@@ -34,14 +34,19 @@ T.place('casa2', [206, 184, 160], ['Abuela\'s house through a whole day: the sun
   }],
   ['a-las-siete', 'A little bell on the night table beside a cradle with the sleeping baby', () => {
     room(2.6);
-    put(() => { bx(-.8, -.6, 0, .8, .6, 1.6, WOOD, WOOD); bx(-.9, -.7, 1.6, .9, .7, 1.75, WOODL, WOODL); onWall('y', .6, -.6, .6, .2, .6, rampOf(WOODD)[2]); }, -1.5, -.3, 0, 1.0);
-    put(() => { lathe(0, 0, [[0, 0], [.6, 0], [.45, .7], [.25, .85], [.0, .85]].slice(0, 0).concat([[.55, 0], [.62, .2], [.32, .65], [.1, .85], [0, .9]]), K(244, 196, 60), { g: .15, spec: .1 }); ball(0, 0, 1.0, .1, K(244, 196, 60), 'gloss', false); }, -1.5, -.3, 1.75, .55);
+    put(() => { bx(-.8, -.6, 0, .8, .6, 1.6, WOOD, WOOD); bx(-.9, -.7, 1.6, .9, .7, 1.75, WOODL, WOODL); onWall('y', .6, -.6, .6, .2, .6, rampOf(WOODD)[2]); }, -1.7, -.3, 0, 1.0);
+    // a small brass hand bell: a flared bell, a rim, a clapper and a turned handle
     put(() => {
-      lathe(0, 0, vessel([[0, 0], [.9, 0], [1.2, .9]], .07, [[1.12, .86], [.8, .2], [0, .15]]), (z, f, r, seg) => (seg < 3 ? K(190, 130, 90) : K(236, 196, 160)), { g: .2, ex: 1.6 });
-      lathe(0, 0, [[1.0, .55], [0, .75]].slice(0, 0).concat([[1.55, .62], [.0, .85]]), K(236, 220, 250), { g: .2, ex: 1.0, shadow: false });
-      ball(-.7, 0, 1.0, .5, K(222, 168, 124), 'solid'); ball(-.8, .02, 1.25, .42, K(120, 80, 50), 'solid', false);
-      for (const s of [-1, 1]) ball(-.4, .2 * s, 1.1, .06, INKC, 'solid', false);
-    }, 1.4, .5, 0, 1.0);
+      const BR = K(232, 178, 56);
+      lathe(0, 0, [[.62, 0], [.58, .1], [.46, .5], [.3, .85], [.2, .98], [0, 1.0]], BR, { g: .15, spec: .12 });
+      lathe(0, 0, [[.66, -.02], [.66, .06], [.6, .06]], mixc(BR, WHITE, .3), { g: .1, shadow: false });
+      ball(0, 0, .05, .13, K(150, 100, 40), 'solid', false);
+      cap([0, 0, .95], [0, 0, 1.7], .12, .09, K(120, 70, 40), 'solid'); ball(0, 0, 1.75, .17, K(120, 70, 40), 'solid', false);
+    }, -1.7, -.3, 1.75, 1.0);
+    put(() => {
+      lathe(0, 0, vessel([[0, 0], [.9, 0], [1.2, .9]], .07, [[1.12, .86], [.8, .2], [0, .15]]), (z, f, r, seg) => (seg < 3 ? K(190, 130, 90) : K(236, 196, 160)), { g: .2, ex: 1.6, rot: -PI / 4 });
+      at(R.bebé, 0, 0, .3, .55);
+    }, 1.5, .7, 0, 1.0);
   }],
   ['se-viste', 'A shirt, shorts and shoes laid on a chair, a school bag beside it', () => {
     room(2.6);

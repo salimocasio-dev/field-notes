@@ -31,10 +31,13 @@ function fridgeL(open = true) {
 }
 
 T.place('cocina', [246, 226, 128], ['The kitchen: the stove with a pot, the table set, the fridge', () => {
-  T.land(3.6, 'floor', FLOOR);
-  put(() => { stoveL(); at(() => potL(rice), 0, 0, 1.63, .55); }, -.8, -2.9, 0, .6);
-  put(() => fridgeL(false), -3.4, -.5, 0, .6);
-  put(() => { R.mesa(); for (const [x, y] of [[-1.1, .1], [1.1, -.1]]) { at(R.plato, x, y, 2.25, .4); at(R.taza, x + .1, y - .75, 2.25, .22); } }, 1.0, 1.8, 0, .6);
+  T.land(4.2, 'floor', FLOOR);
+  const WL = K(240, 230, 190);
+  bx(-4.2, -4.2, 0, 4.2, -3.95, 5.6, WL, WL, false); bx(-4.2, -4.2, 0, -3.95, 4.2, 5.6, WL, WL, false);
+  windowOn('y', -3.95, 2.4, 3.3, 1.8, 1.5); windowOn('x', -3.95, 1.0, 3.3, 1.8, 1.5);
+  at(() => { stoveL(); at(() => potL(rice), 0, 0, 1.63, .55); }, -.6, -3.0, 0, .7);
+  at(() => fridgeL(false), -3.0, -2.6, 0, .75);
+  at(() => { R.mesa(); for (const [x, y] of [[-1.1, .1], [1.1, -.1]]) { at(R.plato, x, y, 2.25, .4); at(R.taza, x + .1, y - .75, 2.25, .22); } }, 1.0, 1.2, 0, .75);
 }], [
   ['la-mesa', 'A table set with plates and cups', () => {
     kfloor(2.8);
