@@ -1,0 +1,670 @@
+{
+  "v": 1,
+  "lugares": [
+    {
+      "id": "casa",
+      "hero": "place_heroes/casa.png",
+      "muestra": "Abuela's house: the front door, the balcony and a palm tree",
+      "cuentos": [
+        {
+          "id": "la-lluvia",
+          "img": "story_thumbs/la-lluvia.png",
+          "muestra": "Abuela's front door, closed, under a grey rain cloud"
+        },
+        {
+          "id": "el-bizcocho",
+          "img": "story_thumbs/el-bizcocho.png",
+          "muestra": "Abuela's pink cake, with a little bird beside it"
+        },
+        {
+          "id": "donde-esta-el-pajaro",
+          "img": "story_thumbs/donde-esta-el-pajaro.png",
+          "muestra": "A bird peeking out from behind a palm tree"
+        },
+        {
+          "id": "el-jugo",
+          "img": "story_thumbs/el-jugo.png",
+          "muestra": "A glass of juice on a small table beside a chair, under a hot sun"
+        },
+        {
+          "id": "que-calor",
+          "img": "story_thumbs/que-calor.png",
+          "muestra": "Abuela in her chair under a blazing sun, a glass of water beside her"
+        },
+        {
+          "id": "la-familia",
+          "img": "story_thumbs/la-familia.png",
+          "muestra": "A plate of cake slices, with the family behind it"
+        },
+        {
+          "id": "la-foto",
+          "img": "story_thumbs/la-foto.png",
+          "muestra": "Three picture frames on a wall: two empty, one with a photo of two children"
+        },
+        {
+          "id": "quien-eres-tu",
+          "img": "story_thumbs/quien-eres-tu.png",
+          "muestra": "Abuelo's lost glasses on a sofa cushion"
+        },
+        {
+          "id": "las-flores",
+          "img": "story_thumbs/las-flores.png",
+          "muestra": "Three flowers planted in a garden bed, with a little trowel"
+        },
+        {
+          "id": "que-es-esto",
+          "img": "story_thumbs/que-es-esto.png",
+          "muestra": "An open sack with a ball and a fruit tumbling out, beside a basket"
+        },
+        {
+          "id": "hasta-manana",
+          "img": "story_thumbs/hasta-manana.png",
+          "muestra": "Abuela's gate at dusk, with fireflies around it"
+        }
+      ]
+    },
+    {
+      "id": "parque",
+      "hero": "place_heroes/parque.png",
+      "muestra": "The park: a path, a big tree, a pond with a duck and a bench",
+      "cuentos": [
+        {
+          "id": "uno-dos-tres",
+          "img": "story_thumbs/uno-dos-tres.png",
+          "muestra": "Canelo trotting along a path to a big tree"
+        },
+        {
+          "id": "donde-esta-el-gato",
+          "img": "story_thumbs/donde-esta-el-gato.png",
+          "muestra": "A cat up in a tree, its basket waiting below"
+        },
+        {
+          "id": "rapido-despacio",
+          "img": "story_thumbs/rapido-despacio.png",
+          "muestra": "Canelo beside a bunch of three guineos"
+        },
+        {
+          "id": "la-bola",
+          "img": "story_thumbs/la-bola.png",
+          "muestra": "Canelo with the ball at his paws"
+        },
+        {
+          "id": "arriba-abajo",
+          "img": "story_thumbs/arriba-abajo.png",
+          "muestra": "A ball stuck high in a tree"
+        },
+        {
+          "id": "otra-vez",
+          "img": "story_thumbs/otra-vez.png",
+          "muestra": "Canelo leaping after a ball, a puddle below"
+        },
+        {
+          "id": "pan-para-el-pato",
+          "img": "story_thumbs/pan-para-el-pato.png",
+          "muestra": "A duck on the pond, a piece of bread floating in front of it"
+        },
+        {
+          "id": "los-botes",
+          "img": "story_thumbs/los-botes.png",
+          "muestra": "Three toy boats on the pond: red, blue and green"
+        },
+        {
+          "id": "cual",
+          "img": "story_thumbs/cual.png",
+          "muestra": "Three ducks by a little dock: yellow, white and black"
+        },
+        {
+          "id": "la-piragua",
+          "img": "story_thumbs/la-piragua.png",
+          "muestra": "A piragua on the park bench, a pigeon nearby"
+        },
+        {
+          "id": "senor-senora",
+          "img": "story_thumbs/senor-senora.png",
+          "muestra": "A forgotten umbrella and a hat on the park bench"
+        },
+        {
+          "id": "el-bebe-duerme",
+          "img": "story_thumbs/el-bebe-duerme.png",
+          "muestra": "The baby asleep on a blanket, toys around"
+        }
+      ]
+    },
+    {
+      "id": "cocina",
+      "hero": "place_heroes/cocina.png",
+      "muestra": "The kitchen: the stove with a pot, the table set, the fridge",
+      "cuentos": [
+        {
+          "id": "la-mesa",
+          "img": "story_thumbs/la-mesa.png",
+          "muestra": "A table set with plates and cups"
+        },
+        {
+          "id": "la-cuchara",
+          "img": "story_thumbs/la-cuchara.png",
+          "muestra": "A spoon, a fork and a knife beside a plate of food"
+        },
+        {
+          "id": "tengo-hambre",
+          "img": "story_thumbs/tengo-hambre.png",
+          "muestra": "A plate of food and a glass of water side by side"
+        },
+        {
+          "id": "arroz-con-habichuelas",
+          "img": "story_thumbs/arroz-con-habichuelas.png",
+          "muestra": "Two pots on the stove: white rice and red beans"
+        },
+        {
+          "id": "el-pollo-y-el-huevo",
+          "img": "story_thumbs/el-pollo-y-el-huevo.png",
+          "muestra": "A chicken leg and a fried egg on a plate, the salt beside them"
+        },
+        {
+          "id": "cuidado",
+          "img": "story_thumbs/cuidado.png",
+          "muestra": "A pan of hot fritters and a steaming cup of chocolate"
+        },
+        {
+          "id": "no-hay-leche",
+          "img": "story_thumbs/no-hay-leche.png",
+          "muestra": "The open fridge: a cheese, and an empty spot where the milk goes"
+        },
+        {
+          "id": "para-los-pajaros",
+          "img": "story_thumbs/para-los-pajaros.png",
+          "muestra": "A picnic basket of fruit, guineos and bread"
+        },
+        {
+          "id": "jugo-de-china",
+          "img": "story_thumbs/jugo-de-china.png",
+          "muestra": "A jug of orange juice with oranges beside it"
+        },
+        {
+          "id": "que-quieres",
+          "img": "story_thumbs/que-quieres.png",
+          "muestra": "A bread roll filled with cheese, the butter beside it"
+        },
+        {
+          "id": "buen-provecho",
+          "img": "story_thumbs/buen-provecho.png",
+          "muestra": "A full lunch plate kept at an empty chair"
+        },
+        {
+          "id": "cafe-con-azucar",
+          "img": "story_thumbs/cafe-con-azucar.png",
+          "muestra": "A cup of coffee with sugar cubes and a spoon"
+        }
+      ]
+    },
+    {
+      "id": "colmado",
+      "hero": "place_heroes/colmado.png",
+      "muestra": "The corner shop: the counter, shelves of cans and bottles, crates of fruit",
+      "cuentos": [
+        {
+          "id": "el-colmado",
+          "img": "story_thumbs/el-colmado.png",
+          "muestra": "The shop counter with a tray of warm quesitos"
+        },
+        {
+          "id": "algo-mas",
+          "img": "story_thumbs/algo-mas.png",
+          "muestra": "A full paper shopping bag, coins beside it"
+        },
+        {
+          "id": "esto-y-eso",
+          "img": "story_thumbs/esto-y-eso.png",
+          "muestra": "Three colourful limbers on a freezer chest"
+        },
+        {
+          "id": "latas-y-botellas",
+          "img": "story_thumbs/latas-y-botellas.png",
+          "muestra": "A shelf of cans and bottles"
+        },
+        {
+          "id": "siete-latas",
+          "img": "story_thumbs/siete-latas.png",
+          "muestra": "A pyramid of seven cans"
+        },
+        {
+          "id": "diez-botellas",
+          "img": "story_thumbs/diez-botellas.png",
+          "muestra": "A crate of ten bottles"
+        },
+        {
+          "id": "la-sopa-de-abuela",
+          "img": "story_thumbs/la-sopa-de-abuela.png",
+          "muestra": "A tomato, an onion, a potato and a plantain beside a soup pot"
+        },
+        {
+          "id": "esta-bueno",
+          "img": "story_thumbs/esta-bueno.png",
+          "muestra": "A basket with an avocado, a pineapple and a lime"
+        },
+        {
+          "id": "una-libra",
+          "img": "story_thumbs/una-libra.png",
+          "muestra": "A shop scale weighing tomatoes, onions beside it"
+        },
+        {
+          "id": "cuanto-es",
+          "img": "story_thumbs/cuanto-es.png",
+          "muestra": "The cash register, a bill under its clip"
+        },
+        {
+          "id": "caro-y-barato",
+          "img": "story_thumbs/caro-y-barato.png",
+          "muestra": "A cup on a sheet of gift paper"
+        },
+        {
+          "id": "el-cambio",
+          "img": "story_thumbs/el-cambio.png",
+          "muestra": "A jar of coins beside a new ball"
+        }
+      ]
+    },
+    {
+      "id": "calle",
+      "hero": "place_heroes/calle.png",
+      "muestra": "A street corner: a guagua at the curb, a crossing and shops",
+      "cuentos": [
+        {
+          "id": "la-calle",
+          "img": "story_thumbs/la-calle.png",
+          "muestra": "A guagua at the curb, a car behind it"
+        },
+        {
+          "id": "la-esquina",
+          "img": "story_thumbs/la-esquina.png",
+          "muestra": "A crossing with its button post, three balloons tied to it"
+        },
+        {
+          "id": "ahora-y-despues",
+          "img": "story_thumbs/ahora-y-despues.png",
+          "muestra": "A square of fresh cement at the roadworks, with a flag"
+        },
+        {
+          "id": "para-donde-vas",
+          "img": "story_thumbs/para-donde-vas.png",
+          "muestra": "A bus stop with its bench, a strip of four tickets"
+        },
+        {
+          "id": "se-monta-y-se-baja",
+          "img": "story_thumbs/se-monta-y-se-baja.png",
+          "muestra": "A guagua with its door open"
+        },
+        {
+          "id": "cerca-y-lejos",
+          "img": "story_thumbs/cerca-y-lejos.png",
+          "muestra": "A long road: a near house and a far house"
+        },
+        {
+          "id": "las-tiendas",
+          "img": "story_thumbs/las-tiendas.png",
+          "muestra": "A little ride-on horse in front of a shop door"
+        },
+        {
+          "id": "el-edificio-alto",
+          "img": "story_thumbs/el-edificio-alto.png",
+          "muestra": "A tall building, a steaming lunch tin in front"
+        },
+        {
+          "id": "abierto-y-cerrado",
+          "img": "story_thumbs/abierto-y-cerrado.png",
+          "muestra": "An open shop door, an umbrella, a rain cloud coming"
+        },
+        {
+          "id": "izquierda-o-derecha",
+          "img": "story_thumbs/izquierda-o-derecha.png",
+          "muestra": "A signpost pointing two ways, a kite beside it"
+        },
+        {
+          "id": "sigue-derecho",
+          "img": "story_thumbs/sigue-derecho.png",
+          "muestra": "A block of ice on a little cart going down the street"
+        },
+        {
+          "id": "al-frente-y-detras",
+          "img": "story_thumbs/al-frente-y-detras.png",
+          "muestra": "A camera on its stand in front of two children posing"
+        }
+      ]
+    },
+    {
+      "id": "plaza",
+      "hero": "place_heroes/plaza.png",
+      "muestra": "The town square: the clock tower, the kiosk, a bench and pigeons",
+      "cuentos": [
+        {
+          "id": "mucho-gusto",
+          "img": "story_thumbs/mucho-gusto.png",
+          "muestra": "Pigeons walking along a bench towards a bag of bread"
+        },
+        {
+          "id": "de-donde-eres",
+          "img": "story_thumbs/de-donde-eres.png",
+          "muestra": "A notice board with photos pinned on it"
+        },
+        {
+          "id": "hablo-espanol",
+          "img": "story_thumbs/hablo-espanol.png",
+          "muestra": "The piragua cart with two visitors waiting"
+        },
+        {
+          "id": "que-hora-es",
+          "img": "story_thumbs/que-hora-es.png",
+          "muestra": "The clock tower"
+        },
+        {
+          "id": "y-media",
+          "img": "story_thumbs/y-media.png",
+          "muestra": "A clock at half past, a little figure peeking from its door"
+        },
+        {
+          "id": "bingo",
+          "img": "story_thumbs/bingo.png",
+          "muestra": "A bingo card with beans on it"
+        },
+        {
+          "id": "un-cafe-para-la-maestra",
+          "img": "story_thumbs/un-cafe-para-la-maestra.png",
+          "muestra": "A cup of coffee beside a glass dome with three quesitos"
+        },
+        {
+          "id": "en-que-trabajas",
+          "img": "story_thumbs/en-que-trabajas.png",
+          "muestra": "A hammer, a paintbrush and a book left on the kiosk counter"
+        },
+        {
+          "id": "cuantos-anos-tienes",
+          "img": "story_thumbs/cuantos-anos-tienes.png",
+          "muestra": "A tower of three cakes with candles"
+        },
+        {
+          "id": "el-lunes-hay-frutas",
+          "img": "story_thumbs/el-lunes-hay-frutas.png",
+          "muestra": "A board with picture cards, three balloons tied to its post"
+        },
+        {
+          "id": "el-fin-de-semana",
+          "img": "story_thumbs/el-fin-de-semana.png",
+          "muestra": "A kite with three paper bows on its tail"
+        },
+        {
+          "id": "hoy-y-manana",
+          "img": "story_thumbs/hoy-y-manana.png",
+          "muestra": "Abuela on the plaza bench with her basket"
+        }
+      ]
+    },
+    {
+      "id": "playa",
+      "hero": "place_heroes/playa.png",
+      "muestra": "The beach: the sea, the sand, an umbrella and a sand castle",
+      "cuentos": [
+        {
+          "id": "la-playa",
+          "img": "story_thumbs/la-playa.png",
+          "muestra": "A sand castle with three towers and a pink shell"
+        },
+        {
+          "id": "flota",
+          "img": "story_thumbs/flota.png",
+          "muestra": "A toy boat floating on the waves, shells beside it"
+        },
+        {
+          "id": "puedo",
+          "img": "story_thumbs/puedo.png",
+          "muestra": "Towels hanging on a rope over the sand"
+        },
+        {
+          "id": "la-cara",
+          "img": "story_thumbs/la-cara.png",
+          "muestra": "A face drawn in the sand, with shells for its eyes, nose and mouth"
+        },
+        {
+          "id": "la-cabeza-y-los-brazos",
+          "img": "story_thumbs/la-cabeza-y-los-brazos.png",
+          "muestra": "A sand figure with three spiral shells for buttons"
+        },
+        {
+          "id": "me-duele",
+          "img": "story_thumbs/me-duele.png",
+          "muestra": "A sun hat, dark glasses and sandals on the sand"
+        },
+        {
+          "id": "la-ropa-seca",
+          "img": "story_thumbs/la-ropa-seca.png",
+          "muestra": "A plate of three sandwiches on a blanket, a gull nearby"
+        },
+        {
+          "id": "mi-sombrero",
+          "img": "story_thumbs/mi-sombrero.png",
+          "muestra": "A straw hat floating on the waves"
+        },
+        {
+          "id": "se-pone-y-se-quita",
+          "img": "story_thumbs/se-pone-y-se-quita.png",
+          "muestra": "A hat and a shirt on a beach chair"
+        },
+        {
+          "id": "como-esta-el-tiempo",
+          "img": "story_thumbs/como-esta-el-tiempo.png",
+          "muestra": "A kite in the wind, a radio on the blanket"
+        },
+        {
+          "id": "esta-lloviendo",
+          "img": "story_thumbs/esta-lloviendo.png",
+          "muestra": "Three lit candles on a porch table, a rain cloud over them"
+        },
+        {
+          "id": "la-luna",
+          "img": "story_thumbs/la-luna.png",
+          "muestra": "A cardboard telescope pointed at the moon and a big star"
+        }
+      ]
+    },
+    {
+      "id": "fonda",
+      "hero": "place_heroes/fonda.png",
+      "muestra": "The diner: tables with tablecloths and the counter",
+      "cuentos": [
+        {
+          "id": "bienvenidos",
+          "img": "story_thumbs/bienvenidos.png",
+          "muestra": "The diner's open door, a table with flowers inside"
+        },
+        {
+          "id": "esta-libre",
+          "img": "story_thumbs/esta-libre.png",
+          "muestra": "A free table for two, a saucer with three wrapped sweets"
+        },
+        {
+          "id": "con-y-sin",
+          "img": "story_thumbs/con-y-sin.png",
+          "muestra": "A table with three lit candles, a glass and a plate"
+        },
+        {
+          "id": "que-hay-de-comer",
+          "img": "story_thumbs/que-hay-de-comer.png",
+          "muestra": "The kitchen hatch with a bowl of soup and a plate of fish"
+        },
+        {
+          "id": "tostones-y-mofongo",
+          "img": "story_thumbs/tostones-y-mofongo.png",
+          "muestra": "A plate of tostones and a mound of mofongo"
+        },
+        {
+          "id": "las-bebidas",
+          "img": "story_thumbs/las-bebidas.png",
+          "muestra": "A tall glass of orange juice, a soda and a lemonade"
+        },
+        {
+          "id": "prueba",
+          "img": "story_thumbs/prueba.png",
+          "muestra": "A jar of lemonade with three glasses"
+        },
+        {
+          "id": "falta-algo",
+          "img": "story_thumbs/falta-algo.png",
+          "muestra": "The salt, the sugar, a bucket of ice and napkins on a side table"
+        },
+        {
+          "id": "mas-y-menos",
+          "img": "story_thumbs/mas-y-menos.png",
+          "muestra": "A pot with a ladle and a bowl"
+        },
+        {
+          "id": "el-postre",
+          "img": "story_thumbs/el-postre.png",
+          "muestra": "A cup with three scoops of ice cream and a flan"
+        },
+        {
+          "id": "la-cuenta-por-favor",
+          "img": "story_thumbs/la-cuenta-por-favor.png",
+          "muestra": "The register and a glass jar of coins"
+        },
+        {
+          "id": "buenas-noches",
+          "img": "story_thumbs/buenas-noches.png",
+          "muestra": "The last guagua of the night, its windows lit"
+        }
+      ]
+    },
+    {
+      "id": "casa2",
+      "hero": "place_heroes/casa2.png",
+      "muestra": "Abuela's house through a whole day: the sun on one side, the moon on the other",
+      "cuentos": [
+        {
+          "id": "buenos-dias",
+          "img": "story_thumbs/buenos-dias.png",
+          "muestra": "A bed in the morning sun, a shirt and shoes beside it"
+        },
+        {
+          "id": "a-las-siete",
+          "img": "story_thumbs/a-las-siete.png",
+          "muestra": "A little bell on the night table beside a cradle with the sleeping baby"
+        },
+        {
+          "id": "se-viste",
+          "img": "story_thumbs/se-viste.png",
+          "muestra": "A shirt, shorts and shoes laid on a chair, a school bag beside it"
+        },
+        {
+          "id": "limpio-y-sucio",
+          "img": "story_thumbs/limpio-y-sucio.png",
+          "muestra": "A big bar of soap on the sink, a clean towel"
+        },
+        {
+          "id": "se-bana",
+          "img": "story_thumbs/se-bana.png",
+          "muestra": "The shower running, a towel beside it"
+        },
+        {
+          "id": "los-dientes",
+          "img": "story_thumbs/los-dientes.png",
+          "muestra": "A tube of toothpaste and a tiny toothbrush on the sink's edge"
+        },
+        {
+          "id": "lee-y-escribe",
+          "img": "story_thumbs/lee-y-escribe.png",
+          "muestra": "An open book and a sheet of paper with a pencil"
+        },
+        {
+          "id": "el-telefono",
+          "img": "story_thumbs/el-telefono.png",
+          "muestra": "The home telephone"
+        },
+        {
+          "id": "por-la-tarde",
+          "img": "story_thumbs/por-la-tarde.png",
+          "muestra": "An open photo album with three gold stars"
+        },
+        {
+          "id": "prende-y-apaga",
+          "img": "story_thumbs/prende-y-apaga.png",
+          "muestra": "A lamp switched on beside a knitted scarf with three stripes"
+        },
+        {
+          "id": "antes-y-despues",
+          "img": "story_thumbs/antes-y-despues.png",
+          "muestra": "The dinner table with a tall candle"
+        },
+        {
+          "id": "se-acuesta",
+          "img": "story_thumbs/se-acuesta.png",
+          "muestra": "A bed with an open storybook on the pillow"
+        }
+      ]
+    },
+    {
+      "id": "fuerte",
+      "hero": "place_heroes/fuerte.png",
+      "muestra": "The fort's wall and its sentry box at evening, paper lanterns lit",
+      "cuentos": [
+        {
+          "id": "la-fiesta",
+          "img": "story_thumbs/la-fiesta.png",
+          "muestra": "Paper lanterns hanging on the fort's wall"
+        },
+        {
+          "id": "de-quien-cuando",
+          "img": "story_thumbs/de-quien-cuando.png",
+          "muestra": "A rolled paper invitation, the moon behind it"
+        },
+        {
+          "id": "vamos-a-jugar",
+          "img": "story_thumbs/vamos-a-jugar.png",
+          "muestra": "A hammock, with a jug and food on a table beside it"
+        },
+        {
+          "id": "la-musica",
+          "img": "story_thumbs/la-musica.png",
+          "muestra": "A guitar and a drum"
+        },
+        {
+          "id": "quieres-bailar",
+          "img": "story_thumbs/quieres-bailar.png",
+          "muestra": "A microphone on a little stage, paper notes above it"
+        },
+        {
+          "id": "que-bueno",
+          "img": "story_thumbs/que-bueno.png",
+          "muestra": "A camera and sheets of photo paper"
+        },
+        {
+          "id": "la-sorpresa",
+          "img": "story_thumbs/la-sorpresa.png",
+          "muestra": "A birthday table with a present and a cake, a curtain beside it"
+        },
+        {
+          "id": "las-velas",
+          "img": "story_thumbs/las-velas.png",
+          "muestra": "A birthday cake with seven candles"
+        },
+        {
+          "id": "para-ti",
+          "img": "story_thumbs/para-ti.png",
+          "muestra": "Three wrapped presents on a stool"
+        },
+        {
+          "id": "todos-en-la-foto",
+          "img": "story_thumbs/todos-en-la-foto.png",
+          "muestra": "The sentry box with lanterns lit above it"
+        },
+        {
+          "id": "por-que-no-bailas",
+          "img": "story_thumbs/por-que-no-bailas.png",
+          "muestra": "A tall candle in a glass, a juice and a chair"
+        },
+        {
+          "id": "nos-vemos",
+          "img": "story_thumbs/nos-vemos.png",
+          "muestra": "A box, a bag, a hat and a book lined up by the fort's steps"
+        }
+      ]
+    }
+  ]
+}
