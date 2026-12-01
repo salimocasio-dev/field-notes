@@ -4,10 +4,23 @@ library;
 import 'package:coqui_contracts/coqui_contracts.dart'
     show CallStartError, CallStartFailure;
 import 'package:feature_speaking/src/call_text.dart';
+import 'package:feature_speaking/src/wording.dart';
 
 /// The ways a call can fail to start: the contract's `CallStartFailure`, the `kind` of the `CallStartError` that
 /// `CallSession.start` throws.
-enum CallStartReason { microphone, library, failed, unavailable }
+enum CallStartReason {
+  microphone,
+  library,
+  failed,
+  unavailable,
+  dailyLimit,
+  authRequired,
+  serviceBusy;
+
+  /// A call-token server refusal: the error state shows the calm back button.
+  bool get isServerRefusal =>
+      this == dailyLimit || this == authRequired || this == serviceBusy;
+}
 
 // llamada.js, inicia: /NotAllowed|PermissionDenied|NotFound|Permission|microphone|denied/i on the error's name and message.
 final RegExp _micError = RegExp(
@@ -34,9 +47,9 @@ CallStartReason callStartReason(Object error) {
       CallStartFailure.library => CallStartReason.library,
       CallStartFailure.failed => CallStartReason.failed,
       CallStartFailure.unavailable => CallStartReason.unavailable,
-      CallStartFailure.dailyLimit ||
-      CallStartFailure.authRequired ||
-      CallStartFailure.serviceBusy => CallStartReason.failed,
+      CallStartFailure.dailyLimit => CallStartReason.dailyLimit,
+      CallStartFailure.authRequired => CallStartReason.authRequired,
+      CallStartFailure.serviceBusy => CallStartReason.serviceBusy,
     };
   }
   final text = '$error';
@@ -47,11 +60,18 @@ CallStartReason callStartReason(Object error) {
 }
 
 /// The one plain line a reason shows. `unavailable` has no line of its own in llamada.js (a build with no
-/// voice library did not load it): it shows the generic one, like `failed`.
-String callStartLine(CallStartReason reason) => switch (reason) {
+/// voice library did not load it): it shows the generic one, like `failed`. The three call-token server refusals
+/// each have a calm line that names the partner.
+String callStartLine(
+  CallStartReason reason, {
+  required String partnerName,
+}) => switch (reason) {
   CallStartReason.microphone => CallTexts.micOff,
   CallStartReason.library => CallTexts.libraryFailed,
   CallStartReason.failed || CallStartReason.unavailable => CallTexts.notStarted,
+  CallStartReason.dailyLimit => SpeakWording.callsDoneToday(partnerName),
+  CallStartReason.authRequired => SpeakWording.callsNotOpenForYou(partnerName),
+  CallStartReason.serviceBusy => SpeakWording.partnerBusy(partnerName),
 };
 
 /// llamada.js, desconecta: the call dropped before it connected; was the microphone the cause?

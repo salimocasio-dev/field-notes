@@ -192,6 +192,9 @@ void main() {
         CallStartFailure.library: CallStartReason.library,
         CallStartFailure.failed: CallStartReason.failed,
         CallStartFailure.unavailable: CallStartReason.unavailable,
+        CallStartFailure.dailyLimit: CallStartReason.dailyLimit,
+        CallStartFailure.authRequired: CallStartReason.authRequired,
+        CallStartFailure.serviceBusy: CallStartReason.serviceBusy,
       };
       for (final e in cases.entries) {
         // a text that the old reading would have taken for another reason
@@ -260,21 +263,103 @@ void main() {
 
     test('the line each reason shows (llamada.js\'s three)', () {
       expect(
-        callStartLine(CallStartReason.microphone),
+        callStartLine(CallStartReason.microphone, partnerName: 'Danny'),
         'The microphone is off. Allow it in your browser to call.',
       );
       expect(
-        callStartLine(CallStartReason.library),
+        callStartLine(CallStartReason.library, partnerName: 'Danny'),
         'The voice part did not load. Check your connection and try again.',
       );
       expect(
-        callStartLine(CallStartReason.failed),
+        callStartLine(CallStartReason.failed, partnerName: 'Danny'),
         'The call did not start. Check your connection and try again.',
       );
       expect(
-        callStartLine(CallStartReason.unavailable),
-        callStartLine(CallStartReason.failed),
+        callStartLine(CallStartReason.unavailable, partnerName: 'Danny'),
+        callStartLine(CallStartReason.failed, partnerName: 'Danny'),
       );
+    });
+
+    test('the three call-token refusals each give their calm line, with the partner named', () {
+      expect(
+        callStartLine(CallStartReason.dailyLimit, partnerName: 'Danny'),
+        "You've done your calls with Danny for today. Come back tomorrow.",
+      );
+      expect(
+        callStartLine(CallStartReason.serviceBusy, partnerName: 'Danny'),
+        'Danny is busy right now. Try again later.',
+      );
+      expect(
+        callStartLine(CallStartReason.authRequired, partnerName: 'Danny'),
+        "Calls with Danny aren't open for you right now.",
+      );
+      expect(
+        callStartLine(CallStartReason.dailyLimit, partnerName: 'Tariq'),
+        "You've done your calls with Tariq for today. Come back tomorrow.",
+      );
+      expect(
+        callStartLine(CallStartReason.serviceBusy, partnerName: 'Tariq'),
+        'Tariq is busy right now. Try again later.',
+      );
+      expect(
+        callStartLine(CallStartReason.authRequired, partnerName: 'Tariq'),
+        "Calls with Tariq aren't open for you right now.",
+      );
+    });
+
+    test('the three refusal lines differ from each other and from the other start lines', () {
+      final lines = [
+        for (final r in [
+          CallStartReason.dailyLimit,
+          CallStartReason.authRequired,
+          CallStartReason.serviceBusy,
+        ])
+          callStartLine(r, partnerName: 'Danny'),
+      ];
+      expect(lines.toSet().length, 3);
+      for (final other in [
+        CallTexts.notStarted,
+        CallTexts.micOff,
+        CallTexts.libraryFailed,
+      ]) {
+        expect(lines, isNot(contains(other)));
+      }
+    });
+
+    test('the refusal lines are calm: no alarm, no number, no upsell', () {
+      for (final r in [
+        CallStartReason.dailyLimit,
+        CallStartReason.authRequired,
+        CallStartReason.serviceBusy,
+      ]) {
+        final line = callStartLine(r, partnerName: 'Danny');
+        expect(line, isNot(contains('!')), reason: line);
+        expect(line, isNot(matches(RegExp(r'\d'))), reason: line);
+        for (final word in [
+          'upgrade',
+          'plan',
+          'buy',
+          'subscribe',
+          'limit',
+          'error',
+        ]) {
+          expect(line.toLowerCase(), isNot(contains(word)), reason: line);
+        }
+      }
+    });
+
+    test('isServerRefusal is true for exactly the three refusals', () {
+      for (final r in CallStartReason.values) {
+        expect(
+          r.isServerRefusal,
+          const {
+            CallStartReason.dailyLimit,
+            CallStartReason.authRequired,
+            CallStartReason.serviceBusy,
+          }.contains(r),
+          reason: '$r',
+        );
+      }
     });
 
     test('a call dropped before it connected: the microphone line only when the error says microphone or permission', () {

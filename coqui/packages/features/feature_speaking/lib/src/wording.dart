@@ -76,6 +76,18 @@ abstract final class SpeakWording {
   static String callsLaterFor(String partnerName) =>
       'Calls with $partnerName open later.';
 
+  /// Call-token refusal 429 `daily_limit_reached`: the day's calls are used up. Calm, no number, no upsell.
+  static String callsDoneToday(String partnerName) =>
+      "You've done your calls with $partnerName for today. Come back tomorrow.";
+
+  /// Call-token refusal 503 `service_busy`: the call service has no room right now.
+  static String partnerBusy(String partnerName) =>
+      '$partnerName is busy right now. Try again later.';
+
+  /// Call-token refusal 401 `auth_required` / `auth_invalid`: the credential is missing or no longer good.
+  static String callsNotOpenForYou(String partnerName) =>
+      "Calls with $partnerName aren't open for you right now.";
+
   static String durationLine(int minutes) => 'About $minutes min';
 
   static String backToSpeak(String speakTabName) => 'Back to $speakTabName';
