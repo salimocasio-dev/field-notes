@@ -34,7 +34,7 @@ class WordPictureAsset {
   const WordPictureAsset({
     required this.word,
     required this.yesAsset,
-    required this.noAsset,
+    this.noAsset = '',
     this.picturable = true,
   });
 
@@ -49,6 +49,11 @@ class WordPictureAsset {
 
   /// Whether the word is concrete/picturable (`false` for abstract/unpicturable words).
   final bool picturable;
+
+  /// Dedicated single-word picture path (`word_assets/...`) for this word (used by ¿Qué significa?),
+  /// or null when unpicturable or not a valid dedicated asset path.
+  String? get singleAsset =>
+      picturable && isDedicatedWordAssetPath(yesAsset) ? yesAsset.trim() : null;
 
   /// Whether this asset pair may be used in `¿Cuál?` under `#10`.
   bool get isUsable =>

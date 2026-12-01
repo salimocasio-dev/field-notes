@@ -177,7 +177,7 @@ class Bench {
   void act(String what) {
     final it = s.item!;
     switch (it) {
-      case CualItem() || HearItem() || WhereItem():
+      case CualItem() || HearItem() || MeaningItem() || WhereItem():
         final r = s.choices.indexWhere((c) => c.right);
         if (what == 'r') s.touch(r);
         if (what == 'w') s.touch(r == 0 ? 1 : 0);
@@ -214,12 +214,14 @@ void main() {
     ];
     expect(scored, [for (final w in b.s.words) w.word]);
     // after every third scored item a play item, the kinds in turn (no Dilo: the mic does not work here)
-    final pattern = [for (final k in kinds) k.index > 1 ? '+' : 's'].join();
+    final pattern = [
+      for (final k in kinds) k.index >= GameKind.build.index ? '+' : 's',
+    ].join();
     expect(pattern, 'sss+sss+sss+s');
     expect(
       [
         for (final k in kinds)
-          if (k.index > 1) k,
+          if (k.index >= GameKind.build.index) k,
       ],
       [GameKind.build, GameKind.match, GameKind.build],
     );
@@ -282,8 +284,8 @@ void main() {
     expect(b.s.end!.groups.first.rows.single.word, first.item!.word);
   });
 
-  test('wrong in ¿Cuál? and ¿Qué oyes?: red-orange and an X on his, the sign alone on the right one, green and a check only once he touches it', () async {
-    for (final kind in [GameKind.cual, GameKind.hear]) {
+  test('wrong in ¿Cuál?, ¿Qué oyes?, and ¿Qué significa?: red-orange and an X on his, the sign alone on the right one, green and a check only once he touches it', () async {
+    for (final kind in [GameKind.cual, GameKind.hear, GameKind.meaning]) {
       final b = Bench(
         seed: 3,
         wordAssets: kind == GameKind.cual
@@ -328,7 +330,7 @@ void main() {
   });
 
   test('silence, scored games only: 6 s after the sentence it plays again, 6 s more and the answer shows: a miss', () async {
-    for (final kind in [GameKind.cual, GameKind.hear]) {
+    for (final kind in [GameKind.cual, GameKind.hear, GameKind.meaning]) {
       final b = Bench(
         seed: 3,
         wordAssets: kind == GameKind.cual
@@ -397,10 +399,10 @@ void main() {
   });
 
   test('the session preloads the word clips of its ¿Qué oyes? items with the sentences', () async {
-    // a learner who has finished every story, each word at its turn for ¿Qué oyes? (an odd count of answers)
+    // a learner who has finished every story, each word at its turn for ¿Qué oyes? (ear.n == 0)
     final json = jsonDecode(everythingJson(realRepaso)) as Map<String, dynamic>;
     for (final e in (json['palabras'] as Map).values) {
-      ((e as Map)['ear'] as Map)['n'] = 1;
+      ((e as Map)['ear'] as Map)['n'] = 0;
     }
     final b = Bench(json: jsonEncode(json), seed: 4);
     final hears = [
@@ -997,7 +999,7 @@ void main() {
   });
 
   test('G: a missed item comes back as the same sentence and game, with its pictures or tiles in another order (never the identical arrangement)', () async {
-    for (final kind in [GameKind.cual, GameKind.hear]) {
+    for (final kind in [GameKind.cual, GameKind.hear, GameKind.meaning]) {
       for (final seed in [1, 2, 3, 4, 5]) {
         final b = Bench(
           seed: seed,

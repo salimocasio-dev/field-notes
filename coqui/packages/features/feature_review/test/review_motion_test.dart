@@ -587,7 +587,10 @@ void main() {
         final rig = _MotionRig(t, json: jsonEncode(baseDb));
         await rig.open(h: 1200);
 
-        final words = rig.s.words.take(7).toList();
+        final words = rig.s.words
+            .where((w) => rig.s.planner.hearSentences(w).isNotEmpty)
+            .take(7)
+            .toList();
         final items = [
           for (final w in words)
             rig.s.planner.hearItem(w, rig.s.planner.hearSentences(w).first),
