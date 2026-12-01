@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_profile/src/js.dart';
+import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/yo_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -87,9 +88,78 @@ void main() {
             tester.widget<Text>(find.byKey(const Key('me-total-minutes'))).data,
             '${jsRound(f.progress.minutes)}',
           );
-          expect(find.text(levelHelpWant), findsOneWidget);
+          if (v['label'] == 'nivel without historias') {
+            expect(
+              find.text('$yoLevelCheckHelp $yoLevelCheckNotDone'),
+              findsOneWidget,
+            );
+            expect(find.textContaining('undefined'), findsNothing);
+          } else {
+            expect(find.text(levelHelpWant), findsOneWidget);
+          }
         });
       }
+
+      testWidgets(
+        'stored CEFR without placement check renders not-done help without Done: or undefined',
+        (tester) async {
+          final f = fixture(
+            json: jsonEncode({
+              'nivel': {'cefr': 'A1'},
+            }),
+          );
+          await pumpYo(tester, f);
+
+          expect(
+            find.text('$yoLevelCheckHelp $yoLevelCheckNotDone'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('Done:'), findsNothing);
+          expect(find.textContaining('undefined'), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'fort check passed without placement check renders not-done help and A2 level',
+        (tester) async {
+          final f = fixture(
+            json: jsonEncode({
+              'nivel': {'cefr': 'A2', 'a1Done': 1795104000000},
+            }),
+          );
+          await pumpYo(tester, f);
+
+          expect(
+            find.text('$yoLevelCheckHelp $yoLevelCheckNotDone'),
+            findsOneWidget,
+          );
+          expect(find.text('A2 · place 1 of 10'), findsOneWidget);
+          expect(find.textContaining('Done:'), findsNothing);
+          expect(find.textContaining('undefined'), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'placement check with historias renders Done: N stories skipped.',
+        (tester) async {
+          final f = fixture(
+            json: jsonEncode({
+              'nivel': {
+                't': 1795104000000,
+                'log': <Object?>[],
+                'historias': 3,
+                'cefr': 'A1',
+              },
+            }),
+          );
+          await pumpYo(tester, f);
+
+          expect(
+            find.text('$yoLevelCheckHelp Done: 3 stories skipped.'),
+            findsOneWidget,
+          );
+        },
+      );
     },
   );
 

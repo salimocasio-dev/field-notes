@@ -233,16 +233,11 @@ class _YoScreenState extends State<YoScreen> {
     );
     final courseLocale = Locale(data.language.code);
     final pad = MediaQuery.paddingOf(context);
-    final levelSuffix = levelResult != null
+    final rawHistorias = levelResult?['historias'];
+    final levelSuffix = rawHistorias is num && rawHistorias.isFinite
         ? meLevelCheckDoneSuffix(
-            jsString(levelResult['historias']),
-            plural(
-              levelResult['historias'] is num
-                  ? levelResult['historias'] as num
-                  : double.nan,
-              'story',
-              'stories',
-            ),
+            jsString(rawHistorias),
+            plural(rawHistorias, 'story', 'stories'),
           )
         : yoLevelCheckNotDone;
     final levelHelp = '$yoLevelCheckHelp $levelSuffix';
