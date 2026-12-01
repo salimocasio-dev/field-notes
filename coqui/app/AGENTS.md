@@ -27,7 +27,8 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   feature_video), opened by `VideoRoute`. A route opens the first module whose `screenFor` answers it. Removing YouTube
   from the app is removing that one line and the dependency.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
-  player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language).
+  player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, file picker,
+  book file store).
   `coquiTheme()` with `NocheColors.ground` background and `SystemUiOverlayStyle` status bars; a ground `ColoredBox`
   around a root `SafeArea` paints behind transparent system bars, including Android 16; `MaterialApp.router` on
   go_router; the first tap anywhere calls `clips.unlock()`. The start: the storage, `ProgressStores` on its progress
@@ -158,8 +159,8 @@ flutter build web --no-web-resources-cdn
 ```
 
 The tests run the real modules, the real `PalabrasStore`, the real `ContentCatalog` on the files of `historia/` read
-from disk and the real `ScenePictures`; fakes only for sound, speech, the call, the clock, haptics and `AppInfo`
-(`test/support/harness.dart`).
+from disk and the real `ScenePictures`; fakes only for sound, speech, the call, the clock, haptics, `AppInfo`, the import
+file picker and the book file store (`test/support/harness.dart`).
 
 Gate A's pictures (a tool, not a test; it is not run by `flutter test`): `tool/gate_a_frames_test.dart` plays stories 1 to 3
 (El frente), each right and wrong, by touches in the real app on a 390 x 844 screen at ratio 2, and saves what is seen.

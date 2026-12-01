@@ -372,6 +372,8 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       storage: l.storage.space,
       reduceMotion: reduce,
       entitlements: p.entitlements,
+      filePicker: p.filePicker,
+      bookFiles: p.bookFiles,
     );
     final modules = coquiModules(
       switches: widget.switches,

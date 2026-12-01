@@ -1,6 +1,6 @@
 // The app in a widget test: the real modules, the real progress store, the real catalog reading the real files under
 // historia/ from disk, the real scene pictures; fakes only where a phone is needed (sound, speech, the call, the clock,
-// haptics, the build facts).
+// haptics, the build facts, the import file picker and the book file store).
 import 'dart:convert';
 import 'dart:io';
 
@@ -125,6 +125,15 @@ class TestApp {
   /// The browser's `history.back()` passed to [AppPlatform.historyBack] (a web build); null: a phone build.
   void Function()? historyBack;
 
+  /// Scripted import file picker passed to [AppPlatform.filePicker]. Defaults
+  /// to a fresh [FakeImportFilePicker]; set to null to simulate a platform
+  /// with no native picker.
+  FakeImportFilePicker? filePicker = FakeImportFilePicker();
+
+  /// In-memory book file store passed to [AppPlatform.bookFiles]. Defaults to
+  /// a fresh [FakeBookFileStore].
+  FakeBookFileStore? bookFiles = FakeBookFileStore();
+
   /// The stored progress for the active language, read back (falling back to
   /// the legacy key when no per-language record has been written yet).
   String? get stored {
@@ -227,6 +236,8 @@ class TestApp {
     previa: previa,
     loadCourse: loadCourse,
     historyBack: historyBack,
+    filePicker: filePicker,
+    bookFiles: bookFiles,
   );
 
   /// Opens the app at [location] with the stored progress [stored] (a seed's text, or nothing) and optional extra
