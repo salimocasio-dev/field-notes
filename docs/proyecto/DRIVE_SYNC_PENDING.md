@@ -143,3 +143,23 @@ DONE — integrated on main in build 15; see GitHub Issues for follow-ons.
 - **File ID:** `1h6tAm3Dn4vPPWGlO0dIBo1cV9vzbCJzZ`
 - **Action:** Move from `Coqui — Project Context (any AI)` (`1cBEwAAyCKUQKedlZpSdwemAs02R-X1SP`) into `zz Archive (older copies)` (`1trD_j8CvAHjDk0PdSZRzxvPkzayuuxTT`).
 - `00 READ FIRST` (Section 2 above) directs agents to read live repo/Drive docs directly so nothing goes stale.
+
+
+---
+
+## 7. Sync `20 The Town (A1–B2): draft spec` with Salim's Dec 1 Approvals
+
+- **File ID:** `1-ozHG9gaTbBfmIz5PjL5YsNAIbvofCAayPbFVMYsiFc`
+- **Action:** Prepend the following status & override banner right under `# Coquí: The Town (A1 to B2): draft spec` (a full synced copy is already in the Drive root folder as `28 The Town (A1–B2) — Epics & Stories.md` and in GitHub as `docs/proyecto/28-town-epics.md`):
+
+```markdown
+> **Status (Dec 1, 2026): Approved & Posted to GitHub Issues (`#512`–`#544`).**
+> Authoritative spec & epics: `docs/proyecto/28-town-epics.md` (and `28 The Town (A1–B2) — Epics & Stories.md` in this folder).
+> **Salim's Dec 1 overrides to this draft:**
+> 1. **One coherent connected town (no random island / no separate A1 "place" model):** You drive/ride/walk between buildings in one coherent small town; A1 plays in the exact same town as A2–B2 with A2+ buildings and interactions locked until your words unlock them. Do not rework legacy A1 `coqui_scenes`.
+> 2. **Meshy 3D assets (not hand-drawn code people):** Pre-bake `7 Town Assets (Meshy)/` GLBs into layered, palette-swappable pixel sprites (plus a missing-asset wave for kid/toddler bodies, functional home/PR props, and exteriors).
+> 3. **Google Gemini 3.8 Flash TTS + Voice Design for every character:** Custom voice + PR accent + acting control for all Town characters (re-recording lines for cohesive acting; `historia/cuentos/` stays untouched).
+> 4. **Both French (`#542`) and Arabic (`#543`) proof packs in v1.**
+> 5. **Speech gate bar (`#533`):** Keep platform speech if wrong-word false accepts < 5% (< 1 in 20) and clear right-word accepts >= 85% (garbled audio -> "¿Perdón?", never a miss); record natural short phrases for 1–5 counts after cost approval.
+> 6. **Opt-in Me (Yo) toggle (`#544`):** Town v1 ships behind a toggle while existing A1 remains untouched.
+```
