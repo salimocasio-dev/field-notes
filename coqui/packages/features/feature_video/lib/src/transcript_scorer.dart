@@ -1,6 +1,8 @@
 /// Migaku-style comprehension score for a transcript. Pure Dart: no Flutter.
 library;
 
+import 'package:feature_video/src/transcripts/cue_parser.dart';
+
 /// How one transcript reads for one learner.
 class ComprehensionScore {
   const ComprehensionScore({
@@ -63,8 +65,19 @@ class TranscriptScorer {
   final Set<String> _known;
   final _seen = <String>{};
 
-  static final _sentenceBreak = RegExp('[.!?¿¡…\n\r]+');
+  static final _sentenceBreak = RegExp('[.!?¿¡؟…\n\r]+');
   static final _space = RegExp(r'\s+');
+
+  /// Scores a `.vtt` or `.srt` subtitle track by parsing its cues first so
+  /// headers, cue ids, and timestamps never count as words. Falls back to
+  /// [score] when [raw] has no timed cues.
+  ComprehensionScore scoreSubtitles(String raw) {
+    final cues = parseSubtitles(raw);
+    if (cues.isNotEmpty) {
+      return score(cues.map((c) => c.text).join('\n'));
+    }
+    return score(raw);
+  }
 
   ComprehensionScore score(String transcript) {
     var total = 0;

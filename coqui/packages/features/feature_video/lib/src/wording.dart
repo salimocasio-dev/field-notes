@@ -36,6 +36,9 @@ abstract final class VideoWording {
   static const generatingSubtitles = 'Making subtitles…';
   static const generateFailed =
       'Subtitles could not be made. Check your connection and try again.';
+  static const generateCapReached =
+      'Auto-subtitles are paused: the \$5 testing limit has been reached. '
+      'You can still paste or load a .srt or .vtt file.';
   static const tryAgain = 'Try again';
   static const oneNewWord = 'One new word in this line';
   static const closeCard = 'Close';

@@ -9,6 +9,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
+import 'package:feature_video/src/transcripts/scribe_transcript.dart';
 import 'package:feature_video/src/transcripts/transcript_panel.dart';
 import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/video_screen.dart';
@@ -27,12 +28,29 @@ const _srt =
 
 class _Provider implements AutoTranscriptProvider {
   final calls = <String>[];
+  final languages = <String?>[];
   Completer<String>? pending;
 
   @override
-  Future<String> generate(String videoId) {
+  Future<String> generate(String videoId, {String? languageCode}) {
     calls.add(videoId);
+    languages.add(languageCode);
     return (pending = Completer<String>()).future;
+  }
+}
+
+class _ScriptedTransport implements ScribeTranscriptTransport {
+  final List<ScribeTranscribeRequest> requests = [];
+  final List<Object> outcomes = [];
+
+  @override
+  Future<ScribeTranscriptResponse> transcribe(
+    ScribeTranscribeRequest request,
+  ) async {
+    requests.add(request);
+    final next = outcomes.removeAt(0);
+    if (next is Exception) throw next;
+    return next as ScribeTranscriptResponse;
   }
 }
 
@@ -627,6 +645,216 @@ void main() {
         );
         await t.pump();
         expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        await close(t);
+      },
+    );
+  });
+
+  group('ElevenLabsScribeAutoTranscriptProvider integration', () {
+    testWidgets(
+      'generates Arabic RTL subtitles, passes languageCode ar, and caches across rebuilds',
+      (t) async {
+        final arabicProgress = FakeProgressStore(
+          clock: clock,
+          language: arabicTestLanguage,
+        )..answer('بيت', Skill.ear, ok: true);
+        final picker = FakeImportFilePicker([
+          PickedImportFile(
+            name: 'arabic.mp3',
+            bytes: Uint8List.fromList([1, 2, 3]),
+          ),
+        ]);
+        final arabicServices = _withPicker(
+          fakeServices(
+            clock: clock,
+            progress: arabicProgress,
+            storage: (space) =>
+                space == videoStorageSpace ? store : FakeKeyValueStore(),
+            course: FakeCourseCatalog.arabic(),
+          ),
+          picker,
+        );
+        final transport = _ScriptedTransport()
+          ..outcomes.add(
+            const ScribeTranscriptResponse(
+              segments: [
+                ScribeSegment(
+                  text: 'هذا بيت كبير.',
+                  startSeconds: 0.0,
+                  endSeconds: 2.0,
+                ),
+              ],
+            ),
+          );
+        final provider = ElevenLabsScribeAutoTranscriptProvider(
+          transport: transport,
+          store: TranscriptStore(store),
+          audioSourceResolver: filePickerAudioSourceResolver(picker),
+          wait: (_) async {},
+        );
+
+        await open(t, services: arabicServices, provider: provider, auto: true);
+        await reveal(t, find.byKey(const Key('transcript-generate')));
+        await t.tap(find.byKey(const Key('transcript-generate')));
+        await t.pumpAndSettle();
+
+        expect(transport.requests, hasLength(1));
+        expect(transport.requests.single.languageCode, 'ar');
+        expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        expect(find.textContaining('بيت'), findsOneWidget);
+        await close(t);
+
+        // Rebuilding loads from video storage with 0 extra transport calls.
+        await open(t, services: arabicServices, provider: provider, auto: true);
+        expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        expect(find.byKey(const Key('transcript-generate')), findsNothing);
+        expect(transport.requests, hasLength(1));
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'transient transport error auto-retries and succeeds in panel',
+      (t) async {
+        final transport = _ScriptedTransport()
+          ..outcomes.addAll([
+            const AutoTranscriptException(
+              AutoTranscriptErrorKind.transient,
+              '503',
+            ),
+            const ScribeTranscriptResponse(
+              segments: [
+                ScribeSegment(
+                  text: 'Hola casa.',
+                  startSeconds: 0,
+                  endSeconds: 1,
+                ),
+              ],
+            ),
+          ]);
+        final provider = ElevenLabsScribeAutoTranscriptProvider(
+          transport: transport,
+          store: TranscriptStore(store),
+          audioSourceResolver: (_) async => LocalAudioFile(
+            fileName: 'a.mp3',
+            bytes: Uint8List.fromList([1]),
+            mimeType: 'audio/mpeg',
+          ),
+          wait: (_) async {},
+        );
+
+        await open(t, provider: provider, auto: true);
+        await reveal(t, find.byKey(const Key('transcript-generate')));
+        await t.tap(find.byKey(const Key('transcript-generate')));
+        await t.pumpAndSettle();
+
+        expect(transport.requests, hasLength(2));
+        expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        expect(
+          find.byKey(const Key('transcript-generate-error')),
+          findsNothing,
+        );
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      '\$5 capReached shows cap message and disables generate while paste still works',
+      (t) async {
+        final transport = _ScriptedTransport()
+          ..outcomes.add(
+            const AutoTranscriptException(
+              AutoTranscriptErrorKind.capReached,
+              'cap reached',
+              spentUsd: 5.0,
+              capUsd: 5.0,
+            ),
+          );
+        final provider = ElevenLabsScribeAutoTranscriptProvider(
+          transport: transport,
+          store: TranscriptStore(store),
+          audioSourceResolver: (_) async => LocalAudioFile(
+            fileName: 'a.mp3',
+            bytes: Uint8List.fromList([1]),
+            mimeType: 'audio/mpeg',
+          ),
+          wait: (_) async {},
+        );
+
+        await open(t, provider: provider, auto: true);
+        await reveal(t, find.byKey(const Key('transcript-generate')));
+        await t.tap(find.byKey(const Key('transcript-generate')));
+        await t.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('transcript-generate-cap')),
+          findsOneWidget,
+        );
+        expect(find.text(VideoWording.generateCapReached), findsOneWidget);
+        expect(
+          find.byKey(const Key('transcript-generate-cap-button')),
+          findsOneWidget,
+        );
+        // Tapping disabled button does not invoke transport again.
+        await t.tap(find.byKey(const Key('transcript-generate-cap-button')));
+        await t.pump();
+        expect(transport.requests, hasLength(1));
+
+        // Learner can still paste .srt/.vtt subtitles.
+        await pasteAndSave(t, _srt);
+        expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        expect(find.byKey(const Key('transcript-generate-cap')), findsNothing);
+        await close(t);
+      },
+    );
+
+    testWidgets('cancelled audio picker returns panel cleanly to idle', (
+      t,
+    ) async {
+      final picker = FakeImportFilePicker([null]);
+      final provider = ElevenLabsScribeAutoTranscriptProvider(
+        transport: _ScriptedTransport(),
+        store: TranscriptStore(store),
+        audioSourceResolver: filePickerAudioSourceResolver(picker),
+      );
+
+      await open(t, provider: provider, auto: true);
+      await reveal(t, find.byKey(const Key('transcript-generate')));
+      await t.tap(find.byKey(const Key('transcript-generate')));
+      await t.pumpAndSettle();
+
+      expect(find.byKey(const Key('transcript-generate')), findsOneWidget);
+      expect(find.byKey(const Key('transcript-generate-error')), findsNothing);
+      expect(find.byKey(const Key('transcript-generate-cap')), findsNothing);
+      await close(t);
+    });
+
+    testWidgets(
+      'clean kill-switch disable hides button or returns cleanly to idle',
+      (t) async {
+        final transport = _ScriptedTransport();
+        final disabledProvider = ElevenLabsScribeAutoTranscriptProvider(
+          transport: transport,
+          store: TranscriptStore(store),
+          audioSourceResolver: (_) async => null,
+          enabled: false,
+        );
+
+        await open(t, provider: disabledProvider, auto: false);
+        expect(find.byKey(const Key('transcript-generate')), findsNothing);
+        await close(t);
+
+        await open(t, provider: disabledProvider, auto: true);
+        await reveal(t, find.byKey(const Key('transcript-generate')));
+        await t.tap(find.byKey(const Key('transcript-generate')));
+        await t.pumpAndSettle();
+
+        expect(find.byKey(const Key('transcript-generate')), findsOneWidget);
+        expect(
+          find.byKey(const Key('transcript-generate-error')),
+          findsNothing,
+        );
+        expect(transport.requests, isEmpty);
         await close(t);
       },
     );

@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
@@ -25,7 +26,7 @@ typedef TranscriptAssetLoader = Future<String?> Function(String path);
 /// Height of the scrolling list of lines.
 const double _listHeight = 260;
 
-enum _Auto { idle, loading, failed }
+enum _Auto { idle, loading, failed, capReached }
 
 class TranscriptPanel extends StatefulWidget {
   const TranscriptPanel({
@@ -235,7 +236,10 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     final id = widget.videoId;
     setState(() => _auto = _Auto.loading);
     try {
-      final raw = await provider.generate(id);
+      final raw = await provider.generate(
+        id,
+        languageCode: _s.course.language.code,
+      );
       if (!mounted || id != widget.videoId) return;
       // The learner added a track while this ran: theirs stays.
       if (_userRaw != null) {
@@ -244,6 +248,16 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       }
       if (!await _commit(raw, note: false)) {
         if (mounted) setState(() => _auto = _Auto.failed);
+      }
+    } on AutoTranscriptException catch (e) {
+      if (!mounted || id != widget.videoId) return;
+      if (e.kind == AutoTranscriptErrorKind.cancelled ||
+          e.kind == AutoTranscriptErrorKind.disabled) {
+        setState(() => _auto = _Auto.idle);
+      } else if (e.kind == AutoTranscriptErrorKind.capReached) {
+        setState(() => _auto = _Auto.capReached);
+      } else {
+        setState(() => _auto = _Auto.failed);
       }
     } on Object {
       if (mounted && id == widget.videoId) setState(() => _auto = _Auto.failed);
@@ -316,6 +330,14 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
               style: NocheType.bodySmall.copyWith(color: NocheColors.label),
             ),
           ],
+          if (canGenerate && _auto == _Auto.capReached) ...[
+            const SizedBox(height: 8),
+            Text(
+              VideoWording.generateCapReached,
+              key: const Key('transcript-generate-cap'),
+              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+            ),
+          ],
           const SizedBox(height: 16),
         ],
       ),
@@ -332,6 +354,11 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       key: const Key('transcript-generate-retry'),
       label: VideoWording.tryAgain,
       onPressed: () => unawaited(_generate()),
+    ),
+    _Auto.capReached => const _PanelButton(
+      key: Key('transcript-generate-cap-button'),
+      label: VideoWording.generateSubtitles,
+      onPressed: null,
     ),
     _Auto.idle => _PanelButton(
       key: const Key('transcript-generate'),

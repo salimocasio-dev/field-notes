@@ -33,8 +33,10 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 - A failed playback-position read is ignored; it never breaks the panel. Once the learner has a track, the "no subtitles found" note does not come back for that video.
 - The learner pastes or loads a `.srt` or `.vtt` track for any video. It is kept as raw text under `transcript.<videoId>` in the `video` storage space and parsed when read (`parseSubtitles`, pure Dart, never throws).
 - A registry transcript (`transcriptAsset`) is used only while its playlist is enabled. The learner's own track always shows.
-- `AutoTranscriptProvider` is the seam for generated subtitles. `kEnableAutoTranscripts` is `false`: the Generate button never shows until a provider exists and the switch is turned on, and turning it on needs Salim's yes on any cost.
-- Nothing here scrapes YouTube captions or calls a caption endpoint. No network call is made from the transcript code.
+- `AutoTranscriptProvider` is the seam for generated subtitles, and `kEnableAutoTranscripts` is a one-line kill switch (`false` disables auto-transcripts everywhere while keeping creator-bundled and learner-imported tracks working).
+- `ElevenLabsScribeAutoTranscriptProvider` converts ElevenLabs Scribe word/segment timestamps to WebVTT, caches in `video` storage, retries transient/rate-limit errors, passes `course.language.code` (never hardcoded to Spanish), and stops cleanly on the server-side `$5` testing cap.
+- Zero API keys or live HTTP calls live in `feature_video`; network calls go through the injectable `ScribeTranscriptTransport` seam to a server-side proxy configured at build time (`COQUI_SCRIBE_PROXY_URL`).
+- Audio sources are restricted to learner-imported local audio/video files or creator-licensed non-YouTube HTTPS URLs (`ScribeAudioSource`), never YouTube captions or IFrame audio.
 - Watching earns minutes only; a transcript earns no points or streaks.
 
 ## Rules for the player

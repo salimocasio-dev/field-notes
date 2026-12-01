@@ -11,6 +11,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/learner.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcript_scorer.dart';
+import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/video_feed.dart';
 import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/wording.dart';
@@ -47,6 +48,7 @@ class _VideosScreenState extends State<VideosScreen> {
   final _link = TextEditingController();
   String _lastLink = '';
   late final VideoShelf _shelf;
+  late final TranscriptStore _transcripts;
   List<SavedItem> _saved = const [];
   String? _line;
   bool _linkHasText = false;
@@ -60,6 +62,7 @@ class _VideosScreenState extends State<VideosScreen> {
   void initState() {
     super.initState();
     _shelf = VideoShelf(_s.storage(videoStorageSpace));
+    _transcripts = TranscriptStore(_s.storage(videoStorageSpace));
     _saved = _shelf.read();
     _lastLink = _link.text;
     _link.addListener(() {
@@ -91,7 +94,6 @@ class _VideosScreenState extends State<VideosScreen> {
   /// keeps its best score.
   Future<void> _score() async {
     final load = widget.loadTranscript;
-    if (load == null) return;
     final normalize = _s.course.language.normalize;
     final scorer = TranscriptScorer(
       normalize: normalize,
@@ -102,17 +104,20 @@ class _VideosScreenState extends State<VideosScreen> {
     for (final p in _enabled) {
       ComprehensionScore? best;
       for (final v in p.items) {
-        final asset = v.transcriptAsset;
-        if (asset == null) continue;
-        String? text;
-        try {
-          text = await load(asset);
-        } on Object {
-          continue; // a failing asset is skipped; the others still count
+        String? text = _transcripts.read(v.videoId);
+        if (text == null) {
+          final asset = v.transcriptAsset;
+          if (asset != null && load != null) {
+            try {
+              text = await load(asset);
+            } on Object {
+              continue; // a failing asset is skipped; the others still count
+            }
+            if (!mounted) return;
+          }
         }
-        if (!mounted) return;
         if (text == null || text.trim().isEmpty) continue;
-        final sc = scorer.score(text);
+        final sc = scorer.scoreSubtitles(text);
         if (best == null ||
             sc.distanceFromSweetSpot < best.distanceFromSweetSpot) {
           best = sc;
