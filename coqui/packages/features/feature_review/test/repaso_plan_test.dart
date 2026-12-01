@@ -67,20 +67,26 @@ void main() {
       final p = learner(json);
       final serving = repasoServing(course, p)!;
       final pl = planner(p);
-      // Even with empty wordAssets (#10), servable stays 100% aligned with serving.canServe
-      // because pair-only words fall back to text-only ¿Qué oyes? without pictures.
+      // With empty wordAssets (#10), servable matches serving.canServe plus canServeMeaning
+      // (request 416-feature-review-needs-coqui-contracts-repaso-serving-meaning.md).
       for (final w in data.words) {
         expect(pl.cualLines(w), isEmpty, reason: w.word);
-        expect(pl.servable(w), serving.canServe(w.word), reason: w.word);
+        expect(
+          pl.servable(w),
+          serving.canServe(w.word) || pl.canServeMeaning(w),
+          reason: w.word,
+        );
       }
       final counted = [
         for (final w in p.due(Skill.ear))
-          if (serving.canServe(w)) w,
+          if (serving.canServe(w) ||
+              (data.word(w) != null && pl.canServeMeaning(data.word(w)!)))
+            w,
       ];
       expect([
         for (final w in pl.sessionWords().words) w.word,
       ], counted.take(repasoCap).toList());
-      // When every pair word has a dedicated word_assets/... asset, servable still matches serving.canServe
+      // When every pair word has a dedicated word_assets/... asset, servable still matches serving.canServe || canServeMeaning
       final allDedicated = {
         for (final pair in course.pairs)
           pair.word: WordPictureAsset(
@@ -93,13 +99,20 @@ void main() {
       for (final w in data.words) {
         expect(
           plWithAssets.servable(w),
-          serving.canServe(w.word),
+          serving.canServe(w.word) || plWithAssets.canServeMeaning(w),
           reason: w.word,
         );
       }
+      final countedWithAssets = [
+        for (final w in p.due(Skill.ear))
+          if (serving.canServe(w) ||
+              (data.word(w) != null &&
+                  plWithAssets.canServeMeaning(data.word(w)!)))
+            w,
+      ];
       expect([
         for (final w in plWithAssets.sessionWords().words) w.word,
-      ], counted.take(repasoCap).toList());
+      ], countedWithAssets.take(repasoCap).toList());
     }
     // the rule serves words with no picture pair: Repaso's count is not only the pair words
     final p = learner(everythingJson(data));
@@ -187,10 +200,10 @@ void main() {
       }
     }
     expect(items, greaterThan(3 * 1400));
-    // and the items a session makes: every word with one ¿Qué oyes? at its turn (an odd count of answers)
+    // and the items a session makes: every word with one ¿Qué oyes? at its turn (ear.n == 0)
     final json = jsonDecode(everythingJson(data)) as Map<String, dynamic>;
     for (final e in (json['palabras'] as Map).values) {
-      ((e as Map)['ear'] as Map)['n'] = 1;
+      ((e as Map)['ear'] as Map)['n'] = 0;
     }
     final pl = planner(learner(jsonEncode(json)));
     final queue = pl.queue(pl.sessionWords(cap: 1000).words);
@@ -287,17 +300,13 @@ void main() {
           expect(i.scored, isTrue);
           final w = data.word(i.word)!;
           final n = p.word(i.word)!.ear.n;
-          final hasCual = pl.cualLines(w).isNotEmpty;
-          final hasHear = pl.hearSentences(w).isNotEmpty;
-          final want = !hasHear
-              ? GameKind.cual
-              : !hasCual
-              ? GameKind.hear
-              : (n.isEven ? GameKind.cual : GameKind.hear);
-          expect(i.kind, want, reason: '${i.word} n=$n');
+          final games = pl.scoredKinds(w);
+          expect(i.kind, games[n % games.length], reason: '${i.word} n=$n');
         }
-        // without dedicated word assets (#10), scored items are all ¿Qué oyes?
-        expect({for (final i in scored) i.kind}, {GameKind.hear});
+        // without dedicated word assets (#10), scored items are ¿Qué oyes? or ¿Qué significa?
+        for (final i in scored) {
+          expect(i.kind, isIn([GameKind.hear, GameKind.meaning]));
+        }
         // no two scored items share a sentence
         expect({for (final i in scored) i.clip}.length, scored.length);
       },
@@ -355,12 +364,12 @@ void main() {
       ),
     };
 
-    test('even count ¿Cuál?, odd ¿Qué oyes?; after a miss ¿Cuál? (when word has dedicated asset)', () {
+    test('rotation across ¿Cuál?, ¿Qué oyes?, and ¿Qué significa?; after a miss ¿Cuál? (when word has dedicated asset)', () {
       for (var n = 0; n < 6; n++) {
         final p = learner(withEar(everything, 'bola', (e) => e['n'] = n));
         expect(
           planner(p, wordAssets: dedicatedBola).scoredKind(w),
-          n.isEven ? GameKind.cual : GameKind.hear,
+          [GameKind.cual, GameKind.hear, GameKind.meaning][n % 3],
           reason: 'n=$n',
         );
         final miss = learner(
@@ -389,15 +398,19 @@ void main() {
       );
     });
 
-    test('a word with no pair is ¿Qué oyes? only; a word with no native hearing sentence falls back to text-only ¿Qué oyes? without a dedicated asset and uses ¿Cuál? with one', () {
+    test('a word with no pair rotates ¿Qué oyes? and ¿Qué significa?; a word with no native hearing sentence falls back to text-only ¿Qué oyes? + ¿Qué significa? without a dedicated asset and rotates ¿Cuál? + ¿Qué significa? with one', () {
       final p = learner(everything);
       final noPair = data.words.firstWhere(
-        (x) => x.pairLines.isEmpty && planner(p).hearSentences(x).isNotEmpty,
+        (x) =>
+            x.pairLines.isEmpty &&
+            planner(p).hearSentences(x).isNotEmpty &&
+            planner(p).canServeMeaning(x),
       );
       final noSentence = data.words.firstWhere(
         (x) =>
             x.pairLines.isNotEmpty &&
-            planner(p).serving.hearSentences(x).isEmpty,
+            planner(p).serving.hearSentences(x).isEmpty &&
+            planner(p).canServeMeaning(x),
       );
       final dedicatedNoSentence = {
         noSentence.word: WordPictureAsset(
@@ -408,25 +421,32 @@ void main() {
       };
       for (var n = 0; n < 4; n++) {
         final q = learner(withEar(everything, noPair.word, (e) => e['n'] = n));
-        expect(planner(q).scoredKind(noPair), GameKind.hear);
+        expect(
+          planner(q).scoredKind(noPair),
+          n.isEven ? GameKind.hear : GameKind.meaning,
+        );
         final r = learner(
           withEar(everything, noSentence.word, (e) => e['n'] = n),
         );
         expect(planner(r).servable(noSentence), isTrue);
-        expect(planner(r).scoredKind(noSentence), GameKind.hear);
+        expect(
+          planner(r).scoredKind(noSentence),
+          n.isEven ? GameKind.hear : GameKind.meaning,
+        );
         final fallbackItem = planner(r).scoredItem(noSentence);
-        expect(fallbackItem, isA<HearItem>());
+        expect(fallbackItem, n.isEven ? isA<HearItem>() : isA<MeaningItem>());
         expect(
           planner(r, wordAssets: dedicatedNoSentence).scoredKind(noSentence),
-          GameKind.cual,
+          n.isEven ? GameKind.cual : GameKind.meaning,
         );
       }
-      // the two words no game can serve are never asked
+      // the two RepasoScoring.none words (¿de qué color?, hace calor) are now servable via ¿Qué significa?
       final pl = planner(p);
       for (final x in data.words.where(
         (x) => x.scoring == RepasoScoring.none,
       )) {
-        expect(pl.servable(x), isFalse, reason: x.word);
+        expect(pl.servable(x), isTrue, reason: x.word);
+        expect(pl.scoredKind(x), GameKind.meaning, reason: x.word);
       }
     });
 
@@ -450,12 +470,13 @@ void main() {
           final pr = planner(p, seed: r, last: last);
           final it = pr.scoredItem(x);
           if (before != null) {
-            // the one case it cannot be helped: ¿Cuál? after a miss (page 15), and ¿Cuál? has that sentence only
+            // the one case it cannot be helped: ¿Cuál? or ¿Qué significa? forced after a miss with only one clip
             final lines = pr.cualLines(x);
             final forced =
-                it.kind == GameKind.cual &&
-                lines.length == 1 &&
-                lines.single.clip == before;
+                (it.kind == GameKind.cual &&
+                    lines.length == 1 &&
+                    lines.single.clip == before) ||
+                (it.kind == GameKind.meaning && before == x.solo);
             if (forced) {
               forcedRepeats++;
             } else {

@@ -1306,6 +1306,7 @@ class NocheWordTile extends StatelessWidget {
     this.cross = false,
     this.number,
     this.sign = false,
+    this.reserveSignRoom = false,
     this.shake = 0,
     this.still = false,
     this.expand = false,
@@ -1321,6 +1322,10 @@ class NocheWordTile extends StatelessWidget {
   final bool cross;
   final int? number;
   final bool sign;
+
+  /// Reserve trailing padding for [NocheTouchSign] even when [sign] is false and [onSpeaker] is null, so
+  /// speakerless tiles never re-wrap or change height when the pointing hand appears.
+  final bool reserveSignRoom;
 
   /// Accepted for API parity with `WordTile`; Noche keeps miss feedback calm
   /// (white outline, no shaking).
@@ -1344,7 +1349,7 @@ class NocheWordTile extends StatelessWidget {
     );
     final empty = look == TileLook.empty;
     final speaker = empty || sign ? null : onSpeaker;
-    final endRoom = !empty && (onSpeaker != null || sign);
+    final endRoom = !empty && (onSpeaker != null || sign || reserveSignRoom);
     Widget tile = Pressable(
       onPressed: empty ? null : onTap,
       semanticLabel: empty ? '' : word,

@@ -4,12 +4,13 @@ import 'package:feature_review/src/ui/repaso_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('I: the six instruction lines, word for word; the two picture games say the same one', () {
+  test('I: the seven instruction lines, word for word; the two picture games say the same one', () {
     expect(
       {for (final k in GameKind.values) k: gameInstruction(k)},
       {
         GameKind.hear: 'Listen. Touch the word you heard.',
         GameKind.cual: 'Listen. Touch the picture that fits.',
+        GameKind.meaning: 'Listen. Touch what it means.',
         GameKind.build:
             "Listen. Touch the words in the order you hear. Two don't belong.",
         GameKind.match: 'Touch a sound, then its word.',

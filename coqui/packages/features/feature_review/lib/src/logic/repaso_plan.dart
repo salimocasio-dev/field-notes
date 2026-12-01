@@ -19,8 +19,9 @@ import 'package:feature_review/src/logic/js_sort.dart';
 import 'package:feature_review/src/logic/repaso_words.dart';
 import 'package:feature_review/src/logic/word_picture.dart';
 
-/// The kinds of item. [cual] and [hear] (¿Qué oyes?) are scored; the others are play and score nothing for Ear.
-enum GameKind { cual, hear, build, match, where, say }
+/// The kinds of item. [cual], [hear] (¿Qué oyes?), and [meaning] (¿Qué significa?) are scored; the others are play
+/// and score nothing for Ear.
+enum GameKind { cual, hear, meaning, build, match, where, say }
 
 /// The play kinds, in the order they take turns.
 ///
@@ -34,6 +35,7 @@ const List<GameKind> playKinds = [GameKind.build, GameKind.match, GameKind.say];
 String gameInstruction(GameKind k) => switch (k) {
   GameKind.cual => 'Listen. Touch the picture that fits.',
   GameKind.hear => 'Listen. Touch the word you heard.',
+  GameKind.meaning => 'Listen. Touch what it means.',
   GameKind.build =>
     "Listen. Touch the words in the order you hear. Two don't belong.",
   GameKind.match => 'Touch a sound, then its word.',
@@ -61,7 +63,10 @@ sealed class GameItem {
   /// The word it is about (a play item that uses several words: the first).
   final String word;
 
-  bool get scored => kind == GameKind.cual || kind == GameKind.hear;
+  bool get scored =>
+      kind == GameKind.cual ||
+      kind == GameKind.hear ||
+      kind == GameKind.meaning;
 
   /// The recorded sentence it plays (Parejas: none).
   String? get clip;
@@ -143,6 +148,63 @@ class HearItem extends GameItem {
       tiles: [for (final i in o) tiles[i]],
       answer: o.indexOf(answer),
       solo: [for (final i in o) solo[i]],
+    );
+  }
+}
+
+/// ¿Qué significa?: the word shown and spoken alone ([solo]), with three English meanings ([meanings]) or three
+/// dedicated single-word pictures ([pictures]); [answer] is the right one.
+class MeaningItem extends GameItem {
+  MeaningItem({
+    required String word,
+    required this.solo,
+    required this.words,
+    required this.meanings,
+    this.pictures,
+    required this.answer,
+  }) : super(GameKind.meaning, word);
+
+  /// The clip of [word] said alone (no sentence).
+  final String solo;
+
+  /// The 3 words in choice order.
+  final List<String> words;
+
+  /// The 3 English meanings in choice order.
+  final List<String> meanings;
+
+  /// Three distinct `word_assets/...` paths when all 3 words have one, else null for written meanings.
+  final List<String>? pictures;
+
+  /// Index (0..2) of the right choice.
+  final int answer;
+
+  bool get usePictures => pictures != null;
+
+  @override
+  String get clip => solo;
+
+  @override
+  String get text => word;
+
+  /// The same item with its choices in a new order (never the identical arrangement).
+  MeaningItem rearranged(double pick) {
+    final n = words.length;
+    final orders = _permutations(n).where((o) {
+      for (var i = 0; i < n; i++) {
+        if (o[i] != i) return true;
+      }
+      return false;
+    }).toList();
+    final o =
+        orders[(pick * orders.length).floor().clamp(0, orders.length - 1)];
+    return MeaningItem(
+      word: word,
+      solo: solo,
+      words: [for (final i in o) words[i]],
+      meanings: [for (final i in o) meanings[i]],
+      pictures: pictures == null ? null : [for (final i in o) pictures![i]],
+      answer: o.indexOf(answer),
     );
   }
 }
@@ -395,6 +457,124 @@ class RepasoPlanner {
     return asset != null && asset.word == word && asset.isUsable ? asset : null;
   }
 
+  /// Dedicated single-word picture path (`word_assets/...`) for [word] when present and valid.
+  String? singlePictureFor(String word) {
+    final asset = wordAssets[word];
+    return asset != null && asset.word == word ? asset.singleAsset : null;
+  }
+
+  String? _meaningText(RepasoWord w) {
+    final m = w.meaning?.trim();
+    return (m == null || m.isEmpty) ? null : m;
+  }
+
+  String? _meaningKey(RepasoWord w) => _meaningText(w)?.toLowerCase();
+
+  bool _sameMeaningAsWord(RepasoWord w) =>
+      _meaningText(w) != null && w.word.trim().toLowerCase() == _meaningKey(w);
+
+  bool _meaningFairPair(
+    RepasoWord a,
+    RepasoWord b, {
+    bool requireDistinctPictures = false,
+  }) {
+    if (a.word == b.word) return false;
+    if (a.apart.contains(b.word) || b.apart.contains(a.word)) return false;
+    if (a.meaningApart.contains(b.word) || b.meaningApart.contains(a.word)) {
+      return false;
+    }
+    final ka = _meaningKey(a);
+    final kb = _meaningKey(b);
+    if (ka == null || kb == null || ka == kb) return false;
+    if (requireDistinctPictures) {
+      final pa = singlePictureFor(a.word);
+      final pb = singlePictureFor(b.word);
+      if (pa == null || pb == null || pa == pb) return false;
+    }
+    return true;
+  }
+
+  /// Met words other than [target] that are fair wrong choices for `¿Qué significa?`.
+  List<RepasoWord> meaningWrongChoices(
+    RepasoWord target, {
+    bool withPicture = false,
+  }) {
+    if (target.solo == null ||
+        target.solo!.isEmpty ||
+        _meaningText(target) == null) {
+      return const [];
+    }
+    if (withPicture && singlePictureFor(target.word) == null) {
+      return const [];
+    }
+    return [
+      for (final m in met)
+        if (_meaningFairPair(target, m, requireDistinctPictures: withPicture))
+          m,
+    ];
+  }
+
+  List<RepasoWord>? _firstFairMeaningPair(
+    List<RepasoWord> cands, {
+    bool withPicture = false,
+  }) {
+    for (var i = 0; i < cands.length; i++) {
+      final a = cands[i];
+      for (var j = i + 1; j < cands.length; j++) {
+        final b = cands[j];
+        if (_meaningFairPair(a, b, requireDistinctPictures: withPicture)) {
+          return [a, b];
+        }
+      }
+    }
+    return null;
+  }
+
+  List<RepasoWord>? _pickTwoMeaningWrong(
+    RepasoWord target,
+    List<RepasoWord> pool, {
+    bool withPicture = false,
+  }) {
+    final mixed = shuffled(pool, rng);
+    final samePlace = [
+      for (final m in mixed)
+        if (m.place == target.place) m,
+    ];
+    final samePair = _firstFairMeaningPair(samePlace, withPicture: withPicture);
+    if (samePair != null) return samePair;
+    final cands = [
+      ...samePlace,
+      for (final m in mixed)
+        if (m.place != target.place) m,
+    ];
+    return _firstFairMeaningPair(cands, withPicture: withPicture);
+  }
+
+  bool canServeMeaningWithPictures(RepasoWord w) =>
+      w.solo != null &&
+      w.solo!.isNotEmpty &&
+      _meaningText(w) != null &&
+      singlePictureFor(w.word) != null &&
+      _firstFairMeaningPair(
+            meaningWrongChoices(w, withPicture: true),
+            withPicture: true,
+          ) !=
+          null;
+
+  bool canServeMeaningWithText(RepasoWord w) =>
+      w.solo != null &&
+      w.solo!.isNotEmpty &&
+      _meaningText(w) != null &&
+      !_sameMeaningAsWord(w) &&
+      _firstFairMeaningPair(
+            meaningWrongChoices(w, withPicture: false),
+            withPicture: false,
+          ) !=
+          null;
+
+  bool canServeMeaning(RepasoWord w) =>
+      canServeMeaningWithPictures(w) || canServeMeaningWithText(w);
+
   /// The word's ¿Cuál? sentences he may get: only when a usable dedicated single-word asset exists (`#10`).
   List<RepasoPairLine> cualLines(RepasoWord w) {
     if (pictureAssetFor(w.word) == null) return const [];
@@ -458,9 +638,11 @@ class RepasoPlanner {
   }
 
   /// Whether some game can score the word now. Matches `RepasoServing.canServe` for every word with at least two
-  /// fair distractors, and gracefully rules out words in a thin course where no two fair distractors exist.
+  /// fair distractors, plus `canServeMeaning` (`416-feature-review-needs-coqui-contracts-repaso-serving-meaning.md`).
   bool servable(RepasoWord w) =>
-      cualLines(w).isNotEmpty || hearSentences(w).isNotEmpty;
+      cualLines(w).isNotEmpty ||
+      hearSentences(w).isNotEmpty ||
+      canServeMeaning(w);
 
   /// The words other than [target] that may stand as a wrong written tile beside [s], in the data's order: words he
   /// has met, not in the sentence (none of their words is a word of it), not in its forbidden list, not in the
@@ -613,24 +795,35 @@ class RepasoPlanner {
     return (words: list.take(cap).toList(), practice: practice);
   }
 
-  /// Which scored game the word gets: ¿Cuál? and ¿Qué oyes? in turn by its count of Ear answers; ¿Cuál? after a
-  /// miss; the one it has when it has only one.
+  /// The scored games this word can currently play, in turn order.
+  List<GameKind> scoredKinds(RepasoWord w) => [
+    if (cualLines(w).isNotEmpty) GameKind.cual,
+    if (hearSentences(w).isNotEmpty) GameKind.hear,
+    if (canServeMeaning(w)) GameKind.meaning,
+  ];
+
+  /// Which scored game the word gets: `(cual, hear, meaning)` in turn by its count of Ear answers; after a miss,
+  /// `¿Cuál?` if available, else `¿Qué significa?`, else `¿Qué oyes?`; the one it has when it has only one.
   GameKind scoredKind(RepasoWord w) {
-    final hasCual = cualLines(w).isNotEmpty;
-    final hasHear = hearSentences(w).isNotEmpty;
-    if (!hasHear) return GameKind.cual;
-    if (!hasCual) return GameKind.hear;
+    final games = scoredKinds(w);
+    if (games.isEmpty) return GameKind.cual;
+    if (games.length == 1) return games.single;
     final e = progress.word(w.word)?.ear;
-    if (e == null) return GameKind.cual;
-    if (lastWasMiss(e)) return GameKind.cual;
-    return e.n.isEven ? GameKind.cual : GameKind.hear;
+    if (e == null) return games.first;
+    if (lastWasMiss(e)) {
+      if (games.contains(GameKind.cual)) return GameKind.cual;
+      if (games.contains(GameKind.meaning)) return GameKind.meaning;
+      return GameKind.hear;
+    }
+    return games[e.n % games.length];
   }
 
-  /// The place in a list of [length] sentences that the word's count gives: with both games taking turns each
-  /// game sees every other count, so the count is halved.
-  int sentenceIndex(RepasoWord w, int length, {required bool both}) {
+  /// The place in a list of [length] sentences that the word's count gives: with [gameCount] scored games taking
+  /// turns, each game sees every [gameCount]th count.
+  int sentenceIndex(RepasoWord w, int length, {int? gameCount, bool? both}) {
     final n = progress.word(w.word)?.ear.n ?? 0;
-    return (both ? n ~/ 2 : n) % length;
+    final k = gameCount ?? (both == true ? 2 : 1);
+    return (k > 1 ? n ~/ k : n) % length;
   }
 
   /// From [clips] (the candidates in order), the one at [start] or after it that is not the word's last sentence,
@@ -658,13 +851,14 @@ class RepasoPlanner {
 
   /// The scored item of [w].
   GameItem scoredItem(RepasoWord w) {
+    final games = scoredKinds(w);
     final kind = scoredKind(w);
-    final both = cualLines(w).isNotEmpty && hearSentences(w).isNotEmpty;
+    if (kind == GameKind.meaning) return meaningItem(w);
     if (kind == GameKind.cual) {
       final lines = cualLines(w);
       final k = _pick(
         [for (final l in lines) l.clip],
-        sentenceIndex(w, lines.length, both: both),
+        sentenceIndex(w, lines.length, gameCount: games.length),
         w.word,
       );
       used.add(lines[k].clip);
@@ -681,12 +875,45 @@ class RepasoPlanner {
     // review is most often ¿Cuál?, and must not be the same sentence
     final k = _pick(
       [for (final s in ss) s.clip],
-      sentenceIndex(w, ss.length, both: both),
+      sentenceIndex(w, ss.length, gameCount: games.length),
       w.word,
       avoid: {for (final l in cualLines(w)) l.clip},
     );
     used.add(ss[k].clip);
     return hearItem(w, ss[k]);
+  }
+
+  /// The ¿Qué significa? item of [w]: all 3 pictures when target and two fair met wrong words all have single
+  /// pictures, else 3 written English meanings.
+  MeaningItem meaningItem(RepasoWord w) {
+    var usePictures = false;
+    List<RepasoWord>? wrong;
+    if (singlePictureFor(w.word) != null) {
+      wrong = _pickTwoMeaningWrong(
+        w,
+        meaningWrongChoices(w, withPicture: true),
+        withPicture: true,
+      );
+      if (wrong != null) usePictures = true;
+    }
+    wrong ??= _pickTwoMeaningWrong(
+      w,
+      meaningWrongChoices(w, withPicture: false),
+      withPicture: false,
+    )!;
+    final at = (rng.next() * 3).floor();
+    final chosen = [...wrong]..insert(at, w);
+    used.add(w.solo!);
+    return MeaningItem(
+      word: w.word,
+      solo: w.solo!,
+      words: [for (final c in chosen) c.word],
+      meanings: [for (final c in chosen) _meaningText(c)!],
+      pictures: usePictures
+          ? [for (final c in chosen) singlePictureFor(c.word)!]
+          : null,
+      answer: at,
+    );
   }
 
   /// The ¿Qué oyes? item of [w] with [s]: the word and two wrong tiles, the word at a random place.
