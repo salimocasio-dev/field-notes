@@ -68,7 +68,8 @@ import requests
 def create_town_voice(api_key: str, character_id: str, dialect: str,
                       gender: str, language_code: str,
                       core_voice_prompt: str, dialect_modifier: str) -> dict:
-    url = f"https://generativelanguage.googleapis.com/v1beta/voices?key={api_key}"
+    url = "https://generativelanguage.googleapis.com/v1beta/voices"
+    headers = {"x-goog-api-key": api_key}
     payload = {
         "store": True,
         "voice": {
@@ -82,7 +83,7 @@ def create_town_voice(api_key: str, character_id: str, dialect: str,
             },
         },
     }
-    resp = requests.post(url, json=payload, timeout=30)
+    resp = requests.post(url, headers=headers, json=payload, timeout=30)
     resp.raise_for_status()
     return resp.json()  # {"voice_id": "voice_...", "sample_audio": "..."}
 ```
@@ -145,6 +146,10 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
   `hair_bob`, `hair_braids`, `hair_bun`, `hair_curly_afro`, `hair_fade`, `hair_long_straight`, `hair_ponytail`, `hair_short_messy`, `hair_side_part`, `hair_wavy_mid`.
 - **14 baseline accessories/gear (`gear_accessories`):**
   `acc_backpack`, `acc_beanie`, `acc_beard_short`, `acc_bouquet`, `acc_briefcase`, `acc_cap`, `acc_glasses_rect` (`glasses_lens` semi-transparent), `acc_glasses_round` (`glasses_lens` semi-transparent), `acc_helmet_moto` (`helmet_visor` semi-transparent), `acc_mustache`, `acc_sunglasses`, `acc_sunhat`, `acc_tote_bag`, `acc_umbrella`.
+- **5 baseline animals (`animals`, verified from `7 Town Assets (Meshy)/` & `missing_assets.dart`):**
+  `ani_coqui`, `ani_dog`, `ani_cat`, `ani_bird_pigeon`, `ani_bird_tropical`.
+- **6 baseline vehicles (`vehicles`, verified from `7 Town Assets (Meshy)/` & `missing_assets.dart`):**
+  `veh_bicycle`, `veh_bus`, `veh_car_sedan`, `veh_delivery_van`, `veh_food_cart`, `veh_moto_red`.
 - **Verified `coqui/tool/town_baker/palette.dart` ramps:**
   - `skinToneId`: `skin_light`, `skin_warm`, `skin_tan`, `skin_brown`, `skin_deep`
   - `hairColorId`: `hair_espresso`, `hair_black`, `hair_chestnut`, `hair_auburn`, `hair_blonde` *(Note: `hair_silver` is flagged as an optional future elder hair ramp for `T4.1`/`T4.2`; until added, `abuela` and `abuelo` use `hair_blonde` fallback.)*
@@ -188,7 +193,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 | 23 | `spouse_m` | **Andrés** — Future Spouse Option B (Fiancé / Husband) | `A2`–`B2` | Locked / `S10` & `B2` | `S10`, `B2` | Family & Community Gatherings (`S10`), Wedding (`B2`) | Male | `metro_everyday` | Everyday: `body_work_shirt` + `hair_wavy_mid` + `[]`; `B2` Wedding: `body_formal_suit` + `["acc_bouquet"]` |
 | 24 | `police_civic` | **Oficial Vega** — Town Officer (`Policía`) | `A1`–`B1` | Locked / Town safety | `S5`, `S6`, `S8` | Town Streets (`S5`), Civic Square (`S6`), Clinic Handoff (`S8`) | Male | `professional_clear` | `body_work_shirt` + `hair_fade` + `["acc_cap"]` |
 | 25 | `vendor_plaza` | **Don Pedro** — Plaza & Beach Street-Cart Vendor | `A1`–`B2` | **Active v1 (`S7` La plaza / `S2` banter)** | `S2`, `S3`, `S7` | La plaza / Beachfront (`S7`, `S2`, `S3` snacks; `veh_food_cart`) | Male | `island_elder` | `body_casual_tee` + `hair_short_messy` + `["acc_sunhat"]` |
-| 26 | `coqui_mascota` | **El Coquí** — A1 Companion Mascot (`T7` post-v1) | `A1` | Post-v1 `T7` only | `A1` | A1 Yard / Balcony / Park (`A1`) | Neutral/Youth | `youth_lively` | `ani_coqui` (animal sprite, no body/hair rig) |
+| 26 | `coqui_mascota` | **El Coquí** — A1 Companion Mascot (`T7` post-v1) | `A1` | Post-v1 `T7` only | `A1` | A1 Yard / Balcony / Park (`A1`) | Male | `youth_lively` | `ani_coqui` (animal sprite, no body/hair rig) |
 
 ---
 
@@ -224,7 +229,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Voice Slots:** `abuela__es-PR` (default) / `abuela__es-419` (add-on) | **Gender:** `female` | **Modifier Pair:** `island_elder`
 - **Role & Level:** Grandmother | `A1` (`A1`–`B2`)
 - **Situations & Areas:** `A1`, `S3`, `S10` — Abuela's House (`A1` `La casa`), `S3` Family cooking tips, `S10` Family & Marriage
-- **Meshy Recipe:** `bodyId: body_cardigan`, `hairId: hair_bun`, `skinToneId: skin_warm`, `hairColorId: hair_silver` *(v1 fallback `hair_blonde`)*, `primaryColorId: shirt_sage`, `accentColorId: accent_plum`, `gearIds: ["acc_glasses_round"]`
+- **Meshy Recipe:** `bodyId: body_cardigan`, `hairId: hair_bun`, `skinToneId: skin_warm`, `hairColorId: hair_blonde` *(v1 active fallback; upgrade to `hair_silver` once added in T4.1/T4.2)*, `primaryColorId: shirt_sage`, `accentColorId: accent_plum`, `gearIds: ["acc_glasses_round"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Female, late 60s, soft comforting elder alto, gentle unhurried warmth, clear melodic phrasing, affectionate storytelling presence without frailness, easy for language learners to follow.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
@@ -237,7 +242,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Voice Slots:** `abuelo__es-PR` (default) / `abuelo__es-419` (add-on) | **Gender:** `male` | **Modifier Pair:** `island_elder`
 - **Role & Level:** Grandfather | `A1` (`A1`–`B2`; **Active v1 in `S2` weather / `S7` La plaza domino bench**)
 - **Situations & Areas:** `A1`, `S2`, `S7`, `S10` — Abuela's House (`A1`), `S2` Weather/Calendar, `S7` La plaza, `S10` Family & Marriage
-- **Meshy Recipe:** `bodyId: body_cardigan`, `hairId: hair_short_messy`, `skinToneId: skin_brown`, `hairColorId: hair_silver` *(v1 fallback `hair_blonde`)*, `primaryColorId: shirt_gold`, `accentColorId: accent_khaki`, `gearIds: ["acc_sunhat", "acc_mustache"]`
+- **Meshy Recipe:** `bodyId: body_cardigan`, `hairId: hair_short_messy`, `skinToneId: skin_brown`, `hairColorId: hair_blonde` *(v1 active fallback; upgrade to `hair_silver` once added in T4.1/T4.2)*, `primaryColorId: shirt_gold`, `accentColorId: accent_khaki`, `gearIds: ["acc_sunhat", "acc_mustache"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Male, early 70s, rich slightly gravelly bass-baritone, warm storyteller cadence with relaxed humor, clear word boundaries and unhurried tempo for language learners.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
@@ -304,7 +309,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Situations & Areas:** `S3` — La fonda dining room (`S3`)
 - **Meshy Recipe:** `bodyId: body_apron`, `hairId: hair_ponytail`, `skinToneId: skin_warm`, `hairColorId: hair_espresso`, `primaryColorId: shirt_coral`, `accentColorId: accent_charcoal`, `gearIds: []`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
-  `Female, mid-20s, polite upbeat mezzo, poised hospitality cadence for menus, orders, and checks, noticeably lighter and brisker than elder speakers while clearly articulated.`
+  `Female, mid-20s, polite upbeat mezzo, poised hospitality cadence for menus, orders, and checks, light bright timbre with brisk yet clearly articulated pacing.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
   - `es-PR` (`language_code: "es-PR"`, fallback `"es-US"`): `Natural everyday San Juan / Bayamón Puerto Rican Spanish accent, warm Caribbean rhythm with gentle coastal cadence while keeping consonants clear for language learners.`
   - `es-419` (`language_code: "es-419"`, fallback `"es-US"`): `Natural everyday neutral Latin American Spanish accent (clean seseo, clear syllable-final /s/, no Spain ceceo, no strong single-country slang), warm and accessible for language learners.`
@@ -330,7 +335,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Situations & Areas:** `S1`, `S2`, `S7` — Apartment Balcony (`S1`), `S2` Weather, `S7` La plaza
 - **Meshy Recipe:** `bodyId: body_casual_skirt`, `hairId: hair_braids`, `skinToneId: skin_deep`, `hairColorId: hair_black`, `primaryColorId: shirt_gold`, `accentColorId: accent_plum`, `gearIds: ["acc_sunglasses"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
-  `Female, early 30s, smooth calm contralto-mezzo, distinctly deeper than Marisol and Sofía, composed and approachable with steady unhurried clarity.`
+  `Female, early 30s, smooth calm low contralto-mezzo with rich chest resonance, composed and approachable with steady unhurried clarity.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
   - `es-PR` (`language_code: "es-PR"`, fallback `"es-US"`): `Natural everyday San Juan / Bayamón Puerto Rican Spanish accent, warm Caribbean rhythm with gentle coastal cadence while keeping consonants clear for language learners.`
   - `es-419` (`language_code: "es-419"`, fallback `"es-US"`): `Natural everyday neutral Latin American Spanish accent (clean seseo, clear syllable-final /s/, no Spain ceceo, no strong single-country slang), warm and accessible for language learners.`
@@ -395,7 +400,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Situations & Areas:** `S7`, `B1` — La plaza / Beach / Park (`S7`, `B1` friends' problems)
 - **Meshy Recipe:** `bodyId: body_hoodie`, `hairId: hair_curly_afro`, `skinToneId: skin_brown`, `hairColorId: hair_black`, `primaryColorId: shirt_coral`, `accentColorId: accent_navy`, `gearIds: ["acc_backpack"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
-  `Male, early 20s, energetic youthful tenor, bright enthusiastic friendship warmth, clearly younger and higher in register than Javier while keeping words cleanly separated.`
+  `Male, early 20s, energetic youthful high tenor, bright enthusiastic warmth and buoyant pacing while keeping words cleanly separated.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
   - `es-PR` (`language_code: "es-PR"`, fallback `"es-US"`): `Expressive, contemporary metro Puerto Rican young-adult Spanish accent with lively rhythm while keeping words cleanly separated and intelligible for learners.`
   - `es-419` (`language_code: "es-419"`, fallback `"es-US"`): `Expressive, contemporary neutral Latin American young-adult Spanish accent with lively rhythm, clean seseo, and cleanly separated words intelligible for learners.`
@@ -408,7 +413,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Situations & Areas:** `S2`, `S7`, `B1` — La plaza / Beach / Cafe (`S7`, `B1` opinions & stories)
 - **Meshy Recipe:** `bodyId: body_casual_tee`, `hairId: hair_bob`, `skinToneId: skin_tan`, `hairColorId: hair_auburn`, `primaryColorId: shirt_teal`, `accentColorId: accent_olive`, `gearIds: ["acc_tote_bag"]` *(rainy `S2` variant: `acc_umbrella`)*
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
-  `Female, mid-20s, lively witty mezzo with bright playful cadence, clearly distinct from Valeria's deeper contralto and Camila's retail polish, clean learner-friendly diction.`
+  `Female, mid-20s, lively witty mezzo with bright playful cadence, expressive conversational warmth, and clean learner-friendly diction.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
   - `es-PR` (`language_code: "es-PR"`, fallback `"es-US"`): `Expressive, contemporary metro Puerto Rican young-adult Spanish accent with lively rhythm while keeping words cleanly separated and intelligible for learners.`
   - `es-419` (`language_code: "es-419"`, fallback `"es-US"`): `Expressive, contemporary neutral Latin American young-adult Spanish accent with lively rhythm, clean seseo, and cleanly separated words intelligible for learners.`
@@ -434,7 +439,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Situations & Areas:** `S8` — Town Pharmacy (`S8`)
 - **Meshy Recipe:** `bodyId: body_coat_medical`, `hairId: hair_side_part`, `skinToneId: skin_light`, `hairColorId: hair_chestnut`, `primaryColorId: shirt_sage`, `accentColorId: accent_charcoal`, `gearIds: ["acc_glasses_rect"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
-  `Male, late 30s, calm precise light baritone, crisp dosage and timing articulation contrasting Dra. Morales's deeper alto-mezzo in S8.`
+  `Male, late 30s, calm precise light baritone, steady reassuring timbre with crisp dosage and timing enunciation.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
   - `es-PR` (`language_code: "es-PR"`, fallback `"es-US"`): `Crisp, polished San Juan Puerto Rican professional Spanish accent with clear enunciation on numbers, dates, and formal terms, natural and never robotic.`
   - `es-419` (`language_code: "es-419"`, fallback `"es-US"`): `Crisp, polished neutral Latin American broadcast-clear Spanish accent with clean seseo and clear enunciation on numbers, dates, and formal terms, natural and never robotic.`
@@ -447,7 +452,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Situations & Areas:** `S9`, `B1`, `B2` — Workplace / Office (`S9`, `B1` shifts, `B2` promotion)
 - **Meshy Recipe:** `bodyId: body_formal_suit`, `hairId: hair_side_part`, `skinToneId: skin_tan`, `hairColorId: hair_espresso`, `primaryColorId: shirt_indigo`, `accentColorId: accent_charcoal`, `gearIds: ["acc_briefcase", "acc_glasses_rect"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
-  `Male, late 40s, authoritative composed baritone, fair direct workplace register distinct from Papá's familial warmth and Raúl's transit projection.`
+  `Male, late 40s, authoritative composed baritone, resonant executive poise with fair, direct workplace clarity and measured pacing.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
   - `es-PR` (`language_code: "es-PR"`, fallback `"es-US"`): `Crisp, polished San Juan Puerto Rican professional Spanish accent with clear enunciation on numbers, dates, and formal terms, natural and never robotic.`
   - `es-419` (`language_code: "es-419"`, fallback `"es-US"`): `Crisp, polished neutral Latin American broadcast-clear Spanish accent with clean seseo and clear enunciation on numbers, dates, and formal terms, natural and never robotic.`
@@ -460,7 +465,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Situations & Areas:** `S9`, `B1` — Workplace / Office (`S9`, `B1` teamwork)
 - **Meshy Recipe:** `bodyId: body_work_shirt`, `hairId: hair_ponytail`, `skinToneId: skin_brown`, `hairColorId: hair_black`, `primaryColorId: shirt_sage`, `accentColorId: accent_khaki`, `gearIds: ["acc_tote_bag"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
-  `Female, late 20s, capable friendly mezzo, brisk collaborative office tone contrasting Sr. Navarro's authoritative baritone in S9.`
+  `Female, late 20s, capable friendly mezzo, brisk collaborative office tone with clear upbeat articulation and collegial warmth.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
   - `es-PR` (`language_code: "es-PR"`, fallback `"es-US"`): `Natural everyday San Juan / Bayamón Puerto Rican Spanish accent, warm Caribbean rhythm with gentle coastal cadence while keeping consonants clear for language learners.`
   - `es-419` (`language_code: "es-419"`, fallback `"es-US"`): `Natural everyday neutral Latin American Spanish accent (clean seseo, clear syllable-final /s/, no Spain ceceo, no strong single-country slang), warm and accessible for language learners.`
@@ -512,7 +517,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Situations & Areas:** `S2`, `S3`, `S7` — La plaza / Beachfront (`S7`, `S2`, `S3` snacks; paired with `veh_food_cart`)
 - **Meshy Recipe:** `bodyId: body_casual_tee`, `hairId: hair_short_messy`, `skinToneId: skin_brown`, `hairColorId: hair_espresso`, `primaryColorId: shirt_gold`, `accentColorId: accent_khaki`, `gearIds: ["acc_sunhat"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
-  `Male, late 50s, bright musical cheerful tenor-baritone, warm street-vendor charm clearly distinct from Javier's youthful tenor, Mateo's energetic early-20s voice, and Abuelo's gravelly bass-baritone in La plaza.`
+  `Male, late 50s, bright musical cheerful tenor-baritone, seasoned lively street-vendor charm with buoyant melody and clear learner-friendly pacing.`
 - **Voice Design — Part 2 (`dialect_modifier`):**
   - `es-PR` (`language_code: "es-PR"`, fallback `"es-US"`): `Warm, unhurried Puerto Rican island-interior / southern (Caguas–Ponce) Spanish accent with melodic phrasing and clear, learner-friendly articulation.`
   - `es-419` (`language_code: "es-419"`, fallback `"es-US"`): `Warm, unhurried neutral Latin American Spanish accent with gentle storytelling rhythm, clean seseo, and clear, learner-friendly articulation.`
@@ -520,7 +525,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 - **Negative Constraints:** Zero pet names, zero *vosotros*, zero religious phrasing.
 
 #### 26. `coqui_mascota` — El Coquí
-- **Voice Slots:** `coqui_mascota__es-PR` (default) / `coqui_mascota__es-419` (add-on) | **Gender:** `neutral` (bright youth-coded) | **Modifier Pair:** `youth_lively`
+- **Voice Slots:** `coqui_mascota__es-PR` (default) / `coqui_mascota__es-419` (add-on) | **Gender:** `male` (grammatical masculine *el coquí*; bright youth-coded) | **Modifier Pair:** `youth_lively`
 - **Role & Level:** A1 Companion Mascot (`T7` post-v1 only) | `A1`
 - **Situations & Areas:** `A1` — A1 Yard / Balcony / Park (`A1`)
 - **Meshy Recipe:** `ani_coqui` (animal sprite; no body/hair rig)
