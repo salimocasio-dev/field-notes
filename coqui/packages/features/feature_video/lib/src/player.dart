@@ -40,6 +40,9 @@ abstract interface class VideoPlayerPort {
   Future<void> seekTo(double seconds);
   Future<void> setRate(double rate);
 
+  /// Cues another video in the same player (playlist next / previous).
+  Future<void> loadVideo(String videoId);
+
   /// The player itself, to put on screen.
   Widget view({required double aspectRatio});
 

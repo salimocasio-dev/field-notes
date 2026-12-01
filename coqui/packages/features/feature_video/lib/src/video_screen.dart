@@ -10,6 +10,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/play_time.dart';
+import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_port.dart';
@@ -27,6 +28,9 @@ class VideoScreen extends StatefulWidget {
     required this.services,
     required this.videoId,
     this.player,
+    this.playlistId,
+    this.playlists,
+    this.enablePending = kEnablePendingPermissionPlaylists,
   });
 
   final Services services;
@@ -35,13 +39,26 @@ class VideoScreen extends StatefulWidget {
   /// Makes the player; null: YouTube's own. Tests give a fake.
   final VideoPlayerFactory? player;
 
+  /// The playlist this video was opened from; null, or one that is removed
+  /// or does not hold [videoId]: the plain single-video screen.
+  final String? playlistId;
+
+  /// Where playlists are read from; null: [kPlaylists]. Tests give their own.
+  final List<Playlist>? playlists;
+
+  /// Tests flip the master switch here; the app uses the constant.
+  final bool enablePending;
+
   @override
   State<VideoScreen> createState() => _VideoScreenState();
 }
 
 class _VideoScreenState extends State<VideoScreen> {
   late final VideoPlayerPort _player;
-  late final PlayTimeCounter _played;
+  late PlayTimeCounter _played;
+  late String _videoId;
+  Playlist? _playlist;
+  bool _queueOpen = true;
   StreamSubscription<VideoPlayback>? _sub;
   Timer? _tick;
 
@@ -54,9 +71,44 @@ class _VideoScreenState extends State<VideoScreen> {
   void initState() {
     super.initState();
     _played = PlayTimeCounter(_s.clock.nowMs);
+    _videoId = widget.videoId;
+    _playlist = _resolvePlaylist();
     final make = widget.player ?? YouTubePort.new;
     _player = make(widget.videoId, captionLanguage: _s.course.language.code);
     _sub = _player.changes.listen(_onChange);
+  }
+
+  /// The enabled playlist that holds this video and has a queue; else null.
+  Playlist? _resolvePlaylist() {
+    final id = widget.playlistId;
+    if (id == null) return null;
+    final p = playlistById(
+      id,
+      all: widget.playlists ?? kPlaylists,
+      enablePending: widget.enablePending,
+    );
+    if (p == null || p.items.isEmpty || p.indexOf(widget.videoId) < 0) {
+      return null;
+    }
+    return p;
+  }
+
+  int get _index => _playlist?.indexOf(_videoId) ?? -1;
+
+  /// Cues item [i] of the playlist in the same player.
+  void _goTo(int i) {
+    final p = _playlist;
+    if (p == null || i < 0 || i >= p.items.length || i == _index) return;
+    _flush();
+    _played.setPlaying(false);
+    _played = PlayTimeCounter(_s.clock.nowMs);
+    _tick?.cancel();
+    _tick = null;
+    setState(() {
+      _videoId = p.items[i].videoId;
+      _now = VideoPlayback(rate: _now.rate);
+    });
+    unawaited(_player.loadVideo(_videoId));
   }
 
   void _onChange(VideoPlayback p) {
@@ -165,9 +217,12 @@ class _VideoScreenState extends State<VideoScreen> {
                             ),
                           ),
                           _info(),
+                          if (_playlist != null) _queue(_playlist!),
                           const Spacer(),
                           const SizedBox(height: 16),
                           _controls(),
+                          const SizedBox(height: 16),
+                          _legal(),
                           const SizedBox(height: 24),
                         ],
                       ),
@@ -325,6 +380,122 @@ class _VideoScreenState extends State<VideoScreen> {
     );
   }
 
+  Widget _legal() => Padding(
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final line in const [
+          VideoWording.youTubeTerms,
+          VideoWording.googlePrivacy,
+        ])
+          Text(
+            line,
+            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+          ),
+      ],
+    ),
+  );
+
+  /// Previous / Next and a collapsible "Up next" list, under the player.
+  Widget _queue(Playlist p) {
+    final i = _index;
+    final last = p.items.length - 1;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
+      child: Column(
+        key: const Key('video-queue'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _QueueButton(
+                  key: const Key('video-prev'),
+                  label: VideoWording.previous,
+                  enabled: i > 0,
+                  onPressed: () => _goTo(i - 1),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _QueueButton(
+                  key: const Key('video-next'),
+                  label: VideoWording.next,
+                  enabled: i >= 0 && i < last,
+                  onPressed: () => _goTo(i + 1),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Pressable(
+            key: const Key('video-queue-toggle'),
+            onPressed: () => setState(() => _queueOpen = !_queueOpen),
+            semanticLabel: _queueOpen
+                ? VideoWording.hideQueue
+                : VideoWording.showQueue,
+            builder: (context, _) => SizedBox(
+              height: NocheSize.touch,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${VideoWording.upNext} · ${p.title} · '
+                      '${VideoWording.position(i, p.items.length)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NocheType.body.copyWith(
+                        color: NocheColors.text,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  NocheIcon(
+                    _queueOpen ? NocheIcons.chevronUp : NocheIcons.chevronDown,
+                    size: 20,
+                    color: NocheColors.text,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_queueOpen)
+            for (var n = 0; n < p.items.length; n++)
+              Pressable(
+                key: Key('video-queue-item-$n'),
+                onPressed: () => _goTo(n),
+                semanticLabel: p.items[n].title,
+                selected: n == i,
+                builder: (context, _) => SizedBox(
+                  height: NocheSize.touch,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          p.items[n].title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NocheType.body.copyWith(
+                            color: n == i ? NocheColors.next : NocheColors.text,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${p.items[n].minutes} min',
+                        style: NocheType.bodySmall.copyWith(
+                          color: NocheColors.label,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
   Widget _controls() {
     final playing = _now.state == VideoPlayState.playing;
     return Padding(
@@ -445,6 +616,44 @@ class _ControlButton extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Previous / Next: a pill that greys out when there is nothing that way.
+class _QueueButton extends StatelessWidget {
+  const _QueueButton({
+    super.key,
+    required this.label,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      onPressed: enabled ? onPressed : null,
+      semanticLabel: label,
+      builder: (context, _) => Container(
+        height: NocheSize.touch,
+        alignment: AlignmentDirectional.center,
+        decoration: BoxDecoration(
+          color: NocheColors.lessonPanel,
+          border: Border.all(color: NocheColors.lessonLine),
+          borderRadius: BorderRadius.circular(NocheSize.touch / 2),
+        ),
+        child: Text(
+          label,
+          style: NocheType.body.copyWith(
+            color: enabled ? NocheColors.text : NocheColors.label,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );
