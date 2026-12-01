@@ -1,3 +1,5 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_video/src/learner.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/video_feed.dart';
@@ -68,19 +70,57 @@ void main() {
   });
 
   group('learnerCefrLevel', () {
-    test('null and junk give A1', () {
-      expect(learnerCefrLevel(null), 'A1');
-      expect(learnerCefrLevel({'cefr': 'Z9', 'level': 3}), 'A1');
-      expect(learnerCefrLevel({'t': 5}), 'A1');
+    test('no recorded level is null, never an assumed A1', () {
+      expect(learnerCefrLevel(null), isNull);
+      expect(learnerCefrLevel({'cefr': 'Z9', 'level': 3}), isNull);
+      expect(learnerCefrLevel({'t': 5}), isNull);
     });
 
-    test('reads cefr or level, upper-cased', () {
+    test('a finished level check (story count only) gives no CEFR level', () {
+      // What the level check writes today: a time, a log, a story count.
+      expect(
+        learnerCefrLevel({'t': 1, 'log': <Object?>[], 'historias': 11}),
+        isNull,
+      );
+    });
+
+    test('reads cefr or level from the level-check result, upper-cased', () {
       expect(learnerCefrLevel({'cefr': 'b1'}), 'B1');
       expect(learnerCefrLevel({'level': 'A2'}), 'A2');
     });
   });
 
+  group('knownWordsFrom', () {
+    test('a word heard once but never answered right is not known', () {
+      final p = FakeProgressStore(clock: FakeClock());
+      p.heard('perro');
+      p.answer('gato', Skill.mouth, ok: false);
+      p.answer('casa', Skill.ear, ok: true);
+      p.answer('sol', Skill.mouth, ok: true);
+      final n = Language.spanish.normalize;
+      expect(knownWordsFrom(p.words, n), {'casa', 'sol'});
+      expect(seenWordsFrom(p.words, n), {'perro', 'gato', 'casa', 'sol'});
+    });
+  });
+
   group('rankFeed', () {
+    test('no learner level: % known alone, levels play no part', () {
+      final out = rankFeed([
+        FeedEntry(playlist: _p('b2', level: 'B2')),
+        FeedEntry(playlist: _p('empty', level: 'A1', empty: true)),
+        FeedEntry(playlist: _p('a1', level: 'A1')),
+        FeedEntry(playlist: _p('far', level: 'A1'), knownPercent: 40),
+        FeedEntry(playlist: _p('near', level: 'C1'), knownPercent: 97),
+      ], null);
+      expect(out.map((e) => e.playlist.id), [
+        'near',
+        'far',
+        'b2',
+        'a1',
+        'empty',
+      ]);
+    });
+
     test('scored come before unscored, best fit first', () {
       final out = rankFeed([
         FeedEntry(playlist: _p('plain', level: 'A1')),

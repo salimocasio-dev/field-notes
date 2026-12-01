@@ -29,10 +29,10 @@ class WordInfo {
 
 /// Looks words up in progress and in the course.
 ///
-/// "Unknown" is exactly "not in `knownWordsFrom`" (no record at all), so the
-/// i+1 rule here and the comprehension score count the same words. Inside the
-/// known set, a word is [WordStatus.known] once either skill has an answer
-/// right (`bien > 0`), and [WordStatus.learning] before that.
+/// [WordStatus.known] is exactly `knownWordsFrom` (either skill has an answer
+/// right, `bien > 0`) and "unknown" is exactly "not in `seenWordsFrom`" (no
+/// record at all), so the hub's % known and i+1 count and this panel agree.
+/// A word with a record but no right answer is [WordStatus.learning].
 class WordLookup {
   WordLookup({
     required String Function(String?) normalize,

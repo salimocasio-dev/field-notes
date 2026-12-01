@@ -92,12 +92,11 @@ class _VideosScreenState extends State<VideosScreen> {
   Future<void> _score() async {
     final load = widget.loadTranscript;
     if (load == null) return;
+    final normalize = _s.course.language.normalize;
     final scorer = TranscriptScorer(
-      normalize: _s.course.language.normalize,
-      knownWords: knownWordsFrom(
-        _s.progress.words,
-        _s.course.language.normalize,
-      ),
+      normalize: normalize,
+      knownWords: knownWordsFrom(_s.progress.words, normalize),
+      seenWords: seenWordsFrom(_s.progress.words, normalize),
     );
     final found = <String, double>{};
     for (final p in _enabled) {
