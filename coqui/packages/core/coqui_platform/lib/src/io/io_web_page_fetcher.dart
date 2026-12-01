@@ -96,7 +96,14 @@ class IoWebPageFetcher implements WebPageFetcher {
                 uri: current,
               );
             }
-            final next = current.resolveUri(Uri.parse(location));
+            final target = Uri.tryParse(location);
+            if (target == null) {
+              throw HttpException(
+                'Invalid redirect location "$location" for $current',
+                uri: current,
+              );
+            }
+            final next = current.resolveUri(target);
             checkWebPageUrl(next);
             current = next;
             continue;

@@ -274,6 +274,23 @@ void main() {
         );
       });
 
+      test(
+        'throws HttpException on malformed redirect Location header',
+        () async {
+          server.listen((req) async {
+            req.response.statusCode = HttpStatus.found;
+            req.response.headers.set(HttpHeaders.locationHeader, 'http://[::1');
+            await req.response.close();
+          });
+
+          final fetcher = IoWebPageFetcher();
+          await expectLater(
+            fetcher.fetch(baseUri.resolve('/malformed-location')),
+            throwsA(isA<HttpException>()),
+          );
+        },
+      );
+
       test('throws HttpException on 404 and 500', () async {
         server.listen((req) async {
           req.response.statusCode = req.uri.path == '/404' ? 404 : 500;

@@ -339,8 +339,6 @@ void main() {
     );
 
     test('enforces maxBytes on exact, maxBytes+1, declared Content-Length, and multi-chunk stream', () async {
-      final fetcher = WebWebPageFetcher(maxBytes: 10);
-
       final exact = WebWebPageFetcher(
         maxBytes: 10,
         fetch: (_, _) => _resolvedPromise(_makeResponse(body: Uint8List(10))),
@@ -429,9 +427,6 @@ void main() {
       expect(pulls, 3);
       expect(cancelled, isTrue);
       expect(streamSignal.aborted, isTrue);
-
-      // Keep unused variable warning clear if any.
-      expect(fetcher.maxBytes, 10);
     });
   });
 }
