@@ -27,10 +27,16 @@ import 'package:go_router/go_router.dart';
 ///   On the web that is the browser's back too; the step behind is not always the tab (Plans, an old story, a lesson
 ///   that took another's place, nothing), so whatever address the browser answers with, the shell ends on the tab
 ///   asked for, in place of that step.
+/// - A place or the Videos page ([isHub]) is a step above its tab, and a screen opened from it (a story, a call, a
+///   video) a step above it: [back] from that screen returns to it, and [back] again to the tab.
 /// - [back] on a tab leaves the app.
 ///
 /// Android's system back and the browser's back do what [back] does: the shell wraps the screens in a `PopScope`
 /// that calls [back] from a lesson, and the browser's back comes in as the tab's address.
+/// A screen other screens open over as new steps, and come back to: a place (`#/lugar/<id>`) and the Videos page
+/// (`#/videos`). Its own back returns to the tab that opened it.
+bool isHub(AppRoute route) => route is PlaceRoute || route is VideosRoute;
+
 class ShellNavigator implements AppNavigator {
   ShellNavigator({this.historyBack});
 
@@ -47,10 +53,16 @@ class ShellNavigator implements AppNavigator {
   String get origin => _origin;
   String _origin = startTab;
 
-  /// The place screen a lesson was opened from (null when opened from a tab or
-  /// directly).
-  PlaceRoute? get originPlace => _originPlace;
-  PlaceRoute? _originPlace;
+  /// The place screen a lesson was opened from (null when opened from a tab, from the Videos page, or directly).
+  PlaceRoute? get originPlace => switch (_originHub) {
+    final PlaceRoute p => p,
+    _ => null,
+  };
+
+  /// The screen a lesson was opened from when it is not a tab: a place, or the Videos page (`#/videos`), whose
+  /// videos open over it and come back to it. Null when opened from a tab or directly.
+  AppRoute? get originHub => _originHub;
+  AppRoute? _originHub;
 
   /// The route shown now (null before the first).
   AppRoute? get current => _current;
@@ -59,8 +71,8 @@ class ShellNavigator implements AppNavigator {
   /// Whether a browser-history back out of a lesson is currently in flight.
   bool get isLeavingLesson => _backGuard?.isActive ?? false;
 
-  // How many browser history steps sit above the origin tab (e.g. 1 for Place
-  // or Lesson over Tab, 2 for Lesson over Place over Tab).
+  // How many browser history steps sit above the origin tab (e.g. 1 for a hub
+  // or Lesson over Tab, 2 for Lesson over a hub over Tab).
   int _historyDepth = 0;
   // While the browser's back is in flight: where it is going (a tab, or the
   // place a lesson was opened from). Whatever address the browser answers
@@ -88,7 +100,7 @@ class ShellNavigator implements AppNavigator {
     }
     if (cur == null || cur is TabRoute) {
       _push(route);
-    } else if (cur is PlaceRoute && route is! PlaceRoute) {
+    } else if (isHub(cur) && !isHub(route)) {
       _push(route);
     } else {
       _replace(route);
@@ -102,8 +114,9 @@ class ShellNavigator implements AppNavigator {
       unawaited(SystemNavigator.pop());
       return;
     }
-    if (_originPlace != null) {
-      _leaveToRoute(_originPlace!);
+    final hub = _originHub;
+    if (hub != null) {
+      _leaveToRoute(hub);
     } else {
       _leaveToTab(_origin);
     }
@@ -127,7 +140,7 @@ class ShellNavigator implements AppNavigator {
     if (route is TabRoute) {
       _backGuard?.cancel();
       _current = route;
-      _originPlace = null;
+      _originHub = null;
       _historyDepth = 0;
       _origin = route.tab;
       return;
@@ -140,40 +153,40 @@ class ShellNavigator implements AppNavigator {
       final tab = TabRoute(prev is TabRoute ? prev.tab : startTab);
       _current = tab;
       _origin = tab.tab;
-      _originPlace = null;
+      _originHub = null;
       _historyDepth = 0;
       _later(() => _replace(tab));
       return;
     }
     _backGuard?.cancel();
-    if (route is PlaceRoute) {
+    if (isHub(route)) {
       if (prev == null) {
         _origin = startTab;
-        _originPlace = null;
+        _originHub = null;
         _historyDepth = 0;
       } else if (prev is TabRoute) {
         _origin = prev.tab;
-        _originPlace = null;
+        _originHub = null;
         _historyDepth = 1;
-      } else if (route == _originPlace) {
-        _originPlace = null;
+      } else if (route == _originHub) {
+        _originHub = null;
         _historyDepth = _historyDepth > 0 ? _historyDepth - 1 : 0;
       } else {
-        _originPlace = null;
+        _originHub = null;
       }
       _current = route;
       return;
     }
     if (prev == null) {
       _origin = startTab;
-      _originPlace = null;
+      _originHub = null;
       _historyDepth = 0;
     } else if (prev is TabRoute) {
       _origin = prev.tab;
-      _originPlace = null;
+      _originHub = null;
       _historyDepth = 1;
-    } else if (prev is PlaceRoute) {
-      _originPlace = prev;
+    } else if (isHub(prev)) {
+      _originHub = prev;
       _historyDepth += 1;
     }
     _current = route;
@@ -185,9 +198,9 @@ class ShellNavigator implements AppNavigator {
   // is, the shell ends on [target].
   void _arriveLeaving(AppRoute route, AppRoute target) {
     _backGuard?.cancel();
-    final fromPlace = _originPlace;
+    final fromHub = _originHub;
     _historyDepth = _historyDepth > 0 ? _historyDepth - 1 : 0;
-    _originPlace = null;
+    _originHub = null;
     if (route == target) {
       _pending = null;
       _current = route;
@@ -199,10 +212,10 @@ class ShellNavigator implements AppNavigator {
     }
     final hb = historyBack;
     if (target is TabRoute &&
-        route == fromPlace &&
+        route == fromHub &&
         hb != null &&
         _historyDepth > 0) {
-      // a lesson opened from a place: the place, then the tab behind it
+      // a lesson opened from a hub: the hub, then the tab behind it
       _current = route;
       _stepBack(hb, target);
       return;
@@ -238,7 +251,7 @@ class ShellNavigator implements AppNavigator {
       _stepBack(hb, target);
     } else {
       if (target is TabRoute) {
-        _originPlace = null;
+        _originHub = null;
         _historyDepth = 0;
       }
       _replace(target);
@@ -259,7 +272,7 @@ class ShellNavigator implements AppNavigator {
           final to = _pending!;
           _pending = null;
           if (to is TabRoute) {
-            _originPlace = null;
+            _originHub = null;
             _historyDepth = 0;
           }
           _replace(to);

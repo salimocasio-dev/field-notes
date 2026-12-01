@@ -103,6 +103,9 @@ How the app moves, as the old pages do:
   story to story (juego.js `origen`). On the web it is the browser's own `history.back()`, so the browser's back and the X
   do the same thing and the history is as it was before the lesson. A lesson whose address was opened as it is (a
   reload) returns to the map.
+- A place (`#/lugar/<id>`) and the Videos page (`#/videos`) are steps above their tab, and a screen opened from one (a
+  story, a call, a video) is a step above it: `back()` from that screen returns to the place or the Videos page, and
+  `back()` again to the tab (`isHub` in `navigator.dart`).
 - `go(TabRoute(...))` from a lesson (a story's Map, Repaso's way back to Palabras, the level check's "To the map")
   leaves it for that tab.
 

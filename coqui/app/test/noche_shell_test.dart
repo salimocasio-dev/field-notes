@@ -330,7 +330,7 @@ void main() {
   );
 
   testWidgets(
-    'VideosRoute opens over the tab, a playlist video keeps its playlistId in the address, and back returns to the tab',
+    'VideosRoute opens over the tab, a playlist video keeps its playlistId in the address, and back returns to the Videos page, then the tab',
     (tester) async {
       const playlist = 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U';
       final course = FakeCourseCatalog();
@@ -388,7 +388,13 @@ void main() {
         '/video/dQw4w9WgXcQ?list=$playlist',
       );
 
-      // The navigator stacks screens only on a tab or a place, so the video replaced the hub: back goes to the tab.
+      // A video opened on the Videos page is a step above it: back returns to the Videos page, then the tab.
+      nav.back();
+      await tester.pumpAndSettle();
+      expect(find.text('screen:videos'), findsOneWidget);
+      expect(find.text('screen:video:dQw4w9WgXcQ:$playlist'), findsNothing);
+      expect(find.byType(NocheTabBar), findsNothing);
+      expect(router.routeInformationProvider.value.uri.toString(), '/videos');
       nav.back();
       await tester.pumpAndSettle();
       expect(find.text('screen:videos'), findsNothing);
