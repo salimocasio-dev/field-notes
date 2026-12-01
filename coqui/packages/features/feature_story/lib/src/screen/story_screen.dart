@@ -25,6 +25,8 @@ import 'package:feature_story/src/screen/scene_frame.dart';
 import 'package:feature_story/src/screen/story_cards.dart';
 import 'package:feature_story/src/screen/story_end.dart';
 import 'package:feature_story/src/screen/story_header.dart';
+import 'package:feature_story/src/screen/story_bubble.dart'
+    show measureStoryBubble;
 import 'package:feature_story/src/screen/story_mic.dart';
 import 'package:feature_story/src/screen/story_not_ready.dart';
 import 'package:feature_story/src/screen/story_picture.dart';
@@ -1047,11 +1049,17 @@ class _StoryScreenState extends State<StoryScreen>
   // what juego.js read from the page's elements when a turn's bubble chose where to stand
   BubbleMetrics? _metrics(StoryRunner r) {
     if (_stage == Size.zero) return null;
+    final turnSize = measureStoryBubble(
+      kind: BubbleKind.mic,
+      text: '',
+      maxWidth: double.infinity,
+      language: _s.course.language,
+    );
     return BubbleMetrics(
       cw: _stage.width,
       ch: _stage.height,
-      bw: 56,
-      bh: 45,
+      bw: turnSize.width,
+      bh: turnSize.height,
       mic: _anchor(),
       bandTop: r.bandTopOn(_stage.height),
     );

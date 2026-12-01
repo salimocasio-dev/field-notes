@@ -29,7 +29,7 @@ The story game: the step runner, the play screen, Listen mode, speaking turns.
     - `txt` (`TxtMode`: `con`, `tras`, `no`) controls when captions appear (matching `?txt=` / `juego.js` `TXT`).
     - `showPerf` (`StoryScreen.showPerf`, off by default) shows a small bake-time chip under the top bar for `?perf=1`.
   - `TxtMode` (exported with `show`) for the shell's `?txt=` flag.
-  - `play` (exported with `show`) for `coqui_story_checks` (where all per-scene play-every-path and sheet-rules checks live). A frame-2 scene is played with its sheet's spaces (`play(spaces:)`); without them it is read as an old scene.
+  - `play(stageSize:, onBubble:)`, `BubbleFrame`, `BubbleKind`, `boxesMeet`, and `storyStageSize` (exported with `show`) for `coqui_story_checks` (where all per-scene play-every-path and sheet-rules checks live). A frame-2 scene is played with its sheet's spaces (`play(spaces:)`); without them it is read as an old scene. Passing `onBubble` reports measured speech-bubble and answer-card rectangles in stage pixels (`BubbleFrame`) on frames with answer cards up.
 - Package layout under `lib/src/`:
   - `runner/` (pure Dart): `StoryRunner` (port of `historia/juego.js` and `SceneHost`), `StoryTimers`, `StoryView`, `bubble_place.dart`, `band_signs.dart`.
   - `play/` (pure Dart): `play(story, plan, draws, seed, {letters, ...})` trace runner.

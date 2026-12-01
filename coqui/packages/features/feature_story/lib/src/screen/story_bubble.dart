@@ -10,11 +10,121 @@ import 'package:feature_story/src/runner/bubble_place.dart';
 import 'package:feature_story/src/runner/story_view.dart';
 import 'package:material_ui/material_ui.dart';
 
+export 'package:feature_story/src/runner/bubble_place.dart' show bubbleMaxWidth;
+
+const EdgeInsetsDirectional _bubblePadding = EdgeInsetsDirectional.fromSTEB(
+  11,
+  5,
+  11,
+  6,
+);
+const double _bubblePadH = 22.0;
+const double _bubblePadV = 11.0;
+const double _bubbleBorderWidth = 3.0;
+const double _bubbleChromeW = _bubblePadH + 2 * _bubbleBorderWidth;
+const double _bubbleChromeH = _bubblePadV + 2 * _bubbleBorderWidth;
+const double _bubbleIconSize = 28.0;
+const double _bubbleTickGap = 8.0;
+const double _bubbleTurnMinWidth = 56.0;
+const double _bubbleTurnMinHeight = 44.0;
+
 /// The bubble's text: bold 18 px on a line of 24, centred, dark ink on light surface.
 final TextStyle bubbleTextStyle = NocheType.row.copyWith(
   fontWeight: FontWeight.w700,
   color: NocheColors.lessonGround,
 );
+
+/// The text style a speech bubble uses for [language].
+TextStyle bubbleTextStyleFor(Language? language) {
+  final lang = language ?? Language.spanish;
+  return NocheType.forScript(bubbleTextStyle, lang.script);
+}
+
+/// Measures the text inside a speech bubble using the exact [TextStyle],
+/// direction, locale, alignment and width constraint that [StoryBubbleBody]
+/// lays out with.
+Size measureBubbleText(
+  String text, {
+  required double maxWidth,
+  Language? language,
+  TextScaler textScaler = TextScaler.noScaling,
+}) {
+  final lang = language ?? Language.spanish;
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: bubbleTextStyleFor(lang)),
+    textAlign: TextAlign.center,
+    textDirection: lang.textDirection,
+    locale: lang.locale,
+    textScaler: textScaler,
+  )..layout(maxWidth: math.max(0.0, maxWidth));
+  final size = painter.size;
+  painter.dispose();
+  return size;
+}
+
+/// Measures a speech bubble's outer box (`bw × bh`) for [kind] and [text]
+/// under [maxWidth], matching [StoryBubbleBody] exactly.
+Size measureStoryBubble({
+  required BubbleKind kind,
+  required String text,
+  required double maxWidth,
+  Language? language,
+  TextScaler textScaler = TextScaler.noScaling,
+}) {
+  final cap = maxWidth.isFinite ? math.max(0.0, maxWidth) : double.infinity;
+  switch (kind) {
+    case BubbleKind.words:
+      final textSize = measureBubbleText(
+        text,
+        maxWidth: math.max(0.0, cap - _bubbleChromeW),
+        language: language,
+        textScaler: textScaler,
+      );
+      final w = math.min(cap, textSize.width + _bubbleChromeW);
+      return Size(w, textSize.height + _bubbleChromeH);
+    case BubbleKind.mic:
+    case BubbleKind.dots:
+      final w = math.min(
+        cap,
+        math.max(_bubbleTurnMinWidth, _bubbleIconSize + _bubbleChromeW),
+      );
+      final h = math.max(
+        _bubbleTurnMinHeight,
+        _bubbleIconSize + _bubbleChromeH,
+      );
+      return Size(w, h);
+    case BubbleKind.tick:
+      if (text.isEmpty) {
+        final w = math.min(
+          cap,
+          math.max(_bubbleTurnMinWidth, _bubbleIconSize + _bubbleChromeW),
+        );
+        final h = math.max(
+          _bubbleTurnMinHeight,
+          _bubbleIconSize + _bubbleChromeH,
+        );
+        return Size(w, h);
+      }
+      final textMaxW = math.max(
+        0.0,
+        cap - _bubbleChromeW - _bubbleIconSize - _bubbleTickGap,
+      );
+      final textSize = measureBubbleText(
+        text,
+        maxWidth: textMaxW,
+        language: language,
+        textScaler: textScaler,
+      );
+      final contentW = _bubbleIconSize + _bubbleTickGap + textSize.width;
+      final contentH = math.max(_bubbleIconSize, textSize.height);
+      final w = math.min(
+        cap,
+        math.max(_bubbleTurnMinWidth, contentW + _bubbleChromeW),
+      );
+      final h = math.max(_bubbleTurnMinHeight, contentH + _bubbleChromeH);
+      return Size(w, h);
+  }
+}
 
 /// A bubble's body: `NocheColors.text` surface, 3 px `NocheColors.lessonGround`
 /// border, 12 px corners, 5/11/6 px padding. The tail is drawn by the caller.
@@ -78,8 +188,7 @@ class _StoryBubbleBodyState extends State<StoryBubbleBody>
 
   Language get _lang => widget.language ?? Language.spanish;
 
-  TextStyle get _textStyle =>
-      NocheType.forScript(bubbleTextStyle, _lang.script);
+  TextStyle get _textStyle => bubbleTextStyleFor(_lang);
 
   Widget _content() {
     switch (widget.kind) {
@@ -101,7 +210,7 @@ class _StoryBubbleBodyState extends State<StoryBubbleBody>
                 : 1,
             child: NocheIcon(
               NocheIcons.mic,
-              size: 28,
+              size: _bubbleIconSize,
               color: listening
                   ? NocheColors.listening
                   : NocheColors.lessonGround,
@@ -112,8 +221,8 @@ class _StoryBubbleBodyState extends State<StoryBubbleBody>
         return AnimatedBuilder(
           animation: _a,
           builder: (context, _) => SizedBox(
-            width: 28,
-            height: 28,
+            width: _bubbleIconSize,
+            height: _bubbleIconSize,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -145,12 +254,12 @@ class _StoryBubbleBodyState extends State<StoryBubbleBody>
             children: [
               const NocheIcon(
                 NocheIcons.check,
-                size: 28,
+                size: _bubbleIconSize,
                 strokeWidth: 3,
                 color: NocheColors.right,
               ),
               if (widget.text.isNotEmpty) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: _bubbleTickGap),
                 Flexible(
                   child: Text(
                     widget.text,
@@ -179,18 +288,41 @@ class _StoryBubbleBodyState extends State<StoryBubbleBody>
   @override
   Widget build(BuildContext context) {
     final turn = widget.kind != BubbleKind.words;
-    return Container(
-      constraints: turn
-          ? const BoxConstraints(minWidth: 56, minHeight: 44)
-          : null,
-      padding: const EdgeInsetsDirectional.fromSTEB(11, 5, 11, 6),
-      alignment: turn ? AlignmentDirectional.center : null,
-      decoration: BoxDecoration(
-        color: NocheColors.text,
-        border: Border.all(color: NocheColors.lessonGround, width: 3),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: _content(),
+    final textScaler =
+        MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = measureStoryBubble(
+          kind: widget.kind,
+          text: widget.text,
+          maxWidth: constraints.maxWidth,
+          language: widget.language,
+          textScaler: textScaler,
+        );
+        return SizedBox(
+          width: constraints.constrainWidth(size.width),
+          height: constraints.constrainHeight(size.height),
+          child: Container(
+            constraints: turn
+                ? const BoxConstraints(
+                    minWidth: _bubbleTurnMinWidth,
+                    minHeight: _bubbleTurnMinHeight,
+                  )
+                : null,
+            padding: _bubblePadding,
+            alignment: turn ? AlignmentDirectional.center : null,
+            decoration: BoxDecoration(
+              color: NocheColors.text,
+              border: Border.all(
+                color: NocheColors.lessonGround,
+                width: _bubbleBorderWidth,
+              ),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: _content(),
+          ),
+        );
+      },
     );
   }
 }
@@ -414,7 +546,3 @@ class _BubbleDelegate extends SingleChildLayoutDelegate {
   @override
   bool shouldRelayout(_BubbleDelegate old) => true;
 }
-
-/// The widest a bubble can be: `max-width:72%` of the stage, or the room beside the frog.
-double bubbleMaxWidth(double stageWidth, BubblePlacement? p) =>
-    p?.maxWidth ?? math.max(0, stageWidth * .72);
