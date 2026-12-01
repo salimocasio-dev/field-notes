@@ -34,10 +34,18 @@ Size storyPictureSize({
   );
 }
 
-/// `#stage`: the 196 × 216 display picture at a whole-number scale (`PixelView`),
-/// never mirrored in RTL, with the touch-turn outline feedback and speech
-/// bubble over it. A tap on it is mapped back to the scene's picture with
-/// `displayToPicture` and the scene finds what is there.
+/// The size in logical pixels of a frame-2 scene's picture: [frame]'s picture
+/// pixels at its own whole number of device pixels each (page 26, section 1).
+Size storyFrameSize(StoryFrame frame, double devicePixelRatio) => Size(
+  frame.w * frame.scale / devicePixelRatio,
+  frame.h * frame.scale / devicePixelRatio,
+);
+
+/// `#stage`: the display picture at a whole-number scale (`PixelView`), 196 × 216
+/// for an old scene and the story's frame for a frame-2 scene, never mirrored in
+/// RTL, with the touch-turn outline feedback and speech bubble over it. A tap on
+/// it is mapped back to the scene's picture with `displayToPicture` and the scene
+/// finds what is there.
 class StoryPicture extends StatelessWidget {
   const StoryPicture({
     super.key,
@@ -81,10 +89,9 @@ class StoryPicture extends StatelessWidget {
         final avail =
             availableWidth ??
             (c.maxWidth.isFinite ? c.maxWidth : displayW.toDouble());
-        final size = storyPictureSize(
-          availableWidth: avail,
-          devicePixelRatio: dpr,
-        );
+        final size = runner.isFrame2
+            ? storyFrameSize(runner.frame, dpr)
+            : storyPictureSize(availableWidth: avail, devicePixelRatio: dpr);
         onSize(size);
         // Pixel scenes and scene-anchored bubble coordinates never mirror in RTL;
         // the text inside StoryBubbleLayer still reads in [language]'s direction.
@@ -99,12 +106,18 @@ class StoryPicture extends StatelessWidget {
                 Positioned.fill(
                   child: PixelView(
                     pixels: pixels,
-                    width: displayW,
-                    height: displayH,
+                    width: runner.DW,
+                    height: runner.DH,
                     repaint: repaint,
                     onTapPixel: (x, y) {
                       runner.pump();
-                      final p = displayToPicture(runner.cam, x, y);
+                      final p = displayToPicture(
+                        runner.cam,
+                        x,
+                        y,
+                        frameW: runner.frame.w,
+                        frameH: runner.frame.h,
+                      );
                       runner.tap(p.x, p.y);
                     },
                   ),
@@ -448,7 +461,10 @@ BubblePlacement? placeFor(
 }) {
   final who = r.BUBQ;
   if (who == null) return null;
-  if (who == 'mic') return placeAboveMic(mic ?? r.micAnchor, bubble.width);
+  final bandTop = r.bandTopOn(stage.height);
+  if (who == 'mic') {
+    return placeAboveMic(mic ?? r.micAnchor, bubble.width, bandTop: bandTop);
+  }
   final q = r.W['cq'] as Map<String, dynamic>;
   final pl = placeBubble(
     who: who,
@@ -460,6 +476,7 @@ BubblePlacement? placeFor(
     frog: r.frogBox(q),
     frogDy: q['dy'] as num,
     at: r.donde(who),
+    bandTop: bandTop,
   );
   // a words bubble that would sit over the answer cards is not drawn: the whole line goes to the caption
   if (pl != null &&

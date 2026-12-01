@@ -187,8 +187,8 @@ extension _Turns on StoryRunner {
   }
 
   // juego.js: habCubre
-  /// Would the bubble, where it stands beside or above the frog, cover a person or one of the answer bubbles? With no
-  /// screen to measure it (`bubbleMetrics` null) it covers nothing.
+  /// Would the bubble, where it stands beside or above the frog, cover the band of a frame-2 scene, a person or one of
+  /// the answer bubbles? With no screen to measure it (`bubbleMetrics` null) it covers nothing.
   bool _habCubre() {
     final m = bubbleMetrics?.call();
     if (m == null) return false;
@@ -205,8 +205,11 @@ extension _Turns on StoryRunner {
       at: donde('coqui'),
     );
     if (pl == null) return false;
-    if (_coversCards(pl, m.bw, m.bh, m.cw, m.ch)) return true;
     final r = bubbleRectOf(pl, m.bw, m.bh);
+    // a frame-2 scene (page 26): the whole band is covered ground. The place above is the one with no clamp to it.
+    final band = m.bandTop;
+    if (band != null && boxesMeet(r, [0, band, m.cw, m.ch - band])) return true;
+    if (_coversCards(pl, m.bw, m.bh, m.cw, m.ch)) return true;
     final gente = W['gente'];
     final who = <String>[if (gente is Map) ...gente.keys.cast<String>()];
     if (jsTruthy(W['ab'])) who.add('abuela');

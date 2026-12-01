@@ -21,6 +21,7 @@ import 'package:coqui_pixel/coqui_pixel.dart'
 import 'package:coqui_pixel/coqui_pixel.dart'
     as px
     show hand, heart, star, spot, frogBox;
+import 'package:feature_story/src/runner/band_signs.dart';
 import 'package:feature_story/src/runner/bubble_place.dart';
 import 'package:feature_story/src/runner/js.dart';
 import 'package:feature_story/src/runner/observer.dart';
@@ -208,7 +209,11 @@ class StoryRunner implements SceneHost {
     StoryView? view,
     this.startFrog,
     this.frogShadow = true,
-  }) : // `S._lost` is written on the story (juego.js: `S._lost=W.lost`): on a copy, the catalog's stays as it is
+    this.spaces,
+  }) : _frame = spaces == null
+           ? StoryFrame.old
+           : const StoryFrame(frameMaxW, frameMaxH, 1),
+       // `S._lost` is written on the story (juego.js: `S._lost=W.lost`): on a copy, the catalog's stays as it is
        S = assembleStory(
          story,
          lines: lines,
@@ -224,7 +229,12 @@ class StoryRunner implements SceneHost {
     final sp = SpriteLib();
     lib = sp;
     E.host = this;
-    _signs = Signs(host: this, scene: E);
+    if (spaces == null) {
+      _signs = Signs(host: this, scene: E);
+    } else {
+      _signs = _band = BandSigns(host: this, scene: E, frame: () => _frame);
+      cam = [0, 0, DW, DH];
+    }
     _origin = clock.nowMs() - this.timers.now;
     this.view.txtOn = txtOn;
     _loadMemory();
@@ -256,6 +266,9 @@ class StoryRunner implements SceneHost {
   final SpeechSession session;
   final StoryView view;
   late final Signs _signs;
+
+  /// [_signs] of a frame-2 scene; null for an old one.
+  BandSigns? _band;
   late int _origin;
 
   /// The clock's time when the story's clock was held, or null while it runs ([holdClock]).
@@ -269,6 +282,57 @@ class StoryRunner implements SceneHost {
   /// shadow in the engine, so the old one is not drawn (its sheet: `shadows.dropped`).
   final bool frogShadow;
 
+  /// The spaces of a frame-2 scene (page 26: its sheet at `frame: 2`); null for an old scene, which plays exactly as
+  /// juego.js plays it.
+  final SheetSpaces? spaces;
+
+  // ---------- the frame, and the view of a frame-2 scene ----------
+
+  StoryFrame _frame;
+
+  /// The view of a frame-2 scene the camera is at or is going to; null before the first play.
+  SpaceView? _view;
+
+  /// The frame of the story screen: today's 196 × 216 for an old scene; for a frame-2 scene the screen's ([setFrame]),
+  /// or the largest, 216 × 384, when nothing gives one (the no-screen player).
+  StoryFrame get frame => _frame;
+
+  bool get isFrame2 => spaces != null;
+
+  /// The screen's frame for a frame-2 scene. A change ends the camera move going on at once (whoever waits for it goes
+  /// on) and cuts to the current view in the new frame. An old scene keeps today's frame.
+  void setFrame(StoryFrame f) {
+    if (spaces == null || f == _frame) return;
+    _frame = f;
+    final m = _camA;
+    _camA = null;
+    cam = _camOf(_here);
+    m?.done.complete();
+  }
+
+  SpaceView get _here => _view ?? spaces!.startView;
+
+  List<num> _camOf(SpaceView v) =>
+      List<num>.of(spaces!.space(v.space).camOf(v, _frame));
+
+  // the story's own `cam` when it names a view (page 26: a story's start view), else the sheet's `start`. A story's map
+  // of old view rectangles is nothing to a frame-2 scene: its old names reach the new views through `old_views`.
+  SpaceView _startView(SheetSpaces s) {
+    final k = S['cam'];
+    return k is String ? s.view(k, inSpace: s.startView.space) : s.startView;
+  }
+
+  /// Where the band's top is on a stage [ch] high that shows the frame, in the stage's pixels (page 26: speech bubbles
+  /// never cover the band). Null for an old scene, which has none.
+  double? bandTopOn(double ch) =>
+      spaces == null ? null : ch * (_frame.h - bandH) / _frame.h;
+
+  /// Whether answer cards are up (`W.resp`).
+  bool get hasAnswerCards {
+    final r = W['resp'];
+    return r is List && r.isNotEmpty;
+  }
+
   // ---------- the globals of juego.js ----------
 
   /// `OIR`: told straight through, nothing to touch.
@@ -279,13 +343,13 @@ class StoryRunner implements SceneHost {
   @override
   final int TICK = 70;
   @override
-  int get SW => E.SW;
+  int get SW => spaces?.space(_here.space).w ?? E.SW;
   @override
-  int get SH => E.SH;
+  int get SH => spaces?.space(_here.space).h ?? E.SH;
   @override
-  final int DW = displayW;
+  int get DW => _frame.w;
   @override
-  final int DH = displayH;
+  int get DH => _frame.h;
   @override
   Map<String, dynamic> W = {'fx': <dynamic>[]};
   @override
@@ -376,14 +440,16 @@ class StoryRunner implements SceneHost {
   /// Gets the story ready to be played: the scene's views, the progress dashes, the tick, and the voice, which loads while
   /// the start disc is shown ([run] waits for it and for the sound to be open, 6 s at most). Call once, before [start].
   Future<void> init() async {
-    final camOver = S['cam'];
-    _cams = {for (final e in E.CAM.entries) e.key: List<num>.of(e.value)};
-    if (camOver is Map) {
-      camOver.forEach((k, v) {
-        _cams[k as String] = List<num>.of(
-          E.remap([for (final n in v as List) n as num]),
-        );
-      });
+    if (spaces == null) {
+      final camOver = S['cam'];
+      _cams = {for (final e in E.CAM.entries) e.key: List<num>.of(e.value)};
+      if (camOver is Map) {
+        camOver.forEach((k, v) {
+          _cams[k as String] = List<num>.of(
+            E.remap([for (final n in v as List) n as num]),
+          );
+        });
+      }
     }
     view.dots = S['dots'] != null && S['dots'] != 0
         ? (S['dots'] as num).toInt()
@@ -483,7 +549,14 @@ class StoryRunner implements SceneHost {
       'resp': null,
     };
     W = {...base, ...E.fresh(S)};
-    cam = List<num>.of(_cams['wide']!);
+    final s = spaces;
+    if (s == null) {
+      cam = List<num>.of(_cams['wide']!);
+    } else {
+      final v = _view = _startView(s);
+      W['space'] = v.space;
+      cam = _camOf(v);
+    }
     _camA = null;
     pending = null;
     V = {};
@@ -544,6 +617,7 @@ class StoryRunner implements SceneHost {
       F: F,
       cam: cam,
       handPoint: hp,
+      overView: _band?.drawCards,
       signs: (c, a) {
         _signs.drawSigns(c, a);
         final m = _camA;
@@ -1055,7 +1129,7 @@ class StoryRunner implements SceneHost {
   void heart(Ctx g, num x, num y, num s) => px.heart(g, x, y, s);
 
   @override
-  void spot(Ctx g, List<num> b, int a) => px.spot(g, b, a, E.SW, E.SH);
+  void spot(Ctx g, List<num> b, int a) => px.spot(g, b, a, SW, SH);
 
   @override
   void bub(Ctx g, String k, num tx, num ty, int a) =>
@@ -1079,13 +1153,49 @@ class StoryRunner implements SceneHost {
 
   // juego.js: at
   @override
-  bool at(String k) => atView(cam, _cams[k]!);
+  bool at(String k) {
+    final s = spaces;
+    if (s == null) return atView(cam, _cams[k]!);
+    final v = s.view(k, inSpace: _here.space);
+    return v.space == _here.space && atView(cam, _camOf(v));
+  }
 
   // juego.js: camGo
   @override
   Future<void> camGo(String k, [int? n]) {
+    if (spaces != null) return _camGoView(k, n);
     if (at(k)) return Future<void>.value();
     final m = _camA = _CamMove(CamSlide(from: cam, to: _cams[k]!, f0: F, n: n));
+    return m.done.future;
+  }
+
+  // a `cam` step of a frame-2 scene (page 26, section 3): to `space.view`, a view of the current space by its bare
+  // name, or an old view name. A change of space shows from the next frame, so the space changes at once, and the
+  // camera with it: a view of one space is never read as a place of another (a step that follows before the next frame
+  // starts from the new view).
+  Future<void> _camGoView(String k, int? n) {
+    final from = _here, v = spaces!.view(k, inSpace: from.space);
+    final to = _camOf(v);
+    if (v.space == from.space && atView(cam, to)) {
+      if (_camA == null) _view = v;
+      return Future<void>.value();
+    }
+    final m = _camA = _CamMove(
+      CamSlide.inFrame(
+        from: cam,
+        to: to,
+        f0: F,
+        frame: _frame,
+        fromSpace: from.space,
+        toSpace: v.space,
+        n: n,
+      ),
+    );
+    _view = v;
+    if (v.space != from.space) {
+      W['space'] = v.space;
+      cam.setAll(0, to);
+    }
     return m.done.future;
   }
 
@@ -1171,8 +1281,12 @@ class StoryRunner implements SceneHost {
     String? what;
     final resp = W['resp'];
     if (resp is List) {
+      // a frame-2 scene's cards in the band have their own, narrower room round them
+      final band = _band;
       for (final k in resp) {
-        if (inb(respBox(k as String))) {
+        if (band != null
+            ? band.touches(k as String, x, y)
+            : inb(respBox(k as String))) {
           what = k;
           break;
         }
