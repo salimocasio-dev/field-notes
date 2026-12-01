@@ -55,10 +55,14 @@ List<num> _onDisplay(Rig r, List<num> box) {
 
 void main() {
   group('the answer cards', () {
+    // the largest frame, and the frames of page 26's six phones
     for (final (frame, three, two) in [
       (const StoryFrame(216, 384, 1), [18, 80, 142], [49, 111]),
+      (const StoryFrame(216, 324, 3), [18, 80, 142], [49, 111]),
+      (const StoryFrame(216, 342, 3), [18, 80, 142], [49, 111]),
       (const StoryFrame(180, 312, 6), [0, 62, 124], [31, 93]),
       (const StoryFrame(192, 312, 6), [6, 68, 130], [37, 99]),
+      (const StoryFrame(180, 318, 6), [0, 62, 124], [31, 93]),
       (const StoryFrame(186, 312, 7), [3, 65, 127], [34, 96]),
     ]) {
       for (final view in ['casa.wide', 'casa.puerta', 'casa.llave']) {
@@ -255,26 +259,41 @@ void main() {
     });
 
     test('above the band a bubble stands where it always did', () {
+      var kept = 0;
       for (final f in frogs) {
         for (final who in ['coqui', 'luis']) {
-          final old = place(who, f, 56, 45), kept = place(who, f, 56, 45, band);
-          if (bubbleRectOf(old, 56, 45)[1] + bubbleRectOf(old, 56, 45)[3] <=
-              band - 4) {
-            expect(
-              [kept.left, kept.top, kept.mode, kept.tail, kept.maxWidth],
-              [old.left, old.top, old.mode, old.tail, old.maxWidth],
-            );
-          }
-          // a band under the stage is no band
-          final far = place(who, f, 56, 45, ch + 100);
-          if (old.mode != BubbleSideMode.above) {
-            expect(far.top, greaterThanOrEqualTo(old.top));
-          } else {
-            expect(far.top, old.top);
-          }
+          final old = place(who, f, 56, 45),
+              r = bubbleRectOf(old, 56, 45),
+              with_ = place(who, f, 56, 45, band);
+          if (r[1] + r[3] > band - 4) continue;
+          kept++;
+          expect(
+            [with_.left, with_.top, with_.mode, with_.tail, with_.maxWidth],
+            [old.left, old.top, old.mode, old.tail, old.maxWidth],
+          );
         }
       }
+      expect(kept, greaterThan(20));
     });
+
+    test(
+      'with no band the numbers are today\'s, down to the stage\'s foot',
+      () {
+        // a frog at the foot of the stage: beside him the bubble's middle stops half a bubble and 4 above the foot
+        final f = frogBox({'x': 0, 'y': 380, 's': 1, 'dy': 0});
+        final beside = place('coqui', f, 56, 45);
+        expect(beside.mode, BubbleSideMode.right);
+        expect(beside.top, (ch - 45 / 2 - 4 + .5).floor());
+        expect(place('luis', f, 56, 45).top, 379);
+        expect(
+          placeAboveMic(
+            const MicAnchor(cx: 100, top: 330, viewLeft: 0, viewRight: cw),
+            56,
+          )!.top,
+          306,
+        );
+      },
+    );
 
     test('a bubble above the mic stays above the band too', () {
       MicAnchor mic(double top) =>
