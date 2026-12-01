@@ -26,3 +26,4 @@ export 'package:coqui_contracts/src/routes.dart';
 export 'package:coqui_contracts/src/speech.dart';
 export 'package:coqui_contracts/src/town.dart';
 export 'package:coqui_contracts/src/video_link.dart';
+export 'package:coqui_contracts/src/word_pictures.dart';
