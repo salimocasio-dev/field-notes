@@ -207,6 +207,9 @@ class Services {
     this.availableCourses = const [],
     this.filePicker,
     this.bookFiles,
+    this.scannedPages,
+    this.webPages,
+    this.shareInbox,
   });
 
   final ProgressStore progress;
@@ -232,6 +235,18 @@ class Services {
 
   /// Where imported book bodies are kept. Null when the shell provides none.
   final BookFileStore? bookFiles;
+
+  /// Reads text off scanned PDF pages on the device. Null when the shell
+  /// provides none (for example on the web).
+  final ScannedPageReader? scannedPages;
+
+  /// Fetches a web page on the device for import. Null when the shell provides
+  /// none.
+  final WebPageFetcher? webPages;
+
+  /// The OS Share sheet's inbox for content shared into Coquí. Null when the
+  /// shell provides none.
+  final ShareInbox? shareInbox;
 }
 
 /// A feature's tab in the tab bar.
