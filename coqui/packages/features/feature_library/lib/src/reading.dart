@@ -411,22 +411,31 @@ class ReadingStore {
           entry['bodyFile'] == true &&
           files != null) {
         final id = entry['id'] as String;
-        final String? fileBody;
-        try {
-          fileBody = await files.readBook(id);
-        } on Object {
-          continue;
-        }
-        if (fileBody != null) {
-          _cacheBody(id, fileBody);
+        final cached = _cachedBody(id);
+        if (cached != null) {
           parsed = ReadingText.fromJson(
             entry,
             readBody: storage.read,
-            bodyOverride: fileBody,
+            bodyOverride: cached,
           );
         } else {
-          _evictCachedBody(id);
-          parsed = ReadingText.fromJson(entry, readBody: storage.read);
+          final String? fileBody;
+          try {
+            fileBody = await files.readBook(id);
+          } on Object {
+            continue;
+          }
+          if (fileBody != null) {
+            _cacheBody(id, fileBody);
+            parsed = ReadingText.fromJson(
+              entry,
+              readBody: storage.read,
+              bodyOverride: fileBody,
+            );
+          } else {
+            _evictCachedBody(id);
+            parsed = ReadingText.fromJson(entry, readBody: storage.read);
+          }
         }
       } else {
         parsed = ReadingText.fromJson(entry, readBody: storage.read);
@@ -513,6 +522,9 @@ class ReadingStore {
     final files = bookFiles;
     final bodyKey = bodyKeyFor(id);
     if (files != null) {
+      // BookFileStore.writeBook guarantees atomic failure without half-writing,
+      // so BookStorageFullException and other write errors propagate directly
+      // without calling deleteBook.
       await files.writeBook(id, body);
     } else {
       try {
@@ -609,6 +621,8 @@ class ReadingStore {
   Future<bool> _removeSerialized(String id) async {
     final saved = _read('texts');
     if (saved is! List) return false;
+    // Keep raw JSON entries verbatim so uncached bodyFile: true and legacy
+    // entries are preserved intact without needing synchronous re-serialization.
     final kept = [
       for (final entry in saved)
         if (!(entry is Map && entry['id'] == id)) entry,

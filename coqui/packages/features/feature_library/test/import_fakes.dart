@@ -9,10 +9,10 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 
 /// Answers with [texts], reporting each page done. With [gates], it waits for
 /// one before each page.
-class FakeScannedPageReader implements ScannedPageReader {
-  FakeScannedPageReader(this.texts, {this.gates = const []}) : fails = false;
+class StubScannedPageReader implements ScannedPageReader {
+  StubScannedPageReader(this.texts, {this.gates = const []}) : fails = false;
 
-  FakeScannedPageReader.failing()
+  StubScannedPageReader.failing()
     : texts = const [],
       gates = const [],
       fails = true;
@@ -54,8 +54,8 @@ FetchedWebPage fetched(
 );
 
 /// Answers each address with what [answer] gives for it.
-class FakeWebPageFetcher implements WebPageFetcher {
-  FakeWebPageFetcher(this.answer);
+class StubWebPageFetcher implements WebPageFetcher {
+  StubWebPageFetcher(this.answer);
 
   final Future<FetchedWebPage> Function(Uri url) answer;
   final List<Uri> asked = [];
@@ -67,8 +67,8 @@ class FakeWebPageFetcher implements WebPageFetcher {
   }
 }
 
-class FakeShareInbox implements ShareInbox {
-  FakeShareInbox([List<SharedImport> waiting = const []]) {
+class StubShareInbox implements ShareInbox {
+  StubShareInbox([List<SharedImport> waiting = const []]) {
     _pending.addAll(waiting);
   }
 

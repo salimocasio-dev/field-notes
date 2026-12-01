@@ -183,7 +183,7 @@ void main() {
     testWidgets('tile, screen, Add: the page becomes a book the reader opens '
         'with the right coverage', (tester) async {
       final app = _App();
-      final fetcher = FakeWebPageFetcher((url) async => fetched('$url', _page));
+      final fetcher = StubWebPageFetcher((url) async => fetched('$url', _page));
       await app.pump(tester, webPageFetcher: fetcher);
 
       await tester.tap(find.text(LibraryWording.webPageTile));
@@ -220,7 +220,7 @@ void main() {
       tester,
     ) async {
       final app = _App();
-      final fetcher = FakeWebPageFetcher((url) async => fetched('$url', _page));
+      final fetcher = StubWebPageFetcher((url) async => fetched('$url', _page));
       await app.pump(tester, webPageFetcher: fetcher);
 
       await tester.tap(find.text(LibraryWording.webPageTile));
@@ -247,7 +247,7 @@ void main() {
       final arrives = Completer<FetchedWebPage>();
       await app.pump(
         tester,
-        webPageFetcher: FakeWebPageFetcher((_) => arrives.future),
+        webPageFetcher: StubWebPageFetcher((_) => arrives.future),
       );
       await _addWebPage(tester, 'https://ejemplo.pr/nota');
 
@@ -274,7 +274,7 @@ void main() {
       'an address that is not one shows its card and fetches nothing',
       (tester) async {
         final app = _App();
-        final fetcher = FakeWebPageFetcher(
+        final fetcher = StubWebPageFetcher(
           (url) async => fetched('$url', _page),
         );
         await app.pump(tester, webPageFetcher: fetcher);
@@ -316,7 +316,7 @@ void main() {
       final app = _App();
       await app.pump(
         tester,
-        webPageFetcher: FakeWebPageFetcher((url) => answers[url.host]!()),
+        webPageFetcher: StubWebPageFetcher((url) => answers[url.host]!()),
       );
       for (final host in answers.keys) {
         await _addWebPage(tester, host);
@@ -352,7 +352,7 @@ void main() {
       final app = _App();
       await app.pump(
         tester,
-        webPageFetcher: FakeWebPageFetcher(
+        webPageFetcher: StubWebPageFetcher(
           (url) async =>
               fetched('$url', _wordsPdf(), contentType: 'application/pdf'),
         ),
@@ -374,14 +374,14 @@ void main() {
       final gate = Completer<void>();
       await app.pump(
         tester,
-        webPageFetcher: FakeWebPageFetcher(
+        webPageFetcher: StubWebPageFetcher(
           (url) async => fetched(
             '$url',
             scannedPdf([drawPicture]),
             contentType: 'application/pdf',
           ),
         ),
-        scannedPageReader: FakeScannedPageReader([''], gates: [gate]),
+        scannedPageReader: StubScannedPageReader([''], gates: [gate]),
       );
       await _addWebPage(tester, 'ejemplo.pr/docs/Escaneo.pdf');
 
@@ -442,7 +442,7 @@ void main() {
       final gates = [Completer<void>(), Completer<void>()];
       await app.pump(
         tester,
-        scannedPageReader: FakeScannedPageReader([
+        scannedPageReader: StubScannedPageReader([
           'Casa árbol agua.',
           'Perro desconocido.',
         ], gates: gates),
@@ -522,7 +522,7 @@ void main() {
       await app.pump(tester);
       expect(find.text(LibraryWording.shareLine), findsNothing);
 
-      await app.pump(tester, shareInbox: FakeShareInbox());
+      await app.pump(tester, shareInbox: StubShareInbox());
       expect(find.text('Or from any app: Share, then Coquí.'), findsOneWidget);
       final line = tester.getRect(find.text(LibraryWording.shareLine));
       final button = tester.getRect(find.byType(NochePrimaryButton));
@@ -539,8 +539,8 @@ void main() {
     testWidgets('what waits at the start is imported in order: a file, a link '
         'and a text under its subject', (tester) async {
       final app = _App();
-      final fetcher = FakeWebPageFetcher((url) async => fetched('$url', _page));
-      final inbox = FakeShareInbox([
+      final fetcher = StubWebPageFetcher((url) async => fetched('$url', _page));
+      final inbox = StubShareInbox([
         sharedPdf(),
         const SharedText('Mira esto: https://ejemplo.pr/nota'),
         const SharedText(_words, subject: 'Mensaje de Abuela'),
@@ -563,7 +563,7 @@ void main() {
       tester,
     ) async {
       final app = _App();
-      final inbox = FakeShareInbox();
+      final inbox = StubShareInbox();
       await app.pump(tester, shareInbox: inbox);
       expect(app.books, isEmpty);
 
@@ -589,7 +589,7 @@ void main() {
       await app.pump(
         tester,
         isWeb: true,
-        shareInbox: FakeShareInbox([
+        shareInbox: StubShareInbox([
           const SharedText('https://ejemplo.pr/nota'),
         ]),
       );
@@ -603,14 +603,14 @@ void main() {
       (tester) async {
         final app = _App();
         final arrives = Completer<FetchedWebPage>();
-        final inbox = FakeShareInbox([
+        final inbox = StubShareInbox([
           const SharedText('https://ejemplo.pr/nota'),
           const SharedText('Después del enlace.', subject: 'Segundo'),
         ]);
         await app.pump(
           tester,
           shareInbox: inbox,
-          webPageFetcher: FakeWebPageFetcher((_) => arrives.future),
+          webPageFetcher: StubWebPageFetcher((_) => arrives.future),
         );
         expect(inbox.isListened, isTrue);
 
@@ -633,10 +633,10 @@ void main() {
       final app = _App();
       final arrives = Completer<FetchedWebPage>();
       final gate = Completer<void>();
-      final reader = FakeScannedPageReader(['Casa árbol agua.'], gates: [gate]);
+      final reader = StubScannedPageReader(['Casa árbol agua.'], gates: [gate]);
       await app.pump(
         tester,
-        shareInbox: FakeShareInbox([
+        shareInbox: StubShareInbox([
           const SharedText('https://ejemplo.pr/nota'),
           SharedFile(
             PickedImportFile(
@@ -645,7 +645,7 @@ void main() {
             ),
           ),
         ]),
-        webPageFetcher: FakeWebPageFetcher((_) => arrives.future),
+        webPageFetcher: StubWebPageFetcher((_) => arrives.future),
         scannedPageReader: reader,
       );
       expect(find.text('ejemplo.pr'), findsOneWidget);
@@ -669,8 +669,8 @@ void main() {
       final app = _App();
       await app.pump(
         tester,
-        scannedPageReader: FakeScannedPageReader.failing(),
-        shareInbox: FakeShareInbox([
+        scannedPageReader: StubScannedPageReader.failing(),
+        shareInbox: StubShareInbox([
           SharedFile(
             PickedImportFile(
               name: 'Escaneo.pdf',
@@ -690,7 +690,7 @@ void main() {
     testWidgets("an item that throws past the screen's own handling does not "
         'stop the next one', (tester) async {
       final app = _App();
-      final inbox = FakeShareInbox([
+      final inbox = StubShareInbox([
         SharedFile(_GoneFile()),
         const SharedText(_words, subject: 'Segundo'),
       ]);
@@ -709,8 +709,8 @@ void main() {
 
     testWidgets('a new inbox replaces the old one', (tester) async {
       final app = _App();
-      final first = FakeShareInbox();
-      final second = FakeShareInbox([
+      final first = StubShareInbox();
+      final second = StubShareInbox([
         const SharedText('Del segundo buzón.', subject: 'Nuevo'),
       ]);
       await app.pump(tester, shareInbox: first);

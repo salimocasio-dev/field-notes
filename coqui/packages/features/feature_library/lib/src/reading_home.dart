@@ -172,9 +172,7 @@ class _ReadingHomeState extends State<ReadingHome>
       if (gen != null) {
         _canWrite = _evaluateCanWrite(gen);
       }
-      if (servicesChanged) {
-        unawaited(_refreshTextsAsync());
-      }
+      unawaited(_refreshTextsAsync());
     }
   }
 
@@ -347,6 +345,7 @@ class _ReadingHomeState extends State<ReadingHome>
       }
       _insertController.duration = totalDuration;
     });
+    unawaited(_refreshTextsAsync());
     _insertController.forward(from: 0.0);
   }
 

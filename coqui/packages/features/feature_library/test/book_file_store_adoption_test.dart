@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -28,6 +29,35 @@ class _QuotaDropKeyValueStore extends FakeKeyValueStore {
       return Future<void>.value();
     }
     return super.write(key, value);
+  }
+}
+
+class _CountingGateBookFileStore implements BookFileStore {
+  _CountingGateBookFileStore(this.inner, {this.gatedId, this.gate});
+
+  final FakeBookFileStore inner;
+  final String? gatedId;
+  final Completer<void>? gate;
+  final List<String> reads = [];
+  final List<String> deletes = [];
+
+  @override
+  Future<void> writeBook(String id, String content) =>
+      inner.writeBook(id, content);
+
+  @override
+  Future<String?> readBook(String id) async {
+    reads.add(id);
+    if (id == gatedId && gate != null && !gate!.isCompleted) {
+      await gate!.future;
+    }
+    return inner.readBook(id);
+  }
+
+  @override
+  Future<void> deleteBook(String id) async {
+    deletes.add(id);
+    await inner.deleteBook(id);
   }
 }
 
@@ -323,6 +353,156 @@ void main() {
       expect(files.books, isEmpty);
       expect(kv.read('place:${book.id}'), isNull);
     });
+
+    test('loadTexts skips redundant readBook calls when cached while loadText always reads BookFileStore', () async {
+      final kv = FakeKeyValueStore();
+      await kv.write(
+        'texts',
+        jsonEncode([
+          {
+            'id': 'biblioteca-cached-0',
+            'title': 'En caché',
+            'bodyFile': true,
+            'generated': false,
+          },
+        ]),
+      );
+      final files = _CountingGateBookFileStore(
+        FakeBookFileStore(books: {'biblioteca-cached-0': 'Texto guardado.'}),
+      );
+      final store = ReadingStore(kv, bookFiles: files);
+
+      final first = await store.loadTexts();
+      expect(first.single.body, 'Texto guardado.');
+      expect(files.reads, ['biblioteca-cached-0']);
+
+      // Second loadTexts uses the in-memory cache without re-reading BookFileStore.
+      final second = await store.loadTexts();
+      expect(second.single.body, 'Texto guardado.');
+      expect(files.reads, ['biblioteca-cached-0']);
+
+      // Explicit loadText always hits BookFileStore.
+      final explicit = await store.loadText('biblioteca-cached-0');
+      expect(explicit?.body, 'Texto guardado.');
+      expect(files.reads, ['biblioteca-cached-0', 'biblioteca-cached-0']);
+    });
+
+    test('remove preserves a second cached file-backed book in texts and BookFileStore', () async {
+      final kv = FakeKeyValueStore();
+      final files = FakeBookFileStore();
+      final store = ReadingStore(kv, bookFiles: files);
+
+      final bookA = await store.add(
+        now: 100,
+        title: 'Libro A',
+        body: 'Contenido A.',
+        generated: false,
+      );
+      final bookB = await store.add(
+        now: 200,
+        title: 'Libro B',
+        body: 'Contenido B.',
+        generated: false,
+      );
+
+      expect(await store.remove(bookA.id), isTrue);
+
+      final rawIndex = jsonDecode(kv.read('texts')!) as List;
+      expect(rawIndex.length, 1);
+      final entryB = rawIndex.single as Map;
+      expect(entryB['id'], bookB.id);
+      expect(entryB['bodyFile'], isTrue);
+      expect(entryB.containsKey('body'), isFalse);
+      expect(entryB.containsKey('bodyKey'), isFalse);
+      expect(files.books.containsKey(bookA.id), isFalse);
+      expect(files.books[bookB.id], 'Contenido B.');
+      expect((await store.loadText(bookB.id))?.body, 'Contenido B.');
+    });
+
+    test('remove on cold start preserves a second uncached file-backed book intact', () async {
+      final kv = FakeKeyValueStore();
+      await kv.write(
+        'texts',
+        jsonEncode([
+          {
+            'id': 'biblioteca-a',
+            'title': 'Libro A',
+            'bodyFile': true,
+            'generated': false,
+          },
+          {
+            'id': 'biblioteca-b',
+            'title': 'Libro B',
+            'bodyFile': true,
+            'generated': false,
+          },
+        ]),
+      );
+      final files = _CountingGateBookFileStore(
+        FakeBookFileStore(
+          books: {
+            'biblioteca-a': 'Contenido A.',
+            'biblioteca-b': 'Contenido B.',
+          },
+        ),
+      );
+      final store = ReadingStore(kv, bookFiles: files);
+
+      expect(await store.remove('biblioteca-a'), isTrue);
+      expect(files.deletes, ['biblioteca-a']);
+      expect(files.inner.books.containsKey('biblioteca-a'), isFalse);
+      expect(files.inner.books['biblioteca-b'], 'Contenido B.');
+
+      final rawIndex = jsonDecode(kv.read('texts')!) as List;
+      expect(rawIndex.length, 1);
+      final entryB = rawIndex.single as Map;
+      expect(entryB['id'], 'biblioteca-b');
+      expect(entryB['bodyFile'], isTrue);
+      expect(entryB.containsKey('body'), isFalse);
+      expect(entryB.containsKey('bodyKey'), isFalse);
+      expect((await store.loadText('biblioteca-b'))?.body, 'Contenido B.');
+    });
+
+    test('clearNew on an uncached file-backed book preserves bodyFile on both uncached books', () async {
+      final kv = FakeKeyValueStore();
+      await kv.write(
+        'texts',
+        jsonEncode([
+          {
+            'id': 'biblioteca-a',
+            'title': 'Libro A',
+            'bodyFile': true,
+            'generated': false,
+            'isNew': true,
+          },
+          {
+            'id': 'biblioteca-b',
+            'title': 'Libro B',
+            'bodyFile': true,
+            'generated': false,
+            'isNew': true,
+          },
+        ]),
+      );
+      final files = FakeBookFileStore(
+        books: {'biblioteca-a': 'Contenido A.', 'biblioteca-b': 'Contenido B.'},
+      );
+      final store = ReadingStore(kv, bookFiles: files);
+
+      await store.clearNew('biblioteca-a');
+
+      final rawIndex = jsonDecode(kv.read('texts')!) as List;
+      expect(rawIndex.length, 2);
+      final byId = {
+        for (final entry in rawIndex.cast<Map>()) entry['id'] as String: entry,
+      };
+      expect(byId['biblioteca-a']?['bodyFile'], isTrue);
+      expect(byId['biblioteca-a']?.containsKey('body'), isFalse);
+      expect(byId['biblioteca-a']?.containsKey('isNew'), isFalse);
+      expect(byId['biblioteca-b']?['bodyFile'], isTrue);
+      expect(byId['biblioteca-b']?.containsKey('body'), isFalse);
+      expect(byId['biblioteca-b']?['isNew'], isTrue);
+    });
   });
 
   group(
@@ -571,6 +751,157 @@ void main() {
 
           expect(tester.takeException(), isNull);
           expect(find.text(ReaderTexts.textUnavailable), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'ImportScreen keeps pre-existing cold-start book visible when an import finishes while readBook is pending',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(390, 844);
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
+
+          const coldBookId = 'biblioteca-cold-pending';
+          final kv = FakeKeyValueStore();
+          await kv.write(
+            'texts',
+            jsonEncode([
+              {
+                'id': coldBookId,
+                'title': 'Cuento frío pendiente',
+                'bodyFile': true,
+                'generated': false,
+                'format': LibraryWording.formatTxt,
+                'importedAt': 100,
+                'estimatedPages': 1,
+              },
+            ]),
+          );
+
+          final gate = Completer<void>();
+          final files = _CountingGateBookFileStore(
+            FakeBookFileStore(
+              books: {coldBookId: 'Hola mundo.\n\nAdiós mundo.'},
+            ),
+            gatedId: coldBookId,
+            gate: gate,
+          );
+          final picker = FakeImportFilePicker([
+            PickedImportFile(
+              name: 'Nuevo libro.txt',
+              bytes: Uint8List.fromList(utf8.encode('Casa agua.\n\nSol luna.')),
+            ),
+          ]);
+          final services = _buildServices(
+            storage: (_) => kv,
+            filePicker: picker,
+            bookFiles: files,
+          );
+          final screen = const LibraryModule().screenFor(
+            const ImportRoute(),
+            services,
+          )!;
+
+          await tester.pumpWidget(MaterialApp(home: screen));
+          await settle(tester);
+
+          // Cold-start async read is still pending.
+          expect(files.reads, contains(coldBookId));
+          expect(find.text('Cuento frío pendiente'), findsNothing);
+
+          // Import a new book while the cold-start readBook is still pending.
+          await tester.tap(find.text(LibraryWording.chooseFileButton));
+          await tester.pumpAndSettle();
+          await settle(tester);
+
+          expect(find.text('Nuevo libro'), findsWidgets);
+
+          // Complete the pending cold-start read; the restarted async refresh
+          // must surface the pre-existing cold-start book as well.
+          gate.complete();
+          await settle(tester);
+          await tester.pumpAndSettle();
+
+          expect(find.text('Nuevo libro'), findsWidgets);
+          expect(find.text('Cuento frío pendiente'), findsWidgets);
+        },
+      );
+
+      testWidgets(
+        'ReadingHome keeps pre-existing cold-start book visible when generator updates while readBook is pending',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(390, 844);
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
+
+          const coldBookId = 'biblioteca-home-pending';
+          final kv = FakeKeyValueStore();
+          await kv.write(
+            'texts',
+            jsonEncode([
+              {
+                'id': coldBookId,
+                'title': 'Lectura pendiente',
+                'bodyFile': true,
+                'generated': false,
+                'format': LibraryWording.formatTxt,
+                'importedAt': 100,
+                'estimatedPages': 1,
+              },
+            ]),
+          );
+
+          final gate = Completer<void>();
+          final files = _CountingGateBookFileStore(
+            FakeBookFileStore(
+              books: {coldBookId: 'Hola mundo.\n\nAdiós mundo.'},
+            ),
+            gatedId: coldBookId,
+            gate: gate,
+          );
+          final services = _buildServices(storage: (_) => kv, bookFiles: files);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: ReadingHome(
+                services: services,
+                generator: StoryGenerator(const []),
+              ),
+            ),
+          );
+          await settle(tester);
+
+          expect(files.reads, contains(coldBookId));
+          expect(
+            find.byKey(const ValueKey('library-book:$coldBookId')),
+            findsNothing,
+          );
+
+          // Update generator while the cold-start read is still pending.
+          await tester.pumpWidget(
+            MaterialApp(
+              home: ReadingHome(
+                services: services,
+                generator: StoryGenerator(const []),
+              ),
+            ),
+          );
+          await settle(tester);
+
+          gate.complete();
+          await settle(tester);
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(const ValueKey('library-book:$coldBookId')),
+            findsOneWidget,
+          );
         },
       );
     },

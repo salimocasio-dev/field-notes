@@ -109,7 +109,6 @@ class _ImportScreenState extends State<ImportScreen> {
       return;
     }
     setState(() {
-      _coverageCache.clear();
       _books = _sortBooks(loaded);
     });
   }
@@ -240,6 +239,7 @@ class _ImportScreenState extends State<ImportScreen> {
       _coverageCache[bookId] = coverage;
       _books = _loadBooks();
     });
+    unawaited(_refreshBooksAsync());
   }
 
   void _finishJobError(

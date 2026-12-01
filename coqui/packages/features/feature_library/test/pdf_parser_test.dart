@@ -799,7 +799,7 @@ end
     });
 
     test('reads scanned pages on the device and keeps page order', () async {
-      final reader = FakeScannedPageReader([
+      final reader = StubScannedPageReader([
         'Primera hoja,\nleída de la foto.\n\nOtro bloque.',
         'Segunda hoja.',
       ]);
@@ -829,7 +829,7 @@ end
     });
 
     test('puts scanned and digital pages back in page order', () async {
-      final reader = FakeScannedPageReader(['La portada.', 'La lámina.']);
+      final reader = StubScannedPageReader(['La portada.', 'La lámina.']);
       final result = await _importer(reader: reader).importFile(
         PickedImportFile(
           name: 'mixto.pdf',
@@ -879,12 +879,12 @@ end
     test('a reader that fails, or answers short, is a calm failure', () async {
       final file = PickedImportFile(name: 'escaneo.pdf', bytes: twoScans());
       await expectLater(
-        _importer(reader: FakeScannedPageReader.failing())
+        _importer(reader: StubScannedPageReader.failing())
             .importFile(file, jobId: 'j'),
         _fails(LibraryWording.errorScannedFailed),
       );
       await expectLater(
-        _importer(reader: FakeScannedPageReader(['una sola']))
+        _importer(reader: StubScannedPageReader(['una sola']))
             .importFile(file, jobId: 'j'),
         _fails(LibraryWording.errorScannedFailed),
       );
@@ -894,7 +894,7 @@ end
       final space = FakeKeyValueStore();
       await expectLater(
         _importer(
-          reader: FakeScannedPageReader(['', '  \n ']),
+          reader: StubScannedPageReader(['', '  \n ']),
           space: space,
         ).importFile(
           PickedImportFile(name: 'blanco.pdf', bytes: twoScans()),

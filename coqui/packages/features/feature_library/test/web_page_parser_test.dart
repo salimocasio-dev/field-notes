@@ -394,7 +394,7 @@ void main() {
       'shows the host with no size while fetching, then the three steps',
       () async {
         final arrives = Completer<FetchedWebPage>();
-        final fetcher = FakeWebPageFetcher((_) => arrives.future);
+        final fetcher = StubWebPageFetcher((_) => arrives.future);
         final states = <ImportJobState>[];
         final done = _importer().importWebPage(
           Uri.parse('https://ejemplo.pr/nota'),
@@ -433,7 +433,7 @@ void main() {
           final states = <ImportJobState>[];
           final result = await _importer().importWebPage(
             Uri.parse('https://ejemplo.pr/ir'),
-            fetcher: FakeWebPageFetcher(
+            fetcher: StubWebPageFetcher(
               (_) async => fetched(
                 'https://cdn.ejemplo.pr/docs/Recetario.pdf',
                 pagedPdf([textAt(72, 720, 'Arroz con gandules.')]),
@@ -460,7 +460,7 @@ void main() {
         final states = <ImportJobState>[];
         final result = await _importer().importWebPage(
           Uri.parse('https://ejemplo.pr/poemas/mar'),
-          fetcher: FakeWebPageFetcher(
+          fetcher: StubWebPageFetcher(
             (url) async => fetched(
               '$url',
               Uint8List.fromList(latin1.encode('El niño\nmira.\n\nEl mar.')),
@@ -484,7 +484,7 @@ void main() {
       Future<Object?> run(Future<FetchedWebPage> Function(Uri) answer) =>
           _importer().importWebPage(
             Uri.parse('https://ejemplo.pr'),
-            fetcher: FakeWebPageFetcher(answer),
+            fetcher: StubWebPageFetcher(answer),
             jobId: 'j',
           );
       await expectLater(

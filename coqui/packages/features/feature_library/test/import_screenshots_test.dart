@@ -112,7 +112,7 @@ void main() {
         tester,
         ImportScreen(
           services: services,
-          shareInbox: FakeShareInbox(),
+          shareInbox: StubShareInbox(),
           initialErrors: const [
             ImportErrorItem(
               id: 'locked',
@@ -168,7 +168,7 @@ void main() {
         tester,
         ImportScreen(
           services: services,
-          shareInbox: FakeShareInbox(),
+          shareInbox: StubShareInbox(),
           initialJobs: [
             ImportJobState(
               id: 'scan',
