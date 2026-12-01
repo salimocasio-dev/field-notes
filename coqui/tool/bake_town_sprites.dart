@@ -67,6 +67,25 @@ AssetCategory categorizeAsset(String stem) {
   return AssetCategory.prop;
 }
 
+const Set<String> _headAccessoryTokens = {
+  'glasses',
+  'goggles',
+  'sunglasses',
+  'helmet',
+  'hat',
+  'sunhat',
+  'cap',
+  'beanie',
+};
+
+bool isHeadAccessoryId(String id) {
+  final tokens = id.toLowerCase().split('_');
+  return tokens.any(_headAccessoryTokens.contains);
+}
+
+List<BakeDirection> _dedupeDirections(List<BakeDirection> directions) =>
+    {...directions}.toList();
+
 String semiTransparentRuleFor(AssetCategory category, String assetId) {
   if (category == AssetCategory.accessory) {
     final lower = assetId.toLowerCase();
@@ -141,9 +160,18 @@ List<_DiscoveredAssetSpec> _discoverAssets(Directory inputDir) {
         ..sort((a, b) => a.path.compareTo(b.path));
 
   final byStem = <String, File>{};
+  final byLowerStem = <String, File>{};
   for (final f in glbs) {
     final name = f.uri.pathSegments.last;
     final stem = name.substring(0, name.length - 4);
+    final lower = stem.toLowerCase();
+    final existing = byLowerStem[lower];
+    if (existing != null) {
+      throw ArgumentError(
+        'Duplicate GLB stem "$stem": ${existing.path} conflicts with ${f.path}',
+      );
+    }
+    byLowerStem[lower] = f;
     byStem[stem] = f;
   }
 
@@ -625,12 +653,7 @@ _SingleAssetResult _bakeSingleAsset({
   final restPose = evaluator.evaluateRest();
   final bbox = restPose.metrics.bbox3d;
   final isHeadAccessory =
-      item.category == AssetCategory.accessory &&
-      (item.id.contains('glasses') ||
-          item.id.contains('helmet') ||
-          item.id.contains('hat') ||
-          item.id.contains('cap') ||
-          item.id.contains('beanie'));
+      item.category == AssetCategory.accessory && isHeadAccessoryId(item.id);
   final sourceInnerRadius = _estimateSourceInnerRadius(item.id, bbox);
   final camera = isHeadAccessory
       ? OrthoCamera.forHeadMount(
@@ -828,13 +851,15 @@ BakeResult _finalizeCatalogOutput({
     final glasses = bakedAssets
         .where(
           (a) =>
-              a.category == AssetCategory.accessory && a.id.contains('glasses'),
+              a.category == AssetCategory.accessory &&
+              a.id.toLowerCase().contains('glasses'),
         )
         .firstOrNull;
     final helmet = bakedAssets
         .where(
           (a) =>
-              a.category == AssetCategory.accessory && a.id.contains('helmet'),
+              a.category == AssetCategory.accessory &&
+              a.id.toLowerCase().contains('helmet'),
         )
         .firstOrNull;
 
@@ -886,11 +911,21 @@ BakeResult bakeTownCatalog(BakeConfig config) {
     );
   }
 
-  config.outputDir.createSync(recursive: true);
-  final spritesDir = Directory('${config.outputDir.path}/sprites')
+  final directions = _dedupeDirections(config.directions);
+  final effectiveConfig = BakeConfig(
+    inputDir: config.inputDir,
+    outputDir: config.outputDir,
+    contactSheets: config.contactSheets,
+    auditMissing: config.auditMissing,
+    cellSizeOverride: config.cellSizeOverride,
+    directions: directions,
+  );
+
+  effectiveConfig.outputDir.createSync(recursive: true);
+  final spritesDir = Directory('${effectiveConfig.outputDir.path}/sprites')
     ..createSync(recursive: true);
 
-  final discovered = _discoverAssets(config.inputDir);
+  final discovered = _discoverAssets(effectiveConfig.inputDir);
   final results = <_SingleAssetResult>[];
 
   var adultHeadRadius = 0.135;
@@ -904,8 +939,8 @@ BakeResult bakeTownCatalog(BakeConfig config) {
     final res = _bakeSingleAsset(
       item: item,
       spritesDirPath: spritesDir.path,
-      cellSizeOverride: config.cellSizeOverride,
-      directions: config.directions,
+      cellSizeOverride: effectiveConfig.cellSizeOverride,
+      directions: directions,
       adultHeadRadius: adultHeadRadius,
       adultHeadRadiusPx: adultHeadRadiusPx,
       childHeadRadius: childHeadRadius,
@@ -926,9 +961,43 @@ BakeResult bakeTownCatalog(BakeConfig config) {
   }
 
   return _finalizeCatalogOutput(
-    config: config,
+    config: effectiveConfig,
     results: results,
     stopwatch: sw,
+  );
+}
+
+Future<_SingleAssetResult> _runBakeAssetInIsolate({
+  required String id,
+  required AssetCategory category,
+  required String primaryPath,
+  required String? walkPath,
+  required String? runPath,
+  required String spritesDirPath,
+  required ({int width, int height})? cellSizeOverride,
+  required List<BakeDirection> directions,
+  required double adultHeadRadius,
+  required double adultHeadRadiusPx,
+  required double childHeadRadius,
+  required double childHeadRadiusPx,
+}) {
+  return Isolate.run(
+    () => _bakeSingleAsset(
+      item: _DiscoveredAssetSpec(
+        id: id,
+        category: category,
+        primaryPath: primaryPath,
+        walkPath: walkPath,
+        runPath: runPath,
+      ),
+      spritesDirPath: spritesDirPath,
+      cellSizeOverride: cellSizeOverride,
+      directions: directions,
+      adultHeadRadius: adultHeadRadius,
+      adultHeadRadiusPx: adultHeadRadiusPx,
+      childHeadRadius: childHeadRadius,
+      childHeadRadiusPx: childHeadRadiusPx,
+    ),
   );
 }
 
@@ -968,17 +1037,19 @@ Future<List<_SingleAssetResult>> _runBatchInIsolates({
       final idx = nextIndex++;
       if (idx >= items.length) return;
       final item = items[idx];
-      out[idx] = await Isolate.run(
-        () => _bakeSingleAsset(
-          item: item,
-          spritesDirPath: spritesDirPath,
-          cellSizeOverride: cellSizeOverride,
-          directions: directions,
-          adultHeadRadius: adultHeadRadius,
-          adultHeadRadiusPx: adultHeadRadiusPx,
-          childHeadRadius: childHeadRadius,
-          childHeadRadiusPx: childHeadRadiusPx,
-        ),
+      out[idx] = await _runBakeAssetInIsolate(
+        id: item.id,
+        category: item.category,
+        primaryPath: item.primaryPath,
+        walkPath: item.walkPath,
+        runPath: item.runPath,
+        spritesDirPath: spritesDirPath,
+        cellSizeOverride: cellSizeOverride,
+        directions: directions,
+        adultHeadRadius: adultHeadRadius,
+        adultHeadRadiusPx: adultHeadRadiusPx,
+        childHeadRadius: childHeadRadius,
+        childHeadRadiusPx: childHeadRadiusPx,
       );
     }
   }
@@ -1003,11 +1074,21 @@ Future<BakeResult> bakeTownCatalogAsync(
     );
   }
 
-  config.outputDir.createSync(recursive: true);
-  final spritesDir = Directory('${config.outputDir.path}/sprites')
+  final directions = _dedupeDirections(config.directions);
+  final effectiveConfig = BakeConfig(
+    inputDir: config.inputDir,
+    outputDir: config.outputDir,
+    contactSheets: config.contactSheets,
+    auditMissing: config.auditMissing,
+    cellSizeOverride: config.cellSizeOverride,
+    directions: directions,
+  );
+
+  effectiveConfig.outputDir.createSync(recursive: true);
+  final spritesDir = Directory('${effectiveConfig.outputDir.path}/sprites')
     ..createSync(recursive: true);
 
-  final discovered = _discoverAssets(config.inputDir);
+  final discovered = _discoverAssets(effectiveConfig.inputDir);
   final bodies = discovered
       .where((a) => a.category == AssetCategory.body)
       .toList();
@@ -1026,8 +1107,8 @@ Future<BakeResult> bakeTownCatalogAsync(
     items: bodies,
     jobs: jobs,
     spritesDirPath: spritesDir.path,
-    cellSizeOverride: config.cellSizeOverride,
-    directions: config.directions,
+    cellSizeOverride: effectiveConfig.cellSizeOverride,
+    directions: directions,
     adultHeadRadius: adultHeadRadius,
     adultHeadRadiusPx: adultHeadRadiusPx,
     childHeadRadius: childHeadRadius,
@@ -1052,8 +1133,8 @@ Future<BakeResult> bakeTownCatalogAsync(
     items: others,
     jobs: jobs,
     spritesDirPath: spritesDir.path,
-    cellSizeOverride: config.cellSizeOverride,
-    directions: config.directions,
+    cellSizeOverride: effectiveConfig.cellSizeOverride,
+    directions: directions,
     adultHeadRadius: adultHeadRadius,
     adultHeadRadiusPx: adultHeadRadiusPx,
     childHeadRadius: childHeadRadius,
@@ -1061,7 +1142,7 @@ Future<BakeResult> bakeTownCatalogAsync(
   );
 
   return _finalizeCatalogOutput(
-    config: config,
+    config: effectiveConfig,
     results: [...bodyResults, ...otherResults],
     stopwatch: sw,
   );
@@ -1158,11 +1239,13 @@ Future<void> main(List<String> args) async {
           );
           exit(2);
         }
-        directions = args[++i]
-            .split(',')
-            .where((s) => s.trim().isNotEmpty)
-            .map(BakeDirection.parse)
-            .toList();
+        directions = _dedupeDirections(
+          args[++i]
+              .split(',')
+              .where((s) => s.trim().isNotEmpty)
+              .map(BakeDirection.parse)
+              .toList(),
+        );
         if (directions.isEmpty) {
           stderr.writeln('Error: --directions cannot be empty.');
           exit(2);

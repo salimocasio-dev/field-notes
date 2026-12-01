@@ -235,14 +235,120 @@ void main() {
   group('fixtures & skeleton poses', () {
     test('sample_fixtures.dart reproduces checked-in fixtures (< 80 KB)', () {
       final generated = generateSampleFixtures();
+      final generatedAgain = generateSampleFixtures();
       expect(generated.length, 10);
+      expect(generatedAgain.keys, equals(generated.keys));
+
+      final diskFiles = fixturesDir
+          .listSync()
+          .whereType<File>()
+          .map((f) => f.uri.pathSegments.last)
+          .toSet();
+      expect(diskFiles, equals(generated.keys.toSet()));
+
       var totalBytes = 0;
       for (final entry in generated.entries) {
-        final file = File('${fixturesDir.path}/${entry.key}');
-        expect(file.existsSync(), isTrue, reason: 'Missing ${entry.key}');
+        final name = entry.key;
+        // Same-platform byte-for-byte determinism.
+        expect(
+          generatedAgain[name],
+          equals(entry.value),
+          reason: 'Non-deterministic fixture bytes for $name',
+        );
+
+        final file = File('${fixturesDir.path}/$name');
+        expect(file.existsSync(), isTrue, reason: 'Missing $name');
         final diskBytes = file.readAsBytesSync();
-        expect(diskBytes, equals(entry.value), reason: 'Drift in ${entry.key}');
         totalBytes += diskBytes.length;
+
+        // OS-independent semantic GLB equivalence (handles macOS vs Linux libz).
+        final genGlb = loadGlb(entry.value);
+        final diskGlb = loadGlb(diskBytes);
+
+        expect(diskGlb.rootNodes, equals(genGlb.rootNodes));
+        expect(diskGlb.nodes.length, equals(genGlb.nodes.length));
+        for (var i = 0; i < genGlb.nodes.length; i++) {
+          expect(diskGlb.nodes[i].name, equals(genGlb.nodes[i].name));
+          expect(diskGlb.nodes[i].children, equals(genGlb.nodes[i].children));
+          expect(diskGlb.nodes[i].meshIndex, equals(genGlb.nodes[i].meshIndex));
+          expect(diskGlb.nodes[i].skinIndex, equals(genGlb.nodes[i].skinIndex));
+        }
+
+        expect(diskGlb.meshes.length, equals(genGlb.meshes.length));
+        for (var mi = 0; mi < genGlb.meshes.length; mi++) {
+          final gm = genGlb.meshes[mi];
+          final dm = diskGlb.meshes[mi];
+          expect(dm.primitives.length, equals(gm.primitives.length));
+          for (var pi = 0; pi < gm.primitives.length; pi++) {
+            final gp = gm.primitives[pi];
+            final dp = dm.primitives[pi];
+            expect(dp.positions, equals(gp.positions));
+            expect(dp.normals, equals(gp.normals));
+            expect(dp.texCoords, equals(gp.texCoords));
+            expect(dp.indices, equals(gp.indices));
+            expect(dp.materialIndex, equals(gp.materialIndex));
+          }
+        }
+
+        expect(diskGlb.skins.length, equals(genGlb.skins.length));
+        for (var si = 0; si < genGlb.skins.length; si++) {
+          expect(
+            diskGlb.skins[si].joints.length,
+            equals(genGlb.skins[si].joints.length),
+          );
+          final diskJointNames = diskGlb.skins[si].joints
+              .map((j) => diskGlb.nodes[j].name)
+              .toList();
+          final genJointNames = genGlb.skins[si].joints
+              .map((j) => genGlb.nodes[j].name)
+              .toList();
+          expect(diskJointNames, equals(genJointNames));
+        }
+
+        expect(diskGlb.animations.length, equals(genGlb.animations.length));
+        for (var ai = 0; ai < genGlb.animations.length; ai++) {
+          expect(
+            diskGlb.animations[ai].name,
+            equals(genGlb.animations[ai].name),
+          );
+          expect(
+            diskGlb.animations[ai].channels.length,
+            equals(genGlb.animations[ai].channels.length),
+          );
+          expect(
+            diskGlb.animations[ai].duration,
+            closeTo(genGlb.animations[ai].duration, 1e-6),
+          );
+        }
+
+        expect(diskGlb.materials.length, equals(genGlb.materials.length));
+        for (var mati = 0; mati < genGlb.materials.length; mati++) {
+          final gm = genGlb.materials[mati];
+          final dm = diskGlb.materials[mati];
+          expect(dm.name, equals(gm.name));
+          expect(dm.alphaMode, equals(gm.alphaMode));
+          expect(dm.baseColorFactor.x, closeTo(gm.baseColorFactor.x, 1e-6));
+          expect(dm.baseColorFactor.y, closeTo(gm.baseColorFactor.y, 1e-6));
+          expect(dm.baseColorFactor.z, closeTo(gm.baseColorFactor.z, 1e-6));
+          expect(dm.baseColorFactor.w, closeTo(gm.baseColorFactor.w, 1e-6));
+          if (gm.baseColorTexture == null) {
+            expect(dm.baseColorTexture, isNull);
+          } else {
+            expect(dm.baseColorTexture, isNotNull);
+            expect(
+              dm.baseColorTexture!.width,
+              equals(gm.baseColorTexture!.width),
+            );
+            expect(
+              dm.baseColorTexture!.height,
+              equals(gm.baseColorTexture!.height),
+            );
+            expect(
+              dm.baseColorTexture!.rgba,
+              equals(gm.baseColorTexture!.rgba),
+            );
+          }
+        }
       }
       expect(totalBytes, lessThan(80 * 1024));
     });
@@ -666,6 +772,66 @@ void main() {
         }
       } finally {
         if (outParallel.existsSync()) outParallel.deleteSync(recursive: true);
+      }
+    });
+
+    test(
+      'isHeadAccessoryId matches head-wear tokens without false positives',
+      () {
+        expect(isHeadAccessoryId('acc_Helmet_x'), isTrue);
+        expect(isHeadAccessoryId('acc_cape'), isFalse);
+        expect(isHeadAccessoryId('acc_cap'), isTrue);
+        expect(isHeadAccessoryId('acc_sunhat'), isTrue);
+      },
+    );
+
+    test('duplicate GLB stems across subdirectories throws ArgumentError', () {
+      final dupIn = Directory.systemTemp.createTempSync('town_dup_in_');
+      final dupOut = Directory.systemTemp.createTempSync('town_dup_out_');
+      try {
+        final propBytes = File('${fixturesDir.path}/prop_mug.glb')
+            .readAsBytesSync();
+        Directory('${dupIn.path}/a').createSync(recursive: true);
+        Directory('${dupIn.path}/b').createSync(recursive: true);
+        File('${dupIn.path}/a/prop_mug.glb').writeAsBytesSync(propBytes);
+        File('${dupIn.path}/b/Prop_Mug.glb').writeAsBytesSync(propBytes);
+
+        expect(
+          () => bakeTownCatalog(BakeConfig(inputDir: dupIn, outputDir: dupOut)),
+          throwsA(isA<ArgumentError>()),
+        );
+      } finally {
+        if (dupIn.existsSync()) dupIn.deleteSync(recursive: true);
+        if (dupOut.existsSync()) dupOut.deleteSync(recursive: true);
+      }
+    });
+
+    test('duplicate directions are de-duplicated with single-row output', () {
+      final dedupeIn = Directory.systemTemp.createTempSync('town_dedupe_in_');
+      final dedupeOut = Directory.systemTemp.createTempSync('town_dedupe_out_');
+      try {
+        File('${dedupeIn.path}/prop_mug.glb').writeAsBytesSync(
+          File('${fixturesDir.path}/prop_mug.glb').readAsBytesSync(),
+        );
+        final res = bakeTownCatalog(
+          BakeConfig(
+            inputDir: dedupeIn,
+            outputDir: dedupeOut,
+            directions: const [BakeDirection.front, BakeDirection.front],
+          ),
+        );
+        final manifest = json.decode(
+          File(res.manifestPath).readAsStringSync(),
+        ) as Map<String, dynamic>;
+        expect(manifest['directions'], equals(['front']));
+        final mugPng = decodePng(
+          File('${dedupeOut.path}/sprites/prop_mug.png').readAsBytesSync(),
+        );
+        expect(mugPng.width, 48);
+        expect(mugPng.height, 48);
+      } finally {
+        if (dedupeIn.existsSync()) dedupeIn.deleteSync(recursive: true);
+        if (dedupeOut.existsSync()) dedupeOut.deleteSync(recursive: true);
       }
     });
   });
