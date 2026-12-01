@@ -62,7 +62,7 @@ T.place('casa', [244, 198, 170], ['Abuela\'s house: the front door, the balcony 
     land(2.4, 'grass'); rtable(-1.2, .5, 0, 1.2, 1.5, WOODL, null); word('jugo', -1.2, .5, .6, 1.5); word('silla', 1.5, -.1, .75); sun(-1.8, -1.8, 3.8, .55);
   }],
   ['que-calor', 'Abuela in her chair under a blazing sun, a glass of water beside her', () => {
-    land(1.9, 'grass'); word('silla', -.2, -.1, .55); T.sitAbuela(-.2, .1, 1.2, .91); word('agua', 1.7, .8, .35); sun(-1.5, -1.5, 3.6, .5);
+    land(1.9, 'grass'); word('silla', -.2, -.5, .85); T.sitAbuela(-.2, .1, 1.0, 1.4); word('agua', 1.8, .9, .4); sun(-1.5, -1.5, 3.6, .5);
   }],
   ['la-familia', 'A plate of cake slices, with the family behind it', () => {
     land(3, 'plank'); word('familia', 0, -2.0, 1.2); T.cakePlate(0, 1.6, .75);
