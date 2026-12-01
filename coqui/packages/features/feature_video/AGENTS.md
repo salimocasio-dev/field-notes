@@ -23,6 +23,16 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 - Saved videos and playlists live in this package's own storage space, `video`. They ignore the playlist kill switch; everything the hub shows from the registry goes through `enabledPlaylists()` or `playlistFor()`.
 - The comprehension score (`TranscriptScorer`) is pure Dart. A word counts as known when it has any progress record. The learner's level is `A1` until progress carries a CEFR level.
 
+## Transcripts
+
+- The transcript panel sits under the player, never over it. Lines follow the playback position; tapping a line seeks; tapping a word opens a card with its meaning (from the course's Repaso data, when it has one) and its status.
+- Status comes from `Services.progress`: no record is new, a record never answered right is learning, otherwise known. The comprehension score and the i+1 mark (a line with exactly one new word) use the same unknown set.
+- The learner pastes or loads a `.srt` or `.vtt` track for any video. It is kept as raw text under `transcript.<videoId>` in the `video` storage space and parsed when read (`parseSubtitles`, pure Dart, never throws).
+- A registry transcript (`transcriptAsset`) is used only while its playlist is enabled. The learner's own track always shows.
+- `AutoTranscriptProvider` is the seam for generated subtitles. `kEnableAutoTranscripts` is `false`: the Generate button never shows until a provider exists and the switch is turned on, and turning it on needs Salim's yes on any cost.
+- Nothing here scrapes YouTube captions or calls a caption endpoint. No network call is made from the transcript code.
+- Watching earns minutes only; a transcript earns no points or streaks.
+
 ## Rules for the player
 
 - YouTube's own embedded player, at least 200 by 200 points, with nothing drawn over it. Its controls, subtitles and logo stay as YouTube shows them.

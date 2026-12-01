@@ -19,6 +19,37 @@ abstract final class VideoWording {
   static const googlePrivacy =
       'Google Privacy Policy: policies.google.com/privacy';
 
+  static const transcript = 'Transcript';
+  static const addSubtitles = 'Add subtitles';
+  static const replaceSubtitles = 'Replace subtitles';
+  static const removeSubtitles = 'Remove subtitles';
+  static const cancel = 'Cancel';
+  static const loadFile = 'Load file';
+  static const subtitlesLabel = 'Subtitles text';
+  static const subtitlesHint = 'Paste the text of a .srt or .vtt file';
+  static const noSubtitlesFound =
+      'No subtitles found in that text. Paste a .srt or .vtt track.';
+  static const fileUnreadable = 'That file could not be read.';
+  static const noTranscript =
+      'No subtitles for this video yet. Add a .srt or .vtt track to read along.';
+  static const generateSubtitles = 'Generate subtitles';
+  static const generatingSubtitles = 'Making subtitles…';
+  static const generateFailed =
+      'Subtitles could not be made. Check your connection and try again.';
+  static const tryAgain = 'Try again';
+  static const oneNewWord = 'One new word in this line';
+  static const closeCard = 'Close';
+  static const noMeaning = 'No meaning for this word in the course yet.';
+  static const statusKnown = 'Known';
+  static const statusLearning = 'Learning';
+  static const statusNew = 'New';
+
+  /// What a screen reader says for a transcript line: "0:03, then the text".
+  static String lineLabel(String time, String text) => '$time, $text';
+
+  /// What a screen reader says for a tappable word.
+  static String wordLabel(String word, String status) => '$word, $status';
+
   static const hubTitle = 'Videos';
   static const pasteLabel = 'YouTube link';
   static const pasteHint = 'Paste a video or playlist link';

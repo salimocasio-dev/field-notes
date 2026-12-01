@@ -12,9 +12,21 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/play_time.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/player.dart';
+import 'package:feature_video/src/transcripts/auto_transcript.dart';
+import 'package:feature_video/src/transcripts/transcript_panel.dart';
+import 'package:flutter/services.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_port.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Reads an asset from the app's bundle; null when it is not there.
+Future<String?> _bundleAsset(String path) async {
+  try {
+    return await rootBundle.loadString(path);
+  } on Object {
+    return null;
+  }
+}
 
 /// The speeds the Speed button steps through, in order.
 const videoSpeeds = <double>[0.75, 1, 1.25];
@@ -31,6 +43,9 @@ class VideoScreen extends StatefulWidget {
     this.playlistId,
     this.playlists,
     this.enablePending = kEnablePendingPermissionPlaylists,
+    this.autoTranscriptProvider,
+    this.enableAutoTranscripts = kEnableAutoTranscripts,
+    this.loadAsset,
   });
 
   final Services services;
@@ -49,6 +64,15 @@ class VideoScreen extends StatefulWidget {
   /// Tests flip the master switch here; the app uses the constant.
   final bool enablePending;
 
+  /// Makes subtitles on request; the app gives none yet. Tests give a fake.
+  final AutoTranscriptProvider? autoTranscriptProvider;
+
+  /// Tests flip the auto-subtitles switch here; the app uses the constant.
+  final bool enableAutoTranscripts;
+
+  /// Reads a bundled transcript asset; null: the app's asset bundle.
+  final TranscriptAssetLoader? loadAsset;
+
   @override
   State<VideoScreen> createState() => _VideoScreenState();
 }
@@ -63,6 +87,8 @@ class _VideoScreenState extends State<VideoScreen> {
   Timer? _tick;
 
   VideoPlayback _now = const VideoPlayback();
+  final _position = ValueNotifier<double>(0);
+  Timer? _poll;
   bool _loop = false;
 
   Services get _s => widget.services;
@@ -117,6 +143,7 @@ class _VideoScreenState extends State<VideoScreen> {
     if (p.state != VideoPlayState.playing && was == VideoPlayState.playing) {
       _flush();
     }
+    _trackPosition(p.state == VideoPlayState.playing);
     if (p.state == VideoPlayState.playing) {
       _tick ??= Timer.periodic(
         const Duration(seconds: 15), // non-motion
@@ -141,6 +168,39 @@ class _VideoScreenState extends State<VideoScreen> {
     if (mounted) setState(() => _now = p);
   }
 
+  /// Keeps [_position] near the player's clock while it plays, and reads it
+  /// once on every state change. Only the transcript panel listens.
+  void _trackPosition(bool playing) {
+    unawaited(_readPosition());
+    if (!playing) {
+      _poll?.cancel();
+      _poll = null;
+      return;
+    }
+    _poll ??= Timer.periodic(
+      const Duration(milliseconds: 500), // non-motion
+      (_) => unawaited(_readPosition()),
+    );
+  }
+
+  Future<void> _readPosition() async {
+    final at = await _player.currentSeconds();
+    if (mounted) _position.value = at;
+  }
+
+  void _seekFromTranscript(double seconds) {
+    _position.value = seconds;
+    unawaited(_player.seekTo(seconds));
+  }
+
+  /// The registry transcript of this video, only while its playlist is
+  /// enabled (`_playlist` is null once the kill switch removes it).
+  String? get _bundledTranscript {
+    final p = _playlist;
+    final i = _index;
+    return p == null || i < 0 ? null : p.items[i].transcriptAsset;
+  }
+
   /// Hands the minutes played so far to progress. Words do not count.
   void _flush() {
     final m = _played.takeMinutes();
@@ -150,6 +210,8 @@ class _VideoScreenState extends State<VideoScreen> {
   @override
   void dispose() {
     _tick?.cancel();
+    _poll?.cancel();
+    _position.dispose();
     unawaited(_sub?.cancel());
     _played.setPlaying(false);
     _flush();
@@ -221,6 +283,16 @@ class _VideoScreenState extends State<VideoScreen> {
                           const Spacer(),
                           const SizedBox(height: 16),
                           _controls(),
+                          TranscriptPanel(
+                            services: _s,
+                            videoId: _videoId,
+                            position: _position,
+                            onSeek: _seekFromTranscript,
+                            bundledAsset: _bundledTranscript,
+                            loadAsset: widget.loadAsset ?? _bundleAsset,
+                            provider: widget.autoTranscriptProvider,
+                            autoEnabled: widget.enableAutoTranscripts,
+                          ),
                           const SizedBox(height: 16),
                           _legal(),
                           const SizedBox(height: 24),
