@@ -8,6 +8,10 @@
 /// - In a phone build (Android, iOS): just_audio, speech_to_text, shared_preferences and the platform's
 ///   haptics. The browser code is behind a conditional import and is not loaded there.
 ///
+/// Biblioteca imports: `createImportFilePicker()` is the browser's file input on the web and null in a
+/// phone build (no native picker plugin yet); `createBookFileStore()` keeps book bodies in IndexedDB on
+/// the web and in app-private files in a phone build.
+///
 /// Storage spaces: `CoquiStorage.progress` is the progress store's (its own key, `coqui.palabras.v1`, is
 /// the key in storage); `space('juego')` holds `ult` and `mem` (the old `coqui.juego.ult`,
 /// `coqui.juego.mem`); `space('leer')` holds `tam` (the old `coqui.leer.tam`).
@@ -27,9 +31,11 @@ export 'package:coqui_platform/src/io/io_platform.dart'
     if (dart.library.js_interop) 'package:coqui_platform/src/web/web_platform.dart'
     show
         createAppInfo,
+        createBookFileStore,
         createCallSession,
         createClipPlayer,
         createHaptics,
+        createImportFilePicker,
         createSpeechListener,
         openStorage;
 export 'package:coqui_platform/src/storage/spaces.dart' show CoquiStorage;
