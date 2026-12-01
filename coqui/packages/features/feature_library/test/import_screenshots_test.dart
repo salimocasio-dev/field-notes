@@ -12,7 +12,6 @@ import 'package:feature_library/src/import_screen.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/web_page_screen.dart';
 import 'package:feature_library/src/wording.dart';
-import 'package:feature_library/src/youtube_link_screen.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -142,23 +141,6 @@ void main() {
       expect(tester.takeException(), isNull);
       if (_captureShots) {
         await _saveScreenshot(tester, 'import_web_page_screen_$tag.png');
-      }
-    });
-
-    testWidgets('YouTube link screen at $tag', (tester) async {
-      await shoot(
-        tester,
-        YouTubeLinkScreen(language: Language.spanish),
-        'import_youtube_link_screen',
-      );
-      await tester.enterText(find.byType(TextField), 'hola');
-      await tester.pump();
-      await tester.tap(find.text(LibraryWording.youTubeWatchButton));
-      await tester.pumpAndSettle();
-      expect(find.text(LibraryWording.errorYouTubeLink), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      if (_captureShots) {
-        await _saveScreenshot(tester, 'import_youtube_link_refused_$tag.png');
       }
     });
 

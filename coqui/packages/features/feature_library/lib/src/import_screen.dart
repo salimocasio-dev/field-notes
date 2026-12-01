@@ -10,7 +10,6 @@ import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/web_page_parser.dart';
 import 'package:feature_library/src/web_page_screen.dart';
 import 'package:feature_library/src/wording.dart';
-import 'package:feature_library/src/youtube_link_screen.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
@@ -386,15 +385,10 @@ class _ImportScreenState extends State<ImportScreen> {
     await _importWebPage(typed);
   }
 
-  Future<void> _openYouTubeScreen() async {
-    final id = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(
-        builder: (_) => YouTubeLinkScreen(language: _s.course.language),
-      ),
-    );
-    if (id == null || !mounted) return;
-    _s.nav.go(VideoRoute(id));
-  }
+  // The tile hands off to the video module's own screen (`VideosRoute`), which
+  // owns link pasting, playlists and suggestions. The Library knows nothing
+  // else about YouTube.
+  void _openVideos() => _s.nav.go(const VideosRoute());
 
   Future<void> _importWebPage(String typed) async {
     final url = parseWebPageAddress(typed);
@@ -586,7 +580,7 @@ class _ImportScreenState extends State<ImportScreen> {
                 child: _SourceTile(
                   icon: NocheIcons.video,
                   label: LibraryWording.youTubeTile,
-                  onPressed: _openYouTubeScreen,
+                  onPressed: _openVideos,
                 ),
               ),
             ],
