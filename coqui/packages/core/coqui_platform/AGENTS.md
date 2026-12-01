@@ -26,6 +26,7 @@ Audio, speech recognition, the call connection, storage, haptics. The only packa
 - Order 19b: the call suspends the shared sound context at start (llamada.js's `AC.suspend()`) and resumes it once when the call is over (its `Ended`, a failed start, or `end()`), so story audio works after a call without a reload; a phone build suspends nothing and resumes nothing.
 - `createImportFilePicker()` is the contract's `ImportFilePicker`: on the web an `<input type="file">` opened inside the tap (cancel gives null, an unreadable file throws); null in a phone build until a native picker plugin is allowlisted, so `feature_library` shows its "picker unavailable" card.
 - `createBookFileStore()` is the contract's `BookFileStore`: IndexedDB on the web; app-private files in a phone build (a temp file, then a rename, so a failed write keeps the earlier body). A full disk (ENOSPC) or the browser's `QuotaExceededError` becomes `BookStorageFullException`. A book id is hex-encoded before it is a file name.
+- `createWebPageFetcher()` is the contract's `WebPageFetcher`: `dart:io` `HttpClient` in a phone build (manual redirect handling up to 5 hops, 20 s deadline, 20 MiB streaming cap, generic `Coqui/1.0` User-Agent) and browser `fetch` in CORS mode on the web (20 s `AbortController` deadline, 20 MiB streaming cap via `ReadableStreamDefaultReader`, mapping CORS/network `TypeError` and opaque responses to `WebPageBlockedException`).
 
 ## Order 18's own tools
 

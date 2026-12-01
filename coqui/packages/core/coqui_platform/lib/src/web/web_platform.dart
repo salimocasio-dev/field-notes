@@ -10,7 +10,8 @@ import 'package:coqui_contracts/coqui_contracts.dart'
         ClipPlayer,
         Haptics,
         ImportFilePicker,
-        SpeechListener;
+        SpeechListener,
+        WebPageFetcher;
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
 import 'package:coqui_platform/src/call/call_session.dart';
@@ -24,6 +25,7 @@ import 'package:coqui_platform/src/web/web_audio_graph.dart';
 import 'package:coqui_platform/src/web/web_book_file_store.dart';
 import 'package:coqui_platform/src/web/web_import_file_picker.dart';
 import 'package:coqui_platform/src/web/web_recognizer.dart';
+import 'package:coqui_platform/src/web/web_web_page_fetcher.dart';
 import 'package:web/web.dart' as web;
 
 /// The page's one sound core: one AudioContext for the clips, the made sounds and the speech guard
@@ -205,3 +207,8 @@ ImportFilePicker? createImportFilePicker() => WebImportFilePicker();
 /// The book bodies of the web: IndexedDB (database `coqui_books`), a full quota reported as
 /// `BookStorageFullException`.
 BookFileStore createBookFileStore() => WebBookFileStore();
+
+/// The [WebPageFetcher] of the web: browser `fetch` in CORS mode with a 20 MiB streaming body cap
+/// and 20 s abort deadline, mapping CORS/network `TypeError` and opaque responses to
+/// `WebPageBlockedException`.
+WebPageFetcher createWebPageFetcher() => WebWebPageFetcher();
