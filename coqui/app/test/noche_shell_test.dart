@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui' as ui;
 
+import 'package:app/src/addresses.dart';
 import 'package:app/src/app.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/shell.dart';
@@ -262,6 +263,68 @@ void main() {
       expect(
         tester.widget<NocheTabBar>(find.byType(NocheTabBar)).selectedId,
         NocheTabs.map,
+      );
+    },
+  );
+
+  testWidgets(
+    'VideoRoute opens the module that answers it over the tab, and back returns to that tab',
+    (tester) async {
+      final course = FakeCourseCatalog();
+      await course.load();
+      final nav = ShellNavigator();
+      late final List<FeatureModule> modules;
+      late final Services services;
+      final router = GoRouter(
+        initialLocation: '/tab/library',
+        routes: [
+          for (final path in addressPatterns)
+            GoRoute(
+              path: path,
+              builder: (_, state) => Material(
+                child: AppShell(
+                  services: services,
+                  modules: modules,
+                  nav: nav,
+                  route: routeOf(state.uri)!,
+                ),
+              ),
+            ),
+        ],
+      );
+      addTearDown(router.dispose);
+      addTearDown(nav.dispose);
+      nav.router = router;
+
+      modules = _stubModules(
+        onRoute: (route, s) => switch (route) {
+          VideoRoute(:final videoId) => Center(
+            child: Text('screen:video:$videoId'),
+          ),
+          _ => null,
+        },
+      );
+      services = fakeServices(course: course, nav: nav);
+      nav.answers = (r) => modules.any((m) => m.screenFor(r, services) != null);
+
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      expect(find.text('tab:library'), findsOneWidget);
+      expect(find.byType(NocheTabBar), findsOneWidget);
+
+      nav.go(const VideoRoute('dQw4w9WgXcQ'));
+      await tester.pumpAndSettle();
+      expect(find.text('screen:video:dQw4w9WgXcQ'), findsOneWidget);
+      expect(find.byType(NocheTabBar), findsNothing);
+
+      nav.back();
+      await tester.pumpAndSettle();
+      expect(find.text('screen:video:dQw4w9WgXcQ'), findsNothing);
+      expect(find.text('tab:library'), findsOneWidget);
+      expect(find.byType(NocheTabBar), findsOneWidget);
+      expect(
+        tester.widget<NocheTabBar>(find.byType(NocheTabBar)).selectedId,
+        NocheTabs.library,
       );
     },
   );
