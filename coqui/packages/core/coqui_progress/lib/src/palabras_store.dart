@@ -19,7 +19,11 @@ import 'package:coqui_progress/src/shared_progress.dart' as shared_store;
 /// them (it mixes local time and UTC; keep the mix)". The day keys (`dias`) and the streak are
 /// the UTC date of a time; "the next morning" is 4:00 in the local time zone, plus 24 hours.
 class PalabrasStore
-    implements ProgressStore, CallProgressStore, LanguageProgressStore {
+    implements
+        ProgressStore,
+        CallProgressStore,
+        LanguageProgressStore,
+        FlushableProgressStore {
   /// Loads what is under [storageKey] in [kv] (palabras.js lines 17 to 19), as the old file
   /// does when it starts. [clock] is the old `now()`: `Date.now()` and the `__PAL_NOW` hook.
   ///
@@ -245,6 +249,7 @@ class PalabrasStore
 
   /// Persists any unsaved in-memory mutations (such as [heard] calls with
   /// `save: false`) to storage and emits [changes].
+  @override
   void flush() => _save();
 
   /// palabras.js `oida`. By default (`save: false`) it does not save, matching
