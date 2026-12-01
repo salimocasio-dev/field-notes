@@ -48,6 +48,26 @@ class _CustomPlacesCourse extends FakeCourseCatalog {
   List<Place> get places => _places;
 }
 
+class _CustomLanguageProgressStore extends FakeProgressStore {
+  _CustomLanguageProgressStore({
+    super.clock,
+    super.json,
+    super.streakFreezes,
+    this.customStageMax = 4,
+    this.minutesOnOverride,
+  });
+
+  final int customStageMax;
+  final double Function(DateTime day)? minutesOnOverride;
+
+  @override
+  int get stageMax => customStageMax;
+
+  @override
+  double minutesOn(DateTime day) =>
+      minutesOnOverride?.call(day) ?? super.minutesOn(day);
+}
+
 /// Seeds a learner matching the shape of `Noche-Yo.dc.html`:
 /// 212 total minutes, 6-day streak, 7 days of minutes `[28, 35, 30, 41, 36, 30, 12]`,
 /// goal 30, 2 places done (currently on place 3, La cocina), 96 words heard
@@ -371,6 +391,134 @@ void main() {
       ]);
       expect(utcIsoDay(afterData.weekBars.last.dayUtc), '2026-11-24');
     });
+
+    test('reads multi-day minutes from LanguageProgressStore.minutesOn without raw minutosDia', () {
+      final clock = FakeClock(
+        DateTime.utc(2026, 11, 20, 12).millisecondsSinceEpoch,
+      );
+      final progress = FakeProgressStore(clock: clock);
+      progress.addMinutes(18);
+      clock.advance(const Duration(days: 2));
+      progress.addMinutes(25.5);
+      clock.advance(const Duration(days: 1));
+      progress.addMinutes(12);
+
+      expect(progress.raw['minutosDia'], isNull);
+
+      final services = fakeServices(progress: progress, clock: clock);
+      final data = buildMeViewData(services: services);
+      expect(data.weekBars.map((b) => b.minutes).toList(), [
+        0,
+        0,
+        0,
+        18,
+        0,
+        25.5,
+        12,
+      ]);
+      expect(data.weekBars.map((b) => b.roundedMinutes).toList(), [
+        0,
+        0,
+        0,
+        18,
+        0,
+        26,
+        12,
+      ]);
+      expect(
+        data.weekChartSemanticLabel,
+        'Minutes listened in the last 7 days: 0, 0, 0, 18, 0, 26, and 12 so far today. Your goal is 30 a day.',
+      );
+    });
+
+    test('readMinutesOn prefers positive finite store minutesOn over raw minutosDia and falls back otherwise', () {
+      final dayWithBoth = DateTime.utc(2026, 11, 23);
+      final dayZero = DateTime.utc(2026, 11, 22);
+      final dayNegative = DateTime.utc(2026, 11, 21);
+      final dayNan = DateTime.utc(2026, 11, 20);
+      final dayInf = DateTime.utc(2026, 11, 19);
+      final dayMissing = DateTime.utc(2026, 11, 18);
+
+      final rawJson = jsonEncode({
+        'minutosDia': {
+          utcIsoDay(dayWithBoth): 99,
+          utcIsoDay(dayZero): 14,
+          utcIsoDay(dayNegative): 21.5,
+          utcIsoDay(dayNan): 7,
+          utcIsoDay(dayInf): 11,
+        },
+      });
+
+      final progress = _CustomLanguageProgressStore(
+        clock: FakeClock(_boardMondayUtcMs),
+        json: rawJson,
+        minutesOnOverride: (day) => switch (utcIsoDay(day)) {
+          '2026-11-23' => 42.5,
+          '2026-11-22' => 0,
+          '2026-11-21' => -5,
+          '2026-11-20' => double.nan,
+          '2026-11-19' => double.infinity,
+          _ => 0,
+        },
+      );
+
+      expect(readMinutesOn(progress, dayWithBoth), 42.5);
+      expect(readMinutesOn(progress, dayZero), 14);
+      expect(readMinutesOn(progress, dayNegative), 21.5);
+      expect(readMinutesOn(progress, dayNan), 7);
+      expect(readMinutesOn(progress, dayInf), 11);
+      expect(readMinutesOn(progress, dayMissing), 0);
+    });
+
+    test('buildMeViewData flows store streakFreezes and stageMax and still allows explicit overrides', () {
+      final clock = FakeClock(_boardMondayUtcMs);
+      final progress = _CustomLanguageProgressStore(
+        clock: clock,
+        streakFreezes: 2,
+        customStageMax: 5,
+      );
+      progress.put(
+        WordRecord(
+          w: 'uno',
+          primera: _boardMondayUtcMs,
+          ear: SkillRecord(etapa: 4),
+        ),
+      );
+      progress.put(
+        WordRecord(
+          w: 'dos',
+          primera: _boardMondayUtcMs,
+          ear: SkillRecord(etapa: 4),
+        ),
+      );
+      progress.put(
+        WordRecord(
+          w: 'tres',
+          primera: _boardMondayUtcMs,
+          ear: SkillRecord(etapa: 5),
+          mouth: SkillRecord(etapa: 5),
+        ),
+      );
+
+      final services = fakeServices(progress: progress, clock: clock);
+      final fromStore = buildMeViewData(services: services);
+      expect(fromStore.stageMax, 5);
+      expect(fromStore.listeningGood, 1);
+      expect(fromStore.speakingGood, 1);
+      expect(fromStore.streakFreezes, 2);
+      expect(fromStore.streakFreezesLabel, '2 freezes saved');
+
+      final overridden = buildMeViewData(
+        services: services,
+        stageMax: 4,
+        streakFreezes: 1,
+      );
+      expect(overridden.stageMax, 4);
+      expect(overridden.listeningGood, 3);
+      expect(overridden.speakingGood, 1);
+      expect(overridden.streakFreezes, 1);
+      expect(overridden.streakFreezesLabel, '1 freeze saved');
+    });
   });
 
   group('N4.7 Me screen widget behaviour', () {
@@ -575,6 +723,71 @@ void main() {
       final pillRect = tester.getRect(find.byKey(const Key('yo-how-it-works')));
       expect(titleRect.center.dx, greaterThan(pillRect.center.dx));
     });
+
+    testWidgets(
+      'YoScreen renders store-supplied minutesOn bars, stageMax, and streakFreezes without overrides',
+      (tester) async {
+        final clock = FakeClock(
+          DateTime.utc(2026, 11, 20, 12).millisecondsSinceEpoch,
+        );
+        final progress = _CustomLanguageProgressStore(
+          clock: clock,
+          streakFreezes: 2,
+          customStageMax: 5,
+        );
+        progress.addMinutes(18);
+        clock.advance(const Duration(days: 2));
+        progress.addMinutes(25.5);
+        clock.advance(const Duration(days: 1));
+        progress.addMinutes(12);
+
+        progress.put(
+          WordRecord(
+            w: 'uno',
+            primera: clock.nowMs(),
+            ear: SkillRecord(etapa: 4),
+          ),
+        );
+        progress.put(
+          WordRecord(
+            w: 'dos',
+            primera: clock.nowMs(),
+            ear: SkillRecord(etapa: 4),
+          ),
+        );
+        progress.put(
+          WordRecord(
+            w: 'tres',
+            primera: clock.nowMs(),
+            ear: SkillRecord(etapa: 5),
+            mouth: SkillRecord(etapa: 5),
+          ),
+        );
+
+        expect(progress.raw['minutosDia'], isNull);
+
+        final services = fakeServices(progress: progress, clock: clock);
+        await _pumpMeWithChrome(tester, services: services);
+
+        final chart = tester.widget<NocheBarChart>(
+          find.byKey(const Key('me-week-chart')),
+        );
+        expect(chart.items, hasLength(7));
+        expect(chart.items.map((item) => item.value).toList(), [
+          0,
+          0,
+          0,
+          18,
+          0,
+          25.5,
+          12,
+        ]);
+
+        expect(find.byKey(const Key('me-streak-freezes')), findsOneWidget);
+        expect(find.text('2 freezes saved'), findsOneWidget);
+        expect(find.text('1 of 3 good'), findsNWidgets(2));
+      },
+    );
   });
 
   group('N8.16 Me tab motion', () {

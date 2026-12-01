@@ -266,6 +266,19 @@ class _SlowPreloadClips extends TimedClips {
   }
 }
 
+class _VariableSpeedTimedClips extends TimedClips
+    implements VariableSpeedClipPlayer {
+  _VariableSpeedTimedClips({super.length});
+
+  final List<({String clipId, double rate})> rateCalls = [];
+
+  @override
+  Future<bool> playAtRate(String clipId, {double rate = 1.0, Duration? limit}) {
+    rateCalls.add((clipId: clipId, rate: rate));
+    return super.play(clipId, limit: limit);
+  }
+}
+
 Language _arabicLanguage() => Language(
   code: 'ar',
   englishName: 'Arabic',
@@ -1447,6 +1460,163 @@ void main() {
         final reopened = _DeferredSaveProgressStore(kv, clock: clock);
         expect(reopened.word('casa')?.oida, 1);
         expect(reopened.minutes, closeTo(9 / 60, 1e-9));
+      },
+    );
+
+    testWidgets(
+      'recorded sentence playback passes cycled reader speed to playAtRate',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final course = TestCourse();
+        final clips = _VariableSpeedTimedClips(
+          length: const Duration(milliseconds: 200),
+        );
+        final services = fakeServices(course: course, clips: clips);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TextReader(services: services, id: 'uno'),
+          ),
+        );
+        await settle(tester);
+
+        expect(find.text('0.9×'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('reader-play-disc')));
+        await tester.pump();
+        expect(clips.rateCalls, [(clipId: 'u1', rate: 0.9)]);
+        await tester.tap(
+          find.bySemanticsLabel(NocheA11y.label(NocheA11y.pause)),
+        );
+        await settle(tester);
+
+        await tester.tap(find.text('0.9×'));
+        await settle(tester);
+        expect(find.text('1×'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('reader-play-disc')));
+        await tester.pump();
+        expect(clips.rateCalls.last, (clipId: 'u1', rate: 1.0));
+        await tester.tap(
+          find.bySemanticsLabel(NocheA11y.label(NocheA11y.pause)),
+        );
+        await settle(tester);
+
+        await tester.tap(find.text('1×'));
+        await settle(tester);
+        expect(find.text('0.75×'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('reader-play-disc')));
+        await tester.pump();
+        expect(clips.rateCalls.last, (clipId: 'u1', rate: 0.75));
+        await tester.tap(
+          find.bySemanticsLabel(NocheA11y.label(NocheA11y.pause)),
+        );
+        await settle(tester);
+
+        expect(clips.rateCalls, [
+          (clipId: 'u1', rate: 0.9),
+          (clipId: 'u1', rate: 1.0),
+          (clipId: 'u1', rate: 0.75),
+        ]);
+      },
+    );
+
+    testWidgets(
+      'word-tap playback passes selected reader speed to playAtRate',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final course = _CourseWithRepaso(
+          books: {
+            'speed-word-book': Book(
+              id: 'speed-word-book',
+              title: 'Velocidad',
+              readable: true,
+              pages: [
+                BookPage(image: 'img/1.png', clips: ['u4']),
+              ],
+            ),
+          },
+          stories: {
+            'speed-word-book': {
+              'title': 'Velocidad',
+              'clips': {'u4': line('narr', 'La casa es azul.')},
+            },
+          },
+          recorded: {'u4'},
+          repaso: RepasoData(
+            sentences: const [],
+            words: [
+              RepasoWord(
+                word: 'casa',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-casa',
+              ),
+            ],
+          ),
+        );
+        final clips = _VariableSpeedTimedClips(
+          length: const Duration(milliseconds: 100),
+        );
+        final services = fakeServices(course: course, clips: clips);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TextReader(services: services, id: 'speed-word-book'),
+          ),
+        );
+        await settle(tester);
+
+        expect(find.text('0.9×'), findsOneWidget);
+
+        await tester.tapAt(_centerOfWordToken(tester, 'casa'));
+        await tester.pump();
+        expect(clips.rateCalls, [(clipId: 'solo-casa', rate: 0.9)]);
+        await tester.pump(const Duration(milliseconds: 150));
+        await settle(tester);
+
+        // Dismiss word bubble before cycling speed and tapping again.
+        final pageRect = tester.getRect(find.byType(ReaderPageView));
+        await tester.tapAt(Offset(pageRect.center.dx, pageRect.bottom - 24));
+        await settle(tester);
+
+        await tester.tap(find.text('0.9×'));
+        await settle(tester);
+        expect(find.text('1×'), findsOneWidget);
+        await tester.tapAt(_centerOfWordToken(tester, 'casa'));
+        await tester.pump();
+        expect(clips.rateCalls.last, (clipId: 'solo-casa', rate: 1.0));
+        await tester.pump(const Duration(milliseconds: 150));
+        await settle(tester);
+
+        await tester.tapAt(Offset(pageRect.center.dx, pageRect.bottom - 24));
+        await settle(tester);
+
+        await tester.tap(find.text('1×'));
+        await settle(tester);
+        expect(find.text('0.75×'), findsOneWidget);
+        await tester.tapAt(_centerOfWordToken(tester, 'casa'));
+        await tester.pump();
+        expect(clips.rateCalls.last, (clipId: 'solo-casa', rate: 0.75));
+        await tester.pump(const Duration(milliseconds: 150));
+        await settle(tester);
+
+        expect(clips.rateCalls, [
+          (clipId: 'solo-casa', rate: 0.9),
+          (clipId: 'solo-casa', rate: 1.0),
+          (clipId: 'solo-casa', rate: 0.75),
+        ]);
       },
     );
   });

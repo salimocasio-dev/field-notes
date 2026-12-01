@@ -12,10 +12,6 @@ import 'package:feature_profile/src/languages_data.dart';
 import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/welcome.dart';
 
-/// Fallback maximum word mastery stage until request 87
-/// (`LanguageProgressStore.stageMax`) lands in `coqui_contracts`.
-const int defaultStageMax = 4;
-
 /// Default minutes-a-day goal when `ajustes.min` is missing or non-positive.
 const int defaultGoalMinutes = 30;
 
@@ -35,15 +31,18 @@ String utcIsoDay(DateTime day) {
   return '${d.year.toString().padLeft(4, '0')}-${two(d.month)}-${two(d.day)}';
 }
 
-/// Fallback reader for daily minutes until request 87
-/// (`LanguageProgressStore.minutesOn`, tracked in PR #187) lands in
-/// `coqui_contracts`.
+/// Reads daily study minutes for [day] from [progress].
 ///
-/// Reads `progress.raw['minutosDia'][YYYY-MM-DD]` when present, returning `0`
-/// otherwise. Production `PalabrasStore` stores daily minutes in shared/legacy
-/// progress storage exposed via `minutesOn(DateTime)` rather than `raw`, so
-/// callers should wire `LanguageProgressStore.minutesOn` once request 87 lands.
+/// Queries `progress.minutesOn(day)` (via `LanguageProgress` /
+/// `LanguageProgressStore`) first and returns it when finite and positive,
+/// falling back to `progress.raw['minutosDia'][YYYY-MM-DD]` only when
+/// `minutesOn(day) <= 0` (or non-finite) so JSON-seeded test fixtures keep
+/// working unchanged. Returns `0` otherwise.
 double readMinutesOn(ProgressStore progress, DateTime day) {
+  final fromStore = progress.minutesOn(day);
+  if (fromStore.isFinite && fromStore > 0) {
+    return fromStore;
+  }
   final byDay = progress.raw['minutosDia'];
   if (byDay is! Map) return 0;
   final value = byDay[utcIsoDay(day)];
@@ -170,8 +169,11 @@ class MeViewData {
 bool _isPlaceDone(ProgressStore progress, Place place) =>
     place.stories.isNotEmpty && place.stories.every(progress.played);
 
-/// Computes [MeViewData] from [services] and optional overrides for contract
-/// members still pending in `coqui/requests/`.
+/// Computes [MeViewData] from [services] and optional overrides.
+///
+/// Reads daily minutes, `stageMax`, and `streakFreezes` from
+/// `services.progress` (via `LanguageProgress` / `LanguageProgressStore`)
+/// unless overridden by the optional parameters.
 ///
 /// The 7-day rolling window uses UTC calendar days from `services.clock.nowMs()`,
 /// matching `coqui_progress`'s UTC day keys for `streak` and `minutesOn`.
@@ -185,7 +187,7 @@ MeViewData buildMeViewData({
 }) {
   final progress = services.progress;
   final course = services.course;
-  final resolvedStageMax = math.max(1, stageMax ?? defaultStageMax);
+  final resolvedStageMax = math.max(1, stageMax ?? progress.stageMax);
   final totalMinutes = math.max(0, jsRound(progress.minutes));
   final streak = math.max(0, progress.streak);
 
@@ -275,12 +277,13 @@ MeViewData buildMeViewData({
       .length;
 
   final resolvedLevel = resolveLevel(progress, level);
+  final resolvedStreakFreezes = streakFreezes ?? progress.streakFreezes;
   final plan = (entitlements ?? services.entitlements).plan;
 
   return MeViewData(
     totalMinutes: totalMinutes,
     streak: streak,
-    streakFreezes: streakFreezes,
+    streakFreezes: resolvedStreakFreezes,
     goalMinutes: goalMinutes,
     selectedMinutePill: selectedMinutePill,
     weekBars: weekBars,
