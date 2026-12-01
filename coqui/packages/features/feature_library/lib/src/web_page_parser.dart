@@ -5,8 +5,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:coqui_contracts/coqui_contracts.dart'
-    hide ImportFilePicker, PickedImportFile;
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_library/src/book_importer.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/text_encodings.dart';

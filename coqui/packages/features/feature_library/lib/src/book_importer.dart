@@ -1,14 +1,9 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
-// dart format off
-import 'package:coqui_contracts/coqui_contracts.dart'
-    hide FetchedWebPage, ScannedPageReader, WebPageBlockedException, WebPageFetcher;
-// dart format on
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_library/src/book_coverage.dart';
 import 'package:feature_library/src/docx_parser.dart';
 import 'package:feature_library/src/epub_parser.dart';
-import 'package:feature_library/src/import_sources.dart';
 import 'package:feature_library/src/pdf_parser.dart';
 import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reading.dart';
@@ -28,23 +23,6 @@ const List<String> supportedImportFormats = [
 const List<String> supportedImportExtensions = ['epub', 'pdf', 'txt', 'docx'];
 
 const Set<String> _lockedStoreExtensions = {'azw', 'azw3', 'kfx', 'acsm'};
-
-/// A file chosen by the learner for import.
-class PickedImportFile {
-  const PickedImportFile({required this.name, required this.bytes});
-
-  final String name;
-  final Uint8List bytes;
-
-  int get byteSize => bytes.length;
-}
-
-/// Platform-provided file picker seam for importing learner files.
-///
-/// Pending `coqui/requests/115-feature-library-needs-coqui-platform-file-picker.md`.
-abstract interface class ImportFilePicker {
-  Future<PickedImportFile?> pick({required List<String> allowedExtensions});
-}
 
 /// Progress snapshot for a book or text currently being imported.
 class ImportJobState {
@@ -725,6 +703,8 @@ class BookImporter {
         estimatedPages: parsed.estimatedPages,
       );
     } on ReadingStorageFullException {
+      throw const ImportFailure(LibraryWording.errorStorageFull);
+    } on BookStorageFullException {
       throw const ImportFailure(LibraryWording.errorStorageFull);
     }
 

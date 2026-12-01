@@ -8,7 +8,8 @@ import 'package:coqui_contracts/coqui_contracts.dart'
         ClipPlayer,
         Haptics,
         ImportFilePicker,
-        SpeechListener;
+        SpeechListener,
+        WebPageFetcher;
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
 import 'package:coqui_platform/src/audio/pcm_graph.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
@@ -17,6 +18,7 @@ import 'package:coqui_platform/src/call/call_stub.dart';
 import 'package:coqui_platform/src/call/call_token.dart';
 import 'package:coqui_platform/src/info/app_info.dart';
 import 'package:coqui_platform/src/io/io_book_file_store.dart';
+import 'package:coqui_platform/src/io/io_web_page_fetcher.dart';
 import 'package:coqui_platform/src/io/just_audio_sink.dart';
 import 'package:coqui_platform/src/io/phone_clip_player.dart';
 import 'package:coqui_platform/src/io/phone_speech.dart';
@@ -105,3 +107,7 @@ ImportFilePicker? createImportFilePicker() => null;
 /// The book bodies of a phone build: app-private files in [defaultBookDirectory], each written to a
 /// temporary file and renamed, a full disk reported as `BookStorageFullException`.
 BookFileStore createBookFileStore() => IoBookFileStore(defaultBookDirectory());
+
+/// The [WebPageFetcher] of a phone or desktop build: `dart:io` [HttpClient] with a 20 MiB streaming
+/// body cap, 20 s deadline, and up to 5 redirects.
+WebPageFetcher createWebPageFetcher() => IoWebPageFetcher();

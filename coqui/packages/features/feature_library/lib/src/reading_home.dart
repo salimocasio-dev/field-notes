@@ -37,13 +37,15 @@ class ReadingHome extends StatefulWidget {
 class _ReadingHomeState extends State<ReadingHome>
     with SingleTickerProviderStateMixin {
   Services get _s => widget.services;
-  ReadingStore get _store => ReadingStore(_s.storage(ReadingStore.space));
+  ReadingStore get _store =>
+      ReadingStore(_s.storage(ReadingStore.space), bookFiles: _s.bookFiles);
 
   late List<ReadingText> _texts;
   StreamSubscription<void>? _changes;
   StreamSubscription<String>? _placeChanges;
   StoryGenerator? _generator;
   bool? _canWrite;
+  int _loadVersion = 0;
   bool _busy = false;
   bool _sheetOpen = false;
   String? _pendingInsertStoryId;
@@ -82,6 +84,7 @@ class _ReadingHomeState extends State<ReadingHome>
       unawaited(_loadGenerator());
     }
     _subscribeProgress();
+    unawaited(_refreshTextsAsync());
   }
 
   void _subscribeProgress() {
@@ -119,7 +122,22 @@ class _ReadingHomeState extends State<ReadingHome>
     );
   }
 
+  Future<void> _refreshTextsAsync() async {
+    if (_s.bookFiles == null) return;
+    final version = ++_loadVersion;
+    final loaded = await _store.loadTexts();
+    if (!mounted || version != _loadVersion) return;
+    final gen = _generator;
+    setState(() {
+      _texts = loaded;
+      if (gen != null) {
+        _canWrite = _evaluateCanWrite(gen);
+      }
+    });
+  }
+
   void _refreshState() {
+    ++_loadVersion;
     final nextTexts = _store.texts();
     final gen = _generator;
     setState(() {
@@ -128,6 +146,7 @@ class _ReadingHomeState extends State<ReadingHome>
         _canWrite = _evaluateCanWrite(gen);
       }
     });
+    unawaited(_refreshTextsAsync());
   }
 
   @override
@@ -147,11 +166,13 @@ class _ReadingHomeState extends State<ReadingHome>
       }
     }
     if (servicesChanged || generatorChanged) {
+      ++_loadVersion;
       _texts = _store.texts();
       final gen = _generator;
       if (gen != null) {
         _canWrite = _evaluateCanWrite(gen);
       }
+      unawaited(_refreshTextsAsync());
     }
   }
 
@@ -159,11 +180,13 @@ class _ReadingHomeState extends State<ReadingHome>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (TickerMode.valuesOf(context).enabled) {
+      ++_loadVersion;
       _texts = _store.texts();
       final gen = _generator;
       if (gen != null) {
         _canWrite = _evaluateCanWrite(gen);
       }
+      unawaited(_refreshTextsAsync());
     }
   }
 
@@ -314,6 +337,7 @@ class _ReadingHomeState extends State<ReadingHome>
         : LibraryMotion.shelfInsertFadeDelay + _insertMotion.move;
     setState(() {
       _insertingStoryId = id;
+      ++_loadVersion;
       _texts = _store.texts();
       final gen = _generator;
       if (gen != null) {
@@ -321,6 +345,7 @@ class _ReadingHomeState extends State<ReadingHome>
       }
       _insertController.duration = totalDuration;
     });
+    unawaited(_refreshTextsAsync());
     _insertController.forward(from: 0.0);
   }
 

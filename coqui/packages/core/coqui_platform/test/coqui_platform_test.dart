@@ -20,6 +20,7 @@ void main() {
       expect(i.build, coquiBuild);
       expect(createHaptics(), isA<Haptics>());
       expect(createSpeechListener(), isA<SpeechListener>());
+      expect(createWebPageFetcher(), isA<WebPageFetcher>());
     },
   );
 }

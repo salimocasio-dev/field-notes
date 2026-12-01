@@ -32,6 +32,8 @@ class AppPlatform {
     this.historyBack,
     this.previa,
     this.loadCourse,
+    this.filePicker,
+    this.bookFiles,
   });
 
   /// A file under `historia/`, by its path, with the old pages' cache rules (`content.dart`).
@@ -72,6 +74,12 @@ class AppPlatform {
   /// null, the shell loads the default Spanish [ContentCatalog] from [fetch]
   /// and [previa].
   final Future<CourseCatalog> Function(String languageCode)? loadCourse;
+
+  /// File picker for importing books into Biblioteca (`createImportFilePicker()` in the real app; null on platforms with no native picker yet).
+  final ImportFilePicker? filePicker;
+
+  /// Storage for imported book bodies (`createBookFileStore()` in the real app).
+  final BookFileStore? bookFiles;
 }
 
 /// The time now, from the system.

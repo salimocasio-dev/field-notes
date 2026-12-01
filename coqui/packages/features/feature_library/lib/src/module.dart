@@ -29,7 +29,12 @@ class LibraryModule implements FeatureModule {
       services: s,
       id: id,
     ),
-    ImportRoute() => ImportScreen(key: const ValueKey('import'), services: s),
+    ImportRoute() => ImportScreen(
+      key: const ValueKey('import'),
+      services: s,
+      filePicker: s.filePicker,
+      bookFiles: s.bookFiles,
+    ),
     _ => null,
   };
 }
