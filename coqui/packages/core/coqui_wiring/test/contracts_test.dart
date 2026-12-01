@@ -253,6 +253,26 @@ void main() {
     );
   });
 
+  group('Services import seams', () {
+    test('filePicker and bookFiles default to null', () {
+      final s = _stubServices(entitlements: _StubEntitlements());
+      expect(s.filePicker, isNull);
+      expect(s.bookFiles, isNull);
+    });
+
+    test('filePicker and bookFiles pass through when given', () {
+      final picker = _StubImportFilePicker();
+      final files = _StubBookFileStore();
+      final s = _stubServices(
+        entitlements: _StubEntitlements(),
+        filePicker: picker,
+        bookFiles: files,
+      );
+      expect(identical(s.filePicker, picker), isTrue);
+      expect(identical(s.bookFiles, files), isTrue);
+    });
+  });
+
   group('FeatureTab and FeatureModule', () {
     test('module exposes tab and route screen', () {
       final module = _StubFeatureModule();
@@ -277,6 +297,8 @@ Services _stubServices({
   required Entitlements entitlements,
   ProgressStoreCollection? progressStores,
   List<CourseCatalog> availableCourses = const [],
+  ImportFilePicker? filePicker,
+  BookFileStore? bookFiles,
 }) => Services(
   progress: _StubProgressStore(),
   course: _StubCourseCatalog(),
@@ -293,6 +315,8 @@ Services _stubServices({
   entitlements: entitlements,
   progressStores: progressStores,
   availableCourses: availableCourses,
+  filePicker: filePicker,
+  bookFiles: bookFiles,
 );
 
 class _StubFeatureModule implements FeatureModule {
@@ -393,6 +417,16 @@ class _StubEntitlements implements Entitlements {
 }
 
 class _StubProgressStoreCollection implements ProgressStoreCollection {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StubImportFilePicker implements ImportFilePicker {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StubBookFileStore implements BookFileStore {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
