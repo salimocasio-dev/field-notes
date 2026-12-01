@@ -8,14 +8,14 @@ import 'package:coqui_platform/coqui_platform.dart' show ClipLookup;
 const String _scopeSeparator = '::';
 
 /// Wraps a platform [ClipPlayer] so every clip id passed through [preload],
-/// [play], and [ClipLookup] is namespaced by [scope] (`'$scope::$clipId'`).
+/// [play], [playAtRate], and [ClipLookup] is namespaced by [scope] (`'$scope::$clipId'`).
 ///
 /// On the web, `createClipPlayer` shares a single `webSoundCore` buffer cache
 /// keyed by clip id across player instances. Scoping clip ids per language
 /// isolates cached recordings and in-flight loads when two courses reuse the
 /// same clip id (such as `esta_casa`), while reusing decoded clips if the
 /// learner switches back to a previously loaded language.
-class ScopedClipPlayer implements ClipPlayer {
+class ScopedClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   ScopedClipPlayer({
     required String scope,
     required ClipLookup clipInfo,
@@ -57,6 +57,13 @@ class ScopedClipPlayer implements ClipPlayer {
   @override
   Future<bool> play(String clipId, {Duration? limit}) =>
       _inner.play(_encode(clipId), limit: limit);
+
+  @override
+  Future<bool> playAtRate(
+    String clipId, {
+    double rate = 1.0,
+    Duration? limit,
+  }) => _inner.playAtRate(_encode(clipId), rate: rate, limit: limit);
 
   @override
   void tone(
