@@ -297,12 +297,6 @@ Widget _footer(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       dots,
-      NochePrimaryButton(
-        key: const Key('welcome-new-button'),
-        label: welcomeNew,
-        onPressed: onNew,
-      ),
-      const SizedBox(height: 16),
       NocheOutlineButton(
         key: const Key('welcome-some-button'),
         label: welcomeSome,
@@ -312,6 +306,12 @@ Widget _footer(
           services.nav.go(const LevelCheckRoute());
           onLeave?.call();
         },
+      ),
+      const SizedBox(height: 16),
+      NochePrimaryButton(
+        key: const Key('welcome-new-button'),
+        label: welcomeNew,
+        onPressed: onNew,
       ),
     ],
   );
