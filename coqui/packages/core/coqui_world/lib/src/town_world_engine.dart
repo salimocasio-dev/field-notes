@@ -1277,15 +1277,32 @@ class TownWorldEngine implements TownEngine {
 
     if (!challenge.firstPickGraded) {
       challenge.firstPickGraded = true;
+      final atMs = _clock.nowMs();
       final key = canonicalProgressKey(_progress, _pack, targetWordId);
       final targetArea = _pack.items[targetWordId]?.area;
-      final hadActiveNeed = _hasActiveNeedForArea(targetArea);
+      final targetWasDueForEar = isWordDueInProgress(
+        _progress,
+        _pack,
+        targetWordId,
+        atMs: atMs,
+        skill: Skill.ear,
+      );
+      final hadActiveNeed =
+          targetWasDueForEar && _hasActiveNeedForArea(targetArea);
       if (!_progress.isMet(key)) {
         _progress.markMet(key);
         _newWordsMetToday += 1;
       }
       _progress.answer(key, Skill.ear, ok: correct);
-      if (correct && hadActiveNeed) {
+      if (correct &&
+          hadActiveNeed &&
+          !isWordDueInProgress(
+            _progress,
+            _pack,
+            targetWordId,
+            atMs: atMs,
+            skill: Skill.ear,
+          )) {
         _needsClearedToday += 1;
         if (_slumpLevel > 0) {
           _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
@@ -1339,15 +1356,33 @@ class TownWorldEngine implements TownEngine {
 
     switch (match.kind) {
       case TownSpeechOutcomeKind.accepted:
+        final atMs = _clock.nowMs();
         final key = canonicalProgressKey(_progress, _pack, targetWordId);
         final targetItem = _pack.items[targetWordId];
-        final hadActiveNeed = _hasActiveNeedForArea(targetItem?.area);
+        final targetWasDueForMouth =
+            isItemEligibleForSpeaking(targetWordId) &&
+            isWordDueInProgress(
+              _progress,
+              _pack,
+              targetWordId,
+              atMs: atMs,
+              skill: Skill.mouth,
+            );
+        final hadActiveNeed =
+            targetWasDueForMouth && _hasActiveNeedForArea(targetItem?.area);
         if (!_progress.isMet(key)) {
           _progress.markMet(key);
           _newWordsMetToday += 1;
         }
         _progress.answer(key, Skill.mouth, ok: true);
-        if (hadActiveNeed) {
+        if (hadActiveNeed &&
+            !isWordDueInProgress(
+              _progress,
+              _pack,
+              targetWordId,
+              atMs: atMs,
+              skill: Skill.mouth,
+            )) {
           _needsClearedToday += 1;
           if (_slumpLevel > 0) {
             _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
@@ -1785,13 +1820,31 @@ class TownWorldEngine implements TownEngine {
   String? _findDueRoomItemId() {
     final room = _currentRoomId == null ? null : _pack.rooms[_currentRoomId];
     if (room == null) return null;
+    final atMs = _clock.nowMs();
     final candidates = <String>{};
     for (final area in room.touchAreas) {
       final itemId = area.itemId;
-      if (itemId != null &&
-          _pack.items.containsKey(itemId) &&
-          isWordDueInProgress(_progress, _pack, itemId, atMs: _clock.nowMs())) {
-        candidates.add(itemId);
+      if (itemId != null && _pack.items.containsKey(itemId)) {
+        final earDue = isWordDueInProgress(
+          _progress,
+          _pack,
+          itemId,
+          atMs: atMs,
+          skill: Skill.ear,
+        );
+        final mouthDue =
+            !_quietMode &&
+            isItemEligibleForSpeaking(itemId) &&
+            isWordDueInProgress(
+              _progress,
+              _pack,
+              itemId,
+              atMs: atMs,
+              skill: Skill.mouth,
+            );
+        if (earDue || mouthDue) {
+          candidates.add(itemId);
+        }
       }
     }
     if (candidates.isEmpty) return null;
@@ -1853,11 +1906,16 @@ class TownWorldEngine implements TownEngine {
       }
 
       if (_recurringPlanIds.remove(plan.id)) {
+        final nextTownDay = plan.townDay >= _townDay
+            ? plan.townDay + 1
+            : (_timeBlock.index < plan.timeBlock.index
+                  ? _townDay
+                  : _townDay + 1);
         final nextPlan = TownPlan(
           id: 'plan_${++_nextPlanSeq}',
           wordId: plan.wordId,
           buildingId: plan.buildingId,
-          townDay: plan.townDay + 1,
+          townDay: nextTownDay,
           timeBlock: plan.timeBlock,
         );
         rescheduled.add(nextPlan);
