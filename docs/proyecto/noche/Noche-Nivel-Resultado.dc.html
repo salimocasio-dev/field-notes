@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Level check: your level in each skill, and where you start</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.col{display:flex;flex-direction:column}
+.scroll{flex:1 1 0;min-height:0;overflow-y:auto;box-sizing:border-box}
+.es{font:500 18px/28px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.ins{margin:0;font:600 15px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.q{margin:0;font:700 18px/26px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.opt{box-sizing:border-box;width:100%;min-height:52px;padding:12px 14px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif;text-align:left;display:flex;align-items:center;gap:12px}
+.opt .k{flex:none;width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #A7B8C8;display:flex;align-items:center;justify-content:center;font:700 13px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.opt[aria-pressed="true"]{border-color:#56B4E9;box-shadow:inset 0 0 0 1px #56B4E9}
+.opt[aria-pressed="true"] .k{background:#56B4E9;color:#0C1926;box-shadow:none}
+.foot{flex:none;box-sizing:border-box;padding:12px 16px 20px;border-top:1px solid #213D57;background:#0C1926;display:flex;gap:12px;align-items:center}
+.sm{font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.doc{box-sizing:border-box;padding:16px;border-radius:16px;background:#12202E;border:1px solid #213D57}
+
+.seg{height:10px;border-radius:3px;background:#213D57}
+.lv{flex:none;min-width:48px;height:36px;box-sizing:border-box;padding:0 10px;border-radius:12px;background:#E69F00;color:#14110F;font:800 18px/36px 'Bricolage Grotesque',Arial,sans-serif;text-align:center;white-space:nowrap}
+</style>
+</helmet>
+<div class="root col">
+<header class="hd"><a class="ib pr" href="Noche-Nivel.dc.html" aria-label="Back to the level check"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><h1 class="ttl" style="flex-grow: 1">Your level</h1></header>
+<main class="scroll scr" style="padding: 0 16px 16px">
+<p class="b14" style="margin: 0; font-size: 15px; line-height: 22px; color: #EEF3F7">{{ intro }}</p>
+
+
+<section class="rise" style="margin-top: 14px; box-sizing: border-box; padding: 16px; border-radius: 24px; background: #152A3D; border: 2px solid #E69F00">
+<div class="lab" style="color: #E69F00">{{ startLab }}</div>
+<h2 class="ttl" style="margin-top: 8px; font-size: 26px; line-height: 30px">{{ stage }}</h2>
+<p class="b14" style="margin: 4px 0 0; font-size: 15px; line-height: 22px; color: #EEF3F7">{{ life }}</p>
+<div class="lab" style="margin-top: 14px">Why</div>
+<p class="b14" style="margin: 6px 0 0; color: #EEF3F7">{{ why }}</p>
+<sc-if value="{{ hasKnown }}" hint-placeholder-val="{{ false }}"><p class="b14" style="margin: 8px 0 0">{{ known }}</p></sc-if>
+</section>
+<h2 class="lab" style="margin: 20px 0 0">Your four skills</h2>
+<div class="sm" style="margin-top: 6px">Each skill has its own level on the European scale (CEFR), from 250 points.</div>
+<section class="card rise" style="margin-top: 10px; padding: 12px 16px 4px; border-radius: 20px">
+<div aria-hidden="true" style="margin-left: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; text-align: center"><span class="sm">Below A1</span><span class="sm">A1</span><span class="sm">A2</span><span class="sm">B1</span><span class="sm">B2</span><span class="sm">C1</span></div>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="4">
+<div style="padding: 10px 0 12px; border-top: 1px solid #33506B; margin-top: 8px" aria-label="{{ r.aria }}">
+<div role="img" aria-label="{{ r.aria }}" style="position: relative">
+<div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px"><sc-for list="{{ r.segs }}" as="g" hint-placeholder-count="6"><span class="seg" style="background: {{ g.c }}"></span></sc-for></div>
+<span style="position: absolute; top: -3px; left: {{ r.left }}; width: 16px; height: 16px; margin-left: -8px; box-sizing: border-box; border-radius: 50%; background: #EEF3F7; border: 3px solid #0C1926"></span>
+</div>
+<div style="margin-top: 10px; display: flex; align-items: center; gap: 10px">
+<div class="lv" style="background: {{ r.badgeBg }}; color: {{ r.badgeFg }}">{{ r.level }}</div>
+<div style="flex-grow: 1; min-width: 0"><div class="h16" style="font-size: 17px">{{ r.name }}</div><div class="sm" style="margin-top: 1px; font-size: 13px">{{ r.pts }} of 250 points</div></div>
+<sc-if value="{{ r.up }}" hint-placeholder-val="{{ false }}"><span style="flex: none; padding: 5px 10px; border-radius: 12px; background: #56B4E9; color: #0C1926; font: 700 12px/14px 'Atkinson Hyperlegible Next', Arial, sans-serif">Up from {{ r.was }}</span></sc-if>
+</div>
+<p class="b14" style="margin: 6px 0 0; color: #EEF3F7">{{ r.mean }}</p>
+<sc-if value="{{ r.hasKeep }}" hint-placeholder-val="{{ false }}"><p class="mut" style="margin: 4px 0 0">{{ r.keep }}</p></sc-if>
+</div>
+</sc-for>
+</section>
+<div class="note" style="margin-top: 8px">[WHO MARKS THIS: not decided] Writing and speaking need a marker. SIELE uses trained raters.</div>
+
+<div class="note" style="margin-top: 10px">Coquí's choice, not SIELE's: you start in the stage after the highest level you reached in all four skills. SIELE's own table turns points into levels.</div>
+<sc-if value="{{ is_retake }}" hint-placeholder-val="{{ false }}"><div class="note" style="margin-top: 8px">Coquí's choice, not SIELE's: a retake never lowers what you have. Each skill keeps its best level.</div></sc-if>
+</main>
+<footer class="foot">
+<a class="bo pr" href="Noche-Nivel.dc.html" style="height: 56px; border-radius: 28px">Take a skill again</a>
+<a class="bp pr" href="Noche-Biblioteca.dc.html" style="flex-grow: 1; padding: 0 12px">{{ cta }}</a>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state": {"editor": "enum", "options": ["beginner", "mixed", "strong", "retake"], "default": "mixed"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+
+/* ?scroll=N in the address scrolls the page area, only for looking at a state */
+peek() { try { var q = new URLSearchParams(window.location.search).get('scroll'); if (q) setTimeout(function () { var e = document.querySelector('.scroll'); if (e) e.scrollTop = +q; }, 500); } catch (e) {} }
+componentDidMount() { this.peek(); if (this.start) this.start(); }
+segs(n, at) { var a = []; for (var i = 1; i <= n; i++) a.push({ c: i < at ? '#56B4E9' : i === at ? '#EEF3F7' : '#33506B' }); return a; }
+chrome(v) { var self = this; v.leaving = !!this.st().leaving; v.askLeave = function () { self.setState({ leaving: true }); }; v.stay = function () { self.setState({ leaving: false }); }; return v; }
+
+renderVals() {
+  var s = this.pv('state', 'mixed');
+  var L = ['Below A1', 'A1', 'A2', 'B1', 'B2', 'C1'], S = ['<A1', 'A1', 'A2', 'B1', 'B2', 'C1'];
+  /* SIELE's own table: the first point of each level */
+  var T = { r: [0, 33, 66, 118, 178, 217, 251], l: [0, 33, 66, 112, 164, 211, 251], w: [0, 34, 69, 104, 167, 215, 251], s: [0, 40, 76, 125, 176, 215, 251] };
+  var N = { r: 'Reading', l: 'Listening', w: 'Writing', s: 'Speaking' };
+  var M = [
+    { r: 'Not at A1 yet in reading.', l: 'Not at A1 yet in listening.', w: 'Not at A1 yet in writing.', s: 'Not at A1 yet in speaking.' },
+    { r: 'You read very short, simple texts line by line.', l: 'You understand slow, careful speech with pauses.', w: 'You write personal details in single sentences.', s: 'You ask and answer everyday questions in simple phrases.' },
+    { r: 'You read short texts on daily or work matters.', l: 'You understand phrases on family, shopping, home and work when they are clear and slow.', w: 'You write notes and short messages.', s: 'You manage simple everyday exchanges and describe people and daily life.' },
+    { r: 'You read plain texts on real facts.', l: 'You follow the main ideas of clear standard speech.', w: 'You write personal letters with simple linked text.', s: 'You handle most travel situations, explain a problem, and talk about films, books and music.' }
+  ];
+  var lvl = function (k, p) { var i = 0; while (p >= T[k][i + 1]) i++; return i; };
+  var D = {
+    beginner: { pts: { r: 13, l: 7, w: 17, s: 25 }, intro: 'You are at the very beginning. That is a fine place to start.' },
+    mixed: { pts: { r: 125, l: 79, w: 52, s: 58 }, intro: 'You read more than you can say yet. That is common.' },
+    strong: { pts: { r: 132, l: 118, w: 135, s: 150 }, intro: 'You are at the same level in all four skills.' },
+    retake: { pts: { r: 125, l: 58, w: 80, s: 58 }, was: { r: 90, l: 79, w: 52, s: 58 }, again: { r: 1, l: 1, w: 1, s: 0 }, intro: 'You took three skills again. Two went up. Nothing went down.' }
+  }[s] || null;
+  if (!D) { s = 'mixed'; D = { pts: { r: 125, l: 79, w: 52, s: 58 }, intro: 'You read more than you can say yet. That is common.' }; }
+  var low = 5, high = 0, strongKeys = [];
+  var rows = ['r', 'l', 'w', 's'].map(function (k) {
+    var now = D.pts[k], nowL = lvl(k, now), p = now, i = nowL, row = { up: false, hasKeep: false };
+    if (D.was) {
+      var wasL = lvl(k, D.was[k]);
+      if (!D.again[k]) { row.hasKeep = true; row.keep = 'Not taken again. You keep ' + L[wasL] + '.'; p = D.was[k]; i = wasL; }
+      else if (nowL > wasL) { row.up = true; row.was = L[wasL]; }
+      else if (nowL < wasL) { row.hasKeep = true; row.keep = 'This time: ' + L[nowL] + ', ' + now + ' points. You keep your ' + L[wasL] + ' from before.'; p = D.was[k]; i = wasL; }
+    }
+    low = Math.min(low, i); high = Math.max(high, i);
+    var frac = (p - T[k][i]) / (T[k][i + 1] - T[k][i]);
+    row.name = N[k]; row.key = k; row.i = i; row.pts = p; row.level = i === 0 ? '<A1' : L[i];
+    row.badgeBg = i === 0 ? '#33506B' : '#E69F00'; row.badgeFg = i === 0 ? '#EEF3F7' : '#14110F';
+    row.left = ((i + 0.12 + frac * 0.76) / 6 * 100).toFixed(1) + '%';
+    row.segs = S.map(function (l, j) { return { l: l, c: j < i ? '#4A6C8C' : j === i ? '#E69F00' : '#213D57', t: j === i ? '#EEF3F7' : '#A7B8C8', w: j === i ? 800 : 500 }; });
+    row.mean = M[i][k]; row.rated = k === 'w' || k === 's';
+    row.aria = N[k] + ': ' + L[i] + ', ' + p + ' of 250 points';
+    return row;
+  });
+  rows.forEach(function (r) { if (r.i > low) strongKeys.push(r.name.toLowerCase()); });
+  var stageI = Math.min(low + 1, 4);
+  var LIFE = ['', 'You are a kid, living with Mamá.', 'You grow up and move into your own place.', 'You get a job.', 'A promotion, a wedding and a home.'];
+  var v = this.is(s, ['beginner', 'mixed', 'strong', 'retake']);
+  v.rows = rows; v.intro = D.intro;
+  v.stage = 'The ' + L[stageI] + ' stage'; v.life = LIFE[stageI];
+  v.startLab = s === 'retake' ? 'Where you are' : 'Where you start';
+  v.cta = s === 'retake' ? 'Keep learning' : 'Start in ' + L[stageI];
+  v.why = low === 0 ? 'Not every skill is at A1 yet, so you start at the first stage, from the first words.'
+    : (high === low ? 'All four skills reached ' + L[low] + '.' : L[low] + ' is the highest level you reached in all four skills.') + ' You start in the stage after it.';
+  if (s === 'retake') v.why = 'A1 is still the highest level you have in all four skills, because speaking is at A1. Your stage does not change.';
+  v.hasKnown = strongKeys.length > 0 && low > 0;
+  v.known = 'Words you already understand in ' + strongKeys.join(' and ') + ' start as known in ' + (strongKeys.length > 1 ? 'those skills' : 'that skill') + '.';
+  return v;
+}
+}
+</script>
+</body>
+</html>

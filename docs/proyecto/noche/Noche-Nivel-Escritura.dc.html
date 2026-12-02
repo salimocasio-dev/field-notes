@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Level check, writing: two tasks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.col{display:flex;flex-direction:column}
+.scroll{flex:1 1 0;min-height:0;overflow-y:auto;box-sizing:border-box}
+.es{font:500 18px/28px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.ins{margin:0;font:600 15px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.q{margin:0;font:700 18px/26px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.opt{box-sizing:border-box;width:100%;min-height:52px;padding:12px 14px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif;text-align:left;display:flex;align-items:center;gap:12px}
+.opt .k{flex:none;width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #A7B8C8;display:flex;align-items:center;justify-content:center;font:700 13px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.opt[aria-pressed="true"]{border-color:#56B4E9;box-shadow:inset 0 0 0 1px #56B4E9}
+.opt[aria-pressed="true"] .k{background:#56B4E9;color:#0C1926;box-shadow:none}
+.foot{flex:none;box-sizing:border-box;padding:12px 16px 20px;border-top:1px solid #213D57;background:#0C1926;display:flex;gap:12px;align-items:center}
+.sm{font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.doc{box-sizing:border-box;padding:16px;border-radius:16px;background:#12202E;border:1px solid #213D57}
+
+.gap{position:relative;display:inline-block;box-sizing:border-box;min-width:44px;height:32px;margin:0 2px;padding:0 10px;border:1.5px solid #A7B8C8;border-radius:10px;background:#152A3D;color:#EEF3F7;font:700 15px/29px 'Atkinson Hyperlegible Next',Arial,sans-serif;vertical-align:middle;white-space:nowrap}
+.gap::after{content:"";position:absolute;inset:-7px -2px}
+.gap.cur{border-color:#56B4E9;background:#56B4E9;color:#0C1926}
+.tab{flex:1 1 0;min-width:0;height:44px;border:0;border-radius:22px;background:transparent;color:#A7B8C8;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.tab[aria-pressed="true"]{background:#EEF3F7;color:#0C1926;font-weight:700}
+.dock{flex:none;box-sizing:border-box;border-top:1px solid #33506B;background:#152A3D;border-radius:24px 24px 0 0;display:flex;flex-direction:column;max-height:400px}
+.dock.short{max-height:340px}
+.dock.fill{flex:1 1 0;min-height:0;max-height:none}
+.dock.fill>.scroll{flex:1 1 0!important}
+.dock .opt{background:#0C1926}
+.small .opt{font-size:14px;line-height:19px;padding:8px 12px}
+.grid2{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid2 .opt{min-height:46px;padding:6px 10px;font-size:14px;line-height:18px;gap:8px}
+.grid2 .opt .k{width:24px;height:24px;font-size:12px}
+.nb{flex:none;height:48px;min-width:48px;box-sizing:border-box;padding:0 16px;border:1px solid #33506B;border-radius:24px;background:#0C1926;color:#EEF3F7;font:700 15px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:4px}
+.nb:disabled{opacity:.4}
+.nb.go{background:#E69F00;border-color:#E69F00;color:#14110F}
+@keyframes bars{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+.bars{display:flex;align-items:center;gap:3px;height:24px}
+.bars span{width:4px;height:24px;border-radius:2px;background:#56B4E9;transform:scaleY(.35)}
+.bars.on span{animation:bars 1200ms linear infinite}
+.bars.on span:nth-child(2){animation-delay:150ms}.bars.on span:nth-child(3){animation-delay:300ms}.bars.on span:nth-child(4){animation-delay:450ms}.bars.on span:nth-child(5){animation-delay:600ms}
+
+.ac{flex:1 1 0;min-width:0;height:44px;padding:0;border:1px solid #33506B;border-radius:10px;background:#152A3D;color:#EEF3F7;font:600 18px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ch{box-sizing:border-box;width:100%;padding:14px;border:1px solid #33506B;border-radius:20px;background:#152A3D;color:#EEF3F7;text-align:left;display:flex;flex-direction:column;gap:8px;font:500 15px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ch[aria-pressed="true"]{border-color:#56B4E9;box-shadow:inset 0 0 0 1px #56B4E9}
+.ch b{font:700 17px/23px 'Bricolage Grotesque',Arial,sans-serif}
+</style>
+</helmet>
+<div class="root col">
+<header style="flex: none; height: 56px; box-sizing: border-box; padding: 0 16px 0 4px; display: flex; align-items: center; gap: 4px"><button type="button" class="ib pr" aria-label="Leave the test" onClick="{{ askLeave }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div style="flex-grow: 1; min-width: 0"><div class="sm" style="letter-spacing: .06em; text-transform: uppercase">Writing</div><div lang="es" style="margin-top: 2px; font: 700 15px/18px 'Atkinson Hyperlegible Next', Arial, sans-serif">{{ where }}</div></div><div role="timer" aria-label="Time left" class="sm" style="display: flex; align-items: center; gap: 6px; font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>{{ clock }}</span></div></header><div aria-hidden="true" style="flex: none; margin: 0 16px 4px; display: flex; gap: 4px"><sc-for list="{{ segs }}" as="g" hint-placeholder-count="5"><span style="flex: 1 1 0; height: 4px; border-radius: 2px; background: {{ g.c }}"></span></sc-for></div>
+<sc-if value="{{ run }}" hint-placeholder-val="{{ true }}">
+<div role="group" aria-label="Tasks" style="flex: none; margin: 6px 16px 0; padding: 3px; border-radius: 26px; background: #213D57; display: flex"><button type="button" class="tab pr" lang="es" aria-pressed="{{ on1 }}" onClick="{{ go1 }}">Tarea 1</button><button type="button" class="tab pr" lang="es" aria-pressed="{{ on2 }}" onClick="{{ go2 }}">Tarea 2</button></div>
+<main class="scroll" style="padding: 12px 16px 16px">
+<p class="ins" lang="es">{{ ins }}</p>
+<sc-if value="{{ showMsg }}" hint-placeholder-val="{{ true }}"><article class="doc fade" lang="es" style="margin-top: 10px"><div class="lab" style="margin-bottom: 8px">{{ kind }}</div><sc-if value="{{ canChange }}" hint-placeholder-val="{{ false }}"><p style="margin: 0 0 8px; font: 700 17px/23px 'Bricolage Grotesque', Arial, sans-serif">{{ msgTitle }}</p></sc-if><p class="es" style="margin: 0; font-size: 17px; line-height: 26px">{{ msg }}</p>
+<sc-if value="{{ canChange }}" hint-placeholder-val="{{ false }}"><button type="button" class="bq pr" style="margin: 6px 0 -8px -12px" onClick="{{ change }}">Choose the other one</button></sc-if></article></sc-if>
+<sc-if value="{{ choosing }}" hint-placeholder-val="{{ false }}"><div role="group" lang="es" style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px"><sc-for list="{{ heads }}" as="h" hint-placeholder-count="2"><button type="button" class="ch pr" aria-pressed="false" onClick="{{ h.pick }}"><span class="lab">{{ h.k }}</span><b>{{ h.t }}</b><span>{{ h.b }}</span></button></sc-for></div></sc-if>
+<sc-if value="{{ writing }}" hint-placeholder-val="{{ true }}">
+<label class="flabel" for="wr" style="margin-top: 16px">Your answer, in Spanish</label>
+<textarea id="wr" class="inp" lang="es" rows="{{ rows }}" placeholder="Escriba aquí" value="{{ text }}" onChange="{{ type }}" style="font-size: 17px; line-height: 26px"></textarea>
+<div class="note" style="margin-top: 10px">[WHO MARKS THIS: not decided]</div>
+</sc-if>
+</main>
+<sc-if value="{{ writing }}" hint-placeholder-val="{{ true }}"><section style="flex: none; box-sizing: border-box; padding: 10px 16px 18px; background: #152A3D; border-top: 1px solid #33506B; border-radius: 24px 24px 0 0">
+<div style="display: flex; align-items: baseline; gap: 8px"><span role="status" style="font: 800 22px/26px 'Bricolage Grotesque', Arial, sans-serif">{{ count }}</span><span class="sm" style="font-size: 14px; flex-grow: 1">{{ countText }}</span></div>
+<div aria-hidden="true" style="position: relative; margin-top: 8px; height: 8px; border-radius: 4px; background: #0C1926"><span style="position: absolute; top: 0; height: 8px; left: 50%; width: 25%; background: #33506B"></span><span style="position: absolute; top: 0; left: 0; height: 8px; border-radius: 4px; background: {{ barC }}; width: {{ pct }}; transition: width 140ms cubic-bezier(.2,0,0,1)"></span></div>
+<div aria-hidden="true" class="sm" style="position: relative; height: 16px; margin-top: 4px"><span style="position: absolute; left: 50%; transform: translateX(-50%)">{{ lo }}</span><span style="position: absolute; left: 75%; transform: translateX(-50%)">{{ hi }}</span></div>
+<div role="group" aria-label="Accents" lang="es" style="margin-top: 8px; display: flex; gap: 4px"><sc-for list="{{ accents }}" as="a" hint-placeholder-count="9"><button type="button" class="ac pr" aria-label="{{ a.aria }}" onClick="{{ a.put }}">{{ a.c }}</button></sc-for></div>
+<div style="margin-top: 10px; display: flex; gap: 10px"><sc-if value="{{ is1 }}" hint-placeholder-val="{{ true }}"><button type="button" class="nb pr" style="flex-grow: 1" onClick="{{ go2 }}">Go to task 2<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></sc-if><button type="button" class="nb go pr" style="flex-grow: 1" onClick="{{ askFinish }}">Finish writing</button></div>
+</section></sc-if>
+</sc-if>
+<sc-if value="{{ end }}" hint-placeholder-val="{{ false }}"><main class="scroll scr" style="padding: 56px 16px 16px; display: flex; flex-direction: column">
+<h2 class="ttl" style="font-size: 34px; line-height: 38px">That's all the writing.</h2>
+<p style="margin: 14px 0 0; font: 500 18px/27px 'Atkinson Hyperlegible Next', Arial, sans-serif">Your two texts are saved. You see your level when all four skills are done.</p>
+<div class="note" style="margin-top: 16px">[WHO MARKS THIS: not decided] SIELE uses trained raters. The stopping rule can't apply here until that is decided.</div>
+<div style="flex-grow: 1"></div>
+<a class="bp pr" href="Noche-Nivel-Habla.dc.html">Next: speaking</a><a class="bq pr" href="Noche-Nivel.dc.html" style="margin-top: 4px">Back to the level check</a>
+</main></sc-if>
+<sc-if value="{{ confirm }}" hint-placeholder-val="{{ false }}"><div class="scrim" style="position: absolute; inset: 0; z-index: 20; background: rgba(5,12,20,.72)" onClick="{{ noFinish }}"></div>
+<div class="sheet" role="dialog" aria-label="Finish writing" style="position: absolute; z-index: 21; left: 0; right: 0; bottom: 0; box-sizing: border-box; padding: 24px 16px; background: #152A3D; border-top: 1px solid #33506B; border-radius: 28px 28px 0 0">
+<h2 class="ttl" style="font-size: 22px; line-height: 28px">Finish the writing test?</h2>
+<p style="margin: 8px 0 0; font: 500 16px/23px 'Atkinson Hyperlegible Next', Arial, sans-serif">{{ confirmText }} You can't change your texts after this.</p>
+<div style="margin-top: 16px; display: flex; flex-direction: column; gap: 10px"><button type="button" class="bp pr" onClick="{{ finish }}">Finish writing</button><button type="button" class="bo pr" style="height: 52px; font-size: 15px" onClick="{{ noFinish }}">Keep writing</button></div></div></sc-if>
+<sc-if value="{{ leaving }}" hint-placeholder-val="{{ false }}"><div class="scrim" style="position: absolute; inset: 0; z-index: 20; background: rgba(5,12,20,.72)" onClick="{{ stay }}"></div><div class="sheet" role="dialog" aria-label="Leave the test" style="position: absolute; z-index: 21; left: 0; right: 0; bottom: 0; box-sizing: border-box; padding: 24px 16px 24px; background: #152A3D; border-top: 1px solid #33506B; border-radius: 28px 28px 0 0"><h2 class="ttl" style="font-size: 22px; line-height: 28px">Leave the writing test?</h2><p class="b14" style="margin: 8px 0 0; font-size: 15px; line-height: 22px; color: #EEF3F7">Your answers so far are kept. You come back to this same task. A task you already finished stays closed.</p><div class="note" style="margin-top: 12px">[NOT DECIDED: does the clock stop while you are away?]</div><div style="margin-top: 16px; display: flex; flex-direction: column; gap: 10px"><button type="button" class="bp pr" onClick="{{ stay }}">Keep going</button><a class="bo pr" href="Noche-Nivel.dc.html" style="height: 52px; font-size: 15px">Leave for now</a></div></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"task": {"editor": "enum", "options": ["1", "2"], "default": "1"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+
+/* ?scroll=N in the address scrolls the page area, only for looking at a state */
+peek() { try { var q = new URLSearchParams(window.location.search).get('scroll'); if (q) setTimeout(function () { var e = document.querySelector('.scroll'); if (e) e.scrollTop = +q; }, 500); } catch (e) {} }
+componentDidMount() { this.peek(); if (this.start) this.start(); }
+segs(n, at) { var a = []; for (var i = 1; i <= n; i++) a.push({ c: i < at ? '#56B4E9' : i === at ? '#EEF3F7' : '#33506B' }); return a; }
+chrome(v) { var self = this; v.leaving = !!this.st().leaving; v.askLeave = function () { self.setState({ leaving: true }); }; v.stay = function () { self.setState({ leaving: false }); }; return v; }
+heads() { return [["LOS PUEBLOS DE LA MONTAÑA SE QUEDAN SIN JÓVENES", "Cada año, cientos de muchachos se van de los pueblos del interior a estudiar o a trabajar en la zona metropolitana, y pocos regresan. Los alcaldes piden ayudas para crear empleos y arreglar las carreteras, mientras muchos vecinos mayores se preguntan quién va a cuidar las fincas y a mantener vivas las fiestas del pueblo."], ["CUATRO DÍAS DE TRABAJO A LA SEMANA: ¿BUENA IDEA O LUJO IMPOSIBLE?", "Varias compañías de la isla probaron este año una semana de trabajo de cuatro días sin bajar los sueldos. Según sus dueños, los empleados faltan menos y rinden igual. Los críticos responden que el modelo solo sirve para las oficinas y que los negocios pequeños no pueden permitirse cerrar un día más."]]; }
+msg() { return "Hola: Soy Javier, tu vecino nuevo del apartamento 3B. Llegué la semana pasada y todavía no conozco el barrio. ¿Me puedes recomendar un sitio bueno y barato para comer y decirme qué se puede hacer por aquí los fines de semana? ¡Gracias!"; }
+demo() { return "Hola, Javier: ¡Bienvenido al edificio! Yo soy Dana y vivo en el 2A con mi perro. Para comer, te recomiendo la fonda de doña Carmen. Está en la esquina, al lado de la farmacia. El arroz con habichuelas es muy rico y no es caro. Los sábados yo voy a la plaza por la mañana porque hay un mercado de frutas."; }
+start() { this.tick(); }
+tick() { this.later(1000, function (s) { s.setState({ sec: (s.st().sec || 0) + 1 }); s.tick(); }); }
+renderVals() {
+  var self = this, st = this.st(), set = function (o) { self.setState(o); };
+  var task = parseInt(this.pv('task', 1), 10) === 2 ? 2 : 1, phase = this.pv('phase', 'run');
+  var left = Math.max(0, 3000 - (st.sec || 0)), mm = Math.floor(left / 60), ss = left % 60;
+  var v = this.chrome({ where: 'Tarea ' + task + ' de 2', clock: mm + ':' + (ss < 10 ? '0' : '') + ss, segs: this.segs(2, task) });
+  v.run = phase !== 'end'; v.end = phase === 'end'; v.confirm = phase === 'confirm';
+  v.is1 = task === 1; v.on1 = task === 1 ? 'true' : 'false'; v.on2 = task === 2 ? 'true' : 'false';
+  v.go1 = function () { set({ task: 1 }); }; v.go2 = function () { set({ task: 2 }); };
+  var head = st.head !== undefined ? st.head : (this.pv('head', '') === '' ? undefined : parseInt(this.pv('head', 0), 10));
+  var H = this.heads();
+  v.choosing = task === 2 && head === undefined; v.writing = !v.choosing; v.showMsg = v.writing; v.canChange = task === 2;
+  v.change = function () { set({ head: undefined, t2: '' }); self.setState({ head: undefined }); };
+  v.heads = H.map(function (h, j) { return { k: 'Titular ' + (j + 1), t: h[0], b: h[1], pick: function () { set({ head: j }); } }; });
+  v.ins = task === 1 ? 'Lea el mensaje de su vecino y contéstele. Preséntese, recomiéndele un lugar para comer y cuéntele qué hace usted los fines de semana. Extensión recomendada: entre 100 y 150 palabras.'
+    : v.choosing ? 'Elija uno de los dos titulares. Va a escribir un artículo de opinión o una carta al periódico sobre ese tema.' : 'Escriba un artículo de opinión o una carta al periódico sobre este titular. Extensión recomendada: entre 250 y 300 palabras.';
+  v.kind = task === 1 ? 'Mensaje' : 'Titular'; v.msg = task === 1 ? this.msg() : head !== undefined ? H[head][1] : ''; v.msgTitle = head !== undefined ? H[head][0] : '';
+  var key = 't' + task, text = st[key] !== undefined ? st[key] : (task === 1 && this.pv('demo', '') ? this.demo() : '');
+  var words = function (t) { var m = (t || '').trim().match(/\S+/g); return m ? m.length : 0; };
+  var n = words(text), lo = task === 1 ? 100 : 250, hi = task === 1 ? 150 : 300;
+  v.text = text; v.rows = task === 1 ? 7 : 9; v.lo = lo; v.hi = hi;
+  v.type = function (e) { var o = {}; o[key] = e.target.value; set(o); };
+  v.count = n; v.countText = (n === 1 ? 'word' : 'words') + ' · ' + lo + ' to ' + hi + ' recommended';
+  /* the bar: the recommended range is the band from 50% to 75% of its width */
+  var p = n <= lo ? n / lo * 50 : n <= hi ? 50 + (n - lo) / (hi - lo) * 25 : Math.min(100, 75 + (n - hi) / hi * 50);
+  v.pct = p + '%'; v.barC = n >= lo && n <= hi ? '#E69F00' : '#56B4E9';
+  v.accents = ['á', 'é', 'í', 'ó', 'ú', 'ü', 'ñ', '¿', '¡'].map(function (c) { return { c: c, aria: 'Type ' + c, put: function () {
+    var el = document.getElementById('wr'), a = el ? el.selectionStart : text.length, b = el ? el.selectionEnd : text.length, o = {};
+    o[key] = text.slice(0, a) + c + text.slice(b); set(o);
+    self.later(0, function () { var e2 = document.getElementById('wr'); if (e2) { e2.focus(); e2.setSelectionRange(a + 1, a + 1); } });
+  } }; });
+  var n1 = words(st.t1 !== undefined ? st.t1 : (this.pv('demo', '') ? this.demo() : '')), n2 = words(st.t2);
+  v.askFinish = function () { set({ phase: 'confirm' }); }; v.noFinish = function () { set({ phase: 'run' }); }; v.finish = function () { set({ phase: 'end' }); };
+  v.confirmText = 'Task 1: ' + n1 + ' words. Task 2: ' + n2 + ' words.';
+  return v;
+}
+}
+</script>
+</body>
+</html>

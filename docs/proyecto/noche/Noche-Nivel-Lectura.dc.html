@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Level check, reading: five tasks, A1 to C1</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.col{display:flex;flex-direction:column}
+.scroll{flex:1 1 0;min-height:0;overflow-y:auto;box-sizing:border-box}
+.es{font:500 18px/28px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.ins{margin:0;font:600 15px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.q{margin:0;font:700 18px/26px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.opt{box-sizing:border-box;width:100%;min-height:52px;padding:12px 14px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif;text-align:left;display:flex;align-items:center;gap:12px}
+.opt .k{flex:none;width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #A7B8C8;display:flex;align-items:center;justify-content:center;font:700 13px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.opt[aria-pressed="true"]{border-color:#56B4E9;box-shadow:inset 0 0 0 1px #56B4E9}
+.opt[aria-pressed="true"] .k{background:#56B4E9;color:#0C1926;box-shadow:none}
+.foot{flex:none;box-sizing:border-box;padding:12px 16px 20px;border-top:1px solid #213D57;background:#0C1926;display:flex;gap:12px;align-items:center}
+.sm{font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.doc{box-sizing:border-box;padding:16px;border-radius:16px;background:#12202E;border:1px solid #213D57}
+
+.gap{position:relative;display:inline-block;box-sizing:border-box;min-width:44px;height:32px;margin:0 2px;padding:0 10px;border:1.5px solid #A7B8C8;border-radius:10px;background:#152A3D;color:#EEF3F7;font:700 15px/29px 'Atkinson Hyperlegible Next',Arial,sans-serif;vertical-align:middle;white-space:nowrap}
+.gap::after{content:"";position:absolute;inset:-7px -2px}
+.gap.cur{border-color:#56B4E9;background:#56B4E9;color:#0C1926}
+.tab{flex:1 1 0;min-width:0;height:44px;border:0;border-radius:22px;background:transparent;color:#A7B8C8;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.tab[aria-pressed="true"]{background:#EEF3F7;color:#0C1926;font-weight:700}
+.dock{flex:none;box-sizing:border-box;border-top:1px solid #33506B;background:#152A3D;border-radius:24px 24px 0 0;display:flex;flex-direction:column;max-height:400px}
+.dock.short{max-height:340px}
+.dock.fill{flex:1 1 0;min-height:0;max-height:none}
+.dock.fill>.scroll{flex:1 1 0!important}
+.dock .opt{background:#0C1926}
+.small .opt{font-size:14px;line-height:19px;padding:8px 12px}
+.grid2{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid2 .opt{min-height:46px;padding:6px 10px;font-size:14px;line-height:18px;gap:8px}
+.grid2 .opt .k{width:24px;height:24px;font-size:12px}
+.nb{flex:none;height:48px;min-width:48px;box-sizing:border-box;padding:0 16px;border:1px solid #33506B;border-radius:24px;background:#0C1926;color:#EEF3F7;font:700 15px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:4px}
+.nb:disabled{opacity:.4}
+.nb.go{background:#E69F00;border-color:#E69F00;color:#14110F}
+@keyframes bars{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+.bars{display:flex;align-items:center;gap:3px;height:24px}
+.bars span{width:4px;height:24px;border-radius:2px;background:#56B4E9;transform:scaleY(.35)}
+.bars.on span{animation:bars 1200ms linear infinite}
+.bars.on span:nth-child(2){animation-delay:150ms}.bars.on span:nth-child(3){animation-delay:300ms}.bars.on span:nth-child(4){animation-delay:450ms}.bars.on span:nth-child(5){animation-delay:600ms}
+</style>
+</helmet>
+<div class="root col">
+<header style="flex: none; height: 56px; box-sizing: border-box; padding: 0 16px 0 4px; display: flex; align-items: center; gap: 4px"><button type="button" class="ib pr" aria-label="Leave the test" onClick="{{ askLeave }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div style="flex-grow: 1; min-width: 0"><div class="sm" style="letter-spacing: .06em; text-transform: uppercase">Reading</div><div lang="es" style="margin-top: 2px; font: 700 15px/18px 'Atkinson Hyperlegible Next', Arial, sans-serif">{{ where }}</div></div><div role="timer" aria-label="Time left" class="sm" style="display: flex; align-items: center; gap: 6px; font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>{{ clock }}</span></div></header><div aria-hidden="true" style="flex: none; margin: 0 16px 4px; display: flex; gap: 4px"><sc-for list="{{ segs }}" as="g" hint-placeholder-count="5"><span style="flex: 1 1 0; height: 4px; border-radius: 2px; background: {{ g.c }}"></span></sc-for></div>
+<sc-if value="{{ run }}" hint-placeholder-val="{{ true }}">
+<sc-if value="{{ isText }}" hint-placeholder-val="{{ true }}"><div class="scroll" style="padding: 8px 16px 20px">
+<p class="ins" lang="es">{{ ins }}</p>
+<sc-if value="{{ hasTabs }}" hint-placeholder-val="{{ false }}"><div role="group" aria-label="Textos" style="position: sticky; top: 0; z-index: 2; margin-top: 10px; padding: 3px; border-radius: 26px; background: #213D57; display: flex"><sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3"><button type="button" class="tab pr" lang="es" aria-pressed="{{ t.on }}" onClick="{{ t.pick }}">{{ t.l }}</button></sc-for></div></sc-if>
+<article class="doc fade" lang="es" style="margin-top: 12px">
+<div class="lab" style="margin-bottom: 8px">{{ kind }}</div>
+<sc-for list="{{ paras }}" as="p" hint-placeholder-count="2"><p class="es" style="margin: 0 0 12px; line-height: {{ lh }}"><sc-for list="{{ p.pieces }}" as="x" hint-placeholder-count="1"><sc-if value="{{ x.isText }}" hint-placeholder-val="{{ true }}"><span>{{ x.t }}</span></sc-if><sc-if value="{{ x.isGap }}" hint-placeholder-val="{{ false }}"><button type="button" class="{{ x.cls }}" aria-label="{{ x.aria }}" onClick="{{ x.pick }}">{{ x.label }}</button></sc-if></sc-for></p></sc-for>
+</article>
+</div></sc-if>
+<sc-if value="{{ isAudio }}" hint-placeholder-val="{{ false }}"><div style="flex: none; padding: 8px 16px 12px">
+<p class="ins" lang="es">{{ ins }}</p>
+<div class="doc" style="margin-top: 10px; padding: 12px 14px">
+<div style="display: flex; align-items: center; gap: 12px">
+<span class="{{ barsCls }}" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+<div style="flex-grow: 1; min-width: 0"><div role="status" lang="es" style="font: 700 16px/20px 'Atkinson Hyperlegible Next', Arial, sans-serif">{{ playText }}</div><div class="sm" style="margin-top: 2px">{{ playSub }}</div></div>
+<div aria-hidden="true" style="flex: none; display: flex; gap: 6px"><span style="width: 28px; height: 28px; border-radius: 50%; background: {{ p1bg }}; color: {{ p1fg }}; font: 800 13px/28px 'Atkinson Hyperlegible Next', Arial, sans-serif; text-align: center">1</span><span style="width: 28px; height: 28px; border-radius: 50%; background: {{ p2bg }}; color: {{ p2fg }}; font: 800 13px/28px 'Atkinson Hyperlegible Next', Arial, sans-serif; text-align: center">2</span></div>
+</div>
+<div aria-hidden="true" style="margin-top: 10px; height: 6px; border-radius: 3px; background: #213D57; overflow: hidden"><div style="height: 6px; border-radius: 3px; background: #56B4E9; width: {{ playPct }}; transition: width 1000ms linear"></div></div>
+</div>
+<div class="note" style="margin-top: 8px; padding: 5px 10px">{{ recNote }}</div>
+</div></sc-if>
+<section class="{{ dockCls }}" aria-label="Pregunta">
+<div class="scroll" style="flex: 0 1 auto; padding: 14px 16px 4px">
+<div class="lab" lang="es">{{ unit }}</div>
+<sc-if value="{{ hasQ }}" hint-placeholder-val="{{ true }}"><p class="q" lang="es" style="margin-top: 8px">{{ q }}</p></sc-if>
+<div role="group" lang="es" class="{{ optsCls }}" style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px"><sc-for list="{{ opts }}" as="o" hint-placeholder-count="3"><button type="button" class="opt pr" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}"><span class="k">{{ o.k }}</span><span>{{ o.t }}</span></button></sc-for></div>
+</div>
+<div style="flex: none; padding: 10px 16px 18px; display: flex; align-items: center; gap: 10px">
+<button type="button" class="nb pr" aria-label="Back one" disabled="{{ noPrev }}" onClick="{{ prev }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+<div class="sm" style="flex-grow: 1; text-align: center; font-size: 13px">{{ answered }}</div>
+<sc-if value="{{ notLast }}" hint-placeholder-val="{{ true }}"><button type="button" class="nb pr" onClick="{{ next }}">Next<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></sc-if>
+<sc-if value="{{ last }}" hint-placeholder-val="{{ false }}"><button type="button" class="nb go pr" onClick="{{ askFinish }}">Finish task</button></sc-if>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ jump }}" hint-placeholder-val="{{ false }}"><main class="scroll scr" style="padding: 32px 16px 16px; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 10px; color: #56B4E9; font: 700 16px/20px 'Atkinson Hyperlegible Next', Arial, sans-serif"><span style="width: 36px; height: 36px; border-radius: 50%; background: #213D57; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>{{ doneText }}</div>
+<div class="card" style="margin-top: 24px; padding: 20px">
+<div class="lab">Next</div>
+<h2 class="ttl" lang="es" style="margin-top: 10px; font-size: 30px; line-height: 34px">{{ nextWhere }}</h2>
+<p lang="es" style="margin: 12px 0 0; font: 500 19px/28px 'Atkinson Hyperlegible Next', Arial, sans-serif">{{ nextIns }}</p>
+<p class="mut" style="margin: 12px 0 0">{{ nextMeta }}</p>
+</div>
+<div style="flex-grow: 1"></div>
+<button type="button" class="bp pr" onClick="{{ startNext }}">{{ startLabel }}</button>
+<a class="bq pr" href="Noche-Nivel.dc.html" style="margin-top: 4px">Leave for now</a>
+</main></sc-if>
+<sc-if value="{{ end }}" hint-placeholder-val="{{ false }}"><main class="scroll scr" style="padding: 56px 16px 16px; display: flex; flex-direction: column">
+<h2 class="ttl" style="font-size: 34px; line-height: 38px">{{ endTitle }}</h2>
+<p style="margin: 14px 0 0; font: 500 18px/27px 'Atkinson Hyperlegible Next', Arial, sans-serif">{{ endText }}</p>
+<p class="b14" style="margin: 12px 0 0; font-size: 15px; line-height: 22px">Your answers are in. Nothing shows right or wrong now. You see your level when all four skills are done.</p>
+<sc-if value="{{ stopped }}" hint-placeholder-val="{{ false }}"><div class="note" style="margin-top: 16px">Coquí's choice, not SIELE's: a skill ends when fewer than half of a task's questions are right. The questions not reached score nothing.</div></sc-if>
+<div style="flex-grow: 1"></div>
+<a class="bp pr" href="Noche-Nivel-Escucha.dc.html">Next: listening</a>
+<a class="bq pr" href="Noche-Nivel.dc.html" style="margin-top: 4px">Back to the level check</a>
+</main></sc-if>
+<sc-if value="{{ confirm }}" hint-placeholder-val="{{ false }}"><div class="scrim" style="position: absolute; inset: 0; z-index: 20; background: rgba(5,12,20,.72)" onClick="{{ noFinish }}"></div>
+<div class="sheet" role="dialog" aria-label="Finish task" style="position: absolute; z-index: 21; left: 0; right: 0; bottom: 0; box-sizing: border-box; padding: 24px 16px; background: #152A3D; border-top: 1px solid #33506B; border-radius: 28px 28px 0 0">
+<h2 class="ttl" style="font-size: 22px; line-height: 28px">Finish this task?</h2>
+<p style="margin: 8px 0 0; font: 500 16px/23px 'Atkinson Hyperlegible Next', Arial, sans-serif">{{ confirmText }} You can't come back to a task once it is finished.</p>
+<div style="margin-top: 16px; display: flex; flex-direction: column; gap: 10px"><button type="button" class="bp pr" onClick="{{ finish }}">Finish task</button><button type="button" class="bo pr" style="height: 52px; font-size: 15px" onClick="{{ noFinish }}">Keep working on it</button></div></div></sc-if>
+<sc-if value="{{ leaving }}" hint-placeholder-val="{{ false }}"><div class="scrim" style="position: absolute; inset: 0; z-index: 20; background: rgba(5,12,20,.72)" onClick="{{ stay }}"></div><div class="sheet" role="dialog" aria-label="Leave the test" style="position: absolute; z-index: 21; left: 0; right: 0; bottom: 0; box-sizing: border-box; padding: 24px 16px 24px; background: #152A3D; border-top: 1px solid #33506B; border-radius: 28px 28px 0 0"><h2 class="ttl" style="font-size: 22px; line-height: 28px">Leave the reading test?</h2><p class="b14" style="margin: 8px 0 0; font-size: 15px; line-height: 22px; color: #EEF3F7">Your answers so far are kept. You come back to this same task. A task you already finished stays closed.</p><div class="note" style="margin-top: 12px">[NOT DECIDED: does the clock stop while you are away?]</div><div style="margin-top: 16px; display: flex; flex-direction: column; gap: 10px"><button type="button" class="bp pr" onClick="{{ stay }}">Keep going</button><a class="bo pr" href="Noche-Nivel.dc.html" style="height: 52px; font-size: 15px">Leave for now</a></div></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"task": {"editor": "enum", "options": ["1", "2", "3", "4", "5"], "default": "1"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+
+/* ?scroll=N in the address scrolls the page area, only for looking at a state */
+peek() { try { var q = new URLSearchParams(window.location.search).get('scroll'); if (q) setTimeout(function () { var e = document.querySelector('.scroll'); if (e) e.scrollTop = +q; }, 500); } catch (e) {} }
+componentDidMount() { this.peek(); if (this.start) this.start(); }
+segs(n, at) { var a = []; for (var i = 1; i <= n; i++) a.push({ c: i < at ? '#56B4E9' : i === at ? '#EEF3F7' : '#33506B' }); return a; }
+chrome(v) { var self = this; v.leaving = !!this.st().leaving; v.askLeave = function () { self.setState({ leaving: true }); }; v.stay = function () { self.setState({ leaving: false }); }; return v; }
+data() { return [{"ins": "Lea el texto y elija la respuesta correcta.", "meta": "5 short texts, one question each. You can go back and forth inside the task.", "unit": "Pregunta", "left": 3600, "texts": [{"kind": "Mensaje", "paras": ["Hola, Carla:", "Hoy no puedo ir a tu casa por la tarde porque tengo que trabajar hasta las seis. ¿Nos vemos mañana por la mañana en la panadería de la plaza? Yo llego a las nueve. Si quieres, después caminamos un rato por el parque.", "Un abrazo,", "Luis"]}, {"kind": "Anuncio", "paras": ["SE VENDE BICICLETA", "Bicicleta roja para niño o niña de seis a nueve años. Está casi nueva y tiene luces. Precio: 40 dólares. También regalo un casco azul.", "Estoy en Bayamón. Llamar a doña Rosa por la tarde, después de las cuatro."]}, {"kind": "Aviso", "paras": ["AVISO A LOS VECINOS", "El sábado no hay agua en el edificio desde las ocho de la mañana hasta las dos de la tarde. Vamos a arreglar un tubo en el primer piso. Por favor, guarden agua el viernes por la noche.", "Gracias y perdonen la molestia.", "La administración"]}, {"kind": "Correo", "paras": ["Buenos días, señor Ortiz:", "Su cita con la doctora Vélez es el martes 14 a las diez y media de la mañana. Por favor, llegue quince minutos antes y traiga su tarjeta del plan médico. Si no puede venir, llame a la oficina el lunes.", "Gracias,", "Oficina de la doctora Vélez"]}, {"kind": "Nota", "paras": ["Mami:", "Fui al colmado de la esquina a comprar pan, leche y huevos. El arroz ya está hecho y está en la estufa. Abuela llamó: viene a comer con nosotros a las siete. Yo vuelvo en media hora.", "Te quiero,", "Andrea"]}], "items": [{"text": 0, "q": "¿Cuándo quiere Luis ver a Carla?", "opts": ["Hoy por la tarde.", "Mañana por la mañana.", "Mañana a las seis."], "key": 1}, {"text": 1, "q": "¿Para quién es la bicicleta?", "opts": ["Para una persona mayor.", "Para un bebé de dos años.", "Para un niño de siete años."], "key": 2}, {"text": 2, "q": "¿Qué tienen que hacer los vecinos el viernes?", "opts": ["Guardar agua.", "Arreglar un tubo.", "Salir del edificio."], "key": 0}, {"text": 3, "q": "¿A qué hora tiene que llegar el señor Ortiz?", "opts": ["A las diez y cuarto.", "A las diez y media.", "A las once menos cuarto."], "key": 0}, {"text": 4, "q": "¿Dónde está Andrea ahora?", "opts": ["En casa de su abuela.", "En la cocina.", "En el colmado."], "key": 2}]}, {"ins": "Lea el correo y responda a las cinco preguntas.", "meta": "One longer email, 5 questions.", "unit": "Pregunta", "left": 3250, "texts": [{"kind": "Correo · Asunto: ¡Ya estoy en Mayagüez!", "paras": ["Querida Sofía:", "¿Cómo estás? Perdona que no te escribí antes. Estas tres semanas han sido una locura, pero por fin tengo un rato libre para contarte todo.", "Como sabes, me mudé a Mayagüez por el trabajo nuevo. El apartamento es pequeño: tiene un cuarto, una cocina y un balcón. No es muy moderno, pero desde el balcón se ve el mar y por la tarde entra una brisa muy rica. Lo que menos me gusta es que no tiene lavadora, así que los sábados tengo que ir a la lavandería de la esquina.", "El trabajo me encanta. Estoy en la oficina de un hotel y contesto los correos de los clientes. Mis compañeros son muy amables. El primer día, una compañera que se llama Nilda me invitó a almorzar y me enseñó dónde venden el mejor café del pueblo. Ahora almorzamos juntas casi todos los días.", "Al principio iba al trabajo en guagua, pero se tardaba casi una hora. La semana pasada le compré un carro usado a un vecino. Es viejo, pero funciona bien y ahora llego en quince minutos.", "Los domingos son los días más difíciles, porque extraño mucho a mi familia y la comida de Mami. Por eso empecé una clase de baile los domingos por la mañana. Todavía bailo muy mal, pero me río mucho y ya conocí a dos muchachas de mi edad.", "¿Por qué no vienes a visitarme el mes que viene? Hay un fin de semana largo. Puedes dormir en mi cuarto y yo duermo en el sofá. Te llevo a la playa y a comer mariscos.", "Escríbeme pronto y dale un beso a tu mamá de mi parte.", "Un abrazo fuerte,", "Camila"]}], "items": [{"q": "Camila le escribe a Sofía para…", "opts": ["pedirle ayuda con la mudanza.", "contarle cómo es su vida nueva.", "decirle que cambió de trabajo otra vez."], "key": 1}, {"q": "¿Qué problema tiene el apartamento?", "opts": ["No se ve el mar.", "Hace mucho calor por la tarde.", "No hay lavadora."], "key": 2}, {"q": "¿Quién es Nilda?", "opts": ["Una vecina que vende café.", "Una compañera de trabajo.", "Una clienta del hotel."], "key": 1}, {"q": "Ahora Camila va al trabajo…", "opts": ["en guagua.", "en su carro.", "con un vecino."], "key": 1}, {"q": "Camila empezó la clase de baile porque…", "opts": ["los domingos se sentía sola.", "quiere ser bailarina.", "Nilda la invitó."], "key": 0}]}, {"ins": "Lea lo que cuentan tres personas que cambiaron de trabajo. Elija a qué persona corresponde cada frase.", "meta": "Three texts, 8 statements to match.", "unit": "Frase", "left": 2700, "tabs": true, "opts": ["Marisol", "Tito", "Yadira"], "letters": "ABC", "texts": [{"tab": "A. Marisol", "kind": "A. Marisol", "paras": ["Trabajé doce años en un banco de Hato Rey. Ganaba bien, pero pasaba el día entero frente a una pantalla y llegaba a casa sin ganas de nada. Cuando nació mi segunda hija, decidí que quería otra vida. Con mis ahorros y un préstamo pequeño abrí una panadería en Caguas. Los primeros meses fueron durísimos: me levantaba a las tres de la mañana y casi no vendía. Pensé en cerrar más de una vez. Mi mamá me enseñó sus recetas de pan sobao y de quesitos, y poco a poco la gente del barrio empezó a venir. Hoy tengo cuatro empleados. Gano menos que antes, pero no cambiaría esto por nada."]}, {"tab": "B. Tito", "kind": "B. Tito", "paras": ["Yo era chofer de camión y viajaba por toda la isla. Me gustaba la carretera, pero un accidente me dejó la espalda mal y el médico me prohibió manejar tantas horas. Estuve casi un año en casa, bastante deprimido. Un primo me habló de un curso gratis de programación que daba la universidad por las noches. Yo no sabía ni prender bien una computadora, así que al principio me sentí perdido entre tantos muchachos jóvenes. Pero estudié todos los días y terminé el curso entre los mejores. Ahora trabajo desde casa para una compañía de San Juan. Lo único que extraño es parar a comer en los chinchorros del camino."]}, {"tab": "C. Yadira", "kind": "C. Yadira", "paras": ["Estudié enfermería porque mis padres querían, y trabajé en un hospital de Ponce durante seis años. No era infeliz, pero siempre soñé con la música. Los fines de semana cantaba en bodas y fiestas para ganar un dinero extra. Un día, un productor me oyó en una boda y me ofreció grabar unas canciones. Pedí un permiso de seis meses en el hospital para probar. Mi familia pensó que estaba loca. No me hice famosa, pero ahora doy clases de canto a niños y canto con una orquesta. Todavía trabajo dos días a la semana como enfermera, porque me gusta y porque la música no siempre paga las cuentas."]}], "items": [{"q": "Cambió de trabajo por un problema de salud.", "key": 1}, {"q": "No dejó del todo su primera profesión.", "key": 2}, {"q": "Recibió ayuda de su madre para salir adelante.", "key": 0}, {"q": "Empezó a estudiar algo de lo que no sabía nada.", "key": 1}, {"q": "Estuvo a punto de abandonar su proyecto.", "key": 0}, {"q": "Su familia no estaba de acuerdo con el cambio.", "key": 2}, {"q": "Ahora da trabajo a otras personas.", "key": 0}, {"q": "Echa de menos una costumbre de su trabajo anterior.", "key": 1}]}, {"ins": "Lea los dos textos. Complete cada hueco con el fragmento correcto. En cada texto sobra un fragmento.", "meta": "Two texts with 4 gaps each. 5 fragments to choose from for each text.", "unit": "Hueco", "left": 1985, "tabs": true, "gaps": true, "letters": "ABCDE", "small": true, "texts": [{"tab": "Texto 1", "kind": "La plaza del mercado vuelve a llenarse", "paras": ["Durante décadas, las plazas del mercado fueron el corazón de los pueblos de Puerto Rico. Allí se compraban las viandas, la carne y el pescado, pero también se comentaban las noticias y se cerraban negocios con un apretón de manos. {1} Poco a poco, muchos puestos cerraron y algunos edificios quedaron casi vacíos.", "En los últimos años, sin embargo, varias plazas han recuperado su público. La razón no es solo la nostalgia. {2} A esto se suma que los agricultores jóvenes han encontrado en la plaza una forma de vender sin intermediarios, lo que les deja más ganancia y les permite explicar al cliente cómo se cultiva lo que compra.", "El cambio también ha traído discusiones. En algunas plazas, los puestos de frutas conviven ahora con barras y restaurantes que abren hasta tarde. {3} Otros responden que, sin ese movimiento nocturno, el edificio no podría pagar su mantenimiento y los puestos de siempre habrían desaparecido hace tiempo.", "Los municipios intentan buscar un equilibrio. Algunos limitan el número de locales de comida preparada; otros reservan los mejores espacios para quienes venden productos del país. {4} Lo que nadie discute es que una plaza llena le devuelve al pueblo algo que un centro comercial no puede dar: la sensación de que todos se conocen."]}, {"tab": "Texto 2", "kind": "Trabajar desde casa: lo que nadie nos contó", "paras": ["Cuando muchas empresas mandaron a sus empleados a trabajar desde casa, la idea parecía perfecta: nada de tapones, nada de uniformes y más tiempo con la familia. {5} Varios estudios recientes muestran que quienes trabajan a distancia suelen dedicar más horas al trabajo, no menos.", "Una explicación es que en casa desaparecen las señales que marcan el final del día. En la oficina, los compañeros se levantan, apagan las luces y uno entiende que es hora de irse. {6} El resultado es un cansancio distinto, menos físico pero más difícil de quitarse de encima.", "También cambia la relación con los compañeros. Las reuniones por pantalla sirven para repartir tareas, pero no para esas conversaciones de pasillo en las que nacen muchas ideas. {7} Por eso algunas compañías han optado por un modelo mixto, con dos o tres días en la oficina.", "Nada de esto significa que haya que volver atrás. Para quienes cuidan niños o viven lejos, trabajar desde casa sigue siendo una ventaja enorme. {8} Poner un horario claro, tener un rincón solo para trabajar y salir a caminar al terminar son hábitos sencillos que ayudan a separar las dos vidas."]}], "items": [{"text": 0, "opts": ["Los vendedores más antiguos se quejan de que el ruido y los alquileres más caros los están echando.", "Con la llegada de los supermercados y los centros comerciales, esa costumbre empezó a perderse.", "Por eso, la mayoría de los agricultores ha decidido vender solamente por internet.", "Todavía es pronto para saber cuál de estas medidas funciona mejor.", "Cada vez más gente quiere saber de dónde viene lo que come y prefiere pagar un poco más por productos frescos y del país."], "key": 1}, {"text": 0, "opts": ["Los vendedores más antiguos se quejan de que el ruido y los alquileres más caros los están echando.", "Con la llegada de los supermercados y los centros comerciales, esa costumbre empezó a perderse.", "Por eso, la mayoría de los agricultores ha decidido vender solamente por internet.", "Todavía es pronto para saber cuál de estas medidas funciona mejor.", "Cada vez más gente quiere saber de dónde viene lo que come y prefiere pagar un poco más por productos frescos y del país."], "key": 4}, {"text": 0, "opts": ["Los vendedores más antiguos se quejan de que el ruido y los alquileres más caros los están echando.", "Con la llegada de los supermercados y los centros comerciales, esa costumbre empezó a perderse.", "Por eso, la mayoría de los agricultores ha decidido vender solamente por internet.", "Todavía es pronto para saber cuál de estas medidas funciona mejor.", "Cada vez más gente quiere saber de dónde viene lo que come y prefiere pagar un poco más por productos frescos y del país."], "key": 0}, {"text": 0, "opts": ["Los vendedores más antiguos se quejan de que el ruido y los alquileres más caros los están echando.", "Con la llegada de los supermercados y los centros comerciales, esa costumbre empezó a perderse.", "Por eso, la mayoría de los agricultores ha decidido vender solamente por internet.", "Todavía es pronto para saber cuál de estas medidas funciona mejor.", "Cada vez más gente quiere saber de dónde viene lo que come y prefiere pagar un poco más por productos frescos y del país."], "key": 3}, {"text": 1, "opts": ["La clave está en aprender a ponerle límites.", "De hecho, la mayoría de los empleados ha pedido volver a la oficina todos los días.", "Sin embargo, con el tiempo aparecieron problemas que pocos habían previsto.", "Los empleados nuevos, que no conocen a nadie en persona, son los que más sienten esa falta.", "En cambio, en la sala de la casa la computadora sigue ahí, y siempre hay un correo más que contestar."], "key": 2}, {"text": 1, "opts": ["La clave está en aprender a ponerle límites.", "De hecho, la mayoría de los empleados ha pedido volver a la oficina todos los días.", "Sin embargo, con el tiempo aparecieron problemas que pocos habían previsto.", "Los empleados nuevos, que no conocen a nadie en persona, son los que más sienten esa falta.", "En cambio, en la sala de la casa la computadora sigue ahí, y siempre hay un correo más que contestar."], "key": 4}, {"text": 1, "opts": ["La clave está en aprender a ponerle límites.", "De hecho, la mayoría de los empleados ha pedido volver a la oficina todos los días.", "Sin embargo, con el tiempo aparecieron problemas que pocos habían previsto.", "Los empleados nuevos, que no conocen a nadie en persona, son los que más sienten esa falta.", "En cambio, en la sala de la casa la computadora sigue ahí, y siempre hay un correo más que contestar."], "key": 3}, {"text": 1, "opts": ["La clave está en aprender a ponerle límites.", "De hecho, la mayoría de los empleados ha pedido volver a la oficina todos los días.", "Sin embargo, con el tiempo aparecieron problemas que pocos habían previsto.", "Los empleados nuevos, que no conocen a nadie en persona, son los que más sienten esa falta.", "En cambio, en la sala de la casa la computadora sigue ahí, y siempre hay un correo más que contestar."], "key": 0}]}, {"ins": "Lea el texto y elija la opción correcta para cada hueco.", "meta": "One long text with 12 gaps, 3 options a gap.", "unit": "Hueco", "left": 1180, "gaps": true, "texts": [{"kind": "El arte de perder el tiempo", "paras": ["Vivimos convencidos de que cada minuto debe servir para algo. Desde que suena el despertador, llenamos el día de tareas, mensajes y citas, y cuando por fin queda un hueco libre, lo {1} con la pantalla del teléfono. Aburrirse se ha convertido casi en una falta de educación, {2} si perder el tiempo fuera un lujo que ya nadie puede permitirse.", "Sin embargo, quienes estudian la creatividad llevan años {3} lo contrario. Según sus investigaciones, la mente necesita ratos sin estímulos para ordenar lo que ha aprendido y relacionar ideas que, a primera vista, no tienen nada que ver. No es casualidad que tantas soluciones se nos {4} en la ducha o mientras fregamos los platos: son momentos en los que el cerebro, libre de {5}, trabaja por su cuenta.", "Nuestros abuelos lo sabían sin haber leído ningún estudio. Sentarse en el balcón al caer la tarde, mecerse en el sillón y mirar pasar a los vecinos no se consideraba una pérdida de tiempo, {6} una parte necesaria del día. De aquellas horas lentas salían los cuentos, los chistes y los consejos que luego {7} de una generación a otra. Hoy, en cambio, a un niño que dice «estoy aburrido» se le pone enseguida un aparato en las manos, privándolo {8} de la oportunidad de inventarse un juego.", "Sería ingenuo proponer que renunciemos a la tecnología, y tampoco se trata de eso. Los aparatos nos facilitan la vida de mil maneras y nadie quiere volver atrás. Lo que está en juego es nuestra capacidad de estar a solas con nosotros mismos sin sentir {9}. Quien no soporta diez minutos de silencio difícilmente podrá concentrarse en un libro largo, escuchar con paciencia a un amigo o {10} una decisión importante sin precipitarse.", "Recuperar el aburrimiento no exige grandes sacrificios. {11} con dejar el teléfono en otra habitación durante la cena, caminar sin audífonos de vez en cuando o esperar la guagua mirando simplemente la calle. Al principio cuesta, porque la mano busca sola el bolsillo. Pero, {12} pasan los días, uno descubre que en esos ratos vacíos caben más cosas de las que imaginaba: un recuerdo, una pregunta, las ganas de llamar a alguien. Perder el tiempo, bien mirado, puede ser la mejor manera de encontrarlo."]}], "items": [{"opts": ["rellenamos", "cumplimos", "abastecemos"], "key": 0}, {"opts": ["aunque", "como", "pues"], "key": 1}, {"opts": ["demostrado", "demostrar", "demostrando"], "key": 2}, {"opts": ["ocurren", "ocurran", "ocurrirán"], "key": 1}, {"opts": ["distracciones", "descuidos", "despistes"], "key": 0}, {"opts": ["pero", "sin embargo", "sino"], "key": 2}, {"opts": ["pasen", "pasaban", "hayan pasado"], "key": 1}, {"opts": ["así", "tal", "tan"], "key": 0}, {"opts": ["ilusión", "alivio", "angustia"], "key": 2}, {"opts": ["hacer", "tomar", "poner"], "key": 1}, {"opts": ["Falta", "Cabe", "Basta"], "key": 2}, {"opts": ["a medida que", "a pesar de que", "con tal de que"], "key": 0}]}]; }
+n0() { return 1; }
+noun() { return "reading"; }
+
+start() { this.tick(); if (this.audioStart) this.audioStart(); }
+tick() { this.later(1000, function (s) { s.setState({ sec: (s.st().sec || 0) + 1 }); s.tick(); }); }
+task() { var t = parseInt(this.pv('task', this.n0()), 10); var n = this.data().length; return isNaN(t) ? this.n0() : Math.max(0, Math.min(n, t)); }
+renderVals() {
+  var self = this, st = this.st(), D = this.data(), n = D.length, task = this.task();
+  var phase = this.pv('phase', task === 0 ? 'sound' : 'run');
+  var T = D[Math.max(task, 1) - 1], items = T.items, i = Math.max(0, Math.min(items.length - 1, parseInt(this.pv('i', 0), 10) || 0)), item = items[i];
+  var ans = (st.ans || {})[task] || (this.pv('demo', '') ? { 0: 0, 1: 1 } : {});
+  var left = Math.max(0, T.left - (st.sec || 0)), mm = Math.floor(left / 60), ss = left % 60;
+  var v = this.chrome({ where: task === 0 ? 'Prueba de sonido' : 'Tarea ' + task + ' de ' + n, clock: mm + ':' + (ss < 10 ? '0' : '') + ss, segs: this.segs(n, task) });
+  v.run = phase === 'run'; v.jump = phase === 'jump'; v.end = phase === 'end'; v.confirm = phase === 'confirm'; v.sound = phase === 'sound';
+  if (v.confirm) v.run = true;
+  v.isText = !!T.texts; v.isAudio = !T.texts; v.ins = T.ins;
+  var set = function (o) { self.setState(o); };
+  var go = function (j) { set({ i: j, tx: undefined }); };
+  if (T.texts) {
+    var tx = st.tx !== undefined ? st.tx : (item.text !== undefined ? item.text : 0), text = T.texts[tx];
+    v.hasTabs = !!T.tabs; v.kind = text.kind; v.lh = T.gaps ? '36px' : '28px';
+    v.tabs = T.texts.map(function (t, j) { return { l: t.tab, on: j === tx ? 'true' : 'false', pick: function () { var f = -1; if (T.gaps) items.forEach(function (it, q) { if (f < 0 && it.text === j) f = q; }); set(f >= 0 ? { i: f, tx: undefined } : { tx: j }); } }; });
+    v.paras = text.paras.map(function (p) { return { pieces: p.split(/\{(\d+)\}/).map(function (s, q) {
+      if (q % 2 === 0) return { isText: true, isGap: false, t: s };
+      var g = parseInt(s, 10) - 1, a = ans[g], it = items[g], os = it.opts || T.opts;
+      return { isText: false, isGap: true, cls: g === i ? 'gap cur' : 'gap', label: (g + 1) + (a === undefined ? '' : ' · ' + (T.letters ? T.letters[a] : os[a])), aria: 'Hueco ' + (g + 1), pick: function () { go(g); } };
+    }) }; });
+  }
+  var os = item.opts || T.opts, multi = !!T.multi, K = T.letters || 'abcdefghijklmnopq';
+  v.opts = os.map(function (o, j) {
+    var on = multi ? !!ans[j] : ans[i] === j;
+    return { k: multi ? '' : K[j], t: o, on: on ? 'true' : 'false', pick: function () {
+      var all = Object.assign({}, st.ans || {}), mine = Object.assign({}, ans);
+      if (multi) { var c = 0; for (var z in mine) if (mine[z]) c++; if (on) delete mine[j]; else if (c < T.pick) mine[j] = true; }
+      else mine[i] = j;
+      all[task] = mine; set({ ans: all });
+    } };
+  });
+  var count = 0; for (var z in ans) if (ans[z] !== undefined && ans[z] !== false) count++;
+  var total = multi ? T.pick : items.length;
+  v.unit = multi ? T.unit : T.unit + ' ' + (i + 1) + ' de ' + items.length;
+  v.optsCls = T.small ? 'small' : T.grid ? 'grid2' : ''; v.hasQ = !!item.q; v.q = item.q;
+  v.answered = multi ? count + ' of ' + total + ' chosen' : count + ' of ' + total + ' answered';
+  v.noPrev = i === 0; v.prev = function () { go(i - 1); }; v.next = function () { go(i + 1); };
+  v.last = i === items.length - 1; v.notLast = !v.last;
+  v.dockCls = !T.texts ? 'dock fill' : T.small ? 'dock short' : 'dock';
+  v.askFinish = function () { set({ phase: 'confirm' }); }; v.noFinish = function () { set({ phase: 'run' }); };
+  v.confirmText = count < total ? 'You answered ' + count + ' of ' + total + '.' : 'All ' + total + ' are answered.';
+  v.finish = function () {
+    var right = 0;
+    if (multi) { T.key.forEach(function (k) { if (ans[k]) right++; }); }
+    else items.forEach(function (it, q) { if (ans[q] === it.key) right++; });
+    /* Coquí's rule: under half right, the skill ends here */
+    if (right * 2 < total) set({ phase: 'end', kind: 'stop' });
+    else if (task === n) set({ phase: 'end', kind: 'all' });
+    else set({ phase: 'jump' });
+  };
+  var N = D[Math.min(task, n - 1)];
+  v.doneText = 'Task ' + task + ' is finished.'; v.nextWhere = 'Tarea ' + (task + 1) + ' de ' + n; v.nextIns = N.ins; v.nextMeta = N.meta; v.startLabel = 'Start task ' + (task + 1);
+  v.startNext = function () { self.clearAll(); set({ task: task + 1, i: 0, tx: undefined, phase: 'run', sec: 0, play: 0 }); self.later(50, function (s) { s.start(); }); };
+  v.stopped = this.pv('kind', 'stop') === 'stop';
+  v.endTitle = v.stopped ? "That's enough " + this.noun() + '.' : "That's all the " + this.noun() + '.';
+  v.endText = v.stopped ? 'The tasks get harder each time, and this is a good place to stop. You did what you can do today.' : 'You went through every task, up to the hardest one.';
+  if (this.more) this.more(v, T, task);
+  return v;
+}
+}
+</script>
+</body>
+</html>
