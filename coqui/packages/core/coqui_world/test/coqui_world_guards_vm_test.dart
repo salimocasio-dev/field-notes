@@ -31,6 +31,9 @@ void main() {
       'fontSize:',
     ];
 
+    final arabicScriptRe = RegExp(r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]');
+    final languageCodeBranchRe = RegExp(r'language\.code\s*[!=]=');
+
     for (final file in dartFiles) {
       final source = file.readAsStringSync();
       for (final pattern in forbidden) {
@@ -40,6 +43,16 @@ void main() {
           reason: '${file.path} must not contain "$pattern"',
         );
       }
+      expect(
+        arabicScriptRe.hasMatch(source),
+        isFalse,
+        reason: '${file.path} must not contain Arabic script characters',
+      );
+      expect(
+        languageCodeBranchRe.hasMatch(source),
+        isFalse,
+        reason: '${file.path} must not branch on language.code',
+      );
     }
   });
 }
