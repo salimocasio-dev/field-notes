@@ -1,9 +1,11 @@
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -1148,4 +1150,340 @@ void main() {
       },
     );
   });
+
+  group(
+    'TownRoomVisualBundle & TownRoomScreen — Compact layouts & Multi-NPC',
+    () {
+      testWidgets(
+        'compact 120x120 TownRoomLayout with touch areas, signs, overlays, and needs renders cleanly with zero ArgumentError or overflow',
+        (tester) async {
+          _setPhoneViewport(tester);
+          final basePack = FakeTownPack();
+          final compactHome = TownRoomLayout(
+            id: 'compact_home',
+            buildingId: 'home',
+            level: CefrLevel.a1,
+            sizeW: 120,
+            sizeH: 120,
+            spots: const {
+              'spawn': (x: 60.0, y: 92.0),
+              'bed': (x: 24.0, y: 74.0),
+              'table': (x: 92.0, y: 80.0),
+              'door': (x: 60.0, y: 112.0),
+              'counter': (x: 60.0, y: 66.0),
+              'clerk': (x: 60.0, y: 52.0),
+            },
+            touchAreas: const [
+              TownTouchArea(
+                id: 'home_bed',
+                itemId: 'cama',
+                x: 12,
+                y: 64,
+                w: 28,
+                h: 24,
+              ),
+              TownTouchArea(
+                id: 'home_table',
+                itemId: 'mesa',
+                x: 74,
+                y: 70,
+                w: 28,
+                h: 22,
+              ),
+              TownTouchArea(
+                id: 'home_bills',
+                itemId: 'cuenta',
+                x: 82,
+                y: 74,
+                w: 16,
+                h: 12,
+              ),
+            ],
+            signAnchors: const [
+              TownSignAnchor(
+                id: 'home_sign',
+                textKey: 'sign_home',
+                x: 16,
+                y: 12,
+                w: 88,
+                h: 18,
+              ),
+            ],
+            walkablePolygon: const [
+              (x: 10.0, y: 58.0),
+              (x: 110.0, y: 58.0),
+              (x: 110.0, y: 114.0),
+              (x: 10.0, y: 114.0),
+            ],
+            dynamicOverlays: const [
+              TownOverlaySpec(
+                id: 'compact_light',
+                kind: 'light',
+                stateFlag: 'home_lamp_on',
+                x: 80,
+                y: 44,
+              ),
+              TownOverlaySpec(
+                id: 'compact_door',
+                kind: 'door',
+                stateFlag: 'home_door_open',
+                x: 48,
+                y: 100,
+              ),
+            ],
+          );
+          final items = Map<String, TownItem>.of(basePack.items)
+            ..['radio'] = TownItem(
+              id: 'radio',
+              lemma: 'radio',
+              kind: ItemKind.word,
+              level: CefrLevel.a2,
+              tags: const {'furniture', 'home', 'radio'},
+            );
+          final pack = FakeTownPack(
+            items: items,
+            rooms: {'home_room': compactHome, 'colmado_interior': compactHome},
+          );
+          final snapshot = _copySnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'home',
+            currentRoomId: 'home_room',
+            areaNeeds: const {
+              NeedArea.hungry: NeedSeverity.low,
+              NeedArea.tired: NeedSeverity.high,
+              NeedArea.messyHome: NeedSeverity.medium,
+              NeedArea.bills: NeedSeverity.low,
+              NeedArea.lonely: NeedSeverity.low,
+            },
+            homeItemStates: const {'radio': true},
+          );
+
+          // Verify direct visual bundle build + renderFrame for both Home & Shop modes.
+          for (final isHome in [true, false]) {
+            final bundle = TownRoomVisualBundle.build(
+              layout: compactHome,
+              pack: pack,
+              isHomeBuilding: isHome,
+            );
+            final engine = PpEngine(w: 120, h: 120, s: 26);
+            final frame = const StoryFrame(120, 120, 1);
+            final display = Uint32List(120 * 120);
+            final flags = TownVisualFlags.computeFlags(
+              layout: compactHome,
+              snapshot: snapshot,
+              isHomeBuilding: isHome,
+              activeHomeItemToggles: const {'radio'},
+            );
+            final hitRects = bundle.renderFrame(
+              engine: engine,
+              display: display,
+              frame: frame,
+              cam: const [0, 0, 120, 120],
+              snapshot: snapshot,
+              pack: pack,
+              isHomeBuilding: isHome,
+              activeFlags: flags,
+              activeHomeItemToggles: const {'radio'},
+              playerX: 60,
+              playerY: 92,
+              playerDirection: CreatorDirection.front,
+              playerPose: CreatorPose.idle,
+              animTick: 1,
+              spritePack: spritePack,
+              highlightTouchAreaId: 'home_bed',
+              sparkleTicks: 4,
+              listeningOptionItemIds: const ['cama', 'mesa'],
+              heldCorrectionItemId: 'cama',
+              counterPlacedItemId: 'pan',
+            );
+            expect(display.any((px) => px != 0), isTrue);
+            expect(hitRects, isEmpty);
+          }
+
+          // Verify full TownRoomScreen renders the 120x120 room with zero exceptions.
+          final townEngine = FakeTownEngine(initialState: snapshot);
+          final services = _makeRoomServices(engine: townEngine, pack: pack);
+          await tester.pumpWidget(
+            _wrapRoom(
+              TownRoomScreen(services: services, spritePack: spritePack),
+            ),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(TownRoomScreen.stagePixelViewKey), findsOneWidget);
+          expect(find.text('Casa'), findsWidgets);
+        },
+      );
+
+      testWidgets(
+        'multi-NPC room places NPCs with spots[npc.id] at distinct spots (not stacked onto clerk) and offsets fallback NPCs cleanly',
+        (tester) async {
+          _setPhoneViewport(tester);
+          final basePack = FakeTownPack();
+          final baseColmado = basePack.rooms['colmado_interior']!;
+          final multiSpotRoom = TownRoomLayout(
+            id: baseColmado.id,
+            buildingId: baseColmado.buildingId,
+            level: baseColmado.level,
+            sizeW: baseColmado.sizeW,
+            sizeH: baseColmado.sizeH,
+            spots: const {
+              'spawn': (x: 108.0, y: 320.0),
+              'counter': (x: 108.0, y: 210.0),
+              'clerk': (x: 56.0, y: 168.0),
+              'vecino': (x: 164.0, y: 210.0),
+              'door': (x: 108.0, y: 356.0),
+            },
+            touchAreas: baseColmado.touchAreas,
+            signAnchors: baseColmado.signAnchors,
+            walkablePolygon: baseColmado.walkablePolygon,
+            dynamicOverlays: baseColmado.dynamicOverlays,
+          );
+          final pack = FakeTownPack(
+            rooms: {...basePack.rooms, 'colmado_interior': multiSpotRoom},
+            npcs: {
+              'don_rafa': TownNpc(
+                id: 'don_rafa',
+                name: 'Don Rafa',
+                role: 'clerk',
+                homeBuildingId: 'colmado',
+                appearance: FakeTownPack.defaultClerkAppearance,
+              ),
+              'vecino': TownNpc(
+                id: 'vecino',
+                name: 'Javier',
+                role: 'neighbor',
+                homeBuildingId: 'colmado',
+                appearance: FakeTownPack.defaultPlayerAppearance,
+              ),
+            },
+          );
+
+          final bundle = TownRoomVisualBundle.build(
+            layout: multiSpotRoom,
+            pack: pack,
+            isHomeBuilding: false,
+          );
+          final snapshot = _copySnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+          );
+          final hitRects = bundle.renderFrame(
+            engine: PpEngine(
+              w: multiSpotRoom.sizeW,
+              h: multiSpotRoom.sizeH,
+              s: 26,
+            ),
+            display: Uint32List(multiSpotRoom.sizeW * multiSpotRoom.sizeH),
+            frame: StoryFrame(multiSpotRoom.sizeW, multiSpotRoom.sizeH, 1),
+            cam: [0, 0, multiSpotRoom.sizeW, multiSpotRoom.sizeH],
+            snapshot: snapshot,
+            pack: pack,
+            isHomeBuilding: false,
+            activeFlags: const {},
+            activeHomeItemToggles: const {},
+            playerX: 108,
+            playerY: 320,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: spritePack,
+          );
+
+          final rafaRect = hitRects['don_rafa']!;
+          final vecinoRect = hitRects['vecino']!;
+          // Don Rafa sits at clerk (56, 168); Javier sits at spots['vecino'] (164, 210).
+          expect(rafaRect.x + rafaRect.w / 2, closeTo(56.0, 0.5));
+          expect(vecinoRect.x + vecinoRect.w / 2, closeTo(164.0, 0.5));
+          expect(rafaRect != vecinoRect, isTrue);
+
+          // Verify tapping each NPC's pixel spot in TownRoomScreen targets the right NPC.
+          final engine = FakeTownEngine(
+            initialState: snapshot,
+            onDispatch: (cmd, eng) {
+              if (cmd case TapPerson(:final npcId)) {
+                return TownDialogueEvent(speakerId: npcId, text: 'Hola $npcId');
+              }
+              return const TownNoOpEvent();
+            },
+          );
+          final services = _makeRoomServices(engine: engine, pack: pack);
+          await tester.pumpWidget(
+            _wrapRoom(
+              TownRoomScreen(services: services, spritePack: spritePack),
+            ),
+          );
+          await tester.pump();
+
+          await _tapScenePixel(
+            tester,
+            rafaRect.x + rafaRect.w / 2,
+            rafaRect.y + rafaRect.h / 2,
+          );
+          expect(engine.commands.last, const TapPerson('don_rafa'));
+
+          await _tapScenePixel(
+            tester,
+            vecinoRect.x + vecinoRect.w / 2,
+            vecinoRect.y + vecinoRect.h / 2,
+          );
+          expect(engine.commands.last, const TapPerson('vecino'));
+
+          // Verify multiple NPCs without explicit spots do not stack onto clerk or each other.
+          final fallbackPack = FakeTownPack(
+            npcs: {
+              'npc_a': TownNpc(
+                id: 'npc_a',
+                name: 'Ana',
+                role: 'neighbor',
+                homeBuildingId: 'colmado',
+                appearance: FakeTownPack.defaultPlayerAppearance,
+              ),
+              'npc_b': TownNpc(
+                id: 'npc_b',
+                name: 'Luis',
+                role: 'neighbor',
+                homeBuildingId: 'colmado',
+                appearance: FakeTownPack.defaultClerkAppearance,
+              ),
+            },
+          );
+          final fallbackBundle = TownRoomVisualBundle.build(
+            layout: baseColmado,
+            pack: fallbackPack,
+            isHomeBuilding: false,
+          );
+          final fallbackRects = fallbackBundle.renderFrame(
+            engine: PpEngine(w: baseColmado.sizeW, h: baseColmado.sizeH, s: 26),
+            display: Uint32List(baseColmado.sizeW * baseColmado.sizeH),
+            frame: StoryFrame(baseColmado.sizeW, baseColmado.sizeH, 1),
+            cam: [0, 0, baseColmado.sizeW, baseColmado.sizeH],
+            snapshot: snapshot,
+            pack: fallbackPack,
+            isHomeBuilding: false,
+            activeFlags: const {},
+            activeHomeItemToggles: const {},
+            playerX: 108,
+            playerY: 320,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: spritePack,
+          );
+          final rectA = fallbackRects['npc_a']!;
+          final rectB = fallbackRects['npc_b']!;
+          expect(rectA.x, isNot(equals(rectB.x)));
+          expect(
+            rectA.x >= 0 && rectA.x + rectA.w <= baseColmado.sizeW,
+            isTrue,
+          );
+          expect(
+            rectB.x >= 0 && rectB.x + rectB.w <= baseColmado.sizeW,
+            isTrue,
+          );
+        },
+      );
+    },
+  );
 }

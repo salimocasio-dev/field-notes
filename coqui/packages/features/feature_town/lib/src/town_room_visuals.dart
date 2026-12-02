@@ -47,9 +47,19 @@ abstract final class TownVisualFlags {
 
   /// Whether [item] represents a functional or furniture home item.
   static bool isFunctionalHomeItem(TownItem item) {
-    if (item.tags.contains('furniture') ||
-        item.tags.contains('home_item') ||
-        item.tags.any((t) => t.startsWith('enables:'))) {
+    const specificHomeTags = {
+      'bed',
+      'table',
+      'fridge',
+      'lamp',
+      'fan',
+      'radio',
+      'furniture',
+      'home_item',
+    };
+    if (item.tags.any(
+      (t) => specificHomeTags.contains(t) || t.startsWith('enables:'),
+    )) {
       return true;
     }
     if (item.tags.contains('home') && !item.tags.contains('bills')) {
@@ -206,9 +216,30 @@ class TownRoomVisualBundle {
   static final int _waterLight = hexColour('#8CD0F5');
   static final int _ceramic = hexColour('#E6E2D8');
   static final int _ceramicShade = hexColour('#B6B0A4');
-  static final int _soupOrange = hexColour('#DC7633');
+  static final int _soupOrange = hexColour('#D89238');
   static final int _mailWhite = hexColour('#F7F1E3');
-  static final int _mailSeal = hexColour('#D95F43');
+
+  static int _clampInt(int value, int minVal, int maxVal) {
+    if (maxVal <= minVal) return minVal;
+    if (value < minVal) return minVal;
+    if (value > maxVal) return maxVal;
+    return value;
+  }
+
+  static double _clampDouble(double value, double minVal, double maxVal) {
+    if (maxVal <= minVal) return minVal;
+    if (value < minVal) return minVal;
+    if (value > maxVal) return maxVal;
+    return value;
+  }
+
+  static int _stableHash(String input) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < input.length; i++) {
+      h = imul(h ^ input.codeUnitAt(i), 0x01000193) & 0xFFFFFFFF;
+    }
+    return h;
+  }
 
   /// Builds the baked room, dynamic overlays, and item sprites for [layout].
   factory TownRoomVisualBundle.build({
@@ -217,7 +248,11 @@ class TownRoomVisualBundle {
     required bool isHomeBuilding,
   }) {
     final engine = PpEngine(w: layout.sizeW, h: layout.sizeH, s: 26);
-    final wallH = (layout.sizeH * 0.42).round().clamp(48, layout.sizeH - 48);
+    final wallH = _clampInt(
+      (layout.sizeH * 0.42).round(),
+      48,
+      layout.sizeH - 48,
+    );
     final isShop =
         !isHomeBuilding ||
         layout.spots.containsKey('counter') ||
@@ -330,7 +365,7 @@ class TownRoomVisualBundle {
       final rugW = (w * 0.44).round();
       const rugH = 44;
       final rx = (w - rugW) ~/ 2;
-      final ry = (h * 0.65).round().clamp(wallH + 16, h - rugH - 16);
+      final ry = _clampInt((h * 0.65).round(), wallH + 16, h - rugH - 16);
       _fillRect(engine, rx - 1, ry - 1, rugW + 2, rugH + 2, _woodDark);
       _fillRect(engine, rx, ry, rugW, rugH, _teal);
       _fillRect(engine, rx + 4, ry + 4, rugW - 8, rugH - 8, _tealLight);
@@ -341,7 +376,7 @@ class TownRoomVisualBundle {
       // Back wall shelf behind clerk.
       final shelfX = (w * 0.14).round();
       final shelfW = (w * 0.72).round();
-      final shelfY = (wallH - 54).clamp(52, wallH - 22);
+      final shelfY = _clampInt(wallH - 54, 52, wallH - 22);
       _fillRect(engine, shelfX, shelfY, shelfW, 5, _woodDark);
       _fillRect(engine, shelfX + 2, shelfY + 1, shelfW - 4, 3, _woodLight);
       _fillRect(engine, shelfX, shelfY + 24, shelfW, 5, _woodDark);
@@ -353,7 +388,11 @@ class TownRoomVisualBundle {
           ? (counterSpot.y - 12).round()
           : (wallH + 28);
       final cw = (w * 0.76).round();
-      final cx = ((counterSpot?.x ?? w / 2) - cw / 2).round().clamp(8, w - cw);
+      final cx = _clampInt(
+        ((counterSpot?.x ?? w / 2) - cw / 2).round(),
+        8,
+        w - cw,
+      );
       _fillRect(engine, cx - 1, cy - 1, cw + 2, 24, _outline);
       _fillRect(engine, cx, cy, cw, 6, _woodTop);
       _fillRect(engine, cx, cy + 6, cw, 16, _woodMid);
@@ -363,8 +402,8 @@ class TownRoomVisualBundle {
     // Door frame at door spot.
     final doorSpot = layout.spots['door'];
     if (doorSpot != null) {
-      final dx = (doorSpot.x - 14).round().clamp(4, w - 32);
-      final dy = (doorSpot.y - 14).round().clamp(wallH, h - 22);
+      final dx = _clampInt((doorSpot.x - 14).round(), 4, w - 32);
+      final dy = _clampInt((doorSpot.y - 14).round(), wallH, h - 22);
       _fillRect(engine, dx - 2, dy - 2, 32, 18, _outline);
       _fillRect(engine, dx, dy, 28, 14, _woodDark);
       _fillRect(engine, dx + 3, dy + 2, 22, 10, _woodMid);
@@ -372,10 +411,10 @@ class TownRoomVisualBundle {
 
     // Sign plaque backing behind each sign anchor.
     for (final anchor in layout.signAnchors) {
-      final sx = anchor.x.round().clamp(0, w - 4);
-      final sy = anchor.y.round().clamp(0, h - 4);
-      final sw = anchor.w.round().clamp(4, w - sx);
-      final sh = anchor.h.round().clamp(4, h - sy);
+      final sx = _clampInt(anchor.x.round(), 0, w - 4);
+      final sy = _clampInt(anchor.y.round(), 0, h - 4);
+      final sw = _clampInt(anchor.w.round(), 4, w - sx);
+      final sh = _clampInt(anchor.h.round(), 4, h - sy);
       _fillRect(engine, sx - 2, sy - 2, sw + 4, sh + 4, _outline);
       _fillRect(engine, sx - 1, sy - 1, sw + 2, sh + 2, _signFrame);
       _fillRect(engine, sx, sy, sw, sh, _signBacking);
@@ -424,51 +463,82 @@ class TownRoomVisualBundle {
     final lower = '${id.toLowerCase()} ${(itemId ?? '').toLowerCase()}';
     final tags = item?.tags ?? const <String>{};
 
-    if (lower.contains('bed') || item?.area == NeedArea.tired) {
+    // 1. Prefer explicit item.tags (including enables:* hints) before keywords/area.
+    if (tags.contains('bed') ||
+        tags.contains('enables:rest') ||
+        tags.contains('enables:sleep')) {
       return _PropKind.bed;
     }
-    if (lower.contains('bill') ||
-        lower.contains('mail') ||
-        tags.contains('bills') ||
-        item?.area == NeedArea.bills) {
+    if (tags.contains('bills') || tags.contains('mail')) {
       return _PropKind.bills;
     }
-    if (lower.contains('lamp') ||
-        lower.contains('light') ||
-        tags.contains('light')) {
-      return _PropKind.lamp;
-    }
-    if (lower.contains('fridge') || tags.contains('fridge')) {
+    if (tags.contains('fridge')) {
       return _PropKind.fridge;
     }
-    if (lower.contains('dish') || tags.contains('dishes')) {
+    if (tags.contains('dishes') || tags.contains('dish')) {
       return _PropKind.dishes;
     }
-    if (lower.contains('radio') ||
-        tags.contains('radio') ||
-        tags.contains('music')) {
-      return _PropKind.radio;
+    if (tags.contains('lamp') ||
+        tags.contains('light') ||
+        tags.contains('enables:light')) {
+      return _PropKind.lamp;
     }
-    if (lower.contains('fan') ||
-        tags.contains('fan') ||
-        tags.contains('cooling')) {
+    if (tags.contains('fan') ||
+        tags.contains('cooling') ||
+        tags.contains('enables:cooling')) {
       return _PropKind.fan;
     }
-    if (lower.contains('table') ||
-        tags.contains('furniture') ||
-        item?.area == NeedArea.messyHome) {
+    if (tags.contains('radio') ||
+        tags.contains('music') ||
+        tags.contains('enables:music')) {
+      return _PropKind.radio;
+    }
+    if (tags.contains('table')) {
       return _PropKind.table;
     }
     if (tags.contains('drink')) {
       return _PropKind.drink;
     }
     if (tags.contains('food')) {
-      return (id.hashCode.abs() % 2 == 0)
-          ? _PropKind.bread
-          : _PropKind.foodBowl;
+      return (_stableHash(id) % 2 == 0) ? _PropKind.bread : _PropKind.foodBowl;
     }
-    if (item?.area == NeedArea.hungry) {
-      return _PropKind.bread;
+
+    // 2. Fall back to id / itemId tokens.
+    if (lower.contains('bed')) return _PropKind.bed;
+    if (lower.contains('bill') || lower.contains('mail')) {
+      return _PropKind.bills;
+    }
+    if (lower.contains('lamp') || lower.contains('light')) {
+      return _PropKind.lamp;
+    }
+    if (lower.contains('fridge')) return _PropKind.fridge;
+    if (lower.contains('dish')) return _PropKind.dishes;
+    if (lower.contains('radio')) return _PropKind.radio;
+    if (lower.contains('fan')) return _PropKind.fan;
+    if (lower.contains('table')) return _PropKind.table;
+
+    // 3. Fall back to area, then broader home/furniture tags, then generic.
+    switch (item?.area) {
+      case NeedArea.tired:
+        return _PropKind.bed;
+      case NeedArea.bills:
+        return _PropKind.bills;
+      case NeedArea.messyHome:
+        return _PropKind.table;
+      case NeedArea.hungry:
+        return _PropKind.bread;
+      case NeedArea.lonely:
+      case null:
+        break;
+    }
+
+    if (tags.contains('furniture') ||
+        tags.contains('home_item') ||
+        tags.any((t) => t.startsWith('enables:'))) {
+      return _PropKind.table;
+    }
+    if (tags.contains('home')) {
+      return _PropKind.generic;
     }
     return _PropKind.generic;
   }
@@ -504,7 +574,7 @@ class TownRoomVisualBundle {
       case _PropKind.bills:
         b.rect(2, 3, rw - 5, rh - 6, _creamShade);
         b.rect(4, 2, rw - 6, rh - 6, _mailWhite);
-        b.rect(6, 5, rw - 10, 2, _mailSeal);
+        b.rect(6, 5, rw - 10, 2, _amber);
       case _PropKind.fridge:
         b.rect(2, 1, rw - 4, rh - 2, _fridgeRim);
         b.rect(3, 2, rw - 6, rh - 4, _cream);
@@ -552,7 +622,7 @@ class TownRoomVisualBundle {
           _amberSoft,
         ]);
       case _PropKind.generic:
-        final palette = switch (seedKey.hashCode.abs() % 4) {
+        final palette = switch (_stableHash(seedKey) % 4) {
           0 => [_amber, _amberSoft],
           1 => [_teal, _tealLight],
           2 => [_waterBlue, _waterLight],
@@ -597,17 +667,46 @@ class TownRoomVisualBundle {
     }
   }
 
+  static ({double x, double y})? _spotForHomeItem(
+    TownRoomLayout layout,
+    TownItem item,
+  ) {
+    final direct = layout.spots[item.id];
+    if (direct != null) return direct;
+
+    for (final tag in item.tags) {
+      final tagSpot = layout.spots[tag];
+      if (tagSpot != null) return tagSpot;
+      if (tag.startsWith('enables:')) {
+        final suffix = tag.substring('enables:'.length);
+        final suffixSpot = layout.spots[suffix];
+        if (suffixSpot != null) return suffixSpot;
+      }
+    }
+
+    final kindKey = _classifyProp(
+      id: item.id,
+      itemId: item.id,
+      item: item,
+    ).name;
+    return layout.spots[kindKey];
+  }
+
   static Map<String, TownPicRect> _computePlacedItemRects({
     required TownRoomLayout layout,
     required TownPack pack,
   }) {
     final result = <String, TownPicRect>{};
+    final w = layout.sizeW.toDouble();
+    final h = layout.sizeH.toDouble();
+    final slotW = math.min(28.0, math.max(12.0, w - 8.0));
+    final slotH = math.min(24.0, math.max(12.0, h - 8.0));
     final fallbackSlots = <TownPicRect>[
-      (x: 32.0, y: 274.0, w: 28.0, h: 24.0),
-      (x: 84.0, y: 274.0, w: 28.0, h: 24.0),
-      (x: 152.0, y: 274.0, w: 28.0, h: 24.0),
-      (x: 32.0, y: 312.0, w: 28.0, h: 24.0),
-      (x: 152.0, y: 312.0, w: 28.0, h: 24.0),
+      (x: w * 0.15, y: h * 0.71, w: slotW, h: slotH),
+      (x: w * 0.39, y: h * 0.71, w: slotW, h: slotH),
+      (x: w * 0.70, y: h * 0.71, w: slotW, h: slotH),
+      (x: w * 0.15, y: h * 0.81, w: slotW, h: slotH),
+      (x: w * 0.70, y: h * 0.81, w: slotW, h: slotH),
     ];
     var fallbackIdx = 0;
 
@@ -615,26 +714,28 @@ class TownRoomVisualBundle {
       if (!TownVisualFlags.isFunctionalHomeItem(item)) continue;
       TownPicRect? rect;
       for (final ta in layout.touchAreas) {
-        if (ta.itemId == item.id) {
+        if (ta.itemId == item.id || ta.id == item.id) {
           rect = (x: ta.x, y: ta.y, w: ta.w, h: ta.h);
           break;
         }
       }
-      if (rect == null && layout.spots.containsKey(item.id)) {
-        final sp = layout.spots[item.id]!;
-        rect = (
-          x: (sp.x - 14).clamp(4.0, layout.sizeW - 32.0),
-          y: (sp.y - 12).clamp(4.0, layout.sizeH - 28.0),
-          w: 28.0,
-          h: 24.0,
-        );
+      if (rect == null) {
+        final sp = _spotForHomeItem(layout, item);
+        if (sp != null) {
+          rect = (
+            x: _clampDouble(sp.x - slotW / 2, 4.0, w - slotW - 4.0),
+            y: _clampDouble(sp.y - slotH / 2, 4.0, h - slotH - 4.0),
+            w: slotW,
+            h: slotH,
+          );
+        }
       }
       if (rect == null) {
         final rawSlot = fallbackSlots[fallbackIdx % fallbackSlots.length];
         fallbackIdx++;
         rect = (
-          x: rawSlot.x.clamp(4.0, math.max(4.0, layout.sizeW - rawSlot.w - 4)),
-          y: rawSlot.y.clamp(4.0, math.max(4.0, layout.sizeH - rawSlot.h - 4)),
+          x: _clampDouble(rawSlot.x, 4.0, w - rawSlot.w - 4.0),
+          y: _clampDouble(rawSlot.y, 4.0, h - rawSlot.h - 4.0),
           w: rawSlot.w,
           h: rawSlot.h,
         );
@@ -659,8 +760,13 @@ class TownRoomVisualBundle {
         'fridge',
         'kitchen',
       ]);
-      final fx = (fridgeRect?.x ?? 20.0).round().clamp(4, layout.sizeW - 28);
-      final fy = (fridgeRect?.y ?? (layout.sizeH * 0.25)).round().clamp(
+      final fx = _clampInt(
+        (fridgeRect?.x ?? 20.0).round(),
+        4,
+        layout.sizeW - 28,
+      );
+      final fy = _clampInt(
+        (fridgeRect?.y ?? (layout.sizeH * 0.25)).round(),
         16,
         layout.sizeH - 38,
       );
@@ -682,8 +788,12 @@ class TownRoomVisualBundle {
             'bed',
           ]) ??
           _spotRect(layout, 'bed', 56, 48);
-      final bx = (bedRect?.x ?? 24.0).round().clamp(4, layout.sizeW - 44);
-      final by = (bedRect?.y ?? 190.0).round().clamp(16, layout.sizeH - 38);
+      final bx = _clampInt((bedRect?.x ?? 24.0).round(), 4, layout.sizeW - 44);
+      final by = _clampInt(
+        (bedRect?.y ?? (layout.sizeH * 0.50)).round(),
+        16,
+        layout.sizeH - 38,
+      );
       set.add(
         SpriteOverlayLayer(
           id: 'overlay_need_tired',
@@ -705,11 +815,13 @@ class TownRoomVisualBundle {
             const ['dish', 'table'],
           ) ??
           _spotRect(layout, 'table', 48, 36);
-      final tx = ((tableRect?.x ?? 132.0) + 6).round().clamp(
+      final tx = _clampInt(
+        ((tableRect?.x ?? (layout.sizeW * 0.61)) + 6).round(),
         4,
         layout.sizeW - 26,
       );
-      final ty = ((tableRect?.y ?? 220.0) - 2).round().clamp(
+      final ty = _clampInt(
+        ((tableRect?.y ?? (layout.sizeH * 0.57)) - 2).round(),
         16,
         layout.sizeH - 22,
       );
@@ -732,11 +844,13 @@ class TownRoomVisualBundle {
             'mail',
           ]) ??
           _spotRect(layout, 'door', 28, 22);
-      final mx = (billsRect?.x ?? (layout.sizeW * 0.65)).round().clamp(
+      final mx = _clampInt(
+        (billsRect?.x ?? (layout.sizeW * 0.65)).round(),
         4,
         layout.sizeW - 24,
       );
-      final my = (billsRect?.y ?? (layout.sizeH * 0.72)).round().clamp(
+      final my = _clampInt(
+        (billsRect?.y ?? (layout.sizeH * 0.72)).round(),
         16,
         layout.sizeH - 20,
       );
@@ -836,8 +950,8 @@ class TownRoomVisualBundle {
           id: 'overlay_active_$itemId',
           stateFlag: TownVisualFlags.homeItemActiveFlag(itemId),
           sprite: _buildActiveGlowSprite(),
-          x: (rect.x + rect.w / 2 - 8).round().clamp(0, layout.sizeW - 16),
-          y: math.max(0, rect.y.round() - 10),
+          x: _clampInt((rect.x + rect.w / 2 - 8).round(), 0, layout.sizeW - 16),
+          y: _clampInt(rect.y.round() - 10, 0, layout.sizeH - 16),
           pass: OverlayPass.overSprites,
           zOrder: 7,
         ),
@@ -924,7 +1038,7 @@ class TownRoomVisualBundle {
     b.rect(3, 2, 15, 10, _mailWhite);
     b.line(3, 2, 10, 7, _fridgeRim);
     b.line(18, 2, 10, 7, _fridgeRim);
-    b.rect(9, 6, 3, 3, _mailSeal);
+    b.rect(9, 6, 3, 3, _amber);
     return b.outline(_outline).done();
   }
 
@@ -957,8 +1071,8 @@ class TownRoomVisualBundle {
   }
 
   static Sprite _buildPlacedPropSprite(_PropKind kind, int w, int h) {
-    final bw = w.clamp(16, 48);
-    final bh = h.clamp(16, 40);
+    final bw = _clampInt(w, 16, 48);
+    final bh = _clampInt(h, 16, 40);
     final b = Buf(bw, bh);
     switch (kind) {
       case _PropKind.radio:
@@ -1032,11 +1146,11 @@ class TownRoomVisualBundle {
         b.rect(2, 9, 5, 3, _amberSoft);
       case NeedArea.bills:
         b.rect(2, 4, 10, 7, _mailWhite);
-        b.line(2, 4, 7, 8, _mailSeal);
-        b.line(12, 4, 7, 8, _mailSeal);
+        b.line(2, 4, 7, 8, _amber);
+        b.line(12, 4, 7, 8, _amber);
       case NeedArea.lonely:
         b.ell(7, 7, 5, 4.5, [_rose, _cream]);
-        b.rect(6, 6, 2, 2, _mailSeal);
+        b.rect(6, 6, 2, 2, _rose);
     }
     return b.outline(_outline).done();
   }
@@ -1128,14 +1242,50 @@ class TownRoomVisualBundle {
             .toList()
           ..sort((a, b) => a.id.compareTo(b.id));
 
+    ({double x, double y})? explicitSpotFor(TownNpc npc) =>
+        layout.spots[npc.id] ??
+        layout.spots['npc_${npc.id}'] ??
+        layout.spots[npc.role] ??
+        (npc.role == 'clerk' ? layout.spots['clerk'] : null);
+
+    var fallbackCount = 0;
+    for (final npc in npcs) {
+      if (explicitSpotFor(npc) == null) fallbackCount++;
+    }
+
     TownPicRect? primaryNpcRect;
-    for (var i = 0; i < npcs.length; i++) {
-      final npc = npcs[i];
-      final spot =
-          layout.spots[npc.role] ??
-          layout.spots['clerk'] ??
-          layout.spots[npc.id] ??
-          (x: layout.sizeW * 0.5 + i * 24.0, y: layout.sizeH * 0.44);
+    var fallbackIdx = 0;
+    final npcPadX = math.min(20.0, layout.sizeW * 0.25);
+    final npcMinX = npcPadX;
+    final npcMaxX = math.max(npcMinX, layout.sizeW - npcPadX);
+    final fallbackY = _clampDouble(
+      layout.sizeH * 0.44,
+      20.0,
+      layout.sizeH - 12.0,
+    );
+
+    for (final npc in npcs) {
+      final explicitSpot = explicitSpotFor(npc);
+      final ({double x, double y}) spot;
+      if (explicitSpot != null) {
+        spot = explicitSpot;
+      } else {
+        final double fx;
+        if (fallbackCount <= 1) {
+          fx = _clampDouble(layout.sizeW * 0.5, npcMinX, npcMaxX);
+        } else {
+          final span = math.min(
+            (fallbackCount - 1) * 40.0,
+            math.max(0.0, npcMaxX - npcMinX),
+          );
+          final step = span / (fallbackCount - 1);
+          final startX = layout.sizeW * 0.5 - span * 0.5;
+          fx = _clampDouble(startX + fallbackIdx * step, npcMinX, npcMaxX);
+        }
+        fallbackIdx++;
+        spot = (x: fx, y: fallbackY);
+      }
+
       final npcSprite = _composeNpcSprite(
         spritePack: spritePack,
         appearance: npc.appearance,
@@ -1150,7 +1300,14 @@ class TownRoomVisualBundle {
           shadow: (x: spot.x, y: spot.y, z: 0.0, r: 0.42),
         ),
       );
-      final hitRect = (x: spot.x - 18, y: spot.y - 56, w: 36.0, h: 58.0);
+      final hitW = math.min(36.0, layout.sizeW.toDouble());
+      final hitH = math.min(58.0, layout.sizeH.toDouble());
+      final hitRect = (
+        x: _clampDouble(spot.x - hitW / 2, 0.0, layout.sizeW - hitW),
+        y: _clampDouble(spot.y - (hitH - 2), 0.0, layout.sizeH - hitH),
+        w: hitW,
+        h: hitH,
+      );
       npcHitRects[npc.id] = hitRect;
       primaryNpcRect ??= hitRect;
     }
@@ -1209,8 +1366,8 @@ class TownRoomVisualBundle {
           TownSpriteActor(
             id: 'held_correction_badge',
             sprite: _buildHeldItemBadgeSprite(heldSprite),
-            x: hx.clamp(4.0, layout.sizeW - 26.0),
-            y: hy.clamp(4.0, layout.sizeH - 26.0),
+            x: _clampDouble(hx, 4.0, layout.sizeW - 26.0),
+            y: _clampDouble(hy, 4.0, layout.sizeH - 26.0),
             anchorX: 0,
             anchorY: 0,
           ),
@@ -1229,8 +1386,8 @@ class TownRoomVisualBundle {
           TownSpriteActor(
             id: 'counter_placed_item',
             sprite: _buildHeldItemBadgeSprite(counterSprite),
-            x: (counterSpot.x - 11).clamp(4.0, layout.sizeW - 26.0),
-            y: (counterSpot.y - 20).clamp(4.0, layout.sizeH - 26.0),
+            x: _clampDouble(counterSpot.x - 11, 4.0, layout.sizeW - 26.0),
+            y: _clampDouble(counterSpot.y - 20, 4.0, layout.sizeH - 26.0),
             anchorX: 0,
             anchorY: 0,
           ),
@@ -1244,16 +1401,26 @@ class TownRoomVisualBundle {
           _rectForTouchAreaId(highlightTouchAreaId) ??
           _rectForItemOrTouchArea(highlightTouchAreaId);
       if (rect != null) {
+        final sparkleW = rect.w.round() + 8;
+        final sparkleH = rect.h.round() + 8;
         actors.add(
           TownSpriteActor(
             id: 'free_tap_sparkle',
             sprite: _buildSparkleBurstSprite(
-              rect.w.round() + 8,
-              rect.h.round() + 8,
+              sparkleW,
+              sparkleH,
               animTick: animTick,
             ),
-            x: rect.x - 4,
-            y: rect.y - 4,
+            x: _clampDouble(
+              rect.x - 4,
+              0.0,
+              (layout.sizeW - sparkleW).toDouble(),
+            ),
+            y: _clampDouble(
+              rect.y - 4,
+              0.0,
+              (layout.sizeH - sparkleH).toDouble(),
+            ),
             anchorX: 0,
             anchorY: 0,
           ),
@@ -1270,8 +1437,8 @@ class TownRoomVisualBundle {
         TownSpriteActor(
           id: 'active_anim_$activeId',
           sprite: _buildSparkleBurstSprite(16, 16, animTick: animTick + 1),
-          x: (rect.x + rect.w / 2 - 8).clamp(0.0, layout.sizeW - 16.0),
-          y: math.max(0.0, rect.y - 12 + pulseOffset),
+          x: _clampDouble(rect.x + rect.w / 2 - 8, 0.0, layout.sizeW - 16.0),
+          y: _clampDouble(rect.y - 12 + pulseOffset, 0.0, layout.sizeH - 16.0),
           anchorX: 0,
           anchorY: 0,
         ),
