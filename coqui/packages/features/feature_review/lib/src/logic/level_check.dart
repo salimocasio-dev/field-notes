@@ -166,9 +166,63 @@ class LevelCheckSession extends LessonBase {
   int _listo = -1;
   bool get ready => _listo == index;
   void Function(int k)? _toque;
+  String? _playingId;
+  int _playTok = 0;
+  String? _currentClip;
+  void Function()? _onReplay;
+
+  /// How many times the current question's sentence has replayed.
+  int replayCount = 0;
+
+  /// Whether the current question's sentence is currently playing.
+  bool get sentencePlaying => _playingId != null && _playingId == _currentClip;
 
   /// Nivel.toca(k)
   void touch(int k) => _toque?.call(k);
+
+  /// Replays the current question's sentence when waiting for an answer.
+  void replay() => _onReplay?.call();
+
+  Future<bool> _trackPlaying(String id, Future<bool> Function() body) async {
+    final mine = ++_playTok;
+    _playingId = id;
+    changed();
+    try {
+      return await body();
+    } finally {
+      if (_playTok == mine) {
+        _playingId = null;
+        changed();
+      }
+    }
+  }
+
+  @override
+  Future<bool> playClip(String id) =>
+      _trackPlaying(id, () => super.playClip(id));
+
+  @override
+  Future<bool> replayClip(String id) => clipReady(id)
+      ? playClip(id)
+      : _trackPlaying(id, () => super.replayClip(id));
+
+  @override
+  void leave() {
+    _playTok++;
+    _onReplay = null;
+    _currentClip = null;
+    _playingId = null;
+    super.leave();
+  }
+
+  @override
+  void dispose() {
+    _playTok++;
+    _onReplay = null;
+    _currentClip = null;
+    _playingId = null;
+    super.dispose();
+  }
 
   // ---- the start screen
 
@@ -326,6 +380,11 @@ class LevelCheckSession extends LessonBase {
     result = null;
     _listo = -1;
     index = 0;
+    replayCount = 0;
+    _onReplay = null;
+    _currentClip = null;
+    _playTok++;
+    _playingId = null;
     setScreen(LessonScreen.play);
     showScreen('');
     await Future.any<void>([voiceReady, sleep(6000)]);
@@ -383,6 +442,8 @@ class LevelCheckSession extends LessonBase {
     } on SessionStopped {
       return;
     }
+    _onReplay = null;
+    _currentClip = null;
     panels = null;
     final s0 = frontier(answers, nv);
     final ids = [for (final l in course.places) ...l.stories].take(s0).toList();
@@ -418,6 +479,9 @@ class LevelCheckSession extends LessonBase {
         'the level check has no review pair for "${q.pictures[0][0]}"',
       );
     }
+    replayCount = 0;
+    _onReplay = null;
+    _currentClip = it.say;
     final base = panelsForItem(place);
     final orden = [for (var i = 0; i < base.length; i++) i];
     jsSort<int>(
@@ -431,6 +495,8 @@ class LevelCheckSession extends LessonBase {
     int? got;
     var ms = 0;
     int? tEnd;
+    var replayed = false;
+    var lastReplayAt = -1;
     final p = Completer<void>();
     _toque = (k) {
       if (tEnd == null || got != null || k < 0 || k >= panels!.length) return;
@@ -442,6 +508,14 @@ class LevelCheckSession extends LessonBase {
       changed();
       p.complete();
     };
+    _onReplay = () {
+      if (tEnd == null || got != null || my != runId) return;
+      replayed = true;
+      lastReplayAt = clock.nowMs();
+      replayCount++;
+      if (speaking > 0) hush();
+      unawaited(replayClip(it.say));
+    };
     _warmNext(place);
     await say(it.say, 0);
     tEnd = clock.nowMs();
@@ -452,16 +526,26 @@ class LevelCheckSession extends LessonBase {
     unawaited(() async {
       while (!done) {
         await sleep(levelReplayEvery);
+        while (!done && lastReplayAt >= 0) {
+          final since = clock.nowMs() - lastReplayAt;
+          if (since >= levelReplayEvery) break;
+          await sleep(levelReplayEvery - since);
+        }
         if (done) break;
-        if (got == null && speaking == 0 && my == runId) {
+        if (got == null && speaking == 0 && my == runId && clipReady(it.say)) {
+          replayCount++;
           unawaited(playClip(it.say));
         }
       }
     }());
     await p.future;
     done = true;
+    _onReplay = null;
+    // Stop an in-flight manual replay on answer; differential tests expect nivel.js's no-stop behaviour when only auto-replay ran.
+    if (replayed && speaking > 0) hush();
     sfxBlip();
     await waitMs(350);
+    _currentClip = null;
     panels = null;
     changed();
     return LevelAnswer(
