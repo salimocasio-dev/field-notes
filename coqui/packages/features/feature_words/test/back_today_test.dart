@@ -61,10 +61,8 @@ void main() {
       expect(chart.items[1].value, 1);
 
       expect(find.byKey(const Key('words-review-button')), findsNothing);
-      expect(
-        reviewDoneText(tester),
-        WordsWording.reviewDoneNext(1, WordsWording.backToday),
-      );
+      expect(reviewDoneText(tester), WordsWording.backLaterToday(1));
+      expect(reviewDoneText(tester), isNot(contains(WordsWording.reviewDone)));
       expect(dueCardCount(tester), '1');
 
       final dueCard = tester.widget<NocheCard>(

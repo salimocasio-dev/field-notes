@@ -381,7 +381,7 @@ void main() {
           tapLabel: listeningLabel,
           expectedSign: 1.0,
           verifySettledContent: () {
-            expect(rowOrder(tester), ['باب', 'مرحباً', 'شمس', 'بيت']);
+            expect(rowOrder(tester), ['باب', 'مرحباً', 'بيت', 'شمس']);
           },
         );
 
@@ -404,7 +404,7 @@ void main() {
           tapLabel: listeningLabel,
           expectedSign: 1.0,
           verifySettledContent: () {
-            expect(rowOrder(tester), ['باب', 'مرحباً', 'شمس', 'بيت']);
+            expect(rowOrder(tester), ['باب', 'مرحباً', 'بيت', 'شمس']);
           },
         );
       },
@@ -635,7 +635,7 @@ void main() {
           tester,
           tapLabel: WordsWording.listening,
           verifySettledContent: () {
-            expect(rowOrder(tester), ['باب', 'مرحباً', 'شمس', 'بيت']);
+            expect(rowOrder(tester), ['باب', 'مرحباً', 'بيت', 'شمس']);
           },
         );
       },

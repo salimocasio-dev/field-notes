@@ -173,6 +173,11 @@ void main() {
         expect(dueCardCount(tester), '8');
         expect(find.byKey(const Key('words-review-button')), findsNothing);
         expect(find.byKey(const Key('words-review-done')), findsOneWidget);
+        expect(reviewDoneText(tester), WordsWording.backLaterToday(8));
+        expect(
+          reviewDoneText(tester),
+          isNot(contains(WordsWording.reviewDone)),
+        );
         final dueCard = tester.widget<NocheCard>(
           find.byKey(const Key('words-due-card')),
         );
@@ -450,6 +455,17 @@ void main() {
         await pumpTab(tester, rig);
         expect(find.byKey(const Key('words-review-button')), findsNothing);
         expect(reviewDoneText(tester), WordsWording.nothingToReview);
+        expect(
+          find.text(WordsWording.chartHeading(0).toUpperCase()),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: wordRow('con'),
+            matching: find.text(WordsWording.backInStory),
+          ),
+          findsOneWidget,
+        );
         await tester.tap(find.byKey(const Key('words-review-done')));
         await tester.pump();
         expect(rig.nav.routes, isEmpty);

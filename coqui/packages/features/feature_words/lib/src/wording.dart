@@ -68,6 +68,8 @@ abstract final class WordsWording {
   static const String nothingToReview = 'Nothing to review yet';
   static String reviewDoneNext(int count, String when) =>
       '$reviewDone · $count $when';
+  static String backLaterToday(int count) =>
+      count == 1 ? '1 word back later today' : '$count words back later today';
 
   // Word row due line & semantics.
   static const String good = 'good';
