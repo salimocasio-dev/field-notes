@@ -18,7 +18,18 @@ enum AssetCategory {
   final String id;
 }
 
-enum BoneRegion { none, head, hand, torsoArm, legHip, foot }
+enum BoneRegion {
+  none,
+  head,
+  hand,
+  torso,
+  upperArm,
+  lowerArm,
+  hips,
+  upperLeg,
+  lowerLeg,
+  foot,
+}
 
 enum PaletteBand {
   transparent,
@@ -245,17 +256,23 @@ BoneRegion boneRegionFromName(String lowerBoneName) {
       lowerBoneName == 'righttoebase') {
     return BoneRegion.foot;
   }
-  if (lowerBoneName == 'hips' ||
-      lowerBoneName == 'leftupleg' ||
-      lowerBoneName == 'rightupleg' ||
-      lowerBoneName == 'leftleg' ||
-      lowerBoneName == 'rightleg') {
-    return BoneRegion.legHip;
+  if (lowerBoneName.contains('forearm')) {
+    return BoneRegion.lowerArm;
   }
-  if (lowerBoneName.contains('spine') ||
-      lowerBoneName.contains('shoulder') ||
-      lowerBoneName.contains('arm')) {
-    return BoneRegion.torsoArm;
+  if (lowerBoneName.contains('shoulder') || lowerBoneName.contains('arm')) {
+    return BoneRegion.upperArm;
+  }
+  if (lowerBoneName.contains('spine') || lowerBoneName.contains('chest')) {
+    return BoneRegion.torso;
+  }
+  if (lowerBoneName == 'hips') {
+    return BoneRegion.hips;
+  }
+  if (lowerBoneName == 'leftupleg' || lowerBoneName == 'rightupleg') {
+    return BoneRegion.upperLeg;
+  }
+  if (lowerBoneName == 'leftleg' || lowerBoneName == 'rightleg') {
+    return BoneRegion.lowerLeg;
   }
   return BoneRegion.none;
 }
@@ -351,6 +368,8 @@ BodyColorProfile calibrateBodyColors(GlbModel model, EvaluatedPose restPose) {
   final handSamples = <List<int>>[];
   final headBrightSamples = <List<int>>[];
   final torsoSamples = <List<int>>[];
+  final upperArmSamples = <List<int>>[];
+  final hipSamples = <List<int>>[];
   final legSamples = <List<int>>[];
 
   for (final sp in restPose.primitives) {
@@ -368,9 +387,14 @@ BodyColorProfile calibrateBodyColors(GlbModel model, EvaluatedPose restPose) {
         handSamples.add(c);
       } else if (region == BoneRegion.head && luma >= 72) {
         headBrightSamples.add(c);
-      } else if (region == BoneRegion.torsoArm) {
+      } else if (region == BoneRegion.torso) {
         torsoSamples.add(c);
-      } else if (region == BoneRegion.legHip) {
+      } else if (region == BoneRegion.upperArm) {
+        upperArmSamples.add(c);
+      } else if (region == BoneRegion.hips) {
+        hipSamples.add(c);
+      } else if (region == BoneRegion.upperLeg ||
+          region == BoneRegion.lowerLeg) {
         legSamples.add(c);
       }
     }
@@ -382,24 +406,36 @@ BodyColorProfile calibrateBodyColors(GlbModel model, EvaluatedPose restPose) {
   );
 
   final nonSkinTorso = torsoSamples
-      .where((c) => _colorDistSq(c[0], c[1], c[2], skinRgb) > 38 * 38)
+      .where((c) => _colorDistSq(c[0], c[1], c[2], skinRgb) > 24 * 24)
       .toList();
-  final primaryRgb = _dominantBucketRgb(
-    nonSkinTorso.isNotEmpty ? nonSkinTorso : torsoSamples,
-    const [44, 152, 156],
-  );
+  final nonSkinUpperArm = upperArmSamples
+      .where((c) => _colorDistSq(c[0], c[1], c[2], skinRgb) > 24 * 24)
+      .toList();
+  final primarySamples = nonSkinTorso.isNotEmpty
+      ? nonSkinTorso
+      : (torsoSamples.isNotEmpty ? torsoSamples : nonSkinUpperArm);
+  final primaryRgb = _dominantBucketRgb(primarySamples, const [44, 152, 156]);
 
-  final nonSkinLegs = legSamples
-      .where(
-        (c) =>
-            _colorDistSq(c[0], c[1], c[2], skinRgb) > 38 * 38 &&
-            _colorDistSq(c[0], c[1], c[2], primaryRgb) > 28 * 28,
-      )
+  final legAndHipSamples = <List<int>>[...legSamples, ...hipSamples];
+  bool isDistinctFromSkinAndPrimary(List<int> c) =>
+      _colorDistSq(c[0], c[1], c[2], skinRgb) > 34 * 34 &&
+      _colorDistSq(c[0], c[1], c[2], primaryRgb) > 26 * 26;
+
+  final filteredLegs = legSamples.where(isDistinctFromSkinAndPrimary).toList();
+  final filteredLegAndHip = legAndHipSamples
+      .where(isDistinctFromSkinAndPrimary)
       .toList();
-  final accentRgb = _dominantBucketRgb(
-    nonSkinLegs.isNotEmpty ? nonSkinLegs : legSamples,
-    const [44, 60, 96],
-  );
+  final nonSkinLegAndHip = legAndHipSamples
+      .where((c) => _colorDistSq(c[0], c[1], c[2], skinRgb) > 34 * 34)
+      .toList();
+  final accentSamples = filteredLegs.isNotEmpty
+      ? filteredLegs
+      : (filteredLegAndHip.isNotEmpty
+            ? filteredLegAndHip
+            : (nonSkinLegAndHip.isNotEmpty
+                  ? nonSkinLegAndHip
+                  : legAndHipSamples));
+  final accentRgb = _dominantBucketRgb(accentSamples, const [44, 60, 96]);
 
   return BodyColorProfile(
     skinRgb: skinRgb,
@@ -474,27 +510,95 @@ class PixelClassifier {
 
     if (category == AssetCategory.body && bodyProfile != null) {
       final prof = bodyProfile!;
-      if (boneRegion == BoneRegion.foot) {
-        return PaletteBand.fixed;
-      }
-      if (boneRegion == BoneRegion.head && luma < 58) {
-        return PaletteBand.fixed;
-      }
       final skinDistSq = _colorDistSq(r, g, b, prof.skinRgb);
-      if (luma >= 58 &&
-          ((boneRegion == BoneRegion.hand && skinDistSq < 80 * 80) ||
-              (skinDistSq < 56 * 56 && r >= b - 12))) {
-        return PaletteBand.skin;
-      }
       final primaryDistSq = _colorDistSq(r, g, b, prof.primaryRgb);
-      if (boneRegion == BoneRegion.torsoArm || primaryDistSq < 42 * 42) {
-        return PaletteBand.primary;
-      }
       final accentDistSq = _colorDistSq(r, g, b, prof.accentRgb);
-      if (boneRegion == BoneRegion.legHip || accentDistSq < 42 * 42) {
-        return PaletteBand.accent;
+      final primaryToSkinDistSq = _colorDistSq(
+        prof.primaryRgb[0],
+        prof.primaryRgb[1],
+        prof.primaryRgb[2],
+        prof.skinRgb,
+      );
+
+      PaletteBand fallbackPrimaryAccentFixed() {
+        if (primaryDistSq < 42 * 42 && primaryDistSq <= accentDistSq) {
+          return PaletteBand.primary;
+        }
+        if (accentDistSq < 42 * 42) {
+          return PaletteBand.accent;
+        }
+        return PaletteBand.fixed;
       }
-      return PaletteBand.fixed;
+
+      switch (boneRegion) {
+        case BoneRegion.foot:
+          return PaletteBand.fixed;
+        case BoneRegion.head:
+          if (luma < 58) return PaletteBand.fixed;
+          return PaletteBand.skin;
+        case BoneRegion.hand:
+          if (luma >= 58 && skinDistSq < 80 * 80) {
+            return PaletteBand.skin;
+          }
+          return fallbackPrimaryAccentFixed();
+        case BoneRegion.torso:
+          if (accentDistSq < primaryDistSq && accentDistSq < 42 * 42) {
+            return PaletteBand.accent;
+          }
+          return PaletteBand.primary;
+        case BoneRegion.hips:
+          if (primaryDistSq < accentDistSq && primaryDistSq < 46 * 46) {
+            return PaletteBand.primary;
+          }
+          return PaletteBand.accent;
+        case BoneRegion.upperArm:
+          if (luma >= 58 &&
+              r >= b - 12 &&
+              skinDistSq < 48 * 48 &&
+              skinDistSq < primaryDistSq &&
+              skinDistSq < accentDistSq &&
+              primaryToSkinDistSq >= 25 * 25) {
+            return PaletteBand.skin;
+          }
+          if (accentDistSq < primaryDistSq && accentDistSq < 42 * 42) {
+            return PaletteBand.accent;
+          }
+          return PaletteBand.primary;
+        case BoneRegion.lowerArm:
+          if (luma >= 58 &&
+              r >= b - 12 &&
+              skinDistSq < 52 * 52 &&
+              (primaryToSkinDistSq < 25 * 25 || skinDistSq < primaryDistSq) &&
+              skinDistSq < accentDistSq) {
+            return PaletteBand.skin;
+          }
+          if (accentDistSq < primaryDistSq && accentDistSq < 42 * 42) {
+            return PaletteBand.accent;
+          }
+          return PaletteBand.primary;
+        case BoneRegion.upperLeg:
+        case BoneRegion.lowerLeg:
+          if (luma >= 58 &&
+              r >= b - 12 &&
+              skinDistSq < 48 * 48 &&
+              skinDistSq < accentDistSq &&
+              skinDistSq < primaryDistSq) {
+            return PaletteBand.skin;
+          }
+          if (primaryDistSq < accentDistSq && primaryDistSq < 42 * 42) {
+            return PaletteBand.primary;
+          }
+          return PaletteBand.accent;
+        case BoneRegion.none:
+          if (luma >= 58 &&
+              r >= b - 12 &&
+              skinDistSq < 48 * 48 &&
+              skinDistSq < primaryDistSq &&
+              skinDistSq < accentDistSq) {
+            return PaletteBand.skin;
+          }
+          return fallbackPrimaryAccentFixed();
+      }
     }
 
     return PaletteBand.fixed;

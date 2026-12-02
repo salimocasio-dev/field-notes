@@ -537,7 +537,10 @@ _SingleAssetResult _bakeSingleAsset(
   final isHeadAccessory =
       item.category == AssetCategory.accessory && isHeadAccessoryId(item.id);
   final useHeadMount = isHair || isHeadAccessory;
-  final sourceInnerRadius = _estimateSourceInnerRadius(item.id, bbox);
+  final hairMount = isHair ? analyzeHairMount(restPose) : null;
+  final sourceInnerRadius = hairMount != null
+      ? hairMount.sourceInnerRadius
+      : _estimateSourceInnerRadius(item.id, bbox);
   final camera = useHeadMount
       ? OrthoCamera.forHeadMount(
           bbox: bbox,
@@ -545,6 +548,7 @@ _SingleAssetResult _bakeSingleAsset(
           sourceInnerRadius: sourceInnerRadius,
           cellWidth: cellW,
           cellHeight: cellH,
+          headCenterOverride: hairMount?.headCenter,
         )
       : OrthoCamera.forStaticBounds(
           bbox: bbox,
@@ -572,6 +576,13 @@ _SingleAssetResult _bakeSingleAsset(
       >{for (final f in filters) f: {}};
 
   for (final dir in dirs) {
+    final double? splitViewZ = hairMount == null
+        ? null
+        : switch (dir) {
+            BakeDirection.front => hairMount.frontSplitViewZ,
+            BakeDirection.back => -hairMount.frontSplitViewZ,
+            BakeDirection.right || BakeDirection.left => 0.0,
+          };
     for (final filter in filters) {
       final raw = RawCellBuffer(cellW, cellH);
       final pre = OrthoPixelRasterizer.rasterizePose(
@@ -583,7 +594,9 @@ _SingleAssetResult _bakeSingleAsset(
         outBuffer: raw,
         quantizer: quantizer,
         hairFilter: filter,
-        hairSplitViewZ: isHair ? 0.0 : null,
+        hairSplitViewZ: splitViewZ,
+        headCenterOverride: hairMount?.headCenter,
+        flipYaw180: hairMount?.flipYaw180 ?? false,
       );
       rawByFilter[filter]![dir] = (raw: raw, anchors: pre);
     }
