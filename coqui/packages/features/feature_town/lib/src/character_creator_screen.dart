@@ -1,0 +1,299 @@
+import 'dart:typed_data';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/character_preview_stage.dart';
+import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_save_store.dart';
+import 'package:feature_town/src/wording.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Full-screen Noche Character Creator for first-time Town entry and the Home
+/// mirror & closet editor.
+class CharacterCreatorScreen extends StatefulWidget {
+  const CharacterCreatorScreen({
+    super.key,
+    required this.services,
+    this.initialAppearance,
+    this.isEditMode = false,
+    this.onSaved,
+    this.onBack,
+    this.spritePack,
+    this.onFrameRendered,
+  });
+
+  static const Key screenKey = ValueKey<String>(
+    'town_character_creator_screen',
+  );
+  static const Key backButtonKey = ValueKey<String>(
+    'town_character_creator_back',
+  );
+  static const Key turnLeftKey = CharacterPreviewStage.turnLeftKey;
+  static const Key turnRightKey = CharacterPreviewStage.turnRightKey;
+  static const Key poseToggleKey = CharacterPreviewStage.poseToggleKey;
+  static const Key confirmButtonKey = ValueKey<String>(
+    'town_character_creator_confirm',
+  );
+  static const Key previewStageKey = ValueKey<String>(
+    'town_character_creator_preview_stage',
+  );
+
+  final Services services;
+  final CharacterAppearance? initialAppearance;
+  final bool isEditMode;
+  final ValueChanged<CharacterAppearance>? onSaved;
+  final VoidCallback? onBack;
+  final CreatorSpritePack? spritePack;
+  final ValueChanged<Uint32List>? onFrameRendered;
+
+  @override
+  State<CharacterCreatorScreen> createState() => _CharacterCreatorScreenState();
+}
+
+class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
+  late CharacterAppearance _appearance;
+  CreatorDirection _direction = CreatorDirection.front;
+  CreatorPose _pose = CreatorPose.idle;
+  CreatorSpritePack? _spritePack;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final raw =
+        widget.initialAppearance ??
+        widget.services.townEngine?.state.appearance ??
+        CreatorCatalog.defaultAppearance;
+    _appearance = CreatorCatalog.normalizeAppearance(raw);
+    _spritePack = widget.spritePack;
+    if (_spritePack == null) {
+      CreatorSpritePack.load().then((pack) {
+        if (!mounted || _spritePack != null) return;
+        setState(() => _spritePack = pack);
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(CharacterCreatorScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.spritePack, widget.spritePack) &&
+        widget.spritePack != null) {
+      _spritePack = widget.spritePack;
+    }
+  }
+
+  void _updateAppearance(CharacterAppearance next) {
+    setState(() => _appearance = CreatorCatalog.normalizeAppearance(next));
+  }
+
+  void _toggleGear(String gearId) {
+    final current = _appearance.gearIds.toSet();
+    if (current.contains(gearId)) {
+      current.remove(gearId);
+    } else {
+      current.add(gearId);
+    }
+    _updateAppearance(_appearance.copyWith(gearIds: current.toList()));
+  }
+
+  void _handleBack() {
+    if (widget.onBack != null) {
+      widget.onBack!();
+      return;
+    }
+    widget.services.nav.back();
+  }
+
+  Future<void> _handleConfirm() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final savedAppearance = _appearance;
+      widget.services.townEngine?.dispatch(UpdateAppearance(savedAppearance));
+      await TownSaveStore.persistAppearance(
+        store: widget.services.storage(TownSaveStore.storageSpace),
+        appearance: savedAppearance,
+        engine: widget.services.townEngine,
+        clock: widget.services.clock,
+      );
+      if (!mounted) return;
+      widget.onSaved?.call(savedAppearance);
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final confirmLabel = widget.isEditMode
+        ? TownWording.saveButton
+        : TownWording.startButton;
+
+    return ColoredBox(
+      key: CharacterCreatorScreen.screenKey,
+      color: NocheColors.ground,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 64,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 16, 0),
+                child: Row(
+                  children: [
+                    Pressable(
+                      key: CharacterCreatorScreen.backButtonKey,
+                      semanticLabel: TownWording.back,
+                      onPressed: _handleBack,
+                      builder: (context, _) => const SizedBox.square(
+                        dimension: NocheSize.touch,
+                        child: Center(
+                          child: NocheIcon(
+                            NocheIcons.back,
+                            size: 24,
+                            color: NocheColors.text,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        TownWording.creatorTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: NocheType.pageTitle.copyWith(
+                          color: NocheColors.text,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+              child: CharacterPreviewStage(
+                key: CharacterCreatorScreen.previewStageKey,
+                appearance: _appearance,
+                direction: _direction,
+                pose: _pose,
+                spritePack: _spritePack,
+                reduceMotion: widget.services.reduceMotion,
+                onTurnLeft: () =>
+                    setState(() => _direction = _direction.turnLeft()),
+                onTurnRight: () =>
+                    setState(() => _direction = _direction.turnRight()),
+                onPoseChanged: (pose) => setState(() => _pose = pose),
+                onFrameRendered: widget.onFrameRendered,
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CharacterSwatchBar(
+                      label: TownWording.skinToneLabel,
+                      options: TownCharacterSwatches.skinTones,
+                      selectedId: _appearance.skinToneId,
+                      onSelected: (id) => _updateAppearance(
+                        _appearance.copyWith(skinToneId: id),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    CharacterSwatchBar(
+                      label: TownWording.hairColorLabel,
+                      options: TownCharacterSwatches.hairColors,
+                      selectedId: _appearance.hairColorId,
+                      onSelected: (id) => _updateAppearance(
+                        _appearance.copyWith(hairColorId: id),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    CharacterSwatchBar(
+                      label: TownWording.accentColorLabel,
+                      options: TownCharacterSwatches.accentColors,
+                      selectedId: _appearance.accentColorId,
+                      onSelected: (id) => _updateAppearance(
+                        _appearance.copyWith(accentColorId: id),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    CharacterPartPicker(
+                      label: TownWording.outfitLabel,
+                      category: CharacterPartCategory.body,
+                      options: CreatorCatalog.bodies,
+                      selectedId: _appearance.bodyId,
+                      onSelected: (id) =>
+                          _updateAppearance(_appearance.copyWith(bodyId: id)),
+                    ),
+                    const SizedBox(height: 18),
+                    CharacterPartPicker(
+                      label: TownWording.hairStyleLabel,
+                      category: CharacterPartCategory.hairStyle,
+                      options: CreatorCatalog.hairStyles,
+                      selectedId: _appearance.hairId,
+                      onSelected: (id) =>
+                          _updateAppearance(_appearance.copyWith(hairId: id)),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        ExcludeSemantics(
+                          child: Text(
+                            TownWording.gearLabel.toUpperCase(),
+                            style: NocheType.label.copyWith(
+                              color: NocheColors.label,
+                            ),
+                          ),
+                        ),
+                        ExcludeSemantics(
+                          child: Text(
+                            TownWording.gearHint,
+                            style: NocheType.label.copyWith(
+                              color: NocheColors.label,
+                              letterSpacing: 0,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: NocheSize.grid),
+                    CharacterPartPicker.multi(
+                      category: CharacterPartCategory.gear,
+                      semanticLabel:
+                          '${TownWording.gearLabel}, ${TownWording.gearHint}',
+                      options: CreatorCatalog.gear,
+                      selectedIds: _appearance.gearIds.toSet(),
+                      onToggled: _toggleGear,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
+              child: NochePrimaryButton(
+                key: CharacterCreatorScreen.confirmButtonKey,
+                label: confirmLabel,
+                onPressed: _saving ? null : _handleConfirm,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
