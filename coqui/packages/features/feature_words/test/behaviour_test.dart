@@ -78,19 +78,282 @@ void main() {
       },
     );
 
-    testWidgets('words due: Start review asks for ReviewRoute() and ticks', (
-      tester,
-    ) async {
-      final due = Rig(course: _caseCourse(['casa']));
-      due.played('s1');
-      due.word('casa', ear: 3, due: -1);
-      await pumpTab(tester, due);
-      expect(reviewDoneText(tester), isNull);
-      await tester.tap(find.text(WordsWording.startReview));
-      await tester.pump();
-      expect(due.nav.routes, [const ReviewRoute()]);
-      expect(due.haptics.ticks, 1);
-    });
+    testWidgets(
+      'words due now (1 and 8): Start review and due card ask for ReviewRoute() and tick',
+      (tester) async {
+        final due = Rig(course: _caseCourse(['casa']));
+        due.played('s1');
+        due.word('casa', ear: 3, due: -1);
+        await pumpTab(tester, due);
+        expect(reviewDoneText(tester), isNull);
+        final dueCard = tester.widget<NocheCard>(
+          find.byKey(const Key('words-due-card')),
+        );
+        expect(dueCard.onPressed, isNotNull);
+        expect(dueCard.semanticLabel, WordsWording.dueCardSemanticLabel(1));
+
+        await tester.tap(find.byKey(const Key('words-review-button')));
+        await tester.pump();
+        expect(due.nav.routes, [const ReviewRoute()]);
+        expect(due.haptics.ticks, 1);
+
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(due.nav.routes, [const ReviewRoute(), const ReviewRoute()]);
+        expect(due.haptics.ticks, 2);
+
+        // 8 words due now.
+        await tester.pumpWidget(const SizedBox.shrink());
+        final words = [for (var i = 1; i <= 8; i++) 'palabra$i'];
+        final eightDue = Rig(course: _caseCourse(words));
+        eightDue.played('s1');
+        for (final w in words) {
+          eightDue.word(w, ear: 2, due: -1);
+        }
+        await pumpTab(tester, eightDue);
+        expect(dueCardCount(tester), '8');
+        expect(reviewButton(tester), (
+          label: WordsWording.startReview,
+          enabled: true,
+        ));
+        expect(find.byKey(const Key('words-review-done')), findsNothing);
+        final eightCard = tester.widget<NocheCard>(
+          find.byKey(const Key('words-due-card')),
+        );
+        expect(eightCard.onPressed, isNotNull);
+        expect(eightCard.semanticLabel, WordsWording.dueCardSemanticLabel(8));
+
+        await tester.tap(find.byKey(const Key('words-review-button')));
+        await tester.pump();
+        expect(eightDue.nav.routes, [const ReviewRoute()]);
+        expect(eightDue.haptics.ticks, 1);
+
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(eightDue.nav.routes, [const ReviewRoute(), const ReviewRoute()]);
+        expect(eightDue.haptics.ticks, 2);
+      },
+    );
+
+    testWidgets(
+      'words due now: due card and Start review button have distinct semantics nodes',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          final rig = Rig(course: _caseCourse(['casa']));
+          rig.played('s1');
+          rig.word('casa', ear: 3, due: -1);
+          await pumpTab(tester, rig);
+
+          expect(
+            find.bySemanticsLabel(WordsWording.dueCardSemanticLabel(1)),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel(WordsWording.startReview),
+            findsOneWidget,
+          );
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'words due only later today do not show Start review and due card does not launch Practice',
+      (tester) async {
+        final now = DateTime(2026, 11, 30, 15).millisecondsSinceEpoch;
+        final words = [for (var i = 1; i <= 8; i++) 'palabra$i'];
+        final rig = Rig(course: _caseCourse(words), clock: FakeClock(now));
+        rig.played('s1');
+        for (final w in words) {
+          rig.word(w, ear: 2, dueMs: (now + 10 * 60 * 1000).toDouble());
+        }
+        await pumpTab(tester, rig);
+        expect(dueCardCount(tester), '8');
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(find.byKey(const Key('words-review-done')), findsOneWidget);
+        final dueCard = tester.widget<NocheCard>(
+          find.byKey(const Key('words-due-card')),
+        );
+        expect(dueCard.onPressed, isNull);
+        expect(dueCard.semanticLabel, isNull);
+
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(rig.nav.routes, isEmpty);
+        expect(rig.haptics.ticks, 0);
+      },
+    );
+
+    testWidgets(
+      'nothing due (empty, future only, or unservable only): due card is non-tappable and opens nothing',
+      (tester) async {
+        // 1. Empty store (0 words met).
+        final emptyRig = Rig();
+        await pumpTab(tester, emptyRig);
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(find.byKey(const Key('words-review-done')), findsOneWidget);
+        expect(
+          tester
+              .widget<NocheCard>(find.byKey(const Key('words-due-card')))
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(emptyRig.nav.routes, isEmpty);
+        expect(emptyRig.haptics.ticks, 0);
+
+        // 2. Met words all due tomorrow or later.
+        await tester.pumpWidget(const SizedBox.shrink());
+        final futureRig = Rig(course: _caseCourse(['casa', 'puerta']));
+        futureRig.played('s1');
+        futureRig.word('casa', ear: 2, due: 1);
+        futureRig.word('puerta', ear: 2, due: 4);
+        await pumpTab(tester, futureRig);
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(find.byKey(const Key('words-review-done')), findsOneWidget);
+        expect(
+          tester
+              .widget<NocheCard>(find.byKey(const Key('words-due-card')))
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(futureRig.nav.routes, isEmpty);
+        expect(futureRig.haptics.ticks, 0);
+
+        // 3. Only unservable words due today.
+        await tester.pumpWidget(const SizedBox.shrink());
+        final unservableRig = Rig(
+          course: _caseCourse(['con'], pairs: ['casa']),
+        );
+        unservableRig.played('s1');
+        unservableRig.word('con', ear: 1, due: -1);
+        await pumpTab(tester, unservableRig);
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(find.byKey(const Key('words-review-done')), findsOneWidget);
+        expect(
+          tester
+              .widget<NocheCard>(find.byKey(const Key('words-due-card')))
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(unservableRig.nav.routes, isEmpty);
+        expect(unservableRig.haptics.ticks, 0);
+      },
+    );
+
+    testWidgets(
+      'skill switch keeps due card tappable only on Listening when Repaso has due words',
+      (tester) async {
+        // Both Listening (2 due) and Speaking (1 due) have due words, plus Reading tab.
+        final bothDue = Rig(course: _caseCourse(['casa', 'puerta']));
+        bothDue.played('s1');
+        bothDue.word(
+          'casa',
+          ear: 2,
+          due: -1,
+          mouth: 1,
+          mouthN: 1,
+          mouthDue: -1,
+        );
+        bothDue.word(
+          'puerta',
+          ear: 2,
+          due: -1,
+          mouth: 1,
+          mouthN: 1,
+          mouthDue: 2,
+        );
+        await pumpTab(tester, bothDue);
+        expect(dueCardCount(tester), '2');
+        final listeningCard = tester.widget<NocheCard>(
+          find.byKey(const Key('words-due-card')),
+        );
+        expect(listeningCard.onPressed, isNotNull);
+        expect(
+          listeningCard.semanticLabel,
+          WordsWording.dueCardSemanticLabel(2),
+        );
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(bothDue.nav.routes, [const ReviewRoute()]);
+        expect(bothDue.haptics.ticks, 1);
+
+        // Switch to Speaking: Speaking has 1 due word, but due card must not
+        // open Listening Repaso; Start review stays visible and works.
+        await tester.tap(find.text(WordsWording.speaking));
+        await tester.pumpAndSettle();
+        expect(dueCardCount(tester), '1');
+        final speakingCard = tester.widget<NocheCard>(
+          find.byKey(const Key('words-due-card')),
+        );
+        expect(speakingCard.onPressed, isNull);
+        expect(speakingCard.semanticLabel, isNull);
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(bothDue.nav.routes, [const ReviewRoute()]);
+        expect(bothDue.haptics.ticks, 2); // +1 tick from switching to Speaking
+
+        expect(find.byKey(const Key('words-review-button')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('words-review-button')));
+        await tester.pump();
+        expect(bothDue.nav.routes, [const ReviewRoute(), const ReviewRoute()]);
+        expect(bothDue.haptics.ticks, 3);
+
+        // Switch to Reading: due card must be non-tappable with no semanticLabel.
+        await tester.tap(find.text(WordsWording.readingLockedTab));
+        await tester.pumpAndSettle();
+        final readingCard = tester.widget<NocheCard>(
+          find.byKey(const Key('words-due-card')),
+        );
+        expect(readingCard.onPressed, isNull);
+        expect(readingCard.semanticLabel, isNull);
+
+        // Listening has 0 due words, Speaking has due words.
+        await tester.pumpWidget(const SizedBox.shrink());
+        final speakingDue = Rig(course: _caseCourse(['casa']));
+        speakingDue.played('s1');
+        speakingDue.word(
+          'casa',
+          ear: 2,
+          due: 2,
+          mouth: 1,
+          mouthN: 1,
+          mouthDue: -1,
+        );
+        await pumpTab(tester, speakingDue);
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(
+          tester
+              .widget<NocheCard>(find.byKey(const Key('words-due-card')))
+              .onPressed,
+          isNull,
+        );
+
+        await tester.tap(find.text(WordsWording.speaking));
+        await tester.pumpAndSettle();
+        expect(dueCardCount(tester), '1');
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        final speakingOnlyCard = tester.widget<NocheCard>(
+          find.byKey(const Key('words-due-card')),
+        );
+        expect(speakingOnlyCard.onPressed, isNull);
+        expect(speakingOnlyCard.semanticLabel, isNull);
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(speakingDue.nav.routes, isEmpty);
+        expect(
+          speakingDue.haptics.ticks,
+          1,
+        ); // 1 tick from switching to Speaking
+      },
+    );
 
     testWidgets(
       'nothing due: no button and no Practice; the done line counts the words back tomorrow and is not tappable',

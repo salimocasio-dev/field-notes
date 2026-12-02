@@ -23,6 +23,8 @@ abstract final class WordsWording {
   static const String dueTodayPlural = 'words come\nback today';
   static String dueTodayLabel(int count) =>
       count == 1 ? dueTodaySingular : dueTodayPlural;
+  static String dueCardSemanticLabel(int count) =>
+      '$count ${dueTodayLabel(count).replaceAll('\n', ' ')}, $startReview';
 
   static String chartHeading(int totalWords) => totalWords == 1
       ? 'When your 1 word comes back'

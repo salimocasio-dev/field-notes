@@ -651,6 +651,7 @@ void main() {
           Directionality.of(tester.element(find.byKey(const Key('words-tab')))),
           TextDirection.ltr,
         );
+        expect(find.byKey(const Key('words-due-card')), findsOneWidget);
         expect(find.byKey(const Key('words-due-count')), findsOneWidget);
         expect(dueCardCount(tester), '1');
         expect(find.byKey(const Key('words-review-button')), findsOneWidget);
@@ -668,6 +669,7 @@ void main() {
           Directionality.of(tester.element(find.byKey(const Key('words-tab')))),
           TextDirection.rtl,
         );
+        expect(find.byKey(const Key('words-due-card')), findsOneWidget);
         expect(find.byKey(const Key('words-due-count')), findsOneWidget);
         expect(dueCardCount(tester), '1');
         expect(find.byKey(const Key('words-review-button')), findsOneWidget);

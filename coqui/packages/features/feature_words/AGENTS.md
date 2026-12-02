@@ -38,6 +38,7 @@ Palabras.
 Keep these keys stable as shell and integration test contracts:
 
 - `Key('words-tab')` — root of `WordsTab`.
+- `Key('words-due-card')` — the due-today summary card; on Listening, opens Repaso when Repaso has words due.
 - `Key('words-due-count')` — due-today count in the summary card.
 - `Key('words-review-button')` — the Start review button, shown only when Repaso has words due.
 - `Key('words-review-done')` — the done line shown instead when nothing is due (no Practice).

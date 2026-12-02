@@ -66,6 +66,15 @@ void main() {
         WordsWording.reviewDoneNext(1, WordsWording.backToday),
       );
       expect(dueCardCount(tester), '1');
+
+      final dueCard = tester.widget<NocheCard>(
+        find.byKey(const Key('words-due-card')),
+      );
+      expect(dueCard.onPressed, isNull);
+      await tester.tap(find.byKey(const Key('words-due-card')));
+      await tester.pump();
+      expect(rig.nav.routes, isEmpty);
+      expect(rig.haptics.ticks, 0);
     },
   );
 
