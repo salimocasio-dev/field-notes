@@ -155,7 +155,7 @@ void main() {
       expect(find.text(SpeakWording.screenTitle), findsOneWidget);
       expect(find.text(SpeakWording.wordsReadyToSay(0)), findsOneWidget);
       expect(
-        find.text(SpeakWording.opensWhenYouFinish('البيت')),
+        find.text(SpeakWording.callOpensWhenYouFinish('البيت', 'البيت')),
         findsOneWidget,
       );
       expect(find.textContaining('Danny'), findsNothing);

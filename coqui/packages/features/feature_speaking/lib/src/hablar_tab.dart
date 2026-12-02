@@ -66,6 +66,7 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     vsync: this,
   )..addStatusListener(_handleLockHintStatus);
   Place? _lockHintPlace;
+  String? _lockedCallHint;
   NocheMotionData _lockHintMotion = NocheMotion.normal;
   NocheFollowSide _placeFollowSide = NocheFollowSide.end;
   int _followEpoch = 0;
@@ -81,6 +82,7 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
   }
 
   void _clearLockHint() {
+    _lockedCallHint = null;
     if (_lockHintPlace == null && !_lockHintController.isAnimating) return;
     _lockHintController.stop();
     _lockHintController.value = 0.0;
@@ -95,6 +97,7 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
       if (mounted) setState(() {});
     });
     _entitlementSub = widget.services.entitlements.changes.listen((_) {
+      _clearLockHint();
       _callsFailed = false;
       if (mounted) setState(() {});
     });
@@ -118,8 +121,10 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     );
     if (entitlementsChanged) {
       unawaited(_entitlementSub?.cancel());
+      _clearLockHint();
       _callsFailed = false;
       _entitlementSub = widget.services.entitlements.changes.listen((_) {
+        _clearLockHint();
         _callsFailed = false;
         if (mounted) setState(() {});
       });
@@ -221,6 +226,14 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     });
     _lockHintController.duration = motion.press + motion.lockHold + motion.move;
     _lockHintController.forward(from: 0.0);
+  }
+
+  void _showLockedCallHint(HablarCallItem item) {
+    final hint = item.lockedHintLine;
+    if (hint == null || hint.isEmpty) return;
+    setState(() {
+      _lockedCallHint = hint;
+    });
   }
 
   Future<void> _showWordsSheet(
@@ -576,6 +589,93 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
       lang.script,
     ).copyWith(color: NocheColors.text);
 
+    final isLockedCard =
+        !featured.canStart && featured.state != HablarCallState.tierLocked;
+    if (isLockedCard) {
+      return Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
+        child: NocheQuietLock(
+          key: const Key('speak-next-call-card'),
+          borderRadius: NocheSize.cardRadius,
+          padding: const EdgeInsetsDirectional.all(15),
+          semanticLabel: featured.lockedHintLine != null
+              ? SpeakWording.lockedCallSemantic(
+                  featured.spec.titleEs,
+                  featured.lockedHintLine!,
+                )
+              : featured.spec.titleEs,
+          onTap: featured.lockedHintLine != null
+              ? () => _showLockedCallHint(featured)
+              : null,
+          builder: (context, reasonColor) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  NocheIcon(
+                    NocheIcons.lock,
+                    key: const Key('speak-next-call-lock'),
+                    size: 18,
+                    color: reasonColor,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      eyebrow,
+                      textAlign: englishAlign,
+                      textDirection: TextDirection.ltr,
+                      style: NocheType.label.copyWith(color: reasonColor),
+                    ),
+                  ),
+                  if (!callsEntitled) ...[
+                    const SizedBox(width: 8),
+                    const NochePill.planTag(
+                      key: Key('speak-plan-tag'),
+                      label: SpeakWording.planTag,
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                featured.spec.titleEs,
+                locale: courseLocale,
+                style: titleStyle.copyWith(color: reasonColor),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                featured.spec.jobEn,
+                textDirection: TextDirection.ltr,
+                style: NocheType.bodyLarge.copyWith(color: NocheColors.label),
+              ),
+              if (callsEntitled && previewWords.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  SpeakWording.wordsYouCanUse.toUpperCase(),
+                  textDirection: TextDirection.ltr,
+                  style: NocheType.label.copyWith(color: NocheColors.label),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final w in previewWords)
+                      NocheChip(
+                        label: CallTexts.chip(w),
+                        script: lang.script,
+                        locale: courseLocale,
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
       child: NocheCard(
@@ -682,15 +782,20 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     final isRtl = lang.direction == LanguageDirection.rtl;
     final englishAlign = isRtl ? TextAlign.end : TextAlign.start;
 
-    if (item.state == HablarCallState.upcoming) {
+    if (item.state == HablarCallState.upcoming ||
+        item.state == HablarCallState.soon ||
+        item.state == HablarCallState.later) {
       return NocheQuietLock(
         key: Key('speak-other-call-${item.spec.id}'),
         borderRadius: NocheSize.cardRadius,
         padding: const EdgeInsetsDirectional.all(15),
         semanticLabel: SpeakWording.lockedOtherCallSemantic(
           item.spec.titleEs,
-          item.cardMetaLine,
+          item.lockedHintLine ?? item.cardMetaLine,
         ),
+        onTap: item.lockedHintLine != null
+            ? () => _showLockedCallHint(item)
+            : null,
         builder: (context, reasonColor) => ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 56),
           child: Column(
@@ -804,6 +909,51 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     );
   }
 
+  Widget _lockedCallHintBanner(
+    String hint,
+    Locale courseLocale,
+    Animation<double>? secondaryAnimation,
+    NocheMotionData motion,
+  ) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
+      child: _fadeWithRoute(
+        secondaryAnimation: secondaryAnimation,
+        motion: motion,
+        child: Semantics(
+          liveRegion: true,
+          child: Container(
+            key: const Key('speak-locked-call-hint'),
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 16,
+              vertical: 12,
+            ),
+            decoration: BoxDecoration(
+              color: NocheColors.panel,
+              border: Border.all(color: NocheColors.line, width: 1),
+              borderRadius: BorderRadius.circular(NocheSize.cardRadius),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                NocheIcon(NocheIcons.lock, size: 18, color: NocheColors.text),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    hint,
+                    textDirection: TextDirection.ltr,
+                    locale: courseLocale,
+                    style: NocheType.body.copyWith(color: NocheColors.text),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _statusCard({
     required Key key,
     required HablarCallState state,
@@ -811,22 +961,8 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     required Animation<double>? secondaryAnimation,
     required NocheMotionData motion,
   }) {
-    final Widget card = state == HablarCallState.upcoming
-        ? NocheQuietLock(
-            key: key,
-            borderRadius: NocheSize.cardRadius,
-            padding: const EdgeInsetsDirectional.all(15),
-            semanticLabel: statusLine,
-            builder: (context, reasonColor) => Center(
-              child: Text(
-                statusLine,
-                textAlign: TextAlign.center,
-                textDirection: TextDirection.ltr,
-                style: NocheType.body.copyWith(color: reasonColor),
-              ),
-            ),
-          )
-        : NocheCard(
+    final Widget card = state == HablarCallState.soon
+        ? NocheCard(
             key: key,
             variant: NocheCardVariant.dashed,
             child: Text(
@@ -834,6 +970,35 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
               textAlign: TextAlign.center,
               textDirection: TextDirection.ltr,
               style: NocheType.body.copyWith(color: NocheColors.label),
+            ),
+          )
+        : Padding(
+            key: key,
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 16,
+              vertical: 12,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (state == HablarCallState.upcoming) ...[
+                  NocheIcon(
+                    NocheIcons.lock,
+                    size: 16,
+                    color: NocheColors.label,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Flexible(
+                  child: Text(
+                    statusLine,
+                    textAlign: TextAlign.center,
+                    textDirection: TextDirection.ltr,
+                    style: NocheType.body.copyWith(color: NocheColors.label),
+                  ),
+                ),
+              ],
             ),
           );
     return Padding(
@@ -1025,6 +1190,16 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
       motion: motion,
       secondaryAnimation: secondaryAnimation,
     );
+    final footerIsLockedStatus =
+        snap.callsEntitled &&
+        ((featured != null &&
+                !featured.canStart &&
+                featured.state != HablarCallState.soon &&
+                featured.statusLine.isNotEmpty) ||
+            (featured == null &&
+                selectedStop != null &&
+                selectedStop.state != HablarCallState.soon &&
+                selectedStop.statusLine.isNotEmpty));
     final showLockHint =
         snap.reachedStops.isNotEmpty &&
         snap.nextLockedStop != null &&
@@ -1176,7 +1351,16 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
                       ),
                     ),
                   ),
-                  ?footer,
+                  if (_lockedCallHint != null) ...[
+                    _lockedCallHintBanner(
+                      _lockedCallHint!,
+                      courseLocale,
+                      secondaryAnimation,
+                      motion,
+                    ),
+                    if (!footerIsLockedStatus) ?footer,
+                  ] else
+                    ?footer,
                 ],
               ),
             ),

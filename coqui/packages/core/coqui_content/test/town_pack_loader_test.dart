@@ -1,0 +1,1682 @@
+import 'dart:convert';
+
+import 'package:coqui_content/coqui_content.dart';
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+Map<String, Object?> _validLanguageJson({
+  String code = 'es-PR',
+  String englishName = 'Spanish (Puerto Rico)',
+  String nativeName = 'Español (PR)',
+  String recognitionLocale = 'es-PR',
+  String direction = 'ltr',
+  String script = 'Latn',
+  String partnerName = 'Danny',
+  String callAgentId = 'agent_test_1',
+}) => {
+  'code': code,
+  'englishName': englishName,
+  'nativeName': nativeName,
+  'recognitionLocale': recognitionLocale,
+  'direction': direction,
+  'script': script,
+  'partnerName': partnerName,
+  'callAgentId': callAgentId,
+  'micWords': {
+    'ready': 'Tap and speak',
+    'listening': 'Listening',
+    'thinking': 'Thinking',
+    'theySpeak': 'Listen',
+    'right': 'Great!',
+    'notYet': 'Try again',
+  },
+  'tabNames': {
+    'library': 'Library',
+    'words': 'Words',
+    'map': 'Map',
+    'speak': 'Speak',
+    'me': 'Me',
+  },
+  'a11yWords': {'close': 'Close'},
+};
+
+Map<String, Object?> _validItemJson({
+  required String id,
+  String? lemma,
+  String kind = 'word',
+  String level = 'a1',
+  String? speakingTier,
+  String? situationId,
+  String? area,
+  bool isCore = false,
+  bool? isFalseFriend,
+  Map<String, String> forms = const {
+    'singular': 'pan',
+    'plural': 'panes',
+    'article': 'el',
+    'gender': 'm',
+  },
+  List<String> tags = const ['food', 'countable'],
+}) => {
+  'id': id,
+  'lemma': lemma ?? id,
+  'kind': kind,
+  'level': level,
+  'speakingTier': ?speakingTier,
+  'situationId': ?situationId,
+  'area': ?area,
+  'isCore': isCore,
+  'isFalseFriend': ?isFalseFriend,
+  'forms': forms,
+  'synonyms': <String>[],
+  'tags': tags,
+};
+
+Map<String, Object?> _validPlacesJson() => {
+  'nodes': [
+    {'id': 'n_home', 'x': 10, 'y': 20},
+    {'id': 'n_bakery', 'x': 100, 'y': 20},
+  ],
+  'streets': [
+    {
+      'id': 'st_main',
+      'fromNodeId': 'n_home',
+      'toNodeId': 'n_bakery',
+      'waypoints': [
+        {'x': 55, 'y': 25},
+      ],
+    },
+  ],
+  'buildings': [
+    {
+      'id': 'b_home',
+      'nodeId': 'n_home',
+      'lockedUntilLevel': 'a1',
+      'unlockWords': <String>[],
+      'entryRoomId': 'home_living',
+    },
+    {
+      'id': 'b_bakery',
+      'nodeId': 'n_bakery',
+      'lockedUntilLevel': 'a1',
+      'unlockWords': <String>[],
+      'entryRoomId': 'bakery_front',
+      'primaryArea': 'hungry',
+    },
+  ],
+};
+
+Map<String, Object?> _validRoomJson({
+  String id = 'home_living',
+  String buildingId = 'b_home',
+  String level = 'a1',
+  int sizeW = 320,
+  int sizeH = 180,
+  List<Map<String, Object?>> touchAreas = const [
+    {'id': 'ta_bread', 'itemId': 'pan', 'x': 20, 'y': 30, 'w': 40, 'h': 30},
+  ],
+  List<Map<String, Object?>> signAnchors = const [
+    {
+      'id': 'sa_welcome',
+      'textKey': 'welcome_sign',
+      'x': 10,
+      'y': 10,
+      'w': 50,
+      'h': 20,
+    },
+  ],
+}) => {
+  'id': id,
+  'buildingId': buildingId,
+  'level': level,
+  'sizeW': sizeW,
+  'sizeH': sizeH,
+  'spots': {
+    'door': {'x': 16, 'y': 150},
+    'counter': {'x': 160, 'y': 90},
+  },
+  'touchAreas': touchAreas,
+  'signAnchors': signAnchors,
+  'walkablePolygon': [
+    {'x': 0, 'y': 60},
+    {'x': 320, 'y': 60},
+    {'x': 320, 'y': 180},
+    {'x': 0, 'y': 180},
+  ],
+  'dynamicOverlays': [
+    {
+      'id': 'ov_lamp',
+      'kind': 'lamp',
+      'stateFlag': 'lamp_on',
+      'x': 200,
+      'y': 50,
+    },
+  ],
+};
+
+Map<String, Object?> _validNpcJson({
+  String id = 'rosa',
+  String name = 'Rosa',
+  String role = 'baker',
+  String? homeBuildingId = 'b_bakery',
+}) => {
+  'id': id,
+  'name': name,
+  'role': role,
+  'level': 'a1',
+  'homeBuildingId': ?homeBuildingId,
+  'voiceId': 'voice_rosa',
+  'tags': ['merchant'],
+  'appearance': {
+    'bodyId': 'body_1',
+    'skinToneId': 'tone_2',
+    'hairId': 'hair_3',
+    'hairColorId': 'brown',
+    'accentColorId': 'teal',
+    'gearIds': ['apron'],
+  },
+};
+
+Map<String, Object?> _validNumbersJson({bool withGenderOne = true}) => {
+  'countWords': {
+    '1': withGenderOne ? {'m': 'un', 'f': 'una'} : {'default': 'uno'},
+    '2': {'default': 'dos'},
+    '3': {'default': 'tres'},
+    '4': {'default': 'cuatro'},
+    '5': {'default': 'cinco'},
+  },
+  'digitWords': {'0': 'cero', '1': 'uno', '2': 'dos'},
+};
+
+Map<String, String> _basePackFiles({
+  String packCode = 'es-PR',
+  String prefix = '',
+  Map<String, Object?>? manifestOverride,
+  List<Map<String, Object?>>? itemsOverride,
+  Map<String, Object?>? placesOverride,
+  List<Map<String, Object?>>? npcsOverride,
+  List<Map<String, Object?>>? rulesOverride,
+  Map<String, Object?>? numbersOverride,
+  Map<String, Object?>? signsOverride,
+  Object? audioOverride,
+  Map<String, Map<String, Object?>>? roomsOverride,
+}) {
+  String p(String rel) =>
+      prefix.isEmpty ? '$packCode/$rel' : '$prefix/$packCode/$rel';
+
+  final rooms =
+      roomsOverride ??
+      {
+        'home_living': _validRoomJson(id: 'home_living', buildingId: 'b_home'),
+        'bakery_front': _validRoomJson(
+          id: 'bakery_front',
+          buildingId: 'b_bakery',
+          touchAreas: const [],
+          signAnchors: const [],
+        ),
+      };
+
+  final files = <String, String>{
+    p('manifest.json'): jsonEncode(
+      manifestOverride ??
+          {
+            'schemaVersion': 1,
+            'packCode': packCode,
+            'language': _validLanguageJson(code: packCode),
+            'rooms': rooms.keys.toList(),
+          },
+    ),
+    p('items.json'): jsonEncode(
+      itemsOverride ??
+          [
+            _validItemJson(id: 'pan', isCore: true, area: 'hungry'),
+            _validItemJson(
+              id: 'abrir',
+              lemma: 'abrir',
+              kind: 'verbForm',
+              level: 'a2',
+              speakingTier: 'receptiveFirst',
+              situationId: 's3',
+              forms: const {
+                'singular': 'abre',
+                'plural': 'abren',
+                'gender': 'm',
+              },
+              tags: const ['action'],
+            ),
+          ],
+    ),
+    p('places.json'): jsonEncode(placesOverride ?? _validPlacesJson()),
+    p('npcs.json'): jsonEncode(npcsOverride ?? [_validNpcJson()]),
+    p('dialogue_rules.json'): jsonEncode(
+      rulesOverride ??
+          [
+            {
+              'id': 'r_greet',
+              'template': 'Hola {npc}, quiero {count} {item}',
+              'cooldownTicks': 2,
+              'dueWordSlot': 'item',
+              'clipId': 'clip_greet',
+              'criteria': {
+                'itemTags': ['food', 'countable'],
+              },
+            },
+            {
+              'id': 'r_article',
+              'template': 'Dame {item:article} {item:singular}',
+              'dueWordSlot': 'item',
+              'criteria': {'itemId': 'pan'},
+            },
+          ],
+    ),
+    p('numbers.json'): jsonEncode(numbersOverride ?? _validNumbersJson()),
+    p('signs.json'): jsonEncode(
+      signsOverride ?? {'welcome_sign': 'Bienvenidos'},
+    ),
+    p('audio_manifest.json'): jsonEncode(
+      audioOverride ??
+          {
+            'clips': [
+              {
+                'clipId': 'clip_greet',
+                'path': 'audio/clip_greet.mp3',
+                'speakerId': 'rosa',
+                'voiceId': 'voice_rosa',
+                'text': 'Hola!',
+                'style': 'warm',
+                'metadata': {
+                  'tags': ['a1'],
+                  'nested': {'speed': 1.0},
+                },
+              },
+            ],
+          },
+    ),
+  };
+
+  for (final room in rooms.entries) {
+    files[p('rooms/${room.key}.json')] = jsonEncode(room.value);
+  }
+  return files;
+}
+
+Future<TownPackValidationException> _expectValidationFailure(
+  TownPackLoader loader,
+  String packCode, {
+  String? expectedCode,
+}) async {
+  try {
+    await loader.load(packCode);
+    fail('Expected TownPackValidationException for pack "$packCode"');
+  } on TownPackValidationException catch (error) {
+    if (expectedCode != null) {
+      expect(
+        error.issues.map((i) => i.code),
+        contains(expectedCode),
+        reason: 'Expected code "$expectedCode", got: ${error.issues}',
+      );
+    }
+    return error;
+  }
+}
+
+void main() {
+  group('TownPackLoader valid packs', () {
+    test(
+      'loads valid base pack with all files and deeply immutable collections',
+      () async {
+        final files = Files(_basePackFiles(prefix: 'towns'));
+        final loader = TownPackLoader(files.call, basePath: '/towns/');
+
+        final pack = await loader.load('es-PR');
+        expect(pack, isA<TownPack>());
+        expect(pack.packCode, 'es-PR');
+        expect(pack.extendsPackCode, isNull);
+        expect(pack.inheritanceChain, ['es-PR']);
+        expect(pack.language.code, 'es-PR');
+        expect(pack.language.direction, LanguageDirection.ltr);
+        expect(pack.items.keys, ['pan', 'abrir']);
+        expect(pack.items['pan']!.isFalseFriend, isFalse);
+        expect(pack.items['pan']!.speakingTier, SpeakingTier.active);
+        expect(pack.items['abrir']!.kind, ItemKind.verbForm);
+        expect(pack.items['abrir']!.level, CefrLevel.a2);
+        expect(pack.items['abrir']!.speakingTier, SpeakingTier.receptiveFirst);
+        expect(pack.items['abrir']!.situationId, 's3');
+        expect(pack.layout.buildings, hasLength(2));
+        expect(pack.rooms.keys, ['home_living', 'bakery_front']);
+        expect(pack.npcs['rosa']!.name, 'Rosa');
+        expect(pack.dialogueRules, hasLength(2));
+        expect(pack.countWords[1], {'m': 'un', 'f': 'una'});
+        expect(pack.digitWords['2'], 'dos');
+        expect(pack.signs['welcome_sign'], 'Bienvenidos');
+        expect(pack.audioManifest['clip_greet']!.path, 'audio/clip_greet.mp3');
+
+        // Deep immutability checks
+        expect(() => pack.inheritanceChain.add('x'), throwsUnsupportedError);
+        expect(
+          () => pack.items['x'] = pack.items['pan']!,
+          throwsUnsupportedError,
+        );
+        expect(
+          () => pack.items['pan']!.forms['x'] = 'y',
+          throwsUnsupportedError,
+        );
+        expect(
+          () => pack.items['pan']!.synonyms.add('x'),
+          throwsUnsupportedError,
+        );
+        expect(() => pack.items['pan']!.tags.add('x'), throwsUnsupportedError);
+        expect(() => pack.rooms.clear(), throwsUnsupportedError);
+        expect(
+          () => pack.rooms['home_living']!.spots.clear(),
+          throwsUnsupportedError,
+        );
+        expect(
+          () => pack.rooms['home_living']!.touchAreas.clear(),
+          throwsUnsupportedError,
+        );
+        expect(
+          () => pack.rooms['home_living']!.signAnchors.clear(),
+          throwsUnsupportedError,
+        );
+        expect(
+          () => pack.rooms['home_living']!.walkablePolygon.clear(),
+          throwsUnsupportedError,
+        );
+        expect(
+          () => pack.rooms['home_living']!.dynamicOverlays.clear(),
+          throwsUnsupportedError,
+        );
+        expect(() => pack.npcs.clear(), throwsUnsupportedError);
+        expect(() => pack.npcs['rosa']!.tags.add('x'), throwsUnsupportedError);
+        expect(
+          () => pack.npcs['rosa']!.appearance.gearIds.add('x'),
+          throwsUnsupportedError,
+        );
+        expect(() => pack.dialogueRules.clear(), throwsUnsupportedError);
+        expect(
+          () =>
+              (pack.dialogueRules.first.criteria['itemTags'] as List).add('x'),
+          throwsUnsupportedError,
+        );
+        expect(() => pack.countWords[9] = const {}, throwsUnsupportedError);
+        expect(() => pack.countWords[1]!['n'] = 'x', throwsUnsupportedError);
+        expect(() => pack.digitWords['9'] = 'nueve', throwsUnsupportedError);
+        expect(() => pack.signs['x'] = 'y', throwsUnsupportedError);
+        expect(() => pack.audioManifest.clear(), throwsUnsupportedError);
+        expect(
+          () => pack.audioManifest['clip_greet']!.metadata['k'] = 'v',
+          throwsUnsupportedError,
+        );
+        expect(
+          () => (pack.audioManifest['clip_greet']!.metadata['tags'] as List)
+              .add('b1'),
+          throwsUnsupportedError,
+        );
+        expect(
+          () =>
+              (pack.audioManifest['clip_greet']!.metadata['nested']
+                      as Map)['x'] =
+                  2,
+          throwsUnsupportedError,
+        );
+
+        // Value equality & toString checks
+        final pack2 = await loader.load('es-PR');
+        expect(pack2, pack);
+        expect(pack2.hashCode, pack.hashCode);
+        expect(pack.toString(), contains('es-PR'));
+        expect(
+          pack.audioManifest['clip_greet'].toString(),
+          contains('clip_greet'),
+        );
+      },
+    );
+
+    test('loads valid RTL Arabic pack with dual morphological form', () async {
+      final files = Files({
+        'ar-EG/manifest.json': jsonEncode({
+          'schemaVersion': 1,
+          'packCode': 'ar-EG',
+          'language': _validLanguageJson(
+            code: 'ar-EG',
+            englishName: 'Arabic (Egypt)',
+            nativeName: 'العربية',
+            recognitionLocale: 'ar-EG',
+            direction: 'rtl',
+            script: 'Arab',
+            partnerName: 'Nadia',
+          ),
+          'rooms': ['rooms/home_living.json'],
+          'files': {
+            'items': 'data/vocab.json',
+            'dialogueRules': 'data/rules.json',
+          },
+        }),
+        'ar-EG/data/vocab.json': jsonEncode({
+          'items': [
+            {
+              'id': 'kitab',
+              'lemma': 'كتاب',
+              'kind': 'word',
+              'level': 'a1',
+              'forms': {
+                'singular': 'كتاب',
+                'dual': 'كتابان',
+                'plural': 'كتب',
+                'gender': 'm',
+              },
+            },
+          ],
+        }),
+        'ar-EG/places.json': jsonEncode({
+          'nodes': [
+            {'id': 'n_home', 'x': 0, 'y': 0},
+          ],
+          'streets': <Object?>[],
+          'buildings': [
+            {'id': 'b_home', 'nodeId': 'n_home', 'entryRoomId': 'home_living'},
+          ],
+        }),
+        'ar-EG/npcs.json': jsonEncode({
+          'npcs': [_validNpcJson(homeBuildingId: 'b_home')],
+        }),
+        'ar-EG/data/rules.json': jsonEncode({
+          'dialogueRules': [
+            {
+              'id': 'r_dual',
+              'template': 'عندي {item:dual}',
+              'dueWordSlot': 'item',
+            },
+          ],
+        }),
+        'ar-EG/numbers.json': jsonEncode(_validNumbersJson()),
+        'ar-EG/rooms/home_living.json': jsonEncode(
+          _validRoomJson(
+            touchAreas: const [
+              {
+                'id': 'ta_book',
+                'itemId': 'kitab',
+                'x': 0,
+                'y': 0,
+                'w': 20,
+                'h': 20,
+              },
+            ],
+            signAnchors: const [],
+          ),
+        ),
+        'ar-EG/audio_manifest.json': jsonEncode({
+          'clip_1': {'path': 'audio/clip_1.mp3', 'text': 'مرحبا'},
+        }),
+      });
+
+      final pack = await TownPackLoader(files.call).load('ar-EG');
+      expect(pack.language.direction, LanguageDirection.rtl);
+      expect(pack.language.script, 'Arab');
+      expect(pack.items['kitab']!.forms['dual'], 'كتابان');
+      expect(pack.signs, isEmpty);
+      expect(pack.audioManifest['clip_1']!.text, 'مرحبا');
+    });
+
+    test('supports various audio_manifest.json shapes', () async {
+      for (final shape in [
+        [
+          {'id': 'c1', 'path': 'a/c1.mp3'},
+        ],
+        {
+          'clips': {
+            'c1': {'path': 'a/c1.mp3'},
+          },
+        },
+        {
+          'c1': {'path': 'a/c1.mp3'},
+        },
+      ]) {
+        final files = Files(_basePackFiles(audioOverride: shape));
+        final pack = await TownPackLoader(files.call).load('es-PR');
+        expect(pack.audioManifest['c1']?.path, 'a/c1.mp3');
+      }
+
+      final pathClipFiles = Files(
+        _basePackFiles(
+          audioOverride: {
+            'schemaVersion': 1,
+            'clips': {
+              'path': {'path': 'audio/es-PR/path.mp3'},
+            },
+          },
+        ),
+      );
+      final pathClipPack = await TownPackLoader(pathClipFiles.call)
+          .load('es-PR');
+      expect(pathClipPack.audioManifest.keys, ['path']);
+      expect(pathClipPack.audioManifest['path']?.clipId, 'path');
+      expect(pathClipPack.audioManifest['path']?.path, 'audio/es-PR/path.mp3');
+    });
+  });
+
+  group('TownPackLoader "extends" overlay merging', () {
+    test('thin dialect overlay inherits untouched base files and overrides selectively', () async {
+      final base = _basePackFiles(
+        packCode: 'es-PR',
+        itemsOverride: [
+          _validItemJson(
+            id: 'item_1',
+            lemma: 'china',
+            isCore: true,
+            area: 'hungry',
+          ),
+          _validItemJson(id: 'item_2', lemma: 'guagua'),
+          _validItemJson(id: 'item_3', lemma: 'zafacon'),
+          _validItemJson(id: 'item_4', lemma: 'agua'),
+        ],
+        rulesOverride: [
+          {
+            'id': 'r1',
+            'template': 'Hola {item:singular}',
+            'dueWordSlot': 'item',
+          },
+          {
+            'id': 'r2',
+            'template': 'Adios {item:plural}',
+            'dueWordSlot': 'item',
+          },
+          {'id': 'r3', 'template': 'Buenos dias {npc}'},
+        ],
+        roomsOverride: {
+          'home_living': _validRoomJson(
+            id: 'home_living',
+            buildingId: 'b_home',
+            touchAreas: const [
+              {
+                'id': 'ta_1',
+                'itemId': 'item_1',
+                'x': 10,
+                'y': 10,
+                'w': 20,
+                'h': 20,
+              },
+            ],
+          ),
+          'bakery_front': _validRoomJson(
+            id: 'bakery_front',
+            buildingId: 'b_bakery',
+            touchAreas: const [],
+            signAnchors: const [],
+          ),
+        },
+        audioOverride: [
+          {'clipId': 'clip_1', 'path': 'pr/c1.mp3', 'speakerId': 'rosa'},
+          {'clipId': 'clip_2', 'path': 'pr/c2.mp3', 'speakerId': 'rosa'},
+        ],
+      );
+
+      final overlay = <String, String>{
+        'es-419/manifest.json': jsonEncode({
+          'schemaVersion': 1,
+          'packCode': 'es-419',
+          'extends': 'es-PR',
+          'language': {
+            'code': 'es-419',
+            'nativeName': 'Español (Latinoamérica)',
+            'micWords': {'ready': 'Habla ahora'},
+          },
+        }),
+        'es-419/items.json': jsonEncode([
+          {'id': 'item_1', 'lemma': 'naranja'},
+          {'id': 'item_2', 'lemma': 'autobus'},
+          {'id': 'item_3', 'lemma': 'basurero'},
+        ]),
+        'es-419/dialogue_rules.json': jsonEncode([
+          {'id': 'r1', 'template': 'Buenas {item:singular}'},
+          {'id': 'r2', 'template': 'Hasta luego {item:plural}'},
+        ]),
+        'es-419/audio_manifest.json': jsonEncode([
+          {'clipId': 'clip_1', 'path': 'latam/c1.mp3'},
+        ]),
+      };
+
+      final files = Files({...base, ...overlay});
+      final pack = await TownPackLoader(files.call).load('es-419');
+
+      expect(pack.packCode, 'es-419');
+      expect(pack.extendsPackCode, 'es-PR');
+      expect(pack.inheritanceChain, ['es-PR', 'es-419']);
+      expect(pack.language.code, 'es-419');
+      expect(pack.language.englishName, 'Spanish (Puerto Rico)');
+      expect(pack.language.micWords['ready'], 'Habla ahora');
+      expect(pack.language.micWords['listening'], 'Listening');
+      expect(pack.items.keys.toList(), [
+        'item_1',
+        'item_2',
+        'item_3',
+        'item_4',
+      ]);
+      expect(pack.items['item_1']!.lemma, 'naranja');
+      expect(pack.items['item_1']!.isCore, isTrue);
+      expect(pack.items['item_1']!.area, NeedArea.hungry);
+      expect(pack.items['item_2']!.lemma, 'autobus');
+      expect(pack.items['item_3']!.lemma, 'basurero');
+      expect(pack.items['item_4']!.lemma, 'agua');
+      expect(pack.dialogueRules.map((r) => r.id), ['r1', 'r2', 'r3']);
+      expect(pack.dialogueRules[0].template, 'Buenas {item:singular}');
+      expect(pack.dialogueRules[0].dueWordSlot, 'item');
+      expect(pack.dialogueRules[2].template, 'Buenos dias {npc}');
+      expect(pack.audioManifest['clip_1']!.path, 'latam/c1.mp3');
+      expect(pack.audioManifest['clip_1']!.speakerId, 'rosa');
+      expect(pack.audioManifest['clip_2']!.path, 'pr/c2.mp3');
+      expect(pack.rooms.keys, ['home_living', 'bakery_front']);
+      expect(pack.npcs['rosa']!.name, 'Rosa');
+      expect(pack.signs['welcome_sign'], 'Bienvenidos');
+    });
+
+    test('multi-level extends merges places, npcs, numbers, rooms, signs, and audio', () async {
+      final layer0 = _basePackFiles(
+        packCode: 'base',
+        manifestOverride: {
+          'schemaVersion': 1,
+          'packCode': 'base',
+          'language': _validLanguageJson(code: 'base'),
+          'rooms': ['home_living', 'bakery_front'],
+          'signs': {
+            'manifest_only': 'FromManifest',
+            'shared_sign': 'ManifestVal',
+          },
+        },
+        placesOverride: {
+          ..._validPlacesJson(),
+          'signs': {'shared_sign': 'PlacesVal', 'places_only': 'FromPlaces'},
+        },
+        signsOverride: {'welcome_sign': 'BaseWelcome', 'drop_me': 'OldSign'},
+      );
+
+      final layer1 = <String, String>{
+        'mid/manifest.json': jsonEncode({
+          'schemaVersion': 1,
+          'packCode': 'mid',
+          'extends': 'base',
+          'rooms': ['home_living'],
+        }),
+        'mid/places.json': jsonEncode({
+          'nodes': [
+            {'id': 'n_park', 'x': 200, 'y': 50},
+          ],
+          'buildings': [
+            {'id': 'b_bakery', 'nodeId': 'n_bakery', 'primaryArea': 'lonely'},
+          ],
+        }),
+        'mid/npcs.json': jsonEncode([
+          {
+            'id': 'rosa',
+            'name': 'Doña Rosa',
+            'appearance': {'hairColorId': 'silver'},
+          },
+        ]),
+        'mid/numbers.json': jsonEncode({
+          'countWords': {
+            '1': {'f': null, 'default': 'uno'},
+          },
+          'digitWords': {'0': null, '3': 'tres'},
+        }),
+        'mid/rooms/home_living.json': jsonEncode({
+          'id': 'home_living',
+          'spots': {
+            'sofa': {'x': 80, 'y': 100},
+          },
+          'touchAreas': [
+            {'id': 'ta_bread', 'w': 60},
+          ],
+          'walkablePolygon': [
+            {'x': 10, 'y': 70},
+            {'x': 300, 'y': 70},
+            {'x': 300, 'y': 170},
+          ],
+        }),
+        'mid/signs.json': jsonEncode({
+          'drop_me': null,
+          'welcome_sign': 'MidWelcome',
+        }),
+      };
+
+      final layer2 = <String, String>{
+        'leaf/manifest.json': jsonEncode({
+          'schemaVersion': 1,
+          'packCode': 'leaf',
+          'extends': 'mid',
+        }),
+        'leaf/signs.json': jsonEncode({'welcome_sign': 'LeafWelcome'}),
+      };
+
+      final files = Files({...layer0, ...layer1, ...layer2});
+      final pack = await TownPackLoader(files.call).load('leaf');
+
+      expect(pack.inheritanceChain, ['base', 'mid', 'leaf']);
+      expect(pack.extendsPackCode, 'mid');
+      expect(pack.layout.nodeById('n_park')?.x, 200);
+      expect(
+        pack.layout.buildingById('b_bakery')?.primaryArea,
+        NeedArea.lonely,
+      );
+      expect(pack.npcs['rosa']!.name, 'Doña Rosa');
+      expect(pack.npcs['rosa']!.appearance.hairColorId, 'silver');
+      expect(pack.npcs['rosa']!.appearance.bodyId, 'body_1');
+      expect(pack.countWords[1], {'m': 'un', 'default': 'uno'});
+      expect(pack.digitWords.containsKey('0'), isFalse);
+      expect(pack.digitWords['3'], 'tres');
+      expect(
+        pack.rooms['home_living']!.spots.keys,
+        containsAll(['door', 'counter', 'sofa']),
+      );
+      expect(pack.rooms['home_living']!.touchAreas.first.w, 60);
+      expect(pack.rooms['home_living']!.walkablePolygon, hasLength(3));
+      expect(pack.signs['shared_sign'], 'PlacesVal');
+      expect(pack.signs['manifest_only'], 'FromManifest');
+      expect(pack.signs['places_only'], 'FromPlaces');
+      expect(pack.signs['welcome_sign'], 'LeafWelcome');
+      expect(pack.signs.containsKey('drop_me'), isFalse);
+    });
+
+    test('fails loudly with invalid_json when optional overlay file has malformed JSON', () async {
+      final files = Files({
+        ..._basePackFiles(packCode: 'es-PR'),
+        'es-419/manifest.json': jsonEncode({
+          'schemaVersion': 1,
+          'packCode': 'es-419',
+          'extends': 'es-PR',
+        }),
+        'es-419/items.json': '{not valid json',
+      });
+
+      await _expectValidationFailure(
+        TownPackLoader(files.call),
+        'es-419',
+        expectedCode: 'invalid_json',
+      );
+    });
+
+    test(
+      'rejects overlay overrides that violate merged-pack validation',
+      () async {
+        final filesDropForm = Files({
+          ..._basePackFiles(packCode: 'es-PR'),
+          'es-419/manifest.json': jsonEncode({
+            'schemaVersion': 1,
+            'packCode': 'es-419',
+            'extends': 'es-PR',
+          }),
+          'es-419/items.json': jsonEncode([
+            {
+              'id': 'pan',
+              'forms': {'plural': null},
+            },
+          ]),
+        });
+        await _expectValidationFailure(
+          TownPackLoader(filesDropForm.call),
+          'es-419',
+          expectedCode: 'missing_morphological_form',
+        );
+
+        final filesDropArea = Files({
+          ..._basePackFiles(packCode: 'es-PR'),
+          'es-419/manifest.json': jsonEncode({
+            'schemaVersion': 1,
+            'packCode': 'es-419',
+            'extends': 'es-PR',
+          }),
+          'es-419/items.json': jsonEncode([
+            {'id': 'pan', 'area': null},
+          ]),
+        });
+        await _expectValidationFailure(
+          TownPackLoader(filesDropArea.call),
+          'es-419',
+          expectedCode: 'core_item_missing_area',
+        );
+
+        final filesTwoDue = Files({
+          ..._basePackFiles(packCode: 'es-PR'),
+          'es-419/manifest.json': jsonEncode({
+            'schemaVersion': 1,
+            'packCode': 'es-419',
+            'extends': 'es-PR',
+          }),
+          'es-419/dialogue_rules.json': jsonEncode([
+            {'id': 'r_greet', 'template': 'Quiero {item} y {extra}'},
+          ]),
+        });
+        await _expectValidationFailure(
+          TownPackLoader(filesTwoDue.call),
+          'es-419',
+          expectedCode: 'multiple_due_words',
+        );
+      },
+    );
+  });
+
+  group('TownPackLoader cycle, manifest, and file failures', () {
+    test(
+      'detects self-cycle, 2-node cycle, and excessive inheritance depth',
+      () async {
+        final selfFiles = Files({
+          'a/manifest.json': jsonEncode({
+            'schemaVersion': 1,
+            'packCode': 'a',
+            'extends': 'a',
+          }),
+        });
+        await _expectValidationFailure(
+          TownPackLoader(selfFiles.call),
+          'a',
+          expectedCode: 'circular_extends',
+        );
+
+        final twoCycleFiles = Files({
+          'a/manifest.json': jsonEncode({
+            'schemaVersion': 1,
+            'packCode': 'a',
+            'extends': 'b',
+          }),
+          'b/manifest.json': jsonEncode({
+            'schemaVersion': 1,
+            'packCode': 'b',
+            'extends': 'a',
+          }),
+        });
+        await _expectValidationFailure(
+          TownPackLoader(twoCycleFiles.call),
+          'a',
+          expectedCode: 'circular_extends',
+        );
+
+        final deepMap = <String, String>{};
+        for (var i = 0; i < 9; i++) {
+          deepMap['p$i/manifest.json'] = jsonEncode({
+            'schemaVersion': 1,
+            'packCode': 'p$i',
+            if (i < 8) 'extends': 'p${i + 1}' else 'rooms': ['r1'],
+          });
+        }
+        await _expectValidationFailure(
+          TownPackLoader(Files(deepMap).call),
+          'p0',
+          expectedCode: 'extends_too_deep',
+        );
+      },
+    );
+
+    test('rejects JSON literal null in manifest.json and required files with invalid_json', () async {
+      final nullManifest = Files({
+        ..._basePackFiles(),
+        'es-PR/manifest.json': 'null',
+      });
+      final manifestError = await _expectValidationFailure(
+        TownPackLoader(nullManifest.call),
+        'es-PR',
+        expectedCode: 'invalid_json',
+      );
+      expect(manifestError.issues, isNotEmpty);
+
+      final nullItems = Files({
+        ..._basePackFiles(),
+        'es-PR/items.json': 'null',
+      });
+      await _expectValidationFailure(
+        TownPackLoader(nullItems.call),
+        'es-PR',
+        expectedCode: 'invalid_json',
+      );
+    });
+
+    test('rejects unsafe pack codes, bad schemaVersion, packCode mismatch, unsafe files, and missing base files', () async {
+      final files = Files(_basePackFiles());
+      final loader = TownPackLoader(files.call);
+
+      await _expectValidationFailure(
+        loader,
+        '../secret',
+        expectedCode: 'invalid_pack_code',
+      );
+      await _expectValidationFailure(
+        loader,
+        '',
+        expectedCode: 'invalid_pack_code',
+      );
+
+      final badVer = Files({
+        ..._basePackFiles(
+          manifestOverride: {
+            'schemaVersion': 2,
+            'packCode': 'es-PR',
+            'language': _validLanguageJson(),
+            'rooms': ['home_living', 'bakery_front'],
+          },
+        ),
+      });
+      await _expectValidationFailure(
+        TownPackLoader(badVer.call),
+        'es-PR',
+        expectedCode: 'unsupported_schema_version',
+      );
+
+      final mismatch = Files({
+        ..._basePackFiles(
+          manifestOverride: {
+            'schemaVersion': 1,
+            'packCode': 'other',
+            'language': _validLanguageJson(),
+            'rooms': ['home_living', 'bakery_front'],
+          },
+        ),
+      });
+      await _expectValidationFailure(
+        TownPackLoader(mismatch.call),
+        'es-PR',
+        expectedCode: 'pack_code_mismatch',
+      );
+
+      final unsafeOverride = Files({
+        ..._basePackFiles(
+          manifestOverride: {
+            'schemaVersion': 1,
+            'packCode': 'es-PR',
+            'language': _validLanguageJson(),
+            'rooms': ['home_living', 'bakery_front'],
+            'files': {'items': '../items.json'},
+          },
+        ),
+      });
+      await _expectValidationFailure(
+        TownPackLoader(unsafeOverride.call),
+        'es-PR',
+        expectedCode: 'invalid_manifest',
+      );
+
+      final missingBase = _basePackFiles()..remove('es-PR/numbers.json');
+      await _expectValidationFailure(
+        TownPackLoader(Files(missingBase).call),
+        'es-PR',
+        expectedCode: 'missing_file',
+      );
+    });
+
+    test('rejects duplicate IDs within a single layer', () async {
+      final dupItems = Files(
+        _basePackFiles(
+          itemsOverride: [
+            _validItemJson(id: 'pan'),
+            _validItemJson(id: 'pan', lemma: 'pan2'),
+          ],
+        ),
+      );
+      await _expectValidationFailure(
+        TownPackLoader(dupItems.call),
+        'es-PR',
+        expectedCode: 'duplicate_id',
+      );
+
+      final dupTouch = Files(
+        _basePackFiles(
+          roomsOverride: {
+            'home_living': _validRoomJson(
+              touchAreas: const [
+                {
+                  'id': 'ta_1',
+                  'itemId': 'pan',
+                  'x': 0,
+                  'y': 0,
+                  'w': 10,
+                  'h': 10,
+                },
+                {
+                  'id': 'ta_1',
+                  'itemId': 'pan',
+                  'x': 20,
+                  'y': 0,
+                  'w': 10,
+                  'h': 10,
+                },
+              ],
+            ),
+            'bakery_front': _validRoomJson(
+              id: 'bakery_front',
+              buildingId: 'b_bakery',
+              touchAreas: const [],
+              signAnchors: const [],
+            ),
+          },
+        ),
+      );
+      await _expectValidationFailure(
+        TownPackLoader(dupTouch.call),
+        'es-PR',
+        expectedCode: 'duplicate_id',
+      );
+    });
+  });
+
+  group('TownPackLoader strict schema validation', () {
+    test('validates item level, kind, speakingTier, situationId, and core NeedArea', () async {
+      Future<void> checkItem(
+        Map<String, Object?> badItem,
+        String expectedCode,
+      ) async {
+        final files = Files(
+          _basePackFiles(itemsOverride: [badItem], rulesOverride: const []),
+        );
+        await _expectValidationFailure(
+          TownPackLoader(files.call),
+          'es-PR',
+          expectedCode: expectedCode,
+        );
+      }
+
+      await checkItem({
+        'id': 'w1',
+        'lemma': 'w1',
+        'kind': 'word',
+      }, 'missing_item_level');
+      await checkItem({
+        'id': 'w1',
+        'lemma': 'w1',
+        'kind': 'word',
+        'level': 'c1',
+      }, 'invalid_item_level');
+      await checkItem({
+        'id': 'w1',
+        'lemma': 'w1',
+        'level': 'a1',
+      }, 'missing_item_kind');
+      await checkItem({
+        'id': 'w1',
+        'lemma': 'w1',
+        'kind': 'idiom',
+        'level': 'a1',
+      }, 'invalid_item_kind');
+      await checkItem(
+        _validItemJson(id: 'w1', level: 'a2', situationId: 's1'),
+        'missing_speaking_tier',
+      );
+      await checkItem(
+        _validItemJson(id: 'w1', level: 'a1', speakingTier: 'passive'),
+        'invalid_speaking_tier',
+      );
+      await checkItem(
+        _validItemJson(id: 'w1', level: 'a2', speakingTier: 'active'),
+        'missing_situation_id',
+      );
+      for (final badSit in ['s0', 's11', 'S1']) {
+        await checkItem(
+          _validItemJson(
+            id: 'w1',
+            level: 'a2',
+            speakingTier: 'active',
+            situationId: badSit,
+          ),
+          'invalid_situation_id',
+        );
+      }
+      await checkItem(
+        _validItemJson(id: 'w1', isCore: true),
+        'core_item_missing_area',
+      );
+      await checkItem(
+        _validItemJson(id: 'w1', isCore: true, area: 'bored'),
+        'invalid_item_area',
+      );
+
+      // Verify s1..s10 all pass on A2
+      for (var i = 1; i <= 10; i++) {
+        final files = Files(
+          _basePackFiles(
+            itemsOverride: [
+              _validItemJson(
+                id: 'pan',
+                level: 'a2',
+                speakingTier: 'active',
+                situationId: 's$i',
+              ),
+            ],
+            rulesOverride: const [],
+          ),
+        );
+        final pack = await TownPackLoader(files.call).load('es-PR');
+        expect(pack.items['pan']!.situationId, 's$i');
+      }
+    });
+
+    test('validates morphological forms, countWords, scoped criteria, and unknown itemId', () async {
+      // Missing explicit {item:plural}
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              itemsOverride: [
+                _validItemJson(id: 'pan', forms: const {'singular': 'pan'}),
+              ],
+              rulesOverride: [
+                {
+                  'id': 'r1',
+                  'template': 'Quiero {item:plural}',
+                  'dueWordSlot': 'item',
+                },
+              ],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'missing_morphological_form',
+      );
+
+      // Missing implicit {article}
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              itemsOverride: [
+                _validItemJson(id: 'pan', forms: const {'singular': 'pan'}),
+              ],
+              rulesOverride: [
+                {
+                  'id': 'r1',
+                  'template': 'Quiero {article} {item:singular}',
+                  'dueWordSlot': 'item',
+                },
+              ],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'missing_morphological_form',
+      );
+
+      // Missing {item:measureWord}
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              itemsOverride: [
+                _validItemJson(id: 'pan', forms: const {'singular': 'pan'}),
+              ],
+              rulesOverride: [
+                {
+                  'id': 'r1',
+                  'template': 'Dame {item:measureWord} {item:singular}',
+                  'dueWordSlot': 'item',
+                },
+              ],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'missing_morphological_form',
+      );
+
+      // {count} {item} missing plural on matching item
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              itemsOverride: [
+                _validItemJson(
+                  id: 'pan',
+                  forms: const {'singular': 'pan', 'gender': 'm'},
+                ),
+              ],
+              rulesOverride: [
+                {'id': 'r1', 'template': 'Quiero {count} {item}'},
+              ],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'missing_morphological_form',
+      );
+
+      // {count} missing countWords 1..5
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              numbersOverride: {
+                'countWords': {
+                  '1': {'default': 'uno'},
+                  '2': {'default': 'dos'},
+                },
+                'digitWords': {'1': 'uno'},
+              },
+              rulesOverride: [
+                {'id': 'r1', 'template': 'Quiero {count} {item}'},
+              ],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'missing_morphological_form',
+      );
+
+      // {count} missing matching gender key when countWords[1] has no default
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              itemsOverride: [
+                _validItemJson(
+                  id: 'pan',
+                  forms: const {
+                    'singular': 'pan',
+                    'plural': 'panes',
+                    'gender': 'n',
+                  },
+                ),
+              ],
+              rulesOverride: [
+                {'id': 'r1', 'template': 'Quiero {count} {item}'},
+              ],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'missing_morphological_form',
+      );
+
+      // Scoped itemTags skips items without those tags!
+      final scopedPass = await TownPackLoader(
+        Files(
+          _basePackFiles(
+            itemsOverride: [
+              _validItemJson(
+                id: 'pan',
+                tags: const ['countable'],
+                forms: const {
+                  'singular': 'pan',
+                  'plural': 'panes',
+                  'gender': 'm',
+                },
+              ),
+              _validItemJson(
+                id: 'agua',
+                tags: const ['uncountable'],
+                forms: const {'singular': 'agua'},
+              ),
+            ],
+            rulesOverride: [
+              {
+                'id': 'r_countable',
+                'template': 'Quiero {count} {item}',
+                'criteria': {
+                  'itemTags': ['countable'],
+                },
+              },
+            ],
+          ),
+        ).call,
+      ).load('es-PR');
+      expect(scopedPass.dialogueRules, hasLength(1));
+
+      // Unscoped fails because 'agua' lacks plural/gender
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              itemsOverride: [
+                _validItemJson(
+                  id: 'pan',
+                  tags: const ['countable'],
+                  forms: const {
+                    'singular': 'pan',
+                    'plural': 'panes',
+                    'gender': 'm',
+                  },
+                ),
+                _validItemJson(
+                  id: 'agua',
+                  tags: const ['uncountable'],
+                  forms: const {'singular': 'agua'},
+                ),
+              ],
+              rulesOverride: [
+                {'id': 'r_unscoped', 'template': 'Quiero {count} {item}'},
+              ],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'missing_morphological_form',
+      );
+
+      // Unknown itemId in criteria
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              rulesOverride: [
+                {
+                  'id': 'r_bad_ref',
+                  'template': 'Hola',
+                  'criteria': {'itemId': 'no_such_item'},
+                },
+              ],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'invalid_dialogue_rule',
+      );
+    });
+
+    test(
+      'validates graded >1 due word rules and allows reusing same slot twice',
+      () async {
+        // Reusing same slot twice passes
+        final reuseOk = await TownPackLoader(
+          Files(
+            _basePackFiles(
+              rulesOverride: [
+                {
+                  'id': 'r_reuse_1',
+                  'template': 'Dame {item:article} {item:singular}',
+                  'dueWordSlot': 'item',
+                  'criteria': {'itemKind': 'word'},
+                },
+                {
+                  'id': 'r_reuse_2',
+                  'template': 'Dame {article} {item:singular}',
+                  'dueWordSlot': 'item',
+                  'criteria': {'graded': true, 'itemKind': 'word'},
+                },
+              ],
+            ),
+          ).call,
+        ).load('es-PR');
+        expect(reuseOk.dialogueRules, hasLength(2));
+
+        // All multiple due word failure patterns
+        final badRules = <Map<String, Object?>>[
+          {
+            'id': 'r_slot_plus_second',
+            'template': 'Quiero {item} y {other}',
+            'dueWordSlot': 'item',
+          },
+          {
+            'id': 'r_graded_two',
+            'template': 'Quiero {word1} y {word2}',
+            'criteria': {'graded': true},
+          },
+          {
+            'id': 'r_speaking_two',
+            'template': 'Di {word1} y {word2}',
+            'criteria': {'promptKind': 'speaking'},
+          },
+          {
+            'id': 'r_comma_slot',
+            'template': 'Quiero {item}',
+            'dueWordSlot': 'item1, item2',
+          },
+          {
+            'id': 'r_slots_list',
+            'template': 'Quiero {item}',
+            'dueWordSlots': ['item1', 'item2'],
+          },
+          {
+            'id': 'r_max_due',
+            'template': 'Quiero {item}',
+            'dueWordSlot': 'item',
+            'criteria': {'maxDueWords': 2},
+          },
+        ];
+
+        for (final badRule in badRules) {
+          await _expectValidationFailure(
+            TownPackLoader(
+              Files(_basePackFiles(rulesOverride: [badRule])).call,
+            ),
+            'es-PR',
+            expectedCode: 'multiple_due_words',
+          );
+        }
+
+        // Malformed braces
+        for (final badTpl in [
+          'Hola {item',
+          'Hola item}',
+          'Hola {}',
+          'Hola {123}',
+        ]) {
+          await _expectValidationFailure(
+            TownPackLoader(
+              Files(
+                _basePackFiles(
+                  rulesOverride: [
+                    {'id': 'r_bad_tpl', 'template': badTpl},
+                  ],
+                ),
+              ).call,
+            ),
+            'es-PR',
+            expectedCode: 'invalid_dialogue_rule',
+          );
+        }
+      },
+    );
+
+    test('validates room polygons, touchAreas, signAnchors, spots, dynamicOverlays, layout, NPCs, numbers, signs, and audio', () async {
+      Future<void> checkRoom(
+        Map<String, Object?> badRoom,
+        String expectedCode,
+      ) async {
+        final files = Files(
+          _basePackFiles(
+            roomsOverride: {
+              'home_living': badRoom,
+              'bakery_front': _validRoomJson(
+                id: 'bakery_front',
+                buildingId: 'b_bakery',
+                touchAreas: const [],
+                signAnchors: const [],
+              ),
+            },
+          ),
+        );
+        await _expectValidationFailure(
+          TownPackLoader(files.call),
+          'es-PR',
+          expectedCode: expectedCode,
+        );
+      }
+
+      // Empty / <3 / collinear / out-of-bounds walkablePolygon
+      await checkRoom({
+        ..._validRoomJson(),
+        'walkablePolygon': <Object?>[],
+      }, 'empty_walkable_polygon');
+      await checkRoom({
+        ..._validRoomJson(),
+        'walkablePolygon': [
+          {'x': 0, 'y': 0},
+          {'x': 10, 'y': 10},
+        ],
+      }, 'empty_walkable_polygon');
+      await checkRoom({
+        ..._validRoomJson(),
+        'walkablePolygon': [
+          {'x': 0, 'y': 0},
+          {'x': 100, 'y': 0},
+          {'x': 200, 'y': 0},
+        ],
+      }, 'empty_walkable_polygon');
+      await checkRoom({
+        ..._validRoomJson(),
+        'walkablePolygon': [
+          {'x': 0, 'y': 0},
+          {'x': 400, 'y': 0},
+          {'x': 400, 'y': 100},
+        ],
+      }, 'empty_walkable_polygon');
+
+      // Out-of-bounds / zero-size touchAreas
+      await checkRoom(
+        _validRoomJson(
+          touchAreas: const [
+            {
+              'id': 'ta_1',
+              'itemId': 'pan',
+              'x': 300,
+              'y': 10,
+              'w': 40,
+              'h': 20,
+            },
+          ],
+        ),
+        'touch_area_out_of_bounds',
+      );
+      await checkRoom(
+        _validRoomJson(
+          touchAreas: const [
+            {'id': 'ta_1', 'itemId': 'pan', 'x': 10, 'y': 10, 'w': 0, 'h': 20},
+          ],
+        ),
+        'touch_area_out_of_bounds',
+      );
+
+      // Out-of-bounds / zero-size signAnchors
+      await checkRoom(
+        _validRoomJson(
+          signAnchors: const [
+            {
+              'id': 'sa_1',
+              'textKey': 'welcome_sign',
+              'x': -1,
+              'y': 10,
+              'w': 20,
+              'h': 20,
+            },
+          ],
+        ),
+        'sign_anchor_out_of_bounds',
+      );
+      await checkRoom(
+        _validRoomJson(
+          signAnchors: const [
+            {
+              'id': 'sa_1',
+              'textKey': 'welcome_sign',
+              'x': 10,
+              'y': 10,
+              'w': 20,
+              'h': 0,
+            },
+          ],
+        ),
+        'sign_anchor_out_of_bounds',
+      );
+
+      // Missing signAnchor.textKey, unknown touchArea.itemId, unknown room.buildingId, out-of-bounds spots/overlays
+      await checkRoom(
+        _validRoomJson(
+          signAnchors: const [
+            {
+              'id': 'sa_1',
+              'textKey': 'missing_key',
+              'x': 10,
+              'y': 10,
+              'w': 20,
+              'h': 20,
+            },
+          ],
+        ),
+        'invalid_room_layout',
+      );
+      await checkRoom(
+        _validRoomJson(
+          touchAreas: const [
+            {
+              'id': 'ta_1',
+              'itemId': 'missing_item',
+              'x': 10,
+              'y': 10,
+              'w': 20,
+              'h': 20,
+            },
+          ],
+        ),
+        'invalid_room_layout',
+      );
+      await checkRoom(
+        _validRoomJson(buildingId: 'no_such_building'),
+        'invalid_room_layout',
+      );
+      await checkRoom({
+        ..._validRoomJson(),
+        'spots': {
+          'bad': {'x': 999, 'y': 10},
+        },
+      }, 'invalid_room_layout');
+      await checkRoom({
+        ..._validRoomJson(),
+        'dynamicOverlays': [
+          {'id': 'ov1', 'kind': 'lamp', 'stateFlag': 'on', 'x': 10, 'y': 999},
+        ],
+      }, 'invalid_room_layout');
+
+      // Unknown NPC homeBuildingId
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              npcsOverride: [_validNpcJson(homeBuildingId: 'unknown_b')],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'invalid_npc',
+      );
+
+      // Invalid numbers key (0)
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              numbersOverride: {
+                'countWords': {
+                  '0': {'default': 'cero'},
+                },
+                'digitWords': {'0': 'cero'},
+              },
+              rulesOverride: const [],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'invalid_numbers',
+      );
+
+      // Invalid sign (empty text)
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(_basePackFiles(signsOverride: {'welcome_sign': '   '})).call,
+        ),
+        'es-PR',
+        expectedCode: 'invalid_signs',
+      );
+
+      // Invalid audio manifest entry (missing path)
+      await _expectValidationFailure(
+        TownPackLoader(
+          Files(
+            _basePackFiles(
+              audioOverride: [
+                {'clipId': 'c1', 'path': ''},
+              ],
+            ),
+          ).call,
+        ),
+        'es-PR',
+        expectedCode: 'invalid_audio_manifest',
+      );
+    });
+  });
+}

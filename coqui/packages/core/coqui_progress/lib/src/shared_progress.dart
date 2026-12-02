@@ -215,20 +215,12 @@ class SharedProgress {
 
   int streak(int nowMs) {
     var n = 0;
-    var d = DateTime.fromMillisecondsSinceEpoch(nowMs);
+    var d = DateTime.fromMillisecondsSinceEpoch(nowMs, isUtc: true);
     for (;;) {
       final k = isoDayFromMs(d.millisecondsSinceEpoch);
       if (jsTruthy(_dias[k])) {
         n++;
-        d = DateTime(
-          d.year,
-          d.month,
-          d.day - 1,
-          d.hour,
-          d.minute,
-          d.second,
-          d.millisecond,
-        );
+        d = DateTime.utc(d.year, d.month, d.day - 1);
       } else {
         break;
       }

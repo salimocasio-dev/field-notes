@@ -65,14 +65,19 @@ class _StructuredCourse extends FakeCourseCatalog implements CallsCatalog {
   _StructuredCourse({
     required List<Place> places,
     required this.callsByPlace,
+    this.storyMetas = const {},
     super.language,
   }) : _customPlaces = places;
 
   final List<Place> _customPlaces;
   final Map<String, List<CallBrief>> callsByPlace;
+  final Map<String, StoryMeta> storyMetas;
 
   @override
   List<Place> get places => _customPlaces;
+
+  @override
+  StoryMeta? meta(String id) => storyMetas[id] ?? super.meta(id);
 
   @override
   List<CallBrief> callsFor(String placeId) => callsByPlace[placeId] ?? const [];
@@ -118,6 +123,7 @@ class _SpeakRig {
     ScriptedCall? call,
     Entitlements? entitlements,
     Plan? plan,
+    Map<String, StoryMeta> storyMetas = const {},
   }) {
     final places = [
       Place(
@@ -169,6 +175,7 @@ class _SpeakRig {
     final course = _StructuredCourse(
       places: places,
       callsByPlace: {for (final p in places) p.id: fromCatalog(p.id)},
+      storyMetas: storyMetas,
     );
 
     final clock = FakeClock();
@@ -1769,6 +1776,292 @@ void main() {
           }
         }
         tester.view.reset();
+      },
+    );
+  });
+
+  group('#606 Locked Hablar cards look locked and explain what opens them', () {
+    testWidgets(
+      'La casa with StoryMeta titles shows exact story title and place on tapping featured and each locked small card',
+      (tester) async {
+        tester.view.devicePixelRatio = 3.0;
+        tester.view.physicalSize = const Size(390, 844) * 3.0;
+        addTearDown(tester.view.reset);
+
+        final rig = _SpeakRig.spanish(
+          casaPlayed: 0,
+          parquePlayed: 0,
+          cocinaPlayed: 0,
+          openWordCount: 0,
+          storyMetas: {
+            'casa-3': StoryMeta(
+              id: 'casa-3',
+              title: '¿Dónde está el pájaro?',
+              minutes: 3,
+            ),
+            'casa-6': StoryMeta(id: 'casa-6', title: 'La familia', minutes: 3),
+            'casa-9': StoryMeta(id: 'casa-9', title: 'Las flores', minutes: 3),
+          },
+        );
+        await tester.pumpWidget(rig.screen());
+
+        // Featured card (casa_agua) is NocheQuietLock and names story 3 title.
+        final featuredCard = find.byKey(const Key('speak-next-call-card'));
+        expect(tester.widget(featuredCard), isA<NocheQuietLock>());
+        expect(find.byKey(const Key('speak-next-call-lock')), findsOneWidget);
+        await tester.tap(featuredCard);
+        await tester.pump();
+        expect(find.byKey(const Key('speak-locked-call-hint')), findsOneWidget);
+        expect(
+          find.text(
+            'Un vaso de agua opens after story 3 (¿Dónde está el pájaro?) in La casa.',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('speak-other-call-casa_saludo')));
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text(
+              '¿Cómo estás? opens after story 6 (La familia) in La casa.',
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const Key('speak-other-call-casa_despedida')),
+        );
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text(
+              'Nos vemos opens after story 9 (Las flores) in La casa.',
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('speak-other-call-casa_main')));
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text(
+              'De visita en la casa opens when you finish La casa.',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(rig.nav.routes, isEmpty);
+        expect(rig.haptics.ticks, 0);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        rig.dispose();
+      },
+    );
+
+    testWidgets(
+      'mid-course La cocina keeps call disc visible when tapping locked main call and clears hint on place switch or story finish',
+      (tester) async {
+        tester.view.devicePixelRatio = 3.0;
+        tester.view.physicalSize = const Size(390, 844) * 3.0;
+        addTearDown(tester.view.reset);
+
+        final rig = _SpeakRig.spanish(cocinaPlayed: 6);
+        await tester.pumpWidget(rig.screen());
+
+        expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('speak-other-call-cocina_main')));
+        await tester.pump();
+
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text(
+              'Tengo hambre opens when you finish La cocina.',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
+        expect(rig.nav.routes, isEmpty);
+
+        // Switching places clears the hint.
+        await tester.tap(find.byKey(const Key('speak-place-casa')));
+        await tester.pump();
+        expect(find.byKey(const Key('speak-locked-call-hint')), findsNothing);
+
+        // Switch back to La cocina, re-open hint, then finish a story -> hint clears.
+        await tester.tap(find.byKey(const Key('speak-place-cocina')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('speak-other-call-cocina_main')));
+        await tester.pump();
+        expect(find.byKey(const Key('speak-locked-call-hint')), findsOneWidget);
+        rig.progress.storyFinished(StoryResult(id: 'cocina-7'));
+        await tester.pump();
+        expect(find.byKey(const Key('speak-locked-call-hint')), findsNothing);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        rig.dispose();
+      },
+    );
+
+    testWidgets(
+      'zero overflow with speak-locked-call-hint visible at 390x844, 412x915, 360x640, 844x390, and in Arabic RTL',
+      (tester) async {
+        const screens = [
+          (name: '390x844', size: Size(390, 844), dpr: 3.0),
+          (name: '412x915', size: Size(412, 915), dpr: 2.625),
+          (name: '360x640', size: Size(360, 640), dpr: 3.0),
+          (name: '844x390', size: Size(844, 390), dpr: 3.0),
+        ];
+
+        for (final screen in screens) {
+          tester.view.devicePixelRatio = screen.dpr;
+          tester.view.physicalSize = screen.size * screen.dpr;
+
+          final rig = _SpeakRig.spanish(cocinaPlayed: 6);
+          await tester.pumpWidget(rig.screen());
+          final lockedCard = find.byKey(
+            const Key('speak-other-call-cocina_main'),
+          );
+          await tester.ensureVisible(lockedCard);
+          await tester.pump();
+          await tester.tap(lockedCard);
+          await tester.pump();
+          expect(
+            find.byKey(const Key('speak-locked-call-hint')),
+            findsOneWidget,
+            reason: screen.name,
+          );
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'Spanish ${screen.name}',
+          );
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          rig.dispose();
+        }
+
+        // Arabic RTL with speak-locked-call-hint visible
+        tester.view.devicePixelRatio = 3.0;
+        tester.view.physicalSize = const Size(390, 844) * 3.0;
+        final arRig = _SpeakRig.arabic(
+          casaPlayed: 6,
+          parquePlayed: 6,
+          cocinaPlayed: 4,
+        );
+        await tester.pumpWidget(arRig.screen());
+        await tester.tap(
+          find.byKey(const Key('speak-other-call-ar_cocina_main')),
+        );
+        await tester.pump();
+        expect(find.byKey(const Key('speak-locked-call-hint')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text('أنا جائع opens when you finish المطبخ.'),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        arRig.dispose();
+        tester.view.reset();
+      },
+    );
+
+    testWidgets(
+      'soon featured call card and later small call card look locked and show hints on tap',
+      (tester) async {
+        tester.view.devicePixelRatio = 3.0;
+        tester.view.physicalSize = const Size(390, 844) * 3.0;
+        addTearDown(tester.view.reset);
+
+        // Place finished with only an unauthored main call -> featured soon card.
+        final soonCourse = _StructuredCourse(
+          places: [
+            Place(
+              id: 'paseo',
+              n: 1,
+              name: 'El paseo',
+              en: 'The walk',
+              stories: const ['p1', 'p2'],
+            ),
+          ],
+          callsByPlace: {
+            'paseo': [
+              CallBrief(
+                id: 'paseo_main',
+                placeId: 'paseo',
+                title: 'De paseo',
+                jobEn: 'Describe the walk.',
+                minutes: 5,
+                job: 'Describe the walk.',
+                opening: '',
+                isMain: true,
+              ),
+            ],
+          },
+        );
+        final soonProgress = RecordingProgress()
+          ..storyFinished(StoryResult(id: 'p1'))
+          ..storyFinished(StoryResult(id: 'p2'));
+        final soonCall = ScriptedCall();
+        final soonServices = fakeServices(
+          course: soonCourse,
+          progress: soonProgress,
+          call: soonCall,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: coquiTheme(),
+            home: Scaffold(
+              backgroundColor: NocheColors.ground,
+              body: HablarTab(services: soonServices),
+            ),
+          ),
+        );
+        final soonFeatured = find.byKey(const Key('speak-next-call-card'));
+        expect(tester.widget(soonFeatured), isA<NocheQuietLock>());
+        expect(find.byKey(const Key('speak-next-call-lock')), findsOneWidget);
+        await tester.tap(soonFeatured);
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text('De paseo is coming soon.'),
+          ),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        soonCall.dispose();
+
+        // later small call card (callAvailable: false) looks locked and shows hint.
+        final laterRig = _SpeakRig.spanish(callAvailable: false);
+        await tester.pumpWidget(laterRig.screen());
+        final laterSmall = find.byKey(
+          const Key('speak-other-call-cocina_comer'),
+        );
+        expect(tester.widget(laterSmall), isA<NocheQuietLock>());
+        await tester.tap(laterSmall);
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text('Calls with Danny open later.'),
+          ),
+          findsOneWidget,
+        );
+        expect(laterRig.nav.routes, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+        laterRig.dispose();
       },
     );
   });
