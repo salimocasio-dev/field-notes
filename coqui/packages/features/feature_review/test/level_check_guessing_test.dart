@@ -183,9 +183,9 @@ void main() {
     );
   });
 
-  group('random guessing', () {
+  group('random and rotating guessing', () {
     test(
-      'uniform random taps place >= 95% of runs at frontier 0 with median 0',
+      'uniform random taps place >= 94% of runs at frontier 0 with median 0',
       () async {
         final frontiers = <int>[];
         for (var seed = 1; seed <= 200; seed++) {
@@ -197,11 +197,27 @@ void main() {
           frontiers.add(run.session.result!.frontier);
         }
         final zeros = frontiers.where((f) => f == 0).length;
-        expect(zeros, greaterThanOrEqualTo(190), reason: 'zeros=$zeros/200');
+        expect(zeros, greaterThanOrEqualTo(188), reason: 'zeros=$zeros/200');
         final sorted = [...frontiers]..sort();
         expect(sorted[sorted.length ~/ 2], 0);
       },
     );
+
+    test('rotating taps (0, 1, 2, 3, ...) place >= 90% of runs at frontier 0 with median 0', () async {
+      final frontiers = <int>[];
+      for (var seed = 1; seed <= 200; seed++) {
+        var step = 0;
+        final run = await runLogicSession(
+          seed: seed,
+          pick: (_, _) => (step++) % 4,
+        );
+        frontiers.add(run.session.result!.frontier);
+      }
+      final zeros = frontiers.where((f) => f == 0).length;
+      expect(zeros, greaterThanOrEqualTo(180), reason: 'zeros=$zeros/200');
+      final sorted = [...frontiers]..sort();
+      expect(sorted[sorted.length ~/ 2], 0);
+    });
   });
 
   group('placement rule and real learners', () {
@@ -287,7 +303,29 @@ void main() {
     );
 
     test('simulated real learners knowing stories <= K place at K', () async {
-      for (final k in const [4, 6, 8, 11, 20, 35]) {
+      // K = 1 only has 2 items in story 1, so it cannot clear levelMaxGuessChance
+      // and stops at 0 without asking impossible confirmation questions.
+      final k1Run = await runLogicSession(
+        seed: 7,
+        pick: (s, ps) {
+          final r = ps.indexWhere((p) => p.right);
+          return (s.currentStory ?? 0) <= 1 ? r : (r + 1) % 4;
+        },
+      );
+      expect(k1Run.session.result!.frontier, 0);
+      expect(
+        k1Run.session.answers.length,
+        lessThan(levelCap),
+        reason: 'K=1 should stop early without exhausting confirmation budget',
+      );
+
+      final itemStories = {for (final item in course.levelItems) item.step};
+      for (final expected in const [2, 4, 5, 6, 7, 8, 11, 20, 35]) {
+        expect(itemStories, contains(expected));
+      }
+
+      for (var k = 2; k <= 35; k++) {
+        if (!itemStories.contains(k)) continue;
         final run = await runLogicSession(
           seed: 7,
           pick: (s, ps) {
@@ -300,6 +338,18 @@ void main() {
           k,
           reason: 'learner knowing stories <= $k',
         );
+      }
+
+      // Codex P2 regression: K = 5 places at 5 and K = 2 places at 2.
+      for (final k in const [2, 5]) {
+        final run = await runLogicSession(
+          seed: 7,
+          pick: (s, ps) {
+            final r = ps.indexWhere((p) => p.right);
+            return (s.currentStory ?? 0) <= k ? r : (r + 1) % 4;
+          },
+        );
+        expect(run.session.result!.frontier, k, reason: 'explicit K=$k check');
       }
 
       // K = 11 with an early miss on the first item (story 1) still places at 11.

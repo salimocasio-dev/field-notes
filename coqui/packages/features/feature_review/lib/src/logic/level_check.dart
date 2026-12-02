@@ -323,6 +323,42 @@ class LevelCheckSession extends LessonBase {
     return s0;
   }
 
+  /// When the adaptive staircase is about to stop with `guardGuessing == true`
+  /// and `frontier == 0`, returns the highest unasked item at or below a
+  /// tentative unguarded frontier that can still reach `levelMaxGuessChance`
+  /// within [remainingBudget] questions; returns `null` if no candidate can
+  /// qualify.
+  int? _nextConfirmIndex(
+    List<LevelAnswer> h,
+    List<LevelItem> nv,
+    Set<int> usados,
+    int remainingBudget,
+  ) {
+    if (!guardGuessing || remainingBudget <= 0 || nv.isEmpty) return null;
+    if (frontier(h, nv, guardGuessing: true) > 0) return null;
+    final top = nv.map((q) => q.step).reduce(math.max);
+    for (var s = top; s >= 1; s--) {
+      final de = h.where((x) => x.story == s).toList();
+      if (de.isEmpty || !de.every((x) => x.ok)) continue;
+      final hasta = h.where((x) => x.story <= s).toList();
+      final right = hasta.where((x) => x.ok).length;
+      if (right / hasta.length < .75) continue;
+      final unasked = [
+        for (var idx = nv.length - 1; idx >= 0; idx--)
+          if (!usados.contains(idx) && nv[idx].step <= s) idx,
+      ];
+      if (unasked.isEmpty) continue;
+      final maxAdd = math.min(unasked.length, remainingBudget);
+      final bestRight = right + maxAdd;
+      final bestAsked = hasta.length + maxAdd;
+      if (bestRight / bestAsked >= .75 &&
+          levelGuessTail(bestRight, bestAsked) <= levelMaxGuessChance) {
+        return unasked.first;
+      }
+    }
+    return null;
+  }
+
   void _fisherYates(List<int> list) {
     for (var i = list.length - 1; i > 0; i--) {
       final j = (rng.next() * (i + 1)).floor().clamp(0, i);
@@ -480,24 +516,33 @@ class LevelCheckSession extends LessonBase {
     var seguidos = 0;
     var giros = 0;
     bool? ultimo;
+    var confirming = false;
     try {
       for (var n = 0; n < total; n++) {
-        // the next item: the nearest one not yet asked, in the direction the last answer points
-        var i = pos;
-        final dir = ultimo == false ? -1 : 1;
-        while (i >= 0 && i < nv.length && usados.contains(i)) {
-          i += dir;
-        }
-        if (i < 0 || i >= nv.length) {
-          i = pos;
-          while (i >= 0 && i < nv.length && usados.contains(i)) {
-            i -= dir;
+        final int i;
+        if (confirming) {
+          final nextConfirm = _nextConfirmIndex(answers, nv, usados, total - n);
+          if (nextConfirm == null) break;
+          i = nextConfirm;
+        } else {
+          // the next item: the nearest one not yet asked, in the direction the last answer points
+          var cand = pos;
+          final dir = ultimo == false ? -1 : 1;
+          while (cand >= 0 && cand < nv.length && usados.contains(cand)) {
+            cand += dir;
           }
-        }
-        if (i < 0 || i >= nv.length) break;
-        if (options.all) {
-          i = n; // every item in order, for checking the pictures
-          if (i >= nv.length) break;
+          if (cand < 0 || cand >= nv.length) {
+            cand = pos;
+            while (cand >= 0 && cand < nv.length && usados.contains(cand)) {
+              cand -= dir;
+            }
+          }
+          if (cand < 0 || cand >= nv.length) break;
+          if (options.all) {
+            cand = n; // every item in order, for checking the pictures
+            if (cand >= nv.length) break;
+          }
+          i = cand;
         }
         usados.add(i);
         currentStory = nv[i].step;
@@ -507,6 +552,10 @@ class LevelCheckSession extends LessonBase {
         final r = await _item(nv[i], i);
         answers.add(r);
         step(answers.length); // the bar fills with the items he has answered
+        if (confirming) {
+          if (frontier(answers, nv, guardGuessing: true) > 0) break;
+          continue;
+        }
         if (ultimo != null && ultimo != r.ok) giros++;
         ultimo = r.ok;
         seguidos = r.ok ? 0 : seguidos + 1;
@@ -519,7 +568,11 @@ class LevelCheckSession extends LessonBase {
             (seguidos >= 3 ||
                 giros >= 5 ||
                 (arriba(nv.length - 1) && arriba(nv.length - 2)))) {
-          break;
+          if (_nextConfirmIndex(answers, nv, usados, total - (n + 1)) != null) {
+            confirming = true;
+          } else {
+            break;
+          }
         }
       }
       // it can stop early: the bar then shows exactly the items he was asked, all done
