@@ -108,11 +108,12 @@ void main() {
   );
 
   testWidgets(
-    'buildWordsViewSync: an unservable due-today listening row is in a story, in no column, after dated rows; the counts agree with hasReviewDue',
+    'buildWordsViewSync: an unservable scheduled listening row is in a story, in no column, after dated rows; the counts agree with hasReviewDue',
     (tester) async {
       final rig = _rig(games: _games(), puertaDue: false, mesaDue: true);
       rig.word('sol', ear: 1, due: -1);
       rig.word('luna', ear: 1, due: 30);
+      await rig.services.course.load();
       final v = buildWordsViewSync(rig.services);
       final sol = v.listening.rows.firstWhere((r) => r.record.w == 'sol');
       expect(sol.inStory, isTrue);
@@ -120,9 +121,17 @@ void main() {
       expect(sol.isDueToday, isFalse);
       expect(sol.daysUntilDue, 0);
       expect(sol.dueLine, WordsWording.backInStory);
+      final luna = v.listening.rows.firstWhere((r) => r.record.w == 'luna');
+      expect(luna.inStory, isTrue);
+      expect(luna.bucket, isNull);
+      expect(luna.isDueToday, isFalse);
+      expect(luna.daysUntilDue, 30);
+      expect(luna.dueLine, WordsWording.backInStory);
       final order = [for (final r in v.listening.rows) r.record.w];
-      expect(order.indexOf('sol'), greaterThan(order.indexOf('luna')));
-      expect(v.listening.totalWords, 4);
+      expect(order.indexOf('sol'), greaterThan(order.indexOf('puerta')));
+      expect(order.indexOf('luna'), greaterThan(order.indexOf('puerta')));
+      expect(v.listening.totalWords, 2);
+      expect(v.listening.buckets.total, 2);
       expect(v.listening.dueToday, 1);
       expect(v.listening.buckets.today, 1);
       expect(v.hasReviewDue, isTrue);
