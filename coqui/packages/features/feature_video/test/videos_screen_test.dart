@@ -42,6 +42,17 @@ Playlist _list(
       ],
 );
 
+/// Progress store stub whose [levelResult] is fixed to [levelResultOverride],
+/// decoupling no-CEFR-level tests from [FakeProgressStore]'s default `nivel`.
+class _NoLevelProgressStore extends FakeProgressStore {
+  _NoLevelProgressStore({super.clock, this.levelResultOverride});
+
+  final Map<String, dynamic>? levelResultOverride;
+
+  @override
+  Map<String, dynamic>? get levelResult => levelResultOverride;
+}
+
 void main() {
   late FakeNavigator nav;
   late FakeProgressStore progress;
@@ -64,6 +75,7 @@ void main() {
 
   Future<void> show(
     WidgetTester t, {
+    Services? services,
     List<Playlist> playlists = const [],
     bool enablePending = true,
     TranscriptLoader? load,
@@ -74,7 +86,7 @@ void main() {
     await t.pumpWidget(
       MaterialApp(
         home: VideosScreen(
-          services: s,
+          services: services ?? s,
           playlists: playlists,
           enablePending: enablePending,
           loadTranscript: load,
@@ -152,9 +164,45 @@ void main() {
   testWidgets('no recorded level: no A1 is assumed, registry order kept', (
     t,
   ) async {
-    progress.presume(const [], const ['s1', 's2'], const []);
+    final noLevel = _NoLevelProgressStore(
+      clock: clock,
+      levelResultOverride: const {'t': 1, 'log': <Object?>[], 'historias': 2},
+    );
+    final noLevelServices = fakeServices(
+      clock: clock,
+      progress: noLevel,
+      nav: nav,
+      storage: (space) => space == 'video' ? store : FakeKeyValueStore(),
+    );
+    expect(noLevel.levelResult?['cefr'], isNull);
+    expect(noLevel.levelResult?['level'], isNull);
     await show(
       t,
+      services: noLevelServices,
+      playlists: [
+        _list('bee', level: 'B1'),
+        _list('aye', level: 'A1'),
+      ],
+    );
+    final a = t.getTopLeft(find.byKey(const Key('videos-card-aye'))).dy;
+    final b = t.getTopLeft(find.byKey(const Key('videos-card-bee'))).dy;
+    expect(b, lessThan(a));
+  });
+
+  testWidgets('null levelResult: no A1 is assumed, registry order kept', (
+    t,
+  ) async {
+    final noLevel = _NoLevelProgressStore(clock: clock);
+    final noLevelServices = fakeServices(
+      clock: clock,
+      progress: noLevel,
+      nav: nav,
+      storage: (space) => space == 'video' ? store : FakeKeyValueStore(),
+    );
+    expect(noLevel.levelResult, isNull);
+    await show(
+      t,
+      services: noLevelServices,
       playlists: [
         _list('bee', level: 'B1'),
         _list('aye', level: 'A1'),
