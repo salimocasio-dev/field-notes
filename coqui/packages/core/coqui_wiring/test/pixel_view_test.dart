@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -577,4 +578,435 @@ void main() {
       expect(detached, 1);
     });
   });
+
+  group('PixelView coalesced uploads and buffer reuse', () {
+    testWidgets(
+      'coalesces ticks under slow decode, reuses RGBA buffer, and disposes old images',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(100, 100);
+        addTearDown(tester.view.reset);
+
+        final harness = _SlowDecodeHarness();
+        final tick = ChangeNotifier();
+        addTearDown(tick.dispose);
+        final key = GlobalKey();
+        final pixels = _picture(2, 2, (x, y) => red);
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: RepaintBoundary(
+                key: key,
+                child: SizedBox(
+                  width: 2,
+                  child: PixelView(
+                    pixels: pixels,
+                    width: 2,
+                    height: 2,
+                    repaint: tick,
+                    debugDecodeImage: harness.decode,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(harness.requests, hasLength(1));
+        final req1 = harness.requests[0];
+        expect(req1.snapshot, equals(_rgbaBytes(2, 2, red)));
+
+        // Fire 3 ticks while decode #1 is paused in flight.
+        pixels.fillRange(0, pixels.length, green);
+        tick.notifyListeners();
+        pixels.fillRange(0, pixels.length, blue);
+        tick.notifyListeners();
+        pixels.fillRange(0, pixels.length, yellow);
+        tick.notifyListeners();
+
+        // Still only 1 decode in flight, and req1's buffer was not mutated.
+        expect(harness.requests, hasLength(1));
+        expect(req1.buffer, equals(req1.snapshot));
+
+        // Complete decode #1: red displays and decode #2 starts immediately with
+        // the latest (yellow) pixels and the exact same buffer instance.
+        final image1 = await harness.complete(tester, req1);
+        await tester.pump();
+
+        expect(_ro(tester).image, same(image1));
+        expect(image1.debugDisposed, isFalse);
+        final cap1 = await _capture(tester, key, 1.0);
+        expect(cap1.px.every((c) => c == red), isTrue);
+
+        expect(harness.requests, hasLength(2));
+        final req2 = harness.requests[1];
+        expect(identical(req1.buffer, req2.buffer), isTrue);
+        expect(req2.snapshot, equals(_rgbaBytes(2, 2, yellow)));
+
+        // Complete decode #2: yellow displays and image1 is disposed.
+        final image2 = await harness.complete(tester, req2);
+        await tester.pump();
+
+        expect(_ro(tester).image, same(image2));
+        expect(image1.debugDisposed, isTrue);
+        expect(image2.debugDisposed, isFalse);
+        final cap2 = await _capture(tester, key, 1.0);
+        expect(cap2.px.every((c) => c == yellow), isTrue);
+      },
+    );
+
+    testWidgets(
+      'reallocates buffer and disposes stale in-flight image on size change',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(100, 100);
+        addTearDown(tester.view.reset);
+
+        final harness = _SlowDecodeHarness();
+        final key = GlobalKey();
+
+        Widget buildView(Uint32List pixels, int w, int h) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              key: key,
+              child: SizedBox(
+                width: w.toDouble(),
+                child: PixelView(
+                  pixels: pixels,
+                  width: w,
+                  height: h,
+                  debugDecodeImage: harness.decode,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(buildView(_picture(2, 2, (x, y) => red), 2, 2));
+        expect(harness.requests, hasLength(1));
+        final req1 = harness.requests[0];
+        expect(req1.buffer.length, 16);
+
+        // Rebuild with 3x2 while the 2x2 decode is still in flight.
+        await tester.pumpWidget(
+          buildView(_picture(3, 2, (x, y) => blue), 3, 2),
+        );
+        expect(harness.requests, hasLength(1));
+
+        // Completing the stale 2x2 decode disposes it without showing it, and
+        // immediately kicks off the 3x2 decode with a newly allocated buffer.
+        final staleImage = await harness.complete(tester, req1);
+        await tester.pump();
+
+        expect(staleImage.debugDisposed, isTrue);
+        expect(_ro(tester).image, isNull);
+        expect(harness.requests, hasLength(2));
+        final req2 = harness.requests[1];
+        expect(identical(req1.buffer, req2.buffer), isFalse);
+        expect(req2.buffer.length, 24);
+        expect(req2.snapshot, equals(_rgbaBytes(3, 2, blue)));
+
+        final freshImage = await harness.complete(tester, req2);
+        await tester.pump();
+
+        expect(_ro(tester).image, same(freshImage));
+        expect(freshImage.debugDisposed, isFalse);
+        final cap = await _capture(tester, key, 1.0);
+        expect(cap.w, 3);
+        expect(cap.h, 2);
+        expect(cap.px.every((c) => c == blue), isTrue);
+      },
+    );
+  });
+
+  group('PixelView image disposal', () {
+    testWidgets('unmounting disposes displayed ui.Image', (tester) async {
+      final harness = _SlowDecodeHarness();
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: PixelView(
+            pixels: _picture(2, 2, (x, y) => red),
+            width: 2,
+            height: 2,
+            debugDecodeImage: harness.decode,
+          ),
+        ),
+      );
+      final image = await harness.complete(tester, harness.requests.single);
+      await tester.pump();
+      expect(image.debugDisposed, isFalse);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(image.debugDisposed, isTrue);
+    });
+
+    testWidgets(
+      'in-flight decode completing after unmount is disposed and skips telemetry',
+      (tester) async {
+        final harness = _SlowDecodeHarness();
+        final metrics = <PixelFrameMetrics>[];
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: PixelView(
+              pixels: _picture(2, 2, (x, y) => red),
+              width: 2,
+              height: 2,
+              onFrameMetrics: metrics.add,
+              debugDecodeImage: harness.decode,
+            ),
+          ),
+        );
+        expect(harness.requests, hasLength(1));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        final lateImage = await harness.complete(
+          tester,
+          harness.requests.single,
+        );
+        expect(lateImage.debugDisposed, isTrue);
+        expect(metrics, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'real ui.decodeImageFromPixels path disposes replaced ui.Image',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(100, 100);
+        addTearDown(tester.view.reset);
+
+        final tick = ChangeNotifier();
+        addTearDown(tick.dispose);
+        final pixels = _picture(2, 2, (x, y) => red);
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: PixelView(
+                pixels: pixels,
+                width: 2,
+                height: 2,
+                repaint: tick,
+              ),
+            ),
+          ),
+        );
+        final first = await _waitForPicture(tester);
+        expect(first.debugDisposed, isFalse);
+
+        pixels.fillRange(0, pixels.length, green);
+        tick.notifyListeners();
+        final second = await _waitForPicture(tester, than: first);
+        expect(first.debugDisposed, isTrue);
+        expect(second.debugDisposed, isFalse);
+      },
+    );
+  });
+
+  group('PixelView telemetry (PixelFrameMetrics)', () {
+    testWidgets(
+      'reports tickMs, uploadMs, and droppedFrames across initial, normal, and coalesced burst',
+      (tester) async {
+        final harness = _SlowDecodeHarness();
+        final tick = ChangeNotifier();
+        addTearDown(tick.dispose);
+        final metrics = <PixelFrameMetrics>[];
+        var nowUs = 1000000;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: PixelView(
+              pixels: _picture(2, 2, (x, y) => red),
+              width: 2,
+              height: 2,
+              repaint: tick,
+              onFrameMetrics: metrics.add,
+              debugDecodeImage: harness.decode,
+              debugNowMicros: () => nowUs,
+            ),
+          ),
+        );
+
+        // Initial upload: tickMs == 0.0, droppedFrames == 0.
+        nowUs += 2500;
+        await harness.complete(tester, harness.requests[0]);
+        await tester.pump();
+        expect(metrics, [
+          const PixelFrameMetrics(tickMs: 0.0, uploadMs: 2.5, droppedFrames: 0),
+        ]);
+
+        // Normal single tick: 16.5 ms after initial start, 1.25 ms upload.
+        nowUs = 1016500;
+        tick.notifyListeners();
+        nowUs += 1250;
+        await harness.complete(tester, harness.requests[1]);
+        await tester.pump();
+        expect(
+          metrics.last,
+          const PixelFrameMetrics(
+            tickMs: 16.5,
+            uploadMs: 1.25,
+            droppedFrames: 0,
+          ),
+        );
+
+        // Burst: start decode #3 at 1033000, fire 3 extra ticks while in flight.
+        nowUs = 1033000;
+        tick.notifyListeners();
+        tick.notifyListeners();
+        tick.notifyListeners();
+        tick.notifyListeners();
+
+        // Decode #3 completes 5.0 ms later (at 1038000), immediately triggering
+        // coalesced decode #4 with droppedFrames == 2.
+        nowUs += 5000;
+        await harness.complete(tester, harness.requests[2]);
+        await tester.pump();
+        expect(
+          metrics.last,
+          const PixelFrameMetrics(
+            tickMs: 16.5,
+            uploadMs: 5.0,
+            droppedFrames: 0,
+          ),
+        );
+
+        // Coalesced decode #4 finishes 1.5 ms later.
+        nowUs += 1500;
+        await harness.complete(tester, harness.requests[3]);
+        await tester.pump();
+        expect(
+          metrics.last,
+          const PixelFrameMetrics(tickMs: 5.0, uploadMs: 1.5, droppedFrames: 2),
+        );
+      },
+    );
+
+    testWidgets('onFrameMetrics == null is a strict no-op for clock calls', (
+      tester,
+    ) async {
+      final tick = ChangeNotifier();
+      addTearDown(tick.dispose);
+      var clockCalls = 0;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: PixelView(
+            pixels: _picture(2, 2, (x, y) => red),
+            width: 2,
+            height: 2,
+            repaint: tick,
+            debugNowMicros: () {
+              clockCalls++;
+              return 0;
+            },
+          ),
+        ),
+      );
+      final first = await _waitForPicture(tester);
+      tick.notifyListeners();
+      await _waitForPicture(tester, than: first);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      expect(clockCalls, 0);
+    });
+
+    test('PixelFrameMetrics value equality, hashCode, and toString', () {
+      const a = PixelFrameMetrics(
+        tickMs: 16.0,
+        uploadMs: 1.5,
+        droppedFrames: 2,
+      );
+      const b = PixelFrameMetrics(
+        tickMs: 16.0,
+        uploadMs: 1.5,
+        droppedFrames: 2,
+      );
+      const c = PixelFrameMetrics(tickMs: 16.0, uploadMs: 1.5);
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      expect(a, isNot(c));
+      expect(c.droppedFrames, 0);
+      expect(
+        a.toString(),
+        'PixelFrameMetrics(tickMs: 16.0, uploadMs: 1.5, droppedFrames: 2)',
+      );
+    });
+  });
+}
+
+Uint8List _rgbaBytes(int w, int h, int abgr) {
+  final px = _picture(w, h, (x, y) => abgr);
+  return Uint8List.fromList(px.buffer.asUint8List());
+}
+
+class _DecodeRequest {
+  _DecodeRequest({
+    required this.buffer,
+    required this.snapshot,
+    required this.width,
+    required this.height,
+    required this.format,
+    required this.callback,
+  });
+
+  final Uint8List buffer;
+  final Uint8List snapshot;
+  final int width;
+  final int height;
+  final ui.PixelFormat format;
+  final ui.ImageDecoderCallback callback;
+}
+
+class _SlowDecodeHarness {
+  final requests = <_DecodeRequest>[];
+
+  void decode(
+    Uint8List pixels,
+    int width,
+    int height,
+    ui.PixelFormat format,
+    ui.ImageDecoderCallback callback,
+  ) {
+    requests.add(
+      _DecodeRequest(
+        buffer: pixels,
+        snapshot: Uint8List.fromList(pixels),
+        width: width,
+        height: height,
+        format: format,
+        callback: callback,
+      ),
+    );
+  }
+
+  Future<ui.Image> complete(WidgetTester tester, _DecodeRequest req) async {
+    final image = await tester.runAsync(() {
+      final c = Completer<ui.Image>();
+      ui.decodeImageFromPixels(
+        req.snapshot,
+        req.width,
+        req.height,
+        req.format,
+        c.complete,
+      );
+      return c.future;
+    });
+    req.callback(image!);
+    return image;
+  }
 }

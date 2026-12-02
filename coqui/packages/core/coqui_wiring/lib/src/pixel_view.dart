@@ -58,6 +58,44 @@ int pixelViewScale({
   return s < 1 ? 1 : s;
 }
 
+/// Timing metrics for a single uploaded frame in [PixelView].
+final class PixelFrameMetrics {
+  const PixelFrameMetrics({
+    required this.tickMs,
+    required this.uploadMs,
+    this.droppedFrames = 0,
+  });
+
+  /// Milliseconds elapsed between the previous upload trigger and this
+  /// frame's upload trigger (`0.0` for the initial upload).
+  final double tickMs;
+
+  /// Milliseconds spent copying the RGBA buffer and decoding it via
+  /// `ui.decodeImageFromPixels` until the decoded [ui.Image] arrived.
+  final double uploadMs;
+
+  /// Number of stale repaint/update triggers coalesced (dropped) while an
+  /// earlier upload was still in flight before this frame began uploading.
+  final int droppedFrames;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PixelFrameMetrics &&
+      other.tickMs == tickMs &&
+      other.uploadMs == uploadMs &&
+      other.droppedFrames == droppedFrames;
+
+  @override
+  int get hashCode => Object.hash(tickMs, uploadMs, droppedFrames);
+
+  @override
+  String toString() =>
+      'PixelFrameMetrics(tickMs: $tickMs, uploadMs: $uploadMs, droppedFrames: $droppedFrames)';
+}
+
+/// Callback invoked when a [PixelView] finishes uploading a decoded frame.
+typedef PixelFrameMetricsCallback = void Function(PixelFrameMetrics metrics);
+
 /// Shows a picture: [pixels] is `width * height` values, each `0xAABBGGRR` (the
 /// engine's `rgb()`), so the bytes in memory are R, G, B, A.
 ///
@@ -72,7 +110,9 @@ int pixelViewScale({
 /// It repaints when [repaint] fires (the game ticks it) and not otherwise: the
 /// pixels are read and uploaded at that moment, and when they arrive the new
 /// picture is drawn. A still picture never repaints. A different [pixels] list (or
-/// size) is a new picture and is uploaded at once.
+/// size) is a new picture and is uploaded at once. If new ticks arrive while an
+/// upload is already in flight, they are coalesced so at most one decode runs at
+/// a time and only the latest frame is uploaded next.
 ///
 /// [onTapPixel] gets the picture pixel (x, y), counted from the top left, under a
 /// tap.
@@ -85,6 +125,9 @@ class PixelView extends StatefulWidget {
     this.repaint,
     this.onTapPixel,
     this.semanticLabel,
+    this.onFrameMetrics,
+    this.debugDecodeImage,
+    this.debugNowMicros,
   }) : assert(width > 0 && height > 0);
 
   final Uint32List pixels;
@@ -96,21 +139,50 @@ class PixelView extends StatefulWidget {
   /// What a screen reader says about the picture, if anything.
   final String? semanticLabel;
 
+  /// Optional callback receiving timing metrics when a frame finishes uploading.
+  final PixelFrameMetricsCallback? onFrameMetrics;
+
+  @visibleForTesting
+  final void Function(
+    Uint8List pixels,
+    int width,
+    int height,
+    ui.PixelFormat format,
+    ui.ImageDecoderCallback callback,
+  )?
+  debugDecodeImage;
+
+  @visibleForTesting
+  final int Function()? debugNowMicros;
+
   @override
   State<PixelView> createState() => _PixelViewState();
 }
 
 class _PixelViewState extends State<PixelView> {
   ui.Image? _image;
-  int _token = 0;
+  Uint8List? _uploadBuffer;
+  bool _inFlight = false;
+  bool _dirty = false;
+  bool _draining = false;
+  bool _inLifecycleBuild = false;
+  int _pendingTriggers = 0;
+  int _resetToken = 0;
+  Stopwatch? _stopwatch;
+  int? _lastTickStartUs;
   final _paintKey = GlobalKey();
   PressablePixelScope? _pixelScope;
 
   @override
   void initState() {
     super.initState();
-    widget.repaint?.addListener(_upload);
-    _upload();
+    widget.repaint?.addListener(_scheduleUpload);
+    _inLifecycleBuild = true;
+    try {
+      _scheduleUpload();
+    } finally {
+      _inLifecycleBuild = false;
+    }
   }
 
   @override
@@ -128,13 +200,27 @@ class _PixelViewState extends State<PixelView> {
   void didUpdateWidget(PixelView old) {
     super.didUpdateWidget(old);
     if (old.repaint != widget.repaint) {
-      old.repaint?.removeListener(_upload);
-      widget.repaint?.addListener(_upload);
+      old.repaint?.removeListener(_scheduleUpload);
+      widget.repaint?.addListener(_scheduleUpload);
     }
-    if (!identical(old.pixels, widget.pixels) ||
-        old.width != widget.width ||
-        old.height != widget.height) {
-      _upload();
+    if ((old.onFrameMetrics == null) != (widget.onFrameMetrics == null)) {
+      _lastTickStartUs = null;
+    }
+    final sizeChanged =
+        old.width != widget.width || old.height != widget.height;
+    final pixelsChanged = !identical(old.pixels, widget.pixels);
+    if (sizeChanged || pixelsChanged) {
+      _resetToken++;
+      if (sizeChanged) {
+        _image?.dispose();
+        _image = null;
+      }
+      _inLifecycleBuild = true;
+      try {
+        _scheduleUpload();
+      } finally {
+        _inLifecycleBuild = false;
+      }
     }
   }
 
@@ -142,33 +228,140 @@ class _PixelViewState extends State<PixelView> {
   void dispose() {
     _pixelScope?.detach();
     _pixelScope = null;
-    widget.repaint?.removeListener(_upload);
-    _token++;
+    widget.repaint?.removeListener(_scheduleUpload);
+    _resetToken++;
+    _dirty = false;
+    _pendingTriggers = 0;
     _image?.dispose();
     _image = null;
+    _uploadBuffer = null;
+    _stopwatch?.stop();
+    _stopwatch = null;
+    _lastTickStartUs = null;
     super.dispose();
   }
 
-  /// Copies the pixels now (the game goes on drawing into the list) and turns them
-  /// into an image; the newest upload wins.
-  void _upload() {
-    final w = widget.width;
-    final h = widget.height;
-    final src = widget.pixels;
-    final bytes = Uint8List.fromList(
-      src.buffer.asUint8List(src.offsetInBytes, w * h * 4),
-    );
-    final token = ++_token;
-    ui.decodeImageFromPixels(bytes, w, h, ui.PixelFormat.rgba8888, (image) {
-      if (!mounted || token != _token) {
-        image.dispose();
-        return;
+  int _nowMicros() {
+    final override = widget.debugNowMicros;
+    if (override != null) return override();
+    return (_stopwatch ??= Stopwatch()..start()).elapsedMicroseconds;
+  }
+
+  void _scheduleUpload() {
+    if (_inFlight || _draining) {
+      _dirty = true;
+      _pendingTriggers++;
+      return;
+    }
+    _startUpload();
+  }
+
+  /// Copies the pixels into the reusable RGBA buffer and decodes them into a
+  /// GPU image, coalescing any triggers that arrive while a decode is active.
+  void _startUpload() {
+    if (_draining) return;
+    _draining = true;
+    try {
+      while (mounted && !_inFlight) {
+        final w = widget.width;
+        final h = widget.height;
+        final src = widget.pixels;
+        final byteLength = w * h * 4;
+        final existing = _uploadBuffer;
+        final buffer = (existing != null && existing.length == byteLength)
+            ? existing
+            : (_uploadBuffer = Uint8List(byteLength));
+        buffer.setRange(
+          0,
+          byteLength,
+          src.buffer.asUint8List(src.offsetInBytes, byteLength),
+        );
+        final dropped = _pendingTriggers > 1 ? _pendingTriggers - 1 : 0;
+        _dirty = false;
+        _pendingTriggers = 0;
+
+        double tickMs = 0.0;
+        int? uploadStartUs;
+        if (widget.onFrameMetrics != null) {
+          final nowUs = _nowMicros();
+          uploadStartUs = nowUs;
+          if (_lastTickStartUs != null) {
+            final dt = nowUs - _lastTickStartUs!;
+            tickMs = dt > 0 ? dt / 1000.0 : 0.0;
+          }
+          _lastTickStartUs = nowUs;
+        }
+
+        final token = _resetToken;
+        final decode = widget.debugDecodeImage ?? ui.decodeImageFromPixels;
+        var completedSync = false;
+        _inFlight = true;
+        try {
+          decode(buffer, w, h, ui.PixelFormat.rgba8888, (image) {
+            completedSync = true;
+            _handleDecoded(
+              image: image,
+              token: token,
+              uploadStartUs: uploadStartUs,
+              tickMs: tickMs,
+              droppedFrames: dropped,
+              insideDrainLoop: _draining,
+            );
+          });
+        } catch (_) {
+          _inFlight = false;
+          rethrow;
+        }
+        if (!completedSync || !_dirty) break;
       }
+    } finally {
+      _draining = false;
+    }
+  }
+
+  void _handleDecoded({
+    required ui.Image image,
+    required int token,
+    required int? uploadStartUs,
+    required double tickMs,
+    required int droppedFrames,
+    required bool insideDrainLoop,
+  }) {
+    _inFlight = false;
+    if (!mounted || token != _resetToken) {
+      image.dispose();
+      if (mounted && _dirty && !insideDrainLoop) {
+        _startUpload();
+      }
+      return;
+    }
+
+    if (_inLifecycleBuild) {
+      _image?.dispose();
+      _image = image;
+    } else {
       setState(() {
         _image?.dispose();
         _image = image;
       });
-    });
+    }
+
+    final onMetrics = widget.onFrameMetrics;
+    if (onMetrics != null && uploadStartUs != null) {
+      final elapsedUs = _nowMicros() - uploadStartUs;
+      final uploadMs = elapsedUs > 0 ? elapsedUs / 1000.0 : 0.0;
+      onMetrics(
+        PixelFrameMetrics(
+          tickMs: tickMs,
+          uploadMs: uploadMs,
+          droppedFrames: droppedFrames,
+        ),
+      );
+    }
+
+    if (mounted && _dirty && !_inFlight && !insideDrainLoop) {
+      _startUpload();
+    }
   }
 
   void _tap(TapUpDetails d) {
