@@ -5,9 +5,11 @@ Pure Dart evaluation harness for verifying whether platform speech recognition
 accuracy thresholds before committing to platform speech vs. switching to an
 on-device recognizer (~40–50 MB + new third-party package).
 
-**Zero paid APIs & zero external network dependencies:** all scoring runs locally
-in Dart stdlib, and `capture_bench.html` runs strictly offline/locally with
-browser `SpeechRecognition`.
+**Zero paid APIs & local scoring:** all scoring (`score.dart`) runs 100% locally
+in Dart stdlib with zero network or paid API calls. `capture_bench.html` is a
+self-contained static HTML page (no CDN, no external scripts, zero paid APIs);
+note that browser `SpeechRecognition` (such as Chrome) may route audio through
+the browser's built-in speech service.
 
 ## Gate #3 Pass / Fail Criteria
 

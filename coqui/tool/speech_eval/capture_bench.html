@@ -182,8 +182,8 @@
     <section class="card">
       <h1>Coquí Speech Capture Bench (Gate #3)</h1>
       <p class="sub">
-        Self-contained Web Speech capture tool (<code>maxAlternatives = 1</code>, zero external URLs, zero paid APIs).
-        Export Schema v1 JSON and score with <code>dart run tool/speech_eval/score.dart</code>.
+        Self-contained static HTML Web Speech capture tool (<code>maxAlternatives = 1</code>, no CDN or external scripts, zero paid APIs; browser Web Speech such as Chrome may route audio through the browser's built-in speech service).
+        Export Schema v1 JSON and score 100% locally with <code>dart run tool/speech_eval/score.dart</code>.
       </p>
     </section>
 
@@ -644,6 +644,7 @@
       let currentIndex = 0;
       let trialsByPromptId = new Map();
       let activeRecognition = null;
+      let suiteGeneration = 0;
 
       const el = {
         platform: document.getElementById('platform'),
@@ -674,11 +675,11 @@
       };
 
       const ua = navigator.userAgent || '';
-      if (/Android/i.test(ua)) {
-        el.platform.value = 'android';
-      } else if (/iPhone|iPad|iPod/i.test(ua)) {
-        el.platform.value = 'ios';
-      } else if (/Safari/i.test(ua) && !/Chrome|Chromium/i.test(ua)) {
+      if (/iPhone|iPad|iPod/i.test(ua)) {
+        el.platform.value = 'safari';
+      } else if (/Android/i.test(ua)) {
+        el.platform.value = 'chrome';
+      } else if (/Safari/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua)) {
         el.platform.value = 'safari';
       } else {
         el.platform.value = 'chrome';
@@ -691,6 +692,17 @@
         el.speechSupportWarning.textContent =
           'Web SpeechRecognition is not available in this browser. Open in Android Chrome, iOS Safari, or desktop Chrome.';
         el.listenBtn.disabled = true;
+      }
+
+      function updateControlState() {
+        const prompts = suite.prompts || [];
+        const isListening = activeRecognition !== null;
+        el.listenBtn.disabled = !SpeechCtor || isListening;
+        el.stopBtn.disabled = !isListening;
+        el.suiteFile.disabled = isListening;
+        el.retakeBtn.disabled = isListening;
+        el.prevBtn.disabled = isListening || currentIndex <= 0;
+        el.nextBtn.disabled = isListening || currentIndex >= prompts.length - 1;
       }
 
       function render() {
@@ -723,8 +735,7 @@
             : 'No capture recorded for this prompt yet.';
         }
 
-        el.prevBtn.disabled = currentIndex <= 0;
-        el.nextBtn.disabled = currentIndex >= prompts.length - 1;
+        updateControlState();
 
         el.trialList.innerHTML = '';
         prompts.forEach((p, idx) => {
@@ -746,6 +757,7 @@
 
           item.append(left, right);
           item.addEventListener('click', () => {
+            if (activeRecognition) return;
             currentIndex = idx;
             render();
           });
@@ -785,9 +797,9 @@
         rec.interimResults = false;
         rec.continuous = false;
 
+        const gen = suiteGeneration;
         activeRecognition = rec;
-        el.listenBtn.disabled = true;
-        el.stopBtn.disabled = false;
+        updateControlState();
         el.captureStatus.innerHTML = '<strong>Listening...</strong> Speak now.';
 
         const startedAt = performance.now();
@@ -795,12 +807,14 @@
         let settled = false;
 
         rec.onsoundstart = () => {
+          if (gen !== suiteGeneration || activeRecognition !== rec) return;
           if (msToSound === null) {
             msToSound = Math.max(0, Math.round(performance.now() - startedAt));
           }
         };
 
         rec.onresult = (event) => {
+          if (gen !== suiteGeneration || activeRecognition !== rec) return;
           settled = true;
           const resultList = event.results && event.results[0];
           const top = resultList && resultList[0];
@@ -828,21 +842,34 @@
         };
 
         rec.onerror = (event) => {
+          if (gen !== suiteGeneration || activeRecognition !== rec) return;
           settled = true;
-          const record = {
-            promptId: prompt.id,
-            alternatives: [],
-            hasConfidenceRating: false,
-            error: event.error || 'unknown',
-          };
-          if (msToSound !== null) {
-            record.msToSound = msToSound;
+          const errCode = (event && event.error ? String(event.error) : 'unknown').trim() || 'unknown';
+          if (errCode.toLowerCase() === 'no-speech') {
+            const record = {
+              promptId: prompt.id,
+              alternatives: [],
+              hasConfidenceRating: false,
+              error: 'no-speech',
+            };
+            if (msToSound !== null) {
+              record.msToSound = msToSound;
+            }
+            trialsByPromptId.set(prompt.id, record);
+            el.captureStatus.innerHTML = '<strong>Captured error:</strong> no-speech';
+          } else {
+            el.captureStatus.innerHTML = '';
+            const strong = document.createElement('strong');
+            strong.textContent = `Speech error (${errCode}): `;
+            const msg = document.createTextNode(
+              'trial not saved. Fix microphone/network permissions and retake this prompt.'
+            );
+            el.captureStatus.append(strong, msg);
           }
-          trialsByPromptId.set(prompt.id, record);
-          el.captureStatus.innerHTML = `<strong>Captured error:</strong> ${record.error}`;
         };
 
         rec.onend = () => {
+          if (gen !== suiteGeneration || activeRecognition !== rec) return;
           if (!settled) {
             trialsByPromptId.set(prompt.id, {
               promptId: prompt.id,
@@ -853,12 +880,16 @@
             el.captureStatus.innerHTML = '<strong>Ended</strong> with no speech result.';
           }
           activeRecognition = null;
-          el.listenBtn.disabled = false;
-          el.stopBtn.disabled = true;
           render();
         };
 
-        rec.start();
+        try {
+          rec.start();
+        } catch (err) {
+          activeRecognition = null;
+          updateControlState();
+          el.captureStatus.textContent = `Failed to start speech recognition: ${err.message || err}`;
+        }
       }
 
       el.listenBtn.addEventListener('click', startListening);
@@ -866,6 +897,7 @@
         if (activeRecognition) activeRecognition.stop();
       });
       el.retakeBtn.addEventListener('click', () => {
+        if (activeRecognition) return;
         const prompt = suite.prompts[currentIndex];
         if (!prompt) return;
         trialsByPromptId.delete(prompt.id);
@@ -873,12 +905,14 @@
         render();
       });
       el.prevBtn.addEventListener('click', () => {
+        if (activeRecognition) return;
         if (currentIndex > 0) {
           currentIndex -= 1;
           render();
         }
       });
       el.nextBtn.addEventListener('click', () => {
+        if (activeRecognition) return;
         if (currentIndex < suite.prompts.length - 1) {
           currentIndex += 1;
           render();
@@ -893,6 +927,13 @@
           if (!parsed || !Array.isArray(parsed.prompts) || parsed.prompts.length === 0) {
             throw new Error('Suite JSON must contain a non-empty prompts array.');
           }
+          if (activeRecognition) {
+            try {
+              activeRecognition.abort();
+            } catch (_) {}
+            activeRecognition = null;
+          }
+          suiteGeneration += 1;
           suite = parsed;
           currentIndex = 0;
           trialsByPromptId = new Map();

@@ -525,19 +525,56 @@ final class EvalThresholds {
     this.minTrueAcceptRate = 0.85,
     this.minConfidence = 0.35,
     this.requiredPlatforms = const ['android', 'ios'],
+    this.requireFullSuiteCoverage = true,
   });
 
   final double maxFalseAcceptRate;
   final double minTrueAcceptRate;
   final double minConfidence;
   final List<String> requiredPlatforms;
+  final bool requireFullSuiteCoverage;
 
   Map<String, Object?> toJson() => {
     'maxFalseAcceptRate': maxFalseAcceptRate,
     'minTrueAcceptRate': minTrueAcceptRate,
     'minConfidence': minConfidence,
     'requiredPlatforms': requiredPlatforms,
+    'requireFullSuiteCoverage': requireFullSuiteCoverage,
   };
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! EvalThresholds) return false;
+    if (maxFalseAcceptRate != other.maxFalseAcceptRate ||
+        minTrueAcceptRate != other.minTrueAcceptRate ||
+        minConfidence != other.minConfidence ||
+        requireFullSuiteCoverage != other.requireFullSuiteCoverage ||
+        requiredPlatforms.length != other.requiredPlatforms.length) {
+      return false;
+    }
+    for (var i = 0; i < requiredPlatforms.length; i++) {
+      if (requiredPlatforms[i] != other.requiredPlatforms[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    maxFalseAcceptRate,
+    minTrueAcceptRate,
+    minConfidence,
+    Object.hashAll(requiredPlatforms),
+    requireFullSuiteCoverage,
+  );
+
+  @override
+  String toString() =>
+      'EvalThresholds(maxFalseAcceptRate: $maxFalseAcceptRate, '
+      'minTrueAcceptRate: $minTrueAcceptRate, '
+      'minConfidence: $minConfidence, '
+      'requiredPlatforms: $requiredPlatforms, '
+      'requireFullSuiteCoverage: $requireFullSuiteCoverage)';
 }
 
 /// Evaluation result for a single [RecordedTrial].
@@ -553,6 +590,7 @@ final class TrialEvaluation {
     required List<String> normalizedTokens,
     required this.confidence,
     required this.error,
+    this.isInfrastructureError = false,
     required this.outcome,
     required this.matchedItemId,
     required this.unrecognizedReason,
@@ -573,6 +611,7 @@ final class TrialEvaluation {
   final List<String> normalizedTokens;
   final double? confidence;
   final String? error;
+  final bool isInfrastructureError;
   final SpeechEvalOutcome outcome;
   final String? matchedItemId;
   final UnrecognizedReason? unrecognizedReason;
@@ -593,6 +632,7 @@ final class TrialEvaluation {
     'normalizedTokens': normalizedTokens,
     'confidence': confidence,
     'error': error,
+    'isInfrastructureError': isInfrastructureError,
     'outcome': outcome.jsonValue,
     'matchedItemId': matchedItemId,
     'unrecognizedReason': unrecognizedReason?.jsonValue,
@@ -622,6 +662,7 @@ final class MetricsBucket {
     required this.unrecognizedTotal,
     required this.unintelligibleHandledCount,
     required this.unintelligibleFalseMissCount,
+    this.infrastructureErrorTrials = 0,
   });
 
   factory MetricsBucket.fromEvaluations(List<TrialEvaluation> evaluations) {
@@ -639,8 +680,13 @@ final class MetricsBucket {
     var unrecognizedTotal = 0;
     var unintelligibleHandledCount = 0;
     var unintelligibleFalseMissCount = 0;
+    var infrastructureErrorTrials = 0;
 
     for (final e in evaluations) {
+      if (e.isInfrastructureError) {
+        infrastructureErrorTrials++;
+        continue;
+      }
       totalTrials++;
       if (e.outcome == SpeechEvalOutcome.unrecognized) {
         unrecognizedTotal++;
@@ -688,6 +734,7 @@ final class MetricsBucket {
       unrecognizedTotal: unrecognizedTotal,
       unintelligibleHandledCount: unintelligibleHandledCount,
       unintelligibleFalseMissCount: unintelligibleFalseMissCount,
+      infrastructureErrorTrials: infrastructureErrorTrials,
     );
   }
 
@@ -706,6 +753,7 @@ final class MetricsBucket {
   final int unrecognizedTotal;
   final int unintelligibleHandledCount;
   final int unintelligibleFalseMissCount;
+  final int infrastructureErrorTrials;
 
   double? get trueAcceptRate =>
       targetTrials == 0 ? null : trueAccepts / targetTrials;
@@ -742,6 +790,7 @@ final class MetricsBucket {
     'unrecognizedTotal': unrecognizedTotal,
     'unintelligibleHandledCount': unintelligibleHandledCount,
     'unintelligibleFalseMissCount': unintelligibleFalseMissCount,
+    'infrastructureErrorTrials': infrastructureErrorTrials,
     'trueAcceptRate': trueAcceptRate,
     'falseAcceptRate': falseAcceptRate,
     'wrongItemFalseAcceptRate': wrongItemFalseAcceptRate,
@@ -758,15 +807,25 @@ final class PlatformScorecard {
   PlatformScorecard({
     required this.platform,
     required this.sessionCount,
+    List<String> captureModes = const [],
+    required this.coveredPromptCount,
+    required this.expectedPromptCount,
+    List<String> missingPromptIds = const [],
     required this.metrics,
     required Map<EvalCategory, MetricsBucket> byCategory,
     required this.verdict,
     required List<String> failureReasons,
-  }) : byCategory = Map<EvalCategory, MetricsBucket>.unmodifiable(byCategory),
+  }) : captureModes = List<String>.unmodifiable(captureModes),
+       missingPromptIds = List<String>.unmodifiable(missingPromptIds),
+       byCategory = Map<EvalCategory, MetricsBucket>.unmodifiable(byCategory),
        failureReasons = List<String>.unmodifiable(failureReasons);
 
   final String platform;
   final int sessionCount;
+  final List<String> captureModes;
+  final int coveredPromptCount;
+  final int expectedPromptCount;
+  final List<String> missingPromptIds;
   final MetricsBucket metrics;
   final Map<EvalCategory, MetricsBucket> byCategory;
   final PlatformVerdict verdict;
@@ -775,6 +834,10 @@ final class PlatformScorecard {
   Map<String, Object?> toJson() => {
     'platform': platform,
     'sessionCount': sessionCount,
+    'captureModes': captureModes,
+    'coveredPromptCount': coveredPromptCount,
+    'expectedPromptCount': expectedPromptCount,
+    'missingPromptIds': missingPromptIds,
     'metrics': metrics.toJson(),
     'byCategory': {
       for (final entry in byCategory.entries)

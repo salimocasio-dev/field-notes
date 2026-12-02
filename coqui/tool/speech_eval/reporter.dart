@@ -7,6 +7,11 @@ String renderMarkdownScorecard(
   EvalScorecard scorecard, {
   required EvalSuite suite,
 }) {
+  final infraCount = scorecard.overall.infrastructureErrorTrials;
+  final infraSummary = infraCount > 0
+      ? ', $infraCount infrastructure-error ${infraCount == 1 ? 'trial' : 'trials'} excluded'
+      : '';
+
   final out = StringBuffer()
     ..writeln('# Speech Accuracy Scorecard (Go/No-Go Gate #3)')
     ..writeln()
@@ -14,7 +19,7 @@ String renderMarkdownScorecard(
       '- **Suite:** `${suite.id}` (`${suite.locale}`, script `${suite.script}`)',
     )
     ..writeln(
-      '- **Sessions:** ${scorecard.sessionCount} (${scorecard.overall.totalTrials} total trials)',
+      '- **Sessions:** ${scorecard.sessionCount} (${scorecard.overall.totalTrials} total trials$infraSummary)',
     )
     ..writeln(
       '- **Verdict:** ${_recommendationLabel(scorecard.recommendation)}',
@@ -25,7 +30,8 @@ String renderMarkdownScorecard(
       '≤ ${_pct(scorecard.thresholds.maxFalseAcceptRate)} false accepts, '
       '≥ ${_pct(scorecard.thresholds.minTrueAcceptRate)} true accepts, '
       'minConfidence=${scorecard.thresholds.minConfidence.toStringAsFixed(2)}, '
-      'requiredPlatforms=${scorecard.thresholds.requiredPlatforms.isEmpty ? 'none' : scorecard.thresholds.requiredPlatforms.join(', ')}',
+      'requiredPlatforms=${scorecard.thresholds.requiredPlatforms.isEmpty ? 'none' : scorecard.thresholds.requiredPlatforms.join(', ')}, '
+      'requireFullSuiteCoverage=${scorecard.thresholds.requireFullSuiteCoverage}',
     )
     ..writeln()
     ..writeln('## Per-Platform Breakdown')
@@ -36,16 +42,21 @@ String renderMarkdownScorecard(
   } else {
     out
       ..writeln(
-        '| Platform | Sessions | Trials | True Accept | False Accept | False Reject | Unrecognized | Unintel. Handled | Verdict |',
+        '| Platform | Sessions | Capture Modes | Coverage | Trials | True Accept | False Accept | False Reject | Unrecognized | Unintel. Handled | Verdict |',
       )
       ..writeln(
-        '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
+        '| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
       );
     for (final p in scorecard.byPlatform) {
       final m = p.metrics;
+      final captureModes = p.captureModes.isEmpty
+          ? '—'
+          : _escapeCell(p.captureModes.join(', '));
       out.writeln(
         '| ${p.platform} '
         '| ${p.sessionCount} '
+        '| $captureModes '
+        '| ${p.coveredPromptCount}/${p.expectedPromptCount} '
         '| ${m.totalTrials} '
         '| ${_ratio(m.trueAcceptRate, m.trueAccepts, m.targetTrials)} '
         '| ${_ratio(m.falseAcceptRate, m.falseAccepts, m.negativeTrials)} '

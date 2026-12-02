@@ -1,6 +1,17 @@
 import 'models.dart';
 import 'normalizer.dart';
 
+/// Recognizer errors representing infrastructure/permission/network failures
+/// rather than valid speech-recognition outcomes.
+const Set<String> infrastructureSpeechErrors = {
+  'not-allowed',
+  'service-not-allowed',
+  'network',
+  'audio-capture',
+  'language-not-supported',
+  'aborted',
+};
+
 /// Strict top-1 speech recognizer evaluator for Gate #3.
 ///
 /// Always evaluates ONLY `trial.alternatives.first` (`alternatives[1..]` are
@@ -48,31 +59,37 @@ final class Top1SpeechMatcher {
         ? null
         : trial.alternatives.first;
     final normalizedPlatform = platform.trim().toLowerCase();
+    final effectiveConfidence = normalizeConfidence(trial.confidence);
 
     if (trial.error != null && trial.error!.trim().isNotEmpty) {
+      final normalizedErr = trial.error!.trim().toLowerCase();
+      final isInfrastructureError = infrastructureSpeechErrors.contains(
+        normalizedErr,
+      );
       return _buildEvaluation(
         sessionId: sessionId,
         platform: normalizedPlatform,
         prompt: prompt,
         topGuess: topGuess,
         normalizedTokens: const [],
-        confidence: trial.confidence,
+        confidence: effectiveConfidence,
         error: trial.error,
+        isInfrastructureError: isInfrastructureError,
         outcome: SpeechEvalOutcome.unrecognized,
         matchedItemId: null,
         unrecognizedReason: UnrecognizedReason.asrError,
       );
     }
 
-    if (trial.confidence != null &&
-        trial.confidence! < effectiveMinConfidence) {
+    if (effectiveConfidence != null &&
+        effectiveConfidence < effectiveMinConfidence) {
       return _buildEvaluation(
         sessionId: sessionId,
         platform: normalizedPlatform,
         prompt: prompt,
         topGuess: topGuess,
         normalizedTokens: const [],
-        confidence: trial.confidence,
+        confidence: effectiveConfidence,
         error: trial.error,
         outcome: SpeechEvalOutcome.unrecognized,
         matchedItemId: null,
@@ -92,7 +109,7 @@ final class Top1SpeechMatcher {
         prompt: prompt,
         topGuess: topGuess,
         normalizedTokens: tokens,
-        confidence: trial.confidence,
+        confidence: effectiveConfidence,
         error: trial.error,
         outcome: SpeechEvalOutcome.unrecognized,
         matchedItemId: null,
@@ -145,7 +162,7 @@ final class Top1SpeechMatcher {
       prompt: prompt,
       topGuess: topGuess,
       normalizedTokens: tokens,
-      confidence: trial.confidence,
+      confidence: effectiveConfidence,
       error: trial.error,
       outcome: outcome,
       matchedItemId: matchedItemId,
@@ -207,6 +224,7 @@ final class Top1SpeechMatcher {
     required List<String> normalizedTokens,
     required double? confidence,
     required String? error,
+    bool isInfrastructureError = false,
     required SpeechEvalOutcome outcome,
     required String? matchedItemId,
     required UnrecognizedReason? unrecognizedReason,
@@ -217,18 +235,20 @@ final class Top1SpeechMatcher {
     var isUnintelligibleHandled = false;
     var isUnintelligibleFalseMiss = false;
 
-    switch (prompt.intent) {
-      case EvalTrialIntent.target:
-        isTrueAccept = outcome == SpeechEvalOutcome.accepted;
-        isFalseReject = !isTrueAccept;
-      case EvalTrialIntent.wrongItem:
-        isFalseAccept = outcome == SpeechEvalOutcome.accepted;
-      case EvalTrialIntent.unintelligible:
-        isFalseAccept = outcome == SpeechEvalOutcome.accepted;
-        isUnintelligibleHandled = outcome == SpeechEvalOutcome.unrecognized;
-        isUnintelligibleFalseMiss =
-            outcome == SpeechEvalOutcome.wrongValidItem ||
-            outcome == SpeechEvalOutcome.missed;
+    if (!isInfrastructureError) {
+      switch (prompt.intent) {
+        case EvalTrialIntent.target:
+          isTrueAccept = outcome == SpeechEvalOutcome.accepted;
+          isFalseReject = !isTrueAccept;
+        case EvalTrialIntent.wrongItem:
+          isFalseAccept = outcome == SpeechEvalOutcome.accepted;
+        case EvalTrialIntent.unintelligible:
+          isFalseAccept = outcome == SpeechEvalOutcome.accepted;
+          isUnintelligibleHandled = outcome == SpeechEvalOutcome.unrecognized;
+          isUnintelligibleFalseMiss =
+              outcome == SpeechEvalOutcome.wrongValidItem ||
+              outcome == SpeechEvalOutcome.missed;
+      }
     }
 
     return TrialEvaluation(
@@ -242,6 +262,7 @@ final class Top1SpeechMatcher {
       normalizedTokens: normalizedTokens,
       confidence: confidence,
       error: error,
+      isInfrastructureError: isInfrastructureError,
       outcome: outcome,
       matchedItemId: matchedItemId,
       unrecognizedReason: unrecognizedReason,

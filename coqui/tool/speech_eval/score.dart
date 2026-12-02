@@ -22,6 +22,7 @@ int runScoreCli(List<String> args) {
   var minTrueAccept = 0.85;
   double? minConfidenceOverride;
   List<String> requiredPlatforms = const ['android', 'ios'];
+  var requireFullSuiteCoverage = true;
   var printChecklist = false;
   var exitOnFail = false;
   final sessionPaths = <String>[];
@@ -40,6 +41,9 @@ int runScoreCli(List<String> args) {
           i++;
         case '--exit-on-fail':
           exitOnFail = true;
+          i++;
+        case '--allow-partial-coverage':
+          requireFullSuiteCoverage = false;
           i++;
         case '--suite':
           suitePath = _nextValue(args, i, '--suite');
@@ -131,6 +135,7 @@ int runScoreCli(List<String> args) {
       minTrueAcceptRate: minTrueAccept,
       minConfidence: minConfidenceOverride ?? suite.defaultMinConfidence,
       requiredPlatforms: requiredPlatforms,
+      requireFullSuiteCoverage: requireFullSuiteCoverage,
     );
 
     const scorer = SpeechEvalScorer();
@@ -249,6 +254,9 @@ void _printUsage({bool toStderr = false}) {
   );
   sink.writeln(
     '  --required-platforms <csv>   Required platforms or "none" (default: android,ios)',
+  );
+  sink.writeln(
+    '  --allow-partial-coverage     Allow partial suite coverage when issuing a GO verdict',
   );
   sink.writeln(
     '  --print-checklist            Print live device capture checklist and exit 0',

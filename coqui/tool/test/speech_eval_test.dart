@@ -414,6 +414,75 @@ void main() {
         expect(ambiguous.isFalseReject, isTrue);
       },
     );
+
+    test('normalizes 0.0 confidence defensively for both JSON and direct RecordedTrial', () {
+      final fromJsonNoRating = RecordedTrial.fromJson({
+        'promptId': 'mp_pollo_target',
+        'alternatives': ['pollo'],
+        'confidence': 0.0,
+        'hasConfidenceRating': false,
+      });
+      final fromJsonEval = matcher.evaluateTrial(
+        sessionId: 's',
+        platform: 'chrome',
+        trial: fromJsonNoRating,
+      );
+      expect(fromJsonEval.confidence, isNull);
+      expect(fromJsonEval.outcome, SpeechEvalOutcome.accepted);
+      expect(fromJsonEval.isTrueAccept, isTrue);
+
+      final directZeroConf = matcher.evaluateTrial(
+        sessionId: 's',
+        platform: 'chrome',
+        trial: RecordedTrial(
+          promptId: 'mp_pollo_target',
+          alternatives: ['pollo'],
+          confidence: 0.0,
+        ),
+      );
+      expect(directZeroConf.confidence, isNull);
+      expect(directZeroConf.outcome, SpeechEvalOutcome.accepted);
+      expect(directZeroConf.isTrueAccept, isTrue);
+    });
+
+    test('flags infrastructure ASR errors while keeping no-speech as a valid trial', () {
+      for (final err in [
+        'not-allowed',
+        'service-not-allowed',
+        'network',
+        'audio-capture',
+        'language-not-supported',
+        'aborted',
+      ]) {
+        final eval = matcher.evaluateTrial(
+          sessionId: 's',
+          platform: 'chrome',
+          trial: RecordedTrial(promptId: 'noise_silence', error: err),
+        );
+        expect(eval.isInfrastructureError, isTrue, reason: err);
+        expect(eval.outcome, SpeechEvalOutcome.unrecognized, reason: err);
+        expect(
+          eval.unrecognizedReason,
+          UnrecognizedReason.asrError,
+          reason: err,
+        );
+        expect(eval.isTrueAccept, isFalse, reason: err);
+        expect(eval.isFalseAccept, isFalse, reason: err);
+        expect(eval.isFalseReject, isFalse, reason: err);
+        expect(eval.isUnintelligibleHandled, isFalse, reason: err);
+        expect(eval.isUnintelligibleFalseMiss, isFalse, reason: err);
+      }
+
+      final noSpeechEval = matcher.evaluateTrial(
+        sessionId: 's',
+        platform: 'android',
+        trial: RecordedTrial(promptId: 'noise_silence', error: 'no-speech'),
+      );
+      expect(noSpeechEval.isInfrastructureError, isFalse);
+      expect(noSpeechEval.outcome, SpeechEvalOutcome.unrecognized);
+      expect(noSpeechEval.unrecognizedReason, UnrecognizedReason.asrError);
+      expect(noSpeechEval.isUnintelligibleHandled, isTrue);
+    });
   });
 
   group('SpeechEvalScorer & thresholds', () {
@@ -733,6 +802,240 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('requires full suite coverage for GO and returns incomplete on partial passing capture', () {
+      final fullSuite = _loadCheckedInSuite();
+      final sessions = [
+        RecordedSession(
+          schemaVersion: 1,
+          sessionId: 'a_partial',
+          platform: 'android',
+          captureMode: 'web_speech',
+          trials: [
+            RecordedTrial(promptId: 'mp_pollo_target', alternatives: ['pollo']),
+            RecordedTrial(
+              promptId: 'mp_pollo_foil_bollo',
+              alternatives: ['bollo'],
+            ),
+          ],
+        ),
+        RecordedSession(
+          schemaVersion: 1,
+          sessionId: 'i_partial',
+          platform: 'ios',
+          captureMode: 'native_speech_to_text',
+          trials: [
+            RecordedTrial(promptId: 'mp_pollo_target', alternatives: ['pollo']),
+            RecordedTrial(
+              promptId: 'mp_pollo_foil_bollo',
+              alternatives: ['bollo'],
+            ),
+          ],
+        ),
+      ];
+
+      final incompleteCard = scorer.score(suite: fullSuite, sessions: sessions);
+      expect(incompleteCard.recommendation, GateRecommendation.incomplete);
+      for (final card in incompleteCard.byPlatform) {
+        expect(card.verdict, PlatformVerdict.incomplete);
+        expect(card.coveredPromptCount, 2);
+        expect(card.expectedPromptCount, 32);
+        expect(card.missingPromptIds, hasLength(30));
+        expect(
+          card.failureReasons.any(
+            (r) => r.contains('Incomplete suite coverage: recorded 2/32'),
+          ),
+          isTrue,
+        );
+      }
+
+      final allowedPartialCard = scorer.score(
+        suite: fullSuite,
+        sessions: sessions,
+        thresholds: const EvalThresholds(requireFullSuiteCoverage: false),
+      );
+      expect(
+        allowedPartialCard.recommendation,
+        GateRecommendation.goPlatformSpeech,
+      );
+      expect(allowedPartialCard.byPlatform.map((p) => p.verdict), [
+        PlatformVerdict.pass,
+        PlatformVerdict.pass,
+      ]);
+    });
+
+    test('partial suite coverage with threshold failure still returns FAIL and NO-GO', () {
+      final fullSuite = _loadCheckedInSuite();
+      final failPartial = scorer.score(
+        suite: fullSuite,
+        sessions: [
+          RecordedSession(
+            schemaVersion: 1,
+            sessionId: 'a_partial_fail',
+            platform: 'android',
+            trials: [
+              RecordedTrial(
+                promptId: 'mp_pollo_target',
+                alternatives: ['pollo'],
+              ),
+              RecordedTrial(
+                promptId: 'mp_pollo_foil_bollo',
+                alternatives: ['pollo'],
+              ),
+            ],
+          ),
+          RecordedSession(
+            schemaVersion: 1,
+            sessionId: 'i_partial_ok',
+            platform: 'ios',
+            trials: [
+              RecordedTrial(
+                promptId: 'mp_pollo_target',
+                alternatives: ['pollo'],
+              ),
+              RecordedTrial(
+                promptId: 'mp_pollo_foil_bollo',
+                alternatives: ['bollo'],
+              ),
+            ],
+          ),
+        ],
+      );
+      expect(
+        failPartial.recommendation,
+        GateRecommendation.noGoSwitchToOnDevice,
+      );
+      final androidCard = failPartial.byPlatform.firstWhere(
+        (p) => p.platform == 'android',
+      );
+      expect(androidCard.verdict, PlatformVerdict.fail);
+      expect(androidCard.missingPromptIds, hasLength(30));
+      expect(
+        androidCard.failureReasons.any((r) => r.contains('False accept rate')),
+        isTrue,
+      );
+      expect(
+        androidCard.failureReasons.any(
+          (r) => r.contains('Incomplete suite coverage'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('excludes infrastructure ASR errors from denominators and coveredPromptIds while keeping no-speech', () {
+      final suite = _minimalSuite(
+        prompts: [
+          EvalPrompt(
+            id: 't1',
+            category: EvalCategory.minimalPair,
+            intent: EvalTrialIntent.target,
+            targetId: 'pollo',
+            promptDisplay: 'pollo',
+            acceptedForms: ['pollo'],
+          ),
+          EvalPrompt(
+            id: 'n1',
+            category: EvalCategory.minimalPair,
+            intent: EvalTrialIntent.wrongItem,
+            targetId: 'pollo',
+            promptDisplay: 'pollo (foil: bollo)',
+            acceptedForms: ['pollo'],
+          ),
+          EvalPrompt(
+            id: 'u1',
+            category: EvalCategory.unintelligible,
+            intent: EvalTrialIntent.unintelligible,
+            targetId: 'pollo',
+            promptDisplay: '[Silence]',
+            acceptedForms: ['pollo'],
+          ),
+        ],
+      );
+
+      final card = scorer.score(
+        suite: suite,
+        sessions: [
+          RecordedSession(
+            schemaVersion: 1,
+            sessionId: 'a_infra',
+            platform: 'android',
+            trials: [
+              RecordedTrial(promptId: 't1', alternatives: ['pollo']),
+              RecordedTrial(promptId: 'n1', error: 'not-allowed'),
+              RecordedTrial(promptId: 'n1', error: 'network'),
+              RecordedTrial(promptId: 'u1', error: 'no-speech'),
+            ],
+          ),
+          RecordedSession(
+            schemaVersion: 1,
+            sessionId: 'i_ok',
+            platform: 'ios',
+            trials: [
+              RecordedTrial(promptId: 't1', alternatives: ['pollo']),
+              RecordedTrial(promptId: 'n1', alternatives: ['bollo']),
+              RecordedTrial(promptId: 'u1', error: 'audio-capture'),
+              RecordedTrial(promptId: 'u1', error: 'aborted'),
+            ],
+          ),
+        ],
+      );
+
+      final androidCard = card.byPlatform.firstWhere(
+        (p) => p.platform == 'android',
+      );
+      expect(androidCard.metrics.totalTrials, 2);
+      expect(androidCard.metrics.targetTrials, 1);
+      expect(androidCard.metrics.wrongItemTrials, 0);
+      expect(androidCard.metrics.unintelligibleTrials, 1);
+      expect(androidCard.metrics.negativeTrials, 1);
+      expect(androidCard.metrics.unintelligibleHandledCount, 1);
+      expect(androidCard.metrics.infrastructureErrorTrials, 2);
+      expect(androidCard.coveredPromptCount, 2);
+      expect(androidCard.missingPromptIds, ['n1']);
+      expect(androidCard.verdict, PlatformVerdict.incomplete);
+
+      final iosCard = card.byPlatform.firstWhere((p) => p.platform == 'ios');
+      expect(iosCard.metrics.totalTrials, 2);
+      expect(iosCard.metrics.unintelligibleTrials, 0);
+      expect(iosCard.metrics.unintelligibleHandledCount, 0);
+      expect(iosCard.metrics.infrastructureErrorTrials, 2);
+      expect(iosCard.coveredPromptCount, 2);
+      expect(iosCard.missingPromptIds, ['u1']);
+
+      expect(card.overall.infrastructureErrorTrials, 4);
+      expect(card.overall.totalTrials, 4);
+      expect(card.recommendation, GateRecommendation.incomplete);
+      expect(
+        card.advisoryWarnings,
+        containsAll([
+          contains('2 infrastructure-error trials from scoring on android'),
+          contains('2 infrastructure-error trials from scoring on ios'),
+        ]),
+      );
+    });
+
+    test('EvalThresholds implements value equality, hashCode, toString, and toJson', () {
+      const a = EvalThresholds(
+        maxFalseAcceptRate: 0.04,
+        minTrueAcceptRate: 0.9,
+        minConfidence: 0.4,
+        requiredPlatforms: ['android', 'ios'],
+        requireFullSuiteCoverage: false,
+      );
+      const b = EvalThresholds(
+        maxFalseAcceptRate: 0.04,
+        minTrueAcceptRate: 0.9,
+        minConfidence: 0.4,
+        requiredPlatforms: ['android', 'ios'],
+        requireFullSuiteCoverage: false,
+      );
+      const c = EvalThresholds();
+      expect(a, equals(b));
+      expect(a.hashCode, equals(b.hashCode));
+      expect(a, isNot(equals(c)));
+      expect(a.toString(), contains('requireFullSuiteCoverage: false'));
+      expect(a.toJson()['requireFullSuiteCoverage'], isFalse);
+    });
   });
 
   group('CLI score.dart & reporter.dart', () {
@@ -837,6 +1140,107 @@ void main() {
           'tool/test/fixtures/speech_eval/pass_android_ios.json',
         ]);
         expect(badProc.exitCode, 2);
+      } finally {
+        tmp.deleteSync(recursive: true);
+      }
+    });
+
+    test('supports --allow-partial-coverage CLI flag and surfaces captureModes & coverage in JSON/Markdown', () async {
+      final tmp = Directory.systemTemp.createTempSync('speech_eval_partial_');
+      try {
+        final partialFile = File('${tmp.path}/partial_sessions.json');
+        partialFile.writeAsStringSync(
+          jsonEncode([
+            {
+              'schemaVersion': 1,
+              'sessionId': 'a1',
+              'platform': 'android',
+              'captureMode': 'web_speech',
+              'trials': [
+                {
+                  'promptId': 'mp_pollo_target',
+                  'alternatives': ['pollo'],
+                },
+                {
+                  'promptId': 'mp_pollo_foil_bollo',
+                  'alternatives': ['bollo'],
+                },
+                {'promptId': 'noise_silence', 'error': 'network'},
+              ],
+            },
+            {
+              'schemaVersion': 1,
+              'sessionId': 'i1',
+              'platform': 'ios',
+              'captureMode': 'native_speech_to_text',
+              'trials': [
+                {
+                  'promptId': 'mp_pollo_target',
+                  'alternatives': ['pollo'],
+                },
+                {
+                  'promptId': 'mp_pollo_foil_bollo',
+                  'alternatives': ['bollo'],
+                },
+              ],
+            },
+          ]),
+        );
+
+        final defaultProc = await Process.run('dart', [
+          'run',
+          'tool/speech_eval/score.dart',
+          '--format',
+          'both',
+          partialFile.path,
+        ]);
+        expect(defaultProc.exitCode, 0, reason: defaultProc.stderr.toString());
+        final defaultOut = defaultProc.stdout.toString();
+        expect(defaultOut, contains('INCOMPLETE'));
+        expect(defaultOut, contains('| android | 1 | web_speech | 2/32 |'));
+        expect(
+          defaultOut,
+          contains('| ios | 1 | native_speech_to_text | 2/32 |'),
+        );
+        expect(defaultOut, contains('1 infrastructure-error trial excluded'));
+
+        final allowProc = await Process.run('dart', [
+          'run',
+          'tool/speech_eval/score.dart',
+          '--allow-partial-coverage',
+          '--format',
+          'json',
+          partialFile.path,
+        ]);
+        expect(allowProc.exitCode, 0, reason: allowProc.stderr.toString());
+        final parsed =
+            jsonDecode(allowProc.stdout.toString()) as Map<String, Object?>;
+        expect(parsed['recommendation'], 'go_platform_speech');
+        final byPlatform = (parsed['byPlatform'] as List)
+            .cast<Map<String, Object?>>();
+        final androidJson = byPlatform.firstWhere(
+          (p) => p['platform'] == 'android',
+        );
+        expect(androidJson['captureModes'], ['web_speech']);
+        expect(androidJson['coveredPromptCount'], 2);
+        expect(androidJson['expectedPromptCount'], 32);
+        expect((androidJson['missingPromptIds'] as List), hasLength(30));
+        expect(
+          (androidJson['metrics']
+              as Map<String, Object?>)['infrastructureErrorTrials'],
+          1,
+        );
+
+        final helpProc = await Process.run('dart', [
+          'run',
+          'tool/speech_eval/score.dart',
+          '--help',
+        ]);
+        expect(helpProc.exitCode, 0);
+        expect(
+          helpProc.stdout.toString(),
+          contains('--allow-partial-coverage'),
+        );
       } finally {
         tmp.deleteSync(recursive: true);
       }
