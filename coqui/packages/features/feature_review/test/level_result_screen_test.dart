@@ -3,10 +3,11 @@ import 'dart:convert';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_review/src/logic/lesson_base.dart';
+import 'package:feature_review/src/logic/lesson_base.dart' hide ReviewStrings;
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
+import 'package:feature_review/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -117,6 +118,106 @@ void main() {
       final resolved = LevelCheckSession.resolveStartPlace(-4, course.places);
       expect(resolved.place?.name, 'La casa');
       expect(resolved.allStoriesDone, isFalse);
+    });
+  });
+
+  group('LevelCheckSession.savedProgressFrontier', () {
+    test('returns 0 on an empty store', () {
+      final store = FakeProgressStore(clock: FakeClock(kNow), json: dbJson([]));
+      expect(LevelCheckSession.savedProgressFrontier(store, course.places), 0);
+    });
+
+    test('returns stored levelResult historias when no stories are played', () {
+      final store = FakeProgressStore(
+        clock: FakeClock(kNow),
+        json: jsonEncode({
+          'palabras': <String, dynamic>{},
+          'dias': <String, dynamic>{},
+          'cuentos': <String, dynamic>{},
+          'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+          'minutos': 0,
+          'v': 1,
+          'nivel': {'t': kNow, 'log': <Object?>[], 'historias': 11},
+        }),
+      );
+      expect(LevelCheckSession.savedProgressFrontier(store, course.places), 11);
+    });
+
+    test('returns leading played story count when nivel is absent', () {
+      final allStories = [for (final p in course.places) ...p.stories];
+      final store = FakeProgressStore(
+        clock: FakeClock(kNow),
+        json: jsonEncode({
+          'palabras': <String, dynamic>{},
+          'dias': <String, dynamic>{},
+          'cuentos': {
+            for (final id in allStories.take(23)) id: {'n': 1, 'primera': kNow},
+          },
+          'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+          'minutos': 0,
+          'v': 1,
+        }),
+      );
+      expect(LevelCheckSession.savedProgressFrontier(store, course.places), 23);
+    });
+
+    test('returns max of historias and leading played story count', () {
+      final allStories = [for (final p in course.places) ...p.stories];
+      final higherPlayed = FakeProgressStore(
+        clock: FakeClock(kNow),
+        json: jsonEncode({
+          'palabras': <String, dynamic>{},
+          'dias': <String, dynamic>{},
+          'cuentos': {
+            for (final id in allStories.take(23)) id: {'n': 1, 'primera': kNow},
+          },
+          'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+          'minutos': 0,
+          'v': 1,
+          'nivel': {'t': kNow, 'log': <Object?>[], 'historias': 11},
+        }),
+      );
+      expect(
+        LevelCheckSession.savedProgressFrontier(higherPlayed, course.places),
+        23,
+      );
+
+      final higherHistorias = FakeProgressStore(
+        clock: FakeClock(kNow),
+        json: jsonEncode({
+          'palabras': <String, dynamic>{},
+          'dias': <String, dynamic>{},
+          'cuentos': {
+            for (final id in allStories.take(11)) id: {'n': 1, 'primera': kNow},
+          },
+          'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+          'minutos': 0,
+          'v': 1,
+          'nivel': {'t': kNow, 'log': <Object?>[], 'historias': 25},
+        }),
+      );
+      expect(
+        LevelCheckSession.savedProgressFrontier(higherHistorias, course.places),
+        25,
+      );
+    });
+
+    test('stops counting leading played stories at first unplayed story', () {
+      final allStories = [for (final p in course.places) ...p.stories];
+      final store = FakeProgressStore(
+        clock: FakeClock(kNow),
+        json: jsonEncode({
+          'palabras': <String, dynamic>{},
+          'dias': <String, dynamic>{},
+          'cuentos': {
+            allStories[1]: {'n': 1, 'primera': kNow},
+          },
+          'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+          'minutos': 0,
+          'v': 1,
+        }),
+      );
+      expect(LevelCheckSession.savedProgressFrontier(store, course.places), 0);
     });
   });
 
@@ -539,6 +640,367 @@ void main() {
       expect(find.text('Starting place'), findsOneWidget);
       expect(find.text('La casa'), findsOneWidget);
     });
+
+    Future<void> retakeOnLab(
+      Lab lab,
+      WidgetTester t,
+      bool Function(int story, int k) right,
+    ) async {
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pump();
+      await lab.openLevel();
+      await lab.start();
+      await lab.driveLevel(right);
+      expect(lab.lv.screen, LessonScreen.end);
+    }
+
+    int presumeCalls(RecordingStore store) =>
+        store.calls.where((c) => c['op'] == 'presume').length;
+
+    testWidgets(
+      '#601 retake: failing after placing at La cocina keeps progress and shows Current place La cocina',
+      (t) async {
+        final allStories = [for (final p in course.places) ...p.stories];
+        final lab = await playScenario(t, (s, k) => s <= 23);
+        final firstRes = lab.lv.result!;
+        expect(firstRes.frontier, 23);
+        expect(firstRes.savedFrontier, 23);
+        expect(firstRes.keptPrevious, isFalse);
+        expect(firstRes.startPlace?.name, 'La cocina');
+        expect(lab.store.levelResult?['historias'], 23);
+        expect(presumeCalls(lab.store), 1);
+        for (final id in allStories.take(23)) {
+          expect(lab.store.played(id), isTrue);
+        }
+        final firstWords = List<String>.from(firstRes.words);
+        expect(firstWords, isNotEmpty);
+        for (final w in firstWords) {
+          expect(lab.store.word(w)!.ear.etapa, greaterThanOrEqualTo(3));
+        }
+
+        await retakeOnLab(lab, t, (s, k) => false);
+        final res = lab.lv.result!;
+        expect(res.frontier, 0);
+        expect(res.savedFrontier, 23);
+        expect(res.keptPrevious, isTrue);
+        expect(res.rightCount, 0);
+        expect(res.totalAsked, 3);
+        expect(res.startPlace?.name, 'La cocina');
+        expect(res.allStoriesDone, isFalse);
+
+        expect(find.text(ReviewStrings.levelDoneTitle), findsOneWidget);
+        expect(find.text(ReviewStrings.levelRetakeKept), findsOneWidget);
+        expect(find.text(ReviewStrings.levelScore(0, 3)), findsOneWidget);
+        expect(find.text('A1'), findsOneWidget);
+        expect(find.text(ReviewStrings.levelCurrentPlaceLabel), findsOneWidget);
+        expect(find.text('La cocina'), findsOneWidget);
+
+        expect(find.text(ReviewStrings.levelStart), findsNothing);
+        expect(find.text(ReviewStrings.levelStartPlaceLabel), findsNothing);
+        expect(find.text('La casa'), findsNothing);
+
+        expect(lab.store.levelResult?['historias'], 23);
+        for (final id in allStories.take(23)) {
+          expect(lab.store.played(id), isTrue);
+        }
+        for (final w in firstWords) {
+          expect(lab.store.word(w)!.ear.etapa, greaterThanOrEqualTo(3));
+        }
+        expect(presumeCalls(lab.store), 1);
+      },
+    );
+
+    testWidgets(
+      'partial worse retake (11 after 23) keeps La cocina and does not overwrite historias',
+      (t) async {
+        final lab = await playScenario(t, (s, k) => s <= 23);
+        expect(lab.lv.result!.frontier, 23);
+        expect(presumeCalls(lab.store), 1);
+
+        await retakeOnLab(lab, t, (s, k) => s <= 11);
+        final res = lab.lv.result!;
+        expect(res.keptPrevious, isTrue);
+        expect(res.frontier, 11);
+        expect(res.savedFrontier, 23);
+        expect(res.startPlace?.name, 'La cocina');
+        expect(res.allStoriesDone, isFalse);
+
+        expect(find.text(ReviewStrings.levelRetakeKept), findsOneWidget);
+        expect(find.text(ReviewStrings.levelCurrentPlaceLabel), findsOneWidget);
+        expect(find.text('La cocina'), findsOneWidget);
+        expect(find.text('El parque'), findsNothing);
+        expect(
+          find.text(ReviewStrings.levelStoriesUnderstood(11)),
+          findsNothing,
+        );
+
+        expect(lab.store.levelResult?['historias'], 23);
+        expect(presumeCalls(lab.store), 1);
+      },
+    );
+
+    testWidgets(
+      'retake with stored A2 and all wrong preserves A2, a1Done, historias 23, and Current place La cocina',
+      (t) async {
+        setPhone(t, 412, 915, 2.625);
+        final lab = Lab(
+          t,
+          db: jsonEncode({
+            'palabras': <String, dynamic>{},
+            'dias': <String, dynamic>{},
+            'cuentos': <String, dynamic>{},
+            'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+            'minutos': 0,
+            'v': 1,
+            'nivel': {
+              't': kNow,
+              'log': <Object?>[],
+              'historias': 23,
+              'cefr': 'A2',
+              'a1Done': kNow,
+            },
+          }),
+        );
+        await lab.openLevel();
+        await lab.start();
+        await lab.driveLevel((s, k) => false);
+
+        final res = lab.lv.result!;
+        expect(res.cefr, 'A2');
+        expect(res.keptPrevious, isTrue);
+        expect(res.savedFrontier, 23);
+        expect(res.startPlace?.name, 'La cocina');
+
+        expect(find.text(ReviewStrings.levelRetakeKept), findsOneWidget);
+        expect(find.text('A2'), findsOneWidget);
+        expect(find.text('A1'), findsNothing);
+        expect(find.text(ReviewStrings.levelCurrentPlaceLabel), findsOneWidget);
+        expect(find.text('La cocina'), findsOneWidget);
+
+        expect(lab.store.levelResult?['cefr'], 'A2');
+        expect(lab.store.levelResult?['a1Done'], kNow);
+        expect(lab.store.levelResult?['historias'], 23);
+        expect(presumeCalls(lab.store), 0);
+      },
+    );
+
+    testWidgets(
+      'retake with better result (23 after 11) advances placement and calls presume again',
+      (t) async {
+        final lab = await playScenario(t, (s, k) => s <= 11);
+        expect(lab.lv.result!.frontier, 11);
+        expect(lab.lv.result!.startPlace?.name, 'El parque');
+        expect(presumeCalls(lab.store), 1);
+
+        await retakeOnLab(lab, t, (s, k) => s <= 23);
+        final res = lab.lv.result!;
+        expect(res.keptPrevious, isFalse);
+        expect(res.frontier, 23);
+        expect(res.savedFrontier, 23);
+        expect(res.startPlace?.name, 'La cocina');
+
+        expect(
+          find.text(ReviewStrings.levelStoriesUnderstood(23)),
+          findsOneWidget,
+        );
+        expect(find.text(ReviewStrings.levelStartPlaceLabel), findsOneWidget);
+        expect(find.text('La cocina'), findsOneWidget);
+        expect(lab.store.levelResult?['historias'], 23);
+        expect(presumeCalls(lab.store), 2);
+      },
+    );
+
+    testWidgets(
+      'manual story progress (1..23 played, no nivel) keeps Current place La cocina on all-wrong check',
+      (t) async {
+        setPhone(t, 412, 915, 2.625);
+        final allStories = [for (final p in course.places) ...p.stories];
+        final lab = Lab(
+          t,
+          db: jsonEncode({
+            'palabras': <String, dynamic>{},
+            'dias': <String, dynamic>{},
+            'cuentos': {
+              for (final id in allStories.take(23))
+                id: {'n': 1, 'primera': kNow},
+            },
+            'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+            'minutos': 0,
+            'v': 1,
+          }),
+        );
+        await lab.openLevel();
+        await lab.start();
+        await lab.driveLevel((s, k) => false);
+
+        final res = lab.lv.result!;
+        expect(res.keptPrevious, isTrue);
+        expect(res.frontier, 0);
+        expect(res.savedFrontier, 23);
+        expect(res.startPlace?.name, 'La cocina');
+
+        expect(find.text(ReviewStrings.levelRetakeKept), findsOneWidget);
+        expect(find.text(ReviewStrings.levelCurrentPlaceLabel), findsOneWidget);
+        expect(find.text('La cocina'), findsOneWidget);
+        expect(find.text(ReviewStrings.levelStart), findsNothing);
+        expect(find.text('La casa'), findsNothing);
+        for (final id in allStories.take(23)) {
+          expect(lab.store.played(id), isTrue);
+        }
+        expect(presumeCalls(lab.store), 0);
+      },
+    );
+
+    testWidgets(
+      'retake after all 35 stories done keeps Completed through La cocina and historias 35',
+      (t) async {
+        final lab = await playScenario(t, (s, k) => true);
+        expect(lab.lv.result!.frontier, 35);
+        expect(lab.lv.result!.allStoriesDone, isTrue);
+        expect(lab.store.levelResult?['historias'], 35);
+
+        await retakeOnLab(lab, t, (s, k) => false);
+        final res = lab.lv.result!;
+        expect(res.keptPrevious, isTrue);
+        expect(res.frontier, 0);
+        expect(res.savedFrontier, 35);
+        expect(res.allStoriesDone, isTrue);
+        expect(res.startPlace?.name, 'La cocina');
+
+        expect(find.text(ReviewStrings.levelRetakeKept), findsOneWidget);
+        expect(
+          find.text(ReviewStrings.levelCompletedThroughLabel),
+          findsOneWidget,
+        );
+        expect(find.text('La cocina'), findsOneWidget);
+        expect(lab.store.levelResult?['historias'], 35);
+        expect(presumeCalls(lab.store), 1);
+      },
+    );
+
+    testWidgets(
+      'equal retake (11 after 11) updates placement and calls presume again',
+      (t) async {
+        final lab = await playScenario(t, (s, k) => s <= 11);
+        expect(lab.lv.result!.frontier, 11);
+        expect(lab.lv.result!.startPlace?.name, 'El parque');
+        expect(lab.store.levelResult?['historias'], 11);
+        expect(presumeCalls(lab.store), 1);
+
+        await retakeOnLab(lab, t, (s, k) => s <= 11);
+        final res = lab.lv.result!;
+        expect(res.keptPrevious, isFalse);
+        expect(res.frontier, 11);
+        expect(res.savedFrontier, 11);
+        expect(res.startPlace?.name, 'El parque');
+
+        expect(find.text(ReviewStrings.levelDoneTitle), findsOneWidget);
+        expect(
+          find.text(ReviewStrings.levelStoriesUnderstood(11)),
+          findsOneWidget,
+        );
+        expect(find.text(ReviewStrings.levelRetakeKept), findsNothing);
+        expect(find.text(ReviewStrings.levelStartPlaceLabel), findsOneWidget);
+        expect(find.text('El parque'), findsOneWidget);
+        expect(lab.store.levelResult?['historias'], 11);
+        expect(presumeCalls(lab.store), 2);
+      },
+    );
+
+    testWidgets(
+      'stored historias larger than course story count (50 > 35) keeps Completed through La cocina and historias 50',
+      (t) async {
+        setPhone(t, 412, 915, 2.625);
+        final lab = Lab(
+          t,
+          db: jsonEncode({
+            'palabras': <String, dynamic>{},
+            'dias': <String, dynamic>{},
+            'cuentos': <String, dynamic>{},
+            'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+            'minutos': 0,
+            'v': 1,
+            'nivel': {
+              't': kNow,
+              'log': <Object?>[],
+              'historias': 50,
+              'cefr': 'A1',
+            },
+          }),
+        );
+        await lab.openLevel();
+        await lab.start();
+        await lab.driveLevel((s, k) => false);
+
+        final res = lab.lv.result!;
+        expect(res.keptPrevious, isTrue);
+        expect(res.frontier, 0);
+        expect(res.savedFrontier, 50);
+        expect(res.allStoriesDone, isTrue);
+        expect(res.startPlace?.name, 'La cocina');
+
+        expect(find.text(ReviewStrings.levelDoneTitle), findsOneWidget);
+        expect(find.text(ReviewStrings.levelRetakeKept), findsOneWidget);
+        expect(find.text(ReviewStrings.levelScore(0, 3)), findsOneWidget);
+        expect(
+          find.text(ReviewStrings.levelCompletedThroughLabel),
+          findsOneWidget,
+        );
+        expect(find.text('La cocina'), findsOneWidget);
+        expect(lab.store.levelResult?['historias'], 50);
+        expect(presumeCalls(lab.store), 0);
+      },
+    );
+
+    final retakeViewports = <({String name, double w, double h, double dpr})>[
+      (name: 'portrait 390x844', w: 390, h: 844, dpr: 3),
+      (name: 'landscape 844x390', w: 844, h: 390, dpr: 2),
+    ];
+
+    for (final vp in retakeViewports) {
+      testWidgets(
+        'retake-kept end screen responsive layout on ${vp.name} keeps card in bounds without overlapping To the map',
+        (t) async {
+          setPhone(t, vp.w, vp.h, vp.dpr);
+          final lab = Lab(
+            t,
+            db: jsonEncode({
+              'palabras': <String, dynamic>{},
+              'dias': <String, dynamic>{},
+              'cuentos': <String, dynamic>{},
+              'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+              'minutos': 0,
+              'v': 1,
+              'nivel': {'t': kNow, 'log': <Object?>[], 'historias': 23},
+            }),
+          );
+          await lab.openLevel();
+          await lab.start();
+          await lab.driveLevel((s, k) => false);
+          expect(t.takeException(), isNull);
+          expect(lab.lv.result!.keptPrevious, isTrue);
+
+          final cardFinder = find.byKey(const Key('level-check-result-card'));
+          final buttonFinder = find.byKey(const Key('level-check-end-action'));
+          expect(cardFinder, findsOneWidget);
+          expect(buttonFinder, findsOneWidget);
+
+          final cardRect = t.getRect(cardFinder);
+          final buttonRect = t.getRect(buttonFinder);
+
+          expect(cardRect.left, greaterThanOrEqualTo(0));
+          expect(cardRect.top, greaterThanOrEqualTo(0));
+          expect(cardRect.right, lessThanOrEqualTo(vp.w));
+          expect(cardRect.bottom, lessThanOrEqualTo(vp.h));
+          expect(
+            cardRect.overlaps(buttonRect),
+            isFalse,
+            reason:
+                '${vp.name}: card $cardRect overlaps To the map $buttonRect',
+          );
+        },
+      );
+    }
   });
 }
 
