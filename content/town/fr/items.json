@@ -1,0 +1,364 @@
+{
+  "items": [
+    {
+      "id": "item_bread",
+      "lemma": "pain",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "tags": ["shop", "partitive_item"],
+      "forms": {
+        "singular": "pain",
+        "plural": "pains",
+        "gender": "m",
+        "article": "le",
+        "indefinite": "un",
+        "elided": "le pain",
+        "partitive": "du pain",
+        "measureWord": "tranche de pain",
+        "measurePlural": "tranches de pain",
+        "clipId": "tap_bread"
+      }
+    },
+    {
+      "id": "item_baguette",
+      "lemma": "baguette",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "baguette",
+        "plural": "baguettes",
+        "gender": "f",
+        "article": "la",
+        "indefinite": "une",
+        "elided": "la baguette",
+        "partitive": "de la baguette",
+        "clipId": "tap_baguette"
+      }
+    },
+    {
+      "id": "item_croissant",
+      "lemma": "croissant",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "croissant",
+        "plural": "croissants",
+        "gender": "m",
+        "article": "le",
+        "indefinite": "un",
+        "elided": "le croissant",
+        "partitive": "du croissant",
+        "clipId": "tap_croissant"
+      }
+    },
+    {
+      "id": "item_apple",
+      "lemma": "pomme",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "pomme",
+        "plural": "pommes",
+        "gender": "f",
+        "article": "la",
+        "indefinite": "une",
+        "elided": "la pomme",
+        "partitive": "de la pomme",
+        "clipId": "tap_apple"
+      }
+    },
+    {
+      "id": "item_orange",
+      "lemma": "orange",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "tags": ["shop", "countable", "elided_vowel"],
+      "forms": {
+        "singular": "orange",
+        "plural": "oranges",
+        "gender": "f",
+        "article": "l'",
+        "indefinite": "une",
+        "elided": "l'orange",
+        "partitive": "de l'orange",
+        "clipId": "tap_orange"
+      }
+    },
+    {
+      "id": "item_egg",
+      "lemma": "œuf",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["oeuf", "oeufs"],
+      "tags": ["shop", "countable", "elided_vowel"],
+      "forms": {
+        "singular": "œuf",
+        "plural": "œufs",
+        "gender": "m",
+        "article": "l'",
+        "indefinite": "un",
+        "elided": "l'œuf",
+        "partitive": "de l'œuf",
+        "clipId": "tap_egg"
+      }
+    },
+    {
+      "id": "item_water",
+      "lemma": "eau",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "tags": ["shop", "measurable", "partitive_item", "elided_vowel"],
+      "forms": {
+        "singular": "eau",
+        "plural": "eaux",
+        "gender": "f",
+        "article": "l'",
+        "indefinite": "une",
+        "elided": "l'eau",
+        "partitive": "de l'eau",
+        "measureWord": "bouteille d'eau",
+        "measurePlural": "bouteilles d'eau",
+        "clipId": "tap_water"
+      }
+    },
+    {
+      "id": "item_milk",
+      "lemma": "lait",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "tags": ["shop", "measurable", "partitive_item"],
+      "forms": {
+        "singular": "lait",
+        "plural": "laits",
+        "gender": "m",
+        "article": "le",
+        "indefinite": "un",
+        "elided": "le lait",
+        "partitive": "du lait",
+        "measureWord": "brique de lait",
+        "measurePlural": "briques de lait",
+        "clipId": "tap_milk"
+      }
+    },
+    {
+      "id": "item_coffee",
+      "lemma": "café",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "tired",
+      "tags": ["shop", "home", "measurable", "partitive_item"],
+      "forms": {
+        "singular": "café",
+        "plural": "cafés",
+        "gender": "m",
+        "article": "le",
+        "indefinite": "un",
+        "elided": "le café",
+        "partitive": "du café",
+        "measureWord": "tasse de café",
+        "measurePlural": "tasses de café",
+        "clipId": "tap_coffee"
+      }
+    },
+    {
+      "id": "item_cheese",
+      "lemma": "fromage",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "tags": ["shop", "partitive_item"],
+      "forms": {
+        "singular": "fromage",
+        "plural": "fromages",
+        "gender": "m",
+        "article": "le",
+        "indefinite": "un",
+        "elided": "le fromage",
+        "partitive": "du fromage",
+        "measureWord": "morceau de fromage",
+        "measurePlural": "morceaux de fromage",
+        "clipId": "tap_cheese"
+      }
+    },
+    {
+      "id": "item_jam",
+      "lemma": "confiture",
+      "kind": "word",
+      "level": "a2",
+      "speakingTier": "active",
+      "situationId": "s3",
+      "isCore": true,
+      "area": "hungry",
+      "tags": ["shop", "partitive_item"],
+      "forms": {
+        "singular": "confiture",
+        "plural": "confitures",
+        "gender": "f",
+        "article": "la",
+        "indefinite": "une",
+        "elided": "la confiture",
+        "partitive": "de la confiture",
+        "measureWord": "pot de confiture",
+        "measurePlural": "pots de confiture",
+        "clipId": "tap_jam"
+      }
+    },
+    {
+      "id": "item_oil",
+      "lemma": "huile",
+      "kind": "word",
+      "level": "a2",
+      "speakingTier": "receptiveFirst",
+      "situationId": "s3",
+      "isCore": false,
+      "area": "hungry",
+      "tags": ["shop", "measurable", "partitive_item", "elided_vowel"],
+      "forms": {
+        "singular": "huile",
+        "plural": "huiles",
+        "gender": "f",
+        "article": "l'",
+        "indefinite": "une",
+        "elided": "l'huile",
+        "partitive": "de l'huile",
+        "measureWord": "bouteille d'huile",
+        "measurePlural": "bouteilles d'huile",
+        "clipId": "tap_oil"
+      }
+    },
+    {
+      "id": "item_cake",
+      "lemma": "gâteau",
+      "kind": "word",
+      "level": "a1",
+      "isCore": false,
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "gâteau",
+        "plural": "gâteaux",
+        "gender": "m",
+        "article": "le",
+        "indefinite": "un",
+        "elided": "le gâteau",
+        "partitive": "du gâteau",
+        "clipId": "tap_cake"
+      }
+    },
+    {
+      "id": "item_bed",
+      "lemma": "lit",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "tired",
+      "tags": ["home", "countable"],
+      "forms": {
+        "singular": "lit",
+        "plural": "lits",
+        "gender": "m",
+        "article": "le",
+        "indefinite": "un",
+        "elided": "le lit",
+        "clipId": "tap_bed"
+      }
+    },
+    {
+      "id": "item_table",
+      "lemma": "table",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "messyHome",
+      "tags": ["home", "countable"],
+      "forms": {
+        "singular": "table",
+        "plural": "tables",
+        "gender": "f",
+        "article": "la",
+        "indefinite": "une",
+        "elided": "la table",
+        "clipId": "tap_table"
+      }
+    },
+    {
+      "id": "item_window",
+      "lemma": "fenêtre",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "messyHome",
+      "tags": ["home", "countable"],
+      "forms": {
+        "singular": "fenêtre",
+        "plural": "fenêtres",
+        "gender": "f",
+        "article": "la",
+        "indefinite": "une",
+        "elided": "la fenêtre",
+        "clipId": "tap_window"
+      }
+    },
+    {
+      "id": "item_key",
+      "lemma": "clé",
+      "kind": "word",
+      "level": "a2",
+      "speakingTier": "active",
+      "situationId": "s1",
+      "isCore": true,
+      "area": "bills",
+      "synonyms": ["clef", "clefs"],
+      "tags": ["home", "countable"],
+      "forms": {
+        "singular": "clé",
+        "plural": "clés",
+        "gender": "f",
+        "article": "la",
+        "indefinite": "une",
+        "elided": "la clé",
+        "clipId": "tap_key"
+      }
+    },
+    {
+      "id": "item_clock",
+      "lemma": "horloge",
+      "kind": "word",
+      "level": "a2",
+      "speakingTier": "receptiveFirst",
+      "situationId": "s1",
+      "isCore": false,
+      "area": "tired",
+      "tags": ["home", "countable", "elided_vowel"],
+      "forms": {
+        "singular": "horloge",
+        "plural": "horloges",
+        "gender": "f",
+        "article": "l'",
+        "indefinite": "une",
+        "elided": "l'horloge",
+        "clipId": "tap_clock"
+      }
+    }
+  ]
+}

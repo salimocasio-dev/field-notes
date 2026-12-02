@@ -1,0 +1,20 @@
+{
+  "npcs": [
+    {
+      "id": "epicier",
+      "name": "Henri",
+      "role": "grocer",
+      "level": "a1",
+      "homeBuildingId": "corner_shop",
+      "voiceId": "epicier__fr-FR",
+      "appearance": {
+        "bodyId": "body_apron",
+        "skinToneId": "skin_light",
+        "hairId": "hair_side_part",
+        "hairColorId": "hair_chestnut",
+        "accentColorId": "accent_charcoal",
+        "gearIds": ["acc_mustache"]
+      }
+    }
+  ]
+}
