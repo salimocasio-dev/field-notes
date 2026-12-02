@@ -23,6 +23,9 @@ abstract final class TownVisualFlags {
   /// Dynamic overlay flag for an interactively toggled placed home item.
   static String homeItemActiveFlag(String itemId) => 'home_item_active_$itemId';
 
+  /// Dynamic overlay flag for the active [TownTimeBlock].
+  static String timeBlockFlag(TownTimeBlock block) => 'time_${block.name}';
+
   /// Returns the single highest-severity active need (tie-broken by
   /// [NeedArea.values] order), or `null` when all needs are [NeedSeverity.none].
   static NeedArea? topNeedFor(Map<NeedArea, NeedSeverity> areaNeeds) {
@@ -74,7 +77,10 @@ abstract final class TownVisualFlags {
     required bool isHomeBuilding,
     required Set<String> activeHomeItemToggles,
   }) {
-    final flags = <String>{};
+    final flags = <String>{timeBlockFlag(snapshot.timeBlock)};
+    final isEveningOrNight =
+        snapshot.timeBlock == TownTimeBlock.evening ||
+        snapshot.timeBlock == TownTimeBlock.night;
 
     final lonelyActive =
         isHomeBuilding &&
@@ -118,11 +124,12 @@ abstract final class TownVisualFlags {
       var active = explicit == true || toggled;
       if (!active) {
         if (spec.kind == 'light') {
-          active =
-              explicit != false &&
-              (!lonelyActive ||
-                  (isHomeBuilding &&
-                      activeHomeItemToggles.any(_looksLikeLampId)));
+          active = isEveningOrNight
+              ? explicit != false
+              : (explicit != false &&
+                    (!lonelyActive ||
+                        (isHomeBuilding &&
+                            activeHomeItemToggles.any(_looksLikeLampId))));
         } else if (spec.kind == 'fan') {
           active =
               isHomeBuilding &&
@@ -133,6 +140,9 @@ abstract final class TownVisualFlags {
               );
         } else if (spec.kind == 'door') {
           active = isHomeBuilding && activeHomeItemToggles.contains('door');
+        } else if (spec.kind == 'umbrella') {
+          active =
+              explicit != false && snapshot.timeBlock != TownTimeBlock.night;
         }
       }
       if (active) {
@@ -189,18 +199,26 @@ class TownRoomVisualBundle {
       48,
       layout.sizeH - 48,
     );
-    final isShop =
-        !isHomeBuilding ||
-        layout.spots.containsKey('counter') ||
-        layout.spots.containsKey('clerk');
-
-    TownRoomArt.paintArchitecture(
-      engine: engine,
+    final archetype = TownRoomArt.classifyArchetype(
       layout: layout,
-      wallH: wallH,
-      isShop: isShop,
       isHomeBuilding: isHomeBuilding,
+      building: pack.layout.buildingById(layout.buildingId),
     );
+    if (archetype == TownRoomArchetype.plaza) {
+      TownRoomArt.paintPlazaArchitecture(
+        engine: engine,
+        layout: layout,
+        skyH: wallH,
+      );
+    } else {
+      TownRoomArt.paintArchitecture(
+        engine: engine,
+        layout: layout,
+        wallH: wallH,
+        isShop: archetype == TownRoomArchetype.shop,
+        isHomeBuilding: isHomeBuilding,
+      );
+    }
 
     final runtime = TownRoomRuntime(layout: layout);
     TownRoomArt.markGround(engine, runtime, wallH);
@@ -240,6 +258,8 @@ class TownRoomVisualBundle {
       layout: layout,
       pack: pack,
       isHomeBuilding: isHomeBuilding,
+      archetype: archetype,
+      wallH: wallH,
       placedItemRects: placedItemRects,
     );
 
@@ -345,9 +365,105 @@ class TownRoomVisualBundle {
     required TownRoomLayout layout,
     required TownPack pack,
     required bool isHomeBuilding,
+    required TownRoomArchetype archetype,
+    required int wallH,
     required Map<String, TownPicRect> placedItemRects,
   }) {
     final set = DynamicOverlaySet();
+
+    // Time-of-day shifts for non-morning blocks (morning stays neutral).
+    if (archetype == TownRoomArchetype.home &&
+        layout.sizeW >= 120 &&
+        wallH >= 70) {
+      final wx = (layout.sizeW * 0.14).round();
+      for (final block in const [
+        TownTimeBlock.midday,
+        TownTimeBlock.afternoon,
+        TownTimeBlock.evening,
+        TownTimeBlock.night,
+      ]) {
+        set.add(
+          SpriteOverlayLayer(
+            id: 'overlay_window_${block.name}',
+            stateFlag: TownVisualFlags.timeBlockFlag(block),
+            sprite: TownRoomArt.buildWindowSkyOverlaySprite(block),
+            x: wx,
+            y: 44,
+            pass: OverlayPass.underSprites,
+            zOrder: 0,
+          ),
+        );
+      }
+    } else if (archetype == TownRoomArchetype.plaza) {
+      for (final block in const [
+        TownTimeBlock.midday,
+        TownTimeBlock.afternoon,
+        TownTimeBlock.evening,
+        TownTimeBlock.night,
+      ]) {
+        set.add(
+          SpriteOverlayLayer(
+            id: 'overlay_plaza_sky_${block.name}',
+            stateFlag: TownVisualFlags.timeBlockFlag(block),
+            sprite: TownRoomArt.buildPlazaSkyOverlaySprite(
+              layout.sizeW,
+              wallH,
+              block,
+            ),
+            x: 0,
+            y: 0,
+            pass: OverlayPass.underSprites,
+            zOrder: 0,
+          ),
+        );
+      }
+    }
+
+    set.add(
+      TintOverlayLayer.rect(
+        id: 'overlay_time_midday',
+        stateFlag: TownVisualFlags.timeBlockFlag(TownTimeBlock.midday),
+        rMul: 1.04,
+        gMul: 1.04,
+        bMul: 1.02,
+        pass: OverlayPass.overSprites,
+        zOrder: 9,
+      ),
+    );
+    set.add(
+      TintOverlayLayer.rect(
+        id: 'overlay_time_afternoon',
+        stateFlag: TownVisualFlags.timeBlockFlag(TownTimeBlock.afternoon),
+        rMul: 1.08,
+        gMul: 1.01,
+        bMul: 0.90,
+        pass: OverlayPass.overSprites,
+        zOrder: 9,
+      ),
+    );
+    set.add(
+      TintOverlayLayer.rect(
+        id: 'overlay_time_evening',
+        stateFlag: TownVisualFlags.timeBlockFlag(TownTimeBlock.evening),
+        rMul: 0.86,
+        gMul: 0.80,
+        bMul: 0.92,
+        rAdd: 10,
+        pass: OverlayPass.overSprites,
+        zOrder: 9,
+      ),
+    );
+    set.add(
+      TintOverlayLayer.rect(
+        id: 'overlay_time_night',
+        stateFlag: TownVisualFlags.timeBlockFlag(TownTimeBlock.night),
+        rMul: 0.64,
+        gMul: 0.68,
+        bMul: 0.84,
+        pass: OverlayPass.overSprites,
+        zOrder: 9,
+      ),
+    );
 
     if (isHomeBuilding) {
       // 1. Empty open fridge for hungry need.
@@ -511,6 +627,15 @@ class TownRoomVisualBundle {
             SpriteOverlayLayer.fromSpec(
               spec,
               sprite: TownRoomArt.buildOpenDoorSprite(),
+              pass: OverlayPass.underSprites,
+              zOrder: 6,
+            ),
+          );
+        case 'umbrella':
+          set.add(
+            SpriteOverlayLayer.fromSpec(
+              spec,
+              sprite: TownRoomArt.buildUmbrellaOverlaySprite(),
               pass: OverlayPass.underSprites,
               zOrder: 6,
             ),

@@ -27,6 +27,17 @@ abstract final class TownRoomKeys {
     'town_room_items_drawer_toggle',
   );
   static const Key freeTapEchoKey = ValueKey<String>('town_room_free_tap_echo');
+  static const Key mapButtonKey = ValueKey<String>('town_room_map_button');
+  static const Key sleepButtonKey = ValueKey<String>('town_room_sleep_button');
+  static const Key sleepTransitionKey = ValueKey<String>(
+    'town_room_sleep_transition',
+  );
+  static const Key timeBlockIndicatorKey = ValueKey<String>(
+    'town_room_time_block',
+  );
+  static const Key planEncounterBannerKey = ValueKey<String>(
+    'town_room_plan_encounter',
+  );
 
   static Key buildingTabKey(String id) => ValueKey<String>('town_building_$id');
   static Key npcKey(String id) => ValueKey<String>('town_npc_$id');
@@ -55,6 +66,8 @@ class TownRoomTopBar extends StatelessWidget {
     required this.onToggleQuietMode,
     required this.onToggleItemsDrawer,
     this.onOpenCloset,
+    this.onOpenMap,
+    this.onSleep,
   });
 
   final TownSnapshot snapshot;
@@ -67,6 +80,8 @@ class TownRoomTopBar extends StatelessWidget {
   final VoidCallback onToggleQuietMode;
   final VoidCallback onToggleItemsDrawer;
   final VoidCallback? onOpenCloset;
+  final VoidCallback? onOpenMap;
+  final VoidCallback? onSleep;
 
   static String buildingLabel(TownBuilding b, TownPack pack) {
     final signKey = 'sign_${b.id}';
@@ -91,86 +106,128 @@ class TownRoomTopBar extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 6),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final b in unlockedBuildings) ...[
-              b.id == snapshot.currentBuildingId
-                  ? NochePill.selected(
-                      key: TownRoomKeys.buildingTabKey(b.id),
-                      label: buildingLabel(b, pack),
-                      script: pack.language.script,
-                      locale: locale,
-                      onPressed: () => onTravel(b.id),
-                    )
-                  : NochePill.outline(
-                      key: TownRoomKeys.buildingTabKey(b.id),
-                      label: buildingLabel(b, pack),
-                      script: pack.language.script,
-                      locale: locale,
-                      onPressed: () => onTravel(b.id),
-                    ),
-              const SizedBox(width: 8),
-            ],
-            Semantics(
-              toggled: quietMode,
-              label: quietMode
-                  ? TownWording.quietModeOnSemantic
-                  : TownWording.quietModeOffSemantic,
-              child: quietMode
-                  ? NochePill.selected(
-                      key: TownRoomKeys.quietToggleKey,
-                      label: TownWording.quietModeLabel,
-                      leading: NocheIcon(
-                        NocheIcons.headphones,
-                        size: 16,
-                        color: NocheColors.ground,
-                      ),
-                      onPressed: onToggleQuietMode,
-                    )
-                  : NochePill.outline(
-                      key: TownRoomKeys.quietToggleKey,
-                      label: TownWording.quietModeLabel,
-                      leading: NocheIcon(
-                        NocheIcons.headphones,
-                        size: 16,
-                        color: NocheColors.text,
-                      ),
-                      onPressed: onToggleQuietMode,
-                    ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (onOpenMap != null)
+            NochePill.outline(
+              key: TownRoomKeys.mapButtonKey,
+              label: TownWording.townMapButton,
+              leading: const NocheIcon(
+                NocheIcons.map,
+                size: 16,
+                color: NocheColors.text,
+              ),
+              onPressed: onOpenMap,
             ),
-            const SizedBox(width: 8),
-            itemsDrawerOpen
+          Container(
+            key: TownRoomKeys.timeBlockIndicatorKey,
+            height: NocheSize.chipHeight,
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: NocheColors.chip,
+              borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+              border: Border.all(color: NocheColors.line, width: 1),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                NocheIcon(NocheIcons.clock, size: 14, color: NocheColors.text),
+                const SizedBox(width: 6),
+                Text(
+                  TownWording.timeBlockLabel(snapshot.timeBlock),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: NocheType.labelStrong.copyWith(
+                    color: NocheColors.text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final b in unlockedBuildings)
+            b.id == snapshot.currentBuildingId
                 ? NochePill.selected(
-                    key: TownRoomKeys.itemsDrawerToggleKey,
-                    label: isHome
-                        ? TownWording.homeItemsButton
-                        : TownWording.shopItemsButton,
-                    onPressed: onToggleItemsDrawer,
+                    key: TownRoomKeys.buildingTabKey(b.id),
+                    label: buildingLabel(b, pack),
+                    script: pack.language.script,
+                    locale: locale,
+                    onPressed: () => onTravel(b.id),
                   )
                 : NochePill.outline(
-                    key: TownRoomKeys.itemsDrawerToggleKey,
-                    label: isHome
-                        ? TownWording.homeItemsButton
-                        : TownWording.shopItemsButton,
-                    onPressed: onToggleItemsDrawer,
+                    key: TownRoomKeys.buildingTabKey(b.id),
+                    label: buildingLabel(b, pack),
+                    script: pack.language.script,
+                    locale: locale,
+                    onPressed: () => onTravel(b.id),
                   ),
-            if (isHome && onOpenCloset != null) ...[
-              const SizedBox(width: 8),
-              NochePill.outline(
-                key: TownEntryScreen.closetButtonKey,
-                label: TownWording.closetButton,
-                leading: const NocheIcon(
-                  TownIcons.body,
-                  size: 16,
-                  color: NocheColors.text,
+          Semantics(
+            toggled: quietMode,
+            label: quietMode
+                ? TownWording.quietModeOnSemantic
+                : TownWording.quietModeOffSemantic,
+            child: quietMode
+                ? NochePill.selected(
+                    key: TownRoomKeys.quietToggleKey,
+                    label: TownWording.quietModeLabel,
+                    leading: NocheIcon(
+                      NocheIcons.headphones,
+                      size: 16,
+                      color: NocheColors.ground,
+                    ),
+                    onPressed: onToggleQuietMode,
+                  )
+                : NochePill.outline(
+                    key: TownRoomKeys.quietToggleKey,
+                    label: TownWording.quietModeLabel,
+                    leading: NocheIcon(
+                      NocheIcons.headphones,
+                      size: 16,
+                      color: NocheColors.text,
+                    ),
+                    onPressed: onToggleQuietMode,
+                  ),
+          ),
+          itemsDrawerOpen
+              ? NochePill.selected(
+                  key: TownRoomKeys.itemsDrawerToggleKey,
+                  label: isHome
+                      ? TownWording.homeItemsButton
+                      : TownWording.shopItemsButton,
+                  onPressed: onToggleItemsDrawer,
+                )
+              : NochePill.outline(
+                  key: TownRoomKeys.itemsDrawerToggleKey,
+                  label: isHome
+                      ? TownWording.homeItemsButton
+                      : TownWording.shopItemsButton,
+                  onPressed: onToggleItemsDrawer,
                 ),
-                onPressed: onOpenCloset,
+          if (isHome && onOpenCloset != null)
+            NochePill.outline(
+              key: TownEntryScreen.closetButtonKey,
+              label: TownWording.closetButton,
+              leading: const NocheIcon(
+                TownIcons.body,
+                size: 16,
+                color: NocheColors.text,
               ),
-            ],
-          ],
-        ),
+              onPressed: onOpenCloset,
+            ),
+          if (isHome && onSleep != null)
+            NochePill.outline(
+              key: TownRoomKeys.sleepButtonKey,
+              label: TownWording.sleepButton,
+              leading: const NocheIcon(
+                TownIcons.tired,
+                size: 16,
+                color: NocheColors.text,
+              ),
+              onPressed: onSleep,
+            ),
+        ],
       ),
     );
   }
@@ -205,6 +262,7 @@ class TownRoomInteractionPanel extends StatelessWidget {
     required this.onBuyItem,
     required this.onPlaceHomeItem,
     required this.onUseHomeItem,
+    this.activeArrivalPlan,
   });
 
   final TownSnapshot snapshot;
@@ -230,6 +288,7 @@ class TownRoomInteractionPanel extends StatelessWidget {
   final ValueChanged<String> onBuyItem;
   final ValueChanged<String> onPlaceHomeItem;
   final ValueChanged<String> onUseHomeItem;
+  final TownPlan? activeArrivalPlan;
 
   @override
   Widget build(BuildContext context) {
@@ -260,6 +319,43 @@ class TownRoomInteractionPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (activeArrivalPlan != null) ...[
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(
+              key: TownRoomKeys.planEncounterBannerKey,
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 12,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: NocheColors.chip,
+                borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                border: Border.all(color: NocheColors.next, width: 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NocheIcon(
+                    NocheIcons.clock,
+                    size: 14,
+                    color: NocheColors.next,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    TownWording.planEncounterLabel,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: NocheType.labelStrong.copyWith(
+                      color: NocheColors.next,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         if (npcs.isNotEmpty) ...[
           Wrap(
             spacing: 8,

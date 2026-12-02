@@ -133,4 +133,49 @@ abstract final class TownWording {
 
   /// Semantic label for using or toggling a placed home item.
   static String itemInteractionSemantic(String label) => 'Use $label';
+
+  // Town map, travel, clocks & sleep
+  static const String townMapButton = 'Town map';
+  static const String backToRoomButton = 'Back to room';
+  static const String sleepButton = 'Sleep';
+  static const String sleepingMessage = 'Resting until morning…';
+  static const String wokeUpMessage = 'Good morning';
+  static const String passedOutMessage = 'You rested at home.';
+  static const String travellingMessage = 'On the way…';
+  static const String lockedBuildingLabel = 'Locked';
+  static const String buildingLockedHint =
+      'Locked for now. Explore open places to unlock it.';
+  static const String planEncounterLabel = 'Scheduled visit';
+
+  /// Calm English label for the current Town simulation time block.
+  static String timeBlockLabel(TownTimeBlock block) => switch (block) {
+    TownTimeBlock.morning => 'Morning',
+    TownTimeBlock.midday => 'Midday',
+    TownTimeBlock.afternoon => 'Afternoon',
+    TownTimeBlock.evening => 'Evening',
+    TownTimeBlock.night => 'Night',
+  };
+
+  /// Calm English label for the current Town day.
+  static String dayLabel(int townDay) => 'Day $townDay';
+
+  /// Semantic label for a locked building on the Town map.
+  static String buildingLockedSemantic(String label) => '$label, locked';
+
+  /// Semantic label for an open building on the Town map.
+  static String buildingOpenSemantic(
+    String label, {
+    bool isCurrent = false,
+    NeedArea? topNeed,
+    bool hasPlan = false,
+  }) {
+    final parts = <String>[label];
+    if (isCurrent) parts.add('current location');
+    if (topNeed != null) parts.add(needVisualSemantic(topNeed));
+    if (hasPlan) parts.add(planEncounterLabel);
+    return parts.join(', ');
+  }
+
+  /// Semantic label for the sleep transition overlay.
+  static String sleepTransitionSemantic(int townDay) => 'Day $townDay, morning';
 }

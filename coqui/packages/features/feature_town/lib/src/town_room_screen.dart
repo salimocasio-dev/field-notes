@@ -8,7 +8,10 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
+import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -27,8 +30,12 @@ class TownRoomScreen extends StatefulWidget {
     super.key,
     required this.services,
     this.spritePack,
+    this.roomCache,
     this.initialQuietMode,
     this.onOpenCloset,
+    this.onOpenMap,
+    this.initialArrivalPlan,
+    this.onArrivalPlanHandled,
     this.onQuietModeChanged,
     this.onFrameRendered,
     this.speechTimeout = _defaultSpeechTimeout,
@@ -44,6 +51,11 @@ class TownRoomScreen extends StatefulWidget {
   static const Key quietBubblesKey = TownRoomKeys.quietBubblesKey;
   static const Key itemsDrawerToggleKey = TownRoomKeys.itemsDrawerToggleKey;
   static const Key freeTapEchoKey = TownRoomKeys.freeTapEchoKey;
+  static const Key mapButtonKey = TownRoomKeys.mapButtonKey;
+  static const Key sleepButtonKey = TownRoomKeys.sleepButtonKey;
+  static const Key sleepTransitionKey = TownRoomKeys.sleepTransitionKey;
+  static const Key timeBlockIndicatorKey = TownRoomKeys.timeBlockIndicatorKey;
+  static const Key planEncounterBannerKey = TownRoomKeys.planEncounterBannerKey;
 
   static Key buildingTabKey(String id) => TownRoomKeys.buildingTabKey(id);
   static Key npcKey(String id) => TownRoomKeys.npcKey(id);
@@ -57,8 +69,12 @@ class TownRoomScreen extends StatefulWidget {
 
   final Services services;
   final CreatorSpritePack? spritePack;
+  final TownRoomVisualCache? roomCache;
   final bool? initialQuietMode;
   final VoidCallback? onOpenCloset;
+  final VoidCallback? onOpenMap;
+  final TownPlan? initialArrivalPlan;
+  final VoidCallback? onArrivalPlanHandled;
   final ValueChanged<bool>? onQuietModeChanged;
   final ValueChanged<Uint32List>? onFrameRendered;
   final Duration speechTimeout;
@@ -113,9 +129,22 @@ class TownRoomScreenState extends State<TownRoomScreen>
   bool _quietMode = false;
   bool _itemsDrawerOpen = false;
   bool _frameCallbackScheduled = false;
+  bool _sleepTransitionActive = false;
+  Timer? _sleepTransitionTimer;
+  TownPlan? _activeArrivalPlan;
+  String? _handledArrivalPlanId;
   NocheMicState _micState = NocheMicState.ready;
   SpeechTurn? _activeSpeechTurn;
   int _speechGeneration = 0;
+
+  /// Active visual bundle for the current room, if loaded.
+  TownRoomVisualBundle? get currentVisualBundle => _bundle;
+
+  /// Whether the calm sleep transition overlay is currently visible.
+  bool get isSleepTransitionActive => _sleepTransitionActive;
+
+  /// Scheduled visit plan that triggered an arrival encounter in this room.
+  TownPlan? get activeArrivalPlan => _activeArrivalPlan;
 
   /// Current `frame: 2` rendered display pixel buffer (`0xAABBGGRR`).
   Uint32List get currentPixels => _displayPixels;
@@ -181,6 +210,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
     _bindEngine(widget.services.townEngine);
     _quietMode = widget.initialQuietMode ?? _snapshot?.quietMode ?? false;
     _syncRoomAndRender(notifyPaint: false, deferFrameCallback: true);
+    if (widget.initialArrivalPlan != null &&
+        widget.initialArrivalPlan!.id != _handledArrivalPlanId) {
+      _handledArrivalPlanId = widget.initialArrivalPlan!.id;
+      _applyPlanArrivalEncounter(
+        widget.initialArrivalPlan!,
+        canSetState: false,
+      );
+      widget.onArrivalPlanHandled?.call();
+    }
     if (!widget.services.reduceMotion) {
       _ticker.start();
     }
@@ -205,6 +243,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _renderCurrentFrame(notifyPaint: true);
     }
 
+    if (widget.initialArrivalPlan != null &&
+        widget.initialArrivalPlan!.id != _handledArrivalPlanId) {
+      _handledArrivalPlanId = widget.initialArrivalPlan!.id;
+      _applyPlanArrivalEncounter(
+        widget.initialArrivalPlan!,
+        canSetState: false,
+      );
+      widget.onArrivalPlanHandled?.call();
+    }
+
     if (oldWidget.services.reduceMotion != widget.services.reduceMotion) {
       if (widget.services.reduceMotion) {
         if (_ticker.isActive) _ticker.stop();
@@ -224,6 +272,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   @override
   void dispose() {
+    _sleepTransitionTimer?.cancel();
     _cancelSpeechTurn();
     _snapshotSub?.cancel();
     _ticker.dispose();
@@ -263,12 +312,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _playerDirection = CreatorDirection.front;
       _playerPose = CreatorPose.idle;
       _freeTapLabel = null;
-      _dialogueText = null;
       _speechFeedbackText = null;
       _heldCorrectionItemId = null;
       _counterPlacedItemId = null;
       _previewedQuietOptionId = null;
       _sparkleTicks = 0;
+      if (_activeArrivalPlan?.buildingId != next.currentBuildingId) {
+        _activeArrivalPlan = null;
+        _dialogueText = null;
+      }
     }
 
     if (next.activePrompt == null) {
@@ -304,29 +356,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   TownRoomLayout? _resolveRoomLayout(TownSnapshot? snapshot, TownPack? pack) {
     if (snapshot == null || pack == null) return null;
-    final building = pack.layout.buildingById(snapshot.currentBuildingId);
-    final roomId = snapshot.currentRoomId ?? building?.entryRoomId;
-    if (roomId != null && pack.rooms.containsKey(roomId)) {
-      return pack.rooms[roomId];
-    }
-    for (final room in pack.rooms.values) {
-      if (room.buildingId == snapshot.currentBuildingId) return room;
-    }
-    return null;
+    return TownRoomVisualCache.resolveRoomLayout(
+      pack,
+      snapshot.currentBuildingId,
+      roomId: snapshot.currentRoomId,
+    );
   }
 
-  bool _isHomeBuilding(TownSnapshot snapshot, TownPack pack) {
-    final building = pack.layout.buildingById(snapshot.currentBuildingId);
-    if (building?.primaryArea == NeedArea.tired) return true;
-    if (snapshot.currentBuildingId == 'home') return true;
-    final room = _resolveRoomLayout(snapshot, pack);
-    final looksLikeShop =
-        room != null &&
-        (room.spots.containsKey('clerk') || room.spots.containsKey('counter'));
-    if (looksLikeShop) return false;
-    return pack.layout.buildings.isNotEmpty &&
-        snapshot.currentBuildingId == pack.layout.buildings.first.id;
-  }
+  bool _isHomeBuilding(TownSnapshot snapshot, TownPack pack) =>
+      TownRoomVisualCache.isHomeBuildingFor(pack, snapshot.currentBuildingId);
 
   void _syncRoomAndRender({
     required bool notifyPaint,
@@ -346,11 +384,14 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (_loadedRoomKey != roomKey) {
       _loadedRoomKey = roomKey;
       final isHome = _isHomeBuilding(snapshot, pack);
-      _bundle = TownRoomVisualBundle.build(
-        layout: layout,
-        pack: pack,
-        isHomeBuilding: isHome,
-      );
+      final cache = widget.roomCache;
+      _bundle = cache != null
+          ? cache.getOrBuild(layout: layout, pack: pack, isHomeBuilding: isHome)
+          : TownRoomVisualBundle.build(
+              layout: layout,
+              pack: pack,
+              isHomeBuilding: isHome,
+            );
       _ppEngine = PpEngine(w: layout.sizeW, h: layout.sizeH, s: 26);
       final spawn = layout.spots['spawn'];
       _playerX = spawn?.x ?? (layout.sizeW / 2);
@@ -599,6 +640,14 @@ class TownRoomScreenState extends State<TownRoomScreen>
       return;
     }
 
+    final item = itemId != null ? pack.items[itemId] : null;
+    if (_isHomeBuilding(snapshot, pack) &&
+        TownRoomArt.classifyProp(id: touchAreaId, itemId: itemId, item: item) ==
+            TownPropKind.bed) {
+      _handleSleepAtHome();
+      return;
+    }
+
     // Toggle placed functional home item state if placed in Home.
     if (_isHomeBuilding(snapshot, pack) &&
         itemId != null &&
@@ -634,6 +683,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
   }
 
   void _handleTapNpc(String npcId) {
+    _dispatchTapNpc(npcId, canSetState: true);
+  }
+
+  void _dispatchTapNpc(String npcId, {required bool canSetState}) {
     final engine = widget.services.townEngine;
     if (engine == null) return;
     final event = engine.dispatch(TapPerson(npcId));
@@ -658,12 +711,17 @@ class TownRoomScreenState extends State<TownRoomScreen>
       unawaited(widget.services.clips.play(engine.state.activePrompt!.clipId!));
     }
 
-    setState(() {
-      _dialogueText = line;
-      _speechFeedbackText = null;
-      _heldCorrectionItemId = null;
-      _renderCurrentFrame(notifyPaint: true);
-    });
+    _snapshot = engine.state;
+    _dialogueText = line;
+    _speechFeedbackText = null;
+    _heldCorrectionItemId = null;
+    if (canSetState) {
+      setState(() {
+        _renderCurrentFrame(notifyPaint: true);
+      });
+    } else {
+      _renderCurrentFrame(notifyPaint: false);
+    }
   }
 
   void _handleListeningPick(String itemId) {
@@ -721,6 +779,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final engine = widget.services.townEngine;
     engine?.dispatch(const WalkAway());
     setState(() {
+      _activeArrivalPlan = null;
       _dialogueText = null;
       _speechFeedbackText = null;
       _heldCorrectionItemId = null;
@@ -894,11 +953,78 @@ class TownRoomScreenState extends State<TownRoomScreen>
     _handleTouchAreaOrItemTap(touchAreaId: 'home_item_$itemId', itemId: itemId);
   }
 
+  void _applyPlanArrivalEncounter(TownPlan plan, {required bool canSetState}) {
+    final snapshot = _snapshot;
+    final pack = widget.services.townPack;
+    if (snapshot == null || pack == null) return;
+    _activeArrivalPlan = plan;
+    final npcs =
+        pack.npcs.values
+            .where((n) => n.homeBuildingId == snapshot.currentBuildingId)
+            .toList()
+          ..sort((a, b) => a.id.compareTo(b.id));
+    if (npcs.isNotEmpty && snapshot.activePrompt == null) {
+      _dispatchTapNpc(npcs.first.id, canSetState: canSetState);
+    } else if (canSetState) {
+      setState(() {});
+    }
+  }
+
+  void _handleSleepAtHome() {
+    final engine = widget.services.townEngine;
+    if (engine == null) return;
+    _cancelSpeechTurn();
+    engine.dispatch(const SleepAtHome());
+    _sleepTransitionTimer?.cancel();
+    setState(() {
+      _snapshot = engine.state;
+      _sleepTransitionActive = true;
+      _freeTapLabel = null;
+      _dialogueText = null;
+      _speechFeedbackText = null;
+      _heldCorrectionItemId = null;
+      _counterPlacedItemId = null;
+      _previewedQuietOptionId = null;
+      _activeArrivalPlan = null;
+      _sparkleTicks = 0;
+      _syncRoomAndRender(notifyPaint: true);
+    });
+    final dur = widget.services.reduceMotion
+        ? TownMotion.sleepTransitionReduced
+        : TownMotion.sleepTransition;
+    _sleepTransitionTimer = Timer(dur, () {
+      if (!mounted) return;
+      setState(() {
+        _sleepTransitionActive = false;
+      });
+    });
+  }
+
   void _handleTravel(String buildingId) {
     final engine = widget.services.townEngine;
     if (engine == null || _snapshot?.currentBuildingId == buildingId) return;
     _cancelSpeechTurn();
-    engine.dispatch(TravelTo(buildingId));
+    final before = engine.state;
+    final matchingPlans = [
+      for (final plan in before.activePlans)
+        if (plan.buildingId == buildingId &&
+            plan.townDay == before.townDay &&
+            plan.timeBlock == before.timeBlock)
+          plan,
+    ];
+    final event = engine.dispatch(TravelTo(buildingId));
+    TownPlan? resolvedPlan;
+    if (event is TownPlanResolvedEvent && event.remembered) {
+      resolvedPlan = event.plan;
+    } else if (matchingPlans.isNotEmpty &&
+        engine.state.currentBuildingId == buildingId) {
+      resolvedPlan = matchingPlans.first;
+    }
+    if (resolvedPlan != null) {
+      _snapshot = engine.state;
+      _syncRoomAndRender(notifyPaint: false);
+      _applyPlanArrivalEncounter(resolvedPlan, canSetState: true);
+    }
   }
 
   @override
@@ -980,6 +1106,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
               onToggleItemsDrawer: () =>
                   setState(() => _itemsDrawerOpen = !_itemsDrawerOpen),
               onOpenCloset: widget.onOpenCloset,
+              onOpenMap: widget.onOpenMap,
+              onSleep: isHome ? _handleSleepAtHome : null,
             );
             final stageWidget = _buildStage(
               snapshot: snapshot,
@@ -1017,6 +1145,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
               onBuyItem: _handleBuyItem,
               onPlaceHomeItem: _handlePlaceHomeItem,
               onUseHomeItem: _handleUseHomeItem,
+              activeArrivalPlan: _activeArrivalPlan,
             );
 
             if (isShortLandscape) {
@@ -1132,9 +1261,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
           ),
     ];
 
-    final buildingLabel =
-        pack.signs['sign_${snapshot.currentBuildingId}'] ??
-        TownWording.buildingFallbackLabel(snapshot.currentBuildingId);
+    final building = pack.layout.buildingById(snapshot.currentBuildingId);
+    final buildingLabel = building != null
+        ? TownRoomTopBar.buildingLabel(building, pack)
+        : (pack.signs['sign_${snapshot.currentBuildingId}'] ??
+              TownWording.buildingFallbackLabel(snapshot.currentBuildingId));
     final topNeed = _displayedTopNeed;
     final statusSemantic = [
       TownWording.roomSceneSemantic(buildingLabel),
@@ -1150,22 +1281,94 @@ class TownRoomScreenState extends State<TownRoomScreen>
         height: displayH,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-          child: TownSignOverlay(
-            key: TownRoomKeys.signOverlayKey,
-            sceneWidth: _frame.w,
-            sceneHeight: _frame.h,
-            signs: signPlacements,
-            languageDirection: pack.language.direction,
-            script: pack.language.script,
-            locale: locale,
-            child: PixelView(
-              key: TownRoomKeys.stagePixelViewKey,
-              pixels: _displayPixels,
-              width: _frame.w,
-              height: _frame.h,
-              repaint: _repaint,
-              onTapPixel: _handleTapPixel,
-              semanticLabel: TownWording.roomSceneSemantic(buildingLabel),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                TownSignOverlay(
+                  key: TownRoomKeys.signOverlayKey,
+                  sceneWidth: _frame.w,
+                  sceneHeight: _frame.h,
+                  signs: signPlacements,
+                  languageDirection: pack.language.direction,
+                  script: pack.language.script,
+                  locale: locale,
+                  child: PixelView(
+                    key: TownRoomKeys.stagePixelViewKey,
+                    pixels: _displayPixels,
+                    width: _frame.w,
+                    height: _frame.h,
+                    repaint: _repaint,
+                    onTapPixel: _handleTapPixel,
+                    semanticLabel: TownWording.roomSceneSemantic(buildingLabel),
+                  ),
+                ),
+                if (_sleepTransitionActive)
+                  PositionedDirectional(
+                    start: 0,
+                    end: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: Semantics(
+                      liveRegion: true,
+                      label: TownWording.sleepTransitionSemantic(
+                        snapshot.townDay,
+                      ),
+                      child: ColoredBox(
+                        key: TownRoomKeys.sleepTransitionKey,
+                        color: NocheColors.scrim,
+                        child: Center(
+                          child: Container(
+                            margin: const EdgeInsetsDirectional.symmetric(
+                              horizontal: 16,
+                            ),
+                            padding: const EdgeInsetsDirectional.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: NocheColors.panel,
+                              borderRadius: BorderRadius.circular(
+                                NocheSize.tileRadius,
+                              ),
+                              border: Border.all(
+                                color: NocheColors.line,
+                                width: 1,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const NocheIcon(
+                                  TownIcons.tired,
+                                  size: 24,
+                                  color: NocheColors.next,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  TownWording.dayLabel(snapshot.townDay),
+                                  textAlign: TextAlign.center,
+                                  style: NocheType.rowTitle.copyWith(
+                                    color: NocheColors.text,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  TownWording.sleepingMessage,
+                                  textAlign: TextAlign.center,
+                                  style: NocheType.bodySmall.copyWith(
+                                    color: NocheColors.label,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
