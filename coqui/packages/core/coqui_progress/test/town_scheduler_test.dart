@@ -485,6 +485,123 @@ void main() {
       expect(passed.aciertos, [clock.now]);
     });
 
+    test('only Skill.ear ok clears needsSessionRecheck; Skill.read and Skill.mouth leave it true', () {
+      final s = _store();
+      s.markMet('sol');
+      expect(s.needsSessionRecheck('sol'), isTrue);
+
+      s.answer('sol', Skill.read, ok: true, ms: 400);
+      expect(s.needsSessionRecheck('sol'), isTrue);
+
+      s.answer('sol', Skill.mouth, ok: true, ms: 400);
+      expect(s.needsSessionRecheck('sol'), isTrue);
+
+      s.answer('sol', Skill.ear, ok: true, ms: 400);
+      expect(s.needsSessionRecheck('sol'), isFalse);
+    });
+
+    test('openForSpeaking ignores non-finite and null entries in malformed imported aciertos', () {
+      final t1 = DateTime.utc(2026, 3, 2, 12).millisecondsSinceEpoch;
+      final t2 = DateTime.utc(2026, 3, 3, 12).millisecondsSinceEpoch;
+      final stored = jsonEncode({
+        'palabras': {
+          'rio': {
+            'w': 'rio',
+            'primera': t1,
+            'oida': 1,
+            'ear': {
+              'etapa': 3,
+              'paso': 1,
+              'seguidas': 0,
+              'fallos': 0,
+              'gap': 2.5,
+              'due': t1,
+              'aciertos': ['bad', null, t1],
+              'ultima': t1,
+              'aparcada': 0,
+              'marca': 0,
+              'n': 1,
+              'bien': 1,
+            },
+            'mouth': {
+              'etapa': 0,
+              'paso': 1,
+              'seguidas': 0,
+              'fallos': 0,
+              'gap': 0,
+              'due': 0,
+              'aciertos': [],
+              'ultima': 0,
+              'aparcada': 0,
+              'marca': 0,
+              'n': 0,
+              'bien': 0,
+            },
+          },
+          'nube': {
+            'w': 'nube',
+            'primera': t1,
+            'oida': 1,
+            'met': true,
+            'recheck': true,
+            'ear': {
+              'etapa': 2,
+              'paso': 1,
+              'seguidas': 0,
+              'fallos': 0,
+              'gap': 1,
+              'due': t1,
+              'aciertos': ['bad', null],
+              'ultima': t1,
+              'aparcada': 0,
+              'marca': 0,
+              'n': 1,
+              'bien': 1,
+            },
+            'mouth': {
+              'etapa': 0,
+              'paso': 1,
+              'seguidas': 0,
+              'fallos': 0,
+              'gap': 0,
+              'due': 0,
+              'aciertos': [],
+              'ultima': 0,
+              'aparcada': 0,
+              'marca': 0,
+              'n': 0,
+              'bien': 0,
+            },
+          },
+        },
+      });
+      final clock = SettableClock(t2);
+      final s = _store(stored: stored, clock: clock);
+
+      expect(s.openForSpeaking('rio'), isFalse);
+
+      // Adding a second distinct finite day opens speaking without throwing.
+      // Recheck with malformed trailing aciertos also clears recheck and records t2.
+      s.storyFinished(
+        StoryResult(
+          id: 'repaso',
+          backAgain: const ['rio', 'nube'],
+          log: [
+            Decision(word: 'rio', ok: true, ms: 400),
+            Decision(word: 'nube', ok: true, ms: 400),
+          ],
+        ),
+      );
+      expect(s.openForSpeaking('rio'), isTrue);
+      expect(s.needsSessionRecheck('nube'), isFalse);
+      expect((_rawWord(s, 'nube')['ear'] as Map)['aciertos'], [
+        'bad',
+        null,
+        t2,
+      ]);
+      expect(s.openForSpeaking('nube'), isFalse);
+    });
+
     test('openForSpeaking requires 2 distinct successful ear days, presunta, stageMax, or mouth.n > 0', () {
       final clock = SettableClock(_t0);
       final s = _store(clock: clock);
@@ -774,6 +891,93 @@ void main() {
       final rec = es.heard('noche');
       expect(rec.ear.due, DateTime.utc(2026, 3, 3, 9).millisecondsSinceEpoch);
       stores.dispose();
+    });
+
+    test('00:00..04:00 local window schedules today 04:00 + 24h for UTC and positive utcOffset', () {
+      // UTC 02:00:00Z -> next morning is next UTC day 04:00:00Z (2026-03-03T04:00:00Z).
+      final utcEarly = DateTime.utc(2026, 3, 2, 2).millisecondsSinceEpoch;
+      final utcStore = _store(clock: SettableClock(utcEarly));
+      expect(
+        utcStore.heard('alba').ear.due,
+        DateTime.utc(2026, 3, 3, 4).millisecondsSinceEpoch,
+      );
+
+      // Tokyo (UTC+9): 2026-03-02T16:30:00Z == 2026-03-03T01:30:00+09:00.
+      const tokyoOffset = Duration(hours: 9);
+      final tokyoClock = SettableClock(
+        DateTime.utc(2026, 3, 2, 16, 30).millisecondsSinceEpoch,
+      );
+      final tokyoStore = _store(clock: tokyoClock, utcOffset: tokyoOffset);
+      // 2026-03-04T04:00:00+09:00 == 2026-03-03T19:00:00Z.
+      expect(
+        tokyoStore.heard('sol').ear.due,
+        DateTime.utc(2026, 3, 3, 19).millisecondsSinceEpoch,
+      );
+
+      // Same-day cap in UTC+9 stays capped through 2026-03-03T14:59:59Z (23:59:59+09:00)
+      // and flips at 2026-03-03T15:00:00Z (2026-03-04T00:00:00+09:00).
+      final first = tokyoStore.answer('mar', Skill.ear, ok: true, ms: 400);
+      tokyoClock.now = DateTime.utc(
+        2026,
+        3,
+        3,
+        14,
+        59,
+        59,
+      ).millisecondsSinceEpoch;
+      final stillSameDay = tokyoStore.answer(
+        'mar',
+        Skill.ear,
+        ok: true,
+        ms: 400,
+      );
+      expect(stillSameDay.n, first.n);
+      expect(stillSameDay.gap, first.gap);
+
+      tokyoClock.now = DateTime.utc(2026, 3, 3, 15).millisecondsSinceEpoch;
+      final nextDay = tokyoStore.answer('mar', Skill.ear, ok: true, ms: 400);
+      expect(nextDay.n, 2);
+    });
+
+    test('PalabrasStore.streak and ProgressStores.streak stay deterministic across US spring-forward and fall-back DST', () {
+      void verifyFourDaySpan(List<DateTime> days) {
+        final standaloneClock = SettableClock(
+          days.first.millisecondsSinceEpoch,
+        );
+        final standalone = _store(clock: standaloneClock);
+
+        final multiKv = MemoryKeyValueStore();
+        final multiClock = SettableClock(days.first.millisecondsSinceEpoch);
+        final stores = ProgressStores(multiKv, multiClock);
+
+        for (final day in days) {
+          final ms = day.millisecondsSinceEpoch;
+          standaloneClock.now = ms;
+          standalone.addMinutes(2);
+          multiClock.now = ms;
+          stores.forLanguage(Language.spanish).addMinutes(2);
+        }
+
+        expect(standalone.streak, 4);
+        expect(stores.streak, 4);
+        stores.dispose();
+      }
+
+      // Crosses US spring-forward (2026-03-08 02:00 America/New_York).
+      verifyFourDaySpan([
+        DateTime.utc(2026, 3, 7, 12),
+        DateTime.utc(2026, 3, 8, 12),
+        DateTime.utc(2026, 3, 9, 12),
+        DateTime.utc(2026, 3, 10, 12),
+      ]);
+
+      // Crosses US fall-back (2026-11-01 02:00 America/New_York).
+      verifyFourDaySpan([
+        DateTime.utc(2026, 10, 31, 12),
+        DateTime.utc(2026, 11, 1, 12),
+        DateTime.utc(2026, 11, 2, 12),
+        DateTime.utc(2026, 11, 3, 12),
+      ]);
     });
   });
 }

@@ -268,6 +268,12 @@ class PalabrasStore
       ? shared_store.isoDayFromMs(t)
       : shared_store.isoDayFromMs(t + _utcOffset.inMilliseconds);
 
+  double? _finiteTimestamp(Object? v) {
+    if (v is bool || !jsTruthy(v)) return null;
+    final n = jsToNumber(v);
+    return n.isFinite ? n : null;
+  }
+
   Map<String, dynamic> get _palabras => _db['palabras'] as Map<String, dynamic>;
   // Object.values(db.palabras)
   List<dynamic> get _palabrasInJsOrder => [
@@ -425,8 +431,10 @@ class PalabrasStore
       }
       if (!intro) {
         final aciertos = e['aciertos'] as List<dynamic>;
-        if (aciertos.isEmpty ||
-            _dayKey(jsToNumber(aciertos.last).toInt()) != _dayKey(t)) {
+        final lastTs = aciertos.isEmpty
+            ? null
+            : _finiteTimestamp(aciertos.last);
+        if (lastTs == null || _dayKey(lastTs.toInt()) != _dayKey(t)) {
           aciertos.add(t);
         }
       }
@@ -817,11 +825,15 @@ class PalabrasStore
       if (jsTruthy(ear['presunta'])) return true;
       if (jsNumberAt(ear, 'etapa') >= maxStage) return true;
       final aciertos = ear['aciertos'];
-      if (aciertos is List && aciertos.isNotEmpty) {
-        final days = <String>{
-          for (final ts in aciertos) _dayKey(jsToNumber(ts).toInt()),
-        };
-        if (days.length >= 2) return true;
+      if (aciertos is List && aciertos.length >= 2) {
+        final days = <String>{};
+        for (final ts in aciertos) {
+          final n = _finiteTimestamp(ts);
+          if (n != null) {
+            days.add(_dayKey(n.toInt()));
+            if (days.length >= 2) return true;
+          }
+        }
       }
     }
     return false;
