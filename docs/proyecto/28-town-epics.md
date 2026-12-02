@@ -102,7 +102,9 @@ flowchart TD
     T64a["T6.4a Tiny French Proof Pack (content)"]
     T64b["T6.4b Tiny Arabic Proof Pack (content)"]
 
-    T7["Epic T7: A1 First — Kid+Mamá in Unified Town (#519: T7.1 #646, T7.2 #648, T7.3 #649)"]
+    T71["T7.1 A1-in-Town Spec (docs, #646)"]
+    T72["T7.2 A1 Spanish Pack Layer (content, #648)"]
+    T73["T7.3 Kid + Mamá Mode (feature_town, #649)"]
     T8["Epic T8: A2->B1->B2 Life Arcs (Post-A1/v1 backlog)"]
 
     T01 --> T03
@@ -133,19 +135,26 @@ flowchart TD
     T32 --> T51
     T42 --> T51
     T51 --> T52
-    T52 --> T7
 
     T12 --> T61
     T60 --> T63
+    T60 --> T71
     T62 --> T63
     T62 --> T64a
     T62 --> T64b
-    T62 --> T7
+
+    T71 --> T72
+    T62 --> T72
+    T63 --> T72
+    T71 --> T73
+    T51 --> T73
+
+    T72 --> T53
+    T73 --> T53
+    T52 --> T53
     T61 --> T53
-    T63 --> T53
     T64a --> T53
     T64b --> T53
-    T7 --> T53
     T53 --> T8
 ```
 
@@ -156,8 +165,8 @@ flowchart TD
 | **Wave 0** | `T0.1` (`#521` Contracts) + `T0.2` (`#522` Scaffolding) + `T2.4` (`#531` Meshy Baker, queued after `T0.2` on `lane:tool`) + `T6.0` (`#538` Cast Bible & Gemini 3.8 TTS Voice Map) | `coqui_contracts`, `tool`, `docs` | Contracts merged (Claude sign-off); new lanes live; Cast/Voice map approved |
 | **Wave 1** | `T0.3`, `T0.4`, `T2.1`, `T2.2`, `T3.1`, `T4.1`, `T6.2` | 7 independent lanes! | Scheduler + pixel v2 + speech + UI kit + pack loader ready |
 | **Wave 2 (Go/No-Go)** | `T1.1→T1.2→T1.3` (30-day sim), `T2.3` (Phone speed test), `T3.2` (Speech test), `T6.3` (ES pack), `T6.4a` (FR pack), `T6.4b` (AR pack), `T7.1` (`#646` A1-in-Town Spec) | `coqui_world`, `app`, `tool`, `content`, `docs` | **3 hard gates pass** + `T7.1` A1-in-Town spec approved |
-| **Wave 3** | `T4.2` (Character Creator), `T6.1` (L4D2 Dialogue), `T5.1` (Home + El colmado), `T7.2` (`#648` A1 Content Pack Layer) | `feature_town`, `coqui_world`, `content` | Core rooms playable + A1 Spanish content layer validated |
-| **Wave 4 (A1-First Launch)** | `T5.2` (Map + 3rd place + sleep) → `T7.3` (`#649` Kid + Mamá & grow-up transition) → `T5.3` (`#544` Direct A1-first app wiring w/ `es`/`fr`/`ar` switcher) | `feature_town`, `app` | **A1-first Town complete** on Salim's phone (`fr`/`ar` proof packs intact); legacy A1 retirement follows parity check |
+| **Wave 3** | `T4.2` (Character Creator), `T6.1` (L4D2 Dialogue), `T5.1` (Home + El colmado), `T7.2` (`#648` A1 Content Pack Layer — waits for `T7.1` + `T6.2` + `T6.3`) | `feature_town`, `coqui_world`, `content` | Core rooms playable + A1 Spanish content layer validated |
+| **Wave 4 (A1-First Launch)** | `T5.2` (Map + 3rd place + sleep) & `T7.3` (`#649` Kid + Mamá & grow-up transition — waits for `T7.1` + `T5.1`, serialized with `T5.2` on `lane:feature_town`) → `T5.3` (`#544` Direct A1-first app wiring w/ `es`/`fr`/`ar` switcher) | `feature_town`, `app` | **A1-first Town complete** on Salim's phone (`fr`/`ar` proof packs intact); legacy A1 retirement follows parity check |
 | **Post-A1/v1 Backlog** | `T8` (A2→B1→B2 life arcs & full A2 expansion) | — | Opens after A1-first Town ships and Salim says go |
 
 ---
@@ -729,7 +738,7 @@ Drive doc `20` (Sections 6, 7, 10, 12.5).
 #### T5.3 `app`: Wire Town directly as the primary A1-first experience (#544)
 
 - **Labels:** `type:story`, `agent:claude`, `lane:app`, `status:blocked`
-- **Waits for:** `T5.2`, `T6.1`, `T7.2`, `T7.3`, `T6.4a`, `T6.4b` *(plus `T6.3` for A2+ progression in the same unified pack)*
+- **Waits for:** `T5.2` (`#537`), `T6.1` (`#539`), `T6.4a` (`#542`), `T6.4b` (`#543`), `T7.2` (`#648` — builds on merged `T6.3` `#541`), `T7.3` (`#649`)
 
 **Salim's words**
 > "there are no learners. its just me. A1 comes firrst."
@@ -742,6 +751,7 @@ Drive doc `20` (Sections 6, 7, 10, 12.5).
 
 **Done when**
 - End-to-end app test launches directly into A1-first Town: Character Creator (`a1_kid`) → `family_house` (Kid + Mamá) → unified Town map → `El colmado` → `La plaza` → Sleep / grow-up hook, and switches cleanly to both the French (`T6.4a`) and Arabic (`T6.4b`) proof packs.
+- Existing legacy A1 packages (`feature_story` / `coqui_scenes`) and their existing smoke/unit tests continue to build and pass cleanly until the separate post-parity legacy retirement follow-up removes them.
 - `(cd coqui/app && flutter build web --no-web-resources-cdn)` succeeds cleanly.
 - `check_boundaries.dart`, `dart format`, `flutter analyze`, `bash tool/test_all.sh` pass.
 
@@ -929,9 +939,9 @@ Drive doc `20` (Sections 1, 10, 12.6).
 >
 > **Salim's Dec 1 & Dec 2 Overrides:** `"there are no learners. its just me. A1 comes firrst."` / `"A1 inside the new town. reworks to fit the new design. as long as we can still use the frensh proof it can still go"`. No separate "place" or legacy `coqui_scenes` rework — A1 plays inside the **exact same Town world as A2**, with interactions gated by met words, starting in Kid + Mamá mode per [`docs/proyecto/32-a1-in-town-spec.md`](32-a1-in-town-spec.md).
 
-- **T7.1 (`#646`, `lane:docs`, `agent:gemini` — Required Gate):** Unified A1-in-Town curriculum & interaction map ([`docs/proyecto/32-a1-in-town-spec.md`](32-a1-in-town-spec.md)) — maps 100% of `02-all-40-scenes.md` onto the 15-node unified Town world (`family_house` promoted to `a1` start + `town_park`, `town_beach`, `town_fort`), specifies Kid + Mamá (`mama_kneeling` + zero-pet-name warm pokes) & grow-up transition, maps all 13 Wave 1 A1 voices to Gemini 3.8 Flash TTS slots (`$0.8548` 2026 / `$1.7097` 2027+ w/ FR+AR+auditions+25% buffer), and confirms Wave-1 kid/toddler Meshy outfits (`$0` spent until approved).
-- **T7.2 (`#648`, `lane:content`, `agent:any`, waits for `#646` & `#540`):** Populate the A1 Spanish pack layer under `content/town/es/` (`family_house` promoted to `a1` multi-room layout, `town_park`/`town_beach`/`town_fort` nodes, all 40 scenes' items/rooms/L4D2 rules/audio manifest), keeping all 426 net A2 items invariant and `fr` (`#542`) / `ar` (`#543`) proof packs 100% intact.
-- **T7.3 (`#649`, `lane:feature_town`, `agent:any`, waits for `#646` & `#536`):** Kid + Mamá mode & word-gated interaction layer — Character Creator starts in `a1_kid` and transitions to adult body on moving out to `home`; interactions unlock progressively (`>= 75%` stage words met); `mama` trails & uses `mama_kneeling` with zero-pet-name warm pokes; Quiet mode strictly forbids reply bubbles at `CefrLevel.a1`.
+- **T7.1 (`#646`, `lane:docs`, `agent:any` — Required Gate):** Unified A1-in-Town curriculum & interaction map ([`docs/proyecto/32-a1-in-town-spec.md`](32-a1-in-town-spec.md)) — maps 100% of `02-all-40-scenes.md` onto the 15-node unified Town world (`family_house` promoted to `a1` start + `town_park`, `town_beach`, `town_fort`), specifies Kid + Mamá (`mama_kneeling` + zero-pet-name warm pokes) & grow-up transition, maps all 13 Wave 1 A1 voices to Gemini 3.8 Flash TTS slots (`$0.8548` 2026 / `$1.7097` 2027+ w/ FR+AR+auditions+25% buffer), and confirms Wave-1 kid/toddler Meshy outfits (`$0` spent until approved). Salim approves before T7.2 (`#648`), T7.3 (`#649`), or any TTS/Meshy spend starts.
+- **T7.2 (`#648`, `lane:content`, `agent:any`, waits for `T7.1` `#646`, `T6.2` `#540`, & `T6.3` `#541`):** Populate the A1 Spanish pack layer under `content/town/es/` (`family_house` promoted to `a1` multi-room layout, `town_park`/`town_beach`/`town_fort` nodes, all 40 scenes' items/rooms/L4D2 rules/audio manifest), keeping all 426 net A2 items invariant and `fr` (`#542`) / `ar` (`#543`) proof packs 100% intact.
+- **T7.3 (`#649`, `lane:feature_town`, `agent:any`, waits for `T7.1` `#646` & `T5.1` `#536`; serialized with `T5.2` `#537` on `lane:feature_town`, both feeding `T5.3` `#544`):** Kid + Mamá mode & word-gated interaction layer — Character Creator starts in `a1_kid` and transitions to adult body on moving out to `home`; interactions unlock progressively (`>= 75%` stage words met); `mama` trails & uses `mama_kneeling` with zero-pet-name warm pokes; Quiet mode strictly forbids reply bubbles at `CefrLevel.a1`.
 - **Legacy A1 Retirement (`lane:app`, after `#544` & Salim parity sign-off):** Retire the old standalone A1 course (`feature_story` / legacy `coqui_scenes`) once Salim confirms A1-in-Town parity.
 
 ---

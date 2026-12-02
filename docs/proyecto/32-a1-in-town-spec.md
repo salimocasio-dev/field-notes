@@ -33,21 +33,34 @@ A1 does **not** live on a separate island or in separate legacy `coqui_scenes`. 
 
 | Node ID | Coords `(x, y)` | Building ID | Level Gate | Unlock Words | Entry Room ID | Primary Area | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `node_family_house` | `(60, 140)` | `family_house` | **`a1`** *(promoted from `b2`)* | `[]` *(A1 starting residence)* | `family_house_front` | `lonely` | **Existing node promoted to `a1` start**; stays open for A2 `S10` & `B2` |
+| `node_family_house` | `(60, 140)` | `family_house` | **`a1`** *(promoted from `b2`)* | `[]` *(open from Day 1, Stage A1-1)* | `family_house_front` | `lonely` | **Existing node promoted to `a1` start**; stays open for A2 `S10` & `B2` |
 | `node_home` | `(60, 240)` | `home` | `a1` *(A2 move-in target)* | `[]` | `home_living` | `tired` | Existing (1 block south of `family_house` via `street_home_north`) |
-| `node_bus_stop` | `(160, 240)` | `bus_stop` | `a1` *(Stage A1-5 platform)* / `a2` transit | `[]` *(platform open A1; bus riding A2)* | `bus_stop_platform` | `bills` | Existing (teaches `La parada`, `La calle` crossing) |
-| `node_grocery_store` | `(260, 240)` | `grocery_store` | `a1` | `[]` | `colmado_interior` | `hungry` | Existing (`El colmado`: Stage A1-4 + A2 `S3`) |
-| `node_diner` | `(360, 240)` | `diner` | `a1` *(Stage A1-8 family meal)* / `a2` full | `[]` *(supervised A1-8 meal; full A2 `S3`)* | `diner_interior` | `hungry` | Existing (`La fonda`: opens Stage A1-8 with Mamá, full A2 `S3`) |
-| `node_town_square` | `(260, 140)` | `town_square` | `a1` | `[]` | `plaza_square` | `lonely` | Existing (`La plaza`: Stage A1-6 + A2 `S7`) |
+| `node_bus_stop` | `(160, 240)` | `bus_stop` | `a1` *(Stage A1-5 platform)* / `a2` transit | `[]` *(unlocked by Stage A1-4 >= 75% `met`; bus riding A2)* | `bus_stop_platform` | `bills` | Existing (teaches `La parada`, `La calle` crossing) |
+| `node_grocery_store` | `(260, 240)` | `grocery_store` | `a1` | `[]` *(unlocked by Stage A1-3 >= 75% `met`)* | `colmado_interior` | `hungry` | Existing (`El colmado`: Stage A1-4 + A2 `S3`) |
+| `node_diner` | `(360, 240)` | `diner` | `a1` *(Stage A1-8 family meal)* / `a2` full | `[]` *(supervised A1 entry via Stage A1-7 >= 75% `met`; `["item_lunch", "item_menu"]` gates adult A2 independent ordering once `lifeStage == 'a2_adult'`)* | `diner_interior` | `hungry` | Existing (`La fonda`: opens Stage A1-8 with Mamá, full A2 `S3`) |
+| `node_town_square` | `(260, 140)` | `town_square` | `a1` | `[]` *(unlocked by Stage A1-5 >= 75% `met`)* | `plaza_square` | `lonely` | Existing (`La plaza`: Stage A1-6 + A2 `S7`) |
 | `node_clothing_shop` | `(360, 140)` | `clothing_shop` | `a2` | `["item_shirt", "item_dress"]` | `clothing_shop_interior` | `messyHome` | Existing (visible locked exterior at A1-5 `Las tiendas`) |
 | `node_bank` | `(260, 40)` | `bank` | `a2` | `["item_bank", "item_card"]` | `bank_lobby` | `bills` | Existing (visible locked exterior at A1-5 `Las tiendas`) |
 | `node_workplace` | `(360, 40)` | `workplace` | `b1` | `["item_office", "item_interview"]` | `workplace_office` | `bills` | Existing (visible locked exterior at A1-5 `Las tiendas`) |
 | `node_clinic` | `(160, 40)` | `clinic` | `a2` | `["item_appointment", "item_fever"]` | `clinic_reception` | `tired` | Existing (visible locked exterior at A1-5 `Las tiendas`) |
 | `node_pharmacy` | `(60, 40)` | `pharmacy` | `a2` | `["item_pharmacy", "item_prescription"]` | `pharmacy_counter` | `tired` | Existing (visible locked exterior at A1-5 `Las tiendas`) |
 | `node_garage` | `(60, 340)` | `garage` | `a2` | `["item_car", "item_gasoline"]` | `garage_bay` | `bills` | Existing (visible locked exterior; unlocked A2 `S5`) |
-| **`node_town_park`** | **`(160, 140)`** | **`town_park`** | **`a1`** | `["item_tree", "item_dog"]` *(or Stage A1-2 gate)* | **`park_path`** | **`lonely`** | **New unified coastal-town node** (A1-2 + A2 `S7` / `B1`) |
-| **`node_town_beach`** | **`(460, 240)`** | **`town_beach`** | **`a1`** | `["item_beach", "item_sea"]` *(Stage A1-7 gate)* | **`beach_shore`** | **`lonely`** | **New unified coastal-town node** (A1-7 + A2 `S7` / `B1`) |
-| **`node_town_fort`** | **`(460, 140)`** | **`town_fort`** | **`a1`** | `["item_fort", "item_party"]` *(Stage A1-10 gate)* | **`fort_approach`** | **`lonely`** | **New unified coastal-town node** (A1-10 graduation + A2 `S7`) |
+| **`node_town_park`** | **`(160, 140)`** | **`town_park`** | **`a1`** | **`[]`** *(unlocked by Stage A1-1 >= 75% `met`)* | **`park_path`** | **`lonely`** | **New unified coastal-town node** (A1-2 + A2 `S7` / `B1`) |
+| **`node_town_beach`** | **`(460, 240)`** | **`town_beach`** | **`a1`** | **`[]`** *(unlocked by Stage A1-6 >= 75% `met`)* | **`beach_shore`** | **`lonely`** | **New unified coastal-town node** (A1-7 + A2 `S7` / `B1`) |
+| **`node_town_fort`** | **`(460, 140)`** | **`town_fort`** | **`a1`** | **`[]`** *(unlocked by Stage A1-9 >= 75% `met`)* | **`fort_approach`** | **`lonely`** | **New unified coastal-town node** (A1-10 graduation + A2 `S7`) |
+
+#### A1 Venue & Room Unlock Schedule (Strictly via §2.4 `>= 75%` Prior-Stage `met` Gate)
+All A1-reachable buildings/nodes (`family_house`, `town_park`, `grocery_store`, `bus_stop`, `town_square`, `town_beach`, `town_fort`) carry `unlockWords: []` so no venue can ever be blocked by words taught inside that venue. **A1 progression unlocks venues and rooms strictly via the §2.4 `>= 75%` prior-stage `met` word gate:**
+- `family_house` (`family_house_front`, `family_house_living`, `family_house_patio`): open from Day 1 (Stage A1-1)
+- `town_park`: `unlockWords: []`, unlocked by Stage A1-1 `>= 75%` `met`
+- `family_house_kitchen`: unlocked by Stage A1-2 `>= 75%` `met`
+- `grocery_store`: `unlockWords: []`, unlocked by Stage A1-3 `>= 75%` `met`
+- `bus_stop` + town street crossing: `unlockWords: []`, unlocked by Stage A1-4 `>= 75%` `met`
+- `town_square`: `unlockWords: []`, unlocked by Stage A1-5 `>= 75%` `met`
+- `town_beach`: `unlockWords: []`, unlocked by Stage A1-6 `>= 75%` `met`
+- `diner`: opens in `a1_kid` for supervised Kid + Mamá family meals via Stage A1-7 `>= 75%` `met` (`unlockWords: []` for supervised A1 entry; existing `unlockWords: ["item_lunch", "item_menu"]` gates adult A2 independent ordering once `lifeStage == 'a2_adult'`)
+- `family_house_bedroom` / `family_house_bathroom` / full-day cycle (Stage A1-9): unlocked by Stage A1-8 `>= 75%` `met`
+- `town_fort`: `unlockWords: []`, unlocked by Stage A1-9 `>= 75%` `met`
 
 #### New Street Edges Connecting the 3 Coastal-Town Landmarks
 - `street_family_park`: `node_family_house` `(60, 140)` -> `node_town_park` `(160, 140)` (splits `street_plaza_west` cleanly through the neighborhood park).
@@ -136,7 +149,7 @@ Tapping Mamá (`TapPerson('mama')`) **outside an active graded round** triggers 
   - Meeting a word requires acting on it (`markMet`) plus **one same-session re-check** (`needsSessionRecheck == true` → cleared by first correct check) before real-clock spacing takes over.
 - **Free Tapping:** Tapping any room object or NPC outside an active challenge triggers immediate spoken word audio + bounce/sparkle with **zero tracking** and **zero wrong-tap penalty**.
 - **Word-Gated Progressive Stage Unlocks:**
-  - Next stage unlocks once **`>= 75%` of the current stage's core words are `met`** (`isMet(w) == true`).
+  - All A1-reachable venues (`family_house`, `town_park`, `grocery_store`, `bus_stop`, `town_square`, `town_beach`, `town_fort`) carry `unlockWords: []` and unlock strictly via the prior-stage gate: the next stage and its venue/rooms unlock once **`>= 75%` of the current stage's core words are `met`** (`isMet(w) == true`). `diner` also opens for supervised `a1_kid` family meals via Stage A1-7 `>= 75%` `met` (`unlockWords: []` for supervised A1 entry; `["item_lunch", "item_menu"]` gates adult A2 independent ordering once `lifeStage == 'a2_adult'`).
   - A2+ buildings (`clothing_shop`, `bank`, `clinic`, `pharmacy`, `garage`, `workplace`) remain visibly closed/shuttered along the unified Town streets with sharp `TownSignOverlay` labels until `a2_adult` + their `unlockWords` are met.
 - **Top-1 Speech & Fairness Rules:**
   - `Skill.ear` always comes first; `Skill.mouth` opens per word only after **2–3 successful ear days** (or immediately if `presunta != null` from level check).
