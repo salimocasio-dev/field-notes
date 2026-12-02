@@ -1554,47 +1554,32 @@ void main() {
     });
 
     test('produces byte-identical canonical JSON for identical (seed, startMs) and differs on different seed', () {
-      final b1a = jsonEncode(runDailyPlayerBot(fixture, seed: 101).toJson());
-      final b1b = jsonEncode(runDailyPlayerBot(fixture, seed: 101).toJson());
-      final b1Diff = jsonEncode(runDailyPlayerBot(fixture, seed: 102).toJson());
-      expect(b1a, b1b);
-      expect(b1a, isNot(b1Diff));
+      String daysJson(SimDiary diary) =>
+          jsonEncode([for (final d in diary.days) d.toJson()]);
 
-      final b2a = jsonEncode(
-        runSkipAWeekBot(fixture, seed: 202).diary.toJson(),
-      );
-      final b2b = jsonEncode(
-        runSkipAWeekBot(fixture, seed: 202).diary.toJson(),
-      );
-      final b2Diff = jsonEncode(
-        runSkipAWeekBot(fixture, seed: 203).diary.toJson(),
-      );
-      expect(b2a, b2b);
-      expect(b2a, isNot(b2Diff));
+      final d1a = runDailyPlayerBot(fixture, seed: 101);
+      final d1b = runDailyPlayerBot(fixture, seed: 101);
+      final d1Diff = runDailyPlayerBot(fixture, seed: 102);
+      expect(jsonEncode(d1a.toJson()), jsonEncode(d1b.toJson()));
+      expect(daysJson(d1a), isNot(daysJson(d1Diff)));
 
-      final b3a = jsonEncode(
-        runTestedIntoA2Bot(fixture, seed: 303).diary.toJson(),
-      );
-      final b3b = jsonEncode(
-        runTestedIntoA2Bot(fixture, seed: 303).diary.toJson(),
-      );
-      final b3Diff = jsonEncode(
-        runTestedIntoA2Bot(fixture, seed: 304).diary.toJson(),
-      );
-      expect(b3a, b3b);
-      expect(b3a, isNot(b3Diff));
+      final d2a = runSkipAWeekBot(fixture, seed: 202).diary;
+      final d2b = runSkipAWeekBot(fixture, seed: 202).diary;
+      final d2Diff = runSkipAWeekBot(fixture, seed: 203).diary;
+      expect(jsonEncode(d2a.toJson()), jsonEncode(d2b.toJson()));
+      expect(daysJson(d2a), isNot(daysJson(d2Diff)));
 
-      final b4a = jsonEncode(
-        runLongSessionBingeBot(fixture, seed: 404).diary.toJson(),
-      );
-      final b4b = jsonEncode(
-        runLongSessionBingeBot(fixture, seed: 404).diary.toJson(),
-      );
-      final b4Diff = jsonEncode(
-        runLongSessionBingeBot(fixture, seed: 405).diary.toJson(),
-      );
-      expect(b4a, b4b);
-      expect(b4a, isNot(b4Diff));
+      final d3a = runTestedIntoA2Bot(fixture, seed: 303).diary;
+      final d3b = runTestedIntoA2Bot(fixture, seed: 303).diary;
+      final d3Diff = runTestedIntoA2Bot(fixture, seed: 304).diary;
+      expect(jsonEncode(d3a.toJson()), jsonEncode(d3b.toJson()));
+      expect(daysJson(d3a), isNot(daysJson(d3Diff)));
+
+      final d4a = runLongSessionBingeBot(fixture, seed: 404).diary;
+      final d4b = runLongSessionBingeBot(fixture, seed: 404).diary;
+      final d4Diff = runLongSessionBingeBot(fixture, seed: 405).diary;
+      expect(jsonEncode(d4a.toJson()), jsonEncode(d4b.toJson()));
+      expect(daysJson(d4a), isNot(daysJson(d4Diff)));
     });
   });
 }

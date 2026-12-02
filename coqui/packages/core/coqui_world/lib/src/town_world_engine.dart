@@ -136,6 +136,7 @@ class TownWorldEngine implements TownEngine {
   String? _armedQuietBubbleOptionId;
   late TownDailyState _dailyState;
   late TownSnapshot _state;
+  int _lastSnapshotAtMs = -1;
 
   @override
   TownSnapshot get state => _state;
@@ -199,7 +200,7 @@ class TownWorldEngine implements TownEngine {
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
   }) {
-    syncClock();
+    _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
     assertGradedLineMaxOneDueWord(
       pack: _pack,
       progress: _progress,
@@ -246,7 +247,7 @@ class TownWorldEngine implements TownEngine {
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
   }) {
-    syncClock();
+    _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
     assertGradedLineMaxOneDueWord(
       pack: _pack,
       progress: _progress,
@@ -349,7 +350,7 @@ class TownWorldEngine implements TownEngine {
     TownTimeBlock? timeBlock,
     String? id,
   }) {
-    syncClock();
+    _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
     if (_pack.layout.buildings.isNotEmpty &&
         _pack.layout.buildingById(buildingId) == null) {
       throw ArgumentError.value(
@@ -541,6 +542,7 @@ class TownWorldEngine implements TownEngine {
   TownDayAdvancedEvent? _syncClockInternal({
     required bool emit,
     bool forceEmit = false,
+    bool deferSameTimestampRefresh = false,
     List<TownPlanResolvedEvent>? resolvedPlansOut,
   }) {
     final currentDay = utcDayKey(_clock.nowMs());
@@ -620,10 +622,17 @@ class TownWorldEngine implements TownEngine {
       }
     }
 
-    if (emit) {
-      _refreshSnapshotAndEmit(forceEmit: forceEmit || passOutEvent != null);
-    } else {
-      _state = _buildSnapshot();
+    final clockChanged = _clock.nowMs() != _lastSnapshotAtMs;
+    if (daysElapsed > 0 ||
+        passOutEvent != null ||
+        forceEmit ||
+        clockChanged ||
+        !deferSameTimestampRefresh) {
+      if (emit) {
+        _refreshSnapshotAndEmit(forceEmit: forceEmit || passOutEvent != null);
+      } else {
+        _state = _buildSnapshot();
+      }
     }
     return passOutEvent;
   }
@@ -631,7 +640,7 @@ class TownWorldEngine implements TownEngine {
   /// Marks [wordId] met in [ProgressStore] if not already met, tracks new-word
   /// daily volume for binge-day immunity, and refreshes [state].
   void recordWordMet(String wordId) {
-    syncClock();
+    _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
     if (!_progress.isMet(wordId)) {
       _progress.markMet(wordId);
       _newWordsMetToday += 1;
@@ -646,7 +655,10 @@ class TownWorldEngine implements TownEngine {
     int rewardMoney = 0,
     bool countsAsNeed = true,
   }) {
-    final passOut = syncClock();
+    final passOut = _syncClockInternal(
+      emit: true,
+      deferSameTimestampRefresh: true,
+    );
     if (passOut != null) return passOut;
     if (rewardMoney > 0) {
       _money += rewardMoney;
@@ -672,7 +684,10 @@ class TownWorldEngine implements TownEngine {
     NeedArea? clearedNeedArea,
     bool advanceTownClock = true,
   }) {
-    final passOut = syncClock();
+    final passOut = _syncClockInternal(
+      emit: true,
+      deferSameTimestampRefresh: true,
+    );
     if (passOut != null) return passOut;
     if (amount <= 0) {
       return const TownNoOpEvent(reason: 'invalid_amount');
@@ -703,7 +718,10 @@ class TownWorldEngine implements TownEngine {
 
   @override
   TownEvent dispatch(TownCommand cmd) {
-    final passOut = syncClock();
+    final passOut = _syncClockInternal(
+      emit: true,
+      deferSameTimestampRefresh: true,
+    );
     if (passOut != null) {
       _emitEvent(passOut);
       return passOut;
@@ -1093,12 +1111,42 @@ class TownWorldEngine implements TownEngine {
     }
   }
 
-  bool _hasActiveNeedForArea(NeedArea? area) {
-    final needs = inspectNeeds();
-    if (area != null) {
-      return (needs.areaNeeds[area] ?? NeedSeverity.none) != NeedSeverity.none;
+  TownItem? _itemByWordOrLemma(String wordId) {
+    final direct = _pack.items[wordId];
+    if (direct != null) return direct;
+    for (final item in _pack.items.values) {
+      if (item.lemma == wordId) return item;
     }
-    return needs.hasAnyNeed;
+    return null;
+  }
+
+  bool _hasActiveNeedForArea(NeedArea? area) {
+    if (area != null) {
+      final atMs = _clock.nowMs();
+      final earDue = _progress.due(Skill.ear, at: atMs).toSet();
+      final mouthDue = _progress.due(Skill.mouth, at: atMs).toSet();
+      final readDue = _progress is TownProgressStore
+          ? _progress.due(Skill.read, at: atMs).toSet()
+          : const <String>{};
+      for (final item in _pack.items.values) {
+        if (!item.isCore || item.area != area) continue;
+        if (!unlocks.isItemMet(_progress, item)) continue;
+        final keys = unlocks.itemWordKeys(item);
+        if (keys.any((k) => earDue.contains(k) || readDue.contains(k))) {
+          return true;
+        }
+        if (keys.any(mouthDue.contains) &&
+            unlocks.isItemEligibleForSpeaking(
+              _progress,
+              item,
+              receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
+            )) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return inspectNeeds().hasAnyNeed;
   }
 
   void _creditNeedClearedIfActive(NeedArea? area) {
@@ -1145,7 +1193,7 @@ class TownWorldEngine implements TownEngine {
       );
       if (graded) {
         final key = canonicalProgressKey(_progress, _pack, plan.wordId);
-        final item = _pack.items[plan.wordId];
+        final item = _itemByWordOrLemma(plan.wordId);
         final area = item?.area;
         final contributesToNeed = item != null && item.isCore && area != null;
         final hadActiveNeed =
@@ -1259,6 +1307,8 @@ class TownWorldEngine implements TownEngine {
   }
 
   TownSnapshot _buildSnapshot() {
+    final nowMs = _clock.nowMs();
+    _lastSnapshotAtMs = nowMs;
     final level = unlocks.resolveLearnerLevel(
       _progress,
       minimumLevel: _initialLearnerLevel,
@@ -1273,7 +1323,7 @@ class TownWorldEngine implements TownEngine {
     final needs = evaluateNeeds(
       pack: _pack,
       progress: _progress,
-      atMs: _clock.nowMs(),
+      atMs: nowMs,
       unlockedBuildingIds: unlockedBuildings,
       receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
     );

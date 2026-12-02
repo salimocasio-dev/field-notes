@@ -147,12 +147,39 @@ final class SimFixturePack implements TownPack {
     ];
 
     var coreCursor = 0;
-    var nonVerbActiveRemaining = 234; // 268 total A2 active - 34 active verbs.
-    var falseFriendRemaining = 33;
+    const nonVerbReceptiveTotal =
+        144; // 158 total A2 receptiveFirst - 14 receptiveFirst verbs.
+    const nonVerbPoolTotal = 375; // 426 A2 - 48 verbs - 3 active home items.
+    var nonVerbReceptiveAcc = 0;
+    var nonVerbReceptiveAssigned = 0;
+    const falseFriendTarget = 33;
+    const falseFriendPoolTotal = 423; // 426 A2 - 3 non-false-friend home items.
+    var falseFriendAcc = 0;
+    var falseFriendAssigned = 0;
     var wordSeq = 0;
     var phraseSeq = 0;
     var verbSeq = 0;
     var homeIdx = 0;
+
+    SpeakingTier takeNonVerbTier() {
+      nonVerbReceptiveAcc += nonVerbReceptiveTotal;
+      if (nonVerbReceptiveAcc >= nonVerbPoolTotal) {
+        nonVerbReceptiveAcc -= nonVerbPoolTotal;
+        nonVerbReceptiveAssigned++;
+        return SpeakingTier.receptiveFirst;
+      }
+      return SpeakingTier.active;
+    }
+
+    bool takeFalseFriend() {
+      falseFriendAcc += falseFriendTarget;
+      if (falseFriendAcc >= falseFriendPoolTotal) {
+        falseFriendAcc -= falseFriendPoolTotal;
+        falseFriendAssigned++;
+        return true;
+      }
+      return false;
+    }
 
     for (final spec in situationSpecs) {
       final verbCount = spec.verbActive + spec.verbReceptive;
@@ -180,7 +207,6 @@ final class SimFixturePack implements TownPack {
       if (spec.id == 's1') {
         for (final homeDef in homeItemDefs) {
           takeCore(forceSide: true);
-          nonVerbActiveRemaining--;
           s1WordsPlaced++;
           items[homeDef.id] = TownItem(
             id: homeDef.id,
@@ -210,14 +236,8 @@ final class SimFixturePack implements TownPack {
         final area = isCore
             ? NeedArea.values[(coreCursor++) % NeedArea.values.length]
             : null;
-        final tier = nonVerbActiveRemaining > 0
-            ? SpeakingTier.active
-            : SpeakingTier.receptiveFirst;
-        if (tier == SpeakingTier.active) {
-          nonVerbActiveRemaining--;
-        }
-        final isFf = falseFriendRemaining > 0;
-        if (isFf) falseFriendRemaining--;
+        final tier = takeNonVerbTier();
+        final isFf = takeFalseFriend();
 
         final seq = wordSeq++;
         final id = 'a2_${spec.id}_w_${_pad3(w + 1)}';
@@ -253,14 +273,8 @@ final class SimFixturePack implements TownPack {
         final area = isCore
             ? NeedArea.values[(coreCursor++) % NeedArea.values.length]
             : null;
-        final tier = nonVerbActiveRemaining > 0
-            ? SpeakingTier.active
-            : SpeakingTier.receptiveFirst;
-        if (tier == SpeakingTier.active) {
-          nonVerbActiveRemaining--;
-        }
-        final isFf = falseFriendRemaining > 0;
-        if (isFf) falseFriendRemaining--;
+        final tier = takeNonVerbTier();
+        final isFf = takeFalseFriend();
 
         final seq = wordSeq++;
         final id = 'a2_${spec.id}_gap_${_pad2(g + 1)}';
@@ -296,14 +310,8 @@ final class SimFixturePack implements TownPack {
         final area = isCore
             ? NeedArea.values[(coreCursor++) % NeedArea.values.length]
             : null;
-        final tier = nonVerbActiveRemaining > 0
-            ? SpeakingTier.active
-            : SpeakingTier.receptiveFirst;
-        if (tier == SpeakingTier.active) {
-          nonVerbActiveRemaining--;
-        }
-        final isFf = falseFriendRemaining > 0;
-        if (isFf) falseFriendRemaining--;
+        final tier = takeNonVerbTier();
+        final isFf = takeFalseFriend();
 
         final seq = phraseSeq++;
         final id = 'a2_${spec.id}_phr_${_pad2(p + 1)}';
@@ -339,8 +347,7 @@ final class SimFixturePack implements TownPack {
         final tier = v < spec.verbActive
             ? SpeakingTier.active
             : SpeakingTier.receptiveFirst;
-        final isFf = falseFriendRemaining > 0;
-        if (isFf) falseFriendRemaining--;
+        final isFf = takeFalseFriend();
 
         final seq = verbSeq++;
         final id = 'a2_${spec.id}_vrb_${_pad2(v + 1)}';
@@ -371,8 +378,8 @@ final class SimFixturePack implements TownPack {
       homeIdx++;
     }
     assert(homeIdx == situationSpecs.length);
-    assert(nonVerbActiveRemaining == 0);
-    assert(falseFriendRemaining == 0);
+    assert(nonVerbReceptiveAssigned == nonVerbReceptiveTotal);
+    assert(falseFriendAssigned == falseFriendTarget);
 
     // 3. Connected TownLayout (8 buildings, all nodes connected by streets).
     final layout = TownLayout(

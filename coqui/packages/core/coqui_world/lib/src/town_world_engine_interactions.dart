@@ -43,7 +43,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     bool checkSpeakingEligibility = false,
   }) {
     final key = canonicalProgressKey(_progress, _pack, wordId);
-    final item = _pack.items[wordId];
+    final item = _itemByWordOrLemma(wordId);
     final area = item?.area;
     final contributesToNeed = item != null && item.isCore && area != null;
     final wasDue =
