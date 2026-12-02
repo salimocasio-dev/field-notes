@@ -1,0 +1,9 @@
+{
+  "sign_home": "Chez moi",
+  "sign_corner_shop": "L'Épicerie du Coin",
+  "sign_shop_special": "Frais du jour",
+  "prompt_unrecognized": "Pardon ? Vous pouvez répéter ?",
+  "prompt_wrong_item": "Vous vouliez autre chose ?",
+  "option_retry": "Réessayer",
+  "option_confirm_wrong": "Prendre ceci"
+}

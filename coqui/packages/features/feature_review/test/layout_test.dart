@@ -126,7 +126,13 @@ void main() {
             ms: x['ms'] as int,
           ),
       ];
-      final s0 = LevelCheckSession.frontier(log, course.levelItems);
+      // Checks the legacy nivel.js baseline; level_check_guessing_test.dart
+      // tests the default anti-guessing rule (guardGuessing: true).
+      final s0 = LevelCheckSession.frontier(
+        log,
+        course.levelItems,
+        guardGuessing: false,
+      );
       expect(s0, m['S0'], reason: jsonOf(m['h']));
       if (s0 > 0) positive++;
     }

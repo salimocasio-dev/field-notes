@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tool/support/scripted_clips.dart';
 import '../tool/support/virtual_time.dart';
+import 'support/fixture_catalog.dart';
 import 'support/lab.dart';
 import 'support/recording_store.dart';
 
@@ -185,15 +186,87 @@ void main() {
       },
     );
 
-    testWidgets('nivel_check: right on story 1 only: one story, singular', (
-      t,
-    ) async {
-      await played(t, (s, k) => s <= 1);
-      expect(
-        find.text('You already understand the first 1 story.'),
-        findsOneWidget,
-      );
-    });
+    testWidgets(
+      'nivel_check: right on story 1 only on real course places at beginning (1/4 could be guessing)',
+      (t) async {
+        final lab = await played(t, (s, k) => s <= 1);
+        expect(lab.lv.result!.frontier, 0);
+        expect(find.text('You start at the beginning.'), findsOneWidget);
+        expect(lab.lv.result!.stories, isEmpty);
+        expect(lab.lv.result!.words, isEmpty);
+        expect(lab.store.words, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'nivel_check: right on story 1 only (4/4): one story, singular',
+      (t) async {
+        setPhone(t, 412, 915, 2.625);
+        final base = readFixture('course.json');
+        final firstTen = [
+          for (var i = 0; i < 10; i++)
+            {
+              ...(base['levelItems'] as List)[i] as Map<String, dynamic>,
+              's': i < 4 ? 1 : 2,
+            },
+        ];
+        final synthetic = FixtureCatalog({...base, 'levelItems': firstTen});
+        final vt = VirtualTime(settler: t.idle);
+        final store = RecordingStore(
+          vt,
+          clock: FakeClock(kNow),
+          json: dbJson([]),
+        );
+        final clips = ScriptedClips(vt);
+        final services = fakeServices(
+          progress: store,
+          course: synthetic,
+          clips: clips,
+          clock: vt,
+          rng: FakeRng(1),
+          nav: FakeNavigator(),
+          pictures: FakePictureSource(),
+        );
+        final key = GlobalKey<LevelCheckScreenState>();
+        await t.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            home: LevelCheckScreen(key: key, services: services, wait: vt.wait),
+          ),
+        );
+        await vt.settle();
+        await t.pump();
+        await t.tap(find.byType(NochePlayDisc));
+        await vt.settle();
+        await t.pump();
+
+        var acted = -1;
+        for (
+          var i = 0;
+          i < 200000 && key.currentState!.session.screen != LessonScreen.end;
+          i++
+        ) {
+          final lv = key.currentState!.session;
+          final ps = lv.panels;
+          if (ps != null && lv.ready && acted != lv.index) {
+            acted = lv.index;
+            final r = ps.indexWhere((p) => p.right);
+            lv.touch((lv.currentStory ?? 0) <= 1 ? r : (r + 1) % 4);
+          }
+          if (!vt.fireNext()) break;
+          await vt.settle();
+        }
+        await t.pump(const Duration(milliseconds: 400));
+
+        final lv = key.currentState!.session;
+        expect(lv.screen, LessonScreen.end);
+        expect(lv.result!.frontier, 1);
+        expect(
+          find.text('You already understand the first 1 story.'),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets(
       'nivel_check: wrong every time: it stops after three misses and says You start at the beginning.',

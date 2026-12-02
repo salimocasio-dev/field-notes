@@ -55,8 +55,12 @@ void main() {
         options: LevelOptions(all: q['todo'] != null),
         // Differential test compares the rest of the port line-for-line against
         // level_sessions.json (like review_differential_test.dart passes
-        // praise: true); level_check_pictures_test.dart tests distinctPictures: true.
+        // praise: true); level_check_pictures_test.dart tests distinctPictures: true
+        // and level_check_guessing_test.dart tests the defaults
+        // (balancedPositions: true, guardGuessing: true).
         distinctPictures: false,
+        balancedPositions: false,
+        guardGuessing: false,
       );
 
       session.prepare();

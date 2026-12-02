@@ -1,0 +1,708 @@
+{
+  "schemaVersion": 1,
+  "dialect": "fr-FR",
+  "languageCode": "fr-FR",
+  "model": "gemini-3.8-flash-tts",
+  "ttsCallsExecuted": 0,
+  "approvalRequired": true,
+  "costEstimate": {
+    "pricingModel": "gemini-3.8-flash-tts-batch",
+    "audioTokensPerSecond": 25,
+    "clipCount": 56,
+    "totalDurationSec": 119.7,
+    "totalDurationMin": 2.0,
+    "totalInputTokens": 1470,
+    "totalAudioOutputTokens": 2992.5,
+    "retakeBufferMultiplier": 1.25,
+    "batchUsd2026": 0.0138,
+    "batchWithRetakeBufferUsd2026": 0.0173,
+    "batchUsd2027": 0.0277,
+    "batchWithRetakeBufferUsd2027": 0.0346,
+    "activeV1Auditions": {
+      "voiceCount": 1,
+      "takesPerVoice": 3,
+      "secondsPerTake": 8.0,
+      "totalTakes": 3,
+      "totalDurationSec": 24.0,
+      "standardUsd2026": 0.0055,
+      "standardUsd2027": 0.011
+    },
+    "allInWithAuditionsAndBufferUsd2026": 0.0228,
+    "allInWithAuditionsAndBufferUsd2027": 0.0456,
+    "amountSpentUsd": 0.0
+  },
+  "clips": {
+    "tap_bread": {
+      "path": "audio/fr-FR/tap_bread.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "du pain",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_baguette": {
+      "path": "audio/fr-FR/tap_baguette.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "une baguette",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.5,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_croissant": {
+      "path": "audio/fr-FR/tap_croissant.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "un croissant",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.5,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_apple": {
+      "path": "audio/fr-FR/tap_apple.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "une pomme",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_orange": {
+      "path": "audio/fr-FR/tap_orange.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "l'orange",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_egg": {
+      "path": "audio/fr-FR/tap_egg.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "l'œuf",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.4,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_water": {
+      "path": "audio/fr-FR/tap_water.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "l'eau",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.35,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_milk": {
+      "path": "audio/fr-FR/tap_milk.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "du lait",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.4,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_coffee": {
+      "path": "audio/fr-FR/tap_coffee.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "du café",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_cheese": {
+      "path": "audio/fr-FR/tap_cheese.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "du fromage",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.5,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_jam": {
+      "path": "audio/fr-FR/tap_jam.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "de la confiture",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.65,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_oil": {
+      "path": "audio/fr-FR/tap_oil.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "l'huile",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.4,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_cake": {
+      "path": "audio/fr-FR/tap_cake.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "un gâteau",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.5,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_bed": {
+      "path": "audio/fr-FR/tap_bed.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "le lit",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.35,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_table": {
+      "path": "audio/fr-FR/tap_table.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "la table",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.4,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_window": {
+      "path": "audio/fr-FR/tap_window.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "la fenêtre",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.5,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_key": {
+      "path": "audio/fr-FR/tap_key.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "la clé",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.35,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_clock": {
+      "path": "audio/fr-FR/tap_clock.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "l'horloge",
+      "style": "Clear Metropolitan French noun naming with crisp article or partitive.",
+      "metadata": {
+        "dur": 1.5,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "fr_g_morning": {
+      "path": "audio/fr-FR/fr_g_morning.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "Bonjour ! Qu'est-ce qu'il vous faut ce matin ?",
+      "style": "Warm welcoming neighborhood grocer morning greeting.",
+      "metadata": {
+        "dur": 3.4,
+        "tok": 32,
+        "cat": "greet"
+      }
+    },
+    "fr_g_midday": {
+      "path": "audio/fr-FR/fr_g_midday.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "Bonjour ! Vous prenez quelque chose pour le déjeuner ?",
+      "style": "Friendly unhurried grocer midday greeting.",
+      "metadata": {
+        "dur": 3.6,
+        "tok": 33,
+        "cat": "greet"
+      }
+    },
+    "fr_g_afternoon": {
+      "path": "audio/fr-FR/fr_g_afternoon.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "Bonjour ! Le pain et les fruits sont tout frais.",
+      "style": "Upbeat afternoon corner-shop greeting.",
+      "metadata": {
+        "dur": 3.4,
+        "tok": 32,
+        "cat": "greet"
+      }
+    },
+    "fr_g_evening": {
+      "path": "audio/fr-FR/fr_g_evening.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "Bonsoir ! Nous sommes encore ouverts.",
+      "style": "Welcoming evening counter greeting.",
+      "metadata": {
+        "dur": 2.8,
+        "tok": 29,
+        "cat": "greet"
+      }
+    },
+    "fr_g_night": {
+      "path": "audio/fr-FR/fr_g_night.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "Bonsoir ! Je ferme bientôt, qu'est-ce qu'il vous manque ?",
+      "style": "Polite, unhurried late-evening counter check.",
+      "metadata": {
+        "dur": 3.8,
+        "tok": 34,
+        "cat": "greet"
+      }
+    },
+    "fr_asr_pardon": {
+      "path": "audio/fr-FR/fr_asr_pardon.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "Pardon ? Vous pouvez répéter, s'il vous plaît ?",
+      "style": "Patient, polite clarification request with zero frustration.",
+      "metadata": {
+        "dur": 3.2,
+        "tok": 31,
+        "cat": "asr"
+      }
+    },
+    "fr_quiet_partitive": {
+      "path": "audio/fr-FR/fr_quiet_partitive.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "Je voudrais du pain et de la confiture, s'il vous plaît.",
+      "style": "Clear polite A2 counter order with partitive articles.",
+      "metadata": {
+        "dur": 3.8,
+        "tok": 34,
+        "cat": "quiet"
+      }
+    },
+    "fr_quiet_elision": {
+      "path": "audio/fr-FR/fr_quiet_elision.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "Je prends de l'eau et une orange, s'il vous plaît.",
+      "style": "Clear polite A2 counter order with elision.",
+      "metadata": {
+        "dur": 3.6,
+        "tok": 33,
+        "cat": "quiet"
+      }
+    },
+    "cnt_baguette_1": {
+      "path": "audio/fr-FR/cnt_baguette_1.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "une baguette",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_baguette_2": {
+      "path": "audio/fr-FR/cnt_baguette_2.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "deux baguettes",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_baguette_3": {
+      "path": "audio/fr-FR/cnt_baguette_3.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "trois baguettes",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_baguette_4": {
+      "path": "audio/fr-FR/cnt_baguette_4.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "quatre baguettes",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_baguette_5": {
+      "path": "audio/fr-FR/cnt_baguette_5.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "cinq baguettes",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_croissant_1": {
+      "path": "audio/fr-FR/cnt_croissant_1.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "un croissant",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_croissant_2": {
+      "path": "audio/fr-FR/cnt_croissant_2.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "deux croissants",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_croissant_3": {
+      "path": "audio/fr-FR/cnt_croissant_3.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "trois croissants",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_croissant_4": {
+      "path": "audio/fr-FR/cnt_croissant_4.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "quatre croissants",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_croissant_5": {
+      "path": "audio/fr-FR/cnt_croissant_5.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "cinq croissants",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_apple_1": {
+      "path": "audio/fr-FR/cnt_apple_1.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "une pomme",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_apple_2": {
+      "path": "audio/fr-FR/cnt_apple_2.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "deux pommes",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_apple_3": {
+      "path": "audio/fr-FR/cnt_apple_3.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "trois pommes",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_apple_4": {
+      "path": "audio/fr-FR/cnt_apple_4.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "quatre pommes",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_apple_5": {
+      "path": "audio/fr-FR/cnt_apple_5.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "cinq pommes",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_orange_1": {
+      "path": "audio/fr-FR/cnt_orange_1.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "une orange",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_orange_2": {
+      "path": "audio/fr-FR/cnt_orange_2.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "deux oranges",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_orange_3": {
+      "path": "audio/fr-FR/cnt_orange_3.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "trois oranges",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_orange_4": {
+      "path": "audio/fr-FR/cnt_orange_4.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "quatre oranges",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_orange_5": {
+      "path": "audio/fr-FR/cnt_orange_5.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "cinq oranges",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_egg_1": {
+      "path": "audio/fr-FR/cnt_egg_1.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "un œuf",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_egg_2": {
+      "path": "audio/fr-FR/cnt_egg_2.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "deux œufs",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_egg_3": {
+      "path": "audio/fr-FR/cnt_egg_3.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "trois œufs",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_egg_4": {
+      "path": "audio/fr-FR/cnt_egg_4.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "quatre œufs",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_egg_5": {
+      "path": "audio/fr-FR/cnt_egg_5.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "cinq œufs",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_cake_1": {
+      "path": "audio/fr-FR/cnt_cake_1.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "un gâteau",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_cake_2": {
+      "path": "audio/fr-FR/cnt_cake_2.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "deux gâteaux",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_cake_3": {
+      "path": "audio/fr-FR/cnt_cake_3.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "trois gâteaux",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_cake_4": {
+      "path": "audio/fr-FR/cnt_cake_4.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "quatre gâteaux",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "cnt_cake_5": {
+      "path": "audio/fr-FR/cnt_cake_5.mp3",
+      "speakerId": "epicier",
+      "voiceId": "epicier__fr-FR",
+      "text": "cinq gâteaux",
+      "style": "Natural full French 1-5 count phrase with crisp liaison and never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    }
+  }
+}
