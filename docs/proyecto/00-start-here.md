@@ -7,6 +7,7 @@
 - **Live Flutter app (`coqui/`):** Build 16 is on `main` (`coqui/BUILD`), with Noche shared pieces (`#80`) and the Noche shell (`#110`) merged, plus Biblioteca (`#2`) and Danny calls (`#4`) merged since build 15. `historia/` stays frozen (bug fixes only).
 - **Single live build board:** GitHub Issues and the GitHub Project board in `salimocasio-dev/field-notes` ONLY. Drive `01 Backlog — master copy` is retired/archived.
 - **Multi-AI workflow:** Governed by root `AGENTS.md` (Gemini 4 Neon / Antigravity for ticket scoping & parallel worktree builds; Claude Code for architecture/core when quota is available, otherwise Antigravity under cross-model review; Claude API + Codex for independent PR review).
+- **CEFR level check & stage exams:** `docs/proyecto/33-cefr-test-formats.md` (with its design boards in `docs/proyecto/noche/`) is the current spec for the CEFR level check (SIELE Global format) and stage exams (DELE A1/A2 format). The fort check (`docs/proyecto/27-fort-check.md`) is deprecated and replaced.
 - **Historical baseline below:** The Nov 19, Nov 20, and Nov 13 sections below are preserved as historical context—do not treat `historia/` stories 1–3 or Nov 13 notes as current state. "Decisions that stand", "Mistakes already made here", and "How Salim wants to work" at the bottom remain active.
 
 ---

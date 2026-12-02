@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A1 exam, listening: four tasks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.root *{box-sizing:border-box}
+.root p,.root h2{margin:0}
+.root button{cursor:pointer}
+.ex{display:flex;flex-direction:column;background:#12171D}
+.ph{font-size:12px;line-height:15px;letter-spacing:0;padding:6px;border-radius:12px;background:transparent}
+.xt{flex:none;height:64px;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+.clk{flex:none;display:flex;align-items:center;gap:6px;color:#A7B8C8;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;font-variant-numeric:tabular-nums}
+.segs{flex:none;display:flex;gap:4px;padding:0 16px 12px}
+.seg{flex:1;height:4px;border-radius:2px;background:#33506B;transition:background-color 140ms cubic-bezier(.2,0,0,1)}
+.seg.ans{background:#56B4E9}.seg.cur{background:#EEF3F7}.seg.exs{flex:.5;background:#E69F00;opacity:.6}.seg.exs.cur{opacity:1}
+.xb{flex:1;min-height:0;overflow-y:auto;padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.xb>*{flex-shrink:0}
+.ins{font:500 15px/21px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.psg{border-radius:16px;font:500 17px/26px 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;flex-direction:column;gap:10px}
+.psg h2{font:700 18px/24px 'Bricolage Grotesque',Arial,sans-serif}
+.psg .hh{font-weight:700;color:#E69F00;margin-top:6px}
+.psg .mm{font-size:13px;line-height:18px;color:#A7B8C8}
+.xd{flex:none;padding:14px 16px 16px;border-top:1px solid #24384B;background:#12171D;display:flex;flex-direction:column;gap:10px}
+.q{font:700 18px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab.exl{color:#E69F00}
+.opt{width:100%;min-height:48px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;text-align:left;display:flex;gap:12px;align-items:center;padding:8px 12px;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.let{width:28px;height:28px;flex:none;border-radius:14px;background:#213D57;color:#EEF3F7;display:flex;align-items:center;justify-content:center;font:700 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.on{border-color:#56B4E9!important;box-shadow:inset 0 0 0 1px #56B4E9}
+.on .let{background:#56B4E9;color:#0C1926}
+.exm{border-style:dashed!important}
+.ol{display:flex;flex-direction:column;gap:8px}
+.pg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pc{min-height:118px;padding:8px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;display:flex;flex-direction:column;align-items:center;gap:8px}
+.pc .ph{width:100%;flex:1;min-height:66px}
+.pg.tall .pc{min-height:210px}
+.pc:disabled,.cd:disabled,.lt:disabled{opacity:.55;cursor:default}
+.cl{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.cl.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cd{width:100%;min-height:48px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;text-align:left;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.cd b{display:block;font-weight:700}
+.lg{display:grid;gap:8px}
+.lt{height:48px;padding:0;border:1px solid #33506B;border-radius:14px;background:#152A3D;color:#EEF3F7;font:700 16px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lt.on{background:#56B4E9;color:#0C1926}
+.nv{display:flex;gap:12px;margin-top:4px}.nv>*{flex:1}
+.nv .bp{height:48px;font-size:16px}
+.au{border-radius:16px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.pip{width:24px;height:24px;border-radius:12px;border:1px solid #33506B;color:#A7B8C8;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;transition:background-color 140ms cubic-bezier(.2,0,0,1)}
+.pip.now{background:#56B4E9;border-color:#56B4E9;color:#0C1926}.pip.was{background:#213D57;color:#EEF3F7}
+.trk{height:4px;border-radius:2px;background:#33506B;overflow:hidden;margin-top:8px}
+/* the recording's own progress: as long as the recording, not a motion time */
+@keyframes run{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.trk i{display:block;height:100%;background:#56B4E9;transform-origin:left;animation:run 4000ms linear both}
+.shs{position:absolute;inset:0;background:rgba(5,10,16,.7);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:#152A3D;border:1px solid #33506B;border-bottom:0;border-radius:24px 24px 0 0;padding:24px 16px;display:flex;flex-direction:column;gap:12px}
+.t2{font:700 20px/26px 'Bricolage Grotesque',Arial,sans-serif;margin:0}
+@media (prefers-reduced-motion:reduce){.root *{animation-duration:140ms!important;animation-delay:0ms!important}}
+</style>
+</helmet>
+<div class="root ex"><header class="xt"><button type="button" class="ib pr" aria-label="Leave the exam" onClick="{{ askLeave }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div style="flex-grow: 1; min-width: 0"><div class="lab">A1 exam · Listening</div><div class="h16" style="margin-top: 6px">{{ taskLabel }}</div></div><div class="clk" aria-label="Time left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>{{ clock }}</span></div></header><sc-if value="{{ isRun }}" hint-placeholder-val="{{ true }}"><div class="segs" aria-hidden="true"><sc-for list="{{ segs }}" as="s" hint-placeholder-count="6"><span class="seg {{ s.cls }}"></span></sc-for></div><main class="xb"><p lang="es" class="ins">{{ instr }}</p><sc-if value="{{ hasAudio }}" hint-placeholder-val="{{ false }}"><div class="card au"><span style="color: #56B4E9; flex: none"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4M8 6v12M12 9v6M16 5v14M20 10v4"/></svg></span><div style="flex-grow: 1; min-width: 0"><div class="h16">{{ aTitle }}</div><div class="mut" style="margin-top: 2px">Plays by itself, twice. No pause, no repeat.</div><sc-if value="{{ aP1 }}" hint-placeholder-val="{{ false }}"><div class="trk"><i></i></div></sc-if><sc-if value="{{ aP2 }}" hint-placeholder-val="{{ false }}"><div class="trk"><i></i></div></sc-if></div><div style="flex: none; display: flex; gap: 6px" aria-hidden="true"><span class="pip {{ pip1 }}">1</span><span class="pip {{ pip2 }}">2</span></div></div></sc-if><sc-if value="{{ hasPassage }}" hint-placeholder-val="{{ false }}"><article class="card psg" lang="es"><sc-for list="{{ paras }}" as="p" hint-placeholder-count="4"><p class="{{ p.cls }}">{{ p.t }}</p></sc-for></article></sc-if><sc-if value="{{ textCards }}" hint-placeholder-val="{{ false }}"><div class="cl {{ clCls }}" lang="es"><sc-for list="{{ cards }}" as="o" hint-placeholder-count="6"><button type="button" class="cd pr {{ o.cls }}" onClick="{{ o.pick }}" disabled="{{ o.dis }}"><span class="let">{{ o.L }}</span><span><b>{{ o.tt }}</b>{{ o.t }}</span></button></sc-for></div></sc-if><sc-if value="{{ picCards }}" hint-placeholder-val="{{ false }}"><div class="pg"><sc-for list="{{ cards }}" as="o" hint-placeholder-count="9"><button type="button" class="pc pr {{ o.cls }}" onClick="{{ o.pick }}" disabled="{{ o.dis }}"><span class="ph">{{ o.pic }}</span><span class="let">{{ o.L }}</span></button></sc-for></div></sc-if><sc-if value="{{ isTalk }}" hint-placeholder-val="{{ false }}"><sc-if value="{{ hasPhoto }}" hint-placeholder-val="{{ false }}"><div class="ph" style="flex: none; height: 190px; font-size: 13px">{{ photo }}</div></sc-if><section class="card live"><div class="lv" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="h16" style="font-size: 18px">Listening to you</div><div class="mut" style="font-size: 14px">{{ range }}</div></section><div class="note">No button to say you are done: the app hears you and the examiner moves on.</div></sc-if></main><footer class="xd"><div class="lab {{ itemCls }}">{{ itemLabel }}</div><p lang="es" class="q">{{ q }}</p><sc-if value="{{ mcText }}" hint-placeholder-val="{{ false }}"><div class="ol" lang="es"><sc-for list="{{ opts }}" as="o" hint-placeholder-count="3"><button type="button" class="opt pr {{ o.cls }}" onClick="{{ o.pick }}"><span class="let">{{ o.L }}</span><span>{{ o.t }}</span></button></sc-for></div></sc-if><sc-if value="{{ mcPic }}" hint-placeholder-val="{{ false }}"><div class="pg {{ pgCls }}"><sc-for list="{{ opts }}" as="o" hint-placeholder-count="3"><button type="button" class="pc pr {{ o.cls }}" onClick="{{ o.pick }}" disabled="{{ o.dis }}"><span class="ph">{{ o.pic }}</span><span class="let">{{ o.L }}</span></button></sc-for></div></sc-if><sc-if value="{{ isMatch }}" hint-placeholder-val="{{ false }}"><div class="lg" style="grid-template-columns: {{ lgCols }}"><sc-for list="{{ cards }}" as="o" hint-placeholder-count="10"><button type="button" class="lt pr {{ o.cls }}" aria-label="{{ o.aria }}" onClick="{{ o.pick }}" disabled="{{ o.dis }}">{{ o.L }}</button></sc-for></div></sc-if><div class="nv"><button type="button" class="bo pr" onClick="{{ prev }}" disabled="{{ noPrev }}">Back</button><button type="button" class="bp pr" onClick="{{ next }}">{{ nextLabel }}</button></div></footer></sc-if><sc-if value="{{ isDone }}" hint-placeholder-val="{{ false }}"><main class="xb scr" style="justify-content: center; gap: 16px; padding-bottom: 32px"><span style="width: 56px; height: 56px; border-radius: 28px; background: #213D57; color: #56B4E9; display: flex; align-items: center; justify-content: center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><h2 style="font: 700 28px/32px 'Bricolage Grotesque', Arial, sans-serif">Listening is finished.</h2><p class="b14" style="font-size: 16px; line-height: 24px">You answered {{ answered }} of {{ total }} questions. Nothing shows right or wrong until the whole exam is finished.</p><div class="note">[CAN YOU REST BETWEEN PAPERS: not decided. DELE counts one sitting.]</div><a class="bp pr" href="Etapa-Escritura.dc.html">Next paper: Writing<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><button type="button" class="bq pr" onClick="{{ reopen }}">Back to the questions</button></main></sc-if><sc-if value="{{ leaving }}" hint-placeholder-val="{{ false }}"><div class="shs scrim"></div><div class="sh sheet" role="dialog" aria-label="Leave the exam?"><h2 class="t2">Leave the exam?</h2><div class="note">[WHAT HAPPENS TO THIS PAPER IF YOU LEAVE: not decided]</div><button type="button" class="bp pr" onClick="{{ stay }}">Keep going</button><a class="bo pr" href="Etapa-Entrada.dc.html">Leave</a></div></sc-if></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"task": {"editor": "enum", "options": ["example", "1", "2", "3", "4"], "default": "1"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+data() { return [{"kind": "mc", "audio": "item", "instr": "Usted va a escuchar cinco conversaciones. Cada conversación se escucha dos veces. Elija la imagen correcta (A, B o C).", "items": [{"q": "¿Qué quiere tomar la mujer?", "opts": [{"L": "A", "pic": "[PICTURE: a cup of coffee]"}, {"L": "B", "pic": "[PICTURE: a glass of orange juice]"}, {"L": "C", "pic": "[PICTURE: a glass of water]"}], "pics": true, "ans": "B"}, {"q": "¿Cómo va el hombre al trabajo?", "opts": [{"L": "A", "pic": "[PICTURE: a bus]"}, {"L": "B", "pic": "[PICTURE: a bicycle]"}, {"L": "C", "pic": "[PICTURE: a car]"}], "pics": true}, {"q": "¿Qué compra la niña?", "opts": [{"L": "A", "pic": "[PICTURE: a red umbrella]"}, {"L": "B", "pic": "[PICTURE: a pair of shoes]"}, {"L": "C", "pic": "[PICTURE: a backpack]"}], "pics": true}, {"q": "¿Dónde están las llaves?", "opts": [{"L": "A", "pic": "[PICTURE: keys on a table]"}, {"L": "B", "pic": "[PICTURE: keys in a bag]"}, {"L": "C", "pic": "[PICTURE: keys on a bed]"}], "pics": true}, {"q": "¿Qué tiempo hace hoy?", "opts": [{"L": "A", "pic": "[PICTURE: a sunny sky]"}, {"L": "B", "pic": "[PICTURE: rain]"}, {"L": "C", "pic": "[PICTURE: wind in the palms]"}], "pics": true}, {"q": "¿A qué hora empieza la clase?", "opts": [{"L": "A", "pic": "[PICTURE: a clock at 7:15]"}, {"L": "B", "pic": "[PICTURE: a clock at 7:30]"}, {"L": "C", "pic": "[PICTURE: a clock at 8:00]"}], "pics": true}]}, {"kind": "match", "nogrid": true, "pics": true, "audio": "item", "instr": "Usted va a escuchar cinco mensajes. Cada mensaje se escucha dos veces. Relacione cada mensaje (1-5) con una imagen (A-I). Hay tres imágenes que no tiene que usar.", "cards": [{"L": "A", "pic": "[PICTURE: a pharmacy]"}, {"L": "B", "pic": "[PICTURE: a supermarket checkout]"}, {"L": "C", "pic": "[PICTURE: a bus stop]"}, {"L": "D", "pic": "[PICTURE: a dentist's chair]"}, {"L": "E", "pic": "[PICTURE: a school classroom]"}, {"L": "F", "pic": "[PICTURE: a birthday cake]"}, {"L": "G", "pic": "[PICTURE: a beach]"}, {"L": "H", "pic": "[PICTURE: a kitchen]"}, {"L": "I", "pic": "[PICTURE: a soccer ball]"}], "items": [{"q": "Mensaje 0", "ans": "A"}, {"q": "Mensaje 1"}, {"q": "Mensaje 2"}, {"q": "Mensaje 3"}, {"q": "Mensaje 4"}, {"q": "Mensaje 5"}]}, {"kind": "match", "nogrid": true, "two": true, "audio": "task", "instr": "Usted va a escuchar a Sofía. Habla de personas que conoce. La grabación se escucha dos veces. Relacione cada persona (1-8) con una letra (A-L). Hay tres letras que no tiene que usar.", "cards": [{"L": "A", "t": "es enfermera"}, {"L": "B", "t": "cocina muy bien"}, {"L": "C", "t": "trabaja en un banco"}, {"L": "D", "t": "juega baloncesto"}, {"L": "E", "t": "vive en Nueva York"}, {"L": "F", "t": "tiene dos gatos"}, {"L": "G", "t": "canta en la iglesia"}, {"L": "H", "t": "maneja un taxi"}, {"L": "I", "t": "estudia medicina"}, {"L": "J", "t": "tiene una tienda"}, {"L": "K", "t": "no come carne"}, {"L": "L", "t": "habla tres idiomas"}], "items": [{"q": "0. Su mamá", "ans": "A"}, {"q": "1. Su papá"}, {"q": "2. Su hermano Diego"}, {"q": "3. Su abuela"}, {"q": "4. Su tío Rafa"}, {"q": "5. Su prima Lola"}, {"q": "6. Su amiga Carmen"}, {"q": "7. Su vecino, don Luis"}, {"q": "8. Su maestra"}]}, {"kind": "match", "nogrid": true, "two": true, "audio": "task", "read": true, "instr": "Usted va a escuchar una conversación entre Marcos y Elena. La conversación se escucha dos veces. Complete las frases (1-7) con una opción (A-I). Hay una opción que no tiene que usar. Tiene 30 segundos para leer las frases.", "cards": [{"L": "A", "t": "en su casa."}, {"L": "B", "t": "al cine."}, {"L": "C", "t": "trabajar hasta las dos."}, {"L": "D", "t": "a las cuatro."}, {"L": "E", "t": "seis dólares."}, {"L": "F", "t": "comer pizza."}, {"L": "G", "t": "en guagua."}, {"L": "H", "t": "también quiere ir."}, {"L": "I", "t": "a la playa."}], "items": [{"q": "0. Elena está…", "ans": "A"}, {"q": "1. Marcos quiere ir…"}, {"q": "2. El sábado Elena tiene que…"}, {"q": "3. La película empieza…"}, {"q": "4. Cada boleto cuesta…"}, {"q": "5. Después del cine van a…"}, {"q": "6. Marcos va…"}, {"q": "7. La hermana de Elena…"}]}]; }
+secs() { return 1500; }
+defTask() { return "1"; }
+q(k) { try { return new URLSearchParams(window.location.search).get(k); } catch (e) { return null; } }
+fmt(s) { s = Math.max(0, s); var m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+tickOn() { var self = this; this._iv = setInterval(function () { self.setState({ tick: (self.st().tick || 0) + 1 }); }, 1000); }
+componentWillUnmount() { clearInterval(this._iv); this.clearAll(); }
+leaveVals() { var self = this; return { leaving: !!this.st().leaving, askLeave: function () { self.setState({ leaving: true }); }, stay: function () { self.setState({ leaving: false }); } }; }
+
+ti() { var D = this.data(); var t = String(this.pv('task', this.defTask())); if (t === 'example') return 0; var n = parseInt(t, 10); return isNaN(n) ? 0 : Math.max(0, Math.min(D.length - 1, n - 1)); }
+ii() { var s = this.st(), T = this.data()[this.ti()]; if (s.item !== undefined) return s.item; var q = this.q('item'); if (q !== null) return Math.max(0, Math.min(T.items.length - 1, parseInt(q, 10) || 0)); return String(this.pv('task', this.defTask())) === 'example' && !T.noex ? 0 : 1; }
+go(ti, ii) { var self = this; this.setState({ task: String(ti + 1), item: ii, done: false }, function () { self.kick(); }); }
+akey() { var T = this.data()[this.ti()]; if (!T.audio) return null; return T.audio === 'item' ? this.ti() + ':' + this.ii() : String(this.ti()); }
+/* no sound in this mock: the bar walks through what the app would play (read, first time, pause, second time) */
+kick() { var k = this.akey(); if (!k || this.q('audio')) return; if ((this.st().ph || {})[k]) return; var T = this.data()[this.ti()], t = 0;
+  var seq = (T.read ? ['read'] : []).concat(['p1', 'gap', 'p2', 'done']), dur = { read: 3000, p1: 4000, gap: 1200, p2: 4000 };
+  seq.forEach(function (p) { this.later(t, function (self) { var o = Object.assign({}, self.st().ph || {}); o[k] = p; self.setState({ ph: o }); }); t += dur[p] || 0; }, this); }
+componentDidMount() { this.tickOn(); this.kick(); }
+renderVals() { var self = this, D = this.data(), ti = this.ti(), ii = this.ii(), T = D[ti], it = T.items[ii], s = this.st(), ans = s.ans || {};
+  var first = T.noex ? 1 : 0; var isEx = ii === 0, key = ti + ':' + ii, cur = isEx ? it.ans : ans[key];
+  if (!isEx && cur === undefined && s.item === undefined && this.q('pick')) cur = this.q('pick');
+  var pick = function (L) { return function () { if (isEx) return; var o = Object.assign({}, self.st().ans || {}); o[key] = L; self.setState({ ans: o, item: ii, task: String(ti + 1) }); }; };
+  var deco = function (o) { var exCard = T.kind === 'match' && o.L === T.items[0].ans; return Object.assign({ tt: '', t: '', pic: '' }, o, exCard && o.tt ? { tt: 'Ejemplo · ' + o.tt } : {}, { cls: (o.L === cur ? 'on ' : '') + ((isEx && o.L === cur) || exCard ? 'exm' : ''), pick: pick(o.L), dis: exCard && !isEx, aria: 'Letter ' + o.L }); };
+  var cards = (T.cards || []).map(deco), opts = (it.opts || []).map(deco), n = cards.length;
+  var ph = this.q('audio') || (s.ph || {})[this.akey()] || (T.read ? 'read' : 'p1');
+  var total = 0, answered = Object.keys(ans).length; D.forEach(function (t) { total += t.items.length - 1; });
+  var lastI = ii === T.items.length - 1, lastT = ti === D.length - 1;
+  return Object.assign(this.leaveVals(), {
+    isRun: !s.done, isDone: !!s.done, taskLabel: s.done ? 'All ' + D.length + ' tasks' : (T.label || 'Task ' + (ti + 1) + ' of ' + D.length), clock: this.fmt((T.secs || this.secs()) - (s.tick || 0)), isTalk: T.kind === 'talk', photo: T.photo || '', hasPhoto: !!T.photo, range: T.range || '',
+    segs: T.items.filter(function (x, i) { return !(T.noex && i === 0); }).map(function (x, j) { var i = T.noex ? j + 1 : j; return { cls: (i === 0 ? 'exs ' : '') + (i === ii ? 'cur' : (ans[ti + ':' + i] ? 'ans' : '')) }; }),
+    instr: T.instr, hasAudio: !!T.audio, hasPassage: !!T.paras, paras: T.paras || [],
+    textCards: T.kind === 'match' && !T.pics, picCards: T.kind === 'match' && !!T.pics, clCls: T.two ? 'two' : '', cards: cards, isMatch: T.kind === 'match' && !T.nogrid, pgCls: T.audio ? 'tall' : '',
+    lgCols: 'repeat(' + (n <= 3 ? 3 : n <= 10 ? 5 : 6) + ', minmax(0, 1fr))',
+    mcText: T.kind === 'mc' && !it.pics, mcPic: T.kind === 'mc' && !!it.pics, opts: opts,
+    itemCls: isEx ? 'exl' : '', itemLabel: T.kind === 'talk' ? T.range : isEx ? 'Example · already answered · not scored' : 'Question ' + ii + ' of ' + (T.items.length - 1), q: it.q,
+    aTitle: { read: '30 seconds to read the sentences', p1: 'Playing: first time', gap: 'Second time in a moment', p2: 'Playing: second time', done: 'Played twice. Finished.' }[ph],
+    aP1: ph === 'p1', aP2: ph === 'p2', pip1: ph === 'p1' ? 'now' : (ph === 'read' ? '' : 'was'), pip2: ph === 'p2' ? 'now' : (ph === 'done' ? 'was' : ''),
+    noPrev: ti === 0 && ii === first, nextLabel: !lastI ? 'Next' : (lastT ? 'Finish paper' : 'Next task'),
+    prev: function () { if (ii > first) self.go(ti, ii - 1); else if (ti > 0) self.go(ti - 1, D[ti - 1].items.length - 1); },
+    next: function () { if (!lastI) self.go(ti, ii + 1); else if (!lastT) self.go(ti + 1, D[ti + 1].noex ? 1 : 0); else self.setState({ done: true }); },
+    answered: answered, total: total, reopen: function () { self.setState({ done: false }); }
+  }); }
+}
+</script>
+</body>
+</html>

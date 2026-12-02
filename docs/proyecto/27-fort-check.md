@@ -1,5 +1,8 @@
 # The fort check: A1's final check (design)
 
+> [!WARNING]
+> **Replaced by [`33-cefr-test-formats.md`](33-cefr-test-formats.md).** The fort check is deprecated and replaced by the CEFR stage exam to enter the next stage of life. In addition, the DELE A1 speaking (4 tasks / 15+15 min), listening (20 min and tasks 2–4), reading task 2, and writing word-count details below are out of date. The remainder of this page is preserved only as historical record.
+
 Written Nov 30 2026 for story `#42`. This page replaces the 40-picture first design that was on page 13. No code, no recording and no spend in this story. Build stories are scoped from this page (section 10).
 
 ## 1. Salim's words
