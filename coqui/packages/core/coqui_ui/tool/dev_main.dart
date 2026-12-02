@@ -13,6 +13,7 @@ import 'gallery/lesson_direction.dart';
 import 'gallery/noche_mic.dart';
 import 'gallery/noche_pieces.dart';
 import 'gallery/script_inputs.dart';
+import 'gallery/town_ui.dart';
 
 void main() => runApp(const GalleryApp());
 
@@ -112,6 +113,28 @@ class GalleryApp extends StatelessWidget {
         ),
       );
     }
+    if (name == 'town-ui-ltr') {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Coqui UI · Town UI LTR',
+        theme: coquiTheme(),
+        home: const Scaffold(
+          backgroundColor: NocheColors.ground,
+          body: TownUiGalleryPage(rtl: false),
+        ),
+      );
+    }
+    if (name == 'town-ui-rtl') {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Coqui UI · Town UI RTL',
+        theme: coquiTheme(),
+        home: const Scaffold(
+          backgroundColor: NocheColors.ground,
+          body: TownUiGalleryPage(rtl: true),
+        ),
+      );
+    }
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Coqui UI gallery',
@@ -140,8 +163,9 @@ class _Index extends StatelessWidget {
           Text(
             'Noche shared pieces (?section=noche-ltr, ?section=noche-rtl), '
             'Noche mic (?section=noche-mic, ?section=noche-mic-rtl), '
-            'lesson direction (?section=lesson-direction-es, ?section=lesson-direction-ar), and '
-            'script inputs (?section=script-inputs-ltr, ?section=script-inputs-rtl).',
+            'lesson direction (?section=lesson-direction-es, ?section=lesson-direction-ar), '
+            'script inputs (?section=script-inputs-ltr, ?section=script-inputs-rtl), and '
+            'town UI (?section=town-ui-ltr, ?section=town-ui-rtl).',
             style: NocheType.body.copyWith(color: NocheColors.label),
           ),
           for (final entry in <(String, String, Widget)>[
@@ -186,6 +210,16 @@ class _Index extends StatelessWidget {
               'script-inputs-rtl',
               'Script inputs · Arabic (RTL)',
               const ScriptInputsGalleryPage(rtl: true),
+            ),
+            (
+              'town-ui-ltr',
+              'Town UI · Spanish/Latin (LTR)',
+              const TownUiGalleryPage(rtl: false),
+            ),
+            (
+              'town-ui-rtl',
+              'Town UI · Arabic (RTL)',
+              const TownUiGalleryPage(rtl: true),
             ),
           ]) ...[
             const SizedBox(height: 32),
