@@ -57,6 +57,32 @@ final _cyrillicLanguage = Language(
   },
 );
 
+final _frenchLanguage = Language(
+  code: 'fr',
+  englishName: 'French',
+  nativeName: 'Français',
+  recognitionLocale: 'fr-FR',
+  direction: LanguageDirection.ltr,
+  script: 'Latn',
+  partnerName: 'Henri',
+  callAgentId: 'agent_fr_test',
+  micWords: const {
+    'ready': 'Appuyez et parlez',
+    'listening': 'Je vous écoute',
+    'thinking': 'Un moment',
+    'theySpeak': 'Écoutez',
+    'right': 'Très bien !',
+    'notYet': 'Encore une fois',
+  },
+  tabNames: const {
+    'library': 'Bibliothèque',
+    'words': 'Mots',
+    'map': 'Carte',
+    'speak': 'Parler',
+    'me': 'Moi',
+  },
+);
+
 class _MinimalCatalog implements CourseCatalog {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -407,5 +433,73 @@ void main() {
         expect(direct.agentId, Language.spanish.callAgentId);
       },
     );
+  });
+
+  group('French œ/Œ ligature normalization', () {
+    test('folds œ and Œ to oe across Latin normalizers', () {
+      expect(_frenchLanguage.normalize('œuf'), ' oeuf ');
+      expect(Language.spanish.normalize('œuf'), ' oeuf ');
+      expect(normalize('œuf'), ' oeuf ');
+
+      expect(_frenchLanguage.normalize('ŒUF'), ' oeuf ');
+      expect(Language.spanish.normalize('ŒUF'), ' oeuf ');
+      expect(normalize('ŒUF'), ' oeuf ');
+
+      expect(_frenchLanguage.normalize('Œuf'), ' oeuf ');
+      expect(_frenchLanguage.normalize('œ'), ' oe ');
+      expect(_frenchLanguage.normalize('Œ'), ' oe ');
+
+      expect(
+        _frenchLanguage.normalize('3 œufs'),
+        _frenchLanguage.normalize('3 oeufs'),
+      );
+      expect(_frenchLanguage.normalize('3 œufs'), ' 3 oeufs ');
+
+      expect(
+        _frenchLanguage.normalize('œufs'),
+        _frenchLanguage.normalize('oeufs'),
+      );
+      expect(_frenchLanguage.normalize('œufs'), ' oeufs ');
+
+      expect(
+        _frenchLanguage.normalize("l'œuf"),
+        _frenchLanguage.normalize("l'oeuf"),
+      );
+      expect(_frenchLanguage.normalize("l'œuf"), ' l oeuf ');
+
+      expect(
+        _frenchLanguage.normalize('cœur'),
+        _frenchLanguage.normalize('coeur'),
+      );
+      expect(
+        _frenchLanguage.normalize('CŒUR'),
+        _frenchLanguage.normalize('coeur'),
+      );
+      expect(_frenchLanguage.normalize('cœur'), ' coeur ');
+
+      expect(
+        _frenchLanguage.normalize('sœur'),
+        _frenchLanguage.normalize('soeur'),
+      );
+      expect(
+        _frenchLanguage.normalize('SŒUR'),
+        _frenchLanguage.normalize('soeur'),
+      );
+      expect(_frenchLanguage.normalize('sœur'), ' soeur ');
+
+      expect(
+        _frenchLanguage.normalize('Un œuf fraîchement cuit !'),
+        ' un oeuf fraichement cuit ',
+      );
+    });
+
+    test('tokens keep œ and Œ words whole with exact UTF-16 offsets', () {
+      const sentence = "3 œufs et l'ŒUF";
+      final toks = _frenchLanguage.tokens(sentence);
+      expect(toks.map((t) => t.text).toList(), ['3', 'œufs', 'et', 'l', 'ŒUF']);
+      for (final t in toks) {
+        expect(sentence.substring(t.start, t.end), t.text);
+      }
+    });
   });
 }
