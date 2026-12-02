@@ -252,22 +252,25 @@ void assertGradedLineMaxOneDueWord({
     conflicting.add(_canonicalItemId(pack, targetWordId));
   }
 
-  final earDue = progress.due(Skill.ear, at: atMs).toSet();
-  final mouthDue = progress.due(Skill.mouth, at: atMs).toSet();
-  final readDue = progress is TownProgressStore
-      ? progress.due(Skill.read, at: atMs).toSet()
-      : const <String>{};
+  if (lineWordIds.any((w) => w.trim().isNotEmpty)) {
+    final earDue = progress.due(Skill.ear, at: atMs).toSet();
+    final mouthDue = progress.due(Skill.mouth, at: atMs).toSet();
+    final readDue = progress is TownProgressStore
+        ? progress.due(Skill.read, at: atMs).toSet()
+        : const <String>{};
 
-  for (final rawWordId in lineWordIds) {
-    if (rawWordId.trim().isEmpty) continue;
-    final canonicalId = _canonicalItemId(pack, rawWordId);
-    final item = pack.items[canonicalId];
-    final keys = item == null ? [canonicalId] : itemWordKeys(item);
-    final isDue = keys.any(
-      (k) => earDue.contains(k) || mouthDue.contains(k) || readDue.contains(k),
-    );
-    if (isDue) {
-      conflicting.add(canonicalId);
+    for (final rawWordId in lineWordIds) {
+      if (rawWordId.trim().isEmpty) continue;
+      final canonicalId = _canonicalItemId(pack, rawWordId);
+      final item = pack.items[canonicalId];
+      final keys = item == null ? [canonicalId] : itemWordKeys(item);
+      final isDue = keys.any(
+        (k) =>
+            earDue.contains(k) || mouthDue.contains(k) || readDue.contains(k),
+      );
+      if (isDue) {
+        conflicting.add(canonicalId);
+      }
     }
   }
 
@@ -364,19 +367,22 @@ List<TownPromptOption> buildListeningOptions({
     }
   }
 
+  // priority1 and priority2 are disjoint deduplicated sets from roomItemIds.
+  final neededDistractors = targetCount - 1;
   final priority3 = <String>[];
   final priority4 = <String>[];
-  for (final entry in pack.items.entries) {
-    final id = entry.key;
-    if (id == targetWordId || roomItemIds.contains(id)) continue;
-    if (sharesAreaOrTag(entry.value)) {
-      priority3.add(id);
-    } else {
-      priority4.add(id);
+  if (priority1.length + priority2.length < neededDistractors) {
+    for (final entry in pack.items.entries) {
+      final id = entry.key;
+      if (id == targetWordId || roomItemIds.contains(id)) continue;
+      if (sharesAreaOrTag(entry.value)) {
+        priority3.add(id);
+      } else {
+        priority4.add(id);
+      }
     }
   }
 
-  final neededDistractors = targetCount - 1;
   final distractors = <String>[];
   for (final bucket in [priority1, priority2, priority3, priority4]) {
     if (distractors.length >= neededDistractors) break;

@@ -123,6 +123,10 @@ Set<String> computeUnlockedSituations({
   required CefrLevel learnerLevel,
   double unlockThreshold = 0.5,
 }) {
+  if (learnerLevel.index < CefrLevel.a2.index) {
+    return const {};
+  }
+
   final threshold = unlockThreshold <= 0.0
       ? 1e-9
       : (unlockThreshold > 1.0 ? 1.0 : unlockThreshold);
@@ -135,10 +139,6 @@ Set<String> computeUnlockedSituations({
     if (id.isEmpty) continue;
     bySituation.putIfAbsent(id, () => []).add(item);
   }
-  if (bySituation.isEmpty || learnerLevel.index < CefrLevel.a2.index) {
-    return const {};
-  }
-
   final present = <String>[
     for (final s in kTownSituationOrder)
       if (bySituation.containsKey(s)) s,
@@ -148,13 +148,19 @@ Set<String> computeUnlockedSituations({
       if (!kTownSituationOrder.contains(s)) s,
   ]..sort();
   present.addAll(extras);
+  if (present.isEmpty) {
+    return const {};
+  }
 
   final unlocked = <String>{present.first};
   for (var i = 1; i < present.length; i++) {
     final prevId = present[i - 1];
-    final prevItems = bySituation[prevId]!;
-    final coreItems = prevItems.where((item) => item.isCore).toList();
-    final basis = coreItems.isNotEmpty ? coreItems : prevItems;
+    final all = bySituation[prevId]!;
+    final core = [
+      for (final item in all)
+        if (item.isCore) item,
+    ];
+    final basis = core.isNotEmpty ? core : all;
     if (basis.isEmpty) break;
     var knownCount = 0;
     for (final item in basis) {

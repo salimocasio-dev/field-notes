@@ -135,6 +135,37 @@ void main() {
       expect(engine.state.areaNeeds[NeedArea.hungry], NeedSeverity.none);
     });
 
+    test('same-day clock advance refreshes state.areaNeeds on read-only TapObject dispatch', () {
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      dueWord(progress, clock, 'pan');
+
+      final engine = mkEngine(
+        clock,
+        progress,
+        seed: 11,
+        save: mkSave(clock, building: 'colmado'),
+      );
+      expect(engine.state.areaNeeds[NeedArea.hungry], isNot(NeedSeverity.none));
+
+      final prompt = engine.startListeningChallenge(
+        targetWordId: 'pan',
+        speakerId: 'don_rafa',
+      );
+      final wrongId = prompt.options
+          .firstWhere((o) => o.itemId != 'pan')
+          .itemId!;
+      engine.dispatch(SubmitListeningPick(wrongId));
+      engine.dispatch(const WalkAway());
+      expect(engine.state.areaNeeds[NeedArea.hungry], NeedSeverity.none);
+
+      clock.advanceMs(11 * 60000);
+      expect(engine.state.areaNeeds[NeedArea.hungry], NeedSeverity.none);
+
+      tapObj(engine, 'ta_pan');
+      expect(engine.state.areaNeeds[NeedArea.hungry], isNot(NeedSeverity.none));
+    });
+
     test('WalkAway closes prompt without grading or clearing need', () {
       final clock = TestClock();
       final progress = TestProgress(clock);
@@ -225,6 +256,106 @@ void main() {
       );
       expect(say(sEngine, ['pan']).kind, TownSpeechOutcomeKind.accepted);
       expect((sEngine.needsClearedToday, sEngine.slumpLevel), (1, 1));
+    });
+
+    test('reviewing due side words (area == null, core or non-core) and non-core words (isCore == false) via listening or speaking never credits needsClearedToday or slump recovery', () {
+      for (final itemCase in [
+        (
+          id: 'item_table',
+          lemma: 'taburete',
+          area: null as NeedArea?,
+          core: false,
+        ),
+        (
+          id: 'item_table_core',
+          lemma: 'escritorio',
+          area: null as NeedArea?,
+          core: true,
+        ),
+        (
+          id: 'non_core_hungry',
+          lemma: 'aperitivo',
+          area: NeedArea.hungry as NeedArea?,
+          core: false,
+        ),
+      ]) {
+        final pack = esPack(
+          extraItems: {
+            itemCase.id: tItem(
+              itemCase.id,
+              lemma: itemCase.lemma,
+              area: itemCase.area,
+              core: itemCase.core,
+            ),
+          },
+        );
+
+        final lClock = TestClock();
+        final lProgress = TestProgress(lClock);
+        dueWord(lProgress, lClock, 'pan');
+        dueWord(lProgress, lClock, itemCase.id);
+        lProgress.clearLogs();
+
+        final lEngine = mkEngine(
+          lClock,
+          lProgress,
+          pack: pack,
+          seed: 33,
+          save: mkSave(lClock, building: 'colmado', money: 10, slump: 2),
+        );
+        expect(
+          lEngine.state.areaNeeds[NeedArea.hungry],
+          isNot(NeedSeverity.none),
+        );
+
+        lEngine.startListeningChallenge(
+          targetWordId: itemCase.id,
+          speakerId: 'don_rafa',
+          optionItemIds: [itemCase.id, 'pan', 'pollo', 'bollo'],
+        );
+        final listenOutcome = lEngine.dispatch(
+          SubmitListeningPick(itemCase.id),
+        ) as TownListeningOutcomeEvent;
+        expect(listenOutcome.correct, isTrue);
+        expect((lEngine.needsClearedToday, lEngine.slumpLevel), (0, 2));
+        expect(
+          lEngine.state.areaNeeds[NeedArea.hungry],
+          isNot(NeedSeverity.none),
+        );
+
+        final sClock = TestClock();
+        final sProgress = TestProgress(sClock);
+        dueWord(sProgress, sClock, 'pan');
+        dueMouthOnly(sProgress, sClock, itemCase.id);
+        sProgress.clearLogs();
+
+        final sEngine = mkEngine(
+          sClock,
+          sProgress,
+          pack: pack,
+          seed: 34,
+          save: mkSave(sClock, building: 'colmado', money: 10, slump: 2),
+        );
+        expect(
+          sEngine.state.areaNeeds[NeedArea.hungry],
+          isNot(NeedSeverity.none),
+        );
+
+        sEngine.startSpeakingChallenge(
+          targetWordId: itemCase.id,
+          speakerId: 'don_rafa',
+          sceneItemIds: [itemCase.id, 'pan', 'pollo'],
+        );
+        expect(
+          say(sEngine, [itemCase.lemma]).kind,
+          TownSpeechOutcomeKind.accepted,
+        );
+        expect((sEngine.needsClearedToday, sEngine.slumpLevel), (0, 2));
+        expect(
+          sEngine.state.areaNeeds[NeedArea.hungry],
+          isNot(NeedSeverity.none),
+        );
+      }
     });
   });
 

@@ -44,37 +44,39 @@ TownNeedReport evaluateNeeds({
       : const <String>{};
 
   final areaNeeds = <NeedArea, NeedSeverity>{};
-  final metCoreCounts = <NeedArea, int>{};
-  final dueCoreCounts = <NeedArea, int>{};
+  final metCoreCounts = <NeedArea, int>{
+    for (final area in NeedArea.values) area: 0,
+  };
+  final dueCoreCounts = <NeedArea, int>{
+    for (final area in NeedArea.values) area: 0,
+  };
 
-  for (final area in NeedArea.values) {
-    var metCount = 0;
-    var dueCount = 0;
+  for (final item in pack.items.values) {
+    final area = item.area;
+    if (!item.isCore || area == null) continue;
 
-    for (final item in pack.items.values) {
-      if (!item.isCore || item.area != area) continue;
-      if (!isItemMet(progress, item)) continue;
-      metCount++;
+    if (!isItemMet(progress, item)) continue;
 
-      final speakingEligible = isItemEligibleForSpeaking(
+    metCoreCounts[area] = metCoreCounts[area]! + 1;
+
+    final keys = itemWordKeys(item);
+    var isDue = keys.any((k) => earDue.contains(k) || readDue.contains(k));
+    if (!isDue && keys.any(mouthDue.contains)) {
+      isDue = isItemEligibleForSpeaking(
         progress,
         item,
         receptiveFirstMinPasses: receptiveFirstMinPasses,
       );
-      final isDue = itemWordKeys(item).any(
-        (k) =>
-            earDue.contains(k) ||
-            readDue.contains(k) ||
-            (speakingEligible && mouthDue.contains(k)),
-      );
-      if (isDue) {
-        dueCount++;
-      }
     }
 
-    metCoreCounts[area] = metCount;
-    dueCoreCounts[area] = dueCount;
+    if (isDue) {
+      dueCoreCounts[area] = dueCoreCounts[area]! + 1;
+    }
+  }
 
+  for (final area in NeedArea.values) {
+    final metCount = metCoreCounts[area]!;
+    final dueCount = dueCoreCounts[area]!;
     if (metCount == 0 || dueCount == 0) {
       areaNeeds[area] = NeedSeverity.none;
     } else {
