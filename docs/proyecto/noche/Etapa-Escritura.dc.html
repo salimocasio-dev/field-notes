@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A1 exam, writing: the form and the short text</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.root *{box-sizing:border-box}
+.root p,.root h2{margin:0}
+.root button{cursor:pointer}
+.ex{display:flex;flex-direction:column;background:#12171D}
+.ph{font-size:12px;line-height:15px;letter-spacing:0;padding:6px;border-radius:12px;background:transparent}
+.xt{flex:none;height:64px;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+.clk{flex:none;display:flex;align-items:center;gap:6px;color:#A7B8C8;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;font-variant-numeric:tabular-nums}
+.segs{flex:none;display:flex;gap:4px;padding:0 16px 12px}
+.seg{flex:1;height:4px;border-radius:2px;background:#33506B;transition:background-color 140ms cubic-bezier(.2,0,0,1)}
+.seg.ans{background:#56B4E9}.seg.cur{background:#EEF3F7}.seg.exs{flex:.5;background:#E69F00;opacity:.6}.seg.exs.cur{opacity:1}
+.xb{flex:1;min-height:0;overflow-y:auto;padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.xb>*{flex-shrink:0}
+.ins{font:500 15px/21px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.psg{border-radius:16px;font:500 17px/26px 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;flex-direction:column;gap:10px}
+.psg h2{font:700 18px/24px 'Bricolage Grotesque',Arial,sans-serif}
+.psg .hh{font-weight:700;color:#E69F00;margin-top:6px}
+.psg .mm{font-size:13px;line-height:18px;color:#A7B8C8}
+.xd{flex:none;padding:14px 16px 16px;border-top:1px solid #24384B;background:#12171D;display:flex;flex-direction:column;gap:10px}
+.q{font:700 18px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab.exl{color:#E69F00}
+.opt{width:100%;min-height:48px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;text-align:left;display:flex;gap:12px;align-items:center;padding:8px 12px;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.let{width:28px;height:28px;flex:none;border-radius:14px;background:#213D57;color:#EEF3F7;display:flex;align-items:center;justify-content:center;font:700 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.on{border-color:#56B4E9!important;box-shadow:inset 0 0 0 1px #56B4E9}
+.on .let{background:#56B4E9;color:#0C1926}
+.exm{border-style:dashed!important}
+.ol{display:flex;flex-direction:column;gap:8px}
+.pg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pc{min-height:118px;padding:8px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;display:flex;flex-direction:column;align-items:center;gap:8px}
+.pc .ph{width:100%;flex:1;min-height:66px}
+.pg.tall .pc{min-height:210px}
+.pc:disabled,.cd:disabled,.lt:disabled{opacity:.55;cursor:default}
+.cl{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.cl.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cd{width:100%;min-height:48px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;text-align:left;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.cd b{display:block;font-weight:700}
+.lg{display:grid;gap:8px}
+.lt{height:48px;padding:0;border:1px solid #33506B;border-radius:14px;background:#152A3D;color:#EEF3F7;font:700 16px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lt.on{background:#56B4E9;color:#0C1926}
+.nv{display:flex;gap:12px;margin-top:4px}.nv>*{flex:1}
+.nv .bp{height:48px;font-size:16px}
+.au{border-radius:16px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.pip{width:24px;height:24px;border-radius:12px;border:1px solid #33506B;color:#A7B8C8;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;transition:background-color 140ms cubic-bezier(.2,0,0,1)}
+.pip.now{background:#56B4E9;border-color:#56B4E9;color:#0C1926}.pip.was{background:#213D57;color:#EEF3F7}
+.trk{height:4px;border-radius:2px;background:#33506B;overflow:hidden;margin-top:8px}
+/* the recording's own progress: as long as the recording, not a motion time */
+@keyframes run{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.trk i{display:block;height:100%;background:#56B4E9;transform-origin:left;animation:run 4000ms linear both}
+.shs{position:absolute;inset:0;background:rgba(5,10,16,.7);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:#152A3D;border:1px solid #33506B;border-bottom:0;border-radius:24px 24px 0 0;padding:24px 16px;display:flex;flex-direction:column;gap:12px}
+.t2{font:700 20px/26px 'Bricolage Grotesque',Arial,sans-serif;margin:0}
+@media (prefers-reduced-motion:reduce){.root *{animation-duration:140ms!important;animation-delay:0ms!important}}
+
+.wc{margin-top:6px;display:flex;justify-content:space-between;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.wc b{color:#EEF3F7}.wc.ok b{color:#56B4E9}
+.fl{display:block;margin:0 0 6px;font:600 15px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.inp{height:48px}
+.pts{margin:0;padding-left:20px;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+</style>
+</helmet>
+<div class="root ex"><header class="xt"><button type="button" class="ib pr" aria-label="Leave the exam" onClick="{{ askLeave }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div style="flex-grow: 1; min-width: 0"><div class="lab">A1 exam · Writing</div><div class="h16" style="margin-top: 6px">{{ title }}</div></div><div class="clk" aria-label="Time left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>{{ clock }}</span></div></header><sc-if value="{{ is_1 }}" hint-placeholder-val="{{ true }}"><main class="xb" lang="es"><p class="ins">Usted quiere tomar una clase en el centro cultural de su pueblo. Complete el formulario.</p><section class="card" style="border-radius: 20px; display: flex; flex-direction: column; gap: 14px"><div><div class="lab">Centro Cultural La Ceiba</div><h2 class="t2" style="margin-top: 6px">Formulario de inscripción</h2></div><div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px"><div><label class="fl" for="f1">Nombre</label><input id="f1" class="inp" type="text" value="{{ v.f1 }}" onChange="{{ set.f1 }}"></div><div><label class="fl" for="f2">Apellidos</label><input id="f2" class="inp" type="text" value="{{ v.f2 }}" onChange="{{ set.f2 }}"></div><div><label class="fl" for="f3">Nacionalidad</label><input id="f3" class="inp" type="text" value="{{ v.f3 }}" onChange="{{ set.f3 }}"></div><div><label class="fl" for="f4">Fecha de nacimiento</label><input id="f4" class="inp" type="text" value="{{ v.f4 }}" onChange="{{ set.f4 }}"></div></div><div><label class="fl" for="f5">Ciudad donde vive</label><input id="f5" class="inp" type="text" value="{{ v.f5 }}" onChange="{{ set.f5 }}"></div><div><label class="fl" for="f6">Correo electrónico</label><input id="f6" class="inp" type="text" value="{{ v.f6 }}" onChange="{{ set.f6 }}"></div><div><label class="fl" for="a1">¿Qué clase quiere tomar y por qué?</label><textarea id="a1" class="inp" rows="2" value="{{ v.a1 }}" onChange="{{ set.a1 }}"></textarea><div class="wc {{ c.a1.cls }}"><span><b>{{ c.a1.n }}</b> {{ c.a1.w }}</span><span>{{ c.a1.r }}</span></div></div><div><label class="fl" for="a2">¿Qué días y a qué hora puede venir?</label><textarea id="a2" class="inp" rows="2" value="{{ v.a2 }}" onChange="{{ set.a2 }}"></textarea><div class="wc {{ c.a2.cls }}"><span><b>{{ c.a2.n }}</b> {{ c.a2.w }}</span><span>{{ c.a2.r }}</span></div></div><div><label class="fl" for="a3">¿Qué hace usted en su tiempo libre?</label><textarea id="a3" class="inp" rows="3" value="{{ v.a3 }}" onChange="{{ set.a3 }}"></textarea><div class="wc {{ c.a3.cls }}"><span><b>{{ c.a3.n }}</b> {{ c.a3.w }}</span><span>{{ c.a3.r }}</span></div></div></section></main><footer class="xd"><div class="nv" style="margin: 0"><button type="button" class="bo" disabled="{{ true }}">Back</button><button type="button" class="bp pr" onClick="{{ to2 }}">Next task</button></div></footer></sc-if><sc-if value="{{ is_2 }}" hint-placeholder-val="{{ false }}"><main class="xb" lang="es"><p class="ins">Usted busca una persona para compartir su apartamento. Escriba un anuncio. En él tiene que:</p><ul class="pts"><li>decir cómo es el apartamento;</li><li>decir dónde está;</li><li>decir cuánto cuesta al mes;</li><li>explicar cómo es la persona que busca.</li></ul><p class="ins" style="color: #EEF3F7; font-weight: 700">Número de palabras: entre 30 y 40.</p><div><label class="fl" for="a4">Su anuncio</label><textarea id="a4" class="inp" rows="9" value="{{ v.a4 }}" onChange="{{ set.a4 }}"></textarea><div class="wc {{ c.a4.cls }}"><span><b>{{ c.a4.n }}</b> {{ c.a4.w }}</span><span>{{ c.a4.r }}</span></div></div></main><footer class="xd"><div class="nv" style="margin: 0"><button type="button" class="bo pr" onClick="{{ to1 }}">Back</button><button type="button" class="bp pr" onClick="{{ fin }}">Finish paper</button></div></footer></sc-if><sc-if value="{{ is_done }}" hint-placeholder-val="{{ false }}"><main class="xb scr" style="justify-content: center; gap: 16px; padding-bottom: 32px"><span style="width: 56px; height: 56px; border-radius: 28px; background: #213D57; color: #56B4E9; display: flex; align-items: center; justify-content: center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><h2 style="font: 700 28px/32px 'Bricolage Grotesque', Arial, sans-serif">Writing is finished.</h2><div class="note">[WHO MARKS WRITING: not decided] [CAN YOU REST BETWEEN PAPERS: not decided]</div><a class="bp pr" href="Etapa-Habla.dc.html">Next paper: Speaking<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><button type="button" class="bq pr" onClick="{{ to2 }}">Back to your text</button></main></sc-if><sc-if value="{{ leaving }}" hint-placeholder-val="{{ false }}"><div class="shs scrim"></div><div class="sh sheet" role="dialog" aria-label="Leave the exam?"><h2 class="t2">Leave the exam?</h2><div class="note">[WHAT HAPPENS TO THIS PAPER IF YOU LEAVE: not decided]</div><button type="button" class="bp pr" onClick="{{ stay }}">Keep going</button><a class="bo pr" href="Etapa-Entrada.dc.html">Leave</a></div></sc-if></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"task": {"editor": "enum", "options": ["1", "2"], "default": "1"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+
+q(k) { try { return new URLSearchParams(window.location.search).get(k); } catch (e) { return null; } }
+fmt(s) { s = Math.max(0, s); var m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+tickOn() { var self = this; this._iv = setInterval(function () { self.setState({ tick: (self.st().tick || 0) + 1 }); }, 1000); }
+componentWillUnmount() { clearInterval(this._iv); this.clearAll(); }
+leaveVals() { var self = this; return { leaving: !!this.st().leaving, askLeave: function () { self.setState({ leaving: true }); }, stay: function () { self.setState({ leaving: false }); } }; }
+
+componentDidMount() { this.tickOn(); }
+renderVals() { var self = this, s = this.st(), t = String(this.pv('task', '1')), fill = !!this.q('fill'), tx = s.tx || {};
+  var S = { f1: 'Dalia', f2: 'Vega Ortiz', f3: 'puertorriqueña', f4: '3 de mayo de 1992', f5: 'Bayamón', f6: 'dalia@correo.example', a1: 'Quiero tomar la clase de baile porque me gusta la salsa.', a2: 'Puedo venir los martes y los jueves por la tarde.', a3: 'Leo libros, cocino con mi hermana y camino por la playa los domingos.',
+    a4: 'Busco compañero de apartamento. El apartamento es pequeño y bonito. Tiene dos cuartos y una cocina. Está en Río Piedras, cerca de la universidad. Cuesta trescientos dólares al mes. Busco una persona tranquila y limpia.' };
+  var R = { a1: [5, 10], a2: [5, 10], a3: [10, 15], a4: [30, 40] }, v = {}, set = {}, c = {};
+  Object.keys(S).forEach(function (k) { v[k] = tx[k] !== undefined ? tx[k] : (fill ? S[k] : ''); set[k] = function (e) { var o = Object.assign({}, self.st().tx || {}); o[k] = e.target.value; self.setState({ tx: o }); };
+    if (R[k]) { var n = (v[k].trim().match(/\S+/g) || []).length; c[k] = { n: n, w: n === 1 ? 'palabra' : 'palabras', r: 'de ' + R[k][0] + ' a ' + R[k][1] + ' palabras', cls: n >= R[k][0] && n <= R[k][1] ? 'ok' : '' }; } });
+  if (s.done) t = 'done';
+  return Object.assign(this.leaveVals(), this.is(t, ['1', '2', 'done']), { title: t === 'done' ? 'Both tasks' : 'Task ' + t + ' of 2', clock: this.fmt(1500 - (s.tick || 0)), v: v, set: set, c: c,
+    to1: function () { self.setState({ task: '1', done: false }); }, to2: function () { self.setState({ task: '2', done: false }); }, fin: function () { self.setState({ done: true }); } }); }
+}
+</script>
+</body>
+</html>

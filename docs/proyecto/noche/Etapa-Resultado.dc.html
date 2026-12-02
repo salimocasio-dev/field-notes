@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stage exam: you move on, or not yet</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.root *{box-sizing:border-box}
+.root p,.root h2{margin:0}
+.root button{cursor:pointer}
+.ex{display:flex;flex-direction:column;background:#12171D}
+.ph{font-size:12px;line-height:15px;letter-spacing:0;padding:6px;border-radius:12px;background:transparent}
+.xt{flex:none;height:64px;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+.clk{flex:none;display:flex;align-items:center;gap:6px;color:#A7B8C8;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;font-variant-numeric:tabular-nums}
+.segs{flex:none;display:flex;gap:4px;padding:0 16px 12px}
+.seg{flex:1;height:4px;border-radius:2px;background:#33506B;transition:background-color 140ms cubic-bezier(.2,0,0,1)}
+.seg.ans{background:#56B4E9}.seg.cur{background:#EEF3F7}.seg.exs{flex:.5;background:#E69F00;opacity:.6}.seg.exs.cur{opacity:1}
+.xb{flex:1;min-height:0;overflow-y:auto;padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.xb>*{flex-shrink:0}
+.ins{font:500 15px/21px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.psg{border-radius:16px;font:500 17px/26px 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;flex-direction:column;gap:10px}
+.psg h2{font:700 18px/24px 'Bricolage Grotesque',Arial,sans-serif}
+.psg .hh{font-weight:700;color:#E69F00;margin-top:6px}
+.psg .mm{font-size:13px;line-height:18px;color:#A7B8C8}
+.xd{flex:none;padding:14px 16px 16px;border-top:1px solid #24384B;background:#12171D;display:flex;flex-direction:column;gap:10px}
+.q{font:700 18px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab.exl{color:#E69F00}
+.opt{width:100%;min-height:48px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;text-align:left;display:flex;gap:12px;align-items:center;padding:8px 12px;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.let{width:28px;height:28px;flex:none;border-radius:14px;background:#213D57;color:#EEF3F7;display:flex;align-items:center;justify-content:center;font:700 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.on{border-color:#56B4E9!important;box-shadow:inset 0 0 0 1px #56B4E9}
+.on .let{background:#56B4E9;color:#0C1926}
+.exm{border-style:dashed!important}
+.ol{display:flex;flex-direction:column;gap:8px}
+.pg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pc{min-height:118px;padding:8px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;display:flex;flex-direction:column;align-items:center;gap:8px}
+.pc .ph{width:100%;flex:1;min-height:66px}
+.pc:disabled,.cd:disabled,.lt:disabled{opacity:.55;cursor:default}
+.cl{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.cl.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cd{width:100%;min-height:48px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;text-align:left;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.cd b{display:block;font-weight:700}
+.lg{display:grid;gap:8px}
+.lt{height:48px;padding:0;border:1px solid #33506B;border-radius:14px;background:#152A3D;color:#EEF3F7;font:700 16px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lt.on{background:#56B4E9;color:#0C1926}
+.nv{display:flex;gap:12px;margin-top:4px}.nv>*{flex:1}
+.nv .bp{height:48px;font-size:16px}
+.au{border-radius:16px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.pip{width:24px;height:24px;border-radius:12px;border:1px solid #33506B;color:#A7B8C8;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;transition:background-color 140ms cubic-bezier(.2,0,0,1)}
+.pip.now{background:#56B4E9;border-color:#56B4E9;color:#0C1926}.pip.was{background:#213D57;color:#EEF3F7}
+.trk{height:4px;border-radius:2px;background:#33506B;overflow:hidden;margin-top:8px}
+/* the recording's own progress: as long as the recording, not a motion time */
+@keyframes run{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.trk i{display:block;height:100%;background:#56B4E9;transform-origin:left;animation:run 4000ms linear both}
+.shs{position:absolute;inset:0;background:rgba(5,10,16,.7);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:#152A3D;border:1px solid #33506B;border-bottom:0;border-radius:24px 24px 0 0;padding:24px 16px;display:flex;flex-direction:column;gap:12px}
+.t2{font:700 20px/26px 'Bricolage Grotesque',Arial,sans-serif;margin:0}
+@media (prefers-reduced-motion:reduce){.root *{animation-duration:140ms!important;animation-delay:0ms!important}}
+
+/* the old stage leaves: pageOut 200 ms on exit; the new one arrives: pageIn 320 ms on enter */
+@keyframes leaveL{from{opacity:1;transform:translateX(0)}to{opacity:0;transform:translateX(-24px)}}
+.old.go{animation:leaveL 200ms cubic-bezier(.4,0,1,1) both}
+@keyframes arrive{from{opacity:0;transform:translateX(24px) scale(.96)}to{opacity:1;transform:translateX(0) scale(1)}}
+.new{animation:arrive 320ms cubic-bezier(.2,0,0,1) 100ms both}
+/* the warm light behind the new place and the bars: settle 480 ms */
+@keyframes glow{from{opacity:0}to{opacity:1}}
+.glow{position:absolute;left:0;right:0;top:0;height:560px;background:radial-gradient(closest-side at 50% 46%,rgba(230,159,0,.22),rgba(230,159,0,0));animation:glow 480ms cubic-bezier(.2,0,0,1) both;pointer-events:none}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.bar{position:relative;height:12px;border-radius:6px;background:#0C1926;margin-top:10px}
+.bar i{display:block;height:100%;border-radius:6px;transform-origin:left;animation:grow 480ms cubic-bezier(.2,0,0,1) both}
+.bar b{position:absolute;left:60%;top:-4px;width:2px;height:20px;background:#EEF3F7}
+.r1{animation-delay:120ms}.r2{animation-delay:150ms}.r3{animation-delay:180ms}.r4{animation-delay:260ms}
+.st{height:28px;padding:0 12px;border-radius:14px;display:flex;align-items:center;font:700 13px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.gr{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.big{font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.sub{display:flex;justify-content:space-between;font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.lk{min-height:56px;padding:8px 12px 8px 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;display:flex;align-items:center;gap:12px;text-decoration:none}
+</style>
+</helmet>
+<div class="root"><sc-if value="{{ showMoment }}" hint-placeholder-val="{{ true }}"><div class="scr" style="position: absolute; inset: 0; display: flex; flex-direction: column; padding: 0 16px 16px">
+<sc-if value="{{ after }}" hint-placeholder-val="{{ true }}"><div class="glow" aria-hidden="true"></div></sc-if>
+<header style="flex: none; height: 64px; display: flex; align-items: center; justify-content: space-between; position: relative"><div class="lab">A1 exam · passed</div>
+<div style="display: flex; align-items: center; gap: 8px"><span class="st" style="background: #213D57; color: #A7B8C8">A1</span><span style="color: #E69F00" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><sc-if value="{{ after }}" hint-placeholder-val="{{ true }}"><span class="st fade" style="background: #E69F00; color: #14110F">A2</span></sc-if><sc-if value="{{ before }}" hint-placeholder-val="{{ false }}"><span class="st" style="border: 1px dashed #33506B; color: #A7B8C8">A2</span></sc-if></div></header>
+<div style="flex: none; position: relative; height: 380px; margin-top: 8px">
+<sc-if value="{{ before }}" hint-placeholder-val="{{ false }}"><div class="ph old {{ oldCls }}" style="position: absolute; inset: 0; border-radius: 24px; font-size: 14px; line-height: 20px">[PICTURE: the kid's room at Mamá's house, Mamá at the door]</div></sc-if><sc-if value="{{ after }}" hint-placeholder-val="{{ true }}"><div class="ph new" style="position: absolute; inset: 0; border-radius: 24px; border-color: #E69F00; color: #EEF3F7; font-size: 14px; line-height: 20px">[PICTURE: your own bare apartment, grown up, the first morning]</div></sc-if>
+</div>
+<sc-if value="{{ before }}" hint-placeholder-val="{{ false }}"><div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; position: relative"><h1 class="ttl" style="font-size: 32px; line-height: 36px">You passed the A1 exam.</h1><p class="b14" style="font-size: 17px; line-height: 24px">Time to grow up.</p></div></sc-if><sc-if value="{{ after }}" hint-placeholder-val="{{ true }}"><div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; position: relative"><h1 class="ttl rise r1" style="font-size: 32px; line-height: 36px">You grew up.<br>This is your own place.</h1><p class="b14 rise r2" style="font-size: 17px; line-height: 24px; color: #EEF3F7">You moved out of Mamá's house. The A2 stage starts here.</p></div>
+<div class="rise r4" style="flex: none; display: flex; flex-direction: column; gap: 8px; position: relative"><a class="bp pr" href="Noche-Yo-Nuevo.dc.html">Start A2<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><button type="button" class="bq pr" onClick="{{ toPoints }}">See your points</button></div></sc-if>
+</div></sc-if><sc-if value="{{ showPoints }}" hint-placeholder-val="{{ false }}"><div class="scr" style="position: absolute; inset: 0; display: flex; flex-direction: column">
+<header class="hd" style="flex: none"><sc-if value="{{ is_passed }}" hint-placeholder-val="{{ true }}"><button type="button" class="ib pr" aria-label="Back" onClick="{{ toMoment }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></sc-if><sc-if value="{{ is_notYet }}" hint-placeholder-val="{{ false }}"><a class="ib pr" href="Etapa-Entrada.dc.html" aria-label="Back to the exam page"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a></sc-if><h1 class="ttl" style="flex-grow: 1">{{ head }}</h1></header>
+<main style="flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px">
+<p class="b14" style="flex: none; font-size: 16px; line-height: 23px; color: #EEF3F7">{{ lead }}</p>
+<section class="card rise r1" style="flex: none; border-radius: 20px"><div class="gr"><div class="h16">Group 1 · Reading + Writing</div><div><span class="big">{{ g1.sum }}</span><span class="mut"> of 50</span></div></div><div class="bar" role="img" aria-label="{{ g1.aria }}"><i style="width: {{ g1.pct }}; background: #56B4E9"></i><b></b></div><div class="mut" style="margin: 6px 0 8px; display: flex; justify-content: space-between"><span style="color: #EEF3F7; font-weight: 700">{{ g1.verdict }}</span><span>the line is 30</span></div><div class="sub"><span>{{ g1.aName }}</span><span>{{ g1.a }} of 25</span></div><div class="sub"><span>{{ g1.bName }}</span><span>{{ g1.b }} of 25</span></div></section><section class="card rise r2" style="flex: none; border-radius: 20px"><div class="gr"><div class="h16">Group 2 · Listening + Speaking</div><div><span class="big">{{ g2.sum }}</span><span class="mut"> of 50</span></div></div><div class="bar" role="img" aria-label="{{ g2.aria }}"><i style="width: {{ g2.pct }}; background: #CC79A7"></i><b></b></div><div class="mut" style="margin: 6px 0 8px; display: flex; justify-content: space-between"><span style="color: #EEF3F7; font-weight: 700">{{ g2.verdict }}</span><span>the line is 30</span></div><div class="sub"><span>{{ g2.aName }}</span><span>{{ g2.a }} of 25</span></div><div class="sub"><span>{{ g2.bName }}</span><span>{{ g2.b }} of 25</span></div></section><sc-if value="{{ is_notYet }}" hint-placeholder-val="{{ false }}"><div class="lab rise r3" style="flex: none; margin-top: 6px">Practise before you try again</div>
+<a class="lk pr rise r3" href="Noche-Biblioteca-Nueva.dc.html" style="flex: none"><span style="color: #CC79A7"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4M8 6v12M12 9v6M16 5v14M20 10v4"/></svg></span><span style="flex-grow: 1"><span class="h16" style="display: block">Listening: {{ g2.a }} of 25</span><span class="mut">Stories and videos in the Library</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+<a class="lk pr rise r3" href="Noche-Hablar-Nuevo.dc.html" style="flex: none"><span style="color: #CC79A7"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span style="flex-grow: 1"><span class="h16" style="display: block">Speaking: {{ g2.b }} of 25</span><span class="mut">Talk out loud in Speak</span></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a></sc-if>
+<div class="note" style="flex: none">[SAMPLE POINTS] [WHO MARKS WRITING AND SPEAKING: not decided]</div>
+</main>
+<footer style="flex: none; padding: 12px 16px 16px; border-top: 1px solid #24384B; display: flex; flex-direction: column; gap: 8px">
+<sc-if value="{{ is_passed }}" hint-placeholder-val="{{ true }}"><a class="bp pr" href="Noche-Yo-Nuevo.dc.html">Start A2<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></sc-if><sc-if value="{{ is_notYet }}" hint-placeholder-val="{{ false }}"><div class="note" style="text-align: center">[WHEN YOU CAN TRY AGAIN: not decided]</div><a class="bo pr" href="Etapa-Entrada.dc.html">Back to the exam page</a></sc-if>
+</footer></div></sc-if></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"result": {"editor": "enum", "options": ["passed", "notYet"], "default": "passed"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+
+componentDidMount() { if (this.pv('result', 'passed') === 'passed' && !this.q('phase')) { this.later(1400, function (s) { s.setState({ phase: 'go' }); }); this.later(1600, function (s) { s.setState({ phase: 'after' }); }); } }
+q(k) { try { return new URLSearchParams(window.location.search).get(k); } catch (e) { return null; } }
+renderVals() { var self = this, res = this.pv('result', 'passed') === 'notYet' ? 'notYet' : 'passed', s = this.st();
+  var phase = s.phase || this.q('phase') || 'before', view = s.view || this.q('view') || (res === 'passed' ? 'moment' : 'points');
+  var P = res === 'passed' ? { r: 20, w: 16, l: 18, s: 15 } : { r: 19, w: 14, l: 14, s: 12 };
+  var g = function (a, b, an, bn) { var sum = a + b, d = sum - 30; return { a: a, b: b, aName: an, bName: bn, sum: sum, pct: (sum * 2) + '%', aria: sum + ' of 50 points, the line is 30',
+    verdict: d >= 0 ? (d === 0 ? 'Passed, right on the line' : 'Passed, ' + d + ' over') : d === -1 ? '1 point under' : (-d) + ' points under' }; };
+  var g1 = g(P.r, P.w, 'Reading', 'Writing'), g2 = g(P.l, P.s, 'Listening', 'Speaking');
+  return Object.assign(this.is(res, ['passed', 'notYet']), { showMoment: res === 'passed' && view === 'moment', showPoints: view === 'points' || res === 'notYet',
+    before: phase !== 'after', after: phase === 'after', oldCls: phase === 'go' ? 'go' : '', g1: g1, g2: g2,
+    head: res === 'passed' ? 'Your points' : 'Not yet',
+    lead: res === 'passed' ? 'Both groups are at 30 or more, so you passed.' : 'Listening + Speaking got ' + g2.sum + ' of 50. The line is 30, so you are ' + (30 - g2.sum) + ' points short. Reading + Writing passed, but both groups must pass in the same sitting.',
+    toPoints: function () { self.setState({ view: 'points' }); }, toMoment: function () { self.setState({ view: 'moment', phase: 'after' }); } });
+}
+}
+</script>
+</body>
+</html>

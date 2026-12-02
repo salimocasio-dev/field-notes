@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A1 exam, speaking: prepare, then three tasks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.root *{box-sizing:border-box}
+.root p,.root h2{margin:0}
+.root button{cursor:pointer}
+.ex{display:flex;flex-direction:column;background:#12171D}
+.ph{font-size:12px;line-height:15px;letter-spacing:0;padding:6px;border-radius:12px;background:transparent}
+.xt{flex:none;height:64px;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+.clk{flex:none;display:flex;align-items:center;gap:6px;color:#A7B8C8;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;font-variant-numeric:tabular-nums}
+.segs{flex:none;display:flex;gap:4px;padding:0 16px 12px}
+.seg{flex:1;height:4px;border-radius:2px;background:#33506B;transition:background-color 140ms cubic-bezier(.2,0,0,1)}
+.seg.ans{background:#56B4E9}.seg.cur{background:#EEF3F7}.seg.exs{flex:.5;background:#E69F00;opacity:.6}.seg.exs.cur{opacity:1}
+.xb{flex:1;min-height:0;overflow-y:auto;padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.xb>*{flex-shrink:0}
+.ins{font:500 15px/21px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.psg{border-radius:16px;font:500 17px/26px 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;flex-direction:column;gap:10px}
+.psg h2{font:700 18px/24px 'Bricolage Grotesque',Arial,sans-serif}
+.psg .hh{font-weight:700;color:#E69F00;margin-top:6px}
+.psg .mm{font-size:13px;line-height:18px;color:#A7B8C8}
+.xd{flex:none;padding:14px 16px 16px;border-top:1px solid #24384B;background:#12171D;display:flex;flex-direction:column;gap:10px}
+.q{font:700 18px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab.exl{color:#E69F00}
+.opt{width:100%;min-height:48px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;text-align:left;display:flex;gap:12px;align-items:center;padding:8px 12px;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.let{width:28px;height:28px;flex:none;border-radius:14px;background:#213D57;color:#EEF3F7;display:flex;align-items:center;justify-content:center;font:700 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.on{border-color:#56B4E9!important;box-shadow:inset 0 0 0 1px #56B4E9}
+.on .let{background:#56B4E9;color:#0C1926}
+.exm{border-style:dashed!important}
+.ol{display:flex;flex-direction:column;gap:8px}
+.pg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pc{min-height:118px;padding:8px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;display:flex;flex-direction:column;align-items:center;gap:8px}
+.pc .ph{width:100%;flex:1;min-height:66px}
+.pg.tall .pc{min-height:210px}
+.pc:disabled,.cd:disabled,.lt:disabled{opacity:.55;cursor:default}
+.cl{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.cl.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cd{width:100%;min-height:48px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;text-align:left;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.cd b{display:block;font-weight:700}
+.lg{display:grid;gap:8px}
+.lt{height:48px;padding:0;border:1px solid #33506B;border-radius:14px;background:#152A3D;color:#EEF3F7;font:700 16px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lt.on{background:#56B4E9;color:#0C1926}
+.nv{display:flex;gap:12px;margin-top:4px}.nv>*{flex:1}
+.nv .bp{height:48px;font-size:16px}
+.au{border-radius:16px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.pip{width:24px;height:24px;border-radius:12px;border:1px solid #33506B;color:#A7B8C8;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;transition:background-color 140ms cubic-bezier(.2,0,0,1)}
+.pip.now{background:#56B4E9;border-color:#56B4E9;color:#0C1926}.pip.was{background:#213D57;color:#EEF3F7}
+.trk{height:4px;border-radius:2px;background:#33506B;overflow:hidden;margin-top:8px}
+/* the recording's own progress: as long as the recording, not a motion time */
+@keyframes run{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.trk i{display:block;height:100%;background:#56B4E9;transform-origin:left;animation:run 4000ms linear both}
+.shs{position:absolute;inset:0;background:rgba(5,10,16,.7);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:#152A3D;border:1px solid #33506B;border-bottom:0;border-radius:24px 24px 0 0;padding:24px 16px;display:flex;flex-direction:column;gap:12px}
+.t2{font:700 20px/26px 'Bricolage Grotesque',Arial,sans-serif;margin:0}
+@media (prefers-reduced-motion:reduce){.root *{animation-duration:140ms!important;animation-delay:0ms!important}}
+
+.tc{border-radius:20px;display:flex;flex-direction:column;gap:8px}
+.tc ul{margin:0;padding-left:20px;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ch{min-height:44px;padding:0 16px;border:1px solid #33506B;border-radius:22px;background:#152A3D;color:#EEF3F7;font:600 15px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;gap:6px}
+.ch.sel{border-color:#EEF3F7;background:#EEF3F7;color:#0C1926;font-weight:700}
+.ch.pk{border-color:#56B4E9;box-shadow:inset 0 0 0 1px #56B4E9}
+.ch:disabled{opacity:.5;cursor:default}
+.chs{display:flex;flex-wrap:wrap;gap:8px}
+.live{flex:none;border-radius:24px;padding:20px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+/* the level of the learner's voice while the app listens: a loop, off under reduced motion */
+@keyframes lvl{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+.lv{display:flex;align-items:center;gap:5px;height:44px}
+.lv span{width:5px;height:40px;border-radius:3px;background:#56B4E9;animation:lvl 640ms ease-in-out infinite alternate}
+.lv span:nth-child(2){animation-delay:-200ms}.lv span:nth-child(3){animation-delay:-420ms}.lv span:nth-child(4){animation-delay:-120ms}.lv span:nth-child(5){animation-delay:-520ms}
+.lv.exv span{background:#CC79A7}
+@media (prefers-reduced-motion:reduce){.lv span{animation:none}}
+.slot{min-height:56px;padding:10px 14px;border:1px dashed #33506B;border-radius:16px;display:flex;align-items:center;gap:12px}
+.slot.got{border-style:solid;background:#152A3D}
+.num{flex:none;width:28px;height:28px;border-radius:14px;background:#213D57;display:flex;align-items:center;justify-content:center;font:700 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.got .num{background:#56B4E9;color:#0C1926}
+</style>
+</helmet>
+<div class="root ex"><header class="xt"><button type="button" class="ib pr" aria-label="Leave the exam" onClick="{{ askLeave }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div style="flex-grow: 1; min-width: 0"><div class="lab">A1 exam · Speaking</div><div class="h16" style="margin-top: 6px">{{ title }}</div></div><div class="clk" aria-label="Time left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>{{ clock }}</span></div></header><sc-if value="{{ is_prep }}" hint-placeholder-val="{{ true }}"><main class="xb"><p lang="es" class="ins">Tiene 10 minutos para preparar las tareas 1 y 2. Puede tomar notas. La tarea 3 es una conversación y no se prepara.</p><section class="card tc"><div class="lab">Tarea 1 · 1 a 2 minutos</div><h2 class="t2" lang="es">Preséntese</h2><p lang="es" class="b14">Usted tiene que hablar de usted. Puede decir:</p><ul lang="es"><li>su nombre y su edad</li><li>de dónde es</li><li>dónde vive</li><li>su familia</li><li>su trabajo o sus estudios</li><li>las lenguas que habla</li></ul></section><section class="card tc"><div class="lab">Tarea 2 · 2 a 3 minutos</div><h2 class="t2" lang="es">Elija una tarjeta y tres opciones</h2><p lang="es" class="b14">Hable de tres de las cinco opciones de su tarjeta.</p><div class="chs" lang="es"><sc-for list="{{ cards }}" as="c" hint-placeholder-count="2"><button type="button" class="ch pr {{ c.cls }}" onClick="{{ c.pick }}">{{ c.name }}</button></sc-for></div><div class="chs" lang="es" style="margin-top: 4px"><sc-for list="{{ optsAll }}" as="o" hint-placeholder-count="5"><button type="button" class="ch pr {{ o.cls }}" onClick="{{ o.pick }}" disabled="{{ o.dis }}">{{ o.t }}</button></sc-for></div><div class="mut" style="color: #EEF3F7; font-weight: 700">{{ chosenLine }}</div></section><section><label class="flabel" for="hn">Your notes</label><textarea id="hn" class="inp" lang="es" rows="4" placeholder="Escriba aquí sus notas" value="{{ notes }}" onChange="{{ setNotes }}"></textarea></section></main><footer class="xd"><button type="button" class="bp pr" onClick="{{ startSpeak }}" disabled="{{ notReady }}">Start speaking<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><sc-if value="{{ notReady }}" hint-placeholder-val="{{ true }}"><div class="mut" style="text-align: center">Choose three options for task 2 first.</div></sc-if></footer></sc-if><sc-if value="{{ is_task1 }}" hint-placeholder-val="{{ false }}"><main class="xb scr"><p lang="es" class="ins">Preséntese. Hable de 1 a 2 minutos.</p><section class="card live" aria-live="polite"><sc-if value="{{ hearing }}" hint-placeholder-val="{{ true }}"><div class="lv" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="h16" style="font-size: 18px">Listening to you</div><div class="mut" style="font-size: 14px">{{ elapsed }} · {{ range }}</div></sc-if><sc-if value="{{ exTalks }}" hint-placeholder-val="{{ false }}"><div class="lv exv" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="h16" style="font-size: 18px">The examiner is speaking</div><div class="mut" style="font-size: 14px">{{ exLine }}</div></sc-if></section><section class="card tc"><div class="lab">Tarea 1 · Puede decir</div><ul lang="es"><li>su nombre y su edad</li><li>de dónde es</li><li>dónde vive</li><li>su familia</li><li>su trabajo o sus estudios</li><li>las lenguas que habla</li></ul></section><sc-if value="{{ hasNotes }}" hint-placeholder-val="{{ false }}"><section style="flex: none"><div class="lab">Your notes</div><p lang="es" class="b14" style="margin-top: 8px; font-size: 15px; line-height: 22px; white-space: pre-line">{{ notes }}</p></section></sc-if><div class="note" style="flex: none">No button to say you are done: the app hears you and the examiner moves on. [HOW IT KNOWS YOU FINISHED EARLY: not decided] This mock moves on by itself.</div></main></sc-if><sc-if value="{{ is_task2 }}" hint-placeholder-val="{{ false }}"><main class="xb scr"><p lang="es" class="ins">Hable de las tres opciones que eligió. De 2 a 3 minutos.</p><section class="card live" aria-live="polite"><sc-if value="{{ hearing }}" hint-placeholder-val="{{ true }}"><div class="lv" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="h16" style="font-size: 18px">Listening to you</div><div class="mut" style="font-size: 14px">{{ elapsed }} · {{ range }}</div></sc-if><sc-if value="{{ exTalks }}" hint-placeholder-val="{{ false }}"><div class="lv exv" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="h16" style="font-size: 18px">The examiner is speaking</div><div class="mut" style="font-size: 14px">{{ exLine }}</div></sc-if></section><section class="card tc"><div class="lab">Tarea 2 · Su tarjeta</div><h2 class="t2" lang="es">{{ cardName }}</h2><div class="chs" lang="es"><sc-for list="{{ chosen }}" as="o" hint-placeholder-count="3"><span class="ch pk">{{ o }}</span></sc-for></div></section><sc-if value="{{ hasNotes }}" hint-placeholder-val="{{ false }}"><section style="flex: none"><div class="lab">Your notes</div><p lang="es" class="b14" style="margin-top: 8px; font-size: 15px; line-height: 22px; white-space: pre-line">{{ notes }}</p></section></sc-if><div class="note" style="flex: none">No button to say you are done: the app hears you and the examiner moves on. [HOW IT KNOWS YOU FINISHED EARLY: not decided] This mock moves on by itself.</div></main></sc-if><sc-if value="{{ is_task3 }}" hint-placeholder-val="{{ false }}"><main class="xb scr"><p lang="es" class="ins">Conversación con el examinador sobre la tarea 2. De 3 a 4 minutos. Primero, conteste sus preguntas.</p><section class="card live" aria-live="polite"><sc-if value="{{ hearing }}" hint-placeholder-val="{{ true }}"><div class="lv" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="h16" style="font-size: 18px">Listening to you</div><div class="mut" style="font-size: 14px">{{ elapsed }} · {{ range }}</div></sc-if><sc-if value="{{ exTalks }}" hint-placeholder-val="{{ false }}"><div class="lv exv" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="h16" style="font-size: 18px">The examiner is speaking</div><div class="mut" style="font-size: 14px">{{ exLine }}</div></sc-if></section><section class="card tc"><div class="lab">Tarea 3 · Tema</div><h2 class="t2" lang="es">{{ cardName }}</h2><p class="b14">The questions are only heard, as on the exam. Nothing to read.</p></section><div class="note" style="flex: none">[HOW MANY QUESTIONS THE EXAMINER ASKS: not given on the format page. This mock asks two.]</div></main></sc-if><sc-if value="{{ is_ask }}" hint-placeholder-val="{{ false }}"><main class="xb scr"><p lang="es" class="ins">Ahora pregunte usted. Haga dos preguntas al examinador sobre el tema.</p><section class="card live" aria-live="polite"><sc-if value="{{ hearing }}" hint-placeholder-val="{{ true }}"><div class="lv" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="h16" style="font-size: 18px">Listening to you</div><div class="mut" style="font-size: 14px">{{ elapsed }} · {{ range }}</div></sc-if><sc-if value="{{ exTalks }}" hint-placeholder-val="{{ false }}"><div class="lv exv" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div><div class="h16" style="font-size: 18px">The examiner is speaking</div><div class="mut" style="font-size: 14px">{{ exLine }}</div></sc-if></section><section style="flex: none; display: flex; flex-direction: column; gap: 8px"><div class="lab">Your two questions · {{ heardN }} of 2 heard</div><sc-for list="{{ slots }}" as="s" hint-placeholder-count="2"><div class="slot {{ s.cls }}"><span class="num">{{ s.n }}</span><div style="flex-grow: 1; min-width: 0"><div class="h16" lang="es">{{ s.t }}</div><div class="mut">{{ s.sub }}</div></div></div></sc-for></section><div class="note" style="flex: none">The app counts a question when it hears one. The Spanish in the boxes is [SAMPLE: what the app heard].</div></main></sc-if><sc-if value="{{ is_done }}" hint-placeholder-val="{{ false }}"><main class="xb scr" style="justify-content: center; gap: 16px; padding-bottom: 32px"><span style="width: 56px; height: 56px; border-radius: 28px; background: #213D57; color: #56B4E9; display: flex; align-items: center; justify-content: center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><h2 style="font: 700 28px/32px 'Bricolage Grotesque', Arial, sans-serif">Speaking is finished.</h2><p class="b14" style="font-size: 16px; line-height: 24px">That was the last of the four papers.</p><div class="note">[WHO MARKS WRITING AND SPEAKING: not decided]</div><a class="bp pr" href="Etapa-Resultado.dc.html">See your result<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></main></sc-if><sc-if value="{{ leaving }}" hint-placeholder-val="{{ false }}"><div class="shs scrim"></div><div class="sh sheet" role="dialog" aria-label="Leave the exam?"><h2 class="t2">Leave the exam?</h2><div class="note">[WHAT HAPPENS TO THIS PAPER IF YOU LEAVE: not decided]</div><button type="button" class="bp pr" onClick="{{ stay }}">Keep going</button><a class="bo pr" href="Etapa-Entrada.dc.html">Leave</a></div></sc-if></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"step": {"editor": "enum", "options": ["prep", "task1", "task2", "task3", "ask", "done"], "default": "prep"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+
+q(k) { try { return new URLSearchParams(window.location.search).get(k); } catch (e) { return null; } }
+fmt(s) { s = Math.max(0, s); var m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+tickOn() { var self = this; this._iv = setInterval(function () { self.setState({ tick: (self.st().tick || 0) + 1 }); }, 1000); }
+componentWillUnmount() { clearInterval(this._iv); this.clearAll(); }
+leaveVals() { var self = this; return { leaving: !!this.st().leaving, askLeave: function () { self.setState({ leaving: true }); }, stay: function () { self.setState({ leaving: false }); } }; }
+
+C() { return [{ name: 'Mi tiempo libre', o: ['la música', 'los deportes', 'la playa', 'la televisión y el cine', 'los amigos'] }, { name: 'Mi barrio', o: ['mi calle', 'las tiendas', 'los vecinos', 'el parque', 'el transporte'] }]; }
+step() { return this.pv('step', 'prep'); }
+picks() { var s = this.st(); if (s.picks) return s.picks; return this.step() === 'prep' && !this.q('picked') ? [] : [0, 2, 4]; }
+/* the mock's own clockwork: how long each part stays before the examiner moves on */
+run(step) { this.clearAll(); if (this.q('hold')) return; var t = 0, self = this, at = function (ms, o) { t += ms; self.later(t, function (s) { o.t0 = s.st().tick || 0; s.setState(o); }); };
+  if (step === 'task1') { at(6000, { step: 'task2' }); }
+  if (step === 'task1' || step === 'task2') { at(6000, { step: 'task3', sub: 'ex' }); }
+  if (step !== 'ask' && step !== 'prep' && step !== 'done') { at(step === 'task3' ? 0 : 0, { step: 'task3', sub: 'ex' }); at(2500, { sub: 'you' }); at(4000, { sub: 'ex' }); at(2500, { sub: 'you' }); at(4000, { step: 'ask', sub: 'you', heard: 0 }); }
+  if (step !== 'prep' && step !== 'done') { at(step === 'ask' ? 3500 : 3500, { step: 'ask', heard: 1, sub: 'ex' }); at(2500, { sub: 'you' }); at(3500, { heard: 2, sub: 'ex' }); at(2500, { step: 'done' }); } }
+componentDidMount() { this.tickOn(); this.run(this.step()); }
+renderVals() { var self = this, s = this.st(), step = this.step(), C = this.C(), ci = s.card === undefined ? 0 : s.card, picks = this.picks(), tick = s.tick || 0;
+  var sub = s.sub || this.q('sub') || (step === 'task3' ? 'ex' : 'you'), heard = s.heard !== undefined ? s.heard : parseInt(this.q('heard') || '0', 10);
+  var speaking = step !== 'prep', t0 = s.t0 || 0, el = tick - t0;
+  var Q = ['¿Y usted, qué música escucha?', '¿Va mucho a la playa?'];
+  return Object.assign(this.leaveVals(), this.is(step, ['prep', 'task1', 'task2', 'task3', 'ask', 'done']), {
+    title: { prep: 'Prepare tasks 1 and 2', task1: 'Task 1 of 3', task2: 'Task 2 of 3', task3: 'Task 3 of 3', ask: 'Task 3 of 3', done: 'All 3 tasks' }[step],
+    clock: this.fmt(600 - (speaking ? tick - (s.sp0 || 0) : tick)),
+    cards: C.map(function (c, i) { return { name: c.name, cls: i === ci ? 'sel' : '', pick: function () { self.setState({ card: i, picks: [] }); } }; }),
+    optsAll: C[ci].o.map(function (t, i) { var on = picks.indexOf(i) >= 0; return { t: t, cls: on ? 'pk' : '', dis: !on && picks.length >= 3, pick: function () { var p = picks.slice(); if (on) p.splice(p.indexOf(i), 1); else if (p.length < 3) p.push(i); self.setState({ picks: p }); } }; }),
+    chosenLine: picks.length + ' of 3 chosen', notReady: picks.length < 3, cardName: C[ci].name, chosen: picks.slice().sort().map(function (i) { return C[ci].o[i]; }),
+    notes: s.notes !== undefined ? s.notes : (this.q('notes') ? 'Dalia, 34 años, Bayamón\nmúsica: salsa, toco el cuatro\nplaya: domingos, con mi hermana' : ''), setNotes: function (e) { self.setState({ notes: e.target.value }); },
+    hasNotes: !!(s.notes !== undefined ? s.notes : this.q('notes')),
+    startSpeak: function () { self.setState({ step: 'task1', sp0: tick, t0: tick, picks: picks }, function () { self.run('task1'); }); },
+    hearing: sub === 'you', exTalks: sub === 'ex', elapsed: this.fmt(Math.max(0, el)), range: { task1: '1 to 2 minutes', task2: '2 to 3 minutes' }[step] || '3 to 4 minutes for the conversation',
+    exLine: step === 'ask' ? 'Answering your question.' : 'Listen to the question.',
+    heardN: heard, slots: [0, 1].map(function (i) { var got = heard > i; return { n: i + 1, cls: got ? 'got' : '', t: got ? Q[i] : 'Pregunta ' + (i + 1), sub: got ? 'Heard' : (heard === i && sub === 'you' ? 'Listening for it now' : 'Not yet') }; })
+  }); }
+}
+</script>
+</body>
+</html>

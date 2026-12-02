@@ -52,7 +52,7 @@ Every "Done when" includes, without saying so each time: `flutter analyze` clean
 | 62 to 65 | La playa's four new scenes in Dart (sets and sheets are done) | builder, coqui_scenes, one at a time | 61b |
 | 66 to 69 | La fonda's four new scenes in Dart (sets and sheets are done) | builder, coqui_scenes, one at a time | 65b |
 | 70 to 73 | La casa, un día entero: four new scenes in Dart (sets and sheets are done) | builder, coqui_scenes, one at a time | 69b |
-| 74 to 77 | El fuerte's four new scenes in Dart (sets and sheets are done); then the fort check (its design is page 27) | builder, coqui_scenes, one at a time | 73b |
+| 74 to 77 | El fuerte's four new scenes in Dart (sets and sheets are done); fort check (`27-fort-check.md`) is deprecated and replaced by the CEFR level check and stage exams in `33-cefr-test-formats.md` | builder, coqui_scenes, one at a time | 73b |
 | 40 | Every story against its recorded runs | orchestrator | 39b |
 | 41 | Books' pictures captured again | orchestrator | 40 |
 | 42 | Cutover | orchestrator | 41 |
@@ -1366,9 +1366,9 @@ New scenes, as La casa's. Step a (design) is the content lane's; step b is this 
 - The level's last story (119) ends with the lanterns going out one by one; after its `fin` the map's last stop opens (the fort check, below).
 - Voices: `musico1`, `musico2`, `maestra`, `piraguero`, `senor`, `senora`, `joven`, `gente` (small voices from the guagua), and `pepe`.
 
-### The fort check (the A1 final check)
+### The fort check (deprecated)
 
-Its design is page 27 (`27-fort-check.md`): a four-paper check modelled on the DELE A1 (reading, listening, writing, speaking), chosen by Salim on Nov 30 2026. It replaces the 40-picture first design that was here. It is the last stop on the map and opens after story 119.
+The fort check (`27-fort-check.md`) is deprecated and replaced by the CEFR level check (SIELE Global format) and stage exams (DELE format to enter the next stage of life) in `33-cefr-test-formats.md`.
 
 ## Where this lane stopped on Nov 22 (pick up here)
 
