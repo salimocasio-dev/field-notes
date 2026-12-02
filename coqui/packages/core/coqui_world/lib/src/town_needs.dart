@@ -35,25 +35,13 @@ TownNeedReport evaluateNeeds({
   required ProgressStore progress,
   required int atMs,
   required Set<String> unlockedBuildingIds,
-  required String homeBuildingId,
   int receptiveFirstMinPasses = 2,
 }) {
   final earDue = progress.due(Skill.ear, at: atMs).toSet();
   final mouthDue = progress.due(Skill.mouth, at: atMs).toSet();
-  Set<String> readDue;
-  try {
-    readDue = progress.due(Skill.read, at: atMs).toSet();
-  } on TypeError {
-    readDue = {
-      for (final word in progress.words)
-        if (word.read != null &&
-            word.read!.etapa > 0 &&
-            word.read!.due != 0 &&
-            word.read!.due <= atMs &&
-            word.read!.aparcada <= atMs)
-          word.w,
-    };
-  }
+  final readDue = progress is TownProgressStore
+      ? progress.due(Skill.read, at: atMs).toSet()
+      : const <String>{};
 
   final areaNeeds = <NeedArea, NeedSeverity>{};
   final metCoreCounts = <NeedArea, int>{};

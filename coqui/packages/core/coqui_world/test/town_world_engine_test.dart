@@ -987,10 +987,70 @@ void main() {
         SlumpTier.none, // 0
       ];
       for (var i = 0; i < expectedTiers.length; i++) {
-        engine.completeStop(clearedNeedArea: NeedArea.messyHome);
+        engine.completeStop(clearedNeedArea: NeedArea.hungry);
         expect(engine.slumpLevel, 5 - i);
         expect(engine.state.slumpTier, expectedTiers[i]);
       }
+    });
+
+    test('active daily player at slump 0 meeting normalDailyNeedTarget stays at slump 0 (no oscillation)', () {
+      final clock = _MutableClock(baseTime);
+      final progress = _TestTownProgressStore(clock);
+      final items = <String, TownItem>{
+        for (var i = 1; i <= 6; i++)
+          'snack_$i': TownItem(
+            id: 'snack_$i',
+            lemma: 'snack_$i',
+            kind: ItemKind.word,
+            level: CefrLevel.a1,
+            area: NeedArea.hungry,
+            isCore: true,
+          ),
+      };
+      final pack = _buildSamplePack(extraItems: items);
+      final engine = TownWorldEngine(
+        pack: pack,
+        progress: progress,
+        clock: clock,
+        rng: Mulberry32(4),
+        normalDailyNeedTarget: 4,
+        initialAppearance: _appearance(),
+      );
+
+      // Meet 6 words (< binge threshold 8) so binge immunity is NOT active.
+      for (var i = 1; i <= 6; i++) {
+        final w = 'snack_$i';
+        engine.recordWordMet(w);
+        progress.answer(w, Skill.ear, ok: true, intro: true);
+      }
+
+      // Day 2: words are due, binge immunity is false, slump is 0.
+      clock.advanceDays(1);
+      engine.syncClock();
+      expect(engine.slumpLevel, 0);
+      expect(engine.bingeImmunityActive, isFalse);
+      expect(engine.state.areaNeeds[NeedArea.hungry], NeedSeverity.high);
+
+      // Meet normalDailyNeedTarget (4) while due words remain.
+      for (var i = 0; i < 4; i++) {
+        engine.completeStop(clearedNeedArea: NeedArea.hungry);
+      }
+      expect(engine.needsClearedToday, 4);
+      expect(engine.slumpLevel, 0);
+
+      // Day 3 & Day 4: stays at slump 0 (SlumpTier.none) with no 0->1->0->1 oscillation.
+      clock.advanceDays(1);
+      engine.syncClock();
+      expect(engine.slumpLevel, 0);
+      expect(engine.state.slumpTier, SlumpTier.none);
+
+      for (var i = 0; i < 4; i++) {
+        engine.completeStop(clearedNeedArea: NeedArea.hungry);
+      }
+      clock.advanceDays(1);
+      engine.syncClock();
+      expect(engine.slumpLevel, 0);
+      expect(engine.state.slumpTier, SlumpTier.none);
     });
   });
 
@@ -1507,6 +1567,214 @@ void main() {
       });
       engine.loadSave(zeroDaySave);
       expect(engine.state.townDay, 1);
+    });
+
+    test(
+      'BuyItem rejects purchases at home or when maxDailyShopStock is 0',
+      () {
+        final clock = _MutableClock(baseTime);
+        final progress = _TestTownProgressStore(clock);
+        final pack = _buildSamplePack();
+
+        final engineAtHome = TownWorldEngine(
+          pack: pack,
+          progress: progress,
+          clock: clock,
+          rng: Mulberry32(7),
+          initialMoney: 50,
+          initialAppearance: _appearance(),
+          economyConfig: const TownEconomyConfig(
+            itemPrices: {'bread': 5},
+            shopCatalogByBuilding: {
+              'market': ['bread'],
+            },
+          ),
+        );
+        expect(engineAtHome.state.currentBuildingId, 'home');
+        expect(
+          engineAtHome.dispatch(const BuyItem('bread')),
+          const TownNoOpEvent(reason: 'out_of_stock'),
+        );
+        expect(engineAtHome.state.money, 50);
+
+        final zeroStockEngine = TownWorldEngine(
+          pack: pack,
+          progress: progress,
+          clock: clock,
+          rng: Mulberry32(7),
+          initialMoney: 50,
+          initialAppearance: _appearance(),
+          economyConfig: const TownEconomyConfig(
+            itemPrices: {'bread': 5},
+            maxDailyShopStock: 0,
+            shopCatalogByBuilding: {
+              'market': ['bread'],
+            },
+          ),
+        );
+        zeroStockEngine.dispatch(const TravelTo('market'));
+        expect(
+          zeroStockEngine.dispatch(const BuyItem('bread')),
+          const TownNoOpEvent(reason: 'out_of_stock'),
+        );
+        expect(zeroStockEngine.state.money, 50);
+      },
+    );
+
+    test('payExpense rejects amount <= 0 and duplicate expenseId, and completeStop only clears active needs', () {
+      final clock = _MutableClock(baseTime);
+      final progress = _TestTownProgressStore(clock);
+      final pack = _buildSamplePack();
+      final engine = TownWorldEngine(
+        pack: pack,
+        progress: progress,
+        clock: clock,
+        rng: Mulberry32(10),
+        initialMoney: 100,
+        initialAppearance: _appearance(),
+      );
+
+      // Set up an active need in hungry and bills, and escalate slump to 2.
+      engine.recordWordMet('bread');
+      progress.answer('bread', Skill.ear, ok: true, intro: true);
+      engine.recordWordMet('invoice');
+      progress.answer('invoice', Skill.ear, ok: true, intro: true);
+      clock.advanceDays(3);
+      engine.syncClock();
+      expect(engine.slumpLevel, 2);
+      expect(engine.state.areaNeeds[NeedArea.lonely], NeedSeverity.none);
+      expect(engine.state.areaNeeds[NeedArea.bills], NeedSeverity.high);
+
+      // payExpense with amount <= 0 -> invalid_amount.
+      expect(
+        engine.payExpense(
+          expenseId: 'zero_bill',
+          amount: 0,
+          clearedNeedArea: NeedArea.bills,
+        ),
+        const TownNoOpEvent(reason: 'invalid_amount'),
+      );
+      expect(
+        engine.payExpense(
+          expenseId: 'neg_bill',
+          amount: -5,
+          clearedNeedArea: NeedArea.bills,
+        ),
+        const TownNoOpEvent(reason: 'invalid_amount'),
+      );
+      expect(engine.state.money, 100);
+      expect(engine.slumpLevel, 2);
+      expect(engine.needsClearedToday, 0);
+
+      // First valid payExpense succeeds and steps down slump.
+      expect(
+        engine.payExpense(
+          expenseId: 'bill_1',
+          amount: 15,
+          clearedNeedArea: NeedArea.bills,
+        ),
+        const TownInventoryChangedEvent(
+          itemId: 'bill_1',
+          money: 85,
+          placed: false,
+        ),
+      );
+      expect(engine.slumpLevel, 1);
+      expect(engine.needsClearedToday, 1);
+
+      // Repeating payExpense with same expenseId -> already_paid, no money/slump change.
+      expect(
+        engine.payExpense(
+          expenseId: 'bill_1',
+          amount: 15,
+          clearedNeedArea: NeedArea.bills,
+        ),
+        const TownNoOpEvent(reason: 'already_paid'),
+      );
+      expect(engine.state.money, 85);
+      expect(engine.slumpLevel, 1);
+      expect(engine.needsClearedToday, 1);
+
+      // completeStop on an area with NeedSeverity.none advances town clock only.
+      final blockBefore = engine.state.timeBlock;
+      final stopEvent = engine.completeStop(clearedNeedArea: NeedArea.lonely);
+      expect(stopEvent.passedOut, isFalse);
+      expect(stopEvent.timeBlock, isNot(blockBefore));
+      expect(engine.slumpLevel, 1);
+      expect(engine.needsClearedToday, 1);
+    });
+
+    test('loadSave sanitizes invalid building/room, clamps negative money, and syncs elapsed real days', () {
+      final clock = _MutableClock(baseTime);
+      final progress = _TestTownProgressStore(clock);
+      final pack = _buildSamplePack();
+      final engine = TownWorldEngine(
+        pack: pack,
+        progress: progress,
+        clock: clock,
+        rng: Mulberry32(9),
+        initialAppearance: _appearance(),
+      );
+
+      // Make 'bread' met and due starting Day 2.
+      engine.recordWordMet('bread');
+      progress.answer('bread', Skill.ear, ok: true, intro: true);
+      final day1Save = engine.exportSave();
+
+      // 1. Nonexistent building & mismatched room -> falls back to homeBuildingId + entryRoomId; negative money -> 0.
+      final corruptedSave = TownSave.fromJson({
+        ...day1Save.toJson(),
+        'currentBuildingId': 'ghost_building',
+        'currentRoomId': 'market_room',
+        'money': -42,
+      });
+      engine.loadSave(corruptedSave);
+      expect(engine.state.currentBuildingId, 'home');
+      expect(engine.state.currentRoomId, 'home_room');
+      expect(engine.state.money, 0);
+
+      // Valid building with mismatched room falls back to that building's entryRoomId.
+      final mismatchedRoomSave = TownSave.fromJson({
+        ...day1Save.toJson(),
+        'currentBuildingId': 'market',
+        'currentRoomId': 'home_room',
+      });
+      engine.loadSave(mismatchedRoomSave);
+      expect(engine.state.currentBuildingId, 'market');
+      expect(engine.state.currentRoomId, 'market_room');
+
+      // 2. Loading a save from 3 real days ago (with active due needs) immediately rolls slump forward.
+      clock.advanceDays(3);
+      engine.loadSave(day1Save);
+      expect(engine.slumpLevel, 2);
+      expect(engine.state.slumpTier, SlumpTier.mild);
+
+      final initialSaveEngine = TownWorldEngine(
+        pack: pack,
+        progress: progress,
+        clock: clock,
+        rng: Mulberry32(9),
+        initialAppearance: _appearance(),
+        initialSave: day1Save,
+      );
+      expect(initialSaveEngine.slumpLevel, 2);
+      expect(initialSaveEngine.state.slumpTier, SlumpTier.mild);
+    });
+
+    test('evaluateNeeds handles ProgressStore without TownProgressStore', () {
+      final clock = _MutableClock(baseTime);
+      final progress = PalabrasStore(_MemoryKeyValueStore(), clock);
+      final pack = _buildSamplePack();
+      final report = evaluateNeeds(
+        pack: pack,
+        progress: progress,
+        atMs: baseTime,
+        unlockedBuildingIds: const {'home', 'market'},
+      );
+      for (final area in NeedArea.values) {
+        expect(report.areaNeeds[area], NeedSeverity.none);
+      }
+      expect(report.buildingNeeds, isEmpty);
     });
   });
 }

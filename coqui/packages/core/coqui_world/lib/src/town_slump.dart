@@ -45,7 +45,6 @@ SlumpRolloverResult evaluateRealDayRollover({
   required int newWordsMetPreviousDay,
   required int newWordsMetDayBefore,
   required int bingeSurplus,
-  required bool slumpDecreasedPreviousDay,
 }) {
   var level = currentSlumpLevel.clamp(0, kMaxSlumpLevel);
   if (daysElapsed <= 0) {
@@ -59,8 +58,6 @@ SlumpRolloverResult evaluateRealDayRollover({
 
   final threshold = bingeNewWordThreshold(normalDailyNeedTarget);
   final prevWasBinge = newWordsMetPreviousDay >= threshold;
-  final immunityWasActive =
-      newWordsMetDayBefore >= threshold || bingeSurplus > 0;
 
   var passedOut = false;
   var nextBingeSurplus = bingeSurplus < 0 ? 0 : bingeSurplus;
@@ -72,7 +69,7 @@ SlumpRolloverResult evaluateRealDayRollover({
     }
   } else if (hadActiveNeedsOnPreviousDay) {
     final metNormalTarget = needsClearedPreviousDay >= normalDailyNeedTarget;
-    if (metNormalTarget && (immunityWasActive || slumpDecreasedPreviousDay)) {
+    if (metNormalTarget) {
       if (nextBingeSurplus > 0) {
         nextBingeSurplus = (nextBingeSurplus - needsClearedPreviousDay).clamp(
           0,

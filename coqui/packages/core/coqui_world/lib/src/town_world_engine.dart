@@ -82,7 +82,6 @@ class TownWorldEngine implements TownEngine {
   int _newWordsMetToday = 0;
   int _newWordsMetYesterday = 0;
   int _bingeSurplus = 0;
-  bool _slumpDecreasedToday = false;
   bool _quietMode = false;
 
   List<String> _ownedHomeItems = [];
@@ -237,14 +236,18 @@ class TownWorldEngine implements TownEngine {
       progress: _progress,
       atMs: _clock.nowMs(),
       unlockedBuildingIds: unlockedBuildings,
-      homeBuildingId: homeBuildingId,
       receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
     );
   }
 
   /// Synchronizes the engine with the real UTC clock, rolling over any elapsed
   /// days through the slump machine and refreshing [state].
-  TownDayAdvancedEvent? syncClock() {
+  TownDayAdvancedEvent? syncClock() => _syncClockInternal(emit: true);
+
+  TownDayAdvancedEvent? _syncClockInternal({
+    required bool emit,
+    bool forceEmit = false,
+  }) {
     final currentDay = utcDayKey(_clock.nowMs());
     final daysElapsed = daysBetweenUtcKeys(_lastRealDayUtc, currentDay);
     TownDayAdvancedEvent? passOutEvent;
@@ -267,7 +270,6 @@ class TownWorldEngine implements TownEngine {
         progress: _progress,
         atMs: utcDayEndMs(_lastRealDayUtc),
         unlockedBuildingIds: unlockedBuildings,
-        homeBuildingId: homeBuildingId,
         receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
       );
 
@@ -282,7 +284,6 @@ class TownWorldEngine implements TownEngine {
             progress: _progress,
             atMs: utcDayEndMs(skippedDay),
             unlockedBuildingIds: unlockedBuildings,
-            homeBuildingId: homeBuildingId,
             receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
           );
           return report.hasAnyNeed;
@@ -292,7 +293,6 @@ class TownWorldEngine implements TownEngine {
         newWordsMetPreviousDay: _newWordsMetToday,
         newWordsMetDayBefore: _newWordsMetYesterday,
         bingeSurplus: _bingeSurplus,
-        slumpDecreasedPreviousDay: _slumpDecreasedToday,
       );
 
       _slumpLevel = rollover.slumpLevel;
@@ -301,7 +301,6 @@ class TownWorldEngine implements TownEngine {
       _lastRealDayUtc = currentDay;
       _needsClearedToday = 0;
       _newWordsMetToday = 0;
-      _slumpDecreasedToday = false;
 
       if (rollover.passedOut) {
         _currentBuildingId = homeBuildingId;
@@ -319,7 +318,11 @@ class TownWorldEngine implements TownEngine {
       }
     }
 
-    _refreshSnapshotAndEmit(forceEmit: passOutEvent != null);
+    if (emit) {
+      _refreshSnapshotAndEmit(forceEmit: forceEmit || passOutEvent != null);
+    } else {
+      _state = _buildSnapshot();
+    }
     return passOutEvent;
   }
 
@@ -347,10 +350,16 @@ class TownWorldEngine implements TownEngine {
       _money += rewardMoney;
     }
     if (countsAsNeed) {
-      _needsClearedToday += 1;
-      if (_slumpLevel > 0) {
-        _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
-        _slumpDecreasedToday = true;
+      final needs = inspectNeeds();
+      final hasMatchingNeed = clearedNeedArea != null
+          ? (needs.areaNeeds[clearedNeedArea] ?? NeedSeverity.none) !=
+                NeedSeverity.none
+          : needs.hasAnyNeed;
+      if (hasMatchingNeed) {
+        _needsClearedToday += 1;
+        if (_slumpLevel > 0) {
+          _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
+        }
       }
     }
     _stopsCompletedInTownDay += 1;
@@ -372,8 +381,11 @@ class TownWorldEngine implements TownEngine {
   }) {
     final passOut = syncClock();
     if (passOut != null) return passOut;
-    if (amount < 0) {
+    if (amount <= 0) {
       return const TownNoOpEvent(reason: 'invalid_amount');
+    }
+    if (_paidExpenses.contains(expenseId)) {
+      return const TownNoOpEvent(reason: 'already_paid');
     }
     if (_money < amount) {
       return const TownNoOpEvent(reason: 'insufficient_funds');
@@ -381,10 +393,13 @@ class TownWorldEngine implements TownEngine {
     _money -= amount;
     _paidExpenses.add(expenseId);
     if (clearedNeedArea != null) {
-      _needsClearedToday += 1;
-      if (_slumpLevel > 0) {
-        _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
-        _slumpDecreasedToday = true;
+      final needs = inspectNeeds();
+      if ((needs.areaNeeds[clearedNeedArea] ?? NeedSeverity.none) !=
+          NeedSeverity.none) {
+        _needsClearedToday += 1;
+        if (_slumpLevel > 0) {
+          _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
+        }
       }
     }
     if (advanceTownClock) {
@@ -505,7 +520,7 @@ class TownWorldEngine implements TownEngine {
     }
 
     final stock = _dailyState.shopStock[_currentBuildingId];
-    if (stock != null && stock.isNotEmpty && !stock.contains(cmd.itemId)) {
+    if (stock == null || !stock.contains(cmd.itemId)) {
       return const TownNoOpEvent(reason: 'out_of_stock');
     }
 
@@ -594,7 +609,6 @@ class TownWorldEngine implements TownEngine {
       'world.newWordsMetToday': _newWordsMetToday,
       'world.newWordsMetYesterday': _newWordsMetYesterday,
       'world.bingeSurplus': _bingeSurplus,
-      'world.slumpDecreasedToday': _slumpDecreasedToday,
       'world.quietMode': _quietMode,
       'world.dailyState': _dailyState.toJson(),
     };
@@ -630,11 +644,26 @@ class TownWorldEngine implements TownEngine {
 
     _townDay = save.townDay < 1 ? 1 : save.townDay;
     _timeBlock = save.timeBlock;
-    _currentBuildingId = save.currentBuildingId;
-    _currentRoomId =
+    if (_pack.layout.buildings.isNotEmpty &&
+        _pack.layout.buildingById(save.currentBuildingId) == null) {
+      _currentBuildingId = homeBuildingId;
+    } else {
+      _currentBuildingId = save.currentBuildingId;
+    }
+    final candidateRoomId =
         save.currentRoomId ??
-        _pack.layout.buildingById(save.currentBuildingId)?.entryRoomId;
-    _money = save.money;
+        _pack.layout.buildingById(_currentBuildingId)?.entryRoomId;
+    if (_pack.rooms.isNotEmpty &&
+        (candidateRoomId == null ||
+            _pack.rooms[candidateRoomId] == null ||
+            _pack.rooms[candidateRoomId]!.buildingId != _currentBuildingId)) {
+      _currentRoomId = _pack.layout
+          .buildingById(_currentBuildingId)
+          ?.entryRoomId;
+    } else {
+      _currentRoomId = candidateRoomId;
+    }
+    _money = save.money < 0 ? 0 : save.money;
     _slumpLevel = save.slumpLevel.clamp(0, kMaxSlumpLevel);
     _ownedHomeItems = [...save.ownedHomeItems];
     _activePlans = [...save.activePlans];
@@ -703,7 +732,6 @@ class TownWorldEngine implements TownEngine {
     _newWordsMetToday = _readIntFlag(flags['world.newWordsMetToday']);
     _newWordsMetYesterday = _readIntFlag(flags['world.newWordsMetYesterday']);
     _bingeSurplus = _readIntFlag(flags['world.bingeSurplus']);
-    _slumpDecreasedToday = flags['world.slumpDecreasedToday'] == true;
     _quietMode = flags['world.quietMode'] == true;
 
     final rawDaily = flags['world.dailyState'];
@@ -715,11 +743,7 @@ class TownWorldEngine implements TownEngine {
       _refreshDailyWorld();
     }
 
-    if (emit) {
-      _refreshSnapshotAndEmit(forceEmit: true);
-    } else {
-      _state = _buildSnapshot();
-    }
+    _syncClockInternal(emit: emit, forceEmit: emit);
   }
 
   /// Closes the [changes] stream controller.
@@ -798,7 +822,6 @@ class TownWorldEngine implements TownEngine {
       progress: _progress,
       atMs: _clock.nowMs(),
       unlockedBuildingIds: unlockedBuildings,
-      homeBuildingId: homeBuildingId,
       receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
     );
 
