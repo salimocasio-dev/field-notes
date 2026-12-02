@@ -48,6 +48,7 @@ class HablarCallItem {
     required this.state,
     required this.statusLine,
     this.unlockAfterStory = 0,
+    this.unlockStoryTitle,
     this.backedByCourse = false,
   }) : assert(unlockAfterStory >= 0);
 
@@ -56,17 +57,30 @@ class HablarCallItem {
   final int placeNumber;
   final HablarCallState state;
 
-  /// Short plain-English status line (e.g. "About 5 min", "Opens when you finish La casa").
+  /// Short plain-English status line (e.g. "About 5 min", "De visita en la casa opens when you finish La casa.").
   final String statusLine;
 
   /// Story count in [place] after which this call unlocks (0 when place has no stories).
   final int unlockAfterStory;
+
+  /// Title of the story at [unlockAfterStory] in [place], when available from course metadata.
+  final String? unlockStoryTitle;
 
   /// Whether course data backs this call (`course.callsFor` or `course.callFor`).
   final bool backedByCourse;
 
   bool get canStart =>
       state == HablarCallState.ready || state == HablarCallState.done;
+
+  /// Plain-English explanation shown when tapping a locked call card, or null when not applicable.
+  String? get lockedHintLine => switch (state) {
+    HablarCallState.upcoming => statusLine,
+    HablarCallState.soon => SpeakWording.callComingSoon(spec.titleEs),
+    HablarCallState.later => statusLine.isNotEmpty ? statusLine : null,
+    HablarCallState.ready ||
+    HablarCallState.done ||
+    HablarCallState.tierLocked => null,
+  };
 
   /// Compact meta line shown on secondary call cards.
   String get cardMetaLine {
@@ -426,13 +440,40 @@ HablarSnapshot buildHablarSnapshot({
       final thresholdMet = totalStories > 0 && playedCount >= unlockAfter;
       final canStartKind = spec.isMain || shortCallsEnabled;
 
+      String? unlockStoryTitle;
+      if (unlockAfter > 0 && unlockAfter <= place.stories.length) {
+        final rawTitle = course
+            .meta(place.stories[unlockAfter - 1])
+            ?.title
+            .trim();
+        if (rawTitle != null && rawTitle.isNotEmpty) {
+          unlockStoryTitle = rawTitle;
+        }
+      }
+
       final HablarCallState itemState;
       final String itemStatus;
       if (!thresholdMet) {
         itemState = HablarCallState.upcoming;
-        itemStatus = unlockAfter > 0 && unlockAfter < totalStories
-            ? SpeakWording.opensAfterStory(unlockAfter)
-            : SpeakWording.opensWhenYouFinish(place.name);
+        if (unlockAfter > 0 && unlockAfter < totalStories) {
+          itemStatus = unlockStoryTitle != null
+              ? SpeakWording.callOpensAfterStoryTitled(
+                  spec.titleEs,
+                  unlockAfter,
+                  unlockStoryTitle,
+                  place.name,
+                )
+              : SpeakWording.callOpensAfterStoryInPlace(
+                  spec.titleEs,
+                  unlockAfter,
+                  place.name,
+                );
+        } else {
+          itemStatus = SpeakWording.callOpensWhenYouFinish(
+            spec.titleEs,
+            place.name,
+          );
+        }
       } else if (!backedByCourse || !canStartKind) {
         itemState = HablarCallState.soon;
         itemStatus = SpeakWording.comingSoonPlace(place.name);
@@ -455,6 +496,7 @@ HablarSnapshot buildHablarSnapshot({
           state: itemState,
           statusLine: itemStatus,
           unlockAfterStory: unlockAfter,
+          unlockStoryTitle: unlockStoryTitle,
           backedByCourse: backedByCourse && canStartKind,
         ),
       );
