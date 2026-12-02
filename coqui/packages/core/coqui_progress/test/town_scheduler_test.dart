@@ -263,6 +263,308 @@ void main() {
       expect(retried.due, _utcNextMorning(clock.now));
       expect(s.due(Skill.ear), isEmpty);
     });
+
+    test('story intro miss (answer & storyFinished) followed by early same-day Repaso right advances due and protects repeat', () {
+      void verifyRecovery(
+        String word,
+        SkillRecord Function(PalabrasStore store) triggerIntroMiss,
+      ) {
+        final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+        final clock = SettableClock(_t0);
+        final s = _store(kv: kv, clock: clock);
+
+        final missed = triggerIntroMiss(s);
+        expect(missed.fallos, 0);
+        expect(missed.due, _t0 + _tenMinMs);
+        expect(missed.n, 1);
+        expect(missed.bien, 0);
+
+        final writesBeforeRepaso = kv.writes;
+        final repasoTime = _t0 + 2 * 60000;
+        clock.now = repasoTime;
+        final recovered = s.answer(
+          word,
+          Skill.ear,
+          ok: true,
+          ms: 400,
+          intro: false,
+        );
+        expect(recovered.n, 2);
+        expect(recovered.bien, 1);
+        expect(recovered.ultima, repasoTime);
+        expect(recovered.fallos, 0);
+        expect(recovered.gap, 1);
+        expect(recovered.due, repasoTime + _dayMs);
+        expect(kv.writes, writesBeforeRepaso + 1);
+        expect(s.due(Skill.ear), isEmpty);
+
+        final writesAfterRepaso = kv.writes;
+        clock.now = _t0 + 5 * 60000;
+        final repeat = s.answer(
+          word,
+          Skill.ear,
+          ok: true,
+          ms: 400,
+          intro: false,
+        );
+        expect(kv.writes, writesAfterRepaso);
+        expect(repeat.due, repasoTime + _dayMs);
+        expect(repeat.n, 2);
+        expect(repeat.bien, 1);
+        expect(repeat.ultima, repasoTime);
+      }
+
+      verifyRecovery(
+        'agua',
+        (s) => s.answer('agua', Skill.ear, ok: false, intro: true),
+      );
+      verifyRecovery('pan', (s) {
+        s.storyFinished(
+          StoryResult(
+            id: 'story_1',
+            backAgain: const ['pan'],
+            log: [Decision(word: 'pan', ok: false, ms: 400)],
+          ),
+        );
+        return s.word('pan')!.ear;
+      });
+    });
+
+    test('same-day intro miss followed by early same-day intro: true right returns untouched', () {
+      final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+      final clock = SettableClock(_t0);
+      final s = _store(kv: kv, clock: clock);
+
+      final missed = s.answer('agua', Skill.ear, ok: false, intro: true);
+      expect(missed.due, _t0 + _tenMinMs);
+      final writesAfterMiss = kv.writes;
+      final exportAfterMiss = s.export();
+
+      clock.now = _t0 + 2 * 60000;
+      final earlyIntroRight = s.answer(
+        'agua',
+        Skill.ear,
+        ok: true,
+        ms: 400,
+        intro: true,
+      );
+      expect(kv.writes, writesAfterMiss);
+      expect(s.export(), exportAfterMiss);
+      expect(earlyIntroRight.due, _t0 + _tenMinMs);
+      expect(earlyIntroRight.n, 1);
+      expect(earlyIntroRight.bien, 0);
+    });
+
+    test('already-graded-today protection keeps prevDue == 0 and future-day prevDue untouched', () {
+      final stored = jsonEncode({
+        'palabras': {
+          'cero': {
+            'w': 'cero',
+            'primera': _t0,
+            'oida': 1,
+            'ear': {
+              'etapa': 2,
+              'paso': 1,
+              'seguidas': 0,
+              'fallos': 0,
+              'gap': 1,
+              'due': 0,
+              'aciertos': [],
+              'ultima': _t0,
+              'aparcada': 0,
+              'marca': 0,
+              'n': 1,
+              'bien': 1,
+            },
+            'mouth': {
+              'etapa': 0,
+              'paso': 1,
+              'seguidas': 0,
+              'fallos': 0,
+              'gap': 0,
+              'due': 0,
+              'aciertos': [],
+              'ultima': 0,
+              'aparcada': 0,
+              'marca': 0,
+              'n': 0,
+              'bien': 0,
+            },
+          },
+        },
+      });
+      final kvZero = MemoryKeyValueStore(
+        stored: stored,
+        key: PalabrasStore.storageKey,
+      );
+      final clockZero = SettableClock(_t0 + 2 * 60000);
+      final sZero = _store(kv: kvZero, clock: clockZero);
+      final writesZero = kvZero.writes;
+      final zeroRes = sZero.answer(
+        'cero',
+        Skill.ear,
+        ok: true,
+        ms: 400,
+        intro: false,
+      );
+      expect(kvZero.writes, writesZero);
+      expect(zeroRes.due, 0);
+      expect(zeroRes.n, 1);
+
+      final kvFuture = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+      final clockFuture = SettableClock(_t0);
+      final sFuture = _store(kv: kvFuture, clock: clockFuture);
+      final introRight = sFuture.answer(
+        'luz',
+        Skill.ear,
+        ok: true,
+        ms: 400,
+        intro: true,
+      );
+      expect(introRight.due, _utcNextMorning(_t0));
+      final writesFuture = kvFuture.writes;
+
+      clockFuture.now = _t0 + 2 * 60000;
+      final repeatFuture = sFuture.answer(
+        'luz',
+        Skill.ear,
+        ok: true,
+        ms: 400,
+        intro: false,
+      );
+      expect(kvFuture.writes, writesFuture);
+      expect(repeatFuture.due, _utcNextMorning(_t0));
+      expect(repeatFuture.n, 1);
+    });
+
+    test('parked word whose park expires later today stays untouched on early same-day right answer', () {
+      final parkUntil = _t0 + _tenMinMs;
+      final stored = jsonEncode({
+        'palabras': {
+          'freno': {
+            'w': 'freno',
+            'primera': _t0,
+            'oida': 1,
+            'ear': {
+              'etapa': 2,
+              'paso': 1,
+              'seguidas': 0,
+              'fallos': 0,
+              'gap': 1,
+              'due': parkUntil,
+              'aciertos': [],
+              'ultima': _t0,
+              'aparcada': parkUntil,
+              'marca': 1,
+              'n': 1,
+              'bien': 0,
+            },
+            'mouth': {
+              'etapa': 0,
+              'paso': 1,
+              'seguidas': 0,
+              'fallos': 0,
+              'gap': 0,
+              'due': 0,
+              'aciertos': [],
+              'ultima': 0,
+              'aparcada': 0,
+              'marca': 0,
+              'n': 0,
+              'bien': 0,
+            },
+          },
+        },
+      });
+      final kv = MemoryKeyValueStore(
+        stored: stored,
+        key: PalabrasStore.storageKey,
+      );
+      final clock = SettableClock(_t0 + 2 * 60000);
+      final s = _store(kv: kv, clock: clock);
+      final writesBefore = kv.writes;
+
+      final res = s.answer('freno', Skill.ear, ok: true, ms: 400, intro: false);
+      expect(kv.writes, writesBefore);
+      expect(res.due, parkUntil);
+      expect(res.aparcada, parkUntil);
+      expect(res.n, 1);
+    });
+
+    test('explicit utcOffset (-5h) scopes dueLaterToday to local calendar day across UTC midnight', () {
+      const offset = Duration(hours: -5);
+
+      // 2026-03-02T23:55:00Z == 18:55 local Mar 2 -> due 2026-03-03T00:05:00Z (19:05 local Mar 2).
+      final kvSameLocal = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+      final tMissSame = DateTime.utc(2026, 3, 2, 23, 55).millisecondsSinceEpoch;
+      final clockSame = SettableClock(tMissSame);
+      final sSame = _store(
+        kv: kvSameLocal,
+        clock: clockSame,
+        utcOffset: offset,
+      );
+      final missedSame = sSame.answer(
+        'ayer',
+        Skill.ear,
+        ok: false,
+        intro: true,
+      );
+      expect(
+        missedSame.due,
+        DateTime.utc(2026, 3, 3, 0, 5).millisecondsSinceEpoch,
+      );
+
+      final tRepasoSame = DateTime.utc(
+        2026,
+        3,
+        2,
+        23,
+        57,
+      ).millisecondsSinceEpoch;
+      clockSame.now = tRepasoSame;
+      final recoveredSame = sSame.answer(
+        'ayer',
+        Skill.ear,
+        ok: true,
+        ms: 400,
+        intro: false,
+      );
+      expect(recoveredSame.due, tRepasoSame + _dayMs);
+      expect(recoveredSame.n, 2);
+      expect(recoveredSame.bien, 1);
+
+      // 2026-03-03T04:55:00Z == 23:55 local Mar 2 -> due 2026-03-03T05:05:00Z (00:05 local Mar 3).
+      final kvNextLocal = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+      final tMissNext = DateTime.utc(2026, 3, 3, 4, 55).millisecondsSinceEpoch;
+      final clockNext = SettableClock(tMissNext);
+      final sNext = _store(
+        kv: kvNextLocal,
+        clock: clockNext,
+        utcOffset: offset,
+      );
+      final missedNext = sNext.answer('hoy', Skill.ear, ok: false, intro: true);
+      final expectedDueNext = DateTime.utc(
+        2026,
+        3,
+        3,
+        5,
+        5,
+      ).millisecondsSinceEpoch;
+      expect(missedNext.due, expectedDueNext);
+      final writesBeforeNext = kvNextLocal.writes;
+
+      clockNext.now = DateTime.utc(2026, 3, 3, 4, 57).millisecondsSinceEpoch;
+      final protectedNext = sNext.answer(
+        'hoy',
+        Skill.ear,
+        ok: true,
+        ms: 400,
+        intro: false,
+      );
+      expect(kvNextLocal.writes, writesBeforeNext);
+      expect(protectedNext.due, expectedDueNext);
+      expect(protectedNext.n, 1);
+    });
   });
 
   group('same-day and early misses & parking', () {
