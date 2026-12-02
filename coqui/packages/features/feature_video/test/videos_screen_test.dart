@@ -3,6 +3,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
+import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/videos_screen.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -258,6 +259,44 @@ void main() {
     await show(t, playlists: [_list('aye')]);
     expect(find.textContaining('% known'), findsNothing);
   });
+
+  testWidgets(
+    'cached WebVTT transcript in video storage scores and ranks even when loadTranscript is null',
+    (t) async {
+      progress.answer('casa', Skill.ear, ok: true);
+      final far = _list(
+        'far',
+        items: const [
+          VideoItem(videoId: 'fffffffffff', title: 'F', minutes: 1),
+        ],
+      );
+      final near = _list(
+        'near',
+        level: 'B1',
+        items: const [
+          VideoItem(videoId: 'nnnnnnnnnnn', title: 'N', minutes: 1),
+        ],
+      );
+      final transcripts = TranscriptStore(store);
+      await transcripts.save(
+        'fffffffffff',
+        'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\ncasa perro\n',
+      );
+      await transcripts.save(
+        'nnnnnnnnnnn',
+        'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\n${'casa ' * 39}perro\n',
+      );
+
+      await show(t, playlists: [far, near]);
+
+      expect(find.text('98% known'), findsOneWidget);
+      expect(find.text('50% known'), findsOneWidget);
+      expect(
+        t.getTopLeft(find.byKey(const Key('videos-card-near'))).dy,
+        lessThan(t.getTopLeft(find.byKey(const Key('videos-card-far'))).dy),
+      );
+    },
+  );
 
   testWidgets('kill switches hide registry playlists, not saved videos', (
     t,
