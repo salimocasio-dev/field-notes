@@ -3,10 +3,11 @@ import 'dart:convert';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_review/src/logic/lesson_base.dart';
+import 'package:feature_review/src/logic/lesson_base.dart' hide ReviewStrings;
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
+import 'package:feature_review/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -689,7 +690,7 @@ void main() {
 
         expect(find.text(ReviewStrings.levelDoneTitle), findsOneWidget);
         expect(find.text(ReviewStrings.levelRetakeKept), findsOneWidget);
-        expect(find.text('0 of 3 right'), findsOneWidget);
+        expect(find.text(ReviewStrings.levelScore(0, 3)), findsOneWidget);
         expect(find.text('A1'), findsOneWidget);
         expect(find.text(ReviewStrings.levelCurrentPlaceLabel), findsOneWidget);
         expect(find.text('La cocina'), findsOneWidget);
@@ -874,6 +875,80 @@ void main() {
         expect(find.text('La cocina'), findsOneWidget);
         expect(lab.store.levelResult?['historias'], 35);
         expect(presumeCalls(lab.store), 1);
+      },
+    );
+
+    testWidgets(
+      'equal retake (11 after 11) updates placement and calls presume again',
+      (t) async {
+        final lab = await playScenario(t, (s, k) => s <= 11);
+        expect(lab.lv.result!.frontier, 11);
+        expect(lab.lv.result!.startPlace?.name, 'El parque');
+        expect(lab.store.levelResult?['historias'], 11);
+        expect(presumeCalls(lab.store), 1);
+
+        await retakeOnLab(lab, t, (s, k) => s <= 11);
+        final res = lab.lv.result!;
+        expect(res.keptPrevious, isFalse);
+        expect(res.frontier, 11);
+        expect(res.savedFrontier, 11);
+        expect(res.startPlace?.name, 'El parque');
+
+        expect(find.text(ReviewStrings.levelDoneTitle), findsOneWidget);
+        expect(
+          find.text(ReviewStrings.levelStoriesUnderstood(11)),
+          findsOneWidget,
+        );
+        expect(find.text(ReviewStrings.levelRetakeKept), findsNothing);
+        expect(find.text(ReviewStrings.levelStartPlaceLabel), findsOneWidget);
+        expect(find.text('El parque'), findsOneWidget);
+        expect(lab.store.levelResult?['historias'], 11);
+        expect(presumeCalls(lab.store), 2);
+      },
+    );
+
+    testWidgets(
+      'stored historias larger than course story count (50 > 35) keeps Completed through La cocina and historias 50',
+      (t) async {
+        setPhone(t, 412, 915, 2.625);
+        final lab = Lab(
+          t,
+          db: jsonEncode({
+            'palabras': <String, dynamic>{},
+            'dias': <String, dynamic>{},
+            'cuentos': <String, dynamic>{},
+            'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
+            'minutos': 0,
+            'v': 1,
+            'nivel': {
+              't': kNow,
+              'log': <Object?>[],
+              'historias': 50,
+              'cefr': 'A1',
+            },
+          }),
+        );
+        await lab.openLevel();
+        await lab.start();
+        await lab.driveLevel((s, k) => false);
+
+        final res = lab.lv.result!;
+        expect(res.keptPrevious, isTrue);
+        expect(res.frontier, 0);
+        expect(res.savedFrontier, 50);
+        expect(res.allStoriesDone, isTrue);
+        expect(res.startPlace?.name, 'La cocina');
+
+        expect(find.text(ReviewStrings.levelDoneTitle), findsOneWidget);
+        expect(find.text(ReviewStrings.levelRetakeKept), findsOneWidget);
+        expect(find.text(ReviewStrings.levelScore(0, 3)), findsOneWidget);
+        expect(
+          find.text(ReviewStrings.levelCompletedThroughLabel),
+          findsOneWidget,
+        );
+        expect(find.text('La cocina'), findsOneWidget);
+        expect(lab.store.levelResult?['historias'], 50);
+        expect(presumeCalls(lab.store), 0);
       },
     );
 

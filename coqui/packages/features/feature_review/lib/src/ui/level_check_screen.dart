@@ -8,12 +8,13 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:feature_review/src/logic/lesson_base.dart';
+import 'package:feature_review/src/logic/lesson_base.dart' hide ReviewStrings;
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/block_layout.dart';
 import 'package:feature_review/src/ui/host_wait.dart';
 import 'package:feature_review/src/ui/lesson_parts.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
+import 'package:feature_review/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
 class LevelCheckScreen extends StatefulWidget {
