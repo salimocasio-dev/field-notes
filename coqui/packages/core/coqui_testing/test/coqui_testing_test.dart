@@ -941,6 +941,32 @@ void main() {
       expect(identical(s.nav, nav), isTrue);
       expect(s.reduceMotion, isTrue);
     });
+
+    test('defaults townEngine and townPack to null', () {
+      final s = fakeServices();
+      expect(s.townEngine, isNull);
+      expect(s.townPack, isNull);
+    });
+
+    test('forwards optional townEngine and townPack', () {
+      final engineOnly = FakeTownEngine();
+      addTearDown(engineOnly.dispose);
+      final withEngine = fakeServices(townEngine: engineOnly);
+      expect(withEngine.townEngine, same(engineOnly));
+      expect(withEngine.townPack, isNull);
+
+      final packOnly = FakeTownPack();
+      final withPack = fakeServices(townPack: packOnly);
+      expect(withPack.townEngine, isNull);
+      expect(withPack.townPack, same(packOnly));
+
+      final engineBoth = FakeTownEngine();
+      addTearDown(engineBoth.dispose);
+      final packBoth = FakeTownPack();
+      final withBoth = fakeServices(townEngine: engineBoth, townPack: packBoth);
+      expect(withBoth.townEngine, same(engineBoth));
+      expect(withBoth.townPack, same(packBoth));
+    });
   });
 
   group('FeatureDevApp', () {
