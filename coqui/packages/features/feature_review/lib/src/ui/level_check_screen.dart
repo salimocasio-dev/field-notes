@@ -199,6 +199,13 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
                 box: box,
                 title: s.screenTitle,
                 lines: s.screenLines,
+                portraitTopFactor: end && s.result != null ? 0.22 : 0.35,
+                extra: end && s.result != null
+                    ? _LevelResultCard(
+                        result: s.result!,
+                        language: _s.course.language,
+                      )
+                    : null,
               )
             : null,
         bottom: [
@@ -225,4 +232,115 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
       );
     },
   );
+}
+
+class _LevelResultCard extends StatelessWidget {
+  const _LevelResultCard({required this.result, required this.language});
+
+  final LevelResult result;
+  final Language language;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[
+      if (result.totalAsked > 0)
+        _ResultRow(
+          key: const Key('level-check-result-score'),
+          label: ReviewStrings.levelScoreLabel,
+          value: ReviewStrings.levelScore(result.rightCount, result.totalAsked),
+        ),
+      _ResultRow(
+        key: const Key('level-check-result-level'),
+        label: ReviewStrings.levelLevelLabel,
+        value: result.cefr,
+      ),
+      if (result.startPlace != null)
+        _ResultRow(
+          key: const Key('level-check-result-place'),
+          label: result.allStoriesDone
+              ? ReviewStrings.levelCompletedThroughLabel
+              : ReviewStrings.levelStartPlaceLabel,
+          value: result.startPlace!.name,
+          valueStyle: NocheType.forScript(
+            NocheType.rowTitle,
+            language.script,
+          ).copyWith(color: NocheColors.text),
+          valueTextDirection: language.textDirection,
+          valueLocale: language.locale,
+        ),
+    ];
+
+    return Container(
+      key: const Key('level-check-result-card'),
+      padding: const EdgeInsetsDirectional.all(16),
+      decoration: BoxDecoration(
+        color: NocheColors.lessonPanel,
+        borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+        border: Border.all(color: NocheColors.lessonBorder),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) ...[
+              const SizedBox(height: 12),
+              Container(height: 1, color: NocheColors.lessonLine),
+              const SizedBox(height: 12),
+            ],
+            rows[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ResultRow extends StatelessWidget {
+  const _ResultRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.valueStyle,
+    this.valueTextDirection,
+    this.valueLocale,
+  });
+
+  final String label;
+  final String value;
+  final TextStyle? valueStyle;
+  final TextDirection? valueTextDirection;
+  final Locale? valueLocale;
+
+  @override
+  Widget build(BuildContext context) {
+    final rowDirection = Directionality.of(context);
+    final align = (valueTextDirection ?? rowDirection) == rowDirection
+        ? TextAlign.end
+        : TextAlign.start;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Flexible(
+          child: Text(
+            label,
+            style: NocheType.body.copyWith(color: NocheColors.label),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            style:
+                valueStyle ??
+                NocheType.rowTitle.copyWith(color: NocheColors.text),
+            textDirection: valueTextDirection,
+            locale: valueLocale,
+            textAlign: align,
+          ),
+        ),
+      ],
+    );
+  }
 }
