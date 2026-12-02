@@ -1375,4 +1375,138 @@ void main() {
       },
     );
   });
+
+  group('7. Hardening guards', () {
+    test('completeStop returns passedOut event after multi-day absence without advancing past morning', () {
+      final clock = _MutableClock(baseTime);
+      final progress = _TestTownProgressStore(clock);
+      final pack = _buildSamplePack();
+      final engine = TownWorldEngine(
+        pack: pack,
+        progress: progress,
+        clock: clock,
+        rng: Mulberry32(42),
+        initialMoney: 20,
+        initialAppearance: _appearance(),
+      );
+
+      engine.dispatch(const TravelTo('market'));
+      engine.recordWordMet('bread');
+      progress.answer('bread', Skill.ear, ok: true, intro: true);
+
+      // Advance 7 days (1 day until due + 6 missed days -> slump level 6 pass-out).
+      clock.advanceDays(7);
+
+      final event = engine.completeStop(
+        clearedNeedArea: NeedArea.hungry,
+        rewardMoney: 50,
+      );
+      expect(
+        event,
+        const TownDayAdvancedEvent(
+          townDay: 2,
+          timeBlock: TownTimeBlock.morning,
+          passedOut: true,
+        ),
+      );
+      expect(engine.state.timeBlock, TownTimeBlock.morning);
+      expect(engine.state.currentBuildingId, 'home');
+      expect(engine.state.money, 20);
+      expect(engine.slumpLevel, kMaxSlumpLevel);
+    });
+
+    test('BuyItem rejects duplicate home items, non-1 count for home items, and clamps negative prices', () {
+      final clock = _MutableClock(baseTime);
+      final progress = _TestTownProgressStore(clock);
+      final pack = _buildSamplePack();
+      const config = TownEconomyConfig(
+        itemPrices: {'table': 12, 'bread': -5},
+        defaultItemPrice: -3,
+        shopCatalogByBuilding: {
+          'market': ['table', 'bread'],
+        },
+      );
+      expect(config.priceFor('bread'), 0);
+      expect(config.priceFor('unknown_key'), 0);
+
+      final engine = TownWorldEngine(
+        pack: pack,
+        progress: progress,
+        clock: clock,
+        rng: Mulberry32(7),
+        initialMoney: 50,
+        initialAppearance: _appearance(),
+        economyConfig: config,
+      );
+
+      engine.dispatch(const TravelTo('market'));
+
+      // Home item with count != 1 -> invalid_count, money unchanged.
+      expect(
+        engine.dispatch(const BuyItem('table', count: 2)),
+        const TownNoOpEvent(reason: 'invalid_count'),
+      );
+      expect(engine.state.money, 50);
+
+      // First purchase succeeds.
+      expect(
+        engine.dispatch(const BuyItem('table')),
+        const TownInventoryChangedEvent(
+          itemId: 'table',
+          money: 38,
+          placed: false,
+        ),
+      );
+
+      // Re-buying owned home item -> already_owned, money unchanged.
+      expect(
+        engine.dispatch(const BuyItem('table')),
+        const TownNoOpEvent(reason: 'already_owned'),
+      );
+      expect(engine.state.money, 38);
+
+      // Consumable with negative configured price charges 0 (not negative).
+      expect(
+        engine.dispatch(const BuyItem('bread', count: 3)),
+        const TownInventoryChangedEvent(
+          itemId: 'bread',
+          money: 38,
+          placed: false,
+        ),
+      );
+    });
+
+    test('loadSave throws FormatException on malformed lastRealDayUtc and clamps townDay < 1', () {
+      final clock = _MutableClock(baseTime);
+      final progress = _TestTownProgressStore(clock);
+      final pack = _buildSamplePack();
+      final engine = TownWorldEngine(
+        pack: pack,
+        progress: progress,
+        clock: clock,
+        rng: Mulberry32(9),
+        initialAppearance: _appearance(),
+      );
+
+      final validSave = engine.exportSave();
+      final badDateSave = TownSave.fromJson({
+        ...validSave.toJson(),
+        'lastRealDayUtc': '2026-02-30',
+      });
+      expect(() => engine.loadSave(badDateSave), throwsFormatException);
+
+      final unformattedSave = TownSave.fromJson({
+        ...validSave.toJson(),
+        'lastRealDayUtc': 'not-a-date',
+      });
+      expect(() => engine.loadSave(unformattedSave), throwsFormatException);
+
+      final zeroDaySave = TownSave.fromJson({
+        ...validSave.toJson(),
+        'townDay': 0,
+      });
+      engine.loadSave(zeroDaySave);
+      expect(engine.state.townDay, 1);
+    });
+  });
 }

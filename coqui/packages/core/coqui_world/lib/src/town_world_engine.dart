@@ -341,7 +341,8 @@ class TownWorldEngine implements TownEngine {
     int rewardMoney = 0,
     bool countsAsNeed = true,
   }) {
-    syncClock();
+    final passOut = syncClock();
+    if (passOut != null) return passOut;
     if (rewardMoney > 0) {
       _money += rewardMoney;
     }
@@ -493,6 +494,16 @@ class TownWorldEngine implements TownEngine {
       return const TownNoOpEvent(reason: 'item_locked');
     }
 
+    final isHome = _economyConfig.isHomeItem(item);
+    if (isHome) {
+      if (cmd.count != 1) {
+        return const TownNoOpEvent(reason: 'invalid_count');
+      }
+      if (_ownedHomeItems.contains(cmd.itemId)) {
+        return const TownNoOpEvent(reason: 'already_owned');
+      }
+    }
+
     final stock = _dailyState.shopStock[_currentBuildingId];
     if (stock != null && stock.isNotEmpty && !stock.contains(cmd.itemId)) {
       return const TownNoOpEvent(reason: 'out_of_stock');
@@ -504,10 +515,8 @@ class TownWorldEngine implements TownEngine {
     }
 
     _money -= totalCost;
-    if (_economyConfig.isHomeItem(item)) {
-      if (!_ownedHomeItems.contains(cmd.itemId)) {
-        _ownedHomeItems.add(cmd.itemId);
-      }
+    if (isHome) {
+      _ownedHomeItems.add(cmd.itemId);
       _homeItemStates.putIfAbsent(cmd.itemId, () => false);
     } else {
       _purchasedConsumables[cmd.itemId] =
@@ -617,8 +626,9 @@ class TownWorldEngine implements TownEngine {
         'Unsupported TownSave schemaVersion: ${save.schemaVersion}',
       );
     }
+    parseUtcDayKey(save.lastRealDayUtc);
 
-    _townDay = save.townDay;
+    _townDay = save.townDay < 1 ? 1 : save.townDay;
     _timeBlock = save.timeBlock;
     _currentBuildingId = save.currentBuildingId;
     _currentRoomId =

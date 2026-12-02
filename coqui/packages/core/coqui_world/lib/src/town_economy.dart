@@ -38,8 +38,12 @@ final class TownEconomyConfig {
   final double situationUnlockThreshold;
   final int receptiveFirstMinPasses;
 
-  /// Returns the configured price for [itemId], or [defaultItemPrice].
-  int priceFor(String itemId) => itemPrices[itemId] ?? defaultItemPrice;
+  /// Returns the configured price for [itemId], or [defaultItemPrice],
+  /// clamped to non-negative values.
+  int priceFor(String itemId) {
+    final price = itemPrices[itemId] ?? defaultItemPrice;
+    return price < 0 ? 0 : price;
+  }
 
   /// Returns all functional capabilities unlocked by placing [item] at home.
   Set<String> capabilitiesForItem(TownItem item) {

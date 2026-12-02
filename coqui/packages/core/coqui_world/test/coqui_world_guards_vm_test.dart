@@ -7,7 +7,9 @@ import 'package:test/test.dart';
 
 void main() {
   test('coqui_world/lib/ obeys static purity and dependency guards', () {
-    final libDir = Directory('lib');
+    final libDir = Directory('lib').existsSync()
+        ? Directory('lib')
+        : Directory('packages/core/coqui_world/lib');
     expect(libDir.existsSync(), isTrue);
 
     final dartFiles = libDir
