@@ -80,6 +80,33 @@ Uint8List _firstCell(DecodedPng sheet, int cellW, int cellH) =>
         ...sheet.indices!.sublist(y * sheet.width, y * sheet.width + cellW),
     ]);
 
+void _expectIndependentTopBottomSwap(
+  List<int> pal, {
+  String primaryKey = 'shirt_gold',
+  String accentKey = 'accent_plum',
+}) {
+  final primaryRamp = TownPalettes.primaryRamps[primaryKey]!;
+  final accentRamp = TownPalettes.accentRamps[accentKey]!;
+  final pSwap = applyPaletteSwap(pal, primaryRamp: primaryRamp);
+  final aSwap = applyPaletteSwap(pal, accentRamp: accentRamp);
+  for (var i = 10; i <= 13; i++) {
+    expect(pSwap[i], primaryRamp[i - 10]);
+    expect(aSwap[i], pal[i]);
+  }
+  for (var i = 14; i <= 17; i++) {
+    expect(aSwap[i], accentRamp[i - 14]);
+    expect(pSwap[i], pal[i]);
+  }
+  for (var i = 2; i <= 5; i++) {
+    expect(pSwap[i], pal[i]);
+    expect(aSwap[i], pal[i]);
+  }
+  for (var i = 22; i < 256; i++) {
+    expect(pSwap[i], pal[i]);
+    expect(aSwap[i], pal[i]);
+  }
+}
+
 void _expectGlbSemanticallyEqual(GlbModel diskGlb, GlbModel genGlb) {
   expect(diskGlb.rootNodes, equals(genGlb.rootNodes));
   expect(diskGlb.nodes.length, equals(genGlb.nodes.length));
@@ -801,44 +828,10 @@ void main() {
 
     test('independent primary & accent palette swapping on fixture adult and kid bodies', () {
       for (final id in ['body_casual_tee_rigged', 'body_child_rigged']) {
-        final png = decodePng(
-          File('${outA.path}/sprites/$id.png').readAsBytesSync(),
+        _expectIndependentTopBottomSwap(
+          decodePng(File('${outA.path}/sprites/$id.png').readAsBytesSync())
+              .paletteRgba!,
         );
-        final pal = png.paletteRgba!;
-
-        final pSwap = applyPaletteSwap(
-          pal,
-          primaryRamp: TownPalettes.primaryRamps['shirt_gold'],
-        );
-        for (var i = 10; i <= 13; i++) {
-          expect(pSwap[i], TownPalettes.primaryRamps['shirt_gold']![i - 10]);
-        }
-        for (var i = 14; i <= 17; i++) {
-          expect(pSwap[i], pal[i]);
-        }
-        for (var i = 2; i <= 5; i++) {
-          expect(pSwap[i], pal[i]);
-        }
-        for (var i = 22; i < 256; i++) {
-          expect(pSwap[i], pal[i]);
-        }
-
-        final aSwap = applyPaletteSwap(
-          pal,
-          accentRamp: TownPalettes.accentRamps['accent_plum'],
-        );
-        for (var i = 14; i <= 17; i++) {
-          expect(aSwap[i], TownPalettes.accentRamps['accent_plum']![i - 14]);
-        }
-        for (var i = 10; i <= 13; i++) {
-          expect(aSwap[i], pal[i]);
-        }
-        for (var i = 2; i <= 5; i++) {
-          expect(aSwap[i], pal[i]);
-        }
-        for (var i = 22; i < 256; i++) {
-          expect(aSwap[i], pal[i]);
-        }
       }
     });
   });
@@ -873,21 +866,21 @@ void main() {
           bodyProfile: profile,
         );
 
+        PaletteBand band(List<int> rgb, BoneRegion region, [double z = 0.05]) =>
+            classifier.classifyBand(
+              r: rgb[0],
+              g: rgb[1],
+              b: rgb[2],
+              a: 255,
+              material: dummyMat,
+              boneRegion: region,
+              modelZ: z,
+            );
+
         // Warm top on torso (spine01/spine02) must classify as primary, never skin.
         expect(boneRegionFromName('spine01'), BoneRegion.torso);
         expect(boneRegionFromName('spine02'), BoneRegion.torso);
-        expect(
-          classifier.classifyBand(
-            r: topRgb[0],
-            g: topRgb[1],
-            b: topRgb[2],
-            a: 255,
-            material: dummyMat,
-            boneRegion: BoneRegion.torso,
-            modelZ: 0.05,
-          ),
-          PaletteBand.primary,
-        );
+        expect(band(topRgb, BoneRegion.torso), PaletteBand.primary);
 
         // Bare head, neck, hand, lowerArm, lowerLeg matching skinRgb -> skin.
         for (final boneName in [
@@ -898,15 +891,7 @@ void main() {
           'leftleg',
         ]) {
           expect(
-            classifier.classifyBand(
-              r: skinRgb[0],
-              g: skinRgb[1],
-              b: skinRgb[2],
-              a: 255,
-              material: dummyMat,
-              boneRegion: boneRegionFromName(boneName),
-              modelZ: 0.05,
-            ),
+            band(skinRgb, boneRegionFromName(boneName)),
             PaletteBand.skin,
             reason: 'Expected $boneName with skinRgb to classify as skin',
           );
@@ -914,15 +899,7 @@ void main() {
 
         // Dark eye pixels on head stay fixed.
         expect(
-          classifier.classifyBand(
-            r: 20,
-            g: 16,
-            b: 18,
-            a: 255,
-            material: dummyMat,
-            boneRegion: BoneRegion.head,
-            modelZ: 0.1,
-          ),
+          band(const [20, 16, 18], BoneRegion.head, 0.1),
           PaletteBand.fixed,
         );
       }
@@ -1043,50 +1020,12 @@ void main() {
           'body_casual_skirt_rigged',
           'body_kid_dress_rigged',
         ]) {
-          final png = decodePng(
-            File('${tmpOut.path}/sprites/$id.png').readAsBytesSync(),
+          _expectIndependentTopBottomSwap(
+            decodePng(File('${tmpOut.path}/sprites/$id.png').readAsBytesSync())
+                .paletteRgba!,
+            primaryKey: 'shirt_indigo',
+            accentKey: 'accent_olive',
           );
-          final pal = png.paletteRgba!;
-
-          final primarySwapped = applyPaletteSwap(
-            pal,
-            primaryRamp: TownPalettes.primaryRamps['shirt_indigo'],
-          );
-          for (var i = 10; i <= 13; i++) {
-            expect(
-              primarySwapped[i],
-              TownPalettes.primaryRamps['shirt_indigo']![i - 10],
-            );
-          }
-          for (var i = 2; i <= 5; i++) {
-            expect(primarySwapped[i], pal[i]);
-          }
-          for (var i = 14; i <= 17; i++) {
-            expect(primarySwapped[i], pal[i]);
-          }
-          for (var i = 22; i < 256; i++) {
-            expect(primarySwapped[i], pal[i]);
-          }
-
-          final accentSwapped = applyPaletteSwap(
-            pal,
-            accentRamp: TownPalettes.accentRamps['accent_olive'],
-          );
-          for (var i = 14; i <= 17; i++) {
-            expect(
-              accentSwapped[i],
-              TownPalettes.accentRamps['accent_olive']![i - 14],
-            );
-          }
-          for (var i = 2; i <= 5; i++) {
-            expect(accentSwapped[i], pal[i]);
-          }
-          for (var i = 10; i <= 13; i++) {
-            expect(accentSwapped[i], pal[i]);
-          }
-          for (var i = 22; i < 256; i++) {
-            expect(accentSwapped[i], pal[i]);
-          }
         }
       } finally {
         if (tmpIn.existsSync()) tmpIn.deleteSync(recursive: true);
@@ -1156,9 +1095,6 @@ void main() {
 
             final frontFaceCell = rowCell(frontPng, 0);
             final backFaceCell = rowCell(backPng, 0);
-            final rightCell = rowCell(fullPng, 1);
-            final leftCell = rowCell(fullPng, 3);
-
             final frontHeadAnchor =
                 (hairAnchors['front'] as List).first as Map<String, dynamic>;
             final fHx = ((frontHeadAnchor['head'] as Map)['x'] as num).round();
@@ -1176,44 +1112,37 @@ void main() {
             }
 
             // hair_ponytail_back.png front view has back shell / ponytail pixels.
-            final backOpaque = backFaceCell
-                .where((idx) => idx >= 6 && idx <= 9)
-                .length;
-            expect(backOpaque, greaterThan(20));
+            expect(
+              backFaceCell.where((idx) => idx >= 6 && idx <= 9).length,
+              greaterThan(20),
+            );
 
-            // Right view (row 1): ponytail extends behind head (x < headX), not in front of face.
-            final rightHeadAnchor =
-                (hairAnchors['right'] as List).first as Map<String, dynamic>;
-            final rHx = ((rightHeadAnchor['head'] as Map)['x'] as num)
-                .toDouble();
-            var rightMinX = 48;
-            var rightMaxX = -1;
-            for (var y = 0; y < 64; y++) {
-              for (var x = 0; x < 48; x++) {
-                if (rightCell[y * 48 + x] > 1) {
-                  if (x < rightMinX) rightMinX = x;
-                  if (x > rightMaxX) rightMaxX = x;
+            (int, int) xSpan(Uint8List cell) {
+              var minX = 48, maxX = -1;
+              for (var y = 0; y < 64; y++) {
+                for (var x = 0; x < 48; x++) {
+                  if (cell[y * 48 + x] > 1) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                  }
                 }
               }
+              return (minX, maxX);
             }
-            expect(rHx - rightMinX, greaterThan((rightMaxX - rHx) + 3));
+
+            double headX(String dir) =>
+                (((hairAnchors[dir] as List).first as Map)['head']['x'] as num)
+                    .toDouble();
+
+            // Right view (row 1): ponytail extends behind head (x < headX).
+            final rHx = headX('right');
+            final (rMinX, rMaxX) = xSpan(rowCell(fullPng, 1));
+            expect(rHx - rMinX, greaterThan((rMaxX - rHx) + 3));
 
             // Left view (row 3): ponytail extends behind head (x > headX).
-            final leftHeadAnchor =
-                (hairAnchors['left'] as List).first as Map<String, dynamic>;
-            final lHx = ((leftHeadAnchor['head'] as Map)['x'] as num)
-                .toDouble();
-            var leftMinX = 48;
-            var leftMaxX = -1;
-            for (var y = 0; y < 64; y++) {
-              for (var x = 0; x < 48; x++) {
-                if (leftCell[y * 48 + x] > 1) {
-                  if (x < leftMinX) leftMinX = x;
-                  if (x > leftMaxX) leftMaxX = x;
-                }
-              }
-            }
-            expect(leftMaxX - lHx, greaterThan((lHx - leftMinX) + 3));
+            final lHx = headX('left');
+            final (lMinX, lMaxX) = xSpan(rowCell(fullPng, 3));
+            expect(lMaxX - lHx, greaterThan((lHx - lMinX) + 3));
 
             // Compositing hair_ponytail onto body_casual_tee_rigged preserves visible
             // face skin AND dark eye pixels at the center of the head.

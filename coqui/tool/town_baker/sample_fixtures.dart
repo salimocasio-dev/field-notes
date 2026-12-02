@@ -504,6 +504,7 @@ Uint8List _buildCharacterRigGlb({
     0,
     pantsUv,
   );
+  final lowerLegUv = skirt ? skinUv : pantsUv;
   if (skirt) {
     part(
       -0.17 * s,
@@ -514,36 +515,6 @@ Uint8List _buildCharacterRigGlb({
       0.12 * s,
       16,
       pantsUv,
-    );
-    part(
-      0.035 * s,
-      0.08 * s,
-      -0.06 * s,
-      0.145 * s,
-      0.46 * s,
-      0.06 * s,
-      17,
-      skinUv,
-    );
-    part(
-      0.03 * s,
-      0.0 * s,
-      -0.06 * s,
-      0.15 * s,
-      0.08 * s,
-      0.13 * s,
-      18,
-      shoeUv,
-    );
-    part(
-      -0.145 * s,
-      0.08 * s,
-      -0.06 * s,
-      -0.035 * s,
-      0.46 * s,
-      0.06 * s,
-      21,
-      skinUv,
     );
   } else {
     part(
@@ -556,26 +527,19 @@ Uint8List _buildCharacterRigGlb({
       16,
       pantsUv,
     );
-    part(
-      0.035 * s,
-      0.08 * s,
-      -0.06 * s,
-      0.145 * s,
-      0.46 * s,
-      0.06 * s,
-      17,
-      pantsUv,
-    );
-    part(
-      0.03 * s,
-      0.0 * s,
-      -0.06 * s,
-      0.15 * s,
-      0.08 * s,
-      0.13 * s,
-      18,
-      shoeUv,
-    );
+  }
+  part(
+    0.035 * s,
+    0.08 * s,
+    -0.06 * s,
+    0.145 * s,
+    0.46 * s,
+    0.06 * s,
+    17,
+    lowerLegUv,
+  );
+  part(0.03 * s, 0.0 * s, -0.06 * s, 0.15 * s, 0.08 * s, 0.13 * s, 18, shoeUv);
+  if (!skirt) {
     part(
       -0.15 * s,
       0.46 * s,
@@ -586,17 +550,17 @@ Uint8List _buildCharacterRigGlb({
       20,
       pantsUv,
     );
-    part(
-      -0.145 * s,
-      0.08 * s,
-      -0.06 * s,
-      -0.035 * s,
-      0.46 * s,
-      0.06 * s,
-      21,
-      pantsUv,
-    );
   }
+  part(
+    -0.145 * s,
+    0.08 * s,
+    -0.06 * s,
+    -0.035 * s,
+    0.46 * s,
+    0.06 * s,
+    21,
+    lowerLegUv,
+  );
   part(
     -0.15 * s,
     0.0 * s,
