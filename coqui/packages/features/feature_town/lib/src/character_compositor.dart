@@ -5,6 +5,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:material_ui/material_ui.dart' show Color;
 
 /// Pure-Dart layered 48×64 pixel-art compositor producing `0xAABBGGRR` pixels
@@ -12,8 +13,17 @@ import 'package:material_ui/material_ui.dart' show Color;
 abstract final class CharacterCompositor {
   static const int _skinSlotStart = 2;
   static const int _hairSlotStart = 6;
+  static const int _primarySlotStart = 10;
   static const int _accentSlotStart = 14;
   static const int _opaqueAlpha = 0xFF000000;
+
+  /// Destination Y coordinate below which lower hanging hair may remain
+  /// visible when `acc_cap` is equipped; all upper crown hair (`py < Y`)
+  /// is clipped so hair never pokes through or alongside the cap.
+  @visibleForTesting
+  static int capCrownClipY(CreatorSpriteCell bodyFrame) =>
+      (bodyFrame.headY - 2.0 + 0.75 * math.max(1.0, bodyFrame.headRadiusPx))
+          .ceil();
 
   /// Builds a 4-shade `0xAABBGGRR` ramp matching `TownPalettes.rampFromBaseRgb`
   /// from a `TownCharacterSwatches` [color].
@@ -41,16 +51,19 @@ abstract final class CharacterCompositor {
   }
 
   /// Creates a palette copy with any provided 4-shade ramps applied into
-  /// slots `[2..5]` (skin), `[6..9]` (hair), and `[14..17]` (accent).
+  /// slots `[2..5]` (skin), `[6..9]` (hair), `[10..13]` (primary), and
+  /// `[14..17]` (accent).
   static Uint32List swapPalette(
     Uint32List basePalette, {
     Uint32List? skinRamp,
     Uint32List? hairRamp,
+    Uint32List? primaryRamp,
     Uint32List? accentRamp,
   }) {
     final out = Uint32List.fromList(basePalette);
     if (skinRamp != null) _writeRamp(out, _skinSlotStart, skinRamp);
     if (hairRamp != null) _writeRamp(out, _hairSlotStart, hairRamp);
+    if (primaryRamp != null) _writeRamp(out, _primarySlotStart, primaryRamp);
     if (accentRamp != null) _writeRamp(out, _accentSlotStart, accentRamp);
     return out;
   }
@@ -108,6 +121,10 @@ abstract final class CharacterCompositor {
       appearance.hairColorId,
       TownCharacterSwatches.hairColors,
     );
+    final primaryRamp = _rampForId(
+      appearance.primaryColorId,
+      TownCharacterSwatches.primaryColors,
+    );
     final accentRamp = _rampForId(
       appearance.accentColorId,
       TownCharacterSwatches.accentColors,
@@ -117,6 +134,7 @@ abstract final class CharacterCompositor {
       bodyAsset.palette,
       skinRamp: skinRamp,
       hairRamp: hairRamp,
+      primaryRamp: primaryRamp,
       accentRamp: accentRamp,
     );
 
@@ -129,6 +147,7 @@ abstract final class CharacterCompositor {
     final hasBackpack = appearance.gearIds.contains('acc_backpack');
     final hasGlasses = appearance.gearIds.contains('acc_glasses_round');
     final hasCap = appearance.gearIds.contains('acc_cap');
+    final hairMinDstY = hasCap ? capCrownClipY(bodyFrame) : 0;
 
     // 1. Backpack behind body when not facing away.
     if (hasBackpack && direction != CreatorDirection.back) {
@@ -156,6 +175,7 @@ abstract final class CharacterCompositor {
         srcHeadY: hairDir.headY,
         srcHeadRadiusPx: hairDir.headRadiusPx,
         dyOffset: -1.0,
+        minDstY: hairMinDstY,
       );
     }
 
@@ -193,6 +213,7 @@ abstract final class CharacterCompositor {
         srcHeadY: hairDir.headY,
         srcHeadRadiusPx: hairDir.headRadiusPx,
         dyOffset: -1.0,
+        minDstY: hairMinDstY,
       );
     }
 
@@ -298,6 +319,7 @@ abstract final class CharacterCompositor {
     required double srcHeadY,
     required double srcHeadRadiusPx,
     required double dyOffset,
+    int minDstY = 0,
   }) {
     final scale =
         math.max(1.0, bodyFrame.headRadiusPx) / math.max(1.0, srcHeadRadiusPx);
@@ -312,6 +334,7 @@ abstract final class CharacterCompositor {
       sourceX: srcHeadX,
       sourceY: srcHeadY,
       scale: scale,
+      minDstY: minDstY,
     );
   }
 
@@ -326,8 +349,9 @@ abstract final class CharacterCompositor {
     required double sourceX,
     required double sourceY,
     required double scale,
+    int minDstY = 0,
   }) {
-    for (var py = 0; py < h; py++) {
+    for (var py = math.max(0, minDstY); py < h; py++) {
       final sy = ((py - targetY) / scale + sourceY).round();
       if (sy < 0 || sy >= h) continue;
       final srcRow = sy * w;

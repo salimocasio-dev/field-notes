@@ -13,9 +13,15 @@ abstract final class TownWording {
   static const String poseGroup = 'Pose';
   static const String poseIdle = 'Idle';
   static const String poseWalk = 'Walk';
+  static const String sexLabel = 'Sex';
+  static const String sexBoy = 'Boy';
+  static const String sexGirl = 'Girl';
+  static const String sexMale = 'Male';
+  static const String sexFemale = 'Female';
   static const String skinToneLabel = 'Skin tone';
   static const String hairColorLabel = 'Hair color';
-  static const String accentColorLabel = 'Outfit color';
+  static const String topColorLabel = 'Top color';
+  static const String bottomColorLabel = 'Bottom color';
   static const String outfitLabel = 'Outfit';
   static const String hairStyleLabel = 'Hair style';
   static const String gearLabel = 'Gear';
@@ -45,6 +51,10 @@ abstract final class TownWording {
   static const String noRoomAvailable = 'Room unavailable';
 
   // Outfits
+  static const String bodyKidCasual = 'Casual';
+  static const String bodyKidOveralls = 'Overalls';
+  static const String bodyKidDress = 'Dress';
+  static const String bodyKidHoodie = 'Hoodie';
   static const String bodyCasualTee = 'Tee';
   static const String bodyHoodie = 'Hoodie';
   static const String bodyCasualSkirt = 'Skirt';
@@ -59,7 +69,6 @@ abstract final class TownWording {
   static const String hairBob = 'Bob';
   static const String hairWavyMid = 'Wavy';
   static const String hairLongStraight = 'Long';
-  static const String hairPonytail = 'Ponytail';
   static const String hairBun = 'Bun';
   static const String hairBraids = 'Braids';
 

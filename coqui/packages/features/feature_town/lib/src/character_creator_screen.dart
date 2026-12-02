@@ -17,6 +17,7 @@ class CharacterCreatorScreen extends StatefulWidget {
     super.key,
     required this.services,
     this.initialAppearance,
+    this.learnerLevel,
     this.isEditMode = false,
     this.onSaved,
     this.onBack,
@@ -30,6 +31,9 @@ class CharacterCreatorScreen extends StatefulWidget {
   static const Key backButtonKey = ValueKey<String>(
     'town_character_creator_back',
   );
+  static const Key sexPickerKey = ValueKey<String>(
+    'town_character_creator_sex',
+  );
   static const Key turnLeftKey = CharacterPreviewStage.turnLeftKey;
   static const Key turnRightKey = CharacterPreviewStage.turnRightKey;
   static const Key poseToggleKey = CharacterPreviewStage.poseToggleKey;
@@ -42,6 +46,7 @@ class CharacterCreatorScreen extends StatefulWidget {
 
   final Services services;
   final CharacterAppearance? initialAppearance;
+  final CefrLevel? learnerLevel;
   final bool isEditMode;
   final ValueChanged<CharacterAppearance>? onSaved;
   final VoidCallback? onBack;
@@ -59,14 +64,24 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   CreatorSpritePack? _spritePack;
   bool _saving = false;
 
+  CefrLevel get _learnerLevel =>
+      widget.learnerLevel ??
+      widget.services.townEngine?.state.learnerLevel ??
+      CefrLevel.a1;
+
+  bool get _isKidStage => CreatorCatalog.isKidLevel(_learnerLevel);
+
   @override
   void initState() {
     super.initState();
     final raw =
         widget.initialAppearance ??
         widget.services.townEngine?.state.appearance ??
-        CreatorCatalog.defaultAppearance;
-    _appearance = CreatorCatalog.normalizeAppearance(raw);
+        CreatorCatalog.defaultAppearanceForLevel(_learnerLevel);
+    _appearance = CreatorCatalog.normalizeAppearance(
+      raw,
+      learnerLevel: _learnerLevel,
+    );
     _spritePack = widget.spritePack;
     if (_spritePack == null) {
       CreatorSpritePack.load().then((pack) {
@@ -79,6 +94,12 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   @override
   void didUpdateWidget(CharacterCreatorScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.learnerLevel != widget.learnerLevel) {
+      _appearance = CreatorCatalog.normalizeAppearance(
+        _appearance,
+        learnerLevel: _learnerLevel,
+      );
+    }
     if (!identical(oldWidget.spritePack, widget.spritePack) &&
         widget.spritePack != null) {
       _spritePack = widget.spritePack;
@@ -86,7 +107,12 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   }
 
   void _updateAppearance(CharacterAppearance next) {
-    setState(() => _appearance = CreatorCatalog.normalizeAppearance(next));
+    setState(
+      () => _appearance = CreatorCatalog.normalizeAppearance(
+        next,
+        learnerLevel: _learnerLevel,
+      ),
+    );
   }
 
   void _toggleGear(String gearId) {
@@ -179,8 +205,35 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   Widget _buildPickersContent() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      ExcludeSemantics(
+        child: Text(
+          TownWording.sexLabel.toUpperCase(),
+          style: NocheType.label.copyWith(color: NocheColors.label),
+        ),
+      ),
+      const SizedBox(height: NocheSize.grid),
+      NocheSegmented<CharacterSex>(
+        key: CharacterCreatorScreen.sexPickerKey,
+        padding: EdgeInsetsDirectional.zero,
+        backgroundColor: NocheColors.panel,
+        semanticLabel: TownWording.sexLabel,
+        selected: _appearance.sex,
+        onChanged: (sex) => _updateAppearance(_appearance.copyWith(sex: sex)),
+        options: [
+          NocheSegmentOption<CharacterSex>(
+            value: CharacterSex.male,
+            label: _isKidStage ? TownWording.sexBoy : TownWording.sexMale,
+          ),
+          NocheSegmentOption<CharacterSex>(
+            value: CharacterSex.female,
+            label: _isKidStage ? TownWording.sexGirl : TownWording.sexFemale,
+          ),
+        ],
+      ),
+      const SizedBox(height: 18),
       CharacterSwatchBar(
         label: TownWording.skinToneLabel,
+        showPanel: false,
         options: TownCharacterSwatches.skinTones,
         selectedId: _appearance.skinToneId,
         onSelected: (id) =>
@@ -189,6 +242,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
       const SizedBox(height: 18),
       CharacterSwatchBar(
         label: TownWording.hairColorLabel,
+        showPanel: false,
         options: TownCharacterSwatches.hairColors,
         selectedId: _appearance.hairColorId,
         onSelected: (id) =>
@@ -196,7 +250,17 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
       ),
       const SizedBox(height: 18),
       CharacterSwatchBar(
-        label: TownWording.accentColorLabel,
+        label: TownWording.topColorLabel,
+        showPanel: false,
+        options: TownCharacterSwatches.primaryColors,
+        selectedId: _appearance.primaryColorId,
+        onSelected: (id) =>
+            _updateAppearance(_appearance.copyWith(primaryColorId: id)),
+      ),
+      const SizedBox(height: 18),
+      CharacterSwatchBar(
+        label: TownWording.bottomColorLabel,
+        showPanel: false,
         options: TownCharacterSwatches.accentColors,
         selectedId: _appearance.accentColorId,
         onSelected: (id) =>
@@ -206,7 +270,8 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
       CharacterPartPicker(
         label: TownWording.outfitLabel,
         category: CharacterPartCategory.body,
-        options: CreatorCatalog.bodies,
+        scrollableRow: true,
+        options: CreatorCatalog.bodiesForLevel(_learnerLevel),
         selectedId: _appearance.bodyId,
         onSelected: (id) => _updateAppearance(_appearance.copyWith(bodyId: id)),
       ),
@@ -214,38 +279,17 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
       CharacterPartPicker(
         label: TownWording.hairStyleLabel,
         category: CharacterPartCategory.hairStyle,
+        scrollableRow: true,
         options: CreatorCatalog.hairStyles,
         selectedId: _appearance.hairId,
         onSelected: (id) => _updateAppearance(_appearance.copyWith(hairId: id)),
       ),
       const SizedBox(height: 18),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        children: [
-          ExcludeSemantics(
-            child: Text(
-              TownWording.gearLabel.toUpperCase(),
-              style: NocheType.label.copyWith(color: NocheColors.label),
-            ),
-          ),
-          ExcludeSemantics(
-            child: Text(
-              TownWording.gearHint,
-              style: NocheType.label.copyWith(
-                color: NocheColors.label,
-                letterSpacing: 0,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: NocheSize.grid),
       CharacterPartPicker.multi(
+        label: TownWording.gearLabel,
+        hint: TownWording.gearHint,
         category: CharacterPartCategory.gear,
-        semanticLabel: '${TownWording.gearLabel}, ${TownWording.gearHint}',
+        scrollableRow: true,
         options: CreatorCatalog.gear,
         selectedIds: _appearance.gearIds.toSet(),
         onToggled: _toggleGear,
