@@ -100,7 +100,7 @@ These four choices are Coquí's own proposals (shown to Salim on Dec 2, 2026 in 
 
 1. **One skill at a time:** the four skills can be done on different days if the learner likes. Nothing shows right or wrong until the end.
 2. **Each skill stops climbing when it gets too hard:** tasks run easiest first; when fewer than half of a task's questions are right, that skill ends there and unanswered questions score nothing (so a beginner does not sit for three hours).
-3. **Where you start:** each skill gets its own level; the learner starts in the life stage after the highest level reached in **all four skills** (e.g., reading B1, listening A2, writing A1, speaking A1 starts you in the A2 stage). Words understood from stronger skills start as known in those skills.
+3. **Where you start:** each skill gets its own level; the learner starts in the life stage after the highest level reached in **all four skills** (e.g., reading B1, listening A2, writing A1, speaking A1 starts you in the A2 stage). If any skill scores below A1, the learner starts in the A1 stage (kid with Mamá). Words understood from stronger skills start as known in those skills.
 4. **A retake never lowers a level** (as in `#584`).
 
 ---
@@ -201,9 +201,9 @@ Related undecided placeholders also shown on the boards:
 
 ## 7. Design boards (`docs/proyecto/noche/`)
 
-There are 15 boards in total (each `.dc.html` has a matching `.png`). To stay under the 330,000-character review limit, the 8 stage-exam boards land in PR 1 and the 7 level-check boards land in the companion PR 2.
+There are 15 boards in total in `docs/proyecto/noche/` (each `.dc.html` has a matching `.png`):
 
-### Stage-exam boards (PR 1)
+### Stage-exam boards (8)
 
 - `Etapa-Entrada.dc.html` / `Etapa-Entrada.png`
 - `Etapa-Lectura.dc.html` / `Etapa-Lectura.png`
@@ -214,7 +214,7 @@ There are 15 boards in total (each `.dc.html` has a matching `.png`). To stay un
 - `Etapa-Tareas-A2.dc.html` / `Etapa-Tareas-A2.png`
 - `Flow-Etapa.dc.html` / `Flow-Etapa.png`
 
-### Level-check boards (companion PR 2)
+### Level-check boards (7)
 
 - `Noche-Nivel.dc.html` / `Noche-Nivel.png`
 - `Noche-Nivel-Lectura.dc.html` / `Noche-Nivel-Lectura.png`

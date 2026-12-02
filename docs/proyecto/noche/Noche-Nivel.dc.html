@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Level check: the start</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.col{display:flex;flex-direction:column}
+.scroll{flex:1 1 0;min-height:0;overflow-y:auto;box-sizing:border-box}
+.es{font:500 18px/28px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.ins{margin:0;font:600 15px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.q{margin:0;font:700 18px/26px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.opt{box-sizing:border-box;width:100%;min-height:52px;padding:12px 14px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/22px 'Atkinson Hyperlegible Next',Arial,sans-serif;text-align:left;display:flex;align-items:center;gap:12px}
+.opt .k{flex:none;width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #A7B8C8;display:flex;align-items:center;justify-content:center;font:700 13px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.opt[aria-pressed="true"]{border-color:#56B4E9;box-shadow:inset 0 0 0 1px #56B4E9}
+.opt[aria-pressed="true"] .k{background:#56B4E9;color:#0C1926;box-shadow:none}
+.foot{flex:none;box-sizing:border-box;padding:12px 16px 20px;border-top:1px solid #213D57;background:#0C1926;display:flex;gap:12px;align-items:center}
+.sm{font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.doc{box-sizing:border-box;padding:16px;border-radius:16px;background:#12202E;border:1px solid #213D57}
+</style>
+</helmet>
+<div class="root col">
+<header class="hd"><a class="ib pr" href="Noche-Yo.dc.html" aria-label="Back to Me"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><h1 class="ttl" style="flex-grow: 1">Level check</h1></header>
+<main class="scroll scr" style="padding: 0 16px 16px">
+<p style="margin: 0; font: 500 17px/25px 'Atkinson Hyperlegible Next', Arial, sans-serif">Four tests in Spanish, one for each skill. Each starts easy and gets harder, then tells you your level, from A1 to C1.</p>
+<sc-if value="{{ banner }}" hint-placeholder-val="{{ false }}"><div class="rise" role="status" style="margin-top: 14px; box-sizing: border-box; padding: 12px 14px; border-radius: 16px; background: #213D57; display: flex; gap: 10px; align-items: flex-start; font: 600 15px/21px 'Atkinson Hyperlegible Next', Arial, sans-serif"><span style="flex: none; color: #56B4E9; margin-top: -1px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>{{ bannerText }}</span></div></sc-if>
+
+<h2 class="lab" style="margin: 20px 0 0">The four skills</h2>
+<div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="4">
+<a class="pr" href="{{ r.href }}" aria-label="{{ r.aria }}" style="box-sizing: border-box; min-height: 76px; padding: 12px 12px 12px 14px; border-radius: 20px; background: #152A3D; border: {{ r.border }}; display: flex; align-items: center; gap: 12px; text-decoration: none">
+<span style="flex: none; width: 44px; height: 44px; border-radius: 50%; background: {{ r.discBg }}; color: {{ r.discFg }}; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{ r.is_r }}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></svg></sc-if><sc-if value="{{ r.is_l }}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9a5 5 0 0 1 10 0c0 3-3 4-3 7a3 3 0 0 1-5.5 1.6"/><path d="M10 9.5a2 2 0 0 1 4 0"/></svg></sc-if><sc-if value="{{ r.is_w }}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg></sc-if><sc-if value="{{ r.is_s }}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></sc-if></span>
+<span style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="h16" style="font-size: 17px">{{ r.name }}</span><span class="mut">{{ r.meta }}</span>
+<sc-if value="{{ r.prog }}" hint-placeholder-val="{{ false }}"><span style="font: 700 13px/18px 'Atkinson Hyperlegible Next', Arial, sans-serif; color: #E69F00">{{ r.progText }}</span></sc-if></span>
+<sc-if value="{{ r.done }}" hint-placeholder-val="{{ false }}"><span style="flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px"><span style="height: 30px; min-width: 44px; box-sizing: border-box; padding: 0 10px; border-radius: 10px; background: #E69F00; color: #14110F; font: 800 16px/30px 'Bricolage Grotesque', Arial, sans-serif; text-align: center">{{ r.level }}</span><span class="sm" style="display: flex; align-items: center; gap: 3px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span></span></sc-if>
+<sc-if value="{{ r.todo }}" hint-placeholder-val="{{ true }}"><span class="sm" style="flex: none; font-size: 13px; display: flex; align-items: center; gap: 2px">{{ r.stateText }}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></sc-if>
+</a>
+</sc-for>
+</div>
+<p class="b14" style="margin: 14px 0 0">Do one skill at a time. They can be on different days. Nothing shows right or wrong along the way.</p>
+<div class="note" style="margin-top: 10px">Format: SIELE Global (tasks and times are SIELE's). Coquí's choices, not SIELE's: one skill at a time, and each skill stops when a task goes under half right, so it is often much shorter.</div>
+<sc-if value="{{ hasLevels }}" hint-placeholder-val="{{ false }}"><div class="note" style="margin-top: 8px">[WHO MARKS THIS: not decided] Writing and speaking show a level only after they are marked.</div></sc-if>
+<sc-if value="{{ is_leaving }}" hint-placeholder-val="{{ false }}"><div class="note" style="margin-top: 8px">[NOT DECIDED: does the clock stop while you are away?]</div></sc-if>
+</main>
+<footer class="foot" style="flex-direction: column; align-items: stretch; gap: 2px">
+<a class="bp pr" href="{{ ctaHref }}">{{ cta }}</a>
+<sc-if value="{{ canSkip }}" hint-placeholder-val="{{ true }}"><a class="bq pr" href="Noche-Biblioteca.dc.html">I'm new to Spanish: skip this</a></sc-if>
+<sc-if value="{{ noSkip }}" hint-placeholder-val="{{ false }}"><a class="bq pr" href="Noche-Yo.dc.html">Not now</a></sc-if>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state": {"editor": "enum", "options": ["first", "two", "done", "leaving"], "default": "first"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+
+/* ?scroll=N in the address scrolls the page area, only for looking at a state */
+peek() { try { var q = new URLSearchParams(window.location.search).get('scroll'); if (q) setTimeout(function () { var e = document.querySelector('.scroll'); if (e) e.scrollTop = +q; }, 500); } catch (e) {} }
+componentDidMount() { this.peek(); if (this.start) this.start(); }
+segs(n, at) { var a = []; for (var i = 1; i <= n; i++) a.push({ c: i < at ? '#56B4E9' : i === at ? '#EEF3F7' : '#33506B' }); return a; }
+chrome(v) { var self = this; v.leaving = !!this.st().leaving; v.askLeave = function () { self.setState({ leaving: true }); }; v.stay = function () { self.setState({ leaving: false }); }; return v; }
+
+renderVals() {
+  var s = this.pv('state', 'first'); if (['first', 'two', 'done', 'leaving'].indexOf(s) < 0) s = 'first';
+  var v = this.is(s, ['first', 'two', 'done', 'leaving']);
+  var R = [
+    { k: 'r', name: 'Reading', meta: '5 tasks · up to 60 min', href: 'Noche-Nivel-Lectura.dc.html' },
+    { k: 'l', name: 'Listening', meta: '6 tasks · up to 55 min', href: 'Noche-Nivel-Escucha.dc.html' },
+    { k: 'w', name: 'Writing', meta: '2 tasks · up to 50 min', href: 'Noche-Nivel-Escritura.dc.html' },
+    { k: 's', name: 'Speaking', meta: '5 tasks · 15 to 20 min', href: 'Noche-Nivel-Habla.dc.html' }
+  ];
+  var ST = { first: {}, two: { r: 'B1', l: 'A2' }, done: { r: 'B1', l: 'A2', w: 'A1', s: 'A1' }, leaving: { r: 'now' } }[s];
+  var next = null;
+  v.rows = R.map(function (r) {
+    var st = ST[r.k], o = { name: r.name, meta: r.meta, href: r.href, is_r: r.k === 'r', is_l: r.k === 'l', is_w: r.k === 'w', is_s: r.k === 's' };
+    o.done = !!st && st !== 'now'; o.prog = st === 'now'; o.todo = !o.done;
+    o.level = st; o.progText = 'Task 2 of 5 · 51 min left';
+    o.stateText = o.prog ? 'Continue' : 'Not started';
+    if (o.done) o.href = 'Noche-Nivel-Resultado.dc.html';
+    if (!o.done && !next) next = r;
+    o.border = o.prog ? '2px solid #E69F00' : '1px solid #33506B';
+    o.discBg = o.done ? '#33506B' : '#0C1926'; o.discFg = o.done ? '#EEF3F7' : '#A7B8C8';
+    o.aria = r.name + ', ' + r.meta + ', ' + (o.done ? 'done, ' + st : o.prog ? 'in progress' : 'not started');
+    return o;
+  });
+  v.hasLevels = s === 'done';
+  v.canSkip = s === 'first'; v.noSkip = !v.canSkip && s !== 'done';
+  v.banner = s !== 'first';
+  v.bannerText = { two: 'Two skills done, two to go. Do the next one whenever you like.', done: 'All four skills are done. Your level is ready.', leaving: 'Your reading answers are kept. You continue at task 2.' }[s];
+  v.cta = { first: 'Start with reading', two: 'Next: writing', done: 'See your level', leaving: 'Continue reading' }[s];
+  v.ctaHref = s === 'done' ? 'Noche-Nivel-Resultado.dc.html' : next.href;
+  return v;
+}
+}
+</script>
+</body>
+</html>
