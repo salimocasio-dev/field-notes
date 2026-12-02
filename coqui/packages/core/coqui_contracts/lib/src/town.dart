@@ -79,6 +79,9 @@ enum TownPromptKind {
 /// Outcome classification for a learner speech turn in Town.
 enum TownSpeechOutcomeKind { accepted, wrongValidItem, unrecognized, missed }
 
+/// Sex selection for a character in Town.
+enum CharacterSex { male, female }
+
 /// A vocabulary item, phrase, pattern, or verb form in a [TownPack].
 final class TownItem {
   TownItem({
@@ -248,52 +251,70 @@ final class TownDialogueRule {
 /// Visual customization spec for the player character and NPCs.
 final class CharacterAppearance {
   CharacterAppearance({
+    this.sex = CharacterSex.male,
     required this.bodyId,
     required this.skinToneId,
     required this.hairId,
     required this.hairColorId,
+    this.primaryColorId = defaultPrimaryColorId,
     required this.accentColorId,
     List<String> gearIds = const [],
   }) : gearIds = List.unmodifiable(gearIds);
 
   factory CharacterAppearance.fromJson(Map<String, dynamic> j) =>
       CharacterAppearance(
+        sex: _enumByName(
+          CharacterSex.values,
+          j['sex'],
+          orElse: CharacterSex.male,
+        ),
         bodyId: j['bodyId'] as String,
         skinToneId: j['skinToneId'] as String,
         hairId: j['hairId'] as String,
         hairColorId: j['hairColorId'] as String,
+        primaryColorId: j['primaryColorId'] as String? ?? defaultPrimaryColorId,
         accentColorId: j['accentColorId'] as String,
         gearIds: jsonStrings(j['gearIds']),
       );
 
+  static const String defaultPrimaryColorId = 'shirt_teal';
+
+  final CharacterSex sex;
   final String bodyId;
   final String skinToneId;
   final String hairId;
   final String hairColorId;
+  final String primaryColorId;
   final String accentColorId;
   final List<String> gearIds;
 
   CharacterAppearance copyWith({
+    CharacterSex? sex,
     String? bodyId,
     String? skinToneId,
     String? hairId,
     String? hairColorId,
+    String? primaryColorId,
     String? accentColorId,
     List<String>? gearIds,
   }) => CharacterAppearance(
+    sex: sex ?? this.sex,
     bodyId: bodyId ?? this.bodyId,
     skinToneId: skinToneId ?? this.skinToneId,
     hairId: hairId ?? this.hairId,
     hairColorId: hairColorId ?? this.hairColorId,
+    primaryColorId: primaryColorId ?? this.primaryColorId,
     accentColorId: accentColorId ?? this.accentColorId,
     gearIds: gearIds ?? this.gearIds,
   );
 
   Map<String, dynamic> toJson() => {
+    'sex': sex.name,
     'bodyId': bodyId,
     'skinToneId': skinToneId,
     'hairId': hairId,
     'hairColorId': hairColorId,
+    'primaryColorId': primaryColorId,
     'accentColorId': accentColorId,
     'gearIds': [...gearIds],
   };
@@ -301,27 +322,31 @@ final class CharacterAppearance {
   @override
   bool operator ==(Object other) =>
       other is CharacterAppearance &&
+      other.sex == sex &&
       other.bodyId == bodyId &&
       other.skinToneId == skinToneId &&
       other.hairId == hairId &&
       other.hairColorId == hairColorId &&
+      other.primaryColorId == primaryColorId &&
       other.accentColorId == accentColorId &&
       _stringListEq.equals(other.gearIds, gearIds);
 
   @override
   int get hashCode => Object.hash(
     CharacterAppearance,
+    sex,
     bodyId,
     skinToneId,
     hairId,
     hairColorId,
+    primaryColorId,
     accentColorId,
     _stringListEq.hash(gearIds),
   );
 
   @override
   String toString() =>
-      'CharacterAppearance($bodyId, $skinToneId, $hairId, gear: ${gearIds.length})';
+      'CharacterAppearance(${sex.name}, $bodyId, $skinToneId, $hairId, primary: $primaryColorId, accent: $accentColorId, gear: ${gearIds.length})';
 }
 
 /// A non-player character defined in a [TownPack].

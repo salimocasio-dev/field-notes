@@ -385,25 +385,117 @@ void main() {
       },
     );
 
-    test('CharacterAppearance copyWith and JSON round-trip', () {
-      final base = CharacterAppearance(
-        bodyId: 'body_a',
-        skinToneId: 'tone_2',
-        hairId: 'hair_curls',
-        hairColorId: 'black',
-        accentColorId: 'teal',
-      );
-      expect(base.gearIds, isEmpty);
+    test('CharacterSex enum values', () {
+      expect(CharacterSex.values, [CharacterSex.male, CharacterSex.female]);
+    });
 
-      final geared = base.copyWith(gearIds: ['apron', 'hat']);
-      expect(geared.gearIds, ['apron', 'hat']);
-      expect(geared, isNot(base));
+    test(
+      'CharacterAppearance defaults, copyWith, toString, and JSON round-trip',
+      () {
+        expect(CharacterAppearance.defaultPrimaryColorId, 'shirt_teal');
 
-      final decoded = CharacterAppearance.fromJson(
-        jsonDecode(jsonEncode(geared.toJson())) as Map<String, dynamic>,
+        final base = CharacterAppearance(
+          bodyId: 'body_a',
+          skinToneId: 'tone_2',
+          hairId: 'hair_curls',
+          hairColorId: 'black',
+          accentColorId: 'teal',
+        );
+        expect(base.sex, CharacterSex.male);
+        expect(base.primaryColorId, 'shirt_teal');
+        expect(base.gearIds, isEmpty);
+        expect(
+          base.toString(),
+          'CharacterAppearance(male, body_a, tone_2, hair_curls, primary: shirt_teal, accent: teal, gear: 0)',
+        );
+
+        final femaleOnly = base.copyWith(sex: CharacterSex.female);
+        expect(femaleOnly.sex, CharacterSex.female);
+        expect(femaleOnly.primaryColorId, 'shirt_teal');
+        expect(femaleOnly.bodyId, 'body_a');
+        expect(femaleOnly.skinToneId, 'tone_2');
+        expect(femaleOnly.hairId, 'hair_curls');
+        expect(femaleOnly.hairColorId, 'black');
+        expect(femaleOnly.accentColorId, 'teal');
+        expect(femaleOnly.gearIds, isEmpty);
+        expect(femaleOnly, isNot(base));
+        expect(femaleOnly.hashCode, isNot(base.hashCode));
+
+        final primaryOnly = base.copyWith(primaryColorId: 'shirt_coral');
+        expect(primaryOnly.sex, CharacterSex.male);
+        expect(primaryOnly.primaryColorId, 'shirt_coral');
+        expect(primaryOnly.bodyId, 'body_a');
+        expect(primaryOnly.accentColorId, 'teal');
+        expect(primaryOnly, isNot(base));
+        expect(primaryOnly.hashCode, isNot(base.hashCode));
+
+        final geared = base.copyWith(
+          sex: CharacterSex.female,
+          primaryColorId: 'shirt_navy',
+          gearIds: ['apron', 'hat'],
+        );
+        expect(geared.sex, CharacterSex.female);
+        expect(geared.primaryColorId, 'shirt_navy');
+        expect(geared.gearIds, ['apron', 'hat']);
+        expect(geared, isNot(base));
+
+        final maleJson = base.toJson();
+        expect(maleJson['sex'], 'male');
+        expect(maleJson['primaryColorId'], 'shirt_teal');
+        final decodedMale = CharacterAppearance.fromJson(
+          jsonDecode(jsonEncode(maleJson)) as Map<String, dynamic>,
+        );
+        expect(decodedMale, base);
+        expect(decodedMale.hashCode, base.hashCode);
+
+        final femaleJson = geared.toJson();
+        expect(femaleJson['sex'], 'female');
+        expect(femaleJson['primaryColorId'], 'shirt_navy');
+        final decodedFemale = CharacterAppearance.fromJson(
+          jsonDecode(jsonEncode(femaleJson)) as Map<String, dynamic>,
+        );
+        expect(decodedFemale, geared);
+        expect(decodedFemale.hashCode, geared.hashCode);
+      },
+    );
+
+    test('CharacterAppearance.fromJson handles legacy missing/null fields and invalid sex', () {
+      final legacyMissing = CharacterAppearance.fromJson({
+        'bodyId': 'body_a',
+        'skinToneId': 'tone_2',
+        'hairId': 'hair_curls',
+        'hairColorId': 'black',
+        'accentColorId': 'teal',
+        'gearIds': ['apron'],
+      });
+      expect(legacyMissing.sex, CharacterSex.male);
+      expect(legacyMissing.primaryColorId, 'shirt_teal');
+      expect(legacyMissing.gearIds, ['apron']);
+
+      final explicitNulls = CharacterAppearance.fromJson({
+        'sex': null,
+        'bodyId': 'body_a',
+        'skinToneId': 'tone_2',
+        'hairId': 'hair_curls',
+        'hairColorId': 'black',
+        'primaryColorId': null,
+        'accentColorId': 'teal',
+        'gearIds': <String>[],
+      });
+      expect(explicitNulls.sex, CharacterSex.male);
+      expect(explicitNulls.primaryColorId, 'shirt_teal');
+
+      expect(
+        () => CharacterAppearance.fromJson({
+          'sex': 'other',
+          'bodyId': 'body_a',
+          'skinToneId': 'tone_2',
+          'hairId': 'hair_curls',
+          'hairColorId': 'black',
+          'accentColorId': 'teal',
+        }),
+        throwsArgumentError,
       );
-      expect(decoded, geared);
-      expect(decoded.hashCode, geared.hashCode);
     });
 
     test('TownNpc JSON round-trip and defaults', () {
@@ -543,10 +635,12 @@ void main() {
       'TownPlan and TownSave JSON round-trip and schemaVersion validation',
       () {
         final appearance = CharacterAppearance(
+          sex: CharacterSex.female,
           bodyId: 'body_1',
           skinToneId: 'tone_1',
           hairId: 'hair_1',
           hairColorId: 'black',
+          primaryColorId: 'shirt_coral',
           accentColorId: 'blue',
           gearIds: ['scarf'],
         );
@@ -581,6 +675,21 @@ void main() {
         expect(decodedWithRoom, saveWithRoom);
         expect(decodedWithRoom.hashCode, saveWithRoom.hashCode);
         expect(decodedWithRoom.schemaVersion, TownSave.currentSchemaVersion);
+        expect(decodedWithRoom.appearance.sex, CharacterSex.female);
+        expect(decodedWithRoom.appearance.primaryColorId, 'shirt_coral');
+
+        final legacySaveJson = jsonDecode(
+          jsonEncode(saveWithRoom.toJson()),
+        ) as Map<String, dynamic>;
+        (legacySaveJson['appearance'] as Map<String, dynamic>)
+          ..remove('sex')
+          ..remove('primaryColorId');
+        final decodedLegacySave = TownSave.fromJson(legacySaveJson);
+        expect(decodedLegacySave.appearance.sex, CharacterSex.male);
+        expect(
+          decodedLegacySave.appearance.primaryColorId,
+          CharacterAppearance.defaultPrimaryColorId,
+        );
 
         final saveWithoutRoom = TownSave(
           townDay: 1,
