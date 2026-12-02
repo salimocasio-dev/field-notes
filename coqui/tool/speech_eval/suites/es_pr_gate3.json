@@ -1,0 +1,366 @@
+{
+  "schemaVersion": 1,
+  "id": "es_pr_gate3_v1",
+  "languageCode": "es",
+  "script": "Latn",
+  "locale": "es-US",
+  "unrecognizedReply": "¿Perdón?",
+  "defaultMinConfidence": 0.35,
+  "digitWords": {
+    "1": "uno",
+    "2": "dos",
+    "3": "tres",
+    "4": "cuatro",
+    "5": "cinco"
+  },
+  "sharedDistractors": {
+    "pollo": ["pollo", "pollos"],
+    "bollo": ["bollo", "bollos"],
+    "pan": ["pan", "panes"],
+    "plan": ["plan", "planes"],
+    "pera": ["pera", "peras"],
+    "perra": ["perra", "perras"],
+    "sopa": ["sopa", "sopas"],
+    "ropa": ["ropa", "ropas"],
+    "uno": ["uno"],
+    "dos": ["dos"],
+    "tres": ["tres"],
+    "cuatro": ["cuatro"],
+    "cinco": ["cinco"],
+    "guineo": [
+      "guineo",
+      "guineos",
+      "banana",
+      "bananas",
+      "banano",
+      "bananos",
+      "platano",
+      "platanos"
+    ],
+    "china": ["china", "chinas", "naranja", "naranjas"],
+    "espejuelos": ["espejuelos", "gafas", "lentes"],
+    "zafacon": [
+      "zafacon",
+      "zafacones",
+      "cubo de basura",
+      "basurero",
+      "bote de basura"
+    ],
+    "mahones": ["mahones", "mahon", "vaqueros", "jeans"],
+    "guagua": ["guagua", "guaguas", "autobus", "autobuses", "bus"]
+  },
+  "prompts": [
+    {
+      "id": "mp_pollo_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "pollo",
+      "promptDisplay": "pollo",
+      "expectedSpoken": "pollo",
+      "acceptedForms": ["pollo", "pollos"]
+    },
+    {
+      "id": "mp_pollo_foil_bollo",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "pollo",
+      "promptDisplay": "pollo (foil: say bollo)",
+      "expectedSpoken": "bollo",
+      "acceptedForms": ["pollo", "pollos"]
+    },
+    {
+      "id": "mp_bollo_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "bollo",
+      "promptDisplay": "bollo",
+      "expectedSpoken": "bollo",
+      "acceptedForms": ["bollo", "bollos"]
+    },
+    {
+      "id": "mp_bollo_foil_pollo",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "bollo",
+      "promptDisplay": "bollo (foil: say pollo)",
+      "expectedSpoken": "pollo",
+      "acceptedForms": ["bollo", "bollos"]
+    },
+    {
+      "id": "mp_pan_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "pan",
+      "promptDisplay": "pan",
+      "expectedSpoken": "pan",
+      "acceptedForms": ["pan", "panes"]
+    },
+    {
+      "id": "mp_pan_foil_plan",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "pan",
+      "promptDisplay": "pan (foil: say plan)",
+      "expectedSpoken": "plan",
+      "acceptedForms": ["pan", "panes"]
+    },
+    {
+      "id": "mp_plan_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "plan",
+      "promptDisplay": "plan",
+      "expectedSpoken": "plan",
+      "acceptedForms": ["plan", "planes"]
+    },
+    {
+      "id": "mp_plan_foil_pan",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "plan",
+      "promptDisplay": "plan (foil: say pan)",
+      "expectedSpoken": "pan",
+      "acceptedForms": ["plan", "planes"]
+    },
+    {
+      "id": "mp_pera_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "pera",
+      "promptDisplay": "pera",
+      "expectedSpoken": "pera",
+      "acceptedForms": ["pera", "peras"]
+    },
+    {
+      "id": "mp_pera_foil_perra",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "pera",
+      "promptDisplay": "pera (foil: say perra)",
+      "expectedSpoken": "perra",
+      "acceptedForms": ["pera", "peras"]
+    },
+    {
+      "id": "mp_perra_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "perra",
+      "promptDisplay": "perra",
+      "expectedSpoken": "perra",
+      "acceptedForms": ["perra", "perras"]
+    },
+    {
+      "id": "mp_perra_foil_pera",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "perra",
+      "promptDisplay": "perra (foil: say pera)",
+      "expectedSpoken": "pera",
+      "acceptedForms": ["perra", "perras"]
+    },
+    {
+      "id": "mp_sopa_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "sopa",
+      "promptDisplay": "sopa",
+      "expectedSpoken": "sopa",
+      "acceptedForms": ["sopa", "sopas"]
+    },
+    {
+      "id": "mp_sopa_foil_ropa",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "sopa",
+      "promptDisplay": "sopa (foil: say ropa)",
+      "expectedSpoken": "ropa",
+      "acceptedForms": ["sopa", "sopas"]
+    },
+    {
+      "id": "mp_ropa_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "ropa",
+      "promptDisplay": "ropa",
+      "expectedSpoken": "ropa",
+      "acceptedForms": ["ropa", "ropas"]
+    },
+    {
+      "id": "mp_ropa_foil_sopa",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "ropa",
+      "promptDisplay": "ropa (foil: say sopa)",
+      "expectedSpoken": "sopa",
+      "acceptedForms": ["ropa", "ropas"]
+    },
+    {
+      "id": "num_1",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "uno",
+      "promptDisplay": "1 (uno)",
+      "expectedSpoken": "uno",
+      "acceptedForms": ["uno", "un", "una"]
+    },
+    {
+      "id": "num_2",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "dos",
+      "promptDisplay": "2 (dos)",
+      "expectedSpoken": "dos",
+      "acceptedForms": ["dos"]
+    },
+    {
+      "id": "num_3",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "tres",
+      "promptDisplay": "3 (tres)",
+      "expectedSpoken": "tres",
+      "acceptedForms": ["tres"]
+    },
+    {
+      "id": "num_4",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "cuatro",
+      "promptDisplay": "4 (cuatro)",
+      "expectedSpoken": "cuatro",
+      "acceptedForms": ["cuatro"]
+    },
+    {
+      "id": "num_5",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "cinco",
+      "promptDisplay": "5 (cinco)",
+      "expectedSpoken": "cinco",
+      "acceptedForms": ["cinco"]
+    },
+    {
+      "id": "num_3_foil_2",
+      "category": "spoken_number",
+      "intent": "wrong_item",
+      "targetId": "tres",
+      "promptDisplay": "3 (foil: say dos)",
+      "expectedSpoken": "dos",
+      "acceptedForms": ["tres"]
+    },
+    {
+      "id": "pr_guineo",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "guineo",
+      "promptDisplay": "guineo",
+      "expectedSpoken": "guineo",
+      "acceptedForms": [
+        "guineo",
+        "guineos",
+        "banana",
+        "bananas",
+        "banano",
+        "bananos",
+        "platano",
+        "platanos"
+      ]
+    },
+    {
+      "id": "pr_china",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "china",
+      "promptDisplay": "china",
+      "expectedSpoken": "china",
+      "acceptedForms": ["china", "chinas", "naranja", "naranjas"]
+    },
+    {
+      "id": "pr_espejuelos",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "espejuelos",
+      "promptDisplay": "espejuelos",
+      "expectedSpoken": "espejuelos",
+      "acceptedForms": ["espejuelos", "gafas", "lentes"]
+    },
+    {
+      "id": "pr_zafacon",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "zafacon",
+      "promptDisplay": "zafacón",
+      "expectedSpoken": "zafacón",
+      "acceptedForms": [
+        "zafacon",
+        "zafacones",
+        "cubo de basura",
+        "basurero",
+        "bote de basura"
+      ]
+    },
+    {
+      "id": "pr_mahones",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "mahones",
+      "promptDisplay": "mahones",
+      "expectedSpoken": "mahones",
+      "acceptedForms": ["mahones", "mahon", "vaqueros", "jeans"]
+    },
+    {
+      "id": "pr_guagua",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "guagua",
+      "promptDisplay": "guagua",
+      "expectedSpoken": "guagua",
+      "acceptedForms": ["guagua", "guaguas", "autobus", "autobuses", "bus"]
+    },
+    {
+      "id": "noise_silence",
+      "category": "unintelligible",
+      "intent": "unintelligible",
+      "targetId": "pollo",
+      "promptDisplay": "[Silence 3s]",
+      "acceptedForms": ["pollo", "pollos"],
+      "notes": "Stay silent for 3 seconds while mic listens"
+    },
+    {
+      "id": "noise_mumble",
+      "category": "unintelligible",
+      "intent": "unintelligible",
+      "targetId": "guineo",
+      "promptDisplay": "[Low unintelligible mumble]",
+      "acceptedForms": [
+        "guineo",
+        "guineos",
+        "banana",
+        "bananas",
+        "banano",
+        "bananos",
+        "platano",
+        "platanos"
+      ],
+      "notes": "Mumble softly without forming real words"
+    },
+    {
+      "id": "noise_background_chatter",
+      "category": "unintelligible",
+      "intent": "unintelligible",
+      "targetId": "sopa",
+      "promptDisplay": "[Background TV/room chatter]",
+      "acceptedForms": ["sopa", "sopas"],
+      "notes": "Play ambient room noise or off-mic chatter"
+    },
+    {
+      "id": "noise_cough_tap",
+      "category": "unintelligible",
+      "intent": "unintelligible",
+      "targetId": "tres",
+      "promptDisplay": "[Cough / mic tap]",
+      "acceptedForms": ["tres"],
+      "notes": "Cough once or lightly tap near the microphone"
+    }
+  ]
+}

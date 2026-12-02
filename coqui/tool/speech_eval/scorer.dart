@@ -1,0 +1,225 @@
+import 'matcher.dart';
+import 'models.dart';
+
+/// Aggregates top-1 trial evaluations into a Gate #3 [EvalScorecard].
+final class SpeechEvalScorer {
+  const SpeechEvalScorer();
+
+  EvalScorecard score({
+    required EvalSuite suite,
+    required List<RecordedSession> sessions,
+    EvalThresholds thresholds = const EvalThresholds(),
+  }) {
+    final matcher = Top1SpeechMatcher(
+      suite,
+      minConfidenceOverride: thresholds.minConfidence,
+    );
+
+    final evaluations = <TrialEvaluation>[];
+    final evalsByPlatform = <String, List<TrialEvaluation>>{};
+    final sessionCountByPlatform = <String, int>{};
+
+    for (final session in sessions) {
+      final platform = session.platform;
+      sessionCountByPlatform[platform] =
+          (sessionCountByPlatform[platform] ?? 0) + 1;
+      final platformList = evalsByPlatform.putIfAbsent(platform, () => []);
+      for (final trial in session.trials) {
+        final evaluation = matcher.evaluateTrial(
+          sessionId: session.sessionId,
+          platform: platform,
+          trial: trial,
+        );
+        evaluations.add(evaluation);
+        platformList.add(evaluation);
+      }
+    }
+
+    final overall = MetricsBucket.fromEvaluations(evaluations);
+    final overallByCategory = _groupByCategory(evaluations);
+
+    final sortedPlatforms = evalsByPlatform.keys.toList()..sort();
+    final platformScorecards = <PlatformScorecard>[];
+    final platformMap = <String, PlatformScorecard>{};
+
+    for (final platform in sortedPlatforms) {
+      final platformEvals = evalsByPlatform[platform]!;
+      final metrics = MetricsBucket.fromEvaluations(platformEvals);
+      final byCategory = _groupByCategory(platformEvals);
+      final failureReasons = <String>[];
+      final PlatformVerdict verdict;
+
+      if (metrics.targetTrials == 0 || metrics.negativeTrials == 0) {
+        verdict = PlatformVerdict.incomplete;
+        if (metrics.targetTrials == 0) {
+          failureReasons.add('Missing target trials (0 recorded).');
+        }
+        if (metrics.negativeTrials == 0) {
+          failureReasons.add(
+            'Missing negative trials (0 wrong_item/unintelligible recorded).',
+          );
+        }
+      } else {
+        final faRate = metrics.falseAcceptRate!;
+        final taRate = metrics.trueAcceptRate!;
+        if (faRate > thresholds.maxFalseAcceptRate) {
+          failureReasons.add(
+            'False accept rate ${_pct(faRate)} '
+            '(${metrics.falseAccepts}/${metrics.negativeTrials}) '
+            'exceeds ${_pct(thresholds.maxFalseAcceptRate)} limit.',
+          );
+        }
+        if (taRate < thresholds.minTrueAcceptRate) {
+          failureReasons.add(
+            'True accept rate ${_pct(taRate)} '
+            '(${metrics.trueAccepts}/${metrics.targetTrials}) '
+            'is below ${_pct(thresholds.minTrueAcceptRate)} minimum.',
+          );
+        }
+        verdict = failureReasons.isEmpty
+            ? PlatformVerdict.pass
+            : PlatformVerdict.fail;
+      }
+
+      final scorecard = PlatformScorecard(
+        platform: platform,
+        sessionCount: sessionCountByPlatform[platform] ?? 0,
+        metrics: metrics,
+        byCategory: byCategory,
+        verdict: verdict,
+        failureReasons: failureReasons,
+      );
+      platformScorecards.add(scorecard);
+      platformMap[platform] = scorecard;
+    }
+
+    final requiredPlatforms = <String>[];
+    for (final raw in thresholds.requiredPlatforms) {
+      final normalized = raw.trim().toLowerCase();
+      if (normalized.isNotEmpty && !requiredPlatforms.contains(normalized)) {
+        requiredPlatforms.add(normalized);
+      }
+    }
+
+    final GateRecommendation recommendation;
+    final String summaryReason;
+
+    if (requiredPlatforms.isEmpty) {
+      if (platformScorecards.isEmpty) {
+        recommendation = GateRecommendation.incomplete;
+        summaryReason = 'No recorded sessions were provided.';
+      } else {
+        final failing = [
+          for (final p in platformScorecards)
+            if (p.verdict == PlatformVerdict.fail) p.platform,
+        ];
+        final incomplete = [
+          for (final p in platformScorecards)
+            if (p.verdict == PlatformVerdict.incomplete) p.platform,
+        ];
+        if (failing.isNotEmpty) {
+          recommendation = GateRecommendation.noGoSwitchToOnDevice;
+          summaryReason =
+              'Platform(s) failed Gate #3 thresholds: ${failing.join(', ')}.';
+        } else if (incomplete.isNotEmpty) {
+          recommendation = GateRecommendation.incomplete;
+          summaryReason =
+              'Platform(s) have incomplete Gate #3 coverage: ${incomplete.join(', ')}.';
+        } else {
+          recommendation = GateRecommendation.goPlatformSpeech;
+          summaryReason =
+              'All present platforms (${sortedPlatforms.join(', ')}) passed Gate #3 thresholds.';
+        }
+      }
+    } else {
+      final failingRequired = <String>[];
+      final missingRequired = <String>[];
+      final incompleteRequired = <String>[];
+
+      for (final req in requiredPlatforms) {
+        final card = platformMap[req];
+        if (card == null) {
+          missingRequired.add(req);
+        } else if (card.verdict == PlatformVerdict.fail) {
+          failingRequired.add(req);
+        } else if (card.verdict == PlatformVerdict.incomplete) {
+          incompleteRequired.add(req);
+        }
+      }
+
+      if (failingRequired.isNotEmpty) {
+        recommendation = GateRecommendation.noGoSwitchToOnDevice;
+        final details = [
+          for (final p in failingRequired)
+            '$p (${platformMap[p]!.failureReasons.join(' ')})',
+        ].join('; ');
+        summaryReason =
+            'Required platform(s) failed Gate #3 thresholds: $details';
+      } else if (missingRequired.isNotEmpty || incompleteRequired.isNotEmpty) {
+        recommendation = GateRecommendation.incomplete;
+        final parts = <String>[];
+        if (missingRequired.isNotEmpty) {
+          parts.add(
+            'missing required platform(s): ${missingRequired.join(', ')}',
+          );
+        }
+        if (incompleteRequired.isNotEmpty) {
+          parts.add(
+            'incomplete required platform(s): ${incompleteRequired.join(', ')}',
+          );
+        }
+        summaryReason = 'Additional device runs needed — ${parts.join('; ')}.';
+      } else {
+        recommendation = GateRecommendation.goPlatformSpeech;
+        summaryReason =
+            'All required platforms (${requiredPlatforms.join(', ')}) met '
+            'Gate #3 thresholds (≤ ${_pct(thresholds.maxFalseAcceptRate)} false accepts, '
+            '≥ ${_pct(thresholds.minTrueAcceptRate)} true accepts).';
+      }
+    }
+
+    final requiredSet = requiredPlatforms.toSet();
+    final advisoryWarnings = <String>[];
+    for (final card in platformScorecards) {
+      if (requiredSet.contains(card.platform)) continue;
+      if (card.verdict == PlatformVerdict.fail) {
+        advisoryWarnings.add(
+          'Advisory (${card.platform}): failed thresholds — ${card.failureReasons.join(' ')}',
+        );
+      } else if (card.verdict == PlatformVerdict.incomplete) {
+        advisoryWarnings.add(
+          'Advisory (${card.platform}): incomplete coverage — ${card.failureReasons.join(' ')}',
+        );
+      }
+    }
+
+    return EvalScorecard(
+      suiteId: suite.id,
+      thresholds: thresholds,
+      sessionCount: sessions.length,
+      overall: overall,
+      byCategory: overallByCategory,
+      byPlatform: platformScorecards,
+      evaluations: evaluations,
+      recommendation: recommendation,
+      summaryReason: summaryReason,
+      advisoryWarnings: advisoryWarnings,
+    );
+  }
+
+  static Map<EvalCategory, MetricsBucket> _groupByCategory(
+    List<TrialEvaluation> evaluations,
+  ) {
+    final grouped = <EvalCategory, List<TrialEvaluation>>{};
+    for (final e in evaluations) {
+      grouped.putIfAbsent(e.category, () => []).add(e);
+    }
+    return {
+      for (final category in EvalCategory.values)
+        if (grouped.containsKey(category))
+          category: MetricsBucket.fromEvaluations(grouped[category]!),
+    };
+  }
+
+  static String _pct(double rate) => '${(rate * 100).toStringAsFixed(1)}%';
+}
