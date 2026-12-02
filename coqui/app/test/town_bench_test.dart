@@ -68,7 +68,7 @@ void main() {
             forceTestSwitches: false,
             forceTownBench: false,
           ),
-          isTrue,
+          isFalse,
         );
         expect(
           townBenchAllowed(
@@ -236,10 +236,13 @@ void main() {
         elapsedMs: 180000,
       );
 
+      expect(report.completedFullDuration, isTrue);
+      expect(report.stoppedEarly, isFalse);
       expect(report.p95TickMs, 8.0);
       expect(report.p95TickPassed, isTrue);
       expect(report.maxPlayPauseMs, 100.0);
       expect(report.maxPlayPausePassed, isTrue);
+      expect(report.totalFirstBakeMs, 22.5);
       expect(report.firstBakeHiddenInTravel, isTrue);
       expect(report.passed, isTrue);
 
@@ -250,6 +253,8 @@ void main() {
       expect(decoded['overlay_toggles'], 1);
 
       final criteria = decoded['criteria'] as Map<String, dynamic>;
+      expect(criteria['completed_full_duration'], isTrue);
+      expect(criteria['stopped_early'], isFalse);
       expect(criteria['p95_tick_ms'], 8.0);
       expect(criteria['p95_tick_limit_ms'], 8.0);
       expect(criteria['p95_tick_passed'], isTrue);
@@ -265,8 +270,80 @@ void main() {
       expect((series['frame_timings_ms'] as Map)['count'], 20);
       final bake = series['room_bake_ms'] as Map<String, dynamic>;
       expect(bake['first_bake_ms'], 22.5);
+      expect(bake['total_first_bake_ms'], 22.5);
       expect(bake['cached_bake_ms'], 0.3);
       expect(bake['bakes_during_play'], 0);
+    });
+
+    test('fails when stopped early or elapsedMs < config.durationMs', () {
+      final r = seedValidRecorder();
+      final stoppedReport = r.buildReport(
+        config: config,
+        platform: platform,
+        elapsedMs: 180000,
+        stoppedEarly: true,
+      );
+      expect(stoppedReport.stoppedEarly, isTrue);
+      expect(stoppedReport.completedFullDuration, isFalse);
+      expect(stoppedReport.p95TickPassed, isTrue);
+      expect(stoppedReport.maxPlayPausePassed, isTrue);
+      expect(stoppedReport.firstBakeHiddenInTravel, isTrue);
+      expect(stoppedReport.passed, isFalse);
+
+      final shortReport = r.buildReport(
+        config: config,
+        platform: platform,
+        elapsedMs: 179999,
+      );
+      expect(shortReport.stoppedEarly, isFalse);
+      expect(shortReport.completedFullDuration, isFalse);
+      expect(shortReport.passed, isFalse);
+    });
+
+    test('evaluates totalFirstBakeMs against travelDurationMs', () {
+      final exceedsTravel = TownBenchRecorder()..markTravelStarted();
+      exceedsTravel.recordRoomBake(
+        stateKey: 'manana-shut-0',
+        durationMs: 400.0,
+        isCached: false,
+      );
+      exceedsTravel.recordRoomBake(
+        stateKey: 'tarde-shut-0',
+        durationMs: 360.0,
+        isCached: false,
+      );
+      exceedsTravel.markPlayStarted();
+      exceedsTravel.recordTickCompute(2.0);
+      final failReport = exceedsTravel.buildReport(
+        config: config,
+        platform: platform,
+        elapsedMs: 180000,
+      );
+      expect(failReport.totalFirstBakeMs, 760.0);
+      expect(failReport.firstBakeHiddenInTravel, isFalse);
+      expect(failReport.passed, isFalse);
+
+      final fitsTravel = TownBenchRecorder()..markTravelStarted();
+      fitsTravel.recordRoomBake(
+        stateKey: 'manana-shut-0',
+        durationMs: 400.0,
+        isCached: false,
+      );
+      fitsTravel.recordRoomBake(
+        stateKey: 'tarde-shut-0',
+        durationMs: 350.0,
+        isCached: false,
+      );
+      fitsTravel.markPlayStarted();
+      fitsTravel.recordTickCompute(2.0);
+      final passReport = fitsTravel.buildReport(
+        config: config,
+        platform: platform,
+        elapsedMs: 180000,
+      );
+      expect(passReport.totalFirstBakeMs, 750.0);
+      expect(passReport.firstBakeHiddenInTravel, isTrue);
+      expect(passReport.passed, isTrue);
     });
 
     test('fails when p95 tick exceeds 8.0 ms', () {
@@ -353,8 +430,11 @@ void main() {
       final recorder = TownBenchRecorder()..markTravelStarted();
       await runner.init();
       runner.prebakeDuringTravel(recorder);
+      // Calling prebakeDuringTravel a second time must reset cleanly without LateInitializationError.
+      runner.prebakeDuringTravel(TownBenchRecorder()..markTravelStarted());
       runner.renderInitialFrame();
 
+      expect(runner.prebakedKeyCount, TownBenchRunner.prebakeStates.length);
       final initialPositions = List.of(runner.actorPositions);
       expect(initialPositions, hasLength(4));
 
@@ -377,7 +457,7 @@ void main() {
         config: const TownBenchConfig(
           durationMs: 1600,
           toggleIntervalMs: 500,
-          travelDurationMs: 120,
+          travelDurationMs: 5000,
         ),
         platform: const TownBenchPlatformInfo(
           isWeb: false,
@@ -397,6 +477,249 @@ void main() {
       expect(report.overlayToggles, 3);
       expect(report.tickCompute.count, 16);
     });
+
+    testWidgets(
+      'TownBenchScreen excludes pre-play FrameTiming batches and drains finalizing play timings',
+      (tester) async {
+        tester.view.physicalSize = const Size(390 * 2.0, 844 * 2.0);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.reset);
+
+        String? copiedClipboard;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+              if (call.method == 'Clipboard.setData') {
+                final args = call.arguments as Map<dynamic, dynamic>;
+                copiedClipboard = args['text'] as String?;
+              }
+              return null;
+            });
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+
+        var nowUs = 1000000;
+        int nextNowMicros() => nowUs += 1000;
+
+        // Play starts around epoch 10_000_000_000 and ends around 10_002_000_000.
+        const playStartEpochUs = 10000000000;
+        var epochCalls = 0;
+        int nextNowEpochMicros() {
+          epochCalls++;
+          // First call is _enterPlayPhase; second call is _finishBench.
+          return epochCalls == 1
+              ? playStartEpochUs
+              : playStartEpochUs + 2000000;
+        }
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: TownBenchScreen(
+              bundle: rootBundle,
+              appInfo: FakeAppInfo(build: 'dev'),
+              config: const TownBenchConfig(
+                durationMs: 600,
+                toggleIntervalMs: 300,
+                travelDurationMs: 750,
+                targetFps: 14,
+              ),
+              debugNowMicros: nextNowMicros,
+              debugNowEpochMicros: nextNowEpochMicros,
+              debugFrameTimingFilter: (t) =>
+                  t.timestampInMicroseconds(FramePhase.vsyncStart) < 10000000,
+            ),
+          ),
+        );
+
+        await tester.tap(find.byKey(TownBenchKeys.startButton));
+        await tester.pump();
+        expect(find.byKey(TownBenchKeys.travelOverlay), findsOneWidget);
+
+        // Pump through 750ms travel + cold pre-bake until play stage mounts.
+        for (var i = 0; i < 60; i++) {
+          if (find.byKey(TownBenchKeys.pixelStage).evaluate().isNotEmpty) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump(const Duration(milliseconds: 25));
+        }
+        expect(find.byKey(TownBenchKeys.pixelStage), findsOneWidget);
+
+        // Emit a late-delivered travel frame whose startWallUs < playStartEpochUs
+        // and whose totalSpan is a huge 250 ms. It must be excluded.
+        tester.binding.platformDispatcher.onReportTimings?.call([
+          FrameTiming(
+            vsyncStart: 1000,
+            buildStart: 1000,
+            buildFinish: 240000,
+            rasterStart: 240000,
+            rasterFinish: 251000,
+            rasterFinishWallTime: playStartEpochUs - 50000,
+            layerCacheCount: 0,
+            layerCacheBytes: 0,
+            pictureCacheCount: 0,
+            pictureCacheBytes: 0,
+            frameNumber: 1,
+          ),
+        ]);
+
+        // Step play ticks until _finishBench enters BenchPhase.finalizing.
+        for (var i = 0; i < 40; i++) {
+          if (find.text('Finalizing report...').evaluate().isNotEmpty) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 2)),
+          );
+          await tester.pump(const Duration(milliseconds: 25));
+        }
+        expect(find.text('Finalizing report...'), findsOneWidget);
+        expect(find.byKey(TownBenchKeys.pixelStage), findsOneWidget);
+
+        // Emit one valid pending play FrameTiming (inside [playStart, playEnd])
+        // AND one post-play FrameTiming (startWallUs > playEndEpochUs, 250 ms)
+        // during the 50 ms finalizing drain.
+        tester.binding.platformDispatcher.onReportTimings?.call([
+          FrameTiming(
+            vsyncStart: 20000,
+            buildStart: 20000,
+            buildFinish: 21000,
+            rasterStart: 21000,
+            rasterFinish: 24500,
+            rasterFinishWallTime: playStartEpochUs + 500000 + 4500,
+            layerCacheCount: 0,
+            layerCacheBytes: 0,
+            pictureCacheCount: 0,
+            pictureCacheBytes: 0,
+            frameNumber: 2,
+          ),
+          FrameTiming(
+            vsyncStart: 30000,
+            buildStart: 30000,
+            buildFinish: 270000,
+            rasterStart: 270000,
+            rasterFinish: 280000,
+            rasterFinishWallTime: playStartEpochUs + 2300000,
+            layerCacheCount: 0,
+            layerCacheBytes: 0,
+            pictureCacheCount: 0,
+            pictureCacheBytes: 0,
+            frameNumber: 3,
+          ),
+        ]);
+
+        // Advance past the 50 ms finalizing drain.
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pump();
+
+        expect(find.byKey(TownBenchKeys.summaryCard), findsOneWidget);
+        expect(find.text('PASS'), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(TownBenchKeys.copyJsonButton));
+        await tester.tap(find.byKey(TownBenchKeys.copyJsonButton));
+        await tester.pump();
+
+        final decoded = jsonDecode(copiedClipboard!) as Map<String, dynamic>;
+        final criteria = decoded['criteria'] as Map<String, dynamic>;
+        expect(criteria['max_play_pause_ms'], lessThanOrEqualTo(100.0));
+        expect(criteria['passed'], isTrue);
+
+        final series = decoded['series'] as Map<String, dynamic>;
+        final frameSeries = series['frame_timings_ms'] as Map<String, dynamic>;
+        expect(frameSeries['count'], 1);
+      },
+    );
+
+    testWidgets(
+      'TownBenchScreen marks early Stop as INCOMPLETE and not passing',
+      (tester) async {
+        tester.view.physicalSize = const Size(390 * 2.0, 844 * 2.0);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.reset);
+
+        String? copiedClipboard;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+              if (call.method == 'Clipboard.setData') {
+                final args = call.arguments as Map<dynamic, dynamic>;
+                copiedClipboard = args['text'] as String?;
+              }
+              return null;
+            });
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+
+        var nowUs = 1000000;
+        int nextNowMicros() => nowUs += 1000;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: TownBenchScreen(
+              bundle: rootBundle,
+              appInfo: FakeAppInfo(build: 'dev'),
+              config: const TownBenchConfig(
+                durationMs: 10000,
+                toggleIntervalMs: 5000,
+                travelDurationMs: 750,
+                targetFps: 14,
+              ),
+              debugNowMicros: nextNowMicros,
+            ),
+          ),
+        );
+
+        await tester.tap(find.byKey(TownBenchKeys.startButton));
+        await tester.pump();
+
+        for (var i = 0; i < 60; i++) {
+          if (find.byKey(TownBenchKeys.pixelStage).evaluate().isNotEmpty) {
+            break;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump(const Duration(milliseconds: 25));
+        }
+        expect(find.byKey(TownBenchKeys.pixelStage), findsOneWidget);
+
+        // Run a few fast ticks before stopping early.
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 25));
+        }
+
+        await tester.tap(find.byKey(TownBenchKeys.stopButton));
+        await tester.pump();
+        expect(find.text('Finalizing report...'), findsOneWidget);
+
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pump();
+
+        expect(find.byKey(TownBenchKeys.summaryCard), findsOneWidget);
+        expect(find.text('INCOMPLETE'), findsOneWidget);
+        expect(find.text('PASS'), findsNothing);
+
+        await tester.ensureVisible(find.byKey(TownBenchKeys.copyJsonButton));
+        await tester.tap(find.byKey(TownBenchKeys.copyJsonButton));
+        await tester.pump();
+
+        final decoded = jsonDecode(copiedClipboard!) as Map<String, dynamic>;
+        final criteria = decoded['criteria'] as Map<String, dynamic>;
+        expect(criteria['stopped_early'], isTrue);
+        expect(criteria['completed_full_duration'], isFalse);
+        expect(criteria['passed'], isFalse);
+      },
+    );
 
     testWidgets(
       'TownBenchScreen runs travel pre-bake, 14 fps mostrador loop, sign overlay, FrameTiming, and copies valid Gate #2 JSON',
@@ -424,6 +747,9 @@ void main() {
         var nowUs = 1000000;
         int nextNowMicros() => nowUs += 1200;
 
+        var epochUs = 20000000000;
+        int nextNowEpochMicros() => epochUs += 10000;
+
         await tester.pumpWidget(
           MaterialApp(
             theme: coquiTheme(),
@@ -433,10 +759,11 @@ void main() {
               config: const TownBenchConfig(
                 durationMs: 2500,
                 toggleIntervalMs: 800,
-                travelDurationMs: 120,
+                travelDurationMs: 750,
                 targetFps: 14,
               ),
               debugNowMicros: nextNowMicros,
+              debugNowEpochMicros: nextNowEpochMicros,
               debugFrameTimingFilter: (t) =>
                   t.timestampInMicroseconds(FramePhase.vsyncStart) < 10000000,
             ),
@@ -449,15 +776,15 @@ void main() {
 
         expect(find.byKey(TownBenchKeys.travelOverlay), findsOneWidget);
 
-        // Pump through travel + cold pre-bake until play stage mounts.
-        for (var i = 0; i < 40; i++) {
+        // Pump through 750ms travel + cold pre-bake until play stage mounts.
+        for (var i = 0; i < 60; i++) {
           if (find.byKey(TownBenchKeys.pixelStage).evaluate().isNotEmpty) {
             break;
           }
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 5)),
           );
-          await tester.pump(const Duration(milliseconds: 20));
+          await tester.pump(const Duration(milliseconds: 25));
         }
 
         expect(find.byKey(TownBenchKeys.pixelStage), findsOneWidget);
@@ -465,10 +792,11 @@ void main() {
         expect(find.byKey(TownBenchKeys.signOverlay), findsOneWidget);
         expect(find.text('OPEN · SHOP'), findsOneWidget);
 
-        // Step 14 fps play ticks and emit real FrameTiming reports until completion.
+        // Step 14 fps play ticks and emit real FrameTiming reports until finalizing.
         var frameNumber = 1;
         for (var i = 0; i < 200; i++) {
-          if (find.byKey(TownBenchKeys.summaryCard).evaluate().isNotEmpty) {
+          if (find.text('Finalizing report...').evaluate().isNotEmpty ||
+              find.byKey(TownBenchKeys.summaryCard).evaluate().isNotEmpty) {
             break;
           }
           await tester.runAsync(
@@ -476,6 +804,7 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 20));
           if (i % 2 == 0) {
+            final startWallUs = epochUs + 5000;
             tester.binding.platformDispatcher.onReportTimings?.call([
               FrameTiming(
                 vsyncStart: frameNumber * 16000,
@@ -483,7 +812,7 @@ void main() {
                 buildFinish: frameNumber * 16000 + 900,
                 rasterStart: frameNumber * 16000 + 1000,
                 rasterFinish: frameNumber * 16000 + 3800,
-                rasterFinishWallTime: frameNumber * 16000 + 3800,
+                rasterFinishWallTime: startWallUs + 3800,
                 layerCacheCount: 0,
                 layerCacheBytes: 0,
                 pictureCacheCount: 0,
@@ -493,6 +822,12 @@ void main() {
             ]);
             frameNumber++;
           }
+        }
+
+        // Flush the 50 ms finalizing drain.
+        if (find.byKey(TownBenchKeys.summaryCard).evaluate().isEmpty) {
+          await tester.pump(const Duration(milliseconds: 60));
+          await tester.pump();
         }
 
         expect(find.byKey(TownBenchKeys.summaryCard), findsOneWidget);
@@ -510,6 +845,8 @@ void main() {
         // Verify Clipboard.getData was not needed; decode copied JSON directly.
         final decoded = jsonDecode(copiedClipboard!) as Map<String, dynamic>;
         final criteria = decoded['criteria'] as Map<String, dynamic>;
+        expect(criteria['completed_full_duration'], isTrue);
+        expect(criteria['stopped_early'], isFalse);
         expect(criteria['p95_tick_ms'], lessThanOrEqualTo(8.0));
         expect(criteria['max_play_pause_ms'], lessThanOrEqualTo(100.0));
         expect(criteria['first_bake_hidden_in_travel'], isTrue);
@@ -528,6 +865,7 @@ void main() {
         expect(uploadSeries['count'] as int, greaterThan(0));
         expect(frameSeries['count'] as int, greaterThan(0));
         expect(bakeSeries['first_bake_ms'] as num, greaterThan(0));
+        expect(bakeSeries['total_first_bake_ms'] as num, greaterThan(0));
         expect(bakeSeries['cached_bake_ms'] as num, greaterThanOrEqualTo(0));
         expect(bakeSeries['bakes_during_play'], 0);
 

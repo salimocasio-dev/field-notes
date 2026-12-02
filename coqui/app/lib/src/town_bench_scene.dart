@@ -1,5 +1,9 @@
-/// Real El colmado inside (`mostrador`) bench scene built on T2.1 primitives
-/// (`TownRoomRuntime`, `DynamicOverlaySet`, `BakedSet`) for Gate #2.
+/// Gate #2 Town phone speed bench scene built on T2.1 primitives
+/// (`TownRoomRuntime`, `DynamicOverlaySet`, `BakedSet`).
+///
+/// Uses the real El colmado inside (`mostrador`, `ColmadoDentro`) `SetScene`
+/// bake, paired with bench-only fixture data (walkable floor polygon, sign
+/// anchor, door sprite, and 4 stand-in walkers) rather than Town content.
 library;
 
 import 'dart:collection';
@@ -9,11 +13,13 @@ import 'package:app/src/town_bench_metrics.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_scenes/coqui_scenes.dart';
-import 'package:flutter/foundation.dart' show ChangeNotifier, Listenable;
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, Listenable, visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle;
 
 /// Runs the `colmado_dentro` (`mostrador`) benchmark scene at 14 fps without
-/// per-tick allocations or mid-play set re-bakes.
+/// mid-play set re-bakes, reusing its [display] pixel buffer, pre-baked actor
+/// sprites, and fixed-length actor list across ticks.
 class TownBenchRunner extends ChangeNotifier {
   TownBenchRunner({this.bundle, this.sceneLoader});
 
@@ -43,7 +49,8 @@ class TownBenchRunner extends ChangeNotifier {
     {'lamp_on'},
   ];
 
-  /// Data-driven room layout for `colmado_dentro`.
+  /// Bench-only fixture room layout for `colmado_dentro` Gate #2 testing
+  /// (not Town content).
   static final TownRoomLayout roomLayout = TownRoomLayout(
     id: 'colmado_dentro',
     buildingId: 'colmado',
@@ -124,11 +131,11 @@ class TownBenchRunner extends ChangeNotifier {
   final Uint32List display = Uint32List(frameW * frameH);
 
   final Stopwatch _fallbackWatch = Stopwatch();
-  late final SetBakes _bakes;
-  late final BakedSet _defaultBaked;
-  late final TownRoomRuntime _runtime;
-  late final List<List<Sprite>> _actorFrames;
-  late final List<TownSpriteActor> _actors;
+  SetBakes? _bakes;
+  BakedSet? _defaultBaked;
+  TownRoomRuntime? _runtime;
+  List<List<Sprite>>? _actorFrames;
+  List<TownSpriteActor>? _actors;
 
   final List<TownPoint> _positions = List<TownPoint>.filled(4, (
     x: 0.0,
@@ -139,6 +146,7 @@ class TownBenchRunner extends ChangeNotifier {
 
   bool _initialized = false;
   bool _prebaked = false;
+  int _prebakedKeyCount = 0;
   Set<String> _activeFlags = const <String>{};
   int _scheduleIndex = 0;
   int? _nextToggleAtMs;
@@ -153,9 +161,13 @@ class TownBenchRunner extends ChangeNotifier {
   /// Current actor positions in picture coordinates.
   List<TownPoint> get actorPositions => UnmodifiableListView(_positions);
 
+  /// Number of `SetBakes` keys present after travel pre-bake.
+  @visibleForTesting
+  int get prebakedKeyCount => _prebakedKeyCount;
+
   /// Display-space rectangles for crisp Flutter `TownSignOverlay` rendering.
-  List<TownDisplayRect> get signRects => _initialized
-      ? _runtime.signRects(cam, frameW: frameW, frameH: frameH)
+  List<TownDisplayRect> get signRects => _initialized && _runtime != null
+      ? _runtime!.signRects(cam, frameW: frameW, frameH: frameH)
       : const [];
 
   int _defaultNowMicros() => (_fallbackWatch..start()).elapsedMicroseconds;
@@ -173,8 +185,8 @@ class TownBenchRunner extends ChangeNotifier {
     final scene = loader != null
         ? await loader()
         : await _loadDefaultScene(bundle);
-    _bakes = SetBakes(scene, still: false);
-    final engine = _bakes.engine;
+    final bakes = SetBakes(scene, still: false);
+    final engine = bakes.engine;
     final doorSprite = _buildDoorOpenSprite(engine);
     _actorFrames = _buildActorSprites(engine);
     final overlays = DynamicOverlaySet([
@@ -195,6 +207,7 @@ class TownBenchRunner extends ChangeNotifier {
         pass: OverlayPass.overSprites,
       ),
     ]);
+    _bakes = bakes;
     _runtime = TownRoomRuntime(layout: roomLayout, overlays: overlays);
     _resetActors();
     _initialized = true;
@@ -219,10 +232,12 @@ class TownBenchRunner extends ChangeNotifier {
 
   TownSpriteActor _makeActor(int i, {required int animPhase}) {
     final pos = _positions[i];
-    final g = _bakes.engine.unproject(pos.x, pos.y);
+    final bakes = _bakes!;
+    final actorFrames = _actorFrames!;
+    final g = bakes.engine.unproject(pos.x, pos.y);
     return TownSpriteActor(
       id: 'bench_actor_$i',
-      sprite: _actorFrames[i][(animPhase + i) & 1],
+      sprite: actorFrames[i][(animPhase + i) & 1],
       x: pos.x,
       y: pos.y,
       flipX: _flipX[i],
@@ -237,15 +252,23 @@ class TownBenchRunner extends ChangeNotifier {
     int Function()? nowMicros,
   }) {
     assert(_initialized, 'Call init() before prebakeDuringTravel().');
+    final bakes = _bakes;
+    if (!_initialized || bakes == null) {
+      throw StateError('Call init() before prebakeDuringTravel().');
+    }
+    _prebaked = false;
+    _defaultBaked = null;
+    _prebakedKeyCount = 0;
+    _resetActors();
     final clock = nowMicros ?? _defaultNowMicros;
     for (final key in prebakeStates) {
       final firstStart = clock();
-      final baked = _bakes.bakeKey(key);
+      final baked = bakes.bakeKey(key);
       final firstEnd = clock();
       final measuredFirstMs = (firstEnd - firstStart) / 1000.0;
       final firstMs = measuredFirstMs > 0
           ? measuredFirstMs
-          : (_bakes.bakeMs[key] ?? 0.01);
+          : (bakes.bakeMs[key] ?? 0.01);
       recorder.recordRoomBake(
         stateKey: key,
         durationMs: firstMs,
@@ -253,8 +276,8 @@ class TownBenchRunner extends ChangeNotifier {
       );
 
       final cachedStart = clock();
-      final cached = _bakes.bakeKey(key);
-      cached.restoreInto(_bakes.engine);
+      final cached = bakes.bakeKey(key);
+      cached.restoreInto(bakes.engine);
       final cachedEnd = clock();
       final cachedMs = (cachedEnd - cachedStart) >= 0
           ? (cachedEnd - cachedStart) / 1000.0
@@ -269,7 +292,8 @@ class TownBenchRunner extends ChangeNotifier {
         _defaultBaked = baked;
       }
     }
-    _defaultBaked.restoreInto(_bakes.engine);
+    _defaultBaked?.restoreInto(bakes.engine);
+    _prebakedKeyCount = bakes.keys.length;
     _prebaked = true;
   }
 
@@ -279,11 +303,24 @@ class TownBenchRunner extends ChangeNotifier {
       _prebaked,
       'Call prebakeDuringTravel() before renderInitialFrame().',
     );
-    _runtime.renderTick(
-      engine: _bakes.engine,
-      baked: _defaultBaked,
+    final bakes = _bakes;
+    final defaultBaked = _defaultBaked;
+    final runtime = _runtime;
+    final actors = _actors;
+    if (!_prebaked ||
+        bakes == null ||
+        defaultBaked == null ||
+        runtime == null ||
+        actors == null) {
+      throw StateError(
+        'Call prebakeDuringTravel() before renderInitialFrame().',
+      );
+    }
+    runtime.renderTick(
+      engine: bakes.engine,
+      baked: defaultBaked,
       activeFlags: _activeFlags,
-      actors: _actors,
+      actors: actors,
       cam: cam,
       display: display,
       frameW: frameW,
@@ -300,6 +337,17 @@ class TownBenchRunner extends ChangeNotifier {
     int Function()? nowMicros,
   }) {
     assert(_prebaked, 'Call prebakeDuringTravel() before stepTick().');
+    final bakes = _bakes;
+    final defaultBaked = _defaultBaked;
+    final runtime = _runtime;
+    final actors = _actors;
+    if (!_prebaked ||
+        bakes == null ||
+        defaultBaked == null ||
+        runtime == null ||
+        actors == null) {
+      throw StateError('Call prebakeDuringTravel() before stepTick().');
+    }
     final clock = nowMicros ?? _defaultNowMicros;
     final startUs = clock();
 
@@ -321,7 +369,7 @@ class TownBenchRunner extends ChangeNotifier {
       final targetIdx = _waypointIdx[i];
       final target = loop[targetIdx];
       final current = _positions[i];
-      final next = _runtime.moveTowards(current, target, _actorSpeeds[i]);
+      final next = runtime.moveTowards(current, target, _actorSpeeds[i]);
       final dx = next.x - current.x;
       if (dx.abs() > 0.05) {
         _flipX[i] = dx < 0;
@@ -332,14 +380,15 @@ class TownBenchRunner extends ChangeNotifier {
       if (remX * remX + remY * remY < 0.25) {
         _waypointIdx[i] = (targetIdx + 1) % loop.length;
       }
-      _actors[i] = _makeActor(i, animPhase: animPhase);
+      actors[i] = _makeActor(i, animPhase: animPhase);
     }
 
-    _runtime.renderTick(
-      engine: _bakes.engine,
-      baked: _defaultBaked,
+    final keysBefore = bakes.keys.length;
+    runtime.renderTick(
+      engine: bakes.engine,
+      baked: defaultBaked,
       activeFlags: _activeFlags,
-      actors: _actors,
+      actors: actors,
       cam: cam,
       display: display,
       frameW: frameW,
@@ -348,6 +397,15 @@ class TownBenchRunner extends ChangeNotifier {
 
     final endUs = clock();
     final tickMs = (endUs - startUs) > 0 ? (endUs - startUs) / 1000.0 : 0.0;
+    if (bakes.keys.length > keysBefore ||
+        bakes.keys.length > _prebakedKeyCount) {
+      _prebakedKeyCount = bakes.keys.length;
+      recorder.recordRoomBake(
+        stateKey: 'unexpected_play_bake',
+        durationMs: tickMs,
+        isCached: false,
+      );
+    }
     recorder.recordTickCompute(tickMs);
     notifyListeners();
   }

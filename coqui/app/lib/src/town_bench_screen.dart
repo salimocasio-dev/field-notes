@@ -3,7 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show FrameTiming;
+import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:app/src/motion.dart';
 import 'package:app/src/town_bench_metrics.dart';
@@ -53,7 +53,7 @@ abstract final class TownBenchKeys {
 }
 
 /// Lifecycle phase of [TownBenchScreen].
-enum BenchPhase { idle, traveling, running, completed }
+enum BenchPhase { idle, traveling, running, finalizing, completed }
 
 /// Full-screen phone speed test bench running El colmado inside (`mostrador`)
 /// at 14 fps with 4 walking actors, dynamic overlays, and Gate #2 metrics.
@@ -65,6 +65,7 @@ class TownBenchScreen extends StatefulWidget {
     this.config = const TownBenchConfig(),
     this.onClose,
     this.debugNowMicros,
+    this.debugNowEpochMicros,
     this.debugSceneLoader,
     this.debugFrameTimingFilter,
   });
@@ -76,6 +77,9 @@ class TownBenchScreen extends StatefulWidget {
 
   @visibleForTesting
   final int Function()? debugNowMicros;
+
+  @visibleForTesting
+  final int Function()? debugNowEpochMicros;
 
   @visibleForTesting
   final Future<SetScene> Function()? debugSceneLoader;
@@ -110,6 +114,8 @@ class _TownBenchScreenState extends State<TownBenchScreen>
   int _lastHudUpdateMs = 0;
   int _latestElapsedMs = 0;
   int? _lastPlayFrameUs;
+  int? _playStartEpochUs;
+  int? _playEndEpochUs;
   int _hudElapsedMs = 0;
   int _hudTicks = 0;
   int _hudToggles = 0;
@@ -143,6 +149,10 @@ class _TownBenchScreenState extends State<TownBenchScreen>
       widget.debugNowMicros?.call() ??
       (_wallWatch..start()).elapsedMicroseconds;
 
+  int _nowEpochMicros() =>
+      widget.debugNowEpochMicros?.call() ??
+      DateTime.now().microsecondsSinceEpoch;
+
   void _attachTimingsCallback() {
     if (_timingsAttached) return;
     _timingsAttached = true;
@@ -156,10 +166,27 @@ class _TownBenchScreenState extends State<TownBenchScreen>
   }
 
   void _onFrameTimings(List<FrameTiming> timings) {
-    if (!mounted || _phase != BenchPhase.running) return;
+    if (!mounted ||
+        (_phase != BenchPhase.running && _phase != BenchPhase.finalizing)) {
+      return;
+    }
     final filter = widget.debugFrameTimingFilter;
     for (final t in timings) {
       if (filter != null && !filter(t)) continue;
+      final finishWallUs = t.timestampInMicroseconds(
+        FramePhase.rasterFinishWallTime,
+      );
+      if (finishWallUs > 0) {
+        final startWallUs = finishWallUs - t.totalSpan.inMicroseconds;
+        if (_playStartEpochUs != null && startWallUs < _playStartEpochUs!) {
+          continue;
+        }
+        if (_playEndEpochUs != null && startWallUs > _playEndEpochUs!) {
+          continue;
+        }
+      } else if (_phase != BenchPhase.running) {
+        continue;
+      }
       _recorder.recordFrameTiming(
         buildMs: t.buildDuration.inMicroseconds / 1000.0,
         rasterMs: t.rasterDuration.inMicroseconds / 1000.0,
@@ -194,6 +221,8 @@ class _TownBenchScreenState extends State<TownBenchScreen>
     _lastHudUpdateMs = 0;
     _latestElapsedMs = 0;
     _lastPlayFrameUs = null;
+    _playStartEpochUs = null;
+    _playEndEpochUs = null;
     _hudElapsedMs = 0;
     _hudTicks = 0;
     _hudToggles = 0;
@@ -245,6 +274,8 @@ class _TownBenchScreenState extends State<TownBenchScreen>
     _lastHudUpdateMs = 0;
     _latestElapsedMs = 0;
     _lastPlayFrameUs = _nowMicros();
+    _playStartEpochUs = _nowEpochMicros();
+    _playEndEpochUs = null;
     _attachTimingsCallback();
     setState(() {
       _phase = BenchPhase.running;
@@ -287,7 +318,7 @@ class _TownBenchScreenState extends State<TownBenchScreen>
     }
 
     if (elapsedMs >= widget.config.durationMs) {
-      _finishBench(elapsedMs.toDouble());
+      unawaited(_finishBench(elapsedMs.toDouble(), stoppedEarly: false));
       return;
     }
 
@@ -299,17 +330,31 @@ class _TownBenchScreenState extends State<TownBenchScreen>
     }
   }
 
-  void _finishBench(double elapsedMs) {
+  Future<void> _finishBench(
+    double elapsedMs, {
+    required bool stoppedEarly,
+  }) async {
     if (!mounted || _phase != BenchPhase.running) return;
-    _runId++;
+    final finishRunId = ++_runId;
     _ticker?.stop();
     _ticker?.dispose();
     _ticker = null;
+    _playEndEpochUs = _nowEpochMicros();
+    setState(() {
+      _phase = BenchPhase.finalizing;
+    });
+
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || finishRunId != _runId) return;
+    await Future<void>.delayed(const Duration(milliseconds: 50)); // non-motion
+    if (!mounted || finishRunId != _runId) return;
+
     _detachTimingsCallback();
     final report = _recorder.buildReport(
       config: widget.config,
       platform: _buildPlatformInfo(),
       elapsedMs: elapsedMs,
+      stoppedEarly: stoppedEarly,
     );
     setState(() {
       _report = report;
@@ -395,7 +440,7 @@ class _TownBenchScreenState extends State<TownBenchScreen>
   Widget _buildBody() => switch (_phase) {
     BenchPhase.idle => _buildIdle(),
     BenchPhase.traveling => _buildTraveling(),
-    BenchPhase.running => _buildRunning(),
+    BenchPhase.running || BenchPhase.finalizing => _buildRunning(),
     BenchPhase.completed => _buildCompleted(),
   };
 
@@ -485,12 +530,14 @@ class _TownBenchScreenState extends State<TownBenchScreen>
   Widget _buildRunning() {
     final runner = _runner;
     if (runner == null) return const SizedBox.shrink();
+    final isFinalizing = _phase == BenchPhase.finalizing;
     final elapsedS = (_hudElapsedMs / 1000).toStringAsFixed(1);
     final totalS = (widget.config.durationMs / 1000).toStringAsFixed(0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: Text(
@@ -498,14 +545,29 @@ class _TownBenchScreenState extends State<TownBenchScreen>
                 style: NocheType.bodySmall.copyWith(color: NocheColors.label),
               ),
             ),
+            const SizedBox(width: 8),
             NocheOutlineButton(
               key: TownBenchKeys.stopButton,
               label: 'Stop',
               expand: false,
-              onPressed: () => _finishBench(_latestElapsedMs.toDouble()),
+              onPressed: isFinalizing
+                  ? null
+                  : () => unawaited(
+                      _finishBench(
+                        _latestElapsedMs.toDouble(),
+                        stoppedEarly: true,
+                      ),
+                    ),
             ),
           ],
         ),
+        if (isFinalizing) ...[
+          const SizedBox(height: 6),
+          const Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: NocheChip(label: 'Finalizing report...'),
+          ),
+        ],
         const SizedBox(height: 12),
         Expanded(
           child: LayoutBuilder(
@@ -574,7 +636,9 @@ class _TownBenchScreenState extends State<TownBenchScreen>
     final report = _report;
     if (report == null) return const SizedBox.shrink();
     final passColor = report.passed ? NocheColors.right : NocheColors.next;
-    final passLabel = report.passed ? 'PASS' : 'FAIL';
+    final passLabel = report.passed
+        ? 'PASS'
+        : (!report.completedFullDuration ? 'INCOMPLETE' : 'FAIL');
     return SingleChildScrollView(
       child: Center(
         child: ConstrainedBox(
@@ -620,6 +684,13 @@ class _TownBenchScreenState extends State<TownBenchScreen>
                 ),
                 const SizedBox(height: 12),
                 _metricRow(
+                  'full duration',
+                  report.completedFullDuration
+                      ? 'YES (${(report.elapsedMs / 1000).toStringAsFixed(1)} s)'
+                      : 'NO (stopped early at ${(report.elapsedMs / 1000).toStringAsFixed(1)} s)',
+                  passed: report.completedFullDuration,
+                ),
+                _metricRow(
                   'p95 tick compute',
                   '${report.p95TickMs.toStringAsFixed(2)} ms <= ${townBenchP95TickLimitMs.toStringAsFixed(1)} ms',
                   passed: report.p95TickPassed,
@@ -631,7 +702,7 @@ class _TownBenchScreenState extends State<TownBenchScreen>
                 ),
                 _metricRow(
                   'first bake in travel',
-                  '${report.firstBakeHiddenInTravel ? 'YES' : 'NO'} (play bakes: ${report.bakesDuringPlay})',
+                  '${report.firstBakeHiddenInTravel ? 'YES' : 'NO'} (${report.totalFirstBakeMs.toStringAsFixed(1)} ms <= ${report.config.travelDurationMs} ms, play bakes: ${report.bakesDuringPlay})',
                   passed: report.firstBakeHiddenInTravel,
                 ),
                 const SizedBox(height: 12),
@@ -713,17 +784,20 @@ class _TownBenchScreenState extends State<TownBenchScreen>
       Padding(
         padding: const EdgeInsetsDirectional.only(bottom: 6),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text(
+              label,
+              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
-                label,
-                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-              ),
-            ),
-            Text(
-              value,
-              style: NocheType.bodySmall.copyWith(
-                color: passed ? NocheColors.right : NocheColors.next,
+                value,
+                textAlign: TextAlign.end,
+                style: NocheType.bodySmall.copyWith(
+                  color: passed ? NocheColors.right : NocheColors.next,
+                ),
               ),
             ),
           ],

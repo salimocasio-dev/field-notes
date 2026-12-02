@@ -141,6 +141,8 @@ final class TownBenchReport {
     required this.config,
     required this.platform,
     required this.elapsedMs,
+    required this.stoppedEarly,
+    required this.completedFullDuration,
     required this.overlayToggles,
     required this.tickCompute,
     required this.textureUpload,
@@ -151,6 +153,7 @@ final class TownBenchReport {
     required this.firstBakeByStateMs,
     required this.cachedBakeByStateMs,
     required this.firstBakeMs,
+    required this.totalFirstBakeMs,
     required this.cachedBakeMs,
     required this.bakesDuringPlay,
     required this.firstBakeHiddenInTravel,
@@ -164,6 +167,8 @@ final class TownBenchReport {
   final TownBenchConfig config;
   final TownBenchPlatformInfo platform;
   final double elapsedMs;
+  final bool stoppedEarly;
+  final bool completedFullDuration;
   final int overlayToggles;
   final BenchSeriesStats tickCompute;
   final BenchSeriesStats textureUpload;
@@ -174,6 +179,7 @@ final class TownBenchReport {
   final Map<String, double> firstBakeByStateMs;
   final Map<String, double> cachedBakeByStateMs;
   final double firstBakeMs;
+  final double totalFirstBakeMs;
   final double cachedBakeMs;
   final int bakesDuringPlay;
   final bool firstBakeHiddenInTravel;
@@ -195,6 +201,8 @@ final class TownBenchReport {
     'travel_duration_ms': config.travelDurationMs,
     'platform': platform.toJson(),
     'criteria': {
+      'completed_full_duration': completedFullDuration,
+      'stopped_early': stoppedEarly,
       'p95_tick_ms': _round3(p95TickMs),
       'p95_tick_limit_ms': townBenchP95TickLimitMs,
       'p95_tick_passed': p95TickPassed,
@@ -218,6 +226,7 @@ final class TownBenchReport {
       },
       'room_bake_ms': {
         'first_bake_ms': _round3(firstBakeMs),
+        'total_first_bake_ms': _round3(totalFirstBakeMs),
         'cached_bake_ms': _round3(cachedBakeMs),
         'first_by_state_ms': {
           for (final e in firstBakeByStateMs.entries) e.key: _round3(e.value),
@@ -339,6 +348,7 @@ class TownBenchRecorder {
     required TownBenchConfig config,
     required TownBenchPlatformInfo platform,
     required double elapsedMs,
+    bool stoppedEarly = false,
   }) {
     final tickCompute = BenchSeriesStats.fromSamples(_tickComputeSamples);
     final textureUpload = BenchSeriesStats.fromSamples(_textureUploadSamples);
@@ -349,10 +359,16 @@ class TownBenchRecorder {
     final firstBakeMs = _firstBakeByStateMs.isEmpty
         ? 0.0
         : _firstBakeByStateMs.values.reduce((a, b) => a > b ? a : b);
+    var totalFirstBakeMs = 0.0;
+    for (final v in _firstBakeByStateMs.values) {
+      totalFirstBakeMs += v;
+    }
     final cachedBakeMs = _cachedBakeByStateMs.isEmpty
         ? 0.0
         : _cachedBakeByStateMs.values.reduce((a, b) => a > b ? a : b);
 
+    final completedFullDuration =
+        !stoppedEarly && elapsedMs >= config.durationMs;
     final p95TickMs = tickCompute.p95;
     final maxPlayPauseMs = _maxPlayPauseMs;
     final p95TickPassed =
@@ -362,14 +378,20 @@ class TownBenchRecorder {
     final firstBakeHiddenInTravel =
         _firstBakeByStateMs.isNotEmpty &&
         !_hadUnplannedBake &&
-        _bakesDuringPlay == 0;
+        _bakesDuringPlay == 0 &&
+        totalFirstBakeMs <= config.travelDurationMs;
     final passed =
-        p95TickPassed && maxPlayPausePassed && firstBakeHiddenInTravel;
+        completedFullDuration &&
+        p95TickPassed &&
+        maxPlayPausePassed &&
+        firstBakeHiddenInTravel;
 
     return TownBenchReport(
       config: config,
       platform: platform,
       elapsedMs: elapsedMs,
+      stoppedEarly: stoppedEarly,
+      completedFullDuration: completedFullDuration,
       overlayToggles: _overlayToggles,
       tickCompute: tickCompute,
       textureUpload: textureUpload,
@@ -382,6 +404,7 @@ class TownBenchRecorder {
         _cachedBakeByStateMs,
       ),
       firstBakeMs: firstBakeMs,
+      totalFirstBakeMs: totalFirstBakeMs,
       cachedBakeMs: cachedBakeMs,
       bakesDuringPlay: _bakesDuringPlay,
       firstBakeHiddenInTravel: firstBakeHiddenInTravel,

@@ -29,9 +29,10 @@ bool testSwitchesAllowed({
 
 /// Whether the hidden `/dev/town-bench` route is accessible.
 ///
-/// Gated off for normal learners on published builds: only enabled when
-/// `COQUI_BUILD == 'dev'`, `--dart-define=COQUI_TEST_SWITCHES=true`,
-/// `--dart-define=COQUI_TOWN_BENCH=true`, or `?perf=1` / `?bench=1` is passed.
+/// Never linked in normal learner UI; redirects to `/tab/map` on published
+/// builds unless explicitly opened with `?bench=1` (for on-phone Gate #2
+/// testing) or compiled with `COQUI_BUILD=dev`, `COQUI_TEST_SWITCHES=true`,
+/// or `COQUI_TOWN_BENCH=true`.
 bool townBenchAllowed({
   required AppSwitches switches,
   String build = _coquiBuild,
@@ -40,7 +41,6 @@ bool townBenchAllowed({
 }) =>
     testSwitchesAllowed(build: build, forceEnabled: forceTestSwitches) ||
     forceTownBench ||
-    switches.perf ||
     switches.townBench;
 
 /// What the address asked for at the start.
