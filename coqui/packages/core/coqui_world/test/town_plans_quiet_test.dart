@@ -1,0 +1,390 @@
+import 'dart:convert';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_world/coqui_world.dart';
+import 'package:test/test.dart';
+
+import 'town_test_helpers.dart';
+
+void main() {
+  group('Plans & real-clock-only grading', () {
+    test('resolveScheduledSlot computes laterToday, tomorrow, recurring', () {
+      (int, TownTimeBlock) slot(int d, TownTimeBlock b, TownPlanKind k) {
+        final r = resolveScheduledSlot(
+          currentTownDay: d,
+          currentTimeBlock: b,
+          kind: k,
+        );
+        return (r.townDay, r.timeBlock);
+      }
+
+      expect(slot(1, TownTimeBlock.morning, TownPlanKind.laterToday), (
+        1,
+        TownTimeBlock.midday,
+      ));
+      expect(slot(1, TownTimeBlock.night, TownPlanKind.laterToday), (
+        2,
+        TownTimeBlock.morning,
+      ));
+      expect(slot(1, TownTimeBlock.afternoon, TownPlanKind.tomorrow), (
+        2,
+        TownTimeBlock.morning,
+      ));
+      expect(slot(3, TownTimeBlock.evening, TownPlanKind.recurring), (
+        4,
+        TownTimeBlock.evening,
+      ));
+    });
+
+    test('in-world plans resolve on arrival/expiry, recurring reschedules, and grading obeys real UTC clock only', () async {
+      final pack = esPack();
+      final (:clock, :progress, :engine) = mkEnv(pack: pack, seed: 15);
+
+      final planEvents = <TownPlanResolvedEvent>[];
+      final sub = engine.events.listen((e) {
+        if (e is TownPlanResolvedEvent) planEvents.add(e);
+      });
+      addTearDown(sub.cancel);
+
+      engine.schedulePlan(
+        wordId: 'pan',
+        buildingId: 'colmado',
+        kind: TownPlanKind.laterToday,
+      );
+      engine.completeStop();
+      engine.dispatch(const TravelTo('colmado'));
+      expect(engine.lastResolvedPlans.length, 1);
+      expect(
+        (
+          engine.lastResolvedPlans.single.remembered,
+          engine.lastResolvedPlans.single.gradedOnRealClock,
+        ),
+        (true, false),
+      );
+      expect(progress.answerCalls, isEmpty);
+
+      dueWord(progress, clock, 'pan');
+      clock.advanceDays(3);
+      engine.syncClock();
+      progress.clearLogs();
+
+      engine.dispatch(const TravelTo('home'));
+      final recurring = engine.schedulePlan(
+        wordId: 'pan',
+        buildingId: 'colmado',
+        kind: TownPlanKind.recurring,
+        timeBlock: TownTimeBlock.morning,
+      );
+      expect(recurring.townDay, 2);
+
+      engine.dispatch(const SleepAtHome());
+      engine.dispatch(const TravelTo('colmado'));
+      expect(engine.lastResolvedPlans.length, 1);
+      expect(
+        (
+          engine.lastResolvedPlans.single.remembered,
+          engine.lastResolvedPlans.single.gradedOnRealClock,
+        ),
+        (true, true),
+      );
+      expect(progress.answerCalls, [(word: 'pan', skill: Skill.ear, ok: true)]);
+      expect(
+        (
+          engine.state.activePlans.length,
+          engine.state.activePlans.single.townDay,
+        ),
+        (1, 3),
+      );
+
+      progress.clearLogs();
+      engine.dispatch(const TravelTo('home'));
+      engine.dispatch(const SleepAtHome());
+      engine.completeStop();
+      expect(engine.lastResolvedPlans.length, 1);
+      expect(
+        (
+          engine.lastResolvedPlans.single.remembered,
+          engine.lastResolvedPlans.single.gradedOnRealClock,
+        ),
+        (false, false),
+      );
+      expect(progress.answerCalls, isEmpty);
+      expect(engine.state.activePlans.single.townDay, 4);
+
+      final savedJson = jsonEncode(engine.exportSave().toJson());
+      final restored = mkEngine(
+        clock,
+        progress,
+        pack: pack,
+        seed: 15,
+        save: TownSave.fromJson(jsonDecode(savedJson) as Map<String, dynamic>),
+      );
+      expect(restored.exportSave(), engine.exportSave());
+
+      clock.advanceDays(3);
+      restored.dispatch(const SleepAtHome());
+      restored.completeStop();
+      expect(
+        (
+          restored.lastResolvedPlans.single.remembered,
+          restored.lastResolvedPlans.single.gradedOnRealClock,
+        ),
+        (false, true),
+      );
+      expect(progress.answerCalls.single.ok, isFalse);
+      await Future<void>.delayed(Duration.zero);
+      expect(planEvents.length, 3);
+    });
+
+    test('recurring plan loaded from past day resolves forgotten and reschedules into the future', () {
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      final pack = esPack();
+
+      TownSave pastRecurringSave(TownTimeBlock block) => mkSave(
+        clock,
+        day: 5,
+        plans: [
+          TownPlan(
+            id: 'plan_1',
+            wordId: 'pan',
+            buildingId: 'colmado',
+            townDay: 1,
+            timeBlock: block,
+          ),
+        ],
+        flags: const {
+          'world.recurringPlanIds': ['plan_1'],
+          'world.nextPlanSeq': 1,
+        },
+      );
+
+      final eSame = mkEngine(
+        clock,
+        progress,
+        pack: pack,
+        seed: 16,
+        save: pastRecurringSave(TownTimeBlock.morning),
+      );
+      final resSame = eSame.resolvePlans();
+      expect(
+        (
+          resSame.length,
+          resSame.single.remembered,
+          eSame.state.activePlans.length,
+        ),
+        (1, false, 1),
+      );
+      final nextSame = eSame.state.activePlans.single;
+      expect(nextSame.townDay, greaterThanOrEqualTo(5));
+      expect(
+        (nextSame.townDay, nextSame.timeBlock),
+        (6, TownTimeBlock.morning),
+      );
+
+      final eEarlier = mkEngine(
+        clock,
+        progress,
+        pack: pack,
+        seed: 17,
+        save: pastRecurringSave(TownTimeBlock.evening),
+      );
+      final resEarlier = eEarlier.resolvePlans();
+      expect(
+        (
+          resEarlier.length,
+          resEarlier.single.remembered,
+          eEarlier.state.activePlans.length,
+        ),
+        (1, false, 1),
+      );
+      final nextEarlier = eEarlier.state.activePlans.single;
+      expect(
+        (nextEarlier.townDay, nextEarlier.timeBlock),
+        (5, TownTimeBlock.evening),
+      );
+    });
+  });
+
+  group('Quiet mode & A1 vs A2+ bubbles', () {
+    test('Quiet mode routes speaking challenges to listening, rejects SubmitSpeech, never grades mouth or sets isFullyLearned', () {
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      progress.markMet('pan');
+      progress.answer('pan', Skill.ear, ok: true);
+      clock.advanceDays(1);
+      progress.answer('pan', Skill.ear, ok: true);
+      progress.answer('pan', Skill.mouth, ok: false, intro: true);
+      clock.advanceDays(5);
+      progress.clearLogs();
+
+      final engine = mkEngine(clock, progress, seed: 8, quiet: true)
+        ..dispatch(const TravelTo('colmado'));
+
+      expect(tapNpc(engine), isA<TownDialogueEvent>());
+      expect(engine.state.activePrompt?.kind, TownPromptKind.listening);
+      expect(
+        engine.dispatch(SubmitSpeech(SpeechResult(alternatives: ['pan']))),
+        const TownNoOpEvent(reason: 'quiet_mode_no_speaking'),
+      );
+
+      expect(
+        (tapObj(engine, 'ta_pan') as TownListeningOutcomeEvent).correct,
+        isTrue,
+      );
+      expect(progress.answerCalls.single.skill, Skill.ear);
+      expect(progress.isFullyLearned('pan'), isFalse);
+      expect(
+        engine.startSpeakingChallenge(targetWordId: 'sopa').kind,
+        TownPromptKind.listening,
+      );
+    });
+
+    test('A1 strictly forbids Quiet reply bubbles', () {
+      final (:clock, :progress, :engine) = mkEnv(
+        seed: 9,
+        quiet: true,
+        interaction: const TownInteractionConfig(
+          quietReplyOptionsBySpeaker: {
+            'don_rafa': [
+              TownPromptOption(id: 'q1', label: 'Bien', clipId: 'c_q1'),
+              TownPromptOption(id: 'q2', label: 'Gracias', clipId: 'c_q2'),
+            ],
+          },
+        ),
+      );
+      engine.dispatch(const TravelTo('colmado'));
+
+      expect(
+        engine.startQuietBubblePrompt(
+          speakerId: 'don_rafa',
+          promptText: '¿Cómo estás?',
+          options: const [
+            TownPromptOption(id: 'q1', label: 'Bien'),
+            TownPromptOption(id: 'q2', label: 'Gracias'),
+          ],
+        ),
+        isNull,
+      );
+      expect(tapNpc(engine), isA<TownDialogueEvent>());
+      expect(engine.state.activePrompt, isNull);
+      expect(
+        engine.dispatch(const SubmitQuietBubble('q1')),
+        const TownNoOpEvent(reason: 'bubbles_forbidden_at_a1'),
+      );
+    });
+
+    test('A2+ Quiet reply bubbles offer 2-3 options, preview on 1st tap, commit on 2nd tap, and give ZERO progress credit', () {
+      final clock = TestClock();
+      final progress = TestProgress(clock)..setCefr('A2', a1Done: true);
+
+      final engine = mkEngine(
+        clock,
+        progress,
+        seed: 10,
+        quiet: true,
+        interaction: const TownInteractionConfig(
+          quietReplyOptionsBySpeaker: {
+            'don_rafa': [
+              TownPromptOption(id: 'q1', label: 'Muy bien', clipId: 'c_q1'),
+              TownPromptOption(id: 'q2', label: 'Más o menos', clipId: 'c_q2'),
+              TownPromptOption(id: 'q3', label: 'Cansado', clipId: 'c_q3'),
+            ],
+          },
+        ),
+      )..dispatch(const TravelTo('colmado'));
+      progress.clearLogs();
+
+      expect(tapNpc(engine), isA<TownDialogueEvent>());
+      final prompt = engine.state.activePrompt!;
+      expect(
+        (
+          prompt.kind,
+          prompt.allowQuietBubbles,
+          prompt.options.length,
+          prompt.dueWordId,
+        ),
+        (TownPromptKind.quietChoice, true, 3, null),
+      );
+
+      const q1Ev = TownQuietReplyEvent(
+        optionId: 'q1',
+        text: 'Muy bien',
+        clipId: 'c_q1',
+      );
+      const q2Ev = TownQuietReplyEvent(
+        optionId: 'q2',
+        text: 'Más o menos',
+        clipId: 'c_q2',
+      );
+
+      expect(tapBubble(engine, 'q1'), q1Ev);
+      expect(engine.isQuietBubbleArmed('q1'), isTrue);
+      expect(engine.state.activePrompt, isNotNull);
+
+      expect(tapBubble(engine, 'q2'), q2Ev);
+      expect(engine.armedQuietBubbleOptionId, 'q2');
+      expect(engine.state.activePrompt, isNotNull);
+
+      expect(tapBubble(engine, 'q2'), q2Ev);
+      expect(engine.armedQuietBubbleOptionId, isNull);
+      expect(engine.state.activePrompt, isNull);
+      expectNoProgress(progress);
+    });
+
+    test('TapPerson skips ungradable due items (mouth-only in Quiet, read-only or speaking-ineligible mouth-only in normal) in favor of actionable due items', () {
+      final qEnv = mkEnv(seed: 41, quiet: true);
+      dueMouthOnly(qEnv.progress, qEnv.clock, 'bollo');
+      dueWord(qEnv.progress, qEnv.clock, 'pan');
+      qEnv.engine.dispatch(const TravelTo('colmado'));
+      expect(
+        (tapNpc(qEnv.engine).dueWordId, qEnv.engine.state.activePrompt?.kind),
+        ('pan', TownPromptKind.listening),
+      );
+
+      final rEnv = mkEnv(seed: 42);
+      rEnv.progress.markMet('bollo');
+      rEnv.progress.answer('bollo', Skill.read, ok: true);
+      rEnv.clock.advanceDays(2);
+      dueWord(rEnv.progress, rEnv.clock, 'pan');
+      rEnv.engine.dispatch(const TravelTo('colmado'));
+      expect(
+        (tapNpc(rEnv.engine).dueWordId, rEnv.engine.state.activePrompt?.kind),
+        ('pan', TownPromptKind.listening),
+      );
+
+      final recPack = esPack(
+        extraItems: {
+          'bollo': tItem(
+            'bollo',
+            area: NeedArea.hungry,
+            tier: SpeakingTier.receptiveFirst,
+            tags: const {'food', 'bakery'},
+            core: true,
+          ),
+        },
+      );
+      final iEnv = mkEnv(pack: recPack, seed: 43);
+      iEnv.progress.markMet('bollo');
+      iEnv.progress.answer('bollo', Skill.mouth, ok: false, intro: true);
+      dueWord(iEnv.progress, iEnv.clock, 'pan');
+      iEnv.engine.dispatch(const TravelTo('colmado'));
+
+      expect(
+        isWordDueInProgress(
+          iEnv.progress,
+          recPack,
+          'bollo',
+          atMs: iEnv.clock.nowMs(),
+          skill: Skill.mouth,
+        ),
+        isTrue,
+      );
+      expect(iEnv.engine.isItemEligibleForSpeaking('bollo'), isFalse);
+      expect(
+        (tapNpc(iEnv.engine).dueWordId, iEnv.engine.state.activePrompt?.kind),
+        ('pan', TownPromptKind.listening),
+      );
+    });
+  });
+}

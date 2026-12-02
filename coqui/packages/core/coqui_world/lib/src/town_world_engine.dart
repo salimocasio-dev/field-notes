@@ -3,10 +3,38 @@ import 'dart:collection';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/town_economy.dart';
+import 'package:coqui_world/src/town_interactions.dart';
 import 'package:coqui_world/src/town_needs.dart';
+import 'package:coqui_world/src/town_plans.dart';
 import 'package:coqui_world/src/town_slump.dart';
+import 'package:coqui_world/src/town_speech_matcher.dart';
 import 'package:coqui_world/src/town_unlocks.dart' as unlocks;
 import 'package:coqui_world/src/utc_day.dart';
+
+part 'town_world_engine_interactions.dart';
+
+final class _ActiveChallenge {
+  _ActiveChallenge({
+    required this.targetWordId,
+    required this.sceneItemIds,
+    required this.speakingPromptText,
+    this.speakingClipId,
+    this.speakerId,
+    this.correctionClipId,
+    this.ruleId,
+  });
+
+  final String targetWordId;
+  final List<String> sceneItemIds;
+  final String speakingPromptText;
+  final String? speakingClipId;
+  final String? speakerId;
+  final String? correctionClipId;
+  final String? ruleId;
+  bool firstPickGraded = false;
+  String? pendingWrongItemId;
+  String? pendingWrongSpokenText;
+}
 
 /// Pure-Dart headless Town simulation engine implementing [TownEngine].
 class TownWorldEngine implements TownEngine {
@@ -21,6 +49,8 @@ class TownWorldEngine implements TownEngine {
     int normalDailyNeedTarget = kDefaultNormalDailyNeedTarget,
     this._initialLearnerLevel,
     this._economyConfig = const TownEconomyConfig(),
+    this._interactionConfig = const TownInteractionConfig(),
+    this._quietMode = false,
     TownSave? initialSave,
   }) : _pack = pack,
        homeBuildingId = _resolveHomeBuildingId(pack, homeBuildingId),
@@ -63,8 +93,11 @@ class TownWorldEngine implements TownEngine {
   final Rng _rng;
   final CefrLevel? _initialLearnerLevel;
   final TownEconomyConfig _economyConfig;
+  final TownInteractionConfig _interactionConfig;
   final StreamController<TownSnapshot> _changes =
       StreamController<TownSnapshot>.broadcast();
+  final StreamController<TownEvent> _events =
+      StreamController<TownEvent>.broadcast();
 
   /// Building ID treated as the player's home.
   final String homeBuildingId;
@@ -82,7 +115,7 @@ class TownWorldEngine implements TownEngine {
   int _newWordsMetToday = 0;
   int _newWordsMetYesterday = 0;
   int _bingeSurplus = 0;
-  bool _quietMode = false;
+  bool _quietMode;
 
   List<String> _ownedHomeItems = [];
   Map<String, bool> _homeItemStates = {};
@@ -90,10 +123,17 @@ class TownWorldEngine implements TownEngine {
   Map<String, int> _purchasedConsumables = {};
   List<String> _paidExpenses = [];
   List<TownPlan> _activePlans = [];
+  final Set<String> _recurringPlanIds = <String>{};
+  final Set<String> _gradedPlanWordsToday = <String>{};
+  final List<TownPlanResolvedEvent> _lastResolvedPlans =
+      <TownPlanResolvedEvent>[];
+  int _nextPlanSeq = 0;
   CharacterAppearance _appearance;
   Map<String, int> _dialogueCooldowns = {};
   Map<String, Object?> _externalWorldFlags = {};
   TownActivePrompt? _activePrompt;
+  _ActiveChallenge? _activeChallenge;
+  String? _armedQuietBubbleOptionId;
   late TownDailyState _dailyState;
   late TownSnapshot _state;
 
@@ -102,6 +142,21 @@ class TownWorldEngine implements TownEngine {
 
   @override
   Stream<TownSnapshot> get changes => _changes.stream;
+
+  /// Broadcast stream of every [TownEvent] emitted by [dispatch] and any
+  /// [TownPlanResolvedEvent] resolved during clock/travel/stop transitions.
+  Stream<TownEvent> get events => _events.stream;
+
+  /// Plans resolved during the most recent plan-resolution pass.
+  List<TownPlanResolvedEvent> get lastResolvedPlans =>
+      List.unmodifiable(_lastResolvedPlans);
+
+  /// The Quiet-mode reply option ID currently armed for preview, if any.
+  String? get armedQuietBubbleOptionId => _armedQuietBubbleOptionId;
+
+  /// Whether [optionId] is currently armed in a Quiet-mode reply prompt.
+  bool isQuietBubbleArmed(String optionId) =>
+      _armedQuietBubbleOptionId == optionId;
 
   int get slumpLevel => _slumpLevel;
   int get normalDailyNeedTarget => _normalDailyNeedTarget;
@@ -113,6 +168,245 @@ class TownWorldEngine implements TownEngine {
       _newWordsMetYesterday >= bingeNewWordThreshold(_normalDailyNeedTarget) ||
       _bingeSurplus > 0;
   TownDailyState get dailyState => _dailyState;
+
+  /// Enables or disables Quiet mode, clearing incompatible active prompts.
+  void setQuietMode(bool enabled) {
+    if (_quietMode == enabled) return;
+    _quietMode = enabled;
+    if (enabled &&
+        (_activePrompt?.kind == TownPromptKind.speaking ||
+            _activePrompt?.kind == TownPromptKind.wrongItemConfirm)) {
+      _activePrompt = null;
+      _activeChallenge = null;
+    } else if (!enabled && _activePrompt?.kind == TownPromptKind.quietChoice) {
+      _activePrompt = null;
+      _armedQuietBubbleOptionId = null;
+    }
+    _refreshSnapshotAndEmit(forceEmit: true);
+  }
+
+  /// Starts a listening challenge (3-4 object choices, grading `Skill.ear` on
+  /// the first pick only) enforcing the max-1-due-word guard.
+  TownActivePrompt startListeningChallenge({
+    required String targetWordId,
+    String? speakerId,
+    List<String>? optionItemIds,
+    int? choiceCount,
+    String? promptText,
+    String? clipId,
+    String? correctionClipId,
+    TownDialogueRule? rule,
+    Iterable<String> lineWordIds = const [],
+    Iterable<String> dueWordIds = const [],
+  }) {
+    syncClock();
+    assertGradedLineMaxOneDueWord(
+      pack: _pack,
+      progress: _progress,
+      atMs: _clock.nowMs(),
+      targetWordId: targetWordId,
+      lineWordIds: lineWordIds,
+      dueWordIds: dueWordIds,
+      rule: rule,
+    );
+    final options = buildListeningOptions(
+      pack: _pack,
+      rng: _rng,
+      targetWordId: targetWordId,
+      currentRoomId: _currentRoomId,
+      explicitOptionItemIds: optionItemIds,
+      desiredCount:
+          choiceCount ?? _interactionConfig.defaultListeningChoiceCount,
+    );
+    return _activateChallenge(
+      kind: TownPromptKind.listening,
+      targetWordId: targetWordId,
+      speakerId: speakerId,
+      options: options,
+      sceneItemIds: [
+        for (final o in options)
+          if (o.itemId != null) o.itemId!,
+      ],
+      promptText: promptText,
+      clipId: clipId,
+      correctionClipId: correctionClipId,
+      rule: rule,
+    );
+  }
+
+  /// Starts a speaking challenge (or delegates to [startListeningChallenge]
+  /// when Quiet mode is active so `Skill.mouth` is never graded in Quiet mode).
+  TownActivePrompt startSpeakingChallenge({
+    required String targetWordId,
+    String? speakerId,
+    List<String>? sceneItemIds,
+    String? promptText,
+    String? clipId,
+    TownDialogueRule? rule,
+    Iterable<String> lineWordIds = const [],
+    Iterable<String> dueWordIds = const [],
+  }) {
+    syncClock();
+    assertGradedLineMaxOneDueWord(
+      pack: _pack,
+      progress: _progress,
+      atMs: _clock.nowMs(),
+      targetWordId: targetWordId,
+      lineWordIds: lineWordIds,
+      dueWordIds: dueWordIds,
+      rule: rule,
+    );
+    if (_quietMode) {
+      return startListeningChallenge(
+        targetWordId: targetWordId,
+        speakerId: speakerId,
+        promptText: promptText,
+        clipId: clipId,
+        rule: rule,
+        lineWordIds: lineWordIds,
+        dueWordIds: dueWordIds,
+      );
+    }
+    return _activateChallenge(
+      kind: TownPromptKind.speaking,
+      targetWordId: targetWordId,
+      speakerId: speakerId,
+      options: const [],
+      sceneItemIds: sceneItemIds != null
+          ? List<String>.from(sceneItemIds)
+          : _collectCurrentSceneItemIds(),
+      promptText: promptText,
+      clipId: clipId,
+      rule: rule,
+    );
+  }
+
+  /// Starts a Quiet-mode non-object reply bubble prompt (2-3 target-language
+  /// options). Returns `null` when Quiet mode is inactive or learner is `A1`.
+  TownActivePrompt? startQuietBubblePrompt({
+    required String speakerId,
+    required String promptText,
+    required List<TownPromptOption> options,
+    String? clipId,
+  }) {
+    syncClock();
+    if (options.length < kMinQuietBubbleChoices ||
+        options.length > kMaxQuietBubbleChoices ||
+        options.any((option) => option.label.trim().isEmpty)) {
+      throw ArgumentError.value(
+        options,
+        'options',
+        'Quiet-mode reply prompts require $kMinQuietBubbleChoices-'
+            '$kMaxQuietBubbleChoices non-empty options.',
+      );
+    }
+    if (!_quietMode || _learnerLevel.index < CefrLevel.a2.index) {
+      return null;
+    }
+    _activeChallenge = null;
+    _armedQuietBubbleOptionId = null;
+    _activePrompt = TownActivePrompt(
+      kind: TownPromptKind.quietChoice,
+      speakerId: speakerId,
+      text: promptText,
+      clipId: clipId,
+      dueWordId: null,
+      options: options,
+      allowQuietBubbles: true,
+    );
+    _refreshSnapshotAndEmit(forceEmit: true);
+    return _activePrompt;
+  }
+
+  /// Confirms the wrong spoken valid item during a `wrongItemConfirm` prompt,
+  /// recording a clean `Skill.mouth` miss on the due target word.
+  TownEvent confirmWrongSpokenItem() {
+    if (_activePrompt?.kind != TownPromptKind.wrongItemConfirm) {
+      const event = TownNoOpEvent(reason: 'no_wrong_item_confirm');
+      _emitEvent(event);
+      return event;
+    }
+    return dispatch(const SubmitListeningPick(kWrongItemConfirmOptionId));
+  }
+
+  /// Returns from a `wrongItemConfirm` prompt back to the active speaking
+  /// prompt without recording a miss.
+  TownEvent retrySpeakingPrompt() {
+    if (_activePrompt?.kind != TownPromptKind.wrongItemConfirm) {
+      const event = TownNoOpEvent(reason: 'no_wrong_item_confirm');
+      _emitEvent(event);
+      return event;
+    }
+    return dispatch(const SubmitListeningPick(kWrongItemRetryOptionId));
+  }
+
+  /// Schedules a Town intention/plan for [wordId] at [buildingId].
+  TownPlan schedulePlan({
+    required String wordId,
+    required String buildingId,
+    TownPlanKind? kind,
+    int? townDay,
+    TownTimeBlock? timeBlock,
+    String? id,
+  }) {
+    syncClock();
+    if (_pack.layout.buildings.isNotEmpty &&
+        _pack.layout.buildingById(buildingId) == null) {
+      throw ArgumentError.value(
+        buildingId,
+        'buildingId',
+        'Unknown buildingId "$buildingId".',
+      );
+    }
+    final slot = resolveScheduledSlot(
+      currentTownDay: _townDay,
+      currentTimeBlock: _timeBlock,
+      kind: kind,
+      townDay: townDay,
+      timeBlock: timeBlock,
+    );
+    final planId = id ?? 'plan_${++_nextPlanSeq}';
+    final plan = TownPlan(
+      id: planId,
+      wordId: wordId,
+      buildingId: buildingId,
+      townDay: slot.townDay,
+      timeBlock: slot.timeBlock,
+    );
+    _activePlans.add(plan);
+    if (kind == TownPlanKind.recurring) {
+      _recurringPlanIds.add(plan.id);
+    }
+    _refreshSnapshotAndEmit(forceEmit: true);
+    return plan;
+  }
+
+  /// Evaluates all active plans against the current Town day, time block, and
+  /// building, returning any newly resolved plan events.
+  List<TownPlanResolvedEvent> resolvePlans() {
+    final resolvedDuringSync = <TownPlanResolvedEvent>[];
+    final passOut = _syncClockInternal(
+      emit: true,
+      resolvedPlansOut: resolvedDuringSync,
+    );
+    if (passOut != null) {
+      final resolvedAfter = _resolvePlansInternal(clearIfEmpty: false);
+      if (resolvedAfter.isNotEmpty) {
+        _refreshSnapshotAndEmit(forceEmit: true);
+        final combined = [...resolvedDuringSync, ...resolvedAfter];
+        _lastResolvedPlans
+          ..clear()
+          ..addAll(combined);
+        return List.unmodifiable(combined);
+      }
+      return List.unmodifiable(resolvedDuringSync);
+    }
+    final resolved = _resolvePlansInternal();
+    if (resolved.isNotEmpty) {
+      _refreshSnapshotAndEmit(forceEmit: true);
+    }
+    return List.unmodifiable(resolved);
+  }
 
   Set<String> get unlockedSituations {
     final level = unlocks.resolveLearnerLevel(
@@ -247,6 +541,7 @@ class TownWorldEngine implements TownEngine {
   TownDayAdvancedEvent? _syncClockInternal({
     required bool emit,
     bool forceEmit = false,
+    List<TownPlanResolvedEvent>? resolvedPlansOut,
   }) {
     final currentDay = utcDayKey(_clock.nowMs());
     final daysElapsed = daysBetweenUtcKeys(_lastRealDayUtc, currentDay);
@@ -301,15 +596,22 @@ class TownWorldEngine implements TownEngine {
       _lastRealDayUtc = currentDay;
       _needsClearedToday = 0;
       _newWordsMetToday = 0;
+      _gradedPlanWordsToday.clear();
 
       if (rollover.passedOut) {
         _currentBuildingId = homeBuildingId;
         _currentRoomId = _pack.layout.buildingById(homeBuildingId)?.entryRoomId;
         _activePrompt = null;
+        _activeChallenge = null;
+        _armedQuietBubbleOptionId = null;
         _townDay += 1;
         _timeBlock = TownTimeBlock.morning;
         _stopsCompletedInTownDay = 0;
         _refreshDailyWorld();
+        final resolved = _resolvePlansInternal();
+        if (resolvedPlansOut != null) {
+          resolvedPlansOut.addAll(resolved);
+        }
         passOutEvent = TownDayAdvancedEvent(
           townDay: _townDay,
           timeBlock: TownTimeBlock.morning,
@@ -350,20 +652,11 @@ class TownWorldEngine implements TownEngine {
       _money += rewardMoney;
     }
     if (countsAsNeed) {
-      final needs = inspectNeeds();
-      final hasMatchingNeed = clearedNeedArea != null
-          ? (needs.areaNeeds[clearedNeedArea] ?? NeedSeverity.none) !=
-                NeedSeverity.none
-          : needs.hasAnyNeed;
-      if (hasMatchingNeed) {
-        _needsClearedToday += 1;
-        if (_slumpLevel > 0) {
-          _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
-        }
-      }
+      _creditNeedClearedIfActive(clearedNeedArea);
     }
     _stopsCompletedInTownDay += 1;
     _timeBlock = _nextTimeBlock(_timeBlock);
+    _resolvePlansInternal();
     _refreshSnapshotAndEmit(forceEmit: true);
     return TownDayAdvancedEvent(
       townDay: _townDay,
@@ -393,18 +686,12 @@ class TownWorldEngine implements TownEngine {
     _money -= amount;
     _paidExpenses.add(expenseId);
     if (clearedNeedArea != null) {
-      final needs = inspectNeeds();
-      if ((needs.areaNeeds[clearedNeedArea] ?? NeedSeverity.none) !=
-          NeedSeverity.none) {
-        _needsClearedToday += 1;
-        if (_slumpLevel > 0) {
-          _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
-        }
-      }
+      _creditNeedClearedIfActive(clearedNeedArea);
     }
     if (advanceTownClock) {
       _stopsCompletedInTownDay += 1;
       _timeBlock = _nextTimeBlock(_timeBlock);
+      _resolvePlansInternal();
     }
     _refreshSnapshotAndEmit(forceEmit: true);
     return TownInventoryChangedEvent(
@@ -417,22 +704,27 @@ class TownWorldEngine implements TownEngine {
   @override
   TownEvent dispatch(TownCommand cmd) {
     final passOut = syncClock();
-    if (passOut != null) return passOut;
+    if (passOut != null) {
+      _emitEvent(passOut);
+      return passOut;
+    }
 
-    return switch (cmd) {
+    final event = switch (cmd) {
       TravelTo() => _handleTravelTo(cmd),
       SleepAtHome() => _handleSleepAtHome(),
       BuyItem() => _handleBuyItem(cmd),
       PlaceHomeItem() => _handlePlaceHomeItem(cmd),
       UpdateAppearance() => _handleUpdateAppearance(cmd),
       WalkAway() => _handleWalkAway(),
-      RepeatPrompt() ||
-      TapObject() ||
-      TapPerson() ||
-      SubmitListeningPick() ||
-      SubmitSpeech() ||
-      SubmitQuietBubble() => const TownNoOpEvent(reason: 'not_handled'),
+      RepeatPrompt() => _handleRepeatPrompt(),
+      TapObject() => _handleTapObject(cmd),
+      TapPerson() => _handleTapPerson(cmd),
+      SubmitListeningPick() => _handleSubmitListeningPick(cmd),
+      SubmitSpeech() => _handleSubmitSpeech(cmd),
+      SubmitQuietBubble() => _handleSubmitQuietBubble(cmd),
     };
+    _emitEvent(event);
+    return event;
   }
 
   TownEvent _handleTravelTo(TravelTo cmd) {
@@ -461,6 +753,9 @@ class TownWorldEngine implements TownEngine {
     _currentBuildingId = targetBuilding.id;
     _currentRoomId = targetRoomId;
     _activePrompt = null;
+    _activeChallenge = null;
+    _armedQuietBubbleOptionId = null;
+    _resolvePlansInternal();
     _refreshSnapshotAndEmit(forceEmit: true);
     return TownTravelledEvent(
       fromBuildingId: fromBuildingId,
@@ -478,6 +773,8 @@ class TownWorldEngine implements TownEngine {
     _timeBlock = TownTimeBlock.morning;
     _stopsCompletedInTownDay = 0;
     _activePrompt = null;
+    _activeChallenge = null;
+    _armedQuietBubbleOptionId = null;
 
     final nextCooldowns = <String, int>{};
     for (final entry in _dialogueCooldowns.entries) {
@@ -489,6 +786,7 @@ class TownWorldEngine implements TownEngine {
     _dialogueCooldowns = nextCooldowns;
 
     _refreshDailyWorld();
+    _resolvePlansInternal();
     _refreshSnapshotAndEmit(forceEmit: true);
     return TownDayAdvancedEvent(
       townDay: _townDay,
@@ -538,6 +836,18 @@ class TownWorldEngine implements TownEngine {
           (_purchasedConsumables[cmd.itemId] ?? 0) + cmd.count;
     }
 
+    if (_activePrompt?.kind == TownPromptKind.wrongItemConfirm &&
+        cmd.itemId == _activeChallenge?.pendingWrongItemId) {
+      _emitEvent(
+        _completeWrongItemMiss(
+          targetWordId: _activePrompt!.dueWordId!,
+          speakerId: _activePrompt!.speakerId,
+          wrongId: cmd.itemId,
+          spokenText: _activeChallenge!.pendingWrongSpokenText,
+        ),
+      );
+    }
+
     _refreshSnapshotAndEmit(forceEmit: true);
     return TownInventoryChangedEvent(
       itemId: cmd.itemId,
@@ -584,16 +894,10 @@ class TownWorldEngine implements TownEngine {
     return TownAppearanceUpdatedEvent(appearance: cmd.appearance);
   }
 
-  TownEvent _handleWalkAway() {
-    if (_activePrompt != null) {
-      _activePrompt = null;
-      _refreshSnapshotAndEmit(forceEmit: true);
-    }
-    return const TownNoOpEvent(reason: 'walked_away');
-  }
-
   @override
   TownSave exportSave() {
+    final sortedRecurring = [..._recurringPlanIds]..sort();
+    final sortedGradedToday = [..._gradedPlanWordsToday]..sort();
     final worldFlags = <String, Object?>{
       ..._externalWorldFlags,
       'world.homeItemStates': Map<String, bool>.from(_homeItemStates),
@@ -610,6 +914,9 @@ class TownWorldEngine implements TownEngine {
       'world.newWordsMetYesterday': _newWordsMetYesterday,
       'world.bingeSurplus': _bingeSurplus,
       'world.quietMode': _quietMode,
+      'world.recurringPlanIds': sortedRecurring,
+      'world.gradedPlanWordsToday': sortedGradedToday,
+      'world.nextPlanSeq': _nextPlanSeq,
       'world.dailyState': _dailyState.toJson(),
     };
 
@@ -674,6 +981,9 @@ class TownWorldEngine implements TownEngine {
         : kDefaultNormalDailyNeedTarget;
     _lastRealDayUtc = save.lastRealDayUtc;
     _activePrompt = null;
+    _activeChallenge = null;
+    _armedQuietBubbleOptionId = null;
+    _lastResolvedPlans.clear();
 
     final flags = save.worldFlags;
     _externalWorldFlags = {
@@ -734,6 +1044,27 @@ class TownWorldEngine implements TownEngine {
     _bingeSurplus = _readIntFlag(flags['world.bingeSurplus']);
     _quietMode = flags['world.quietMode'] == true;
 
+    _recurringPlanIds.clear();
+    final rawRecurring = flags['world.recurringPlanIds'];
+    if (rawRecurring is List) {
+      for (final v in rawRecurring) {
+        if (v is String && v.isNotEmpty) {
+          _recurringPlanIds.add(v);
+        }
+      }
+    }
+
+    _gradedPlanWordsToday.clear();
+    final rawGraded = flags['world.gradedPlanWordsToday'];
+    if (rawGraded is List) {
+      for (final v in rawGraded) {
+        if (v is String && v.isNotEmpty) {
+          _gradedPlanWordsToday.add(v);
+        }
+      }
+    }
+    _nextPlanSeq = _readIntFlag(flags['world.nextPlanSeq']);
+
     final rawDaily = flags['world.dailyState'];
     if (rawDaily is Map) {
       _dailyState = TownDailyState.fromJson(
@@ -746,11 +1077,122 @@ class TownWorldEngine implements TownEngine {
     _syncClockInternal(emit: emit, forceEmit: emit);
   }
 
-  /// Closes the [changes] stream controller.
+  /// Closes the [changes] and [events] stream controllers.
   Future<void> dispose() async {
     if (!_changes.isClosed) {
       await _changes.close();
     }
+    if (!_events.isClosed) {
+      await _events.close();
+    }
+  }
+
+  void _emitEvent(TownEvent event) {
+    if (!_events.isClosed) {
+      _events.add(event);
+    }
+  }
+
+  bool _hasActiveNeedForArea(NeedArea? area) {
+    final needs = inspectNeeds();
+    if (area != null) {
+      return (needs.areaNeeds[area] ?? NeedSeverity.none) != NeedSeverity.none;
+    }
+    return needs.hasAnyNeed;
+  }
+
+  void _creditNeedClearedIfActive(NeedArea? area) {
+    if (_hasActiveNeedForArea(area)) {
+      _needsClearedToday += 1;
+      if (_slumpLevel > 0) {
+        _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
+      }
+    }
+  }
+
+  List<TownPlanResolvedEvent> _resolvePlansInternal({
+    bool clearIfEmpty = true,
+  }) {
+    final remaining = <TownPlan>[];
+    final resolved = <TownPlanResolvedEvent>[];
+    final rescheduled = <TownPlan>[];
+
+    for (final plan in _activePlans) {
+      final isDueNow =
+          plan.townDay == _townDay &&
+          plan.timeBlock == _timeBlock &&
+          plan.buildingId == _currentBuildingId;
+      final isExpired =
+          compareTownSchedule(
+            _townDay,
+            _timeBlock,
+            plan.townDay,
+            plan.timeBlock,
+          ) >
+          0;
+      if (!isDueNow && !isExpired) {
+        remaining.add(plan);
+        continue;
+      }
+
+      final remembered = isDueNow;
+      final graded = canGradePlanWordOnRealClock(
+        pack: _pack,
+        progress: _progress,
+        wordId: plan.wordId,
+        nowMs: _clock.nowMs(),
+        gradedPlanWordsToday: _gradedPlanWordsToday,
+      );
+      if (graded) {
+        final key = canonicalProgressKey(_progress, _pack, plan.wordId);
+        final area = _pack.items[plan.wordId]?.area;
+        final hadActiveNeed = remembered && _hasActiveNeedForArea(area);
+        _progress.answer(key, Skill.ear, ok: remembered);
+        _gradedPlanWordsToday.add(key);
+        if (remembered && hadActiveNeed) {
+          _needsClearedToday += 1;
+          if (_slumpLevel > 0) {
+            _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
+          }
+        }
+      }
+
+      if (_recurringPlanIds.remove(plan.id)) {
+        final nextTownDay = plan.townDay >= _townDay
+            ? plan.townDay + 1
+            : (_timeBlock.index < plan.timeBlock.index
+                  ? _townDay
+                  : _townDay + 1);
+        final nextPlan = TownPlan(
+          id: 'plan_${++_nextPlanSeq}',
+          wordId: plan.wordId,
+          buildingId: plan.buildingId,
+          townDay: nextTownDay,
+          timeBlock: plan.timeBlock,
+        );
+        rescheduled.add(nextPlan);
+        _recurringPlanIds.add(nextPlan.id);
+      }
+
+      resolved.add(
+        TownPlanResolvedEvent(
+          plan: plan,
+          remembered: remembered,
+          gradedOnRealClock: graded,
+        ),
+      );
+    }
+
+    _activePlans = [...remaining, ...rescheduled];
+    if (resolved.isNotEmpty || clearIfEmpty) {
+      _lastResolvedPlans
+        ..clear()
+        ..addAll(resolved);
+    }
+    for (final event in resolved) {
+      _emitEvent(event);
+    }
+    return resolved;
   }
 
   int _readIntFlag(Object? value, [int fallback = 0]) =>
