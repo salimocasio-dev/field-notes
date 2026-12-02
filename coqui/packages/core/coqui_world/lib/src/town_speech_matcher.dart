@@ -140,6 +140,9 @@ List<String> normalizedFormsForItem(TownPack pack, TownItem item) {
   return List.unmodifiable(result);
 }
 
+int _tokenCount(String form) =>
+    form.trim().split(_whitespaceSplitRe).where((t) => t.isNotEmpty).length;
+
 /// Evaluates ONLY the top-1 ASR hypothesis (`result.topGuess`) against
 /// [targetWordId] and valid items in [sceneItemIds].
 TownSpeechMatchResult matchTopOneSpeech({
@@ -189,32 +192,30 @@ TownSpeechMatchResult matchTopOneSpeech({
             normalizeTownSpeech(pack, targetWordId),
         ];
 
-  for (final form in targetForms) {
-    if (normalized.contains(form)) {
-      return TownSpeechMatchResult(
-        kind: TownSpeechOutcomeKind.accepted,
-        matchedItemId: targetWordId,
-        spokenText: topGuess,
-        normalizedSpokenText: normalizedTrimmed,
-      );
-    }
-  }
+  final pairs = <({bool isTarget, String itemId, String form, int tokenCount})>[
+    for (final form in targetForms)
+      (
+        isTarget: true,
+        itemId: targetWordId,
+        form: form,
+        tokenCount: _tokenCount(form),
+      ),
+  ];
 
   final candidateIds = <String>{
     for (final id in sceneItemIds)
       if (id != targetWordId && pack.items.containsKey(id)) id,
   };
 
-  final pairs = <({String itemId, String form, int tokenCount})>[];
   for (final itemId in candidateIds) {
     final item = pack.items[itemId]!;
     for (final form in normalizedFormsForItem(pack, item)) {
-      final tokenCount = form
-          .trim()
-          .split(_whitespaceSplitRe)
-          .where((t) => t.isNotEmpty)
-          .length;
-      pairs.add((itemId: itemId, form: form, tokenCount: tokenCount));
+      pairs.add((
+        isTarget: false,
+        itemId: itemId,
+        form: form,
+        tokenCount: _tokenCount(form),
+      ));
     }
   }
 
@@ -223,13 +224,17 @@ TownSpeechMatchResult matchTopOneSpeech({
     if (byTokens != 0) return byTokens;
     final byLength = b.form.length.compareTo(a.form.length);
     if (byLength != 0) return byLength;
+    final byTarget = (a.isTarget ? 0 : 1).compareTo(b.isTarget ? 0 : 1);
+    if (byTarget != 0) return byTarget;
     return a.itemId.compareTo(b.itemId);
   });
 
   for (final pair in pairs) {
     if (normalized.contains(pair.form)) {
       return TownSpeechMatchResult(
-        kind: TownSpeechOutcomeKind.wrongValidItem,
+        kind: pair.isTarget
+            ? TownSpeechOutcomeKind.accepted
+            : TownSpeechOutcomeKind.wrongValidItem,
         matchedItemId: pair.itemId,
         spokenText: topGuess,
         normalizedSpokenText: normalizedTrimmed,

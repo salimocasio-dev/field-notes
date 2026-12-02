@@ -209,6 +209,25 @@ bool isWordDueInProgress(
   return false;
 }
 
+String _canonicalItemId(TownPack pack, String rawWordId) {
+  final trimmed = rawWordId.trim();
+  if (trimmed.isEmpty) return '';
+  if (pack.items.containsKey(trimmed)) return trimmed;
+  for (final item in pack.items.values) {
+    if (item.lemma == trimmed) return item.id;
+  }
+  final normalized = pack.language.normalize(trimmed).trim();
+  if (normalized.isNotEmpty) {
+    for (final item in pack.items.values) {
+      if (pack.language.normalize(item.lemma).trim() == normalized ||
+          pack.language.normalize(item.id).trim() == normalized) {
+        return item.id;
+      }
+    }
+  }
+  return trimmed;
+}
+
 /// Enforces the max-1-due-word invariant across a graded interaction's
 /// [rule], [targetWordId], explicit [dueWordIds], and [lineWordIds].
 void assertGradedLineMaxOneDueWord({
@@ -226,12 +245,11 @@ void assertGradedLineMaxOneDueWord({
 
   final conflicting = <String>{
     for (final id in dueWordIds)
-      if (id.trim().isNotEmpty) id.trim(),
+      if (id.trim().isNotEmpty) _canonicalItemId(pack, id),
   };
 
   if (targetWordId != null && targetWordId.trim().isNotEmpty) {
-    final trimmed = targetWordId.trim();
-    conflicting.add(pack.items[trimmed]?.id ?? trimmed);
+    conflicting.add(_canonicalItemId(pack, targetWordId));
   }
 
   final earDue = progress.due(Skill.ear, at: atMs).toSet();
@@ -241,15 +259,15 @@ void assertGradedLineMaxOneDueWord({
       : const <String>{};
 
   for (final rawWordId in lineWordIds) {
-    final wordId = rawWordId.trim();
-    if (wordId.isEmpty) continue;
-    final item = pack.items[wordId];
-    final keys = item == null ? [wordId] : itemWordKeys(item);
+    if (rawWordId.trim().isEmpty) continue;
+    final canonicalId = _canonicalItemId(pack, rawWordId);
+    final item = pack.items[canonicalId];
+    final keys = item == null ? [canonicalId] : itemWordKeys(item);
     final isDue = keys.any(
       (k) => earDue.contains(k) || mouthDue.contains(k) || readDue.contains(k),
     );
     if (isDue) {
-      conflicting.add(item?.id ?? wordId);
+      conflicting.add(canonicalId);
     }
   }
 

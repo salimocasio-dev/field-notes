@@ -1,587 +1,17 @@
-import 'dart:convert';
-
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_world/coqui_world.dart';
 import 'package:test/test.dart';
 
-class _MemoryKeyValueStore implements KeyValueStore {
-  final Map<String, String> _values = <String, String>{};
-
-  @override
-  String? read(String key) => _values[key];
-
-  @override
-  Future<void> write(String key, String value) async {
-    _values[key] = value;
-  }
-}
-
-class _MutableClock implements Clock {
-  _MutableClock(this._nowMs);
-
-  int _nowMs;
-
-  @override
-  int nowMs() => _nowMs;
-
-  void advanceMs(int ms) {
-    _nowMs += ms;
-  }
-
-  void advanceDays(int days) {
-    _nowMs += days * kUtcDayMs;
-  }
-}
-
-class _RecordedAnswer {
-  const _RecordedAnswer(this.word, this.skill, this.ok);
-
-  final String word;
-  final Skill skill;
-  final bool ok;
-}
-
-class _TestTownProgressStore implements ProgressStore, TownProgressStore {
-  _TestTownProgressStore(this._clock)
-    : _inner = PalabrasStore(_MemoryKeyValueStore(), _clock);
-
-  final _MutableClock _clock;
-  final PalabrasStore _inner;
-  final Set<String> _met = <String>{};
-  final Set<String> _needsRecheck = <String>{};
-  final Set<String> _fullyLearned = <String>{};
-  final Map<String, SkillRecord> _readRecords = <String, SkillRecord>{};
-
-  final List<_RecordedAnswer> answerCalls = <_RecordedAnswer>[];
-  final List<String> markMetCalls = <String>[];
-  final List<String> heardCalls = <String>[];
-
-  void clearLogs() {
-    answerCalls.clear();
-    markMetCalls.clear();
-    heardCalls.clear();
-  }
-
-  @override
-  bool isMet(String w) => _met.contains(w);
-
-  @override
-  bool needsSessionRecheck(String w) => _needsRecheck.contains(w);
-
-  @override
-  void markMet(String w) {
-    markMetCalls.add(w);
-    if (_met.add(w)) {
-      _needsRecheck.add(w);
-    }
-  }
-
-  @override
-  bool isFullyLearned(String w) => _fullyLearned.contains(w);
-
-  @override
-  void presumeSpread(
-    List<String> words,
-    List<String> stories,
-    List<Object?> log, {
-    required Rng rng,
-    int minDays = 14,
-    int maxDays = 21,
-  }) {
-    _inner.presume(words, stories, log);
-    for (final w in words) {
-      _met.add(w);
-      _needsRecheck.remove(w);
-    }
-  }
-
-  void setCefr(String cefr, {bool a1Done = false}) {
-    _inner.presume(const [], const [], const [], cefr: cefr);
-    if (a1Done) {
-      _inner.markA1Done();
-    }
-  }
-
-  @override
-  SkillRecord answer(
-    String w,
-    Skill skill, {
-    required bool ok,
-    int? ms,
-    bool intro = false,
-  }) {
-    answerCalls.add(_RecordedAnswer(w, skill, ok));
-    _met.add(w);
-    if (ok) {
-      _needsRecheck.remove(w);
-      if (skill == Skill.mouth) {
-        _fullyLearned.add(w);
-      }
-    }
-    if (skill == Skill.read) {
-      final rec = _readRecords.putIfAbsent(w, SkillRecord.new);
-      rec.n++;
-      if (ok) {
-        rec.bien++;
-        rec.etapa = rec.etapa < 2 ? 2 : rec.etapa;
-        rec.gap = rec.gap <= 0 ? 1 : rec.gap * 2.5;
-        rec.due = _clock.nowMs() + (rec.gap * kUtcDayMs).round();
-      } else {
-        rec.due = _clock.nowMs() + 10 * 60000;
-      }
-      return rec;
-    }
-    return _inner.answer(w, skill, ok: ok, ms: ms, intro: intro);
-  }
-
-  @override
-  WordRecord heard(String w) {
-    heardCalls.add(w);
-    return _inner.heard(w);
-  }
-
-  @override
-  void add(String wordOrGoal) => _inner.add(wordOrGoal);
-
-  @override
-  List<String> get added => _inner.added;
-
-  @override
-  void addMinutes(double m) => _inner.addMinutes(m);
-
-  @override
-  Stream<void> get changes => _inner.changes;
-
-  @override
-  List<String> due(Skill skill, {int? at}) {
-    if (skill == Skill.read) {
-      final cutoff = (at != null && at != 0) ? at : _clock.nowMs();
-      return [
-        for (final entry in _readRecords.entries)
-          if (entry.value.etapa > 0 &&
-              entry.value.due != 0 &&
-              entry.value.due <= cutoff &&
-              entry.value.aparcada <= cutoff)
-            entry.key,
-      ];
-    }
-    return _inner.due(skill, at: at);
-  }
-
-  @override
-  String export() => _inner.export();
-
-  @override
-  bool hasRead(String id) => _inner.hasRead(id);
-
-  @override
-  void import(String json) => _inner.import(json);
-
-  @override
-  Map<String, dynamic>? get levelResult => _inner.levelResult;
-
-  @override
-  void listened(String id) => _inner.listened(id);
-
-  @override
-  void markRead(String id) => _inner.markRead(id);
-
-  @override
-  double get minutes => _inner.minutes;
-
-  @override
-  bool openForSpeaking(String w) => _inner.openForSpeaking(w);
-
-  @override
-  bool played(String id) => _inner.played(id);
-
-  @override
-  void presume(
-    List<String> words,
-    List<String> stories,
-    List<Object?> log, {
-    String? cefr,
-  }) {
-    _inner.presume(words, stories, log, cefr: cefr);
-    for (final w in words) {
-      _met.add(w);
-      _needsRecheck.remove(w);
-    }
-  }
-
-  @override
-  Map<String, dynamic> get raw => _inner.raw;
-
-  @override
-  void reset() {
-    _met.clear();
-    _needsRecheck.clear();
-    _fullyLearned.clear();
-    _readRecords.clear();
-    clearLogs();
-    _inner.reset();
-  }
-
-  @override
-  void setSetting(String key, Object value) => _inner.setSetting(key, value);
-
-  @override
-  Object? setting(String key) => _inner.setting(key);
-
-  @override
-  StoryRecord? story(String id) => _inner.story(id);
-
-  @override
-  void storyFinished(StoryResult r) => _inner.storyFinished(r);
-
-  @override
-  int get streak => _inner.streak;
-
-  @override
-  WordRecord? word(String w) {
-    final base = _inner.word(w);
-    final read = _readRecords[w];
-    if (base == null && read == null) return null;
-    if (base != null && read == null) return base;
-    if (base == null) {
-      return WordRecord(w: w, primera: _clock.nowMs(), read: read);
-    }
-    return WordRecord(
-      w: base.w,
-      primera: base.primera,
-      oida: base.oida,
-      ear: base.ear,
-      mouth: base.mouth,
-      read: read,
-    );
-  }
-
-  @override
-  Iterable<WordRecord> get words => _inner.words;
-}
-
-class _TestTownPack implements TownPack {
-  _TestTownPack({
-    required this.language,
-    required this.layout,
-    required this.items,
-    required this.rooms,
-    required this.npcs,
-    this.dialogueRules = const [],
-    this.countWords = const {},
-    this.digitWords = const {},
-    this.signs = const {},
-  });
-
-  @override
-  final Language language;
-
-  @override
-  final TownLayout layout;
-
-  @override
-  final Map<String, TownItem> items;
-
-  @override
-  final Map<String, TownRoomLayout> rooms;
-
-  @override
-  final Map<String, TownNpc> npcs;
-
-  @override
-  final List<TownDialogueRule> dialogueRules;
-
-  @override
-  final Map<int, Map<String, String>> countWords;
-
-  @override
-  final Map<String, String> digitWords;
-
-  @override
-  final Map<String, String> signs;
-}
-
-CharacterAppearance _appearance() => CharacterAppearance(
-  bodyId: 'body_1',
-  skinToneId: 'tone_1',
-  hairId: 'hair_1',
-  hairColorId: 'hc_1',
-  accentColorId: 'ac_1',
-);
-
-_TestTownPack _buildSpanishPack({List<TownDialogueRule>? extraRules}) {
-  final buildings = [
-    TownBuilding(
-      id: 'home',
-      nodeId: 'n_home',
-      entryRoomId: 'home_room',
-      primaryArea: NeedArea.messyHome,
-    ),
-    TownBuilding(
-      id: 'colmado',
-      nodeId: 'n_colmado',
-      entryRoomId: 'colmado_room',
-      primaryArea: NeedArea.hungry,
-    ),
-  ];
-
-  final layout = TownLayout(
-    nodes: const [
-      TownNode(id: 'n_home', x: 0, y: 0),
-      TownNode(id: 'n_colmado', x: 10, y: 0),
-    ],
-    streets: [
-      TownStreet(id: 'st_main', fromNodeId: 'n_home', toNodeId: 'n_colmado'),
-    ],
-    buildings: buildings,
-  );
-
-  final items = <String, TownItem>{
-    'pan': TownItem(
-      id: 'pan',
-      lemma: 'pan',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
-      area: NeedArea.hungry,
-      forms: const {'singular': 'pan', 'plural': 'panes', 'clipId': 'clip_pan'},
-      tags: const {'food', 'bakery'},
-      isCore: true,
-    ),
-    'pollo': TownItem(
-      id: 'pollo',
-      lemma: 'pollo',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
-      area: NeedArea.hungry,
-      forms: const {'singular': 'pollo', 'clipId': 'clip_pollo'},
-      tags: const {'food', 'meat'},
-      isCore: true,
-    ),
-    'bollo': TownItem(
-      id: 'bollo',
-      lemma: 'bollo',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
-      area: NeedArea.hungry,
-      forms: const {'singular': 'bollo', 'clipId': 'clip_bollo'},
-      tags: const {'food', 'bakery'},
-      isCore: true,
-    ),
-    'sopa': TownItem(
-      id: 'sopa',
-      lemma: 'sopa',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
-      area: NeedArea.hungry,
-      forms: const {'singular': 'sopa', 'clipId': 'clip_sopa'},
-      tags: const {'food', 'hot'},
-      isCore: true,
-    ),
-    'espejuelos': TownItem(
-      id: 'espejuelos',
-      lemma: 'espejuelos',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
-      area: NeedArea.tired,
-      forms: const {'singular': 'espejuelos', 'clipId': 'clip_espejuelos'},
-      synonyms: const ['gafas', 'lentes'],
-      tags: const {'personal'},
-      isCore: true,
-    ),
-    'agua': TownItem(
-      id: 'agua',
-      lemma: 'agua',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
-      area: NeedArea.hungry,
-      forms: const {'singular': 'agua', 'clipId': 'clip_agua'},
-      tags: const {'drink'},
-    ),
-    'mesa': TownItem(
-      id: 'mesa',
-      lemma: 'mesa',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
-      area: NeedArea.messyHome,
-      forms: const {'singular': 'mesa', 'clipId': 'clip_mesa'},
-      tags: const {'furniture'},
-    ),
-  };
-
-  final rooms = <String, TownRoomLayout>{
-    'home_room': TownRoomLayout(
-      id: 'home_room',
-      buildingId: 'home',
-      level: CefrLevel.a1,
-      sizeW: 320,
-      sizeH: 240,
-      touchAreas: const [
-        TownTouchArea(
-          id: 'ta_mesa',
-          itemId: 'mesa',
-          x: 10,
-          y: 10,
-          w: 40,
-          h: 40,
-        ),
-        TownTouchArea(id: 'ta_sign', itemId: null, x: 60, y: 10, w: 30, h: 30),
-      ],
-    ),
-    'colmado_room': TownRoomLayout(
-      id: 'colmado_room',
-      buildingId: 'colmado',
-      level: CefrLevel.a1,
-      sizeW: 320,
-      sizeH: 240,
-      touchAreas: const [
-        TownTouchArea(id: 'ta_pan', itemId: 'pan', x: 10, y: 20, w: 30, h: 30),
-        TownTouchArea(
-          id: 'ta_pollo',
-          itemId: 'pollo',
-          x: 50,
-          y: 20,
-          w: 30,
-          h: 30,
-        ),
-        TownTouchArea(
-          id: 'ta_bollo',
-          itemId: 'bollo',
-          x: 90,
-          y: 20,
-          w: 30,
-          h: 30,
-        ),
-        TownTouchArea(
-          id: 'ta_sopa',
-          itemId: 'sopa',
-          x: 130,
-          y: 20,
-          w: 30,
-          h: 30,
-        ),
-      ],
-    ),
-  };
-
-  final npcs = <String, TownNpc>{
-    'don_rafa': TownNpc(
-      id: 'don_rafa',
-      name: 'Don Rafa',
-      role: 'clerk',
-      homeBuildingId: 'colmado',
-      appearance: _appearance(),
-    ),
-  };
-
-  final rules = <TownDialogueRule>[
-    TownDialogueRule(
-      id: 'colmado_greet',
-      criteria: const {'building': 'colmado', 'speaker': 'don_rafa'},
-      template: '¡Buenos días!',
-      clipId: 'clip_greet',
-      cooldownTicks: 0,
-    ),
-    TownDialogueRule(
-      id: 'colmado_ask',
-      criteria: const {
-        'building': 'colmado',
-        'speaker': 'don_rafa',
-        'event': 'prompt',
-      },
-      template: '¿Quieres {item}?',
-      clipId: 'clip_ask',
-      dueWordSlot: 'item',
-    ),
-    TownDialogueRule(
-      id: 'colmado_pardon',
-      criteria: const {'event': 'unrecognized'},
-      template: '¿Perdón?',
-      clipId: 'clip_pardon',
-    ),
-    TownDialogueRule(
-      id: 'colmado_wrong_item',
-      criteria: const {'event': 'wrong_item'},
-      template: '¿Quieres {item}?',
-      clipId: 'clip_wrong_item',
-    ),
-    ...?extraRules,
-  ];
-
-  return _TestTownPack(
-    language: Language.spanish,
-    layout: layout,
-    items: items,
-    rooms: rooms,
-    npcs: npcs,
-    dialogueRules: rules,
-    countWords: const {
-      2: {'default': 'dos'},
-      3: {'default': 'tres'},
-      4: {'default': 'cuatro'},
-    },
-    digitWords: const {'1': 'uno', '3': 'tres'},
-    signs: const {
-      'ta_sign': 'Casa dulce',
-      'prompt_unrecognized': '¿Perdón?',
-      'prompt_wrong_item': 'Eso no es',
-      'option_retry': 'Otra vez',
-    },
-  );
-}
-
-Language _arabicLanguage() => Language(
-  code: 'ar',
-  englishName: 'Arabic',
-  nativeName: 'العربية',
-  recognitionLocale: 'ar-EG',
-  direction: LanguageDirection.rtl,
-  script: 'Arab',
-  partnerName: 'Nadia',
-  callAgentId: 'ar_agent',
-  micWords: const {
-    'ready': 'اضغط',
-    'listening': 'أسمعك',
-    'thinking': 'لحظة',
-    'theySpeak': 'اسمع',
-    'right': 'ممتاز',
-    'notYet': 'مرة أخرى',
-  },
-  tabNames: const {
-    'library': 'مكتبة',
-    'words': 'كلمات',
-    'map': 'خريطة',
-    'speak': 'تكلم',
-    'me': 'أنا',
-  },
-);
-
-TownEconomyConfig _shopConfig() => const TownEconomyConfig(
-  shopCatalogByBuilding: {
-    'colmado': ['pan', 'pollo', 'bollo', 'sopa'],
-  },
-  itemPrices: {'pan': 3, 'pollo': 5, 'bollo': 2, 'sopa': 4},
-);
-
-void _makeWordDue(
-  _TestTownProgressStore progress,
-  _MutableClock clock,
-  String word, {
-  Skill skill = Skill.ear,
-}) {
-  progress.markMet(word);
-  progress.answer(word, skill, ok: false, intro: true);
-  clock.advanceMs(15 * 60000);
-}
+import 'town_test_helpers.dart';
 
 void main() {
   final baseUtcMs = DateTime.utc(2026, 11, 20, 12, 0).millisecondsSinceEpoch;
 
   group('Free tapping (TapObject outside challenge)', () {
     test('emits TownObjectReactedEvent and never touches ProgressStore', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      final pack = _buildSpanishPack();
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
+      final pack = buildSpanishPack();
       final engine = TownWorldEngine(
         pack: pack,
         progress: progress,
@@ -625,12 +55,12 @@ void main() {
 
   group('Listening challenges, RepeatPrompt & WalkAway', () {
     test('auto-picks 3-4 plausible options deterministically, grades first pick only, clears need & steps down slump', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      _makeWordDue(progress, clock, 'pan');
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
+      makeWordDue(progress, clock, 'pan');
       progress.clearLogs();
 
-      final pack = _buildSpanishPack();
+      final pack = buildSpanishPack();
       final saveWithSlump = TownWorldEngine(
         pack: pack,
         progress: progress,
@@ -652,14 +82,14 @@ void main() {
           currentRoomId: 'colmado_room',
           money: 10,
           slumpLevel: 2,
-          appearance: _appearance(),
+          appearance: testAppearance(),
           normalDailyNeedTarget: 4,
           lastRealDayUtc: utcDayKey(clock.nowMs()),
         ),
       );
       final e2 = TownWorldEngine(
         pack: pack,
-        progress: _TestTownProgressStore(clock),
+        progress: TestTownProgressStore(clock),
         clock: clock,
         rng: Mulberry32(99),
         initialSave: TownSave(
@@ -669,7 +99,7 @@ void main() {
           currentRoomId: 'colmado_room',
           money: 10,
           slumpLevel: 2,
-          appearance: _appearance(),
+          appearance: testAppearance(),
           normalDailyNeedTarget: 4,
           lastRealDayUtc: utcDayKey(clock.nowMs()),
         ),
@@ -737,12 +167,12 @@ void main() {
     });
 
     test('first pick right clears need, steps down slump, closes prompt', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      _makeWordDue(progress, clock, 'pan');
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
+      makeWordDue(progress, clock, 'pan');
       progress.clearLogs();
 
-      final pack = _buildSpanishPack();
+      final pack = buildSpanishPack();
       final engine = TownWorldEngine(
         pack: pack,
         progress: progress,
@@ -755,7 +185,7 @@ void main() {
           currentRoomId: 'colmado_room',
           money: 10,
           slumpLevel: 2,
-          appearance: _appearance(),
+          appearance: testAppearance(),
           normalDailyNeedTarget: 4,
           lastRealDayUtc: utcDayKey(clock.nowMs()),
         ),
@@ -784,13 +214,13 @@ void main() {
     });
 
     test('WalkAway closes prompt without grading or clearing need', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      _makeWordDue(progress, clock, 'pan');
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
+      makeWordDue(progress, clock, 'pan');
       progress.clearLogs();
 
       final engine = TownWorldEngine(
-        pack: _buildSpanishPack(),
+        pack: buildSpanishPack(),
         progress: progress,
         clock: clock,
         rng: Mulberry32(5),
@@ -809,13 +239,13 @@ void main() {
 
     test('re-answering an already-cleared item does not double-credit needsClearedToday or slump recovery while another item in the area remains due', () {
       // Listening case: two hungry items ('pan' and 'pollo') are ear-due.
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      _makeWordDue(progress, clock, 'pan');
-      _makeWordDue(progress, clock, 'pollo');
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
+      makeWordDue(progress, clock, 'pan');
+      makeWordDue(progress, clock, 'pollo');
       progress.clearLogs();
 
-      final pack = _buildSpanishPack();
+      final pack = buildSpanishPack();
       final listeningEngine = TownWorldEngine(
         pack: pack,
         progress: progress,
@@ -828,7 +258,7 @@ void main() {
           currentRoomId: 'colmado_room',
           money: 10,
           slumpLevel: 2,
-          appearance: _appearance(),
+          appearance: testAppearance(),
           normalDailyNeedTarget: 4,
           lastRealDayUtc: utcDayKey(clock.nowMs()),
         ),
@@ -859,8 +289,8 @@ void main() {
       expect(listeningEngine.slumpLevel, 1);
 
       // Speaking case: 'pan' is speaking-eligible & mouth-due; 'pollo' remains ear-due.
-      final speechClock = _MutableClock(baseUtcMs);
-      final speechProgress = _TestTownProgressStore(speechClock);
+      final speechClock = MutableClock(baseUtcMs);
+      final speechProgress = TestTownProgressStore(speechClock);
       speechProgress.markMet('pan');
       speechProgress.answer('pan', Skill.ear, ok: true);
       speechClock.advanceDays(1);
@@ -869,7 +299,7 @@ void main() {
       speechClock.advanceMs(15 * 60000);
       // Keep ear non-due while mouth is due, and make 'pollo' ear-due in same area.
       speechProgress.answer('pan', Skill.ear, ok: true);
-      _makeWordDue(speechProgress, speechClock, 'pollo', skill: Skill.ear);
+      makeWordDue(speechProgress, speechClock, 'pollo', skill: Skill.ear);
       speechProgress.clearLogs();
 
       final speakingEngine = TownWorldEngine(
@@ -884,7 +314,7 @@ void main() {
           currentRoomId: 'colmado_room',
           money: 10,
           slumpLevel: 2,
-          appearance: _appearance(),
+          appearance: testAppearance(),
           normalDailyNeedTarget: 4,
           lastRealDayUtc: utcDayKey(speechClock.nowMs()),
         ),
@@ -928,10 +358,10 @@ void main() {
 
   group('Speaking grading & normalization', () {
     test('top-1 only: never accepts alternatives[1..n]', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
       final engine = TownWorldEngine(
-        pack: _buildSpanishPack(),
+        pack: buildSpanishPack(),
         progress: progress,
         clock: clock,
         rng: Mulberry32(1),
@@ -967,7 +397,7 @@ void main() {
     });
 
     test('digit-to-word normalization, token boundaries, and synonyms', () {
-      final pack = _buildSpanishPack();
+      final pack = buildSpanishPack();
       expect(normalizeTownSpeech(pack, '3 panes!'), ' tres panes ');
       expect(normalizeTownSpeech(pack, '2 panes'), ' dos panes ');
 
@@ -990,9 +420,9 @@ void main() {
       expect(digitMatch.kind, TownSpeechOutcomeKind.accepted);
 
       // Synonym 'gafas' matches 'espejuelos'.
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      _makeWordDue(progress, clock, 'espejuelos', skill: Skill.mouth);
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
+      makeWordDue(progress, clock, 'espejuelos', skill: Skill.mouth);
       progress.clearLogs();
 
       final engine = TownWorldEngine(
@@ -1020,9 +450,74 @@ void main() {
       expect(engine.state.areaNeeds[NeedArea.tired], NeedSeverity.none);
     });
 
+    test('longest-match precedence resolves overlapping multi-word scene items ("pan" vs "pan dulce") and breaks ties in favor of target', () {
+      final pack = buildSpanishPack(
+        extraItems: {
+          'pan_dulce': TownItem(
+            id: 'pan_dulce',
+            lemma: 'pan dulce',
+            kind: ItemKind.word,
+            level: CefrLevel.a1,
+            area: NeedArea.hungry,
+            forms: const {'singular': 'pan dulce'},
+            tags: const {'food', 'bakery'},
+          ),
+          'pan_tie': TownItem(
+            id: 'pan_tie',
+            lemma: 'pan',
+            kind: ItemKind.word,
+            level: CefrLevel.a1,
+            area: NeedArea.hungry,
+            forms: const {'singular': 'pan'},
+            tags: const {'food', 'bakery'},
+          ),
+        },
+      );
+
+      // Target is 'pan', but learner says 'pan dulce' which is a distinct valid scene item.
+      final wrongSpecific = matchTopOneSpeech(
+        pack: pack,
+        result: SpeechResult(alternatives: ['quiero pan dulce']),
+        targetWordId: 'pan',
+        sceneItemIds: const ['pan', 'pan_dulce', 'bollo'],
+      );
+      expect(wrongSpecific.kind, TownSpeechOutcomeKind.wrongValidItem);
+      expect(wrongSpecific.matchedItemId, 'pan_dulce');
+
+      // Target is 'pan_dulce', learner says 'pan dulce' -> accepted.
+      final rightSpecific = matchTopOneSpeech(
+        pack: pack,
+        result: SpeechResult(alternatives: ['pan dulce']),
+        targetWordId: 'pan_dulce',
+        sceneItemIds: const ['pan', 'pan_dulce', 'bollo'],
+      );
+      expect(rightSpecific.kind, TownSpeechOutcomeKind.accepted);
+      expect(rightSpecific.matchedItemId, 'pan_dulce');
+
+      // Target is 'pan', learner says 'quiero pan' (when 'quiero' is not a scene item) -> accepted.
+      final carrierPhrase = matchTopOneSpeech(
+        pack: pack,
+        result: SpeechResult(alternatives: ['quiero pan']),
+        targetWordId: 'pan',
+        sceneItemIds: const ['pan', 'pan_dulce', 'bollo'],
+      );
+      expect(carrierPhrase.kind, TownSpeechOutcomeKind.accepted);
+      expect(carrierPhrase.matchedItemId, 'pan');
+
+      // Exact tie in token count and length -> target always wins.
+      final exactTie = matchTopOneSpeech(
+        pack: pack,
+        result: SpeechResult(alternatives: ['pan']),
+        targetWordId: 'pan',
+        sceneItemIds: const ['pan', 'pan_tie'],
+      );
+      expect(exactTie.kind, TownSpeechOutcomeKind.accepted);
+      expect(exactTie.matchedItemId, 'pan');
+    });
+
     test('wrongValidItem -> retry succeeds cleanly OR confirm/BuyItem records clean mouth miss (ear untouched)', () async {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
       progress.markMet('pollo');
       progress.answer('pollo', Skill.ear, ok: true);
       progress.answer('pollo', Skill.ear, ok: true);
@@ -1031,11 +526,11 @@ void main() {
       progress.clearLogs();
 
       final engine = TownWorldEngine(
-        pack: _buildSpanishPack(),
+        pack: buildSpanishPack(),
         progress: progress,
         clock: clock,
         rng: Mulberry32(11),
-        economyConfig: _shopConfig(),
+        economyConfig: shopConfig(),
         initialMoney: 20,
       );
       addTearDown(engine.dispose);
@@ -1068,7 +563,7 @@ void main() {
 
       // Case B: wrong item -> BuyItem('pan') records clean mouth miss, ear untouched, need stays open.
       progress.clearLogs();
-      _makeWordDue(progress, clock, 'sopa');
+      makeWordDue(progress, clock, 'sopa');
       progress.clearLogs();
 
       final emittedEvents = <TownEvent>[];
@@ -1127,10 +622,10 @@ void main() {
     });
 
     test('unrecognized / low-confidence / empty / error ASR carry zero penalty; null confidence allowed', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
       final engine = TownWorldEngine(
-        pack: _buildSpanishPack(),
+        pack: buildSpanishPack(),
         progress: progress,
         clock: clock,
         rng: Mulberry32(4),
@@ -1164,8 +659,8 @@ void main() {
     });
 
     test('Arabic / RTL pack speech normalization & digit expansion works', () {
-      final arPack = _TestTownPack(
-        language: _arabicLanguage(),
+      final arPack = TestTownPack(
+        language: arabicLanguage(),
         layout: TownLayout(
           nodes: const [TownNode(id: 'n_home', x: 0, y: 0)],
           buildings: [
@@ -1209,12 +704,12 @@ void main() {
 
   group('Max-1-due-word guard', () {
     test('rejects >1 due word IDs, due line words, and multi-slot rules', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      _makeWordDue(progress, clock, 'pan');
-      _makeWordDue(progress, clock, 'sopa');
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
+      makeWordDue(progress, clock, 'pan');
+      makeWordDue(progress, clock, 'sopa');
 
-      final pack = _buildSpanishPack();
+      final pack = buildSpanishPack();
       final engine = TownWorldEngine(
         pack: pack,
         progress: progress,
@@ -1277,513 +772,64 @@ void main() {
       );
       expect(okPrompt.dueWordId, 'pan');
     });
-  });
 
-  group('Plans & real-clock-only grading', () {
-    test('resolveScheduledSlot computes laterToday, tomorrow, recurring', () {
-      expect(
-        resolveScheduledSlot(
-          currentTownDay: 1,
-          currentTimeBlock: TownTimeBlock.morning,
-          kind: TownPlanKind.laterToday,
-        ),
-        (townDay: 1, timeBlock: TownTimeBlock.midday),
-      );
-      expect(
-        resolveScheduledSlot(
-          currentTownDay: 1,
-          currentTimeBlock: TownTimeBlock.night,
-          kind: TownPlanKind.laterToday,
-        ),
-        (townDay: 2, timeBlock: TownTimeBlock.morning),
-      );
-      expect(
-        resolveScheduledSlot(
-          currentTownDay: 1,
-          currentTimeBlock: TownTimeBlock.afternoon,
-          kind: TownPlanKind.tomorrow,
-        ),
-        (townDay: 2, timeBlock: TownTimeBlock.morning),
-      );
-      expect(
-        resolveScheduledSlot(
-          currentTownDay: 3,
-          currentTimeBlock: TownTimeBlock.evening,
-          kind: TownPlanKind.recurring,
-        ),
-        (townDay: 4, timeBlock: TownTimeBlock.evening),
-      );
-    });
-
-    test('in-world plans resolve on arrival/expiry, recurring reschedules, and grading obeys real UTC clock only', () async {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      final pack = _buildSpanishPack();
-      final engine = TownWorldEngine(
-        pack: pack,
-        progress: progress,
-        clock: clock,
-        rng: Mulberry32(15),
-      );
-      addTearDown(engine.dispose);
-
-      final planEvents = <TownPlanResolvedEvent>[];
-      final sub = engine.events.listen((e) {
-        if (e is TownPlanResolvedEvent) planEvents.add(e);
-      });
-      addTearDown(sub.cancel);
-
-      // 1. Word NOT due on real clock -> plays out in-world, gradedOnRealClock: false.
-      engine.schedulePlan(
-        wordId: 'pan',
-        buildingId: 'colmado',
-        kind: TownPlanKind.laterToday, // day 1 midday
-      );
-      engine.completeStop(); // day 1 midday at home (still not at colmado)
-      engine.dispatch(
-        const TravelTo('colmado'),
-      ); // arrives at colmado day 1 midday
-      expect(engine.lastResolvedPlans.length, 1);
-      expect(engine.lastResolvedPlans.single.remembered, isTrue);
-      expect(engine.lastResolvedPlans.single.gradedOnRealClock, isFalse);
-      expect(progress.answerCalls, isEmpty);
-
-      // 2. Make 'pan' due on real clock from an earlier UTC day; schedule recurring plan for tomorrow morning.
-      _makeWordDue(progress, clock, 'pan');
-      clock.advanceDays(3);
-      engine.syncClock();
-      progress.clearLogs();
-
-      engine.dispatch(const TravelTo('home'));
-      final recurring = engine.schedulePlan(
-        wordId: 'pan',
-        buildingId: 'colmado',
-        kind: TownPlanKind.recurring,
-        timeBlock: TownTimeBlock.morning,
-      );
-      expect(recurring.townDay, 2);
-
-      // Sleep to Town day 2 morning (still same real UTC day!), travel to colmado -> remembered & graded!
-      engine.dispatch(const SleepAtHome());
-      engine.dispatch(const TravelTo('colmado'));
-      expect(engine.lastResolvedPlans.length, 1);
-      final firstResolution = engine.lastResolvedPlans.single;
-      expect(firstResolution.remembered, isTrue);
-      expect(firstResolution.gradedOnRealClock, isTrue);
-      expect(progress.answerCalls.length, 1);
-      expect(progress.answerCalls.single.skill, Skill.ear);
-      expect(progress.answerCalls.single.ok, isTrue);
-      // Recurring plan automatically rescheduled for Town day 3 morning.
-      expect(engine.state.activePlans.length, 1);
-      expect(engine.state.activePlans.single.townDay, 3);
-
-      // 3. Second Town day on SAME real UTC day: miss recurring plan -> zero extra penalty!
-      progress.clearLogs();
-      engine.dispatch(const TravelTo('home'));
-      engine.dispatch(const SleepAtHome()); // Town day 3 morning at home
-      engine.completeStop(); // Town day 3 midday at home -> expires colmado morning plan
-      expect(engine.lastResolvedPlans.length, 1);
-      expect(engine.lastResolvedPlans.single.remembered, isFalse);
-      expect(engine.lastResolvedPlans.single.gradedOnRealClock, isFalse);
-      expect(progress.answerCalls, isEmpty);
-      expect(engine.state.activePlans.single.townDay, 4);
-
-      // 4. Save/load round-trip preserves activePlans & recurring IDs & graded today state.
-      final savedJson = jsonEncode(engine.exportSave().toJson());
-      final restored = TownWorldEngine(
-        pack: pack,
-        progress: progress,
-        clock: clock,
-        rng: Mulberry32(15),
-        initialSave: TownSave.fromJson(
-          jsonDecode(savedJson) as Map<String, dynamic>,
-        ),
-      );
-      addTearDown(restored.dispose);
-      expect(restored.exportSave(), engine.exportSave());
-
-      // 5. Advance real UTC clock by 3 days so 'pan' is due again -> miss on real clock grades false!
-      clock.advanceDays(3);
-      restored.dispatch(const SleepAtHome()); // Town day 4 morning
-      restored
-          .completeStop(); // Town day 4 midday -> expires colmado morning plan
-      expect(restored.lastResolvedPlans.single.remembered, isFalse);
-      expect(restored.lastResolvedPlans.single.gradedOnRealClock, isTrue);
-      expect(progress.answerCalls.single.ok, isFalse);
-      await Future<void>.delayed(Duration.zero);
-      expect(planEvents.length, 3);
-    });
-
-    test('recurring plan loaded from past day resolves forgotten and reschedules into the future', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      final pack = _buildSpanishPack();
-
-      // Past recurring plan (townDay 1 morning) loaded on townDay 5 morning -> schedules townDay 6 morning.
-      final engineSameBlock = TownWorldEngine(
-        pack: pack,
-        progress: progress,
-        clock: clock,
-        rng: Mulberry32(16),
-        initialSave: TownSave(
-          townDay: 5,
-          timeBlock: TownTimeBlock.morning,
-          currentBuildingId: 'home',
-          currentRoomId: 'home_room',
-          money: 0,
-          slumpLevel: 0,
-          appearance: _appearance(),
-          normalDailyNeedTarget: 4,
-          lastRealDayUtc: utcDayKey(clock.nowMs()),
-          activePlans: const [
-            TownPlan(
-              id: 'plan_1',
-              wordId: 'pan',
-              buildingId: 'colmado',
-              townDay: 1,
-              timeBlock: TownTimeBlock.morning,
-            ),
-          ],
-          worldFlags: const {
-            'world.recurringPlanIds': ['plan_1'],
-            'world.nextPlanSeq': 1,
-          },
-        ),
-      );
-      addTearDown(engineSameBlock.dispose);
-
-      final resolvedSameBlock = engineSameBlock.resolvePlans();
-      expect(resolvedSameBlock.length, 1);
-      expect(resolvedSameBlock.single.remembered, isFalse);
-      expect(engineSameBlock.state.activePlans.length, 1);
-      final nextSameBlock = engineSameBlock.state.activePlans.single;
-      expect(nextSameBlock.townDay, greaterThanOrEqualTo(5));
-      expect(nextSameBlock.townDay, 6);
-      expect(nextSameBlock.timeBlock, TownTimeBlock.morning);
-
-      // Past recurring plan (townDay 1 evening) loaded on townDay 5 morning -> schedules townDay 5 evening.
-      final engineEarlierBlock = TownWorldEngine(
-        pack: pack,
-        progress: progress,
-        clock: clock,
-        rng: Mulberry32(17),
-        initialSave: TownSave(
-          townDay: 5,
-          timeBlock: TownTimeBlock.morning,
-          currentBuildingId: 'home',
-          currentRoomId: 'home_room',
-          money: 0,
-          slumpLevel: 0,
-          appearance: _appearance(),
-          normalDailyNeedTarget: 4,
-          lastRealDayUtc: utcDayKey(clock.nowMs()),
-          activePlans: const [
-            TownPlan(
-              id: 'plan_1',
-              wordId: 'pan',
-              buildingId: 'colmado',
-              townDay: 1,
-              timeBlock: TownTimeBlock.evening,
-            ),
-          ],
-          worldFlags: const {
-            'world.recurringPlanIds': ['plan_1'],
-            'world.nextPlanSeq': 1,
-          },
-        ),
-      );
-      addTearDown(engineEarlierBlock.dispose);
-
-      final resolvedEarlierBlock = engineEarlierBlock.resolvePlans();
-      expect(resolvedEarlierBlock.length, 1);
-      expect(resolvedEarlierBlock.single.remembered, isFalse);
-      expect(engineEarlierBlock.state.activePlans.length, 1);
-      final nextEarlierBlock = engineEarlierBlock.state.activePlans.single;
-      expect(nextEarlierBlock.townDay, 5);
-      expect(nextEarlierBlock.timeBlock, TownTimeBlock.evening);
-    });
-  });
-
-  group('Quiet mode & A1 vs A2+ bubbles', () {
-    test('Quiet mode routes speaking challenges to listening, rejects SubmitSpeech, never grades mouth or sets isFullyLearned', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      progress.markMet('pan');
-      progress.answer('pan', Skill.ear, ok: true);
-      clock.advanceDays(1);
-      progress.answer('pan', Skill.ear, ok: true);
-      progress.answer('pan', Skill.mouth, ok: false, intro: true);
-      clock.advanceDays(5);
-      progress.clearLogs();
-
-      final engine = TownWorldEngine(
-        pack: _buildSpanishPack(),
-        progress: progress,
-        clock: clock,
-        rng: Mulberry32(8),
-        quietMode: true,
-      );
-      addTearDown(engine.dispose);
-      engine.dispatch(const TravelTo('colmado'));
-
-      // TapPerson with due word starts listening even if mouth is due & eligible.
-      final dlg = engine.dispatch(const TapPerson('don_rafa'));
-      expect(dlg, isA<TownDialogueEvent>());
-      expect(engine.state.activePrompt?.kind, TownPromptKind.listening);
-
-      // SubmitSpeech rejected in Quiet mode.
-      expect(
-        engine.dispatch(SubmitSpeech(SpeechResult(alternatives: ['pan']))),
-        const TownNoOpEvent(reason: 'quiet_mode_no_speaking'),
-      );
-
-      // Tapping object grades Skill.ear ONLY, never Skill.mouth or isFullyLearned.
-      final pick = engine.dispatch(const TapObject('ta_pan'));
-      expect((pick as TownListeningOutcomeEvent).correct, isTrue);
-      expect(progress.answerCalls.single.skill, Skill.ear);
-      expect(progress.isFullyLearned('pan'), isFalse);
-
-      // Explicit startSpeakingChallenge also downgrades to listening in Quiet mode.
-      final downgraded = engine.startSpeakingChallenge(targetWordId: 'sopa');
-      expect(downgraded.kind, TownPromptKind.listening);
-    });
-
-    test('A1 strictly forbids Quiet reply bubbles', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      final engine = TownWorldEngine(
-        pack: _buildSpanishPack(),
-        progress: progress,
-        clock: clock,
-        rng: Mulberry32(9),
-        quietMode: true,
-        interactionConfig: const TownInteractionConfig(
-          quietReplyOptionsBySpeaker: {
-            'don_rafa': [
-              TownPromptOption(id: 'q1', label: 'Bien', clipId: 'c_q1'),
-              TownPromptOption(id: 'q2', label: 'Gracias', clipId: 'c_q2'),
-            ],
-          },
-        ),
-      );
-      addTearDown(engine.dispose);
-      engine.dispatch(const TravelTo('colmado'));
-
-      expect(
-        engine.startQuietBubblePrompt(
-          speakerId: 'don_rafa',
-          promptText: '¿Cómo estás?',
-          options: const [
-            TownPromptOption(id: 'q1', label: 'Bien'),
-            TownPromptOption(id: 'q2', label: 'Gracias'),
-          ],
-        ),
-        isNull,
-      );
-
-      final tap = engine.dispatch(const TapPerson('don_rafa'));
-      expect(tap, isA<TownDialogueEvent>());
-      expect(engine.state.activePrompt, isNull);
-      expect(
-        engine.dispatch(const SubmitQuietBubble('q1')),
-        const TownNoOpEvent(reason: 'bubbles_forbidden_at_a1'),
-      );
-    });
-
-    test('A2+ Quiet reply bubbles offer 2-3 options, preview on 1st tap, commit on 2nd tap, and give ZERO progress credit', () {
-      final clock = _MutableClock(baseUtcMs);
-      final progress = _TestTownProgressStore(clock);
-      progress.setCefr('A2', a1Done: true);
-
-      final engine = TownWorldEngine(
-        pack: _buildSpanishPack(),
-        progress: progress,
-        clock: clock,
-        rng: Mulberry32(10),
-        quietMode: true,
-        interactionConfig: const TownInteractionConfig(
-          quietReplyOptionsBySpeaker: {
-            'don_rafa': [
-              TownPromptOption(id: 'q1', label: 'Muy bien', clipId: 'c_q1'),
-              TownPromptOption(id: 'q2', label: 'Más o menos', clipId: 'c_q2'),
-              TownPromptOption(id: 'q3', label: 'Cansado', clipId: 'c_q3'),
-            ],
-          },
-        ),
-      );
-      addTearDown(engine.dispose);
-      engine.dispatch(const TravelTo('colmado'));
-      progress.clearLogs();
-
-      final tap = engine.dispatch(const TapPerson('don_rafa'));
-      expect(tap, isA<TownDialogueEvent>());
-      final prompt = engine.state.activePrompt!;
-      expect(prompt.kind, TownPromptKind.quietChoice);
-      expect(prompt.allowQuietBubbles, isTrue);
-      expect(prompt.options.length, 3);
-      expect(prompt.dueWordId, isNull);
-
-      // First tap previews/arms q1.
-      final preview1 = engine.dispatch(const SubmitQuietBubble('q1'));
-      expect(
-        preview1,
-        const TownQuietReplyEvent(
-          optionId: 'q1',
-          text: 'Muy bien',
-          clipId: 'c_q1',
-        ),
-      );
-      expect(engine.isQuietBubbleArmed('q1'), isTrue);
-      expect(engine.state.activePrompt, isNotNull);
-
-      // Tapping a different option switches armed preview to q2.
-      final preview2 = engine.dispatch(const SubmitQuietBubble('q2'));
-      expect(
-        preview2,
-        const TownQuietReplyEvent(
-          optionId: 'q2',
-          text: 'Más o menos',
-          clipId: 'c_q2',
-        ),
-      );
-      expect(engine.armedQuietBubbleOptionId, 'q2');
-      expect(engine.state.activePrompt, isNotNull);
-
-      // Second tap on q2 commits reply and closes prompt.
-      final commit = engine.dispatch(const SubmitQuietBubble('q2'));
-      expect(
-        commit,
-        const TownQuietReplyEvent(
-          optionId: 'q2',
-          text: 'Más o menos',
-          clipId: 'c_q2',
-        ),
-      );
-      expect(engine.armedQuietBubbleOptionId, isNull);
-      expect(engine.state.activePrompt, isNull);
-
-      // ZERO progress credit.
-      expect(progress.answerCalls, isEmpty);
-      expect(progress.markMetCalls, isEmpty);
-      expect(progress.heardCalls, isEmpty);
-    });
-
-    test('TapPerson skips ungradable due items (mouth-only in Quiet, read-only or speaking-ineligible mouth-only in normal) in favor of actionable due items', () {
-      final pack = _buildSpanishPack();
-
-      // 1. Quiet mode: 'bollo' (alphabetically first) is ONLY Skill.mouth-due; 'pan' is Skill.ear-due.
-      final quietClock = _MutableClock(baseUtcMs);
-      final quietProgress = _TestTownProgressStore(quietClock);
-      quietProgress.markMet('bollo');
-      quietProgress.answer('bollo', Skill.ear, ok: true);
-      quietClock.advanceDays(1);
-      quietProgress.answer('bollo', Skill.ear, ok: true);
-      quietProgress.answer('bollo', Skill.mouth, ok: false, intro: true);
-      quietClock.advanceMs(15 * 60000);
-      quietProgress.answer('bollo', Skill.ear, ok: true);
-      _makeWordDue(quietProgress, quietClock, 'pan', skill: Skill.ear);
-
-      final quietEngine = TownWorldEngine(
-        pack: pack,
-        progress: quietProgress,
-        clock: quietClock,
-        rng: Mulberry32(41),
-        quietMode: true,
-      );
-      addTearDown(quietEngine.dispose);
-      quietEngine.dispatch(const TravelTo('colmado'));
-
-      final quietDlg = quietEngine.dispatch(
-        const TapPerson('don_rafa'),
-      ) as TownDialogueEvent;
-      expect(quietDlg.dueWordId, 'pan');
-      expect(quietEngine.state.activePrompt?.kind, TownPromptKind.listening);
-
-      // 2. Normal mode: 'bollo' is ONLY Skill.read-due; 'pan' is Skill.ear-due.
-      final readClock = _MutableClock(baseUtcMs);
-      final readProgress = _TestTownProgressStore(readClock);
-      readProgress.markMet('bollo');
-      readProgress.answer('bollo', Skill.read, ok: true);
-      readClock.advanceDays(2);
-      _makeWordDue(readProgress, readClock, 'pan', skill: Skill.ear);
-
-      final readEngine = TownWorldEngine(
-        pack: pack,
-        progress: readProgress,
-        clock: readClock,
-        rng: Mulberry32(42),
-      );
-      addTearDown(readEngine.dispose);
-      readEngine.dispatch(const TravelTo('colmado'));
-
-      final readDlg =
-          readEngine.dispatch(const TapPerson('don_rafa')) as TownDialogueEvent;
-      expect(readDlg.dueWordId, 'pan');
-      expect(readEngine.state.activePrompt?.kind, TownPromptKind.listening);
-
-      // 3. Normal mode: 'bollo' is Skill.mouth-due ONLY, but speaking-ineligible (receptiveFirst with 0 ear passes); 'pan' is Skill.ear-due.
-      final receptiveFirstPack = _TestTownPack(
-        language: pack.language,
-        layout: pack.layout,
-        items: {
-          ...pack.items,
-          'bollo': TownItem(
-            id: 'bollo',
-            lemma: 'bollo',
+    test('canonicalizes id and lemma forms so passing the same word as both does not falsely throw', () {
+      final clock = MutableClock(baseUtcMs);
+      final progress = TestTownProgressStore(clock);
+      final pack = buildSpanishPack(
+        extraItems: {
+          'cafe': TownItem(
+            id: 'cafe',
+            lemma: 'café',
             kind: ItemKind.word,
             level: CefrLevel.a1,
-            speakingTier: SpeakingTier.receptiveFirst,
             area: NeedArea.hungry,
-            forms: const {'singular': 'bollo', 'clipId': 'clip_bollo'},
-            tags: const {'food', 'bakery'},
-            isCore: true,
+            forms: const {'singular': 'café', 'clipId': 'clip_cafe'},
           ),
         },
-        rooms: pack.rooms,
-        npcs: pack.npcs,
-        dialogueRules: pack.dialogueRules,
-        countWords: pack.countWords,
-        digitWords: pack.digitWords,
-        signs: pack.signs,
       );
-      final ineligibleClock = _MutableClock(baseUtcMs);
-      final ineligibleProgress = _TestTownProgressStore(ineligibleClock);
-      ineligibleProgress.markMet('bollo');
-      ineligibleProgress.answer('bollo', Skill.mouth, ok: false, intro: true);
-      _makeWordDue(
-        ineligibleProgress,
-        ineligibleClock,
-        'pan',
-        skill: Skill.ear,
-      );
+      makeWordDue(progress, clock, 'cafe');
 
-      final ineligibleEngine = TownWorldEngine(
-        pack: receptiveFirstPack,
-        progress: ineligibleProgress,
-        clock: ineligibleClock,
-        rng: Mulberry32(43),
-      );
-      addTearDown(ineligibleEngine.dispose);
-      ineligibleEngine.dispatch(const TravelTo('colmado'));
-
+      // Same word passed as id ('cafe') and lemma ('café') counts as 1 due word.
       expect(
-        isWordDueInProgress(
-          ineligibleProgress,
-          receptiveFirstPack,
-          'bollo',
-          atMs: ineligibleClock.nowMs(),
-          skill: Skill.mouth,
+        () => assertGradedLineMaxOneDueWord(
+          pack: pack,
+          progress: progress,
+          atMs: clock.nowMs(),
+          targetWordId: 'cafe',
+          dueWordIds: const ['café'],
+          lineWordIds: const ['cafe', 'café'],
         ),
-        isTrue,
+        returnsNormally,
       );
-      expect(ineligibleEngine.isItemEligibleForSpeaking('bollo'), isFalse);
-      final ineligibleDlg = ineligibleEngine.dispatch(
-        const TapPerson('don_rafa'),
-      ) as TownDialogueEvent;
-      expect(ineligibleDlg.dueWordId, 'pan');
+
+      // Also works when progress tracks the lemma ('café') while lineWordIds passes 'cafe' or 'café'.
+      final lemmaClock = MutableClock(baseUtcMs);
+      final lemmaProgress = TestTownProgressStore(lemmaClock);
+      makeWordDue(lemmaProgress, lemmaClock, 'café');
       expect(
-        ineligibleEngine.state.activePrompt?.kind,
-        TownPromptKind.listening,
+        () => assertGradedLineMaxOneDueWord(
+          pack: pack,
+          progress: lemmaProgress,
+          atMs: lemmaClock.nowMs(),
+          targetWordId: 'cafe',
+          dueWordIds: const ['café'],
+          lineWordIds: const ['café'],
+        ),
+        returnsNormally,
+      );
+
+      // Adding a second distinct due word (even by lemma) still throws.
+      makeWordDue(progress, clock, 'pan');
+      expect(
+        () => assertGradedLineMaxOneDueWord(
+          pack: pack,
+          progress: progress,
+          atMs: clock.nowMs(),
+          targetWordId: 'café',
+          dueWordIds: const ['pan'],
+        ),
+        throwsA(isA<TownDueWordGuardError>()),
       );
     });
   });
