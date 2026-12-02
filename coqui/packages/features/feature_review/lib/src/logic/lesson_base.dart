@@ -48,6 +48,13 @@ abstract final class ReviewStrings {
   static const levelDoneTitle = 'Level check done';
   static const levelStart = 'You start at the beginning.';
   static const toTheMap = 'To the map';
+  static String levelStoriesUnderstood(int count) =>
+      'You already understand the first $count ${count == 1 ? 'story' : 'stories'}.';
+  static String levelScore(int right, int total) => '$right of $total right';
+  static const levelScoreLabel = 'Score';
+  static const levelLevelLabel = 'Level';
+  static const levelStartPlaceLabel = 'Starting place';
+  static const levelCompletedThroughLabel = 'Completed through';
 }
 
 abstract class LessonBase extends ChangeNotifier {

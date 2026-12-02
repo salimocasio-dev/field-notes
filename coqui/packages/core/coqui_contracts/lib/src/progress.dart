@@ -512,3 +512,91 @@ extension TownProgress on ProgressStore {
     presume(words, stories, log);
   }
 }
+
+const List<String> _cefrLevels = <String>['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+const String _defaultCefrLevel = 'A1';
+
+String? _normalizeCefr(Object? value) {
+  if (value is! String) return null;
+  final upper = value.trim().toUpperCase();
+  return _cefrLevels.contains(upper) ? upper : null;
+}
+
+int _cefrRank(String cefr) => _cefrLevels.indexOf(cefr);
+
+bool _isJsonTruthy(Object? value) {
+  if (value == null) return false;
+  if (value is bool) return value;
+  if (value is num) return value != 0 && !value.isNaN;
+  if (value is String) return value.isNotEmpty;
+  return true;
+}
+
+/// Optional interface for a [ProgressStore] that tracks the learner's CEFR
+/// level and A1 completion state (such as passing the A1 fort check).
+///
+/// Kept separate from [ProgressStore] (same pattern as [CallProgressStore],
+/// [LanguageProgressStore], and [FlushableProgressStore]): adding abstract
+/// members directly to [ProgressStore] would break stores implemented in other
+/// packages. Stores that do not implement this fall back to reading
+/// [ProgressStore.levelResult] via [LevelProgress].
+abstract interface class LevelProgressStore {
+  /// The learner's current CEFR level (`'A1'`..`'C2'`), defaulting to `'A1'`.
+  String get cefrLevel;
+
+  /// Whether the learner has unlocked A2 or higher (via [markA1Done] or a
+  /// higher level-check result).
+  bool get a1Done;
+
+  /// Records that the learner completed A1 (upgrading `cefrLevel` to at least
+  /// `'A2'` without lowering a higher level). Idempotent.
+  void markA1Done();
+}
+
+/// CEFR level helpers on [ProgressStore], delegating to [LevelProgressStore]
+/// when implemented and falling back to [ProgressStore.levelResult] otherwise.
+extension LevelProgress on ProgressStore {
+  /// The learner's current CEFR level (`'A1'`..`'C2'`), delegating to
+  /// [LevelProgressStore.cefrLevel] when implemented.
+  ///
+  /// Otherwise falls back to the normalized `levelResult?['cefr']` (upgraded to
+  /// `'A2'` when `levelResult?['a1Done']` is truthy so `cefrLevel` and `a1Done`
+  /// stay consistent with `PalabrasStore`), or `'A1'`.
+  String get cefrLevel {
+    final p = this;
+    if (p is LevelProgressStore) {
+      return (p as LevelProgressStore).cefrLevel;
+    }
+    final nivel = levelResult;
+    var level = _normalizeCefr(nivel?['cefr']) ?? _defaultCefrLevel;
+    if (_isJsonTruthy(nivel?['a1Done']) && _cefrRank(level) < _cefrRank('A2')) {
+      level = 'A2';
+    }
+    return level;
+  }
+
+  /// Whether the learner has unlocked A2 or higher, delegating to
+  /// [LevelProgressStore.a1Done] when implemented.
+  ///
+  /// Otherwise returns `true` when `levelResult?['a1Done']` is truthy or the
+  /// normalized `levelResult?['cefr']` is `'A2'` or higher.
+  bool get a1Done {
+    final p = this;
+    if (p is LevelProgressStore) {
+      return (p as LevelProgressStore).a1Done;
+    }
+    final nivel = levelResult;
+    if (_isJsonTruthy(nivel?['a1Done'])) return true;
+    final normalized = _normalizeCefr(nivel?['cefr']);
+    return normalized != null && _cefrRank(normalized) >= _cefrRank('A2');
+  }
+
+  /// Records A1 completion when the store implements [LevelProgressStore], or
+  /// acts as a no-op otherwise.
+  void markA1Done() {
+    final p = this;
+    if (p is LevelProgressStore) {
+      (p as LevelProgressStore).markA1Done();
+    }
+  }
+}
