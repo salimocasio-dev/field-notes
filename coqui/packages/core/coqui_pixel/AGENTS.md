@@ -194,6 +194,7 @@ The Pixel Plays engine, the set-building helpers, the sprite library, the softwa
     3× frame drawn) and `test/frame2_sheet_test.dart` (page 26's example sheet and El camino's sheet moved into spaces,
     both readers, the checker).
 - Since order 12b it also holds `hexColour` (`colour.dart`): `"#RRGGBB"` as the int `0xFFBBGGRR`, for a colour that is made once. `hexColours` (a list of them) stays under `src/`.
+- Town room fast runtime: `PpBuild.planeFace` and `PpBuild.fastBlock` (scanline plane/block rasterizers, beside unchanged `block`), `PpEngine` baked-state version & dirty shadow rect tracking (`bakedVersion`, `invalidateBakedState`, `shadowDirtyRect`, `markShadowDirtyRect`, `applyShadows(..., fullScan: ...)`), `BakedSet.restoreInto(e, full: ...)` working-buffer fast path, `copyViewToDisplay` row-wise fast copy at zoom 1, `dynamic_overlay.dart` (`OverlayPass`, `DynamicOverlayLayer`, `SpriteOverlayLayer`, `TintOverlayLayer`, `DynamicOverlaySet`), and `town_room_runtime.dart` (`TownDisplayRect`, `TownSpriteActor`, `TownRoomRuntime`).
 
 ## Run and test it alone
 

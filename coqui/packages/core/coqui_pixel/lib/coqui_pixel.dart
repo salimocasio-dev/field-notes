@@ -11,6 +11,7 @@ export 'package:coqui_pixel/src/camera.dart';
 /// `"#RRGGBB"` as the int `0xFFBBGGRR`.
 export 'package:coqui_pixel/src/colour.dart' show hexColour;
 export 'package:coqui_pixel/src/ctx.dart';
+export 'package:coqui_pixel/src/dynamic_overlay.dart';
 export 'package:coqui_pixel/src/frame.dart';
 export 'package:coqui_pixel/src/int32.dart';
 export 'package:coqui_pixel/src/js.dart';
@@ -24,3 +25,4 @@ export 'package:coqui_pixel/src/sheet.dart';
 export 'package:coqui_pixel/src/spaces.dart';
 export 'package:coqui_pixel/src/signs.dart';
 export 'package:coqui_pixel/src/sprite.dart';
+export 'package:coqui_pixel/src/town_room_runtime.dart';

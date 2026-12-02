@@ -110,24 +110,49 @@ void drawFrame({
 
 /// The display picture: the part of the engine's picture the view [cam] shows, each pixel a `zoom` × `zoom` block (1 × 1
 /// at zoom 1, 2 × 2 at zoom 2, 3 × 3 at zoom 3). What the view lies outside the picture (never, for a view the camera
-/// made) is the old background colour. [display] is [fw] × [fh], the frame.
-void _copyView(PpEngine e, Uint32List display, List<num> cam, int fw, int fh) {
-  final zoom = zoomOf(cam, frameW: fw, frameH: fh);
-  if (display.length != fw * fh) {
-    throw ArgumentError('the display picture is $fw x $fh');
+/// made) is the old background colour. [display] is [frameW] × [frameH], the frame.
+void copyViewToDisplay(
+  PpEngine e,
+  Uint32List display,
+  List<num> cam, {
+  int frameW = displayW,
+  int frameH = displayH,
+}) {
+  final zoom = zoomOf(cam, frameW: frameW, frameH: frameH);
+  if (display.length != frameW * frameH) {
+    throw ArgumentError('the display picture is $frameW x $frameH');
   }
   final x0 = (cam[0] + 0.5).floor(), y0 = (cam[1] + 0.5).floor();
+  if (zoom == 1 &&
+      x0 >= 0 &&
+      y0 >= 0 &&
+      x0 + frameW <= e.W &&
+      y0 + frameH <= e.H) {
+    final pix = e.pix;
+    final w = e.W;
+    if (x0 == 0 && frameW == w) {
+      display.setRange(0, frameW * frameH, pix, y0 * w);
+      return;
+    }
+    for (var j = 0; j < frameH; j++) {
+      display.setRange(j * frameW, (j + 1) * frameW, pix, (y0 + j) * w + x0);
+    }
+    return;
+  }
   display.fillRange(0, display.length, _displayBackground);
-  for (var j = 0; j < fh; j++) {
+  for (var j = 0; j < frameH; j++) {
     final sy = y0 + j ~/ zoom;
     if (sy < 0 || sy >= e.H) continue;
-    for (var i = 0; i < fw; i++) {
+    for (var i = 0; i < frameW; i++) {
       final sx = x0 + i ~/ zoom;
       if (sx < 0 || sx >= e.W) continue;
-      display[j * fw + i] = e.pix[sy * e.W + sx];
+      display[j * frameW + i] = e.pix[sy * e.W + sx];
     }
   }
 }
+
+void _copyView(PpEngine e, Uint32List display, List<num> cam, int fw, int fh) =>
+    copyViewToDisplay(e, display, cam, frameW: fw, frameH: fh);
 
 /// The world points of one face of a world box, in order round the face: from the bottom corner nearest the box's low
 /// end, along the bottom, up, and back along the top. [world] is `x0, y0, z0, x1, y1, z1`. A face is named as the building

@@ -140,6 +140,131 @@ class PpBuild {
     }
   }
 
+  /// Scanline-rasterizes the world-space parallelogram `[p0, p0 + du, p0 + du + dv, p0 + dv]` directly into `e`.
+  ///
+  /// For each covered pixel center, [colorAt] receives normalized `(u, v)` in `[0, 1]` and screen pixel `(ix, iy)`.
+  /// A returned colour of `0` is skipped as transparent.
+  void planeFace(
+    List<num> p0,
+    List<num> du,
+    List<num> dv,
+    int Function(double u, double v, int ix, int iy) colorAt, {
+    bool markGround = false,
+    int kind = 0,
+  }) {
+    final s0 = e.project(p0[0], p0[1], p0[2]);
+    final s1 = e.project(p0[0] + du[0], p0[1] + du[1], p0[2] + du[2]);
+    final s2 = e.project(p0[0] + dv[0], p0[1] + dv[1], p0[2] + dv[2]);
+
+    final dsxU = s1.sx - s0.sx;
+    final dsyU = s1.sy - s0.sy;
+    final ddU = s1.d - s0.d;
+    final dsxV = s2.sx - s0.sx;
+    final dsyV = s2.sy - s0.sy;
+    final ddV = s2.d - s0.d;
+
+    final det = dsxU * dsyV - dsyU * dsxV;
+    if (det.abs() < 1e-9) return;
+
+    final s3x = s1.sx + dsxV;
+    final s3y = s1.sy + dsyV;
+    final minSx = math.min(math.min(s0.sx, s1.sx), math.min(s2.sx, s3x));
+    final maxSx = math.max(math.max(s0.sx, s1.sx), math.max(s2.sx, s3x));
+    final minSy = math.min(math.min(s0.sy, s1.sy), math.min(s2.sy, s3y));
+    final maxSy = math.max(math.max(s0.sy, s1.sy), math.max(s2.sy, s3y));
+
+    final w = e.W;
+    final h = e.H;
+    final x0 = math.max(0, minSx.floor());
+    final x1 = math.min(w - 1, maxSx.ceil());
+    final y0 = math.max(0, minSy.floor());
+    final y1 = math.min(h - 1, maxSy.ceil());
+    if (x0 > x1 || y0 > y1) return;
+
+    if (markGround || kind != 0) {
+      e.invalidateBakedState();
+    }
+
+    final invDet = 1.0 / det;
+    final dudx = dsyV * invDet;
+    final dudy = -dsxV * invDet;
+    final dvdx = -dsyU * invDet;
+    final dvdy = dsxU * invDet;
+    final dddx = ddU * dudx + ddV * dvdx;
+
+    const eps = 1e-6;
+    final zb = e.zb;
+    final pix = e.pix;
+    final ground = e.ground;
+    final groundZ = e.groundZ;
+    final kinds = e.kinds;
+    final dx0 = x0 + 0.5 - s0.sx;
+
+    for (var iy = y0; iy <= y1; iy++) {
+      final dy = iy + 0.5 - s0.sy;
+      var u = dx0 * dudx + dy * dudy;
+      var v = dx0 * dvdx + dy * dvdy;
+      var d = s0.d + ddU * u + ddV * v;
+      var i = iy * w + x0;
+      for (var ix = x0; ix <= x1; ix++) {
+        if (u >= -eps && u <= 1.0 + eps && v >= -eps && v <= 1.0 + eps) {
+          if (d > zb[i]) {
+            final cu = u < 0.0 ? 0.0 : (u > 1.0 ? 1.0 : u);
+            final cv = v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
+            final col = colorAt(cu, cv, ix, iy);
+            if (col != 0) {
+              zb[i] = d;
+              pix[i] = col;
+              if (markGround) {
+                ground[i] = 1;
+                groundZ[i] = d;
+              }
+              if (kind != 0) {
+                kinds[i] = kind;
+              }
+            }
+          }
+        }
+        u += dudx;
+        v += dvdx;
+        d += dddx;
+        i++;
+      }
+    }
+  }
+
+  /// Fast scanline-rasterized solid block using [planeFace] for its top (`z1`), `+y` (`y1`), and `+x` (`x1`) faces.
+  void fastBlock(
+    num x0,
+    num y0,
+    num z0,
+    num x1,
+    num y1,
+    num z1,
+    List<num> c, [
+    List<num>? top,
+  ]) {
+    final topC = top ?? c;
+    final dx = x1 - x0;
+    final dy = y1 - y0;
+    final dz = z1 - z0;
+    planeFace([x0, y0, z1], [dx, 0, 0], [
+      0,
+      dy,
+      0,
+    ], (u, v, _, _) => shade(topC, 3.4, x0 + u * dx, y0 + v * dy));
+    planeFace([x0, y1, z0], [dx, 0, 0], [
+      0,
+      0,
+      dz,
+    ], (u, v, _, _) => shade(c, 2.4, x0 + u * dx, z0 + v * dz));
+    planeFace([x1, y0, z0], [0, dy, 0], [
+      0,
+      0,
+      dz,
+    ], (u, v, _, _) => shade(c, 1.3, y0 + u * dy, z0 + v * dz));
+  }
+
   // mapa.js: onWall. A rectangle painted on a wall: face 'y' sits on y = at, face 'x' on x = at
   void onWall(String face, num at, num a0, num a1, num z0, num z1, int color) {
     for (num a = a0; a <= a1; a += ST * .8) {
