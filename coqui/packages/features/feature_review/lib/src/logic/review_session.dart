@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart' show CoquiLabels;
 import 'package:coqui_wiring/coqui_wiring.dart' show PictureRef;
+import 'package:feature_review/src/logic/due_today.dart';
 import 'package:feature_review/src/logic/js_sort.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 
@@ -135,6 +136,7 @@ class ReviewSession extends LessonBase {
     this.options = const ReviewOptions(),
     this.warm,
     this.praise = false,
+    this.cualJsCompat = false,
   });
 
   final Rng rng;
@@ -146,6 +148,12 @@ class ReviewSession extends LessonBase {
   /// and only the differential test sets it, so the rest of the port can still be compared with cual.js's recorded
   /// runs (test/fixtures/review_sessions.json). Nothing in lib/ sets it.
   final bool praise;
+
+  /// Preserves legacy `cual.js` empty-store fallback, due-now-only check, and start-screen copy.
+  ///
+  /// Set only by `review_differential_test.dart` so `cual.js` recordings compare line for line; nothing in `lib/`
+  /// sets it.
+  final bool cualJsCompat;
 
   /// Called with the next ask's pictures while a sentence plays, so they can be made ready (PictureSource.warm).
   final void Function(List<PictureRef> refs)? warm;
@@ -197,10 +205,28 @@ class ReviewSession extends LessonBase {
     final n = list.length;
     final rounded = _round(n * 10 / 60);
     final min = rounded < 1 ? 1 : rounded; // about 10 s a word
-    showScreen(CoquiLabels.review, [
-      ReviewStrings.startHint,
-      if (n != 0) '$n word${n == 1 ? '' : 's'} · about $min min',
-    ]);
+    if (cualJsCompat) {
+      showScreen(CoquiLabels.review, [
+        ReviewStrings.startHint,
+        if (n != 0) '$n word${n == 1 ? '' : 's'} · about $min min',
+      ]);
+    } else if (n == 0) {
+      showScreen(CoquiLabels.review, [
+        ReviewStrings.nothingToReview,
+        ReviewStrings.nothingToReviewSub,
+      ]);
+    } else if (practice) {
+      showScreen(CoquiLabels.review, [
+        ReviewStrings.extraPracticeNotice,
+        ReviewStrings.startHint,
+        ReviewStrings.sessionMeta(n, min, practice: true),
+      ]);
+    } else {
+      showScreen(CoquiLabels.review, [
+        ReviewStrings.startHint,
+        ReviewStrings.sessionMeta(n, min),
+      ]);
+    }
     loadVoice([
       for (final p in list) p.say,
       if (praise) ...[
@@ -213,10 +239,16 @@ class ReviewSession extends LessonBase {
   // Math.round for a number that is not negative
   static int _round(num x) => (x + 0.5).floor();
 
-  // cual.js: cualLista: which words this pass asks: the ones due, most overdue first; with nothing due, every word
-  // he has heard (those answers do not move the schedule)
+  // Selects words due today (due-now first, then due later on the same local
+  // calendar date). When none are due, falls back to extra practice over words
+  // already heard (ear.etapa > 0) without moving the schedule; if nothing is
+  // heard, the list stays empty unless options.all is set. When cualJsCompat is
+  // true, preserves legacy cual.js due-now-only selection and full-course
+  // fallback on an empty store.
   List<ReviewPair> _makeList() {
-    final due = progress.due(Skill.ear);
+    final due = cualJsCompat
+        ? progress.due(Skill.ear)
+        : earWordsDueToday(progress, clock: clock);
     final byWord = <String, ReviewPair>{
       for (final it in course.pairs) it.word: it,
     };
@@ -228,11 +260,17 @@ class ReviewSession extends LessonBase {
     if (lista.isEmpty) {
       final oidas = <String>[
         for (final r in progress.words)
-          if (byWord.containsKey(r.w)) r.w,
+          if ((cualJsCompat || r.ear.etapa > 0) && byWord.containsKey(r.w)) r.w,
       ];
-      lista = oidas.isNotEmpty && !options.all
-          ? [for (final w in oidas) byWord[w]!]
-          : List<ReviewPair>.of(course.pairs);
+      if (cualJsCompat) {
+        lista = oidas.isNotEmpty && !options.all
+            ? [for (final w in oidas) byWord[w]!]
+            : List<ReviewPair>.of(course.pairs);
+      } else {
+        lista = options.all
+            ? List<ReviewPair>.of(course.pairs)
+            : [for (final w in oidas) byWord[w]!];
+      }
       jsSort<ReviewPair>(lista, (a, b) => rng.next() - .5);
     }
     final only = options.only;
@@ -352,7 +390,9 @@ class ReviewSession extends LessonBase {
     if (!again) {
       // due now, by the store's clock
       final before = progress.word(it.word)?.ear.etapa ?? 0;
-      final vence = progress.due(Skill.ear).contains(it.word);
+      final vence = cualJsCompat
+          ? progress.due(Skill.ear).contains(it.word)
+          : isEarWordDueToday(progress, it.word, clock: clock);
       final rec = progress.answer(
         it.word,
         Skill.ear,

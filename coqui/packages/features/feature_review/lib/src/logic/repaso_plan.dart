@@ -15,6 +15,7 @@ library;
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_review/src/logic/due_today.dart';
 import 'package:feature_review/src/logic/js_sort.dart';
 import 'package:feature_review/src/logic/repaso_words.dart';
 import 'package:feature_review/src/logic/word_picture.dart';
@@ -395,6 +396,7 @@ class RepasoPlanner {
     required this.progress,
     required this.pairs,
     required this.rng,
+    this.clock,
     Language? language,
     Map<String, String>? lastAsked,
     this.nextKind = 0,
@@ -410,6 +412,9 @@ class RepasoPlanner {
 
   /// The session's random source (seeded once for the session).
   final Rng rng;
+
+  /// Clock used to include Ear words scheduled later on the same local date.
+  final Clock? clock;
 
   /// The course's language for word folding and tokenisation.
   final Language language;
@@ -760,6 +765,10 @@ class RepasoPlanner {
 
   // ---- the words of a session
 
+  /// Whether [word] is due today (due now or later on the same local date).
+  bool isDueToday(String word) =>
+      isEarWordDueToday(progress, word, clock: clock);
+
   /// The words of the session and whether it is a practice (nothing due). [only], [cap], [all]: the old page's
   /// switches (`?solo=`, `?n=`, `?todo=`).
   ({List<RepasoWord> words, bool practice}) sessionWords({
@@ -767,7 +776,7 @@ class RepasoPlanner {
     List<String>? only,
     bool all = false,
   }) {
-    final due = progress.due(Skill.ear);
+    final due = earWordsDueToday(progress, clock: clock);
     var list = <RepasoWord>[
       for (final w in due)
         if (data.word(w) case final r? when servable(r)) r,
@@ -776,14 +785,15 @@ class RepasoPlanner {
     if (practice) {
       final heard = [
         for (final r in progress.words)
-          if (data.word(r.w) case final d? when servable(d)) d,
+          if (r.ear.etapa > 0)
+            if (data.word(r.w) case final d? when servable(d)) d,
       ];
-      list = heard.isNotEmpty && !all
-          ? heard
-          : [
+      list = all
+          ? [
               for (final d in data.words)
                 if (servable(d)) d,
-            ];
+            ]
+          : heard;
       jsSort<RepasoWord>(list, (a, b) => rng.next() - .5);
     }
     if (only != null) {

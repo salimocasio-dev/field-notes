@@ -101,6 +101,7 @@ void main() {
         ),
         warm: shown.add,
         praise: true,
+        cualJsCompat: true,
       );
 
       // the start screen

@@ -165,6 +165,7 @@ class RepasoSession extends LessonBase {
       progress: progress,
       pairs: course.pairs,
       rng: Mulberry32(seed),
+      clock: clock,
       language: course.language,
       lastAsked: _last.read(),
       nextKind: _last.readKind(),
@@ -350,10 +351,23 @@ class RepasoSession extends LessonBase {
     final n = words.length;
     final items = queue.length;
     final m = ((items * 17 / 60) + .5).floor();
-    showScreen(CoquiLabels.review, [
-      RepasoStrings.startHint,
-      if (n != 0) '$n word${n == 1 ? '' : 's'} · about ${m < 1 ? 1 : m} min',
-    ]);
+    if (n == 0) {
+      showScreen(CoquiLabels.review, [
+        ReviewStrings.nothingToReview,
+        ReviewStrings.nothingToReviewSub,
+      ]);
+    } else if (practice) {
+      showScreen(CoquiLabels.review, [
+        ReviewStrings.extraPracticeNotice,
+        RepasoStrings.startHint,
+        ReviewStrings.sessionMeta(n, m, practice: true),
+      ]);
+    } else {
+      showScreen(CoquiLabels.review, [
+        RepasoStrings.startHint,
+        ReviewStrings.sessionMeta(n, m),
+      ]);
+    }
     loadVoice({
       // each scored item's sentence, and the clips of its word tiles said alone (¿Qué oyes?: a touch on a tile's speaker
       // plays one, and must not wait for a fetch)
@@ -365,6 +379,7 @@ class RepasoSession extends LessonBase {
   // ---- running it
 
   Future<void> run() async {
+    if (queue.isEmpty) return;
     beginRun();
     running = true;
     _started = true;
@@ -531,7 +546,7 @@ class RepasoSession extends LessonBase {
     bool auto = false,
   }) {
     final before = progress.word(it.word)?.ear.etapa ?? 0;
-    final due = progress.due(Skill.ear).contains(it.word);
+    final due = planner.isDueToday(it.word);
     final rec = progress.answer(
       it.word,
       Skill.ear,

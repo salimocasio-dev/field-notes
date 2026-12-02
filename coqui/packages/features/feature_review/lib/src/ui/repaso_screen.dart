@@ -221,7 +221,7 @@ class RepasoScreenState extends State<RepasoScreen> {
   }
 
   void _start() {
-    if (session.screen != LessonScreen.start) return;
+    if (session.screen != LessonScreen.start || session.queue.isEmpty) return;
     unawaited(_s.clips.unlock());
     unawaited(session.run());
   }
@@ -348,7 +348,7 @@ class RepasoScreenState extends State<RepasoScreen> {
           ),
         ),
         bottom: [
-          if (start)
+          if (start && s.queue.isNotEmpty)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 16),
               child: NochePlayDisc(
@@ -359,14 +359,23 @@ class RepasoScreenState extends State<RepasoScreen> {
                 onPressed: _start,
               ),
             ),
+          if (start && s.queue.isEmpty)
+            NochePrimaryButton(
+              key: const Key('review-empty-back-button'),
+              label: ReviewStrings.backToWords(
+                _lang.tabNames['words'] ?? CoquiLabels.words,
+              ),
+              onPressed: _close,
+            ),
           if (end)
             NocheRiseIn(
               key: const ValueKey('review_end_action_rise'),
               delay: endSchedule!.nextButtonStart,
               child: NochePrimaryButton(
                 key: const Key('review-end-action'),
-                label:
-                    'Back to ${_lang.tabNames['words'] ?? CoquiLabels.words}',
+                label: ReviewStrings.backToWords(
+                  _lang.tabNames['words'] ?? CoquiLabels.words,
+                ),
                 onPressed: () {
                   s.leave();
                   _s.nav.go(const TabRoute('words'));

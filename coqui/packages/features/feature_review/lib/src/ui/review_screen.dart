@@ -79,7 +79,7 @@ class ReviewScreenState extends State<ReviewScreen> {
   }
 
   void _start() {
-    if (session.screen != LessonScreen.start) return;
+    if (session.screen != LessonScreen.start || session.list.isEmpty) return;
     unawaited(_s.clips.unlock());
     unawaited(session.run());
   }
@@ -196,7 +196,7 @@ class ReviewScreenState extends State<ReviewScreen> {
               )
             : null,
         bottom: [
-          if (start)
+          if (start && s.list.isNotEmpty)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 16),
               child: NochePlayDisc(
@@ -207,14 +207,23 @@ class ReviewScreenState extends State<ReviewScreen> {
                 onPressed: _start,
               ),
             ),
+          if (start && s.list.isEmpty)
+            NochePrimaryButton(
+              key: const Key('review-empty-back-button'),
+              label: ReviewStrings.backToWords(
+                _s.course.language.tabNames['words'] ?? CoquiLabels.words,
+              ),
+              onPressed: _back,
+            ),
           if (end)
             NocheRiseIn(
               key: const ValueKey('review_end_action_rise'),
               delay: endSchedule!.nextButtonStart,
               child: NochePrimaryButton(
                 key: const Key('review-end-action'),
-                label:
-                    'Back to ${_s.course.language.tabNames['words'] ?? CoquiLabels.words}',
+                label: ReviewStrings.backToWords(
+                  _s.course.language.tabNames['words'] ?? CoquiLabels.words,
+                ),
                 onPressed: _back,
               ),
             ),
