@@ -133,8 +133,12 @@ void main() {
           autoTranscriptProvider: provider,
           enableAutoTranscripts: auto,
           loadAsset: loadAsset,
-          player: (id, {required captionLanguage}) =>
-              player = FakePlayer(id, captionLanguage: captionLanguage),
+          player: (id, {required captionLanguage, bool autoPlay = false}) =>
+              player = FakePlayer(
+                id,
+                captionLanguage: captionLanguage,
+                autoPlay: autoPlay,
+              ),
         ),
       ),
     );

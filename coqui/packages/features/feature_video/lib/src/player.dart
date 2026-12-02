@@ -51,7 +51,10 @@ abstract interface class VideoPlayerPort {
 
 /// Makes the player for one video. [captionLanguage] is a preference only:
 /// YouTube's own menu still offers every subtitle track the video has.
+/// [autoPlay] starts playback immediately (e.g. when advancing in a playlist)
+/// instead of only cueing the video.
 typedef VideoPlayerFactory = VideoPlayerPort Function(
   String videoId, {
   required String captionLanguage,
+  bool autoPlay,
 });
