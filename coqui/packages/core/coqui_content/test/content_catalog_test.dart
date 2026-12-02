@@ -48,6 +48,7 @@ void main() {
         'audio/ready.json',
         'audio/marcas.json',
         'datos/repaso.json',
+        wordPictureIndexPath,
         'cuentos/palabras-solas.json',
         for (final f in _curso['cual'] as List) 'cuentos/$f.json',
       });
@@ -79,6 +80,8 @@ void main() {
         expect(catalog.callFor('casa'), isNull);
         expect(catalog.callsFor('casa'), isEmpty);
         expect(catalog.clip(_ready['clips'][0] as String), isNull);
+        expect(catalog.wordPictureIndex, WordPictureIndex.empty);
+        expect(catalog.wordPictureIndex.isEmpty, isTrue);
         expect(() => catalog.fixedClip('story_praise'), throwsArgumentError);
       },
     );
@@ -1626,6 +1629,243 @@ void main() {
       await retryCatalog.load();
       expect(retryCatalog.loaded, isTrue);
       expect(retryCatalog.minApp, 19);
+    });
+  });
+
+  group('word pictures (WordPictureCatalog)', () {
+    test('defaults to empty before load() and when libros/word_assets/index.json is absent', () async {
+      final files = Files(smallTree);
+      final catalog = ContentCatalog(files.call);
+      final CourseCatalog course = catalog;
+
+      expect(catalog, isA<WordPictureCatalog>());
+      expect(catalog.wordPictureIndex, WordPictureIndex.empty);
+      expect(course.wordPictureIndex, WordPictureIndex.empty);
+      expect(course.wordPictures, isEmpty);
+      expect(course.wordPicture('casa'), isNull);
+      expect(course.wordPicturePath('casa'), isNull);
+
+      await catalog.load();
+      expect(catalog.loaded, isTrue);
+      expect(catalog.wordPictureIndex, WordPictureIndex.empty);
+      expect(course.wordPictureIndex, WordPictureIndex.empty);
+      expect(course.wordPictures, isEmpty);
+      expect(course.wordPicture('casa'), isNull);
+      expect(course.wordPicturePath('casa'), isNull);
+      expect(files.count(wordPictureIndexPath), 1);
+    });
+
+    test('reads valid libros/word_assets/index.json once, preserves order, and resolves CourseWordPictures', () async {
+      final indexJson = jsonEncode({
+        'v': 1,
+        'palabras': [
+          {
+            'w': 'casa',
+            'lugar': 'casa',
+            'picturable': true,
+            'img': 'word_assets/casa.png',
+          },
+          {
+            'w': 'hola',
+            'lugar': 'casa',
+            'picturable': true,
+            'img': null,
+            'espera': 'pose',
+          },
+          {'w': 'quiero', 'lugar': 'casa', 'picturable': false, 'img': null},
+          {
+            'w': 'bebé',
+            'lugar': 'casa',
+            'picturable': true,
+            'img': 'word_assets/bebe.png',
+          },
+          {
+            'w': 'bebe',
+            'lugar': 'parque',
+            'picturable': true,
+            'img': null,
+            'espera': 'pose',
+          },
+          {
+            'w': 'puerta',
+            'lugar': 'casa',
+            'picturable': true,
+            'img': 'img/casa.png',
+          },
+          {
+            'w': 'ventana',
+            'lugar': 'casa',
+            'picturable': true,
+            'img': '../secret.png',
+          },
+        ],
+      });
+      final files = Files({...smallTree, wordPictureIndexPath: indexJson});
+      final catalog = ContentCatalog(files.call);
+      final CourseCatalog course = catalog;
+
+      await catalog.load();
+      await catalog.load();
+
+      expect(files.count(wordPictureIndexPath), 1);
+      expect(catalog.wordPictureIndex.entries.map((e) => e.word).toList(), [
+        'casa',
+        'hola',
+        'quiero',
+        'bebé',
+        'bebe',
+        'puerta',
+        'ventana',
+      ]);
+      expect(course.wordPictureIndex, catalog.wordPictureIndex);
+      expect(course.wordPictures.keys, [
+        'casa',
+        'hola',
+        'quiero',
+        'bebé',
+        'bebe',
+        'puerta',
+        'ventana',
+      ]);
+
+      final casa = course.wordPicture('casa')!;
+      expect(casa.hasPicture, isTrue);
+      expect(casa.picturePath, 'word_assets/casa.png');
+      expect(casa.isWaitingForPose, isFalse);
+      expect(casa.espera, isNull);
+      expect(course.wordPicturePath('casa'), 'word_assets/casa.png');
+
+      final hola = course.wordPicture('hola')!;
+      expect(hola.picturable, isTrue);
+      expect(hola.espera, 'pose');
+      expect(hola.isWaitingForPose, isTrue);
+      expect(hola.image, isNull);
+      expect(hola.hasPicture, isFalse);
+      expect(hola.picturePath, isNull);
+      expect(course.wordPicturePath('hola'), isNull);
+
+      final quiero = course.wordPicture('quiero')!;
+      expect(quiero.picturable, isFalse);
+      expect(quiero.espera, isNull);
+      expect(quiero.isWaitingForPose, isFalse);
+      expect(quiero.image, isNull);
+      expect(quiero.hasPicture, isFalse);
+      expect(quiero.picturePath, isNull);
+      expect(course.wordPicturePath('quiero'), isNull);
+
+      // Accented pair distinctness: bebé vs bebe.
+      expect(course.wordPicturePath('bebé'), 'word_assets/bebe.png');
+      final bebe = course.wordPicture('bebe')!;
+      expect(bebe.place, 'parque');
+      expect(bebe.isWaitingForPose, isTrue);
+      expect(bebe.hasPicture, isFalse);
+      expect(course.wordPicturePath('bebe'), isNull);
+
+      // Fail-closed invalid img paths do not block valid entries.
+      final puerta = course.wordPicture('puerta')!;
+      expect(puerta.hasPicture, isFalse);
+      expect(puerta.picturePath, isNull);
+      expect(course.wordPicturePath('puerta'), isNull);
+
+      final ventana = course.wordPicture('ventana')!;
+      expect(ventana.hasPicture, isFalse);
+      expect(ventana.picturePath, isNull);
+      expect(course.wordPicturePath('ventana'), isNull);
+
+      expect(course.wordPicture('no-such-word'), isNull);
+      expect(course.wordPicturePath('no-such-word'), isNull);
+    });
+
+    test('missing or malformed libros/word_assets/index.json is empty and does not fail load()', () async {
+      final badPayloads = <String?>[
+        null,
+        'nope',
+        '[1]',
+        '{"v":1}',
+        '{"v":2,"palabras":[]}',
+        '{"v":1,"palabras":["bad"]}',
+        jsonEncode({
+          'v': 1,
+          'palabras': [
+            {
+              'w': 'casa',
+              'lugar': 'casa',
+              'picturable': true,
+              'img': 'word_assets/casa.png',
+            },
+            {
+              'w': 'casa',
+              'lugar': 'casa',
+              'picturable': true,
+              'img': 'word_assets/casa.png',
+            },
+          ],
+        }),
+        jsonEncode({
+          'v': 1,
+          'palabras': [
+            {'w': 'casa', 'lugar': 'casa', 'picturable': 'yes', 'img': null},
+          ],
+        }),
+        jsonEncode({
+          'v': 1,
+          'palabras': [
+            {
+              'w': 'casa',
+              'lugar': 'casa',
+              'picturable': true,
+              'img': null,
+              'espera': '',
+            },
+          ],
+        }),
+      ];
+
+      for (final bad in badPayloads) {
+        final files = {...smallTree}..remove(wordPictureIndexPath);
+        if (bad != null) files[wordPictureIndexPath] = bad;
+        final catalog = ContentCatalog(Files(files).call);
+        await catalog.load();
+        expect(catalog.loaded, isTrue, reason: '$bad');
+        expect(
+          catalog.wordPictureIndex,
+          WordPictureIndex.empty,
+          reason: '$bad',
+        );
+        expect(catalog.pairs, isNotEmpty, reason: '$bad');
+      }
+    });
+
+    test('does not mutate wordPictureIndex when a required file fails, and populates on retry', () async {
+      final validIndex = jsonEncode({
+        'v': 1,
+        'palabras': [
+          {
+            'w': 'casa',
+            'lugar': 'casa',
+            'picturable': true,
+            'img': 'word_assets/casa.png',
+          },
+        ],
+      });
+      final files = Files(
+        {...smallTree, wordPictureIndexPath: validIndex}
+          ..remove('datos/nivel.json'),
+      );
+      final catalog = ContentCatalog(files.call);
+
+      await expectLater(catalog.load(), throwsA(isA<StateError>()));
+      expect(catalog.loaded, isFalse);
+      expect(catalog.wordPictureIndex, WordPictureIndex.empty);
+
+      files.files['datos/nivel.json'] = smallTree['datos/nivel.json']!;
+      await catalog.load();
+      expect(catalog.loaded, isTrue);
+      expect(catalog.wordPictureIndex.entries, hasLength(1));
+      expect(
+        (catalog as CourseCatalog).wordPicturePath('casa'),
+        'word_assets/casa.png',
+      );
     });
   });
 }

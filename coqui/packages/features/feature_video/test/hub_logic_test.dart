@@ -12,6 +12,7 @@ Playlist _p(
   LicenseStatus status = LicenseStatus.ccBy,
   String level = 'A1',
   bool empty = false,
+  List<VideoItem>? items,
 }) => Playlist(
   id: id,
   title: id,
@@ -26,7 +27,8 @@ Playlist _p(
   youTubePlaylistId: listId,
   items: empty
       ? const []
-      : const [VideoItem(videoId: 'aaaaaaaaaaa', title: 'One', minutes: 1)],
+      : items ??
+            const [VideoItem(videoId: 'aaaaaaaaaaa', title: 'One', minutes: 1)],
 );
 
 void main() {
@@ -66,6 +68,51 @@ void main() {
 
     test('an unknown id is null', () {
       expect(playlistFor('nope', all: all), isNull);
+    });
+  });
+
+  group('videoFor', () {
+    final all = [
+      _p(
+        'on',
+        items: const [
+          VideoItem(videoId: 'vid_enabled1', title: 'Enabled One', minutes: 3),
+        ],
+      ),
+      _p(
+        'off',
+        enabled: false,
+        items: const [
+          VideoItem(videoId: 'vid_disabled', title: 'Disabled One', minutes: 4),
+        ],
+      ),
+      _p(
+        'pend',
+        status: LicenseStatus.personalUsePendingPermission,
+        items: const [
+          VideoItem(videoId: 'vid_pending1', title: 'Pending One', minutes: 5),
+        ],
+      ),
+    ];
+
+    test('finds a video in an enabled playlist', () {
+      expect(videoFor('vid_enabled1', all: all)?.title, 'Enabled One');
+    });
+
+    test('returns null when its playlist has enabled: false', () {
+      expect(videoFor('vid_disabled', all: all), isNull);
+    });
+
+    test('returns null for pending playlist when enablePending is false, finds when true', () {
+      expect(videoFor('vid_pending1', all: all, enablePending: false), isNull);
+      expect(
+        videoFor('vid_pending1', all: all, enablePending: true)?.title,
+        'Pending One',
+      );
+    });
+
+    test('returns null for an unknown video id', () {
+      expect(videoFor('vid_missing1', all: all), isNull);
     });
   });
 

@@ -939,6 +939,13 @@ void main() {
         expect(
           find.descendant(
             of: find.byType(ReaderWordBubble),
+            matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(ReaderWordBubble),
             matching: find.byWidgetPredicate(
               (w) =>
                   w is Container &&
@@ -958,7 +965,7 @@ void main() {
         expect(find.byType(ReaderWordBubble), findsNothing);
 
         // Tap Arabic word without meaning ('جدة') in the paragraph (not the chapter title)
-        // -> renders fallback meaning LTR with zero exceptions.
+        // -> renders fallback meaning and no-recording note LTR with zero exceptions.
         final jiddaPara = tester.renderObject(
           find.textContaining('مرحباً يا جدة', findRichText: true).first,
         ) as RenderParagraph;
@@ -983,6 +990,14 @@ void main() {
           ),
         );
         expect(fallbackText.textDirection, TextDirection.ltr);
+        final noAudioText = tester.widget<Text>(
+          find.descendant(
+            of: find.byType(ReaderWordBubble),
+            matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+          ),
+        );
+        expect(noAudioText.data, LibraryWording.wordNoRecording);
+        expect(noAudioText.textDirection, TextDirection.ltr);
 
         // Dismiss bubble by tapping the empty horizontal margin of the viewport.
         await tester.tapAt(Offset(readerRect.left + 8, readerRect.center.dy));
