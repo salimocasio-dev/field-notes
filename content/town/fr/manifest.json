@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "packCode": "fr",
+  "files": {
+    "places": "town_layout.json"
+  },
+  "language": {
+    "code": "fr-FR",
+    "englishName": "French",
+    "nativeName": "Français",
+    "recognitionLocale": "fr-FR",
+    "direction": "ltr",
+    "script": "Latn",
+    "partnerName": "Henri",
+    "callAgentId": "town_fr_proof_pack_unassigned",
+    "micWords": {
+      "ready": "Touche et parle",
+      "listening": "Je t'écoute",
+      "thinking": "Un instant",
+      "theySpeak": "Écoute",
+      "right": "Très bien !",
+      "notYet": "Encore une fois"
+    },
+    "tabNames": {
+      "library": "Bibliothèque",
+      "words": "Mots",
+      "map": "Carte",
+      "speak": "Parler",
+      "me": "Moi"
+    },
+    "a11yWords": {
+      "close": "Fermer",
+      "repeat": "Répéter",
+      "quietMode": "Mode silencieux",
+      "map": "Carte de la ville"
+    }
+  },
+  "rooms": [
+    "rooms/home_living.json",
+    "rooms/corner_shop_interior.json"
+  ]
+}

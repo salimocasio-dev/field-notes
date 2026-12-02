@@ -1,0 +1,137 @@
+{
+  "rules": [
+    {
+      "id": "rule_greet_epicier_morning",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "epicier", "timeBlock": "morning"},
+      "template": "Bonjour ! Qu'est-ce qu'il vous faut ce matin ?",
+      "cooldownTicks": 2,
+      "clipId": "fr_g_morning"
+    },
+    {
+      "id": "rule_greet_epicier_midday",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "epicier", "timeBlock": "midday"},
+      "template": "Bonjour ! Vous prenez quelque chose pour le déjeuner ?",
+      "cooldownTicks": 2,
+      "clipId": "fr_g_midday"
+    },
+    {
+      "id": "rule_greet_epicier_afternoon",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "epicier", "timeBlock": "afternoon"},
+      "template": "Bonjour ! Le pain et les fruits sont tout frais.",
+      "cooldownTicks": 2,
+      "clipId": "fr_g_afternoon"
+    },
+    {
+      "id": "rule_greet_epicier_evening",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "epicier", "timeBlock": "evening"},
+      "template": "Bonsoir ! Nous sommes encore ouverts.",
+      "cooldownTicks": 2,
+      "clipId": "fr_g_evening"
+    },
+    {
+      "id": "rule_greet_epicier_night",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "epicier", "timeBlock": "night"},
+      "template": "Bonsoir ! Je ferme bientôt, qu'est-ce qu'il vous manque ?",
+      "cooldownTicks": 2,
+      "clipId": "fr_g_night"
+    },
+    {
+      "id": "rule_tap_object_elided",
+      "criteria": {"event": "tap_object", "itemTags": ["elided_vowel"]},
+      "template": "{item:elided}",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_tap_object_partitive",
+      "criteria": {"event": "tap_object", "itemTags": ["partitive_item"]},
+      "template": "{item:partitive}",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_prompt_partitive",
+      "criteria": {"event": "prompt", "building": "corner_shop", "speaker": "epicier", "itemTags": ["shop", "partitive_item"]},
+      "template": "Vous voulez {item:partitive} aujourd'hui ?",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_prompt_elided",
+      "criteria": {"event": "prompt", "building": "corner_shop", "speaker": "epicier", "itemTags": ["shop", "elided_vowel"]},
+      "template": "Prenez {item:elided}, s'il vous plaît.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_prompt_countable",
+      "criteria": {"event": "prompt", "building": "corner_shop", "speaker": "epicier", "itemTags": ["shop", "countable"]},
+      "template": "Voici {item:indefinite} {item:singular}. Vous en voulez ?",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_prompt_home",
+      "criteria": {"event": "prompt", "building": "home", "itemTags": ["home", "countable"]},
+      "template": "Regarde {item:elided} chez toi.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_order_count_1_5",
+      "criteria": {"event": "orderCount", "building": "corner_shop", "speaker": "epicier", "itemTags": ["shop", "countable"]},
+      "template": "Je voudrais {count} {item}, s'il vous plaît.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_order_measure_1",
+      "criteria": {"event": "orderMeasure", "building": "corner_shop", "speaker": "epicier", "count": 1, "itemTags": ["shop", "measurable", "measure_f"]},
+      "template": "Je prends une {item:measureWord}, s'il vous plaît.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_speech_accepted",
+      "criteria": {"event": "speech_accepted", "building": "corner_shop", "speaker": "epicier", "itemTags": ["shop"]},
+      "template": "Parfait ! Voici {item:elided}.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_speech_wrong_item",
+      "criteria": {"event": "wrong_item", "building": "corner_shop", "speaker": "epicier", "itemTags": ["shop"]},
+      "template": "Pardon, {item:elided} ? Vous vouliez autre chose ?",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_speech_unrecognized",
+      "criteria": {"event": "unrecognized", "building": "corner_shop", "speaker": "epicier"},
+      "template": "Pardon ? Vous pouvez répéter, s'il vous plaît ?",
+      "cooldownTicks": 0,
+      "clipId": "fr_asr_pardon"
+    },
+    {
+      "id": "rule_speech_missed",
+      "criteria": {"event": "speech_missed", "building": "corner_shop", "speaker": "epicier", "itemTags": ["shop"]},
+      "template": "D'accord, je vous mets {item:elided}.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_quiet_shop_partitive",
+      "criteria": {"event": "quietChoice", "building": "corner_shop", "speaker": "epicier", "level": "a2"},
+      "template": "Je voudrais du pain et de la confiture, s'il vous plaît.",
+      "cooldownTicks": 1,
+      "clipId": "fr_quiet_partitive"
+    },
+    {
+      "id": "rule_quiet_shop_elision",
+      "criteria": {"event": "quietChoice", "building": "corner_shop", "speaker": "epicier", "level": "a2"},
+      "template": "Je prends de l'eau et une orange, s'il vous plaît.",
+      "cooldownTicks": 1,
+      "clipId": "fr_quiet_elision"
+    }
+  ]
+}

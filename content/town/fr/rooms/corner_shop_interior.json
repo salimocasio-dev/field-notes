@@ -1,0 +1,42 @@
+{
+  "id": "corner_shop_interior",
+  "buildingId": "corner_shop",
+  "level": "a1",
+  "sizeW": 216,
+  "sizeH": 384,
+  "spots": {
+    "spawn": {"x": 108, "y": 330},
+    "counter": {"x": 108, "y": 216},
+    "clerk": {"x": 108, "y": 116},
+    "door": {"x": 108, "y": 362}
+  },
+  "touchAreas": [
+    {"id": "ta_shop_bread", "itemId": "item_bread", "x": 16, "y": 120, "w": 30, "h": 24},
+    {"id": "ta_shop_baguette", "itemId": "item_baguette", "x": 52, "y": 120, "w": 32, "h": 24},
+    {"id": "ta_shop_croissant", "itemId": "item_croissant", "x": 90, "y": 120, "w": 32, "h": 24},
+    {"id": "ta_shop_cake", "itemId": "item_cake", "x": 128, "y": 120, "w": 32, "h": 24},
+    {"id": "ta_shop_coffee", "itemId": "item_coffee", "x": 166, "y": 120, "w": 32, "h": 24},
+    {"id": "ta_shop_apple", "itemId": "item_apple", "x": 16, "y": 154, "w": 30, "h": 24},
+    {"id": "ta_shop_orange", "itemId": "item_orange", "x": 52, "y": 154, "w": 30, "h": 24},
+    {"id": "ta_shop_egg", "itemId": "item_egg", "x": 88, "y": 154, "w": 30, "h": 24},
+    {"id": "ta_shop_cheese", "itemId": "item_cheese", "x": 124, "y": 154, "w": 32, "h": 24},
+    {"id": "ta_shop_jam", "itemId": "item_jam", "x": 162, "y": 154, "w": 32, "h": 24},
+    {"id": "ta_shop_water", "itemId": "item_water", "x": 16, "y": 188, "w": 30, "h": 24},
+    {"id": "ta_shop_milk", "itemId": "item_milk", "x": 52, "y": 188, "w": 30, "h": 24},
+    {"id": "ta_shop_oil", "itemId": "item_oil", "x": 88, "y": 188, "w": 30, "h": 24}
+  ],
+  "signAnchors": [
+    {"id": "sa_shop_main", "textKey": "sign_corner_shop", "x": 34, "y": 26, "w": 148, "h": 24},
+    {"id": "sa_shop_special", "textKey": "sign_shop_special", "x": 48, "y": 60, "w": 120, "h": 20}
+  ],
+  "walkablePolygon": [
+    {"x": 24, "y": 214},
+    {"x": 192, "y": 214},
+    {"x": 192, "y": 364},
+    {"x": 24, "y": 364}
+  ],
+  "dynamicOverlays": [
+    {"id": "ov_shop_open", "kind": "light", "stateFlag": "corner_shop_open", "x": 168, "y": 38},
+    {"id": "ov_shop_door", "kind": "door", "stateFlag": "corner_shop_door_open", "x": 96, "y": 344}
+  ]
+}
