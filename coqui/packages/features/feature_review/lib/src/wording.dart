@@ -48,3 +48,24 @@ abstract final class ReviewStrings {
   static const levelCurrentPlaceLabel = 'Current place';
   static const levelCompletedThroughLabel = 'Completed through';
 }
+
+/// The page's own English lines (menus and labels; nothing in a game is English but these).
+abstract final class RepasoStrings {
+  static const startHint =
+      'Listen, then answer. Each word comes back in a new sentence.';
+  static const startHintPlain = 'Listen, then answer.';
+  static const doneTitle = 'Done';
+  static const next = 'Next';
+  static const cantSpeak = "Can't speak now";
+  static const nothingHeard = 'Nothing heard';
+  static const listening = 'Listening…';
+  static const tryAgain = 'Try again';
+  static const sayTargetWord = 'Word to say';
+  static const gotItFirst = 'Got it the first time';
+  static String heard(String what) => 'Heard: $what';
+
+  /// The end screen's headline: how many of the session's scored words he got right the first time.
+  static String rightFirst(int n, int of) =>
+      '$n of $of words right the first time';
+  static String inARow(int n) => '$n in a row';
+}
