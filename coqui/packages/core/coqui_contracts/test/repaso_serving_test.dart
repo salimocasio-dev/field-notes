@@ -21,12 +21,21 @@ RepasoSentence _s(
 
 RepasoWord _w(
   String w, {
+  RepasoScoring scoring = RepasoScoring.cual,
+  String? solo,
+  String? meaning,
+  List<String> apart = const [],
+  List<String> meaningApart = const [],
   List<int> sentences = const [],
   List<RepasoPairLine> cual = const [],
 }) => RepasoWord(
   word: w,
   place: 'casa',
-  scoring: RepasoScoring.cual,
+  scoring: scoring,
+  solo: solo,
+  meaning: meaning,
+  apart: apart,
+  meaningApart: meaningApart,
   sentences: sentences,
   pairLines: cual,
 );
@@ -290,6 +299,335 @@ void main() {
         ],
         ['شاي', 'حليب'],
       );
+    });
+  });
+
+  group('¿Qué significa? servability (meaningWrongChoices, canServeMeaning, servable)', () {
+    RepasoServing makeServing(
+      List<RepasoWord> words, {
+      required List<String> met,
+      List<RepasoSentence> sentences = const [],
+      Map<String, StoryRecord> stories = const {},
+      List<String> pairs = const [],
+    }) => RepasoServing(
+      data: RepasoData(sentences: sentences, words: words),
+      progress: _Progress(met: met, stories: stories),
+      pairs: [for (final p in pairs) _pair(p)],
+    );
+
+    group('meaningWrongChoices', () {
+      test('returns met words other than target in data order and excludes unmet words', () {
+        final target = _w('color', meaning: 'what color?');
+        final first = _w('calor', meaning: 'hot');
+        final unmet = _w('frio', meaning: 'cold');
+        final third = _w('agua', meaning: 'water');
+        final s = makeServing(
+          [third, target, unmet, first],
+          met: ['first_unlisted', 'color', 'calor', 'agua'],
+        );
+        expect(
+          [for (final w in s.meaningWrongChoices(target)) w.word],
+          ['agua', 'calor'],
+        );
+      });
+
+      test('excludes words with null, empty, or whitespace-only meaning', () {
+        final target = _w('calor', meaning: 'hot');
+        final s = makeServing(
+          [
+            target,
+            _w('sinNull'),
+            _w('sinEmpty', meaning: ''),
+            _w('sinSpace', meaning: '   \t '),
+            _w('bueno', meaning: 'good'),
+          ],
+          met: ['calor', 'sinNull', 'sinEmpty', 'sinSpace', 'bueno'],
+        );
+        expect(
+          [for (final w in s.meaningWrongChoices(target)) w.word],
+          ['bueno'],
+        );
+      });
+
+      test('returns empty list when target has null, empty, or whitespace-only meaning', () {
+        final wNull = _w('a');
+        final wEmpty = _w('b', meaning: '');
+        final wSpace = _w('c', meaning: '   ');
+        final valid = _w('d', meaning: 'water');
+        final s = makeServing(
+          [wNull, wEmpty, wSpace, valid],
+          met: ['a', 'b', 'c', 'd'],
+        );
+        expect(s.meaningWrongChoices(wNull), isEmpty);
+        expect(s.meaningWrongChoices(wEmpty), isEmpty);
+        expect(s.meaningWrongChoices(wSpace), isEmpty);
+      });
+
+      test('excludes words with the same trimmed lowercase meaning', () {
+        final target = _w('este', meaning: 'this');
+        final s = makeServing(
+          [target, _w('esta', meaning: '  THIS '), _w('ese', meaning: 'that')],
+          met: ['este', 'esta', 'ese'],
+        );
+        expect(
+          [for (final w in s.meaningWrongChoices(target)) w.word],
+          ['ese'],
+        );
+      });
+
+      test('excludes words conflicting via apart or meaningApart in either direction', () {
+        final target = _w(
+          'calor',
+          meaning: 'hot',
+          apart: ['frio'],
+          meaningApart: ['tibio'],
+        );
+        final s = makeServing(
+          [
+            target,
+            _w('frio', meaning: 'cold'), // target.apart
+            _w('helado', meaning: 'freezing', apart: ['calor']), // m.apart
+            _w('tibio', meaning: 'warm'), // target.meaningApart
+            _w(
+              'fresco',
+              meaning: 'cool',
+              meaningApart: ['calor'],
+            ), // m.meaningApart
+            _w('agua', meaning: 'water'),
+          ],
+          met: ['calor', 'frio', 'helado', 'tibio', 'fresco', 'agua'],
+        );
+        expect(
+          [for (final w in s.meaningWrongChoices(target)) w.word],
+          ['agua'],
+        );
+      });
+
+      test('includes exact-spelling cognates and words with null solo as wrong choices for another target', () {
+        final target = _w('agua', meaning: 'water');
+        final s = makeServing(
+          [
+            target,
+            _w('no', meaning: 'no'), // exact cognate, null solo
+            _w(
+              'chocolate',
+              solo: 's_choc',
+              meaning: 'chocolate',
+            ), // exact cognate
+            _w('pan', meaning: 'bread'), // null solo
+          ],
+          met: ['agua', 'no', 'chocolate', 'pan'],
+        );
+        expect(
+          [for (final w in s.meaningWrongChoices(target)) w.word],
+          ['no', 'chocolate', 'pan'],
+        );
+      });
+    });
+
+    group('canServeMeaning', () {
+      test('returns true when solo and meaning are non-empty, non-cognate, and a mutually fair pair exists', () {
+        final target = _w('hace calor', solo: 's_hc', meaning: 'it is hot');
+        final c1 = _w('agua', meaning: 'water');
+        final c2 = _w('pan', meaning: 'bread');
+        final s = makeServing(
+          [target, c1, c2],
+          met: ['hace calor', 'agua', 'pan'],
+        );
+        expect(s.canServeMeaning(target), isTrue);
+      });
+
+      test('returns false when solo is null, empty, or whitespace-only', () {
+        final c1 = _w('agua', meaning: 'water');
+        final c2 = _w('pan', meaning: 'bread');
+        final wNull = _w('a', meaning: 'one');
+        final wEmpty = _w('b', solo: '', meaning: 'two');
+        final wSpace = _w('c', solo: '   ', meaning: 'three');
+        final s = makeServing(
+          [wNull, wEmpty, wSpace, c1, c2],
+          met: ['a', 'b', 'c', 'agua', 'pan'],
+        );
+        expect(s.canServeMeaning(wNull), isFalse);
+        expect(s.canServeMeaning(wEmpty), isFalse);
+        expect(s.canServeMeaning(wSpace), isFalse);
+      });
+
+      test('returns false when meaning is null, empty, or whitespace-only', () {
+        final c1 = _w('agua', meaning: 'water');
+        final c2 = _w('pan', meaning: 'bread');
+        final wNull = _w('a', solo: 'sa');
+        final wEmpty = _w('b', solo: 'sb', meaning: '');
+        final wSpace = _w('c', solo: 'sc', meaning: '  \n ');
+        final s = makeServing(
+          [wNull, wEmpty, wSpace, c1, c2],
+          met: ['a', 'b', 'c', 'agua', 'pan'],
+        );
+        expect(s.canServeMeaning(wNull), isFalse);
+        expect(s.canServeMeaning(wEmpty), isFalse);
+        expect(s.canServeMeaning(wSpace), isFalse);
+      });
+
+      test('returns false for exact-spelling cognates including mixed-case and whitespace', () {
+        final c1 = _w('agua', meaning: 'water');
+        final c2 = _w('pan', meaning: 'bread');
+        final no = _w('no', solo: 's_no', meaning: 'no');
+        final choc = _w('chocolate', solo: 's_choc', meaning: 'chocolate');
+        final mixedNo = _w(' No ', solo: 's_no2', meaning: ' no ');
+        final s = makeServing(
+          [no, choc, mixedNo, c1, c2],
+          met: ['no', 'chocolate', ' No ', 'agua', 'pan'],
+        );
+        expect(s.canServeMeaning(no), isFalse);
+        expect(s.canServeMeaning(choc), isFalse);
+        expect(s.canServeMeaning(mixedNo), isFalse);
+      });
+
+      test('returns false when fewer than 2 met wrong choices exist', () {
+        final target = _w('hace calor', solo: 's_hc', meaning: 'it is hot');
+        final c1 = _w('agua', meaning: 'water');
+        final unmet = _w('pan', meaning: 'bread');
+        final sZero = makeServing([target, unmet], met: ['hace calor']);
+        final sOne = makeServing(
+          [target, c1, unmet],
+          met: ['hace calor', 'agua'],
+        );
+        expect(sZero.canServeMeaning(target), isFalse);
+        expect(sOne.canServeMeaning(target), isFalse);
+      });
+
+      test('returns false when >= 2 choices exist but no pair is mutually fair, and true once a third forms a pair', () {
+        final target = _w('hace calor', solo: 's_hc', meaning: 'it is hot');
+
+        // 1. Identical trimmed lowercase meaning between choices
+        final same1 = _w('este', meaning: 'this');
+        final same2 = _w('esta', meaning: 'THIS');
+        final sSame = makeServing(
+          [target, same1, same2],
+          met: ['hace calor', 'este', 'esta'],
+        );
+        expect(sSame.meaningWrongChoices(target).length, 2);
+        expect(sSame.canServeMeaning(target), isFalse);
+
+        // 2. Conflict via apart between choices
+        final apart1 = _w('sol', meaning: 'sun', apart: ['luna']);
+        final apart2 = _w('luna', meaning: 'moon');
+        final sApart = makeServing(
+          [target, apart1, apart2],
+          met: ['hace calor', 'sol', 'luna'],
+        );
+        expect(sApart.meaningWrongChoices(target).length, 2);
+        expect(sApart.canServeMeaning(target), isFalse);
+
+        // 3. Conflict via meaningApart between choices
+        final mApart1 = _w('rojo', meaning: 'red');
+        final mApart2 = _w('azul', meaning: 'blue', meaningApart: ['rojo']);
+        final sMApart = makeServing(
+          [target, mApart1, mApart2],
+          met: ['hace calor', 'rojo', 'azul'],
+        );
+        expect(sMApart.meaningWrongChoices(target).length, 2);
+        expect(sMApart.canServeMeaning(target), isFalse);
+
+        // Adding a third choice that forms a mutually fair pair with one of them makes it true
+        final third = _w('pan', meaning: 'bread');
+        expect(
+          makeServing(
+            [target, same1, same2, third],
+            met: ['hace calor', 'este', 'esta', 'pan'],
+          ).canServeMeaning(target),
+          isTrue,
+        );
+        expect(
+          makeServing(
+            [target, apart1, apart2, third],
+            met: ['hace calor', 'sol', 'luna', 'pan'],
+          ).canServeMeaning(target),
+          isTrue,
+        );
+        expect(
+          makeServing(
+            [target, mApart1, mApart2, third],
+            met: ['hace calor', 'rojo', 'azul', 'pan'],
+          ).canServeMeaning(target),
+          isTrue,
+        );
+      });
+    });
+
+    group('servable and canServe with ¿Qué significa?', () {
+      test('word with no pair and no finished hearing sentence is servable when canServeMeaning is true', () {
+        final w = _w('¿de qué color?', solo: 's_dqc', meaning: 'what color?');
+        final c1 = _w('agua', meaning: 'water');
+        final c2 = _w('pan', meaning: 'bread');
+        final s = makeServing(
+          [w, c1, c2],
+          met: ['¿de qué color?', 'agua', 'pan'],
+        );
+        expect(s.cualLines(w), isEmpty);
+        expect(s.hearSentences(w), isEmpty);
+        expect(s.canServeMeaning(w), isTrue);
+        expect(s.servable(w), isTrue);
+        expect(s.canServe(w.word), isTrue);
+      });
+
+      test('word with no pair, no finished hearing sentence, and canServeMeaning false is not servable', () {
+        final noSolo = _w('frio', meaning: 'cold');
+        final cognate = _w('no', solo: 's_no', meaning: 'no');
+        final c1 = _w('agua', meaning: 'water');
+        final c2 = _w('pan', meaning: 'bread');
+        final sWithChoices = makeServing(
+          [noSolo, cognate, c1, c2],
+          met: ['frio', 'no', 'agua', 'pan'],
+        );
+        for (final w in [noSolo, cognate]) {
+          expect(sWithChoices.canServeMeaning(w), isFalse);
+          expect(sWithChoices.servable(w), isFalse);
+          expect(sWithChoices.canServe(w.word), isFalse);
+        }
+
+        final noPair = _w('sol', solo: 's_sol', meaning: 'sun');
+        final d1 = _w('este', meaning: 'this');
+        final d2 = _w('esta', meaning: 'THIS');
+        final sNoPair = makeServing(
+          [noPair, d1, d2],
+          met: ['sol', 'este', 'esta'],
+        );
+        expect(sNoPair.canServeMeaning(noPair), isFalse);
+        expect(sNoPair.servable(noPair), isFalse);
+        expect(sNoPair.canServe(noPair.word), isFalse);
+      });
+
+      test('word with picture pair or finished hearing sentence stays servable even when canServeMeaning is false', () {
+        final withPair = _w(
+          'no',
+          solo: 's_no',
+          meaning: 'no', // cognate -> canServeMeaning false
+          cual: [RepasoPairLine(clip: 'p_no', text: 'No quiero.')],
+        );
+        final withHear = _w(
+          'mesa',
+          meaning: 'table', // no solo -> canServeMeaning false
+          sentences: [0],
+        );
+        final c1 = _w('agua', meaning: 'water');
+        final c2 = _w('pan', meaning: 'bread');
+        final s = makeServing(
+          [withPair, withHear, c1, c2],
+          met: ['no', 'mesa', 'agua', 'pan'],
+          sentences: [
+            _s('a', 's1', 'La mesa.', forbidden: ['mesa']),
+          ],
+          stories: {'s1': _played()},
+          pairs: ['no'],
+        );
+        expect(s.canServeMeaning(withPair), isFalse);
+        expect(s.servable(withPair), isTrue);
+        expect(s.canServe('no'), isTrue);
+
+        expect(s.canServeMeaning(withHear), isFalse);
+        expect(s.servable(withHear), isTrue);
+        expect(s.canServe('mesa'), isTrue);
+      });
     });
   });
 }

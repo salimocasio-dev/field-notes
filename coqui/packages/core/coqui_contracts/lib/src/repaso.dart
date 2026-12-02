@@ -255,7 +255,9 @@ List<String> repasoTokens(String s, {Language? language}) => [
 /// What Repaso may ask of one learner now (page 15, "The session"): the sentences of the stories he has finished,
 /// the words he has met, the course's picture pairs. The session's plan and the counts the Palabras tab and the map
 /// show ("N words today") all ask this one place, so they cannot drift: a word can be served when ¿Cuál? has a
-/// sentence of his for it (its picture pair and a finished story), or ¿Qué oyes? has one with two fair wrong tiles.
+/// sentence of his for it (its picture pair and a finished story), ¿Qué oyes? has one with two fair wrong tiles, or
+/// ¿Qué significa? can score it (solo clip, non-cognate English meaning, and a mutually fair pair of wrong choices
+/// among met words).
 ///
 /// It reads the progress once as it is when asked for its first answer; make a new one for a new moment.
 class RepasoServing {
@@ -315,10 +317,55 @@ class RepasoServing {
       if (_hearable(w, data.sentences[k])) data.sentences[k],
   ];
 
+  String? _meaningKey(RepasoWord w) {
+    final m = w.meaning?.trim().toLowerCase();
+    return m == null || m.isEmpty ? null : m;
+  }
+
+  bool _meaningFairPair(RepasoWord a, RepasoWord b) {
+    if (a.word == b.word) return false;
+    if (a.apart.contains(b.word) || b.apart.contains(a.word)) return false;
+    if (a.meaningApart.contains(b.word) || b.meaningApart.contains(a.word)) {
+      return false;
+    }
+    final ma = _meaningKey(a);
+    final mb = _meaningKey(b);
+    if (ma == null || mb == null || ma == mb) return false;
+    return true;
+  }
+
+  /// Met words other than [target] that may stand as a wrong English meaning choice in ¿Qué significa?, in course
+  /// order: non-empty meaning, distinct trimmed lowercase meaning from [target], and not in each other's `apart` or
+  /// `meaningApart`.
+  List<RepasoWord> meaningWrongChoices(RepasoWord target) {
+    if (_meaningKey(target) == null) return const [];
+    return [
+      for (final m in met)
+        if (_meaningFairPair(target, m)) m,
+    ];
+  }
+
+  /// Whether ¿Qué significa? can score [w]: it has a non-empty solo clip, a non-empty non-cognate English meaning,
+  /// and at least one mutually fair pair among [meaningWrongChoices].
+  bool canServeMeaning(RepasoWord w) {
+    final solo = w.solo?.trim();
+    if (solo == null || solo.isEmpty) return false;
+    final key = _meaningKey(w);
+    if (key == null || w.word.trim().toLowerCase() == key) return false;
+    final choices = meaningWrongChoices(w);
+    for (var i = 0; i < choices.length; i++) {
+      for (var j = i + 1; j < choices.length; j++) {
+        if (_meaningFairPair(choices[i], choices[j])) return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether some game can score the word now.
   bool servable(RepasoWord w) =>
       cualLines(w).isNotEmpty ||
-      w.sentences.any((k) => _hearable(w, data.sentences[k]));
+      w.sentences.any((k) => _hearable(w, data.sentences[k])) ||
+      canServeMeaning(w);
 
   /// Whether Repaso can serve the word [text] now: the data knows it and some game can score it.
   bool canServe(String text) {
