@@ -35,6 +35,7 @@ The following keys are standing contracts relied on by cross-package and shell t
 - `Key('review-next-button')` — Next `NochePrimaryButton` in `RepasoScreen`.
 - `Key('review-end-action')` — end-screen `NochePrimaryButton` in `RepasoScreen` and `ReviewScreen`.
 - `Key('level-check-end-action')` — end-screen `NochePrimaryButton` in `LevelCheckScreen`.
+- `Key('level-check-replay-button')` — replay `NocheRoundSpeaker` in `LevelCheckScreen`.
 
 ## What is where (order 23)
 
