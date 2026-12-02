@@ -466,7 +466,7 @@
 {"id":"item_love","lemma":"amor","kind":"word","level":"a2","forms":{"singular":"amor","measureWord":"gesto de amor","measurePlural":"gestos de amor"},"tags":["measurable"],"situationId":"s10","speakingTier":"receptiveFirst"},
 {"id":"item_relationship","lemma":"relación","kind":"word","level":"a2","forms":{"singular":"relación","plural":"relaciones","gender":"f","article":"la"},"tags":["countable"],"situationId":"s10","speakingTier":"receptiveFirst"},
 {"id":"item_kiss","lemma":"beso","kind":"word","level":"a2","forms":{"singular":"beso","plural":"besos","gender":"m","article":"el"},"tags":["countable"],"situationId":"s10","speakingTier":"receptiveFirst"},
-{"id":"item_hair_formal","lemma":"cabello","kind":"word","level":"a2","forms":{"singular":"cabello","plural":"cabellos","gender":"m","article":"el"},"synonyms":["pelo"],"tags":["countable","regional:pr"],"isCore":true,"area":"lonely","situationId":"s10","speakingTier":"active"},
+{"id":"item_hair_formal","lemma":"cabello","kind":"word","level":"a2","forms":{"singular":"cabello","plural":"cabellos","gender":"m","article":"el"},"tags":["countable","regional:pr"],"isCore":true,"area":"lonely","situationId":"s10","speakingTier":"active"},
 {"id":"verb_meet_person","lemma":"conocer","kind":"word","level":"a2","isCore":true,"area":"lonely","situationId":"s10","speakingTier":"active"},
 {"id":"verb_introduce","lemma":"presentar","kind":"word","level":"a2","isCore":true,"area":"lonely","situationId":"s10","speakingTier":"active"},
 {"id":"verb_fall_in_love","lemma":"enamorarse","kind":"word","level":"a2","situationId":"s10","speakingTier":"receptiveFirst"},

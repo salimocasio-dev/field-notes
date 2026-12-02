@@ -124,16 +124,29 @@ Future<void> main() async {
     {for (final n in pack.npcs.values) n.voiceId}.length == 25,
     '25 unique voiceIds',
   );
+  _assert(
+    pack.audioManifest.length == 375,
+    'audio=${pack.audioManifest.length}',
+  );
+  for (final e in pack.audioManifest.entries) {
+    final c = e.value;
+    final sp = c.speakerId;
+    _assert(c.clipId == e.key && c.path == 'audio/es-PR/${e.key}.mp3', e.key);
+    _assert(
+      sp != null &&
+          c.voiceId == '${sp}__es-PR' &&
+          c.voiceId == pack.npcs[sp]?.voiceId,
+      '${e.key} voiceId=${c.voiceId}',
+    );
+  }
   for (final r in pack.dialogueRules) {
     if (r.clipId != null)
-      _assert(
-        pack.audioManifest.containsKey(r.clipId),
-        'missing clipId ${r.clipId}',
-      );
+      _assert(pack.audioManifest.containsKey(r.clipId), 'missing ${r.clipId}');
   }
   _assert(
     pack.items['item_glasses']?.lemma == 'espejuelos' &&
-        (pack.items['item_glasses']?.synonyms.contains('gafas') ?? false),
+        (pack.items['item_glasses']?.synonyms.contains('gafas') ?? false) &&
+        (pack.items['item_glasses']?.synonyms.contains('lentes') ?? false),
     'glasses',
   );
   _assert(
@@ -141,7 +154,11 @@ Future<void> main() async {
         (pack.items['item_dress']?.synonyms.contains('vestido') ?? false),
     'dress',
   );
-  _assert(pack.items['item_hair_formal']?.lemma == 'cabello', 'hair_formal');
+  _assert(
+    pack.items['item_hair_formal']?.lemma == 'cabello' &&
+        (pack.items['item_hair_formal']?.synonyms.isEmpty ?? false),
+    'hair_formal',
+  );
   _assert(
     pack.items['item_fiance']?.lemma == 'novio' &&
         (pack.items['item_fiance']?.synonyms.contains('novia') ?? false),
@@ -156,7 +173,7 @@ Future<void> main() async {
     'content/town/es-419/items.json': '{"items":[{"id":"item_orange","lemma":"naranja","kind":"word","level":"a1","area":"hungry","isCore":true,"forms":{"singular":"naranja","plural":"naranjas","gender":"f","article":"la"},"synonyms":["china"],"tags":["colmado","countable"]},{"id":"item_glasses","lemma":"gafas","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"gafa","plural":"gafas","gender":"f","article":"las"},"synonyms":["espejuelos"],"tags":["countable"]},{"id":"item_dress","lemma":"vestido","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"vestido","plural":"vestidos","gender":"m","article":"el"},"synonyms":["traje"],"tags":["countable"]}]}',
     'content/town/es-419/npcs.json':
         '{"npcs":[{"id":"colmado_clerk","name":"Don Luis","role":"grocer","level":"a1","homeBuildingId":"grocery_store","voiceId":"colmado_clerk__es-419","appearance":$clerkApp}]}',
-    'content/town/es-419/dialogue_rules.json': '{"rules":[{"id":"rule_quiet_grocery_juice","criteria":{"building":"grocery_store","speaker":"colmado_clerk","promptKind":"quietChoice","level":"a2"},"template":"Me da un jugo de naranja frío, por favor.","clipId":"clip_quiet_grocery_juice","cooldownTicks":1}]}',
+    'content/town/es-419/dialogue_rules.json': '{"rules":[{"id":"rule_quiet_grocery_juice","criteria":{"building":"grocery_store","speaker":"colmado_clerk","promptKind":"quietChoice","level":"a2"},"template":"Me da un jugo de naranja frío, por favor.","clipId":"q_grocery_juice","cooldownTicks":1}]}',
   };
 
   Future<String> overlayFetch(String path) async =>
