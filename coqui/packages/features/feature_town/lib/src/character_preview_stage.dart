@@ -66,6 +66,9 @@ class CharacterPreviewStage extends StatefulWidget {
   static const Key poseToggleKey = ValueKey<String>(
     'town_creator_stage_pose_toggle',
   );
+  static const Key dragRotateKey = ValueKey<String>(
+    'town_creator_stage_drag_rotate',
+  );
 
   final CharacterAppearance appearance;
   final CreatorDirection direction;
@@ -89,6 +92,7 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
   static const int _frameIntervalMicros = 1000000 ~/ 14;
   static const int _idleFrameMicros = 250000;
   static const int _walkFrameMicros = 100000;
+  static const double _dragTurnThresholdPx = 36.0;
 
   final Uint32List _pixels = Uint32List(_spriteW * _spriteH);
   final _FrameNotifier _repaint = _FrameNotifier();
@@ -96,6 +100,7 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
   int _lastTickBucket = -1;
   int _lastFrameIndex = -1;
   bool _hasRendered = false;
+  double _dragAccumX = 0.0;
 
   /// Current composited `0xAABBGGRR` buffer (48 × 64) for inspection in tests.
   @visibleForTesting
@@ -202,11 +207,124 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
     widget.onFrameRendered?.call(_pixels);
   }
 
+  void _handleDragStart(DragStartDetails details) {
+    _dragAccumX = 0.0;
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details) {
+    _dragAccumX += details.delta.dx;
+    while (_dragAccumX >= _dragTurnThresholdPx) {
+      _dragAccumX -= _dragTurnThresholdPx;
+      widget.onTurnLeft?.call();
+    }
+    while (_dragAccumX <= -_dragTurnThresholdPx) {
+      _dragAccumX += _dragTurnThresholdPx;
+      widget.onTurnRight?.call();
+    }
+  }
+
+  void _handleDragReset([DragEndDetails? _]) {
+    _dragAccumX = 0.0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final semanticSummary = TownWording.previewDescription(
       widget.direction,
       widget.pose,
+    );
+    final canDragRotate =
+        widget.showControls &&
+        (widget.onTurnLeft != null || widget.onTurnRight != null);
+
+    final stageStack = Stack(
+      children: [
+        const PositionedDirectional(
+          top: 195,
+          start: 87,
+          end: 87,
+          height: 1,
+          child: ExcludeSemantics(
+            child: CustomPaint(
+              painter: _StageGroundPainter(color: NocheColors.lessonLine),
+            ),
+          ),
+        ),
+        PositionedDirectional(
+          top: 10,
+          start: 0,
+          end: 0,
+          child: Center(
+            child: SizedBox(
+              width: 144,
+              height: 192,
+              child: widget.spritePack == null
+                  ? Semantics(
+                      image: true,
+                      label: semanticSummary,
+                      child: const SizedBox.expand(),
+                    )
+                  : PixelView(
+                      pixels: _pixels,
+                      width: _spriteW,
+                      height: _spriteH,
+                      repaint: _repaint,
+                      semanticLabel: semanticSummary,
+                    ),
+            ),
+          ),
+        ),
+        if (widget.showControls) ...[
+          PositionedDirectional(
+            start: 24,
+            top: 84,
+            child: _StageTurnButton(
+              key: CharacterPreviewStage.turnLeftKey,
+              semanticLabel: TownWording.turnLeft,
+              flipIcon: false,
+              onPressed: widget.onTurnLeft,
+            ),
+          ),
+          PositionedDirectional(
+            end: 24,
+            top: 84,
+            child: _StageTurnButton(
+              key: CharacterPreviewStage.turnRightKey,
+              semanticLabel: TownWording.turnRight,
+              flipIcon: true,
+              onPressed: widget.onTurnRight,
+            ),
+          ),
+          PositionedDirectional(
+            bottom: 8,
+            start: 0,
+            end: 0,
+            child: Center(
+              child: SizedBox(
+                width: 176,
+                child: NocheSegmented<CreatorPose>(
+                  key: CharacterPreviewStage.poseToggleKey,
+                  padding: EdgeInsetsDirectional.zero,
+                  backgroundColor: NocheColors.panel,
+                  semanticLabel: TownWording.poseGroup,
+                  selected: widget.pose,
+                  onChanged: (pose) => widget.onPoseChanged?.call(pose),
+                  options: const [
+                    NocheSegmentOption<CreatorPose>(
+                      value: CreatorPose.idle,
+                      label: TownWording.poseIdle,
+                    ),
+                    NocheSegmentOption<CreatorPose>(
+                      value: CreatorPose.walk,
+                      label: TownWording.poseWalk,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
 
     return Container(
@@ -218,95 +336,20 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(NocheSize.cardRadius - 1),
-        child: Stack(
-          children: [
-            const PositionedDirectional(
-              top: 195,
-              start: 87,
-              end: 87,
-              height: 1,
-              child: ExcludeSemantics(
-                child: CustomPaint(
-                  painter: _StageGroundPainter(color: NocheColors.lessonLine),
+        child: canDragRotate
+            ? MouseRegion(
+                cursor: SystemMouseCursors.grab,
+                child: GestureDetector(
+                  key: CharacterPreviewStage.dragRotateKey,
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: _handleDragStart,
+                  onHorizontalDragUpdate: _handleDragUpdate,
+                  onHorizontalDragEnd: _handleDragReset,
+                  onHorizontalDragCancel: _handleDragReset,
+                  child: stageStack,
                 ),
-              ),
-            ),
-            PositionedDirectional(
-              top: 10,
-              start: 0,
-              end: 0,
-              child: Center(
-                child: SizedBox(
-                  width: 144,
-                  height: 192,
-                  child: widget.spritePack == null
-                      ? Semantics(
-                          image: true,
-                          label: semanticSummary,
-                          child: const SizedBox.expand(),
-                        )
-                      : PixelView(
-                          pixels: _pixels,
-                          width: _spriteW,
-                          height: _spriteH,
-                          repaint: _repaint,
-                          semanticLabel: semanticSummary,
-                        ),
-                ),
-              ),
-            ),
-            if (widget.showControls) ...[
-              PositionedDirectional(
-                start: 24,
-                top: 84,
-                child: _StageTurnButton(
-                  key: CharacterPreviewStage.turnLeftKey,
-                  semanticLabel: TownWording.turnLeft,
-                  flipIcon: false,
-                  onPressed: widget.onTurnLeft,
-                ),
-              ),
-              PositionedDirectional(
-                end: 24,
-                top: 84,
-                child: _StageTurnButton(
-                  key: CharacterPreviewStage.turnRightKey,
-                  semanticLabel: TownWording.turnRight,
-                  flipIcon: true,
-                  onPressed: widget.onTurnRight,
-                ),
-              ),
-              PositionedDirectional(
-                bottom: 8,
-                start: 0,
-                end: 0,
-                child: Center(
-                  child: SizedBox(
-                    width: 176,
-                    child: NocheSegmented<CreatorPose>(
-                      key: CharacterPreviewStage.poseToggleKey,
-                      padding: EdgeInsetsDirectional.zero,
-                      backgroundColor: NocheColors.panel,
-                      semanticLabel: TownWording.poseGroup,
-                      selected: widget.pose,
-                      onChanged: (pose) => widget.onPoseChanged?.call(pose),
-                      options: const [
-                        NocheSegmentOption<CreatorPose>(
-                          value: CreatorPose.idle,
-                          label: TownWording.poseIdle,
-                        ),
-                        NocheSegmentOption<CreatorPose>(
-                          value: CreatorPose.walk,
-                          label: TownWording.poseWalk,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
+              )
+            : stageStack,
       ),
     );
   }
