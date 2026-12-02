@@ -131,6 +131,81 @@ BlockFit fitBlock(
   );
 }
 
+/// Spacing between the four cells of the level-check 2x2 grid (CSS px).
+const double levelGridGap = 12.0;
+
+// Chrome dimensions mirrored from NocheLessonFrame (noche_lesson_parts.dart);
+// kept here so block_layout.dart stays pure Dart with no Flutter imports.
+/// Total horizontal stage padding (`start: 16` + `end: 16`) in `NocheLessonFrame._portrait`.
+const double _portraitHorizontalInset = 32.0;
+
+/// Bottom foot reserve mirrored from `nocheLessonFootReserve` in `NocheLessonFrame._portrait`.
+const double _portraitFootReserve = 112.0;
+
+/// Vertical slack inside `NocheLessonFrame._portrait`'s stage.
+const double _portraitVerticalMargin = 24.0;
+
+/// Outer padding (`EdgeInsetsDirectional.all(16)` on opposite edges) in `NocheLessonFrame._landscape`.
+const double _landscapeOuterInset = 32.0;
+
+/// Minimum width reserved for the right-hand caption/controls column in `NocheLessonFrame._landscape`.
+const double _landscapeCaptionMinWidth = 240.0;
+
+/// Trailing `end: 16` padding of the caption column in `NocheLessonFrame._landscape`.
+const double _landscapeColumnGap = 16.0;
+
+/// Fits the 2x2 level-check picture grid to fill the available answer area while
+/// preserving each cell's `BlockSpec.level` (`96 x 106`) aspect ratio.
+BlockFit fitLevelBlock({
+  required double mainWidth,
+  required double mainHeight,
+  required bool landscape,
+  double gap = levelGridGap,
+}) {
+  final double availW;
+  final double availH;
+  if (landscape) {
+    availW = math.max(
+      0.0,
+      math.min(
+        mainWidth * 0.5,
+        mainWidth -
+            _landscapeOuterInset -
+            _landscapeCaptionMinWidth -
+            _landscapeColumnGap,
+      ),
+    );
+    availH = math.max(0.0, mainHeight - _landscapeOuterInset);
+  } else {
+    availW = math.max(0.0, mainWidth - _portraitHorizontalInset);
+    availH = math.max(
+      0.0,
+      mainHeight - _portraitFootReserve - _portraitVerticalMargin,
+    );
+  }
+  final maxCellW = math.max(0.0, (availW - gap) / 2);
+  final maxCellH = math.max(0.0, (availH - gap) / 2);
+  final cellW = math.min(
+    maxCellW,
+    maxCellH * (BlockSpec.level.pw / BlockSpec.level.ph),
+  );
+  final cellH = cellW * (BlockSpec.level.ph / BlockSpec.level.pw);
+  final totalW = cellW * 2 + gap;
+  final totalH = cellH * 2 + gap;
+  final cells = [
+    for (var k = 0; k < 4; k++)
+      CellRect((k % 2) * (cellW + gap), (k ~/ 2) * (cellH + gap), cellW, cellH),
+  ];
+  return BlockFit(
+    scale: 1,
+    gap: gap.round(),
+    width: totalW,
+    height: totalH,
+    marginBottom: 0,
+    cells: cells,
+  );
+}
+
 /// cual.js: cualGrid: the end screen's grid: three or two to a row at the largest whole scale that fits, 16 px
 /// apart; a picture is at most about 140 px wide.
 class EndGrid {

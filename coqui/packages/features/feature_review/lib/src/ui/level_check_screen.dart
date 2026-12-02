@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -96,22 +97,37 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
     _s.nav.go(const TabRoute('map'));
   }
 
-  Widget _picture(LevelPanel p, CellRect r) => _pictures[p] ??= SizedBox(
-    width: r.width,
-    height: r.height,
-    child: _s.pictures.of(
+  Widget _picture(LevelPanel p, CellRect r, double dpr) {
+    final child = _pictures[p] ??= _s.pictures.of(
       p.ref,
       width: levelCellWidth,
       height: levelCellHeight,
       animated: true,
-    ),
-  );
+    );
+    // Size the inner box to an integer art-pixel multiple `k` so RenderPixelView
+    // fills it completely instead of painting only the top-left subset of its
+    // box; FittedBox(fit: BoxFit.contain) then uniformly scales the
+    // FilterQuality.none pixel art to fill the cell.
+    final k = math.max(1, (r.width * dpr / levelCellWidth + 1e-6).floor());
+    final innerW = levelCellWidth * k / dpr;
+    final innerH = levelCellHeight * k / dpr;
+    return SizedBox(
+      width: r.width,
+      height: r.height,
+      child: ClipRect(
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox(width: innerW, height: innerH, child: child),
+        ),
+      ),
+    );
+  }
 
   Widget _choices(LessonBox box) {
     final s = session;
     final panels = s.panels!;
     return PictureBlock(
-      fit: box.fit(BlockSpec.level),
+      fit: box.fitLevel(),
       cell: (context, k, r) => k >= panels.length
           ? const SizedBox.shrink()
           : OptionTouch(
@@ -119,7 +135,8 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
               onTouch: s.touch,
               child: NochePictureChoice(
                 ring: choiceRing(s.rings[k]),
-                child: _picture(panels[k], r),
+                inside: true,
+                child: _picture(panels[k], r, box.dpr),
               ),
             ),
     );

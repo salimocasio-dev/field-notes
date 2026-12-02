@@ -257,6 +257,12 @@ class LessonBox {
     mainHeight: mainHeight,
     landscape: landscape,
   );
+
+  BlockFit fitLevel() => fitLevelBlock(
+    mainWidth: mainWidth,
+    mainHeight: mainHeight,
+    landscape: landscape,
+  );
 }
 
 /// `#fin`: the title and the lines of a start or end screen. Portrait: the title sits at about 35% of the screen's
