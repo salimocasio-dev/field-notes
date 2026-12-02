@@ -1,0 +1,176 @@
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:coqui_content/coqui_content.dart';
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:test/test.dart';
+
+/// Repository root, found from where the tests run (the package folder, `coqui/`, or the repo root).
+final Directory _repoRoot = () {
+  var dir = Directory.current.absolute;
+  while (true) {
+    if (File('${dir.path}/content/town/es/manifest.json').existsSync()) {
+      return dir;
+    }
+    final parent = dir.parent;
+    if (parent.path == dir.path) {
+      throw StateError(
+        'no content/town/es/manifest.json above ${Directory.current.path}',
+      );
+    }
+    dir = parent;
+  }
+}();
+
+Future<String> _fetch(String path) async {
+  final file = File('${_repoRoot.path}/$path');
+  if (!file.existsSync()) {
+    throw FileSystemException('File not found', file.path);
+  }
+  return file.readAsString();
+}
+
+void main() {
+  group('real content/town/es/ pack', () {
+    late final LoadedTownPack pack;
+
+    setUpAll(() async {
+      final loader = TownPackLoader(_fetch, basePath: 'content/town');
+      try {
+        pack = await loader.load('es');
+      } on TownPackValidationException catch (e) {
+        fail(
+          'TownPackLoader failed with ${e.issues.length} issue(s):\n'
+          '${e.issues.join('\n')}',
+        );
+      }
+    });
+
+    test('loads cleanly with zero validation issues and es-PR identity', () {
+      expect(pack.packCode, 'es');
+      expect(pack.extendsPackCode, isNull);
+      expect(pack.inheritanceChain, ['es']);
+      expect(pack.language.code, 'es-PR');
+      expect(pack.language.recognitionLocale, 'es-PR');
+    });
+
+    test('has exact A1 and A2 item counts and curriculum breakdown', () {
+      expect(pack.items.length, 594);
+
+      final a1Items = [
+        for (final i in pack.items.values)
+          if (i.level == CefrLevel.a1) i,
+      ];
+      final a2Items = [
+        for (final i in pack.items.values)
+          if (i.level == CefrLevel.a2) i,
+      ];
+
+      expect(a1Items.length, 168);
+      expect(a1Items.every((i) => i.situationId == null), isTrue);
+      expect(a2Items.length, 426);
+      expect(a2Items.every((i) => i.situationId != null), isTrue);
+      expect(a1Items.length + a2Items.length, pack.items.length);
+
+      final verbForms = a2Items
+          .where((i) => i.kind == ItemKind.verbForm)
+          .toList();
+      expect(verbForms.length, 48);
+      expect(
+        verbForms.where((i) => i.speakingTier == SpeakingTier.active).length,
+        34,
+      );
+      expect(
+        verbForms
+            .where((i) => i.speakingTier == SpeakingTier.receptiveFirst)
+            .length,
+        14,
+      );
+
+      final pcicA1Gap = a2Items
+          .where((i) => i.tags.contains('pcic_a1_gap'))
+          .toList();
+      expect(pcicA1Gap.length, 14);
+      expect(pcicA1Gap.where((i) => i.kind == ItemKind.verbForm), isEmpty);
+      expect(a1Items.where((i) => i.tags.contains('pcic_a1_gap')), isEmpty);
+
+      final coreA2 = a2Items
+          .where(
+            (i) =>
+                i.kind != ItemKind.verbForm && !i.tags.contains('pcic_a1_gap'),
+          )
+          .toList();
+      expect(coreA2.length, 364);
+      expect(
+        coreA2.length + pcicA1Gap.length + verbForms.length,
+        a2Items.length,
+      );
+
+      final a2Active = a2Items
+          .where((i) => i.speakingTier == SpeakingTier.active)
+          .length;
+      final a2Receptive = a2Items
+          .where((i) => i.speakingTier == SpeakingTier.receptiveFirst)
+          .length;
+      expect(a2Active + a2Receptive, 426);
+      expect(a2Active, inInclusiveRange(256, 298));
+      expect(a2Receptive, inInclusiveRange(128, 170));
+    });
+
+    test('has exact false-friend and pr_confirm counts', () {
+      expect(pack.items.values.where((i) => i.isFalseFriend).length, 33);
+      expect(
+        pack.items.values.where((i) => i.tags.contains('pr_confirm')).length,
+        45,
+      );
+    });
+
+    test('has exact room, building, and NPC counts with unique voiceIds', () {
+      expect(pack.rooms.length, 5);
+      expect(pack.layout.buildings.length, 12);
+      expect(pack.npcs.length, 25);
+      expect(
+        pack.npcs.values.every(
+          (n) => n.voiceId != null && n.voiceId!.isNotEmpty,
+        ),
+        isTrue,
+      );
+      expect({for (final n in pack.npcs.values) n.voiceId}.length, 25);
+    });
+
+    test('resolves every dialogueRules clipId in audioManifest with consistent audio entries', () {
+      expect(pack.dialogueRules.length, 260);
+      expect(pack.audioManifest.length, 369);
+
+      final rulesWithClips = [
+        for (final r in pack.dialogueRules)
+          if (r.clipId != null) r,
+      ];
+      expect(rulesWithClips, isNotEmpty);
+
+      final missingClipIds = [
+        for (final r in rulesWithClips)
+          if (!pack.audioManifest.containsKey(r.clipId))
+            '${r.id} -> ${r.clipId}',
+      ];
+      expect(missingClipIds, isEmpty);
+
+      for (final entry in pack.audioManifest.entries) {
+        expect(entry.value.clipId, entry.key, reason: entry.key);
+        expect(
+          entry.value.path,
+          'audio/es-PR/${entry.key}.mp3',
+          reason: entry.key,
+        );
+        expect(entry.value.speakerId, isNotNull, reason: entry.key);
+        expect(
+          entry.value.voiceId,
+          pack.npcs[entry.value.speakerId]?.voiceId,
+          reason: entry.key,
+        );
+      }
+    });
+  });
+}
