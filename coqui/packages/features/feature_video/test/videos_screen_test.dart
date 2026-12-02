@@ -125,6 +125,13 @@ void main() {
     );
     expect(nav.routes, isEmpty);
     expect(find.text(VideoWording.playlistSaved), findsOneWidget);
+    expect(
+      t
+          .widget<TextField>(find.byKey(const Key('videos-link')))
+          .controller!
+          .text,
+      isEmpty,
+    );
     expect(store.values['saved'], contains(_fakeList));
     expect(store.values['saved'], contains('"kind":"playlist"'));
   });
@@ -331,10 +338,15 @@ void main() {
     await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
     expect(store.values['saved'], contains(_fakeVideo));
     expect(nav.routes, isEmpty);
-    // Saving again does not duplicate.
-    await t.tap(find.byKey(const Key('videos-save')));
-    await t.pumpAndSettle();
+    expect(find.text(VideoWording.saved), findsOneWidget);
+    final field = t.widget<TextField>(find.byKey(const Key('videos-link')));
+    expect(field.controller!.text, isEmpty);
+
+    // Saving again does not duplicate and shows alreadySaved.
+    await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
     expect(RegExp(_fakeVideo).allMatches(store.values['saved']!).length, 1);
+    expect(find.text(VideoWording.alreadySaved), findsOneWidget);
+    expect(field.controller!.text, isEmpty);
 
     await t.tap(find.byKey(const Key('videos-remove-video-$_fakeVideo')));
     await t.pumpAndSettle();
@@ -344,6 +356,227 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('saving a known video shows its title and opens it', (t) async {
+    const knownId = 'kkkkkkkkkkk';
+    const knownTitle = 'Buena Gente Episode 1';
+    final p = _list(
+      'known',
+      items: const [VideoItem(videoId: knownId, title: knownTitle, minutes: 5)],
+    );
+    await show(t, playlists: [p]);
+    await paste(t, 'https://youtu.be/$knownId', 'videos-save');
+
+    expect(find.text(VideoWording.saved), findsOneWidget);
+    expect(
+      t
+          .widget<TextField>(find.byKey(const Key('videos-link')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+    final rowFinder = find.byKey(const Key('videos-saved-video-$knownId'));
+    expect(rowFinder, findsOneWidget);
+    expect(
+      find.descendant(of: rowFinder, matching: find.text(knownTitle)),
+      findsOneWidget,
+    );
+    expect(find.text('${VideoWording.savedVideo} · $knownId'), findsNothing);
+    expect(find.text(knownId), findsNothing);
+
+    await t.tap(rowFinder);
+    await t.pump();
+    expect(nav.last, const VideoRoute(knownId));
+  });
+
+  testWidgets(
+    'kill switch hides title of saved video from hidden playlist, still opens',
+    (t) async {
+      const hiddenPendId = 'ppppppppppp';
+      const hiddenPendTitle = 'Hidden Pending Title';
+      const hiddenOffId = 'ooooooooooo';
+      const hiddenOffTitle = 'Hidden Disabled Title';
+      await store.write(
+        'saved',
+        '[{"kind":"video","id":"$hiddenPendId","savedAt":1},'
+            '{"kind":"video","id":"$hiddenOffId","savedAt":2}]',
+      );
+      await show(
+        t,
+        enablePending: false,
+        playlists: [
+          _list(
+            'pend',
+            status: LicenseStatus.personalUsePendingPermission,
+            items: const [
+              VideoItem(
+                videoId: hiddenPendId,
+                title: hiddenPendTitle,
+                minutes: 3,
+              ),
+            ],
+          ),
+          _list(
+            'off',
+            enabled: false,
+            items: const [
+              VideoItem(
+                videoId: hiddenOffId,
+                title: hiddenOffTitle,
+                minutes: 3,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      expect(find.text(hiddenPendTitle), findsNothing);
+      expect(find.text(hiddenOffTitle), findsNothing);
+      expect(
+        find.text('${VideoWording.savedVideo} · $hiddenPendId'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('${VideoWording.savedVideo} · $hiddenOffId'),
+        findsOneWidget,
+      );
+
+      await t.tap(find.byKey(const Key('videos-saved-video-$hiddenPendId')));
+      await t.pump();
+      expect(nav.last, const VideoRoute(hiddenPendId));
+
+      await t.tap(find.byKey(const Key('videos-saved-video-$hiddenOffId')));
+      await t.pump();
+      expect(nav.last, const VideoRoute(hiddenOffId));
+    },
+  );
+
+  testWidgets('saving a known playlist shows its title and opens first video', (
+    t,
+  ) async {
+    final p = _list('known', listId: _fakeList);
+    await show(t, playlists: [p]);
+    await paste(
+      t,
+      'https://www.youtube.com/playlist?list=$_fakeList',
+      'videos-save',
+    );
+
+    expect(find.text(VideoWording.saved), findsOneWidget);
+    expect(
+      t
+          .widget<TextField>(find.byKey(const Key('videos-link')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+    final rowFinder = find.byKey(const Key('videos-saved-playlist-$_fakeList'));
+    expect(rowFinder, findsOneWidget);
+    expect(
+      find.descendant(of: rowFinder, matching: find.text('Title known')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('${VideoWording.savedPlaylist} · $_fakeList'),
+      findsNothing,
+    );
+
+    await t.tap(rowFinder);
+    await t.pump();
+    expect(nav.last, VideoRoute(p.items.first.videoId, playlistId: _fakeList));
+  });
+
+  testWidgets(
+    'saving unknown video and unknown playlist links falls back to id label',
+    (t) async {
+      await show(t);
+      await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
+      expect(find.text(VideoWording.saved), findsOneWidget);
+      expect(
+        t
+            .widget<TextField>(find.byKey(const Key('videos-link')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      expect(
+        find.text('${VideoWording.savedVideo} · $_fakeVideo'),
+        findsOneWidget,
+      );
+
+      await paste(
+        t,
+        'https://www.youtube.com/playlist?list=$_fakeList',
+        'videos-save',
+      );
+      expect(find.text(VideoWording.saved), findsOneWidget);
+      expect(
+        t
+            .widget<TextField>(find.byKey(const Key('videos-link')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      expect(
+        find.text('${VideoWording.savedPlaylist} · $_fakeList'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('saving a bad link shows badLink and keeps text in the box', (
+    t,
+  ) async {
+    await show(t);
+    await paste(t, 'not a link', 'videos-save');
+    expect(find.text(VideoWording.badLink), findsOneWidget);
+    expect(
+      t
+          .widget<TextField>(find.byKey(const Key('videos-link')))
+          .controller!
+          .text,
+      'not a link',
+    );
+  });
+
+  testWidgets('typing after saving clears the saved confirmation line', (
+    t,
+  ) async {
+    await show(t);
+    await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
+    expect(find.text(VideoWording.saved), findsOneWidget);
+
+    await t.enterText(find.byKey(const Key('videos-link')), 'a');
+    await t.pump();
+    expect(find.byKey(const Key('videos-line')), findsNothing);
+    expect(find.text(VideoWording.saved), findsNothing);
+  });
+
+  testWidgets(
+    'saved shelf appears between link box and suggested section and hides when empty',
+    (t) async {
+      await show(t, playlists: [_list('aye')]);
+      expect(find.byKey(const Key('videos-saved-section')), findsNothing);
+
+      await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
+      final savedSection = find.byKey(const Key('videos-saved-section'));
+      expect(savedSection, findsOneWidget);
+
+      final linkBottom = t
+          .getBottomLeft(find.byKey(const Key('videos-link')))
+          .dy;
+      final savedTop = t.getTopLeft(savedSection).dy;
+      final suggestedTop = t
+          .getTopLeft(find.byKey(const Key('videos-suggested-section')))
+          .dy;
+      expect(savedTop, greaterThan(linkBottom));
+      expect(savedTop, lessThan(suggestedTop));
+
+      await t.tap(find.byKey(const Key('videos-remove-video-$_fakeVideo')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('videos-saved-section')), findsNothing);
+    },
+  );
 
   testWidgets('the footer shows the YouTube and Google lines', (t) async {
     await show(t);
