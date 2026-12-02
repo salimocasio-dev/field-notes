@@ -60,6 +60,8 @@ abstract final class VideoWording {
   static const save = 'Save';
   static const remove = 'Remove';
   static const badLink = 'That is not a YouTube video or playlist link.';
+  static const saved = 'Saved.';
+  static const alreadySaved = 'Already saved.';
   static const playlistSaved =
       'Saved. This list has no videos Coquí can queue yet.';
   static const savedShelf = 'Saved';
