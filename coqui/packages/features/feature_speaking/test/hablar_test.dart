@@ -119,7 +119,13 @@ void main() {
         HablarCallState.upcoming,
       ]);
       expect(s.stops[1].statusLine, 'Coming soon · El parque');
-      expect(s.stops[3].statusLine, 'Opens when you finish El colmado');
+      expect(
+        s.stops[3].statusLine,
+        SpeakWording.callOpensWhenYouFinish(
+          'Tres cosas del colmado',
+          'El colmado',
+        ),
+      );
       expect(s.nextCall!.spec.id, 'casa_main');
       expect(s.nextCall!.spec.minutes, course.callFor('casa')!.minutes);
       expect(s.completedCount, 0);
@@ -151,10 +157,25 @@ void main() {
         expect(find.text('Speak'), findsOneWidget);
         expect(find.text('Call Danny'), findsNothing);
         expect(find.text('De visita en la casa'), findsOneWidget);
-        expect(find.text('Opens when you finish La casa'), findsOneWidget);
+        expect(
+          find.text(
+            SpeakWording.callOpensWhenYouFinish(
+              'De visita en la casa',
+              'La casa',
+            ),
+          ),
+          findsOneWidget,
+        );
         expect(find.byKey(const Key('speak-call-disc')), findsNothing);
         expect(find.text('I said it'), findsNothing);
-        await tester.tap(find.text('Opens when you finish La casa'));
+        await tester.tap(
+          find.text(
+            SpeakWording.callOpensWhenYouFinish(
+              'De visita en la casa',
+              'La casa',
+            ),
+          ),
+        );
         await tester.pump();
         expect(w.nav.routes, isEmpty);
         expect(w.haptics.ticks, 0);
@@ -171,7 +192,15 @@ void main() {
         w.progress.storyFinished(StoryResult(id: id));
       }
       await tester.pumpWidget(tab(w));
-      expect(find.text('Opens when you finish La casa'), findsOneWidget);
+      expect(
+        find.text(
+          SpeakWording.callOpensWhenYouFinish(
+            'De visita en la casa',
+            'La casa',
+          ),
+        ),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('speak-call-disc')), findsNothing);
       w.dispose();
     });
@@ -664,5 +693,191 @@ void main() {
       expect(snap.stops.first.mainCall!.state, HablarCallState.done);
       expect(snap.completedCount, 1);
     });
+  });
+
+  group('hablar: #606 locked cards look locked and explain what opens them', () {
+    testWidgets(
+      'vacio: featured card is NocheQuietLock with lock icon and muted title, footer is calm note, and tapping featured + each small card explains how to open it without duplicating footer',
+      (tester) async {
+        Phone.android.use(tester);
+        final w = await World.create(seed: 'vacio');
+        await tester.pumpWidget(tab(w));
+
+        final featuredCard = find.byKey(const Key('speak-next-call-card'));
+        expect(featuredCard, findsOneWidget);
+        expect(tester.widget(featuredCard), isA<NocheQuietLock>());
+        expect(find.byKey(const Key('speak-next-call-lock')), findsOneWidget);
+        final featuredTitle = tester.widget<Text>(
+          find.descendant(
+            of: featuredCard,
+            matching: find.text('De visita en la casa'),
+          ),
+        );
+        expect(featuredTitle.style?.color, NocheColors.label);
+
+        final footer = find.byKey(const Key('speak-locked-status'));
+        expect(footer, findsOneWidget);
+        expect(tester.widget(footer), isNot(isA<NocheQuietLock>()));
+        expect(tester.widget(footer), isNot(isA<NocheCard>()));
+        expect(
+          find.descendant(
+            of: footer,
+            matching: find.text(
+              'De visita en la casa opens when you finish La casa.',
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        // Tapping featured card shows hint banner and deduplicates the footer.
+        await tester.tap(featuredCard);
+        await tester.pump();
+        expect(find.byKey(const Key('speak-locked-call-hint')), findsOneWidget);
+        expect(
+          find.text('De visita en la casa opens when you finish La casa.'),
+          findsOneWidget,
+        );
+        expect(w.nav.routes, isEmpty);
+        expect(w.haptics.ticks, 0);
+        expect(find.byType(NocheSheet), findsNothing);
+        expect(find.byType(Dialog), findsNothing);
+
+        // Story 3 has StoryMeta in FixtureCourse; stories 6 and 9 use fallback wording.
+        await tester.tap(find.byKey(const Key('speak-other-call-casa_agua')));
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text(
+              'Un vaso de agua opens after story 3 (¿Dónde está el pájaro?) in La casa.',
+            ),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('speak-other-call-casa_saludo')));
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text('¿Cómo estás? opens after story 6 in La casa.'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const Key('speak-other-call-casa_despedida')),
+        );
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text('Nos vemos opens after story 9 in La casa.'),
+          ),
+          findsOneWidget,
+        );
+        expect(w.nav.routes, isEmpty);
+        expect(w.haptics.ticks, 0);
+        w.dispose();
+      },
+    );
+
+    testWidgets(
+      'soon cards (small card and featured card) look locked with NocheQuietLock + lock icon and explain coming soon on tap',
+      (tester) async {
+        Phone.android.use(tester);
+        final w = await World.create(seed: 'todo');
+        for (final id in w.course.places[1].stories) {
+          w.progress.storyFinished(StoryResult(id: id));
+        }
+        await tester.pumpWidget(tab(w));
+
+        // On La casa (default selected because casa_main is open): small card is soon.
+        final smallSoon = find.byKey(const Key('speak-other-call-casa_agua'));
+        expect(tester.widget(smallSoon), isA<NocheQuietLock>());
+        expect(
+          find.descendant(of: smallSoon, matching: find.byType(NocheIcon)),
+          findsOneWidget,
+        );
+        await tester.tap(smallSoon);
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text('Un vaso de agua is coming soon.'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
+        expect(w.nav.routes, isEmpty);
+
+        // Switching to El parque clears the hint and shows soon featured card.
+        await tester.tap(find.byKey(const Key('speak-place-parque')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('speak-locked-call-hint')), findsNothing);
+
+        final parqueFeatured = find.byKey(const Key('speak-next-call-card'));
+        expect(tester.widget(parqueFeatured), isA<NocheQuietLock>());
+        expect(find.byKey(const Key('speak-next-call-lock')), findsOneWidget);
+        expect(find.byKey(const Key('speak-coming-soon')), findsOneWidget);
+
+        await tester.tap(parqueFeatured);
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text('¿De qué color es? is coming soon.'),
+          ),
+          findsOneWidget,
+        );
+
+        final parqueMain = find.byKey(
+          const Key('speak-other-call-parque_main'),
+        );
+        expect(tester.widget(parqueMain), isA<NocheQuietLock>());
+        await tester.tap(parqueMain);
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('speak-locked-call-hint')),
+            matching: find.text('El perro en el parque is coming soon.'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('speak-coming-soon')), findsOneWidget);
+        expect(w.nav.routes, isEmpty);
+        w.dispose();
+      },
+    );
+
+    testWidgets(
+      'later featured card looks locked, explains on tap, and shows no hint when callsLater is empty',
+      (tester) async {
+        Phone.android.use(tester);
+        final w = await World.create(seed: 'todo', callAvailable: false);
+        await tester.pumpWidget(tab(w));
+
+        final featuredCard = find.byKey(const Key('speak-next-call-card'));
+        expect(tester.widget(featuredCard), isA<NocheQuietLock>());
+        expect(find.byKey(const Key('speak-next-call-lock')), findsOneWidget);
+        final footer = find.byKey(const Key('speak-locked-status'));
+        expect(footer, findsOneWidget);
+        expect(tester.widget(footer), isNot(isA<NocheQuietLock>()));
+        expect(tester.widget(footer), isNot(isA<NocheCard>()));
+
+        await tester.tap(featuredCard);
+        await tester.pump();
+        expect(find.byKey(const Key('speak-locked-call-hint')), findsOneWidget);
+        expect(find.text('Calls with Danny open later.'), findsOneWidget);
+        expect(w.nav.routes, isEmpty);
+
+        // Empty callsLater: tapping the card shows no hint banner.
+        await tester.pumpWidget(tab(w, callsLater: ''));
+        await tester.tap(find.byKey(const Key('speak-next-call-card')));
+        await tester.pump();
+        expect(find.byKey(const Key('speak-locked-call-hint')), findsNothing);
+        w.dispose();
+      },
+    );
   });
 }
