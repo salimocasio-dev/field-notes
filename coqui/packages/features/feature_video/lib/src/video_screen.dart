@@ -13,20 +13,11 @@ import 'package:feature_video/src/play_time.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
+import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
 import 'package:feature_video/src/transcripts/transcript_panel.dart';
-import 'package:flutter/services.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_port.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// Reads an asset from the app's bundle; null when it is not there.
-Future<String?> _bundleAsset(String path) async {
-  try {
-    return await rootBundle.loadString(path);
-  } on Object {
-    return null;
-  }
-}
 
 /// The speeds the Speed button steps through, in order.
 const videoSpeeds = <double>[0.75, 1, 1.25];
@@ -67,6 +58,7 @@ class VideoScreen extends StatefulWidget {
     this.enablePending = kEnablePendingPermissionPlaylists,
     this.autoTranscriptProvider,
     this.enableAutoTranscripts = kEnableAutoTranscripts,
+    this.autoFetchTranscript = false,
     this.loadAsset,
   });
 
@@ -86,13 +78,17 @@ class VideoScreen extends StatefulWidget {
   /// Tests flip the master switch here; the app uses the constant.
   final bool enablePending;
 
-  /// Makes subtitles on request; the app gives none yet. Tests give a fake.
+  /// Makes subtitles on request (e.g. YouTube caption proxy or Scribe).
   final AutoTranscriptProvider? autoTranscriptProvider;
 
   /// Tests flip the auto-subtitles switch here; the app uses the constant.
   final bool enableAutoTranscripts;
 
-  /// Reads a bundled transcript asset; null: the app's asset bundle.
+  /// Automatically triggers [autoTranscriptProvider] once on load when neither
+  /// a saved nor a bundled transcript is available.
+  final bool autoFetchTranscript;
+
+  /// Reads a bundled transcript asset; null: [loadBundledTranscript].
   final TranscriptAssetLoader? loadAsset;
 
   @override
@@ -289,11 +285,17 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   /// The registry transcript of this video, only while its playlist is
-  /// enabled (`_playlist` is null once the kill switch removes it).
+  /// enabled (both per-playlist `enabled` and [widget.enablePending] hold).
+  /// Also resolves known playlist videos opened without a [playlistId].
   String? get _bundledTranscript {
     final p = _playlist;
     final i = _index;
-    return p == null || i < 0 ? null : p.items[i].transcriptAsset;
+    if (p != null && i >= 0) return p.items[i].transcriptAsset;
+    return videoFor(
+      _videoId,
+      all: widget.playlists ?? kPlaylists,
+      enablePending: widget.enablePending,
+    )?.transcriptAsset;
   }
 
   /// Hands the minutes played so far to progress. Words do not count.
@@ -381,9 +383,11 @@ class _VideoScreenState extends State<VideoScreen> {
                             position: _position,
                             onSeek: _seekFromTranscript,
                             bundledAsset: _bundledTranscript,
-                            loadAsset: widget.loadAsset ?? _bundleAsset,
+                            loadAsset:
+                                widget.loadAsset ?? loadBundledTranscript,
                             provider: widget.autoTranscriptProvider,
                             autoEnabled: widget.enableAutoTranscripts,
+                            autoFetch: widget.autoFetchTranscript,
                           ),
                           _info(),
                           if (_playlist != null) _queue(_playlist!),

@@ -137,31 +137,43 @@ const List<Playlist> kPlaylists = [
         videoId: 'LtCorVH5ukU',
         title: 'Learn Spanish Video Series Buena Gente S1 E1',
         minutes: 6,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/LtCorVH5ukU.vtt',
       ),
       VideoItem(
         videoId: 'lTDFYd8OhS8',
         title: 'Learn Spanish Video Series Buena Gente S1 E2',
         minutes: 7,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/lTDFYd8OhS8.vtt',
       ),
       VideoItem(
         videoId: '4UZ0FYAxn0s',
         title: 'Learn Spanish Video Series Buena Gente S1 E3',
         minutes: 4,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/4UZ0FYAxn0s.vtt',
       ),
       VideoItem(
         videoId: 'Jj0YuP3oxaw',
         title: 'Learn Spanish Video Series Buena Gente S1 E4',
         minutes: 7,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/Jj0YuP3oxaw.vtt',
       ),
       VideoItem(
         videoId: 'vM-DcZbd2Vc',
         title: 'Learn Spanish Video Series Buena Gente S1 E5',
         minutes: 5,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/vM-DcZbd2Vc.vtt',
       ),
       VideoItem(
         videoId: '6tMetbapGPM',
         title: 'Learn Spanish Video Series Buena Gente S1 E6',
         minutes: 10,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/6tMetbapGPM.vtt',
       ),
       VideoItem(
         videoId: 'FO2VKAnR9yw',
@@ -172,11 +184,15 @@ const List<Playlist> kPlaylists = [
         videoId: 't93pRR2LxM0',
         title: 'Buena Gente Theme Song Lyrics',
         minutes: 2,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/t93pRR2LxM0.vtt',
       ),
       VideoItem(
         videoId: 'DZxWr_rV2Wo',
         title: 'Trailer Buena Gente Season 2',
         minutes: 1,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/DZxWr_rV2Wo.vtt',
       ),
     ],
   ),
@@ -240,11 +256,15 @@ const List<Playlist> kPlaylists = [
         videoId: 'vAqMBNWYvW0',
         title: 'Christmas in PUERTO RICO | Ep 1- La Parranda',
         minutes: 19,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/vAqMBNWYvW0.vtt',
       ),
       VideoItem(
         videoId: 'Pnj033X6dAA',
         title: 'Have you heard a Puerto Rican “arrastrar la R”?',
         minutes: 1,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/Pnj033X6dAA.vtt',
       ),
       VideoItem(
         videoId: 'MxRoGHjhrLg',
@@ -255,6 +275,8 @@ const List<Playlist> kPlaylists = [
         videoId: 'LxQYZbPfXyg',
         title: 'Ep 3. Conversación- Los apodos & El Carnaval Ponceño',
         minutes: 23,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/LxQYZbPfXyg.vtt',
       ),
       VideoItem(
         videoId: 'S7qR99Vf1qM',
@@ -265,6 +287,8 @@ const List<Playlist> kPlaylists = [
         videoId: 'ZDa-rUwqRd4',
         title: 'Ep 5. Conversación- Mujeres Ilustres de Puerto Rico',
         minutes: 21,
+        transcriptAsset:
+            'packages/feature_video/assets/transcripts/ZDa-rUwqRd4.vtt',
       ),
       VideoItem(
         videoId: 'RjH0JR0T1x4',

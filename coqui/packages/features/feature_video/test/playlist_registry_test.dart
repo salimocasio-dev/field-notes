@@ -1,4 +1,6 @@
 import 'package:feature_video/src/playlists/playlist_registry.dart';
+import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
+import 'package:feature_video/src/transcripts/cue_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Playlist _p(
@@ -128,4 +130,40 @@ void main() {
       }
     }
   });
+
+  test(
+    'every bundled transcriptAsset loads cleanly and parses into cues',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final sp = playlistFor('PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U')!;
+      final kerry = playlistFor('PLROaD0qlVIRJh40X3uf5SFROMGWXJGmlO')!;
+
+      final spWithAssets = sp.items
+          .where((v) => v.transcriptAsset != null)
+          .toList();
+      final kerryWithAssets = kerry.items
+          .where((v) => v.transcriptAsset != null)
+          .toList();
+      expect(spWithAssets.length, greaterThanOrEqualTo(8));
+      expect(kerryWithAssets.length, greaterThanOrEqualTo(4));
+
+      for (final p in kPlaylists) {
+        for (final v in p.items) {
+          final asset = v.transcriptAsset;
+          if (asset == null) continue;
+          expect(
+            asset,
+            'packages/feature_video/assets/transcripts/${v.videoId}.vtt',
+          );
+          final raw = await loadBundledTranscript(asset);
+          expect(raw, isNotNull, reason: 'missing asset $asset');
+          expect(
+            parseSubtitles(raw!),
+            isNotEmpty,
+            reason: 'no parsed cues in $asset',
+          );
+        }
+      }
+    },
+  );
 }

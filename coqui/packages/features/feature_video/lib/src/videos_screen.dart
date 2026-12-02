@@ -102,20 +102,10 @@ class _VideosScreenState extends State<VideosScreen> {
     );
     final found = <String, double>{};
     for (final p in _enabled) {
+      final texts = await _loadPlaylistTexts(p, load);
+      if (_disposed || !mounted) return;
       ComprehensionScore? best;
-      for (final v in p.items) {
-        String? text = _transcripts.read(v.videoId);
-        if (text == null) {
-          final asset = v.transcriptAsset;
-          if (asset != null && load != null) {
-            try {
-              text = await load(asset);
-            } on Object {
-              continue; // a failing asset is skipped; the others still count
-            }
-            if (!mounted) return;
-          }
-        }
+      for (final text in texts) {
         if (text == null || text.trim().isEmpty) continue;
         final sc = scorer.scoreSubtitles(text);
         if (best == null ||
@@ -127,6 +117,46 @@ class _VideosScreenState extends State<VideosScreen> {
     }
     if (_disposed || !mounted) return;
     setState(() => _percents.addAll(found));
+  }
+
+  /// Loads cached and bundled transcripts for [p] with bounded concurrency
+  /// so large playlists score quickly without serial asset round-trips.
+  Future<List<String?>> _loadPlaylistTexts(
+    Playlist p,
+    TranscriptLoader? load,
+  ) async {
+    const batchSize = 8;
+    final results = List<String?>.filled(p.items.length, null);
+    final pending = <({int index, String asset})>[];
+    for (var i = 0; i < p.items.length; i++) {
+      final v = p.items[i];
+      final cached = _transcripts.read(v.videoId);
+      if (cached != null) {
+        results[i] = cached;
+      } else if (v.transcriptAsset != null && load != null) {
+        pending.add((index: i, asset: v.transcriptAsset!));
+      }
+    }
+    if (load == null || pending.isEmpty) return results;
+    for (var start = 0; start < pending.length; start += batchSize) {
+      if (_disposed || !mounted) return results;
+      final end = math.min(start + batchSize, pending.length);
+      final batch = pending.sublist(start, end);
+      final loaded = await Future.wait<String?>([
+        for (final item in batch)
+          () async {
+            try {
+              return await load(item.asset);
+            } on Object {
+              return null; // a failing asset is skipped; the others still count
+            }
+          }(),
+      ]);
+      for (var j = 0; j < batch.length; j++) {
+        results[batch[j].index] = loaded[j];
+      }
+    }
+    return results;
   }
 
   void _openVideo(String id, {String? playlistId}) =>
