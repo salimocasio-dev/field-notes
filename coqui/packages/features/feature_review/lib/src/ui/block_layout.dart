@@ -131,6 +131,52 @@ BlockFit fitBlock(
   );
 }
 
+/// Spacing between the four cells of the level-check 2x2 grid (CSS px).
+const double levelGridGap = 12.0;
+
+/// Fits the 2x2 level-check picture grid to fill the available answer area while
+/// preserving each cell's `BlockSpec.level` (`96 x 106`) aspect ratio.
+BlockFit fitLevelBlock({
+  required double mainWidth,
+  required double mainHeight,
+  required bool landscape,
+  double gap = levelGridGap,
+}) {
+  final double availW;
+  final double availH;
+  if (landscape) {
+    availW = math.max(
+      0.0,
+      math.min(mainWidth * 0.5, mainWidth - 32 - 240 - 16),
+    );
+    availH = math.max(0.0, mainHeight - 32);
+  } else {
+    availW = math.max(0.0, mainWidth - 32);
+    availH = math.max(0.0, mainHeight - 112 - 24);
+  }
+  final maxCellW = math.max(0.0, (availW - gap) / 2);
+  final maxCellH = math.max(0.0, (availH - gap) / 2);
+  final cellW = math.min(
+    maxCellW,
+    maxCellH * (BlockSpec.level.pw / BlockSpec.level.ph),
+  );
+  final cellH = cellW * (BlockSpec.level.ph / BlockSpec.level.pw);
+  final totalW = cellW * 2 + gap;
+  final totalH = cellH * 2 + gap;
+  final cells = [
+    for (var k = 0; k < 4; k++)
+      CellRect((k % 2) * (cellW + gap), (k ~/ 2) * (cellH + gap), cellW, cellH),
+  ];
+  return BlockFit(
+    scale: 1,
+    gap: gap.round(),
+    width: totalW,
+    height: totalH,
+    marginBottom: 0,
+    cells: cells,
+  );
+}
+
 /// cual.js: cualGrid: the end screen's grid: three or two to a row at the largest whole scale that fits, 16 px
 /// apart; a picture is at most about 140 px wide.
 class EndGrid {

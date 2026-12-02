@@ -27,6 +27,40 @@ const int levelCap = 16;
 /// nivel.js: the replay of a sentence nobody has answered (ms).
 const int levelReplayEvery = 9000;
 
+/// Minimum intersection-over-smaller-area ratio for two same-scene camera crops
+/// to count as visually indistinguishable in a level-check question.
+const double levelCameraOverlapThreshold = 0.85;
+
+/// Intersection area divided by the smaller crop area for two `[x, y, w, h]`
+/// camera rectangles.
+double levelCameraOverlap(List<num> a, List<num> b) {
+  if (a.length < 4 || b.length < 4) return 0.0;
+  final x1 = a[0].toDouble();
+  final y1 = a[1].toDouble();
+  final w1 = a[2].toDouble();
+  final h1 = a[3].toDouble();
+  final x2 = b[0].toDouble();
+  final y2 = b[1].toDouble();
+  final w2 = b[2].toDouble();
+  final h2 = b[3].toDouble();
+  if (w1 <= 0 || h1 <= 0 || w2 <= 0 || h2 <= 0) return 0.0;
+  final ox = math.max(0.0, math.min(x1 + w1, x2 + w2) - math.max(x1, x2));
+  final oy = math.max(0.0, math.min(y1 + h1, y2 + h2) - math.max(y1, y2));
+  return (ox * oy) / math.min(w1 * h1, w2 * h2);
+}
+
+/// Whether two candidate level-check panels are too similar to appear together
+/// (same word `si`/`no` minimal pair, or same scene with near-identical crop).
+bool levelPicturesTooClose({
+  required String wordA,
+  required PictureRef refA,
+  required String wordB,
+  required PictureRef refB,
+}) =>
+    wordA == wordB ||
+    (refA.scene == refB.scene &&
+        levelCameraOverlap(refA.cam, refB.cam) >= levelCameraOverlapThreshold);
+
 /// The old page's address switch (nivel.js: `?todo=`): every item, in order.
 class LevelOptions {
   const LevelOptions({this.all = false});
@@ -92,6 +126,7 @@ class LevelCheckSession extends LessonBase {
     super.captions,
     this.options = const LevelOptions(),
     this.warm,
+    this.distinctPictures = true,
   });
 
   final Rng rng;
@@ -100,6 +135,11 @@ class LevelCheckSession extends LessonBase {
 
   /// Called with the next item's pictures while a sentence plays (PictureSource.warm).
   final void Function(List<PictureRef> refs)? warm;
+
+  /// Replaces same-word (`si`/`no`) and overlapping same-scene distractors
+  /// with distinct-scene panels. Disable only in differential tests against
+  /// `level_sessions.json`.
+  final bool distinctPictures;
 
   // ---- nivel.js: NN, PASO
 
@@ -190,6 +230,90 @@ class LevelCheckSession extends LessonBase {
       right: right,
       ref: PictureRef.ofLevel(q, k, pairs: _pairs),
     );
+  }
+
+  /// Returns the panels for `items[place]` (index 0 is the right picture).
+  List<LevelPanel> panelsForItem(int place) {
+    final q = items[place];
+    if (!distinctPictures) {
+      return [for (var k = 0; k < q.pictures.length; k++) _panel(q, k, k == 0)];
+    }
+    final chosen = <({String word, LevelPanel panel})>[
+      (word: q.pictures[0][0] as String, panel: _panel(q, 0, true)),
+    ];
+    final dropped = <({String word, LevelPanel panel})>[];
+    for (var k = 1; k < q.pictures.length; k++) {
+      final w = q.pictures[k][0] as String;
+      final p = _panel(q, k, false);
+      final tooClose = chosen.any(
+        (c) => levelPicturesTooClose(
+          wordA: w,
+          refA: p.ref,
+          wordB: c.word,
+          refB: c.panel.ref,
+        ),
+      );
+      if (!tooClose) {
+        chosen.add((word: w, panel: p));
+      } else {
+        dropped.add((word: w, panel: p));
+      }
+    }
+    if (chosen.length < q.pictures.length) {
+      var stride = 1;
+      for (final s in const [7, 5, 3, 2, 1]) {
+        if (items.length.gcd(s) == 1) {
+          stride = s;
+          break;
+        }
+      }
+      final usedWords = {for (final c in chosen) c.word};
+      final usedScenes = {for (final c in chosen) c.panel.ref.scene};
+      for (
+        var step = 1;
+        step < items.length && chosen.length < q.pictures.length;
+        step++
+      ) {
+        final candIdx = (place + step * stride) % items.length;
+        final candItem = items[candIdx];
+        if (candItem.pictures.isEmpty) continue;
+        final candWord = candItem.pictures[0][0] as String;
+        if (_pairs[candWord] == null || usedWords.contains(candWord)) continue;
+        final candPanel = _panel(candItem, 0, false);
+        if (usedScenes.contains(candPanel.ref.scene)) continue;
+        chosen.add((word: candWord, panel: candPanel));
+        usedWords.add(candWord);
+        usedScenes.add(candPanel.ref.scene);
+      }
+      for (
+        var step = 1;
+        step < items.length && chosen.length < q.pictures.length;
+        step++
+      ) {
+        final candIdx = (place + step * stride) % items.length;
+        final candItem = items[candIdx];
+        if (candItem.pictures.isEmpty) continue;
+        final candWord = candItem.pictures[0][0] as String;
+        if (_pairs[candWord] == null || usedWords.contains(candWord)) continue;
+        final candPanel = _panel(candItem, 0, false);
+        final tooClose = chosen.any(
+          (c) => levelPicturesTooClose(
+            wordA: candWord,
+            refA: candPanel.ref,
+            wordB: c.word,
+            refB: c.panel.ref,
+          ),
+        );
+        if (tooClose) continue;
+        chosen.add((word: candWord, panel: candPanel));
+        usedWords.add(candWord);
+      }
+      for (final d in dropped) {
+        if (chosen.length >= q.pictures.length) break;
+        chosen.add(d);
+      }
+    }
+    return [for (final c in chosen) c.panel];
   }
 
   // ---- running it
@@ -288,18 +412,19 @@ class LevelCheckSession extends LessonBase {
   // nivel.js: nivelItem
   Future<LevelAnswer> _item(LevelItem q, int place) async {
     _anillo(null);
-    final orden = [0, 1, 2, 3];
-    jsSort<int>(
-      orden,
-      (a, b) => rng.next() - .5,
-    ); // where the right picture sits is drawn fresh
     final it = _pairs[q.pictures[0][0] as String];
     if (it == null) {
       throw StateError(
         'the level check has no review pair for "${q.pictures[0][0]}"',
       );
     }
-    panels = [for (final k in orden) _panel(q, k, k == 0)];
+    final base = panelsForItem(place);
+    final orden = [for (var i = 0; i < base.length; i++) i];
+    jsSort<int>(
+      orden,
+      (a, b) => rng.next() - .5,
+    ); // where the right picture sits is drawn fresh
+    panels = [for (final k in orden) base[k]];
     changed();
     await waitMs(450);
     final my = runId;
@@ -357,9 +482,21 @@ class LevelCheckSession extends LessonBase {
     for (final next in [place + upStep, place - 1]) {
       if (next < 0 || next >= items.length) continue;
       final q = items[next];
-      for (var k = 0; k < q.pictures.length; k++) {
-        if (_pairs[q.pictures[k][0] as String] == null) continue;
-        refs.add(_panel(q, k, false).ref);
+      if (q.pictures.isEmpty || _pairs[q.pictures[0][0] as String] == null) {
+        continue;
+      }
+      final allHavePairs = q.pictures.every(
+        (pic) => _pairs[pic[0] as String] != null,
+      );
+      if (allHavePairs) {
+        for (final p in panelsForItem(next)) {
+          refs.add(p.ref);
+        }
+      } else {
+        for (var k = 0; k < q.pictures.length; k++) {
+          if (_pairs[q.pictures[k][0] as String] == null) continue;
+          refs.add(_panel(q, k, false).ref);
+        }
       }
     }
     if (refs.isNotEmpty) w(refs);

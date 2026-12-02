@@ -53,6 +53,10 @@ void main() {
         clips: clips,
         wait: vt.wait,
         options: LevelOptions(all: q['todo'] != null),
+        // Differential test compares the rest of the port line-for-line against
+        // level_sessions.json (like review_differential_test.dart passes
+        // praise: true); level_check_pictures_test.dart tests distinctPictures: true.
+        distinctPictures: false,
       );
 
       session.prepare();
