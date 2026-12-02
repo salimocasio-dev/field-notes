@@ -38,6 +38,7 @@ Future<DevSpeechProbe> runDevSpeech(
       'locale': locale,
       'error': r.error,
       'alternatives': r.alternatives,
+      'confidence': r.confidence,
       'msToSound': r.msToSound,
       'endedAfterMs': ms,
       'speechEndAfterMs': speechEnd,
