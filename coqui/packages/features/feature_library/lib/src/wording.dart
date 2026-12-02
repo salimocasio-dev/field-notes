@@ -39,6 +39,7 @@ abstract final class LibraryWording {
   static const String removeFailed = "Couldn't remove it. Try again.";
   static const String wordNoMeaning =
       'No meaning for this word in the course yet.';
+  static const String wordNoRecording = 'No recording for this word yet.';
 
   static String keepReadingPageProgress({
     required int page,

@@ -597,3 +597,18 @@ Playlist? playlistFor(
   }
   return null;
 }
+
+/// The enabled registry video whose [VideoItem.videoId] is [videoId];
+/// null when missing or its playlist is disabled/removed.
+VideoItem? videoFor(
+  String videoId, {
+  List<Playlist> all = kPlaylists,
+  bool enablePending = kEnablePendingPermissionPlaylists,
+}) {
+  for (final p in enabledPlaylists(all: all, enablePending: enablePending)) {
+    for (final v in p.items) {
+      if (v.videoId == videoId) return v;
+    }
+  }
+  return null;
+}

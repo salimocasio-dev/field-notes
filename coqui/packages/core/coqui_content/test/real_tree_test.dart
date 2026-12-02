@@ -489,6 +489,85 @@ void main() {
     }
   });
 
+  test('libros/word_assets/index.json loads as WordPictureCatalog and matches repaso words and PNGs on disk', () {
+    expect(catalog, isA<WordPictureCatalog>());
+    final index = catalog.wordPictureIndex;
+    expect(index.toJson(), sameJson(_json(wordPictureIndexPath)));
+    expect(index.entries, hasLength(167));
+
+    final repasoWords = catalog.repaso!.words;
+    expect(
+      [for (final e in index.entries) (e.word, e.place)],
+      [for (final w in repasoWords) (w.word, w.place)],
+    );
+
+    final withPictures = [
+      for (final e in index.entries)
+        if (e.hasPicture) e,
+    ];
+    final waitingForPose = [
+      for (final e in index.entries)
+        if (e.isWaitingForPose) e,
+    ];
+    final unpicturable = [
+      for (final e in index.entries)
+        if (!e.picturable) e,
+    ];
+    expect(withPictures, hasLength(65));
+    expect(waitingForPose, hasLength(53));
+    expect(unpicturable, hasLength(49));
+    expect(
+      withPictures.length + waitingForPose.length + unpicturable.length,
+      167,
+    );
+
+    for (final e in waitingForPose) {
+      expect(e.picturable, isTrue, reason: e.word);
+      expect(e.image, isNull, reason: e.word);
+      expect(e.hasPicture, isFalse, reason: e.word);
+      expect(e.picturePath, isNull, reason: e.word);
+    }
+    for (final e in unpicturable) {
+      expect(e.isWaitingForPose, isFalse, reason: e.word);
+      expect(e.image, isNull, reason: e.word);
+      expect(e.hasPicture, isFalse, reason: e.word);
+      expect(e.picturePath, isNull, reason: e.word);
+    }
+
+    final indexedPaths = <String>{};
+    for (final e in withPictures) {
+      final path = e.picturePath!;
+      indexedPaths.add(path);
+      expect(
+        File('${_historia.path}/libros/$path').existsSync(),
+        isTrue,
+        reason: path,
+      );
+    }
+    final pngFilesOnDisk = {
+      for (final f in Directory(
+        '${_historia.path}/libros/word_assets',
+      ).listSync())
+        if (f is File && f.path.endsWith('.png'))
+          'word_assets/${f.uri.pathSegments.last}',
+    };
+    expect(indexedPaths, pngFilesOnDisk);
+
+    final CourseCatalog course = catalog;
+    expect(course.wordPicturePath('casa'), 'word_assets/casa.png');
+    expect(course.wordPicturePath('bebé'), 'word_assets/bebe.png');
+    expect(course.wordPicture('bebe')!.isWaitingForPose, isTrue);
+    expect(course.wordPicturePath('bebe'), isNull);
+    expect(course.wordPicture('hola')!.picturable, isTrue);
+    expect(course.wordPicture('hola')!.isWaitingForPose, isTrue);
+    expect(course.wordPicturePath('hola'), isNull);
+    expect(course.wordPicture('quiero')!.picturable, isFalse);
+    expect(course.wordPicture('quiero')!.isWaitingForPose, isFalse);
+    expect(course.wordPicturePath('quiero'), isNull);
+    expect(course.wordPicture('no-such-word'), isNull);
+    expect(course.wordPicturePath('no-such-word'), isNull);
+  });
+
   group('stories and books load', () {
     test('every file of cuentos/ the app reads loads (the 69 the course names and palabras-solas), and each is the file', () async {
       for (final id in appFiles) {
@@ -1012,6 +1091,7 @@ void main() {
         'level': [for (final q in c.levelItems) q.toJson()],
         'calls': {for (final p in c.places) p.id: c.callFor(p.id)?.toJson()},
         'goodbye': c.goodbyeWords,
+        'wordPictures': c.wordPictureIndex.toJson(),
         'words': [
           for (final w in r.words) [w.word, w.place, w.solo, ...w.sentences],
         ],
@@ -1080,9 +1160,10 @@ void main() {
       // the books it read are the course's
       final readBooks = {
         for (final p in asked)
-          if (p.startsWith('libros/'))
+          if (p.startsWith('libros/') && p != wordPictureIndexPath)
             p.substring('libros/'.length).replaceAll(RegExp(r'\.json$'), ''),
       };
+      expect(asked, contains(wordPictureIndexPath));
       expect(readBooks, courseBooks.toSet());
       expect(asked.where((p) => staged.any((id) => p.contains(id))), isEmpty);
     });

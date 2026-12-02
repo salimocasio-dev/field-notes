@@ -45,6 +45,10 @@ typedef FetchText = Future<String> Function(String path);
 /// Implements [WordTableCatalog]: [wordTable] is the course language's `lines/<lang>/words.json` table (empty
 /// without `fetchSplit` or that file), and [resolveWord] follows page 23's precedence, so a caller holding a
 /// [CourseCatalog] reads both through [CourseWordTable].
+///
+/// Implements [WordPictureCatalog]: [load] reads `libros/word_assets/index.json` into [wordPictureIndex]
+/// ([WordPictureIndex.empty] when missing or unreadable so the load continues), so a caller holding a
+/// [CourseCatalog] reads word pictures through [CourseWordPictures].
 class ContentCatalog
     implements
         CourseCatalog,
@@ -52,7 +56,8 @@ class ContentCatalog
         LanguageCatalog,
         CallsCatalog,
         MinAppCatalog,
-        WordTableCatalog {
+        WordTableCatalog,
+        WordPictureCatalog {
   ContentCatalog(this._fetch, {this._fetchSplit});
 
   final FetchText _fetch;
@@ -76,6 +81,7 @@ class ContentCatalog
   Map<String, _Line> _written = const {};
   List<String> _goodbye = const [];
   RepasoData? _repaso;
+  WordPictureIndex _wordPictureIndex = WordPictureIndex.empty;
   // cuentos/palabras-solas.json: the lines of the words said alone, by clip id (empty when the file is not there)
   Map<String, _Line> _alone = const {};
 
@@ -161,6 +167,7 @@ class ContentCatalog
     final ready = _readReady();
     final marcas = _json('audio/marcas.json');
     final repaso = _readRepaso();
+    final wordPictures = _readWordPictures();
     final alone = _readAlone(language);
     final reviews = [
       for (final f in sets) _story(f, language: language, wordTable: wordTable),
@@ -171,6 +178,7 @@ class ContentCatalog
       fijos,
       ready,
       marcas,
+      wordPictures,
       ...reviews,
     ]) {
       f.ignore();
@@ -233,6 +241,7 @@ class ContentCatalog
         e.key: [for (final m in e.value as List) (m as num).toInt()],
     };
     _repaso = await repaso;
+    _wordPictureIndex = await wordPictures;
     _alone = await alone;
     _loaded = true;
   }
@@ -308,6 +317,20 @@ class ContentCatalog
 
   @override
   RepasoData? get repaso => _repaso;
+
+  // libros/word_assets/index.json: Repaso word pictures. Missing or broken, it is empty: the load goes on without it.
+  Future<WordPictureIndex> _readWordPictures() async {
+    try {
+      return WordPictureIndex.fromJson(
+        _object(await _json(wordPictureIndexPath), wordPictureIndexPath),
+      );
+    } catch (_) {
+      return WordPictureIndex.empty;
+    }
+  }
+
+  @override
+  WordPictureIndex get wordPictureIndex => _wordPictureIndex;
 
   // the address of the file of the words said alone, under historia/ (the course names it nowhere)
   static const _solasId = 'palabras-solas';
