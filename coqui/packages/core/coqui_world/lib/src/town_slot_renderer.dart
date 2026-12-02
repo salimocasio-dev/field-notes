@@ -305,13 +305,13 @@ final class SlotRenderer {
             }
           }
           for (final tag in sortedTags) {
-            final resolved = _nonEmpty(formsForCount[tag]);
-            if (resolved != null) return resolved;
-          }
-          for (final tag in sortedTags) {
-            if (tag.startsWith('measure_')) {
-              final resolved = _nonEmpty(formsForCount[tag.substring(8)]);
-              if (resolved != null) return resolved;
+            if (!tag.startsWith('measure_')) continue;
+            final direct = _nonEmpty(formsForCount[tag]);
+            if (direct != null) return direct;
+            final strippedKey = tag.substring(8);
+            if (strippedKey.isNotEmpty) {
+              final stripped = _nonEmpty(formsForCount[strippedKey]);
+              if (stripped != null) return stripped;
             }
           }
         }

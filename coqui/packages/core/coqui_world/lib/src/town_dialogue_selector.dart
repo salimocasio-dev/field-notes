@@ -80,8 +80,6 @@ final class DialogueSelector {
   final Map<String, int> _cooldowns = {};
   final Map<TownDialogueRule, bool> _structuralViolationCache =
       Map<TownDialogueRule, bool>.identity();
-  Map<String, String>? _lemmaLookup;
-  Map<String, String>? _normalizedLookup;
 
   /// Unmodifiable view of active rule cooldowns (`ruleId -> remainingTicks`).
   Map<String, int> get cooldowns => Map.unmodifiable(_cooldowns);
@@ -432,51 +430,22 @@ final class DialogueSelector {
   }
 
   bool _isGradedRule(TownDialogueRule rule, DialogueContext context) {
+    final promptKind = rule.criteria['promptKind'];
+    final hasGradedPromptKind =
+        promptKind == 'listening' ||
+        promptKind == 'speaking' ||
+        (promptKind is List &&
+            promptKind.any((v) => v == 'listening' || v == 'speaking'));
     return context.graded == true ||
         rule.dueWordSlot != null ||
         rule.criteria['graded'] == true ||
         rule.criteria['dueWordSlots'] != null ||
-        rule.criteria['promptKind'] == 'listening' ||
-        rule.criteria['promptKind'] == 'speaking' ||
+        hasGradedPromptKind ||
         context.promptKind == TownPromptKind.listening ||
         context.promptKind == TownPromptKind.speaking;
   }
 
-  String _canonicalizeId(String rawWordId) {
-    final trimmed = rawWordId.trim();
-    if (trimmed.isEmpty) return '';
-    if (pack.items.containsKey(trimmed)) return trimmed;
-
-    var lemmaLookup = _lemmaLookup;
-    var normalizedLookup = _normalizedLookup;
-    if (lemmaLookup == null || normalizedLookup == null) {
-      lemmaLookup = <String, String>{};
-      normalizedLookup = <String, String>{};
-      for (final item in pack.items.values) {
-        lemmaLookup.putIfAbsent(item.lemma, () => item.id);
-        final normId = pack.language.normalize(item.id).trim();
-        if (normId.isNotEmpty) {
-          normalizedLookup.putIfAbsent(normId, () => item.id);
-        }
-        final normLemma = pack.language.normalize(item.lemma).trim();
-        if (normLemma.isNotEmpty) {
-          normalizedLookup.putIfAbsent(normLemma, () => item.id);
-        }
-      }
-      _lemmaLookup = lemmaLookup;
-      _normalizedLookup = normalizedLookup;
-    }
-
-    final byLemma = lemmaLookup[trimmed];
-    if (byLemma != null) return byLemma;
-
-    final normalized = pack.language.normalize(trimmed).trim();
-    if (normalized.isNotEmpty) {
-      final byNorm = normalizedLookup[normalized];
-      if (byNorm != null) return byNorm;
-    }
-    return trimmed;
-  }
+  String _canonicalizeId(String rawWordId) => canonicalItemId(pack, rawWordId);
 
   bool _violatesRuntimeDueWordBudget(
     TownDialogueRule rule,

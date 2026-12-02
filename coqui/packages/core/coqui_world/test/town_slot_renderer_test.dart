@@ -304,6 +304,29 @@ void main() {
         );
       },
     );
+
+    test('prefers measure_m over direct f tag when usingMeasure is true', () {
+      final water = tItem(
+        'item_eau',
+        lemma: 'eau',
+        tags: const {'f', 'measurable', 'measure_m'},
+        forms: const {'singular': 'eau', 'gender': 'f', 'measureWord': 'verre'},
+      );
+      final pack = TestPack(
+        language: Language.spanish,
+        layout: esPack().layout,
+        items: {water.id: water},
+        countWords: const {
+          1: {'m': 'un', 'f': 'une'},
+        },
+      );
+      final renderer = SlotRenderer(pack);
+
+      expect(
+        renderer.render('{count} {item}', item: water, count: 1),
+        'un verre',
+      );
+    });
   });
 
   group(

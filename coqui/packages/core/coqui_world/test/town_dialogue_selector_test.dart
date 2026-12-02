@@ -576,5 +576,31 @@ void main() {
         'ungraded_chat',
       );
     });
+
+    test('treats list-valued promptKind criteria containing listening/speaking as graded even when context.graded is null and context.promptKind is dialogue', () {
+      final pan = tItem('pan', lemma: 'pan', area: NeedArea.hungry);
+      final pack = esPack(
+        rules: [
+          tRule(
+            'bad_list_prompt_kind',
+            '{itemA} and {itemB}',
+            criteria: const {
+              'event': 'prompt',
+              'promptKind': ['dialogue', 'speaking'],
+            },
+          ),
+        ],
+      );
+
+      final selector = DialogueSelector(pack);
+      final picked = selector.select(
+        DialogueContext(
+          event: 'prompt',
+          promptKind: TownPromptKind.dialogue,
+          item: pan,
+        ),
+      );
+      expect(picked, isNull);
+    });
   });
 }
