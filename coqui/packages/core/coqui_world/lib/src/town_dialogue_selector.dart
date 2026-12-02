@@ -311,9 +311,15 @@ final class DialogueSelector {
           score += 1;
         case 'agreement':
           if (context.count == null) return null;
-          final supportsDual = (context.item?.forms['dual'] ?? '')
-              .trim()
-              .isNotEmpty;
+          final forms = context.item?.forms;
+          final supportsDual =
+              forms != null &&
+              const [
+                'dual',
+                'dualAcc',
+                'measureDual',
+                'measureDualAcc',
+              ].any((key) => (forms[key] ?? '').trim().isNotEmpty);
           final tag = SlotRenderer.agreementTagForCount(
             context.count,
             supportsDual: supportsDual,
