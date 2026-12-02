@@ -453,4 +453,385 @@ void main() {
       });
     },
   );
+
+  group('SlotRenderer Arabic 1-5 count morphology & measureGender', () {
+    late TownItem apple;
+    late TownItem loaf;
+    late TownItem dualFallbackOnly;
+    late TownItem water;
+    late TownItem coffee;
+    late TownItem minimalMeasure;
+    late TestPack arPack;
+    late SlotRenderer renderer;
+    late DialogueSelector selector;
+
+    setUp(() {
+      apple = tItem(
+        'item_apple',
+        lemma: 'تفاحة',
+        tags: const {'shop', 'countable'},
+        forms: const {
+          'singular': 'تفاحة',
+          'dual': 'تفاحتان',
+          'dualAcc': 'تفاحتين',
+          'plural': 'تفاحات',
+          'gender': 'f',
+          'definite': 'التفاحة',
+        },
+      );
+      loaf = tItem(
+        'item_loaf',
+        lemma: 'رغيف',
+        tags: const {'shop', 'countable'},
+        forms: const {
+          'singular': 'رغيف',
+          'dual': 'رغيفان',
+          'dualAcc': 'رغيفين',
+          'plural': 'أرغفة',
+          'gender': 'm',
+          'definite': 'الرغيف',
+        },
+      );
+      dualFallbackOnly = tItem(
+        'item_cup_fallback',
+        lemma: 'كوب',
+        tags: const {'shop', 'countable'},
+        forms: const {
+          'singular': 'كوب',
+          'dual': 'كوبان',
+          'plural': 'أكواب',
+          'gender': 'm',
+        },
+      );
+      water = tItem(
+        'item_water',
+        lemma: 'ماء',
+        tags: const {'shop', 'measurable'},
+        forms: const {
+          'singular': 'ماء',
+          'dual': 'زجاجتا ماء',
+          'dualAcc': 'زجاجتي ماء',
+          'plural': 'زجاجات ماء',
+          'gender': 'm',
+          'measureWord': 'زجاجة ماء',
+          'measureGender': 'f',
+        },
+      );
+      coffee = tItem(
+        'item_coffee',
+        lemma: 'قهوة',
+        tags: const {'shop', 'measurable'},
+        forms: const {
+          'singular': 'قهوة',
+          'dual': 'فنجانا قهوة',
+          'dualAcc': 'فنجاني قهوة',
+          'plural': 'فناجين قهوة',
+          'gender': 'f',
+          'measureWord': 'فنجان قهوة',
+          'measureGender': 'm',
+        },
+      );
+      minimalMeasure = tItem(
+        'item_juice',
+        lemma: 'عصير',
+        tags: const {'shop', 'measurable'},
+        forms: const {
+          'singular': 'عصير',
+          'plural': 'أكواب عصير',
+          'gender': 'm',
+          'measureGender': 'f',
+        },
+      );
+
+      final arLang = Language(
+        code: 'ar-XA',
+        englishName: 'Arabic',
+        nativeName: 'العربية',
+        recognitionLocale: 'ar-SA',
+        direction: LanguageDirection.rtl,
+        script: 'Arab',
+        partnerName: 'أبو كريم',
+        callAgentId: 'ar_agent',
+        micWords: const {
+          'ready': 'اضغط وتكلم',
+          'listening': 'أستمع إليك',
+          'thinking': 'لحظة واحدة',
+          'theySpeak': 'استمع',
+          'right': 'ممتاز!',
+          'notYet': 'مرة أخرى',
+        },
+        tabNames: const {
+          'library': 'المكتبة',
+          'words': 'الكلمات',
+          'map': 'الخريطة',
+          'speak': 'تكلم',
+          'me': 'أنا',
+        },
+      );
+
+      arPack = TestPack(
+        language: arLang,
+        layout: esPack().layout,
+        items: {
+          apple.id: apple,
+          loaf.id: loaf,
+          dualFallbackOnly.id: dualFallbackOnly,
+          water.id: water,
+          coffee.id: coffee,
+          minimalMeasure.id: minimalMeasure,
+        },
+        dialogueRules: [
+          TownDialogueRule(
+            id: 'rule_order_singular_1',
+            criteria: const {
+              'event': 'orderCount',
+              'building': 'corner_shop',
+              'speaker': 'baqqal',
+              'count': 1,
+              'itemTags': ['shop', 'countable'],
+            },
+            template: 'أريد {item:singular} من فضلك.',
+            dueWordSlot: 'item',
+          ),
+          TownDialogueRule(
+            id: 'rule_order_dual_2',
+            criteria: const {
+              'event': 'orderCount',
+              'building': 'corner_shop',
+              'speaker': 'baqqal',
+              'count': 2,
+              'itemTags': ['shop', 'countable'],
+            },
+            template: 'أريد {item:dualAcc} من فضلك.',
+            dueWordSlot: 'item',
+          ),
+          TownDialogueRule(
+            id: 'rule_order_plural_3_5',
+            criteria: const {
+              'event': 'orderCount',
+              'building': 'corner_shop',
+              'speaker': 'baqqal',
+              'count': [3, 4, 5],
+              'itemTags': ['shop', 'countable'],
+            },
+            template: 'أريد {count} {item:plural} من فضلك.',
+            dueWordSlot: 'item',
+          ),
+        ],
+        countWords: const {
+          1: {'m': 'واحد', 'f': 'واحدة', 'default': 'واحد'},
+          2: {'m': 'اثنان', 'f': 'اثنتان', 'default': 'اثنان'},
+          3: {'m': 'ثلاثة', 'f': 'ثلاث', 'default': 'ثلاثة'},
+          4: {'m': 'أربعة', 'f': 'أربع', 'default': 'أربعة'},
+          5: {'m': 'خمسة', 'f': 'خمس', 'default': 'خمسة'},
+        },
+      );
+      renderer = SlotRenderer(arPack);
+      selector = DialogueSelector(arPack);
+    });
+
+    test(
+      'renders countable feminine & masculine 1-5 counts and dualAcc/dual',
+      () {
+        DialogueSelection selectOrder(TownItem item, int count) {
+          final selected = selector.selectAndRender(
+            DialogueContext(
+              event: 'orderCount',
+              place: 'corner_shop',
+              speaker: 'baqqal',
+              item: item,
+              count: count,
+            ),
+            applyCooldown: false,
+          );
+          expect(selected, isNotNull);
+          return selected!;
+        }
+
+        // count == 1
+        final apple1 = selectOrder(apple, 1);
+        expect(apple1.rule.id, 'rule_order_singular_1');
+        expect(apple1.renderedText, 'أريد تفاحة من فضلك.');
+
+        final loaf1 = selectOrder(loaf, 1);
+        expect(loaf1.rule.id, 'rule_order_singular_1');
+        expect(loaf1.renderedText, 'أريد رغيف من فضلك.');
+
+        expect(
+          renderer.render('{item:singular} {count}', item: apple, count: 1),
+          'تفاحة واحدة',
+        );
+        expect(
+          renderer.render('{item} {count}', item: apple, count: 1),
+          'تفاحة واحدة',
+        );
+        expect(
+          renderer.render('{item:singular} {count}', item: loaf, count: 1),
+          'رغيف واحد',
+        );
+        expect(
+          renderer.render('{item} {count}', item: loaf, count: 1),
+          'رغيف واحد',
+        );
+
+        // count == 2
+        final apple2 = selectOrder(apple, 2);
+        expect(apple2.rule.id, 'rule_order_dual_2');
+        expect(apple2.renderedText, 'أريد تفاحتين من فضلك.');
+
+        final loaf2 = selectOrder(loaf, 2);
+        expect(loaf2.rule.id, 'rule_order_dual_2');
+        expect(loaf2.renderedText, 'أريد رغيفين من فضلك.');
+
+        expect(renderer.render('{item}', item: apple, count: 2), 'تفاحتان');
+        expect(renderer.render('{item}', item: loaf, count: 2), 'رغيفان');
+        expect(renderer.render('{dualAcc}', item: apple, count: 2), 'تفاحتين');
+        expect(
+          renderer.render('{item:dualAcc}', item: dualFallbackOnly, count: 2),
+          'كوبان',
+        );
+
+        // count == 3..5 (reverse polarity)
+        for (final entry in {
+          3: 'أريد ثلاث تفاحات من فضلك.',
+          4: 'أريد أربع تفاحات من فضلك.',
+          5: 'أريد خمس تفاحات من فضلك.',
+        }.entries) {
+          final sel = selectOrder(apple, entry.key);
+          expect(sel.rule.id, 'rule_order_plural_3_5');
+          expect(sel.renderedText, entry.value);
+        }
+
+        for (final entry in {
+          3: 'أريد ثلاثة أرغفة من فضلك.',
+          4: 'أريد أربعة أرغفة من فضلك.',
+          5: 'أريد خمسة أرغفة من فضلك.',
+        }.entries) {
+          final sel = selectOrder(loaf, entry.key);
+          expect(sel.rule.id, 'rule_order_plural_3_5');
+          expect(sel.renderedText, entry.value);
+        }
+      },
+    );
+
+    test('renders counted measure rules using measureGender, measureWord, dual/dualAcc, and plural', () {
+      // water: substance gender=m, measureGender=f
+      expect(
+        renderer.render('{item} {count}', item: water, count: 1),
+        'زجاجة ماء واحدة',
+      );
+      expect(
+        renderer.render('{item:measureWord} {count}', item: water, count: 1),
+        'زجاجة ماء واحدة',
+      );
+      expect(renderer.render('{item}', item: water, count: 2), 'زجاجتا ماء');
+      expect(
+        renderer.render('{item:dualAcc}', item: water, count: 2),
+        'زجاجتي ماء',
+      );
+      expect(
+        renderer.render('{item:measureDual}', item: water, count: 2),
+        'زجاجتا ماء',
+      );
+      expect(
+        renderer.render('{item:measureDualAcc}', item: water, count: 2),
+        'زجاجتي ماء',
+      );
+      expect(
+        renderer.render('{count} {item}', item: water, count: 3),
+        'ثلاث زجاجات ماء',
+      );
+      expect(
+        renderer.render('{count} {item}', item: water, count: 4),
+        'أربع زجاجات ماء',
+      );
+      expect(
+        renderer.render('{count} {item}', item: water, count: 5),
+        'خمس زجاجات ماء',
+      );
+      expect(
+        renderer.render(
+          'أريد {count} {item:plural} من فضلك.',
+          item: water,
+          count: 3,
+        ),
+        'أريد ثلاث زجاجات ماء من فضلك.',
+      );
+      expect(
+        renderer.render('{count} {item:measurePlural}', item: water, count: 3),
+        'ثلاث زجاجات ماء',
+      );
+
+      // coffee: substance gender=f, measureGender=m
+      expect(
+        renderer.render('{item} {count}', item: coffee, count: 1),
+        'فنجان قهوة واحد',
+      );
+      expect(renderer.render('{item}', item: coffee, count: 2), 'فنجانا قهوة');
+      expect(
+        renderer.render('{item:dualAcc}', item: coffee, count: 2),
+        'فنجاني قهوة',
+      );
+      expect(
+        renderer.render('{count} {item}', item: coffee, count: 3),
+        'ثلاثة فناجين قهوة',
+      );
+      expect(
+        renderer.render('{count} {item}', item: coffee, count: 4),
+        'أربعة فناجين قهوة',
+      );
+      expect(
+        renderer.render('{count} {item}', item: coffee, count: 5),
+        'خمسة فناجين قهوة',
+      );
+
+      // Explicit useMeasure: false falls back to substance gender
+      expect(
+        renderer.render(
+          '{count} {item}',
+          item: water,
+          count: 3,
+          useMeasure: false,
+        ),
+        'ثلاثة زجاجات ماء',
+      );
+      expect(
+        renderer.render(
+          '{item} {count}',
+          item: coffee,
+          count: 1,
+          useMeasure: false,
+        ),
+        'قهوة واحدة',
+      );
+
+      // Minimal measurable item with measureGender + plural (no measureWord)
+      expect(
+        renderer.render('{count} {item}', item: minimalMeasure, count: 3),
+        'ثلاث أكواب عصير',
+      );
+
+      // Implicit {dualAcc} and {definite} do not violate max-1-due-word guard
+      expect(
+        ruleViolatesMaxOneDueWord(
+          tRule(
+            'rule_ar_dual_implicit',
+            'أريد {dualAcc} من فضلك.',
+            dueWordSlot: 'item',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        ruleViolatesMaxOneDueWord(
+          tRule(
+            'rule_ar_def_implicit',
+            'هل تريد {definite} اليوم؟',
+            dueWordSlot: 'item',
+          ),
+        ),
+        isFalse,
+      );
+    });
+  });
 }
