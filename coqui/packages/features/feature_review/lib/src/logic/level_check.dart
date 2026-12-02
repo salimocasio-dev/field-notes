@@ -208,10 +208,20 @@ class LevelCheckSession extends LessonBase {
 
   @override
   void leave() {
+    _playTok++;
     _onReplay = null;
     _currentClip = null;
     _playingId = null;
     super.leave();
+  }
+
+  @override
+  void dispose() {
+    _playTok++;
+    _onReplay = null;
+    _currentClip = null;
+    _playingId = null;
+    super.dispose();
   }
 
   // ---- the start screen
@@ -373,6 +383,7 @@ class LevelCheckSession extends LessonBase {
     replayCount = 0;
     _onReplay = null;
     _currentClip = null;
+    _playTok++;
     _playingId = null;
     setScreen(LessonScreen.play);
     showScreen('');
@@ -521,7 +532,7 @@ class LevelCheckSession extends LessonBase {
           await sleep(levelReplayEvery - since);
         }
         if (done) break;
-        if (got == null && speaking == 0 && my == runId) {
+        if (got == null && speaking == 0 && my == runId && clipReady(it.say)) {
           replayCount++;
           unawaited(playClip(it.say));
         }
@@ -530,6 +541,7 @@ class LevelCheckSession extends LessonBase {
     await p.future;
     done = true;
     _onReplay = null;
+    // Stop an in-flight manual replay on answer; differential tests expect nivel.js's no-stop behaviour when only auto-replay ran.
     if (replayed && speaking > 0) hush();
     sfxBlip();
     await waitMs(350);

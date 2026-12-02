@@ -1,7 +1,10 @@
 // The level check screen on the fakes: one test for each thing historia/tools/nivel_check.py looks at (the items
 // asked, the result, the card on the end screen, the records), the old script's name for it in the test's name;
 // and the module's two routes.
+import 'dart:async';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/feature_review.dart';
@@ -13,7 +16,10 @@ import 'package:feature_review/src/ui/review_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../tool/support/scripted_clips.dart';
+import '../tool/support/virtual_time.dart';
 import 'support/lab.dart';
+import 'support/recording_store.dart';
 
 void main() {
   Future<Lab> open(
@@ -594,5 +600,120 @@ void main() {
         },
       );
     }
+
+    testWidgets(
+      'interrupted replay does not clear replacement replay caption',
+      (t) async {
+        final vt = VirtualTime(settler: t.idle);
+        final clips = _SlowClips(vt, clipMs: 2500);
+        final store = RecordingStore(
+          vt,
+          clock: FakeClock(kNow),
+          json: dbJson([]),
+        );
+        final session = LevelCheckSession(
+          rng: FakeRng(1),
+          clock: vt,
+          course: course,
+          progress: store,
+          clips: clips,
+          wait: vt.wait,
+        );
+        addTearDown(session.dispose);
+
+        session.prepare();
+        unawaited(session.run());
+        await vt.runUntil(() => session.ready);
+
+        // Start replay 1 (2500 ms).
+        session.replay();
+        await vt.settle();
+        expect(session.sentencePlaying, isTrue);
+        expect(session.caption, isNotEmpty);
+
+        // Interrupt clip 1 after 200 ms with replay 2 (2500 ms).
+        await vt.advance(200);
+        session.replay();
+        await vt.settle();
+        expect(clips.stops.length, 1);
+        expect(session.sentencePlaying, isTrue);
+        expect(session.caption, isNotEmpty);
+
+        // Advance past clip 1's would-be 1700 ms _borra timer while clip 2 has 700 ms left.
+        await vt.advance(1800);
+        expect(session.sentencePlaying, isTrue);
+        expect(session.caption, isNotEmpty);
+
+        // Finish clip 2 and advance past its 1700 ms _borra timer.
+        await vt.runUntil(() => !session.sentencePlaying);
+        expect(session.sentencePlaying, isFalse);
+        await vt.advance(1800);
+        expect(session.caption, isEmpty);
+      },
+    );
+
+    testWidgets('silent mode replay is cancelled immediately when answering', (
+      t,
+    ) async {
+      setPhone(t, 412, 915, 2.625);
+      final lab = Lab(t, db: dbJson([]), silent: true);
+      await lab.openLevel();
+      await lab.start();
+      await lab.until(() => lab.lv.ready);
+
+      await lab.advance(1800);
+      expect(lab.lv.caption, isEmpty);
+
+      await t.tap(find.byKey(replayKey));
+      await lab.settle();
+      expect(lab.lv.sentencePlaying, isTrue);
+      expect(lab.lv.speaking, 1);
+
+      await lab.advance(100);
+      expect(lab.lv.sentencePlaying, isTrue);
+      expect(lab.lv.speaking, 1);
+
+      await lab.touchPicture(0);
+      expect(lab.lv.sentencePlaying, isFalse);
+      expect(lab.lv.speaking, 0);
+    });
   });
+}
+
+class _ActiveSlowClip {
+  _ActiveSlowClip(this.id, this.done);
+  final String id;
+  final Completer<bool> done;
+  bool over = false;
+}
+
+class _SlowClips extends ScriptedClips {
+  _SlowClips(super.vt, {required this.clipMs});
+
+  final int clipMs;
+  final List<_ActiveSlowClip> _active = [];
+
+  @override
+  Future<bool> play(String clipId, {Duration? limit}) {
+    plays.add({'t': vt.now, 'id': clipId});
+    final live = _ActiveSlowClip(clipId, Completer<bool>());
+    _active.add(live);
+    vt.wait(Duration(milliseconds: clipMs)).then((_) {
+      if (live.over) return;
+      live.over = true;
+      _active.remove(live);
+      live.done.complete(true);
+    });
+    return live.done.future;
+  }
+
+  @override
+  Future<void> stop() async {
+    for (final l in [..._active]) {
+      l.over = true;
+      _active.remove(l);
+      stops.add({'t': vt.now, 'id': l.id});
+      l.done.complete(false);
+    }
+  }
 }

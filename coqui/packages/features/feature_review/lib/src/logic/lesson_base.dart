@@ -79,6 +79,8 @@ abstract class LessonBase extends ChangeNotifier {
   int _speaking = 0;
   int get speaking => _speaking;
   int _silentTok = 0;
+  int _playGen = 0;
+  Completer<void>? _silentCancel;
 
   /// juego.js: VOICE, CLIPS: which clips came ready. Before the load has finished none is.
   bool _voiceLoaded = false;
@@ -176,6 +178,7 @@ abstract class LessonBase extends ChangeNotifier {
   /// juego.js: playClip: the clip plays through the clip player; false when it is not ready, or was cut off.
   Future<bool> playClip(String id) async {
     if (!_clipReady(id)) return false;
+    final gen = ++_playGen;
     _speaking++;
     _letras(id);
     var v = false;
@@ -184,7 +187,9 @@ abstract class LessonBase extends ChangeNotifier {
     } finally {
       _speaking = _speaking > 0 ? _speaking - 1 : 0;
     }
-    _letrasFin(id, v);
+    if (gen == _playGen) {
+      _letrasFin(id, v);
+    }
     return v;
   }
 
@@ -193,15 +198,19 @@ abstract class LessonBase extends ChangeNotifier {
   Future<bool> replayClip(String id) async {
     if (_clipReady(id)) return playClip(id);
     final my = _runId;
+    final gen = ++_playGen;
     final tok = ++_silentTok;
+    final cancel = Completer<void>();
+    _silentCancel = cancel;
     _speaking++;
     _letras(id);
     try {
-      await sleep(360 * _words(id) + 300);
+      await Future.any<void>([sleep(360 * _words(id) + 300), cancel.future]);
     } finally {
+      if (identical(_silentCancel, cancel)) _silentCancel = null;
       _speaking = _speaking > 0 ? _speaking - 1 : 0;
     }
-    if (my != _runId || tok != _silentTok) return false;
+    if (my != _runId || tok != _silentTok || gen != _playGen) return false;
     _letrasFin(id, true);
     return true;
   }
@@ -209,6 +218,9 @@ abstract class LessonBase extends ChangeNotifier {
   /// juego.js: hush: every sound stops.
   void hush() {
     _silentTok++;
+    final cancel = _silentCancel;
+    _silentCancel = null;
+    if (cancel != null && !cancel.isCompleted) cancel.complete();
     unawaited(clips.stop());
   }
 
