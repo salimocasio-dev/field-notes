@@ -2,7 +2,7 @@
 
 - **Story:** `#538` (`T6.0` — Town Cast Bible & Gemini 3.8 Flash TTS Voice Design Registry)
 - **Parent Epic:** `#518` (`T6` — Cast Voices, L4D2 Dialogue, PR Spanish Pack & French/Arabic Proof Packs)
-- **Reconciled Against:** [`docs/proyecto/28-town-epics.md`](28-town-epics.md), [`docs/proyecto/30-a2-pr-lexicon.md`](30-a2-pr-lexicon.md), [`docs/proyecto/02-all-40-scenes.md`](02-all-40-scenes.md), and `#531` ([`coqui/tool/town_baker/`](../../coqui/tool/town_baker/))
+- **Reconciled Against:** [`docs/proyecto/28-town-epics.md`](28-town-epics.md), [`docs/proyecto/30-a2-pr-lexicon.md`](30-a2-pr-lexicon.md), [`docs/proyecto/02-all-40-scenes.md`](02-all-40-scenes.md), [`docs/proyecto/32-a1-in-town-spec.md`](32-a1-in-town-spec.md), and `#531` ([`coqui/tool/town_baker/`](../../coqui/tool/town_baker/))
 - **Page Numbering Note:** Page 29 is `#506` ([`29-youtube-playlists-transcripts.md`](29-youtube-playlists-transcripts.md)) and page 30 is [`30-a2-pr-lexicon.md`](30-a2-pr-lexicon.md), so this Cast Bible & Voice Design Registry lives at page 31.
 
 > **Salim's Words (`#538`):**
@@ -15,7 +15,7 @@
 > - **Docs only — $0 spent:** Zero paid Gemini TTS, Voice Design, or Meshy calls have been executed. `historia/cuentos/` is completely untouched.
 > - **Salim approval required before recording:** No paid Voice Design creation (`POST /v1beta/voices`) or Batch TTS run may execute until Salim signs off in [Section 7](#7-salim-approval-gate-required-before-any-paid-voice-design-or-batch-tts-run).
 > - **Danny live-call separation:** Legacy A1 live calls (`Hablar` / Danny via ElevenLabs in `coqui_platform/lib/src/call/**`, CODEOWNERS-protected) remain completely untouched and separate from this registry.
-> - **Override note:** Salim's Dec 1, 2026 decision supersedes the earlier Nov 13, 2026 Azure voice note (where Azure's tiny Puerto Rican voice list was limiting); all pre-recorded Town cast voices (`T6.3`, `T6.4a`, `T6.4b`, optional `es-419` add-on, and post-v1 `T7`) use custom-designed Google **`gemini-3.8-flash-tts`** voices.
+> - **Override note (Dec 1 & Dec 2, 2026 A1-First Spend Wave Order):** Salim's Dec 1, 2026 decision supersedes the earlier Nov 13, 2026 Azure voice note; all pre-recorded Town cast voices use custom-designed Google **`gemini-3.8-flash-tts`** voices. Per Salim's Dec 2, 2026 A1-first override (`"there are no learners. its just me. A1 comes firrst."`, see [`docs/proyecto/32-a1-in-town-spec.md`](32-a1-in-town-spec.md)), **Wave 1 = A1 Kid + Mamá `es-PR` (13 voices) + `T6.4a` FR + `T6.4b` AR**, and **Wave 2 = A2 `es-PR` (`S1`–`S10` + remaining 13 A2+ voices)**.
 
 ---
 
@@ -166,34 +166,34 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 ### 3.1 Master Summary Table (26 Dialect-Neutral Spanish Characters)
 
-| # | `character_id` | Name & Role | Level | v1 Playable? | Situations | Primary Areas / Venues | Gender | Modifier Pair | Meshy Body + Hair + Gear |
+| # | `character_id` | Name & Role | Level | Wave & Availability | Situations | Primary Areas / Venues | Gender | Modifier Pair | Meshy Body + Hair + Gear |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `mama` | **Mamá (Elena)** — Mother | `A1` (`A1`–`B2`) | Optional A1-preview / `T7` core | `A1`, `S2`, `S7`, `S10` | Family Home (`A1`), `S10`, Plaza visits | Female | `metro_everyday` | `body_casual_skirt` + `hair_wavy_mid` + `["acc_tote_bag"]` (outdoor) / `[]` (home) |
-| 2 | `papa` | **Papá (Carlos)** — Father | `A1` (`A1`–`B2`) | Locked / `T7` & `S5`/`S10` | `A1`, `S5`, `S10` | Family Home (`A1`), `S5` Driving tips, `S10` | Male | `metro_everyday` | `body_work_shirt` + `hair_side_part` + `["acc_mustache"]` |
-| 3 | `abuela` | **Abuela (Doña Rosa)** — Grandmother | `A1` (`A1`–`B2`) | Locked / `T7` & `S3`/`S10` | `A1`, `S3`, `S10` | Abuela's House (`La casa`), `S3` cooking tips, `S10` | Female | `island_elder` | `body_cardigan` + `hair_bun` + `["acc_glasses_round"]` |
-| 4 | `abuelo` | **Abuelo (Don Héctor)** — Grandfather | `A1` (`A1`–`B2`) | **Active v1 (`S2` / `S7` domino bench)** | `A1`, `S2`, `S7`, `S10` | Abuela's House (`A1`), `S2` Weather, `S7` La plaza, `S10` | Male | `island_elder` | `body_cardigan` + `hair_short_messy` + `["acc_sunhat", "acc_mustache"]` |
-| 5 | `hermana` | **Hermana (Sofía)** — Sister | `A1` (`A1`–`B1`) | Locked / `T7` & `S7`/`S10` | `A1`, `S7`, `S10` | Family Home (`El patio`), `S7`, `S10` | Female | `youth_lively` | `body_child` (Wave-1: `body_kid_dress`) / A2+ `body_hoodie` + `hair_ponytail` + `["acc_backpack"]` |
-| 6 | `duena` | **Doña Carmen** — Landlord (`La dueña`) | `A2` (`A2`–`B2`) | **Core Playable (`S1` Home doorstep)** | `S1`, `S6`, `B2` | Player Apartment (`S1`), `S6` Bills/Rent, `B2` Housing | Female | `professional_clear` | `body_cardigan` + `hair_bob` + `["acc_glasses_rect"]` |
-| 7 | `colmado_clerk` | **Don Luis** — El Colmado Clerk / Owner | `A1`–`B2` | **Core Playable (`S3` El colmado)** | `S2`, `S3` | El colmado (`S3`), `S2` Weather banter | Male | `metro_everyday` | `body_apron` + `hair_fade` + `["acc_mustache"]` |
-| 8 | `fonda_cook` | **Cheo** — La Fonda Cook / Chef | `A2`–`B2` | Locked building (`S3` expansion) | `S3` | La fonda kitchen/counter (`S3`) | Male | `metro_everyday` | `body_apron` + `hair_curly_afro` + `["acc_beard_short"]` |
-| 9 | `fonda_mesera` | **Marisol** — La Fonda Server (`Mesera`) | `A1`–`B1` | Locked building (`S3` expansion) | `S3` | La fonda dining room (`S3`) | Female | `metro_everyday` | `body_apron` + `hair_ponytail` + `[]` |
-| 10 | `vecino` | **Javier** — Next-Door Neighbor (`Vecino`) | `A2`–`B2` | **Core Playable (`S1` hallway & `S7` La plaza)** | `S1`, `S2`, `S7` | Apartment Hallway (`S1`), `S2` Weather, `S7` La plaza | Male | `metro_everyday` | `body_casual_tee` + `hair_short_messy` + `["acc_cap"]` |
-| 11 | `vecina` | **Valeria** — Neighbor (`Vecina`) | `A2`–`B2` | **Core Playable (`S1`, `S2` storm alerts, `S7`)** | `S1`, `S2`, `S7` | Apartment Balcony (`S1`), `S2` Weather, `S7` La plaza | Female | `metro_everyday` | `body_casual_skirt` + `hair_braids` + `["acc_sunglasses"]` |
-| 12 | `tienda_clerk` | **Camila** — Clothing & General Shop Clerk | `A2`–`B1` | Locked building (`S4`) | `S4` | Clothing & General Shop (`S4`) | Female | `professional_clear` | `body_casual_skirt` + `hair_long_straight` + `["acc_tote_bag"]` |
-| 13 | `guagua_driver` | **Raúl** — Bus Driver (`Chofer de guagua`) | `A1`–`B2` | Locked / Ambient street (`S5`) | `S5` | Bus Stop (`La parada`) & Town Streets (`S5`) | Male | `metro_everyday` | `body_work_shirt` + `hair_fade` + `["acc_cap", "acc_sunglasses"]` |
-| 14 | `mechanic` | **Tito** — Mechanic & Gas Station Attendant | `A2`–`B2` | Locked building (`S5`) | `S5` | Gas Station / Garage (`S5`) | Male | `metro_everyday` | `body_hoodie` + `hair_short_messy` + `["acc_beanie", "acc_beard_short"]` (scooter: `acc_helmet_moto`) |
-| 15 | `bank_clerk` | **Lic. Beatriz** — Bank & Town Services Teller | `A2`–`B2` | Locked building (`S6`) | `S6` | Bank / Post Office / Town Services (`S6`) | Female | `professional_clear` | `body_formal_dress` + `hair_bun` + `["acc_glasses_rect", "acc_briefcase"]` |
-| 16 | `friend_m` | **Mateo** — Close Friend (`Pana`) | `A2`–`B2` | Locked / `S7` expansion & `B1` | `S7`, `B1` | La plaza / Beach / Park (`S7`, `B1`) | Male | `youth_lively` | `body_hoodie` + `hair_curly_afro` + `["acc_backpack"]` |
-| 17 | `friend_f` | **Gabriela** — Close Friend (`Pana`) | `A2`–`B2` | Locked / `S7` expansion & `B1` | `S2`, `S7`, `B1` | La plaza / Beach / Cafe (`S7`, `B1`) | Female | `youth_lively` | `body_casual_tee` + `hair_bob` + `["acc_tote_bag"]` (rainy `S2`: `acc_umbrella`) |
-| 18 | `doctor` | **Dra. Morales** — Clinic Doctor (`Médica`) | `A1`–`B2` | Locked building (`S8`) | `S8` | Town Clinic (`S8`) | Female | `professional_clear` | `body_coat_medical` + `hair_side_part` + `["acc_glasses_round"]` |
-| 19 | `pharmacist` | **Marcos** — Pharmacist (`Farmacéutico`) | `A2`–`B2` | Locked building (`S8`) | `S8` | Town Pharmacy (`S8`) | Male | `professional_clear` | `body_coat_medical` + `hair_side_part` + `["acc_glasses_rect"]` |
-| 20 | `boss` | **Sr. Navarro** — Boss / Office Manager (`Jefe`) | `A2`–`B2` | Locked building (`S9`) | `S9`, `B1`, `B2` | Workplace / Office (`S9`, `B1`, `B2`) | Male | `professional_clear` | `body_formal_suit` + `hair_side_part` + `["acc_briefcase", "acc_glasses_rect"]` |
-| 21 | `coworker` | **Daniela** — Coworker (`Compañera de trabajo`) | `A2`–`B2` | Locked building (`S9`) | `S9`, `B1` | Workplace / Office (`S9`, `B1`) | Female | `metro_everyday` | `body_work_shirt` + `hair_ponytail` + `["acc_tote_bag"]` |
-| 22 | `spouse_f` | **Lucía** — Future Spouse Option A (Fiancée / Wife) | `A2`–`B2` | Locked / `S10` & `B2` | `S10`, `B2` | Family & Community Gatherings (`S10`), Wedding (`B2`) | Female | `metro_everyday` | Everyday: `body_casual_skirt` + `hair_long_straight` + `[]`; `B2` Wedding: `body_formal_dress` + `["acc_bouquet"]` |
-| 23 | `spouse_m` | **Andrés** — Future Spouse Option B (Fiancé / Husband) | `A2`–`B2` | Locked / `S10` & `B2` | `S10`, `B2` | Family & Community Gatherings (`S10`), Wedding (`B2`) | Male | `metro_everyday` | Everyday: `body_work_shirt` + `hair_wavy_mid` + `[]`; `B2` Wedding: `body_formal_suit` + `["acc_bouquet"]` |
-| 24 | `police_civic` | **Oficial Vega** — Town Officer (`Policía`) | `A1`–`B1` | Locked / Town safety | `S5`, `S6`, `S8` | Town Streets (`S5`), Civic Square (`S6`), Clinic Handoff (`S8`) | Male | `professional_clear` | `body_work_shirt` + `hair_fade` + `["acc_cap"]` |
-| 25 | `vendor_plaza` | **Don Pedro** — Plaza & Beach Street-Cart Vendor | `A1`–`B2` | **Active v1 (`S7` La plaza / `S2` banter)** | `S2`, `S3`, `S7` | La plaza / Beachfront (`S7`, `S2`, `S3` snacks; `veh_food_cart`) | Male | `island_elder` | `body_casual_tee` + `hair_short_messy` + `["acc_sunhat"]` |
-| 26 | `coqui_mascota` | **El Coquí** — A1 Companion Mascot (`T7` post-v1) | `A1` | Post-v1 `T7` only | `A1` | A1 Yard / Balcony / Park (`A1`) | Male | `youth_lively` | `ani_coqui` (animal sprite, no body/hair rig) |
+| 1 | `mama` | **Mamá (Elena)** — Mother | `A1` (`A1`–`B2`) | **Wave 1 (A1-First Active)** | `A1`, `S2`, `S7`, `S10` | Family Home (`A1`), `S10`, Plaza visits | Female | `metro_everyday` | `body_casual_skirt` + `hair_wavy_mid` + `["acc_tote_bag"]` (outdoor) / `[]` (home) |
+| 2 | `papa` | **Papá (Carlos)** — Father | `A1` (`A1`–`B2`) | **Wave 1 (A1-First Active)** | `A1`, `S5`, `S10` | Family Home (`A1`), `S5` Driving tips, `S10` | Male | `metro_everyday` | `body_work_shirt` + `hair_side_part` + `["acc_mustache"]` |
+| 3 | `abuela` | **Abuela (Doña Rosa)** — Grandmother | `A1` (`A1`–`B2`) | **Wave 1 (A1-First Active)** | `A1`, `S3`, `S10` | Family Home (`A1` `La casa`), `S3` cooking tips, `S10` | Female | `island_elder` | `body_cardigan` + `hair_bun` + `["acc_glasses_round"]` |
+| 4 | `abuelo` | **Abuelo (Don Héctor)** — Grandfather | `A1` (`A1`–`B2`) | **Wave 1 (A1-First Active)** | `A1`, `S2`, `S7`, `S10` | Family Home (`A1`), `S2` Weather, `S7` La plaza, `S10` | Male | `island_elder` | `body_cardigan` + `hair_short_messy` + `["acc_sunhat", "acc_mustache"]` |
+| 5 | `hermana` | **Hermana (Sofía)** — Sister | `A1` (`A1`–`B1`) | **Wave 1 (A1-First Active)** | `A1`, `S7`, `S10` | Family Home (`El patio`), `El parque`, `La playa`, `S7`, `S10` | Female | `youth_lively` | `body_child` (Wave-1: `body_kid_dress`) / A2+ `body_hoodie` + `hair_ponytail` + `["acc_backpack"]` |
+| 6 | `duena` | **Doña Carmen** — Landlord (`La dueña`) | `A2` (`A2`–`B2`) | **Wave 2 (A2 Expansion — leads Wave 2a)** | `S1`, `S6`, `B2` | Player Apartment (`S1`), `S6` Bills/Rent, `B2` Housing | Female | `professional_clear` | `body_cardigan` + `hair_bob` + `["acc_glasses_rect"]` |
+| 7 | `colmado_clerk` | **Don Luis** — El Colmado Clerk / Owner | `A1`–`B2` | **Wave 1 (A1-First Active)** | `A1`, `S2`, `S3` | El colmado (`A1-4`, `S3`), `S2` Weather banter | Male | `metro_everyday` | `body_apron` + `hair_fade` + `["acc_mustache"]` |
+| 8 | `fonda_cook` | **Cheo** — La Fonda Cook / Chef | `A1`–`B2` | **Wave 1 (A1-First Active)** | `A1`, `S3` | La fonda (`A1-8`, `S3`), `A1-6` `El quiosco` (`cocinero`) | Male | `metro_everyday` | `body_apron` + `hair_curly_afro` + `["acc_beard_short"]` |
+| 9 | `fonda_mesera` | **Marisol** — La Fonda Server (`Mesera`) | `A1`–`B1` | **Wave 1 (A1-First Active)** | `A1`, `S3` | La fonda dining room (`A1-8` Kid+Mamá meal, `S3`) | Female | `metro_everyday` | `body_apron` + `hair_ponytail` + `[]` |
+| 10 | `vecino` | **Javier** — Next-Door Neighbor (`Vecino`) | `A2`–`B2` | **Wave 2 (A2 Expansion — leads Wave 2a)** | `S1`, `S2`, `S7` | Apartment Hallway (`S1`), `S2` Weather, `S7` La plaza | Male | `metro_everyday` | `body_casual_tee` + `hair_short_messy` + `["acc_cap"]` |
+| 11 | `vecina` | **Valeria** — Neighbor (`Vecina`) | `A2`–`B2` | **Wave 2 (A2 Expansion — leads Wave 2a)** | `S1`, `S2`, `S7` | Apartment Balcony (`S1`), `S2` Weather, `S7` La plaza | Female | `metro_everyday` | `body_casual_skirt` + `hair_braids` + `["acc_sunglasses"]` |
+| 12 | `tienda_clerk` | **Camila** — Clothing & General Shop Clerk | `A2`–`B1` | **Wave 2 (A2 Expansion)** | `S4` | Clothing & General Shop (`S4`) | Female | `professional_clear` | `body_casual_skirt` + `hair_long_straight` + `["acc_tote_bag"]` |
+| 13 | `guagua_driver` | **Raúl** — Bus Driver (`Chofer de guagua`) | `A1`–`B2` | **Wave 1 (A1-First Active)** | `A1`, `S5` | Bus Stop (`A1-5` `La parada`) & Town Streets (`S5`) | Male | `metro_everyday` | `body_work_shirt` + `hair_fade` + `["acc_cap", "acc_sunglasses"]` |
+| 14 | `mechanic` | **Tito** — Mechanic & Gas Station Attendant | `A2`–`B2` | **Wave 2 (A2 Expansion)** | `S5` | Gas Station / Garage (`S5`) | Male | `metro_everyday` | `body_hoodie` + `hair_short_messy` + `["acc_beanie", "acc_beard_short"]` (scooter: `acc_helmet_moto`) |
+| 15 | `bank_clerk` | **Lic. Beatriz** — Bank & Town Services Teller | `A2`–`B2` | **Wave 2 (A2 Expansion)** | `S6` | Bank / Post Office / Town Services (`S6`) | Female | `professional_clear` | `body_formal_dress` + `hair_bun` + `["acc_glasses_rect", "acc_briefcase"]` |
+| 16 | `friend_m` | **Mateo** — Close Friend (`Pana`) | `A2`–`B2` | **Wave 2 (A2 Expansion)** | `S7`, `B1` | La plaza / Beach / Park (`S7`, `B1`) | Male | `youth_lively` | `body_hoodie` + `hair_curly_afro` + `["acc_backpack"]` |
+| 17 | `friend_f` | **Gabriela** — Close Friend (`Pana`) | `A2`–`B2` | **Wave 2 (A2 Expansion)** | `S2`, `S7`, `B1` | La plaza / Beach / Cafe (`S7`, `B1`) | Female | `youth_lively` | `body_casual_tee` + `hair_bob` + `["acc_tote_bag"]` (rainy `S2`: `acc_umbrella`) |
+| 18 | `doctor` | **Dra. Morales** — Clinic Doctor (`Médica`) | `A1`–`B2` | **Wave 1 (A1-First Active)** | `A1`, `S8` | `A1-6` `El quiosco` (`doctor`), Town Clinic (`S8`) | Female | `professional_clear` | `body_coat_medical` + `hair_side_part` + `["acc_glasses_round"]` |
+| 19 | `pharmacist` | **Marcos** — Pharmacist (`Farmacéutico`) | `A2`–`B2` | **Wave 2 (A2 Expansion)** | `S8` | Town Pharmacy (`S8`) | Male | `professional_clear` | `body_coat_medical` + `hair_side_part` + `["acc_glasses_rect"]` |
+| 20 | `boss` | **Sr. Navarro** — Boss / Office Manager (`Jefe`) | `A2`–`B2` | **Wave 2 (A2 Expansion)** | `S9`, `B1`, `B2` | Workplace / Office (`S9`, `B1`, `B2`) | Male | `professional_clear` | `body_formal_suit` + `hair_side_part` + `["acc_briefcase", "acc_glasses_rect"]` |
+| 21 | `coworker` | **Daniela** — Coworker (`Compañera de trabajo`) | `A2`–`B2` | **Wave 2 (A2 Expansion)** | `S9`, `B1` | Workplace / Office (`S9`, `B1`) | Female | `metro_everyday` | `body_work_shirt` + `hair_ponytail` + `["acc_tote_bag"]` |
+| 22 | `spouse_f` | **Lucía** — Future Spouse Option A (Fiancée / Wife) | `A2`–`B2` | **Wave 2 (A2 Expansion)** | `S10`, `B2` | Family & Community Gatherings (`S10`), Wedding (`B2`) | Female | `metro_everyday` | Everyday: `body_casual_skirt` + `hair_long_straight` + `[]`; `B2` Wedding: `body_formal_dress` + `["acc_bouquet"]` |
+| 23 | `spouse_m` | **Andrés** — Future Spouse Option B (Fiancé / Husband) | `A2`–`B2` | **Wave 2 (A2 Expansion)** | `S10`, `B2` | Family & Community Gatherings (`S10`), Wedding (`B2`) | Male | `metro_everyday` | Everyday: `body_work_shirt` + `hair_wavy_mid` + `[]`; `B2` Wedding: `body_formal_suit` + `["acc_bouquet"]` |
+| 24 | `police_civic` | **Oficial Vega** — Town Officer (`Policía`) | `A1`–`B1` | **Wave 1 (A1-First Active)** | `A1`, `S5`, `S6`, `S8` | Town Streets (`A1-5`, `S5`), Civic Square (`A1-6`, `S6`), Clinic Handoff (`S8`) | Male | `professional_clear` | `body_work_shirt` + `hair_fade` + `["acc_cap"]` |
+| 25 | `vendor_plaza` | **Don Pedro** — Plaza & Beach Street-Cart Vendor | `A1`–`B2` | **Wave 1 (A1-First Active)** | `A1`, `S2`, `S3`, `S7` | La plaza / Beachfront (`A1-6`, `A1-7`, `S7`, `S2`, `S3` snacks; `veh_food_cart`) | Male | `island_elder` | `body_casual_tee` + `hair_short_messy` + `["acc_sunhat"]` |
+| 26 | `coqui_mascota` | **El Coquí** — A1 Companion Mascot (`T7`) | `A1` | **Wave 1 (A1-First Active)** | `A1` | A1 Patio / Park / Beach / Fort (`A1`) | Male | `youth_lively` | `ani_coqui` (animal sprite, no body/hair rig) |
 
 ---
 
@@ -201,7 +201,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 1. `mama` — Mamá (Elena)
 - **Voice Slots:** `mama__es-PR` (default) / `mama__es-419` (add-on) | **Gender:** `female` | **Modifier Pair:** `metro_everyday`
-- **Role & Level:** Mother | `A1` (`A1`–`B2`; optional A1-preview / `T7` core)
+- **Role & Level:** Mother | `A1` (`A1`–`B2`; **Wave 1 A1-First Active core companion**)
 - **Situations & Areas:** `A1`, `S2`, `S7`, `S10` — Family Home (`A1`), `S10` Family & Marriage, `S2`/`S7` Plaza visits
 - **Meshy Recipe:** `bodyId: body_casual_skirt`, `hairId: hair_wavy_mid`, `skinToneId: skin_tan`, `hairColorId: hair_espresso`, `primaryColorId: shirt_coral`, `accentColorId: accent_khaki`, `gearIds: ["acc_tote_bag"]` (outdoor) / `[]` (home); pose `mama_kneeling` in A1
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
@@ -240,7 +240,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 4. `abuelo` — Abuelo (Don Héctor)
 - **Voice Slots:** `abuelo__es-PR` (default) / `abuelo__es-419` (add-on) | **Gender:** `male` | **Modifier Pair:** `island_elder`
-- **Role & Level:** Grandfather | `A1` (`A1`–`B2`; **Active v1 in `S2` weather / `S7` La plaza domino bench**)
+- **Role & Level:** Grandfather | `A1` (`A1`–`B2`; **Wave 1 A1-First Active** in `A1` & `S2`/`S7` domino bench)
 - **Situations & Areas:** `A1`, `S2`, `S7`, `S10` — Abuela's House (`A1`), `S2` Weather/Calendar, `S7` La plaza, `S10` Family & Marriage
 - **Meshy Recipe:** `bodyId: body_cardigan`, `hairId: hair_short_messy`, `skinToneId: skin_brown`, `hairColorId: hair_blonde` *(v1 active fallback; upgrade to `hair_silver` once added in T4.1/T4.2)*, `primaryColorId: shirt_gold`, `accentColorId: accent_khaki`, `gearIds: ["acc_sunhat", "acc_mustache"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
@@ -266,7 +266,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 6. `duena` — Doña Carmen
 - **Voice Slots:** `duena__es-PR` (default) / `duena__es-419` (add-on) | **Gender:** `female` | **Modifier Pair:** `professional_clear`
-- **Role & Level:** Landlord / Apartment Owner (`La dueña`) | `A2` (`A2`–`B2`; **Core Playable v1 in `S1` Home doorstep**)
+- **Role & Level:** Landlord / Apartment Owner (`La dueña`) | `A2` (`A2`–`B2`; **Wave 2 A2 Expansion — leads Wave 2a in `S1` Home doorstep & move-out key handoff**)
 - **Situations & Areas:** `S1`, `S6`, `B2` — Player Apartment (`S1`), `S6` Bills/Rent, `B2` Housing
 - **Meshy Recipe:** `bodyId: body_cardigan`, `hairId: hair_bob`, `skinToneId: skin_warm`, `hairColorId: hair_chestnut`, `primaryColorId: shirt_coral`, `accentColorId: accent_navy`, `gearIds: ["acc_glasses_rect"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
@@ -279,8 +279,8 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 7. `colmado_clerk` — Don Luis
 - **Voice Slots:** `colmado_clerk__es-PR` (default) / `colmado_clerk__es-419` (add-on) | **Gender:** `male` | **Modifier Pair:** `metro_everyday`
-- **Role & Level:** El Colmado Clerk / Owner | `A1`–`B2` (**Core Playable v1 in `S3` El colmado**)
-- **Situations & Areas:** `S2`, `S3` — El colmado (`S3`), `S2` Weather banter
+- **Role & Level:** El Colmado Clerk / Owner | `A1`–`B2` (**Wave 1 A1-First Active** in `A1-4` & `S3` El colmado)
+- **Situations & Areas:** `A1`, `S2`, `S3` — El colmado (`A1-4`, `S3`), `S2` Weather banter
 - **Meshy Recipe:** `bodyId: body_apron`, `hairId: hair_fade`, `skinToneId: skin_brown`, `hairColorId: hair_black`, `primaryColorId: shirt_teal`, `accentColorId: accent_charcoal`, `gearIds: ["acc_mustache"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Male, late 40s, bright welcoming tenor-baritone, friendly shopkeeper energy with clean natural pauses for 1–5 counts, gentle surprised reactions to wrong items, and patient polite clarification requests.`
@@ -292,8 +292,8 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 8. `fonda_cook` — Cheo
 - **Voice Slots:** `fonda_cook__es-PR` (default) / `fonda_cook__es-419` (add-on) | **Gender:** `male` | **Modifier Pair:** `metro_everyday`
-- **Role & Level:** La Fonda Cook / Chef | `A2`–`B2`
-- **Situations & Areas:** `S3` — La fonda kitchen/counter (`S3`)
+- **Role & Level:** La Fonda Cook / Chef | `A1`–`B2` (**Wave 1 A1-First Active** in `A1-6` `El quiosco` & `A1-8` / `S3` La fonda)
+- **Situations & Areas:** `A1`, `S3` — La fonda kitchen/counter (`A1-8`, `S3`), `A1-6` `El quiosco` (`cocinero`)
 - **Meshy Recipe:** `bodyId: body_apron`, `hairId: hair_curly_afro`, `skinToneId: skin_deep`, `hairColorId: hair_black`, `primaryColorId: shirt_gold`, `accentColorId: accent_olive`, `gearIds: ["acc_beard_short"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Male, mid-30s, resonant jovial baritone, hearty culinary pride and warm steady clarity, projecting comfortably from an open kitchen counter.`
@@ -305,8 +305,8 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 9. `fonda_mesera` — Marisol
 - **Voice Slots:** `fonda_mesera__es-PR` (default) / `fonda_mesera__es-419` (add-on) | **Gender:** `female` | **Modifier Pair:** `metro_everyday`
-- **Role & Level:** La Fonda Server (`Mesera`) | `A1`–`B1`
-- **Situations & Areas:** `S3` — La fonda dining room (`S3`)
+- **Role & Level:** La Fonda Server (`Mesera`) | `A1`–`B1` (**Wave 1 A1-First Active** in `A1-8` Kid + Mamá meal & `S3`)
+- **Situations & Areas:** `A1`, `S3` — La fonda dining room (`A1-8`, `S3`)
 - **Meshy Recipe:** `bodyId: body_apron`, `hairId: hair_ponytail`, `skinToneId: skin_warm`, `hairColorId: hair_espresso`, `primaryColorId: shirt_coral`, `accentColorId: accent_charcoal`, `gearIds: []`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Female, mid-20s, polite upbeat mezzo, poised hospitality cadence for menus, orders, and checks, light bright timbre with brisk yet clearly articulated pacing.`
@@ -318,7 +318,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 10. `vecino` — Javier
 - **Voice Slots:** `vecino__es-PR` (default) / `vecino__es-419` (add-on) | **Gender:** `male` | **Modifier Pair:** `metro_everyday`
-- **Role & Level:** Next-Door Neighbor (`Vecino`) | `A2`–`B2` (**Core Playable v1 in `S1` Home hallway & `S7` La plaza `lonely` need/plans**)
+- **Role & Level:** Next-Door Neighbor (`Vecino`) | `A2`–`B2` (**Wave 2 A2 Expansion — leads Wave 2a in `S1` Home hallway & `S7` La plaza `lonely` need/plans**)
 - **Situations & Areas:** `S1`, `S2`, `S7` — Apartment Hallway (`S1`), `S2` Weather/plans, `S7` La plaza
 - **Meshy Recipe:** `bodyId: body_casual_tee`, `hairId: hair_short_messy`, `skinToneId: skin_tan`, `hairColorId: hair_espresso`, `primaryColorId: shirt_sage`, `accentColorId: accent_khaki`, `gearIds: ["acc_cap"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
@@ -331,7 +331,7 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 11. `vecina` — Valeria
 - **Voice Slots:** `vecina__es-PR` (default) / `vecina__es-419` (add-on) | **Gender:** `female` | **Modifier Pair:** `metro_everyday`
-- **Role & Level:** Neighbor (`Vecina`) | `A2`–`B2` (**Core Playable v1 in `S1`, `S2` storm alerts, `S7` La plaza**)
+- **Role & Level:** Neighbor (`Vecina`) | `A2`–`B2` (**Wave 2 A2 Expansion — leads Wave 2a in `S1`, `S2` storm alerts, `S7` La plaza**)
 - **Situations & Areas:** `S1`, `S2`, `S7` — Apartment Balcony (`S1`), `S2` Weather, `S7` La plaza
 - **Meshy Recipe:** `bodyId: body_casual_skirt`, `hairId: hair_braids`, `skinToneId: skin_deep`, `hairColorId: hair_black`, `primaryColorId: shirt_gold`, `accentColorId: accent_plum`, `gearIds: ["acc_sunglasses"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
@@ -357,8 +357,8 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 13. `guagua_driver` — Raúl
 - **Voice Slots:** `guagua_driver__es-PR` (default) / `guagua_driver__es-419` (add-on) | **Gender:** `male` | **Modifier Pair:** `metro_everyday`
-- **Role & Level:** Bus Driver (`Chofer de guagua`) | `A1`–`B2`
-- **Situations & Areas:** `S5` — Bus Stop (`La parada`) & Town Streets (`S5`)
+- **Role & Level:** Bus Driver (`Chofer de guagua`) | `A1`–`B2` (**Wave 1 A1-First Active** in `A1-5` `La parada` & `S5`)
+- **Situations & Areas:** `A1`, `S5` — Bus Stop (`La parada`) & Town Streets (`A1-5`, `S5`)
 - **Meshy Recipe:** `bodyId: body_work_shirt`, `hairId: hair_fade`, `skinToneId: skin_brown`, `hairColorId: hair_black`, `primaryColorId: shirt_indigo`, `accentColorId: accent_navy`, `gearIds: ["acc_cap", "acc_sunglasses"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Male, early 50s, steady projected baritone with clear transit-announcer diction for stops, turns, and directions, warm and unhurried.`
@@ -422,8 +422,8 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 18. `doctor` — Dra. Morales
 - **Voice Slots:** `doctor__es-PR` (default) / `doctor__es-419` (add-on) | **Gender:** `female` | **Modifier Pair:** `professional_clear`
-- **Role & Level:** Clinic Doctor (`Médica`) | `A1`–`B2`
-- **Situations & Areas:** `S8` — Town Clinic (`S8`)
+- **Role & Level:** Clinic Doctor (`Médica`) | `A1`–`B2` (**Wave 1 A1-First Active** in `A1-6` `El quiosco` & `S8`)
+- **Situations & Areas:** `A1`, `S8` — `A1-6` `El quiosco` (`doctor`), Town Clinic (`S8`)
 - **Meshy Recipe:** `bodyId: body_coat_medical`, `hairId: hair_side_part`, `skinToneId: skin_warm`, `hairColorId: hair_espresso`, `primaryColorId: shirt_teal`, `accentColorId: accent_navy`, `gearIds: ["acc_glasses_round"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Female, mid-40s, calm reassuring alto-mezzo, measured empathetic clinical pacing and crystal-clear care vocabulary.`
@@ -500,8 +500,8 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 24. `police_civic` — Oficial Vega
 - **Voice Slots:** `police_civic__es-PR` (default) / `police_civic__es-419` (add-on) | **Gender:** `male` | **Modifier Pair:** `professional_clear`
-- **Role & Level:** Town Officer / Emergency Helper (`Policía`) | `A1`–`B1`
-- **Situations & Areas:** `S5`, `S6`, `S8` — Town Streets (`S5`), Civic Square / Emergency Services (`S6`), Clinic Ambulance Handoff (`S8`)
+- **Role & Level:** Town Officer / Emergency Helper (`Policía`) | `A1`–`B1` (**Wave 1 A1-First Active** in `A1-5` `El cruce`, `A1-6` `El quiosco`, & `S5`/`S6`/`S8`)
+- **Situations & Areas:** `A1`, `S5`, `S6`, `S8` — Town Streets (`A1-5`, `S5`), Civic Square (`A1-6`, `S6`), Clinic Ambulance Handoff (`S8`)
 - **Meshy Recipe:** `bodyId: body_work_shirt`, `hairId: hair_fade`, `skinToneId: skin_deep`, `hairColorId: hair_black`, `primaryColorId: shirt_indigo`, `accentColorId: accent_navy`, `gearIds: ["acc_cap"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Male, mid-40s, calm steady civic baritone, reassuring clarity for safety, lost items, directions, and emergencies.`
@@ -513,8 +513,8 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 25. `vendor_plaza` — Don Pedro
 - **Voice Slots:** `vendor_plaza__es-PR` (default) / `vendor_plaza__es-419` (add-on) | **Gender:** `male` | **Modifier Pair:** `island_elder`
-- **Role & Level:** Plaza & Beach Street-Cart Vendor (`Piragua` / Snacks) | `A1`–`B2` (**Active v1 in `S7` La plaza / `S2` weather banter**)
-- **Situations & Areas:** `S2`, `S3`, `S7` — La plaza / Beachfront (`S7`, `S2`, `S3` snacks; paired with `veh_food_cart`)
+- **Role & Level:** Plaza & Beach Street-Cart Vendor (`Piragua` / Snacks) | `A1`–`B2` (**Wave 1 A1-First Active** in `A1-6`/`A1-7` & `S7` La plaza / `S2` weather banter)
+- **Situations & Areas:** `A1`, `S2`, `S3`, `S7` — La plaza / Beachfront (`A1-6`, `A1-7`, `S7`, `S2`, `S3` snacks; paired with `veh_food_cart`)
 - **Meshy Recipe:** `bodyId: body_casual_tee`, `hairId: hair_short_messy`, `skinToneId: skin_brown`, `hairColorId: hair_espresso`, `primaryColorId: shirt_gold`, `accentColorId: accent_khaki`, `gearIds: ["acc_sunhat"]`
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Male, late 50s, bright musical cheerful tenor-baritone, seasoned lively street-vendor charm with buoyant melody and clear learner-friendly pacing.`
@@ -526,8 +526,8 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 #### 26. `coqui_mascota` — El Coquí
 - **Voice Slots:** `coqui_mascota__es-PR` (default) / `coqui_mascota__es-419` (add-on) | **Gender:** `male` (grammatical masculine *el coquí*; bright youth-coded) | **Modifier Pair:** `youth_lively`
-- **Role & Level:** A1 Companion Mascot (`T7` post-v1 only) | `A1`
-- **Situations & Areas:** `A1` — A1 Yard / Balcony / Park (`A1`)
+- **Role & Level:** A1 Companion Mascot | `A1` (**Wave 1 A1-First Active**)
+- **Situations & Areas:** `A1` — A1 Patio / Park / Beach / Fort (`A1`)
 - **Meshy Recipe:** `ani_coqui` (animal sprite; no body/hair rig)
 - **Voice Design — Part 1 (`core_voice_prompt`, dialect-neutral):**
   `Light, playful, high-spirited small character voice, clearly articulated and cheerful, never squeaky or unintelligible for beginner learners.`
@@ -541,19 +541,19 @@ Verified directly against [`coqui/tool/town_baker/palette.dart`](../../coqui/too
 
 ### 3.3 Situation-to-Cast & Area Uniqueness Matrix (`A1` + `S1`–`S10`)
 
-| Situation | Town Venues | v1 Status | Primary & Secondary Character IDs | Voice Contrast Verification (0 Duplicate Voices in Any Area) |
+| Situation | Town Venues | Wave Status | Primary & Secondary Character IDs | Voice Contrast Verification (0 Duplicate Voices in Any Area) |
 | --- | --- | --- | --- | --- |
-| **`A1` (`T7` post-v1)** | Family Home, Abuela's House, Yard / Balcony | Locked / post-v1 `T7` (`abuelo` & `mama` previewed) | `mama`, `papa`, `abuela`, `abuelo`, `hermana`, `coqui_mascota` | 6 distinct voices: late-30s mezzo (`mama`), early-40s baritone (`papa`), late-60s alto (`abuela`), early-70s bass-baritone (`abuelo`), youth soprano (`hermana`), playful mascot (`coqui_mascota`). |
-| **`S1` Home & Daily Routine** | Player Apartment (doorstep, hallway, balcony) | **Open in v1** | Primary: `duena`; Secondary: `vecino`, `vecina` | 3 distinct voices: mid-50s brisk alto (`duena`), late-20s relaxed tenor (`vecino`), early-30s calm contralto-mezzo (`vecina`). |
-| **`S2` Calendar, Weather & Connectors** | Town-wide (streets, balconies, plaza, shop doors) | **Open in v1** | Primary: `vecina`, `abuelo`; Secondary: `colmado_clerk`, `vecino`, `vendor_plaza`, `friend_f`, `mama` | 7 distinct voices spanning elder male, elder street vendor, middle-aged clerk, adult neighbors, mother, and young-adult friend; zero shared voices. |
-| **`S3` Eating & Buying Food** | El colmado, La fonda, Plaza snack cart | **Open in v1 (`El colmado` & `La plaza` cart); `La fonda` locked in v1** | Primary: `colmado_clerk` (v1), `fonda_cook`, `fonda_mesera`; Secondary: `abuela`, `vendor_plaza` | 5 distinct voices: late-40s tenor-baritone (`colmado_clerk`), mid-30s jovial baritone (`fonda_cook`), mid-20s upbeat mezzo (`fonda_mesera`), late-60s elder alto (`abuela`), late-50s musical tenor-baritone (`vendor_plaza`). |
-| **`S4` Shopping for Clothes & Things** | Clothing & General Shop (`Centro comercial`) | **Locked building in v1** | Primary: `tienda_clerk` | Dedicated late-20s polished soprano-mezzo (`tienda_clerk`) unique to `S4`. |
-| **`S5` Getting Around & Driving** | Bus Stop (`La parada`), Streets, Gas Station / Garage | **Locked building in v1** | Primary: `guagua_driver`, `mechanic`; Secondary: `papa`, `police_civic` | 4 distinct male voices separated by age/timbre: early-50s projected baritone (`guagua_driver`), mid-30s raspy tenor-baritone (`mechanic`), early-40s warm baritone (`papa`), mid-40s civic baritone (`police_civic`). |
-| **`S6` Town Services, Banking & Errands** | Bank, Post Office, Town Services, Civic Square | **Locked building in v1** | Primary: `bank_clerk`, `police_civic`; Secondary: `duena` | 3 distinct voices: early-40s formal mezzo (`bank_clerk`), mid-40s civic baritone (`police_civic`), mid-50s brisk alto (`duena`). |
-| **`S7` Friends, Neighbors & Free Time** | La plaza, Beachfront, Park, Cafe | **Open in v1 (`La plaza`)** | Primary: `vecino`, `vecina`, `abuelo`, `vendor_plaza`; Post-v1 / B1: `friend_m`, `friend_f`, `hermana`, `mama` | 8 distinct voices across age & gender: `abuelo` (70s bass-baritone), `vendor_plaza` (50s musical tenor-baritone), `vecino` (late-20s tenor), `vecina` (early-30s contralto-mezzo), `friend_m` (early-20s tenor), `friend_f` (mid-20s witty mezzo), `hermana` (youth soprano), `mama` (late-30s mezzo). |
-| **`S8` Health & Medical Care** | Town Clinic, Town Pharmacy | **Locked building in v1** | Primary: `doctor`, `pharmacist`; Secondary: `police_civic` | 3 distinct voices: mid-40s empathetic alto-mezzo (`doctor`), late-30s crisp light baritone (`pharmacist`), mid-40s civic baritone (`police_civic`). |
-| **`S9` Work & Earning a Living** | Workplace / Office | **Locked building in v1** | Primary: `boss`, `coworker` | 2 contrasting office voices: late-40s authoritative baritone (`boss`) vs. late-20s collaborative mezzo (`coworker`). |
-| **`S10` Family & Marriage** | Family Gatherings, Community Events, Wedding (`B2`) | **Locked building in v1** | Primary: `spouse_f`, `spouse_m`; Secondary: `mama`, `papa`, `abuela`, `abuelo`, `hermana` | 7 distinct voices; `spouse_f` (late-20s mezzo-soprano) and `spouse_m` (late-20s light baritone) are completely distinct from every family elder/sibling. |
+| **`A1` (`T7` A1-First)** | `family_house`, `town_park`, `grocery_store`, `bus_stop`, `town_square`, `town_beach`, `diner`, `town_fort` | **Open in Wave 1** | `mama`, `papa`, `abuela`, `abuelo`, `hermana`, `coqui_mascota`, `colmado_clerk`, `guagua_driver`, `police_civic`, `vendor_plaza`, `fonda_mesera`, `fonda_cook`, `doctor` | All 13 Wave-1 A1 voices (`5` family + `coqui_mascota` + `7` community cast) are distinct across age, gender, timbre, and venue; zero duplicate voices in any room or stage. |
+| **`S1` Home & Daily Routine** | Player Apartment (doorstep, hallway, balcony) | **Wave 2 (Wave 2a A2 slice)** | Primary: `duena`; Secondary: `vecino`, `vecina` | 3 distinct voices: mid-50s brisk alto (`duena`), late-20s relaxed tenor (`vecino`), early-30s calm contralto-mezzo (`vecina`). |
+| **`S2` Calendar, Weather & Connectors** | Town-wide (streets, balconies, plaza, shop doors) | **Wave 2 (Wave 2a A2 slice)** | Primary: `vecina`, `abuelo`; Secondary: `colmado_clerk`, `vecino`, `vendor_plaza`, `friend_f`, `mama` | 7 distinct voices spanning elder male, elder street vendor, middle-aged clerk, adult neighbors, mother, and young-adult friend; zero shared voices. |
+| **`S3` Eating & Buying Food** | El colmado, La fonda, Plaza snack cart | **Wave 1 (`A1-4`/`A1-8` cast active) & Wave 2a A2** | Primary: `colmado_clerk`, `fonda_cook`, `fonda_mesera`; Secondary: `abuela`, `vendor_plaza` | 5 distinct voices: late-40s tenor-baritone (`colmado_clerk`), mid-30s jovial baritone (`fonda_cook`), mid-20s upbeat mezzo (`fonda_mesera`), late-60s elder alto (`abuela`), late-50s musical tenor-baritone (`vendor_plaza`). |
+| **`S4` Shopping for Clothes & Things** | Clothing & General Shop (`Centro comercial`) | **Wave 2 (Wave 2b A2 expansion)** | Primary: `tienda_clerk` | Dedicated late-20s polished soprano-mezzo (`tienda_clerk`) unique to `S4`. |
+| **`S5` Getting Around & Driving** | Bus Stop (`La parada`), Streets, Gas Station / Garage | **Wave 1 (`A1-5` `guagua_driver`, `police_civic`) & Wave 2b A2** | Primary: `guagua_driver`, `mechanic`; Secondary: `papa`, `police_civic` | 4 distinct male voices separated by age/timbre: early-50s projected baritone (`guagua_driver`), mid-30s raspy tenor-baritone (`mechanic`), early-40s warm baritone (`papa`), mid-40s civic baritone (`police_civic`). |
+| **`S6` Town Services, Banking & Errands** | Bank, Post Office, Town Services, Civic Square | **Wave 2 (Wave 2b A2 expansion)** | Primary: `bank_clerk`, `police_civic`; Secondary: `duena` | 3 distinct voices: early-40s formal mezzo (`bank_clerk`), mid-40s civic baritone (`police_civic`), mid-50s brisk alto (`duena`). |
+| **`S7` Friends, Neighbors & Free Time** | La plaza, Beachfront, Park, Cafe | **Wave 1 (`A1-6`/`A1-7` `abuelo`, `vendor_plaza`, `mama`, `hermana`) & Wave 2 (`vecino`, `vecina`, `friend_m`, `friend_f`)** | Primary: `vecino`, `vecina`, `abuelo`, `vendor_plaza`; Expansion / B1: `friend_m`, `friend_f`, `hermana`, `mama` | 8 distinct voices across age & gender: `abuelo` (70s bass-baritone), `vendor_plaza` (50s musical tenor-baritone), `vecino` (late-20s tenor), `vecina` (early-30s contralto-mezzo), `friend_m` (early-20s tenor), `friend_f` (mid-20s witty mezzo), `hermana` (youth soprano), `mama` (late-30s mezzo). |
+| **`S8` Health & Medical Care** | Town Clinic, Town Pharmacy | **Wave 1 (`A1-6` `doctor`, `police_civic`) & Wave 2b A2** | Primary: `doctor`, `pharmacist`; Secondary: `police_civic` | 3 distinct voices: mid-40s empathetic alto-mezzo (`doctor`), late-30s crisp light baritone (`pharmacist`), mid-40s civic baritone (`police_civic`). |
+| **`S9` Work & Earning a Living** | Workplace / Office | **Wave 2 (Wave 2b A2 expansion)** | Primary: `boss`, `coworker` | 2 contrasting office voices: late-40s authoritative baritone (`boss`) vs. late-20s collaborative mezzo (`coworker`). |
+| **`S10` Family & Marriage** | Family Gatherings, Community Events, Wedding (`B2`) | **Wave 2 (Wave 2b A2 expansion)** | Primary: `spouse_f`, `spouse_m`; Secondary: `mama`, `papa`, `abuela`, `abuelo`, `hermana` | 7 distinct voices; `spouse_f` (late-20s mezzo-soprano) and `spouse_m` (late-20s light baritone) are completely distinct from every family elder/sibling. |
 
 ---
 
@@ -681,54 +681,49 @@ Both proof packs follow the exact same dialect-neutral `character_id` + `<charac
   - Voice Design auditions: **`80 input tokens` + `8.0s` preview × 3 takes per voice** (`24.0s` Standard audio per created voice slot).
   - Figures below are shown to 4 decimal places; totals reflect rounded subtotals where noted.
 
-### 6.2 Wave 1 — v1 Launch Package (`es-PR` v1 Slice + `T6.4a` FR + `T6.4b` AR)
-
-| Component | Clips | Duration | Through Dec 31, 2026 | Jan 1, 2027+ |
-| --- | --- | --- | --- | --- |
-| **`es-PR` v1 Slice (`S1` Home + `S2` Town-Wide + `S3` El Colmado + `S7` La Plaza)** | | | | |
-| Free-tap item & sign words (`1.5s` avg) | 120 | 180s (3.00m) | `$0.0202` audio + `$0.0014` text = **`$0.0216`** | `$0.0405` audio + `$0.0027` text = **`$0.0432`** |
-| Natural `1–5` count phrases (`30 items × 5`, `2.2s` avg, never stitched) | 150 | 330s (5.50m) | `$0.0371` audio + `$0.0017` text = **`$0.0388`** | `$0.0742` audio + `$0.0034` text = **`$0.0776`** |
-| L4D2 dialogue, wrong-item reactions, `¿Perdón?`, plans & Quiet bubbles (`3.5s` avg) | 330 | 1,155s (19.25m) | `$0.1299` audio + `$0.0037` text = **`$0.1336`** | `$0.2599` audio + `$0.0074` text = **`$0.2673`** |
-| **`es-PR` v1 Slice Subtotal** *(w/ 25% retake buffer)* | **600** | **1,665s (27.75m)** | **`$0.1941`** *(w/ 25% buffer: **`$0.2426`**)* | **`$0.3881`** *(w/ 25% buffer: **`$0.4852`**)* |
-| **`T6.4a` French Proof Pack** (`20 × 1.5s` + `30 × 2.2s` + `30 × 3.2s`) | 80 | 192s (3.20m) | **`$0.0225`** | **`$0.0450`** |
-| **`T6.4b` Arabic Proof Pack** (`20 × 1.5s` + `30 × 2.2s` + `30 × 3.2s`) | 80 | 192s (3.20m) | **`$0.0225`** | **`$0.0450`** |
-| **v1 Launch Batch Subtotal** *(w/ 25% buffer)* | **760** | **2,049s (34.15m)** | **`$0.2391`** *(w/ 25% buffer: **`$0.2988`**)* | **`$0.4781`** *(w/ 25% buffer: **`$0.5977`**)* |
-| **v1 Voice Design Auditions (11 active v1 voices × 3 takes × 8s @ Standard):** `duena`, `colmado_clerk`, `vecino`, `vecina`, `abuelo`, `vendor_plaza`, `mama`, `epicier`, `voisine`, `baqqal`, `jara` | 33 takes | 264s (4.40m) | **`$0.0607`** | **`$0.1214`** |
-| **Total Wave 1 (v1 Launch All-In w/ Auditions + 25% Buffer)** | **760 clips + 33 takes** | **2,313s (38.55m)** | **`$0.3595`** *(~$0.36)* | **`$0.7191`** *(~$0.72)* |
-
-### 6.3 Wave 2 — Full A2 `es-PR` Expansion (Remaining `S4, S5, S6, S8, S9, S10` to Reach All 426 Net A2 Items)
-
-| Component | Clips | Duration | Through Dec 31, 2026 | Jan 1, 2027+ |
-| --- | --- | --- | --- | --- |
-| Additional `S4`–`S10` clips (`306` remaining item words @ `1.5s` = `459s`; `150` extra `1–5` phrases @ `2.2s` = `330s`; `900` `S4`–`S10` L4D2 lines @ `3.5s` = `3,150s`) | 1,356 | 3,939s (65.65m) | **`$0.4584`** | **`$0.9168`** |
-| **Cumulative Full A2 `es-PR` (`S1`–`S10`)** *(w/ 25% buffer)* | **1,956** | **5,604s (93.40m)** | **`$0.6525`** *(w/ 25% buffer: **`$0.8156`**)* | **`$1.3049`** *(w/ 25% buffer: **`$1.6311`**)* |
-| **All 30 Voice Design Auditions** (`es-PR` 26 + `fr-FR` 2 + `ar-XA` 2 × 3 takes × 8s @ Standard) | 90 takes | 720s (12.00m) | **`$0.1656`** | **`$0.3312`** |
-| **Cumulative Full A2 `es-PR` + FR + AR + All 30 Auditions** *(w/ 25% buffer on batch clips)* | **2,116 clips + 90 takes** | **6,708s (111.80m)** | **`$1.0375`** *(~$1.04)* | **`$2.0749`** *(~$2.07)* |
-
-### 6.4 Wave 3 (Post-v1 `T7`) — A1-in-Town Full Cast Re-Recording Estimate (`es-PR`)
-
-| Component | Clips | Duration | Through Dec 31, 2026 | Jan 1, 2027+ |
-| --- | --- | --- | --- | --- |
-| Full A1-in-Town re-recording (`1,582` course + `133` `palabras-solas` clips × `3.2s` avg) *(w/ 25% buffer)* | 1,715 | 5,488s (91.47m) | **`$0.6367`** *(w/ 25% buffer: **`$0.7959`**)* | **`$1.2734`** *(w/ 25% buffer: **`$1.5917`**)* |
-
-### 6.5 Optional Add-On — General Latin American Spanish (`es-419`, Same Cast Bible + Thin ~150–300 Line Overlay)
-
-> **Why render the full `audio/es-419/` voice pass?** Even though only ~150–300 script lines change text between `es-PR` and `es-419`, rendering all clips into `audio/es-419/<clipId>.mp3` using the `es-419` stored voices prevents any character from switching accents mid-conversation — and the full A2 pass costs under $1! For reference, the ~250 swapped-lines-only audio delta (`250 clips × 3.0s = 750s`) is just **`$0.0872`** in 2026 / **`$0.1744`** in 2027+.
+### 6.2 Wave 1 — A1-First Launch Package (`A1 Kid + Mamá es-PR` + `T6.4a` FR + `T6.4b` AR + 17 Auditions)
 
 | Component | Clips / Takes | Duration | Through Dec 31, 2026 | Jan 1, 2027+ |
 | --- | --- | --- | --- | --- |
-| **v1 Slice `es-419` Add-On** (7 active v1 Spanish `es-419` auditions `$0.0386` / `$0.0773` + 600 v1 clips w/ 25% buffer `$0.2426` / `$0.4852`) | 600 clips + 21 takes | 1,833s (30.55m) | **`$0.2812`** *(~$0.28)* | **`$0.5625`** *(~$0.56)* |
-| **Full A2 `es-419` Add-On** (26 `es-419` auditions `$0.1435` / `$0.2870` + 1,956 full A2 clips w/ 25% buffer `$0.8156` / `$1.6311`) | 1,956 clips + 78 takes | 6,228s (103.80m) | **`$0.9591`** *(~$0.96)* | **`$1.9181`** *(~$1.92)* |
+| **`A1 es-PR` Kid + Mamá Package (`Stages A1-1`–`A1-10`, see [`32-a1-in-town-spec.md`](32-a1-in-town-spec.md))** | | | | |
+| Free-tap & standalone A1 item words (`1.5s` avg) | 500 | 750s (12.50m) | `$0.0844` audio + `$0.0056` text = **`$0.0900`** | `$0.1687` audio + `$0.0112` text = **`$0.1800`** |
+| Natural `1–5` A1 count phrases (`25 items × 5`, `2.2s` avg, never stitched) | 125 | 275s (4.58m) | `$0.0309` audio + `$0.0014` text = **`$0.0323`** | `$0.0619` audio + `$0.0028` text = **`$0.0647`** |
+| Mamá kneeling intros, warm pokes, listening/speaking prompts, corrections, `¿Perdón?`, & A1 L4D2 lines (`3.5s` avg) | 1,090 | 3,815s (63.58m) | `$0.4292` audio + `$0.0123` text = **`$0.4415`** | `$0.8584` audio + `$0.0245` text = **`$0.8829`** |
+| **A1 `es-PR` Subtotal** *(w/ 25% retake buffer)* | **1,715** | **4,840s (80.67m)** | **`$0.5638`** *(w/ 25% buffer: **`$0.7047`**)* | **`$1.1276`** *(w/ 25% buffer: **`$1.4095`**)* |
+| **`T6.4a` French Proof Pack** (`20 × 1.5s` + `30 × 2.2s` + `30 × 3.2s`) | 80 | 192s (3.20m) | **`$0.0225`** *(w/ 25%: `$0.0281`)* | **`$0.0450`** *(w/ 25%: `$0.0563`)* |
+| **`T6.4b` Arabic Proof Pack** (`20 × 1.5s` + `30 × 2.2s` + `30 × 3.2s`) | 80 | 192s (3.20m) | **`$0.0225`** *(w/ 25%: `$0.0281`)* | **`$0.0450`** *(w/ 25%: `$0.0563`)* |
+| **Wave 1 Batch Subtotal** *(w/ 25% buffer)* | **1,875** | **5,224s (87.07m)** | **`$0.6088`** *(w/ 25% buffer: **`$0.7610`**)* | **`$1.2176`** *(w/ 25% buffer: **`$1.5220`**)* |
+| **Wave 1 Voice Design Auditions (17 voices: 13 A1 `es-PR` + 2 FR + 2 AR × 3 takes × 8s @ Standard):** `mama`, `papa`, `abuela`, `abuelo`, `hermana`, `coqui_mascota`, `colmado_clerk`, `guagua_driver`, `police_civic`, `vendor_plaza`, `fonda_mesera`, `fonda_cook`, `doctor`, `epicier`, `voisine`, `baqqal`, `jara` | 51 takes | 408s (6.80m) | **`$0.0938`** | **`$0.1877`** |
+| **Total Wave 1 (A1-First Launch All-In w/ Auditions + 25% Buffer)** | **1,875 clips + 51 takes** | **5,632s (93.87m)** | **`$0.8548`** *(~$0.85)* | **`$1.7097`** *(~$1.71)* |
+
+### 6.3 Wave 2 — A2 `es-PR` Expansion (`S1`–`S10` Reaching All 426 Net A2 Items + 13 Remaining Auditions)
+
+| Component | Clips / Takes | Duration | Through Dec 31, 2026 | Jan 1, 2027+ |
+| --- | --- | --- | --- | --- |
+| **Wave 2a (`S1`/`S2`/`S3`/`S7` v1 slice cap)** *(Note: `T6.3`'s initial [`audio_manifest.json`](../../content/town/es/audio_manifest.json) currently defines `369` clips / `998.11s` = `$0.1437` w/ 25% buffer in 2026)* | 600 | 1,665s (27.75m) | `$0.1941` *(w/ 25% buffer: **`$0.2426`**)* | `$0.3881` *(w/ 25% buffer: **`$0.4852`**)* |
+| **Wave 2b (Remaining `S4, S5, S6, S8, S9, S10`:** `306` item words @ `1.5s` = `459s`; `150` `1–5` phrases @ `2.2s` = `330s`; `900` L4D2 lines @ `3.5s` = `3,150s`) | 1,356 | 3,939s (65.65m) | `$0.4584` *(w/ 25% buffer: **`$0.5730`**)* | `$0.9168` *(w/ 25% buffer: **`$1.1460`**)* |
+| **Wave 2 Full A2 `es-PR` Batch Subtotal (`S1`–`S10`)** *(w/ 25% buffer)* | **1,956** | **5,604s (93.40m)** | **`$0.6525`** *(w/ 25% buffer: **`$0.8156`**)* | **`$1.3049`** *(w/ 25% buffer: **`$1.6311`**)* |
+| **Remaining 13 A2+ Voice Design Auditions (3 takes × 8s @ Standard):** `duena`, `vecino`, `vecina`, `tienda_clerk`, `mechanic`, `bank_clerk`, `friend_m`, `friend_f`, `pharmacist`, `boss`, `coworker`, `spouse_f`, `spouse_m` | 39 takes | 312s (5.20m) | **`$0.0718`** | **`$0.1435`** |
+| **Total Wave 2 All-In (Full A2 `es-PR` w/ 13 Auditions + 25% Buffer)** | **1,956 clips + 39 takes** | **5,916s (98.60m)** | **`$0.8873`** *(~$0.89)* | **`$1.7747`** *(~$1.77)* |
+
+### 6.4 Optional Add-On — General Latin American Spanish (`es-419`, Same Cast Bible + Thin ~150–300 Line Overlay)
+
+> **Why render the full `audio/es-419/` voice pass?** Even though only ~150–300 script lines change text between `es-PR` and `es-419`, rendering all clips into `audio/es-419/<clipId>.mp3` using the `es-419` stored voices prevents any character from switching accents mid-conversation. For reference, the ~250 swapped-lines-only audio delta (`250 clips × 3.0s = 750s`) is just **`$0.0872`** in 2026 / **`$0.1744`** in 2027+.
+
+| Component | Clips / Takes | Duration | Through Dec 31, 2026 | Jan 1, 2027+ |
+| --- | --- | --- | --- | --- |
+| **Wave 1 A1 `es-419` Add-On** (13 A1 Spanish `es-419` auditions `$0.0718` / `$0.1435` + 1,715 A1 clips w/ 25% buffer `$0.7047` / `$1.4095`) | 1,715 clips + 39 takes | 5,152s (85.87m) | **`$0.7765`** *(~$0.78)* | **`$1.5530`** *(~$1.55)* |
+| **Full A1+A2 `es-419` Add-On** (26 `es-419` auditions `$0.1435` / `$0.2870` + 3,671 A1+A2 clips w/ 25% buffer `$1.5203` / `$3.0406`) | 3,671 clips + 78 takes | 11,068s (184.47m) | **`$1.6638`** *(~$1.66)* | **`$3.3277`** *(~$3.33)* |
 | *Reference only: ~250 swapped regional lines delta* | *250 clips* | *750s (12.50m)* | *`$0.0872`* | *`$0.1744`* |
 
-### 6.6 Grand Total Summary
+### 6.5 Grand Total Summary
 
-| Scope | Through Dec 31, 2026 | Jan 1, 2027+ |
-| --- | --- | --- |
-| **Grand Total (`es-PR` Waves 1+2+3 + FR + AR + All 30 Auditions, w/ 25% buffer)** | **`$1.8334`** *(~$1.83)* | **`$3.6666`** *(~$3.67)* |
-| **Grand Total + Optional Full A2 `es-419` Add-On** | **`$2.7925`** *(~$2.79)* | **`$5.5847`** *(~$5.58)* |
+| Scope | Clips / Takes & Duration | Through Dec 31, 2026 | Jan 1, 2027+ |
+| --- | --- | --- | --- |
+| **Grand Total (`es-PR` Waves 1+2 + FR + AR + All 30 Auditions, w/ 25% buffer)** | `3,831 clips + 90 takes` (`11,548s` / `192.47m`) | **`$1.7422`** *(~$1.74)* | **`$3.4843`** *(~$3.48)* |
+| **Grand Total + Optional Full A1+A2 `es-419` Add-On** | `7,502 clips + 168 takes` (`22,616s` / `376.93m`) | **`$3.4060`** *(~$3.41)* | **`$6.8120`** *(~$6.81)* |
 
-> **Pre-Submission Manifest Gate:** `T6.3` (`#541`) will generate a final clip-level duration and cost manifest directly from `dialogue_rules.json` before submitting any Gemini 3.8 Flash TTS batch job, and will re-confirm with Salim if the manifest exceeds the approved cap.
+> **Pre-Submission Manifest Gate:** `T7.2` (`#648`) will generate the final clip-level duration and cost manifest for **Wave 1 (A1)**, and `T6.3` (`#541`) maintains the manifest for **Wave 2 (A2)** directly from `dialogue_rules.json` before submitting any Gemini 3.8 Flash TTS batch job — re-confirming with Salim if either manifest exceeds the approved cap.
 
 ---
 
@@ -736,12 +731,11 @@ Both proof packs follow the exact same dialect-neutral `character_id` + `<charac
 
 No paid API calls (`POST /v1beta/voices` auditions or Gemini 3.8 Flash TTS batch synthesis) or Meshy asset generations may run until Salim checks off the boxes below:
 
-- [ ] **Cast Roster & Meshy Visual Recipes Approved:** 26 dialect-neutral Spanish Town characters + 2 French (`T6.4a`) + 2 Arabic (`T6.4b`), including `hair_blonde` temporary elder fallback until `hair_silver` is added and 0-credit Wave-1 note on `body_kid_dress`.
+- [ ] **Cast Roster & Meshy Visual Recipes Approved:** 26 dialect-neutral Spanish Town characters + 2 French (`T6.4a`) + 2 Arabic (`T6.4b`), including `hair_blonde` temporary elder fallback until `hair_silver` is added and 0-credit Wave-1 note on `body_kid_dress` / `body_kid_overalls` / `body_kid_pajamas`.
 - [ ] **Composable 2-Part Voice Design Prompts & Acting Rules Approved:** Dialect-neutral `core_voice_prompt` + swappable `es-PR` / `es-419` dialect modifiers, zero pet names, zero dating framing, zero *vosotros*, natural `1–5` full phrases.
 - [ ] **45 `PR Confirm = Yes` Items Verified:** Native Puerto Rican speaker review completed on [Section 4](#4-pre-recording-pr-speaker-confirmation-gate-all-45-pr-confirm--yes-items-from-page-30) before recording begins.
 - [ ] **Spend Authorization by Wave (pick one or more):**
   - [ ] **Hold at `$0.00`** (docs & code only — do not run Voice Design or TTS yet)
-  - [ ] **Approve Wave 1 (v1 Launch: `es-PR` v1 slice + `T6.4a` FR + `T6.4b` AR + 11 auditions, w/ 25% buffer):** `$0.3595` (2026) / `$0.7191` (2027+)
-  - [ ] **Approve Wave 2 (Full A2 `es-PR` + all 30 auditions, cumulative w/ Wave 1):** `$1.0375` (2026) / `$2.0749` (2027+)
-  - [ ] **Approve Optional `es-419` Add-On:** `$0.2812` v1 slice / `$0.9591` full A2 (2026) or `$0.5625` / `$1.9181` (2027+)
-  - [ ] **Approve Wave 3 (Post-v1 `T7` A1-in-Town `es-PR` re-recording, w/ 25% buffer):** `$0.7959` (2026) / `$1.5917` (2027+)
+  - [ ] **Approve Wave 1 (A1-First Launch: A1 Kid + Mamá `es-PR` + `T6.4a` FR + `T6.4b` AR + 17 auditions, w/ 25% buffer):** **`$0.8548`** (2026) / **`$1.7097`** (2027+)
+  - [ ] **Approve Wave 2 (Full A2 `es-PR` `S1`–`S10` + 13 remaining auditions, w/ 25% buffer):** **`$0.8873`** (2026) / **`$1.7747`** (2027+) — Cumulative Waves 1+2: **`$1.7422`** (2026) / **`$3.4843`** (2027+)
+  - [ ] **Approve Optional `es-419` Add-On:** **`$0.7765`** Wave 1 A1 / **`$1.6638`** Full A1+A2 (2026) or **`$1.5530`** / **`$3.3277`** (2027+)
