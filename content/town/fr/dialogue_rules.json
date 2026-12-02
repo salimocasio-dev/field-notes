@@ -86,7 +86,7 @@
     },
     {
       "id": "rule_order_measure_1",
-      "criteria": {"event": "orderMeasure", "building": "corner_shop", "speaker": "epicier", "count": 1, "itemTags": ["shop", "measurable"]},
+      "criteria": {"event": "orderMeasure", "building": "corner_shop", "speaker": "epicier", "count": 1, "itemTags": ["shop", "measurable", "measure_f"]},
       "template": "Je prends une {item:measureWord}, s'il vous plaît.",
       "cooldownTicks": 0,
       "dueWordSlot": "item"

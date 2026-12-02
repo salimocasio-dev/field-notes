@@ -55,25 +55,6 @@ Directory _findRepoRoot() {
   }
 }
 
-String _renderCountOrder(
-  LoadedTownPack pack,
-  TownDialogueRule rule,
-  TownItem item,
-  int count,
-) {
-  final gender = item.forms['gender'];
-  final countMap = pack.countWords[count];
-  _assert(countMap != null, 'Missing countWords[$count]');
-  final countWord =
-      (gender != null ? countMap![gender] : null) ?? countMap!['default']!;
-  final noun = count == 1
-      ? (item.forms['singular'] ?? item.lemma)
-      : (item.forms['plural'] ?? item.lemma);
-  return rule.template
-      .replaceAll('{count}', countWord)
-      .replaceAll('{item}', noun);
-}
-
 Future<void> main() async {
   final repoRoot = _findRepoRoot();
 
@@ -111,6 +92,11 @@ Future<void> main() async {
     'direction ltr & script Latn',
   );
   _assert(pack.language.partnerName == 'Henri', 'partnerName == Henri');
+  _assert(
+    pack.language.callAgentId == 'town_fr_proof_pack_unassigned' &&
+        pack.language.callAgentId != spanishCallAgentId,
+    'callAgentId unassigned for proof pack and distinct from spanishCallAgentId',
+  );
   _assert(
     pack.items.length == 18,
     'expected 18 items, got ${pack.items.length}',
@@ -154,10 +140,47 @@ Future<void> main() async {
         pack.countWords[5]?['default'] == 'cinq',
     'countWords 1-5 check',
   );
+  const expectedDigitWords = <String, String>{
+    '0': 'zéro',
+    '1': 'un',
+    '2': 'deux',
+    '3': 'trois',
+    '4': 'quatre',
+    '5': 'cinq',
+    '6': 'six',
+    '7': 'sept',
+    '8': 'huit',
+    '9': 'neuf',
+    '10': 'dix',
+    '11': 'onze',
+    '12': 'douze',
+    '13': 'treize',
+    '14': 'quatorze',
+    '15': 'quinze',
+    '16': 'seize',
+    '17': 'dix-sept',
+    '18': 'dix-huit',
+    '19': 'dix-neuf',
+    '20': 'vingt',
+    '30': 'trente',
+    '40': 'quarante',
+    '50': 'cinquante',
+    '60': 'soixante',
+    '70': 'soixante-dix',
+    '80': 'quatre-vingts',
+    '90': 'quatre-vingt-dix',
+    '100': 'cent',
+  };
   _assert(
-    pack.digitWords['0'] == 'zéro' && pack.digitWords['100'] == 'cent',
-    'digitWords 0-100 check',
+    pack.digitWords.length == expectedDigitWords.length,
+    'expected ${expectedDigitWords.length} digitWords, got ${pack.digitWords.length}',
   );
+  for (final entry in expectedDigitWords.entries) {
+    _assert(
+      pack.digitWords[entry.key] == entry.value,
+      'digitWords[${entry.key}] == ${entry.value}',
+    );
+  }
 
   // 1. TownRoomRuntime geometry, hit-testing, walkable floor, and sign display rects.
   final homeRoom = pack.rooms['home_living']!;
@@ -260,25 +283,34 @@ Future<void> main() async {
         clockTap.clipId == 'tap_clock',
     'free tap clock',
   );
+  // Free tap on non-elided/non-partitive countable item falls back to forms['clipId'].
   final keyTap = engine.dispatch(const TapObject('ta_home_key'));
   _assert(
     keyTap is TownObjectReactedEvent &&
         keyTap.itemId == 'item_key' &&
         keyTap.clipId == 'tap_key',
-    'free tap key',
+    'free tap non-elided/non-partitive countable item_key falls back to forms.clipId',
   );
   _assert(
     !progress.isMet('item_clock') && !progress.isMet('item_key'),
     'free taps must not mark progress met',
   );
 
-  // 3. Travel to Corner Shop.
+  // 3. Travel to Corner Shop & free-tap non-elided/non-partitive countable croissant.
   final travelShop = engine.dispatch(const TravelTo('corner_shop'));
   _assert(
     travelShop is TownTravelledEvent &&
         engine.state.currentBuildingId == 'corner_shop' &&
         engine.state.currentRoomId == 'corner_shop_interior',
     'travel to corner_shop',
+  );
+  final croissantTap = engine.dispatch(const TapObject('ta_shop_croissant'));
+  _assert(
+    croissantTap is TownObjectReactedEvent &&
+        croissantTap.itemId == 'item_croissant' &&
+        croissantTap.clipId == 'tap_croissant' &&
+        !progress.isMet('item_croissant'),
+    'free tap non-elided/non-partitive countable item_croissant falls back to forms.clipId',
   );
 
   // 4. NPC morning greeting.
@@ -458,72 +490,149 @@ Future<void> main() async {
   );
   engine.dispatch(const WalkAway());
 
-  // 6e. Template rendering check for rule_order_count_1_5, rule_order_measure_1, rule_prompt_home.
+  // 6e. Production renderDialogueTemplate checks for T1.2-supported rules, plus direct
+  // pack validation for rule_order_count_1_5 (pending T6.1 #539 SlotRenderer).
   final rulesById = {for (final r in pack.dialogueRules) r.id: r};
-  final countRule = rulesById['rule_order_count_1_5']!;
+
+  String renderRule(String ruleId, String itemId) {
+    final rule = rulesById[ruleId]!;
+    return renderDialogueTemplate(
+      pack,
+      rule.template,
+      item: pack.items[itemId]!,
+      dueWordSlot: rule.dueWordSlot,
+    );
+  }
+
   _assert(
-    _renderCountOrder(pack, countRule, pack.items['item_croissant']!, 1) ==
-        "Je voudrais un croissant, s'il vous plaît.",
-    '1 croissant render',
+    renderRule('rule_prompt_partitive', 'item_bread') ==
+        "Vous voulez du pain aujourd'hui ?",
+    'rule_prompt_partitive bread render',
   );
   _assert(
-    _renderCountOrder(pack, countRule, pack.items['item_baguette']!, 1) ==
-        "Je voudrais une baguette, s'il vous plaît.",
-    '1 baguette render',
+    renderRule('rule_prompt_partitive', 'item_water') ==
+        "Vous voulez de l'eau aujourd'hui ?",
+    'rule_prompt_partitive water render',
   );
   _assert(
-    _renderCountOrder(pack, countRule, pack.items['item_apple']!, 2) ==
-        "Je voudrais deux pommes, s'il vous plaît.",
-    '2 pommes render',
+    renderRule('rule_prompt_elided', 'item_orange') ==
+        "Prenez l'orange, s'il vous plaît.",
+    'rule_prompt_elided orange render',
   );
   _assert(
-    _renderCountOrder(pack, countRule, pack.items['item_egg']!, 3) ==
-        "Je voudrais trois œufs, s'il vous plaît.",
-    '3 œufs render',
+    renderRule('rule_prompt_countable', 'item_baguette') ==
+        'Voici une baguette. Vous en voulez ?',
+    'rule_prompt_countable baguette render',
   );
   _assert(
-    _renderCountOrder(pack, countRule, pack.items['item_orange']!, 4) ==
-        "Je voudrais quatre oranges, s'il vous plaît.",
-    '4 oranges render',
-  );
-  _assert(
-    _renderCountOrder(pack, countRule, pack.items['item_cake']!, 5) ==
-        "Je voudrais cinq gâteaux, s'il vous plaît.",
-    '5 gâteaux irregular plural render',
+    renderRule('rule_prompt_home', 'item_clock') ==
+        "Regarde l'horloge chez toi.",
+    'rule_prompt_home horloge render',
   );
 
   final measureRule = rulesById['rule_order_measure_1']!;
+  final measureItemTags =
+      (measureRule.criteria['itemTags'] as List<Object?>?) ?? const [];
   _assert(
-    renderDialogueTemplate(
-          pack,
-          measureRule.template,
-          item: pack.items['item_water']!,
-          dueWordSlot: measureRule.dueWordSlot,
-        ) ==
-        "Je prends une bouteille d'eau, s'il vous plaît.",
-    'measure_1 water render',
+    measureItemTags.contains('measure_f') &&
+        !pack.items['item_cheese']!.tags.contains('measure_f') &&
+        !pack.items['item_jam']!.tags.contains('measure_f') &&
+        pack.items['item_cheese']!.tags.contains('measure_m') &&
+        pack.items['item_jam']!.tags.contains('measure_m'),
+    'rule_order_measure_1 guarded by measure_f tag',
   );
   _assert(
-    renderDialogueTemplate(
-          pack,
-          measureRule.template,
-          item: pack.items['item_oil']!,
-          dueWordSlot: measureRule.dueWordSlot,
-        ) ==
+    renderRule('rule_order_measure_1', 'item_water') ==
+        "Je prends une bouteille d'eau, s'il vous plaît.",
+    'rule_order_measure_1 water render',
+  );
+  _assert(
+    renderRule('rule_order_measure_1', 'item_oil') ==
         "Je prends une bouteille d'huile, s'il vous plaît.",
-    'measure_1 oil render',
+    'rule_order_measure_1 oil render',
+  );
+  _assert(
+    renderRule('rule_speech_accepted', 'item_jam') ==
+        'Parfait ! Voici la confiture.',
+    'rule_speech_accepted jam render',
+  );
+  _assert(
+    renderRule('rule_speech_wrong_item', 'item_croissant') ==
+        'Pardon, le croissant ? Vous vouliez autre chose ?',
+    'rule_speech_wrong_item croissant render',
+  );
+  _assert(
+    renderRule('rule_speech_missed', 'item_milk') ==
+        "D'accord, je vous mets le lait.",
+    'rule_speech_missed milk render',
   );
 
-  final homePromptRule = rulesById['rule_prompt_home']!;
+  // Direct pack verification for rule_order_count_1_5 countWords and inflection tables.
+  _assert(
+    pack.countWords[1]?['m'] == 'un' && pack.countWords[1]?['f'] == 'une',
+    'countWords[1] has masculine un and feminine une',
+  );
+  const expectedCountDefaults = <int, String>{
+    2: 'deux',
+    3: 'trois',
+    4: 'quatre',
+    5: 'cinq',
+  };
+  for (final entry in expectedCountDefaults.entries) {
+    _assert(
+      pack.countWords[entry.key]?['default'] == entry.value,
+      'countWords[${entry.key}].default == ${entry.value}',
+    );
+  }
+  const countableShopIds = <String>{
+    'item_baguette',
+    'item_croissant',
+    'item_apple',
+    'item_orange',
+    'item_egg',
+    'item_cake',
+  };
+  final actualCountableShopIds = {
+    for (final item in pack.items.values)
+      if (item.tags.contains('shop') && item.tags.contains('countable'))
+        item.id,
+  };
+  _assert(
+    actualCountableShopIds.length == countableShopIds.length &&
+        actualCountableShopIds.containsAll(countableShopIds),
+    'eligible countable shop items match expected set: $actualCountableShopIds',
+  );
+  for (final itemId in countableShopIds) {
+    final forms = pack.items[itemId]!.forms;
+    final gender = forms['gender'];
+    final singular = forms['singular'];
+    final plural = forms['plural'];
+    _assert(
+      (gender == 'm' || gender == 'f') &&
+          singular != null &&
+          singular.isNotEmpty &&
+          plural != null &&
+          plural.isNotEmpty,
+      '$itemId has valid gender/singular/plural forms',
+    );
+  }
+  _assert(
+    pack.items['item_cake']!.forms['plural'] == 'gâteaux' &&
+        pack.items['item_egg']!.forms['plural'] == 'œufs',
+    'irregular French plurals gâteaux and œufs present',
+  );
+  // Pre-T6.1 (#539), production renderDialogueTemplate leaves {count} unexpanded
+  // (see coqui/requests/542-content-needs-coqui-world-fr-count-slot-renderer.md).
+  final countRule = rulesById['rule_order_count_1_5']!;
   _assert(
     renderDialogueTemplate(
           pack,
-          homePromptRule.template,
-          item: pack.items['item_clock']!,
-          dueWordSlot: homePromptRule.dueWordSlot,
+          countRule.template,
+          item: pack.items['item_croissant']!,
+          dueWordSlot: countRule.dueWordSlot,
         ) ==
-        "Regarde l'horloge chez toi.",
-    'rule_prompt_home horloge render',
+        "Je voudrais {count} croissant, s'il vous plaît.",
+    'pre-T6.1 renderDialogueTemplate leaves {count} unexpanded on rule_order_count_1_5',
   );
 
   // 7. Quiet mode at A2: listening works without grading Skill.mouth; A2 reply bubbles have zero credit.

@@ -7,7 +7,7 @@
       "level": "a1",
       "isCore": true,
       "area": "hungry",
-      "tags": ["shop", "partitive_item"],
+      "tags": ["shop", "partitive_item", "measure_f"],
       "forms": {
         "singular": "pain",
         "plural": "pains",
@@ -124,7 +124,7 @@
       "level": "a1",
       "isCore": true,
       "area": "hungry",
-      "tags": ["shop", "measurable", "partitive_item", "elided_vowel"],
+      "tags": ["shop", "measurable", "partitive_item", "elided_vowel", "measure_f"],
       "forms": {
         "singular": "eau",
         "plural": "eaux",
@@ -145,7 +145,7 @@
       "level": "a1",
       "isCore": true,
       "area": "hungry",
-      "tags": ["shop", "measurable", "partitive_item"],
+      "tags": ["shop", "measurable", "partitive_item", "measure_f"],
       "forms": {
         "singular": "lait",
         "plural": "laits",
@@ -166,7 +166,7 @@
       "level": "a1",
       "isCore": true,
       "area": "tired",
-      "tags": ["shop", "home", "measurable", "partitive_item"],
+      "tags": ["shop", "home", "measurable", "partitive_item", "measure_f"],
       "forms": {
         "singular": "café",
         "plural": "cafés",
@@ -187,7 +187,7 @@
       "level": "a1",
       "isCore": true,
       "area": "hungry",
-      "tags": ["shop", "partitive_item"],
+      "tags": ["shop", "partitive_item", "measure_m"],
       "forms": {
         "singular": "fromage",
         "plural": "fromages",
@@ -210,7 +210,7 @@
       "situationId": "s3",
       "isCore": true,
       "area": "hungry",
-      "tags": ["shop", "partitive_item"],
+      "tags": ["shop", "partitive_item", "measure_m"],
       "forms": {
         "singular": "confiture",
         "plural": "confitures",
@@ -233,7 +233,7 @@
       "situationId": "s3",
       "isCore": false,
       "area": "hungry",
-      "tags": ["shop", "measurable", "partitive_item", "elided_vowel"],
+      "tags": ["shop", "measurable", "partitive_item", "elided_vowel", "measure_f"],
       "forms": {
         "singular": "huile",
         "plural": "huiles",

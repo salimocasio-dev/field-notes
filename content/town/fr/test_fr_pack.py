@@ -54,10 +54,9 @@ class FrenchTownPackTest(unittest.TestCase):
             ("direction", "ltr"),
             ("script", "Latn"),
             ("partnerName", "Henri"),
-            ("callAgentId", "town_fr_proof_pack_unassigned"),
         ]:
             self.assertEqual(lang[k], v)
-        self.assertNotEqual(lang["callAgentId"], "agent_3301m795q3xtfpx8c99zc0s870vm")
+        self.assertEqual(lang["callAgentId"], "town_fr_proof_pack_unassigned")
         self.assertEqual(
             set(lang["micWords"].keys()),
             {"ready", "listening", "thinking", "theySpeak", "right", "notYet"},
@@ -108,8 +107,40 @@ class FrenchTownPackTest(unittest.TestCase):
         self.assertEqual(cw["4"], {"default": "quatre"})
         self.assertEqual(cw["5"], {"default": "cinq"})
         dw = self.numbers["digitWords"]
-        for k, v in [("0", "zéro"), ("1", "un"), ("5", "cinq"), ("10", "dix"), ("15", "quinze"), ("100", "cent")]:
-            self.assertEqual(dw.get(k), v)
+        expected_digits = {
+            "0": "zéro",
+            "1": "un",
+            "2": "deux",
+            "3": "trois",
+            "4": "quatre",
+            "5": "cinq",
+            "6": "six",
+            "7": "sept",
+            "8": "huit",
+            "9": "neuf",
+            "10": "dix",
+            "11": "onze",
+            "12": "douze",
+            "13": "treize",
+            "14": "quatorze",
+            "15": "quinze",
+            "16": "seize",
+            "17": "dix-sept",
+            "18": "dix-huit",
+            "19": "dix-neuf",
+            "20": "vingt",
+            "30": "trente",
+            "40": "quarante",
+            "50": "cinquante",
+            "60": "soixante",
+            "70": "soixante-dix",
+            "80": "quatre-vingts",
+            "90": "quatre-vingt-dix",
+            "100": "cent",
+        }
+        self.assertEqual(len(dw), len(expected_digits))
+        for k, v in expected_digits.items():
+            self.assertEqual(dw.get(k), v, f"digitWords[{k!r}]")
 
     def test_layout_rooms_and_npc(self) -> None:
         self.assertEqual([b["id"] for b in self.layout["buildings"]], ["home", "corner_shop"])
@@ -132,6 +163,16 @@ class FrenchTownPackTest(unittest.TestCase):
                 self.assertIn(sa["textKey"], self.signs)
                 self.assertTrue(0 <= sa["x"] and 0 <= sa["y"] and sa["x"] + sa["w"] <= w and sa["y"] + sa["h"] <= h)
             self.assertGreaterEqual(len(rm["walkablePolygon"]), 3)
+
+        shop_room = self.rooms["corner_shop_interior"]
+        clerk_spot = shop_room["spots"]["clerk"]
+        for ta in shop_room["touchAreas"]:
+            in_x = ta["x"] <= clerk_spot["x"] <= ta["x"] + ta["w"]
+            in_y = ta["y"] <= clerk_spot["y"] <= ta["y"] + ta["h"]
+            self.assertFalse(
+                in_x and in_y,
+                f"spots.clerk {clerk_spot} overlaps touchArea {ta['id']}",
+            )
 
         self.assertEqual(len(self.npcs), 1)
         npc = self.npcs[0]
