@@ -15,15 +15,16 @@ import 'package:coqui_progress/src/shared_progress.dart' as shared_store;
 /// and a record the old code left half empty stays half empty. The typed records of
 /// coqui_contracts are copies made from it when asked for.
 ///
-/// Page 12, section 2: "Day keys and the 4 am cut are computed exactly as palabras.js computes
-/// them (it mixes local time and UTC; keep the mix)". The day keys (`dias`) and the streak are
-/// the UTC date of a time; "the next morning" is 4:00 in the local time zone, plus 24 hours.
+/// Day keys and the 4 am cut default to deterministic UTC (with optional [utcOffset]);
+/// `palabrasJsScheduler: true` restores palabras.js's local-time scheduler and legacy
+/// rules for the recorded replay only.
 class PalabrasStore
     implements
         ProgressStore,
         CallProgressStore,
         LanguageProgressStore,
-        FlushableProgressStore {
+        FlushableProgressStore,
+        TownProgressStore {
   /// Loads what is under [storageKey] in [kv] (palabras.js lines 17 to 19), as the old file
   /// does when it starts. [clock] is the old `now()`: `Date.now()` and the `__PAL_NOW` hook.
   ///
@@ -36,8 +37,10 @@ class PalabrasStore
     this._kv,
     this._clock, {
     Language? language,
+    this._utcOffset = Duration.zero,
     this._palabrasJsIntroMiss = false,
     this._palabrasJsLevel = false,
+    this._palabrasJsScheduler = false,
   }) : _language = language ?? Language.spanish,
        _storageKey = language == null
            ? storageKey
@@ -61,11 +64,13 @@ class PalabrasStore
     Language language,
     shared_store.SharedProgress shared, {
     this._onSaved,
+    this._utcOffset = Duration.zero,
   }) : _language = language,
        _storageKey = shared_store.languageStorageKey(language.code),
        _shared = shared,
        _palabrasJsIntroMiss = false,
-       _palabrasJsLevel = false {
+       _palabrasJsLevel = false,
+       _palabrasJsScheduler = false {
     _load();
     shared.addListener(_onSharedChanged);
   }
@@ -105,6 +110,7 @@ class PalabrasStore
   final String _storageKey;
   final shared_store.SharedProgress? _shared;
   final void Function()? _onSaved;
+  final Duration _utcOffset;
 
   /// When true, a wrong intro answer keeps palabras.js's rule (due the next morning, like a
   /// right one). Only the replay of the palabras.js recordings (test/replay_test.dart) sets it;
@@ -115,6 +121,11 @@ class PalabrasStore
   /// palabras.js byte-for-byte. Only the replay of the palabras.js recordings
   /// (test/replay_test.dart) sets it; the app never does.
   final bool _palabrasJsLevel;
+
+  /// When true, restores palabras.js's local-time scheduler, streak stepping, speaking
+  /// unlock threshold, and uncapped same-day spacing. Only the replay of the palabras.js
+  /// recordings (test/replay_test.dart) sets it; the app never does.
+  final bool _palabrasJsScheduler;
   final Map<String, dynamic> _legacyMinutesByDay = <String, dynamic>{};
   final StreamController<void> _changes = StreamController<void>.broadcast();
   late Map<String, dynamic> _db;
@@ -228,15 +239,40 @@ class PalabrasStore
   // palabras.js: now
   int _now() => _clock.nowMs();
 
-  // palabras.js: nextMorning. Local time: "today 4:00, plus 24 hours".
+  // Day boundary: deterministic UTC (shifted by `_utcOffset`), or legacy local time when
+  // `_palabrasJsScheduler` is true.
   int _nextMorning(int t) {
-    final d = DateTime.fromMillisecondsSinceEpoch(t);
-    return DateTime(d.year, d.month, d.day, 4).millisecondsSinceEpoch +
-        _day.toInt();
+    if (_palabrasJsScheduler) {
+      final d = DateTime.fromMillisecondsSinceEpoch(t);
+      return DateTime(d.year, d.month, d.day, 4).millisecondsSinceEpoch +
+          _day.toInt();
+    }
+    final offsetMs = _utcOffset.inMilliseconds;
+    final shifted = DateTime.fromMillisecondsSinceEpoch(
+      t + offsetMs,
+      isUtc: true,
+    );
+    final morningShifted = DateTime.utc(
+      shifted.year,
+      shifted.month,
+      shifted.day,
+      4,
+    ).millisecondsSinceEpoch;
+    return morningShifted - offsetMs + _day.toInt();
   }
 
   // `new Date(t).toISOString().slice(0, 10)`: UTC.
   String _isoDay(int t) => shared_store.isoDayFromMs(t);
+
+  String _dayKey(int t) => _utcOffset == Duration.zero
+      ? shared_store.isoDayFromMs(t)
+      : shared_store.isoDayFromMs(t + _utcOffset.inMilliseconds);
+
+  double? _finiteTimestamp(Object? v) {
+    if (v is bool || !jsTruthy(v)) return null;
+    final n = jsToNumber(v);
+    return n.isFinite ? n : null;
+  }
 
   Map<String, dynamic> get _palabras => _db['palabras'] as Map<String, dynamic>;
   // Object.values(db.palabras)
@@ -249,6 +285,19 @@ class PalabrasStore
   // r[sk] / r.ear: reading a field of a record that is not there throws, as in JavaScript.
   Map<String, dynamic> _skillOf(Object? r, String sk) =>
       (r as Map<String, dynamic>)[sk] as Map<String, dynamic>;
+
+  Map<String, dynamic> _ensureSkill(Map<String, dynamic> r, String sk) {
+    final existing = r[sk];
+    if (existing is Map<String, dynamic>) return existing;
+    if (existing is Map) {
+      final copy = Map<String, dynamic>.from(existing);
+      r[sk] = copy;
+      return copy;
+    }
+    final created = _skill();
+    r[sk] = created;
+    return created;
+  }
 
   // x++ on a field
   void _inc(Map<String, dynamic> m, String k) {
@@ -337,72 +386,204 @@ class PalabrasStore
     bool intro,
   ) {
     final r = _rec(w);
-    final e = _skillOf(r, sk);
+    final e = sk == Skill.read.name ? _ensureSkill(r, sk) : _skillOf(r, sk);
     final t = _now();
-    _inc(e, 'n');
-    if (ok) _inc(e, 'bien');
-    e['ultima'] = t;
-    if (intro) {
-      if (ok && jsNumberAt(e, 'etapa') < 2) e['etapa'] = 2;
-      if (jsNumberAt(e, 'etapa') < 1) e['etapa'] = 1;
-      if (!jsTruthy(e['due'])) {
-        e['due'] = _nextMorning(t);
-        e['gap'] = 1;
+    if (_palabrasJsScheduler) {
+      _inc(e, 'n');
+      if (ok) _inc(e, 'bien');
+      e['ultima'] = t;
+      if (intro) {
+        _applyIntro(e, t, ok);
+        _save();
+        return e;
       }
-      // Coquí, not palabras.js: a missed word comes back sooner than a right one (back later in
-      // this session), unless parked.
-      if (!ok && !_palabrasJsIntroMiss && !(jsNumberAt(e, 'aparcada') > t)) {
-        e['due'] = t + 10 * 60000;
+      final prevGap = jsTruthy(e['gap']) ? jsNumberAt(e, 'gap') : 0.0;
+      if (ok) {
+        _applyNormalSuccess(e, t, ms, prevGap, allowEarlyScaling: false);
+      } else {
+        _applyMiss(e, t, prevGap);
       }
       _save();
       return e;
     }
-    if (ok) {
+
+    final prevN = jsNumberAt(e, 'n');
+    final prevUltima = jsNumberAt(e, 'ultima');
+    final prevGap = jsTruthy(e['gap']) ? jsNumberAt(e, 'gap') : 0.0;
+    final prevDue = jsTruthy(e['due']) ? jsNumberAt(e, 'due') : 0.0;
+    final prevFallos = jsNumberAt(e, 'fallos');
+    final wasRecheck = sk == Skill.ear.name && jsTruthy(r['recheck']);
+    final alreadyGradedToday =
+        prevN > 0 &&
+        prevUltima.isFinite &&
+        _dayKey(prevUltima.toInt()) == _dayKey(t);
+
+    if (wasRecheck && ok) {
+      r.remove('recheck');
+      _inc(e, 'n');
+      _inc(e, 'bien');
+      e['ultima'] = t;
       e['fallos'] = 0;
-      _inc(e, 'seguidas');
-      if (jsNumberAt(e, 'seguidas') >= 2 && jsNumberAt(e, 'paso') < 4) {
-        _inc(e, 'paso');
-        e['seguidas'] = 0;
-      }
-      final slow = ms != null && ms > _slow;
-      // right but slow: counts as right, the gap is not stretched
-      if (!slow) {
-        final gap = jsTruthy(e['gap']) ? jsNumberAt(e, 'gap') : 1.0;
-        e['gap'] = jsNumberOut(math.max(1.0, gap * 2.5));
-      }
-      (e['aciertos'] as List<dynamic>).add(t);
-      e['due'] = jsNumberOut(t + jsNumberAt(e, 'gap') * _day);
       if (jsNumberAt(e, 'etapa') < 2) e['etapa'] = 2;
-      final a = e['aciertos'] as List<dynamic>;
-      // aciertos.length>=1
-      if (jsNumberAt(e, 'etapa') < 3 && a.isNotEmpty) e['etapa'] = 3;
-      if (a.length >= 3 &&
-          jsToNumber(a[a.length - 1]) - jsToNumber(a[0]) >= 14 * _day) {
-        e['etapa'] = 4;
+      if (!jsTruthy(e['gap'])) e['gap'] = 1;
+      if (!jsTruthy(e['due']) || jsNumberAt(e, 'due') <= t) {
+        e['due'] = _nextMorning(t);
       }
+      if (!intro) {
+        final aciertos = e['aciertos'] as List<dynamic>;
+        final lastTs = aciertos.isEmpty
+            ? null
+            : _finiteTimestamp(aciertos.last);
+        if (lastTs == null || _dayKey(lastTs.toInt()) != _dayKey(t)) {
+          aciertos.add(t);
+        }
+      }
+      _save();
+      return e;
+    }
+
+    if (alreadyGradedToday && ok) {
+      if (prevFallos == 0 && (prevDue == 0 || prevDue > t)) {
+        return e;
+      }
+      _inc(e, 'n');
+      _inc(e, 'bien');
+      e['ultima'] = t;
+      e['fallos'] = 0;
+      final keptGap = prevGap > 0 ? prevGap : 1.0;
+      e['gap'] = jsNumberOut(keptGap);
+      if (intro) {
+        e['due'] = _nextMorning(t);
+      } else {
+        e['due'] = jsNumberOut(t + keptGap * _day);
+      }
+      _save();
+      return e;
+    }
+
+    if (intro) {
+      _inc(e, 'n');
+      if (ok) _inc(e, 'bien');
+      e['ultima'] = t;
+      _applyIntro(e, t, ok);
+      _save();
+      return e;
+    }
+
+    _inc(e, 'n');
+    if (ok) {
+      _inc(e, 'bien');
+      e['ultima'] = t;
+      _applyNormalSuccess(
+        e,
+        t,
+        ms,
+        prevGap,
+        allowEarlyScaling: true,
+        prevN: prevN,
+        prevUltima: prevUltima,
+        prevDue: prevDue,
+      );
     } else {
-      e['seguidas'] = 0;
-      _inc(e, 'fallos');
-      if (jsNumberAt(e, 'paso') > 1) {
-        e['paso'] = jsNumberOut(jsNumberAt(e, 'paso') - 1);
-      }
-      if (jsNumberAt(e, 'etapa') > 3) e['etapa'] = 3;
-      final gap = jsTruthy(e['gap']) ? jsNumberAt(e, 'gap') : 1.0;
-      e['gap'] = jsNumberOut(math.max(1.0, gap / 3));
-      // back later in this session, and sooner after it
-      e['due'] = t + 10 * 60000;
-      if (jsNumberAt(e, 'fallos') >= 3) {
-        // parked for a week; flagged
-        e['aparcada'] = t + (7 * _day).toInt();
-        e['due'] = e['aparcada'];
-        e['marca'] = 1;
-        e['fallos'] = 0;
-        e['etapa'] = jsNumberOut(math.min(jsNumberAt(e, 'etapa'), 2.0));
-        e['aciertos'] = <Object?>[];
-      }
+      e['ultima'] = t;
+      _applyMiss(e, t, prevGap);
     }
     _save();
     return e;
+  }
+
+  void _applyIntro(Map<String, dynamic> e, int t, bool ok) {
+    if (ok && jsNumberAt(e, 'etapa') < 2) e['etapa'] = 2;
+    if (jsNumberAt(e, 'etapa') < 1) e['etapa'] = 1;
+    if (!jsTruthy(e['due'])) {
+      e['due'] = _nextMorning(t);
+      e['gap'] = 1;
+    }
+    // Coquí, not palabras.js: a missed word comes back sooner than a right one (back later in
+    // this session), unless parked.
+    if (!ok && !_palabrasJsIntroMiss && !(jsNumberAt(e, 'aparcada') > t)) {
+      e['due'] = t + 10 * 60000;
+    }
+  }
+
+  void _applyNormalSuccess(
+    Map<String, dynamic> e,
+    int t,
+    int? ms,
+    double prevGap, {
+    required bool allowEarlyScaling,
+    double prevN = 0,
+    double prevUltima = 0,
+    double prevDue = 0,
+  }) {
+    e['fallos'] = 0;
+    _inc(e, 'seguidas');
+    if (jsNumberAt(e, 'seguidas') >= 2 && jsNumberAt(e, 'paso') < 4) {
+      _inc(e, 'paso');
+      e['seguidas'] = 0;
+    }
+    final slow = ms != null && ms > _slow;
+    // right but slow: counts as right, the gap is not stretched
+    if (!slow) {
+      if (allowEarlyScaling &&
+          prevN > 0 &&
+          prevUltima.isFinite &&
+          prevUltima > 0 &&
+          prevGap > 0 &&
+          prevDue > 0 &&
+          t < prevDue) {
+        final elapsed = (t - prevUltima) / _day;
+        final fraction = (elapsed / prevGap).clamp(0.0, 1.0);
+        final factor = 1.0 + (2.5 - 1.0) * fraction;
+        e['gap'] = jsNumberOut(math.max(1.0, prevGap * factor));
+      } else if (allowEarlyScaling &&
+          prevN == 0 &&
+          jsTruthy(e['presunta']) &&
+          prevGap > 0 &&
+          prevDue > 0 &&
+          t < prevDue) {
+        final waitStart = prevDue - prevGap * _day;
+        final elapsed = (t - waitStart) / _day;
+        final fraction = (elapsed / prevGap).clamp(0.0, 1.0);
+        final factor = 1.0 + (2.5 - 1.0) * fraction;
+        e['gap'] = jsNumberOut(math.max(1.0, prevGap * factor));
+      } else {
+        final gap = prevGap > 0 ? prevGap : 1.0;
+        e['gap'] = jsNumberOut(math.max(1.0, gap * 2.5));
+      }
+    }
+    (e['aciertos'] as List<dynamic>).add(t);
+    e['due'] = jsNumberOut(t + jsNumberAt(e, 'gap') * _day);
+    if (jsNumberAt(e, 'etapa') < 2) e['etapa'] = 2;
+    final a = e['aciertos'] as List<dynamic>;
+    // aciertos.length>=1
+    if (jsNumberAt(e, 'etapa') < 3 && a.isNotEmpty) e['etapa'] = 3;
+    if (a.length >= 3 &&
+        jsToNumber(a[a.length - 1]) - jsToNumber(a[0]) >= 14 * _day) {
+      e['etapa'] = 4;
+    }
+  }
+
+  void _applyMiss(Map<String, dynamic> e, int t, double prevGap) {
+    e['seguidas'] = 0;
+    _inc(e, 'fallos');
+    if (jsNumberAt(e, 'paso') > 1) {
+      e['paso'] = jsNumberOut(jsNumberAt(e, 'paso') - 1);
+    }
+    if (jsNumberAt(e, 'etapa') > 3) e['etapa'] = 3;
+    final gap = prevGap > 0 ? prevGap : 1.0;
+    e['gap'] = jsNumberOut(math.max(1.0, gap / 3));
+    // back later in this session, and sooner after it
+    e['due'] = t + 10 * 60000;
+    if (jsNumberAt(e, 'fallos') >= 3) {
+      // parked for a week; flagged
+      e['aparcada'] = t + (7 * _day).toInt();
+      e['due'] = e['aparcada'];
+      e['marca'] = 1;
+      e['fallos'] = 0;
+      e['etapa'] = jsNumberOut(math.min(jsNumberAt(e, 'etapa'), 2.0));
+      e['aciertos'] = <Object?>[];
+    }
   }
 
   @override
@@ -492,6 +673,53 @@ class PalabrasStore
         e['presunta'] = 1;
       }
     }
+    _finishPresume(t, stories, log, cefr);
+  }
+
+  /// Mirrors [presume] while deterministically spreading initial due dates across
+  /// [minDays]..[maxDays] using [rng], marking each word met with no pending re-check.
+  @override
+  void presumeSpread(
+    List<String> words,
+    List<String> stories,
+    List<Object?> log, {
+    required Rng rng,
+    int minDays = 14,
+    int maxDays = 21,
+    String? cefr,
+  }) {
+    if (minDays < 1) {
+      throw ArgumentError.value(minDays, 'minDays', 'must be >= 1');
+    }
+    if (maxDays < minDays) {
+      throw ArgumentError.value(maxDays, 'maxDays', 'must be >= minDays');
+    }
+    final t = _now();
+    final span = maxDays - minDays + 1;
+    for (final w in words) {
+      final r = _rec(w);
+      r['met'] = true;
+      r.remove('recheck');
+      final e = _skillOf(r, 'ear');
+      if (jsNumberAt(e, 'etapa') < 3) {
+        final offset = (rng.next() * span).floor().clamp(0, span - 1);
+        final days = minDays + offset;
+        e['etapa'] = 3;
+        e['paso'] = jsNumberOut(math.max(jsNumberAt(e, 'paso'), 2.0));
+        e['gap'] = days;
+        e['due'] = t + days * _day.toInt();
+        e['presunta'] = 1;
+      }
+    }
+    _finishPresume(t, stories, log, cefr);
+  }
+
+  void _finishPresume(
+    int t,
+    List<String> stories,
+    List<Object?> log,
+    String? cefr,
+  ) {
     for (final id in stories) {
       final c = _cuentoRec(id, t);
       if (!jsTruthy(c['n'])) {
@@ -539,23 +767,76 @@ class PalabrasStore
     }
   }
 
+  @override
+  bool isMet(String w) {
+    final r = _palabras[w];
+    if (r is! Map) return false;
+    return jsTruthy(r['met']);
+  }
+
+  @override
+  bool needsSessionRecheck(String w) {
+    final r = _palabras[w];
+    if (r is! Map) return false;
+    return jsTruthy(r['recheck']);
+  }
+
+  @override
+  void markMet(String w) {
+    final existing = _palabras[w];
+    if (existing is Map && jsTruthy(existing['met'])) return;
+    final r = _rec(w);
+    r['met'] = true;
+    r['recheck'] = true;
+    _save();
+  }
+
+  @override
+  bool isFullyLearned(String w) {
+    final r = _palabras[w];
+    if (r is! Map) return false;
+    final mouth = r['mouth'];
+    if (mouth is! Map<String, dynamic>) return false;
+    return jsNumberAt(mouth, 'bien') > 0;
+  }
+
   // ---- palabras.js lines 53 to 57: abiertaHabla, oido, minutos, vence, racha ------------------
 
-  // palabras.js: abiertaHabla. A word is open for speaking when his ear has held it (stage 3
-  // or more) or his mouth already has an answer.
+  // palabras.js: abiertaHabla.
   @override
   bool openForSpeaking(String w) {
     final r = _palabras[w];
     if (!jsTruthy(r)) return false;
     final m = r as Map<String, dynamic>;
     final ear = m['ear'];
-    if (jsTruthy(ear) &&
-        jsNumberAt(ear as Map<String, dynamic>, 'etapa') >= 3) {
+    final mouth = m['mouth'];
+    if (_palabrasJsScheduler) {
+      if (jsTruthy(ear) &&
+          jsNumberAt(ear as Map<String, dynamic>, 'etapa') >= 3) {
+        return true;
+      }
+      return jsTruthy(mouth) &&
+          jsNumberAt(mouth as Map<String, dynamic>, 'n') > 0;
+    }
+    if (jsTruthy(mouth) && jsNumberAt(mouth as Map<String, dynamic>, 'n') > 0) {
       return true;
     }
-    final mouth = m['mouth'];
-    return jsTruthy(mouth) &&
-        jsNumberAt(mouth as Map<String, dynamic>, 'n') > 0;
+    if (ear is Map<String, dynamic>) {
+      if (jsTruthy(ear['presunta'])) return true;
+      if (jsNumberAt(ear, 'etapa') >= maxStage) return true;
+      final aciertos = ear['aciertos'];
+      if (aciertos is List && aciertos.length >= 2) {
+        final days = <String>{};
+        for (final ts in aciertos) {
+          final n = _finiteTimestamp(ts);
+          if (n != null) {
+            days.add(_dayKey(n.toInt()));
+            if (days.length >= 2) return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   // palabras.js: oido. Escuchar: how often a piece was heard to the end. Nothing is scored.
@@ -597,6 +878,12 @@ class PalabrasStore
     _save();
   }
 
+  bool _isSkillDue(Map<String, dynamic> e, int t) =>
+      jsNumberAt(e, 'etapa') > 0 &&
+      jsTruthy(e['due']) &&
+      jsNumberAt(e, 'due') <= t &&
+      !(jsNumberAt(e, 'aparcada') > t);
+
   // palabras.js: vence. The words whose time has come, most overdue first. `t||now()`: an `at`
   // of 0 is now. A stored record with no `ear` (or `mouth`) makes it throw, as in the old code.
   @override
@@ -604,11 +891,12 @@ class PalabrasStore
     final t = (at != null && at != 0) ? at : _now();
     final sk = skill.name;
     final rs = _palabrasInJsOrder.where((r) {
-      final e = _skillOf(r, sk);
-      return jsNumberAt(e, 'etapa') > 0 &&
-          jsTruthy(e['due']) &&
-          jsNumberAt(e, 'due') <= t &&
-          !(jsNumberAt(e, 'aparcada') > t);
+      if (skill == Skill.read) {
+        final rawSkill = (r as Map<String, dynamic>)[sk];
+        if (rawSkill is! Map<String, dynamic>) return false;
+        return _isSkillDue(rawSkill, t);
+      }
+      return _isSkillDue(_skillOf(r, sk), t);
     }).toList();
     mergeSort<dynamic>(
       rs,
@@ -622,27 +910,39 @@ class PalabrasStore
     return [for (final r in rs) (r as Map<String, dynamic>)['w'] as String];
   }
 
-  // palabras.js: racha. How many days in a row, counted back from today: the UTC date of the
-  // time, then one local day earlier each step.
+  // palabras.js: racha. How many days in a row, counted back from today.
   @override
   int get streak {
     final shared = _shared;
     if (shared != null) return shared.streak(_now());
     var n = 0;
-    var d = DateTime.fromMillisecondsSinceEpoch(_now());
+    if (_palabrasJsScheduler) {
+      var d = DateTime.fromMillisecondsSinceEpoch(_now());
+      for (;;) {
+        final k = _isoDay(d.millisecondsSinceEpoch);
+        if (jsTruthy(_dias[k])) {
+          n++;
+          d = DateTime(
+            d.year,
+            d.month,
+            d.day - 1,
+            d.hour,
+            d.minute,
+            d.second,
+            d.millisecond,
+          );
+        } else {
+          break;
+        }
+      }
+      return n;
+    }
+    var d = DateTime.fromMillisecondsSinceEpoch(_now(), isUtc: true);
     for (;;) {
       final k = _isoDay(d.millisecondsSinceEpoch);
       if (jsTruthy(_dias[k])) {
         n++;
-        d = DateTime(
-          d.year,
-          d.month,
-          d.day - 1,
-          d.hour,
-          d.minute,
-          d.second,
-          d.millisecond,
-        );
+        d = DateTime.utc(d.year, d.month, d.day - 1);
       } else {
         break;
       }
