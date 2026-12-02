@@ -23,9 +23,20 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
   }
 
   void _applyCooldown(TownDialogueRule? rule) {
-    if (rule != null && rule.cooldownTicks > 0) {
-      _dialogueCooldowns[rule.id] = rule.cooldownTicks;
+    if (rule != null) {
+      _dialogueSelector.recordSelected(rule);
     }
+  }
+
+  Set<String> _collectActiveDueWordIds() {
+    if (!_hasWordListCriteriaRules) return const {};
+    final atMs = _clock.nowMs();
+    final earDue = _progress.due(Skill.ear, at: atMs).toSet();
+    final mouthDue = _progress.due(Skill.mouth, at: atMs).toSet();
+    final readDue = _progress is TownProgressStore
+        ? _progress.due(Skill.read, at: atMs).toSet()
+        : const <String>{};
+    return <String>{...earDue, ...mouthDue, ...readDue};
   }
 
   T? _firstWhereOrNull<T>(Iterable<T> items, bool Function(T) test) {
@@ -73,17 +84,37 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     required String event,
     String? speakerId,
     TownItem? item,
+    NeedArea? activeNeed,
+    String? recentEvent,
+    TownPromptKind? promptKind,
+    int? count,
   }) {
-    return selectDialogueRule(
-      pack: _pack,
-      event: event,
-      speakerId: speakerId,
-      buildingId: _currentBuildingId,
-      timeBlock: _timeBlock,
-      needArea: item?.area,
-      item: item,
-      learnerLevel: _learnerLevel,
-      cooldowns: _dialogueCooldowns,
+    return _dialogueSelector.select(
+      DialogueContext(
+        event: event,
+        speaker: speakerId,
+        place: _currentBuildingId,
+        room: _currentRoomId,
+        timeBlock: _timeBlock,
+        activeNeed: activeNeed ?? item?.area,
+        recentEvent: recentEvent,
+        level: _learnerLevel,
+        promptKind: promptKind,
+        count: count,
+        item: item,
+        worldFlags:
+            _externalWorldFlags.isEmpty &&
+                (!_hasWeatherCriteriaRules || _dailyState.weather.isEmpty)
+            ? const {}
+            : {
+                ..._externalWorldFlags,
+                if (_dailyState.weather.isNotEmpty)
+                  'weather': _dailyState.weather,
+              },
+        dueWordIds: _collectActiveDueWordIds(),
+      ),
+      rng: _rng,
+      applyCooldown: false,
     );
   }
 
@@ -105,6 +136,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
           event: 'prompt',
           speakerId: speakerId,
           item: targetItem,
+          promptKind: kind,
         );
     if (effectiveRule != null && rule == null) {
       assertRuleMaxOneDueWord(effectiveRule);
@@ -117,10 +149,15 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
                 effectiveRule.template,
                 item: targetItem,
                 dueWordSlot: effectiveRule.dueWordSlot,
+                speakerId: speakerId,
                 speakerName: speakerId == null
                     ? null
                     : _pack.npcs[speakerId]?.name,
                 buildingId: _currentBuildingId,
+                roomId: _currentRoomId,
+                timeBlock: _timeBlock,
+                townDay: _townDay,
+                money: _money,
               )
             : displayLabelForItem(_pack, targetWordId));
     final resolvedClip =
@@ -164,6 +201,9 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
       event: event,
       speakerId: speakerId,
       item: item,
+      promptKind: kind == TownSpeechOutcomeKind.wrongValidItem
+          ? TownPromptKind.wrongItemConfirm
+          : null,
     );
     _applyCooldown(rule);
     final text = rule != null
@@ -172,8 +212,13 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
             rule.template,
             item: item,
             dueWordSlot: rule.dueWordSlot,
+            speakerId: speakerId,
             speakerName: speakerId == null ? null : _pack.npcs[speakerId]?.name,
             buildingId: _currentBuildingId,
+            roomId: _currentRoomId,
+            timeBlock: _timeBlock,
+            townDay: _townDay,
+            money: _money,
           )
         : fallbackText;
     return TownSpeechOutcomeEvent(
@@ -325,8 +370,13 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
             _pack,
             greetingRule.template,
             dueWordSlot: greetingRule.dueWordSlot,
+            speakerId: cmd.npcId,
             speakerName: npc.name,
             buildingId: _currentBuildingId,
+            roomId: _currentRoomId,
+            timeBlock: _timeBlock,
+            townDay: _townDay,
+            money: _money,
           )
         : npc.name;
     final greetingClipId = greetingRule?.clipId;

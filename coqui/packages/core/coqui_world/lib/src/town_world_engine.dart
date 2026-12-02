@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_world/src/town_dialogue_selector.dart';
 import 'package:coqui_world/src/town_economy.dart';
 import 'package:coqui_world/src/town_interactions.dart';
 import 'package:coqui_world/src/town_needs.dart';
@@ -129,7 +130,17 @@ class TownWorldEngine implements TownEngine {
       <TownPlanResolvedEvent>[];
   int _nextPlanSeq = 0;
   CharacterAppearance _appearance;
-  Map<String, int> _dialogueCooldowns = {};
+  late final DialogueSelector _dialogueSelector = DialogueSelector(_pack);
+  late final bool _hasWordListCriteriaRules = _pack.dialogueRules.any(
+    (r) =>
+        r.criteria.containsKey('wordIds') ||
+        r.criteria.containsKey('lineWordIds'),
+  );
+  late final bool _hasWeatherCriteriaRules = _pack.dialogueRules.any(
+    (r) =>
+        r.criteria.containsKey('weather') ||
+        r.criteria.containsKey('worldFlags'),
+  );
   Map<String, Object?> _externalWorldFlags = {};
   TownActivePrompt? _activePrompt;
   _ActiveChallenge? _activeChallenge;
@@ -794,14 +805,7 @@ class TownWorldEngine implements TownEngine {
     _activeChallenge = null;
     _armedQuietBubbleOptionId = null;
 
-    final nextCooldowns = <String, int>{};
-    for (final entry in _dialogueCooldowns.entries) {
-      final nextValue = entry.value - 1;
-      if (nextValue > 0) {
-        nextCooldowns[entry.key] = nextValue;
-      }
-    }
-    _dialogueCooldowns = nextCooldowns;
+    _dialogueSelector.tickCooldowns();
 
     _refreshDailyWorld();
     _resolvePlansInternal();
@@ -949,7 +953,7 @@ class TownWorldEngine implements TownEngine {
       ownedHomeItems: _ownedHomeItems,
       activePlans: _activePlans,
       appearance: _appearance,
-      dialogueCooldowns: _dialogueCooldowns,
+      dialogueCooldowns: _dialogueSelector.cooldowns,
       worldFlags: worldFlags,
       normalDailyNeedTarget: _normalDailyNeedTarget,
       lastRealDayUtc: _lastRealDayUtc,
@@ -993,7 +997,7 @@ class TownWorldEngine implements TownEngine {
     _ownedHomeItems = [...save.ownedHomeItems];
     _activePlans = [...save.activePlans];
     _appearance = save.appearance;
-    _dialogueCooldowns = Map<String, int>.from(save.dialogueCooldowns);
+    _dialogueSelector.setCooldowns(save.dialogueCooldowns);
     _normalDailyNeedTarget = save.normalDailyNeedTarget > 0
         ? save.normalDailyNeedTarget
         : kDefaultNormalDailyNeedTarget;
