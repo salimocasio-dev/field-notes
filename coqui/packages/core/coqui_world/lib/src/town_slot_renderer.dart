@@ -32,11 +32,15 @@ final class SlotRenderer {
     'singular',
     'plural',
     'dual',
+    'dualAcc',
+    'definite',
+    'indefinite',
     'gender',
     'article',
     'measureWord',
     'measurePlural',
     'measureDual',
+    'measureDualAcc',
     'elided',
     'partitive',
     'sg',
@@ -47,6 +51,7 @@ final class SlotRenderer {
     'measureWord',
     'measurePlural',
     'measureDual',
+    'measureDualAcc',
   };
 
   /// Returns `'sg'`, `'dual'`, or `'pl'` for [count].
@@ -222,7 +227,12 @@ final class SlotRenderer {
       if (item != null &&
           modifier == null &&
           implicitItemForms.contains(root)) {
-        return _nonEmpty(item.forms[root]) ?? item.lemma;
+        return _resolveItemSlot(
+          item,
+          modifier: root,
+          count: count,
+          usingMeasure: usingMeasure,
+        );
       }
 
       final refItem = pack.items[root];
@@ -263,6 +273,14 @@ final class SlotRenderer {
     });
   }
 
+  static const List<String> _measurePresenceFormKeys = [
+    'measureWord',
+    'measurePlural',
+    'measureDual',
+    'measureDualAcc',
+    'measureGender',
+  ];
+
   bool _shouldUseMeasure(
     TownItem item, {
     required bool? useMeasure,
@@ -272,7 +290,10 @@ final class SlotRenderer {
     if (useMeasure != null) return useMeasure;
     if (templateUsesMeasure) return true;
     if (!hasCount) return false;
-    if ((item.forms['measureWord'] ?? '').trim().isEmpty) return false;
+    final hasMeasureForm = _measurePresenceFormKeys.any(
+      (key) => _nonEmpty(item.forms[key]) != null,
+    );
+    if (!hasMeasureForm) return false;
     if (item.tags.contains('measurable')) return true;
     return !item.tags.contains('countable');
   }
@@ -362,16 +383,47 @@ final class SlotRenderer {
             _nonEmpty(item.forms['plural']) ??
             item.lemma;
       }
+      if (modifier == 'dualAcc') {
+        if (usingMeasure) {
+          final measureDualAcc = _nonEmpty(item.forms['measureDualAcc']);
+          if (measureDualAcc != null) return measureDualAcc;
+        }
+        return _nonEmpty(item.forms['dualAcc']) ??
+            (usingMeasure ? _nonEmpty(item.forms['measureDual']) : null) ??
+            _nonEmpty(item.forms['dual']) ??
+            item.lemma;
+      }
+      if (modifier == 'measureDualAcc') {
+        return _nonEmpty(item.forms['measureDualAcc']) ??
+            _nonEmpty(item.forms['dualAcc']) ??
+            _nonEmpty(item.forms['measureDual']) ??
+            _nonEmpty(item.forms['dual']) ??
+            item.lemma;
+      }
+      if (modifier == 'measureDual') {
+        return _nonEmpty(item.forms['measureDual']) ??
+            _nonEmpty(item.forms['dual']) ??
+            item.lemma;
+      }
+      if (modifier == 'measurePlural') {
+        return _nonEmpty(item.forms['measurePlural']) ??
+            _nonEmpty(item.forms['plural']) ??
+            item.lemma;
+      }
       return _nonEmpty(item.forms[modifier]) ?? item.lemma;
     }
 
     if (usingMeasure) {
       if (count == 2) {
-        final measureDual = _nonEmpty(item.forms['measureDual']);
+        final measureDual =
+            _nonEmpty(item.forms['measureDual']) ??
+            _nonEmpty(item.forms['dual']);
         if (measureDual != null) return measureDual;
       }
       if (count != null && count != 1) {
-        final measurePlural = _nonEmpty(item.forms['measurePlural']);
+        final measurePlural =
+            _nonEmpty(item.forms['measurePlural']) ??
+            _nonEmpty(item.forms['plural']);
         if (measurePlural != null) return measurePlural;
       }
       final measureWord = _nonEmpty(item.forms['measureWord']);
