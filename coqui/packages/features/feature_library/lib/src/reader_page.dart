@@ -995,8 +995,10 @@ typedef WordBubblePlacement = ({
   bool hasClip,
   String meaningText,
   bool hasMeaning,
+  String? noAudioText,
   TextStyle wordStyle,
   TextStyle meaningStyle,
+  TextStyle noAudioStyle,
   TextDirection wordDirection,
   Locale locale,
 });
@@ -1191,12 +1193,16 @@ class ReaderWordBubble extends StatelessWidget {
     final meaningText = hasMeaning
         ? trimmedMeaning
         : LibraryWording.wordNoMeaning;
+    final noAudioText = hasClip ? null : LibraryWording.wordNoRecording;
     final wordStyle = NocheType.forScript(
       NocheType.primarySmall,
       language.script,
     ).copyWith(color: color);
     final meaningStyle = NocheType.body.copyWith(
       color: hasMeaning ? color : color.withValues(alpha: 0.75),
+    );
+    final noAudioStyle = NocheType.bodySmall.copyWith(
+      color: color.withValues(alpha: 0.75),
     );
     final stackDirection = Directionality.of(context);
     final wordDirection = language.direction == LanguageDirection.rtl
@@ -1234,16 +1240,39 @@ class ReaderWordBubble extends StatelessWidget {
       textScaler: textScaler,
     )..layout(maxWidth: maxContentWidth);
 
+    final noAudioTp = noAudioText == null
+        ? null
+        : (TextPainter(
+            text: TextSpan(text: noAudioText, style: noAudioStyle),
+            textDirection: TextDirection.ltr,
+            locale: const Locale('en'),
+            maxLines: 2,
+            ellipsis: '…',
+            textScaler: textScaler,
+          )..layout(maxWidth: maxContentWidth));
+
     final topRowWidth = speakerWidth + wordTp.width.ceilToDouble();
     final topRowHeight = math.max(hasClip ? 20.0 : 0.0, wordTp.height);
     final meaningWidth = meaningTp.width.ceilToDouble();
     final meaningHeight = meaningTp.height;
-    final contentWidth = math.max(topRowWidth, meaningWidth);
+    final noAudioWidth = noAudioTp == null
+        ? 0.0
+        : noAudioTp.width.ceilToDouble();
+    final noAudioHeight = noAudioTp == null ? 0.0 : rowGap + noAudioTp.height;
+    final contentWidth = math.max(
+      math.max(topRowWidth, meaningWidth),
+      noAudioWidth,
+    );
     final bubbleWidth = (contentWidth + padStart + padEnd + 2.0)
         .clamp(72.0, maxBubbleWidth)
         .toDouble();
     final bubbleHeight =
-        (padTop + topRowHeight + rowGap + meaningHeight + padBottom)
+        (padTop +
+                topRowHeight +
+                rowGap +
+                meaningHeight +
+                noAudioHeight +
+                padBottom)
             .ceilToDouble();
 
     final wordRect = selected.rectInViewport;
@@ -1299,8 +1328,10 @@ class ReaderWordBubble extends StatelessWidget {
       hasClip: hasClip,
       meaningText: meaningText,
       hasMeaning: hasMeaning,
+      noAudioText: noAudioText,
       wordStyle: wordStyle,
       meaningStyle: meaningStyle,
+      noAudioStyle: noAudioStyle,
       wordDirection: wordDirection,
       locale: locale,
     );
@@ -1374,6 +1405,18 @@ class ReaderWordBubble extends StatelessWidget {
             locale: const Locale('en'),
             style: p.meaningStyle,
           ),
+          if (p.noAudioText != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              p.noAudioText!,
+              key: const Key('reader-word-bubble-no-audio'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textDirection: TextDirection.ltr,
+              locale: const Locale('en'),
+              style: p.noAudioStyle,
+            ),
+          ],
         ],
       ),
     );
@@ -1381,7 +1424,9 @@ class ReaderWordBubble extends StatelessWidget {
     final content = Semantics(
       container: true,
       button: p.hasClip,
-      label: '${selected.token}, ${p.meaningText}',
+      label: p.noAudioText == null
+          ? '${selected.token}, ${p.meaningText}'
+          : '${selected.token}, ${p.meaningText}, ${p.noAudioText}',
       excludeSemantics: true,
       onTap: onTap,
       child: GestureDetector(
