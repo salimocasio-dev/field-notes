@@ -147,6 +147,11 @@ class SpanishTownPackTest(unittest.TestCase):
       if "countable" in tags:
         for k in ("singular", "plural", "gender", "article"):
           self.assertTrue(forms.get(k), f"{i['id']}.{k}")
+      plural = forms.get("plural", "")
+      if plural:
+        self.assertNotRegex(plural, r"(?i)[áéíóú][ns]es$", f"{i['id']} plural={plural}")
+    self.assertEqual(self.items_by_id["item_hurricane"]["forms"]["plural"], "huracanes")
+    self.assertEqual(self.items_by_id["item_month_april"]["forms"]["plural"], "abriles")
     self.assertFalse(self.items_by_id["item_bun"].get("isCore", False))
     wf = self.items_by_id["item_water"]["forms"]
     self.assertEqual((wf["measureWord"], wf["measurePlural"], wf["gender"], wf["article"]), ("vaso de agua", "vasos de agua", "f", "el"))
@@ -161,11 +166,15 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertNotIn(tok, low, f"{ident} has {tok}")
     for r in self.rules:
       self.assertNotRegex(r["template"], r"<[^>]+>")
+      if r.get("clipId"):
+        self.assertNotRegex(r["template"], r"\{[^}]+\}", f"{r['id']} binds static clipId {r['clipId']} on templated text")
     for jp in list(PACK_DIR.glob("*.json")) + list((PACK_DIR / "rooms").glob("*.json")):
       raw = jp.read_text(encoding="utf-8")
       for pat, desc in FORBIDDEN_CONTENT_PATTERNS:
         self.assertIsNone(pat.search(raw), f"{desc} in {jp.name}")
     for cid, clip in self.audio["clips"].items():
+      self.assertNotIn("{", clip["text"], cid)
+      self.assertNotIn("}", clip["text"], cid)
       for t in re.findall(r"<[^>]+>", clip["text"]):
         self.assertIn(t, ALLOWED_INLINE_TAGS, f"{t} in {cid}")
       self.assertNotRegex(clip["text"], r"\([^)]+\)|\[[^\]]+\]|\*[^*]+\*")
@@ -216,10 +225,20 @@ class SpanishTownPackTest(unittest.TestCase):
       else:
         self.assertTrue(r.get("clipId"), r["id"])
 
+    self.assertEqual(len(self.rules), 260)
     rids = {r["id"] for r in self.rules}
     self.assertIn("rule_wrong_item_bun", rids)
+    self.assertIn("rule_need_hungry_offer", rids)
     self.assertTrue(any(r["criteria"].get("event") == "unrecognized" for r in self.rules))
-    self.assertGreaterEqual(sum(1 for r in self.rules if r["criteria"].get("promptKind") == "quietChoice"), 4)
+    quiet_rules = [r for r in self.rules if r["criteria"].get("promptKind") == "quietChoice"]
+    self.assertEqual(len(quiet_rules), 6)
+    for qr in quiet_rules:
+      self.assertNotIn("clipId", qr, qr["id"])
+    rby = {r["id"]: r for r in self.rules}
+    self.assertNotIn("clipId", rby["rule_need_hungry_prompt"])
+    self.assertNotIn("fresco", rby["rule_need_hungry_prompt"]["template"])
+    self.assertEqual(rby["p7_s1_und_10"]["criteria"].get("speaker"), "vecino")
+    self.assertEqual(rby["p7_s10_und_07"]["criteria"].get("speaker"), "spouse_m")
 
   def test_drink_1_to_5_and_freetap_agreement(self) -> None:
     rby = {r["id"]: r for r in self.rules}
@@ -285,9 +304,13 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertTrue(self.audio["approvalRequired"])
     clips = self.audio["clips"]
     self.assertIsInstance(clips, dict)
-    self.assertEqual(len(clips), 375)
+    self.assertEqual(len(clips), 369)
+    self.assertNotIn("nd_hungry_prompt", clips)
+    self.assertFalse(any(cid.startswith("q_") for cid in clips))
+    self.assertEqual(clips["p7_s1_u10"]["speakerId"], "vecino")
+    self.assertEqual(clips["p7_s10_u07"]["speakerId"], "spouse_m")
     ce = self.audio["costEstimate"]
-    self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 375))
+    self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 369))
     npcs = {n["id"]: n for n in self.npcs}
     for cid, c in clips.items():
       self.assertEqual(c["path"], f"audio/es-PR/{cid}.mp3", cid)
@@ -297,6 +320,8 @@ class SpanishTownPackTest(unittest.TestCase):
     for r in self.rules:
       if r.get("clipId"):
         self.assertIn(r["clipId"], clips)
+        if r["criteria"].get("speaker"):
+          self.assertEqual(clips[r["clipId"]]["speakerId"], r["criteria"]["speaker"], r["id"])
     self.assertEqual(ce["totalDurationSec"], round(sum(c["metadata"]["dur"] for c in clips.values()), 2))
     self.assertEqual(ce["totalInputTokens"], sum(c["metadata"]["tok"] for c in clips.values()))
     self.assertEqual(ce["batchWithRetakeBufferUsd2026"], round(((ce["totalInputTokens"] / 1_000_000) * 0.25 + (ce["totalAudioOutputTokens"] / 1_000_000) * 4.50) * 1.25, 4))

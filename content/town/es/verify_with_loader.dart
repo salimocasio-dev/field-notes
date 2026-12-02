@@ -125,7 +125,11 @@ Future<void> main() async {
     '25 unique voiceIds',
   );
   _assert(
-    pack.audioManifest.length == 375,
+    pack.dialogueRules.length == 260,
+    'rules=${pack.dialogueRules.length}',
+  );
+  _assert(
+    pack.audioManifest.length == 369,
     'audio=${pack.audioManifest.length}',
   );
   for (final e in pack.audioManifest.entries) {
@@ -173,7 +177,8 @@ Future<void> main() async {
     'content/town/es-419/items.json': '{"items":[{"id":"item_orange","lemma":"naranja","kind":"word","level":"a1","area":"hungry","isCore":true,"forms":{"singular":"naranja","plural":"naranjas","gender":"f","article":"la"},"synonyms":["china"],"tags":["colmado","countable"]},{"id":"item_glasses","lemma":"gafas","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"gafa","plural":"gafas","gender":"f","article":"las"},"synonyms":["espejuelos"],"tags":["countable"]},{"id":"item_dress","lemma":"vestido","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"vestido","plural":"vestidos","gender":"m","article":"el"},"synonyms":["traje"],"tags":["countable"]}]}',
     'content/town/es-419/npcs.json':
         '{"npcs":[{"id":"colmado_clerk","name":"Don Luis","role":"grocer","level":"a1","homeBuildingId":"grocery_store","voiceId":"colmado_clerk__es-419","appearance":$clerkApp}]}',
-    'content/town/es-419/dialogue_rules.json': '{"rules":[{"id":"rule_quiet_grocery_juice","criteria":{"building":"grocery_store","speaker":"colmado_clerk","promptKind":"quietChoice","level":"a2"},"template":"Me da un jugo de naranja frío, por favor.","clipId":"q_grocery_juice","cooldownTicks":1}]}',
+    'content/town/es-419/dialogue_rules.json': '{"rules":[{"id":"rule_quiet_grocery_juice","criteria":{"building":"grocery_store","speaker":"colmado_clerk","promptKind":"quietChoice","level":"a2"},"template":"Me da un jugo de naranja frío, por favor.","cooldownTicks":1}]}',
+    'content/town/es-419/audio_manifest.json': '{"clips":{"tap_orange":{"path":"audio/es-419/tap_orange.mp3","speakerId":"colmado_clerk","voiceId":"colmado_clerk__es-419","text":"la naranja"}}}',
   };
 
   Future<String> overlayFetch(String path) async =>
@@ -201,8 +206,11 @@ Future<void> main() async {
     'overlay swaps',
   );
   _assert(
-    overlayPack.npcs['colmado_clerk']?.voiceId == 'colmado_clerk__es-419',
-    'overlay voiceId',
+    overlayPack.npcs['colmado_clerk']?.voiceId == 'colmado_clerk__es-419' &&
+        overlayPack.audioManifest['tap_orange']?.voiceId ==
+            'colmado_clerk__es-419' &&
+        overlayPack.audioManifest['tap_orange']?.text == 'la naranja',
+    'overlay voiceId and clip override',
   );
 
   stdout.writeln(
