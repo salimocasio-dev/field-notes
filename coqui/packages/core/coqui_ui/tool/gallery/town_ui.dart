@@ -26,6 +26,7 @@ typedef _TownSample = ({
   String hairStyleLabel,
   List<(String id, String label)> hairStyles,
   String gearLabel,
+  String gearHint,
   String glassesLabel,
   String capLabel,
   String backpackLabel,
@@ -52,10 +53,17 @@ const _TownSample _latinSample = (
   skinLabel: 'Skin tone',
   hairColorLabel: 'Hair color',
   bodyLabel: 'Outfit',
-  bodies: [('everyday', 'Everyday'), ('work', 'Work'), ('rain', 'Rain')],
+  bodies: [
+    ('tee', 'Tee'),
+    ('hoodie', 'Hoodie'),
+    ('skirt', 'Skirt'),
+    ('work_shirt', 'Work shirt'),
+    ('cardigan', 'Cardigan'),
+  ],
   hairStyleLabel: 'Hair style',
   hairStyles: [('short', 'Short'), ('wavy', 'Wavy'), ('curly', 'Curly')],
   gearLabel: 'Gear',
+  gearHint: 'Pick any',
   glassesLabel: 'Glasses',
   capLabel: 'Cap',
   backpackLabel: 'Backpack',
@@ -83,10 +91,17 @@ const _TownSample _arabicSample = (
   skinLabel: 'لون البشرة',
   hairColorLabel: 'لون الشعر',
   bodyLabel: 'الملابس',
-  bodies: [('everyday', 'يومي'), ('work', 'عمل'), ('rain', 'مطر')],
+  bodies: [
+    ('tee', 'قميص'),
+    ('hoodie', 'سترة'),
+    ('skirt', 'تنورة'),
+    ('work_shirt', 'قميص عمل'),
+    ('cardigan', 'كارديغان'),
+  ],
   hairStyleLabel: 'التسريحة',
   hairStyles: [('short', 'قصير'), ('wavy', 'مموّج'), ('curly', 'مجعد')],
   gearLabel: 'الإكسسوارات',
+  gearHint: 'اختر ما تشاء',
   glassesLabel: 'نظارات',
   capLabel: 'قبعة',
   backpackLabel: 'حقيبة',
@@ -110,7 +125,7 @@ class TownUiGalleryPage extends StatefulWidget {
 class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
   String _skinToneId = TownCharacterSwatches.skinTones[2].id;
   String _hairColorId = TownCharacterSwatches.hairColors[0].id;
-  String _bodyId = 'everyday';
+  String _bodyId = 'tee';
   String _hairStyleId = 'wavy';
   final Set<String> _gearIds = {'glasses'};
   NeedArea _selectedNeed = NeedArea.hungry;
@@ -239,6 +254,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
           script: s.script,
           languageDirection: s.direction,
           locale: s.locale,
+          showPanel: false,
           onSelected: (id) => setState(() => _skinToneId = id),
         ),
         const SizedBox(height: 12),
@@ -259,6 +275,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
           script: s.script,
           languageDirection: s.direction,
           locale: s.locale,
+          scrollableRow: true,
           options: [
             for (final (id, label) in s.bodies)
               CharacterPartOption(id: id, label: label, icon: TownIcons.body),
@@ -286,11 +303,13 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
         const SizedBox(height: 12),
         CharacterPartPicker.multi(
           label: s.gearLabel,
+          hint: s.gearHint,
           category: CharacterPartCategory.gear,
           selectedIds: _gearIds,
           script: s.script,
           languageDirection: s.direction,
           locale: s.locale,
+          scrollableRow: true,
           options: [
             CharacterPartOption(
               id: 'glasses',

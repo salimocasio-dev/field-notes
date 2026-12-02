@@ -182,6 +182,7 @@ class CharacterSwatchBar extends StatelessWidget {
     this.textDirection,
     this.locale,
     this.semanticLabel,
+    this.showPanel = true,
   }) : assert(
          languageDirection == null || textDirection == null,
          'Pass either languageDirection or textDirection, not both.',
@@ -199,6 +200,7 @@ class CharacterSwatchBar extends StatelessWidget {
   final TextDirection? textDirection;
   final Locale? locale;
   final String? semanticLabel;
+  final bool showPanel;
 
   @override
   Widget build(BuildContext context) {
@@ -211,6 +213,14 @@ class CharacterSwatchBar extends StatelessWidget {
       NocheType.label,
       script,
     ).copyWith(color: NocheColors.label);
+    final swatches = Wrap(
+      spacing: NocheSize.grid,
+      runSpacing: NocheSize.grid,
+      children: [
+        for (final option in options)
+          _buildSwatch(option: option, isSelected: option.id == selectedId),
+      ],
+    );
 
     return Directionality(
       textDirection: resolvedDir,
@@ -234,27 +244,19 @@ class CharacterSwatchBar extends StatelessWidget {
             container: true,
             role: SemanticsRole.radioGroup,
             label: semanticLabel ?? label,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: NocheColors.panel,
-                border: Border.all(color: NocheColors.line, width: 1),
-                borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(NocheSize.grid),
-                child: Wrap(
-                  spacing: NocheSize.grid,
-                  runSpacing: NocheSize.grid,
-                  children: [
-                    for (final option in options)
-                      _buildSwatch(
-                        option: option,
-                        isSelected: option.id == selectedId,
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            child: showPanel
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: NocheColors.panel,
+                      border: Border.all(color: NocheColors.line, width: 1),
+                      borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.all(NocheSize.grid),
+                      child: swatches,
+                    ),
+                  )
+                : swatches,
           ),
         ],
       ),
@@ -357,6 +359,9 @@ class CharacterPartPicker extends StatelessWidget {
     this.textDirection,
     this.locale,
     this.semanticLabel,
+    this.scrollableRow = false,
+    this.showEndFade = true,
+    this.hint,
   }) : _multi = false,
        selectedIds = const {},
        onToggled = null,
@@ -378,6 +383,9 @@ class CharacterPartPicker extends StatelessWidget {
     this.textDirection,
     this.locale,
     this.semanticLabel,
+    this.scrollableRow = false,
+    this.showEndFade = true,
+    this.hint,
   }) : _multi = true,
        selectedId = null,
        onSelected = null,
@@ -388,6 +396,11 @@ class CharacterPartPicker extends StatelessWidget {
 
   /// Deterministic widget key for part [id].
   static Key optionKey(String id) => ValueKey<String>('character_part:$id');
+
+  /// Deterministic widget key for the trailing scroll fade overlay.
+  static const Key endFadeKey = ValueKey<String>(
+    'character_part_picker_end_fade',
+  );
 
   final List<CharacterPartOption> options;
   final String? selectedId;
@@ -401,6 +414,9 @@ class CharacterPartPicker extends StatelessWidget {
   final TextDirection? textDirection;
   final Locale? locale;
   final String? semanticLabel;
+  final bool scrollableRow;
+  final bool showEndFade;
+  final String? hint;
   final bool _multi;
 
   @override
@@ -410,25 +426,32 @@ class CharacterPartPicker extends StatelessWidget {
       languageDirection,
       textDirection,
     );
+    final hasHint = hint != null && hint!.isNotEmpty;
     final headingStyle = NocheType.forScript(
       NocheType.label,
       script,
     ).copyWith(color: NocheColors.label);
+    final hintStyle = NocheType.forScript(
+      NocheType.label.copyWith(fontWeight: FontWeight.w500, letterSpacing: 0),
+      script,
+    ).copyWith(color: NocheColors.label);
 
-    final wrap = Wrap(
-      spacing: NocheSize.grid,
-      runSpacing: NocheSize.grid,
-      children: [
-        for (final option in options)
-          _buildTile(
-            option: option,
-            isSelected: _multi
-                ? selectedIds.contains(option.id)
-                : option.id == selectedId,
-            resolvedDir: resolvedDir,
-          ),
-      ],
-    );
+    final effectiveSemanticLabel =
+        semanticLabel ??
+        (label != null && hasHint
+            ? '$label, $hint'
+            : (label ?? (hasHint ? hint : null)));
+
+    final tiles = [
+      for (final option in options)
+        _buildTile(
+          option: option,
+          isSelected: _multi
+              ? selectedIds.contains(option.id)
+              : option.id == selectedId,
+          resolvedDir: resolvedDir,
+        ),
+    ];
 
     return Directionality(
       textDirection: resolvedDir,
@@ -436,23 +459,74 @@ class CharacterPartPicker extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (label != null) ...[
+          if (label != null || hasHint) ...[
             ExcludeSemantics(
-              child: Text(
-                script == 'Latn' ? label!.toUpperCase() : label!,
-                textDirection: resolvedDir,
-                textAlign: TextAlign.start,
-                locale: locale,
-                style: headingStyle,
-              ),
+              child: label != null && !hasHint
+                  ? Text(
+                      script == 'Latn' ? label!.toUpperCase() : label!,
+                      textDirection: resolvedDir,
+                      textAlign: TextAlign.start,
+                      locale: locale,
+                      style: headingStyle,
+                    )
+                  : label != null && hasHint
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            script == 'Latn' ? label!.toUpperCase() : label!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textDirection: resolvedDir,
+                            textAlign: TextAlign.start,
+                            locale: locale,
+                            style: headingStyle,
+                          ),
+                        ),
+                        const SizedBox(width: NocheSize.grid),
+                        Flexible(
+                          child: Text(
+                            hint!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textDirection: resolvedDir,
+                            textAlign: TextAlign.end,
+                            locale: locale,
+                            style: hintStyle,
+                          ),
+                        ),
+                      ],
+                    )
+                  : Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Text(
+                        hint!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textDirection: resolvedDir,
+                        textAlign: TextAlign.end,
+                        locale: locale,
+                        style: hintStyle,
+                      ),
+                    ),
             ),
             const SizedBox(height: NocheSize.grid),
           ],
           Semantics(
             container: true,
+            explicitChildNodes: true,
             role: _multi ? null : SemanticsRole.radioGroup,
-            label: semanticLabel ?? label,
-            child: wrap,
+            label: effectiveSemanticLabel,
+            child: scrollableRow
+                ? _ScrollablePartRow(showEndFade: showEndFade, children: tiles)
+                : Wrap(
+                    spacing: NocheSize.grid,
+                    runSpacing: NocheSize.grid,
+                    children: tiles,
+                  ),
           ),
         ],
       ),
@@ -527,6 +601,123 @@ class CharacterPartPicker extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ScrollablePartRow extends StatefulWidget {
+  const _ScrollablePartRow({required this.showEndFade, required this.children});
+
+  final bool showEndFade;
+  final List<Widget> children;
+
+  @override
+  State<_ScrollablePartRow> createState() => _ScrollablePartRowState();
+}
+
+class _ScrollablePartRowState extends State<_ScrollablePartRow> {
+  final ScrollController _controller = ScrollController();
+  bool _hasTrailingOverflow = false;
+  bool _syncScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_syncFade);
+    _scheduleSync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ScrollablePartRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.showEndFade && _hasTrailingOverflow) {
+      _hasTrailingOverflow = false;
+    }
+    _scheduleSync();
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_syncFade);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _scheduleSync() {
+    if (_syncScheduled || !widget.showEndFade) return;
+    _syncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncScheduled = false;
+      _syncFade();
+    });
+  }
+
+  void _syncFade() {
+    if (!mounted || !_controller.hasClients) return;
+    final position = _controller.position;
+    if (!position.hasContentDimensions) return;
+    _updateFade(position);
+  }
+
+  void _updateFade(ScrollMetrics metrics) {
+    if (!metrics.hasContentDimensions) return;
+    final next = widget.showEndFade && metrics.extentAfter > 0.5;
+    if (next != _hasTrailingOverflow && mounted) {
+      setState(() => _hasTrailingOverflow = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        NotificationListener<ScrollMetricsNotification>(
+          onNotification: (notification) {
+            if (notification.depth == 0 &&
+                notification.metrics.axis == Axis.horizontal) {
+              _updateFade(notification.metrics);
+            }
+            return false;
+          },
+          child: SingleChildScrollView(
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < widget.children.length; i++) ...[
+                  if (i > 0) const SizedBox(width: NocheSize.grid),
+                  widget.children[i],
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (widget.showEndFade && _hasTrailingOverflow)
+          PositionedDirectional(
+            top: 0,
+            bottom: 0,
+            end: 0,
+            width: 56,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: DecoratedBox(
+                  key: CharacterPartPicker.endFadeKey,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: AlignmentDirectional.centerStart,
+                      end: AlignmentDirectional.centerEnd,
+                      colors: [
+                        NocheColors.ground.withValues(alpha: 0),
+                        NocheColors.ground,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

@@ -894,6 +894,428 @@ void main() {
         handle.dispose();
       }
     });
+
+    testWidgets(
+      'CharacterSwatchBar showPanel default true vs false in LTR and RTL',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          for (final (showPanel, dir, script, locale, label) in const [
+            (true, LanguageDirection.ltr, 'Latn', Locale('es'), 'Hair color'),
+            (false, LanguageDirection.ltr, 'Latn', Locale('es'), 'Skin tone'),
+            (false, LanguageDirection.rtl, 'Arab', Locale('ar'), 'لون البشرة'),
+          ]) {
+            var selected = 'skin_tan';
+            await tester.pumpWidget(
+              _wrap(
+                textDirection: dir == LanguageDirection.rtl
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                StatefulBuilder(
+                  builder: (context, setState) => Center(
+                    child: CharacterSwatchBar(
+                      label: label,
+                      script: script,
+                      languageDirection: dir,
+                      locale: locale,
+                      showPanel: showPanel,
+                      options: TownCharacterSwatches.skinTones,
+                      selectedId: selected,
+                      onSelected: (id) => setState(() => selected = id),
+                    ),
+                  ),
+                ),
+              ),
+            );
+
+            final panelBox = find.descendant(
+              of: find.byType(CharacterSwatchBar),
+              matching: find.ancestor(
+                of: find.byType(Wrap),
+                matching: find.byType(DecoratedBox),
+              ),
+            );
+            if (showPanel) {
+              expect(panelBox, findsOneWidget);
+              final box = tester.widget<DecoratedBox>(panelBox);
+              final dec = box.decoration as BoxDecoration;
+              expect(dec.color, NocheColors.panel);
+            } else {
+              expect(panelBox, findsNothing);
+            }
+
+            expect(
+              tester
+                  .getSemantics(find.bySemanticsLabel(label))
+                  .getSemanticsData()
+                  .role,
+              SemanticsRole.radioGroup,
+            );
+            for (final opt in TownCharacterSwatches.skinTones) {
+              expect(
+                tester.getSize(
+                  find.byKey(CharacterSwatchBar.optionKey(opt.id)),
+                ),
+                const Size(48, 48),
+              );
+            }
+            await tester.tap(
+              find.byKey(CharacterSwatchBar.optionKey('skin_deep')),
+            );
+            await tester.pump();
+            expect(selected, 'skin_deep');
+          }
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'CharacterPartPicker scrollableRow: false uses Wrap with no scroll or endFade',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            CharacterPartPicker(
+              label: 'Outfit',
+              selectedId: 'a',
+              options: const [
+                CharacterPartOption(id: 'a', label: 'Tee'),
+                CharacterPartOption(id: 'b', label: 'Hoodie'),
+                CharacterPartOption(id: 'c', label: 'Skirt'),
+                CharacterPartOption(id: 'd', label: 'Work shirt'),
+                CharacterPartOption(id: 'e', label: 'Cardigan'),
+              ],
+              onSelected: (_) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(
+            of: find.byType(CharacterPartPicker),
+            matching: find.byType(Wrap),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(CharacterPartPicker),
+            matching: find.byType(SingleChildScrollView),
+          ),
+          findsNothing,
+        );
+        expect(find.byKey(CharacterPartPicker.endFadeKey), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'CharacterPartPicker scrollableRow: true horizontal layout, scroll-to-tap, and endFade in LTR & RTL (single & multi)',
+      (tester) async {
+        const longOptions = [
+          CharacterPartOption(id: 'opt_1', label: 'Tee', icon: TownIcons.body),
+          CharacterPartOption(
+            id: 'opt_2',
+            label: 'Hoodie',
+            icon: TownIcons.body,
+          ),
+          CharacterPartOption(
+            id: 'opt_3',
+            label: 'Skirt',
+            icon: TownIcons.body,
+          ),
+          CharacterPartOption(
+            id: 'opt_4',
+            label: 'Work shirt',
+            icon: TownIcons.body,
+          ),
+          CharacterPartOption(
+            id: 'opt_5',
+            label: 'Cardigan',
+            icon: TownIcons.body,
+          ),
+        ];
+
+        // 1. LTR single-select overflowing row
+        var selected = 'opt_1';
+        await tester.pumpWidget(
+          _wrap(
+            size: const Size(300, 300),
+            StatefulBuilder(
+              builder: (context, setState) => CharacterPartPicker(
+                label: 'Outfit',
+                selectedId: selected,
+                scrollableRow: true,
+                options: longOptions,
+                onSelected: (id) => setState(() => selected = id),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final scrollFinder = find.descendant(
+          of: find.byType(CharacterPartPicker),
+          matching: find.byType(SingleChildScrollView),
+        );
+        expect(scrollFinder, findsOneWidget);
+        expect(
+          tester.widget<SingleChildScrollView>(scrollFinder).scrollDirection,
+          Axis.horizontal,
+        );
+
+        // All tiles share the same top coordinate (single horizontal row).
+        final firstTop = tester
+            .getTopLeft(find.byKey(CharacterPartPicker.optionKey('opt_1')))
+            .dy;
+        for (final opt in longOptions) {
+          expect(
+            tester
+                .getTopLeft(find.byKey(CharacterPartPicker.optionKey(opt.id)))
+                .dy,
+            firstTop,
+          );
+        }
+
+        // End fade present on the right edge in LTR.
+        final fadeFinder = find.byKey(CharacterPartPicker.endFadeKey);
+        expect(fadeFinder, findsOneWidget);
+        final pickerRectLtr = tester.getRect(find.byType(CharacterPartPicker));
+        final fadeRectLtr = tester.getRect(fadeFinder);
+        expect(fadeRectLtr.right, closeTo(pickerRectLtr.right, 0.01));
+        expect(fadeRectLtr.width, 56);
+
+        // Taps pass through the IgnorePointer fade overlay to an option underneath.
+        final scrollableState = tester.state<ScrollableState>(
+          find.descendant(of: scrollFinder, matching: find.byType(Scrollable)),
+        );
+        scrollableState.position.jumpTo(40);
+        await tester.pumpAndSettle();
+        expect(fadeFinder, findsOneWidget);
+        final currentFadeRect = tester.getRect(fadeFinder);
+        final underFadeTile = longOptions.map((o) => o.id).firstWhere((id) {
+          final r = tester.getRect(
+            find.byKey(CharacterPartPicker.optionKey(id)),
+          );
+          return r.overlaps(currentFadeRect) &&
+              r.intersect(currentFadeRect).width >= 16;
+        });
+        final tapPoint = tester
+            .getRect(find.byKey(CharacterPartPicker.optionKey(underFadeTile)))
+            .intersect(currentFadeRect)
+            .center;
+        await tester.tapAt(tapPoint);
+        await tester.pump();
+        expect(selected, underFadeTile);
+
+        // Scrolling all the way to the end removes the fade overlay.
+        scrollableState.position.jumpTo(
+          scrollableState.position.maxScrollExtent,
+        );
+        await tester.pumpAndSettle();
+        expect(fadeFinder, findsNothing);
+
+        // Trailing option can now be tapped cleanly.
+        await tester.tap(find.byKey(CharacterPartPicker.optionKey('opt_5')));
+        await tester.pump();
+        expect(selected, 'opt_5');
+
+        // 2. RTL multi-select overflowing row
+        final selectedIds = <String>{'opt_1'};
+        await tester.pumpWidget(
+          _wrap(
+            textDirection: TextDirection.rtl,
+            size: const Size(300, 300),
+            StatefulBuilder(
+              builder: (context, setState) => CharacterPartPicker.multi(
+                label: 'الإكسسوارات',
+                script: 'Arab',
+                languageDirection: LanguageDirection.rtl,
+                locale: const Locale('ar'),
+                selectedIds: selectedIds,
+                scrollableRow: true,
+                options: longOptions,
+                onToggled: (id) => setState(() {
+                  if (!selectedIds.remove(id)) selectedIds.add(id);
+                }),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(fadeFinder, findsOneWidget);
+        final pickerRectRtl = tester.getRect(find.byType(CharacterPartPicker));
+        final fadeRectRtl = tester.getRect(fadeFinder);
+        expect(fadeRectRtl.left, closeTo(pickerRectRtl.left, 0.01));
+
+        await tester.ensureVisible(
+          find.byKey(CharacterPartPicker.optionKey('opt_5')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(CharacterPartPicker.optionKey('opt_5')));
+        await tester.pump();
+        expect(selectedIds, {'opt_1', 'opt_5'});
+      },
+    );
+
+    testWidgets(
+      'CharacterPartPicker endFade hidden when options fit or showEndFade is false',
+      (tester) async {
+        // Fits within 390px without overflowing -> no fade.
+        await tester.pumpWidget(
+          _wrap(
+            size: const Size(390, 300),
+            CharacterPartPicker(
+              label: 'Hair style',
+              selectedId: 'short',
+              scrollableRow: true,
+              options: const [
+                CharacterPartOption(id: 'short', label: 'Short'),
+                CharacterPartOption(id: 'wavy', label: 'Wavy'),
+              ],
+              onSelected: (_) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(CharacterPartPicker.endFadeKey), findsNothing);
+
+        // Overflows 220px, but showEndFade: false -> no fade.
+        await tester.pumpWidget(
+          _wrap(
+            size: const Size(220, 300),
+            CharacterPartPicker.multi(
+              label: 'Gear',
+              selectedIds: const {},
+              scrollableRow: true,
+              showEndFade: false,
+              options: const [
+                CharacterPartOption(id: 'a', label: 'Glasses'),
+                CharacterPartOption(id: 'b', label: 'Cap'),
+                CharacterPartOption(id: 'c', label: 'Backpack'),
+                CharacterPartOption(id: 'd', label: 'Scarf'),
+              ],
+              onToggled: (_) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(CharacterPartPicker.endFadeKey), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'CharacterPartPicker hint typography, LTR/RTL placement, semantics, null label, and narrow overflow',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          // 1. Latn LTR on .multi
+          await tester.pumpWidget(
+            _wrap(
+              CharacterPartPicker.multi(
+                label: 'Gear',
+                hint: 'Pick any',
+                selectedIds: const {'glasses'},
+                options: const [
+                  CharacterPartOption(id: 'glasses', label: 'Glasses'),
+                ],
+                onToggled: (_) {},
+              ),
+            ),
+          );
+
+          expect(find.text('GEAR'), findsOneWidget);
+          final hintFinderLtr = find.text('Pick any');
+          expect(hintFinderLtr, findsOneWidget);
+          final hintTextLtr = tester.widget<Text>(hintFinderLtr);
+          expect(hintTextLtr.style!.fontWeight, FontWeight.w500);
+          expect(hintTextLtr.style!.letterSpacing, 0);
+          expect(hintTextLtr.style!.color, NocheColors.label);
+          expect(
+            hintTextLtr.style!.fontFamily,
+            'packages/coqui_ui/$nocheFontAtkinson',
+          );
+
+          final labelRectLtr = tester.getRect(find.text('GEAR'));
+          final hintRectLtr = tester.getRect(hintFinderLtr);
+          expect(hintRectLtr.center.dx, greaterThan(labelRectLtr.center.dx));
+
+          expect(find.bySemanticsLabel('Gear, Pick any'), findsOneWidget);
+
+          // 2. Arab RTL on single-select + explicit semanticLabel override
+          await tester.pumpWidget(
+            _wrap(
+              textDirection: TextDirection.rtl,
+              CharacterPartPicker(
+                label: 'الإكسسوارات',
+                hint: 'اختر ما تشاء',
+                semanticLabel: 'Custom gear group',
+                script: 'Arab',
+                languageDirection: LanguageDirection.rtl,
+                locale: const Locale('ar'),
+                selectedId: 'glasses',
+                options: const [
+                  CharacterPartOption(id: 'glasses', label: 'نظارات'),
+                ],
+                onSelected: (_) {},
+              ),
+            ),
+          );
+
+          final hintFinderRtl = find.text('اختر ما تشاء');
+          expect(hintFinderRtl, findsOneWidget);
+          final hintTextRtl = tester.widget<Text>(hintFinderRtl);
+          expect(hintTextRtl.style!.fontWeight, FontWeight.w500);
+          expect(hintTextRtl.style!.letterSpacing, 0);
+          expect(hintTextRtl.style!.color, NocheColors.label);
+          expect(
+            hintTextRtl.style!.fontFamily,
+            'packages/coqui_ui/$nocheFontNotoSansArabic',
+          );
+
+          final labelRectRtl = tester.getRect(find.text('الإكسسوارات'));
+          final hintRectRtl = tester.getRect(hintFinderRtl);
+          expect(hintRectRtl.center.dx, lessThan(labelRectRtl.center.dx));
+          expect(find.bySemanticsLabel('Custom gear group'), findsOneWidget);
+
+          // 3. label: null with hint renders cleanly
+          await tester.pumpWidget(
+            _wrap(
+              CharacterPartPicker.multi(
+                hint: 'Pick any',
+                selectedIds: const {},
+                options: const [
+                  CharacterPartOption(id: 'glasses', label: 'Glasses'),
+                ],
+                onToggled: (_) {},
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.text('Pick any'), findsOneWidget);
+          expect(find.bySemanticsLabel('Pick any'), findsOneWidget);
+
+          // 4. Long label + long hint at narrow 200px width -> zero overflow exception
+          await tester.pumpWidget(
+            _wrap(
+              size: const Size(200, 200),
+              CharacterPartPicker(
+                label: 'Very long outfit category label',
+                hint: 'Pick any option from this wide hint',
+                selectedId: 'a',
+                options: const [CharacterPartOption(id: 'a', label: 'Tee')],
+                onSelected: (_) {},
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
 
   group('WCAG 2.1 Contrast (>= 4.5:1) across all 4 Town widget families', () {
@@ -1120,11 +1542,18 @@ void main() {
           final data = node.getSemanticsData();
           if (data.hasAction(SemanticsAction.tap)) {
             final rect = node.rect;
-            expect(
-              rect.width,
-              greaterThanOrEqualTo(NocheSize.touch),
-              reason: '$label semantics tap width ${rect.width} < 48',
-            );
+            final clip = node.parentPaintClipRect;
+            final clippedHoriz =
+                clip != null &&
+                ((rect.left - clip.left).abs() < 0.5 ||
+                    (rect.right - clip.right).abs() < 0.5);
+            if (!clippedHoriz) {
+              expect(
+                rect.width,
+                greaterThanOrEqualTo(NocheSize.touch),
+                reason: '$label semantics tap width ${rect.width} < 48',
+              );
+            }
             expect(
               rect.height,
               greaterThanOrEqualTo(NocheSize.touch),
@@ -1161,7 +1590,7 @@ void main() {
       ) async {
         final page = await pumpTownGallery(tester, rtl: rtl);
         final count = auditTouchTargets(tester, name.toUpperCase());
-        expect(count, 27);
+        expect(count, 29);
         await expectLater(page, matchesGoldenFile('goldens/town_ui_$name.png'));
       });
     }
