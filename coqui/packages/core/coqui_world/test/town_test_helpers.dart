@@ -1,58 +1,43 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_world/coqui_world.dart';
+import 'package:test/test.dart';
 
 class MemoryKeyValueStore implements KeyValueStore {
-  final Map<String, String> _values = <String, String>{};
-
+  final _values = <String, String>{};
   @override
   String? read(String key) => _values[key];
-
   @override
-  Future<void> write(String key, String value) async {
-    _values[key] = value;
-  }
+  Future<void> write(String key, String value) async => _values[key] = value;
 }
 
 class MutableClock implements Clock {
   MutableClock(this._nowMs);
-
   int _nowMs;
-
   @override
   int nowMs() => _nowMs;
-
-  void advanceMs(int ms) {
-    _nowMs += ms;
-  }
-
-  void advanceDays(int days) {
-    _nowMs += days * kUtcDayMs;
-  }
+  void advanceMs(int ms) => _nowMs += ms;
+  void advanceDays(int days) => _nowMs += days * kUtcDayMs;
 }
 
 class RecordedAnswer {
   const RecordedAnswer(this.word, this.skill, this.ok);
-
   final String word;
   final Skill skill;
   final bool ok;
 }
 
-class TestTownProgressStore implements ProgressStore, TownProgressStore {
-  TestTownProgressStore(this._clock)
-    : _inner = PalabrasStore(MemoryKeyValueStore(), _clock);
+class TestTownProgressStore extends PalabrasStore {
+  TestTownProgressStore(this._clock) : super(MemoryKeyValueStore(), _clock);
 
   final MutableClock _clock;
-  final PalabrasStore _inner;
-  final Set<String> _met = <String>{};
-  final Set<String> _needsRecheck = <String>{};
-  final Set<String> _fullyLearned = <String>{};
-  final Map<String, SkillRecord> _readRecords = <String, SkillRecord>{};
-
-  final List<RecordedAnswer> answerCalls = <RecordedAnswer>[];
-  final List<String> markMetCalls = <String>[];
-  final List<String> heardCalls = <String>[];
+  final Set<String> _met = {};
+  final Set<String> _needsRecheck = {};
+  final Set<String> _fullyLearned = {};
+  final Map<String, SkillRecord> _readRecords = {};
+  final List<RecordedAnswer> answerCalls = [];
+  final List<String> markMetCalls = [];
+  final List<String> heardCalls = [];
 
   void clearLogs() {
     answerCalls.clear();
@@ -62,16 +47,12 @@ class TestTownProgressStore implements ProgressStore, TownProgressStore {
 
   @override
   bool isMet(String w) => _met.contains(w);
-
   @override
   bool needsSessionRecheck(String w) => _needsRecheck.contains(w);
-
   @override
   void markMet(String w) {
     markMetCalls.add(w);
-    if (_met.add(w)) {
-      _needsRecheck.add(w);
-    }
+    if (_met.add(w)) _needsRecheck.add(w);
   }
 
   @override
@@ -85,8 +66,17 @@ class TestTownProgressStore implements ProgressStore, TownProgressStore {
     required Rng rng,
     int minDays = 14,
     int maxDays = 21,
+    String? cefr,
   }) {
-    _inner.presume(words, stories, log);
+    super.presumeSpread(
+      words,
+      stories,
+      log,
+      rng: rng,
+      minDays: minDays,
+      maxDays: maxDays,
+      cefr: cefr,
+    );
     for (final w in words) {
       _met.add(w);
       _needsRecheck.remove(w);
@@ -94,10 +84,8 @@ class TestTownProgressStore implements ProgressStore, TownProgressStore {
   }
 
   void setCefr(String cefr, {bool a1Done = false}) {
-    _inner.presume(const [], const [], const [], cefr: cefr);
-    if (a1Done) {
-      _inner.markA1Done();
-    }
+    super.presume(const [], const [], const [], cefr: cefr);
+    if (a1Done) markA1Done();
   }
 
   @override
@@ -112,9 +100,7 @@ class TestTownProgressStore implements ProgressStore, TownProgressStore {
     _met.add(w);
     if (ok) {
       _needsRecheck.remove(w);
-      if (skill == Skill.mouth) {
-        _fullyLearned.add(w);
-      }
+      if (skill == Skill.mouth) _fullyLearned.add(w);
     }
     if (skill == Skill.read) {
       final rec = _readRecords.putIfAbsent(w, SkillRecord.new);
@@ -129,69 +115,30 @@ class TestTownProgressStore implements ProgressStore, TownProgressStore {
       }
       return rec;
     }
-    return _inner.answer(w, skill, ok: ok, ms: ms, intro: intro);
+    return super.answer(w, skill, ok: ok, ms: ms, intro: intro);
   }
 
   @override
-  WordRecord heard(String w) {
+  WordRecord heard(String w, {bool save = true}) {
     heardCalls.add(w);
-    return _inner.heard(w);
+    return super.heard(w, save: save);
   }
-
-  @override
-  void add(String wordOrGoal) => _inner.add(wordOrGoal);
-
-  @override
-  List<String> get added => _inner.added;
-
-  @override
-  void addMinutes(double m) => _inner.addMinutes(m);
-
-  @override
-  Stream<void> get changes => _inner.changes;
 
   @override
   List<String> due(Skill skill, {int? at}) {
     if (skill == Skill.read) {
       final cutoff = (at != null && at != 0) ? at : _clock.nowMs();
       return [
-        for (final entry in _readRecords.entries)
-          if (entry.value.etapa > 0 &&
-              entry.value.due != 0 &&
-              entry.value.due <= cutoff &&
-              entry.value.aparcada <= cutoff)
-            entry.key,
+        for (final e in _readRecords.entries)
+          if (e.value.etapa > 0 &&
+              e.value.due != 0 &&
+              e.value.due <= cutoff &&
+              e.value.aparcada <= cutoff)
+            e.key,
       ];
     }
-    return _inner.due(skill, at: at);
+    return super.due(skill, at: at);
   }
-
-  @override
-  String export() => _inner.export();
-
-  @override
-  bool hasRead(String id) => _inner.hasRead(id);
-
-  @override
-  void import(String json) => _inner.import(json);
-
-  @override
-  Map<String, dynamic>? get levelResult => _inner.levelResult;
-
-  @override
-  void listened(String id) => _inner.listened(id);
-
-  @override
-  void markRead(String id) => _inner.markRead(id);
-
-  @override
-  double get minutes => _inner.minutes;
-
-  @override
-  bool openForSpeaking(String w) => _inner.openForSpeaking(w);
-
-  @override
-  bool played(String id) => _inner.played(id);
 
   @override
   void presume(
@@ -200,15 +147,12 @@ class TestTownProgressStore implements ProgressStore, TownProgressStore {
     List<Object?> log, {
     String? cefr,
   }) {
-    _inner.presume(words, stories, log, cefr: cefr);
+    super.presume(words, stories, log, cefr: cefr);
     for (final w in words) {
       _met.add(w);
       _needsRecheck.remove(w);
     }
   }
-
-  @override
-  Map<String, dynamic> get raw => _inner.raw;
 
   @override
   void reset() {
@@ -217,27 +161,12 @@ class TestTownProgressStore implements ProgressStore, TownProgressStore {
     _fullyLearned.clear();
     _readRecords.clear();
     clearLogs();
-    _inner.reset();
+    super.reset();
   }
 
   @override
-  void setSetting(String key, Object value) => _inner.setSetting(key, value);
-
-  @override
-  Object? setting(String key) => _inner.setting(key);
-
-  @override
-  StoryRecord? story(String id) => _inner.story(id);
-
-  @override
-  void storyFinished(StoryResult r) => _inner.storyFinished(r);
-
-  @override
-  int get streak => _inner.streak;
-
-  @override
   WordRecord? word(String w) {
-    final base = _inner.word(w);
+    final base = super.word(w);
     final read = _readRecords[w];
     if (base == null && read == null) return null;
     if (base != null && read == null) return base;
@@ -253,9 +182,6 @@ class TestTownProgressStore implements ProgressStore, TownProgressStore {
       read: read,
     );
   }
-
-  @override
-  Iterable<WordRecord> get words => _inner.words;
 }
 
 class TestTownPack implements TownPack {
@@ -263,8 +189,8 @@ class TestTownPack implements TownPack {
     required this.language,
     required this.layout,
     required this.items,
-    required this.rooms,
-    required this.npcs,
+    this.rooms = const {},
+    this.npcs = const {},
     this.dialogueRules = const [],
     this.countWords = const {},
     this.digitWords = const {},
@@ -273,28 +199,20 @@ class TestTownPack implements TownPack {
 
   @override
   final Language language;
-
   @override
   final TownLayout layout;
-
   @override
   final Map<String, TownItem> items;
-
   @override
   final Map<String, TownRoomLayout> rooms;
-
   @override
   final Map<String, TownNpc> npcs;
-
   @override
   final List<TownDialogueRule> dialogueRules;
-
   @override
   final Map<int, Map<String, String>> countWords;
-
   @override
   final Map<String, String> digitWords;
-
   @override
   final Map<String, String> signs;
 }
@@ -307,25 +225,34 @@ CharacterAppearance testAppearance() => CharacterAppearance(
   accentColorId: 'ac_1',
 );
 
+TownItem townTestItem(
+  String id, {
+  String? lemma,
+  NeedArea? area,
+  SpeakingTier tier = SpeakingTier.active,
+  Set<String> tags = const {},
+  bool core = false,
+  Map<String, String>? forms,
+  List<String> synonyms = const [],
+}) => TownItem(
+  id: id,
+  lemma: lemma ?? id,
+  kind: ItemKind.word,
+  level: CefrLevel.a1,
+  speakingTier: tier,
+  area: area,
+  forms: forms ?? {'singular': lemma ?? id, 'clipId': 'clip_$id'},
+  synonyms: synonyms,
+  tags: tags,
+  isCore: core,
+);
+
 TestTownPack buildSpanishPack({
-  List<TownDialogueRule>? extraRules,
+  List<TownDialogueRule>? dialogueRules,
   Map<String, TownItem>? extraItems,
 }) {
-  final buildings = [
-    TownBuilding(
-      id: 'home',
-      nodeId: 'n_home',
-      entryRoomId: 'home_room',
-      primaryArea: NeedArea.messyHome,
-    ),
-    TownBuilding(
-      id: 'colmado',
-      nodeId: 'n_colmado',
-      entryRoomId: 'colmado_room',
-      primaryArea: NeedArea.hungry,
-    ),
-  ];
-
+  TownTouchArea ta(String id, String? item, double x) =>
+      TownTouchArea(id: id, itemId: item, x: x, y: 20, w: 30, h: 30);
   final layout = TownLayout(
     nodes: const [
       TownNode(id: 'n_home', x: 0, y: 0),
@@ -334,100 +261,70 @@ TestTownPack buildSpanishPack({
     streets: [
       TownStreet(id: 'st_main', fromNodeId: 'n_home', toNodeId: 'n_colmado'),
     ],
-    buildings: buildings,
+    buildings: [
+      TownBuilding(
+        id: 'home',
+        nodeId: 'n_home',
+        entryRoomId: 'home_room',
+        primaryArea: NeedArea.messyHome,
+      ),
+      TownBuilding(
+        id: 'colmado',
+        nodeId: 'n_colmado',
+        entryRoomId: 'colmado_room',
+        primaryArea: NeedArea.hungry,
+      ),
+    ],
   );
-
   final items = <String, TownItem>{
-    'pan': TownItem(
-      id: 'pan',
-      lemma: 'pan',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
+    'pan': townTestItem(
+      'pan',
       area: NeedArea.hungry,
+      tags: const {'food', 'bakery'},
+      core: true,
       forms: const {'singular': 'pan', 'plural': 'panes', 'clipId': 'clip_pan'},
-      tags: const {'food', 'bakery'},
-      isCore: true,
     ),
-    'pollo': TownItem(
-      id: 'pollo',
-      lemma: 'pollo',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
+    'pollo': townTestItem(
+      'pollo',
       area: NeedArea.hungry,
-      forms: const {'singular': 'pollo', 'clipId': 'clip_pollo'},
       tags: const {'food', 'meat'},
-      isCore: true,
+      core: true,
     ),
-    'bollo': TownItem(
-      id: 'bollo',
-      lemma: 'bollo',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
+    'bollo': townTestItem(
+      'bollo',
       area: NeedArea.hungry,
-      forms: const {'singular': 'bollo', 'clipId': 'clip_bollo'},
       tags: const {'food', 'bakery'},
-      isCore: true,
+      core: true,
     ),
-    'sopa': TownItem(
-      id: 'sopa',
-      lemma: 'sopa',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
+    'sopa': townTestItem(
+      'sopa',
       area: NeedArea.hungry,
-      forms: const {'singular': 'sopa', 'clipId': 'clip_sopa'},
       tags: const {'food', 'hot'},
-      isCore: true,
+      core: true,
     ),
-    'espejuelos': TownItem(
-      id: 'espejuelos',
-      lemma: 'espejuelos',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
+    'espejuelos': townTestItem(
+      'espejuelos',
       area: NeedArea.tired,
-      forms: const {'singular': 'espejuelos', 'clipId': 'clip_espejuelos'},
-      synonyms: const ['gafas', 'lentes'],
       tags: const {'personal'},
-      isCore: true,
+      core: true,
+      synonyms: const ['gafas', 'lentes'],
     ),
-    'agua': TownItem(
-      id: 'agua',
-      lemma: 'agua',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
-      area: NeedArea.hungry,
-      forms: const {'singular': 'agua', 'clipId': 'clip_agua'},
-      tags: const {'drink'},
-    ),
-    'mesa': TownItem(
-      id: 'mesa',
-      lemma: 'mesa',
-      kind: ItemKind.word,
-      level: CefrLevel.a1,
+    'agua': townTestItem('agua', area: NeedArea.hungry, tags: const {'drink'}),
+    'mesa': townTestItem(
+      'mesa',
       area: NeedArea.messyHome,
-      forms: const {'singular': 'mesa', 'clipId': 'clip_mesa'},
       tags: const {'furniture'},
     ),
     ...?extraItems,
   };
-
-  final rooms = <String, TownRoomLayout>{
+  final rooms = {
     'home_room': TownRoomLayout(
       id: 'home_room',
       buildingId: 'home',
       level: CefrLevel.a1,
       sizeW: 320,
       sizeH: 240,
-      touchAreas: const [
-        TownTouchArea(
-          id: 'ta_mesa',
-          itemId: 'mesa',
-          x: 10,
-          y: 10,
-          w: 40,
-          h: 40,
-        ),
-        TownTouchArea(id: 'ta_sign', itemId: null, x: 60, y: 10, w: 30, h: 30),
-      ],
+      touchAreas: [ta('ta_mesa', 'mesa', 10), ta('ta_sign', null, 60)],
     ),
     'colmado_room': TownRoomLayout(
       id: 'colmado_room',
@@ -435,37 +332,15 @@ TestTownPack buildSpanishPack({
       level: CefrLevel.a1,
       sizeW: 320,
       sizeH: 240,
-      touchAreas: const [
-        TownTouchArea(id: 'ta_pan', itemId: 'pan', x: 10, y: 20, w: 30, h: 30),
-        TownTouchArea(
-          id: 'ta_pollo',
-          itemId: 'pollo',
-          x: 50,
-          y: 20,
-          w: 30,
-          h: 30,
-        ),
-        TownTouchArea(
-          id: 'ta_bollo',
-          itemId: 'bollo',
-          x: 90,
-          y: 20,
-          w: 30,
-          h: 30,
-        ),
-        TownTouchArea(
-          id: 'ta_sopa',
-          itemId: 'sopa',
-          x: 130,
-          y: 20,
-          w: 30,
-          h: 30,
-        ),
+      touchAreas: [
+        ta('ta_pan', 'pan', 10),
+        ta('ta_pollo', 'pollo', 50),
+        ta('ta_bollo', 'bollo', 90),
+        ta('ta_sopa', 'sopa', 130),
       ],
     ),
   };
-
-  final npcs = <String, TownNpc>{
+  final npcs = {
     'don_rafa': TownNpc(
       id: 'don_rafa',
       name: 'Don Rafa',
@@ -474,41 +349,39 @@ TestTownPack buildSpanishPack({
       appearance: testAppearance(),
     ),
   };
-
-  final rules = <TownDialogueRule>[
-    TownDialogueRule(
-      id: 'colmado_greet',
-      criteria: const {'building': 'colmado', 'speaker': 'don_rafa'},
-      template: '¡Buenos días!',
-      clipId: 'clip_greet',
-      cooldownTicks: 0,
-    ),
-    TownDialogueRule(
-      id: 'colmado_ask',
-      criteria: const {
-        'building': 'colmado',
-        'speaker': 'don_rafa',
-        'event': 'prompt',
-      },
-      template: '¿Quieres {item}?',
-      clipId: 'clip_ask',
-      dueWordSlot: 'item',
-    ),
-    TownDialogueRule(
-      id: 'colmado_pardon',
-      criteria: const {'event': 'unrecognized'},
-      template: '¿Perdón?',
-      clipId: 'clip_pardon',
-    ),
-    TownDialogueRule(
-      id: 'colmado_wrong_item',
-      criteria: const {'event': 'wrong_item'},
-      template: '¿Quieres {item}?',
-      clipId: 'clip_wrong_item',
-    ),
-    ...?extraRules,
-  ];
-
+  final rules =
+      dialogueRules ??
+      [
+        TownDialogueRule(
+          id: 'colmado_greet',
+          criteria: const {'building': 'colmado', 'speaker': 'don_rafa'},
+          template: '¡Buenos días!',
+          clipId: 'clip_greet',
+        ),
+        TownDialogueRule(
+          id: 'colmado_ask',
+          criteria: const {
+            'building': 'colmado',
+            'speaker': 'don_rafa',
+            'event': 'prompt',
+          },
+          template: '¿Quieres {item}?',
+          clipId: 'clip_ask',
+          dueWordSlot: 'item',
+        ),
+        TownDialogueRule(
+          id: 'colmado_pardon',
+          criteria: const {'event': 'unrecognized'},
+          template: '¿Perdón?',
+          clipId: 'clip_pardon',
+        ),
+        TownDialogueRule(
+          id: 'colmado_wrong_item',
+          criteria: const {'event': 'wrong_item'},
+          template: '¿Quieres {item}?',
+          clipId: 'clip_wrong_item',
+        ),
+      ];
   return TestTownPack(
     language: Language.spanish,
     layout: layout,
@@ -564,6 +437,55 @@ TownEconomyConfig shopConfig() => const TownEconomyConfig(
   itemPrices: {'pan': 3, 'pollo': 5, 'bollo': 2, 'sopa': 4},
 );
 
+TownSave testSave(
+  MutableClock clock, {
+  int day = 1,
+  TownTimeBlock block = TownTimeBlock.morning,
+  String building = 'home',
+  int money = 0,
+  int slump = 0,
+  List<TownPlan> plans = const [],
+  Map<String, Object?> flags = const {},
+}) => TownSave(
+  townDay: day,
+  timeBlock: block,
+  currentBuildingId: building,
+  currentRoomId: '${building}_room',
+  money: money,
+  slumpLevel: slump,
+  appearance: testAppearance(),
+  normalDailyNeedTarget: 4,
+  lastRealDayUtc: utcDayKey(clock.nowMs()),
+  activePlans: plans,
+  worldFlags: flags,
+);
+
+TownWorldEngine createTestEngine(
+  MutableClock clock,
+  TestTownProgressStore progress, {
+  TownPack? pack,
+  int seed = 1,
+  bool quiet = false,
+  int money = 0,
+  TownEconomyConfig economy = const TownEconomyConfig(),
+  TownInteractionConfig interaction = const TownInteractionConfig(),
+  TownSave? save,
+}) {
+  final engine = TownWorldEngine(
+    pack: pack ?? buildSpanishPack(),
+    progress: progress,
+    clock: clock,
+    rng: Mulberry32(seed),
+    quietMode: quiet,
+    initialMoney: money,
+    economyConfig: economy,
+    interactionConfig: interaction,
+    initialSave: save,
+  );
+  addTearDown(engine.dispose);
+  return engine;
+}
+
 void makeWordDue(
   TestTownProgressStore progress,
   MutableClock clock,
@@ -573,4 +495,41 @@ void makeWordDue(
   progress.markMet(word);
   progress.answer(word, skill, ok: false, intro: true);
   clock.advanceMs(15 * 60000);
+}
+
+void makeMouthDueKeepEarClear(
+  TestTownProgressStore progress,
+  MutableClock clock,
+  String word,
+) {
+  progress.markMet(word);
+  progress.answer(word, Skill.ear, ok: true);
+  clock.advanceDays(1);
+  progress.answer(word, Skill.ear, ok: true);
+  progress.answer(word, Skill.mouth, ok: false, intro: true);
+  clock.advanceMs(15 * 60000);
+  progress.answer(word, Skill.ear, ok: true);
+}
+
+TownSpeechOutcomeEvent saySpeech(
+  TownWorldEngine engine,
+  List<String> alts, {
+  double? confidence,
+  String? error,
+}) => engine.dispatch(
+  SubmitSpeech(
+    SpeechResult(alternatives: alts, confidence: confidence, error: error),
+  ),
+) as TownSpeechOutcomeEvent;
+
+TownDialogueEvent tapNpc(TownWorldEngine engine, [String npcId = 'don_rafa']) =>
+    engine.dispatch(TapPerson(npcId)) as TownDialogueEvent;
+
+TownQuietReplyEvent tapBubble(TownWorldEngine engine, String optionId) =>
+    engine.dispatch(SubmitQuietBubble(optionId)) as TownQuietReplyEvent;
+
+void expectNoProgressCalls(TestTownProgressStore progress) {
+  expect(progress.answerCalls, isEmpty);
+  expect(progress.markMetCalls, isEmpty);
+  expect(progress.heardCalls, isEmpty);
 }

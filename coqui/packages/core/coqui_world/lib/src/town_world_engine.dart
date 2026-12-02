@@ -11,6 +11,8 @@ import 'package:coqui_world/src/town_speech_matcher.dart';
 import 'package:coqui_world/src/town_unlocks.dart' as unlocks;
 import 'package:coqui_world/src/utc_day.dart';
 
+part 'town_world_engine_interactions.dart';
+
 final class _ActiveChallenge {
   _ActiveChallenge({
     required this.targetWordId,
@@ -207,7 +209,6 @@ class TownWorldEngine implements TownEngine {
       dueWordIds: dueWordIds,
       rule: rule,
     );
-
     final options = buildListeningOptions(
       pack: _pack,
       rng: _rng,
@@ -217,61 +218,20 @@ class TownWorldEngine implements TownEngine {
       desiredCount:
           choiceCount ?? _interactionConfig.defaultListeningChoiceCount,
     );
-
-    final effectiveRule = _resolvePromptRule(
-      targetWordId: targetWordId,
-      speakerId: speakerId,
-      explicitRule: rule,
-    );
-    if (effectiveRule != null && rule == null) {
-      assertRuleMaxOneDueWord(effectiveRule);
-    }
-
-    final targetItem = _pack.items[targetWordId];
-    final resolvedText =
-        promptText ??
-        (effectiveRule != null
-            ? renderDialogueTemplate(
-                _pack,
-                effectiveRule.template,
-                item: targetItem,
-                speakerName: speakerId == null
-                    ? null
-                    : _pack.npcs[speakerId]?.name,
-                buildingId: _currentBuildingId,
-              )
-            : displayLabelForItem(_pack, targetWordId));
-    final resolvedClipId =
-        clipId ?? effectiveRule?.clipId ?? clipIdForItem(_pack, targetWordId);
-
-    if (effectiveRule != null && effectiveRule.cooldownTicks > 0) {
-      _dialogueCooldowns[effectiveRule.id] = effectiveRule.cooldownTicks;
-    }
-
-    _armedQuietBubbleOptionId = null;
-    _activePrompt = TownActivePrompt(
+    return _activateChallenge(
       kind: TownPromptKind.listening,
-      speakerId: speakerId,
-      text: resolvedText,
-      clipId: resolvedClipId,
-      dueWordId: targetWordId,
-      options: options,
-      allowQuietBubbles: false,
-    );
-    _activeChallenge = _ActiveChallenge(
       targetWordId: targetWordId,
-      sceneItemIds: [
-        for (final option in options)
-          if (option.itemId != null) option.itemId!,
-      ],
-      speakingPromptText: resolvedText,
-      speakingClipId: resolvedClipId,
       speakerId: speakerId,
-      correctionClipId: correctionClipId ?? clipIdForItem(_pack, targetWordId),
-      ruleId: effectiveRule?.id,
+      options: options,
+      sceneItemIds: [
+        for (final o in options)
+          if (o.itemId != null) o.itemId!,
+      ],
+      promptText: promptText,
+      clipId: clipId,
+      correctionClipId: correctionClipId,
+      rule: rule,
     );
-    _refreshSnapshotAndEmit(forceEmit: true);
-    return _activePrompt!;
   }
 
   /// Starts a speaking challenge (or delegates to [startListeningChallenge]
@@ -296,7 +256,6 @@ class TownWorldEngine implements TownEngine {
       dueWordIds: dueWordIds,
       rule: rule,
     );
-
     if (_quietMode) {
       return startListeningChallenge(
         targetWordId: targetWordId,
@@ -308,62 +267,18 @@ class TownWorldEngine implements TownEngine {
         dueWordIds: dueWordIds,
       );
     }
-
-    final effectiveRule = _resolvePromptRule(
-      targetWordId: targetWordId,
-      speakerId: speakerId,
-      explicitRule: rule,
-    );
-    if (effectiveRule != null && rule == null) {
-      assertRuleMaxOneDueWord(effectiveRule);
-    }
-
-    final targetItem = _pack.items[targetWordId];
-    final resolvedText =
-        promptText ??
-        (effectiveRule != null
-            ? renderDialogueTemplate(
-                _pack,
-                effectiveRule.template,
-                item: targetItem,
-                speakerName: speakerId == null
-                    ? null
-                    : _pack.npcs[speakerId]?.name,
-                buildingId: _currentBuildingId,
-              )
-            : displayLabelForItem(_pack, targetWordId));
-    final resolvedClipId =
-        clipId ?? effectiveRule?.clipId ?? clipIdForItem(_pack, targetWordId);
-
-    if (effectiveRule != null && effectiveRule.cooldownTicks > 0) {
-      _dialogueCooldowns[effectiveRule.id] = effectiveRule.cooldownTicks;
-    }
-
-    final resolvedSceneIds = sceneItemIds != null
-        ? List<String>.from(sceneItemIds)
-        : _collectCurrentSceneItemIds();
-
-    _armedQuietBubbleOptionId = null;
-    _activePrompt = TownActivePrompt(
+    return _activateChallenge(
       kind: TownPromptKind.speaking,
-      speakerId: speakerId,
-      text: resolvedText,
-      clipId: resolvedClipId,
-      dueWordId: targetWordId,
-      options: const [],
-      allowQuietBubbles: false,
-    );
-    _activeChallenge = _ActiveChallenge(
       targetWordId: targetWordId,
-      sceneItemIds: resolvedSceneIds,
-      speakingPromptText: resolvedText,
-      speakingClipId: resolvedClipId,
       speakerId: speakerId,
-      correctionClipId: clipIdForItem(_pack, targetWordId),
-      ruleId: effectiveRule?.id,
+      options: const [],
+      sceneItemIds: sceneItemIds != null
+          ? List<String>.from(sceneItemIds)
+          : _collectCurrentSceneItemIds(),
+      promptText: promptText,
+      clipId: clipId,
+      rule: rule,
     );
-    _refreshSnapshotAndEmit(forceEmit: true);
-    return _activePrompt!;
   }
 
   /// Starts a Quiet-mode non-object reply bubble prompt (2-3 target-language
@@ -385,11 +300,7 @@ class TownWorldEngine implements TownEngine {
             '$kMaxQuietBubbleChoices non-empty options.',
       );
     }
-    final level = unlocks.resolveLearnerLevel(
-      _progress,
-      minimumLevel: _initialLearnerLevel,
-    );
-    if (!_quietMode || level.index < CefrLevel.a2.index) {
+    if (!_quietMode || _learnerLevel.index < CefrLevel.a2.index) {
       return null;
     }
     _activeChallenge = null;
@@ -927,34 +838,12 @@ class TownWorldEngine implements TownEngine {
 
     if (_activePrompt?.kind == TownPromptKind.wrongItemConfirm &&
         cmd.itemId == _activeChallenge?.pendingWrongItemId) {
-      final challenge = _activeChallenge!;
-      final targetWordId = _activePrompt!.dueWordId!;
-      final key = canonicalProgressKey(_progress, _pack, targetWordId);
-      if (!_progress.isMet(key)) {
-        _progress.markMet(key);
-        _newWordsMetToday += 1;
-      }
-      _progress.answer(key, Skill.mouth, ok: false);
-      final feedback = _resolveSpeechOutcomeFeedback(
-        event: 'speech_missed',
-        item: _pack.items[cmd.itemId],
-        speakerId: _activePrompt!.speakerId,
-        fallbackText:
-            _pack.signs[_interactionConfig.confirmWrongOptionSignKey] ??
-            displayLabelForItem(_pack, cmd.itemId),
-        fallbackClipId: clipIdForItem(_pack, cmd.itemId),
-      );
-      _activePrompt = null;
-      _activeChallenge = null;
-      _armedQuietBubbleOptionId = null;
       _emitEvent(
-        TownSpeechOutcomeEvent(
-          targetWordId: targetWordId,
-          kind: TownSpeechOutcomeKind.missed,
-          matchedItemId: cmd.itemId,
-          spokenText: challenge.pendingWrongSpokenText,
-          responseText: feedback.text,
-          clipId: feedback.clipId,
+        _completeWrongItemMiss(
+          targetWordId: _activePrompt!.dueWordId!,
+          speakerId: _activePrompt!.speakerId,
+          wrongId: cmd.itemId,
+          spokenText: _activeChallenge!.pendingWrongSpokenText,
         ),
       );
     }
@@ -1003,525 +892,6 @@ class TownWorldEngine implements TownEngine {
     _appearance = cmd.appearance;
     _refreshSnapshotAndEmit(forceEmit: true);
     return TownAppearanceUpdatedEvent(appearance: cmd.appearance);
-  }
-
-  TownEvent _handleWalkAway() {
-    if (_activePrompt != null ||
-        _activeChallenge != null ||
-        _armedQuietBubbleOptionId != null) {
-      _activePrompt = null;
-      _activeChallenge = null;
-      _armedQuietBubbleOptionId = null;
-      _refreshSnapshotAndEmit(forceEmit: true);
-    }
-    return const TownNoOpEvent(reason: 'walked_away');
-  }
-
-  TownEvent _handleRepeatPrompt() {
-    final prompt = _activePrompt;
-    if (prompt == null) {
-      return const TownNoOpEvent(reason: 'no_active_prompt');
-    }
-    return TownDialogueEvent(
-      speakerId: prompt.speakerId ?? 'narrator',
-      text: prompt.text,
-      clipId: prompt.clipId,
-      ruleId: _activeChallenge?.ruleId,
-      dueWordId: prompt.dueWordId,
-    );
-  }
-
-  TownEvent _handleTapObject(TapObject cmd) {
-    final room = _currentRoomId == null ? null : _pack.rooms[_currentRoomId];
-    TownTouchArea? matchedArea;
-    if (room != null) {
-      for (final area in room.touchAreas) {
-        if (area.id == cmd.touchAreaId) {
-          matchedArea = area;
-          break;
-        }
-      }
-      if (matchedArea == null) {
-        return const TownNoOpEvent(reason: 'unknown_touch_area');
-      }
-    }
-
-    final resolvedItemId = cmd.itemId ?? matchedArea?.itemId;
-    if (_activePrompt?.kind == TownPromptKind.listening &&
-        resolvedItemId != null &&
-        _activePrompt!.options.any(
-          (o) => o.itemId == resolvedItemId || o.id == resolvedItemId,
-        )) {
-      return _handleSubmitListeningPick(SubmitListeningPick(resolvedItemId));
-    }
-
-    final item = resolvedItemId == null ? null : _pack.items[resolvedItemId];
-    final level = unlocks.resolveLearnerLevel(
-      _progress,
-      minimumLevel: _initialLearnerLevel,
-    );
-    final rule = selectDialogueRule(
-      pack: _pack,
-      event: 'tap_object',
-      buildingId: _currentBuildingId,
-      timeBlock: _timeBlock,
-      needArea: item?.area,
-      learnerLevel: level,
-      cooldowns: _dialogueCooldowns,
-    );
-    if (rule != null && rule.cooldownTicks > 0) {
-      _dialogueCooldowns[rule.id] = rule.cooldownTicks;
-    }
-
-    final clipId =
-        rule?.clipId ??
-        (resolvedItemId == null ? null : clipIdForItem(_pack, resolvedItemId));
-    final label = item != null
-        ? displayLabelForItem(_pack, item.id)
-        : (_pack.signs[cmd.touchAreaId] ?? resolvedItemId);
-
-    return TownObjectReactedEvent(
-      touchAreaId: cmd.touchAreaId,
-      itemId: resolvedItemId,
-      clipId: clipId,
-      label: label,
-    );
-  }
-
-  TownEvent _handleTapPerson(TapPerson cmd) {
-    final npc = _pack.npcs[cmd.npcId];
-    if (npc == null) {
-      return const TownNoOpEvent(reason: 'unknown_npc');
-    }
-    final presentAtBuilding =
-        npc.homeBuildingId == _currentBuildingId ||
-        (_dailyState.npcPresence[_currentBuildingId]?.contains(cmd.npcId) ??
-            false);
-    if (!presentAtBuilding) {
-      return const TownNoOpEvent(reason: 'npc_not_present');
-    }
-
-    final targetId = _findDueRoomItemId();
-    if (targetId != null) {
-      final TownActivePrompt prompt;
-      if (_quietMode) {
-        prompt = startListeningChallenge(
-          targetWordId: targetId,
-          speakerId: cmd.npcId,
-        );
-      } else if (isItemEligibleForSpeaking(targetId) &&
-          isWordDueInProgress(
-            _progress,
-            _pack,
-            targetId,
-            atMs: _clock.nowMs(),
-            skill: Skill.mouth,
-          )) {
-        prompt = startSpeakingChallenge(
-          targetWordId: targetId,
-          speakerId: cmd.npcId,
-        );
-      } else {
-        prompt = startListeningChallenge(
-          targetWordId: targetId,
-          speakerId: cmd.npcId,
-        );
-      }
-      return TownDialogueEvent(
-        speakerId: cmd.npcId,
-        text: prompt.text,
-        clipId: prompt.clipId,
-        ruleId: _activeChallenge?.ruleId,
-        dueWordId: targetId,
-      );
-    }
-
-    final level = unlocks.resolveLearnerLevel(
-      _progress,
-      minimumLevel: _initialLearnerLevel,
-    );
-    final greetingRule = selectDialogueRule(
-      pack: _pack,
-      event: 'greet',
-      speakerId: cmd.npcId,
-      buildingId: _currentBuildingId,
-      timeBlock: _timeBlock,
-      learnerLevel: level,
-      cooldowns: _dialogueCooldowns,
-    );
-    if (greetingRule != null && greetingRule.cooldownTicks > 0) {
-      _dialogueCooldowns[greetingRule.id] = greetingRule.cooldownTicks;
-    }
-    final greetingText = greetingRule != null
-        ? renderDialogueTemplate(
-            _pack,
-            greetingRule.template,
-            speakerName: npc.name,
-            buildingId: _currentBuildingId,
-          )
-        : npc.name;
-    final greetingClipId = greetingRule?.clipId;
-
-    if (_quietMode && level.index >= CefrLevel.a2.index) {
-      final quietOptions =
-          _interactionConfig.quietReplyOptionsBySpeaker[cmd.npcId];
-      if (quietOptions != null &&
-          quietOptions.length >= kMinQuietBubbleChoices &&
-          quietOptions.length <= kMaxQuietBubbleChoices) {
-        startQuietBubblePrompt(
-          speakerId: cmd.npcId,
-          promptText: greetingText,
-          options: quietOptions,
-          clipId: greetingClipId,
-        );
-        return TownDialogueEvent(
-          speakerId: cmd.npcId,
-          text: greetingText,
-          clipId: greetingClipId,
-          ruleId: greetingRule?.id,
-          dueWordId: null,
-        );
-      }
-    }
-
-    return TownDialogueEvent(
-      speakerId: cmd.npcId,
-      text: greetingText,
-      clipId: greetingClipId,
-      ruleId: greetingRule?.id,
-    );
-  }
-
-  TownEvent _handleSubmitListeningPick(SubmitListeningPick cmd) {
-    final prompt = _activePrompt;
-    if (prompt?.kind == TownPromptKind.wrongItemConfirm) {
-      final challenge = _activeChallenge!;
-      final targetWordId = prompt!.dueWordId!;
-      if (cmd.itemId == kWrongItemRetryOptionId) {
-        _activePrompt = TownActivePrompt(
-          kind: TownPromptKind.speaking,
-          speakerId: challenge.speakerId ?? prompt.speakerId,
-          text: challenge.speakingPromptText,
-          clipId: challenge.speakingClipId,
-          dueWordId: targetWordId,
-          options: const [],
-          allowQuietBubbles: false,
-        );
-        challenge.pendingWrongItemId = null;
-        challenge.pendingWrongSpokenText = null;
-        _refreshSnapshotAndEmit(forceEmit: true);
-        return TownDialogueEvent(
-          speakerId: _activePrompt!.speakerId ?? 'narrator',
-          text: _activePrompt!.text,
-          clipId: _activePrompt!.clipId,
-          ruleId: challenge.ruleId,
-          dueWordId: targetWordId,
-        );
-      }
-      if (cmd.itemId == kWrongItemConfirmOptionId ||
-          cmd.itemId == challenge.pendingWrongItemId) {
-        final key = canonicalProgressKey(_progress, _pack, targetWordId);
-        if (!_progress.isMet(key)) {
-          _progress.markMet(key);
-          _newWordsMetToday += 1;
-        }
-        _progress.answer(key, Skill.mouth, ok: false);
-        final wrongId = challenge.pendingWrongItemId;
-        final spokenText = challenge.pendingWrongSpokenText;
-        final feedback = _resolveSpeechOutcomeFeedback(
-          event: 'speech_missed',
-          item: wrongId == null ? null : _pack.items[wrongId],
-          speakerId: prompt.speakerId,
-          fallbackText:
-              _pack.signs[_interactionConfig.confirmWrongOptionSignKey] ??
-              (wrongId == null ? null : displayLabelForItem(_pack, wrongId)),
-          fallbackClipId: wrongId == null
-              ? null
-              : clipIdForItem(_pack, wrongId),
-        );
-        _activePrompt = null;
-        _activeChallenge = null;
-        _armedQuietBubbleOptionId = null;
-        _refreshSnapshotAndEmit(forceEmit: true);
-        return TownSpeechOutcomeEvent(
-          targetWordId: targetWordId,
-          kind: TownSpeechOutcomeKind.missed,
-          matchedItemId: wrongId,
-          spokenText: spokenText,
-          responseText: feedback.text,
-          clipId: feedback.clipId,
-        );
-      }
-      return const TownNoOpEvent(reason: 'invalid_option');
-    }
-
-    if (prompt?.kind != TownPromptKind.listening) {
-      return const TownNoOpEvent(reason: 'no_listening_prompt');
-    }
-
-    TownPromptOption? matchedOption;
-    for (final option in prompt!.options) {
-      if (option.itemId == cmd.itemId || option.id == cmd.itemId) {
-        matchedOption = option;
-        break;
-      }
-    }
-    if (matchedOption == null) {
-      return const TownNoOpEvent(reason: 'invalid_option');
-    }
-
-    final pickedId = matchedOption.itemId ?? matchedOption.id;
-    final targetWordId = prompt.dueWordId!;
-    final correct = pickedId == targetWordId;
-    final challenge = _activeChallenge!;
-
-    if (!challenge.firstPickGraded) {
-      challenge.firstPickGraded = true;
-      final atMs = _clock.nowMs();
-      final key = canonicalProgressKey(_progress, _pack, targetWordId);
-      final targetArea = _pack.items[targetWordId]?.area;
-      final targetWasDueForEar = isWordDueInProgress(
-        _progress,
-        _pack,
-        targetWordId,
-        atMs: atMs,
-        skill: Skill.ear,
-      );
-      final hadActiveNeed =
-          targetWasDueForEar && _hasActiveNeedForArea(targetArea);
-      if (!_progress.isMet(key)) {
-        _progress.markMet(key);
-        _newWordsMetToday += 1;
-      }
-      _progress.answer(key, Skill.ear, ok: correct);
-      if (correct &&
-          hadActiveNeed &&
-          !isWordDueInProgress(
-            _progress,
-            _pack,
-            targetWordId,
-            atMs: atMs,
-            skill: Skill.ear,
-          )) {
-        _needsClearedToday += 1;
-        if (_slumpLevel > 0) {
-          _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
-        }
-      }
-    }
-
-    if (correct) {
-      _activePrompt = null;
-      _activeChallenge = null;
-      _armedQuietBubbleOptionId = null;
-      _refreshSnapshotAndEmit(forceEmit: true);
-      return TownListeningOutcomeEvent(
-        targetWordId: targetWordId,
-        pickedItemId: pickedId,
-        correct: true,
-      );
-    }
-
-    final correctionClipId =
-        challenge.correctionClipId ?? clipIdForItem(_pack, targetWordId);
-    _refreshSnapshotAndEmit(forceEmit: true);
-    return TownListeningOutcomeEvent(
-      targetWordId: targetWordId,
-      pickedItemId: pickedId,
-      correct: false,
-      correctionClipId: correctionClipId,
-    );
-  }
-
-  TownEvent _handleSubmitSpeech(SubmitSpeech cmd) {
-    if (_quietMode) {
-      return const TownNoOpEvent(reason: 'quiet_mode_no_speaking');
-    }
-    final prompt = _activePrompt;
-    if (prompt == null ||
-        (prompt.kind != TownPromptKind.speaking &&
-            prompt.kind != TownPromptKind.wrongItemConfirm)) {
-      return const TownNoOpEvent(reason: 'no_speaking_prompt');
-    }
-
-    final challenge = _activeChallenge!;
-    final targetWordId = prompt.dueWordId!;
-    final match = matchTopOneSpeech(
-      pack: _pack,
-      result: cmd.result,
-      targetWordId: targetWordId,
-      sceneItemIds: challenge.sceneItemIds,
-      minConfidence: _interactionConfig.minSpeechConfidence,
-    );
-
-    switch (match.kind) {
-      case TownSpeechOutcomeKind.accepted:
-        final atMs = _clock.nowMs();
-        final key = canonicalProgressKey(_progress, _pack, targetWordId);
-        final targetItem = _pack.items[targetWordId];
-        final targetWasDueForMouth =
-            isItemEligibleForSpeaking(targetWordId) &&
-            isWordDueInProgress(
-              _progress,
-              _pack,
-              targetWordId,
-              atMs: atMs,
-              skill: Skill.mouth,
-            );
-        final hadActiveNeed =
-            targetWasDueForMouth && _hasActiveNeedForArea(targetItem?.area);
-        if (!_progress.isMet(key)) {
-          _progress.markMet(key);
-          _newWordsMetToday += 1;
-        }
-        _progress.answer(key, Skill.mouth, ok: true);
-        if (hadActiveNeed &&
-            !isWordDueInProgress(
-              _progress,
-              _pack,
-              targetWordId,
-              atMs: atMs,
-              skill: Skill.mouth,
-            )) {
-          _needsClearedToday += 1;
-          if (_slumpLevel > 0) {
-            _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
-          }
-        }
-        final feedback = _resolveSpeechOutcomeFeedback(
-          event: 'speech_accepted',
-          item: targetItem,
-          speakerId: prompt.speakerId,
-          fallbackText: _pack.language.micWords['right'],
-          fallbackClipId: clipIdForItem(_pack, targetWordId),
-        );
-        _activePrompt = null;
-        _activeChallenge = null;
-        _armedQuietBubbleOptionId = null;
-        _refreshSnapshotAndEmit(forceEmit: true);
-        return TownSpeechOutcomeEvent(
-          targetWordId: targetWordId,
-          kind: TownSpeechOutcomeKind.accepted,
-          matchedItemId: targetWordId,
-          spokenText: match.spokenText,
-          responseText: feedback.text,
-          clipId: feedback.clipId,
-        );
-
-      case TownSpeechOutcomeKind.wrongValidItem:
-        final wrongItemId = match.matchedItemId!;
-        final wrongItem = _pack.items[wrongItemId];
-        final feedback = _resolveSpeechOutcomeFeedback(
-          event: 'wrong_item',
-          item: wrongItem,
-          speakerId: prompt.speakerId,
-          fallbackText:
-              _pack.signs[_interactionConfig.wrongItemSignKey] ??
-              displayLabelForItem(_pack, wrongItemId),
-          fallbackClipId: clipIdForItem(_pack, wrongItemId),
-        );
-        final retryLabel =
-            _pack.signs[_interactionConfig.retryOptionSignKey] ??
-            _pack.language.micWords['notYet'] ??
-            kWrongItemRetryOptionId;
-        challenge.pendingWrongItemId = wrongItemId;
-        challenge.pendingWrongSpokenText = match.spokenText;
-        _activePrompt = TownActivePrompt(
-          kind: TownPromptKind.wrongItemConfirm,
-          speakerId: prompt.speakerId,
-          text: feedback.text ?? displayLabelForItem(_pack, wrongItemId),
-          clipId: feedback.clipId,
-          dueWordId: targetWordId,
-          options: [
-            TownPromptOption(
-              id: kWrongItemConfirmOptionId,
-              label: displayLabelForItem(_pack, wrongItemId),
-              clipId: clipIdForItem(_pack, wrongItemId),
-              itemId: wrongItemId,
-            ),
-            TownPromptOption(id: kWrongItemRetryOptionId, label: retryLabel),
-          ],
-          allowQuietBubbles: false,
-        );
-        _refreshSnapshotAndEmit(forceEmit: true);
-        return TownSpeechOutcomeEvent(
-          targetWordId: targetWordId,
-          kind: TownSpeechOutcomeKind.wrongValidItem,
-          matchedItemId: wrongItemId,
-          spokenText: match.spokenText,
-          responseText: feedback.text,
-          clipId: feedback.clipId,
-        );
-
-      case TownSpeechOutcomeKind.unrecognized:
-      case TownSpeechOutcomeKind.missed:
-        final feedback = _resolveSpeechOutcomeFeedback(
-          event: 'unrecognized',
-          item: _pack.items[targetWordId],
-          speakerId: prompt.speakerId,
-          fallbackText:
-              _pack.signs[_interactionConfig.unrecognizedSignKey] ??
-              _pack.language.micWords['notYet'] ??
-              _interactionConfig.unrecognizedSignKey,
-          fallbackClipId: null,
-        );
-        return TownSpeechOutcomeEvent(
-          targetWordId: targetWordId,
-          kind: TownSpeechOutcomeKind.unrecognized,
-          spokenText: match.spokenText,
-          responseText: feedback.text,
-          clipId: feedback.clipId,
-        );
-    }
-  }
-
-  TownEvent _handleSubmitQuietBubble(SubmitQuietBubble cmd) {
-    final level = unlocks.resolveLearnerLevel(
-      _progress,
-      minimumLevel: _initialLearnerLevel,
-    );
-    if (level.index < CefrLevel.a2.index) {
-      return const TownNoOpEvent(reason: 'bubbles_forbidden_at_a1');
-    }
-    if (!_quietMode) {
-      return const TownNoOpEvent(reason: 'quiet_mode_inactive');
-    }
-    final prompt = _activePrompt;
-    if (prompt == null ||
-        prompt.kind != TownPromptKind.quietChoice ||
-        !prompt.allowQuietBubbles) {
-      return const TownNoOpEvent(reason: 'no_quiet_prompt');
-    }
-
-    TownPromptOption? matchedOption;
-    for (final option in prompt.options) {
-      if (option.id == cmd.optionId) {
-        matchedOption = option;
-        break;
-      }
-    }
-    if (matchedOption == null) {
-      return const TownNoOpEvent(reason: 'invalid_option');
-    }
-
-    if (_armedQuietBubbleOptionId != matchedOption.id) {
-      _armedQuietBubbleOptionId = matchedOption.id;
-      return TownQuietReplyEvent(
-        optionId: matchedOption.id,
-        text: matchedOption.label,
-        clipId: matchedOption.clipId,
-      );
-    }
-
-    _armedQuietBubbleOptionId = null;
-    _activePrompt = null;
-    _activeChallenge = null;
-    _refreshSnapshotAndEmit(forceEmit: true);
-    return TownQuietReplyEvent(
-      optionId: matchedOption.id,
-      text: matchedOption.label,
-      clipId: matchedOption.clipId,
-    );
   }
 
   @override
@@ -1738,124 +1108,6 @@ class TownWorldEngine implements TownEngine {
         _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
       }
     }
-  }
-
-  TownDialogueRule? _resolvePromptRule({
-    required String targetWordId,
-    String? speakerId,
-    TownDialogueRule? explicitRule,
-  }) {
-    if (explicitRule != null) return explicitRule;
-    final level = unlocks.resolveLearnerLevel(
-      _progress,
-      minimumLevel: _initialLearnerLevel,
-    );
-    return selectDialogueRule(
-      pack: _pack,
-      event: 'prompt',
-      speakerId: speakerId,
-      buildingId: _currentBuildingId,
-      timeBlock: _timeBlock,
-      needArea: _pack.items[targetWordId]?.area,
-      learnerLevel: level,
-      cooldowns: _dialogueCooldowns,
-    );
-  }
-
-  ({String? text, String? clipId}) _resolveSpeechOutcomeFeedback({
-    required String event,
-    required TownItem? item,
-    required String? speakerId,
-    required String? fallbackText,
-    required String? fallbackClipId,
-  }) {
-    final level = unlocks.resolveLearnerLevel(
-      _progress,
-      minimumLevel: _initialLearnerLevel,
-    );
-    final rule = selectDialogueRule(
-      pack: _pack,
-      event: event,
-      speakerId: speakerId,
-      buildingId: _currentBuildingId,
-      timeBlock: _timeBlock,
-      needArea: item?.area,
-      learnerLevel: level,
-      cooldowns: _dialogueCooldowns,
-    );
-    if (rule != null && rule.cooldownTicks > 0) {
-      _dialogueCooldowns[rule.id] = rule.cooldownTicks;
-    }
-    final text = rule != null
-        ? renderDialogueTemplate(
-            _pack,
-            rule.template,
-            item: item,
-            speakerName: speakerId == null ? null : _pack.npcs[speakerId]?.name,
-            buildingId: _currentBuildingId,
-          )
-        : fallbackText;
-    final clipId = rule?.clipId ?? fallbackClipId;
-    return (text: text, clipId: clipId);
-  }
-
-  List<String> _collectCurrentSceneItemIds() {
-    final ids = <String>{};
-    final room = _currentRoomId == null ? null : _pack.rooms[_currentRoomId];
-    if (room != null) {
-      for (final area in room.touchAreas) {
-        final itemId = area.itemId;
-        if (itemId != null && itemId.isNotEmpty) {
-          ids.add(itemId);
-        }
-      }
-    }
-    final stock = _dailyState.shopStock[_currentBuildingId];
-    if (stock != null) {
-      ids.addAll(stock);
-    }
-    return ids.toList()..sort();
-  }
-
-  String? _findDueRoomItemId() {
-    final room = _currentRoomId == null ? null : _pack.rooms[_currentRoomId];
-    if (room == null) return null;
-    final atMs = _clock.nowMs();
-    final candidates = <String>{};
-    for (final area in room.touchAreas) {
-      final itemId = area.itemId;
-      if (itemId != null && _pack.items.containsKey(itemId)) {
-        final earDue = isWordDueInProgress(
-          _progress,
-          _pack,
-          itemId,
-          atMs: atMs,
-          skill: Skill.ear,
-        );
-        final mouthDue =
-            !_quietMode &&
-            isItemEligibleForSpeaking(itemId) &&
-            isWordDueInProgress(
-              _progress,
-              _pack,
-              itemId,
-              atMs: atMs,
-              skill: Skill.mouth,
-            );
-        if (earDue || mouthDue) {
-          candidates.add(itemId);
-        }
-      }
-    }
-    if (candidates.isEmpty) return null;
-    final sorted = candidates.toList()
-      ..sort((a, b) {
-        final coreA = _pack.items[a]?.isCore == true ? 0 : 1;
-        final coreB = _pack.items[b]?.isCore == true ? 0 : 1;
-        if (coreA != coreB) return coreA.compareTo(coreB);
-        return a.compareTo(b);
-      });
-    return sorted.first;
   }
 
   List<TownPlanResolvedEvent> _resolvePlansInternal({

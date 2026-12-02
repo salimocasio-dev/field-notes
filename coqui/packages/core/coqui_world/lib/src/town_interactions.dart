@@ -427,6 +427,73 @@ bool _matchesCriterion(Object? criterionValue, String? actualValue) {
   return false;
 }
 
+bool _matchesItemCriteria(Map<String, Object?> criteria, TownItem? item) {
+  final itemId = criteria['itemId'];
+  if (itemId != null &&
+      (item == null || itemId is! String || item.id != itemId)) {
+    return false;
+  }
+  final itemIds = criteria['itemIds'];
+  if (itemIds != null &&
+      (item == null || itemIds is! List || !itemIds.contains(item.id))) {
+    return false;
+  }
+  final itemKind = criteria['itemKind'];
+  if (itemKind != null &&
+      (item == null || !_matchesCriterion(itemKind, item.kind.name))) {
+    return false;
+  }
+  final itemLevel = criteria['itemLevel'];
+  if (itemLevel != null &&
+      (item == null || !_matchesCriterion(itemLevel, item.level.name))) {
+    return false;
+  }
+  final itemArea = criteria['itemArea'];
+  if (itemArea != null &&
+      (item == null || !_matchesCriterion(itemArea, item.area?.name))) {
+    return false;
+  }
+  final itemSituationId = criteria['itemSituationId'];
+  if (itemSituationId != null &&
+      (item == null || !_matchesCriterion(itemSituationId, item.situationId))) {
+    return false;
+  }
+  final itemSpeakingTier = criteria['itemSpeakingTier'];
+  if (itemSpeakingTier != null &&
+      (item == null ||
+          !_matchesCriterion(itemSpeakingTier, item.speakingTier.name))) {
+    return false;
+  }
+  final itemTag = criteria['itemTag'];
+  if (itemTag != null &&
+      (item == null || itemTag is! String || !item.tags.contains(itemTag))) {
+    return false;
+  }
+  final itemTags = criteria['itemTags'];
+  if (itemTags != null) {
+    if (item == null) return false;
+    if (itemTags is String) {
+      if (!item.tags.contains(itemTags)) return false;
+    } else if (itemTags is List) {
+      if (!itemTags.every((t) => t is String && item.tags.contains(t))) {
+        return false;
+      }
+    } else {
+      return false;
+    }
+  }
+  final requiredForms = criteria['requiredForms'];
+  if (requiredForms != null) {
+    if (item == null || requiredForms is! List) return false;
+    if (!requiredForms.every(
+      (f) => f is String && (item.forms[f]?.trim().isNotEmpty ?? false),
+    )) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Deterministically selects the most specific matching [TownDialogueRule] from
 /// [pack.dialogueRules] whose cooldown is `<= 0`.
 TownDialogueRule? selectDialogueRule({
@@ -436,9 +503,11 @@ TownDialogueRule? selectDialogueRule({
   String? buildingId,
   TownTimeBlock? timeBlock,
   NeedArea? needArea,
+  TownItem? item,
   CefrLevel? learnerLevel,
   Map<String, int> cooldowns = const {},
 }) {
+  final effectiveNeedArea = needArea ?? item?.area;
   TownDialogueRule? best;
   var bestScore = -1;
 
@@ -473,11 +542,14 @@ TownDialogueRule? selectDialogueRule({
       continue;
     }
     if (criteria.containsKey('need') &&
-        !_matchesCriterion(criteria['need'], needArea?.name)) {
+        !_matchesCriterion(criteria['need'], effectiveNeedArea?.name)) {
       continue;
     }
     if (criteria.containsKey('level') &&
         !_matchesCriterion(criteria['level'], learnerLevel?.name)) {
+      continue;
+    }
+    if (!_matchesItemCriteria(criteria, item)) {
       continue;
     }
 
@@ -499,13 +571,18 @@ String renderDialogueTemplate(
   TownPack pack,
   String template, {
   TownItem? item,
+  String? dueWordSlot,
   String? speakerName,
   String? buildingId,
 }) {
+  final declaredSlot = dueWordSlot?.trim();
   return template.replaceAllMapped(_placeholderRe, (match) {
     final root = match.group(1)!;
     final modifier = match.group(2);
-    if (root == 'item') {
+    if (root == 'item' ||
+        (declaredSlot != null &&
+            declaredSlot.isNotEmpty &&
+            root == declaredSlot)) {
       if (item == null) return match.group(0)!;
       if (modifier != null) {
         return item.forms[modifier] ?? item.lemma;
