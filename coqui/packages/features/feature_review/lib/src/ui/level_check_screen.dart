@@ -194,26 +194,19 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
         caption: showPictures && s.caption.isNotEmpty ? s.caption : null,
         speaking: showPictures && s.sentencePlaying,
         language: _s.course.language,
-        overlay: start && s.screenTitle.isNotEmpty
+        overlay: (start || end) && s.screenTitle.isNotEmpty
             ? LessonTextScreen(
                 box: box,
                 title: s.screenTitle,
                 lines: s.screenLines,
+                portraitTopFactor: end && s.result != null ? 0.22 : 0.35,
+                extra: end && s.result != null
+                    ? _LevelResultCard(
+                        result: s.result!,
+                        language: _s.course.language,
+                      )
+                    : null,
               )
-            : end && s.screenTitle.isNotEmpty
-            ? s.result != null
-                  ? _LevelResultOverlay(
-                      box: box,
-                      title: s.screenTitle,
-                      lines: s.screenLines,
-                      result: s.result!,
-                      language: _s.course.language,
-                    )
-                  : LessonTextScreen(
-                      box: box,
-                      title: s.screenTitle,
-                      lines: s.screenLines,
-                    )
             : null,
         bottom: [
           if (start)
@@ -241,38 +234,21 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
   );
 }
 
-class _LevelResultOverlay extends StatelessWidget {
-  const _LevelResultOverlay({
-    required this.box,
-    required this.title,
-    required this.lines,
-    required this.result,
-    required this.language,
-  });
+class _LevelResultCard extends StatelessWidget {
+  const _LevelResultCard({required this.result, required this.language});
 
-  final LessonBox box;
-  final String title;
-  final List<String> lines;
   final LevelResult result;
   final Language language;
 
   @override
   Widget build(BuildContext context) {
-    final top = box.landscape
-        ? 8.0
-        : (0.22 * box.height - nocheLessonTopBar - box.safeTop).clamp(
-            16.0,
-            double.infinity,
-          );
-    final padding = box.landscape
-        ? EdgeInsetsDirectional.fromSTEB(0, top, 0, 152)
-        : EdgeInsetsDirectional.fromSTEB(16, top, 16, 160);
     final rows = <Widget>[
-      _ResultRow(
-        key: const Key('level-check-result-score'),
-        label: ReviewStrings.levelScoreLabel,
-        value: ReviewStrings.levelScore(result.rightCount, result.totalAsked),
-      ),
+      if (result.totalAsked > 0)
+        _ResultRow(
+          key: const Key('level-check-result-score'),
+          label: ReviewStrings.levelScoreLabel,
+          value: ReviewStrings.levelScore(result.rightCount, result.totalAsked),
+        ),
       _ResultRow(
         key: const Key('level-check-result-level'),
         label: ReviewStrings.levelLevelLabel,
@@ -294,61 +270,27 @@ class _LevelResultOverlay extends StatelessWidget {
         ),
     ];
 
-    return Positioned.fill(
-      child: ColoredBox(
-        color: box.landscape ? Colors.transparent : NocheColors.lessonGround,
-        child: SingleChildScrollView(
-          padding: padding,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: nocheLessonColumnMax),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    title,
-                    style: NocheType.pageTitle.copyWith(
-                      color: NocheColors.text,
-                    ),
-                  ),
-                  for (final line in lines) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      line,
-                      style: NocheType.bodyLarge.copyWith(
-                        color: NocheColors.label,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 24),
-                  Container(
-                    key: const Key('level-check-result-card'),
-                    padding: const EdgeInsetsDirectional.all(16),
-                    decoration: BoxDecoration(
-                      color: NocheColors.lessonPanel,
-                      borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-                      border: Border.all(color: NocheColors.lessonBorder),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < rows.length; i++) ...[
-                          if (i > 0) ...[
-                            const SizedBox(height: 12),
-                            Container(height: 1, color: NocheColors.lessonLine),
-                            const SizedBox(height: 12),
-                          ],
-                          rows[i],
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+    return Container(
+      key: const Key('level-check-result-card'),
+      padding: const EdgeInsetsDirectional.all(16),
+      decoration: BoxDecoration(
+        color: NocheColors.lessonPanel,
+        borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+        border: Border.all(color: NocheColors.lessonBorder),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) ...[
+              const SizedBox(height: 12),
+              Container(height: 1, color: NocheColors.lessonLine),
+              const SizedBox(height: 12),
+            ],
+            rows[i],
+          ],
+        ],
       ),
     );
   }

@@ -274,20 +274,22 @@ class LessonTextScreen extends StatelessWidget {
     required this.box,
     required this.title,
     required this.lines,
+    this.extra,
+    this.portraitTopFactor = 0.35,
   });
 
   final LessonBox box;
   final String title;
   final List<String> lines;
+  final Widget? extra;
+  final double portraitTopFactor;
 
   @override
   Widget build(BuildContext context) {
     final top = box.landscape
         ? 8.0
-        : (0.35 * box.height - nocheLessonTopBar - box.safeTop).clamp(
-            0.0,
-            double.infinity,
-          );
+        : (portraitTopFactor * box.height - nocheLessonTopBar - box.safeTop)
+              .clamp(extra != null ? 16.0 : 0.0, double.infinity);
     return Positioned.fill(
       child: ColoredBox(
         color: box.landscape ? Colors.transparent : NocheColors.lessonGround,
@@ -317,6 +319,7 @@ class LessonTextScreen extends StatelessWidget {
                       ),
                     ),
                   ],
+                  if (extra != null) ...[const SizedBox(height: 24), extra!],
                 ],
               ),
             ),

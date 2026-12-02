@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tool/support/scripted_clips.dart';
 import '../tool/support/virtual_time.dart';
+import 'support/fixture_catalog.dart';
 import 'support/lab.dart';
 import 'support/recording_store.dart';
 
@@ -231,7 +232,7 @@ void main() {
     ) async {
       setPhone(t, 412, 915, 2.625);
       final vt = VirtualTime(settler: t.idle);
-      final store = _CefrPreservingStore(
+      final store = RecordingStore(
         vt,
         clock: FakeClock(kNow),
         json: jsonEncode({
@@ -241,7 +242,12 @@ void main() {
           'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
           'minutos': 0,
           'v': 1,
-          'nivel': {'cefr': 'A2'},
+          'nivel': {
+            't': kNow,
+            'log': <Object?>[],
+            'historias': 11,
+            'cefr': 'A2',
+          },
         }),
       );
       final clips = ScriptedClips(vt);
@@ -466,29 +472,74 @@ void main() {
         expect(placeWidget.locale, const Locale('ar'));
       },
     );
+
+    testWidgets('empty levelItems hides score row and shows A1 and La casa', (
+      t,
+    ) async {
+      setPhone(t, 412, 915, 2.625);
+      final emptyCourse = FixtureCatalog({
+        ...readFixture('course.json'),
+        'levelItems': <Object?>[],
+      });
+      final vt = VirtualTime(settler: t.idle);
+      final store = RecordingStore(
+        vt,
+        clock: FakeClock(kNow),
+        json: dbJson([]),
+      );
+      final clips = ScriptedClips(vt);
+      final services = fakeServices(
+        progress: store,
+        course: emptyCourse,
+        clips: clips,
+        clock: vt,
+        rng: FakeRng(1),
+        nav: FakeNavigator(),
+        pictures: FakePictureSource(),
+      );
+      final key = GlobalKey<LevelCheckScreenState>();
+      await t.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: LevelCheckScreen(key: key, services: services, wait: vt.wait),
+        ),
+      );
+      await vt.settle();
+      await t.pump();
+      await t.tap(find.byType(NochePlayDisc));
+      await vt.settle();
+      await t.pump();
+
+      for (
+        var i = 0;
+        i < 200 && key.currentState!.session.screen != LessonScreen.end;
+        i++
+      ) {
+        if (!vt.fireNext()) break;
+        await vt.settle();
+      }
+      await t.pump();
+      expect(t.takeException(), isNull);
+
+      final lv = key.currentState!.session;
+      expect(lv.screen, LessonScreen.end);
+      expect(lv.result!.totalAsked, 0);
+      expect(lv.result!.rightCount, 0);
+      expect(lv.result!.cefr, 'A1');
+      expect(lv.result!.startPlace?.name, 'La casa');
+
+      expect(find.text('Level check done'), findsOneWidget);
+      expect(find.text('You start at the beginning.'), findsOneWidget);
+      expect(find.byKey(const Key('level-check-result-card')), findsOneWidget);
+      expect(find.byKey(const Key('level-check-result-score')), findsNothing);
+      expect(find.text('0 of 0 right'), findsNothing);
+      expect(find.byKey(const Key('level-check-result-level')), findsOneWidget);
+      expect(find.text('A1'), findsOneWidget);
+      expect(find.byKey(const Key('level-check-result-place')), findsOneWidget);
+      expect(find.text('Starting place'), findsOneWidget);
+      expect(find.text('La casa'), findsOneWidget);
+    });
   });
-}
-
-class _CefrPreservingStore extends RecordingStore {
-  _CefrPreservingStore(super.vt, {required super.clock, super.json})
-    : _cefrOverride = _readCefr(json);
-
-  static String? _readCefr(String? json) {
-    if (json == null) return null;
-    final decoded = jsonDecode(json) as Map<String, dynamic>;
-    final nivel = decoded['nivel'] as Map?;
-    return nivel?['cefr'] as String?;
-  }
-
-  final String? _cefrOverride;
-
-  @override
-  Map<String, dynamic>? get levelResult {
-    final base = super.levelResult;
-    if (base == null) return null;
-    if (_cefrOverride == null) return base;
-    return {...base, 'cefr': _cefrOverride};
-  }
 }
 
 class _ArabicLevelCourse implements CourseCatalog, LanguageCatalog {

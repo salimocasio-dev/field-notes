@@ -650,10 +650,15 @@ class LevelCheckSession extends LessonBase {
         // a story with no file is skipped (nivel.js: try/catch around the fetch)
       }
     }
+    final preCefr = progress.levelResult?['cefr'];
     progress.presume(pal, ids, [for (final a in answers) a.toJson()]);
     final rightCount = answers.where((a) => a.ok).length;
-    final rawCefr = progress.levelResult?['cefr'];
-    final cefr = (rawCefr is String && rawCefr.isNotEmpty) ? rawCefr : 'A1';
+    final postCefr = progress.levelResult?['cefr'];
+    final cefr = (postCefr is String && postCefr.isNotEmpty)
+        ? postCefr
+        : (preCefr is String && preCefr.isNotEmpty)
+        ? preCefr
+        : 'A1';
     final placement = resolveStartPlace(s0, course.places);
     result = LevelResult(
       frontier: s0,
