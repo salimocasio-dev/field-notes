@@ -43,11 +43,16 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     bool checkSpeakingEligibility = false,
   }) {
     final key = canonicalProgressKey(_progress, _pack, wordId);
-    final area = _pack.items[wordId]?.area;
+    final item = _pack.items[wordId];
+    final area = item?.area;
+    final contributesToNeed = item != null && item.isCore && area != null;
     final wasDue =
         (!checkSpeakingEligibility || isItemEligibleForSpeaking(wordId)) &&
         isWordDueInProgress(_progress, _pack, wordId, atMs: atMs, skill: skill);
-    final hadActiveNeed = wasDue && _hasActiveNeedForArea(area);
+    final hadActiveNeed =
+        contributesToNeed &&
+        wasDue &&
+        (unlocks.isItemMet(_progress, item) || _hasActiveNeedForArea(area));
     _ensureWordMet(key);
     _progress.answer(key, skill, ok: ok);
     if (ok &&

@@ -199,7 +199,7 @@ class TownWorldEngine implements TownEngine {
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
   }) {
-    syncClock();
+    _syncClockInternal(emit: true, refreshIfNoDaysElapsed: false);
     assertGradedLineMaxOneDueWord(
       pack: _pack,
       progress: _progress,
@@ -246,7 +246,7 @@ class TownWorldEngine implements TownEngine {
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
   }) {
-    syncClock();
+    _syncClockInternal(emit: true, refreshIfNoDaysElapsed: false);
     assertGradedLineMaxOneDueWord(
       pack: _pack,
       progress: _progress,
@@ -349,7 +349,7 @@ class TownWorldEngine implements TownEngine {
     TownTimeBlock? timeBlock,
     String? id,
   }) {
-    syncClock();
+    _syncClockInternal(emit: true, refreshIfNoDaysElapsed: false);
     if (_pack.layout.buildings.isNotEmpty &&
         _pack.layout.buildingById(buildingId) == null) {
       throw ArgumentError.value(
@@ -541,6 +541,7 @@ class TownWorldEngine implements TownEngine {
   TownDayAdvancedEvent? _syncClockInternal({
     required bool emit,
     bool forceEmit = false,
+    bool refreshIfNoDaysElapsed = true,
     List<TownPlanResolvedEvent>? resolvedPlansOut,
   }) {
     final currentDay = utcDayKey(_clock.nowMs());
@@ -620,10 +621,12 @@ class TownWorldEngine implements TownEngine {
       }
     }
 
-    if (emit) {
-      _refreshSnapshotAndEmit(forceEmit: forceEmit || passOutEvent != null);
-    } else {
-      _state = _buildSnapshot();
+    if (daysElapsed > 0 || forceEmit || refreshIfNoDaysElapsed) {
+      if (emit) {
+        _refreshSnapshotAndEmit(forceEmit: forceEmit || passOutEvent != null);
+      } else {
+        _state = _buildSnapshot();
+      }
     }
     return passOutEvent;
   }
@@ -631,7 +634,7 @@ class TownWorldEngine implements TownEngine {
   /// Marks [wordId] met in [ProgressStore] if not already met, tracks new-word
   /// daily volume for binge-day immunity, and refreshes [state].
   void recordWordMet(String wordId) {
-    syncClock();
+    _syncClockInternal(emit: true, refreshIfNoDaysElapsed: false);
     if (!_progress.isMet(wordId)) {
       _progress.markMet(wordId);
       _newWordsMetToday += 1;
@@ -646,7 +649,10 @@ class TownWorldEngine implements TownEngine {
     int rewardMoney = 0,
     bool countsAsNeed = true,
   }) {
-    final passOut = syncClock();
+    final passOut = _syncClockInternal(
+      emit: true,
+      refreshIfNoDaysElapsed: false,
+    );
     if (passOut != null) return passOut;
     if (rewardMoney > 0) {
       _money += rewardMoney;
@@ -672,7 +678,10 @@ class TownWorldEngine implements TownEngine {
     NeedArea? clearedNeedArea,
     bool advanceTownClock = true,
   }) {
-    final passOut = syncClock();
+    final passOut = _syncClockInternal(
+      emit: true,
+      refreshIfNoDaysElapsed: false,
+    );
     if (passOut != null) return passOut;
     if (amount <= 0) {
       return const TownNoOpEvent(reason: 'invalid_amount');
@@ -703,7 +712,10 @@ class TownWorldEngine implements TownEngine {
 
   @override
   TownEvent dispatch(TownCommand cmd) {
-    final passOut = syncClock();
+    final passOut = _syncClockInternal(
+      emit: true,
+      refreshIfNoDaysElapsed: false,
+    );
     if (passOut != null) {
       _emitEvent(passOut);
       return passOut;
@@ -1145,11 +1157,22 @@ class TownWorldEngine implements TownEngine {
       );
       if (graded) {
         final key = canonicalProgressKey(_progress, _pack, plan.wordId);
-        final area = _pack.items[plan.wordId]?.area;
-        final hadActiveNeed = remembered && _hasActiveNeedForArea(area);
+        final item = _pack.items[plan.wordId];
+        final area = item?.area;
+        final contributesToNeed = item != null && item.isCore && area != null;
+        final hadActiveNeed =
+            remembered && contributesToNeed && _hasActiveNeedForArea(area);
         _progress.answer(key, Skill.ear, ok: remembered);
         _gradedPlanWordsToday.add(key);
-        if (remembered && hadActiveNeed) {
+        if (remembered &&
+            hadActiveNeed &&
+            !isWordDueInProgress(
+              _progress,
+              _pack,
+              plan.wordId,
+              atMs: _clock.nowMs(),
+              skill: Skill.ear,
+            )) {
           _needsClearedToday += 1;
           if (_slumpLevel > 0) {
             _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);

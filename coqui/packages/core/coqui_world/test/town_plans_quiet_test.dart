@@ -204,6 +204,95 @@ void main() {
         (5, TownTimeBlock.evening),
       );
     });
+
+    test('remembered real-clock-due plans for side/non-core words grade Skill.ear without crediting needsClearedToday or slump; core control plan credits both', () {
+      final pack = esPack(
+        extraItems: {
+          'item_table': tItem(
+            'item_table',
+            lemma: 'taburete',
+            area: null,
+            core: false,
+          ),
+          'non_core_hungry': tItem(
+            'non_core_hungry',
+            lemma: 'aperitivo',
+            area: NeedArea.hungry,
+            core: false,
+          ),
+        },
+      );
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      dueWord(progress, clock, 'pan');
+      dueWord(progress, clock, 'item_table');
+      dueWord(progress, clock, 'non_core_hungry');
+      clock.advanceDays(1);
+      progress.clearLogs();
+
+      final engine = mkEngine(
+        clock,
+        progress,
+        pack: pack,
+        seed: 18,
+        save: mkSave(clock, building: 'home', slump: 2),
+      );
+      expect(engine.state.areaNeeds[NeedArea.hungry], isNot(NeedSeverity.none));
+
+      engine.schedulePlan(
+        wordId: 'item_table',
+        buildingId: 'colmado',
+        kind: TownPlanKind.laterToday,
+      );
+      engine.completeStop(countsAsNeed: false);
+      engine.dispatch(const TravelTo('colmado'));
+      expect(engine.lastResolvedPlans.length, 1);
+      expect(
+        (
+          engine.lastResolvedPlans.single.remembered,
+          engine.lastResolvedPlans.single.gradedOnRealClock,
+        ),
+        (true, true),
+      );
+      expect((engine.needsClearedToday, engine.slumpLevel), (0, 2));
+
+      engine.dispatch(const TravelTo('home'));
+      engine.schedulePlan(
+        wordId: 'non_core_hungry',
+        buildingId: 'colmado',
+        kind: TownPlanKind.laterToday,
+      );
+      engine.completeStop(countsAsNeed: false);
+      engine.dispatch(const TravelTo('colmado'));
+      expect(engine.lastResolvedPlans.length, 1);
+      expect(
+        (
+          engine.lastResolvedPlans.single.remembered,
+          engine.lastResolvedPlans.single.gradedOnRealClock,
+        ),
+        (true, true),
+      );
+      expect((engine.needsClearedToday, engine.slumpLevel), (0, 2));
+
+      engine.dispatch(const TravelTo('home'));
+      engine.schedulePlan(
+        wordId: 'pan',
+        buildingId: 'colmado',
+        kind: TownPlanKind.tomorrow,
+      );
+      engine.dispatch(const SleepAtHome());
+      engine.dispatch(const TravelTo('colmado'));
+      expect(engine.lastResolvedPlans.length, 1);
+      expect(
+        (
+          engine.lastResolvedPlans.single.remembered,
+          engine.lastResolvedPlans.single.gradedOnRealClock,
+        ),
+        (true, true),
+      );
+      expect((engine.needsClearedToday, engine.slumpLevel), (1, 1));
+      expect(engine.state.areaNeeds[NeedArea.hungry], NeedSeverity.none);
+    });
   });
 
   group('Quiet mode & A1 vs A2+ bubbles', () {

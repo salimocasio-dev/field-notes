@@ -26,6 +26,19 @@ final class TownNeedReport {
       areaNeeds.values.any((severity) => severity != NeedSeverity.none);
 }
 
+final Expando<List<TownItem>> _coreItemsCache = Expando<List<TownItem>>();
+
+List<TownItem> _coreItemsFor(TownPack pack) {
+  final cached = _coreItemsCache[pack];
+  if (cached != null) return cached;
+  final core = [
+    for (final item in pack.items.values)
+      if (item.isCore && item.area != null) item,
+  ];
+  _coreItemsCache[pack] = core;
+  return core;
+}
+
 /// Evaluates qualitative need severities across all five [NeedArea]s at [atMs].
 ///
 /// Enforces the unmet-word-zero-need invariant (0 met core words -> `none`)
@@ -44,37 +57,49 @@ TownNeedReport evaluateNeeds({
       : const <String>{};
 
   final areaNeeds = <NeedArea, NeedSeverity>{};
-  final metCoreCounts = <NeedArea, int>{};
-  final dueCoreCounts = <NeedArea, int>{};
+  final metCoreCounts = <NeedArea, int>{
+    for (final area in NeedArea.values) area: 0,
+  };
+  final dueCoreCounts = <NeedArea, int>{
+    for (final area in NeedArea.values) area: 0,
+  };
 
-  for (final area in NeedArea.values) {
-    var metCount = 0;
-    var dueCount = 0;
+  for (final item in _coreItemsFor(pack)) {
+    final area = item.area!;
 
-    for (final item in pack.items.values) {
-      if (!item.isCore || item.area != area) continue;
-      if (!isItemMet(progress, item)) continue;
-      metCount++;
+    final id = item.id;
+    final lemma = item.lemma;
+    final hasDistinctLemma = lemma != id;
+    if (!progress.isMet(id) && !(hasDistinctLemma && progress.isMet(lemma))) {
+      continue;
+    }
 
-      final speakingEligible = isItemEligibleForSpeaking(
+    metCoreCounts[area] = metCoreCounts[area]! + 1;
+
+    var isDue =
+        earDue.contains(id) ||
+        readDue.contains(id) ||
+        (hasDistinctLemma &&
+            (earDue.contains(lemma) || readDue.contains(lemma)));
+
+    if (!isDue &&
+        (mouthDue.contains(id) ||
+            (hasDistinctLemma && mouthDue.contains(lemma)))) {
+      isDue = isItemEligibleForSpeaking(
         progress,
         item,
         receptiveFirstMinPasses: receptiveFirstMinPasses,
       );
-      final isDue = itemWordKeys(item).any(
-        (k) =>
-            earDue.contains(k) ||
-            readDue.contains(k) ||
-            (speakingEligible && mouthDue.contains(k)),
-      );
-      if (isDue) {
-        dueCount++;
-      }
     }
 
-    metCoreCounts[area] = metCount;
-    dueCoreCounts[area] = dueCount;
+    if (isDue) {
+      dueCoreCounts[area] = dueCoreCounts[area]! + 1;
+    }
+  }
 
+  for (final area in NeedArea.values) {
+    final metCount = metCoreCounts[area]!;
+    final dueCount = dueCoreCounts[area]!;
     if (metCount == 0 || dueCount == 0) {
       areaNeeds[area] = NeedSeverity.none;
     } else {

@@ -115,6 +115,49 @@ Set<Skill> eligibleSkillsForItem(
     Skill.mouth,
 };
 
+final Expando<({List<String> order, Map<String, List<TownItem>> basis})>
+_situationBasisCache =
+    Expando<({List<String> order, Map<String, List<TownItem>> basis})>();
+
+({List<String> order, Map<String, List<TownItem>> basis}) _situationBasisFor(
+  TownPack pack,
+) {
+  final cached = _situationBasisCache[pack];
+  if (cached != null) return cached;
+
+  final bySituation = <String, List<TownItem>>{};
+  for (final item in pack.items.values) {
+    final rawId = item.situationId;
+    if (rawId == null) continue;
+    final id = normalizeSituationId(rawId);
+    if (id.isEmpty) continue;
+    bySituation.putIfAbsent(id, () => []).add(item);
+  }
+  final present = <String>[
+    for (final s in kTownSituationOrder)
+      if (bySituation.containsKey(s)) s,
+  ];
+  final extras = [
+    for (final s in bySituation.keys)
+      if (!kTownSituationOrder.contains(s)) s,
+  ]..sort();
+  present.addAll(extras);
+
+  final basisBySituation = <String, List<TownItem>>{};
+  for (final id in present) {
+    final all = bySituation[id]!;
+    final core = [
+      for (final item in all)
+        if (item.isCore) item,
+    ];
+    basisBySituation[id] = core.isNotEmpty ? core : all;
+  }
+
+  final computed = (order: present, basis: basisBySituation);
+  _situationBasisCache[pack] = computed;
+  return computed;
+}
+
 /// Computes the set of unlocked situation IDs (`s1`–`s10`) from [pack] and
 /// [progress].
 Set<String> computeUnlockedSituations({
@@ -127,34 +170,19 @@ Set<String> computeUnlockedSituations({
       ? 1e-9
       : (unlockThreshold > 1.0 ? 1.0 : unlockThreshold);
 
-  final bySituation = <String, List<TownItem>>{};
-  for (final item in pack.items.values) {
-    final rawId = item.situationId;
-    if (rawId == null) continue;
-    final id = normalizeSituationId(rawId);
-    if (id.isEmpty) continue;
-    bySituation.putIfAbsent(id, () => []).add(item);
+  if (learnerLevel.index < CefrLevel.a2.index) {
+    return const {};
   }
-  if (bySituation.isEmpty || learnerLevel.index < CefrLevel.a2.index) {
+  final grouped = _situationBasisFor(pack);
+  if (grouped.order.isEmpty) {
     return const {};
   }
 
-  final present = <String>[
-    for (final s in kTownSituationOrder)
-      if (bySituation.containsKey(s)) s,
-  ];
-  final extras = [
-    for (final s in bySituation.keys)
-      if (!kTownSituationOrder.contains(s)) s,
-  ]..sort();
-  present.addAll(extras);
-
+  final present = grouped.order;
   final unlocked = <String>{present.first};
   for (var i = 1; i < present.length; i++) {
     final prevId = present[i - 1];
-    final prevItems = bySituation[prevId]!;
-    final coreItems = prevItems.where((item) => item.isCore).toList();
-    final basis = coreItems.isNotEmpty ? coreItems : prevItems;
+    final basis = grouped.basis[prevId]!;
     if (basis.isEmpty) break;
     var knownCount = 0;
     for (final item in basis) {
