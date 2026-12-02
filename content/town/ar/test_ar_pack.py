@@ -114,7 +114,7 @@ class ArabicTownPackTest(unittest.TestCase):
                 f"{item['id']} cannot have both shop and home",
             )
             forms = item["forms"]
-            for k in ("singular", "dual", "plural", "gender", "definite", "vocalized", "clipId"):
+            for k in ("singular", "dual", "dualAcc", "plural", "gender", "definite", "vocalized", "clipId"):
                 self.assertTrue(forms.get(k), f"{item['id']} missing forms.{k}")
             self.assertIn(forms["gender"], {"m", "f"}, item["id"])
             if item["level"] == "a1":
@@ -123,8 +123,10 @@ class ArabicTownPackTest(unittest.TestCase):
                 self.assertEqual(item.get("speakingTier"), "active", item["id"])
                 self.assertIn(item.get("situationId"), {"s1", "s3"}, item["id"])
             if "measurable" in tags and "shop" in tags:
-                for mk in ("measureWord", "measureDual", "measurePlural"):
-                    self.assertTrue(forms.get(mk), f"{item['id']} missing forms.{mk}")
+                self.assertTrue(forms.get("measureWord"), f"{item['id']} missing forms.measureWord")
+                self.assertIn(forms.get("measureGender"), {"m", "f"}, f"{item['id']} invalid forms.measureGender")
+                self.assertNotIn("measureDual", forms, f"{item['id']} should not have conflicting measureDual")
+                self.assertNotIn("measurePlural", forms, f"{item['id']} should not have conflicting measurePlural")
 
         shop_countable = [i for i in self.items if {"shop", "countable"}.issubset(i["tags"])]
         shop_measurable = [i for i in self.items if {"shop", "measurable"}.issubset(i["tags"])]
@@ -221,6 +223,10 @@ class ArabicTownPackTest(unittest.TestCase):
             key = json.dumps(crit, sort_keys=True, ensure_ascii=False)
             self.assertNotIn(key, seen_criteria, f"Duplicate criteria in {r['id']} and {seen_criteria.get(key)}")
             seen_criteria[key] = r["id"]
+
+        rules_by_id = {r["id"]: r for r in self.rules}
+        self.assertEqual(rules_by_id["rule_order_dual_2"]["template"], "أريد {item:dualAcc} من فضلك.")
+        self.assertEqual(rules_by_id["rule_order_plural_3_5"]["criteria"].get("count"), [3, 4, 5])
 
         clips = self.audio["clips"]
         self.assertEqual(len(clips), 56)

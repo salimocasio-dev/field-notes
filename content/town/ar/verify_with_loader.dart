@@ -143,6 +143,18 @@ Future<void> main() async {
       clipId != null && pack.audioManifest.containsKey(clipId),
       'missing item clipId $clipId on ${item.id}',
     );
+    final dualAcc = item.forms['dualAcc'];
+    _assert(
+      dualAcc != null && dualAcc.isNotEmpty,
+      'missing non-empty dualAcc on ${item.id}',
+    );
+    if (item.tags.contains('measurable')) {
+      final measureGender = item.forms['measureGender'];
+      _assert(
+        measureGender == 'm' || measureGender == 'f',
+        'measurable item ${item.id} missing valid measureGender (m/f), got $measureGender',
+      );
+    }
   }
   _assert(
     pack.countWords[1]?['m'] == 'واحد' &&
@@ -628,8 +640,21 @@ Future<void> main() async {
     'rule_order_singular_1 loaf',
   );
   _assert(
-    renderRule('rule_order_dual_2', 'item_apple') == 'أريد تفاحتان من فضلك.',
+    renderRule('rule_order_dual_2', 'item_apple') == 'أريد تفاحتين من فضلك.',
     'rule_order_dual_2 apple',
+  );
+  _assert(
+    renderRule('rule_order_dual_2', 'item_loaf') == 'أريد رغيفين من فضلك.',
+    'rule_order_dual_2 loaf',
+  );
+  final pluralRuleCount = rulesById['rule_order_plural_3_5']!.criteria['count'];
+  _assert(
+    pluralRuleCount is List &&
+        pluralRuleCount.length == 3 &&
+        pluralRuleCount[0] == 3 &&
+        pluralRuleCount[1] == 4 &&
+        pluralRuleCount[2] == 5,
+    'rule_order_plural_3_5 criteria.count == [3, 4, 5], got $pluralRuleCount',
   );
   _assert(
     renderRule('rule_order_measure_1', 'item_coffee') ==

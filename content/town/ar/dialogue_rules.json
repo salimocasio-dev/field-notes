@@ -73,13 +73,13 @@
     {
       "id": "rule_order_dual_2",
       "criteria": {"event": "orderCount", "building": "corner_shop", "speaker": "baqqal", "count": 2, "itemTags": ["shop", "countable"]},
-      "template": "أريد {item:dual} من فضلك.",
+      "template": "أريد {item:dualAcc} من فضلك.",
       "cooldownTicks": 0,
       "dueWordSlot": "item"
     },
     {
       "id": "rule_order_plural_3_5",
-      "criteria": {"event": "orderCount", "building": "corner_shop", "speaker": "baqqal", "itemTags": ["shop", "countable"]},
+      "criteria": {"event": "orderCount", "building": "corner_shop", "speaker": "baqqal", "count": [3, 4, 5], "itemTags": ["shop", "countable"]},
       "template": "أريد {count} {item:plural} من فضلك.",
       "cooldownTicks": 0,
       "dueWordSlot": "item"

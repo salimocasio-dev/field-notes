@@ -12,6 +12,7 @@
       "forms": {
         "singular": "تفاحة",
         "dual": "تفاحتان",
+        "dualAcc": "تفاحتين",
         "plural": "تفاحات",
         "gender": "f",
         "definite": "التفاحة",
@@ -31,6 +32,7 @@
       "forms": {
         "singular": "برتقالة",
         "dual": "برتقالتان",
+        "dualAcc": "برتقالتين",
         "plural": "برتقالات",
         "gender": "f",
         "definite": "البرتقالة",
@@ -50,6 +52,7 @@
       "forms": {
         "singular": "بيضة",
         "dual": "بيضتان",
+        "dualAcc": "بيضتين",
         "plural": "بيضات",
         "gender": "f",
         "definite": "البيضة",
@@ -69,6 +72,7 @@
       "forms": {
         "singular": "موزة",
         "dual": "موزتان",
+        "dualAcc": "موزتين",
         "plural": "موزات",
         "gender": "f",
         "definite": "الموزة",
@@ -88,6 +92,7 @@
       "forms": {
         "singular": "رغيف",
         "dual": "رغيفان",
+        "dualAcc": "رغيفين",
         "plural": "أرغفة",
         "gender": "m",
         "definite": "الرغيف",
@@ -107,6 +112,7 @@
       "forms": {
         "singular": "كوب",
         "dual": "كوبان",
+        "dualAcc": "كوبين",
         "plural": "أكواب",
         "gender": "m",
         "definite": "الكوب",
@@ -126,13 +132,13 @@
       "forms": {
         "singular": "خبز",
         "dual": "رغيفا خبز",
+        "dualAcc": "رغيفي خبز",
         "plural": "أرغفة خبز",
         "gender": "m",
         "definite": "الخبز",
         "vocalized": "خُبْز",
         "measureWord": "رغيف خبز",
-        "measureDual": "رغيفان من الخبز",
-        "measurePlural": "أرغفة خبز",
+        "measureGender": "m",
         "clipId": "tap_bread"
       }
     },
@@ -148,13 +154,13 @@
       "forms": {
         "singular": "ماء",
         "dual": "زجاجتا ماء",
+        "dualAcc": "زجاجتي ماء",
         "plural": "زجاجات ماء",
         "gender": "m",
         "definite": "الماء",
         "vocalized": "مَاء",
         "measureWord": "زجاجة ماء",
-        "measureDual": "زجاجتان من الماء",
-        "measurePlural": "زجاجات ماء",
+        "measureGender": "f",
         "clipId": "tap_water"
       }
     },
@@ -170,13 +176,13 @@
       "forms": {
         "singular": "حليب",
         "dual": "علبتا حليب",
+        "dualAcc": "علبتي حليب",
         "plural": "علب حليب",
         "gender": "m",
         "definite": "الحليب",
         "vocalized": "حَلِيب",
         "measureWord": "علبة حليب",
-        "measureDual": "علبتان من الحليب",
-        "measurePlural": "علب حليب",
+        "measureGender": "f",
         "clipId": "tap_milk"
       }
     },
@@ -192,13 +198,13 @@
       "forms": {
         "singular": "شاي",
         "dual": "كوبا شاي",
+        "dualAcc": "كوبي شاي",
         "plural": "أكواب شاي",
         "gender": "m",
         "definite": "الشاي",
         "vocalized": "شَاي",
         "measureWord": "كوب شاي",
-        "measureDual": "كوبان من الشاي",
-        "measurePlural": "أكواب شاي",
+        "measureGender": "m",
         "clipId": "tap_tea"
       }
     },
@@ -214,13 +220,13 @@
       "forms": {
         "singular": "قهوة",
         "dual": "فنجانا قهوة",
+        "dualAcc": "فنجاني قهوة",
         "plural": "فناجين قهوة",
         "gender": "f",
         "definite": "القهوة",
         "vocalized": "قَهْوَة",
         "measureWord": "فنجان قهوة",
-        "measureDual": "فنجانان من القهوة",
-        "measurePlural": "فناجين قهوة",
+        "measureGender": "m",
         "clipId": "tap_coffee"
       }
     },
@@ -238,13 +244,13 @@
       "forms": {
         "singular": "أرز",
         "dual": "كيسا أرز",
+        "dualAcc": "كيسي أرز",
         "plural": "أكياس أرز",
         "gender": "m",
         "definite": "الأرز",
         "vocalized": "أُرْز",
         "measureWord": "كيس أرز",
-        "measureDual": "كيسان من الأرز",
-        "measurePlural": "أكياس أرز",
+        "measureGender": "m",
         "clipId": "tap_rice"
       }
     },
@@ -262,13 +268,13 @@
       "forms": {
         "singular": "جبن",
         "dual": "قطعتا جبن",
+        "dualAcc": "قطعتي جبن",
         "plural": "قطع جبن",
         "gender": "m",
         "definite": "الجبن",
         "vocalized": "جُبْن",
         "measureWord": "قطعة جبن",
-        "measureDual": "قطعتان من الجبن",
-        "measurePlural": "قطع جبن",
+        "measureGender": "f",
         "clipId": "tap_cheese"
       }
     },
@@ -286,13 +292,13 @@
       "forms": {
         "singular": "زيت",
         "dual": "زجاجتا زيت",
+        "dualAcc": "زجاجتي زيت",
         "plural": "زجاجات زيت",
         "gender": "m",
         "definite": "الزيت",
         "vocalized": "زَيْت",
         "measureWord": "زجاجة زيت",
-        "measureDual": "زجاجتان من الزيت",
-        "measurePlural": "زجاجات زيت",
+        "measureGender": "f",
         "clipId": "tap_oil"
       }
     },
@@ -308,6 +314,7 @@
       "forms": {
         "singular": "سرير",
         "dual": "سريران",
+        "dualAcc": "سريرين",
         "plural": "أسرة",
         "gender": "m",
         "definite": "السرير",
@@ -327,6 +334,7 @@
       "forms": {
         "singular": "نافذة",
         "dual": "نافذتان",
+        "dualAcc": "نافذتين",
         "plural": "نوافذ",
         "gender": "f",
         "definite": "النافذة",
@@ -346,6 +354,7 @@
       "forms": {
         "singular": "طاولة",
         "dual": "طاولتان",
+        "dualAcc": "طاولتين",
         "plural": "طاولات",
         "gender": "f",
         "definite": "الطاولة",
@@ -367,6 +376,7 @@
       "forms": {
         "singular": "مفتاح",
         "dual": "مفتاحان",
+        "dualAcc": "مفتاحين",
         "plural": "مفاتيح",
         "gender": "m",
         "definite": "المفتاح",
