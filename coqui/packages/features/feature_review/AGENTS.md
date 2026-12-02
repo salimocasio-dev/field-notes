@@ -78,8 +78,7 @@ Page 15 (docs/proyecto/15-repaso-juegos.md) is the design; where it and page 10 
   the red-orange ring and the X badge; the right one then has the pointing hand (inside a picture's bottom-right corner,
   12 px from both edges; at the right end of a word tile, inside it, the word still centred and whole) and no ring until
   it is touched. A picture's ring is drawn inside its box (`PictureChoice(inside: true)`), so a picture is the same size
-  marked or not. A missed item returns as the same sentence and game with its pictures or tiles in another order
-  (`CualItem.rearranged`, `HearItem.rearranged`). The bar has one dash for each planned item and tells how it went: a
+  marked or not. A missed sentence item (CualItem, HearItem) returns in a different sentence when the course has another for that word (RepasoPlanner.returnItem), falling back to the same sentence with rearranged choices (CualItem.rearranged, HearItem.rearranged) when none exists; a missed MeaningItem returns rearranged. The start screen promises a new sentence only when every scored item in the session has an alternate sentence available. The bar has one dash for each planned item and tells how it went: a
   dash takes the colour of its item's first answer, for every game, at that answer (`RepasoSession.barMarks`: right
   green, wrong red-orange; Parejas and Arma la frase turn red-orange at the first wrong pair or tile and green when the
   item is whole with none; Dilo is green when heard right in its tries, red-orange when neither try was, and

@@ -8,6 +8,8 @@ import 'package:feature_review/feature_review.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
+import 'package:feature_review/src/logic/review_session.dart'
+    show ReviewOptions;
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:feature_review/src/ui/review_screen.dart';
@@ -52,9 +54,24 @@ void main() {
     final sc = Screen(t);
     await sc.open();
     expect(find.text(CoquiLabels.review), findsOneWidget);
-    expect(find.text(RepasoStrings.startHint), findsOneWidget);
+    expect(find.text(RepasoStrings.startHintPlain), findsOneWidget);
+    expect(find.text(RepasoStrings.startHint), findsNothing);
     expect(find.text('10 words · about 4 min'), findsOneWidget);
   });
+
+  testWidgets(
+    'the start screen promises a new sentence when every scored word has an alternate sentence',
+    (t) async {
+      final sc = Screen(
+        t,
+        options: const ReviewOptions(only: ['ahora', 'bizcocho', 'para']),
+      );
+      await sc.open();
+      expect(find.text(CoquiLabels.review), findsOneWidget);
+      expect(find.text(RepasoStrings.startHint), findsOneWidget);
+      expect(find.text(RepasoStrings.startHintPlain), findsNothing);
+    },
+  );
 
   for (final (name, w, h, dpr, text) in [
     ('390 x 844', 390.0, 844.0, 3.0, 1.0),

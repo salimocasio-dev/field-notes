@@ -564,8 +564,9 @@ void main() {
           await t.pump(const Duration(milliseconds: 50));
           expect(t.takeException(), isNull);
 
-          // Start screen: English hint stays English
-          expect(find.text(RepasoStrings.startHint), findsOneWidget);
+          // Start screen: English hint stays English (1 sentence per word -> plain hint)
+          expect(find.text(RepasoStrings.startHintPlain), findsOneWidget);
+          expect(find.text(RepasoStrings.startHint), findsNothing);
 
           // Build a deterministic queue covering Hear, Build, Match, and Dilo
           final session = key.currentState!.session;

@@ -18,26 +18,9 @@ import 'package:feature_review/src/logic/review_session.dart'
     show OptionRing, ReviewOptions, reviewSilence;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/motion.dart';
+import 'package:feature_review/src/wording.dart';
 
-/// The page's own English lines (menus and labels; nothing in a game is English but these).
-abstract final class RepasoStrings {
-  static const startHint =
-      'Listen, then answer. Each word comes back in a new sentence.';
-  static const doneTitle = 'Done';
-  static const next = 'Next';
-  static const cantSpeak = "Can't speak now";
-  static const nothingHeard = 'Nothing heard';
-  static const listening = 'Listening…';
-  static const tryAgain = 'Try again';
-  static const sayTargetWord = 'Word to say';
-  static const gotItFirst = 'Got it the first time';
-  static String heard(String what) => 'Heard: $what';
-
-  /// The end screen's headline: how many of the session's scored words he got right the first time.
-  static String rightFirst(int n, int of) =>
-      '$n of $of words right the first time';
-  static String inARow(int n) => '$n in a row';
-}
+export 'package:feature_review/src/wording.dart' show RepasoStrings;
 
 /// The streak chip shows from this many right answers in a row.
 const int repasoStreakFrom = 3;
@@ -337,6 +320,14 @@ class RepasoSession extends LessonBase {
 
   // ---- the start screen
 
+  bool get _everyScoredHasAlternateSentence {
+    final scored = [
+      for (final q in queue)
+        if (q.item case final it? when it.scored) it,
+    ];
+    return scored.isNotEmpty && scored.every(planner.hasAlternateSentence);
+  }
+
   void prepare() {
     final ws = planner.sessionWords(
       cap: options.cap,
@@ -351,6 +342,9 @@ class RepasoSession extends LessonBase {
     final n = words.length;
     final items = queue.length;
     final m = ((items * 17 / 60) + .5).floor();
+    final hint = _everyScoredHasAlternateSentence
+        ? RepasoStrings.startHint
+        : RepasoStrings.startHintPlain;
     if (n == 0) {
       showScreen(CoquiLabels.review, [
         ReviewStrings.nothingToReview,
@@ -359,14 +353,11 @@ class RepasoSession extends LessonBase {
     } else if (practice) {
       showScreen(CoquiLabels.review, [
         ReviewStrings.extraPracticeNotice,
-        RepasoStrings.startHint,
+        hint,
         ReviewStrings.sessionMeta(n, m, practice: true),
       ]);
     } else {
-      showScreen(CoquiLabels.review, [
-        RepasoStrings.startHint,
-        ReviewStrings.sessionMeta(n, m),
-      ]);
+      showScreen(CoquiLabels.review, [hint, ReviewStrings.sessionMeta(n, m)]);
     }
     loadVoice({
       // each scored item's sentence, and the clips of its word tiles said alone (¿Qué oyes?: a touch on a tile's speaker
@@ -412,7 +403,9 @@ class RepasoSession extends LessonBase {
           final at = i + repasoReturnAfter < queue.length
               ? i + repasoReturnAfter
               : queue.length;
-          queue.insert(at, QueueEntry.again(_rearranged(q.item!), origin: q));
+          final back = planner.returnItem(q.item!);
+          unawaited(clips.preload([?back.clip, ..._clipsOf(back)]));
+          queue.insert(at, QueueEntry.again(back, origin: q));
           changed();
         }
       }
@@ -424,15 +417,6 @@ class RepasoSession extends LessonBase {
     _addMinutes();
     _finish();
   }
-
-  /// A missed item as it comes back: the same sentence and game, the pictures or tiles in another order (never the
-  /// identical arrangement).
-  GameItem _rearranged(GameItem it) => switch (it) {
-    CualItem() => it.rearranged(),
-    HearItem() => it.rearranged(planner.rng.next()),
-    MeaningItem() => it.rearranged(planner.rng.next()),
-    _ => it,
-  };
 
   Future<bool> _speechAvailable() async {
     final s = speech;
@@ -674,6 +658,7 @@ class RepasoSession extends LessonBase {
     if (!again) {
       _score(it, ok: right, ms: ms, auto: auto);
     } else {
+      _last.write(it.word, it.clip);
       secondAnswers.add(RepasoAnswer(it.word, it.kind, ok: right, ms: ms));
     }
     if (right) {
@@ -784,6 +769,7 @@ class RepasoSession extends LessonBase {
     if (!again) {
       _score(it, ok: right, ms: ms, auto: auto);
     } else {
+      if (it.clip != null) _last.write(it.word, it.clip!);
       secondAnswers.add(RepasoAnswer(it.word, it.kind, ok: right, ms: ms));
     }
     if (right) {

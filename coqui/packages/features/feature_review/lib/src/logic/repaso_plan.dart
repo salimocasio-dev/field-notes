@@ -757,6 +757,167 @@ class RepasoPlanner {
       _hasCompatiblePair(wrongTileChoices(target, s)) ||
       _hasCompatiblePair(_fallbackPool(target, s));
 
+  bool _sameSentenceText(String a, String b) => a.trim() == b.trim();
+
+  List<RepasoSentence> _hearReturnCandidates(RepasoWord w) {
+    final out = <RepasoSentence>[
+      for (final s in hearSentences(w))
+        if (_hasFairWrongTiles(w, s)) s,
+    ];
+    final seen = {for (final s in out) s.clip};
+    if (cualLines(w).isEmpty) {
+      for (final l in serving.cualLines(w)) {
+        if (seen.contains(l.clip)) continue;
+        final s = _pairLineAsHearingSentence(l);
+        if (_hasFairWrongTiles(w, s)) {
+          out.add(s);
+          seen.add(s.clip);
+        }
+      }
+    }
+    return out;
+  }
+
+  T? _pickAlternate<T>(
+    List<T> list,
+    String excludeClip,
+    String excludeText,
+    String Function(T) clipOf,
+    String Function(T) textOf,
+  ) {
+    if (list.isEmpty) return null;
+    final cur = list.indexWhere((x) => clipOf(x) == excludeClip);
+    final start = cur < 0 ? 0 : (cur + 1) % list.length;
+    for (final preferUnused in const [true, false]) {
+      for (var d = 0; d < list.length; d++) {
+        final item = list[(start + d) % list.length];
+        final clip = clipOf(item);
+        if (clip == excludeClip) continue;
+        if (_sameSentenceText(textOf(item), excludeText)) continue;
+        if (preferUnused && used.contains(clip)) continue;
+        return item;
+      }
+    }
+    return null;
+  }
+
+  RepasoSentence? _pickAlternateSentence(
+    List<RepasoSentence> list,
+    String excludeClip,
+    String excludeText,
+  ) => _pickAlternate(
+    list,
+    excludeClip,
+    excludeText,
+    (s) => s.clip,
+    (s) => s.text,
+  );
+
+  RepasoPairLine? _pickAlternatePairLine(
+    List<RepasoPairLine> list,
+    String excludeClip,
+    String excludeText,
+  ) => _pickAlternate(
+    list,
+    excludeClip,
+    excludeText,
+    (l) => l.clip,
+    (l) => l.text,
+  );
+
+  ({RepasoSentence? hear, RepasoPairLine? cual})? _alternateForHear(
+    HearItem it,
+  ) {
+    final w = data.word(it.word);
+    if (w == null) return null;
+    final s = _pickAlternateSentence(
+      _hearReturnCandidates(w),
+      it.clip,
+      it.text,
+    );
+    if (s != null) return (hear: s, cual: null);
+    if (_pairOf[w.word] != null) {
+      final l = _pickAlternatePairLine(cualLines(w), it.clip, it.text);
+      if (l != null) return (hear: null, cual: l);
+    }
+    return null;
+  }
+
+  ({RepasoPairLine? cual, RepasoSentence? hear})? _alternateForCual(
+    CualItem it,
+  ) {
+    final w = data.word(it.word);
+    if (w == null) return null;
+    final l = _pickAlternatePairLine(cualLines(w), it.clip, it.text);
+    if (l != null) return (cual: l, hear: null);
+    final s = _pickAlternateSentence(
+      _hearReturnCandidates(w),
+      it.clip,
+      it.text,
+    );
+    if (s != null) return (cual: null, hear: s);
+    return null;
+  }
+
+  /// Whether [item] can come back in a different sentence if missed.
+  bool hasAlternateSentence(GameItem item) => switch (item) {
+    HearItem() => _alternateForHear(item) != null,
+    CualItem() => _alternateForCual(item) != null,
+    _ => false,
+  };
+
+  /// The item to ask when a scored item [it] is missed: a different sentence for the same word
+  /// when the course has another in finished stories, else the same item with choices rearranged
+  /// (never the identical arrangement).
+  GameItem returnItem(GameItem it) {
+    switch (it) {
+      case HearItem():
+        final w = data.word(it.word);
+        final alt = _alternateForHear(it);
+        if (w != null && alt?.hear != null) {
+          final s = alt!.hear!;
+          used.add(s.clip);
+          return hearItem(w, s);
+        }
+        if (w != null && alt?.cual != null) {
+          final l = alt!.cual!;
+          used.add(l.clip);
+          return CualItem(
+            word: w.word,
+            pair: _pairOf[w.word]!,
+            line: l,
+            rightPanel: rng.next() < .5 ? 0 : 1,
+            asset: pictureAssetFor(w.word),
+          );
+        }
+        return it.rearranged(rng.next());
+      case CualItem():
+        final w = data.word(it.word);
+        final alt = _alternateForCual(it);
+        if (alt?.cual != null) {
+          final l = alt!.cual!;
+          used.add(l.clip);
+          return CualItem(
+            word: it.word,
+            pair: it.pair,
+            line: l,
+            rightPanel: 1 - it.rightPanel,
+            asset: it.asset,
+          );
+        }
+        if (w != null && alt?.hear != null) {
+          final s = alt!.hear!;
+          used.add(s.clip);
+          return hearItem(w, s);
+        }
+        return it.rearranged();
+      case MeaningItem():
+        return it.rearranged(rng.next());
+      default:
+        return it;
+    }
+  }
+
   /// Fallback pool from all course words when a learner has met fewer than two fair distractors for a pair-line
   /// fallback sentence. Strictly enforces `banned`, `apart`, and in-sentence exclusion; returns null when no fair
   /// pair exists.

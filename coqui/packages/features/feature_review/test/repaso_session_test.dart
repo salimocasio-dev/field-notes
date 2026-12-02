@@ -253,23 +253,17 @@ void main() {
     expect(last.keys.toSet(), {...scored});
   });
 
-  test('a miss: the answer is shown, it comes back three items later, the same sentence and game, unscored', () async {
+  test('a miss: the answer is shown, it comes back three items later in a new sentence, unscored', () async {
     final b = Bench(seed: 3);
     await b.play(plan: (e, n) => n == 0 ? 'w' : 'r');
     final first = b.s.played.first;
     final again = b.s.played.where((q) => q.again).toList();
     expect(again, hasLength(1));
-    // the same game, word and sentence; not the identical item (see the test of the arrangement)
     final back = again.single.item!;
-    expect(
-      (back.runtimeType, back.kind, back.word, back.clip),
-      (
-        first.item!.runtimeType,
-        first.item!.kind,
-        first.item!.word,
-        first.item!.clip,
-      ),
-    );
+    expect(back.word, first.item!.word);
+    expect(back.clip, isNot(first.item!.clip));
+    expect(back.text, isNot(first.item!.text));
+    expect(b.clips.preloaded, contains(back.clip));
     expect(b.s.played.indexOf(again.single), 3);
     // scored once (wrong), asked again with nothing written
     final ear = b.answersOf(Skill.ear);
@@ -998,7 +992,7 @@ void main() {
     }
   });
 
-  test('G: a missed item comes back as the same sentence and game, with its pictures or tiles in another order (never the identical arrangement)', () async {
+  test('G: a missed item comes back in a different sentence when available (Cual, Hear) or rearranged (Meaning)', () async {
     for (final kind in [GameKind.cual, GameKind.hear, GameKind.meaning]) {
       for (final seed in [1, 2, 3, 4, 5]) {
         final b = Bench(
@@ -1022,20 +1016,37 @@ void main() {
         );
         final first = seen[target]!;
         final second = seen[back]!;
-        // the same sentence and the same pictures or tiles ...
-        expect(back.item!.clip, target.item!.clip);
-        String key((String, bool) x) => '${x.$1}|${x.$2}';
-        expect(
-          [for (final x in second) key(x)]..sort(),
-          [for (final x in first) key(x)]..sort(),
-        );
-        // ... not in the same places
-        expect(second, isNot(first), reason: '$kind seed $seed');
-        // and the right one is still the right one
-        expect(
-          second.firstWhere((x) => x.$2).$1,
-          first.firstWhere((x) => x.$2).$1,
-        );
+        expect(back.item!.word, target.item!.word);
+        if (kind == GameKind.meaning) {
+          expect(back.item!.clip, target.item!.clip);
+          String key((String, bool) x) => '${x.$1}|${x.$2}';
+          expect(
+            [for (final x in second) key(x)]..sort(),
+            [for (final x in first) key(x)]..sort(),
+          );
+          expect(second, isNot(first), reason: '$kind seed $seed');
+          expect(
+            second.firstWhere((x) => x.$2).$1,
+            first.firstWhere((x) => x.$2).$1,
+          );
+        } else {
+          expect(
+            back.item!.clip,
+            isNot(target.item!.clip),
+            reason: '$kind seed $seed',
+          );
+          expect(
+            back.item!.text,
+            isNot(target.item!.text),
+            reason: '$kind seed $seed',
+          );
+          if (back.item is HearItem) {
+            expect(second.firstWhere((x) => x.$2).$1, target.item!.word);
+          } else {
+            expect(back.item, isA<CualItem>());
+            expect(second.where((x) => x.$2), hasLength(1));
+          }
+        }
       }
     }
   });

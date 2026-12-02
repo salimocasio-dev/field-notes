@@ -11,6 +11,8 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
+import 'package:feature_review/src/logic/review_session.dart'
+    show ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
@@ -117,6 +119,7 @@ class Screen {
     List<String> heard = const [],
     this.pictures,
     this.wordAssets = const {},
+    this.options = const ReviewOptions(),
     SpeechListener? listener,
   }) : vt = VirtualTime(settler: t.idle) {
     store = RecordingStore(
@@ -147,6 +150,7 @@ class Screen {
   final WidgetTester t;
   final PictureSource? pictures;
   final Map<String, WordPictureAsset> wordAssets;
+  final ReviewOptions options;
   final VirtualTime vt;
   late final RecordingStore store;
   late final ScriptedClips clips;
@@ -183,6 +187,7 @@ class Screen {
               services: services,
               data: realRepaso,
               wait: vt.wait,
+              options: options,
               wordAssets: wordAssets,
               imageProvider: imageProvider ?? (_) => bookPicture ?? dotPicture,
             ),
