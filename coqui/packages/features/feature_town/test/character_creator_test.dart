@@ -1,0 +1,846 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' show Tristate;
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/character_compositor.dart';
+import 'package:feature_town/src/character_creator_screen.dart';
+import 'package:feature_town/src/character_preview_stage.dart';
+import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_entry_screen.dart';
+import 'package:feature_town/src/town_save_store.dart';
+import 'package:feature_town/src/wording.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+Services _makeTownServices({
+  required FakeTownEngine engine,
+  FakeKeyValueStore? townStore,
+  FakeNavigator? nav,
+  bool reduceMotion = false,
+}) {
+  final base = fakeServices(nav: nav, reduceMotion: reduceMotion);
+  final store = townStore ?? FakeKeyValueStore();
+  return Services(
+    progress: base.progress,
+    course: base.course,
+    clips: base.clips,
+    speech: base.speech,
+    call: base.call,
+    nav: base.nav,
+    clock: base.clock,
+    rng: base.rng,
+    haptics: base.haptics,
+    info: base.info,
+    pictures: base.pictures,
+    storage: (space) =>
+        space == TownSaveStore.storageSpace ? store : base.storage(space),
+    reduceMotion: base.reduceMotion,
+    entitlements: base.entitlements,
+    progressStores: base.progressStores,
+    availableCourses: base.availableCourses,
+    townEngine: engine,
+    townPack: FakeTownPack(),
+  );
+}
+
+FakeTownEngine _makeUpdatingEngine() => FakeTownEngine(
+  onDispatch: (cmd, eng) {
+    if (cmd case UpdateAppearance(:final appearance)) {
+      final s = eng.state;
+      eng.emitSnapshot(
+        TownSnapshot(
+          currentBuildingId: s.currentBuildingId,
+          currentRoomId: s.currentRoomId,
+          timeBlock: s.timeBlock,
+          townDay: s.townDay,
+          learnerLevel: s.learnerLevel,
+          areaNeeds: s.areaNeeds,
+          buildingNeeds: s.buildingNeeds,
+          slumpTier: s.slumpTier,
+          activePrompt: s.activePrompt,
+          homeItemStates: s.homeItemStates,
+          ownedHomeItems: s.ownedHomeItems,
+          activePlans: s.activePlans,
+          money: s.money,
+          appearance: appearance,
+          unlockedBuildingIds: s.unlockedBuildingIds,
+          quietMode: s.quietMode,
+        ),
+      );
+      return TownAppearanceUpdatedEvent(appearance: appearance);
+    }
+    return const TownNoOpEvent(reason: 'fake');
+  },
+);
+
+bool _buffersEqual(Uint32List a, Uint32List b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+int _nonTransparentCount(Uint32List pixels) {
+  var count = 0;
+  for (final px in pixels) {
+    if ((px >>> 24) != 0) count++;
+  }
+  return count;
+}
+
+Widget _wrapApp(
+  Widget child, {
+  TextDirection textDirection = TextDirection.ltr,
+  Size surfaceSize = const Size(390, 844),
+}) => MaterialApp(
+  home: MediaQuery(
+    data: MediaQueryData(size: surfaceSize),
+    child: Directionality(
+      textDirection: textDirection,
+      child: Scaffold(body: child),
+    ),
+  ),
+);
+
+Future<void> _tapPicker(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
+  await tester.pump();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late CreatorSpritePack pack;
+
+  setUpAll(() async {
+    CreatorSpritePack.resetCacheForTest();
+    pack = await CreatorSpritePack.load();
+  });
+
+  group('CreatorCatalog', () {
+    test('normalizes legacy/unknown IDs and preserves valid IDs in order', () {
+      final legacy = CreatorCatalog.normalizeAppearance(
+        FakeTownPack.defaultPlayerAppearance,
+      );
+      expect(legacy, CreatorCatalog.defaultAppearance);
+
+      final valid = CreatorCatalog.normalizeAppearance(
+        CharacterAppearance(
+          bodyId: 'body_hoodie',
+          skinToneId: 'skin_deep',
+          hairId: 'hair_braids',
+          hairColorId: 'hair_blonde',
+          accentColorId: 'accent_plum',
+          gearIds: const ['acc_backpack', 'unknown_gear', 'acc_glasses_round'],
+        ),
+      );
+      expect(valid.bodyId, 'body_hoodie');
+      expect(valid.skinToneId, 'skin_deep');
+      expect(valid.hairId, 'hair_braids');
+      expect(valid.hairColorId, 'hair_blonde');
+      expect(valid.accentColorId, 'accent_plum');
+      expect(valid.gearIds, const ['acc_glasses_round', 'acc_backpack']);
+    });
+  });
+
+  group('CreatorSpritePack', () {
+    test('loads all 5 bodies, 10 hairs, and 3 starter gear with pixels', () {
+      expect(pack.cellWidth, 48);
+      expect(pack.cellHeight, 64);
+
+      expect(pack.bodies.length, 5);
+      for (final option in CreatorCatalog.bodies) {
+        final body = pack.bodies[option.id];
+        expect(body, isNotNull, reason: 'Missing body ${option.id}');
+        expect(body!.idleFps, 4);
+        expect(body.walkFps, 10);
+        for (final dir in CreatorDirection.values) {
+          final idle = body.framesFor(CreatorPose.idle, dir);
+          final walk = body.framesFor(CreatorPose.walk, dir);
+          expect(idle.length, 2, reason: '${option.id} idle $dir');
+          expect(walk.length, 6, reason: '${option.id} walk $dir');
+          for (final cell in [...idle, ...walk]) {
+            expect(cell.indices.length, 48 * 64);
+            expect(cell.indices.any((v) => v != 0), isTrue);
+          }
+        }
+      }
+
+      expect(pack.hairs.length, 10);
+      for (final option in CreatorCatalog.hairStyles) {
+        final hair = pack.hairs[option.id];
+        expect(hair, isNotNull, reason: 'Missing hair ${option.id}');
+        for (final dir in CreatorDirection.values) {
+          final d = hair!.forDirection(dir);
+          expect(d, isNotNull, reason: '${option.id} $dir');
+          expect(d!.back.length, 48 * 64);
+          expect(d.front.length, 48 * 64);
+          final hasPixels =
+              d.back.any((v) => v != 0) || d.front.any((v) => v != 0);
+          expect(hasPixels, isTrue, reason: '${option.id} $dir empty');
+        }
+      }
+
+      expect(pack.gears.length, 3);
+      for (final option in CreatorCatalog.gear) {
+        final gear = pack.gears[option.id];
+        expect(gear, isNotNull, reason: 'Missing gear ${option.id}');
+        for (final dir in CreatorDirection.values) {
+          final cell = gear!.forDirection(dir);
+          expect(cell, isNotNull, reason: '${option.id} $dir');
+          expect(cell!.indices.length, 48 * 64);
+          expect(cell.indices.any((v) => v != 0), isTrue);
+        }
+      }
+      expect(pack.gears['acc_glasses_round']!.mount, CreatorGearMount.head);
+      expect(pack.gears['acc_cap']!.mount, CreatorGearMount.head);
+      expect(pack.gears['acc_backpack']!.mount, CreatorGearMount.backpack);
+    });
+
+    test(
+      'throws FormatException when bodies or body pose frames are empty',
+      () {
+        final emptyBodiesManifest = jsonEncode({
+          'cellWidth': 48,
+          'cellHeight': 64,
+          'bodies': <String, dynamic>{},
+          'hairs': <String, dynamic>{},
+          'gears': <String, dynamic>{},
+        });
+        expect(
+          () => CreatorSpritePack.decode(emptyBodiesManifest, Uint8List(0)),
+          throwsFormatException,
+        );
+
+        final emptyFramesManifest = jsonEncode({
+          'cellWidth': 48,
+          'cellHeight': 64,
+          'bodies': {
+            'body_1': {
+              'palette': [0],
+              'poses': {
+                'idle': {
+                  'fps': 4,
+                  'front': <dynamic>[],
+                  'right': <dynamic>[],
+                  'back': <dynamic>[],
+                  'left': <dynamic>[],
+                },
+                'walk': {
+                  'fps': 10,
+                  'front': <dynamic>[],
+                  'right': <dynamic>[],
+                  'back': <dynamic>[],
+                  'left': <dynamic>[],
+                },
+              },
+            },
+          },
+          'hairs': <String, dynamic>{},
+          'gears': <String, dynamic>{},
+        });
+        expect(
+          () => CreatorSpritePack.decode(emptyFramesManifest, Uint8List(0)),
+          throwsFormatException,
+        );
+      },
+    );
+  });
+
+  group('CharacterCompositor', () {
+    test('validates output buffer length and bounds', () {
+      final base = CreatorCatalog.defaultAppearance;
+      expect(
+        () => CharacterCompositor.compose(
+          pack: pack,
+          rawAppearance: base,
+          direction: CreatorDirection.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+          out: Uint32List(48 * 64 - 1),
+        ),
+        throwsRangeError,
+      );
+
+      const sentinel = 0xDEADBEEF;
+      final oversized = Uint32List(48 * 64 + 32);
+      oversized.fillRange(48 * 64, oversized.length, sentinel);
+      final result = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base,
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+        out: oversized,
+      );
+      expect(identical(result, oversized), isTrue);
+      expect(
+        _nonTransparentCount(result.sublist(0, 48 * 64)),
+        greaterThan(100),
+      );
+      for (var i = 48 * 64; i < oversized.length; i++) {
+        expect(oversized[i], sentinel);
+      }
+    });
+    test('swaps skin, hair, and outfit accent palettes cleanly', () {
+      final base = CreatorCatalog.defaultAppearance;
+      final baseBuf = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base,
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_nonTransparentCount(baseBuf), greaterThan(100));
+
+      final skinChanged = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(skinToneId: 'skin_deep'),
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(baseBuf, skinChanged), isFalse);
+
+      final hairChanged = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(hairColorId: 'hair_blonde'),
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(baseBuf, hairChanged), isFalse);
+
+      final accentChanged = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(accentColorId: 'accent_plum'),
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(baseBuf, accentChanged), isFalse);
+    });
+
+    test('composites hair, glasses (hidden in back), cap, and backpack', () {
+      final base = CreatorCatalog.defaultAppearance;
+
+      final withHairStyle = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(hairId: 'hair_curly_afro'),
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      final defaultFront = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base,
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(defaultFront, withHairStyle), isFalse);
+
+      // Glasses affect front, but are hidden in back.
+      final frontGlasses = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(gearIds: const ['acc_glasses_round']),
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(defaultFront, frontGlasses), isFalse);
+
+      final backDefault = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base,
+        direction: CreatorDirection.back,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      final backGlasses = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(gearIds: const ['acc_glasses_round']),
+        direction: CreatorDirection.back,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(backDefault, backGlasses), isTrue);
+
+      // Cap affects output.
+      final frontCap = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(gearIds: const ['acc_cap']),
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(defaultFront, frontCap), isFalse);
+
+      // Backpack renders behind in side views (right/left) and in front in back.
+      final rightDefault = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base,
+        direction: CreatorDirection.right,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      final rightBackpack = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(gearIds: const ['acc_backpack']),
+        direction: CreatorDirection.right,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(rightDefault, rightBackpack), isFalse);
+
+      final backBackpack = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(gearIds: const ['acc_backpack']),
+        direction: CreatorDirection.back,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(backDefault, backBackpack), isFalse);
+    });
+  });
+
+  group('CharacterCreatorScreen & TownEntryScreen', () {
+    testWidgets('first Town entry opens Character Creator directly', (
+      tester,
+    ) async {
+      final engine = _makeUpdatingEngine();
+      final services = _makeTownServices(engine: engine);
+
+      await tester.pumpWidget(
+        _wrapApp(TownEntryScreen(services: services, spritePack: pack)),
+      );
+      await tester.pump();
+
+      expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+      expect(find.text(TownWording.creatorTitle), findsOneWidget);
+      expect(find.text(TownWording.startButton), findsOneWidget);
+      expect(find.byKey(TownEntryScreen.homeScreenKey), findsNothing);
+    });
+
+    testWidgets('picking every category updates live preview pixels', (
+      tester,
+    ) async {
+      final engine = _makeUpdatingEngine();
+      final services = _makeTownServices(engine: engine);
+
+      await tester.pumpWidget(
+        _wrapApp(CharacterCreatorScreen(services: services, spritePack: pack)),
+      );
+      await tester.pump();
+
+      Uint32List snapshot() {
+        final state = tester.state<CharacterPreviewStageState>(
+          find.byKey(CharacterCreatorScreen.previewStageKey),
+        );
+        return Uint32List.fromList(state.currentPixels);
+      }
+
+      var prev = snapshot();
+
+      // Skin tone
+      await _tapPicker(
+        tester,
+        find.byKey(CharacterSwatchBar.optionKey('skin_deep')),
+      );
+      var next = snapshot();
+      expect(_buffersEqual(prev, next), isFalse);
+      prev = next;
+
+      // Hair color
+      await _tapPicker(
+        tester,
+        find.byKey(CharacterSwatchBar.optionKey('hair_blonde')),
+      );
+      next = snapshot();
+      expect(_buffersEqual(prev, next), isFalse);
+      prev = next;
+
+      // Outfit accent color
+      await _tapPicker(
+        tester,
+        find.byKey(CharacterSwatchBar.optionKey('accent_plum')),
+      );
+      next = snapshot();
+      expect(_buffersEqual(prev, next), isFalse);
+      prev = next;
+
+      // Outfit / body
+      await _tapPicker(
+        tester,
+        find.byKey(CharacterPartPicker.optionKey('body_hoodie')),
+      );
+      next = snapshot();
+      expect(_buffersEqual(prev, next), isFalse);
+      prev = next;
+
+      // Hair style
+      await _tapPicker(
+        tester,
+        find.byKey(CharacterPartPicker.optionKey('hair_braids')),
+      );
+      next = snapshot();
+      expect(_buffersEqual(prev, next), isFalse);
+      prev = next;
+
+      // Starter gear toggle on & off
+      final glassesFinder = find.byKey(
+        CharacterPartPicker.optionKey('acc_glasses_round'),
+      );
+      await _tapPicker(tester, glassesFinder);
+      final withGlasses = snapshot();
+      expect(_buffersEqual(prev, withGlasses), isFalse);
+
+      await _tapPicker(tester, glassesFinder);
+      final withoutGlasses = snapshot();
+      expect(_buffersEqual(withGlasses, withoutGlasses), isFalse);
+      expect(_buffersEqual(prev, withoutGlasses), isTrue);
+
+      final capFinder = find.byKey(CharacterPartPicker.optionKey('acc_cap'));
+      await _tapPicker(tester, capFinder);
+      final withCap = snapshot();
+      expect(_buffersEqual(withoutGlasses, withCap), isFalse);
+
+      // Turn to side view so backpack behind torso is visibly rendered.
+      await tester.tap(find.byKey(CharacterCreatorScreen.turnLeftKey));
+      await tester.pump();
+      final sideBeforeBackpack = snapshot();
+
+      final backpackFinder = find.byKey(
+        CharacterPartPicker.optionKey('acc_backpack'),
+      );
+      await _tapPicker(tester, backpackFinder);
+      final sideWithBackpack = snapshot();
+      expect(_buffersEqual(sideBeforeBackpack, sideWithBackpack), isFalse);
+    });
+
+    testWidgets(
+      'turn buttons rotate all 4 directions and pose toggle animates walk frames',
+      (tester) async {
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(services: services, spritePack: pack),
+          ),
+        );
+        await tester.pump();
+
+        Uint32List snapshot() {
+          final state = tester.state<CharacterPreviewStageState>(
+            find.byKey(CharacterCreatorScreen.previewStageKey),
+          );
+          return Uint32List.fromList(state.currentPixels);
+        }
+
+        final front = snapshot();
+
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnLeftKey));
+        await tester.pump();
+        final right = snapshot();
+        expect(_buffersEqual(front, right), isFalse);
+
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnLeftKey));
+        await tester.pump();
+        final back = snapshot();
+        expect(_buffersEqual(right, back), isFalse);
+        expect(_buffersEqual(front, back), isFalse);
+
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnLeftKey));
+        await tester.pump();
+        final left = snapshot();
+        expect(_buffersEqual(back, left), isFalse);
+        expect(_buffersEqual(right, left), isFalse);
+
+        // Turn right brings us back to back, then right, then front.
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnRightKey));
+        await tester.pump();
+        expect(_buffersEqual(snapshot(), back), isTrue);
+
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnRightKey));
+        await tester.pump();
+        expect(_buffersEqual(snapshot(), right), isTrue);
+
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnRightKey));
+        await tester.pump();
+        expect(_buffersEqual(snapshot(), front), isTrue);
+
+        // Switch to Walk pose and verify frames animate over time.
+        await tester.tap(find.text(TownWording.poseWalk));
+        await tester.pump();
+        final walkFrame0 = snapshot();
+        await tester.pump(const Duration(milliseconds: 120));
+        final walkFrameLater = snapshot();
+        expect(_buffersEqual(walkFrame0, walkFrameLater), isFalse);
+      },
+    );
+
+    testWidgets(
+      'tapping Start dispatches UpdateAppearance, persists TownSave, and enters Home; reload restores state & mirror edit works',
+      (tester) async {
+        final store = FakeKeyValueStore();
+        final firstEngine = _makeUpdatingEngine();
+        final firstServices = _makeTownServices(
+          engine: firstEngine,
+          townStore: store,
+        );
+
+        await tester.pumpWidget(
+          _wrapApp(TownEntryScreen(services: firstServices, spritePack: pack)),
+        );
+        await tester.pump();
+
+        // Pick custom options across every category.
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterSwatchBar.optionKey('skin_brown')),
+        );
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterSwatchBar.optionKey('hair_auburn')),
+        );
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterSwatchBar.optionKey('accent_olive')),
+        );
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('body_cardigan')),
+        );
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('hair_ponytail')),
+        );
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('acc_cap')),
+        );
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('acc_backpack')),
+        );
+
+        await tester.tap(find.byKey(CharacterCreatorScreen.confirmButtonKey));
+        await tester.pump();
+
+        final expectedAppearance = CharacterAppearance(
+          bodyId: 'body_cardigan',
+          skinToneId: 'skin_brown',
+          hairId: 'hair_ponytail',
+          hairColorId: 'hair_auburn',
+          accentColorId: 'accent_olive',
+          gearIds: const ['acc_cap', 'acc_backpack'],
+        );
+
+        // Dispatched UpdateAppearance
+        expect(
+          firstEngine.commands,
+          contains(UpdateAppearance(expectedAppearance)),
+        );
+
+        // Persisted valid TownSave JSON
+        final rawJson = store.read(TownSaveStore.saveKey);
+        expect(rawJson, isNotNull);
+        final decoded = TownSave.fromJson(
+          jsonDecode(rawJson!) as Map<String, dynamic>,
+        );
+        expect(decoded.appearance, expectedAppearance);
+        expect(decoded.worldFlags[TownSaveStore.characterCreatedFlag], isTrue);
+
+        // Transitioned to Home with Mirror & closet button
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        expect(find.byKey(TownEntryScreen.closetButtonKey), findsOneWidget);
+        expect(find.text(TownWording.closetButton), findsOneWidget);
+
+        final homePixels = Uint32List.fromList(
+          tester
+              .state<CharacterPreviewStageState>(
+                find.byType(CharacterPreviewStage),
+              )
+              .currentPixels,
+        );
+
+        // Reload with fresh TownEntryScreen + fresh FakeTownEngine on same store.
+        final reloadedEngine = _makeUpdatingEngine();
+        final reloadedServices = _makeTownServices(
+          engine: reloadedEngine,
+          townStore: store,
+        );
+        await tester.pumpWidget(
+          _wrapApp(
+            TownEntryScreen(
+              key: const ValueKey<String>('reloaded_town_entry'),
+              services: reloadedServices,
+              spritePack: pack,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(reloadedEngine.loadedSaves.length, 1);
+        expect(
+          reloadedEngine.loadedSaves.single.appearance,
+          expectedAppearance,
+        );
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        expect(
+          _buffersEqual(
+            tester
+                .state<CharacterPreviewStageState>(
+                  find.byType(CharacterPreviewStage),
+                )
+                .currentPixels,
+            homePixels,
+          ),
+          isTrue,
+        );
+
+        // Open Mirror & closet in edit mode.
+        await tester.tap(find.byKey(TownEntryScreen.closetButtonKey));
+        await tester.pump();
+
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+        expect(find.text(TownWording.saveButton), findsOneWidget);
+
+        // Live preview matches saved appearance.
+        final editPixels = Uint32List.fromList(
+          tester
+              .state<CharacterPreviewStageState>(
+                find.byKey(CharacterCreatorScreen.previewStageKey),
+              )
+              .currentPixels,
+        );
+        expect(_buffersEqual(editPixels, homePixels), isTrue);
+
+        // Pickers reflect every saved category via Semantics toggled=true.
+        for (final finder in [
+          find.byKey(CharacterSwatchBar.optionKey('skin_brown')),
+          find.byKey(CharacterSwatchBar.optionKey('hair_auburn')),
+          find.byKey(CharacterSwatchBar.optionKey('accent_olive')),
+          find.byKey(CharacterPartPicker.optionKey('body_cardigan')),
+          find.byKey(CharacterPartPicker.optionKey('hair_ponytail')),
+          find.byKey(CharacterPartPicker.optionKey('acc_cap')),
+          find.byKey(CharacterPartPicker.optionKey('acc_backpack')),
+        ]) {
+          final semantics = tester.getSemantics(finder);
+          expect(
+            semantics.flagsCollection.isToggled,
+            Tristate.isTrue,
+            reason: 'Expected $finder to be selected',
+          );
+        }
+
+        // Make an unsaved edit, then tap Back to cancel.
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterSwatchBar.optionKey('skin_light')),
+        );
+        final writeCountBeforeBack = store.writes.length;
+        await tester.tap(find.byKey(CharacterCreatorScreen.backButtonKey));
+        await tester.pump();
+
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        expect(reloadedEngine.commands, isEmpty);
+        expect(store.writes.length, writeCountBeforeBack);
+        expect(TownSaveStore.read(store)?.appearance, expectedAppearance);
+      },
+    );
+
+    testWidgets(
+      'renders cleanly in RTL without layout overflow or exceptions',
+      (tester) async {
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(services: services, spritePack: pack),
+            textDirection: TextDirection.rtl,
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+        expect(find.text(TownWording.creatorTitle), findsOneWidget);
+        expect(find.text(TownWording.startButton), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'short landscape viewport scrolls cleanly without overflow and Start works',
+      (tester) async {
+        tester.view.physicalSize = const Size(844, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = FakeKeyValueStore();
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine, townStore: store);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            TownEntryScreen(services: services, spritePack: pack),
+            surfaceSize: const Size(844, 360),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+
+        // Scroll to and tap pickers on the short viewport.
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterSwatchBar.optionKey('skin_deep')),
+        );
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('body_hoodie')),
+        );
+        expect(tester.takeException(), isNull);
+
+        // Scroll to and tap Start button.
+        final startButton = find.byKey(CharacterCreatorScreen.confirmButtonKey);
+        await tester.ensureVisible(startButton);
+        await tester.pump();
+        await tester.tap(startButton);
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        expect(
+          engine.commands,
+          contains(
+            UpdateAppearance(
+              CreatorCatalog.defaultAppearance.copyWith(
+                skinToneId: 'skin_deep',
+                bodyId: 'body_hoodie',
+              ),
+            ),
+          ),
+        );
+
+        // Home entry view also stays overflow-free and closet button is reachable.
+        final closetButton = find.byKey(TownEntryScreen.closetButtonKey);
+        await tester.ensureVisible(closetButton);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}

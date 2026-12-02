@@ -1,0 +1,393 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:material_ui/material_ui.dart' show Color;
+
+/// Pure-Dart layered 48×64 pixel-art compositor producing `0xAABBGGRR` pixels
+/// for `PixelView` with O(1) palette swaps and Porter-Duff alpha-over blending.
+abstract final class CharacterCompositor {
+  static const int _skinSlotStart = 2;
+  static const int _hairSlotStart = 6;
+  static const int _accentSlotStart = 14;
+  static const int _opaqueAlpha = 0xFF000000;
+
+  /// Builds a 4-shade `0xAABBGGRR` ramp matching `TownPalettes.rampFromBaseRgb`
+  /// from a `TownCharacterSwatches` [color].
+  static Uint32List rampFromColor(Color color) {
+    final r = (color.r * 255).round().clamp(0, 255);
+    final g = (color.g * 255).round().clamp(0, 255);
+    final b = (color.b * 255).round().clamp(0, 255);
+
+    int scaleR(double f, [int bias = 0]) =>
+        (r * f + bias).round().clamp(0, 255);
+    int scaleG(double f, [int bias = 0]) =>
+        (g * f + bias).round().clamp(0, 255);
+    int scaleB(double f, [int bias = 0]) =>
+        (b * f + bias).round().clamp(0, 255);
+
+    int pack(int rr, int gg, int bb) =>
+        _opaqueAlpha | (bb << 16) | (gg << 8) | rr;
+
+    return Uint32List.fromList([
+      pack(scaleR(0.56), scaleG(0.52), scaleB(0.58)),
+      pack(scaleR(0.76), scaleG(0.73), scaleB(0.77)),
+      pack(r, g, b),
+      pack(scaleR(1.08, 12), scaleG(1.08, 12), scaleB(1.06, 10)),
+    ]);
+  }
+
+  /// Creates a palette copy with any provided 4-shade ramps applied into
+  /// slots `[2..5]` (skin), `[6..9]` (hair), and `[14..17]` (accent).
+  static Uint32List swapPalette(
+    Uint32List basePalette, {
+    Uint32List? skinRamp,
+    Uint32List? hairRamp,
+    Uint32List? accentRamp,
+  }) {
+    final out = Uint32List.fromList(basePalette);
+    if (skinRamp != null) _writeRamp(out, _skinSlotStart, skinRamp);
+    if (hairRamp != null) _writeRamp(out, _hairSlotStart, hairRamp);
+    if (accentRamp != null) _writeRamp(out, _accentSlotStart, accentRamp);
+    return out;
+  }
+
+  static void _writeRamp(Uint32List palette, int start, Uint32List ramp) {
+    for (var i = 0; i < 4 && start + i < palette.length; i++) {
+      palette[start + i] = ramp[i];
+    }
+  }
+
+  static Uint32List _rampForId(String id, List<CharacterSwatchOption> group) {
+    for (final option in group) {
+      if (option.id == id) return rampFromColor(option.color);
+    }
+    return rampFromColor(group.first.color);
+  }
+
+  /// Composites [appearance] at [direction], [pose], and [frameIndex] from
+  /// [pack] into [out] (if supplied, must have length `cellWidth * cellHeight`),
+  /// returning the resulting `0xAABBGGRR` pixel buffer.
+  static Uint32List compose({
+    required CreatorSpritePack pack,
+    required CharacterAppearance rawAppearance,
+    required CreatorDirection direction,
+    required CreatorPose pose,
+    required int frameIndex,
+    Uint32List? out,
+  }) {
+    final w = pack.cellWidth;
+    final h = pack.cellHeight;
+    final pixelCount = w * h;
+    if (out != null && out.length < pixelCount) {
+      throw RangeError.value(
+        out.length,
+        'out.length',
+        'Expected at least $pixelCount pixels',
+      );
+    }
+    final dst = out ?? Uint32List(pixelCount);
+    dst.fillRange(0, pixelCount, 0);
+
+    if (pack.bodies.isEmpty) return dst;
+    final appearance = CreatorCatalog.normalizeAppearance(rawAppearance);
+    final bodyAsset =
+        pack.bodies[appearance.bodyId] ?? pack.bodies.values.first;
+    final frames = bodyAsset.framesFor(pose, direction);
+    if (frames.isEmpty) return dst;
+    final bodyFrame = frames[frameIndex % frames.length];
+
+    final skinRamp = _rampForId(
+      appearance.skinToneId,
+      TownCharacterSwatches.skinTones,
+    );
+    final hairRamp = _rampForId(
+      appearance.hairColorId,
+      TownCharacterSwatches.hairColors,
+    );
+    final accentRamp = _rampForId(
+      appearance.accentColorId,
+      TownCharacterSwatches.accentColors,
+    );
+
+    final bodyPalette = swapPalette(
+      bodyAsset.palette,
+      skinRamp: skinRamp,
+      hairRamp: hairRamp,
+      accentRamp: accentRamp,
+    );
+
+    final hairAsset = pack.hairs[appearance.hairId];
+    final hairDir = hairAsset?.forDirection(direction);
+    final hairPalette = hairAsset == null
+        ? null
+        : swapPalette(hairAsset.palette, hairRamp: hairRamp);
+
+    final hasBackpack = appearance.gearIds.contains('acc_backpack');
+    final hasGlasses = appearance.gearIds.contains('acc_glasses_round');
+    final hasCap = appearance.gearIds.contains('acc_cap');
+
+    // 1. Backpack behind body when not facing away.
+    if (hasBackpack && direction != CreatorDirection.back) {
+      _compositeBackpack(
+        dst: dst,
+        w: w,
+        h: h,
+        pack: pack,
+        bodyFrame: bodyFrame,
+        viewDirection: direction,
+        accentRamp: accentRamp,
+      );
+    }
+
+    // 2. Hair back layer behind body.
+    if (hairDir != null && hairPalette != null) {
+      _compositeHeadAligned(
+        dst: dst,
+        w: w,
+        h: h,
+        bodyFrame: bodyFrame,
+        srcIndices: hairDir.back,
+        srcPalette: hairPalette,
+        srcHeadX: hairDir.headX,
+        srcHeadY: hairDir.headY,
+        srcHeadRadiusPx: hairDir.headRadiusPx,
+        dyOffset: -1.0,
+      );
+    }
+
+    // 3. Body layer.
+    _blitFullCell(
+      dst: dst,
+      pixelCount: pixelCount,
+      srcIndices: bodyFrame.indices,
+      srcPalette: bodyPalette,
+    );
+
+    // 4. Backpack in front of body when facing away.
+    if (hasBackpack && direction == CreatorDirection.back) {
+      _compositeBackpack(
+        dst: dst,
+        w: w,
+        h: h,
+        pack: pack,
+        bodyFrame: bodyFrame,
+        viewDirection: direction,
+        accentRamp: accentRamp,
+      );
+    }
+
+    // 5. Hair front layer over body.
+    if (hairDir != null && hairPalette != null) {
+      _compositeHeadAligned(
+        dst: dst,
+        w: w,
+        h: h,
+        bodyFrame: bodyFrame,
+        srcIndices: hairDir.front,
+        srcPalette: hairPalette,
+        srcHeadX: hairDir.headX,
+        srcHeadY: hairDir.headY,
+        srcHeadRadiusPx: hairDir.headRadiusPx,
+        dyOffset: -1.0,
+      );
+    }
+
+    // 6. Round glasses (hidden when facing away).
+    if (hasGlasses && direction != CreatorDirection.back) {
+      final glassesAsset = pack.gears['acc_glasses_round'];
+      final cell = glassesAsset?.forDirection(direction);
+      if (glassesAsset != null && cell != null) {
+        _compositeHeadAligned(
+          dst: dst,
+          w: w,
+          h: h,
+          bodyFrame: bodyFrame,
+          srcIndices: cell.indices,
+          srcPalette: glassesAsset.palette,
+          srcHeadX: cell.headX,
+          srcHeadY: cell.headY,
+          srcHeadRadiusPx: cell.headRadiusPx,
+          dyOffset: 0.0,
+        );
+      }
+    }
+
+    // 7. Cap on top.
+    if (hasCap) {
+      final capAsset = pack.gears['acc_cap'];
+      final cell = capAsset?.forDirection(direction);
+      if (capAsset != null && cell != null) {
+        final capPalette = swapPalette(
+          capAsset.palette,
+          accentRamp: accentRamp,
+        );
+        _compositeHeadAligned(
+          dst: dst,
+          w: w,
+          h: h,
+          bodyFrame: bodyFrame,
+          srcIndices: cell.indices,
+          srcPalette: capPalette,
+          srcHeadX: cell.headX,
+          srcHeadY: cell.headY,
+          srcHeadRadiusPx: cell.headRadiusPx,
+          dyOffset: -2.0,
+        );
+      }
+    }
+
+    return dst;
+  }
+
+  static void _compositeBackpack({
+    required Uint32List dst,
+    required int w,
+    required int h,
+    required CreatorSpritePack pack,
+    required CreatorSpriteCell bodyFrame,
+    required CreatorDirection viewDirection,
+    required Uint32List accentRamp,
+  }) {
+    final backpackAsset = pack.gears['acc_backpack'];
+    if (backpackAsset == null) return;
+    final srcDir = switch (viewDirection) {
+      CreatorDirection.front => CreatorDirection.back,
+      CreatorDirection.right => CreatorDirection.left,
+      CreatorDirection.left => CreatorDirection.right,
+      CreatorDirection.back => CreatorDirection.front,
+    };
+    final cell = backpackAsset.forDirection(srcDir);
+    if (cell == null) return;
+    final palette = swapPalette(backpackAsset.palette, accentRamp: accentRamp);
+
+    final hx = bodyFrame.headX;
+    final hy = bodyFrame.headY;
+    final (targetX, targetY) = switch (viewDirection) {
+      CreatorDirection.front => (hx, hy + 15.0),
+      CreatorDirection.right => (hx - 4.5, hy + 15.5),
+      CreatorDirection.left => (hx + 4.5, hy + 15.5),
+      CreatorDirection.back => (hx, hy + 15.5),
+    };
+
+    _compositeScaled(
+      dst: dst,
+      w: w,
+      h: h,
+      srcIndices: cell.indices,
+      srcPalette: palette,
+      targetX: targetX,
+      targetY: targetY,
+      sourceX: cell.headX,
+      sourceY: cell.headY,
+      scale: 0.34,
+    );
+  }
+
+  static void _compositeHeadAligned({
+    required Uint32List dst,
+    required int w,
+    required int h,
+    required CreatorSpriteCell bodyFrame,
+    required Uint8List srcIndices,
+    required Uint32List srcPalette,
+    required double srcHeadX,
+    required double srcHeadY,
+    required double srcHeadRadiusPx,
+    required double dyOffset,
+  }) {
+    final scale =
+        math.max(1.0, bodyFrame.headRadiusPx) / math.max(1.0, srcHeadRadiusPx);
+    _compositeScaled(
+      dst: dst,
+      w: w,
+      h: h,
+      srcIndices: srcIndices,
+      srcPalette: srcPalette,
+      targetX: bodyFrame.headX,
+      targetY: bodyFrame.headY + dyOffset,
+      sourceX: srcHeadX,
+      sourceY: srcHeadY,
+      scale: scale,
+    );
+  }
+
+  static void _compositeScaled({
+    required Uint32List dst,
+    required int w,
+    required int h,
+    required Uint8List srcIndices,
+    required Uint32List srcPalette,
+    required double targetX,
+    required double targetY,
+    required double sourceX,
+    required double sourceY,
+    required double scale,
+  }) {
+    for (var py = 0; py < h; py++) {
+      final sy = ((py - targetY) / scale + sourceY).round();
+      if (sy < 0 || sy >= h) continue;
+      final srcRow = sy * w;
+      final dstRow = py * w;
+      for (var px = 0; px < w; px++) {
+        final sx = ((px - targetX) / scale + sourceX).round();
+        if (sx < 0 || sx >= w) continue;
+        final idx = srcIndices[srcRow + sx];
+        if (idx == 0 || idx >= srcPalette.length) continue;
+        _blendOver(dst, dstRow + px, srcPalette[idx]);
+      }
+    }
+  }
+
+  static void _blitFullCell({
+    required Uint32List dst,
+    required int pixelCount,
+    required Uint8List srcIndices,
+    required Uint32List srcPalette,
+  }) {
+    final len = math.min(pixelCount, srcIndices.length);
+    for (var i = 0; i < len; i++) {
+      final idx = srcIndices[i];
+      if (idx == 0 || idx >= srcPalette.length) continue;
+      _blendOver(dst, i, srcPalette[idx]);
+    }
+  }
+
+  static void _blendOver(Uint32List dst, int dstIndex, int srcColor) {
+    final sa = (srcColor >>> 24) & 0xFF;
+    if (sa == 0) return;
+    if (sa == 255) {
+      dst[dstIndex] = srcColor;
+      return;
+    }
+    final dstColor = dst[dstIndex];
+    final da = (dstColor >>> 24) & 0xFF;
+    if (da == 0) {
+      dst[dstIndex] = srcColor;
+      return;
+    }
+
+    final sr = srcColor & 0xFF;
+    final sg = (srcColor >>> 8) & 0xFF;
+    final sb = (srcColor >>> 16) & 0xFF;
+    final dr = dstColor & 0xFF;
+    final dg = (dstColor >>> 8) & 0xFF;
+    final db = (dstColor >>> 16) & 0xFF;
+
+    final invA = 255 - sa;
+    final dstWeight = (da * invA + 127) ~/ 255;
+    final outA = (sa + dstWeight).clamp(0, 255);
+    if (outA == 0) {
+      dst[dstIndex] = 0;
+      return;
+    }
+
+    final outR = ((sr * sa + dr * dstWeight) ~/ outA).clamp(0, 255);
+    final outG = ((sg * sa + dg * dstWeight) ~/ outA).clamp(0, 255);
+    final outB = ((sb * sa + db * dstWeight) ~/ outA).clamp(0, 255);
+    dst[dstIndex] = (outA << 24) | (outB << 16) | (outG << 8) | outR;
+  }
+}
