@@ -61,7 +61,7 @@ Rig _build96WordRig() {
       stories: {
         's1': {'title': 'La cocina', 'focus_words': words, 'clips': {}},
       },
-      pairs: words.take(20).toList(),
+      pairs: words,
     ),
   );
   rig.played('s1');
@@ -129,7 +129,7 @@ Rig _buildFewWordsRig() {
           },
         },
       },
-      pairs: ['la cuchara', 'la mesa'],
+      pairs: ['la cuchara', 'la leche', 'la mesa'],
     ),
   );
   rig.played('s1');
@@ -211,7 +211,14 @@ void main() {
     testWidgets(
       'rendered NocheBarChart puts yesterday, today, tomorrow, 3d, 5d, and 20d in exact columns',
       (tester) async {
-        final rig = _rigWithPairs(['ayer', 'hoy']);
+        final rig = _rigWithPairs([
+          'ayer',
+          'hoy',
+          'manana',
+          'tres',
+          'cinco',
+          'veinte',
+        ]);
         rig.word('ayer', ear: 1, due: -1); // Today
         rig.word('hoy', ear: 2, due: 0); // Today
         rig.word('manana', ear: 2, due: 1); // Tomorrow
@@ -349,7 +356,7 @@ void main() {
     testWidgets(
       'switching skills updates due card, chart, and word list; Reading shows A2 gate message below A2',
       (tester) async {
-        final rig = _rigWithPairs(['uno', 'tres']);
+        final rig = _rigWithPairs(['uno', 'dos', 'tres']);
         rig.word('uno', ear: 4, due: 0, mouth: 2, mouthN: 1, mouthDue: 3);
         rig.word('dos', ear: 2, due: 1, mouth: 4, mouthN: 3, mouthDue: 20);
         rig.word('tres', ear: 1, due: 0);
@@ -399,7 +406,7 @@ void main() {
     testWidgets(
       'respects custom stageMax (Part 1.7 switch, no hardcoded 4/5)',
       (tester) async {
-        final rig = Rig();
+        final rig = _rigWithPairs(['cuatro', 'cinco']);
         rig.word('cuatro', ear: 4, due: 5);
         rig.word('cinco', ear: 5, due: 21);
         await pumpTab(tester, rig, stageMax: 5);
