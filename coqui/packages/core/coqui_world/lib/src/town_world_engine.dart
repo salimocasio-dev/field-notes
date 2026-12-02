@@ -199,7 +199,7 @@ class TownWorldEngine implements TownEngine {
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
   }) {
-    _syncClockInternal(emit: true, refreshIfNoDaysElapsed: false);
+    syncClock();
     assertGradedLineMaxOneDueWord(
       pack: _pack,
       progress: _progress,
@@ -246,7 +246,7 @@ class TownWorldEngine implements TownEngine {
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
   }) {
-    _syncClockInternal(emit: true, refreshIfNoDaysElapsed: false);
+    syncClock();
     assertGradedLineMaxOneDueWord(
       pack: _pack,
       progress: _progress,
@@ -349,7 +349,7 @@ class TownWorldEngine implements TownEngine {
     TownTimeBlock? timeBlock,
     String? id,
   }) {
-    _syncClockInternal(emit: true, refreshIfNoDaysElapsed: false);
+    syncClock();
     if (_pack.layout.buildings.isNotEmpty &&
         _pack.layout.buildingById(buildingId) == null) {
       throw ArgumentError.value(
@@ -541,7 +541,6 @@ class TownWorldEngine implements TownEngine {
   TownDayAdvancedEvent? _syncClockInternal({
     required bool emit,
     bool forceEmit = false,
-    bool refreshIfNoDaysElapsed = true,
     List<TownPlanResolvedEvent>? resolvedPlansOut,
   }) {
     final currentDay = utcDayKey(_clock.nowMs());
@@ -621,12 +620,10 @@ class TownWorldEngine implements TownEngine {
       }
     }
 
-    if (daysElapsed > 0 || forceEmit || refreshIfNoDaysElapsed) {
-      if (emit) {
-        _refreshSnapshotAndEmit(forceEmit: forceEmit || passOutEvent != null);
-      } else {
-        _state = _buildSnapshot();
-      }
+    if (emit) {
+      _refreshSnapshotAndEmit(forceEmit: forceEmit || passOutEvent != null);
+    } else {
+      _state = _buildSnapshot();
     }
     return passOutEvent;
   }
@@ -634,7 +631,7 @@ class TownWorldEngine implements TownEngine {
   /// Marks [wordId] met in [ProgressStore] if not already met, tracks new-word
   /// daily volume for binge-day immunity, and refreshes [state].
   void recordWordMet(String wordId) {
-    _syncClockInternal(emit: true, refreshIfNoDaysElapsed: false);
+    syncClock();
     if (!_progress.isMet(wordId)) {
       _progress.markMet(wordId);
       _newWordsMetToday += 1;
@@ -649,10 +646,7 @@ class TownWorldEngine implements TownEngine {
     int rewardMoney = 0,
     bool countsAsNeed = true,
   }) {
-    final passOut = _syncClockInternal(
-      emit: true,
-      refreshIfNoDaysElapsed: false,
-    );
+    final passOut = syncClock();
     if (passOut != null) return passOut;
     if (rewardMoney > 0) {
       _money += rewardMoney;
@@ -678,10 +672,7 @@ class TownWorldEngine implements TownEngine {
     NeedArea? clearedNeedArea,
     bool advanceTownClock = true,
   }) {
-    final passOut = _syncClockInternal(
-      emit: true,
-      refreshIfNoDaysElapsed: false,
-    );
+    final passOut = syncClock();
     if (passOut != null) return passOut;
     if (amount <= 0) {
       return const TownNoOpEvent(reason: 'invalid_amount');
@@ -712,10 +703,7 @@ class TownWorldEngine implements TownEngine {
 
   @override
   TownEvent dispatch(TownCommand cmd) {
-    final passOut = _syncClockInternal(
-      emit: true,
-      refreshIfNoDaysElapsed: false,
-    );
+    final passOut = syncClock();
     if (passOut != null) {
       _emitEvent(passOut);
       return passOut;

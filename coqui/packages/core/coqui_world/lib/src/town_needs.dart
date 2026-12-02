@@ -26,19 +26,6 @@ final class TownNeedReport {
       areaNeeds.values.any((severity) => severity != NeedSeverity.none);
 }
 
-final Expando<List<TownItem>> _coreItemsCache = Expando<List<TownItem>>();
-
-List<TownItem> _coreItemsFor(TownPack pack) {
-  final cached = _coreItemsCache[pack];
-  if (cached != null) return cached;
-  final core = [
-    for (final item in pack.items.values)
-      if (item.isCore && item.area != null) item,
-  ];
-  _coreItemsCache[pack] = core;
-  return core;
-}
-
 /// Evaluates qualitative need severities across all five [NeedArea]s at [atMs].
 ///
 /// Enforces the unmet-word-zero-need invariant (0 met core words -> `none`)
@@ -64,27 +51,17 @@ TownNeedReport evaluateNeeds({
     for (final area in NeedArea.values) area: 0,
   };
 
-  for (final item in _coreItemsFor(pack)) {
-    final area = item.area!;
+  for (final item in pack.items.values) {
+    final area = item.area;
+    if (!item.isCore || area == null) continue;
 
-    final id = item.id;
-    final lemma = item.lemma;
-    final hasDistinctLemma = lemma != id;
-    if (!progress.isMet(id) && !(hasDistinctLemma && progress.isMet(lemma))) {
-      continue;
-    }
+    if (!isItemMet(progress, item)) continue;
 
     metCoreCounts[area] = metCoreCounts[area]! + 1;
 
-    var isDue =
-        earDue.contains(id) ||
-        readDue.contains(id) ||
-        (hasDistinctLemma &&
-            (earDue.contains(lemma) || readDue.contains(lemma)));
-
-    if (!isDue &&
-        (mouthDue.contains(id) ||
-            (hasDistinctLemma && mouthDue.contains(lemma)))) {
+    final keys = itemWordKeys(item);
+    var isDue = keys.any((k) => earDue.contains(k) || readDue.contains(k));
+    if (!isDue && keys.any(mouthDue.contains)) {
       isDue = isItemEligibleForSpeaking(
         progress,
         item,

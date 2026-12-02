@@ -135,6 +135,37 @@ void main() {
       expect(engine.state.areaNeeds[NeedArea.hungry], NeedSeverity.none);
     });
 
+    test('same-day clock advance refreshes state.areaNeeds on read-only TapObject dispatch', () {
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      dueWord(progress, clock, 'pan');
+
+      final engine = mkEngine(
+        clock,
+        progress,
+        seed: 11,
+        save: mkSave(clock, building: 'colmado'),
+      );
+      expect(engine.state.areaNeeds[NeedArea.hungry], isNot(NeedSeverity.none));
+
+      final prompt = engine.startListeningChallenge(
+        targetWordId: 'pan',
+        speakerId: 'don_rafa',
+      );
+      final wrongId = prompt.options
+          .firstWhere((o) => o.itemId != 'pan')
+          .itemId!;
+      engine.dispatch(SubmitListeningPick(wrongId));
+      engine.dispatch(const WalkAway());
+      expect(engine.state.areaNeeds[NeedArea.hungry], NeedSeverity.none);
+
+      clock.advanceMs(11 * 60000);
+      expect(engine.state.areaNeeds[NeedArea.hungry], NeedSeverity.none);
+
+      tapObj(engine, 'ta_pan');
+      expect(engine.state.areaNeeds[NeedArea.hungry], isNot(NeedSeverity.none));
+    });
+
     test('WalkAway closes prompt without grading or clearing need', () {
       final clock = TestClock();
       final progress = TestProgress(clock);

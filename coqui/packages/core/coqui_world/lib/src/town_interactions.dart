@@ -367,6 +367,7 @@ List<TownPromptOption> buildListeningOptions({
     }
   }
 
+  // priority1 and priority2 are disjoint deduplicated sets from roomItemIds.
   final neededDistractors = targetCount - 1;
   final priority3 = <String>[];
   final priority4 = <String>[];

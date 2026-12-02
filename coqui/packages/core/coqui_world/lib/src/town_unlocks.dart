@@ -115,15 +115,21 @@ Set<Skill> eligibleSkillsForItem(
     Skill.mouth,
 };
 
-final Expando<({List<String> order, Map<String, List<TownItem>> basis})>
-_situationBasisCache =
-    Expando<({List<String> order, Map<String, List<TownItem>> basis})>();
+/// Computes the set of unlocked situation IDs (`s1`–`s10`) from [pack] and
+/// [progress].
+Set<String> computeUnlockedSituations({
+  required TownPack pack,
+  required ProgressStore progress,
+  required CefrLevel learnerLevel,
+  double unlockThreshold = 0.5,
+}) {
+  if (learnerLevel.index < CefrLevel.a2.index) {
+    return const {};
+  }
 
-({List<String> order, Map<String, List<TownItem>> basis}) _situationBasisFor(
-  TownPack pack,
-) {
-  final cached = _situationBasisCache[pack];
-  if (cached != null) return cached;
+  final threshold = unlockThreshold <= 0.0
+      ? 1e-9
+      : (unlockThreshold > 1.0 ? 1.0 : unlockThreshold);
 
   final bySituation = <String, List<TownItem>>{};
   for (final item in pack.items.values) {
@@ -142,47 +148,19 @@ _situationBasisCache =
       if (!kTownSituationOrder.contains(s)) s,
   ]..sort();
   present.addAll(extras);
+  if (present.isEmpty) {
+    return const {};
+  }
 
-  final basisBySituation = <String, List<TownItem>>{};
-  for (final id in present) {
-    final all = bySituation[id]!;
+  final unlocked = <String>{present.first};
+  for (var i = 1; i < present.length; i++) {
+    final prevId = present[i - 1];
+    final all = bySituation[prevId]!;
     final core = [
       for (final item in all)
         if (item.isCore) item,
     ];
-    basisBySituation[id] = core.isNotEmpty ? core : all;
-  }
-
-  final computed = (order: present, basis: basisBySituation);
-  _situationBasisCache[pack] = computed;
-  return computed;
-}
-
-/// Computes the set of unlocked situation IDs (`s1`–`s10`) from [pack] and
-/// [progress].
-Set<String> computeUnlockedSituations({
-  required TownPack pack,
-  required ProgressStore progress,
-  required CefrLevel learnerLevel,
-  double unlockThreshold = 0.5,
-}) {
-  final threshold = unlockThreshold <= 0.0
-      ? 1e-9
-      : (unlockThreshold > 1.0 ? 1.0 : unlockThreshold);
-
-  if (learnerLevel.index < CefrLevel.a2.index) {
-    return const {};
-  }
-  final grouped = _situationBasisFor(pack);
-  if (grouped.order.isEmpty) {
-    return const {};
-  }
-
-  final present = grouped.order;
-  final unlocked = <String>{present.first};
-  for (var i = 1; i < present.length; i++) {
-    final prevId = present[i - 1];
-    final basis = grouped.basis[prevId]!;
+    final basis = core.isNotEmpty ? core : all;
     if (basis.isEmpty) break;
     var knownCount = 0;
     for (final item in basis) {

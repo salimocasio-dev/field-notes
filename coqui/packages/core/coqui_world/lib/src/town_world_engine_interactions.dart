@@ -50,9 +50,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
         (!checkSpeakingEligibility || isItemEligibleForSpeaking(wordId)) &&
         isWordDueInProgress(_progress, _pack, wordId, atMs: atMs, skill: skill);
     final hadActiveNeed =
-        contributesToNeed &&
-        wasDue &&
-        (unlocks.isItemMet(_progress, item) || _hasActiveNeedForArea(area));
+        contributesToNeed && wasDue && _hasActiveNeedForArea(area);
     _ensureWordMet(key);
     _progress.answer(key, skill, ok: ok);
     if (ok &&
