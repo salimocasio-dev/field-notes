@@ -12,6 +12,10 @@ abstract final class LibraryWording {
   static const String addYourOwnPill = '+ Add your own';
   static const String storiesSection = 'Stories';
   static const String booksSection = 'Books';
+  static const String videosSection = 'Videos';
+  static const String videosEntryTitle = 'Open videos';
+  static const String videosEntrySubtitle =
+      'Saved videos and suggestions for your level.';
   static const String newStoryLocked = 'Come back when you learn more words.';
   static const String newStoryOpen = 'A new story at your level';
   static const String writeMyStory = 'Write my story';

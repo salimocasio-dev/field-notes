@@ -7,8 +7,12 @@ export 'package:coqui_content/src/content_catalog.dart'
     show ContentCatalog, FetchText;
 export 'package:coqui_content/src/split_story.dart'
     show
+        ParsedWordTable,
         joinSplitStory,
+        mergeSplitLines,
+        mergeWordTables,
         parseWordTable,
+        parseWordTableFile,
         resolveTestedWord,
         splitGameFormat,
         splitLinesFormat,

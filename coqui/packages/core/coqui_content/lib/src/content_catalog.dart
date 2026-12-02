@@ -67,6 +67,7 @@ class ContentCatalog
   bool _loaded = false;
   Language _language = Language.spanish;
   Map<String, String> _wordTable = const {};
+  List<String> _languageChain = const [];
   int? _minApp;
   List<Place> _places = const [];
   Map<String, StoryMeta> _metas = const {};
@@ -90,6 +91,7 @@ class ContentCatalog
   String _version = '0';
   // audio/marcas.json: id -> [startMs, endMs, lengthMs]
   Map<String, List<int>> _marks = const {};
+  Map<String, _DialectAudio> _dialectAudio = const {};
   // who, text and habla of the lines read so far (the first story that has an id gives it)
   final Map<String, _Line> _lines = {};
 
@@ -107,6 +109,11 @@ class ContentCatalog
   /// split loading is disabled or no `words.json` exists for [language].
   @override
   Map<String, String> get wordTable => _wordTable;
+
+  /// Base-to-leaf inheritance chain resolved from `words.json` `extends`
+  /// (e.g. `['es', 'es-419']`, or `[language.code]` when non-overlay). Empty
+  /// before [load] finishes.
+  List<String> get languageInheritanceChain => _languageChain;
 
   /// Resolves [testedId] to the target-language word using [storyPalabras],
   /// then [wordTable], falling back to [testedId].
@@ -156,9 +163,9 @@ class ContentCatalog
       metas[id] = StoryMeta.fromJson(id, raw);
     }
     final sets = _strings(curso['cual']);
-    final wordTable = _fetchSplit != null
-        ? await _readWordTable(language)
-        : const <String, String>{};
+    final wordChain = await _readWordTableChain(language);
+    final wordTable = wordChain.wordTable;
+    final languageChain = wordChain.chain;
 
     // everything else at once; the first failure (in this order) is the one thrown
     final nivel = _json('datos/nivel.json');
@@ -166,11 +173,18 @@ class ContentCatalog
     final fijos = _json('datos/fijos.json');
     final ready = _readReady();
     final marcas = _json('audio/marcas.json');
+    final dialectAudio = _readDialectAudioChain(languageChain);
     final repaso = _readRepaso();
     final wordPictures = _readWordPictures();
-    final alone = _readAlone(language);
+    final alone = _readAlone(language, languageChain: languageChain);
     final reviews = [
-      for (final f in sets) _story(f, language: language, wordTable: wordTable),
+      for (final f in sets)
+        _story(
+          f,
+          language: language,
+          wordTable: wordTable,
+          languageChain: languageChain,
+        ),
     ];
     for (final f in <Future<Object?>>[
       nivel,
@@ -178,6 +192,7 @@ class ContentCatalog
       fijos,
       ready,
       marcas,
+      dialectAudio,
       wordPictures,
       ...reviews,
     ]) {
@@ -219,8 +234,14 @@ class ContentCatalog
       if (main != null) parsedMainCalls[e.key] = main;
     }
 
+    final parsedRepaso = await repaso;
+    final parsedWordPictures = await wordPictures;
+    final parsedAlone = await alone;
+    final parsedDialectAudio = await dialectAudio;
+
     _language = language;
     _wordTable = wordTable;
+    _languageChain = languageChain;
     _minApp = minApp;
     _places = places;
     _metas = metas;
@@ -240,9 +261,10 @@ class ContentCatalog
       for (final e in marks.entries)
         e.key: [for (final m in e.value as List) (m as num).toInt()],
     };
-    _repaso = await repaso;
-    _wordPictureIndex = await wordPictures;
-    _alone = await alone;
+    _dialectAudio = parsedDialectAudio;
+    _repaso = parsedRepaso;
+    _wordPictureIndex = parsedWordPictures;
+    _alone = parsedAlone;
     _loaded = true;
   }
 
@@ -257,28 +279,160 @@ class ContentCatalog
     }
   }
 
-  Future<Map<String, String>> _readWordTable(Language language) async {
+  Future<({Map<String, String> wordTable, List<String> chain})>
+  _readWordTableChain(Language language) async {
     final fetchSplit = _fetchSplit;
-    if (fetchSplit == null) return const {};
+    if (fetchSplit == null) {
+      return (
+        wordTable: const <String, String>{},
+        chain: List<String>.unmodifiable([language.code]),
+      );
+    }
     if (!isSafeSegment(language.code)) {
       throw FormatException(
         'datos/curso.json: idioma.code is not a safe path segment: ${language.code}',
       );
     }
-    final path = 'lines/${language.code}/words.json';
-    final String text;
-    try {
-      text = await fetchSplit(path);
-    } on FormatException {
-      rethrow;
-    } catch (_) {
-      return const {};
+
+    final layersBottomUp = <ParsedWordTable>[];
+    final visited = <String>{};
+    String? currentLang = language.code;
+
+    while (currentLang != null) {
+      if (!visited.add(currentLang)) {
+        throw FormatException(
+          'lines/$currentLang/words.json: circular extends involving "$currentLang"',
+        );
+      }
+      if (visited.length > maxSplitExtendsDepth) {
+        throw FormatException(
+          'lines/$currentLang/words.json: extends chain exceeds max depth ($maxSplitExtendsDepth)',
+        );
+      }
+      final path = 'lines/$currentLang/words.json';
+      final String text;
+      try {
+        text = await fetchSplit(path);
+      } on FormatException {
+        rethrow;
+      } catch (_) {
+        if (layersBottomUp.isEmpty) {
+          return (
+            wordTable: const <String, String>{},
+            chain: List<String>.unmodifiable([language.code]),
+          );
+        }
+        rethrow;
+      }
+      final parsed = parseWordTableFile(
+        _decodeJson(text, path),
+        path,
+        expectedLang: currentLang,
+      );
+      layersBottomUp.add(parsed);
+      currentLang = parsed.extendsLang;
     }
-    return parseWordTable(
-      _decodeJson(text, path),
-      path,
-      expectedLang: language.code,
+
+    final layersTopDown = layersBottomUp.reversed.toList();
+    var mergedWords = const <String, String>{};
+    for (final layer in layersTopDown) {
+      mergedWords = mergeWordTables(mergedWords, layer.words);
+    }
+    return (
+      wordTable: mergedWords,
+      chain: List<String>.unmodifiable([
+        for (final layer in layersTopDown) layer.lang,
+      ]),
     );
+  }
+
+  Future<Map<String, _DialectAudio>> _readDialectAudioChain(
+    List<String> languageChain,
+  ) async {
+    if (_fetchSplit == null || languageChain.length <= 1) {
+      return const <String, _DialectAudio>{};
+    }
+    Future<MapEntry<String, _DialectAudio>?> loadDialect(String dialect) async {
+      if (!isSafeSegment(dialect)) return null;
+      final readyPath = 'audio/$dialect/ready.json';
+      final String readyText;
+      try {
+        readyText = await _fetch(readyPath);
+      } on FormatException {
+        rethrow;
+      } catch (_) {
+        return null;
+      }
+      final readyObj = _object(_decodeJson(readyText, readyPath), readyPath);
+      final version = _versionText(readyObj['v']);
+      final rawClips = readyObj['clips'];
+      final prefix = '$dialect/';
+      final have = <String>{};
+      if (rawClips is List) {
+        for (final item in rawClips) {
+          if (item is! String) {
+            throw FormatException(
+              '$readyPath: clips must be a JSON array of strings',
+            );
+          }
+          have.add(
+            item.startsWith(prefix) ? item.substring(prefix.length) : item,
+          );
+        }
+      } else if (rawClips != null) {
+        throw FormatException('$readyPath: clips must be a JSON array');
+      }
+
+      final marks = <String, List<int>>{};
+      final marcasPath = 'audio/$dialect/marcas.json';
+      String? marcasText;
+      try {
+        marcasText = await _fetch(marcasPath);
+      } on FormatException {
+        rethrow;
+      } catch (_) {
+        marcasText = null;
+      }
+      if (marcasText != null) {
+        final marcasObj = _object(
+          _decodeJson(marcasText, marcasPath),
+          marcasPath,
+        );
+        for (final entry in marcasObj.entries) {
+          final rawKey = entry.key;
+          final rawVal = entry.value;
+          if (rawVal is! List || rawVal.length < 2) {
+            throw FormatException(
+              '$marcasPath: $rawKey must be an array of at least 2 numbers',
+            );
+          }
+          final parsedMarks = <int>[];
+          for (final m in rawVal) {
+            if (m is! num) {
+              throw FormatException(
+                '$marcasPath: $rawKey must be an array of numbers',
+              );
+            }
+            parsedMarks.add(m.toInt());
+          }
+          final key = rawKey.startsWith(prefix)
+              ? rawKey.substring(prefix.length)
+              : rawKey;
+          marks[key] = parsedMarks;
+        }
+      }
+      return MapEntry(dialect, _DialectAudio(have, marks, version));
+    }
+
+    final futures = [for (final dialect in languageChain) loadDialect(dialect)];
+    for (final f in futures) {
+      f.ignore();
+    }
+    final entries = await Future.wait(futures);
+    return Map<String, _DialectAudio>.unmodifiable({
+      for (final entry in entries)
+        if (entry != null) entry.key: entry.value,
+    });
   }
 
   static Map<String, dynamic> _object(Object? j, String path) {
@@ -338,26 +492,35 @@ class ContentCatalog
 
   // cuentos/palabras-solas.json (or split games/palabras-solas.json + lines/<lang>/palabras-solas.json):
   // { clips: { <clip id>: { who, text } } }. Missing or broken, it has no line: the load goes on.
-  Future<Map<String, _Line>> _readAlone(Language language) async {
+  Future<Map<String, _Line>> _readAlone(
+    Language language, {
+    List<String>? languageChain,
+  }) async {
     final fetchSplit = _fetchSplit;
     if (fetchSplit != null && isSafeSegment(language.code)) {
       try {
         final gamePath = 'games/$_solasId.json';
-        final linesPath = 'lines/${language.code}/$_solasId.json';
-        final texts = await Future.wait([
-          fetchSplit(gamePath),
-          fetchSplit(linesPath),
-        ]);
-        final game = _object(_decodeJson(texts[0], gamePath), gamePath);
-        final lines = _object(_decodeJson(texts[1], linesPath), linesPath);
+        final chain = languageChain ?? _languageChain;
+        final gameFuture = fetchSplit(gamePath);
+        final linesFuture = _readSplitLines(
+          fetchSplit,
+          _solasId,
+          language,
+          chain,
+        );
+        gameFuture.ignore();
+        linesFuture.ignore();
+        final gameText = await gameFuture;
+        final resolved = await linesFuture;
+        final game = _object(_decodeJson(gameText, gamePath), gamePath);
         final joined = joinSplitStory(
           game,
-          lines,
-          expectedLang: language.code,
+          resolved.lines,
+          expectedLang: resolved.resolvedLang,
           gamePath: gamePath,
-          linesPath: linesPath,
+          linesPath: resolved.linesPath,
         );
-        return _aloneLines(joined['clips']);
+        return _aloneLines(joined['clips'], clipScopes: resolved.clipScopes);
       } catch (_) {
         // Fall through to legacy path if absent from split tree or unreadable.
       }
@@ -369,10 +532,17 @@ class ContentCatalog
     }
   }
 
-  static Map<String, _Line> _aloneLines(Object? clips) => {
+  static Map<String, _Line> _aloneLines(
+    Object? clips, {
+    Map<String, _ClipAudioScope>? clipScopes,
+  }) => {
     if (clips is Map)
       for (final e in clips.entries)
-        if (e.value is Map) e.key as String: _Line.from(e.value as Map),
+        if (e.value is Map)
+          e.key as String: _Line.from(
+            e.value as Map,
+            audioScope: clipScopes?[e.key as String],
+          ),
   };
 
   // app.html, audioListo: audio/ready.json, read once; a file that cannot be read is null, and then no clip has a
@@ -417,10 +587,16 @@ class ContentCatalog
     String id, {
     Language? language,
     Map<String, String>? wordTable,
+    List<String>? languageChain,
   }) {
     final kept = _stories[id];
     if (kept != null) return kept;
-    final reading = _readStory(id, language: language, wordTable: wordTable);
+    final reading = _readStory(
+      id,
+      language: language,
+      wordTable: wordTable,
+      languageChain: languageChain,
+    );
     _stories[id] = reading;
     reading.then<void>(
       (_) {},
@@ -435,11 +611,14 @@ class ContentCatalog
     String id, {
     Language? language,
     Map<String, String>? wordTable,
+    List<String>? languageChain,
   }) async {
     final lang = language ?? _language;
     final words = wordTable ?? _wordTable;
+    final chain = languageChain ?? _languageChain;
     final fetchSplit = _fetchSplit;
     final Map<String, dynamic> j;
+    Map<String, _ClipAudioScope>? clipScopes;
     if (fetchSplit != null && isSafeSplitStoryId(id)) {
       final gamePath = 'games/$id.json';
       String? gameText;
@@ -452,16 +631,15 @@ class ContentCatalog
       }
       if (gameText != null) {
         final game = _object(_decodeJson(gameText, gamePath), gamePath);
-        final linesPath = 'lines/${lang.code}/$id.json';
-        final linesText = await fetchSplit(linesPath);
-        final lines = _object(_decodeJson(linesText, linesPath), linesPath);
+        final resolved = await _readSplitLines(fetchSplit, id, lang, chain);
+        clipScopes = resolved.clipScopes;
         j = joinSplitStory(
           game,
-          lines,
-          expectedLang: lang.code,
+          resolved.lines,
+          expectedLang: resolved.resolvedLang,
           wordTable: words,
           gamePath: gamePath,
-          linesPath: linesPath,
+          linesPath: resolved.linesPath,
         );
       } else {
         final path = 'cuentos/$id.json';
@@ -475,10 +653,287 @@ class ContentCatalog
     final clips = j['clips'];
     if (clips is Map) {
       clips.forEach((k, v) {
-        if (v is Map) _lines.putIfAbsent(k as String, () => _Line.from(v));
+        if (k is String && v is Map) {
+          _lines.putIfAbsent(
+            k,
+            () => _Line.from(v, audioScope: clipScopes?[k]),
+          );
+        }
       });
     }
     return j;
+  }
+
+  Future<
+    ({
+      Map<String, dynamic> lines,
+      String resolvedLang,
+      String linesPath,
+      Map<String, _ClipAudioScope> clipScopes,
+    })
+  >
+  _readSplitLines(
+    FetchText fetchSplit,
+    String id,
+    Language lang,
+    List<String> chain,
+  ) async {
+    if (chain.length > 1) {
+      final rootLang = chain.first;
+      var resolvedPath = 'lines/$rootLang/$id.json';
+      final rootText = await fetchSplit(resolvedPath);
+      final rootLines = _object(
+        _decodeJson(rootText, resolvedPath),
+        resolvedPath,
+      );
+      final resolvedRoot = await _resolveStoryExtendsChain(
+        fetchSplit,
+        id,
+        rootLines,
+        rootLang,
+        resolvedPath,
+        blockedLangs: chain.toSet(),
+        initialDepth: chain.length,
+      );
+      var resolvedLines = resolvedRoot.lines;
+      var resolvedLang = resolvedRoot.resolvedLang;
+      resolvedPath = resolvedRoot.linesPath;
+      final storyChain = <String>[...resolvedRoot.storyChain, ...chain.skip(1)];
+      final textOwnerIndex = Map<String, int>.from(resolvedRoot.textOwnerIndex);
+      final lastText = Map<String, Object?>.from(resolvedRoot.lastText);
+      final baseOffset = resolvedRoot.storyChain.length - 1;
+
+      for (var i = 1; i < chain.length; i++) {
+        final layerLang = chain[i];
+        final parentLang = chain[i - 1];
+        final overlayPath = 'lines/$layerLang/$id.json';
+        final String overlayText;
+        try {
+          overlayText = await fetchSplit(overlayPath);
+        } on FormatException {
+          rethrow;
+        } catch (_) {
+          continue;
+        }
+        final overlay = _object(
+          _decodeJson(overlayText, overlayPath),
+          overlayPath,
+        );
+        resolvedLines = mergeSplitLines(
+          resolvedLines,
+          overlay,
+          expectedBaseLang: resolvedLang,
+          expectedOverlayLang: layerLang,
+          expectedExtends: parentLang,
+          basePath: resolvedPath,
+          overlayPath: overlayPath,
+        );
+        _updateClipTextOwnership(
+          overlay['clips'],
+          baseOffset + i,
+          textOwnerIndex,
+          lastText,
+        );
+        resolvedLang = layerLang;
+        resolvedPath = overlayPath;
+      }
+      return (
+        lines: resolvedLines,
+        resolvedLang: resolvedLang,
+        linesPath: resolvedPath,
+        clipScopes: _buildClipAudioScopes(
+          resolvedLines['clips'],
+          storyChain,
+          textOwnerIndex,
+        ),
+      );
+    }
+
+    final linesPath = 'lines/${lang.code}/$id.json';
+    final linesText = await fetchSplit(linesPath);
+    final lines = _object(_decodeJson(linesText, linesPath), linesPath);
+    final resolved = await _resolveStoryExtendsChain(
+      fetchSplit,
+      id,
+      lines,
+      lang.code,
+      linesPath,
+    );
+    return (
+      lines: resolved.lines,
+      resolvedLang: resolved.resolvedLang,
+      linesPath: resolved.linesPath,
+      clipScopes: _buildClipAudioScopes(
+        resolved.lines['clips'],
+        resolved.storyChain,
+        resolved.textOwnerIndex,
+      ),
+    );
+  }
+
+  Future<
+    ({
+      Map<String, dynamic> lines,
+      String resolvedLang,
+      String linesPath,
+      List<String> storyChain,
+      Map<String, int> textOwnerIndex,
+      Map<String, Object?> lastText,
+    })
+  >
+  _resolveStoryExtendsChain(
+    FetchText fetchSplit,
+    String id,
+    Map<String, dynamic> leafLines,
+    String leafLang,
+    String leafPath, {
+    Set<String> blockedLangs = const {},
+    int initialDepth = 1,
+  }) async {
+    final firstExtends = parseSplitLinesExtends(leafLines, leafPath);
+    if (firstExtends == null) {
+      final textOwnerIndex = <String, int>{};
+      final lastText = <String, Object?>{};
+      _seedClipTextOwnership(leafLines['clips'], textOwnerIndex, lastText);
+      return (
+        lines: leafLines,
+        resolvedLang: leafLang,
+        linesPath: leafPath,
+        storyChain: <String>[leafLang],
+        textOwnerIndex: textOwnerIndex,
+        lastText: lastText,
+      );
+    }
+
+    final layersBottomUp =
+        <({Map<String, dynamic> lines, String lang, String path})>[
+          (lines: leafLines, lang: leafLang, path: leafPath),
+        ];
+    final visited = <String>{...blockedLangs, leafLang};
+    var depth = initialDepth;
+    String? nextLang = firstExtends;
+
+    while (nextLang != null) {
+      if (!visited.add(nextLang)) {
+        throw FormatException(
+          'lines/$nextLang/$id.json: circular extends involving "$nextLang"',
+        );
+      }
+      depth++;
+      if (depth > maxSplitExtendsDepth) {
+        throw FormatException(
+          'lines/$nextLang/$id.json: extends chain exceeds max depth ($maxSplitExtendsDepth)',
+        );
+      }
+      final nextPath = 'lines/$nextLang/$id.json';
+      final nextText = await fetchSplit(nextPath);
+      final nextLines = _object(_decodeJson(nextText, nextPath), nextPath);
+      final nextExtends = parseSplitLinesExtends(nextLines, nextPath);
+      layersBottomUp.add((lines: nextLines, lang: nextLang, path: nextPath));
+      nextLang = nextExtends;
+    }
+
+    final layersTopDown = layersBottomUp.reversed.toList();
+    var merged = layersTopDown.first.lines;
+    var mergedLang = layersTopDown.first.lang;
+    var mergedPath = layersTopDown.first.path;
+    final storyChain = <String>[mergedLang];
+    final textOwnerIndex = <String, int>{};
+    final lastText = <String, Object?>{};
+    _seedClipTextOwnership(merged['clips'], textOwnerIndex, lastText);
+
+    for (var i = 1; i < layersTopDown.length; i++) {
+      final child = layersTopDown[i];
+      merged = mergeSplitLines(
+        merged,
+        child.lines,
+        expectedBaseLang: mergedLang,
+        expectedOverlayLang: child.lang,
+        expectedExtends: mergedLang,
+        basePath: mergedPath,
+        overlayPath: child.path,
+      );
+      storyChain.add(child.lang);
+      _updateClipTextOwnership(
+        child.lines['clips'],
+        i,
+        textOwnerIndex,
+        lastText,
+      );
+      mergedLang = child.lang;
+      mergedPath = child.path;
+    }
+    return (
+      lines: merged,
+      resolvedLang: mergedLang,
+      linesPath: mergedPath,
+      storyChain: storyChain,
+      textOwnerIndex: textOwnerIndex,
+      lastText: lastText,
+    );
+  }
+
+  static void _seedClipTextOwnership(
+    Object? clips,
+    Map<String, int> textOwnerIndex,
+    Map<String, Object?> lastText,
+  ) {
+    if (clips is! Map) return;
+    for (final entry in clips.entries) {
+      final clipId = entry.key;
+      final clipVal = entry.value;
+      if (clipId is String && clipVal is Map) {
+        textOwnerIndex[clipId] = 0;
+        final text = clipVal['text'];
+        if (text is String) {
+          lastText[clipId] = text;
+        }
+      }
+    }
+  }
+
+  static void _updateClipTextOwnership(
+    Object? clips,
+    int layerIndex,
+    Map<String, int> textOwnerIndex,
+    Map<String, Object?> lastText,
+  ) {
+    if (clips is! Map) return;
+    for (final entry in clips.entries) {
+      final clipId = entry.key;
+      final clipVal = entry.value;
+      if (clipId is String && clipVal is Map) {
+        final isNew = !textOwnerIndex.containsKey(clipId);
+        final hasText = clipVal.containsKey('text');
+        if (isNew || (hasText && clipVal['text'] != lastText[clipId])) {
+          textOwnerIndex[clipId] = layerIndex;
+          if (hasText) {
+            lastText[clipId] = clipVal['text'];
+          }
+        }
+      }
+    }
+  }
+
+  static Map<String, _ClipAudioScope> _buildClipAudioScopes(
+    Object? mergedClips,
+    List<String> storyChain,
+    Map<String, int> textOwnerIndex,
+  ) {
+    if (mergedClips is! Map) return const <String, _ClipAudioScope>{};
+    final scopes = <String, _ClipAudioScope>{};
+    for (final key in mergedClips.keys) {
+      if (key is! String) continue;
+      final ownerIdx = textOwnerIndex[key] ?? 0;
+      final dialects = List<String>.unmodifiable([
+        for (var j = storyChain.length - 1; j >= ownerIdx; j--) storyChain[j],
+      ]);
+      scopes[key] = _ClipAudioScope(
+        dialects: dialects,
+        allowBareFallback: ownerIdx == 0,
+      );
+    }
+    return Map<String, _ClipAudioScope>.unmodifiable(scopes);
   }
 
   /// app.html, libro: `libros/<id>.json`, fetched once. A book that is not there, or cannot be read, is null (and
@@ -522,6 +977,44 @@ class ContentCatalog
   List<CallBrief> callsFor(String placeId) =>
       _callsByPlace[placeId] ?? const <CallBrief>[];
 
+  ({List<int> marks, String url})? _resolveClipAudio(String id, _Line? line) {
+    final have = _have;
+    if (_fetchSplit != null && !id.contains('/')) {
+      final scope = line?.audioScope;
+      final dialects = scope != null
+          ? scope.dialects
+          : (_languageChain.isNotEmpty
+                ? _languageChain.reversed
+                : <String>[_language.code]);
+      final allowBare = scope?.allowBareFallback ?? true;
+      for (final dialect in dialects) {
+        final layer = _dialectAudio[dialect];
+        if (layer != null && layer.have.contains(id)) {
+          final m = layer.marks[id];
+          if (m != null && m.length >= 2) {
+            return (marks: m, url: 'audio/$dialect/$id.mp3?v=${layer.version}');
+          }
+        }
+        final scopedKey = '$dialect/$id';
+        if (have != null && have.contains(scopedKey)) {
+          final m = _marks[scopedKey];
+          if (m != null && m.length >= 2) {
+            return (marks: m, url: 'audio/$scopedKey.mp3?v=$_version');
+          }
+        }
+      }
+      if (!allowBare) return null;
+    }
+    final marks = _marks[id];
+    if (marks == null ||
+        marks.length < 2 ||
+        have == null ||
+        !have.contains(id)) {
+      return null;
+    }
+    return (marks: marks, url: 'audio/$id.mp3?v=$_version');
+  }
+
   /// A clip that has a recording (it is in `audio/ready.json`) and marks (`audio/marcas.json`); otherwise null.
   /// Its `who`, `text` and `habla` are those of the first story read that has the line. Until one has been, they are
   /// the line `palabras-solas.json` gives it (a word said alone), else the line `fijos.json` gives it under `lineas`,
@@ -529,19 +1022,26 @@ class ContentCatalog
   /// The url is juego.js's: `audio/<id>.mp3?v=<ready.json's v>`.
   @override
   ClipInfo? clip(String id) {
-    final marks = _marks[id];
-    final have = _have;
-    if (marks == null || have == null || !have.contains(id)) return null;
     final line = _lines[id] ?? _alone[id] ?? _written[id];
+    final audio = _resolveClipAudio(id, line);
+    if (audio == null) return null;
     return ClipInfo(
       id: id,
       who: line?.who ?? '',
       text: line?.text ?? '',
       habla: line?.habla,
-      startMs: marks[0],
-      endMs: marks[1],
-      url: 'audio/$id.mp3?v=$_version',
+      startMs: audio.marks[0],
+      endMs: audio.marks[1],
+      url: audio.url,
     );
+  }
+
+  bool _hasAudio(String id) {
+    final have = _have;
+    if (have == null && _dialectAudio.isEmpty) return true;
+    if (_fetchSplit == null) return have != null && have.contains(id);
+    final line = _lines[id] ?? _alone[id] ?? _written[id];
+    return _resolveClipAudio(id, line) != null;
   }
 
   /// `fijos.json`, `clips`: the clip id under [role]. A role ending in `_prefix` holds the start of an id, not an id.
@@ -579,7 +1079,6 @@ class ContentCatalog
   }) async {
     final played = storyIds.toSet();
     final nw = _language.normalize(word);
-    final have = _have;
     final per = <List<HeardLine>>[];
     for (final c in [for (final l in _places) ...l.stories]) {
       if (!played.contains(c)) continue;
@@ -593,8 +1092,7 @@ class ContentCatalog
       final title = _metas[c]?.title ?? '';
       per.add([
         for (final l in lines)
-          if ((have == null || have.contains(l.id)) &&
-              l.normalized.contains(nw))
+          if (_hasAudio(l.id) && l.normalized.contains(nw))
             HeardLine(
               storyId: c,
               storyTitle: title,
@@ -879,18 +1377,35 @@ CallBrief _parseCallBrief(
 List<String> _strings(Object? v) =>
     v == null ? <String>[] : [for (final x in v as List) x as String];
 
-class _Line {
-  _Line(this.who, this.text, this.habla);
+class _ClipAudioScope {
+  const _ClipAudioScope({
+    required this.dialects,
+    required this.allowBareFallback,
+  });
 
-  factory _Line.from(Map<dynamic, dynamic> v) => _Line(
-    v['who'] is String ? v['who'] as String : '',
-    v['text'] is String ? v['text'] as String : '',
-    v['habla'] as String?,
-  );
+  /// Allowed dialect prefixes in leaf-to-owner lookup order.
+  final List<String> dialects;
+
+  /// True only when the clip's resolved text came from the root base layer
+  /// (so falling back to bare `audio/<id>.mp3` matches the spoken text).
+  final bool allowBareFallback;
+}
+
+class _Line {
+  _Line(this.who, this.text, this.habla, {this.audioScope});
+
+  factory _Line.from(Map<dynamic, dynamic> v, {_ClipAudioScope? audioScope}) =>
+      _Line(
+        v['who'] is String ? v['who'] as String : '',
+        v['text'] is String ? v['text'] as String : '',
+        v['habla'] as String?,
+        audioScope: audioScope,
+      );
 
   final String who;
   final String text;
   final String? habla;
+  final _ClipAudioScope? audioScope;
 }
 
 class _StoryLine {
@@ -899,4 +1414,12 @@ class _StoryLine {
   final String id;
   final String text;
   final String normalized;
+}
+
+class _DialectAudio {
+  _DialectAudio(this.have, this.marks, this.version);
+
+  final Set<String> have;
+  final Map<String, List<int>> marks;
+  final String version;
 }

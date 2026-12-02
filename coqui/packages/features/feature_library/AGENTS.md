@@ -24,8 +24,8 @@ Biblioteca and the book reader (Leer).
 - `lib/feature_library.dart` is the one public file. Everything else is under `lib/src/`.
 - Nobody imports another package's `src/`.
 - It holds one thing: `LibraryModule()` (a `FeatureModule`, boundary rule 4). Id `library`; its tab is Biblioteca (`ReadingHome`); `screenFor(BookRoute)` is the text reader (`TextReader`). Since the Biblioteca rewrite (Nov 23, 2026) the module takes no image address: nothing it shows is a picture.
-- What is in `lib/src/`: `reading_home.dart` (the tab: three-plank bookcase with Reading now, Stories + locked/open new-story slot, Books, and pinned Continue reading), `text_reader.dart` (the reader and `ReaderTexts`, its own English words), `reading.dart` (words and lines of a text, `ReadingStore`, `ReadingVocabulary`, the coverage rule), `story_generator.dart` (stories put together from the plots + `canWrite`), `motion.dart` (Library-specific motion constants and waits — the only file in this package allowed to call `NocheMotion.ms`), `reading_audio.dart` (the recordings a word or a line may play), `reading_assets.dart`.
-- The "YouTube video" tile in the importer goes to `const VideosRoute()` and nothing else: the video module (`feature_video`) owns link pasting, playlists, suggestions and transcripts. The Library has no YouTube screen, link parsing or video code, and never imports `feature_video`.
+- What is in `lib/src/`: `reading_home.dart` (the tab: bookcase with Reading now, Stories + locked/open new-story slot, Books, Videos entry, and pinned Continue reading), `text_reader.dart` (the reader and `ReaderTexts`, its own English words), `reading.dart` (words and lines of a text, `ReadingStore`, `ReadingVocabulary`, the coverage rule), `story_generator.dart` (stories put together from the plots + `canWrite`), `motion.dart` (Library-specific motion constants and waits — the only file in this package allowed to call `NocheMotion.ms`), `reading_audio.dart` (the recordings a word or a line may play), `reading_assets.dart`.
+- Both the Videos entry on `ReadingHome` (`Key('library-videos-entry')`) and the "YouTube video" tile in the importer go to `const VideosRoute()` and nothing else: the video module (`feature_video`) owns link pasting, playlists, suggestions and transcripts. The Library has no YouTube screen, link parsing or video code, and never imports `feature_video`.
 - The course shelf of order 22 (each story with Listen and Read) and the picture book reader are gone: the map replays the stories. `BookRoute(id)` of a course book still opens, as its lines in text, without pictures. A text that is not there says so in one line; its X goes back.
 
 ## Standing shell & integration keys (do not rename or remove)
@@ -36,6 +36,7 @@ These keys are part of the shell/integration contract (folded from request #261)
 - `Key('library-home')` on the `ReadingHome` shelf root (`lib/src/reading_home.dart`)
 - `Key('library-write-story')` on the **open** new-story slot in `ReadingHome` (`lib/src/reading_home.dart`) — omitted while the slot is locked
 - `ValueKey('library-book:<id>')` on each shelf item (story or book) in `ReadingHome` (`lib/src/reading_home.dart`)
+- `Key('library-videos-entry')` on the Videos shelf entry in `ReadingHome` (`lib/src/reading_home.dart`)
 - `Key('reader-close-button')` on the reader back/close button (`lib/src/text_reader.dart`)
 - `Key('reader-page-counter')` on the reader page counter (`lib/src/text_reader.dart`)
 
