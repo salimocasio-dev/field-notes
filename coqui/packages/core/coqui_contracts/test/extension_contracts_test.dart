@@ -159,6 +159,44 @@ class _FlushableStore extends _LegacyProgressStore
   void flush() => flushes++;
 }
 
+class _PlainLevelResultStore extends _LegacyProgressStore {
+  _PlainLevelResultStore(this.levelResult);
+
+  @override
+  final Map<String, dynamic>? levelResult;
+}
+
+class _LevelAwareProgressStore extends _LegacyProgressStore
+    implements LevelProgressStore {
+  _LevelAwareProgressStore({
+    this._cefrLevel = 'A1',
+    this._a1Done = false,
+    this.levelResult,
+  });
+
+  String _cefrLevel;
+  bool _a1Done;
+  int markA1DoneCalls = 0;
+
+  @override
+  final Map<String, dynamic>? levelResult;
+
+  @override
+  String get cefrLevel => _cefrLevel;
+
+  @override
+  bool get a1Done => _a1Done;
+
+  @override
+  void markA1Done() {
+    markA1DoneCalls++;
+    _a1Done = true;
+    if (_cefrLevel == 'A1') {
+      _cefrLevel = 'A2';
+    }
+  }
+}
+
 void main() {
   group('FlushableProgressStore and ProgressFlush', () {
     test('flush is a no-op on a legacy ProgressStore', () {
@@ -278,6 +316,142 @@ void main() {
       await store.delete('missing');
       expect(store.read('k1'), isNull);
       expect(store.read('k2'), 'v2');
+    });
+  });
+
+  group('LevelProgressStore and LevelProgress', () {
+    test(
+      'defaults to A1 and a1Done false when levelResult is null or empty',
+      () {
+        for (final raw in [null, <String, dynamic>{}]) {
+          final ProgressStore store = _PlainLevelResultStore(raw);
+          expect(store.cefrLevel, 'A1');
+          expect(store.a1Done, isFalse);
+          expect(() => store.markA1Done(), returnsNormally);
+        }
+      },
+    );
+
+    test('reads valid CEFR levels A1..C2 from levelResult', () {
+      for (final level in ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']) {
+        final ProgressStore store = _PlainLevelResultStore({'cefr': level});
+        expect(store.cefrLevel, level);
+        expect(store.a1Done, level != 'A1');
+      }
+    });
+
+    test('normalizes whitespace and case for CEFR levels', () {
+      const cases = [
+        (' a1 ', 'A1', false),
+        ('a2', 'A2', true),
+        (' b1\t', 'B1', true),
+        (' c2 ', 'C2', true),
+      ];
+      for (final (input, expectedLevel, expectedDone) in cases) {
+        final ProgressStore store = _PlainLevelResultStore({'cefr': input});
+        expect(store.cefrLevel, expectedLevel);
+        expect(store.a1Done, expectedDone);
+      }
+    });
+
+    test('falls back to A1 for invalid or non-string cefr values', () {
+      for (final bad in ['', '   ', 'Z9', 'A0', 123, true, null]) {
+        final ProgressStore store = _PlainLevelResultStore({'cefr': bad});
+        expect(store.cefrLevel, 'A1');
+        expect(store.a1Done, isFalse);
+      }
+    });
+
+    test('handles truthy a1Done values in levelResult', () {
+      for (final truthy in [true, 1, 1795104000000, 'yes']) {
+        final missingCefr = _PlainLevelResultStore({'a1Done': truthy});
+        expect(missingCefr.a1Done, isTrue);
+        expect(missingCefr.cefrLevel, 'A2');
+
+        final a1Cefr = _PlainLevelResultStore({'cefr': 'A1', 'a1Done': truthy});
+        expect(a1Cefr.a1Done, isTrue);
+        expect(a1Cefr.cefrLevel, 'A2');
+
+        final invalidCefr = _PlainLevelResultStore({
+          'cefr': 'Z9',
+          'a1Done': truthy,
+        });
+        expect(invalidCefr.a1Done, isTrue);
+        expect(invalidCefr.cefrLevel, 'A2');
+
+        final b1Cefr = _PlainLevelResultStore({'cefr': 'B1', 'a1Done': truthy});
+        expect(b1Cefr.a1Done, isTrue);
+        expect(b1Cefr.cefrLevel, 'B1');
+
+        final c2Cefr = _PlainLevelResultStore({
+          'cefr': ' c2 ',
+          'a1Done': truthy,
+        });
+        expect(c2Cefr.a1Done, isTrue);
+        expect(c2Cefr.cefrLevel, 'C2');
+      }
+    });
+
+    test('handles falsy a1Done values in levelResult', () {
+      for (final falsy in [null, false, 0, 0.0, double.nan, '']) {
+        final missingCefr = _PlainLevelResultStore({'a1Done': falsy});
+        expect(missingCefr.cefrLevel, 'A1');
+        expect(missingCefr.a1Done, isFalse);
+
+        final a1Cefr = _PlainLevelResultStore({'cefr': 'A1', 'a1Done': falsy});
+        expect(a1Cefr.cefrLevel, 'A1');
+        expect(a1Cefr.a1Done, isFalse);
+
+        final a2Cefr = _PlainLevelResultStore({'cefr': 'A2', 'a1Done': falsy});
+        expect(a2Cefr.cefrLevel, 'A2');
+        expect(a2Cefr.a1Done, isTrue);
+      }
+    });
+
+    test(
+      'markA1Done is a no-op and does not mutate levelResult on plain store',
+      () {
+        final raw = <String, dynamic>{'cefr': 'A1'};
+        final ProgressStore store = _PlainLevelResultStore(raw);
+
+        store.markA1Done();
+
+        expect(raw, {'cefr': 'A1'});
+        expect(store.cefrLevel, 'A1');
+        expect(store.a1Done, isFalse);
+      },
+    );
+
+    test('delegates cefrLevel, a1Done, and markA1Done when LevelProgressStore is implemented', () {
+      final contradictingNull = _LevelAwareProgressStore(
+        cefrLevel: 'B2',
+        a1Done: true,
+        levelResult: null,
+      );
+      final ProgressStore storeNull = contradictingNull;
+      expect(storeNull.cefrLevel, 'B2');
+      expect(storeNull.a1Done, isTrue);
+
+      final aware = _LevelAwareProgressStore(
+        cefrLevel: 'A1',
+        a1Done: false,
+        levelResult: const {'cefr': 'C1', 'a1Done': true},
+      );
+      final ProgressStore store = aware;
+
+      // Delegation bypasses the contradicting levelResult fallback.
+      expect(store.cefrLevel, 'A1');
+      expect(store.a1Done, isFalse);
+
+      store.markA1Done();
+      expect(aware.markA1DoneCalls, 1);
+      expect(store.cefrLevel, 'A2');
+      expect(store.a1Done, isTrue);
+
+      store.markA1Done();
+      expect(aware.markA1DoneCalls, 2);
+      expect(store.cefrLevel, 'A2');
+      expect(store.a1Done, isTrue);
     });
   });
 }
