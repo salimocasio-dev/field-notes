@@ -31,6 +31,32 @@ const int levelReplayEvery = 9000;
 /// to count as visually indistinguishable in a level-check question.
 const double levelCameraOverlapThreshold = 0.85;
 
+/// Maximum upper-tail probability under uniform 4-choice guessing (`p = 0.25`)
+/// allowed for a candidate frontier's answers (`story <= s`) to count as
+/// genuine understanding rather than chance.
+const double levelMaxGuessChance = 0.01;
+
+/// Upper-tail binomial probability `P(X >= right)` for `X ~ Binomial(asked, p)`.
+double levelGuessTail(int right, int asked, {double p = 0.25}) {
+  assert(p > 0 && p < 1);
+  if (right <= 0) return 1.0;
+  if (asked <= 0 || right > asked) return 0.0;
+  var logComb = 0.0;
+  for (var i = 1; i <= right; i++) {
+    logComb += math.log(asked - right + i) - math.log(i);
+  }
+  var pmf = math.exp(
+    logComb + right * math.log(p) + (asked - right) * math.log(1.0 - p),
+  );
+  final ratio = p / (1.0 - p);
+  var tail = pmf;
+  for (var j = right; j < asked; j++) {
+    pmf *= (asked - j) / (j + 1) * ratio;
+    tail += pmf;
+  }
+  return tail;
+}
+
 /// Intersection area divided by the smaller crop area for two `[x, y, w, h]`
 /// camera rectangles.
 double levelCameraOverlap(List<num> a, List<num> b) {
@@ -127,6 +153,8 @@ class LevelCheckSession extends LessonBase {
     this.options = const LevelOptions(),
     this.warm,
     this.distinctPictures = true,
+    this.balancedPositions = true,
+    this.guardGuessing = true,
   });
 
   final Rng rng;
@@ -140,6 +168,16 @@ class LevelCheckSession extends LessonBase {
   /// with distinct-scene panels. Disable only in differential tests against
   /// `level_sessions.json`.
   final bool distinctPictures;
+
+  /// Spreads the right answer evenly across all four cells in shuffled 4-item
+  /// blocks using Fisher-Yates. Disable only in differential tests against
+  /// `level_sessions.json`.
+  final bool balancedPositions;
+
+  /// Requires answers up to a candidate frontier to beat 4-choice chance
+  /// (`levelGuessTail(right, asked) <= levelMaxGuessChance`). Disable only in
+  /// differential tests against `level_sessions.json`.
+  final bool guardGuessing;
 
   // ---- nivel.js: NN, PASO
 
@@ -170,6 +208,8 @@ class LevelCheckSession extends LessonBase {
   int _playTok = 0;
   String? _currentClip;
   void Function()? _onReplay;
+  final List<int> _rightSlotBag = [];
+  int _rightSlotBagSize = 0;
 
   /// How many times the current question's sentence has replayed.
   int replayCount = 0;
@@ -258,7 +298,11 @@ class LevelCheckSession extends LessonBase {
 
   // nivel.js: nivelFrontera: which stories he is presumed to know: every story up to the highest one where he was
   // right on all its items and on three in four of everything asked up to there
-  static int frontier(List<LevelAnswer> h, List<LevelItem> nv) {
+  static int frontier(
+    List<LevelAnswer> h,
+    List<LevelItem> nv, {
+    bool guardGuessing = true,
+  }) {
     var s0 = 0;
     if (nv.isEmpty) return s0;
     final top = nv.map((q) => q.step).reduce(math.max);
@@ -266,11 +310,87 @@ class LevelCheckSession extends LessonBase {
       final de = h.where((x) => x.story == s).toList();
       final hasta = h.where((x) => x.story <= s).toList();
       if (de.isEmpty) continue;
-      final bien = hasta.where((x) => x.ok).length / hasta.length;
+      final right = hasta.where((x) => x.ok).length;
+      final bien = right / hasta.length;
       // one slip low down does not hold him back if he is right on what comes after
-      if (de.every((x) => x.ok) && bien >= .75) s0 = s;
+      if (de.every((x) => x.ok) &&
+          bien >= .75 &&
+          (!guardGuessing ||
+              levelGuessTail(right, hasta.length) <= levelMaxGuessChance)) {
+        s0 = s;
+      }
     }
     return s0;
+  }
+
+  /// When the adaptive staircase is about to stop with `guardGuessing == true`
+  /// and `frontier == 0`, returns the highest unasked item at or below a
+  /// tentative unguarded frontier that can still reach `levelMaxGuessChance`
+  /// within [remainingBudget] questions; returns `null` if no candidate can
+  /// qualify.
+  int? _nextConfirmIndex(
+    List<LevelAnswer> h,
+    List<LevelItem> nv,
+    Set<int> usados,
+    int remainingBudget,
+  ) {
+    if (!guardGuessing || remainingBudget <= 0 || nv.isEmpty) return null;
+    if (frontier(h, nv, guardGuessing: true) > 0) return null;
+    final top = nv.map((q) => q.step).reduce(math.max);
+    for (var s = top; s >= 1; s--) {
+      final de = h.where((x) => x.story == s).toList();
+      if (de.isEmpty || !de.every((x) => x.ok)) continue;
+      final hasta = h.where((x) => x.story <= s).toList();
+      final right = hasta.where((x) => x.ok).length;
+      if (right / hasta.length < .75) continue;
+      final unasked = [
+        for (var idx = nv.length - 1; idx >= 0; idx--)
+          if (!usados.contains(idx) && nv[idx].step <= s) idx,
+      ];
+      if (unasked.isEmpty) continue;
+      final maxAdd = math.min(unasked.length, remainingBudget);
+      final bestRight = right + maxAdd;
+      final bestAsked = hasta.length + maxAdd;
+      if (bestRight / bestAsked >= .75 &&
+          levelGuessTail(bestRight, bestAsked) <= levelMaxGuessChance) {
+        return unasked.first;
+      }
+    }
+    return null;
+  }
+
+  void _fisherYates(List<int> list) {
+    for (var i = list.length - 1; i > 0; i--) {
+      final j = (rng.next() * (i + 1)).floor().clamp(0, i);
+      final tmp = list[i];
+      list[i] = list[j];
+      list[j] = tmp;
+    }
+  }
+
+  List<int> _drawOrder(int count) {
+    if (count <= 1) return [for (var i = 0; i < count; i++) i];
+    if (!balancedPositions) {
+      final orden = [for (var i = 0; i < count; i++) i];
+      jsSort<int>(orden, (a, b) => rng.next() - .5);
+      return orden;
+    }
+    if (_rightSlotBag.isEmpty || _rightSlotBagSize != count) {
+      _rightSlotBagSize = count;
+      _rightSlotBag
+        ..clear()
+        ..addAll([for (var i = 0; i < count; i++) i]);
+      _fisherYates(_rightSlotBag);
+    }
+    final rightSlot = _rightSlotBag.removeLast();
+    final distractors = [for (var i = 1; i < count; i++) i];
+    _fisherYates(distractors);
+    final orden = List<int>.filled(count, 0);
+    var d = 0;
+    for (var slot = 0; slot < count; slot++) {
+      orden[slot] = slot == rightSlot ? 0 : distractors[d++];
+    }
+    return orden;
   }
 
   // nivel.js: nivelPanel: the square crop of picture [k] of item [q]: the picture's ref is coqui_ui's
@@ -385,6 +505,8 @@ class LevelCheckSession extends LessonBase {
     _currentClip = null;
     _playTok++;
     _playingId = null;
+    _rightSlotBag.clear();
+    _rightSlotBagSize = 0;
     setScreen(LessonScreen.play);
     showScreen('');
     await Future.any<void>([voiceReady, sleep(6000)]);
@@ -394,24 +516,33 @@ class LevelCheckSession extends LessonBase {
     var seguidos = 0;
     var giros = 0;
     bool? ultimo;
+    var confirming = false;
     try {
       for (var n = 0; n < total; n++) {
-        // the next item: the nearest one not yet asked, in the direction the last answer points
-        var i = pos;
-        final dir = ultimo == false ? -1 : 1;
-        while (i >= 0 && i < nv.length && usados.contains(i)) {
-          i += dir;
-        }
-        if (i < 0 || i >= nv.length) {
-          i = pos;
-          while (i >= 0 && i < nv.length && usados.contains(i)) {
-            i -= dir;
+        final int i;
+        if (confirming) {
+          final nextConfirm = _nextConfirmIndex(answers, nv, usados, total - n);
+          if (nextConfirm == null) break;
+          i = nextConfirm;
+        } else {
+          // the next item: the nearest one not yet asked, in the direction the last answer points
+          var cand = pos;
+          final dir = ultimo == false ? -1 : 1;
+          while (cand >= 0 && cand < nv.length && usados.contains(cand)) {
+            cand += dir;
           }
-        }
-        if (i < 0 || i >= nv.length) break;
-        if (options.all) {
-          i = n; // every item in order, for checking the pictures
-          if (i >= nv.length) break;
+          if (cand < 0 || cand >= nv.length) {
+            cand = pos;
+            while (cand >= 0 && cand < nv.length && usados.contains(cand)) {
+              cand -= dir;
+            }
+          }
+          if (cand < 0 || cand >= nv.length) break;
+          if (options.all) {
+            cand = n; // every item in order, for checking the pictures
+            if (cand >= nv.length) break;
+          }
+          i = cand;
         }
         usados.add(i);
         currentStory = nv[i].step;
@@ -421,6 +552,10 @@ class LevelCheckSession extends LessonBase {
         final r = await _item(nv[i], i);
         answers.add(r);
         step(answers.length); // the bar fills with the items he has answered
+        if (confirming) {
+          if (frontier(answers, nv, guardGuessing: true) > 0) break;
+          continue;
+        }
         if (ultimo != null && ultimo != r.ok) giros++;
         ultimo = r.ok;
         seguidos = r.ok ? 0 : seguidos + 1;
@@ -433,7 +568,11 @@ class LevelCheckSession extends LessonBase {
             (seguidos >= 3 ||
                 giros >= 5 ||
                 (arriba(nv.length - 1) && arriba(nv.length - 2)))) {
-          break;
+          if (_nextConfirmIndex(answers, nv, usados, total - (n + 1)) != null) {
+            confirming = true;
+          } else {
+            break;
+          }
         }
       }
       // it can stop early: the bar then shows exactly the items he was asked, all done
@@ -445,7 +584,7 @@ class LevelCheckSession extends LessonBase {
     _onReplay = null;
     _currentClip = null;
     panels = null;
-    final s0 = frontier(answers, nv);
+    final s0 = frontier(answers, nv, guardGuessing: guardGuessing);
     final ids = [for (final l in course.places) ...l.stories].take(s0).toList();
     final pal = <String>[];
     for (final id in ids) {
@@ -483,11 +622,7 @@ class LevelCheckSession extends LessonBase {
     _onReplay = null;
     _currentClip = it.say;
     final base = panelsForItem(place);
-    final orden = [for (var i = 0; i < base.length; i++) i];
-    jsSort<int>(
-      orden,
-      (a, b) => rng.next() - .5,
-    ); // where the right picture sits is drawn fresh
+    final orden = _drawOrder(base.length);
     panels = [for (final k in orden) base[k]];
     changed();
     await waitMs(450);
