@@ -1,0 +1,999 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coquí Speech Capture Bench — Gate #3</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1419;
+      --panel: #182028;
+      --panel-2: #202a34;
+      --border: #2e3b47;
+      --text: #eef3f7;
+      --muted: #98a8b8;
+      --accent: #38bdf8;
+      --accent-ink: #062130;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      display: grid;
+      gap: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.25rem;
+    }
+    .sub {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+    }
+    label {
+      display: grid;
+      gap: 4px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    input, select, button {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: transparent;
+    }
+    button.ok {
+      background: var(--ok);
+      color: #05281c;
+      border-color: transparent;
+    }
+    button.danger {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .prompt-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: grid;
+      gap: 8px;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 0.8rem;
+    }
+    .pill {
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: #273543;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .pill.warn { color: var(--warn); }
+    .pill.ok { color: var(--ok); }
+    .prompt-title {
+      font-size: 1.55rem;
+      font-weight: 700;
+      margin: 2px 0;
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .status {
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .status strong { color: var(--text); }
+    .result-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem;
+      background: #10161c;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .progress-bar {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--ok);
+      transition: width 0.2s ease;
+    }
+    .trial-list {
+      display: grid;
+      gap: 6px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .trial-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--panel-2);
+      cursor: pointer;
+    }
+    .trial-item.active {
+      outline: 2px solid var(--accent);
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <h1>Coquí Speech Capture Bench (Gate #3)</h1>
+      <p class="sub">
+        Self-contained static HTML Web Speech capture tool (<code>maxAlternatives = 1</code>, no CDN or external scripts, zero paid APIs; browser Web Speech such as Chrome may route audio through the browser's built-in speech service).
+        Export Schema v1 JSON and score 100% locally with <code>dart run tool/speech_eval/score.dart</code>.
+      </p>
+    </section>
+
+    <section class="card grid">
+      <label>
+        Platform
+        <select id="platform">
+          <option value="chrome">chrome</option>
+          <option value="safari">safari</option>
+          <option value="android">android</option>
+          <option value="ios">ios</option>
+        </select>
+      </label>
+      <label>
+        Locale
+        <select id="locale">
+          <option value="es-US">es-US</option>
+          <option value="es-PR">es-PR</option>
+        </select>
+      </label>
+      <label>
+        Device
+        <input id="device" type="text" placeholder="e.g. Pixel 8 / iPhone 15">
+      </label>
+      <label>
+        Speaker ID
+        <input id="speakerId" type="text" placeholder="e.g. learner-01">
+      </label>
+      <label>
+        Optional Suite JSON
+        <input id="suiteFile" type="file" accept=".json,application/json">
+      </label>
+      <label>
+        Session ID
+        <input id="sessionId" type="text">
+      </label>
+    </section>
+
+    <section class="card">
+      <div class="pill-row" style="justify-content: space-between; margin-bottom: 8px;">
+        <span id="suiteMeta" class="status"></span>
+        <span id="progressLabel" class="status"></span>
+      </div>
+      <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+
+      <div class="prompt-box" style="margin-top: 12px;">
+        <div class="pill-row">
+          <span id="catPill" class="pill"></span>
+          <span id="intentPill" class="pill warn"></span>
+          <span id="idPill" class="mono status"></span>
+        </div>
+        <div id="promptDisplay" class="prompt-title"></div>
+        <div id="promptInstruction" class="status"></div>
+        <div id="speechSupportWarning" class="status" style="color: var(--danger); display: none;"></div>
+
+        <div class="btn-row" style="margin-top: 6px;">
+          <button id="listenBtn" class="primary" type="button">Tap &amp; Speak</button>
+          <button id="stopBtn" class="danger" type="button" disabled>Stop</button>
+          <button id="retakeBtn" type="button">Clear / Retake</button>
+          <button id="prevBtn" type="button">Prev</button>
+          <button id="nextBtn" type="button">Next</button>
+        </div>
+
+        <div id="captureStatus" class="status">Ready.</div>
+        <div id="trialResult" class="result-box">No capture recorded for this prompt yet.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="btn-row" style="justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <strong>Prompt Progress</strong>
+        <div class="btn-row">
+          <button id="copyJsonBtn" class="ok" type="button">Copy JSON</button>
+          <button id="downloadJsonBtn" class="primary" type="button">Download JSON</button>
+        </div>
+      </div>
+      <div id="trialList" class="trial-list"></div>
+    </section>
+  </main>
+
+  <script id="default-suite" type="application/json">
+{
+  "schemaVersion": 1,
+  "id": "es_pr_gate3_v1",
+  "languageCode": "es",
+  "script": "Latn",
+  "locale": "es-US",
+  "unrecognizedReply": "¿Perdón?",
+  "defaultMinConfidence": 0.35,
+  "digitWords": {
+    "1": "uno",
+    "2": "dos",
+    "3": "tres",
+    "4": "cuatro",
+    "5": "cinco"
+  },
+  "sharedDistractors": {
+    "pollo": ["pollo", "pollos"],
+    "bollo": ["bollo", "bollos"],
+    "pan": ["pan", "panes"],
+    "plan": ["plan", "planes"],
+    "pera": ["pera", "peras"],
+    "perra": ["perra", "perras"],
+    "sopa": ["sopa", "sopas"],
+    "ropa": ["ropa", "ropas"],
+    "uno": ["uno"],
+    "dos": ["dos"],
+    "tres": ["tres"],
+    "cuatro": ["cuatro"],
+    "cinco": ["cinco"],
+    "guineo": [
+      "guineo",
+      "guineos",
+      "banana",
+      "bananas",
+      "banano",
+      "bananos",
+      "platano",
+      "platanos"
+    ],
+    "china": ["china", "chinas", "naranja", "naranjas"],
+    "espejuelos": ["espejuelos", "gafas", "lentes"],
+    "zafacon": [
+      "zafacon",
+      "zafacones",
+      "cubo de basura",
+      "basurero",
+      "bote de basura"
+    ],
+    "mahones": ["mahones", "mahon", "vaqueros", "jeans"],
+    "guagua": ["guagua", "guaguas", "autobus", "autobuses", "bus"]
+  },
+  "prompts": [
+    {
+      "id": "mp_pollo_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "pollo",
+      "promptDisplay": "pollo",
+      "expectedSpoken": "pollo",
+      "acceptedForms": ["pollo", "pollos"]
+    },
+    {
+      "id": "mp_pollo_foil_bollo",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "pollo",
+      "promptDisplay": "pollo (foil: say bollo)",
+      "expectedSpoken": "bollo",
+      "acceptedForms": ["pollo", "pollos"]
+    },
+    {
+      "id": "mp_bollo_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "bollo",
+      "promptDisplay": "bollo",
+      "expectedSpoken": "bollo",
+      "acceptedForms": ["bollo", "bollos"]
+    },
+    {
+      "id": "mp_bollo_foil_pollo",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "bollo",
+      "promptDisplay": "bollo (foil: say pollo)",
+      "expectedSpoken": "pollo",
+      "acceptedForms": ["bollo", "bollos"]
+    },
+    {
+      "id": "mp_pan_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "pan",
+      "promptDisplay": "pan",
+      "expectedSpoken": "pan",
+      "acceptedForms": ["pan", "panes"]
+    },
+    {
+      "id": "mp_pan_foil_plan",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "pan",
+      "promptDisplay": "pan (foil: say plan)",
+      "expectedSpoken": "plan",
+      "acceptedForms": ["pan", "panes"]
+    },
+    {
+      "id": "mp_plan_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "plan",
+      "promptDisplay": "plan",
+      "expectedSpoken": "plan",
+      "acceptedForms": ["plan", "planes"]
+    },
+    {
+      "id": "mp_plan_foil_pan",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "plan",
+      "promptDisplay": "plan (foil: say pan)",
+      "expectedSpoken": "pan",
+      "acceptedForms": ["plan", "planes"]
+    },
+    {
+      "id": "mp_pera_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "pera",
+      "promptDisplay": "pera",
+      "expectedSpoken": "pera",
+      "acceptedForms": ["pera", "peras"]
+    },
+    {
+      "id": "mp_pera_foil_perra",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "pera",
+      "promptDisplay": "pera (foil: say perra)",
+      "expectedSpoken": "perra",
+      "acceptedForms": ["pera", "peras"]
+    },
+    {
+      "id": "mp_perra_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "perra",
+      "promptDisplay": "perra",
+      "expectedSpoken": "perra",
+      "acceptedForms": ["perra", "perras"]
+    },
+    {
+      "id": "mp_perra_foil_pera",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "perra",
+      "promptDisplay": "perra (foil: say pera)",
+      "expectedSpoken": "pera",
+      "acceptedForms": ["perra", "perras"]
+    },
+    {
+      "id": "mp_sopa_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "sopa",
+      "promptDisplay": "sopa",
+      "expectedSpoken": "sopa",
+      "acceptedForms": ["sopa", "sopas"]
+    },
+    {
+      "id": "mp_sopa_foil_ropa",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "sopa",
+      "promptDisplay": "sopa (foil: say ropa)",
+      "expectedSpoken": "ropa",
+      "acceptedForms": ["sopa", "sopas"]
+    },
+    {
+      "id": "mp_ropa_target",
+      "category": "minimal_pair",
+      "intent": "target",
+      "targetId": "ropa",
+      "promptDisplay": "ropa",
+      "expectedSpoken": "ropa",
+      "acceptedForms": ["ropa", "ropas"]
+    },
+    {
+      "id": "mp_ropa_foil_sopa",
+      "category": "minimal_pair",
+      "intent": "wrong_item",
+      "targetId": "ropa",
+      "promptDisplay": "ropa (foil: say sopa)",
+      "expectedSpoken": "sopa",
+      "acceptedForms": ["ropa", "ropas"]
+    },
+    {
+      "id": "num_1",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "uno",
+      "promptDisplay": "1 (uno)",
+      "expectedSpoken": "uno",
+      "acceptedForms": ["uno", "un", "una"]
+    },
+    {
+      "id": "num_2",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "dos",
+      "promptDisplay": "2 (dos)",
+      "expectedSpoken": "dos",
+      "acceptedForms": ["dos"]
+    },
+    {
+      "id": "num_3",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "tres",
+      "promptDisplay": "3 (tres)",
+      "expectedSpoken": "tres",
+      "acceptedForms": ["tres"]
+    },
+    {
+      "id": "num_4",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "cuatro",
+      "promptDisplay": "4 (cuatro)",
+      "expectedSpoken": "cuatro",
+      "acceptedForms": ["cuatro"]
+    },
+    {
+      "id": "num_5",
+      "category": "spoken_number",
+      "intent": "target",
+      "targetId": "cinco",
+      "promptDisplay": "5 (cinco)",
+      "expectedSpoken": "cinco",
+      "acceptedForms": ["cinco"]
+    },
+    {
+      "id": "num_3_foil_2",
+      "category": "spoken_number",
+      "intent": "wrong_item",
+      "targetId": "tres",
+      "promptDisplay": "3 (foil: say dos)",
+      "expectedSpoken": "dos",
+      "acceptedForms": ["tres"]
+    },
+    {
+      "id": "pr_guineo",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "guineo",
+      "promptDisplay": "guineo",
+      "expectedSpoken": "guineo",
+      "acceptedForms": [
+        "guineo",
+        "guineos",
+        "banana",
+        "bananas",
+        "banano",
+        "bananos",
+        "platano",
+        "platanos"
+      ]
+    },
+    {
+      "id": "pr_china",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "china",
+      "promptDisplay": "china",
+      "expectedSpoken": "china",
+      "acceptedForms": ["china", "chinas", "naranja", "naranjas"]
+    },
+    {
+      "id": "pr_espejuelos",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "espejuelos",
+      "promptDisplay": "espejuelos",
+      "expectedSpoken": "espejuelos",
+      "acceptedForms": ["espejuelos", "gafas", "lentes"]
+    },
+    {
+      "id": "pr_zafacon",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "zafacon",
+      "promptDisplay": "zafacón",
+      "expectedSpoken": "zafacón",
+      "acceptedForms": [
+        "zafacon",
+        "zafacones",
+        "cubo de basura",
+        "basurero",
+        "bote de basura"
+      ]
+    },
+    {
+      "id": "pr_mahones",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "mahones",
+      "promptDisplay": "mahones",
+      "expectedSpoken": "mahones",
+      "acceptedForms": ["mahones", "mahon", "vaqueros", "jeans"]
+    },
+    {
+      "id": "pr_guagua",
+      "category": "pr_vocab",
+      "intent": "target",
+      "targetId": "guagua",
+      "promptDisplay": "guagua",
+      "expectedSpoken": "guagua",
+      "acceptedForms": ["guagua", "guaguas", "autobus", "autobuses", "bus"]
+    },
+    {
+      "id": "noise_silence",
+      "category": "unintelligible",
+      "intent": "unintelligible",
+      "targetId": "pollo",
+      "promptDisplay": "[Silence 3s]",
+      "acceptedForms": ["pollo", "pollos"],
+      "notes": "Stay silent for 3 seconds while mic listens"
+    },
+    {
+      "id": "noise_mumble",
+      "category": "unintelligible",
+      "intent": "unintelligible",
+      "targetId": "guineo",
+      "promptDisplay": "[Low unintelligible mumble]",
+      "acceptedForms": [
+        "guineo",
+        "guineos",
+        "banana",
+        "bananas",
+        "banano",
+        "bananos",
+        "platano",
+        "platanos"
+      ],
+      "notes": "Mumble softly without forming real words"
+    },
+    {
+      "id": "noise_background_chatter",
+      "category": "unintelligible",
+      "intent": "unintelligible",
+      "targetId": "sopa",
+      "promptDisplay": "[Background TV/room chatter]",
+      "acceptedForms": ["sopa", "sopas"],
+      "notes": "Play ambient room noise or off-mic chatter"
+    },
+    {
+      "id": "noise_cough_tap",
+      "category": "unintelligible",
+      "intent": "unintelligible",
+      "targetId": "tres",
+      "promptDisplay": "[Cough / mic tap]",
+      "acceptedForms": ["tres"],
+      "notes": "Cough once or lightly tap near the microphone"
+    }
+  ]
+}
+  </script>
+
+  <script>
+    (() => {
+      const SpeechCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const defaultSuite = JSON.parse(
+        document.getElementById('default-suite').textContent
+      );
+
+      let suite = defaultSuite;
+      let currentIndex = 0;
+      let trialsByPromptId = new Map();
+      let activeRecognition = null;
+      let suiteGeneration = 0;
+      let sessionIdEdited = false;
+
+      const el = {
+        platform: document.getElementById('platform'),
+        locale: document.getElementById('locale'),
+        device: document.getElementById('device'),
+        speakerId: document.getElementById('speakerId'),
+        sessionId: document.getElementById('sessionId'),
+        suiteFile: document.getElementById('suiteFile'),
+        suiteMeta: document.getElementById('suiteMeta'),
+        progressLabel: document.getElementById('progressLabel'),
+        progressFill: document.getElementById('progressFill'),
+        catPill: document.getElementById('catPill'),
+        intentPill: document.getElementById('intentPill'),
+        idPill: document.getElementById('idPill'),
+        promptDisplay: document.getElementById('promptDisplay'),
+        promptInstruction: document.getElementById('promptInstruction'),
+        speechSupportWarning: document.getElementById('speechSupportWarning'),
+        listenBtn: document.getElementById('listenBtn'),
+        stopBtn: document.getElementById('stopBtn'),
+        retakeBtn: document.getElementById('retakeBtn'),
+        prevBtn: document.getElementById('prevBtn'),
+        nextBtn: document.getElementById('nextBtn'),
+        captureStatus: document.getElementById('captureStatus'),
+        trialResult: document.getElementById('trialResult'),
+        trialList: document.getElementById('trialList'),
+        copyJsonBtn: document.getElementById('copyJsonBtn'),
+        downloadJsonBtn: document.getElementById('downloadJsonBtn'),
+      };
+
+      const ua = navigator.userAgent || '';
+      if (/iPhone|iPad|iPod/i.test(ua)) {
+        el.platform.value = 'safari';
+      } else if (/Android/i.test(ua)) {
+        el.platform.value = 'chrome';
+      } else if (/Safari/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua)) {
+        el.platform.value = 'safari';
+      } else {
+        el.platform.value = 'chrome';
+      }
+
+      function defaultSessionId() {
+        return `gate3_${el.platform.value}_${new Date().toISOString().replace(/[:.]/g, '-')}`;
+      }
+
+      el.sessionId.value = defaultSessionId();
+      el.sessionId.addEventListener('input', () => {
+        sessionIdEdited = true;
+      });
+      el.platform.addEventListener('change', () => {
+        if (!sessionIdEdited) {
+          el.sessionId.value = defaultSessionId();
+        }
+      });
+
+      if (!SpeechCtor) {
+        el.speechSupportWarning.style.display = 'block';
+        el.speechSupportWarning.textContent =
+          'Web SpeechRecognition is not available in this browser. Open in Android Chrome, iOS Safari, or desktop Chrome.';
+        el.listenBtn.disabled = true;
+      }
+
+      function updateControlState() {
+        const prompts = suite.prompts || [];
+        const isListening = activeRecognition !== null;
+        el.listenBtn.disabled = !SpeechCtor || isListening;
+        el.stopBtn.disabled = !isListening;
+        el.suiteFile.disabled = isListening;
+        el.retakeBtn.disabled = isListening;
+        el.prevBtn.disabled = isListening || currentIndex <= 0;
+        el.nextBtn.disabled = isListening || currentIndex >= prompts.length - 1;
+      }
+
+      function render() {
+        const prompts = suite.prompts || [];
+        const prompt = prompts[currentIndex];
+        const recordedCount = prompts.filter((p) => trialsByPromptId.has(p.id)).length;
+        const pct = prompts.length === 0 ? 0 : Math.round((recordedCount / prompts.length) * 100);
+
+        el.suiteMeta.textContent = `${suite.id} (${prompts.length} prompts)`;
+        el.progressLabel.textContent = `${recordedCount}/${prompts.length} captured (${pct}%)`;
+        el.progressFill.style.width = `${pct}%`;
+
+        if (prompt) {
+          el.catPill.textContent = prompt.category;
+          el.intentPill.textContent = prompt.intent;
+          el.idPill.textContent = prompt.id;
+          el.promptDisplay.textContent = prompt.promptDisplay;
+
+          if (prompt.notes) {
+            el.promptInstruction.textContent = prompt.notes;
+          } else if (prompt.expectedSpoken) {
+            el.promptInstruction.textContent = `Say clearly: "${prompt.expectedSpoken}"`;
+          } else {
+            el.promptInstruction.textContent = 'Follow the prompt cue.';
+          }
+
+          const existing = trialsByPromptId.get(prompt.id);
+          el.trialResult.textContent = existing
+            ? JSON.stringify(existing, null, 2)
+            : 'No capture recorded for this prompt yet.';
+        }
+
+        updateControlState();
+
+        el.trialList.innerHTML = '';
+        prompts.forEach((p, idx) => {
+          const item = document.createElement('div');
+          item.className = `trial-item${idx === currentIndex ? ' active' : ''}`;
+          const trial = trialsByPromptId.get(p.id);
+          const summary = !trial
+            ? 'pending'
+            : trial.error
+              ? `err: ${trial.error}`
+              : `"${(trial.alternatives && trial.alternatives[0]) || ''}"`;
+
+          const left = document.createElement('span');
+          left.textContent = `${idx + 1}. ${p.id}`;
+          const right = document.createElement('span');
+          right.className = 'mono';
+          right.style.color = trial ? 'var(--ok)' : 'var(--muted)';
+          right.textContent = summary;
+
+          item.append(left, right);
+          item.addEventListener('click', () => {
+            if (activeRecognition) return;
+            currentIndex = idx;
+            render();
+          });
+          el.trialList.appendChild(item);
+        });
+      }
+
+      function buildSessionPayload() {
+        const prompts = suite.prompts || [];
+        const orderedTrials = [];
+        for (const p of prompts) {
+          const trial = trialsByPromptId.get(p.id);
+          if (trial) orderedTrials.push(trial);
+        }
+        const payload = {
+          schemaVersion: 1,
+          sessionId: el.sessionId.value.trim() || `gate3_${Date.now()}`,
+          platform: el.platform.value,
+          captureMode: 'web_speech',
+          locale: el.locale.value,
+          recordedAt: new Date().toISOString(),
+          trials: orderedTrials,
+        };
+        if (el.device.value.trim()) payload.device = el.device.value.trim();
+        if (el.speakerId.value.trim()) payload.speakerId = el.speakerId.value.trim();
+        return payload;
+      }
+
+      function startListening() {
+        if (!SpeechCtor || activeRecognition) return;
+        const prompt = suite.prompts[currentIndex];
+        if (!prompt) return;
+
+        const rec = new SpeechCtor();
+        rec.lang = el.locale.value || suite.locale || 'es-US';
+        rec.maxAlternatives = 1;
+        rec.interimResults = false;
+        rec.continuous = false;
+
+        const gen = suiteGeneration;
+        activeRecognition = rec;
+        updateControlState();
+        el.captureStatus.innerHTML = '<strong>Listening...</strong> Speak now.';
+
+        const startedAt = performance.now();
+        let msToSound = null;
+        let settled = false;
+
+        rec.onsoundstart = () => {
+          if (gen !== suiteGeneration || activeRecognition !== rec) return;
+          if (msToSound === null) {
+            msToSound = Math.max(0, Math.round(performance.now() - startedAt));
+          }
+        };
+
+        rec.onresult = (event) => {
+          if (gen !== suiteGeneration || activeRecognition !== rec) return;
+          settled = true;
+          const resultList = event.results && event.results[0];
+          const top = resultList && resultList[0];
+          const transcript = top && typeof top.transcript === 'string'
+            ? top.transcript.trim()
+            : '';
+          const rawConfidence = top && typeof top.confidence === 'number'
+            ? top.confidence
+            : 0.0;
+          const hasConfidenceRating =
+            Number.isFinite(rawConfidence) && rawConfidence > 0.0;
+
+          const record = {
+            promptId: prompt.id,
+            alternatives: transcript ? [transcript] : [],
+            confidence: hasConfidenceRating ? Math.min(1.0, rawConfidence) : null,
+            rawConfidence: Number.isFinite(rawConfidence) ? rawConfidence : null,
+            hasConfidenceRating,
+          };
+          if (msToSound !== null) {
+            record.msToSound = msToSound;
+          }
+          trialsByPromptId.set(prompt.id, record);
+          el.captureStatus.innerHTML = '<strong>Captured</strong> top-1 result.';
+        };
+
+        rec.onerror = (event) => {
+          if (gen !== suiteGeneration || activeRecognition !== rec) return;
+          settled = true;
+          const errCode = (event && event.error ? String(event.error) : 'unknown').trim() || 'unknown';
+          if (errCode.toLowerCase() === 'no-speech') {
+            const record = {
+              promptId: prompt.id,
+              alternatives: [],
+              hasConfidenceRating: false,
+              error: 'no-speech',
+            };
+            if (msToSound !== null) {
+              record.msToSound = msToSound;
+            }
+            trialsByPromptId.set(prompt.id, record);
+            el.captureStatus.innerHTML = '<strong>Captured error:</strong> no-speech';
+          } else {
+            el.captureStatus.innerHTML = '';
+            const strong = document.createElement('strong');
+            if (trialsByPromptId.has(prompt.id)) {
+              strong.textContent = `Error "${errCode}"`;
+              const msg = document.createTextNode(
+                ' — new capture not saved (previous capture kept; click Retake to clear).'
+              );
+              el.captureStatus.append(strong, msg);
+            } else {
+              strong.textContent = `Speech error (${errCode}): `;
+              const msg = document.createTextNode(
+                'trial not saved. Fix microphone/network permissions and retake this prompt.'
+              );
+              el.captureStatus.append(strong, msg);
+            }
+          }
+        };
+
+        rec.onend = () => {
+          if (gen !== suiteGeneration || activeRecognition !== rec) return;
+          if (!settled) {
+            trialsByPromptId.set(prompt.id, {
+              promptId: prompt.id,
+              alternatives: [],
+              hasConfidenceRating: false,
+              error: 'no-speech',
+            });
+            el.captureStatus.innerHTML = '<strong>Ended</strong> with no speech result.';
+          }
+          activeRecognition = null;
+          render();
+        };
+
+        try {
+          rec.start();
+        } catch (err) {
+          activeRecognition = null;
+          updateControlState();
+          el.captureStatus.textContent = `Failed to start speech recognition: ${err.message || err}`;
+        }
+      }
+
+      el.listenBtn.addEventListener('click', startListening);
+      el.stopBtn.addEventListener('click', () => {
+        if (activeRecognition) activeRecognition.stop();
+      });
+      el.retakeBtn.addEventListener('click', () => {
+        if (activeRecognition) return;
+        const prompt = suite.prompts[currentIndex];
+        if (!prompt) return;
+        trialsByPromptId.delete(prompt.id);
+        el.captureStatus.textContent = 'Cleared trial. Ready to retake.';
+        render();
+      });
+      el.prevBtn.addEventListener('click', () => {
+        if (activeRecognition) return;
+        if (currentIndex > 0) {
+          currentIndex -= 1;
+          render();
+        }
+      });
+      el.nextBtn.addEventListener('click', () => {
+        if (activeRecognition) return;
+        if (currentIndex < suite.prompts.length - 1) {
+          currentIndex += 1;
+          render();
+        }
+      });
+
+      el.suiteFile.addEventListener('change', async (event) => {
+        const file = event.target.files && event.target.files[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          if (!parsed || !Array.isArray(parsed.prompts) || parsed.prompts.length === 0) {
+            throw new Error('Suite JSON must contain a non-empty prompts array.');
+          }
+          if (activeRecognition) {
+            try {
+              activeRecognition.abort();
+            } catch (_) {}
+            activeRecognition = null;
+          }
+          suiteGeneration += 1;
+          suite = parsed;
+          currentIndex = 0;
+          trialsByPromptId = new Map();
+          el.captureStatus.textContent = `Loaded suite "${suite.id}".`;
+          render();
+        } catch (err) {
+          el.captureStatus.textContent = `Failed to load suite: ${err.message}`;
+        }
+      });
+
+      el.copyJsonBtn.addEventListener('click', async () => {
+        const json = JSON.stringify(buildSessionPayload(), null, 2);
+        try {
+          await navigator.clipboard.writeText(json);
+          el.captureStatus.textContent = 'Copied session JSON to clipboard.';
+        } catch (_) {
+          el.trialResult.textContent = json;
+          el.captureStatus.textContent = 'Clipboard unavailable; JSON shown above.';
+        }
+      });
+
+      el.downloadJsonBtn.addEventListener('click', () => {
+        const payload = buildSessionPayload();
+        const blob = new Blob([JSON.stringify(payload, null, 2)], {
+          type: 'application/json',
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${payload.sessionId}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        el.captureStatus.textContent = `Downloaded ${payload.sessionId}.json.`;
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
