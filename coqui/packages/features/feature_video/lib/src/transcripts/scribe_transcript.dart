@@ -45,6 +45,15 @@ const Set<String> _blockedYouTubeHosts = {
   'ytimg.com',
 };
 
+const List<String> _blockedSsrfHostSuffixes = [
+  '.localhost',
+  '.local',
+  '.internal',
+  '.arpa',
+];
+
+final RegExp _ipv4Literal = RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}$');
+
 const _retryDelay = Duration(milliseconds: 500); // non-motion
 const _maxRetry = Duration(seconds: 10); // non-motion
 
@@ -56,6 +65,15 @@ bool isAllowedCreatorAudioUri(Uri uri) {
     host = host.substring(0, host.length - 1);
   }
   if (host.isEmpty) return false;
+  if (host == 'localhost' ||
+      _blockedSsrfHostSuffixes.any(host.endsWith) ||
+      !host.contains('.') ||
+      _ipv4Literal.hasMatch(host) ||
+      host.contains(':') ||
+      host.startsWith('[') ||
+      host.endsWith(']')) {
+    return false;
+  }
   for (final blocked in _blockedYouTubeHosts) {
     if (host == blocked || host.endsWith('.$blocked')) {
       return false;
@@ -298,6 +316,14 @@ class ScribeTranscriptResponse {
 }
 
 /// Platform HTTP transport seam for ElevenLabs Scribe proxy calls.
+///
+/// Transport implementations must map genuine network, timeout, and 5xx
+/// failures to `AutoTranscriptException(AutoTranscriptErrorKind.transient, ...)`
+/// and HTTP 429 rate-limit responses to
+/// `AutoTranscriptException(AutoTranscriptErrorKind.rateLimited, ...)`.
+/// Other thrown exceptions (such as `FormatException` from a malformed response
+/// body) are treated as non-retryable `AutoTranscriptErrorKind.failed` errors so
+/// a completed upstream call is never re-billed.
 abstract interface class ScribeTranscriptTransport {
   Future<ScribeTranscriptResponse> transcribe(ScribeTranscribeRequest request);
 }
@@ -454,6 +480,7 @@ class ElevenLabsScribeAutoTranscriptProvider implements AutoTranscriptProvider {
     required this._transport,
     required this._store,
     required this._audioSourceResolver,
+    this.proxyConfig,
     this.defaultLanguageCode,
     this.modelId = kScribeModelId,
     this.enabled = kEnableAutoTranscripts,
@@ -467,6 +494,7 @@ class ElevenLabsScribeAutoTranscriptProvider implements AutoTranscriptProvider {
   final ScribeTranscriptTransport _transport;
   final TranscriptStore _store;
   final ScribeAudioSourceResolver _audioSourceResolver;
+  final ScribeProxyConfig? proxyConfig;
   final String? defaultLanguageCode;
   final String modelId;
   final bool enabled;
@@ -493,6 +521,13 @@ class ElevenLabsScribeAutoTranscriptProvider implements AutoTranscriptProvider {
     final cached = _store.read(videoId);
     if (cached != null && parseSubtitles(cached).isNotEmpty) {
       return cached;
+    }
+
+    if (proxyConfig != null && !proxyConfig!.isConfigured) {
+      throw const AutoTranscriptException(
+        AutoTranscriptErrorKind.unconfigured,
+        'Scribe proxy URL is not configured.',
+      );
     }
 
     final source = await _audioSourceResolver(videoId);
@@ -538,22 +573,28 @@ class ElevenLabsScribeAutoTranscriptProvider implements AutoTranscriptProvider {
         break;
       } on AutoTranscriptException catch (e) {
         if (!e.isRetryable || attempt >= maxRetries) rethrow;
-        var waitMs = _backoffMs(attempt);
-        final retryAfter = e.retryAfterSeconds;
-        if (retryAfter != null && retryAfter > 0) {
-          waitMs = math.max(waitMs, retryAfter * 1000);
+        final retryAfterSeconds = e.retryAfterSeconds;
+        if (retryAfterSeconds != null &&
+            retryAfterSeconds * 1000 > maxRetryDelay.inMilliseconds) {
+          rethrow;
         }
-        waitMs = math.max(0, math.min(waitMs, maxRetryDelay.inMilliseconds));
+        final backoffMs = _backoffMs(attempt);
+        final retryAfterMs = retryAfterSeconds != null && retryAfterSeconds > 0
+            ? retryAfterSeconds * 1000
+            : 0;
+        final waitMs = math.max(
+          0,
+          math.min(
+            math.max(backoffMs, retryAfterMs),
+            maxRetryDelay.inMilliseconds,
+          ),
+        );
         await _wait(Duration(milliseconds: waitMs)); // non-motion
       } on Exception catch (e) {
-        if (attempt >= maxRetries) {
-          throw AutoTranscriptException(
-            AutoTranscriptErrorKind.transient,
-            e.toString(),
-          );
-        }
-        final waitMs = _backoffMs(attempt);
-        await _wait(Duration(milliseconds: waitMs)); // non-motion
+        throw AutoTranscriptException(
+          AutoTranscriptErrorKind.failed,
+          e.toString(),
+        );
       }
     }
 

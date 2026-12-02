@@ -221,6 +221,13 @@ void main() {
         'https://rr1---sn.googlevideo.com/videoplayback',
         'https://i.ytimg.com/vi/abc/hqdefault.jpg',
         'https://youtube.com./audio.mp3',
+        'https://127.0.0.1/a.mp3',
+        'https://169.254.169.254/latest',
+        'https://[::1]/a.mp3',
+        'https://localhost/a.mp3',
+        'https://foo.local/a.mp3',
+        'https://api.internal/a.mp3',
+        'https://metadata/a.mp3',
       ]) {
         expect(
           isAllowedCreatorAudioUri(Uri.parse(blocked)),
@@ -347,9 +354,11 @@ void main() {
     );
 
     ElevenLabsScribeAutoTranscriptProvider makeProvider({
+      ScribeProxyConfig? proxyConfig,
       String? defaultLanguageCode,
       bool enabled = true,
       int maxRetries = 2,
+      Duration maxRetryDelay = const Duration(seconds: 10),
       ScribeAudioSourceResolver? resolver,
     }) {
       return ElevenLabsScribeAutoTranscriptProvider(
@@ -361,9 +370,11 @@ void main() {
               resolverCalls++;
               return defaultSource;
             },
+        proxyConfig: proxyConfig,
         defaultLanguageCode: defaultLanguageCode,
         enabled: enabled,
         maxRetries: maxRetries,
+        maxRetryDelay: maxRetryDelay,
         wait: (d) async => delays.add(d),
       );
     }
@@ -456,7 +467,7 @@ void main() {
       },
     );
 
-    test('retries transient, rateLimited (with retryAfterSeconds), and generic Exception with backoff', () async {
+    test('retries retryable AutoTranscriptException with backoff and fails fast on non-retryable or generic exceptions', () async {
       transport.outcomes.addAll([
         const AutoTranscriptException(
           AutoTranscriptErrorKind.transient,
@@ -480,13 +491,21 @@ void main() {
       expect(transport.requests, hasLength(3));
       expect(delays, const [Duration(milliseconds: 500), Duration(seconds: 3)]);
 
-      // Generic Exception retries up to maxRetries then throws transient.
+      // Generic Exception (e.g. FormatException) is NOT retried and fails
+      // immediately so completed upstream requests are never re-billed.
       delays.clear();
       transport.requests.clear();
       transport.outcomes.addAll([
-        Exception('socket closed 1'),
-        Exception('socket closed 2'),
-        Exception('socket closed 3'),
+        const FormatException('malformed response json'),
+        const ScribeTranscriptResponse(
+          segments: [
+            ScribeSegment(
+              text: 'Should not retry.',
+              startSeconds: 0,
+              endSeconds: 1,
+            ),
+          ],
+        ),
       ]);
       await expectLater(
         () => provider.generate('vid2', languageCode: 'es'),
@@ -494,15 +513,100 @@ void main() {
           isA<AutoTranscriptException>().having(
             (e) => e.kind,
             'kind',
-            AutoTranscriptErrorKind.transient,
+            AutoTranscriptErrorKind.failed,
           ),
         ),
       );
-      expect(transport.requests, hasLength(3));
-      expect(delays, const [
-        Duration(milliseconds: 500),
-        Duration(milliseconds: 1000),
+      expect(transport.requests, hasLength(1));
+      expect(delays, isEmpty);
+    });
+
+    test('rateLimited with retryAfterSeconds exceeding maxRetryDelay fails immediately without undercutting server Retry-After', () async {
+      transport.outcomes.addAll([
+        const AutoTranscriptException(
+          AutoTranscriptErrorKind.rateLimited,
+          'slow down',
+          retryAfterSeconds: 30,
+        ),
+        const ScribeTranscriptResponse(
+          segments: [
+            ScribeSegment(
+              text: 'Should not retry.',
+              startSeconds: 0,
+              endSeconds: 1,
+            ),
+          ],
+        ),
       ]);
+
+      final provider = makeProvider(
+        maxRetries: 2,
+        maxRetryDelay: const Duration(seconds: 10),
+      );
+      await expectLater(
+        () => provider.generate('vid_rate_cap', languageCode: 'es'),
+        throwsA(
+          isA<AutoTranscriptException>()
+              .having(
+                (e) => e.kind,
+                'kind',
+                AutoTranscriptErrorKind.rateLimited,
+              )
+              .having((e) => e.retryAfterSeconds, 'retryAfterSeconds', 30),
+        ),
+      );
+      expect(transport.requests, hasLength(1));
+      expect(delays, isEmpty);
+    });
+
+    test('consults ScribeProxyConfig: unconfigured throws without calling resolver/transport, cache still hits, valid HTTPS proceeds', () async {
+      final unconfigured = makeProvider(proxyConfig: const ScribeProxyConfig());
+      await expectLater(
+        () => unconfigured.generate('vid_unconfigured', languageCode: 'es'),
+        throwsA(
+          isA<AutoTranscriptException>().having(
+            (e) => e.kind,
+            'kind',
+            AutoTranscriptErrorKind.unconfigured,
+          ),
+        ),
+      );
+      expect(resolverCalls, 0);
+      expect(transport.requests, isEmpty);
+
+      // Cached transcript still returns without needing proxy configuration.
+      const cachedTrack = 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nCached.\n';
+      await store.save('vid_cached_unconfigured', cachedTrack);
+      expect(
+        await unconfigured.generate(
+          'vid_cached_unconfigured',
+          languageCode: 'es',
+        ),
+        cachedTrack,
+      );
+      expect(resolverCalls, 0);
+      expect(transport.requests, isEmpty);
+
+      // Configured HTTPS proxy proceeds normally.
+      transport.outcomes.add(
+        const ScribeTranscriptResponse(
+          segments: [
+            ScribeSegment(text: 'Configurado.', startSeconds: 0, endSeconds: 1),
+          ],
+        ),
+      );
+      final configured = makeProvider(
+        proxyConfig: const ScribeProxyConfig(
+          proxyUrl: 'https://scribe-proxy.example.test/transcribe',
+        ),
+      );
+      final vtt = await configured.generate(
+        'vid_configured',
+        languageCode: 'es',
+      );
+      expect(vtt, contains('Configurado.'));
+      expect(resolverCalls, 1);
+      expect(transport.requests, hasLength(1));
     });
 
     test('does not retry non-retryable failures', () async {

@@ -6,6 +6,7 @@
 2. In `coqui_platform`: an HTTP implementation (web and IO) that talks to the Cloudflare Worker proxy configured at build time via `COQUI_SCRIBE_PROXY_URL` (`ScribeProxyConfig`), with:
    - Zero ElevenLabs API keys anywhere in client code.
    - Server-side origin allowlist, rate limiting, and YouTube-host rejection (`youtube.com`, `youtu.be`, `youtube-nocookie.com`, `googlevideo.com`, `ytimg.com`).
+   - Server-side SSRF protection: if the Cloudflare Worker proxy fetches `CreatorLicensedAudioUrl`, it MUST enforce an explicit **host allowlist** of creator-licensed domains (e.g. `laits.utexas.edu`) and reject private, loopback, and link-local IP ranges after DNS resolution to prevent SSRF (never rely on a client blocklist alone).
    - A hard cumulative `$5` USD testing cap (~25 audio hours at `$0.20/hr`, backed by the `$5` ElevenLabs dashboard billing limit).
    - Multipart upload for `LocalAudioFile` and JSON body for `CreatorLicensedAudioUrl`, passing `model_id` (`scribe_v2`), optional `language_code` (from `course.language.code`, omitted when null), and `timestamps_granularity: 'word'`.
    - Exact HTTP status to `AutoTranscriptErrorKind` mapping:
