@@ -204,11 +204,17 @@ class TownRoomVisualBundle {
       isHomeBuilding: isHomeBuilding,
       building: pack.layout.buildingById(layout.buildingId),
     );
+    Uint32List? skyOnlyPix;
     if (archetype == TownRoomArchetype.plaza) {
+      TownRoomArt.paintPlazaSky(engine: engine, skyH: wallH);
+      skyOnlyPix = Uint32List.fromList(
+        engine.pix.sublist(0, layout.sizeW * wallH),
+      );
       TownRoomArt.paintPlazaArchitecture(
         engine: engine,
         layout: layout,
         skyH: wallH,
+        paintSky: false,
       );
     } else {
       TownRoomArt.paintArchitecture(
@@ -239,6 +245,22 @@ class TownRoomVisualBundle {
       );
     }
 
+    Uint8List? plazaSkyMask;
+    if (skyOnlyPix != null) {
+      final w = layout.sizeW;
+      final mask = Uint8List(w * wallH);
+      for (var y = 0; y < wallH; y++) {
+        final row = y * w;
+        for (var x = 0; x < w; x++) {
+          final idx = row + x;
+          if (engine.pix[idx] != skyOnlyPix[idx]) continue;
+          if (_isInsideProtectedPlazaRect(x, y, layout)) continue;
+          mask[idx] = 1;
+        }
+      }
+      plazaSkyMask = mask;
+    }
+
     engine.bakedPix.setAll(0, engine.pix);
     engine.bakedZ.setAll(0, engine.zb);
     final baked = BakedSet.capture(engine);
@@ -261,6 +283,7 @@ class TownRoomVisualBundle {
       archetype: archetype,
       wallH: wallH,
       placedItemRects: placedItemRects,
+      plazaSkyMask: plazaSkyMask,
     );
 
     final needSprites = <NeedArea, Sprite>{
@@ -361,6 +384,23 @@ class TownRoomVisualBundle {
     return Map.unmodifiable(result);
   }
 
+  static bool _isInsideProtectedPlazaRect(int x, int y, TownRoomLayout layout) {
+    for (final ta in layout.touchAreas) {
+      if (x >= ta.x && x < ta.x + ta.w && y >= ta.y && y < ta.y + ta.h) {
+        return true;
+      }
+    }
+    for (final anchor in layout.signAnchors) {
+      if (x >= anchor.x - 2 &&
+          x < anchor.x + anchor.w + 2 &&
+          y >= anchor.y - 2 &&
+          y < anchor.y + anchor.h + 2) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static DynamicOverlaySet _buildOverlays({
     required TownRoomLayout layout,
     required TownPack pack,
@@ -368,6 +408,7 @@ class TownRoomVisualBundle {
     required TownRoomArchetype archetype,
     required int wallH,
     required Map<String, TownPicRect> placedItemRects,
+    Uint8List? plazaSkyMask,
   }) {
     final set = DynamicOverlaySet();
 
@@ -409,6 +450,7 @@ class TownRoomVisualBundle {
               layout.sizeW,
               wallH,
               block,
+              skyMask: plazaSkyMask,
             ),
             x: 0,
             y: 0,

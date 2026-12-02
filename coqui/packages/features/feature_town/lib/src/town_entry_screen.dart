@@ -14,7 +14,7 @@ import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum _TownEntryMode { firstCreator, home, map, editCreator }
+enum _TownEntryMode { firstCreator, room, map, editCreator }
 
 /// Entry screen for the Town tab: launches the Character Creator on first
 /// entry, or shows the Home preview + Mirror & closet entry point once saved.
@@ -67,7 +67,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       );
     }
     _mode = TownSaveStore.hasCreatedCharacter(saved)
-        ? _TownEntryMode.home
+        ? _TownEntryMode.room
         : _TownEntryMode.firstCreator;
 
     _spritePack = widget.spritePack;
@@ -91,7 +91,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   void _handleCreatorSaved(CharacterAppearance savedAppearance) {
     setState(() {
       _appearance = savedAppearance;
-      _mode = _TownEntryMode.home;
+      _mode = _TownEntryMode.room;
     });
   }
 
@@ -114,7 +114,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           isEditMode: true,
           spritePack: _spritePack,
           onSaved: _handleCreatorSaved,
-          onBack: () => setState(() => _mode = _TownEntryMode.home),
+          onBack: () => setState(() => _mode = _TownEntryMode.room),
           onFrameRendered: widget.onFrameRendered,
         );
       case _TownEntryMode.map:
@@ -122,14 +122,14 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           services: widget.services,
           spritePack: _spritePack,
           roomCache: _effectiveRoomCache,
-          onBackToRoom: () => setState(() => _mode = _TownEntryMode.home),
+          onBackToRoom: () => setState(() => _mode = _TownEntryMode.room),
           onTravelCompleted: (buildingId, resolvedPlan) => setState(() {
             _pendingArrivalPlan = resolvedPlan;
-            _mode = _TownEntryMode.home;
+            _mode = _TownEntryMode.room;
           }),
           onFrameRendered: widget.onFrameRendered,
         );
-      case _TownEntryMode.home:
+      case _TownEntryMode.room:
         if (widget.services.townEngine != null &&
             widget.services.townPack != null) {
           return TownRoomScreen(

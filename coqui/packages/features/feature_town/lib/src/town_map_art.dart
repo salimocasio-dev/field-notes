@@ -6,10 +6,14 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_street_router.dart';
 
 /// Pixel-art exterior Town Map renderer using `coqui_pixel` primitives.
 abstract final class TownMapArt {
+  static const int _charSpriteW = 48;
+  static const int _charSpriteH = 64;
+
   static final int _outline = hexColour('#10182A');
 
   // Time-block sky top/bottom & ground palettes.
@@ -23,13 +27,13 @@ abstract final class TownMapArt {
   static final int _grassMiddayA = hexColour('#67B95D');
   static final int _grassMiddayB = hexColour('#59AA51');
 
-  static final int _skyAfternoonTop = hexColour('#B66C58');
+  static final int _skyAfternoonTop = hexColour('#B88B4A');
   static final int _skyAfternoonBot = hexColour('#F3C184');
   static final int _grassAfternoonA = hexColour('#6E9D48');
   static final int _grassAfternoonB = hexColour('#5F8D3D');
 
   static final int _skyEveningTop = hexColour('#332C5C');
-  static final int _skyEveningBot = hexColour('#BE6A6E');
+  static final int _skyEveningBot = hexColour('#9E6B94');
   static final int _grassEveningA = hexColour('#3A654A');
   static final int _grassEveningB = hexColour('#31563F');
 
@@ -55,8 +59,8 @@ abstract final class TownMapArt {
   static final int _wallShopShade = hexColour('#C8D4C2');
   static final int _wallLocked = hexColour('#7E848E');
   static final int _wallLockedShade = hexColour('#636973');
-  static final int _roofHome = hexColour('#C95C42');
-  static final int _roofHomeLight = hexColour('#E27B5E');
+  static final int _roofHome = hexColour('#C48A47');
+  static final int _roofHomeLight = hexColour('#DCA864');
   static final int _roofShop = hexColour('#3B8B88');
   static final int _roofShopStripe = hexColour('#F0B84C');
   static final int _roofPlaza = hexColour('#5A8C5E');
@@ -76,7 +80,6 @@ abstract final class TownMapArt {
   static final int _fountainStone = hexColour('#AEB9C4');
   static final int _fountainWater = hexColour('#56B4E9');
   static final int _steamWhite = hexColour('#F5F2EA');
-  static final int _flagRed = hexColour('#D85442');
   static final int _amber = hexColour('#E69F00');
   static final int _cream = hexColour('#F7F1E3');
   static final int _skin = hexColour('#C98F6B');
@@ -101,6 +104,7 @@ abstract final class TownMapArt {
     CreatorSpritePack? spritePack,
     TownRoutePath? activeRoute,
     double travelProgress = 0.0,
+    TownPack? pack,
   }) {
     final w = engine.W;
     final h = engine.H;
@@ -165,6 +169,7 @@ abstract final class TownMapArt {
         isDark: isDark,
         isCurrent: isCurrent,
         animTick: animTick,
+        pack: pack,
       );
       if (isOpen) {
         final needs = snapshot.buildingNeeds[b.id];
@@ -491,56 +496,98 @@ abstract final class TownMapArt {
     required bool isDark,
     required bool isCurrent,
     required int animTick,
+    TownPack? pack,
   }) {
     final x = rect.x.round();
     final y = rect.y.round();
-    final w = rect.w.round();
-    final h = rect.h.round();
+    final w = math.max(12, rect.w.round());
+    final h = math.max(12, rect.h.round());
 
-    final isHome =
-        building.primaryArea == NeedArea.tired ||
-        building.id == 'home' ||
-        building.id == 'family_house';
-    final isPlaza =
-        building.primaryArea == NeedArea.lonely ||
-        building.id.contains('plaza') ||
-        building.id.contains('square');
-    final isShop =
-        !isHome &&
-        !isPlaza &&
-        (building.primaryArea == NeedArea.hungry ||
-            building.id.contains('colmado') ||
-            building.id.contains('grocery') ||
-            building.id.contains('diner') ||
-            building.id.contains('shop'));
+    final bool isHome;
+    final bool isPlaza;
+    final bool isShop;
+    if (pack != null) {
+      final homeByCache = TownRoomVisualCache.isHomeBuildingFor(
+        pack,
+        building.id,
+      );
+      final roomLayout = TownRoomVisualCache.resolveRoomLayout(
+        pack,
+        building.id,
+        roomId: building.entryRoomId,
+      );
+      if (roomLayout != null) {
+        final archetype = TownRoomArt.classifyArchetype(
+          layout: roomLayout,
+          isHomeBuilding: homeByCache,
+          building: building,
+        );
+        isHome = archetype == TownRoomArchetype.home;
+        isPlaza = archetype == TownRoomArchetype.plaza;
+        isShop = archetype == TownRoomArchetype.shop;
+      } else {
+        isHome = homeByCache || building.primaryArea == NeedArea.tired;
+        isPlaza = !isHome && building.primaryArea == NeedArea.lonely;
+        isShop = !isHome && !isPlaza && building.primaryArea == NeedArea.hungry;
+      }
+    } else {
+      isHome = building.primaryArea == NeedArea.tired || building.id == 'home';
+      isPlaza = !isHome && building.primaryArea == NeedArea.lonely;
+      isShop = !isHome && !isPlaza && building.primaryArea == NeedArea.hungry;
+    }
 
     final b = Buf(w, h);
 
     if (!isOpen) {
       // Locked building: muted plaster, dark roof, shuttered windows, locked door.
-      b.rect(3, 2, w - 6, 8, _roofLocked);
-      b.rect(1, 7, w - 2, 4, _roofLocked);
-      b.rect(3, 11, w - 6, h - 12, _wallLocked);
-      b.rect(w - 9, 11, 6, h - 12, _wallLockedShade);
+      final wallH = math.max(1, h - 12);
+      final shutterW = math.min(7, math.max(2, (w - 14) ~/ 2));
+      b.rect(3, 2, math.max(1, w - 6), 8, _roofLocked);
+      b.rect(1, 7, math.max(1, w - 2), 4, _roofLocked);
+      b.rect(3, 11, math.max(1, w - 6), wallH, _wallLocked);
+      b.rect(
+        math.max(3, w - 9),
+        11,
+        math.min(6, math.max(1, w - 6)),
+        wallH,
+        _wallLockedShade,
+      );
       // Closed wooden shutters.
-      b.rect(6, 14, 7, 7, _shutterWood);
-      b.rect(6, 17, 7, 1, _shutterSlat);
-      b.rect(w - 13, 14, 7, 7, _shutterWood);
-      b.rect(w - 13, 17, 7, 1, _shutterSlat);
+      b.rect(6, 14, shutterW, 7, _shutterWood);
+      b.rect(6, 17, shutterW, 1, _shutterSlat);
+      b.rect(math.max(6, w - 6 - shutterW), 14, shutterW, 7, _shutterWood);
+      b.rect(math.max(6, w - 6 - shutterW), 17, shutterW, 1, _shutterSlat);
       // Locked door.
-      b.rect(w ~/ 2 - 4, h - 11, 8, 10, _shutterWood);
-      b.rect(w ~/ 2 + 1, h - 7, 2, 2, _amber);
+      b.rect(
+        math.max(3, w ~/ 2 - 4),
+        math.max(11, h - 11),
+        math.min(8, math.max(2, w - 6)),
+        math.min(10, math.max(1, h - 12)),
+        _shutterWood,
+      );
+      b.rect(math.max(3, w ~/ 2 + 1), math.max(11, h - 7), 2, 2, _amber);
     } else if (isPlaza) {
       // Open-air plaza with trees, cobblestone base, gazebo & fountain.
-      b.rect(2, h - 12, w - 4, 11, _fountainStone);
+      final gazeboW = math.min(16, math.max(4, w - 8));
+      final postH = math.min(8, math.max(1, h - 11));
+      b.rect(
+        2,
+        math.max(1, h - 12),
+        math.max(1, w - 4),
+        math.min(11, math.max(1, h - 2)),
+        _fountainStone,
+      );
       b.ell(7, 14, 5, 6, [_treeDark, _treeMid]);
-      b.ell(w - 7, 14, 5, 6, [_treeDark, _treeMid]);
-      b.rect(w ~/ 2 - 8, 3, 16, 6, _roofPlaza);
-      b.rect(w ~/ 2 - 6, 9, 2, 8, _cream);
-      b.rect(w ~/ 2 + 4, 9, 2, 8, _cream);
-      b.ell(w ~/ 2, h - 7, 6, 4, [_fountainStone, _fountainWater]);
+      b.ell(math.max(7, w - 7), 14, 5, 6, [_treeDark, _treeMid]);
+      b.rect(math.max(2, w ~/ 2 - gazeboW ~/ 2), 3, gazeboW, 6, _roofPlaza);
+      b.rect(math.max(2, w ~/ 2 - 6), 9, 2, postH, _cream);
+      b.rect(math.min(w - 4, w ~/ 2 + 4), 9, 2, postH, _cream);
+      b.ell(w ~/ 2, math.max(6, h - 7), math.min(6, math.max(2, w ~/ 4)), 4, [
+        _fountainStone,
+        _fountainWater,
+      ]);
       if ((animTick % 4) < 2) {
-        b.px(w ~/ 2, h - 10, _cream);
+        b.px(w ~/ 2, math.max(1, h - 10), _cream);
       }
     } else if (isHome) {
       // Home / family house: pitched roof, warm walls, open door, lit window.
@@ -549,36 +596,83 @@ abstract final class TownMapArt {
         b.rect(
           inset,
           2 + ry,
-          w - inset * 2,
+          math.max(1, w - inset * 2),
           1,
           ry < 4 ? _roofHomeLight : _roofHome,
         );
       }
-      b.rect(3, 11, w - 6, h - 12, _wallWarm);
-      b.rect(w - 8, 11, 5, h - 12, _wallWarmShade);
+      final wallH = math.max(1, h - 12);
+      final winW = math.min(6, math.max(2, (w - 16) ~/ 2));
+      b.rect(3, 11, math.max(1, w - 6), wallH, _wallWarm);
+      b.rect(
+        math.max(3, w - 8),
+        11,
+        math.min(5, math.max(1, w - 6)),
+        wallH,
+        _wallWarmShade,
+      );
       final winColor = isDark ? _windowLit : _windowDay;
-      b.rect(6, 14, 6, 6, winColor);
-      b.rect(w - 12, 14, 6, 6, winColor);
-      b.rect(w ~/ 2 - 4, h - 10, 8, 9, _roofHome);
+      b.rect(6, 14, winW, 6, winColor);
+      b.rect(math.max(6, w - 6 - winW), 14, winW, 6, winColor);
+      b.rect(
+        math.max(3, w ~/ 2 - 4),
+        math.max(11, h - 10),
+        math.min(8, math.max(2, w - 6)),
+        math.min(9, math.max(1, h - 11)),
+        _roofHome,
+      );
     } else if (isShop) {
       // Shop / colmado: awning stripes, storefront window, doorway.
-      b.rect(2, 3, w - 4, 7, _roofShop);
-      b.rect(3, 10, w - 6, h - 11, _wallShop);
-      b.rect(w - 8, 10, 5, h - 11, _wallShopShade);
+      final wallH = math.max(1, h - 11);
+      b.rect(2, 3, math.max(1, w - 4), 7, _roofShop);
+      b.rect(3, 10, math.max(1, w - 6), wallH, _wallShop);
+      b.rect(
+        math.max(3, w - 8),
+        10,
+        math.min(5, math.max(1, w - 6)),
+        wallH,
+        _wallShopShade,
+      );
       for (var sx = 2; sx < w - 4; sx += 4) {
-        b.rect(sx, 9, 2, 4, (sx ~/ 4) % 2 == 0 ? _roofShopStripe : _cream);
+        b.rect(
+          sx,
+          9,
+          math.min(2, math.max(1, w - 2 - sx)),
+          4,
+          (sx ~/ 4) % 2 == 0 ? _roofShopStripe : _cream,
+        );
       }
       final winColor = isDark ? _windowLit : _windowDay;
-      b.rect(6, 15, 10, 7, winColor);
-      b.rect(w - 13, h - 12, 7, 11, _shutterWood);
+      b.rect(
+        6,
+        15,
+        math.min(10, math.max(2, w - 18)),
+        math.min(7, math.max(1, h - 16)),
+        winColor,
+      );
+      b.rect(
+        math.max(4, w - 13),
+        math.max(10, h - 12),
+        math.min(7, math.max(2, w - 8)),
+        math.min(11, math.max(1, h - 11)),
+        _shutterWood,
+      );
     } else {
       // Generic open town building.
-      b.rect(2, 3, w - 4, 8, _roofGeneric);
-      b.rect(3, 11, w - 6, h - 12, _wallShop);
+      final wallH = math.max(1, h - 12);
+      final winW = math.min(6, math.max(2, (w - 16) ~/ 2));
+      b.rect(2, 3, math.max(1, w - 4), 8, _roofGeneric);
+      b.rect(3, 11, math.max(1, w - 6), wallH, _wallShop);
       final winColor = isDark ? _windowLit : _windowDay;
-      b.rect(6, 14, 6, 6, winColor);
-      b.rect(w - 12, 14, 6, 6, winColor);
-      b.rect(w ~/ 2 - 4, h - 10, 8, 9, _shutterWood);
+      b.rect(6, 14, winW, 6, winColor);
+      b.rect(math.max(6, w - 6 - winW), 14, winW, 6, winColor);
+      b.rect(
+        math.max(3, w ~/ 2 - 4),
+        math.max(11, h - 10),
+        math.min(8, math.max(2, w - 6)),
+        math.min(9, math.max(1, h - 11)),
+        _shutterWood,
+      );
     }
 
     final sprite = b.outline(_outline).done();
@@ -637,12 +731,12 @@ abstract final class TownMapArt {
             _skin,
           );
         case NeedArea.bills:
-          // Street-side mailbox with raised animated red/amber flag.
+          // Street-side mailbox with raised animated amber flag.
           final mx = TownRoomArt.clampInt(x - 7, 1, engine.W - 7);
           final my = TownRoomArt.clampInt(y + h - 9, 4, engine.H - 9);
           TownRoomArt.fillRect(engine, mx, my + 2, 5, 4, _curbDay);
           TownRoomArt.fillRect(engine, mx + 2, my + 6, 1, 3, _shutterWood);
-          final flagColor = (animTick % 4) < 2 ? _flagRed : _amber;
+          final flagColor = (animTick % 4) < 2 ? TownRoomArt.amberSoft : _amber;
           TownRoomArt.fillRect(engine, mx + 4, my - 2, 2, 4, flagColor);
         case NeedArea.tired:
           // Pulsing rest shimmer over the roof.
@@ -750,12 +844,16 @@ abstract final class TownMapArt {
       pose: CreatorPose.walk,
       frameIndex: (animTick ~/ 2) % 6,
     );
-    const sw = 24;
-    const sh = 32;
+    assert(fullPx.length == _charSpriteW * _charSpriteH);
+    const sw = _charSpriteW ~/ 2;
+    const sh = _charSpriteH ~/ 2;
     final mini = Uint32List(sw * sh);
     for (var py = 0; py < sh; py++) {
       for (var px = 0; px < sw; px++) {
-        mini[py * sw + px] = fullPx[(py * 2) * 48 + (px * 2)];
+        final srcIdx = (py * 2) * _charSpriteW + (px * 2);
+        if (srcIdx < fullPx.length) {
+          mini[py * sw + px] = fullPx[srcIdx];
+        }
       }
     }
     final walkSprite = Sprite(sw, sh, mini);

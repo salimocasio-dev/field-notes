@@ -369,8 +369,10 @@ final class TownLayoutProjection {
     final center = layoutToCanvas(
       node != null ? (x: node.x, y: node.y) : const (x: 0.0, y: 0.0),
     );
-    const w = 34.0;
-    const h = 30.0;
+    final maxW = math.max(1.0, canvasW - 8.0);
+    final maxH = math.max(1.0, canvasH - 8.0);
+    final w = TownRoomArt.clampDouble(34.0, math.min(24.0, maxW), maxW);
+    final h = TownRoomArt.clampDouble(30.0, math.min(22.0, maxH), maxH);
     final x = TownRoomArt.clampDouble(
       center.x - w * 0.5,
       4.0,

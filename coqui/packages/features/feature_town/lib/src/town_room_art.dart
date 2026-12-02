@@ -86,10 +86,10 @@ abstract final class TownRoomArt {
   static final int plazaTreeMid = hexColour('#428749');
   static final int plazaTreeLight = hexColour('#62A865');
   static final int plazaSunsetTop = hexColour('#332C5C');
-  static final int plazaSunsetBot = hexColour('#BE6A6E');
+  static final int plazaSunsetBot = hexColour('#9E6B94');
   static final int plazaNightTop = hexColour('#111830');
   static final int plazaNightBot = hexColour('#23325A');
-  static final int plazaAfternoonTop = hexColour('#B66C58');
+  static final int plazaAfternoonTop = hexColour('#B88B4A');
   static final int plazaAfternoonBot = hexColour('#F3C184');
   static final int plazaMiddayTop = hexColour('#3D94DC');
   static final int plazaMiddayBot = hexColour('#9AD4F8');
@@ -249,24 +249,38 @@ abstract final class TownRoomArt {
     }
   }
 
+  /// Paints the morning sky band (`0..skyH`) for an outdoor plaza scene.
+  static void paintPlazaSky({required PpEngine engine, required int skyH}) {
+    final w = engine.W;
+    final clampedSkyH = clampInt(skyH, 0, engine.H);
+    for (var y = 0; y < clampedSkyH; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        final grad =
+            (y / math.max(1, skyH)) + (engine.bayerAt(x, y) - 0.5) * 0.3;
+        engine.pix[row + x] = grad > 0.52 ? plazaSkyBot : plazaSkyTop;
+        engine.zb[row + x] = 0.0;
+      }
+    }
+  }
+
   /// Paints outdoor plaza sky, cobblestone floor, central fountain, shade
   /// trees, lamp posts, and sign plaque backings into [engine].
   static void paintPlazaArchitecture({
     required PpEngine engine,
     required TownRoomLayout layout,
     required int skyH,
+    bool paintSky = true,
   }) {
     final w = engine.W;
     final h = engine.H;
-    for (var y = 0; y < h; y++) {
+    if (paintSky) {
+      paintPlazaSky(engine: engine, skyH: skyH);
+    }
+    for (var y = math.max(0, skyH); y < h; y++) {
       final row = y * w;
       for (var x = 0; x < w; x++) {
-        if (y < skyH) {
-          final grad =
-              (y / math.max(1, skyH)) + (engine.bayerAt(x, y) - 0.5) * 0.3;
-          engine.pix[row + x] = grad > 0.52 ? plazaSkyBot : plazaSkyTop;
-          engine.zb[row + x] = 0.0;
-        } else if (y < skyH + 6) {
+        if (y < skyH + 6) {
           engine.pix[row + x] = (y == skyH) ? plazaTreeDark : plazaTreeMid;
           engine.zb[row + x] = 0.0;
         } else {
@@ -633,11 +647,17 @@ abstract final class TownRoomArt {
   }
 
   /// Outdoor sky sprite for Plaza scenes across non-morning time blocks.
+  ///
+  /// When [skyMask] is provided (row-major `width * height`, `1` for exposed
+  /// sky pixels and `0` for baked props/signs), masked-out pixels remain
+  /// transparent (`0x00000000`) so baked clouds, wind, trees, and signs stay
+  /// visible beneath time-block transitions.
   static Sprite buildPlazaSkyOverlaySprite(
     int width,
     int height,
-    TownTimeBlock block,
-  ) {
+    TownTimeBlock block, {
+    Uint8List? skyMask,
+  }) {
     final sw = math.max(16, width);
     final sh = math.max(16, height);
     final b = Buf(sw, sh);
@@ -661,7 +681,23 @@ abstract final class TownRoomArt {
     } else {
       b.ell(sw * 0.25, 16, 6, 6, [amber, amberSoft]);
     }
-    return b.done();
+    final sprite = b.done();
+    if (skyMask != null) {
+      for (var y = 0; y < sh; y++) {
+        for (var x = 0; x < sw; x++) {
+          final maskIdx = y * width + x;
+          final keep =
+              x < width &&
+              y < height &&
+              maskIdx < skyMask.length &&
+              skyMask[maskIdx] != 0;
+          if (!keep) {
+            sprite.px[y * sw + x] = 0x00000000;
+          }
+        }
+      }
+    }
+    return sprite;
   }
 
   /// Striped cart umbrella sprite for Plaza overlays.

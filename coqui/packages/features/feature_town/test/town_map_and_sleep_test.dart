@@ -1109,4 +1109,360 @@ void main() {
       },
     );
   });
+
+  group('Review Regression Tests — Sky Mask, Travel Guard & Arrival Room', () {
+    test('7. plaza sky overlays preserve baked sky-region cloud, wind, tree & sign pixels across all time blocks', () {
+      final base = _makeCoherentTownPack();
+      final basePlaza = base.rooms['plaza_square']!;
+      final plazaWithSkyProps = TownRoomLayout(
+        id: basePlaza.id,
+        buildingId: basePlaza.buildingId,
+        level: basePlaza.level,
+        sizeW: basePlaza.sizeW,
+        sizeH: basePlaza.sizeH,
+        spots: basePlaza.spots,
+        touchAreas: [
+          ...basePlaza.touchAreas,
+          const TownTouchArea(
+            id: 'ta_plaza_cloud',
+            itemId: 'item_cloud',
+            x: 132,
+            y: 64,
+            w: 54,
+            h: 26,
+          ),
+          const TownTouchArea(
+            id: 'ta_plaza_wind',
+            itemId: 'item_wind',
+            x: 30,
+            y: 72,
+            w: 44,
+            h: 24,
+          ),
+        ],
+        signAnchors: basePlaza.signAnchors,
+        walkablePolygon: basePlaza.walkablePolygon,
+        dynamicOverlays: basePlaza.dynamicOverlays,
+      );
+      final items = Map<String, TownItem>.of(base.items)
+        ..['item_cloud'] = TownItem(
+          id: 'item_cloud',
+          lemma: 'nube',
+          kind: ItemKind.word,
+          level: CefrLevel.a1,
+          tags: const {'plaza'},
+        )
+        ..['item_wind'] = TownItem(
+          id: 'item_wind',
+          lemma: 'viento',
+          kind: ItemKind.word,
+          level: CefrLevel.a1,
+          tags: const {'plaza'},
+        );
+      final pack = FakeTownPack(
+        layout: base.layout,
+        items: items,
+        rooms: {...base.rooms, 'plaza_square': plazaWithSkyProps},
+        npcs: base.npcs,
+        signs: base.signs,
+      );
+
+      final bundle = TownRoomVisualBundle.build(
+        layout: plazaWithSkyProps,
+        pack: pack,
+        isHomeBuilding: false,
+      );
+      final wallH = (plazaWithSkyProps.sizeH * 0.42).round();
+
+      // Check every non-morning plaza sky overlay leaves baked touchAreas &
+      // sign anchors (plus 2px frame padding) completely transparent, while
+      // exposed sky pixels remain opaque.
+      final skyLayers = bundle.overlays.layers
+          .whereType<SpriteOverlayLayer>()
+          .where((l) => l.id.startsWith('overlay_plaza_sky_'))
+          .toList();
+      expect(skyLayers.length, 4);
+
+      for (final layer in skyLayers) {
+        final sp = layer.sprite;
+        for (final ta in plazaWithSkyProps.touchAreas) {
+          if (ta.y >= wallH) continue;
+          final x0 = ta.x.floor();
+          final y0 = ta.y.floor();
+          final x1 = (ta.x + ta.w).ceil().clamp(0, sp.w);
+          final y1 = (ta.y + ta.h).ceil().clamp(0, sp.h);
+          for (var py = y0; py < y1; py++) {
+            for (var px = x0; px < x1; px++) {
+              expect(
+                sp.px[py * sp.w + px] >>> 24,
+                0,
+                reason:
+                    '${layer.id} overwrote ${ta.id} at ($px, $py) in sky band',
+              );
+            }
+          }
+        }
+        for (final anchor in plazaWithSkyProps.signAnchors) {
+          if (anchor.y >= wallH) continue;
+          final x0 = (anchor.x - 2).floor().clamp(0, sp.w);
+          final y0 = (anchor.y - 2).floor().clamp(0, sp.h);
+          final x1 = (anchor.x + anchor.w + 2).ceil().clamp(0, sp.w);
+          final y1 = (anchor.y + anchor.h + 2).ceil().clamp(0, sp.h);
+          for (var py = y0; py < y1; py++) {
+            for (var px = x0; px < x1; px++) {
+              expect(
+                sp.px[py * sp.w + px] >>> 24,
+                0,
+                reason: '${layer.id} overwrote sign ${anchor.id} at ($px, $py)',
+              );
+            }
+          }
+        }
+        // Exposed sky pixel outside props/signs stays opaque.
+        expect(sp.px[8 * sp.w + 8] >>> 24, 255);
+      }
+
+      // Exposed sky renders distinctly across all 5 time blocks, while the
+      // baked cloud center retains distinct prop contrast against nearby sky.
+      final cloudCenterX = 132 + 27;
+      final cloudCenterY = 64 + 13;
+      final exposedSkyByBlock = <TownTimeBlock, int>{};
+      for (final block in TownTimeBlock.values) {
+        final snap = TownSnapshot(
+          currentBuildingId: 'town_square',
+          currentRoomId: 'plaza_square',
+          timeBlock: block,
+          townDay: 1,
+          money: 25,
+          appearance: CreatorCatalog.defaultAppearance,
+          unlockedBuildingIds: const {'home', 'grocery_store', 'town_square'},
+        );
+        final pp = PpEngine(
+          w: plazaWithSkyProps.sizeW,
+          h: plazaWithSkyProps.sizeH,
+          s: 26,
+        );
+        final display = Uint32List(
+          plazaWithSkyProps.sizeW * plazaWithSkyProps.sizeH,
+        );
+        final flags = TownVisualFlags.computeFlags(
+          layout: plazaWithSkyProps,
+          snapshot: snap,
+          isHomeBuilding: false,
+          activeHomeItemToggles: const {},
+        );
+        bundle.renderFrame(
+          engine: pp,
+          display: display,
+          frame: const StoryFrame(216, 384, 1),
+          cam: const [0, 0, 216, 384],
+          snapshot: snap,
+          pack: pack,
+          isHomeBuilding: false,
+          activeFlags: flags,
+          activeHomeItemToggles: const {},
+          playerX: 108,
+          playerY: 260,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: spritePack,
+        );
+        exposedSkyByBlock[block] = display[8 * plazaWithSkyProps.sizeW + 8];
+        final cloudPx =
+            display[cloudCenterY * plazaWithSkyProps.sizeW + cloudCenterX];
+        expect(
+          cloudPx,
+          isNot(equals(exposedSkyByBlock[block])),
+          reason:
+              'Baked cloud prop should remain distinct from exposed sky in ${block.name}',
+        );
+      }
+      expect(exposedSkyByBlock.values.toSet().length, 5);
+    });
+
+    testWidgets(
+      '8. rejected TravelTo (TownNoOpEvent) and unlocked building without room stay on map with travelUnavailableHint',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeCoherentTownPack();
+        var travelCallbackCount = 0;
+
+        // Case A: engine rejects TravelTo with TownNoOpEvent(reason: 'unknown_room').
+        final rejectingEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'home',
+            currentRoomId: 'home_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 25,
+            appearance: CreatorCatalog.defaultAppearance,
+            unlockedBuildingIds: const {'home', 'grocery_store', 'town_square'},
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd is TravelTo) {
+              return const TownNoOpEvent(reason: 'unknown_room');
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        await tester.pumpWidget(
+          wrapRoom(
+            TownMapScreen(
+              services: makeRoomServices(engine: rejectingEngine, pack: pack),
+              spritePack: spritePack,
+              onTravelCompleted: (_, _) => travelCallbackCount++,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tapWidget(
+          tester,
+          find.byKey(TownMapKeys.buildingCardKey('town_square')),
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump();
+
+        expect(travelCallbackCount, 0);
+        expect(rejectingEngine.state.currentBuildingId, 'home');
+        expect(find.byKey(TownMapKeys.screenKey), findsOneWidget);
+        expect(find.byKey(TownMapKeys.lockedHintKey), findsOneWidget);
+        expect(find.text(TownWording.travelUnavailableHint), findsOneWidget);
+
+        // Case B: unlocked building with no room in pack.rooms does not animate.
+        final layoutWithMissingRoom = TownLayout(
+          nodes: pack.layout.nodes,
+          streets: pack.layout.streets,
+          buildings: [
+            for (final b in pack.layout.buildings)
+              if (b.id == 'diner')
+                TownBuilding(
+                  id: 'diner',
+                  nodeId: b.nodeId,
+                  lockedUntilLevel: CefrLevel.a1,
+                  entryRoomId: 'missing_diner_room',
+                  primaryArea: NeedArea.hungry,
+                )
+              else
+                b,
+          ],
+        );
+        final missingRoomPack = FakeTownPack(
+          layout: layoutWithMissingRoom,
+          items: pack.items,
+          rooms: pack.rooms,
+          npcs: pack.npcs,
+          signs: pack.signs,
+        );
+        final missingRoomEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'home',
+            currentRoomId: 'home_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 25,
+            appearance: CreatorCatalog.defaultAppearance,
+            unlockedBuildingIds: const {'home', 'diner'},
+          ),
+        );
+        await tester.pumpWidget(
+          wrapRoom(
+            TownMapScreen(
+              services: makeRoomServices(
+                engine: missingRoomEngine,
+                pack: missingRoomPack,
+              ),
+              spritePack: spritePack,
+              onTravelCompleted: (_, _) => travelCallbackCount++,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tapWidget(
+          tester,
+          find.byKey(TownMapKeys.buildingCardKey('diner')),
+        );
+        final mapState = tester.state<TownMapScreenState>(
+          find.byType(TownMapScreen),
+        );
+        expect(mapState.isTravelling, isFalse);
+        expect(missingRoomEngine.commands.whereType<TravelTo>(), isEmpty);
+        expect(travelCallbackCount, 0);
+        expect(find.byKey(TownMapKeys.lockedHintKey), findsOneWidget);
+        expect(find.text(TownWording.travelUnavailableHint), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '9. travelling from Home to La plaza renders TownRoomScreen for town_square / plaza_square with La plaza sign',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeCoherentTownPack();
+        final store = _seededSaveStore();
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'home',
+            currentRoomId: 'home_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 25,
+            appearance: CreatorCatalog.defaultAppearance,
+            unlockedBuildingIds: const {'home', 'grocery_store', 'town_square'},
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case TravelTo(:final buildingId)) {
+              final b = pack.layout.buildingById(buildingId);
+              eng.emitSnapshot(
+                copyTownSnapshot(
+                  eng.state,
+                  currentBuildingId: buildingId,
+                  currentRoomId: b?.entryRoomId,
+                  clearPrompt: true,
+                ),
+              );
+              return TownTravelledEvent(
+                fromBuildingId: 'home',
+                toBuildingId: buildingId,
+                roomId: b?.entryRoomId ?? '',
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          townStore: store,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        expect(find.byType(TownRoomScreen), findsOneWidget);
+        expect(find.text('Casa'), findsWidgets);
+
+        await tapWidget(tester, find.byKey(TownRoomKeys.mapButtonKey));
+        await tapWidget(
+          tester,
+          find.byKey(TownMapKeys.buildingCardKey('town_square')),
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump();
+
+        expect(engine.state.currentBuildingId, 'town_square');
+        expect(engine.state.currentRoomId, 'plaza_square');
+        expect(find.byType(TownRoomScreen), findsOneWidget);
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.currentVisualBundle?.layout.id, 'plaza_square');
+        expect(roomState.currentVisualBundle?.isHomeBuilding, isFalse);
+        expect(find.text('La plaza'), findsWidgets);
+      },
+    );
+  });
 }

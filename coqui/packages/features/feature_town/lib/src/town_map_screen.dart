@@ -93,7 +93,7 @@ class TownMapScreenState extends State<TownMapScreen>
   String? _travellingToBuildingId;
   double _travelProgress = 0.0;
   bool _targetRoomPrebaked = false;
-  String? _lockedHintBuildingId;
+  String? _mapHint;
 
   /// Current `frame: 2` rendered Town Map pixel buffer (`0xAABBGGRR`).
   Uint32List get currentPixels => _displayPixels;
@@ -231,6 +231,7 @@ class TownMapScreenState extends State<TownMapScreen>
     final destinationId = _travellingToBuildingId;
     final engine = widget.services.townEngine;
     TownPlan? resolvedPlan;
+    var arrived = false;
 
     if (engine != null && destinationId != null) {
       final before = engine.state;
@@ -242,11 +243,15 @@ class TownMapScreenState extends State<TownMapScreen>
             plan,
       ];
       final event = engine.dispatch(TravelTo(destinationId));
-      if (event is TownPlanResolvedEvent && event.remembered) {
-        resolvedPlan = event.plan;
-      } else if (matchingPlans.isNotEmpty &&
-          engine.state.currentBuildingId == destinationId) {
-        resolvedPlan = matchingPlans.first;
+      arrived =
+          event is! TownNoOpEvent &&
+          engine.state.currentBuildingId == destinationId;
+      if (arrived) {
+        if (event is TownPlanResolvedEvent && event.remembered) {
+          resolvedPlan = event.plan;
+        } else if (matchingPlans.isNotEmpty) {
+          resolvedPlan = matchingPlans.first;
+        }
       }
     }
 
@@ -255,10 +260,11 @@ class TownMapScreenState extends State<TownMapScreen>
       _travellingToBuildingId = null;
       _activeRoute = null;
       _travelProgress = 0.0;
+      _mapHint = arrived ? null : TownWording.travelUnavailableHint;
       _renderCurrentFrame(notifyPaint: true);
     });
 
-    if (destinationId != null) {
+    if (arrived && destinationId != null) {
       widget.onTravelCompleted?.call(destinationId, resolvedPlan);
     }
   }
@@ -283,6 +289,7 @@ class TownMapScreenState extends State<TownMapScreen>
       spritePack: _spritePack,
       activeRoute: _activeRoute,
       travelProgress: _travelProgress,
+      pack: pack,
     );
 
     if (notifyPaint) {
@@ -367,7 +374,7 @@ class TownMapScreenState extends State<TownMapScreen>
 
     if (!_isBuildingOpen(building, snapshot)) {
       setState(() {
-        _lockedHintBuildingId = buildingId;
+        _mapHint = TownWording.buildingLockedHint;
       });
       return;
     }
@@ -377,6 +384,15 @@ class TownMapScreenState extends State<TownMapScreen>
       buildingId,
       roomId: building.entryRoomId,
     );
+    if (buildingId != snapshot.currentBuildingId &&
+        pack.rooms.isNotEmpty &&
+        targetLayout == null) {
+      setState(() {
+        _mapHint = TownWording.travelUnavailableHint;
+      });
+      return;
+    }
+
     var prebaked = false;
     if (targetLayout != null) {
       _roomCache.prebake(
@@ -389,7 +405,7 @@ class TownMapScreenState extends State<TownMapScreen>
 
     if (buildingId == snapshot.currentBuildingId) {
       setState(() {
-        _lockedHintBuildingId = null;
+        _mapHint = null;
         _targetRoomPrebaked = prebaked;
       });
       if (widget.onTravelCompleted != null) {
@@ -417,7 +433,7 @@ class TownMapScreenState extends State<TownMapScreen>
         : TownMotion.streetTravel;
 
     setState(() {
-      _lockedHintBuildingId = null;
+      _mapHint = null;
       _isTravelling = true;
       _travellingToBuildingId = buildingId;
       _activeRoute = route;
@@ -801,7 +817,7 @@ class TownMapScreenState extends State<TownMapScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_lockedHintBuildingId != null) ...[
+        if (_mapHint != null) ...[
           Container(
             key: TownMapKeys.lockedHintKey,
             padding: const EdgeInsetsDirectional.symmetric(
@@ -819,7 +835,7 @@ class TownMapScreenState extends State<TownMapScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    TownWording.buildingLockedHint,
+                    _mapHint!,
                     style: NocheType.bodySmall.copyWith(
                       color: NocheColors.text,
                     ),
