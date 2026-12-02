@@ -24,7 +24,8 @@ class PalabrasStore
         CallProgressStore,
         LanguageProgressStore,
         FlushableProgressStore,
-        TownProgressStore {
+        TownProgressStore,
+        LevelProgressStore {
   /// Loads what is under [storageKey] in [kv] (palabras.js lines 17 to 19), as the old file
   /// does when it starts. [clock] is the old `now()`: `Date.now()` and the `__PAL_NOW` hook.
   ///
@@ -1132,14 +1133,17 @@ class PalabrasStore
   }
 
   /// The learner's current CEFR level (`'A1'`..`'C2'`), defaulting to [defaultCefrLevel].
+  @override
   String get cefrLevel => _storedCefr();
 
   /// Whether the learner has unlocked A2 or higher (via [markA1Done] or a higher [presume] level).
+  @override
   bool get a1Done => _cefrRank(_storedCefr()) >= _cefrRank('A2');
 
   /// Records that the learner passed the A1 fort check (page 27, section 9):
   /// upgrades `db.nivel['cefr']` to at least `'A2'` without lowering a higher level,
   /// records `db.nivel['a1Done']` if not yet set, and saves. Idempotent.
+  @override
   void markA1Done() {
     final targetCefr = _higherCefr(_storedCefr(), 'A2');
     final existing = _db['nivel'];

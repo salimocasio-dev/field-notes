@@ -575,4 +575,90 @@ void main() {
       expect(s.levelResult!.containsKey('cefr'), isFalse);
     });
   });
+
+  group('LevelProgressStore contract delegation through ProgressStore', () {
+    test('PalabrasStore implements LevelProgressStore in legacy and multi-language modes', () {
+      final legacy = PalabrasStore(
+        MemoryKeyValueStore(key: PalabrasStore.storageKey),
+        SettableClock(_t0),
+      );
+      expect(legacy, isA<LevelProgressStore>());
+
+      final stores = ProgressStores(
+        MemoryKeyValueStore(),
+        SettableClock(_t0),
+        languages: [arabic],
+      );
+      expect(stores.forLanguage(Language.spanish), isA<LevelProgressStore>());
+      expect(stores.forLanguage(arabic), isA<LevelProgressStore>());
+      stores.dispose();
+    });
+
+    test('markA1Done through ProgressStore delegates, persists, notifies once, and is idempotent', () async {
+      final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+      final clock = SettableClock(_t0);
+      final ProgressStore store = PalabrasStore(kv, clock);
+
+      expect(store.cefrLevel, 'A1');
+      expect(store.a1Done, isFalse);
+
+      final events = await _countEvents(store.changes, store.markA1Done);
+      expect(events, 1);
+      expect(kv.writes, 1);
+      expect(store.cefrLevel, 'A2');
+      expect(store.a1Done, isTrue);
+      expect(store.levelResult, {'cefr': 'A2', 'a1Done': _t0});
+
+      final ProgressStore restarted = PalabrasStore(kv, clock);
+      expect(restarted.cefrLevel, 'A2');
+      expect(restarted.a1Done, isTrue);
+      expect(restarted.levelResult, {'cefr': 'A2', 'a1Done': _t0});
+
+      clock.now = _t0 + 5000;
+      final repeatEvents = await _countEvents(store.changes, store.markA1Done);
+      expect(repeatEvents, 0);
+      expect(kv.writes, 1);
+      expect(store.cefrLevel, 'A2');
+      expect(store.a1Done, isTrue);
+      expect(store.levelResult, {'cefr': 'A2', 'a1Done': _t0});
+    });
+
+    test(
+      'markA1Done through ProgressStore does not lower a learner already at B1',
+      () {
+        final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+        final clock = SettableClock(_t0);
+        final palabras = PalabrasStore(kv, clock)
+          ..presume(['hola'], ['s1'], const [], cefr: 'B1');
+        final ProgressStore store = palabras;
+        expect(store.cefrLevel, 'B1');
+        expect(store.a1Done, isTrue);
+
+        clock.now = _t0 + 2000;
+        store.markA1Done();
+        expect(store.cefrLevel, 'B1');
+        expect(store.a1Done, isTrue);
+        expect(store.levelResult?['cefr'], 'B1');
+        expect(store.levelResult?['a1Done'], _t0 + 2000);
+        expect(kv.writes, 2);
+      },
+    );
+
+    test('markA1Done through ProgressStore in ProgressStores updates only the acting language', () {
+      final kv = MemoryKeyValueStore();
+      final clock = SettableClock(_t0);
+      final stores = ProgressStores(kv, clock, languages: [arabic]);
+      final ProgressStore es = stores.forLanguage(Language.spanish);
+      final ProgressStore ar = stores.forLanguage(arabic);
+
+      es.markA1Done();
+
+      expect(es.cefrLevel, 'A2');
+      expect(es.a1Done, isTrue);
+      expect(ar.cefrLevel, 'A1');
+      expect(ar.a1Done, isFalse);
+
+      stores.dispose();
+    });
+  });
 }
