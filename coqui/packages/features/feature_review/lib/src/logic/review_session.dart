@@ -239,8 +239,12 @@ class ReviewSession extends LessonBase {
   // Math.round for a number that is not negative
   static int _round(num x) => (x + 0.5).floor();
 
-  // cual.js: cualLista: which words this pass asks: the ones due, most overdue first; with nothing due, every word
-  // he has heard (those answers do not move the schedule)
+  // Selects words due today (due-now first, then due later on the same local
+  // calendar date). When none are due, falls back to extra practice over words
+  // already heard (ear.etapa > 0) without moving the schedule; if nothing is
+  // heard, the list stays empty unless options.all is set. When cualJsCompat is
+  // true, preserves legacy cual.js due-now-only selection and full-course
+  // fallback on an empty store.
   List<ReviewPair> _makeList() {
     final due = cualJsCompat
         ? progress.due(Skill.ear)

@@ -209,9 +209,10 @@ class ReviewScreenState extends State<ReviewScreen> {
             ),
           if (start && s.list.isEmpty)
             NochePrimaryButton(
-              key: const Key('review-end-action'),
-              label:
-                  'Back to ${_s.course.language.tabNames['words'] ?? CoquiLabels.words}',
+              key: const Key('review-empty-back-button'),
+              label: ReviewStrings.backToWords(
+                _s.course.language.tabNames['words'] ?? CoquiLabels.words,
+              ),
               onPressed: _back,
             ),
           if (end)
@@ -220,8 +221,9 @@ class ReviewScreenState extends State<ReviewScreen> {
               delay: endSchedule!.nextButtonStart,
               child: NochePrimaryButton(
                 key: const Key('review-end-action'),
-                label:
-                    'Back to ${_s.course.language.tabNames['words'] ?? CoquiLabels.words}',
+                label: ReviewStrings.backToWords(
+                  _s.course.language.tabNames['words'] ?? CoquiLabels.words,
+                ),
                 onPressed: _back,
               ),
             ),

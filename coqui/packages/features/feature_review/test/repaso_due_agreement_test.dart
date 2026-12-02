@@ -208,8 +208,15 @@ void main() {
         expect(find.text(ReviewStrings.nothingToReviewSub), findsOneWidget);
         expect(find.textContaining('10 words'), findsNothing);
         expect(find.byKey(const Key('review-start-disc')), findsNothing);
-        expect(find.byKey(const Key('review-end-action')), findsOneWidget);
-        expect(find.text('Back to Palabras'), findsOneWidget);
+        expect(
+          find.byKey(const Key('review-empty-back-button')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('review-end-action')), findsNothing);
+        expect(
+          find.text(ReviewStrings.backToWords(CoquiLabels.words)),
+          findsOneWidget,
+        );
 
         await session.run();
         await host.vt.settle();
@@ -217,7 +224,7 @@ void main() {
         expect(session.running, isFalse);
         expect(t.takeException(), isNull);
 
-        await t.tap(find.byKey(const Key('review-end-action')));
+        await t.tap(find.byKey(const Key('review-empty-back-button')));
         await host.vt.settle();
         expect(host.nav.routes.last, const TabRoute('words'));
       },
@@ -239,10 +246,17 @@ void main() {
         expect(find.text(ReviewStrings.nothingToReviewSub), findsOneWidget);
         expect(find.textContaining('10 words'), findsNothing);
         expect(find.byKey(const Key('review-start-disc')), findsNothing);
-        expect(find.byKey(const Key('review-end-action')), findsOneWidget);
-        expect(find.text('Back to Palabras'), findsOneWidget);
+        expect(
+          find.byKey(const Key('review-empty-back-button')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('review-end-action')), findsNothing);
+        expect(
+          find.text(ReviewStrings.backToWords(CoquiLabels.words)),
+          findsOneWidget,
+        );
 
-        await t.tap(find.byKey(const Key('review-end-action')));
+        await t.tap(find.byKey(const Key('review-empty-back-button')));
         await host.vt.settle();
         expect(host.nav.routes.last, const TabRoute('words'));
       },
@@ -276,6 +290,65 @@ void main() {
       final ws = planner.sessionWords();
       expect(ws.words, isEmpty);
       expect(ws.practice, isTrue);
+    });
+
+    test('word with oida: 1 and ear.etapa == 0 (including due later today) is not served in due-today or extra practice', () {
+      final stories = {for (final s in realRepaso.sentences) s.story};
+      final p = FakeProgressStore(
+        clock: FakeClock(_middayNow),
+        json: seedJson('curso'),
+      );
+      final seedPlanner = RepasoPlanner(
+        data: realRepaso,
+        progress: p,
+        pairs: testCourse.pairs,
+        rng: Mulberry32(3),
+      );
+      final pw = pairWords().toSet();
+      final servablePairWord = seedPlanner.met
+          .firstWhere((w) => seedPlanner.servable(w) && pw.contains(w.word))
+          .word;
+
+      for (final due in [
+        _middayNow - 10 * _minute,
+        _middayNow + 10 * _minute,
+      ]) {
+        final json = _wordsJson([
+          _earWord(servablePairWord, etapa: 0, due: due, n: 0),
+        ], finishedStories: stories);
+        final clock = FakeClock(_middayNow);
+        final store = FakeProgressStore(clock: clock, json: json);
+        final planner = RepasoPlanner(
+          data: realRepaso,
+          progress: store,
+          pairs: testCourse.pairs,
+          rng: Mulberry32(7),
+          clock: clock,
+        );
+
+        expect(earWordsDueToday(store, clock: clock), isEmpty);
+        expect(
+          isEarWordDueToday(store, servablePairWord, clock: clock),
+          isFalse,
+        );
+        expect(planner.isDueToday(servablePairWord), isFalse);
+        final planned = planner.sessionWords();
+        expect(planned.words, isEmpty);
+        expect(planned.practice, isTrue);
+
+        final vt = VirtualTime()..now = _middayNow;
+        final session = ReviewSession(
+          rng: FakeRng(1),
+          clock: vt,
+          course: course,
+          progress: store,
+          clips: ScriptedClips(vt),
+          wait: vt.wait,
+        );
+        session.prepare();
+        expect(session.list, isEmpty);
+        expect(session.practice, isTrue);
+      }
     });
   });
 

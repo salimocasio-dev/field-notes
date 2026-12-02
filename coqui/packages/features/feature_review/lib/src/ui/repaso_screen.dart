@@ -361,8 +361,10 @@ class RepasoScreenState extends State<RepasoScreen> {
             ),
           if (start && s.queue.isEmpty)
             NochePrimaryButton(
-              key: const Key('review-end-action'),
-              label: 'Back to ${_lang.tabNames['words'] ?? CoquiLabels.words}',
+              key: const Key('review-empty-back-button'),
+              label: ReviewStrings.backToWords(
+                _lang.tabNames['words'] ?? CoquiLabels.words,
+              ),
               onPressed: _close,
             ),
           if (end)
@@ -371,8 +373,9 @@ class RepasoScreenState extends State<RepasoScreen> {
               delay: endSchedule!.nextButtonStart,
               child: NochePrimaryButton(
                 key: const Key('review-end-action'),
-                label:
-                    'Back to ${_lang.tabNames['words'] ?? CoquiLabels.words}',
+                label: ReviewStrings.backToWords(
+                  _lang.tabNames['words'] ?? CoquiLabels.words,
+                ),
                 onPressed: () {
                   s.leave();
                   _s.nav.go(const TabRoute('words'));

@@ -32,6 +32,7 @@ abstract final class ReviewStrings {
   static const comingBackSub = "You'll see these again soon";
   static const rightHeading = 'Right';
   static const missedHeading = 'Missed';
+  static String backToWords(String wordsTabName) => 'Back to $wordsTabName';
   // nivel.js
   static const levelTitle = 'Level check';
   static const levelDoneTitle = 'Level check done';

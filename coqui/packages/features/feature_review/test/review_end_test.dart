@@ -571,9 +571,16 @@ void main() {
         expect(lab.s.practice, isTrue);
         expect(find.text(ReviewStrings.nothingToReview), findsOneWidget);
         expect(find.byKey(const Key('review-start-disc')), findsNothing);
-        expect(find.byKey(const Key('review-end-action')), findsOneWidget);
-        expect(find.text('Back to Palabras'), findsOneWidget);
-        await t.tap(find.byKey(const Key('review-end-action')));
+        expect(
+          find.byKey(const Key('review-empty-back-button')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('review-end-action')), findsNothing);
+        expect(
+          find.text(ReviewStrings.backToWords(CoquiLabels.words)),
+          findsOneWidget,
+        );
+        await t.tap(find.byKey(const Key('review-empty-back-button')));
         await lab.settle();
         expect(lab.nav.routes.last, const TabRoute('words'));
       },
