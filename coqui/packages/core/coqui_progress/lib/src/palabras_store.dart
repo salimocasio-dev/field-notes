@@ -444,7 +444,15 @@ class PalabrasStore
     }
 
     if (alreadyGradedToday && ok) {
-      if (prevFallos == 0 && (prevDue == 0 || prevDue > t)) {
+      final isParked = jsNumberAt(e, 'aparcada') > t;
+      final dueLaterToday =
+          !isParked &&
+          prevDue.isFinite &&
+          prevDue > t &&
+          prevDue < t + _day &&
+          _dayKey(prevDue.toInt()) == _dayKey(t);
+      if (prevFallos == 0 &&
+          (prevDue == 0 || (prevDue > t && (intro || !dueLaterToday)))) {
         return e;
       }
       _inc(e, 'n');
