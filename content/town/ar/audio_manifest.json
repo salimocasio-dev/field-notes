@@ -1,0 +1,708 @@
+{
+  "schemaVersion": 1,
+  "dialect": "ar-XA",
+  "languageCode": "ar-XA",
+  "model": "gemini-3.8-flash-tts",
+  "ttsCallsExecuted": 0,
+  "approvalRequired": true,
+  "costEstimate": {
+    "pricingModel": "gemini-3.8-flash-tts-batch",
+    "audioTokensPerSecond": 25,
+    "clipCount": 56,
+    "totalDurationSec": 119.1,
+    "totalDurationMin": 1.98,
+    "totalInputTokens": 1467,
+    "totalAudioOutputTokens": 2977.5,
+    "retakeBufferMultiplier": 1.25,
+    "batchUsd2026": 0.0138,
+    "batchWithRetakeBufferUsd2026": 0.0172,
+    "batchUsd2027": 0.0275,
+    "batchWithRetakeBufferUsd2027": 0.0344,
+    "activeV1Auditions": {
+      "voiceCount": 1,
+      "takesPerVoice": 3,
+      "secondsPerTake": 8.0,
+      "totalTakes": 3,
+      "totalDurationSec": 24.0,
+      "standardUsd2026": 0.0055,
+      "standardUsd2027": 0.011
+    },
+    "allInWithAuditionsAndBufferUsd2026": 0.0227,
+    "allInWithAuditionsAndBufferUsd2027": 0.0454,
+    "amountSpentUsd": 0.0
+  },
+  "clips": {
+    "tap_apple": {
+      "path": "audio/ar-XA/tap_apple.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "التفاحة",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_orange": {
+      "path": "audio/ar-XA/tap_orange.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "البرتقالة",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_egg": {
+      "path": "audio/ar-XA/tap_egg.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "البيضة",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_banana": {
+      "path": "audio/ar-XA/tap_banana.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الموزة",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_loaf": {
+      "path": "audio/ar-XA/tap_loaf.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الرغيف",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_cup": {
+      "path": "audio/ar-XA/tap_cup.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الكوب",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_bread": {
+      "path": "audio/ar-XA/tap_bread.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الخبز",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_water": {
+      "path": "audio/ar-XA/tap_water.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الماء",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_milk": {
+      "path": "audio/ar-XA/tap_milk.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الحليب",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_tea": {
+      "path": "audio/ar-XA/tap_tea.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الشاي",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_coffee": {
+      "path": "audio/ar-XA/tap_coffee.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "القهوة",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_rice": {
+      "path": "audio/ar-XA/tap_rice.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الأرز",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_cheese": {
+      "path": "audio/ar-XA/tap_cheese.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الجبن",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_oil": {
+      "path": "audio/ar-XA/tap_oil.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الزيت",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_bed": {
+      "path": "audio/ar-XA/tap_bed.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "السرير",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_window": {
+      "path": "audio/ar-XA/tap_window.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "النافذة",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_table": {
+      "path": "audio/ar-XA/tap_table.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "الطاولة",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "tap_key": {
+      "path": "audio/ar-XA/tap_key.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "المفتاح",
+      "style": "Clear educated Arabic noun naming with crisp definite article.",
+      "metadata": {
+        "dur": 1.45,
+        "tok": 24,
+        "cat": "tap"
+      }
+    },
+    "ar_g_morning": {
+      "path": "audio/ar-XA/ar_g_morning.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "صباح الخير! ماذا تحتاج هذا الصباح؟",
+      "style": "Warm welcoming neighborhood grocer morning greeting.",
+      "metadata": {
+        "dur": 3.4,
+        "tok": 32,
+        "cat": "greet"
+      }
+    },
+    "ar_g_midday": {
+      "path": "audio/ar-XA/ar_g_midday.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "مرحباً! هل تريد شيئاً للغداء؟",
+      "style": "Friendly unhurried grocer midday greeting.",
+      "metadata": {
+        "dur": 3.4,
+        "tok": 32,
+        "cat": "greet"
+      }
+    },
+    "ar_g_afternoon": {
+      "path": "audio/ar-XA/ar_g_afternoon.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "مساء الخير! الخبز والفواكه طازجة اليوم.",
+      "style": "Upbeat afternoon corner-shop greeting.",
+      "metadata": {
+        "dur": 3.6,
+        "tok": 33,
+        "cat": "greet"
+      }
+    },
+    "ar_g_evening": {
+      "path": "audio/ar-XA/ar_g_evening.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "مساء الخير! ما زلنا مفتوحين.",
+      "style": "Welcoming evening counter greeting.",
+      "metadata": {
+        "dur": 2.8,
+        "tok": 29,
+        "cat": "greet"
+      }
+    },
+    "ar_g_night": {
+      "path": "audio/ar-XA/ar_g_night.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "مساء الخير! سنغلق قريباً، ماذا ينقصك؟",
+      "style": "Polite, unhurried late-evening counter check.",
+      "metadata": {
+        "dur": 3.6,
+        "tok": 33,
+        "cat": "greet"
+      }
+    },
+    "ar_asr_pardon": {
+      "path": "audio/ar-XA/ar_asr_pardon.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "عفواً؟ هل يمكنك الإعادة من فضلك؟",
+      "style": "Patient, polite clarification request with zero frustration.",
+      "metadata": {
+        "dur": 3.2,
+        "tok": 31,
+        "cat": "asr"
+      }
+    },
+    "ar_quiet_staples": {
+      "path": "audio/ar-XA/ar_quiet_staples.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "أريد خبزاً وحليباً من فضلك.",
+      "style": "Clear polite A2 counter order for staples.",
+      "metadata": {
+        "dur": 3.4,
+        "tok": 32,
+        "cat": "quiet"
+      }
+    },
+    "ar_quiet_fruit": {
+      "path": "audio/ar-XA/ar_quiet_fruit.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "أريد تفاحتين وكوب شاي من فضلك.",
+      "style": "Clear polite A2 counter order with dual fruit and tea.",
+      "metadata": {
+        "dur": 3.6,
+        "tok": 33,
+        "cat": "quiet"
+      }
+    },
+    "count_apple_1": {
+      "path": "audio/ar-XA/count_apple_1.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "تفاحة واحدة",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_apple_2": {
+      "path": "audio/ar-XA/count_apple_2.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "تفاحتان",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_apple_3": {
+      "path": "audio/ar-XA/count_apple_3.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "ثلاث تفاحات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_apple_4": {
+      "path": "audio/ar-XA/count_apple_4.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "أربع تفاحات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_apple_5": {
+      "path": "audio/ar-XA/count_apple_5.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "خمس تفاحات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_orange_1": {
+      "path": "audio/ar-XA/count_orange_1.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "برتقالة واحدة",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_orange_2": {
+      "path": "audio/ar-XA/count_orange_2.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "برتقالتان",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_orange_3": {
+      "path": "audio/ar-XA/count_orange_3.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "ثلاث برتقالات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_orange_4": {
+      "path": "audio/ar-XA/count_orange_4.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "أربع برتقالات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_orange_5": {
+      "path": "audio/ar-XA/count_orange_5.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "خمس برتقالات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_egg_1": {
+      "path": "audio/ar-XA/count_egg_1.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "بيضة واحدة",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_egg_2": {
+      "path": "audio/ar-XA/count_egg_2.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "بيضتان",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_egg_3": {
+      "path": "audio/ar-XA/count_egg_3.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "ثلاث بيضات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_egg_4": {
+      "path": "audio/ar-XA/count_egg_4.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "أربع بيضات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_egg_5": {
+      "path": "audio/ar-XA/count_egg_5.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "خمس بيضات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_banana_1": {
+      "path": "audio/ar-XA/count_banana_1.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "موزة واحدة",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_banana_2": {
+      "path": "audio/ar-XA/count_banana_2.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "موزتان",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_banana_3": {
+      "path": "audio/ar-XA/count_banana_3.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "ثلاث موزات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_banana_4": {
+      "path": "audio/ar-XA/count_banana_4.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "أربع موزات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_banana_5": {
+      "path": "audio/ar-XA/count_banana_5.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "خمس موزات",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_loaf_1": {
+      "path": "audio/ar-XA/count_loaf_1.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "رغيف واحد",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_loaf_2": {
+      "path": "audio/ar-XA/count_loaf_2.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "رغيفان",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_loaf_3": {
+      "path": "audio/ar-XA/count_loaf_3.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "ثلاثة أرغفة",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_loaf_4": {
+      "path": "audio/ar-XA/count_loaf_4.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "أربعة أرغفة",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_loaf_5": {
+      "path": "audio/ar-XA/count_loaf_5.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "خمسة أرغفة",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_cup_1": {
+      "path": "audio/ar-XA/count_cup_1.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "كوب واحد",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_cup_2": {
+      "path": "audio/ar-XA/count_cup_2.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "كوبان",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_cup_3": {
+      "path": "audio/ar-XA/count_cup_3.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "ثلاثة أكواب",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_cup_4": {
+      "path": "audio/ar-XA/count_cup_4.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "أربعة أكواب",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    },
+    "count_cup_5": {
+      "path": "audio/ar-XA/count_cup_5.mp3",
+      "speakerId": "baqqal",
+      "voiceId": "baqqal__ar-XA",
+      "text": "خمسة أكواب",
+      "style": "Natural full Arabic 1-5 count phrase with crisp singular, dual, or reverse-polarity plural ending, never stitched.",
+      "metadata": {
+        "dur": 2.2,
+        "tok": 26,
+        "cat": "count"
+      }
+    }
+  }
+}

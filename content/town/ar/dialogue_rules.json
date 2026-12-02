@@ -1,0 +1,137 @@
+{
+  "rules": [
+    {
+      "id": "rule_greet_baqqal_morning",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "baqqal", "timeBlock": "morning"},
+      "template": "صباح الخير! ماذا تحتاج هذا الصباح؟",
+      "cooldownTicks": 2,
+      "clipId": "ar_g_morning"
+    },
+    {
+      "id": "rule_greet_baqqal_midday",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "baqqal", "timeBlock": "midday"},
+      "template": "مرحباً! هل تريد شيئاً للغداء؟",
+      "cooldownTicks": 2,
+      "clipId": "ar_g_midday"
+    },
+    {
+      "id": "rule_greet_baqqal_afternoon",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "baqqal", "timeBlock": "afternoon"},
+      "template": "مساء الخير! الخبز والفواكه طازجة اليوم.",
+      "cooldownTicks": 2,
+      "clipId": "ar_g_afternoon"
+    },
+    {
+      "id": "rule_greet_baqqal_evening",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "baqqal", "timeBlock": "evening"},
+      "template": "مساء الخير! ما زلنا مفتوحين.",
+      "cooldownTicks": 2,
+      "clipId": "ar_g_evening"
+    },
+    {
+      "id": "rule_greet_baqqal_night",
+      "criteria": {"event": "greet", "building": "corner_shop", "speaker": "baqqal", "timeBlock": "night"},
+      "template": "مساء الخير! سنغلق قريباً، ماذا ينقصك؟",
+      "cooldownTicks": 2,
+      "clipId": "ar_g_night"
+    },
+    {
+      "id": "rule_tap_object",
+      "criteria": {"event": "tap_object"},
+      "template": "{item:definite}",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_prompt_shop_countable",
+      "criteria": {"event": "prompt", "building": "corner_shop", "speaker": "baqqal", "itemTags": ["shop", "countable"]},
+      "template": "هل تريد {item:definite} اليوم؟",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_prompt_shop_measurable",
+      "criteria": {"event": "prompt", "building": "corner_shop", "speaker": "baqqal", "itemTags": ["shop", "measurable"]},
+      "template": "هل تحتاج {item:measureWord} اليوم؟",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_prompt_home",
+      "criteria": {"event": "prompt", "building": "home", "itemTags": ["home", "countable"]},
+      "template": "انظر إلى {item:definite} في البيت.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_order_singular_1",
+      "criteria": {"event": "orderCount", "building": "corner_shop", "speaker": "baqqal", "count": 1, "itemTags": ["shop", "countable"]},
+      "template": "أريد {item:singular} من فضلك.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_order_dual_2",
+      "criteria": {"event": "orderCount", "building": "corner_shop", "speaker": "baqqal", "count": 2, "itemTags": ["shop", "countable"]},
+      "template": "أريد {item:dualAcc} من فضلك.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_order_plural_3_5",
+      "criteria": {"event": "orderCount", "building": "corner_shop", "speaker": "baqqal", "count": [3, 4, 5], "itemTags": ["shop", "countable"]},
+      "template": "أريد {count} {item:plural} من فضلك.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_order_measure_1",
+      "criteria": {"event": "orderMeasure", "building": "corner_shop", "speaker": "baqqal", "count": 1, "itemTags": ["shop", "measurable"]},
+      "template": "أريد {item:measureWord} من فضلك.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_speech_accepted",
+      "criteria": {"event": "speech_accepted", "building": "corner_shop", "speaker": "baqqal", "itemTags": ["shop"]},
+      "template": "ممتاز! تفضل {item:definite}.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_speech_wrong_item",
+      "criteria": {"event": "wrong_item", "building": "corner_shop", "speaker": "baqqal", "itemTags": ["shop"]},
+      "template": "عفواً، {item:definite}؟ هل تريد شيئاً آخر؟",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_speech_unrecognized",
+      "criteria": {"event": "unrecognized", "building": "corner_shop", "speaker": "baqqal"},
+      "template": "عفواً؟ هل يمكنك الإعادة من فضلك؟",
+      "cooldownTicks": 0,
+      "clipId": "ar_asr_pardon"
+    },
+    {
+      "id": "rule_speech_missed",
+      "criteria": {"event": "speech_missed", "building": "corner_shop", "speaker": "baqqal", "itemTags": ["shop"]},
+      "template": "حسناً، سأعطيك {item:definite}.",
+      "cooldownTicks": 0,
+      "dueWordSlot": "item"
+    },
+    {
+      "id": "rule_quiet_shop_staples",
+      "criteria": {"event": "quietChoice", "building": "corner_shop", "speaker": "baqqal", "level": "a2"},
+      "template": "أريد خبزاً وحليباً من فضلك.",
+      "cooldownTicks": 1,
+      "clipId": "ar_quiet_staples"
+    },
+    {
+      "id": "rule_quiet_shop_fruit",
+      "criteria": {"event": "quietChoice", "building": "corner_shop", "speaker": "baqqal", "level": "a2"},
+      "template": "أريد تفاحتين وكوب شاي من فضلك.",
+      "cooldownTicks": 1,
+      "clipId": "ar_quiet_fruit"
+    }
+  ]
+}
