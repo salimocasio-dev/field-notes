@@ -276,6 +276,11 @@ final class LoadedTownPack implements TownPack {
 }
 
 /// Loads, merges (`"extends"`), and strictly validates Town content packs.
+///
+/// For optional overlay files not explicitly named in `manifest.files`, any
+/// error thrown by [FetchText] is treated as file absence (matching
+/// [ContentCatalog]), whereas listing a file in `manifest.files` or
+/// `manifest.rooms` makes fetch errors hard `missing_file` validation failures.
 final class TownPackLoader {
   const TownPackLoader(this._fetch, {this.basePath = ''});
 
@@ -320,7 +325,7 @@ final class TownPackLoader {
       if (visited.length > _maxInheritanceDepth) {
         issues.add(
           TownPackValidationIssue(
-            code: 'circular_extends',
+            code: 'extends_too_deep',
             path: '$currentCode/manifest.json',
             message:
                 'Pack inheritance chain exceeds maximum depth of $_maxInheritanceDepth.',
@@ -429,7 +434,18 @@ final class TownPackLoader {
     }
 
     try {
-      return jsonDecode(text);
+      final decoded = jsonDecode(text);
+      if (decoded == null) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_json',
+            path: path,
+            message: 'JSON file "$path" must not be null.',
+          ),
+        );
+        return null;
+      }
+      return decoded;
     } on FormatException catch (error) {
       issues.add(
         TownPackValidationIssue(
@@ -1255,20 +1271,18 @@ final class TownPackLoader {
         addListEntries(clips, '$audioPath.clips');
         return result;
       }
-      if (clips is Map && !clips.containsKey('path')) {
+      if (clips is Map) {
         addMapEntries(_stringKeyMap(clips), '$audioPath.clips');
         return result;
       }
-      if (clips is! Map) {
-        issues.add(
-          TownPackValidationIssue(
-            code: 'invalid_audio_manifest',
-            path: '$audioPath.clips',
-            message: 'Audio manifest "clips" must be a JSON array or object.',
-          ),
-        );
-        return null;
-      }
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_audio_manifest',
+          path: '$audioPath.clips',
+          message: 'Audio manifest "clips" must be a JSON array or object.',
+        ),
+      );
+      return null;
     }
 
     addMapEntries(map, audioPath);

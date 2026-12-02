@@ -539,6 +539,22 @@ void main() {
         final pack = await TownPackLoader(files.call).load('es-PR');
         expect(pack.audioManifest['c1']?.path, 'a/c1.mp3');
       }
+
+      final pathClipFiles = Files(
+        _basePackFiles(
+          audioOverride: {
+            'schemaVersion': 1,
+            'clips': {
+              'path': {'path': 'audio/es-PR/path.mp3'},
+            },
+          },
+        ),
+      );
+      final pathClipPack = await TownPackLoader(pathClipFiles.call)
+          .load('es-PR');
+      expect(pathClipPack.audioManifest.keys, ['path']);
+      expect(pathClipPack.audioManifest['path']?.clipId, 'path');
+      expect(pathClipPack.audioManifest['path']?.path, 'audio/es-PR/path.mp3');
     });
   });
 
@@ -887,10 +903,33 @@ void main() {
         await _expectValidationFailure(
           TownPackLoader(Files(deepMap).call),
           'p0',
-          expectedCode: 'circular_extends',
+          expectedCode: 'extends_too_deep',
         );
       },
     );
+
+    test('rejects JSON literal null in manifest.json and required files with invalid_json', () async {
+      final nullManifest = Files({
+        ..._basePackFiles(),
+        'es-PR/manifest.json': 'null',
+      });
+      final manifestError = await _expectValidationFailure(
+        TownPackLoader(nullManifest.call),
+        'es-PR',
+        expectedCode: 'invalid_json',
+      );
+      expect(manifestError.issues, isNotEmpty);
+
+      final nullItems = Files({
+        ..._basePackFiles(),
+        'es-PR/items.json': 'null',
+      });
+      await _expectValidationFailure(
+        TownPackLoader(nullItems.call),
+        'es-PR',
+        expectedCode: 'invalid_json',
+      );
+    });
 
     test('rejects unsafe pack codes, bad schemaVersion, packCode mismatch, unsafe files, and missing base files', () async {
       final files = Files(_basePackFiles());
