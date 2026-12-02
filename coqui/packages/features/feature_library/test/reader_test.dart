@@ -10,6 +10,7 @@ import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reader_page.dart';
 import 'package:feature_library/src/reader_pagination.dart';
 import 'package:feature_library/src/reading.dart';
+import 'package:feature_library/src/reading_audio.dart';
 import 'package:feature_library/src/text_reader.dart';
 import 'package:feature_library/src/wording.dart';
 import 'package:flutter/rendering.dart';
@@ -61,17 +62,22 @@ class _CourseWithWords extends TestCourse implements LanguageCatalog {
   _CourseWithWords({
     super.books,
     super.stories,
+    super.pairs,
     super.recorded,
     Language? language,
+    this.extraClips = const {},
   }) : _language = language ?? Language.spanish;
 
   final Language _language;
+  final Map<String, ClipInfo> extraClips;
 
   @override
   Language get language => _language;
 
   @override
   ClipInfo? clip(String id) {
+    final extra = extraClips[id];
+    if (extra != null) return extra;
     if (id == 'solo-parcha') {
       return ClipInfo(
         id: id,
@@ -100,8 +106,10 @@ class _CourseWithRepaso extends _CourseWithWords implements RepasoCatalog {
   _CourseWithRepaso({
     super.books,
     super.stories,
+    super.pairs,
     super.recorded,
     super.language,
+    super.extraClips,
     this.repaso,
   });
 
@@ -491,6 +499,192 @@ void main() {
     });
   });
 
+  group('ReadingAudio lookup', () {
+    ClipInfo makeClip(String id, String text) => ClipInfo(
+      id: id,
+      who: 'narr',
+      text: text,
+      startMs: 0,
+      endMs: 400,
+      url: 'audio/$id.mp3',
+    );
+
+    ReviewPair makePair(String word, String say) => ReviewPair.fromJson({
+      'w': word,
+      'say': say,
+      'si': {
+        'cam': [10, 0],
+      },
+      'no': {
+        'cam': [90, 0],
+      },
+    }, scene: 'frente');
+
+    test('resolves solo and single-word fallbacks, never substitutes sentences, and keeps Latin accent-exact', () {
+      final audio = ReadingAudio(
+        _CourseWithRepaso(
+          pairs: [
+            makePair('mesa', 'pair-mesa'),
+            makePair('sopa', 'pair-sopa-sentence'),
+          ],
+          extraClips: {
+            'solo-mi': makeClip('solo-mi', 'mi'),
+            'solo-perro': makeClip('solo-perro', 'perro'),
+            'solo-pajaro': makeClip('solo-pajaro', 'pájaro'),
+            'solo-quien': makeClip('solo-quien', 'quién'),
+            'solo-el': makeClip('solo-el', 'él'),
+            'solo-si': makeClip('solo-si', 'sí'),
+            'solo-papa': makeClip('solo-papa', 'papá'),
+            'pairline-gato': makeClip('pairline-gato', 'El gato negro.'),
+            'pairline-gato-solo': makeClip('pairline-gato-solo', 'Gato'),
+            'say-flor': makeClip('say-flor', 'La flor roja.'),
+            'say-flor-solo': makeClip('say-flor-solo', '¡Flor!'),
+            'pair-mesa': makeClip('pair-mesa', 'Mesa.'),
+            'pair-sopa-sentence': makeClip(
+              'pair-sopa-sentence',
+              'La sopa está caliente.',
+            ),
+            'sentence-only': makeClip('sentence-only', 'El pájaro canta.'),
+            'sentence-clip': makeClip('sentence-clip', 'Mi perro corre.'),
+          },
+          repaso: RepasoData(
+            sentences: [
+              RepasoSentence(
+                clip: 'sentence-clip',
+                story: 'uno',
+                text: 'Mi perro corre.',
+                tokens: ['mi', 'perro', 'corre'],
+                forbidden: const [],
+                forHearing: true,
+                forBuilding: false,
+              ),
+            ],
+            words: [
+              RepasoWord(
+                word: 'mi',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-mi',
+              ),
+              RepasoWord(
+                word: 'perro',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-perro',
+              ),
+              RepasoWord(
+                word: 'pájaro',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-pajaro',
+              ),
+              RepasoWord(
+                word: 'quién',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-quien',
+              ),
+              RepasoWord(
+                word: 'él',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-el',
+              ),
+              RepasoWord(
+                word: 'sí',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-si',
+              ),
+              RepasoWord(
+                word: 'papá',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-papa',
+              ),
+              // Fallback from pairLines: skips multi-word clip, picks single-word clip.
+              RepasoWord(
+                word: 'gato',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: null,
+                pairLines: [
+                  RepasoPairLine(clip: 'pairline-gato', text: 'El gato negro.'),
+                  RepasoPairLine(clip: 'pairline-gato-solo', text: 'Gato'),
+                ],
+              ),
+              // Fallback from say when solo is unrecorded: skips multi-word clip, picks single-word clip.
+              RepasoWord(
+                word: 'flor',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'missing-solo-flor',
+                say: [
+                  RepasoSay(
+                    clip: 'say-flor',
+                    story: 'uno',
+                    text: 'La flor roja.',
+                    forms: const [],
+                    before: '',
+                  ),
+                  RepasoSay(
+                    clip: 'say-flor-solo',
+                    story: 'uno',
+                    text: '¡Flor!',
+                    forms: const [],
+                    before: '',
+                  ),
+                ],
+              ),
+              // Word with only a multi-word sentence clip must NOT resolve as a word clip.
+              RepasoWord(
+                word: 'corre',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: null,
+                pairLines: [
+                  RepasoPairLine(
+                    clip: 'sentence-clip',
+                    text: 'Mi perro corre.',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+
+      // RepasoWord.solo matches case-insensitively and strips punctuation.
+      expect(audio.word('Mi')?.clip, 'solo-mi');
+      expect(audio.word('perro')?.clip, 'solo-perro');
+      expect(audio.word('Pájaro')?.clip, 'solo-pajaro');
+      expect(audio.word('Quién')?.clip, 'solo-quien');
+      expect(audio.word('¿quién?')?.clip, 'solo-quien');
+
+      // Fallbacks resolve single-word clips from pairLines, say, and course.pairs.
+      expect(audio.word('gato')?.clip, 'pairline-gato-solo');
+      expect(audio.word('flor')?.clip, 'say-flor-solo');
+      expect(audio.word('mesa')?.clip, 'pair-mesa');
+
+      // Never substitutes a multi-word sentence clip for a tapped word.
+      expect(audio.word('sopa'), isNull);
+      expect(audio.word('corre'), isNull);
+
+      // Keeps Latin lookups accent-exact (and distinct by plural).
+      expect(audio.word('el'), isNull);
+      expect(audio.word('si'), isNull);
+      expect(audio.word('papa'), isNull);
+      expect(audio.word('pájaros'), isNull);
+      expect(audio.word('Él')?.clip, 'solo-el');
+      expect(audio.word('Sí')?.clip, 'solo-si');
+      expect(audio.word('Papá')?.clip, 'solo-papa');
+
+      // Sentence lookup continues to resolve exact and normalized lines.
+      expect(audio.line('Mi perro corre.'), 'sentence-clip');
+      expect(audio.line('mi perro corre'), 'sentence-clip');
+    });
+  });
+
   group('Pagination and chapter boundaries', () {
     test('multi-chapter book starts each chapter on a new page without inventing labels', () async {
       final services = fakeServices();
@@ -633,7 +827,7 @@ void main() {
             find.textContaining('Casa', findRichText: true),
           );
 
-          // 1. Word with meaning + solo clip: shows word, meaning, speaker, zero dots; plays & replays.
+          // 1. Word with meaning + solo clip: shows word, meaning, speaker, zero dots, no no-recording note; plays & replays.
           await tester.tapAt(centerOfWord('Casa'));
           await tester.pump();
           await tester.pump(NocheMotion.quick);
@@ -644,8 +838,27 @@ void main() {
           expect(progress.word('casa')?.oida, 1);
           final bubbleFinder = find.byType(ReaderWordBubble);
           expect(
-            find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.byWidgetPredicate(
+                (w) => w is NocheIcon && w.data == NocheIcons.speaker,
+              ),
+            ),
             findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.text(LibraryWording.wordNoRecording),
+            ),
+            findsNothing,
           );
           expect(
             find.descendant(of: bubbleFinder, matching: find.text('Casa')),
@@ -685,7 +898,7 @@ void main() {
           await settle(tester);
           expect(find.byType(ReaderWordBubble), findsNothing);
 
-          // 2. Word with meaning + NO solo clip: shows word & meaning, no speaker, zero dots, plays nothing.
+          // 2. Word with meaning + NO solo clip: shows word, meaning & no-recording note, no speaker, zero dots, plays nothing.
           await tester.tapAt(centerOfWord('sol'));
           await tester.pump();
           await tester.pump(NocheMotion.quick);
@@ -704,23 +917,52 @@ void main() {
             find.descendant(of: bubbleFinder, matching: find.text('sun')),
             findsOneWidget,
           );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.text(LibraryWording.wordNoRecording),
+            ),
+            findsOneWidget,
+          );
           expect(circularDotsInBubble(), findsNothing);
           final solSemantics = tester.getSemantics(bubbleFinder);
-          expect(solSemantics.label, 'sol, sun');
+          expect(
+            solSemantics.label,
+            'sol, sun, ${LibraryWording.wordNoRecording}',
+          );
           expect(
             solSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
             isFalse,
           );
 
-          // 3. Word with solo clip + NO meaning: shows word & fallback, speaker, zero dots, plays solo clip.
+          // 3. Word with solo clip + NO meaning: shows word & fallback, speaker, no no-recording note, zero dots, plays solo clip.
           await tester.tapAt(centerOfWord('parcha'));
           await tester.pump(NocheMotion.quick);
           await settle(tester);
           expect(find.byType(ReaderWordBubble), findsOneWidget);
           expect(clips.played, ['solo-casa', 'solo-casa', 'solo-parcha']);
           expect(
-            find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.byWidgetPredicate(
+                (w) => w is NocheIcon && w.data == NocheIcons.speaker,
+              ),
+            ),
             findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+            ),
+            findsNothing,
           );
           expect(
             find.descendant(of: bubbleFinder, matching: find.text('parcha')),
@@ -735,7 +977,7 @@ void main() {
           );
           expect(circularDotsInBubble(), findsNothing);
 
-          // 4. Word without meaning + without solo clip: shows word & fallback, no speaker, zero dots.
+          // 4. Word without meaning + without solo clip: shows word & both fallbacks, no speaker, zero dots.
           await tester.tapAt(centerOfWord('azul'));
           await tester.pump(NocheMotion.quick);
           await settle(tester);
@@ -753,6 +995,20 @@ void main() {
             find.descendant(
               of: bubbleFinder,
               matching: find.text(LibraryWording.wordNoMeaning),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.text(LibraryWording.wordNoRecording),
             ),
             findsOneWidget,
           );
@@ -2757,6 +3013,253 @@ void _addMotionTests() {
           find.byKey(const Key('reader-word-bubble-meaning')),
         );
         expect(meaningRect.height, greaterThan(40.0));
+      },
+    );
+
+    testWidgets(
+      'ReaderWordBubble with no recording wraps at TextScaler 1.5 and places below top-edge words clamped inside viewport',
+      (tester) async {
+        const viewport = Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = viewport;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        const topWordRect = Rect.fromLTWH(20, 20, 72, 24);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(1.5)),
+                child: SizedBox(
+                  width: viewport.width,
+                  height: viewport.height,
+                  child: Stack(
+                    children: [
+                      ReaderWordBubble(
+                        selected: const SelectedWord(
+                          chapterIndex: 0,
+                          paragraphIndex: 0,
+                          charOffset: 0,
+                          token: 'pájaros',
+                          rectInViewport: topWordRect,
+                          clipId: null,
+                          meaning: 'birds',
+                        ),
+                        viewportSize: viewport,
+                        settings: const ReaderSettings(),
+                        language: Language.spanish,
+                        onTap: null,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const Key('reader-word-bubble-no-audio')),
+          findsOneWidget,
+        );
+        expect(find.text(LibraryWording.wordNoRecording), findsOneWidget);
+        final bubbleRect = tester.getRect(
+          find.byKey(const Key('reader-word-bubble-body')),
+        );
+        expect(bubbleRect.left, greaterThanOrEqualTo(16.0));
+        expect(bubbleRect.right, lessThanOrEqualTo(viewport.width - 16.0));
+        expect(bubbleRect.top, greaterThanOrEqualTo(8.0));
+        expect(bubbleRect.bottom, lessThanOrEqualTo(viewport.height - 8.0));
+        expect(bubbleRect.top, greaterThan(topWordRect.bottom));
+      },
+    );
+
+    testWidgets(
+      'tapping recorded word plays audio with speaker while unrecorded word shows no-recording note',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final course = _CourseWithRepaso(
+          extraClips: {
+            'solo-mi': ClipInfo(
+              id: 'solo-mi',
+              who: 'narr',
+              text: 'mi',
+              startMs: 0,
+              endMs: 400,
+              url: 'audio/solo-mi.mp3',
+            ),
+            'solo-perro': ClipInfo(
+              id: 'solo-perro',
+              who: 'narr',
+              text: 'perro',
+              startMs: 0,
+              endMs: 400,
+              url: 'audio/solo-perro.mp3',
+            ),
+            'pair-sopa': ClipInfo(
+              id: 'pair-sopa',
+              who: 'narr',
+              text: 'La sopa está lista.',
+              startMs: 0,
+              endMs: 400,
+              url: 'audio/pair-sopa.mp3',
+            ),
+          },
+          pairs: [
+            ReviewPair.fromJson({
+              'w': 'sopa',
+              'say': 'pair-sopa',
+              'si': {
+                'cam': [10, 0],
+              },
+              'no': {
+                'cam': [90, 0],
+              },
+            }, scene: 'frente'),
+          ],
+          repaso: RepasoData(
+            sentences: const [],
+            words: [
+              RepasoWord(
+                word: 'mi',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-mi',
+                meaning: 'my',
+              ),
+              RepasoWord(
+                word: 'perro',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-perro',
+                meaning: 'dog',
+              ),
+              RepasoWord(
+                word: 'pájaro',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-pajaro',
+                meaning: 'bird',
+              ),
+            ],
+          ),
+        );
+        final clips = TimedClips(length: const Duration(milliseconds: 50));
+        final services = fakeServices(course: course, clips: clips);
+        final store = ReadingStore(services.storage(ReadingStore.space));
+        final book = await store.add(
+          now: 1,
+          title: 'Palabras',
+          body: 'Un día, Mi perro y pájaros con sopa.',
+          generated: false,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TextReader(services: services, id: book.id),
+          ),
+        );
+        await settle(tester);
+
+        Offset centerOfWord(String word) {
+          final para = tester.renderObject(
+            find.textContaining(word, findRichText: true),
+          ) as RenderParagraph;
+          final plain = para.text.toPlainText();
+          final idx = plain.indexOf(word);
+          final boxes = para.getBoxesForSelection(
+            TextSelection(baseOffset: idx, extentOffset: idx + word.length),
+          );
+          return para.localToGlobal(boxes.first.toRect().center);
+        }
+
+        final bubbleFinder = find.byType(ReaderWordBubble);
+
+        await tester.tapAt(centerOfWord('perro'));
+        await tester.pump();
+        await tester.pump(NocheMotion.quick);
+        await settle(tester);
+        expect(clips.played, ['solo-perro']);
+        expect(
+          find.descendant(
+            of: bubbleFinder,
+            matching: find.byWidgetPredicate(
+              (w) => w is NocheIcon && w.data == NocheIcons.speaker,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: bubbleFinder,
+            matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+          ),
+          findsNothing,
+        );
+
+        await tester.tapAt(centerOfWord('Mi'));
+        await tester.pump();
+        await tester.pump(NocheMotion.quick);
+        await settle(tester);
+        expect(clips.played, ['solo-perro', 'solo-mi']);
+        expect(
+          find.descendant(
+            of: bubbleFinder,
+            matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+          ),
+          findsNothing,
+        );
+
+        // Unrecorded / non-matching words ('pájaros' vs 'pájaro', 'sopa' with only sentence clip).
+        await tester.tapAt(centerOfWord('pájaros'));
+        await tester.pump();
+        await tester.pump(NocheMotion.quick);
+        await settle(tester);
+        expect(clips.played, ['solo-perro', 'solo-mi']);
+        expect(
+          find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: bubbleFinder,
+            matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: bubbleFinder,
+            matching: find.text(LibraryWording.wordNoRecording),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tapAt(centerOfWord('sopa'));
+        await tester.pump();
+        await tester.pump(NocheMotion.quick);
+        await settle(tester);
+        expect(clips.played, ['solo-perro', 'solo-mi']);
+        expect(
+          find.descendant(
+            of: bubbleFinder,
+            matching: find.byKey(const Key('reader-word-bubble-no-audio')),
+          ),
+          findsOneWidget,
+        );
       },
     );
   });

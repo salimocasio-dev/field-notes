@@ -137,10 +137,25 @@ class _VideosScreenState extends State<VideosScreen> {
     _openVideo(p.items.first.videoId, playlistId: p.youTubePlaylistId ?? p.id);
   }
 
-  Future<void> _saveLink(SavedKind kind, String id) async {
+  Future<void> _saveLink(
+    SavedKind kind,
+    String id, {
+    String? confirmation,
+  }) async {
+    final submitted = _link.text;
+    final already = _shelf.read().any((i) => i.kind == kind && i.id == id);
     final next = await _shelf.save(kind, id, _s.clock.nowMs());
     if (!mounted) return;
-    setState(() => _saved = next);
+    final unchanged = _link.text == submitted;
+    if (unchanged) _link.clear();
+    setState(() {
+      _saved = next;
+      if (unchanged) {
+        _line =
+            confirmation ??
+            (already ? VideoWording.alreadySaved : VideoWording.saved);
+      }
+    });
   }
 
   void _open() {
@@ -161,8 +176,13 @@ class _VideosScreenState extends State<VideosScreen> {
         _openPlaylist(p);
         return;
       }
-      unawaited(_saveLink(SavedKind.playlist, list));
-      setState(() => _line = VideoWording.playlistSaved);
+      unawaited(
+        _saveLink(
+          SavedKind.playlist,
+          list,
+          confirmation: VideoWording.playlistSaved,
+        ),
+      );
       return;
     }
     setState(() => _line = VideoWording.badLink);
@@ -205,15 +225,21 @@ class _VideosScreenState extends State<VideosScreen> {
               children: [
                 _header(),
                 _paste(),
-                _section(VideoWording.suggested),
+                if (_saved.isNotEmpty) ...[
+                  _section(
+                    VideoWording.savedShelf,
+                    key: const Key('videos-saved-section'),
+                  ),
+                  for (final i in _saved) _savedRow(i),
+                ],
+                _section(
+                  VideoWording.suggested,
+                  key: const Key('videos-suggested-section'),
+                ),
                 if (ranked.isEmpty)
                   _plain(VideoWording.noSuggestions)
                 else
                   for (final e in ranked) _card(e),
-                if (_saved.isNotEmpty) ...[
-                  _section(VideoWording.savedShelf),
-                  for (final i in _saved) _savedRow(i),
-                ],
                 const SizedBox(height: 24),
                 _legal(),
               ],
@@ -270,9 +296,13 @@ class _VideosScreenState extends State<VideosScreen> {
     ),
   );
 
-  Widget _section(String title) => Padding(
+  Widget _section(String title, {Key? key}) => Padding(
     padding: const EdgeInsetsDirectional.fromSTEB(16, 24, 16, 4),
-    child: Text(title, style: NocheType.row.copyWith(color: NocheColors.text)),
+    child: Text(
+      title,
+      key: key,
+      style: NocheType.row.copyWith(color: NocheColors.text),
+    ),
   );
 
   Widget _paste() {
@@ -343,10 +373,13 @@ class _VideosScreenState extends State<VideosScreen> {
           if (_line != null)
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 12),
-              child: Text(
-                _line!,
-                key: const Key('videos-line'),
-                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _line!,
+                  key: const Key('videos-line'),
+                  style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+                ),
               ),
             ),
         ],
@@ -426,10 +459,17 @@ class _VideosScreenState extends State<VideosScreen> {
 
   Widget _savedRow(SavedItem i) {
     final video = i.kind == SavedKind.video;
+    final knownVideo = video
+        ? videoFor(i.id, all: _all, enablePending: widget.enablePending)
+        : null;
     final p = video
         ? null
         : playlistFor(i.id, all: _all, enablePending: widget.enablePending);
     final canOpen = video || (p != null && p.items.isNotEmpty);
+    final knownTitle = (video ? knownVideo?.title : p?.title)?.trim();
+    final label = knownTitle != null && knownTitle.isNotEmpty
+        ? knownTitle
+        : '${video ? VideoWording.savedVideo : VideoWording.savedPlaylist} · ${i.id}';
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 0),
       child: Row(
@@ -442,17 +482,14 @@ class _VideosScreenState extends State<VideosScreen> {
                   : video
                   ? () => _openVideo(i.id)
                   : () => _openPlaylist(p!),
-              semanticLabel: video
-                  ? VideoWording.savedVideo
-                  : VideoWording.savedPlaylist,
+              semanticLabel: label,
               builder: (context, _) => SizedBox(
                 height: NocheSize.touch,
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
-                        '${video ? VideoWording.savedVideo : VideoWording.savedPlaylist}'
-                        ' · ${i.id}',
+                        label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: NocheType.body.copyWith(color: NocheColors.text),
