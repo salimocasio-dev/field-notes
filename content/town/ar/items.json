@@ -1,0 +1,378 @@
+{
+  "items": [
+    {
+      "id": "item_apple",
+      "lemma": "تفاحة",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["التفاحة", "تفاحتين", "تفاح"],
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "تفاحة",
+        "dual": "تفاحتان",
+        "plural": "تفاحات",
+        "gender": "f",
+        "definite": "التفاحة",
+        "vocalized": "تُفَّاحَة",
+        "clipId": "tap_apple"
+      }
+    },
+    {
+      "id": "item_orange",
+      "lemma": "برتقالة",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["البرتقالة", "برتقالتين", "برتقال"],
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "برتقالة",
+        "dual": "برتقالتان",
+        "plural": "برتقالات",
+        "gender": "f",
+        "definite": "البرتقالة",
+        "vocalized": "بُرْتُقَالَة",
+        "clipId": "tap_orange"
+      }
+    },
+    {
+      "id": "item_egg",
+      "lemma": "بيضة",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["البيضة", "بيضتين", "بيض"],
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "بيضة",
+        "dual": "بيضتان",
+        "plural": "بيضات",
+        "gender": "f",
+        "definite": "البيضة",
+        "vocalized": "بَيْضَة",
+        "clipId": "tap_egg"
+      }
+    },
+    {
+      "id": "item_banana",
+      "lemma": "موزة",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الموزة", "موزتين", "موز"],
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "موزة",
+        "dual": "موزتان",
+        "plural": "موزات",
+        "gender": "f",
+        "definite": "الموزة",
+        "vocalized": "مَوْزَة",
+        "clipId": "tap_banana"
+      }
+    },
+    {
+      "id": "item_loaf",
+      "lemma": "رغيف",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الرغيف", "رغيفين"],
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "رغيف",
+        "dual": "رغيفان",
+        "plural": "أرغفة",
+        "gender": "m",
+        "definite": "الرغيف",
+        "vocalized": "رَغِيف",
+        "clipId": "tap_loaf"
+      }
+    },
+    {
+      "id": "item_cup",
+      "lemma": "كوب",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الكوب", "كوبين"],
+      "tags": ["shop", "countable"],
+      "forms": {
+        "singular": "كوب",
+        "dual": "كوبان",
+        "plural": "أكواب",
+        "gender": "m",
+        "definite": "الكوب",
+        "vocalized": "كُوب",
+        "clipId": "tap_cup"
+      }
+    },
+    {
+      "id": "item_bread",
+      "lemma": "خبز",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الخبز"],
+      "tags": ["shop", "measurable"],
+      "forms": {
+        "singular": "خبز",
+        "dual": "رغيفا خبز",
+        "plural": "أرغفة خبز",
+        "gender": "m",
+        "definite": "الخبز",
+        "vocalized": "خُبْز",
+        "measureWord": "رغيف خبز",
+        "measureDual": "رغيفان من الخبز",
+        "measurePlural": "أرغفة خبز",
+        "clipId": "tap_bread"
+      }
+    },
+    {
+      "id": "item_water",
+      "lemma": "ماء",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الماء", "مياه"],
+      "tags": ["shop", "measurable"],
+      "forms": {
+        "singular": "ماء",
+        "dual": "زجاجتا ماء",
+        "plural": "زجاجات ماء",
+        "gender": "m",
+        "definite": "الماء",
+        "vocalized": "مَاء",
+        "measureWord": "زجاجة ماء",
+        "measureDual": "زجاجتان من الماء",
+        "measurePlural": "زجاجات ماء",
+        "clipId": "tap_water"
+      }
+    },
+    {
+      "id": "item_milk",
+      "lemma": "حليب",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الحليب", "لبن"],
+      "tags": ["shop", "measurable"],
+      "forms": {
+        "singular": "حليب",
+        "dual": "علبتا حليب",
+        "plural": "علب حليب",
+        "gender": "m",
+        "definite": "الحليب",
+        "vocalized": "حَلِيب",
+        "measureWord": "علبة حليب",
+        "measureDual": "علبتان من الحليب",
+        "measurePlural": "علب حليب",
+        "clipId": "tap_milk"
+      }
+    },
+    {
+      "id": "item_tea",
+      "lemma": "شاي",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الشاي"],
+      "tags": ["shop", "measurable"],
+      "forms": {
+        "singular": "شاي",
+        "dual": "كوبا شاي",
+        "plural": "أكواب شاي",
+        "gender": "m",
+        "definite": "الشاي",
+        "vocalized": "شَاي",
+        "measureWord": "كوب شاي",
+        "measureDual": "كوبان من الشاي",
+        "measurePlural": "أكواب شاي",
+        "clipId": "tap_tea"
+      }
+    },
+    {
+      "id": "item_coffee",
+      "lemma": "قهوة",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["القهوة"],
+      "tags": ["shop", "measurable"],
+      "forms": {
+        "singular": "قهوة",
+        "dual": "فنجانا قهوة",
+        "plural": "فناجين قهوة",
+        "gender": "f",
+        "definite": "القهوة",
+        "vocalized": "قَهْوَة",
+        "measureWord": "فنجان قهوة",
+        "measureDual": "فنجانان من القهوة",
+        "measurePlural": "فناجين قهوة",
+        "clipId": "tap_coffee"
+      }
+    },
+    {
+      "id": "item_rice",
+      "lemma": "أرز",
+      "kind": "word",
+      "level": "a2",
+      "speakingTier": "active",
+      "situationId": "s3",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الأرز", "رز", "الرز"],
+      "tags": ["shop", "measurable"],
+      "forms": {
+        "singular": "أرز",
+        "dual": "كيسا أرز",
+        "plural": "أكياس أرز",
+        "gender": "m",
+        "definite": "الأرز",
+        "vocalized": "أُرْز",
+        "measureWord": "كيس أرز",
+        "measureDual": "كيسان من الأرز",
+        "measurePlural": "أكياس أرز",
+        "clipId": "tap_rice"
+      }
+    },
+    {
+      "id": "item_cheese",
+      "lemma": "جبن",
+      "kind": "word",
+      "level": "a2",
+      "speakingTier": "active",
+      "situationId": "s3",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الجبن", "جبنة", "الجبنة"],
+      "tags": ["shop", "measurable"],
+      "forms": {
+        "singular": "جبن",
+        "dual": "قطعتا جبن",
+        "plural": "قطع جبن",
+        "gender": "m",
+        "definite": "الجبن",
+        "vocalized": "جُبْن",
+        "measureWord": "قطعة جبن",
+        "measureDual": "قطعتان من الجبن",
+        "measurePlural": "قطع جبن",
+        "clipId": "tap_cheese"
+      }
+    },
+    {
+      "id": "item_oil",
+      "lemma": "زيت",
+      "kind": "word",
+      "level": "a2",
+      "speakingTier": "active",
+      "situationId": "s3",
+      "isCore": true,
+      "area": "hungry",
+      "synonyms": ["الزيت"],
+      "tags": ["shop", "measurable"],
+      "forms": {
+        "singular": "زيت",
+        "dual": "زجاجتا زيت",
+        "plural": "زجاجات زيت",
+        "gender": "m",
+        "definite": "الزيت",
+        "vocalized": "زَيْت",
+        "measureWord": "زجاجة زيت",
+        "measureDual": "زجاجتان من الزيت",
+        "measurePlural": "زجاجات زيت",
+        "clipId": "tap_oil"
+      }
+    },
+    {
+      "id": "item_bed",
+      "lemma": "سرير",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "tired",
+      "synonyms": ["السرير", "سريرين"],
+      "tags": ["home", "countable"],
+      "forms": {
+        "singular": "سرير",
+        "dual": "سريران",
+        "plural": "أسرة",
+        "gender": "m",
+        "definite": "السرير",
+        "vocalized": "سَرِير",
+        "clipId": "tap_bed"
+      }
+    },
+    {
+      "id": "item_window",
+      "lemma": "نافذة",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "tired",
+      "synonyms": ["النافذة", "نافذتين"],
+      "tags": ["home", "countable"],
+      "forms": {
+        "singular": "نافذة",
+        "dual": "نافذتان",
+        "plural": "نوافذ",
+        "gender": "f",
+        "definite": "النافذة",
+        "vocalized": "نَافِذَة",
+        "clipId": "tap_window"
+      }
+    },
+    {
+      "id": "item_table",
+      "lemma": "طاولة",
+      "kind": "word",
+      "level": "a1",
+      "isCore": true,
+      "area": "tired",
+      "synonyms": ["الطاولة", "طاولتين"],
+      "tags": ["home", "countable"],
+      "forms": {
+        "singular": "طاولة",
+        "dual": "طاولتان",
+        "plural": "طاولات",
+        "gender": "f",
+        "definite": "الطاولة",
+        "vocalized": "طَاوِلَة",
+        "clipId": "tap_table"
+      }
+    },
+    {
+      "id": "item_key",
+      "lemma": "مفتاح",
+      "kind": "word",
+      "level": "a2",
+      "speakingTier": "active",
+      "situationId": "s1",
+      "isCore": true,
+      "area": "tired",
+      "synonyms": ["المفتاح", "مفتاحين"],
+      "tags": ["home", "countable"],
+      "forms": {
+        "singular": "مفتاح",
+        "dual": "مفتاحان",
+        "plural": "مفاتيح",
+        "gender": "m",
+        "definite": "المفتاح",
+        "vocalized": "مِفْتَاح",
+        "clipId": "tap_key"
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "npcs": [
+    {
+      "id": "baqqal",
+      "name": "أبو كريم",
+      "role": "grocer",
+      "level": "a1",
+      "homeBuildingId": "corner_shop",
+      "voiceId": "baqqal__ar-XA",
+      "appearance": {
+        "bodyId": "body_apron",
+        "skinToneId": "skin_tan",
+        "hairId": "hair_fade",
+        "hairColorId": "hair_black",
+        "accentColorId": "accent_olive",
+        "gearIds": ["acc_beard_short"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "packCode": "ar",
+  "files": {
+    "places": "town_layout.json"
+  },
+  "language": {
+    "code": "ar-XA",
+    "englishName": "Arabic",
+    "nativeName": "العربية",
+    "recognitionLocale": "ar-SA",
+    "direction": "rtl",
+    "script": "Arab",
+    "partnerName": "أبو كريم",
+    "callAgentId": "town_ar_proof_pack_unassigned",
+    "micWords": {
+      "ready": "اضغط وتكلم",
+      "listening": "أستمع إليك",
+      "thinking": "لحظة واحدة",
+      "theySpeak": "استمع",
+      "right": "ممتاز!",
+      "notYet": "مرة أخرى"
+    },
+    "tabNames": {
+      "library": "المكتبة",
+      "words": "الكلمات",
+      "map": "الخريطة",
+      "speak": "تكلم",
+      "me": "أنا"
+    },
+    "a11yWords": {
+      "close": "إغلاق",
+      "repeat": "إعادة",
+      "quietMode": "الوضع الهادئ",
+      "map": "خريطة المدينة"
+    }
+  },
+  "rooms": [
+    "rooms/home_living.json",
+    "rooms/corner_shop_interior.json"
+  ]
+}

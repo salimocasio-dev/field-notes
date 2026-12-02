@@ -1,0 +1,9 @@
+{
+  "sign_home": "البيت",
+  "sign_corner_shop": "بقالة الحي",
+  "sign_shop_special": "طازج اليوم",
+  "prompt_unrecognized": "عفواً؟ هل يمكنك الإعادة؟",
+  "prompt_wrong_item": "هل تريد شيئاً آخر؟",
+  "option_retry": "حاول مرة أخرى",
+  "option_confirm_wrong": "خذ هذا"
+}
