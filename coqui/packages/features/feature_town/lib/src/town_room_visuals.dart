@@ -96,35 +96,44 @@ abstract final class TownVisualFlags {
       }
     }
 
-    for (final entry in snapshot.homeItemStates.entries) {
-      if (entry.value) {
-        flags.add(homeItemPlacedFlag(entry.key));
+    if (isHomeBuilding) {
+      for (final entry in snapshot.homeItemStates.entries) {
+        if (entry.value) {
+          flags.add(homeItemPlacedFlag(entry.key));
+        }
       }
-    }
 
-    for (final id in activeHomeItemToggles) {
-      if (snapshot.homeItemStates[id] == true ||
-          layout.touchAreas.any((a) => a.itemId == id)) {
-        flags.add(homeItemActiveFlag(id));
+      for (final id in activeHomeItemToggles) {
+        if (snapshot.homeItemStates[id] == true ||
+            layout.touchAreas.any((a) => a.itemId == id)) {
+          flags.add(homeItemActiveFlag(id));
+        }
       }
     }
 
     for (final spec in layout.dynamicOverlays) {
-      final explicit = snapshot.homeItemStates[spec.stateFlag];
+      final explicit = isHomeBuilding
+          ? snapshot.homeItemStates[spec.stateFlag]
+          : null;
       final toggled = activeHomeItemToggles.contains(spec.stateFlag);
       var active = explicit == true || toggled;
       if (!active) {
         if (spec.kind == 'light') {
           active =
               explicit != false &&
-              (!lonelyActive || activeHomeItemToggles.any(_looksLikeLampId));
+              (!lonelyActive ||
+                  (isHomeBuilding &&
+                      activeHomeItemToggles.any(_looksLikeLampId)));
         } else if (spec.kind == 'fan') {
-          active = activeHomeItemToggles.any(
-            (id) =>
-                _looksLikeFanId(id) && (snapshot.homeItemStates[id] ?? false),
-          );
+          active =
+              isHomeBuilding &&
+              activeHomeItemToggles.any(
+                (id) =>
+                    _looksLikeFanId(id) &&
+                    (snapshot.homeItemStates[id] ?? false),
+              );
         } else if (spec.kind == 'door') {
-          active = activeHomeItemToggles.contains('door');
+          active = isHomeBuilding && activeHomeItemToggles.contains('door');
         }
       }
       if (active) {
@@ -166,6 +175,7 @@ enum _PropKind {
 class TownRoomVisualBundle {
   TownRoomVisualBundle._({
     required this.layout,
+    required this.isHomeBuilding,
     required this.baked,
     required this.overlays,
     required this.runtime,
@@ -175,6 +185,7 @@ class TownRoomVisualBundle {
   });
 
   final TownRoomLayout layout;
+  final bool isHomeBuilding;
   final BakedSet baked;
   final DynamicOverlaySet overlays;
   final TownRoomRuntime runtime;
@@ -288,7 +299,11 @@ class TownRoomVisualBundle {
     engine.bakedZ.setAll(0, engine.zb);
     final baked = BakedSet.capture(engine);
 
-    final placedItemRects = _computePlacedItemRects(layout: layout, pack: pack);
+    final placedItemRects = _computePlacedItemRects(
+      layout: layout,
+      pack: pack,
+      isHomeBuilding: isHomeBuilding,
+    );
 
     final itemSprites = <String, Sprite>{
       for (final entry in pack.items.entries)
@@ -308,6 +323,7 @@ class TownRoomVisualBundle {
 
     return TownRoomVisualBundle._(
       layout: layout,
+      isHomeBuilding: isHomeBuilding,
       baked: baked,
       overlays: overlays,
       runtime: TownRoomRuntime(layout: layout, overlays: overlays),
@@ -698,7 +714,9 @@ class TownRoomVisualBundle {
   static Map<String, TownPicRect> _computePlacedItemRects({
     required TownRoomLayout layout,
     required TownPack pack,
+    required bool isHomeBuilding,
   }) {
+    if (!isHomeBuilding) return const {};
     final result = <String, TownPicRect>{};
     final w = layout.sizeW.toDouble();
     final h = layout.sizeH.toDouble();
@@ -931,34 +949,44 @@ class TownRoomVisualBundle {
       }
     }
 
-    // Placed functional home items and active toggle overlays.
-    for (final entry in placedItemRects.entries) {
-      final itemId = entry.key;
-      final rect = entry.value;
-      final item = pack.items[itemId];
-      final kind = _classifyProp(id: itemId, itemId: itemId, item: item);
-      set.add(
-        SpriteOverlayLayer(
-          id: 'overlay_placed_$itemId',
-          stateFlag: TownVisualFlags.homeItemPlacedFlag(itemId),
-          sprite: _buildPlacedPropSprite(kind, rect.w.round(), rect.h.round()),
-          x: rect.x.round(),
-          y: rect.y.round(),
-          pass: OverlayPass.underSprites,
-          zOrder: 5,
-        ),
-      );
-      set.add(
-        SpriteOverlayLayer(
-          id: 'overlay_active_$itemId',
-          stateFlag: TownVisualFlags.homeItemActiveFlag(itemId),
-          sprite: _buildActiveGlowSprite(),
-          x: _clampInt((rect.x + rect.w / 2 - 8).round(), 0, layout.sizeW - 16),
-          y: _clampInt(rect.y.round() - 10, 0, layout.sizeH - 16),
-          pass: OverlayPass.overSprites,
-          zOrder: 7,
-        ),
-      );
+    // Placed functional home items and active toggle overlays (Home only).
+    if (isHomeBuilding) {
+      for (final entry in placedItemRects.entries) {
+        final itemId = entry.key;
+        final rect = entry.value;
+        final item = pack.items[itemId];
+        final kind = _classifyProp(id: itemId, itemId: itemId, item: item);
+        set.add(
+          SpriteOverlayLayer(
+            id: 'overlay_placed_$itemId',
+            stateFlag: TownVisualFlags.homeItemPlacedFlag(itemId),
+            sprite: _buildPlacedPropSprite(
+              kind,
+              rect.w.round(),
+              rect.h.round(),
+            ),
+            x: rect.x.round(),
+            y: rect.y.round(),
+            pass: OverlayPass.underSprites,
+            zOrder: 5,
+          ),
+        );
+        set.add(
+          SpriteOverlayLayer(
+            id: 'overlay_active_$itemId',
+            stateFlag: TownVisualFlags.homeItemActiveFlag(itemId),
+            sprite: _buildActiveGlowSprite(),
+            x: _clampInt(
+              (rect.x + rect.w / 2 - 8).round(),
+              0,
+              layout.sizeW - 16,
+            ),
+            y: _clampInt(rect.y.round() - 10, 0, layout.sizeH - 16),
+            pass: OverlayPass.overSprites,
+            zOrder: 7,
+          ),
+        );
+      }
     }
 
     return set;
@@ -1432,20 +1460,26 @@ class TownRoomVisualBundle {
     }
 
     // 7. Animated active home item pulse (e.g., spinning fan / radio notes).
-    for (final activeId in activeHomeItemToggles) {
-      final rect = placedItemRects[activeId];
-      if (rect == null) continue;
-      final pulseOffset = (animTick % 4) < 2 ? 0 : -2;
-      actors.add(
-        TownSpriteActor(
-          id: 'active_anim_$activeId',
-          sprite: _buildSparkleBurstSprite(16, 16, animTick: animTick + 1),
-          x: _clampDouble(rect.x + rect.w / 2 - 8, 0.0, layout.sizeW - 16.0),
-          y: _clampDouble(rect.y - 12 + pulseOffset, 0.0, layout.sizeH - 16.0),
-          anchorX: 0,
-          anchorY: 0,
-        ),
-      );
+    if (isHomeBuilding) {
+      for (final activeId in activeHomeItemToggles) {
+        final rect = placedItemRects[activeId];
+        if (rect == null) continue;
+        final pulseOffset = (animTick % 4) < 2 ? 0 : -2;
+        actors.add(
+          TownSpriteActor(
+            id: 'active_anim_$activeId',
+            sprite: _buildSparkleBurstSprite(16, 16, animTick: animTick + 1),
+            x: _clampDouble(rect.x + rect.w / 2 - 8, 0.0, layout.sizeW - 16.0),
+            y: _clampDouble(
+              rect.y - 12 + pulseOffset,
+              0.0,
+              layout.sizeH - 16.0,
+            ),
+            anchorX: 0,
+            anchorY: 0,
+          ),
+        );
+      }
     }
 
     runtime.renderTick(

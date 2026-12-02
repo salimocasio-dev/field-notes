@@ -27,6 +27,7 @@ class TownRoomScreen extends StatefulWidget {
     super.key,
     required this.services,
     this.spritePack,
+    this.initialQuietMode,
     this.onOpenCloset,
     this.onQuietModeChanged,
     this.onFrameRendered,
@@ -67,6 +68,7 @@ class TownRoomScreen extends StatefulWidget {
 
   final Services services;
   final CreatorSpritePack? spritePack;
+  final bool? initialQuietMode;
   final VoidCallback? onOpenCloset;
   final ValueChanged<bool>? onQuietModeChanged;
   final ValueChanged<Uint32List>? onFrameRendered;
@@ -121,6 +123,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   bool _quietMode = false;
   bool _itemsDrawerOpen = false;
+  bool _frameCallbackScheduled = false;
   NocheMicState _micState = NocheMicState.ready;
   SpeechTurn? _activeSpeechTurn;
   int _speechGeneration = 0;
@@ -165,6 +168,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
   Set<String> get activeHomeItemToggles =>
       Set.unmodifiable(_activeHomeItemToggles);
 
+  /// Current player position in picture coordinates.
+  TownPoint get playerPosition => (x: _playerX, y: _playerY);
+
+  /// Remaining sparkle reaction animation ticks.
+  int get sparkleTicksRemaining => _sparkleTicks;
+
   @override
   void initState() {
     super.initState();
@@ -181,7 +190,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
     _ticker = createTicker(_onTick);
     _bindEngine(widget.services.townEngine);
-    _syncRoomAndRender(notifyPaint: false);
+    _quietMode = widget.initialQuietMode ?? _snapshot?.quietMode ?? false;
+    _syncRoomAndRender(notifyPaint: false, deferFrameCallback: true);
     if (!widget.services.reduceMotion) {
       _ticker.start();
     }
@@ -209,6 +219,14 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (oldWidget.services.reduceMotion != widget.services.reduceMotion) {
       if (widget.services.reduceMotion) {
         if (_ticker.isActive) _ticker.stop();
+        if (_walkTarget != null) {
+          _playerX = _walkTarget!.x;
+          _playerY = _walkTarget!.y;
+          _walkTarget = null;
+          _playerPose = CreatorPose.idle;
+        }
+        _sparkleTicks = 0;
+        _renderCurrentFrame(notifyPaint: true);
       } else {
         if (!_ticker.isActive) _ticker.start();
       }
@@ -309,15 +327,22 @@ class TownRoomScreenState extends State<TownRoomScreen>
   }
 
   bool _isHomeBuilding(TownSnapshot snapshot, TownPack pack) {
+    final building = pack.layout.buildingById(snapshot.currentBuildingId);
+    if (building?.primaryArea == NeedArea.tired) return true;
     if (snapshot.currentBuildingId == 'home') return true;
-    final first = pack.layout.buildings.isNotEmpty
-        ? pack.layout.buildings.first.id
-        : 'home';
-    return snapshot.currentBuildingId == first &&
-        snapshot.currentBuildingId != 'colmado';
+    final room = _resolveRoomLayout(snapshot, pack);
+    final looksLikeShop =
+        room != null &&
+        (room.spots.containsKey('clerk') || room.spots.containsKey('counter'));
+    if (looksLikeShop) return false;
+    return pack.layout.buildings.isNotEmpty &&
+        snapshot.currentBuildingId == pack.layout.buildings.first.id;
   }
 
-  void _syncRoomAndRender({required bool notifyPaint}) {
+  void _syncRoomAndRender({
+    required bool notifyPaint,
+    bool deferFrameCallback = false,
+  }) {
     final snapshot = _snapshot;
     final pack = widget.services.townPack;
     final layout = _resolveRoomLayout(snapshot, pack);
@@ -353,10 +378,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
       }
     }
 
-    _renderCurrentFrame(notifyPaint: notifyPaint);
+    _renderCurrentFrame(
+      notifyPaint: notifyPaint,
+      deferFrameCallback: deferFrameCallback,
+    );
   }
 
-  void _renderCurrentFrame({required bool notifyPaint}) {
+  void _renderCurrentFrame({
+    required bool notifyPaint,
+    bool deferFrameCallback = false,
+  }) {
     final snapshot = _snapshot;
     final pack = widget.services.townPack;
     final bundle = _bundle;
@@ -416,7 +447,21 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (notifyPaint) {
       _repaint.notify();
     }
-    widget.onFrameRendered?.call(_displayPixels);
+    final onFrameRendered = widget.onFrameRendered;
+    if (onFrameRendered != null) {
+      if (deferFrameCallback) {
+        if (!_frameCallbackScheduled) {
+          _frameCallbackScheduled = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _frameCallbackScheduled = false;
+            if (!mounted) return;
+            widget.onFrameRendered?.call(_displayPixels);
+          });
+        }
+      } else {
+        onFrameRendered(_displayPixels);
+      }
+    }
   }
 
   void _onTick(Duration elapsed) {
@@ -469,6 +514,32 @@ class TownRoomScreenState extends State<TownRoomScreen>
     _renderCurrentFrame(notifyPaint: true);
   }
 
+  void _movePlayerTo(TownPoint target, TownRoomVisualBundle bundle) {
+    final dest = bundle.runtime.clampToWalkable(target.x, target.y);
+    final dx = dest.x - _playerX;
+    final dy = dest.y - _playerY;
+    if (dx.abs() > 0.5 || dy.abs() > 0.5) {
+      if (dx.abs() > dy.abs()) {
+        _playerDirection = dx >= 0
+            ? CreatorDirection.right
+            : CreatorDirection.left;
+      } else {
+        _playerDirection = dy >= 0
+            ? CreatorDirection.front
+            : CreatorDirection.back;
+      }
+    }
+    if (widget.services.reduceMotion) {
+      _playerX = dest.x;
+      _playerY = dest.y;
+      _walkTarget = null;
+      _playerPose = CreatorPose.idle;
+    } else {
+      _walkTarget = dest;
+      _playerPose = CreatorPose.walk;
+    }
+  }
+
   void _handleTapPixel(int dx, int dy) {
     final snapshot = _snapshot;
     final pack = widget.services.townPack;
@@ -487,10 +558,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     for (final entry in _npcHitRects.entries) {
       final r = entry.value;
       if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
-        _walkTarget = bundle.runtime.clampToWalkable(
-          r.x + r.w / 2,
-          r.y + r.h + 10,
-        );
+        _movePlayerTo((x: r.x + r.w / 2, y: r.y + r.h + 10), bundle);
         _handleTapNpc(entry.key);
         return;
       }
@@ -499,29 +567,28 @@ class TownRoomScreenState extends State<TownRoomScreen>
     // 2. Check room touchAreas.
     final area = bundle.runtime.hitTestPicture(p.x, p.y);
     if (area != null) {
-      _walkTarget = bundle.runtime.clampToWalkable(
-        area.x + area.w / 2,
-        area.y + area.h,
-      );
+      _movePlayerTo((x: area.x + area.w / 2, y: area.y + area.h), bundle);
       _handleTouchAreaOrItemTap(touchAreaId: area.id, itemId: area.itemId);
       return;
     }
 
     // 3. Check placed functional home items that may sit outside touchAreas.
-    for (final entry in bundle.placedItemRects.entries) {
-      final id = entry.key;
-      if (snapshot.homeItemStates[id] != true) continue;
-      final r = entry.value;
-      if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
-        _walkTarget = bundle.runtime.clampToWalkable(r.x + r.w / 2, r.y + r.h);
-        _handleTouchAreaOrItemTap(touchAreaId: 'home_item_$id', itemId: id);
-        return;
+    if (_isHomeBuilding(snapshot, pack)) {
+      for (final entry in bundle.placedItemRects.entries) {
+        final id = entry.key;
+        if (snapshot.homeItemStates[id] != true) continue;
+        final r = entry.value;
+        if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
+          _movePlayerTo((x: r.x + r.w / 2, y: r.y + r.h), bundle);
+          _handleTouchAreaOrItemTap(touchAreaId: 'home_item_$id', itemId: id);
+          return;
+        }
       }
     }
 
-    // 4. Empty floor: walk there smoothly.
+    // 4. Empty floor: walk there smoothly (or snap when reduceMotion is on).
     setState(() {
-      _walkTarget = bundle.runtime.clampToWalkable(p.x, p.y);
+      _movePlayerTo((x: p.x, y: p.y), bundle);
       _renderCurrentFrame(notifyPaint: true);
     });
   }
@@ -544,7 +611,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
 
     // Toggle placed functional home item state if placed in Home.
-    if (itemId != null && snapshot.homeItemStates[itemId] == true) {
+    if (_isHomeBuilding(snapshot, pack) &&
+        itemId != null &&
+        snapshot.homeItemStates[itemId] == true) {
       if (_activeHomeItemToggles.contains(itemId)) {
         _activeHomeItemToggles.remove(itemId);
       } else {
@@ -569,7 +638,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
     setState(() {
       _lastReactedTouchAreaId = touchAreaId;
-      _sparkleTicks = 10;
+      _sparkleTicks = widget.services.reduceMotion ? 0 : 12;
       _freeTapLabel = echo;
       _renderCurrentFrame(notifyPaint: true);
     });
@@ -623,7 +692,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
         setState(() {
           _heldCorrectionItemId = null;
           _lastReactedTouchAreaId = itemId;
-          _sparkleTicks = 12;
+          _sparkleTicks = widget.services.reduceMotion ? 0 : 12;
           _renderCurrentFrame(notifyPaint: true);
         });
       } else {
@@ -757,7 +826,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
             _micState = NocheMicState.right;
             _counterPlacedItemId = null;
             _speechFeedbackText = event.responseText;
-            _sparkleTicks = 12;
+            _sparkleTicks = widget.services.reduceMotion ? 0 : 12;
           case TownSpeechOutcomeKind.wrongValidItem:
             _micState = NocheMicState.ready;
             _counterPlacedItemId = event.matchedItemId;
@@ -1008,7 +1077,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (targetW != _frame.w || targetH != _frame.h) {
       _frame = StoryFrame(targetW, targetH, fitted.scale);
       _displayPixels = Uint32List(targetW * targetH);
-      _renderCurrentFrame(notifyPaint: false);
+      _renderCurrentFrame(notifyPaint: false, deferFrameCallback: true);
     }
   }
 
@@ -1321,6 +1390,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
         if (prompt != null &&
             prompt.kind == TownPromptKind.wrongItemConfirm &&
             prompt.options.isNotEmpty) ...[
+          // Engine contract (TownWorldEngine._handleSubmitListeningPick):
+          // Explicitly handles TownPromptKind.wrongItemConfirm: 'retry'
+          // returns to speaking; 'confirm_wrong' / pendingWrongItemId records
+          // (Skill.mouth, ok: false) and never awards speaking credit.
           Wrap(
             spacing: 8,
             runSpacing: 8,

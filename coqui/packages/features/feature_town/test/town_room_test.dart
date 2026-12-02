@@ -5,8 +5,10 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
@@ -54,6 +56,7 @@ Services _makeRoomServices({
   FakeClipPlayer? clips,
   FakeSpeechListener? speech,
   FakeProgressStore? progress,
+  FakeKeyValueStore? townStore,
   bool reduceMotion = false,
 }) {
   final base = fakeServices(
@@ -62,6 +65,7 @@ Services _makeRoomServices({
     progress: progress,
     reduceMotion: reduceMotion,
   );
+  final store = townStore ?? FakeKeyValueStore();
   return Services(
     progress: base.progress,
     course: base.course,
@@ -74,9 +78,8 @@ Services _makeRoomServices({
     haptics: base.haptics,
     info: base.info,
     pictures: base.pictures,
-    storage: (space) => space == TownSaveStore.storageSpace
-        ? FakeKeyValueStore()
-        : base.storage(space),
+    storage: (space) =>
+        space == TownSaveStore.storageSpace ? store : base.storage(space),
     reduceMotion: base.reduceMotion,
     entitlements: base.entitlements,
     progressStores: base.progressStores,
@@ -1637,4 +1640,257 @@ void main() {
       );
     },
   );
+
+  group('TownRoomScreen — Review blocker & warning regressions', () {
+    testWidgets(
+      'placed and active Home items never leak flags or pixels into non-home shop rooms',
+      (tester) async {
+        _setPhoneViewport(tester);
+        final basePack = FakeTownPack();
+        final items = Map<String, TownItem>.of(basePack.items)
+          ..['radio'] = TownItem(
+            id: 'radio',
+            lemma: 'radio',
+            kind: ItemKind.word,
+            level: CefrLevel.a2,
+            tags: const {'furniture', 'home', 'radio', 'music'},
+          )
+          ..['fan'] = TownItem(
+            id: 'fan',
+            lemma: 'fan',
+            kind: ItemKind.word,
+            level: CefrLevel.a2,
+            tags: const {'furniture', 'home', 'fan', 'cooling'},
+          );
+        final pack = FakeTownPack(items: items);
+
+        final engine = FakeTownEngine(
+          initialState: _copySnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'home',
+            currentRoomId: 'home_room',
+            ownedHomeItems: const ['radio', 'fan'],
+            homeItemStates: const {'radio': true, 'fan': true},
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case TravelTo(:final buildingId)) {
+              final b = pack.layout.buildingById(buildingId);
+              eng.emitSnapshot(
+                _copySnapshot(
+                  eng.state,
+                  currentBuildingId: buildingId,
+                  currentRoomId: b?.entryRoomId,
+                  clearPrompt: true,
+                ),
+              );
+              return TownTravelledEvent(
+                fromBuildingId: eng.state.currentBuildingId,
+                toBuildingId: buildingId,
+                roomId: b?.entryRoomId ?? '',
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = _makeRoomServices(engine: engine, pack: pack);
+
+        await tester.pumpWidget(
+          _wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        // Activate radio & fan in Home via the Home items drawer.
+        await _tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.itemsDrawerToggleKey),
+        );
+        for (final id in ['radio', 'fan']) {
+          await _tapWidget(
+            tester,
+            find.byKey(TownRoomScreen.useHomeItemKey(id)),
+          );
+        }
+        expect(
+          state.activeVisualFlags,
+          containsAll(const [
+            'home_item_placed_radio',
+            'home_item_placed_fan',
+            'home_item_active_radio',
+            'home_item_active_fan',
+          ]),
+        );
+
+        // Travel to El colmado: NO home_item_placed_* or home_item_active_* flags.
+        await _tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.buildingTabKey('colmado')),
+        );
+        expect(
+          state.activeVisualFlags.any(
+            (f) =>
+                f.startsWith('home_item_placed_') ||
+                f.startsWith('home_item_active_'),
+          ),
+          isFalse,
+        );
+
+        // Direct pixel-equality check: El colmado with homeItemStates {'radio': true, 'fan': true}
+        // must produce byte-identical pixels to homeItemStates {}.
+        final colmadoLayout = pack.rooms['colmado_interior']!;
+        final bundle = TownRoomVisualBundle.build(
+          layout: colmadoLayout,
+          pack: pack,
+          isHomeBuilding: false,
+        );
+        expect(bundle.isHomeBuilding, isFalse);
+        expect(bundle.placedItemRects, isEmpty);
+
+        Uint32List renderColmado(Map<String, bool> homeStates) {
+          final snap = _copySnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+            homeItemStates: homeStates,
+          );
+          final flags = TownVisualFlags.computeFlags(
+            layout: colmadoLayout,
+            snapshot: snap,
+            isHomeBuilding: false,
+            activeHomeItemToggles: const {'radio', 'fan'},
+          );
+          expect(
+            flags.any(
+              (f) =>
+                  f.startsWith('home_item_placed_') ||
+                  f.startsWith('home_item_active_'),
+            ),
+            isFalse,
+          );
+          final display = Uint32List(colmadoLayout.sizeW * colmadoLayout.sizeH);
+          bundle.renderFrame(
+            engine: PpEngine(
+              w: colmadoLayout.sizeW,
+              h: colmadoLayout.sizeH,
+              s: 26,
+            ),
+            display: display,
+            frame: StoryFrame(colmadoLayout.sizeW, colmadoLayout.sizeH, 1),
+            cam: [0, 0, colmadoLayout.sizeW, colmadoLayout.sizeH],
+            snapshot: snap,
+            pack: pack,
+            isHomeBuilding: false,
+            activeFlags: flags,
+            activeHomeItemToggles: const {'radio', 'fan'},
+            playerX: 108,
+            playerY: 320,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: spritePack,
+          );
+          return display;
+        }
+
+        final withItems = renderColmado(const {'radio': true, 'fan': true});
+        final withoutItems = renderColmado(const {});
+        expect(_buffersEqual(withItems, withoutItems), isTrue);
+      },
+    );
+
+    testWidgets(
+      'reduceMotion snaps player immediately on tap and leaves zero stuck sparkles',
+      (tester) async {
+        _setPhoneViewport(tester);
+        final pack = FakeTownPack();
+        final engine = FakeTownEngine(
+          initialState: _copySnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case TapObject(:final touchAreaId, :final itemId)) {
+              return TownObjectReactedEvent(
+                touchAreaId: touchAreaId,
+                itemId: itemId,
+                label: itemId != null ? pack.items[itemId]?.lemma : null,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = _makeRoomServices(
+          engine: engine,
+          pack: pack,
+          reduceMotion: true,
+        );
+
+        await tester.pumpWidget(
+          _wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final startPos = state.playerPosition;
+
+        // Tap 'pan' touch area (x: 36, y: 180, w: 32, h: 24 -> target (52, 204)).
+        await _tapScenePixel(tester, 52, 192);
+
+        expect(state.playerPosition, isNot(equals(startPos)));
+        expect(state.sparkleTicksRemaining, 0);
+      },
+    );
+
+    testWidgets(
+      'Quiet mode persists across Mirror & closet edit round-trip in TownEntryScreen',
+      (tester) async {
+        _setPhoneViewport(tester);
+        final store = FakeKeyValueStore();
+        final engine = FakeTownEngine();
+        final services = _makeRoomServices(engine: engine, townStore: store);
+        await TownSaveStore.persistAppearance(
+          store: store,
+          appearance: CreatorCatalog.defaultAppearance,
+          clock: services.clock,
+        );
+
+        await tester.pumpWidget(
+          _wrapRoom(
+            TownEntryScreen(services: services, spritePack: spritePack),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        var roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.isQuietMode, isFalse);
+
+        // Toggle Quiet mode on.
+        await _tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        expect(roomState.isQuietMode, isTrue);
+
+        // Open Mirror & closet, then tap Back.
+        await _tapWidget(tester, find.byKey(TownEntryScreen.closetButtonKey));
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+
+        await _tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.backButtonKey),
+        );
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+
+        roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.isQuietMode, isTrue);
+      },
+    );
+  });
 }

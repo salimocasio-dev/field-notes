@@ -41,6 +41,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   late _TownEntryMode _mode;
   late CharacterAppearance _appearance;
   CreatorSpritePack? _spritePack;
+  bool? _quietModeOverride;
 
   @override
   void initState() {
@@ -114,6 +115,8 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
             key: TownEntryScreen.homeScreenKey,
             services: widget.services,
             spritePack: _spritePack,
+            initialQuietMode: _quietModeOverride,
+            onQuietModeChanged: (enabled) => _quietModeOverride = enabled,
             onOpenCloset: () =>
                 setState(() => _mode = _TownEntryMode.editCreator),
             onFrameRendered: widget.onFrameRendered,
