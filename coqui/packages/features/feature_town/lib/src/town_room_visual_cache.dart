@@ -1,0 +1,112 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+
+/// Shared cache of pre-baked [TownRoomVisualBundle]s keyed by building and room
+/// ID so street/drive travel can bake target interiors before arrival.
+class TownRoomVisualCache {
+  final Map<String, ({TownRoomVisualBundle bundle, bool isHomeBuilding})>
+  _entries = {};
+  TownPack? _pack;
+  int _buildCount = 0;
+  int _cacheHitCount = 0;
+  int? _lastBakeDurationMicros;
+
+  /// Number of [TownRoomVisualBundle.build] calls performed by this cache.
+  int get buildCount => _buildCount;
+
+  /// Number of cache hits served without re-baking.
+  int get cacheHitCount => _cacheHitCount;
+
+  /// Duration in microseconds of the most recent bake, or `null` if none yet.
+  int? get lastBakeDurationMicros => _lastBakeDurationMicros;
+
+  /// Canonical home-building classifier shared by map pre-baking and
+  /// [TownRoomScreen] so cached bundles always match room entry.
+  static bool isHomeBuildingFor(TownPack pack, String buildingId) {
+    final building = pack.layout.buildingById(buildingId);
+    final room = resolveRoomLayout(pack, buildingId);
+    final looksLikeShop =
+        room != null &&
+        (room.spots.containsKey('clerk') || room.spots.containsKey('counter'));
+    if (buildingId == 'home') return true;
+    if (looksLikeShop) return false;
+    if (building?.primaryArea == NeedArea.tired) return true;
+    if (buildingId == 'family_house') return true;
+    return pack.layout.buildings.isNotEmpty &&
+        buildingId == pack.layout.buildings.first.id;
+  }
+
+  /// Resolves the [TownRoomLayout] for [buildingId] and optional [roomId].
+  static TownRoomLayout? resolveRoomLayout(
+    TownPack pack,
+    String buildingId, {
+    String? roomId,
+  }) {
+    final building = pack.layout.buildingById(buildingId);
+    final targetRoomId = roomId ?? building?.entryRoomId;
+    if (targetRoomId != null && pack.rooms.containsKey(targetRoomId)) {
+      return pack.rooms[targetRoomId];
+    }
+    for (final room in pack.rooms.values) {
+      if (room.buildingId == buildingId) return room;
+    }
+    return null;
+  }
+
+  static String _key(String buildingId, String roomId) => '$buildingId:$roomId';
+
+  void _syncPack(TownPack pack) {
+    if (!identical(_pack, pack)) {
+      _entries.clear();
+      _pack = pack;
+    }
+  }
+
+  /// Whether a baked bundle for `([buildingId], [roomId])` is currently cached.
+  bool hasBaked(String buildingId, String roomId, {TownPack? pack}) {
+    if (pack != null && !identical(_pack, pack)) {
+      return false;
+    }
+    return _entries.containsKey(_key(buildingId, roomId));
+  }
+
+  /// Pre-bakes and caches the bundle for [layout] if not already cached.
+  TownRoomVisualBundle prebake({
+    required TownRoomLayout layout,
+    required TownPack pack,
+    required bool isHomeBuilding,
+  }) => getOrBuild(layout: layout, pack: pack, isHomeBuilding: isHomeBuilding);
+
+  /// Returns the cached bundle for [layout] or builds and caches it now.
+  TownRoomVisualBundle getOrBuild({
+    required TownRoomLayout layout,
+    required TownPack pack,
+    required bool isHomeBuilding,
+  }) {
+    _syncPack(pack);
+    final key = _key(layout.buildingId, layout.id);
+    final cached = _entries[key];
+    if (cached != null && cached.isHomeBuilding == isHomeBuilding) {
+      _cacheHitCount++;
+      return cached.bundle;
+    }
+
+    final sw = Stopwatch()..start();
+    final bundle = TownRoomVisualBundle.build(
+      layout: layout,
+      pack: pack,
+      isHomeBuilding: isHomeBuilding,
+    );
+    sw.stop();
+    _lastBakeDurationMicros = sw.elapsedMicroseconds;
+    _buildCount++;
+    _entries[key] = (bundle: bundle, isHomeBuilding: isHomeBuilding);
+    return bundle;
+  }
+
+  /// Clears all cached room bundles (counters remain intact for inspection).
+  void clear() {
+    _entries.clear();
+    _pack = null;
+  }
+}

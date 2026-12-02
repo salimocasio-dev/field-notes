@@ -7,12 +7,14 @@ import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/character_preview_stage.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_map_screen.dart';
 import 'package:feature_town/src/town_room_screen.dart';
+import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum _TownEntryMode { firstCreator, home, editCreator }
+enum _TownEntryMode { firstCreator, room, map, editCreator }
 
 /// Entry screen for the Town tab: launches the Character Creator on first
 /// entry, or shows the Home preview + Mirror & closet entry point once saved.
@@ -21,6 +23,7 @@ class TownEntryScreen extends StatefulWidget {
     super.key,
     required this.services,
     this.spritePack,
+    this.roomCache,
     this.onFrameRendered,
   });
 
@@ -31,6 +34,7 @@ class TownEntryScreen extends StatefulWidget {
 
   final Services services;
   final CreatorSpritePack? spritePack;
+  final TownRoomVisualCache? roomCache;
   final ValueChanged<Uint32List>? onFrameRendered;
 
   @override
@@ -42,6 +46,11 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   late CharacterAppearance _appearance;
   CreatorSpritePack? _spritePack;
   bool? _quietModeOverride;
+  late final TownRoomVisualCache _ownedRoomCache = TownRoomVisualCache();
+  TownPlan? _pendingArrivalPlan;
+
+  TownRoomVisualCache get _effectiveRoomCache =>
+      widget.roomCache ?? _ownedRoomCache;
 
   @override
   void initState() {
@@ -58,7 +67,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       );
     }
     _mode = TownSaveStore.hasCreatedCharacter(saved)
-        ? _TownEntryMode.home
+        ? _TownEntryMode.room
         : _TownEntryMode.firstCreator;
 
     _spritePack = widget.spritePack;
@@ -82,7 +91,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   void _handleCreatorSaved(CharacterAppearance savedAppearance) {
     setState(() {
       _appearance = savedAppearance;
-      _mode = _TownEntryMode.home;
+      _mode = _TownEntryMode.room;
     });
   }
 
@@ -105,20 +114,36 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           isEditMode: true,
           spritePack: _spritePack,
           onSaved: _handleCreatorSaved,
-          onBack: () => setState(() => _mode = _TownEntryMode.home),
+          onBack: () => setState(() => _mode = _TownEntryMode.room),
           onFrameRendered: widget.onFrameRendered,
         );
-      case _TownEntryMode.home:
+      case _TownEntryMode.map:
+        return TownMapScreen(
+          services: widget.services,
+          spritePack: _spritePack,
+          roomCache: _effectiveRoomCache,
+          onBackToRoom: () => setState(() => _mode = _TownEntryMode.room),
+          onTravelCompleted: (buildingId, resolvedPlan) => setState(() {
+            _pendingArrivalPlan = resolvedPlan;
+            _mode = _TownEntryMode.room;
+          }),
+          onFrameRendered: widget.onFrameRendered,
+        );
+      case _TownEntryMode.room:
         if (widget.services.townEngine != null &&
             widget.services.townPack != null) {
           return TownRoomScreen(
             key: TownEntryScreen.homeScreenKey,
             services: widget.services,
             spritePack: _spritePack,
+            roomCache: _effectiveRoomCache,
             initialQuietMode: _quietModeOverride,
             onQuietModeChanged: (enabled) => _quietModeOverride = enabled,
             onOpenCloset: () =>
                 setState(() => _mode = _TownEntryMode.editCreator),
+            onOpenMap: () => setState(() => _mode = _TownEntryMode.map),
+            initialArrivalPlan: _pendingArrivalPlan,
+            onArrivalPlanHandled: () => _pendingArrivalPlan = null,
             onFrameRendered: widget.onFrameRendered,
           );
         }

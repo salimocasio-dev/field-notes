@@ -10,6 +10,9 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 /// Picture-space bounding rectangle (`x`, `y`, `w`, `h`).
 typedef TownPicRect = ({double x, double y, double w, double h});
 
+/// Visual room architecture archetype.
+enum TownRoomArchetype { home, shop, plaza }
+
 /// Prop visual category for room touch areas and placed home furniture.
 enum TownPropKind {
   bed,
@@ -23,6 +26,13 @@ enum TownPropKind {
   bread,
   drink,
   foodBowl,
+  bench,
+  tree,
+  flower,
+  fountain,
+  cart,
+  guitar,
+  umbrella,
   generic,
 }
 
@@ -68,8 +78,42 @@ abstract final class TownRoomArt {
   static final int ceramicShade = hexColour('#B6B0A4');
   static final int soupOrange = hexColour('#D89238');
   static final int mailWhite = hexColour('#F7F1E3');
+  static final int plazaSkyTop = hexColour('#72B7DF');
+  static final int plazaSkyBot = hexColour('#C8E8F8');
+  static final int plazaStoneA = hexColour('#B7AEA0');
+  static final int plazaStoneB = hexColour('#A79E90');
+  static final int plazaTreeDark = hexColour('#2E6636');
+  static final int plazaTreeMid = hexColour('#428749');
+  static final int plazaTreeLight = hexColour('#62A865');
+  static final int plazaSunsetTop = hexColour('#332C5C');
+  static final int plazaSunsetBot = hexColour('#9E6B94');
+  static final int plazaNightTop = hexColour('#111830');
+  static final int plazaNightBot = hexColour('#23325A');
+  static final int plazaAfternoonTop = hexColour('#B88B4A');
+  static final int plazaAfternoonBot = hexColour('#F3C184');
+  static final int plazaMiddayTop = hexColour('#3D94DC');
+  static final int plazaMiddayBot = hexColour('#9AD4F8');
   static final int _skinFallback = hexColour('#C98F6B');
   static final int _pantsFallback = hexColour('#2B3F56');
+
+  /// Classifies a [TownRoomLayout] into `home`, `shop`, or `plaza`.
+  static TownRoomArchetype classifyArchetype({
+    required TownRoomLayout layout,
+    required bool isHomeBuilding,
+    TownBuilding? building,
+  }) {
+    if (isHomeBuilding) return TownRoomArchetype.home;
+    final lowerId = layout.id.toLowerCase();
+    if (building?.primaryArea == NeedArea.lonely ||
+        layout.spots.containsKey('fountain') ||
+        layout.spots.containsKey('bench') ||
+        lowerId.contains('plaza') ||
+        lowerId.contains('park') ||
+        lowerId.contains('square')) {
+      return TownRoomArchetype.plaza;
+    }
+    return TownRoomArchetype.shop;
+  }
 
   /// Clamps [value] to `[minVal, maxVal]`, returning [minVal] if bounds invert.
   static int clampInt(int value, int minVal, int maxVal) {
@@ -205,6 +249,96 @@ abstract final class TownRoomArt {
     }
   }
 
+  /// Paints the morning sky band (`0..skyH`) for an outdoor plaza scene.
+  static void paintPlazaSky({required PpEngine engine, required int skyH}) {
+    final w = engine.W;
+    final clampedSkyH = clampInt(skyH, 0, engine.H);
+    for (var y = 0; y < clampedSkyH; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        final grad =
+            (y / math.max(1, skyH)) + (engine.bayerAt(x, y) - 0.5) * 0.3;
+        engine.pix[row + x] = grad > 0.52 ? plazaSkyBot : plazaSkyTop;
+        engine.zb[row + x] = 0.0;
+      }
+    }
+  }
+
+  /// Paints outdoor plaza sky, cobblestone floor, central fountain, shade
+  /// trees, lamp posts, and sign plaque backings into [engine].
+  static void paintPlazaArchitecture({
+    required PpEngine engine,
+    required TownRoomLayout layout,
+    required int skyH,
+    bool paintSky = true,
+  }) {
+    final w = engine.W;
+    final h = engine.H;
+    if (paintSky) {
+      paintPlazaSky(engine: engine, skyH: skyH);
+    }
+    for (var y = math.max(0, skyH); y < h; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        if (y < skyH + 6) {
+          engine.pix[row + x] = (y == skyH) ? plazaTreeDark : plazaTreeMid;
+          engine.zb[row + x] = 0.0;
+        } else {
+          final tileX = x ~/ 10;
+          final tileY = (y - skyH) ~/ 8;
+          final alt = ((tileX + tileY) & 1) == 0;
+          engine.pix[row + x] = alt ? plazaStoneA : plazaStoneB;
+          engine.zb[row + x] = 0.0;
+        }
+      }
+    }
+
+    // Perimeter shade hedges/trees & lamp posts.
+    final treeSpot = Buf(28, 34);
+    treeSpot.rect(11, 20, 6, 12, woodDark);
+    treeSpot.ell(14, 14, 12, 11, [plazaTreeDark, plazaTreeMid, plazaTreeLight]);
+    final treeSprite = treeSpot.outline(outline).done();
+    blitSprite(engine, treeSprite, 8, math.max(4, skyH - 18));
+    blitSprite(engine, treeSprite, math.max(8, w - 36), math.max(4, skyH - 18));
+
+    // Lamp posts flanking plaza center.
+    final lxLeft = clampInt((w * 0.32).round(), 8, w - 12);
+    final lxRight = clampInt((w * 0.68).round(), 8, w - 12);
+    final lampY = clampInt(skyH + 6, 12, h - 24);
+    fillRect(engine, lxLeft, lampY - 14, 2, 16, woodDark);
+    fillRect(engine, lxLeft - 1, lampY - 17, 4, 4, amberSoft);
+    fillRect(engine, lxRight, lampY - 14, 2, 16, woodDark);
+    fillRect(engine, lxRight - 1, lampY - 17, 4, 4, amberSoft);
+
+    // Central pixel fountain when spot exists.
+    final fountainSpot = layout.spots['fountain'];
+    if (fountainSpot != null) {
+      final fb = Buf(40, 28);
+      fb.ell(20, 17, 17, 9, [ceramicShade, ceramic]);
+      fb.ell(20, 15, 13, 6, [waterBlue, waterLight]);
+      fb.rect(17, 6, 6, 10, ceramicShade);
+      fb.ell(20, 5, 7, 3, [waterLight, cream]);
+      final fs = fb.outline(outline).done();
+      blitSprite(
+        engine,
+        fs,
+        clampInt((fountainSpot.x - 20).round(), 4, w - 44),
+        clampInt((fountainSpot.y - 16).round(), 4, h - 32),
+      );
+    }
+
+    // Sign plaque backing behind each sign anchor.
+    for (final anchor in layout.signAnchors) {
+      final sx = clampInt(anchor.x.round(), 0, w - 4);
+      final sy = clampInt(anchor.y.round(), 0, h - 4);
+      final sw = clampInt(anchor.w.round(), 4, w - sx);
+      final sh = clampInt(anchor.h.round(), 4, h - sy);
+      fillRect(engine, sx - 2, sy - 2, sw + 4, sh + 4, outline);
+      fillRect(engine, sx - 1, sy - 1, sw + 2, sh + 2, signFrame);
+      fillRect(engine, sx, sy, sw, sh, signBacking);
+    }
+  }
+
   /// Marks walkable ground pixels in [engine] below [wallH].
   static void markGround(PpEngine engine, TownRoomRuntime runtime, int wallH) {
     final w = engine.W;
@@ -276,6 +410,27 @@ abstract final class TownRoomArt {
     if (tags.contains('table')) {
       return TownPropKind.table;
     }
+    if (tags.contains('bench')) {
+      return TownPropKind.bench;
+    }
+    if (tags.contains('tree')) {
+      return TownPropKind.tree;
+    }
+    if (tags.contains('flower')) {
+      return TownPropKind.flower;
+    }
+    if (tags.contains('fountain')) {
+      return TownPropKind.fountain;
+    }
+    if (tags.contains('cart')) {
+      return TownPropKind.cart;
+    }
+    if (tags.contains('guitar')) {
+      return TownPropKind.guitar;
+    }
+    if (tags.contains('umbrella')) {
+      return TownPropKind.umbrella;
+    }
     if (tags.contains('drink')) {
       return TownPropKind.drink;
     }
@@ -298,6 +453,17 @@ abstract final class TownRoomArt {
     if (lower.contains('radio')) return TownPropKind.radio;
     if (lower.contains('fan')) return TownPropKind.fan;
     if (lower.contains('table')) return TownPropKind.table;
+    if (lower.contains('bench')) return TownPropKind.bench;
+    if (lower.contains('tree')) return TownPropKind.tree;
+    if (lower.contains('flower')) return TownPropKind.flower;
+    if (lower.contains('fountain')) return TownPropKind.fountain;
+    if (lower.contains('cart') ||
+        lower.contains('shaved_ice') ||
+        lower.contains('ice_cream')) {
+      return TownPropKind.cart;
+    }
+    if (lower.contains('guitar')) return TownPropKind.guitar;
+    if (lower.contains('umbrella')) return TownPropKind.umbrella;
 
     // 3. Fall back to area, then broader home/furniture tags, then generic.
     switch (item?.area) {
@@ -398,6 +564,47 @@ abstract final class TownRoomArt {
       case TownPropKind.foodBowl:
         b.ell(rw / 2, rh * 0.56, rw * 0.38, rh * 0.3, [ceramicShade, ceramic]);
         b.ell(rw / 2, rh * 0.46, rw * 0.28, rh * 0.18, [soupOrange, amberSoft]);
+      case TownPropKind.bench:
+        b.rect(2, 5, rw - 4, 6, woodLight);
+        b.rect(2, 12, rw - 4, 5, woodTop);
+        b.rect(4, 17, 4, rh - 19, woodDark);
+        b.rect(rw - 8, 17, 4, rh - 19, woodDark);
+      case TownPropKind.tree:
+        b.rect(rw ~/ 2 - 3, rh ~/ 2, 6, rh ~/ 2 - 2, woodDark);
+        b.ell(rw / 2, rh * 0.36, rw * 0.38, rh * 0.32, [
+          plazaTreeDark,
+          plazaTreeMid,
+          plazaTreeLight,
+        ]);
+      case TownPropKind.flower:
+        b.rect(rw ~/ 2 - 1, rh ~/ 2, 2, rh ~/ 2 - 2, plazaTreeMid);
+        b.ell(rw / 2, rh * 0.38, rw * 0.28, rh * 0.24, [rose, amberSoft]);
+      case TownPropKind.fountain:
+        b.ell(rw / 2, rh * 0.60, rw * 0.40, rh * 0.28, [ceramicShade, ceramic]);
+        b.ell(rw / 2, rh * 0.52, rw * 0.30, rh * 0.18, [waterBlue, waterLight]);
+        b.rect(
+          rw ~/ 2 - 2,
+          (rh * 0.25).round(),
+          4,
+          (rh * 0.26).round(),
+          ceramic,
+        );
+      case TownPropKind.cart:
+        b.rect(3, 5, rw - 6, rh - 10, cream);
+        b.rect(3, 5, rw - 6, 6, teal);
+        b.rect(5, 7, 6, 3, amberSoft);
+        b.ell(6, rh - 4, 3, 3, [woodDark]);
+        b.ell(rw - 7, rh - 4, 3, 3, [woodDark]);
+      case TownPropKind.guitar:
+        b.rect(rw ~/ 2 - 1, 2, 2, rh ~/ 2, woodDark);
+        b.ell(rw / 2, rh * 0.62, rw * 0.28, rh * 0.24, [
+          breadCrust,
+          breadLight,
+        ]);
+        b.ell(rw / 2, rh * 0.60, 2, 2, [woodDark]);
+      case TownPropKind.umbrella:
+        b.rect(rw ~/ 2 - 1, rh ~/ 2, 2, rh ~/ 2 - 2, woodDark);
+        b.ell(rw / 2, rh * 0.36, rw * 0.42, rh * 0.22, [amber, amberSoft]);
       case TownPropKind.generic:
         final palette = switch (stableHash(seedKey) % 4) {
           0 => [amber, amberSoft],
@@ -410,6 +617,98 @@ abstract final class TownRoomArt {
 
     final sprite = b.outline(outline).done();
     blitSprite(engine, sprite, rect.x.round(), rect.y.round());
+  }
+
+  /// Window sky sprite (`34x38`) for Home's window during non-morning blocks.
+  static Sprite buildWindowSkyOverlaySprite(TownTimeBlock block) {
+    const ww = 34;
+    const wh = 38;
+    final b = Buf(ww, wh);
+    final (top, bot) = switch (block) {
+      TownTimeBlock.morning => (windowSky, windowGlass),
+      TownTimeBlock.midday => (plazaMiddayTop, plazaMiddayBot),
+      TownTimeBlock.afternoon => (plazaAfternoonTop, plazaAfternoonBot),
+      TownTimeBlock.evening => (plazaSunsetTop, plazaSunsetBot),
+      TownTimeBlock.night => (plazaNightTop, plazaNightBot),
+    };
+    b.grad(0, 0, ww, wh, [top, bot]);
+    if (block == TownTimeBlock.night) {
+      b.px(7, 8, cream);
+      b.px(25, 11, cream);
+      b.ell(22, 10, 3, 3, [amberSoft, cream]);
+    } else if (block == TownTimeBlock.evening) {
+      b.ell(24, 24, 4, 4, [amber, amberSoft]);
+    } else {
+      b.rect(3, 4, 10, 10, windowGlass);
+    }
+    b.rect(ww ~/ 2 - 1, 0, 2, wh, woodDark);
+    b.rect(0, wh ~/ 2 - 1, ww, 2, woodDark);
+    return b.done();
+  }
+
+  /// Outdoor sky sprite for Plaza scenes across non-morning time blocks.
+  ///
+  /// When [skyMask] is provided (row-major `width * height`, `1` for exposed
+  /// sky pixels and `0` for baked props/signs), masked-out pixels remain
+  /// transparent (`0x00000000`) so baked clouds, wind, trees, and signs stay
+  /// visible beneath time-block transitions.
+  static Sprite buildPlazaSkyOverlaySprite(
+    int width,
+    int height,
+    TownTimeBlock block, {
+    Uint8List? skyMask,
+  }) {
+    final sw = math.max(16, width);
+    final sh = math.max(16, height);
+    final b = Buf(sw, sh);
+    final (top, bot) = switch (block) {
+      TownTimeBlock.morning => (plazaSkyTop, plazaSkyBot),
+      TownTimeBlock.midday => (plazaMiddayTop, plazaMiddayBot),
+      TownTimeBlock.afternoon => (plazaAfternoonTop, plazaAfternoonBot),
+      TownTimeBlock.evening => (plazaSunsetTop, plazaSunsetBot),
+      TownTimeBlock.night => (plazaNightTop, plazaNightBot),
+    };
+    b.grad(0, 0, sw, sh, [top, bot]);
+    if (block == TownTimeBlock.night) {
+      for (var i = 0; i < 14; i++) {
+        final sx = (i * 31 + 9) % math.max(4, sw - 4);
+        final sy = 4 + (i * 17 + 3) % math.max(4, sh - 8);
+        b.px(sx, sy, cream);
+      }
+      b.ell(sw - 24, 16, 5, 5, [amberSoft, cream]);
+    } else if (block == TownTimeBlock.evening) {
+      b.ell(sw * 0.78, math.max(10, sh - 14), 7, 7, [amber, amberSoft]);
+    } else {
+      b.ell(sw * 0.25, 16, 6, 6, [amber, amberSoft]);
+    }
+    final sprite = b.done();
+    if (skyMask != null) {
+      for (var y = 0; y < sh; y++) {
+        for (var x = 0; x < sw; x++) {
+          final maskIdx = y * width + x;
+          final keep =
+              x < width &&
+              y < height &&
+              maskIdx < skyMask.length &&
+              skyMask[maskIdx] != 0;
+          if (!keep) {
+            sprite.px[y * sw + x] = 0x00000000;
+          }
+        }
+      }
+    }
+    return sprite;
+  }
+
+  /// Striped cart umbrella sprite for Plaza overlays.
+  static Sprite buildUmbrellaOverlaySprite() {
+    final b = Buf(34, 24);
+    b.rect(16, 10, 2, 12, woodDark);
+    b.ell(17, 8, 15, 6, [teal, amberSoft]);
+    b.rect(6, 5, 4, 6, cream);
+    b.rect(15, 5, 4, 6, amber);
+    b.rect(24, 5, 4, 6, cream);
+    return b.outline(outline).done();
   }
 
   /// Alpha-blends [sprite] onto [engine.pix] at `(x, y)`.
