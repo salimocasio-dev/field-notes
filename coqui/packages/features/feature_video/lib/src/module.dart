@@ -1,13 +1,23 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_video/src/transcripts/auto_transcript.dart';
+import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
+import 'package:feature_video/src/transcripts/transcript_store.dart';
+import 'package:feature_video/src/transcripts/youtube_caption_transcript.dart';
 import 'package:feature_video/src/video_screen.dart';
+import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/videos_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// feature_video's module: no tab; it answers [VideoRoute] with the video screen
 /// and [VideosRoute] with the Videos hub.
 class VideoModule implements FeatureModule {
-  const VideoModule();
+  const VideoModule({this.captionProxyUrl = kCaptionProxyUrl});
+
+  /// Build-time URL for the live YouTube caption proxy; empty disables live
+  /// caption fetching while bundled playlist transcripts and manual subtitle
+  /// imports stay active.
+  final String captionProxyUrl;
 
   @override
   String get id => 'video';
@@ -15,15 +25,37 @@ class VideoModule implements FeatureModule {
   @override
   FeatureTab? tab(Services s) => null;
 
+  AutoTranscriptProvider? _captionProvider(Services s) {
+    if (!kEnableAutoTranscripts) return null;
+    final webPages = s.webPages;
+    if (webPages == null) return null;
+    final config = CaptionProxyConfig(proxyUrl: captionProxyUrl);
+    if (!config.isConfigured) return null;
+    return YouTubeCaptionTranscriptProvider(
+      fetcher: webPages,
+      store: TranscriptStore(s.storage(videoStorageSpace)),
+      config: config,
+    );
+  }
+
   @override
   Widget? screenFor(AppRoute route, Services s) => switch (route) {
-    VideosRoute() => VideosScreen(key: const ValueKey('videos'), services: s),
-    VideoRoute(:final videoId, :final playlistId) => VideoScreen(
-      key: ValueKey('video:$videoId'),
+    VideosRoute() => VideosScreen(
+      key: const ValueKey('videos'),
       services: s,
-      videoId: videoId,
-      playlistId: playlistId,
+      loadTranscript: loadBundledTranscript,
     ),
+    VideoRoute(:final videoId, :final playlistId) => () {
+      final provider = _captionProvider(s);
+      return VideoScreen(
+        key: ValueKey('video:$videoId'),
+        services: s,
+        videoId: videoId,
+        playlistId: playlistId,
+        autoTranscriptProvider: provider,
+        autoFetchTranscript: provider != null,
+      );
+    }(),
     _ => null,
   };
 }

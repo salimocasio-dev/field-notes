@@ -39,6 +39,7 @@ class TranscriptPanel extends StatefulWidget {
     this.loadAsset,
     this.provider,
     this.autoEnabled = kEnableAutoTranscripts,
+    this.autoFetch = false,
   });
 
   final Services services;
@@ -58,6 +59,11 @@ class TranscriptPanel extends StatefulWidget {
   /// Makes subtitles on request; the button shows only with [autoEnabled].
   final AutoTranscriptProvider? provider;
   final bool autoEnabled;
+
+  /// When true, automatically calls [provider] once on load if neither a saved
+  /// nor a bundled transcript is available. Off by default so paid or
+  /// file-picker providers always wait for an explicit tap.
+  final bool autoFetch;
 
   @override
   State<TranscriptPanel> createState() => _TranscriptPanelState();
@@ -106,6 +112,10 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       _editorNote = null;
       _auto = _Auto.idle;
       _load();
+    } else if ((!old.autoFetch && widget.autoFetch) ||
+        (!old.autoEnabled && widget.autoEnabled) ||
+        (old.provider == null && widget.provider != null)) {
+      _maybeAutoFetch(_loadToken);
     }
   }
 
@@ -117,7 +127,8 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     super.dispose();
   }
 
-  /// Reads the learner's track, then the bundled one if the registry has it.
+  /// Reads the learner's track, then the bundled one if the registry has it,
+  /// and optionally auto-fetches via [widget.provider] when neither has cues.
   void _load() {
     final token = ++_loadToken;
     _userRaw = _store.read(widget.videoId);
@@ -126,7 +137,10 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     _current = _indexAt(widget.position.value);
     final path = widget.bundledAsset;
     final load = widget.loadAsset;
-    if (path == null || load == null) return;
+    if (path == null || load == null) {
+      _maybeAutoFetch(token);
+      return;
+    }
     unawaited(() async {
       String? raw;
       try {
@@ -134,12 +148,43 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       } on Object {
         raw = null;
       }
-      if (!mounted || token != _loadToken || raw == null) return;
-      setState(() {
-        _bundled = parseSubtitles(raw!);
-        _current = _indexAt(widget.position.value);
-      });
+      if (!mounted || token != _loadToken) return;
+      if (raw != null) {
+        final parsed = parseSubtitles(raw);
+        if (parsed.isNotEmpty) {
+          setState(() {
+            _bundled = parsed;
+            _current = _indexAt(widget.position.value);
+          });
+          return;
+        }
+      }
+      _maybeAutoFetch(token);
     }());
+  }
+
+  void _maybeAutoFetch(int token) {
+    if (!widget.autoFetch ||
+        !widget.autoEnabled ||
+        widget.provider == null ||
+        _cues.isNotEmpty ||
+        _auto != _Auto.idle) {
+      return;
+    }
+    unawaited(
+      Future<void>.microtask(() async {
+        if (!mounted ||
+            token != _loadToken ||
+            !widget.autoFetch ||
+            !widget.autoEnabled ||
+            widget.provider == null ||
+            _cues.isNotEmpty ||
+            _auto != _Auto.idle) {
+          return;
+        }
+        await _generate();
+      }),
+    );
   }
 
   /// The cue playing at [seconds]: of the cues showing now, the one that
@@ -232,25 +277,28 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
 
   Future<void> _generate() async {
     final provider = widget.provider;
-    if (provider == null) return;
+    if (provider == null || _auto == _Auto.loading) return;
     final id = widget.videoId;
+    final token = _loadToken;
     setState(() => _auto = _Auto.loading);
     try {
       final raw = await provider.generate(
         id,
         languageCode: _s.course.language.code,
       );
-      if (!mounted || id != widget.videoId) return;
+      if (!mounted || id != widget.videoId || token != _loadToken) return;
       // The learner added a track while this ran: theirs stays.
       if (_userRaw != null) {
         setState(() => _auto = _Auto.idle);
         return;
       }
       if (!await _commit(raw, note: false)) {
-        if (mounted) setState(() => _auto = _Auto.failed);
+        if (mounted && id == widget.videoId && token == _loadToken) {
+          setState(() => _auto = _Auto.failed);
+        }
       }
     } on AutoTranscriptException catch (e) {
-      if (!mounted || id != widget.videoId) return;
+      if (!mounted || id != widget.videoId || token != _loadToken) return;
       if (e.kind == AutoTranscriptErrorKind.cancelled ||
           e.kind == AutoTranscriptErrorKind.disabled) {
         setState(() => _auto = _Auto.idle);
@@ -260,7 +308,9 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
         setState(() => _auto = _Auto.failed);
       }
     } on Object {
-      if (mounted && id == widget.videoId) setState(() => _auto = _Auto.failed);
+      if (mounted && id == widget.videoId && token == _loadToken) {
+        setState(() => _auto = _Auto.failed);
+      }
     }
   }
 

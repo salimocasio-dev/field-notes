@@ -115,8 +115,10 @@ void main() {
     Services? services,
     AutoTranscriptProvider? provider,
     bool auto = false,
+    bool autoFetch = false,
     String? playlistId,
     List<Playlist>? playlists,
+    bool enablePending = true,
     TranscriptAssetLoader? loadAsset,
     Size size = const Size(390, 844),
   }) async {
@@ -130,8 +132,10 @@ void main() {
           videoId: _id,
           playlistId: playlistId,
           playlists: playlists,
+          enablePending: enablePending,
           autoTranscriptProvider: provider,
           enableAutoTranscripts: auto,
+          autoFetchTranscript: autoFetch,
           loadAsset: loadAsset,
           player: (id, {required captionLanguage, bool autoPlay = false}) =>
               player = FakePlayer(
@@ -649,6 +653,88 @@ void main() {
         );
         await t.pump();
         expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        await close(t);
+      },
+    );
+    testWidgets(
+      'a known playlist video opened without playlistId still loads its bundled transcript and obeys kill switches',
+      (t) async {
+        final pending = Playlist(
+          id: 'pl',
+          title: 'Course',
+          creator: 'c',
+          language: 'es',
+          cefrLevel: 'A1',
+          accent: 'x',
+          licenseStatus: LicenseStatus.personalUsePendingPermission,
+          creatorContact: 'c@example.test',
+          attribution: 'a',
+          enabled: true,
+          items: const [
+            VideoItem(
+              videoId: _id,
+              title: 'One',
+              minutes: 3,
+              transcriptAsset: 'assets/fake.srt',
+            ),
+          ],
+        );
+
+        await open(t, playlists: [pending], loadAsset: load);
+        await t.pump();
+        expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        await close(t);
+
+        await open(
+          t,
+          playlists: [pending],
+          enablePending: false,
+          loadAsset: load,
+        );
+        await t.pump();
+        expect(find.byKey(const Key('transcript-list')), findsNothing);
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'autoFetch calls provider automatically when no saved or bundled track exists, and skips when bundled cues load',
+      (t) async {
+        final skipped = _Provider();
+        await open(
+          t,
+          playlistId: 'pl',
+          playlists: [list()],
+          loadAsset: load,
+          provider: skipped,
+          auto: true,
+          autoFetch: true,
+        );
+        await t.pump();
+        await t.pump();
+        expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        expect(skipped.calls, isEmpty);
+        await close(t);
+
+        final fetched = _Provider();
+        await open(
+          t,
+          playlists: const [],
+          provider: fetched,
+          auto: true,
+          autoFetch: true,
+        );
+        await t.pump();
+        expect(fetched.calls, [_id]);
+        expect(
+          find.byKey(const Key('transcript-generate-loading')),
+          findsOneWidget,
+        );
+        fetched.pending!.complete(_srt);
+        await t.pump();
+        await t.pump();
+        expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        expect(store.values['transcript.$_id'], _srt);
         await close(t);
       },
     );

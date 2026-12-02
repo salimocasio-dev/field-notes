@@ -29,3 +29,4 @@ flutter:
     - assets/youtube_player.html
     - assets/youtube_player.js
     - assets/youtube_player.css
+    - assets/transcripts/
