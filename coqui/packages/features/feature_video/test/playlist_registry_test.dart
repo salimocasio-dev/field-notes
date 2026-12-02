@@ -145,7 +145,7 @@ void main() {
           .where((v) => v.transcriptAsset != null)
           .toList();
       expect(spWithAssets.length, greaterThanOrEqualTo(8));
-      expect(kerryWithAssets.length, greaterThanOrEqualTo(6));
+      expect(kerryWithAssets.length, greaterThanOrEqualTo(4));
 
       for (final p in kPlaylists) {
         for (final v in p.items) {

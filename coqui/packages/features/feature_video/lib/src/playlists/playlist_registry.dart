@@ -270,8 +270,6 @@ const List<Playlist> kPlaylists = [
         videoId: 'MxRoGHjhrLg',
         title: 'CLASS- Christmas in PUERTO RICO | Ep 2. Clase- La Parranda',
         minutes: 42,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/MxRoGHjhrLg.vtt',
       ),
       VideoItem(
         videoId: 'LxQYZbPfXyg',
@@ -284,8 +282,6 @@ const List<Playlist> kPlaylists = [
         videoId: 'S7qR99Vf1qM',
         title: 'Ep 4. Clase- Los Apodos & El Carnaval',
         minutes: 33,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/S7qR99Vf1qM.vtt',
       ),
       VideoItem(
         videoId: 'ZDa-rUwqRd4',
