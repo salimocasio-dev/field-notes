@@ -9,7 +9,7 @@ import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/review_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show SizedBox, Text, TextStyle, Visibility;
+    show Key, SizedBox, Text, TextStyle, Visibility;
 
 import 'support/lab.dart';
 
@@ -562,13 +562,20 @@ void main() {
     });
 
     testWidgets(
-      'switches: nothing heard and nothing due: a practice list of up to 10',
+      'switches: nothing heard and nothing due: empty list, nothing-to-review copy, no start disc, back to Words',
       (t) async {
         setPhone(t, 412, 915, 2.625);
         final lab = Lab(t, db: dbJson([]));
         await lab.openReview();
-        expect(lab.s.list.length, 10);
+        expect(lab.s.list, isEmpty);
         expect(lab.s.practice, isTrue);
+        expect(find.text(ReviewStrings.nothingToReview), findsOneWidget);
+        expect(find.byKey(const Key('review-start-disc')), findsNothing);
+        expect(find.byKey(const Key('review-end-action')), findsOneWidget);
+        expect(find.text('Back to Palabras'), findsOneWidget);
+        await t.tap(find.byKey(const Key('review-end-action')));
+        await lab.settle();
+        expect(lab.nav.routes.last, const TabRoute('words'));
       },
     );
 

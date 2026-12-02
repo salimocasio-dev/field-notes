@@ -9,6 +9,17 @@ library;
 abstract final class ReviewStrings {
   // cual.js: cualArranca
   static const startHint = 'Listen, then touch the picture that fits.';
+  static const nothingToReview = 'Nothing to review yet.';
+  static const nothingToReviewSub =
+      'Play a story on the map to meet your first words.';
+  static const extraPracticeNotice =
+      'No words are due today. This is extra practice.';
+  static String sessionMeta(int count, int minutes, {bool practice = false}) {
+    final m = minutes < 1 ? 1 : minutes;
+    final base = '$count word${count == 1 ? '' : 's'} · about $m min';
+    return practice ? 'Extra practice · $base' : base;
+  }
+
   // cual.js: cualFin
   static const doneTitle = 'Done';
   static const movingUp = 'moving up';

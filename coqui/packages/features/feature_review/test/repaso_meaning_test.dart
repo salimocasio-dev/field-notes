@@ -335,7 +335,14 @@ void main() {
     for (final w in ['puerta', 'uno', 'dos']) {
       (thinDb['palabras'] as Map)[w] = {
         'w': w,
-        'ear': {'n': 0, 'bien': 0, 'fallos': 0, 'due': 1, 'ultima': 0},
+        'ear': {
+          'etapa': 1,
+          'n': 0,
+          'bien': 0,
+          'fallos': 0,
+          'due': 1,
+          'ultima': 0,
+        },
         'mouth': {'n': 0, 'bien': 0, 'fallos': 0, 'due': 0, 'ultima': 0},
       };
     }
@@ -671,7 +678,14 @@ void main() {
     for (final w in ['¿de qué color?', 'hace calor', 'este']) {
       (db['palabras'] as Map)[w] = {
         'w': w,
-        'ear': {'n': 0, 'bien': 0, 'fallos': 0, 'due': 1, 'ultima': 0},
+        'ear': {
+          'etapa': 1,
+          'n': 0,
+          'bien': 0,
+          'fallos': 0,
+          'due': 1,
+          'ultima': 0,
+        },
         'mouth': {'n': 0, 'bien': 0, 'fallos': 0, 'due': 0, 'ultima': 0},
       };
     }
