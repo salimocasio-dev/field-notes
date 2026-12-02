@@ -1,6 +1,8 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 
-/// Single source of truth for all Town Character Creator & entry screen wording.
+/// Single source of truth for all Town Character Creator, entry, and room
+/// screen wording.
 abstract final class TownWording {
   static const String tabLabel = 'Town';
   static const String creatorTitle = 'Your character';
@@ -24,6 +26,23 @@ abstract final class TownWording {
   static const String closetButton = 'Mirror & closet';
   static const String closetSubtitle =
       'Change how your character looks anytime.';
+
+  // Room chrome & interactive actions
+  static const String quietModeLabel = 'Quiet';
+  static const String quietModeOnSemantic = 'Quiet mode on';
+  static const String quietModeOffSemantic = 'Quiet mode off';
+  static const String repeatButton = 'Repeat';
+  static const String walkAwayButton = 'Walk away';
+  static const String homeItemsButton = 'Home items';
+  static const String shopItemsButton = 'Shop items';
+  static const String shopEmpty = 'Nothing on the shelf right now.';
+  static const String homeItemsEmpty = 'No home items yet.';
+  static const String buyAction = 'Buy';
+  static const String placeAction = 'Place';
+  static const String placedLabel = 'Placed';
+  static const String useAction = 'Use';
+  static const String micUnavailable = 'Mic unavailable';
+  static const String noRoomAvailable = 'Room unavailable';
 
   // Outfits
   static const String bodyCasualTee = 'Tee';
@@ -63,4 +82,55 @@ abstract final class TownWording {
     };
     return 'Your character, $facing, $action.';
   }
+
+  static String _humanizeId(String id) {
+    final parts = id
+        .split(RegExp(r'[-_]+'))
+        .where((part) => part.isNotEmpty)
+        .map(
+          (part) => part.length == 1
+              ? part.toUpperCase()
+              : '${part[0].toUpperCase()}${part.substring(1)}',
+        )
+        .toList();
+    return parts.isEmpty ? id : parts.join(' ');
+  }
+
+  /// Neutral English fallback label for a building ID when no sign text exists.
+  static String buildingFallbackLabel(String buildingId) {
+    if (buildingId == 'home') return homeTitle;
+    return _humanizeId(buildingId);
+  }
+
+  /// Neutral English fallback label for an item ID when missing from the pack.
+  static String itemFallbackLabel(String itemId) => _humanizeId(itemId);
+
+  /// Semantic label for tapping an object in a room.
+  static String tapObjectSemantic(String label) => 'Tap $label';
+
+  /// Semantic label for tapping an NPC in a room.
+  static String tapNpcSemantic(String name) => 'Talk to $name';
+
+  /// Semantic label for the room's pixel scene.
+  static String roomSceneSemantic(String roomName) => '$roomName room scene';
+
+  /// Calm English semantic label for an active need visual cue.
+  static String needVisualSemantic(NeedArea area) => switch (area) {
+    NeedArea.hungry => 'Hungry need active',
+    NeedArea.tired => 'Rest need active',
+    NeedArea.messyHome => 'Tidy home need active',
+    NeedArea.bills => 'Bills need active',
+    NeedArea.lonely => 'Social need active',
+  };
+
+  /// Calm English semantic label for the player's slump tier.
+  static String slumpSemantic(SlumpTier tier) => switch (tier) {
+    SlumpTier.none => 'Feeling rested',
+    SlumpTier.mild => 'Feeling a little tired',
+    SlumpTier.heavy => 'Feeling very tired',
+    SlumpTier.passedOut => 'Exhausted',
+  };
+
+  /// Semantic label for using or toggling a placed home item.
+  static String itemInteractionSemantic(String label) => 'Use $label';
 }

@@ -1,0 +1,156 @@
+import 'dart:typed_data';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/town_room_screen.dart';
+import 'package:feature_town/src/town_save_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+TownSnapshot copyTownSnapshot(
+  TownSnapshot s, {
+  String? currentBuildingId,
+  String? currentRoomId,
+  CefrLevel? learnerLevel,
+  Map<NeedArea, NeedSeverity>? areaNeeds,
+  SlumpTier? slumpTier,
+  TownActivePrompt? activePrompt,
+  bool clearPrompt = false,
+  Map<String, bool>? homeItemStates,
+  List<String>? ownedHomeItems,
+  int? money,
+  CharacterAppearance? appearance,
+  Set<String>? unlockedBuildingIds,
+  bool? quietMode,
+}) => TownSnapshot(
+  currentBuildingId: currentBuildingId ?? s.currentBuildingId,
+  currentRoomId: currentRoomId ?? s.currentRoomId,
+  timeBlock: s.timeBlock,
+  townDay: s.townDay,
+  learnerLevel: learnerLevel ?? s.learnerLevel,
+  areaNeeds: areaNeeds ?? s.areaNeeds,
+  buildingNeeds: s.buildingNeeds,
+  slumpTier: slumpTier ?? s.slumpTier,
+  activePrompt: clearPrompt ? null : (activePrompt ?? s.activePrompt),
+  homeItemStates: homeItemStates ?? s.homeItemStates,
+  ownedHomeItems: ownedHomeItems ?? s.ownedHomeItems,
+  activePlans: s.activePlans,
+  money: money ?? s.money,
+  appearance: appearance ?? s.appearance,
+  unlockedBuildingIds: unlockedBuildingIds ?? s.unlockedBuildingIds,
+  quietMode: quietMode ?? s.quietMode,
+);
+
+Services makeRoomServices({
+  required FakeTownEngine engine,
+  TownPack? pack,
+  FakeClipPlayer? clips,
+  FakeSpeechListener? speech,
+  FakeProgressStore? progress,
+  FakeKeyValueStore? townStore,
+  bool reduceMotion = false,
+}) {
+  final base = fakeServices(
+    clips: clips,
+    speech: speech,
+    progress: progress,
+    reduceMotion: reduceMotion,
+  );
+  final store = townStore ?? FakeKeyValueStore();
+  return Services(
+    progress: base.progress,
+    course: base.course,
+    clips: base.clips,
+    speech: base.speech,
+    call: base.call,
+    nav: base.nav,
+    clock: base.clock,
+    rng: base.rng,
+    haptics: base.haptics,
+    info: base.info,
+    pictures: base.pictures,
+    storage: (space) =>
+        space == TownSaveStore.storageSpace ? store : base.storage(space),
+    reduceMotion: base.reduceMotion,
+    entitlements: base.entitlements,
+    progressStores: base.progressStores,
+    availableCourses: base.availableCourses,
+    townEngine: engine,
+    townPack: pack ?? FakeTownPack(),
+  );
+}
+
+FakeTownPack makeHomeItemsPack() {
+  final basePack = FakeTownPack();
+  final items = Map<String, TownItem>.of(basePack.items)
+    ..['radio'] = TownItem(
+      id: 'radio',
+      lemma: 'radio',
+      kind: ItemKind.word,
+      level: CefrLevel.a2,
+      tags: const {'furniture', 'home', 'radio', 'music'},
+    )
+    ..['fan'] = TownItem(
+      id: 'fan',
+      lemma: 'fan',
+      kind: ItemKind.word,
+      level: CefrLevel.a2,
+      tags: const {'furniture', 'home', 'fan', 'cooling'},
+    );
+  return FakeTownPack(items: items);
+}
+
+Widget wrapRoom(
+  Widget child, {
+  TextDirection textDirection = TextDirection.ltr,
+  Size surfaceSize = const Size(420, 900),
+}) => MaterialApp(
+  home: MediaQuery(
+    data: MediaQueryData(size: surfaceSize),
+    child: Directionality(
+      textDirection: textDirection,
+      child: Scaffold(body: child),
+    ),
+  ),
+);
+
+bool buffersEqual(Uint32List a, Uint32List b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+Future<void> tapScenePixel(
+  WidgetTester tester,
+  double picX,
+  double picY,
+) async {
+  final finder = find.byKey(TownRoomScreen.stagePixelViewKey);
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));
+  final cam = state.currentCamera;
+  final boxTopLeft = tester.getTopLeft(finder);
+  final boxSize = tester.getSize(finder);
+  final dx = (picX - cam[0]) * boxSize.width / cam[2];
+  final dy = (picY - cam[1]) * boxSize.height / cam[3];
+  await tester.tapAt(boxTopLeft + Offset(dx, dy));
+  await tester.pump();
+}
+
+Future<void> tapWidget(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
+  await tester.pump();
+}
+
+void setPhoneViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(420, 900);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}

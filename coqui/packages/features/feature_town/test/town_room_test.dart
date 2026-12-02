@@ -1,0 +1,911 @@
+import 'dart:typed_data';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/character_creator_screen.dart';
+import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_entry_screen.dart';
+import 'package:feature_town/src/town_room_screen.dart';
+import 'package:feature_town/src/town_save_store.dart';
+import 'package:feature_town/src/wording.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'town_room_test_helpers.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late CreatorSpritePack spritePack;
+
+  setUpAll(() async {
+    CreatorSpritePack.resetCacheForTest();
+    spritePack = await CreatorSpritePack.load();
+  });
+
+  group('TownRoomScreen — Free tapping & Tap-to-talk', () {
+    testWidgets(
+      'free tapping object dispatches TapObject, plays chime & clip, shows word echo, zero progress tracking',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = FakeTownPack();
+        final clips = FakeClipPlayer();
+        final progress = FakeProgressStore();
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case TapObject(:final touchAreaId, :final itemId)) {
+              return TownObjectReactedEvent(
+                touchAreaId: touchAreaId,
+                itemId: itemId,
+                clipId: 'clip_${itemId ?? touchAreaId}',
+                label: itemId != null ? pack.items[itemId]?.lemma : null,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          clips: clips,
+          progress: progress,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final beforeTapPixels = Uint32List.fromList(state.currentPixels);
+
+        // Tap 'pan' touch area (x: 36, y: 180, w: 32, h: 24 -> center 52, 192).
+        await tapScenePixel(tester, 52, 192);
+
+        expect(
+          engine.commands,
+          contains(const TapObject('colmado_pan', itemId: 'pan')),
+        );
+        expect(state.lastReactedTouchAreaId, 'colmado_pan');
+        expect(buffersEqual(beforeTapPixels, state.currentPixels), isFalse);
+        expect(clips.tones, isNotEmpty);
+        expect(clips.played, contains('clip_pan'));
+        expect(clips.noises, isEmpty);
+        expect(progress.saves, 0);
+        expect(find.byKey(TownRoomScreen.freeTapEchoKey), findsOneWidget);
+        expect(find.text('pan'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'tapping Don Rafa via pixel coordinates or NPC pill dispatches TapPerson and shows dialogue',
+      (tester) async {
+        setPhoneViewport(tester);
+        final clips = FakeClipPlayer();
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case TapPerson(:final npcId)) {
+              return TownDialogueEvent(
+                speakerId: npcId,
+                text: '¡Buenos días! ¿Qué te pongo hoy?',
+                clipId: 'fake_colmado_greet',
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = makeRoomServices(engine: engine, clips: clips);
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        // Pixel tap on Don Rafa's clerk spot (108, 168 -> center 108, 140).
+        await tapScenePixel(tester, 108, 140);
+        expect(engine.commands.last, const TapPerson('don_rafa'));
+        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
+        expect(find.text('¡Buenos días! ¿Qué te pongo hoy?'), findsOneWidget);
+        expect(clips.played, contains('fake_colmado_greet'));
+
+        // Accessible NPC pill tap also dispatches TapPerson.
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('don_rafa')));
+        await tester.pump();
+        expect(engine.commands.whereType<TapPerson>().length, 2);
+      },
+    );
+  });
+
+  group('TownRoomScreen — Listening flow', () {
+    testWidgets(
+      'wrong tap shows NPC holding right item + clip with zero buzzer; repeat, correct tap, and walk away work',
+      (tester) async {
+        setPhoneViewport(tester);
+        final clips = FakeClipPlayer();
+        final listeningPrompt = TownActivePrompt(
+          kind: TownPromptKind.listening,
+          speakerId: 'don_rafa',
+          text: '¿Me pasas el pan?',
+          clipId: 'ask_pan',
+          dueWordId: 'pan',
+          options: const [
+            TownPromptOption(id: 'pan', label: 'pan', itemId: 'pan'),
+            TownPromptOption(id: 'agua', label: 'agua', itemId: 'agua'),
+            TownPromptOption(id: 'pollo', label: 'pollo', itemId: 'pollo'),
+          ],
+        );
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+            activePrompt: listeningPrompt,
+          ),
+          onDispatch: (cmd, eng) {
+            switch (cmd) {
+              case SubmitListeningPick(:final itemId):
+                if (itemId == 'pan') {
+                  eng.emitSnapshot(
+                    copyTownSnapshot(eng.state, clearPrompt: true),
+                  );
+                  return const TownListeningOutcomeEvent(
+                    targetWordId: 'pan',
+                    pickedItemId: 'pan',
+                    correct: true,
+                    correctionClipId: 'good_pan',
+                  );
+                }
+                return TownListeningOutcomeEvent(
+                  targetWordId: 'pan',
+                  pickedItemId: itemId,
+                  correct: false,
+                  correctionClipId: 'correct_pan',
+                );
+              case RepeatPrompt():
+                return const TownDialogueEvent(
+                  speakerId: 'don_rafa',
+                  text: '¿Me pasas el pan?',
+                  clipId: 'ask_pan',
+                );
+              case WalkAway():
+                eng.emitSnapshot(
+                  copyTownSnapshot(eng.state, clearPrompt: true),
+                );
+                return const TownNoOpEvent(reason: 'walked_away');
+              default:
+                return const TownNoOpEvent();
+            }
+          },
+        );
+        final services = makeRoomServices(engine: engine, clips: clips);
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('pan')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('agua')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('pollo')),
+          findsOneWidget,
+        );
+        expect(find.text(TownWording.repeatButton), findsOneWidget);
+        expect(find.text(TownWording.walkAwayButton), findsOneWidget);
+
+        // Wrong pixel tap on 'agua' (x: 76, y: 180, w: 32, h: 24 -> center 92, 192).
+        await tapScenePixel(tester, 92, 192);
+        expect(engine.commands, contains(const SubmitListeningPick('agua')));
+        expect(state.heldCorrectionItemId, 'pan');
+        expect(clips.played, contains('correct_pan'));
+        expect(clips.noises, isEmpty);
+
+        // Repeat prompt replays clip with zero penalty.
+        await tester.tap(find.byKey(TownRoomScreen.repeatButtonKey));
+        await tester.pump();
+        expect(engine.commands, contains(const RepeatPrompt()));
+        expect(clips.played, contains('ask_pan'));
+
+        // Correct pixel tap on 'pan' (center 52, 192).
+        await tapScenePixel(tester, 52, 192);
+        expect(engine.commands, contains(const SubmitListeningPick('pan')));
+        expect(state.heldCorrectionItemId, isNull);
+        expect(clips.played, contains('good_pan'));
+        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
+
+        // Re-seed prompt and test WalkAway.
+        engine.emitSnapshot(
+          copyTownSnapshot(engine.state, activePrompt: listeningPrompt),
+        );
+        await tester.pump();
+        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
+        await tester.tap(find.byKey(TownRoomScreen.walkAwayButtonKey));
+        await tester.pump();
+        expect(engine.commands, contains(const WalkAway()));
+        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsNothing);
+      },
+    );
+  });
+
+  group('TownRoomScreen — Speaking flow & NocheMic', () {
+    testWidgets(
+      'speaking uses maxAlternatives: 1 and handles accepted, wrongValidItem -> counter + retry/keep, and garble',
+      (tester) async {
+        setPhoneViewport(tester);
+        final clips = FakeClipPlayer();
+        final speech = FakeSpeechListener(
+          results: const ['bollo', 'none', 'pan'],
+          instant: true,
+        );
+
+        final speakingPrompt = TownActivePrompt(
+          kind: TownPromptKind.speaking,
+          speakerId: 'don_rafa',
+          text: '¿Qué quieres hoy?',
+          clipId: 'ask_what',
+          dueWordId: 'pan',
+        );
+
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+            activePrompt: speakingPrompt,
+          ),
+          onDispatch: (cmd, eng) {
+            switch (cmd) {
+              case SubmitSpeech(:final result):
+                final guess = result.topGuess ?? '';
+                if (result.error != null || guess.isEmpty) {
+                  return const TownSpeechOutcomeEvent(
+                    targetWordId: 'pan',
+                    kind: TownSpeechOutcomeKind.unrecognized,
+                    responseText: '¿Perdón? ¿Me lo repites?',
+                    clipId: 'clip_pardon',
+                  );
+                }
+                if (guess == 'bollo') {
+                  eng.emitSnapshot(
+                    copyTownSnapshot(
+                      eng.state,
+                      activePrompt: TownActivePrompt(
+                        kind: TownPromptKind.wrongItemConfirm,
+                        speakerId: 'don_rafa',
+                        text: '¿Un bollo?',
+                        dueWordId: 'pan',
+                        options: const [
+                          TownPromptOption(id: 'retry', label: 'No, pan'),
+                          TownPromptOption(
+                            id: 'confirm_wrong',
+                            label: 'Sí, bollo',
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                  return const TownSpeechOutcomeEvent(
+                    targetWordId: 'pan',
+                    kind: TownSpeechOutcomeKind.wrongValidItem,
+                    matchedItemId: 'bollo',
+                    spokenText: 'bollo',
+                    responseText: '¿Un bollo?',
+                    clipId: 'clip_confirm_bollo',
+                  );
+                }
+                eng.emitSnapshot(
+                  copyTownSnapshot(eng.state, clearPrompt: true),
+                );
+                return const TownSpeechOutcomeEvent(
+                  targetWordId: 'pan',
+                  kind: TownSpeechOutcomeKind.accepted,
+                  matchedItemId: 'pan',
+                  spokenText: 'pan',
+                  responseText: '¡Aquí tienes!',
+                  clipId: 'clip_pan_ok',
+                );
+              case SubmitListeningPick(:final itemId):
+                if (itemId == 'retry') {
+                  eng.emitSnapshot(
+                    copyTownSnapshot(eng.state, activePrompt: speakingPrompt),
+                  );
+                } else {
+                  eng.emitSnapshot(
+                    copyTownSnapshot(eng.state, clearPrompt: true),
+                  );
+                }
+                return TownListeningOutcomeEvent(
+                  targetWordId: 'pan',
+                  pickedItemId: itemId,
+                  correct: true,
+                );
+              default:
+                return const TownNoOpEvent();
+            }
+          },
+        );
+
+        final services = makeRoomServices(
+          engine: engine,
+          clips: clips,
+          speech: speech,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(state.micState, NocheMicState.ready);
+
+        // 1. Speak 'bollo' -> wrongValidItem places bollo on counter + shows confirm options.
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+
+        expect(speech.listens.length, 1);
+        expect(speech.listens.single.maxAlternatives, 1);
+        expect(speech.listens.single.locale, 'es-US');
+        expect(state.counterPlacedItemId, 'bollo');
+        expect(find.text('¿Un bollo?'), findsOneWidget);
+        expect(
+          find.byKey(TownRoomScreen.wrongItemOptionKey('retry')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.wrongItemOptionKey('confirm_wrong')),
+          findsOneWidget,
+        );
+
+        // Verify keep choice dispatches SubmitListeningPick('confirm_wrong'), then reset to test retry.
+        await tester.tap(
+          find.byKey(TownRoomScreen.wrongItemOptionKey('confirm_wrong')),
+        );
+        await tester.pump();
+        expect(
+          engine.commands,
+          contains(const SubmitListeningPick('confirm_wrong')),
+        );
+        expect(state.counterPlacedItemId, isNull);
+
+        // Re-trigger wrongItemConfirm to verify retry returns to speaking prompt.
+        engine.emitSnapshot(
+          copyTownSnapshot(
+            engine.state,
+            activePrompt: TownActivePrompt(
+              kind: TownPromptKind.wrongItemConfirm,
+              speakerId: 'don_rafa',
+              text: '¿Un bollo?',
+              dueWordId: 'pan',
+              options: const [
+                TownPromptOption(id: 'retry', label: 'No, pan'),
+                TownPromptOption(id: 'confirm_wrong', label: 'Sí, bollo'),
+              ],
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(TownRoomScreen.wrongItemOptionKey('retry')),
+        );
+        await tester.pump();
+        expect(engine.commands, contains(const SubmitListeningPick('retry')));
+        expect(find.byKey(TownRoomScreen.micButtonKey), findsOneWidget);
+
+        // 2. Speak 'none' -> unrecognized shows pardon + NocheMicState.notYet.
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+        expect(state.micState, NocheMicState.notYet);
+        expect(find.text('¿Perdón? ¿Me lo repites?'), findsOneWidget);
+        expect(clips.noises, isEmpty);
+
+        // 3. Speak 'pan' -> accepted sets NocheMicState.right.
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+        expect(state.micState, NocheMicState.right);
+        expect(clips.played, contains('clip_pan_ok'));
+      },
+    );
+  });
+
+  group('TownRoomScreen — Quiet mode (A1 vs A2+)', () {
+    testWidgets(
+      'Quiet mode mutes mic ONLY (audio stays on), cancels mid-listen, never shows bubbles at A1, two-step bubbles at A2+',
+      (tester) async {
+        setPhoneViewport(tester);
+        final clips = FakeClipPlayer();
+        final speech = FakeSpeechListener(
+          results: const ['pan'],
+          instant: false,
+        );
+        final progress = FakeProgressStore();
+        final quietValues = <bool>[];
+
+        final promptWithBubbles = TownActivePrompt(
+          kind: TownPromptKind.speaking,
+          speakerId: 'don_rafa',
+          text: '¿Algo más?',
+          clipId: 'ask_more',
+          allowQuietBubbles: true,
+          options: const [
+            TownPromptOption(
+              id: 'opt_1',
+              label: 'Nada más, gracias.',
+              clipId: 'clip_opt_1',
+            ),
+            TownPromptOption(
+              id: 'opt_2',
+              label: 'Sí, un café.',
+              clipId: 'clip_opt_2',
+            ),
+          ],
+        );
+
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+            learnerLevel: CefrLevel.a1,
+            activePrompt: promptWithBubbles,
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case SubmitQuietBubble(:final optionId)) {
+              return TownQuietReplyEvent(optionId: optionId, text: optionId);
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          clips: clips,
+          speech: speech,
+          progress: progress,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: spritePack,
+              onQuietModeChanged: quietValues.add,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Start listening, then toggle Quiet mode mid-listen -> cancels speech turn cleanly.
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        expect(speech.listens.length, 1);
+
+        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        await tester.pump(const Duration(milliseconds: 600));
+
+        expect(quietValues, [true]);
+        expect(clips.muted, isFalse);
+        expect(find.byKey(TownRoomScreen.micButtonKey), findsNothing);
+        // At A1, Quiet reply bubbles MUST NOT appear even with allowQuietBubbles: true!
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
+        expect(engine.commands.whereType<SubmitQuietBubble>(), isEmpty);
+
+        // Upgrade snapshot to A2 -> TownQuietReplyBubbles appears.
+        engine.emitSnapshot(
+          copyTownSnapshot(
+            engine.state,
+            learnerLevel: CefrLevel.a2,
+            activePrompt: promptWithBubbles,
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        final opt1 = TownQuietReplyBubbles.optionKey('opt_1');
+
+        // First tap previews audio and arms; second tap confirms; zero progress credit.
+        await tester.tap(find.byKey(opt1));
+        await tester.pump();
+        expect(clips.played, contains('clip_opt_1'));
+        expect(engine.commands.last, const SubmitQuietBubble('opt_1'));
+
+        await tester.tap(find.byKey(opt1));
+        await tester.pump();
+        expect(engine.commands.whereType<SubmitQuietBubble>().length, 2);
+        expect(progress.saves, 0);
+
+        // Room-object taps still work for listening in Quiet mode, with audio on.
+        engine.emitSnapshot(
+          copyTownSnapshot(
+            engine.state,
+            activePrompt: TownActivePrompt(
+              kind: TownPromptKind.listening,
+              speakerId: 'don_rafa',
+              text: '¿Me pasas el pan?',
+              clipId: 'ask_pan_quiet',
+              dueWordId: 'pan',
+              options: const [
+                TownPromptOption(id: 'pan', label: 'pan', itemId: 'pan'),
+                TownPromptOption(id: 'agua', label: 'agua', itemId: 'agua'),
+              ],
+            ),
+          ),
+        );
+        await tester.pump();
+        await tapScenePixel(tester, 52, 192);
+        expect(engine.commands, contains(const SubmitListeningPick('pan')));
+        expect(clips.muted, isFalse);
+      },
+    );
+
+    testWidgets(
+      'two-tap quiet bubbles arm on tap 1, switch cleanly to another bubble, and confirm only on tap 2 with zero mastery credit',
+      (tester) async {
+        setPhoneViewport(tester);
+        final clips = FakeClipPlayer();
+        final progress = FakeProgressStore();
+        String? armedOptionId;
+
+        final quietPrompt = TownActivePrompt(
+          kind: TownPromptKind.quietChoice,
+          speakerId: 'don_rafa',
+          text: '¿Qué deseas llevar?',
+          clipId: 'ask_carry',
+          allowQuietBubbles: true,
+          options: const [
+            TownPromptOption(
+              id: 'opt_a',
+              label: 'Pan fresco, por favor.',
+              clipId: 'clip_opt_a',
+            ),
+            TownPromptOption(
+              id: 'opt_b',
+              label: 'Solo agua, gracias.',
+              // Intentionally omit option clipId to verify TownQuietReplyEvent.clipId fallback.
+            ),
+            TownPromptOption(
+              id: 'opt_c',
+              label: 'Café con leche.',
+              clipId: 'clip_opt_c',
+            ),
+          ],
+        );
+
+        late final FakeTownEngine engine;
+        engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+            learnerLevel: CefrLevel.a2,
+            quietMode: true,
+            activePrompt: quietPrompt,
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case SubmitQuietBubble(:final optionId)) {
+              final prompt = eng.state.activePrompt;
+              if (prompt == null ||
+                  prompt.kind != TownPromptKind.quietChoice ||
+                  !prompt.allowQuietBubbles) {
+                return const TownNoOpEvent(reason: 'no_quiet_prompt');
+              }
+              final opt = prompt.options
+                  .where((o) => o.id == optionId)
+                  .firstOrNull;
+              if (opt == null) {
+                return const TownNoOpEvent(reason: 'invalid_option');
+              }
+              final resolvedClipId = opt.clipId ?? 'event_clip_${opt.id}';
+              if (armedOptionId != opt.id) {
+                armedOptionId = opt.id;
+              } else {
+                armedOptionId = null;
+                eng.emitSnapshot(
+                  copyTownSnapshot(eng.state, clearPrompt: true),
+                );
+              }
+              return TownQuietReplyEvent(
+                optionId: opt.id,
+                text: opt.label,
+                clipId: resolvedClipId,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          clips: clips,
+          progress: progress,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        final optA = TownQuietReplyBubbles.optionKey('opt_a');
+        final optB = TownQuietReplyBubbles.optionKey('opt_b');
+
+        // 1. Tap 1 on opt_a: previews/arms opt_a, plays opt_a clip, keeps prompt open.
+        await tapWidget(tester, find.byKey(optA));
+        expect(engine.commands.whereType<SubmitQuietBubble>().toList(), const [
+          SubmitQuietBubble('opt_a'),
+        ]);
+        expect(armedOptionId, 'opt_a');
+        expect(clips.played, const ['clip_opt_a']);
+        expect(engine.state.activePrompt, isNotNull);
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+
+        // 2. Tap 1 on opt_b (switching bubbles): re-arms to opt_b, plays opt_b
+        // fallback event clip, and still keeps prompt open without confirming.
+        await tapWidget(tester, find.byKey(optB));
+        expect(engine.commands.whereType<SubmitQuietBubble>().toList(), const [
+          SubmitQuietBubble('opt_a'),
+          SubmitQuietBubble('opt_b'),
+        ]);
+        expect(armedOptionId, 'opt_b');
+        expect(clips.played, const ['clip_opt_a', 'event_clip_opt_b']);
+        expect(engine.state.activePrompt, isNotNull);
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+
+        // 3. Tap 2 on opt_b: confirms armed bubble, clears activePrompt,
+        // removes TownQuietReplyBubbles, and awards zero mastery credit.
+        await tapWidget(tester, find.byKey(optB));
+        expect(engine.commands.whereType<SubmitQuietBubble>().toList(), const [
+          SubmitQuietBubble('opt_a'),
+          SubmitQuietBubble('opt_b'),
+          SubmitQuietBubble('opt_b'),
+        ]);
+        expect(armedOptionId, isNull);
+        expect(clips.played, const ['clip_opt_a', 'event_clip_opt_b']);
+        expect(engine.state.activePrompt, isNull);
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
+        expect(progress.saves, 0);
+      },
+    );
+
+    testWidgets(
+      'Quiet mode persists across Mirror & closet edit round-trip in TownEntryScreen',
+      (tester) async {
+        setPhoneViewport(tester);
+        final store = FakeKeyValueStore();
+        final engine = FakeTownEngine();
+        final services = makeRoomServices(engine: engine, townStore: store);
+        await TownSaveStore.persistAppearance(
+          store: store,
+          appearance: CreatorCatalog.defaultAppearance,
+          clock: services.clock,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        var roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.isQuietMode, isFalse);
+
+        // Toggle Quiet mode on.
+        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        expect(roomState.isQuietMode, isTrue);
+
+        // Open Mirror & closet, then tap Back.
+        await tapWidget(tester, find.byKey(TownEntryScreen.closetButtonKey));
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.backButtonKey),
+        );
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+
+        roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.isQuietMode, isTrue);
+      },
+    );
+  });
+
+  group('TownRoomScreen — Multi-language & RTL proof check', () {
+    testWidgets(
+      'renders custom French (LTR) and Arabic (RTL) packs cleanly without overflow',
+      (tester) async {
+        final frenchLanguage = Language(
+          code: 'fr',
+          englishName: 'French',
+          nativeName: 'Français',
+          recognitionLocale: 'fr-FR',
+          direction: LanguageDirection.ltr,
+          script: 'Latn',
+          partnerName: 'Camille',
+          callAgentId: 'agent_fr',
+          micWords: const {
+            'ready': 'Parler',
+            'listening': 'Écoute',
+            'thinking': 'Patience',
+            'theySpeak': 'Écouter',
+            'right': 'Bien',
+            'notYet': 'Encore',
+          },
+          tabNames: const {
+            'library': 'Livres',
+            'words': 'Mots',
+            'map': 'Carte',
+            'speak': 'Parler',
+            'me': 'Moi',
+          },
+        );
+        final frenchPack = FakeTownPack(
+          language: frenchLanguage,
+          signs: const {'sign_home': 'Maison', 'sign_colmado': 'Épicerie'},
+          npcs: {
+            'don_rafa': TownNpc(
+              id: 'don_rafa',
+              name: 'M. Luc',
+              role: 'clerk',
+              homeBuildingId: 'colmado',
+              appearance: FakeTownPack.defaultClerkAppearance,
+            ),
+          },
+        );
+        final frEngine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+            activePrompt: TownActivePrompt(
+              kind: TownPromptKind.speaking,
+              speakerId: 'don_rafa',
+              text: 'Bonjour ! Vous désirez ?',
+              allowQuietBubbles: true,
+              options: const [
+                TownPromptOption(id: 'fr1', label: 'Du pain, merci.'),
+                TownPromptOption(id: 'fr2', label: 'Juste un café.'),
+              ],
+            ),
+            learnerLevel: CefrLevel.a2,
+            quietMode: true,
+          ),
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(engine: frEngine, pack: frenchPack),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Épicerie'), findsWidgets);
+        expect(find.text('Bonjour ! Vous désirez ?'), findsOneWidget);
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+
+        // Arabic RTL pack on the exact same TownRoomScreen.
+        final arabicLanguage = Language(
+          code: 'ar',
+          englishName: 'Arabic',
+          nativeName: 'العربية',
+          recognitionLocale: 'ar-EG',
+          direction: LanguageDirection.rtl,
+          script: 'Arab',
+          partnerName: 'Nadia',
+          callAgentId: 'agent_ar',
+          micWords: const {
+            'ready': 'تحدث',
+            'listening': 'استمع',
+            'thinking': 'لحظة',
+            'theySpeak': 'يستمع',
+            'right': 'صحيح',
+            'notYet': 'حاول',
+          },
+          tabNames: const {
+            'library': 'مكتبة',
+            'words': 'كلمات',
+            'map': 'خريطة',
+            'speak': 'تحدث',
+            'me': 'أنا',
+          },
+        );
+        final arabicPack = FakeTownPack(
+          language: arabicLanguage,
+          signs: const {'sign_home': 'البيت', 'sign_colmado': 'البقالة'},
+          npcs: {
+            'don_rafa': TownNpc(
+              id: 'don_rafa',
+              name: 'عم طارق',
+              role: 'clerk',
+              homeBuildingId: 'colmado',
+              appearance: FakeTownPack.defaultClerkAppearance,
+            ),
+          },
+        );
+        final arEngine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+            activePrompt: TownActivePrompt(
+              kind: TownPromptKind.speaking,
+              speakerId: 'don_rafa',
+              text: 'أهلاً بك! ماذا تريد اليوم؟',
+              allowQuietBubbles: true,
+              options: const [
+                TownPromptOption(id: 'ar1', label: 'خبز من فضلك.'),
+                TownPromptOption(id: 'ar2', label: 'قهوة فقط.'),
+              ],
+            ),
+            learnerLevel: CefrLevel.a2,
+            quietMode: true,
+          ),
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(engine: arEngine, pack: arabicPack),
+              spritePack: spritePack,
+            ),
+            textDirection: TextDirection.rtl,
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('البقالة'), findsWidgets);
+        expect(find.text('أهلاً بك! ماذا تريد اليوم؟'), findsOneWidget);
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+
+        // Short landscape 844x360 renders TownRoomScreen cleanly without overflow.
+        tester.view.physicalSize = const Size(844, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(engine: arEngine, pack: arabicPack),
+              spritePack: spritePack,
+            ),
+            textDirection: TextDirection.rtl,
+            surfaceSize: const Size(844, 360),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}
