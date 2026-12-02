@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' show Tristate;
+import 'dart:ui' show PointerDeviceKind, Tristate;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -24,60 +24,69 @@ Services _makeTownServices({
   FakeNavigator? nav,
   bool reduceMotion = false,
 }) {
-  final base = fakeServices(nav: nav, reduceMotion: reduceMotion);
   final store = townStore ?? FakeKeyValueStore();
-  return Services(
-    progress: base.progress,
-    course: base.course,
-    clips: base.clips,
-    speech: base.speech,
-    call: base.call,
-    nav: base.nav,
-    clock: base.clock,
-    rng: base.rng,
-    haptics: base.haptics,
-    info: base.info,
-    pictures: base.pictures,
-    storage: (space) =>
-        space == TownSaveStore.storageSpace ? store : base.storage(space),
-    reduceMotion: base.reduceMotion,
-    entitlements: base.entitlements,
-    progressStores: base.progressStores,
-    availableCourses: base.availableCourses,
+  final otherStores = <String, FakeKeyValueStore>{};
+  return fakeServices(
+    nav: nav,
+    reduceMotion: reduceMotion,
+    storage: (space) => space == TownSaveStore.storageSpace
+        ? store
+        : otherStores.putIfAbsent(space, FakeKeyValueStore.new),
     townEngine: engine,
     townPack: FakeTownPack(),
   );
 }
 
-FakeTownEngine _makeUpdatingEngine() => FakeTownEngine(
-  onDispatch: (cmd, eng) {
-    if (cmd case UpdateAppearance(:final appearance)) {
-      final s = eng.state;
-      eng.emitSnapshot(
-        TownSnapshot(
-          currentBuildingId: s.currentBuildingId,
-          currentRoomId: s.currentRoomId,
-          timeBlock: s.timeBlock,
-          townDay: s.townDay,
-          learnerLevel: s.learnerLevel,
-          areaNeeds: s.areaNeeds,
-          buildingNeeds: s.buildingNeeds,
-          slumpTier: s.slumpTier,
-          activePrompt: s.activePrompt,
-          homeItemStates: s.homeItemStates,
-          ownedHomeItems: s.ownedHomeItems,
-          activePlans: s.activePlans,
-          money: s.money,
-          appearance: appearance,
-          unlockedBuildingIds: s.unlockedBuildingIds,
-          quietMode: s.quietMode,
-        ),
-      );
-      return TownAppearanceUpdatedEvent(appearance: appearance);
-    }
-    return const TownNoOpEvent(reason: 'fake');
-  },
-);
+FakeTownEngine _makeUpdatingEngine({CefrLevel learnerLevel = CefrLevel.a1}) {
+  final def = FakeTownEngine.defaultSnapshot();
+  return FakeTownEngine(
+    initialState: TownSnapshot(
+      currentBuildingId: def.currentBuildingId,
+      currentRoomId: def.currentRoomId,
+      timeBlock: def.timeBlock,
+      townDay: def.townDay,
+      learnerLevel: learnerLevel,
+      money: def.money,
+      appearance: def.appearance,
+      unlockedBuildingIds: def.unlockedBuildingIds,
+    ),
+    onDispatch: (cmd, eng) {
+      if (cmd case UpdateAppearance(:final appearance)) {
+        final s = eng.state;
+        eng.emitSnapshot(
+          TownSnapshot(
+            currentBuildingId: s.currentBuildingId,
+            currentRoomId: s.currentRoomId,
+            timeBlock: s.timeBlock,
+            townDay: s.townDay,
+            learnerLevel: s.learnerLevel,
+            areaNeeds: s.areaNeeds,
+            buildingNeeds: s.buildingNeeds,
+            slumpTier: s.slumpTier,
+            activePrompt: s.activePrompt,
+            homeItemStates: s.homeItemStates,
+            ownedHomeItems: s.ownedHomeItems,
+            activePlans: s.activePlans,
+            money: s.money,
+            appearance: appearance,
+            unlockedBuildingIds: s.unlockedBuildingIds,
+            quietMode: s.quietMode,
+          ),
+        );
+        return TownAppearanceUpdatedEvent(appearance: appearance);
+      }
+      return const TownNoOpEvent(reason: 'fake');
+    },
+  );
+}
+
+Set<int> _diffIndices(Uint32List a, Uint32List b) {
+  final diffs = <int>{};
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) diffs.add(i);
+  }
+  return diffs;
+}
 
 bool _buffersEqual(Uint32List a, Uint32List b) {
   if (a.length != b.length) return false;
@@ -127,37 +136,111 @@ void main() {
   });
 
   group('CreatorCatalog', () {
-    test('normalizes legacy/unknown IDs and preserves valid IDs in order', () {
-      final legacy = CreatorCatalog.normalizeAppearance(
-        FakeTownPack.defaultPlayerAppearance,
-      );
-      expect(legacy, CreatorCatalog.defaultAppearance);
+    test(
+      'normalizes legacy/unknown IDs and preserves sex & primaryColorId',
+      () {
+        final legacy = CreatorCatalog.normalizeAppearance(
+          FakeTownPack.defaultPlayerAppearance,
+        );
+        expect(legacy, CreatorCatalog.defaultAppearance);
 
-      final valid = CreatorCatalog.normalizeAppearance(
-        CharacterAppearance(
-          bodyId: 'body_hoodie',
-          skinToneId: 'skin_deep',
-          hairId: 'hair_braids',
-          hairColorId: 'hair_blonde',
-          accentColorId: 'accent_plum',
-          gearIds: const ['acc_backpack', 'unknown_gear', 'acc_glasses_round'],
-        ),
+        final valid = CreatorCatalog.normalizeAppearance(
+          CharacterAppearance(
+            sex: CharacterSex.female,
+            bodyId: 'body_hoodie',
+            skinToneId: 'skin_deep',
+            hairId: 'hair_braids',
+            hairColorId: 'hair_blonde',
+            primaryColorId: 'shirt_coral',
+            accentColorId: 'accent_plum',
+            gearIds: const [
+              'acc_backpack',
+              'unknown_gear',
+              'acc_glasses_round',
+            ],
+          ),
+        );
+        expect(valid.sex, CharacterSex.female);
+        expect(valid.bodyId, 'body_hoodie');
+        expect(valid.skinToneId, 'skin_deep');
+        expect(valid.hairId, 'hair_braids');
+        expect(valid.hairColorId, 'hair_blonde');
+        expect(valid.primaryColorId, 'shirt_coral');
+        expect(valid.accentColorId, 'accent_plum');
+        expect(valid.gearIds, const ['acc_glasses_round', 'acc_backpack']);
+
+        // Removed legacy hair_ponytail falls back cleanly.
+        final legacyPonytail = CreatorCatalog.normalizeAppearance(
+          CreatorCatalog.defaultAppearance.copyWith(hairId: 'hair_ponytail'),
+        );
+        expect(legacyPonytail.hairId, 'hair_short_messy');
+      },
+    );
+
+    test('enforces stage-appropriate bodies for A1 kid vs A2+ adult', () {
+      expect(CreatorCatalog.isKidLevel(CefrLevel.a1), isTrue);
+      expect(CreatorCatalog.isKidLevel(CefrLevel.a2), isFalse);
+      expect(CreatorCatalog.isKidLevel(CefrLevel.b1), isFalse);
+      expect(CreatorCatalog.isKidLevel(CefrLevel.b2), isFalse);
+
+      expect(
+        CreatorCatalog.defaultAppearanceForLevel(CefrLevel.a1).bodyId,
+        'body_child',
       );
-      expect(valid.bodyId, 'body_hoodie');
-      expect(valid.skinToneId, 'skin_deep');
-      expect(valid.hairId, 'hair_braids');
-      expect(valid.hairColorId, 'hair_blonde');
-      expect(valid.accentColorId, 'accent_plum');
-      expect(valid.gearIds, const ['acc_glasses_round', 'acc_backpack']);
+      expect(
+        CreatorCatalog.defaultAppearanceForLevel(CefrLevel.a2).bodyId,
+        'body_casual_tee',
+      );
+
+      // A1 accepts all 4 kid bodies, rejects adult body back to body_child.
+      for (final opt in CreatorCatalog.kidBodies) {
+        final norm = CreatorCatalog.normalizeAppearance(
+          CreatorCatalog.defaultKidAppearance.copyWith(bodyId: opt.id),
+          learnerLevel: CefrLevel.a1,
+        );
+        expect(norm.bodyId, opt.id);
+      }
+      expect(
+        CreatorCatalog.normalizeAppearance(
+          CreatorCatalog.defaultAdultAppearance,
+          learnerLevel: CefrLevel.a1,
+        ).bodyId,
+        'body_child',
+      );
+
+      // A2+ accepts all 5 adult bodies, rejects kid body back to body_casual_tee.
+      for (final opt in CreatorCatalog.adultBodies) {
+        final norm = CreatorCatalog.normalizeAppearance(
+          CreatorCatalog.defaultAdultAppearance.copyWith(bodyId: opt.id),
+          learnerLevel: CefrLevel.a2,
+        );
+        expect(norm.bodyId, opt.id);
+      }
+      expect(
+        CreatorCatalog.normalizeAppearance(
+          CreatorCatalog.defaultKidAppearance,
+          learnerLevel: CefrLevel.a2,
+        ).bodyId,
+        'body_casual_tee',
+      );
+
+      // learnerLevel: null accepts all 9 bodies.
+      for (final opt in CreatorCatalog.allBodies) {
+        final norm = CreatorCatalog.normalizeAppearance(
+          CreatorCatalog.defaultAppearance.copyWith(bodyId: opt.id),
+        );
+        expect(norm.bodyId, opt.id);
+      }
     });
   });
 
   group('CreatorSpritePack', () {
-    test('loads all 5 bodies, 10 hairs, and 3 starter gear with pixels', () {
+    test('loads all 9 bodies, 9 hairs, and 3 starter gear with pixels', () {
       expect(pack.cellWidth, 48);
       expect(pack.cellHeight, 64);
 
-      expect(pack.bodies.length, 5);
+      expect(pack.bodies.length, 9);
+      expect(CreatorCatalog.bodies.length, 9);
       for (final option in CreatorCatalog.bodies) {
         final body = pack.bodies[option.id];
         expect(body, isNotNull, reason: 'Missing body ${option.id}');
@@ -175,7 +258,13 @@ void main() {
         }
       }
 
-      expect(pack.hairs.length, 10);
+      expect(pack.hairs.length, 9);
+      expect(CreatorCatalog.hairStyles.length, 9);
+      expect(pack.hairs.containsKey('hair_ponytail'), isFalse);
+      expect(
+        CreatorCatalog.hairStyles.any((h) => h.id == 'hair_ponytail'),
+        isFalse,
+      );
       for (final option in CreatorCatalog.hairStyles) {
         final hair = pack.hairs[option.id];
         expect(hair, isNotNull, reason: 'Missing hair ${option.id}');
@@ -205,6 +294,19 @@ void main() {
       expect(pack.gears['acc_cap']!.mount, CreatorGearMount.head);
       expect(pack.gears['acc_backpack']!.mount, CreatorGearMount.backpack);
     });
+
+    test(
+      're-packed body_casual_skirt has >100 primary top pixels (slots 10..13)',
+      () {
+        final skirtCell = pack.bodies['body_casual_skirt']!
+            .framesFor(CreatorPose.idle, CreatorDirection.front)
+            .first;
+        final primaryCount = skirtCell.indices
+            .where((idx) => idx >= 10 && idx <= 13)
+            .length;
+        expect(primaryCount, greaterThan(100));
+      },
+    );
 
     test(
       'throws FormatException when bodies or body pose frames are empty',
@@ -320,6 +422,15 @@ void main() {
       );
       expect(_buffersEqual(baseBuf, hairChanged), isFalse);
 
+      final primaryChanged = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base.copyWith(primaryColorId: 'shirt_coral'),
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(_buffersEqual(baseBuf, primaryChanged), isFalse);
+
       final accentChanged = CharacterCompositor.compose(
         pack: pack,
         rawAppearance: base.copyWith(accentColorId: 'accent_plum'),
@@ -328,6 +439,128 @@ void main() {
         frameIndex: 0,
       );
       expect(_buffersEqual(baseBuf, accentChanged), isFalse);
+    });
+
+    test('primaryColorId and accentColorId swap disjoint pixel sets on kid and adult bodies', () {
+      for (final bodyId in [
+        'body_child',
+        'body_kid_overalls',
+        'body_casual_tee',
+        'body_casual_skirt',
+      ]) {
+        final base = CreatorCatalog.defaultAppearance.copyWith(
+          bodyId: bodyId,
+          primaryColorId: 'shirt_teal',
+          accentColorId: 'accent_navy',
+        );
+        final baseBuf = CharacterCompositor.compose(
+          pack: pack,
+          rawAppearance: base,
+          direction: CreatorDirection.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final topSwapped = CharacterCompositor.compose(
+          pack: pack,
+          rawAppearance: base.copyWith(primaryColorId: 'shirt_coral'),
+          direction: CreatorDirection.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final bottomSwapped = CharacterCompositor.compose(
+          pack: pack,
+          rawAppearance: base.copyWith(accentColorId: 'accent_plum'),
+          direction: CreatorDirection.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final pDiffs = _diffIndices(baseBuf, topSwapped);
+        final aDiffs = _diffIndices(baseBuf, bottomSwapped);
+        expect(pDiffs, isNotEmpty, reason: '$bodyId primary pixels empty');
+        expect(aDiffs, isNotEmpty, reason: '$bodyId accent pixels empty');
+        expect(
+          pDiffs.intersection(aDiffs),
+          isEmpty,
+          reason: '$bodyId primary and accent pixels overlap',
+        );
+      }
+    });
+
+    test('cap clips overlapping crown hair across tall/wide styles while preserving lower hanging hair', () {
+      const crownStyles = [
+        'hair_bun',
+        'hair_curly_afro',
+        'hair_short_messy',
+        'hair_braids',
+      ];
+      for (final bodyId in ['body_child', 'body_casual_tee']) {
+        for (final dir in CreatorDirection.values) {
+          final bodyFrame = pack.bodies[bodyId]!
+              .framesFor(CreatorPose.idle, dir)
+              .first;
+          final clipY = CharacterCompositor.capCrownClipY(bodyFrame);
+          Uint32List? referenceCrown;
+
+          for (final hairId in crownStyles) {
+            final composed = CharacterCompositor.compose(
+              pack: pack,
+              rawAppearance: CreatorCatalog.defaultAppearance.copyWith(
+                bodyId: bodyId,
+                hairId: hairId,
+                gearIds: const ['acc_cap'],
+              ),
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            final crownSlice = composed.sublist(0, clipY * pack.cellWidth);
+            if (referenceCrown == null) {
+              referenceCrown = crownSlice;
+            } else {
+              expect(
+                _buffersEqual(referenceCrown, crownSlice),
+                isTrue,
+                reason:
+                    'Crown hair poked past cap for $bodyId / $hairId / $dir',
+              );
+            }
+          }
+
+          // Lower hanging locks (hair_braids) still render below clipY.
+          final shortWithCap = CharacterCompositor.compose(
+            pack: pack,
+            rawAppearance: CreatorCatalog.defaultAppearance.copyWith(
+              bodyId: bodyId,
+              hairId: 'hair_short_messy',
+              gearIds: const ['acc_cap'],
+            ),
+            direction: dir,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final braidsWithCap = CharacterCompositor.compose(
+            pack: pack,
+            rawAppearance: CreatorCatalog.defaultAppearance.copyWith(
+              bodyId: bodyId,
+              hairId: 'hair_braids',
+              gearIds: const ['acc_cap'],
+            ),
+            direction: dir,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final belowClipDiffs = _diffIndices(
+            shortWithCap.sublist(clipY * pack.cellWidth),
+            braidsWithCap.sublist(clipY * pack.cellWidth),
+          );
+          expect(
+            belowClipDiffs,
+            isNotEmpty,
+            reason:
+                'Expected lower hanging braids below clipY for $bodyId / $dir',
+          );
+        }
+      }
     });
 
     test('composites hair, glasses (hidden in back), cap, and backpack', () {
@@ -469,7 +702,16 @@ void main() {
       expect(_buffersEqual(prev, next), isFalse);
       prev = next;
 
-      // Outfit accent color
+      // Top color
+      await _tapPicker(
+        tester,
+        find.byKey(CharacterSwatchBar.optionKey('shirt_coral')),
+      );
+      next = snapshot();
+      expect(_buffersEqual(prev, next), isFalse);
+      prev = next;
+
+      // Bottom color
       await _tapPicker(
         tester,
         find.byKey(CharacterSwatchBar.optionKey('accent_plum')),
@@ -478,10 +720,10 @@ void main() {
       expect(_buffersEqual(prev, next), isFalse);
       prev = next;
 
-      // Outfit / body
+      // Outfit / kid body on default A1 stage
       await _tapPicker(
         tester,
-        find.byKey(CharacterPartPicker.optionKey('body_hoodie')),
+        find.byKey(CharacterPartPicker.optionKey('body_kid_overalls')),
       );
       next = snapshot();
       expect(_buffersEqual(prev, next), isFalse);
@@ -590,6 +832,74 @@ void main() {
     );
 
     testWidgets(
+      'horizontal drag with touch and mouse rotates character across directions',
+      (tester) async {
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(services: services, spritePack: pack),
+          ),
+        );
+        await tester.pump();
+
+        Uint32List snapshot() {
+          final state = tester.state<CharacterPreviewStageState>(
+            find.byKey(CharacterCreatorScreen.previewStageKey),
+          );
+          return Uint32List.fromList(state.currentPixels);
+        }
+
+        // Capture expected direction pixel buffers via turn buttons.
+        final front = snapshot();
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnLeftKey));
+        await tester.pump();
+        final right = snapshot();
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnLeftKey));
+        await tester.pump();
+        final back = snapshot();
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnLeftKey));
+        await tester.pump();
+        final left = snapshot();
+        await tester.tap(find.byKey(CharacterCreatorScreen.turnLeftKey));
+        await tester.pump();
+        expect(_buffersEqual(snapshot(), front), isTrue);
+
+        final dragTarget = find.byKey(CharacterPreviewStage.dragRotateKey);
+        final center = tester.getCenter(dragTarget);
+
+        // Touch drag right -> rotates front -> right -> back.
+        await tester.drag(dragTarget, const Offset(80, 0));
+        await tester.pump();
+        expect(_buffersEqual(snapshot(), back), isTrue);
+
+        // Touch drag left -> rotates back -> right -> front.
+        await tester.drag(dragTarget, const Offset(-80, 0));
+        await tester.pump();
+        expect(_buffersEqual(snapshot(), front), isTrue);
+
+        // Mouse drag left -> rotates front -> left.
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: center);
+        await tester.pump();
+        await mouse.down(center);
+        await mouse.moveBy(const Offset(-48, 0));
+        await mouse.up();
+        await tester.pump();
+        expect(_buffersEqual(snapshot(), left), isTrue);
+
+        // Mouse drag right -> rotates left -> front -> right.
+        await mouse.down(center);
+        await mouse.moveBy(const Offset(80, 0));
+        await mouse.up();
+        await tester.pump();
+        expect(_buffersEqual(snapshot(), right), isTrue);
+        await mouse.removePointer();
+      },
+    );
+
+    testWidgets(
       'tapping Start dispatches UpdateAppearance, persists TownSave, and enters Home; reload restores state & mirror edit works',
       (tester) async {
         final store = FakeKeyValueStore();
@@ -604,7 +914,24 @@ void main() {
         );
         await tester.pump();
 
-        // Pick custom options across every category.
+        // Default A1 entry shows Boy/Girl and kid outfits starting on body_child.
+        expect(find.text(TownWording.sexBoy), findsOneWidget);
+        expect(find.text(TownWording.sexGirl), findsOneWidget);
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_child')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_kid_overalls')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_casual_tee')),
+          findsNothing,
+        );
+
+        // Pick custom options across every category (including Sex & Top/Bottom color).
+        await _tapPicker(tester, find.text(TownWording.sexGirl));
         await _tapPicker(
           tester,
           find.byKey(CharacterSwatchBar.optionKey('skin_brown')),
@@ -615,15 +942,19 @@ void main() {
         );
         await _tapPicker(
           tester,
+          find.byKey(CharacterSwatchBar.optionKey('shirt_gold')),
+        );
+        await _tapPicker(
+          tester,
           find.byKey(CharacterSwatchBar.optionKey('accent_olive')),
         );
         await _tapPicker(
           tester,
-          find.byKey(CharacterPartPicker.optionKey('body_cardigan')),
+          find.byKey(CharacterPartPicker.optionKey('body_kid_overalls')),
         );
         await _tapPicker(
           tester,
-          find.byKey(CharacterPartPicker.optionKey('hair_ponytail')),
+          find.byKey(CharacterPartPicker.optionKey('hair_bun')),
         );
         await _tapPicker(
           tester,
@@ -638,10 +969,12 @@ void main() {
         await tester.pump();
 
         final expectedAppearance = CharacterAppearance(
-          bodyId: 'body_cardigan',
+          sex: CharacterSex.female,
+          bodyId: 'body_kid_overalls',
           skinToneId: 'skin_brown',
-          hairId: 'hair_ponytail',
+          hairId: 'hair_bun',
           hairColorId: 'hair_auburn',
+          primaryColorId: 'shirt_gold',
           accentColorId: 'accent_olive',
           gearIds: const ['acc_cap', 'acc_backpack'],
         );
@@ -722,13 +1055,20 @@ void main() {
         );
         expect(_buffersEqual(editPixels, homePixels), isTrue);
 
+        // Sex segmented control reflects saved Female/Girl selection.
+        final sexSegmented = tester.widget<NocheSegmented<CharacterSex>>(
+          find.byKey(CharacterCreatorScreen.sexPickerKey),
+        );
+        expect(sexSegmented.selected, CharacterSex.female);
+
         // Pickers reflect every saved category via Semantics toggled=true.
         for (final finder in [
           find.byKey(CharacterSwatchBar.optionKey('skin_brown')),
           find.byKey(CharacterSwatchBar.optionKey('hair_auburn')),
+          find.byKey(CharacterSwatchBar.optionKey('shirt_gold')),
           find.byKey(CharacterSwatchBar.optionKey('accent_olive')),
-          find.byKey(CharacterPartPicker.optionKey('body_cardigan')),
-          find.byKey(CharacterPartPicker.optionKey('hair_ponytail')),
+          find.byKey(CharacterPartPicker.optionKey('body_kid_overalls')),
+          find.byKey(CharacterPartPicker.optionKey('hair_bun')),
           find.byKey(CharacterPartPicker.optionKey('acc_cap')),
           find.byKey(CharacterPartPicker.optionKey('acc_backpack')),
         ]) {
@@ -753,6 +1093,92 @@ void main() {
         expect(reloadedEngine.commands, isEmpty);
         expect(store.writes.length, writeCountBeforeBack);
         expect(TownSaveStore.read(store)?.appearance, expectedAppearance);
+      },
+    );
+
+    testWidgets(
+      'A2+ stage shows Male/Female, starts on body_casual_tee, and picks adult outfits',
+      (tester) async {
+        final engine = _makeUpdatingEngine(learnerLevel: CefrLevel.a2);
+        final services = _makeTownServices(engine: engine);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(
+              services: services,
+              learnerLevel: CefrLevel.a2,
+              spritePack: pack,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text(TownWording.sexMale), findsOneWidget);
+        expect(find.text(TownWording.sexFemale), findsOneWidget);
+        expect(find.text(TownWording.sexBoy), findsNothing);
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_casual_tee')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_casual_skirt')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_child')),
+          findsNothing,
+        );
+
+        await _tapPicker(tester, find.text(TownWording.sexFemale));
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('body_casual_skirt')),
+        );
+        await tester.tap(find.byKey(CharacterCreatorScreen.confirmButtonKey));
+        await tester.pump();
+
+        expect(
+          engine.commands,
+          contains(
+            UpdateAppearance(
+              CreatorCatalog.defaultAdultAppearance.copyWith(
+                sex: CharacterSex.female,
+                bodyId: 'body_casual_skirt',
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'uses showPanel: false on CharacterSwatchBar and scrollableRow: true on CharacterPartPicker',
+      (tester) async {
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(services: services, spritePack: pack),
+          ),
+        );
+        await tester.pump();
+
+        final swatchBars = tester.widgetList<CharacterSwatchBar>(
+          find.byType(CharacterSwatchBar),
+        );
+        expect(swatchBars.length, 4);
+        for (final bar in swatchBars) {
+          expect(bar.showPanel, isFalse);
+        }
+
+        final partPickers = tester.widgetList<CharacterPartPicker>(
+          find.byType(CharacterPartPicker),
+        );
+        expect(partPickers.length, 3);
+        for (final picker in partPickers) {
+          expect(picker.scrollableRow, isTrue);
+        }
       },
     );
 
@@ -807,7 +1233,7 @@ void main() {
         );
         await _tapPicker(
           tester,
-          find.byKey(CharacterPartPicker.optionKey('body_hoodie')),
+          find.byKey(CharacterPartPicker.optionKey('body_kid_hoodie')),
         );
         expect(tester.takeException(), isNull);
 
@@ -826,7 +1252,7 @@ void main() {
             UpdateAppearance(
               CreatorCatalog.defaultAppearance.copyWith(
                 skinToneId: 'skin_deep',
-                bodyId: 'body_hoodie',
+                bodyId: 'body_kid_hoodie',
               ),
             ),
           ),

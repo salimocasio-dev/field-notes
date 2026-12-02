@@ -44,19 +44,67 @@ enum CreatorPose {
 
 /// Canonical Character Creator options, defaults, and normalization helpers.
 abstract final class CreatorCatalog {
-  /// Default player appearance for first-time Town entry and unknown ID
-  /// fallbacks.
-  static final CharacterAppearance defaultAppearance = CharacterAppearance(
-    bodyId: 'body_casual_tee',
+  /// Returns true when [level] uses the A1 kid character stage.
+  static bool isKidLevel(CefrLevel level) => level == CefrLevel.a1;
+
+  /// Default player appearance for the A1 kid stage and first-time entry.
+  static final CharacterAppearance defaultKidAppearance = CharacterAppearance(
+    sex: CharacterSex.male,
+    bodyId: 'body_child',
     skinToneId: 'skin_tan',
     hairId: 'hair_short_messy',
     hairColorId: 'hair_espresso',
+    primaryColorId: 'shirt_teal',
     accentColorId: 'accent_navy',
     gearIds: const [],
   );
 
-  /// Five starter outfits in board order.
-  static const List<CharacterPartOption> bodies = [
+  /// Default player appearance for A2+ adult stages.
+  static final CharacterAppearance defaultAdultAppearance = CharacterAppearance(
+    sex: CharacterSex.male,
+    bodyId: 'body_casual_tee',
+    skinToneId: 'skin_tan',
+    hairId: 'hair_short_messy',
+    hairColorId: 'hair_espresso',
+    primaryColorId: 'shirt_teal',
+    accentColorId: 'accent_navy',
+    gearIds: const [],
+  );
+
+  /// Default player appearance for first-time Town entry and unknown ID
+  /// fallbacks.
+  static final CharacterAppearance defaultAppearance = defaultKidAppearance;
+
+  /// Returns the default appearance for [level].
+  static CharacterAppearance defaultAppearanceForLevel(CefrLevel level) =>
+      isKidLevel(level) ? defaultKidAppearance : defaultAdultAppearance;
+
+  /// Four A1 kid outfits in catalog order.
+  static const List<CharacterPartOption> kidBodies = [
+    CharacterPartOption(
+      id: 'body_child',
+      label: TownWording.bodyKidCasual,
+      icon: TownIcons.body,
+    ),
+    CharacterPartOption(
+      id: 'body_kid_overalls',
+      label: TownWording.bodyKidOveralls,
+      icon: TownIcons.body,
+    ),
+    CharacterPartOption(
+      id: 'body_kid_dress',
+      label: TownWording.bodyKidDress,
+      icon: TownIcons.body,
+    ),
+    CharacterPartOption(
+      id: 'body_kid_hoodie',
+      label: TownWording.bodyKidHoodie,
+      icon: TownIcons.body,
+    ),
+  ];
+
+  /// Five A2+ adult outfits in board order.
+  static const List<CharacterPartOption> adultBodies = [
     CharacterPartOption(
       id: 'body_casual_tee',
       label: TownWording.bodyCasualTee,
@@ -84,7 +132,20 @@ abstract final class CreatorCatalog {
     ),
   ];
 
-  /// Ten hairstyles in board order (board's five first).
+  /// All nine kid + adult outfits in catalog order.
+  static const List<CharacterPartOption> allBodies = [
+    ...kidBodies,
+    ...adultBodies,
+  ];
+
+  /// All outfits present in the sprite pack.
+  static const List<CharacterPartOption> bodies = allBodies;
+
+  /// Returns the stage-appropriate outfits for [level].
+  static List<CharacterPartOption> bodiesForLevel(CefrLevel level) =>
+      isKidLevel(level) ? kidBodies : adultBodies;
+
+  /// Nine hairstyles in board order (board's five first).
   static const List<CharacterPartOption> hairStyles = [
     CharacterPartOption(
       id: 'hair_short_messy',
@@ -122,11 +183,6 @@ abstract final class CreatorCatalog {
       icon: TownIcons.hairStyle,
     ),
     CharacterPartOption(
-      id: 'hair_ponytail',
-      label: TownWording.hairPonytail,
-      icon: TownIcons.hairStyle,
-    ),
-    CharacterPartOption(
       id: 'hair_bun',
       label: TownWording.hairBun,
       icon: TownIcons.hairStyle,
@@ -157,7 +213,11 @@ abstract final class CreatorCatalog {
     ),
   ];
 
-  static final Set<String> _validBodyIds = {for (final b in bodies) b.id};
+  static final Set<String> _validKidBodyIds = {for (final b in kidBodies) b.id};
+  static final Set<String> _validAdultBodyIds = {
+    for (final b in adultBodies) b.id,
+  };
+  static final Set<String> _validAllBodyIds = {for (final b in allBodies) b.id};
   static final Set<String> _validSkinToneIds = {
     for (final s in TownCharacterSwatches.skinTones) s.id,
   };
@@ -165,23 +225,39 @@ abstract final class CreatorCatalog {
   static final Set<String> _validHairColorIds = {
     for (final h in TownCharacterSwatches.hairColors) h.id,
   };
+  static final Set<String> _validPrimaryColorIds = {
+    for (final p in TownCharacterSwatches.primaryColors) p.id,
+  };
   static final Set<String> _validAccentColorIds = {
     for (final a in TownCharacterSwatches.accentColors) a.id,
   };
   static final List<String> _gearOrder = [for (final g in gear) g.id];
 
   /// Normalizes [raw] into valid catalog IDs, falling back unknown/legacy IDs
-  /// to [defaultAppearance] and sorting/filtering [gearIds] in catalog order.
-  static CharacterAppearance normalizeAppearance(CharacterAppearance raw) {
+  /// to the stage default (or [defaultAppearance] when [learnerLevel] is
+  /// omitted) and sorting/filtering [gearIds] in catalog order.
+  static CharacterAppearance normalizeAppearance(
+    CharacterAppearance raw, {
+    CefrLevel? learnerLevel,
+  }) {
     final rawGear = raw.gearIds.toSet();
     final normalizedGear = [
       for (final id in _gearOrder)
         if (rawGear.contains(id)) id,
     ];
+    final Set<String> validBodyIds;
+    final String fallbackBodyId;
+    if (learnerLevel != null) {
+      final isKid = isKidLevel(learnerLevel);
+      validBodyIds = isKid ? _validKidBodyIds : _validAdultBodyIds;
+      fallbackBodyId = defaultAppearanceForLevel(learnerLevel).bodyId;
+    } else {
+      validBodyIds = _validAllBodyIds;
+      fallbackBodyId = defaultAppearance.bodyId;
+    }
     return CharacterAppearance(
-      bodyId: _validBodyIds.contains(raw.bodyId)
-          ? raw.bodyId
-          : defaultAppearance.bodyId,
+      sex: raw.sex,
+      bodyId: validBodyIds.contains(raw.bodyId) ? raw.bodyId : fallbackBodyId,
       skinToneId: _validSkinToneIds.contains(raw.skinToneId)
           ? raw.skinToneId
           : defaultAppearance.skinToneId,
@@ -191,6 +267,9 @@ abstract final class CreatorCatalog {
       hairColorId: _validHairColorIds.contains(raw.hairColorId)
           ? raw.hairColorId
           : defaultAppearance.hairColorId,
+      primaryColorId: _validPrimaryColorIds.contains(raw.primaryColorId)
+          ? raw.primaryColorId
+          : defaultAppearance.primaryColorId,
       accentColorId: _validAccentColorIds.contains(raw.accentColorId)
           ? raw.accentColorId
           : defaultAppearance.accentColorId,
