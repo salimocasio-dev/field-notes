@@ -11,6 +11,7 @@ import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/review_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'support/lab.dart';
 
@@ -345,5 +346,253 @@ void main() {
         expect(l.pictures.warmed.length, 2);
       },
     );
+  });
+
+  group('level check replay', () {
+    const replayKey = Key('level-check-replay-button');
+
+    testWidgets(
+      'replay button is absent on start and end screens and present during active questions',
+      (t) async {
+        final lab = await open(t);
+        expect(find.byKey(replayKey), findsNothing);
+        expect(find.byType(NocheRoundSpeaker), findsNothing);
+        expect(find.bySemanticsLabel('Hear it again'), findsNothing);
+
+        await lab.start();
+        await lab.until(() => lab.lv.panels != null);
+        expect(find.byKey(replayKey), findsOneWidget);
+        expect(find.byType(NocheRoundSpeaker), findsOneWidget);
+        expect(find.bySemanticsLabel('Hear it again'), findsOneWidget);
+
+        await lab.driveLevel((s, k) => false);
+        expect(lab.lv.screen, LessonScreen.end);
+        expect(find.byKey(replayKey), findsNothing);
+        expect(find.byType(NocheRoundSpeaker), findsNothing);
+        expect(find.bySemanticsLabel('Hear it again'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'tapping replay after sentence ends and caption clears replays clip, shows caption, increments replayCount, and tracks sentencePlaying',
+      (t) async {
+        final lab = await open(t);
+        await lab.start();
+        await lab.until(() => lab.lv.ready);
+
+        expect(lab.clips.plays.length, 1);
+        final clipId = lab.clips.plays.single['id'] as String;
+
+        await lab.advance(1800);
+        expect(lab.lv.caption, isEmpty);
+        expect(lab.lv.sentencePlaying, isFalse);
+        expect(lab.lv.replayCount, 0);
+
+        await t.tap(find.byKey(replayKey));
+        await lab.settle();
+
+        expect(lab.clips.plays.length, 2);
+        expect(lab.clips.plays.last['id'], clipId);
+        expect(lab.lv.caption, isNotEmpty);
+        expect(lab.lv.replayCount, 1);
+        expect(lab.lv.sentencePlaying, isTrue);
+
+        await lab.until(() => !lab.lv.sentencePlaying);
+        expect(lab.lv.sentencePlaying, isFalse);
+      },
+    );
+
+    testWidgets(
+      'tapping replay multiple times stops any in-flight replay and resets the 9-second auto-replay timer',
+      (t) async {
+        final lab = await open(t);
+        await lab.start();
+        await lab.until(() => lab.lv.ready);
+        expect(lab.clips.plays.length, 1);
+
+        // Wait 5 s into the 9 s auto-replay window, then tap replay rapidly 3 times.
+        await lab.advance(5000);
+        await t.tap(find.byKey(replayKey));
+        await lab.settle();
+        expect(lab.clips.plays.length, 2);
+        expect(lab.lv.replayCount, 1);
+        expect(lab.lv.sentencePlaying, isTrue);
+
+        await lab.advance(200);
+        await t.tap(find.byKey(replayKey));
+        await lab.settle();
+        expect(lab.clips.stops.length, 1);
+        expect(lab.clips.plays.length, 3);
+        expect(lab.lv.replayCount, 2);
+        expect(lab.lv.sentencePlaying, isTrue);
+
+        await lab.advance(200);
+        final lastTapAt = lab.vt.now;
+        await t.tap(find.byKey(replayKey));
+        await lab.settle();
+        expect(lab.clips.stops.length, 2);
+        expect(lab.clips.plays.length, 4);
+        expect(lab.lv.replayCount, 3);
+        expect(lab.lv.sentencePlaying, isTrue);
+
+        await lab.until(() => !lab.lv.sentencePlaying);
+        expect(lab.lv.sentencePlaying, isFalse);
+
+        // Advance past the original 9 s mark (4000 ms after last tap) and up to 8500 ms after last tap:
+        // auto-replay must NOT fire before 9000 ms from lastTapAt.
+        await lab.advance(lastTapAt + 8500 - lab.vt.now);
+        expect(lab.clips.plays.length, 4);
+        expect(lab.lv.replayCount, 3);
+
+        // Cross the 9000 ms mark from lastTapAt: auto-replay fires.
+        await lab.advance(600);
+        expect(lab.clips.plays.length, 5);
+        expect(lab.lv.replayCount, 4);
+      },
+    );
+
+    testWidgets(
+      'tapping replay before the initial sentence ends does nothing',
+      (t) async {
+        final lab = await open(t);
+        await lab.start();
+        await lab.until(() => lab.lv.panels != null && lab.lv.sentencePlaying);
+
+        expect(lab.lv.ready, isFalse);
+        expect(lab.clips.plays.length, 1);
+
+        await t.tap(find.byKey(replayKey));
+        await lab.settle();
+
+        expect(lab.clips.plays.length, 1);
+        expect(lab.clips.stops, isEmpty);
+        expect(lab.lv.replayCount, 0);
+        expect(lab.lv.ready, isFalse);
+
+        await lab.touchPicture(0);
+        expect(lab.lv.answers, isEmpty);
+        expect(lab.choices.every((c) => c.ring == ChoiceRing.none), isTrue);
+      },
+    );
+
+    testWidgets(
+      'answering while a manual replay is playing stops the replay and resets replayCount on the next question',
+      (t) async {
+        final lab = await open(t);
+        await lab.start();
+        await lab.until(() => lab.lv.ready);
+        final firstClip = lab.clips.plays.single['id'] as String;
+
+        await t.tap(find.byKey(replayKey));
+        await lab.settle();
+        expect(lab.lv.sentencePlaying, isTrue);
+        expect(lab.lv.replayCount, 1);
+        expect(lab.clips.plays.length, 2);
+
+        await lab.advance(100);
+        await lab.touchPicture(0);
+
+        expect(lab.clips.stops, isNotEmpty);
+        expect(lab.clips.stops.last['id'], firstClip);
+
+        await lab.until(() => lab.lv.ready && lab.lv.index == 1);
+        expect(lab.lv.replayCount, 0);
+        final secondClip = lab.clips.plays.last['id'] as String;
+        expect(secondClip, isNot(firstClip));
+
+        await t.tap(find.byKey(replayKey));
+        await lab.settle();
+        expect(lab.clips.plays.last['id'], secondClip);
+        expect(lab.lv.replayCount, 1);
+        expect(lab.lv.sentencePlaying, isTrue);
+      },
+    );
+
+    testWidgets(
+      'top-right NocheLessonSoundButton toggles mute independently of the replay button',
+      (t) async {
+        final lab = await open(t);
+        expect(lab.clips.muted, isFalse);
+
+        await t.tap(find.byType(NocheLessonSoundButton));
+        await t.pump();
+        expect(lab.clips.muted, isTrue);
+
+        await lab.start();
+        await lab.until(() => lab.lv.ready);
+        await t.tap(find.byKey(replayKey));
+        await lab.settle();
+        expect(lab.lv.replayCount, 1);
+        expect(lab.clips.plays.length, 2);
+        expect(lab.clips.muted, isTrue);
+
+        await t.tap(find.byType(NocheLessonSoundButton));
+        await t.pump();
+        expect(lab.clips.muted, isFalse);
+        expect(lab.lv.replayCount, 1);
+      },
+    );
+
+    testWidgets(
+      'silent mode replay re-shows caption, increments replayCount, and clears sentencePlaying when done',
+      (t) async {
+        setPhone(t, 412, 915, 2.625);
+        final lab = Lab(t, db: dbJson([]), silent: true);
+        await lab.openLevel();
+        await lab.start();
+        await lab.until(() => lab.lv.ready);
+        expect(lab.clips.plays, isEmpty);
+
+        await lab.advance(1800);
+        expect(lab.lv.caption, isEmpty);
+
+        await t.tap(find.byKey(replayKey));
+        await lab.settle();
+        expect(lab.lv.replayCount, 1);
+        expect(lab.lv.sentencePlaying, isTrue);
+        expect(lab.lv.caption, isNotEmpty);
+
+        await lab.until(() => !lab.lv.sentencePlaying);
+        expect(lab.lv.sentencePlaying, isFalse);
+        expect(lab.clips.plays, isEmpty);
+      },
+    );
+
+    for (final spec in const [
+      (name: 'portrait phone', width: 412.0, height: 915.0, dpr: 2.625),
+      (name: 'laptop', width: 1280.0, height: 800.0, dpr: 1.0),
+      (name: 'landscape phone', width: 844.0, height: 390.0, dpr: 2.0),
+    ]) {
+      testWidgets(
+        '${spec.name} (${spec.width.toInt()}x${spec.height.toInt()} @${spec.dpr}x): replay button is inside viewport and does not overlap choices',
+        (t) async {
+          setPhone(t, spec.width, spec.height, spec.dpr);
+          final lab = Lab(t, db: dbJson([]));
+          await lab.openLevel();
+          await lab.start();
+          await lab.until(() => lab.lv.ready);
+
+          final replayFinder = find.byKey(replayKey);
+          expect(replayFinder, findsOneWidget);
+          final replayRect = t.getRect(replayFinder);
+          expect(replayRect.left, greaterThanOrEqualTo(-0.5));
+          expect(replayRect.top, greaterThanOrEqualTo(-0.5));
+          expect(replayRect.right, lessThanOrEqualTo(spec.width + 0.5));
+          expect(replayRect.bottom, lessThanOrEqualTo(spec.height + 0.5));
+
+          final choiceFinder = find.byType(NochePictureChoice);
+          expect(choiceFinder, findsNWidgets(4));
+          for (var i = 0; i < 4; i++) {
+            expect(
+              replayRect.overlaps(t.getRect(choiceFinder.at(i))),
+              isFalse,
+              reason: 'replay button overlaps choice $i on ${spec.name}',
+            );
+          }
+
+          expect(t.takeException(), isNull);
+        },
+      );
+    }
   });
 }

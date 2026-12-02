@@ -43,6 +43,8 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
 
   Services get _s => widget.services;
 
+  bool get _still => _s.reduceMotion || MediaQuery.disableAnimationsOf(context);
+
   @override
   void initState() {
     super.initState();
@@ -142,6 +144,28 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
     );
   }
 
+  Widget _replayButton() {
+    const room = NocheRoundSpeaker.size + 2 * NocheRoundSpeaker.pulse;
+    return SizedBox(
+      height: NocheRoundSpeaker.size,
+      child: Center(
+        child: OverflowBox(
+          minWidth: 0,
+          minHeight: 0,
+          maxWidth: room,
+          maxHeight: room,
+          child: NocheRoundSpeaker(
+            key: const Key('level-check-replay-button'),
+            onTap: session.replay,
+            playing: session.sentencePlaying,
+            replayCount: session.replayCount,
+            still: _still,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -168,6 +192,7 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
         ),
         picture: showPictures ? _choices(box) : null,
         caption: showPictures && s.caption.isNotEmpty ? s.caption : null,
+        speaking: showPictures && s.sentencePlaying,
         language: _s.course.language,
         overlay: (start || end) && s.screenTitle.isNotEmpty
             ? LessonTextScreen(
@@ -188,6 +213,7 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
                 onPressed: _start,
               ),
             ),
+          if (showPictures) _replayButton(),
           if (end)
             NochePrimaryButton(
               key: const Key('level-check-end-action'),

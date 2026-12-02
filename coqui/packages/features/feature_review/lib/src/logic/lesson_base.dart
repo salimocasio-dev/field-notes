@@ -78,6 +78,7 @@ abstract class LessonBase extends ChangeNotifier {
   /// juego.js: speaking: how many clips are sounding.
   int _speaking = 0;
   int get speaking => _speaking;
+  int _silentTok = 0;
 
   /// juego.js: VOICE, CLIPS: which clips came ready. Before the load has finished none is.
   bool _voiceLoaded = false;
@@ -147,6 +148,9 @@ abstract class LessonBase extends ChangeNotifier {
 
   bool _clipReady(String id) => _voiceLoaded && !_notReady.contains(id);
 
+  /// Whether clip [id] is loaded and ready to play.
+  bool clipReady(String id) => _clipReady(id);
+
   // ---- time
 
   /// juego.js: sleep(ms): no check of runId.
@@ -184,8 +188,27 @@ abstract class LessonBase extends ChangeNotifier {
     return v;
   }
 
+  /// Replays [id]: plays the recording if ready, or shows its caption for the
+  /// spoken duration when no recording is ready (matching [say]'s fallback).
+  Future<bool> replayClip(String id) async {
+    if (_clipReady(id)) return playClip(id);
+    final my = _runId;
+    final tok = ++_silentTok;
+    _speaking++;
+    _letras(id);
+    try {
+      await sleep(360 * _words(id) + 300);
+    } finally {
+      _speaking = _speaking > 0 ? _speaking - 1 : 0;
+    }
+    if (my != _runId || tok != _silentTok) return false;
+    _letrasFin(id, true);
+    return true;
+  }
+
   /// juego.js: hush: every sound stops.
   void hush() {
+    _silentTok++;
     unawaited(clips.stop());
   }
 
