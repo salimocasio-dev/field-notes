@@ -136,6 +136,30 @@ void main() {
     );
 
     testWidgets(
+      'words due now: due card and Start review button have distinct semantics nodes',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          final rig = Rig(course: _caseCourse(['casa']));
+          rig.played('s1');
+          rig.word('casa', ear: 3, due: -1);
+          await pumpTab(tester, rig);
+
+          expect(
+            find.bySemanticsLabel(WordsWording.dueCardSemanticLabel(1)),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel(WordsWording.startReview),
+            findsOneWidget,
+          );
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
       'words due only later today do not show Start review and due card does not launch Practice',
       (tester) async {
         final now = DateTime(2026, 11, 30, 15).millisecondsSinceEpoch;
