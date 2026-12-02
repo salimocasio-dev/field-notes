@@ -1,6 +1,8 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/video_screen.dart';
 import 'package:feature_video/src/wording.dart';
@@ -9,10 +11,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_player.dart';
 
+const _buenaGenteYouTubePlaylistId = 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U';
+
 Playlist _list({
   bool enabled = true,
   LicenseStatus status = LicenseStatus.ccBy,
   bool empty = false,
+  String? youTubePlaylistId,
 }) => Playlist(
   id: 'pl',
   title: 'Course',
@@ -24,6 +29,7 @@ Playlist _list({
   creatorContact: 'c@example.test',
   attribution: 'a',
   enabled: enabled,
+  youTubePlaylistId: youTubePlaylistId,
   items: empty
       ? const []
       : const [
@@ -33,17 +39,34 @@ Playlist _list({
         ],
 );
 
+/// Navigator that records every route like [FakeNavigator] and also drives a
+/// route-keyed test host when [VideoRoute] changes, mirroring [AppShell].
+class _RouteNavigator extends FakeNavigator {
+  _RouteNavigator(this.current);
+
+  final ValueNotifier<VideoRoute> current;
+
+  @override
+  void go(AppRoute route) {
+    super.go(route);
+    if (route is VideoRoute) {
+      current.value = route;
+    }
+  }
+}
+
 void main() {
+  late FakeClock clock;
+  late FakeProgressStore progress;
+  late FakeNavigator nav;
   late Services s;
   FakePlayer? player;
 
   setUp(() {
-    final clock = FakeClock();
-    s = fakeServices(
-      clock: clock,
-      progress: FakeProgressStore(clock: clock),
-      nav: FakeNavigator(),
-    );
+    clock = FakeClock();
+    progress = FakeProgressStore(clock: clock);
+    nav = FakeNavigator();
+    s = fakeServices(clock: clock, progress: progress, nav: nav);
     player = null;
   });
 
@@ -53,6 +76,7 @@ void main() {
     String? playlistId = 'pl',
     Playlist? list,
     bool enablePending = true,
+    Services? services,
   }) async {
     t.view.physicalSize = const Size(390, 1200);
     t.view.devicePixelRatio = 1;
@@ -60,7 +84,7 @@ void main() {
     await t.pumpWidget(
       MaterialApp(
         home: VideoScreen(
-          services: s,
+          services: services ?? s,
           videoId: videoId,
           playlistId: playlistId,
           playlists: [list ?? _list()],
@@ -70,6 +94,44 @@ void main() {
         ),
       ),
     );
+  }
+
+  /// Opens [VideoScreen] inside a route-driven host keyed by [VideoRoute],
+  /// simulating [AppShell] replacing the screen when [_RouteNavigator.go] fires.
+  Future<ValueNotifier<VideoRoute>> openRouted(
+    WidgetTester t, {
+    required VideoRoute initialRoute,
+    List<Playlist>? playlists,
+    bool enablePending = true,
+  }) async {
+    t.view.physicalSize = const Size(390, 1200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+
+    final current = ValueNotifier<VideoRoute>(initialRoute);
+    addTearDown(current.dispose);
+    final routedNav = _RouteNavigator(current);
+    nav = routedNav;
+    s = fakeServices(clock: clock, progress: progress, nav: routedNav);
+
+    await t.pumpWidget(
+      MaterialApp(
+        home: ValueListenableBuilder<VideoRoute>(
+          valueListenable: current,
+          builder: (context, route, _) => VideoScreen(
+            key: ValueKey(route),
+            services: s,
+            videoId: route.videoId,
+            playlistId: route.playlistId,
+            playlists: playlists ?? [_list()],
+            enablePending: enablePending,
+            player: (id, {required captionLanguage}) =>
+                player = FakePlayer(id, captionLanguage: captionLanguage),
+          ),
+        ),
+      ),
+    );
+    return current;
   }
 
   Future<void> close(WidgetTester t) => t.pumpWidget(const SizedBox());
@@ -85,17 +147,29 @@ void main() {
           .onPressed ==
       null;
 
-  testWidgets('next and previous cue the neighbours in the same player', (
+  testWidgets('next and previous update VideoRoute with the neighbour', (
     t,
   ) async {
-    await open(t, videoId: 'bbbbbbbbbbb');
+    await openRouted(
+      t,
+      initialRoute: const VideoRoute('bbbbbbbbbbb', playlistId: 'pl'),
+    );
     expect(find.byKey(const Key('video-queue')), findsOneWidget);
+    expect(player!.videoId, 'bbbbbbbbbbb');
+
     await t.tap(find.byKey(const Key('video-next')));
     await t.pump();
-    expect(player!.commands, contains('load ccccccccccc'));
+    expect(nav.routes, const [VideoRoute('ccccccccccc', playlistId: 'pl')]);
+    expect(player!.videoId, 'ccccccccccc');
+
     await t.tap(find.byKey(const Key('video-prev')));
     await t.pump();
-    expect(player!.commands, contains('load bbbbbbbbbbb'));
+    expect(nav.routes, const [
+      VideoRoute('ccccccccccc', playlistId: 'pl'),
+      VideoRoute('bbbbbbbbbbb', playlistId: 'pl'),
+    ]);
+    expect(player!.videoId, 'bbbbbbbbbbb');
+
     await close(t);
   });
 
@@ -113,17 +187,152 @@ void main() {
     await close(t);
   });
 
-  testWidgets('the queue collapses and a row jumps to its video', (t) async {
+  testWidgets(
+    'tapping a queue row navigates to its VideoRoute; tapping the current row does not',
+    (t) async {
+      await openRouted(
+        t,
+        initialRoute: const VideoRoute('aaaaaaaaaaa', playlistId: 'pl'),
+      );
+      expect(find.byKey(const Key('video-queue-item-2')), findsOneWidget);
+
+      await t.tap(find.byKey(const Key('video-queue-item-0')));
+      await t.pump();
+      expect(nav.routes, isEmpty);
+
+      await t.tap(find.byKey(const Key('video-queue-item-2')));
+      await t.pump();
+      expect(nav.routes, const [VideoRoute('ccccccccccc', playlistId: 'pl')]);
+      expect(player!.videoId, 'ccccccccccc');
+
+      await close(t);
+    },
+  );
+
+  testWidgets('the queue collapses and restores rows', (t) async {
     await open(t);
     expect(find.byKey(const Key('video-queue-item-2')), findsOneWidget);
-    await t.tap(find.byKey(const Key('video-queue-item-2')));
-    await t.pump();
-    expect(player!.commands, contains('load ccccccccccc'));
     await t.tap(find.byKey(const Key('video-queue-toggle')));
     await t.pump();
     expect(find.byKey(const Key('video-queue-item-2')), findsNothing);
+    await t.tap(find.byKey(const Key('video-queue-toggle')));
+    await t.pump();
+    expect(find.byKey(const Key('video-queue-item-2')), findsOneWidget);
     await close(t);
   });
+
+  testWidgets('canonical youTubePlaylistId is used in VideoRoute.playlistId', (
+    t,
+  ) async {
+    expect(isYouTubePlaylistId(_buenaGenteYouTubePlaylistId), isTrue);
+    await open(
+      t,
+      videoId: 'aaaaaaaaaaa',
+      playlistId: 'pl',
+      list: _list(youTubePlaylistId: _buenaGenteYouTubePlaylistId),
+    );
+
+    await t.tap(find.byKey(const Key('video-queue-item-2')));
+    await t.pump();
+    expect(nav.routes, const [
+      VideoRoute('ccccccccccc', playlistId: _buenaGenteYouTubePlaylistId),
+    ]);
+    await close(t);
+  });
+
+  testWidgets(
+    'simulated page reload comes back to the same video in playlist',
+    (t) async {
+      final buenaGente = playlistById('spanish-playground-buena-gente')!;
+      final current = await openRouted(
+        t,
+        initialRoute: VideoRoute(
+          buenaGente.items.first.videoId,
+          playlistId: buenaGente.youTubePlaylistId,
+        ),
+        playlists: [buenaGente],
+      );
+
+      // Move to item 3 (index 2) via Next twice.
+      await t.tap(find.byKey(const Key('video-next')));
+      await t.pump();
+      await t.tap(find.byKey(const Key('video-next')));
+      await t.pump();
+
+      final savedRoute = current.value;
+      expect(
+        savedRoute,
+        VideoRoute(
+          buenaGente.items[2].videoId,
+          playlistId: buenaGente.youTubePlaylistId,
+        ),
+      );
+
+      // Tear down completely to simulate a browser page reload.
+      await close(t);
+      player = null;
+
+      // Re-open from the saved VideoRoute.
+      await open(
+        t,
+        videoId: savedRoute.videoId,
+        playlistId: savedRoute.playlistId,
+        list: buenaGente,
+      );
+
+      expect(player!.videoId, buenaGente.items[2].videoId);
+      expect(
+        find.textContaining(VideoWording.position(2, buenaGente.items.length)),
+        findsOneWidget,
+      );
+      expect(
+        t
+            .widget<Pressable>(find.byKey(const Key('video-queue-item-2')))
+            .selected,
+        isTrue,
+      );
+      expect(disabled(t, 'video-prev'), isFalse);
+
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    'in-place didUpdateWidget cues the new video in the same player and flushes listened minutes',
+    (t) async {
+      final list = _list();
+      Widget host(String videoId) => MaterialApp(
+        home: VideoScreen(
+          services: s,
+          videoId: videoId,
+          playlistId: 'pl',
+          playlists: [list],
+          player: (id, {required captionLanguage}) =>
+              player ??= FakePlayer(id, captionLanguage: captionLanguage),
+        ),
+      );
+
+      t.view.physicalSize = const Size(390, 1200);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+
+      await t.pumpWidget(host('aaaaaaaaaaa'));
+      final initialPlayer = player!;
+      final before = progress.minutes;
+
+      initialPlayer.report(const VideoPlayback(state: VideoPlayState.playing));
+      clock.advance(const Duration(seconds: 90));
+
+      await t.pumpWidget(host('ccccccccccc'));
+      await t.pump();
+
+      expect(progress.minutes - before, closeTo(1.5, 1e-9));
+      expect(initialPlayer.commands, contains('load ccccccccccc'));
+      expect(find.textContaining(VideoWording.position(2, 3)), findsOneWidget);
+
+      await close(t);
+    },
+  );
 
   testWidgets('the queue is below the player and the player stays big', (
     t,

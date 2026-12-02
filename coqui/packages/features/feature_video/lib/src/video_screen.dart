@@ -104,6 +104,33 @@ class _VideoScreenState extends State<VideoScreen> {
     _sub = _player.changes.listen(_onChange);
   }
 
+  @override
+  void didUpdateWidget(VideoScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final videoChanged = oldWidget.videoId != widget.videoId;
+    final playlistChanged =
+        oldWidget.playlistId != widget.playlistId ||
+        oldWidget.playlists != widget.playlists ||
+        oldWidget.enablePending != widget.enablePending;
+    if (videoChanged) {
+      _flush();
+      _played.setPlaying(false);
+      _played = PlayTimeCounter(_s.clock.nowMs);
+      _tick?.cancel();
+      _tick = null;
+      _poll?.cancel();
+      _poll = null;
+      _seekCount++;
+      _position.value = 0;
+      _videoId = widget.videoId;
+      _now = const VideoPlayback();
+      unawaited(_player.loadVideo(_videoId));
+    }
+    if (videoChanged || playlistChanged) {
+      _playlist = _resolvePlaylist();
+    }
+  }
+
   /// The enabled playlist that holds this video and has a queue; else null.
   Playlist? _resolvePlaylist() {
     final id = widget.playlistId;
@@ -121,20 +148,17 @@ class _VideoScreenState extends State<VideoScreen> {
 
   int get _index => _playlist?.indexOf(_videoId) ?? -1;
 
-  /// Cues item [i] of the playlist in the same player.
+  /// Opens item [i] of the playlist via [VideoRoute] so the playing video stays
+  /// in the address across reloads.
   void _goTo(int i) {
     final p = _playlist;
     if (p == null || i < 0 || i >= p.items.length || i == _index) return;
-    _flush();
-    _played.setPlaying(false);
-    _played = PlayTimeCounter(_s.clock.nowMs);
-    _tick?.cancel();
-    _tick = null;
-    setState(() {
-      _videoId = p.items[i].videoId;
-      _now = VideoPlayback(rate: _now.rate);
-    });
-    unawaited(_player.loadVideo(_videoId));
+    _s.nav.go(
+      VideoRoute(
+        p.items[i].videoId,
+        playlistId: p.youTubePlaylistId ?? widget.playlistId,
+      ),
+    );
   }
 
   void _onChange(VideoPlayback p) {
