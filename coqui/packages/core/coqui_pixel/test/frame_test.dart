@@ -41,7 +41,7 @@ class _RecEngine extends PpEngine {
     'castShadow ${jsNum(x)} ${jsNum(y)} ${jsNum(z)} ${jsNum(r)}',
   );
   @override
-  void applyShadows(Float32List refZ) {
+  void applyShadows(Float32List refZ, {bool fullScan = false}) {
     log.steps.add('applyShadows groundZ=${identical(refZ, groundZ)}');
   }
 }

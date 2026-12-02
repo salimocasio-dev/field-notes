@@ -182,6 +182,45 @@ class PpEngine {
   final Uint8List shadowMask;
   final Float32List groundZ;
 
+  int _bakedVersion = 0;
+
+  /// Incremented whenever the baked static state changes so [BakedSet.restoreInto] knows when a full restore is needed.
+  int get bakedVersion => _bakedVersion;
+
+  /// Marks the engine's baked static state dirty so the next [BakedSet.restoreInto] performs a full static-buffer copy.
+  void invalidateBakedState() {
+    _bakedVersion++;
+  }
+
+  late int _shadowMinX = W;
+  late int _shadowMinY = H;
+  int _shadowMaxX = -1;
+  int _shadowMaxY = -1;
+
+  /// Screen-space bounding box of pixels dirtied by [castShadow] since the last [applyShadows], or null if empty.
+  ({int minX, int minY, int maxX, int maxY})? get shadowDirtyRect =>
+      (_shadowMaxX < _shadowMinX || _shadowMaxY < _shadowMinY)
+      ? null
+      : (
+          minX: _shadowMinX,
+          minY: _shadowMinY,
+          maxX: _shadowMaxX,
+          maxY: _shadowMaxY,
+        );
+
+  /// Expands the dirty shadow bounding box to include `[x0, x1] x [y0, y1]`, clamped to the canvas.
+  void markShadowDirtyRect(int x0, int y0, int x1, int y1) {
+    final cx0 = math.max(0, x0);
+    final cy0 = math.max(0, y0);
+    final cx1 = math.min(W - 1, x1);
+    final cy1 = math.min(H - 1, y1);
+    if (cx0 > cx1 || cy0 > cy1) return;
+    if (cx0 < _shadowMinX) _shadowMinX = cx0;
+    if (cy0 < _shadowMinY) _shadowMinY = cy0;
+    if (cx1 > _shadowMaxX) _shadowMaxX = cx1;
+    if (cy1 > _shadowMaxY) _shadowMaxY = cy1;
+  }
+
   static const List<double> _bayer = [
     (0 + .5) / 16,
     (8 + .5) / 16,
@@ -445,6 +484,11 @@ class PpEngine {
         y1 = math.min(H - 1, (p.sy + ry).ceil());
     final x0 = math.max(0, (p.sx - rx).floor()),
         x1 = math.min(W - 1, (p.sx + rx).ceil());
+    if (strength <= 0 || x0 > x1 || y0 > y1) return;
+    if (x0 < _shadowMinX) _shadowMinX = x0;
+    if (y0 < _shadowMinY) _shadowMinY = y0;
+    if (x1 > _shadowMaxX) _shadowMaxX = x1;
+    if (y1 > _shadowMaxY) _shadowMaxY = y1;
     for (var iy = y0; iy <= y1; iy++) {
       for (var ix = x0; ix <= x1; ix++) {
         final dx = (ix + .5 - p.sx) / rx, dy = (iy + .5 - p.sy) / ry;
@@ -456,24 +500,51 @@ class PpEngine {
   }
 
   // pp-engine.js: applyShadows
-  void applyShadows(Float32List refZ) {
-    for (var i = 0; i < pix.length; i++) {
-      final s = shadowMask[i];
-      if (s == 0) continue;
-      shadowMask[i] = 0;
-      if (ground[i] == 0 || zb[i] != refZ[i]) continue;
-      if (s == 1) {
-        tint(i, .54, .52, .72);
-      } else {
-        tint(i, .36, .34, .56);
+  void applyShadows(Float32List refZ, {bool fullScan = false}) {
+    if (fullScan) {
+      for (var i = 0; i < pix.length; i++) {
+        final s = shadowMask[i];
+        if (s == 0) continue;
+        shadowMask[i] = 0;
+        if (ground[i] == 0 || zb[i] != refZ[i]) continue;
+        if (s == 1) {
+          tint(i, .54, .52, .72);
+        } else {
+          tint(i, .36, .34, .56);
+        }
+      }
+      _shadowMinX = W;
+      _shadowMinY = H;
+      _shadowMaxX = -1;
+      _shadowMaxY = -1;
+      return;
+    }
+    if (_shadowMaxX < _shadowMinX || _shadowMaxY < _shadowMinY) return;
+    for (var iy = _shadowMinY; iy <= _shadowMaxY; iy++) {
+      for (var ix = _shadowMinX; ix <= _shadowMaxX; ix++) {
+        final i = iy * W + ix;
+        final s = shadowMask[i];
+        if (s == 0) continue;
+        shadowMask[i] = 0;
+        if (ground[i] == 0 || zb[i] != refZ[i]) continue;
+        if (s == 1) {
+          tint(i, .54, .52, .72);
+        } else {
+          tint(i, .36, .34, .56);
+        }
       }
     }
+    _shadowMinX = W;
+    _shadowMinY = H;
+    _shadowMaxX = -1;
+    _shadowMaxY = -1;
   }
 
   // pp-engine.js: shadeEdges. Pixel-art edges from the depth buffer. The ground is never touched, so nothing
   // halos around a figure: an object darkens its own silhouette against the ground, and gets a warm rim only
   // over another object
   void shadeEdges() {
+    invalidateBakedState();
     for (var iy = 1; iy < H - 1; iy++) {
       for (var ix = 1; ix < W - 1; ix++) {
         final i = iy * W + ix, d = zb[i];
@@ -525,6 +596,7 @@ class PpEngine {
 
   // pp-engine.js: growGrass
   void growGrass() {
+    invalidateBakedState();
     for (var iy = 3; iy < H; iy++) {
       for (var ix = 0; ix < W; ix++) {
         final i = iy * W + ix;
@@ -598,6 +670,7 @@ class PpEngine {
 
   // pp-engine.js: bakeOcclusion
   void bakeOcclusion() {
+    invalidateBakedState();
     final offsets = <List<int>>[];
     for (final r in const [2, 4]) {
       for (var k = 0; k < 8; k++) {
@@ -651,6 +724,7 @@ class PpEngine {
 
   // pp-engine.js: growTree
   void growTree(num x, num y, [num scale = 1, int count = 420, num seed = 0]) {
+    invalidateBakedState();
     List<num> bark(double z) => BARK;
     capsule(
       [x, y, 0],

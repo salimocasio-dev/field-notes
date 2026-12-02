@@ -2,6 +2,9 @@ import 'dart:typed_data';
 
 import 'package:coqui_pixel/src/pp_engine.dart';
 
+final Expando<({BakedSet set, int version})> _restoredInto =
+    Expando<({BakedSet set, int version})>('coqui_baked_set_restored');
+
 /// One baked state of a set, with everything the frame needs that a bake leaves behind in the engine.
 ///
 /// A set's bake (`buildSet`) leaves more than the picture. The frame reads, from the engine: the baked picture and its
@@ -32,20 +35,23 @@ class BakedSet {
 
   /// A copy of what the engine holds after a bake. Call it when the bake is done and has set `bakedPix` and `bakedZ`
   /// (every set builder ends with `bakedPix.set(pix); bakedZ.set(zb)`).
-  factory BakedSet.capture(PpEngine e) => BakedSet(
-    pix: Uint32List.fromList(e.bakedPix),
-    zb: Float32List.fromList(e.bakedZ),
-    ground: Uint8List.fromList(e.ground),
-    groundZ: Float32List.fromList(e.groundZ),
-    kinds: Uint8List.fromList(e.kinds),
-    staticShadow: Uint8List.fromList(e.staticShadow),
-    tufts: List.of(e.tufts),
-    leaves: List.of(e.leaves),
-    tuftLit: List.of(e.tuftLit),
-    tuftDark: List.of(e.tuftDark),
-    glints: List.of(e.glints),
-    glintColour: e.glintColour,
-  );
+  factory BakedSet.capture(PpEngine e) {
+    e.invalidateBakedState();
+    return BakedSet(
+      pix: Uint32List.fromList(e.bakedPix),
+      zb: Float32List.fromList(e.bakedZ),
+      ground: Uint8List.fromList(e.ground),
+      groundZ: Float32List.fromList(e.groundZ),
+      kinds: Uint8List.fromList(e.kinds),
+      staticShadow: Uint8List.fromList(e.staticShadow),
+      tufts: List.of(e.tufts),
+      leaves: List.of(e.leaves),
+      tuftLit: List.of(e.tuftLit),
+      tuftDark: List.of(e.tuftDark),
+      glints: List.of(e.glints),
+      glintColour: e.glintColour,
+    );
+  }
 
   /// The baked picture and its depth.
   final Uint32List pix;
@@ -76,13 +82,25 @@ class BakedSet {
 
   /// Puts every one of these into [e], and the baked picture and depth into its `pix` and `zb`, so that the engine is
   /// as it was when this state was baked. The frame does this first.
-  void restoreInto(PpEngine e) {
-    e.bakedPix.setAll(0, pix);
-    e.bakedZ.setAll(0, zb);
-    e.ground.setAll(0, ground);
-    e.groundZ.setAll(0, groundZ);
-    e.kinds.setAll(0, kinds);
-    e.staticShadow.setAll(0, staticShadow);
+  ///
+  /// When [full] is false (the per-tick default) and [e] already holds this exact [BakedSet] at the same
+  /// [PpEngine.bakedVersion], only the working buffers (`pix`, `zb`) are copied; static buffers are skipped.
+  void restoreInto(PpEngine e, {bool full = false}) {
+    e.pix.setRange(0, pix.length, pix);
+    e.zb.setRange(0, zb.length, zb);
+    final prev = _restoredInto[e];
+    if (!full &&
+        prev != null &&
+        identical(prev.set, this) &&
+        prev.version == e.bakedVersion) {
+      return;
+    }
+    e.bakedPix.setRange(0, pix.length, pix);
+    e.bakedZ.setRange(0, zb.length, zb);
+    e.ground.setRange(0, ground.length, ground);
+    e.groundZ.setRange(0, groundZ.length, groundZ);
+    e.kinds.setRange(0, kinds.length, kinds);
+    e.staticShadow.setRange(0, staticShadow.length, staticShadow);
     e.tufts
       ..clear()
       ..addAll(tufts);
@@ -96,7 +114,6 @@ class BakedSet {
       ..clear()
       ..addAll(glints);
     e.glintColour = glintColour;
-    e.pix.setAll(0, pix);
-    e.zb.setAll(0, zb);
+    _restoredInto[e] = (set: this, version: e.bakedVersion);
   }
 }
