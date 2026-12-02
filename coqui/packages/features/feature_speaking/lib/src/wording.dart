@@ -52,6 +52,9 @@ abstract final class SpeakWording {
   static String lockedOtherCallSemantic(String callTitle, String metaLine) =>
       '$callTitle, locked: $metaLine';
 
+  static String lockedCallSemantic(String callTitle, String reason) =>
+      '$callTitle, locked: $reason';
+
   static String minutesOnly(int minutes) => '$minutes min';
 
   static String cardMetaDone(int minutes) => '$minutes min · done';
@@ -70,6 +73,25 @@ abstract final class SpeakWording {
 
   static String opensWhenYouFinish(String placeName) =>
       'Opens when you finish $placeName';
+
+  static String callOpensWhenYouFinish(String callTitle, String placeName) =>
+      '$callTitle opens when you finish $placeName.';
+
+  static String callOpensAfterStoryTitled(
+    String callTitle,
+    int storyNumber,
+    String storyTitle,
+    String placeName,
+  ) => '$callTitle opens after story $storyNumber ($storyTitle) in $placeName.';
+
+  static String callOpensAfterStoryInPlace(
+    String callTitle,
+    int storyNumber,
+    String placeName,
+  ) => '$callTitle opens after story $storyNumber in $placeName.';
+
+  static String callComingSoon(String callTitle) =>
+      '$callTitle is coming soon.';
 
   static String comingSoonPlace(String placeName) => 'Coming soon · $placeName';
 
