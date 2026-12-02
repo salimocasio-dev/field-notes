@@ -133,12 +133,33 @@ class LevelResult {
     required this.frontier,
     required this.stories,
     required this.words,
+    this.rightCount = 0,
+    this.totalAsked = 0,
+    this.cefr = 'A1',
+    this.startPlace,
+    this.allStoriesDone = false,
   });
 
   /// S0: how many stories he is presumed to understand.
   final int frontier;
   final List<String> stories;
   final List<String> words;
+
+  /// How many answers were right out of [totalAsked].
+  final int rightCount;
+
+  /// How many questions were asked in this level check.
+  final int totalAsked;
+
+  /// Learner's CEFR level label (e.g. `'A1'`).
+  final String cefr;
+
+  /// The place the learner starts at (or the last place with stories when
+  /// [allStoriesDone] is true). Null only if the course has no places.
+  final Place? startPlace;
+
+  /// Whether [frontier] covers every story currently available in the course.
+  final bool allStoriesDone;
 }
 
 class LevelCheckSession extends LessonBase {
@@ -321,6 +342,38 @@ class LevelCheckSession extends LessonBase {
       }
     }
     return s0;
+  }
+
+  /// Resolves the learner's starting place for [frontier] stories understood.
+  ///
+  /// Walks [places] in course order (matching how `ids` takes the first
+  /// [frontier] stories across `[for (final l in course.places) ...l.stories]`):
+  /// - Returns the first place with stories not all covered by [frontier]
+  ///   (`allStoriesDone: false`).
+  /// - If [frontier] covers every available story across all places (and at
+  ///   least one story exists), returns the last place with stories
+  ///   (`allStoriesDone: true`).
+  /// - If no place has stories, falls back to `places.first` when non-empty
+  ///   (`allStoriesDone: false`), or `null` when [places] is empty.
+  static ({Place? place, bool allStoriesDone}) resolveStartPlace(
+    int frontier,
+    List<Place> places,
+  ) {
+    if (places.isEmpty) return (place: null, allStoriesDone: false);
+    var remaining = math.max(0, frontier);
+    Place? lastWithStories;
+    for (final place in places) {
+      if (place.stories.isEmpty) continue;
+      lastWithStories = place;
+      if (remaining < place.stories.length) {
+        return (place: place, allStoriesDone: false);
+      }
+      remaining -= place.stories.length;
+    }
+    if (lastWithStories != null) {
+      return (place: lastWithStories, allStoriesDone: true);
+    }
+    return (place: places.first, allStoriesDone: false);
   }
 
   /// When the adaptive staircase is about to stop with `guardGuessing == true`
@@ -598,13 +651,26 @@ class LevelCheckSession extends LessonBase {
       }
     }
     progress.presume(pal, ids, [for (final a in answers) a.toJson()]);
-    result = LevelResult(frontier: s0, stories: ids, words: pal);
+    final rightCount = answers.where((a) => a.ok).length;
+    final rawCefr = progress.levelResult?['cefr'];
+    final cefr = (rawCefr is String && rawCefr.isNotEmpty) ? rawCefr : 'A1';
+    final placement = resolveStartPlace(s0, course.places);
+    result = LevelResult(
+      frontier: s0,
+      stories: ids,
+      words: pal,
+      rightCount: rightCount,
+      totalAsked: answers.length,
+      cefr: cefr,
+      startPlace: placement.place,
+      allStoriesDone: placement.allStoriesDone,
+    );
     running = false;
     setScreen(LessonScreen.end);
     // the title and one short line; what happens to those words is explained in the app's Yo tab
     showScreen(ReviewStrings.levelDoneTitle, [
       s0 != 0
-          ? 'You already understand the first $s0 ${s0 == 1 ? 'story' : 'stories'}.'
+          ? ReviewStrings.levelStoriesUnderstood(s0)
           : ReviewStrings.levelStart,
     ]);
   }
