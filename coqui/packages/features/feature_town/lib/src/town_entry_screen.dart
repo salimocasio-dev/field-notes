@@ -111,30 +111,30 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           key: TownEntryScreen.homeScreenKey,
           color: NocheColors.ground,
           child: SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 64,
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 16,
-                    ),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        TownWording.homeTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: NocheType.pageTitle.copyWith(
-                          color: NocheColors.text,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: 64,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 16,
+                      ),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          TownWording.homeTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NocheType.pageTitle.copyWith(
+                            color: NocheColors.text,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
+                  Padding(
                     padding: const EdgeInsetsDirectional.fromSTEB(
                       16,
                       0,
@@ -204,8 +204,8 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
                       ],
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );

@@ -195,6 +195,11 @@ class CreatorSpritePack {
     final cellSize = cellW * cellH;
 
     final rawBodies = root['bodies'] as Map<String, dynamic>;
+    if (rawBodies.isEmpty) {
+      throw const FormatException(
+        'Creator manifest must define at least one body',
+      );
+    }
     final bodies = <String, CreatorBodyAsset>{};
     for (final entry in rawBodies.entries) {
       final bJson = entry.value as Map<String, dynamic>;
@@ -305,7 +310,12 @@ class CreatorSpritePack {
   ) {
     final out = <CreatorDirection, List<CreatorSpriteCell>>{};
     for (final dir in CreatorDirection.values) {
-      final list = poseJson[dir.id] as List<dynamic>;
+      final list = poseJson[dir.id] as List<dynamic>?;
+      if (list == null || list.isEmpty) {
+        throw FormatException(
+          'Creator manifest body pose is missing frames for direction ${dir.id}',
+        );
+      }
       out[dir] = List<CreatorSpriteCell>.unmodifiable([
         for (final item in list)
           _decodeCell(item as Map<String, dynamic>, binBytes, cellSize),

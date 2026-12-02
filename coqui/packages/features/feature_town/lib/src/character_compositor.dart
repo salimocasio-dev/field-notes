@@ -82,13 +82,22 @@ abstract final class CharacterCompositor {
     final w = pack.cellWidth;
     final h = pack.cellHeight;
     final pixelCount = w * h;
+    if (out != null && out.length < pixelCount) {
+      throw RangeError.value(
+        out.length,
+        'out.length',
+        'Expected at least $pixelCount pixels',
+      );
+    }
     final dst = out ?? Uint32List(pixelCount);
     dst.fillRange(0, pixelCount, 0);
 
+    if (pack.bodies.isEmpty) return dst;
     final appearance = CreatorCatalog.normalizeAppearance(rawAppearance);
     final bodyAsset =
         pack.bodies[appearance.bodyId] ?? pack.bodies.values.first;
     final frames = bodyAsset.framesFor(pose, direction);
+    if (frames.isEmpty) return dst;
     final bodyFrame = frames[frameIndex % frames.length];
 
     final skinRamp = _rampForId(
@@ -153,6 +162,7 @@ abstract final class CharacterCompositor {
     // 3. Body layer.
     _blitFullCell(
       dst: dst,
+      pixelCount: pixelCount,
       srcIndices: bodyFrame.indices,
       srcPalette: bodyPalette,
     );
@@ -271,8 +281,8 @@ abstract final class CharacterCompositor {
       srcPalette: palette,
       targetX: targetX,
       targetY: targetY,
-      sourceX: 24.0,
-      sourceY: 40.0,
+      sourceX: cell.headX,
+      sourceY: cell.headY,
       scale: 0.34,
     );
   }
@@ -334,10 +344,11 @@ abstract final class CharacterCompositor {
 
   static void _blitFullCell({
     required Uint32List dst,
+    required int pixelCount,
     required Uint8List srcIndices,
     required Uint32List srcPalette,
   }) {
-    final len = dst.length;
+    final len = math.min(pixelCount, srcIndices.length);
     for (var i = 0; i < len; i++) {
       final idx = srcIndices[i];
       if (idx == 0 || idx >= srcPalette.length) continue;

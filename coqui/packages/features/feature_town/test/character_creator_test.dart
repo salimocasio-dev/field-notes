@@ -204,9 +204,92 @@ void main() {
       expect(pack.gears['acc_cap']!.mount, CreatorGearMount.head);
       expect(pack.gears['acc_backpack']!.mount, CreatorGearMount.backpack);
     });
+
+    test(
+      'throws FormatException when bodies or body pose frames are empty',
+      () {
+        final emptyBodiesManifest = jsonEncode({
+          'cellWidth': 48,
+          'cellHeight': 64,
+          'bodies': <String, dynamic>{},
+          'hairs': <String, dynamic>{},
+          'gears': <String, dynamic>{},
+        });
+        expect(
+          () => CreatorSpritePack.decode(emptyBodiesManifest, Uint8List(0)),
+          throwsFormatException,
+        );
+
+        final emptyFramesManifest = jsonEncode({
+          'cellWidth': 48,
+          'cellHeight': 64,
+          'bodies': {
+            'body_1': {
+              'palette': [0],
+              'poses': {
+                'idle': {
+                  'fps': 4,
+                  'front': <dynamic>[],
+                  'right': <dynamic>[],
+                  'back': <dynamic>[],
+                  'left': <dynamic>[],
+                },
+                'walk': {
+                  'fps': 10,
+                  'front': <dynamic>[],
+                  'right': <dynamic>[],
+                  'back': <dynamic>[],
+                  'left': <dynamic>[],
+                },
+              },
+            },
+          },
+          'hairs': <String, dynamic>{},
+          'gears': <String, dynamic>{},
+        });
+        expect(
+          () => CreatorSpritePack.decode(emptyFramesManifest, Uint8List(0)),
+          throwsFormatException,
+        );
+      },
+    );
   });
 
   group('CharacterCompositor', () {
+    test('validates output buffer length and bounds', () {
+      final base = CreatorCatalog.defaultAppearance;
+      expect(
+        () => CharacterCompositor.compose(
+          pack: pack,
+          rawAppearance: base,
+          direction: CreatorDirection.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+          out: Uint32List(48 * 64 - 1),
+        ),
+        throwsRangeError,
+      );
+
+      const sentinel = 0xDEADBEEF;
+      final oversized = Uint32List(48 * 64 + 32);
+      oversized.fillRange(48 * 64, oversized.length, sentinel);
+      final result = CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: base,
+        direction: CreatorDirection.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+        out: oversized,
+      );
+      expect(identical(result, oversized), isTrue);
+      expect(
+        _nonTransparentCount(result.sublist(0, 48 * 64)),
+        greaterThan(100),
+      );
+      for (var i = 48 * 64; i < oversized.length; i++) {
+        expect(oversized[i], sentinel);
+      }
+    });
     test('swaps skin, hair, and outfit accent palettes cleanly', () {
       final base = CreatorCatalog.defaultAppearance;
       final baseBuf = CharacterCompositor.compose(
@@ -694,6 +777,69 @@ void main() {
         expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
         expect(find.text(TownWording.creatorTitle), findsOneWidget);
         expect(find.text(TownWording.startButton), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'short landscape viewport scrolls cleanly without overflow and Start works',
+      (tester) async {
+        tester.view.physicalSize = const Size(844, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = FakeKeyValueStore();
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine, townStore: store);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            TownEntryScreen(services: services, spritePack: pack),
+            surfaceSize: const Size(844, 360),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+
+        // Scroll to and tap pickers on the short viewport.
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterSwatchBar.optionKey('skin_deep')),
+        );
+        await _tapPicker(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('body_hoodie')),
+        );
+        expect(tester.takeException(), isNull);
+
+        // Scroll to and tap Start button.
+        final startButton = find.byKey(CharacterCreatorScreen.confirmButtonKey);
+        await tester.ensureVisible(startButton);
+        await tester.pump();
+        await tester.tap(startButton);
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        expect(
+          engine.commands,
+          contains(
+            UpdateAppearance(
+              CreatorCatalog.defaultAppearance.copyWith(
+                skinToneId: 'skin_deep',
+                bodyId: 'body_hoodie',
+              ),
+            ),
+          ),
+        );
+
+        // Home entry view also stays overflow-free and closet button is reachable.
+        final closetButton = find.byKey(TownEntryScreen.closetButtonKey);
+        await tester.ensureVisible(closetButton);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
       },
     );
   });
