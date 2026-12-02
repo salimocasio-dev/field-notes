@@ -2,9 +2,15 @@
 //   flutter run -d chrome -t tool/dev_main.dart        (in this package)
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/feature_town.dart';
 import 'package:material_ui/material_ui.dart';
+
+CefrLevel _parseDevLevel(String? raw) => switch (raw?.toLowerCase()) {
+  'a2' => CefrLevel.a2,
+  'b1' => CefrLevel.b1,
+  'b2' => CefrLevel.b2,
+  _ => CefrLevel.a1,
+};
 
 void main() {
   final basePack = FakeTownPack();
@@ -63,19 +69,12 @@ void main() {
     quietMode: quietMode ?? s.quietMode,
   );
 
-  final base = fakeServices(
-    speech: FakeSpeechListener(
-      results: const ['pan', 'bollo', 'none', 'pan'],
-      instant: true,
-    ),
-  );
-
   final initial = TownSnapshot(
     currentBuildingId: 'home',
     currentRoomId: 'home_room',
     timeBlock: TownTimeBlock.morning,
     townDay: 1,
-    learnerLevel: CefrLevel.a2,
+    learnerLevel: _parseDevLevel(Uri.base.queryParameters['level']),
     areaNeeds: const {
       NeedArea.hungry: NeedSeverity.high,
       NeedArea.tired: NeedSeverity.medium,
@@ -337,23 +336,11 @@ void main() {
     },
   );
 
-  final services = Services(
-    progress: base.progress,
-    course: base.course,
-    clips: base.clips,
-    speech: base.speech,
-    call: base.call,
-    nav: base.nav,
-    clock: base.clock,
-    rng: base.rng,
-    haptics: base.haptics,
-    info: base.info,
-    pictures: base.pictures,
-    storage: base.storage,
-    reduceMotion: base.reduceMotion,
-    entitlements: base.entitlements,
-    progressStores: base.progressStores,
-    availableCourses: base.availableCourses,
+  final services = fakeServices(
+    speech: FakeSpeechListener(
+      results: const ['pan', 'bollo', 'none', 'pan'],
+      instant: true,
+    ),
     townEngine: townEngine,
     townPack: pack,
   );
