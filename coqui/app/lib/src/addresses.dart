@@ -36,6 +36,9 @@ const List<String> tabIds = NocheTabs.order;
 /// The tab the app starts on, and where an unknown address goes.
 const String startTab = NocheTabs.map;
 
+/// Hidden/dev-only Town phone speed test bench path (gated in `app.dart`).
+const String townBenchPath = '/dev/town-bench';
+
 /// The go_router path of every address above, one per route kind.
 const List<String> addressPatterns = [
   '/tab/:id',

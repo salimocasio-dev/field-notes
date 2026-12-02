@@ -13,6 +13,8 @@ import 'package:app/src/previa.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/switches.dart';
+import 'package:app/src/town_bench_metrics.dart';
+import 'package:app/src/town_bench_screen.dart';
 import 'package:app/src/voice_test_data.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -86,11 +88,13 @@ class CoquiApp extends StatefulWidget {
     required this.platform,
     this.switches = const AppSwitches(),
     this.initialLocation,
+    this.allowTownBench,
   });
 
   final AppPlatform platform;
   final AppSwitches switches;
   final String? initialLocation;
+  final bool? allowTownBench;
 
   @override
   State<CoquiApp> createState() => _CoquiAppState();
@@ -132,16 +136,36 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
 
   static const _page = ValueKey('coqui');
 
+  bool get _townBenchEnabled =>
+      widget.allowTownBench ?? townBenchAllowed(switches: widget.switches);
+
   @override
   void initState() {
     super.initState();
     SystemChrome.setSystemUIOverlayStyle(nocheSystemUiStyle);
     _router = GoRouter(
       initialLocation: widget.initialLocation,
-      redirect: (context, state) => routeOf(state.uri) == null
-          ? addressOf(const TabRoute(startTab))
-          : null,
+      redirect: (context, state) {
+        if (state.uri.path == townBenchPath) {
+          return _townBenchEnabled ? null : addressOf(const TabRoute(startTab));
+        }
+        return routeOf(state.uri) == null
+            ? addressOf(const TabRoute(startTab))
+            : null;
+      },
       routes: [
+        GoRoute(
+          path: townBenchPath,
+          pageBuilder: (context, state) => NoTransitionPage(
+            key: const ValueKey('town-bench'),
+            child: TownBenchScreen(
+              bundle: widget.platform.bundle,
+              appInfo: widget.platform.info,
+              config: TownBenchConfig.fromQuery(state.uri.queryParameters),
+              onClose: () => _router.go(addressOf(const TabRoute(startTab))),
+            ),
+          ),
+        ),
         for (final path in addressPatterns)
           GoRoute(
             path: path,

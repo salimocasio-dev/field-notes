@@ -15,6 +15,9 @@ abstract final class ShellMotion {
   /// Delay before the tab bar rises from below on initial course load.
   static final Duration loadTabBarDelay = NocheMotion.ms(160);
 
+  /// Duration of the simulated map travel transition in the Town speed bench (600–900 ms).
+  static final Duration townBenchTravel = NocheMotion.ms(750);
+
   /// Distance [NocheTabBar] sinks below its resting place on full-screen routes
   /// and rises from on initial load.
   static const double tabBarSinkDistance = 96.0;
