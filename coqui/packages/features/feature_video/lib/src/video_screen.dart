@@ -34,6 +34,28 @@ const videoSpeeds = <double>[0.75, 1, 1.25];
 /// The player's smallest side, in points (YouTube's rule for embeds).
 const double minPlayerSide = 200;
 
+class _PlaylistHandoff {
+  const _PlaylistHandoff({
+    required this.videoId,
+    required this.playlistId,
+    required this.rate,
+    required this.autoPlay,
+    required this.loop,
+    required this.queueOpen,
+  });
+
+  final String videoId;
+  final String? playlistId;
+  final double rate;
+  final bool autoPlay;
+  final bool loop;
+  final bool queueOpen;
+}
+
+final Expando<_PlaylistHandoff> _playlistHandoffs = Expando<_PlaylistHandoff>(
+  'videoPlaylistHandoff',
+);
+
 class VideoScreen extends StatefulWidget {
   const VideoScreen({
     super.key,
@@ -99,9 +121,67 @@ class _VideoScreenState extends State<VideoScreen> {
     _played = PlayTimeCounter(_s.clock.nowMs);
     _videoId = widget.videoId;
     _playlist = _resolvePlaylist();
+    final handoff = _takeHandoff();
+    if (handoff != null) {
+      _loop = handoff.loop;
+      _queueOpen = handoff.queueOpen;
+    }
+    final initialRate = handoff?.rate ?? 1;
+    final autoPlay = handoff?.autoPlay ?? false;
+    _now = VideoPlayback(rate: initialRate);
     final make = widget.player ?? YouTubePort.new;
-    _player = make(widget.videoId, captionLanguage: _s.course.language.code);
+    _player = make(
+      _videoId,
+      captionLanguage: _s.course.language.code,
+      autoPlay: autoPlay,
+    );
+    if (initialRate != 1) {
+      unawaited(_player.setRate(initialRate));
+    }
     _sub = _player.changes.listen(_onChange);
+  }
+
+  _PlaylistHandoff? _takeHandoff() {
+    final h = _playlistHandoffs[_s.nav];
+    _playlistHandoffs[_s.nav] = null;
+    if (h == null || h.videoId != _videoId) return null;
+    final canonicalListId = _playlist?.youTubePlaylistId ?? widget.playlistId;
+    if (h.playlistId != canonicalListId && h.playlistId != widget.playlistId) {
+      return null;
+    }
+    return h;
+  }
+
+  @override
+  void didUpdateWidget(VideoScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final videoChanged = oldWidget.videoId != widget.videoId;
+    final playlistChanged =
+        oldWidget.playlistId != widget.playlistId ||
+        oldWidget.playlists != widget.playlists ||
+        oldWidget.enablePending != widget.enablePending;
+    if (videoChanged) {
+      _playlistHandoffs[_s.nav] = null;
+      final rate = _now.rate;
+      _flush();
+      _played.setPlaying(false);
+      _played = PlayTimeCounter(_s.clock.nowMs);
+      _tick?.cancel();
+      _tick = null;
+      _poll?.cancel();
+      _poll = null;
+      _seekCount++;
+      _position.value = 0;
+      _videoId = widget.videoId;
+      _now = VideoPlayback(rate: rate);
+      unawaited(_player.loadVideo(_videoId));
+      if (rate != 1) {
+        unawaited(_player.setRate(rate));
+      }
+    }
+    if (videoChanged || playlistChanged) {
+      _playlist = _resolvePlaylist();
+    }
   }
 
   /// The enabled playlist that holds this video and has a queue; else null.
@@ -121,20 +201,23 @@ class _VideoScreenState extends State<VideoScreen> {
 
   int get _index => _playlist?.indexOf(_videoId) ?? -1;
 
-  /// Cues item [i] of the playlist in the same player.
+  /// Opens item [i] of the playlist via [VideoRoute] so the playing video stays
+  /// in the address across reloads, carrying playback, speed, loop, and queue
+  /// state to the next screen.
   void _goTo(int i) {
     final p = _playlist;
     if (p == null || i < 0 || i >= p.items.length || i == _index) return;
-    _flush();
-    _played.setPlaying(false);
-    _played = PlayTimeCounter(_s.clock.nowMs);
-    _tick?.cancel();
-    _tick = null;
-    setState(() {
-      _videoId = p.items[i].videoId;
-      _now = VideoPlayback(rate: _now.rate);
-    });
-    unawaited(_player.loadVideo(_videoId));
+    final nextId = p.items[i].videoId;
+    final listId = p.youTubePlaylistId ?? widget.playlistId;
+    _playlistHandoffs[_s.nav] = _PlaylistHandoff(
+      videoId: nextId,
+      playlistId: listId,
+      rate: _now.rate,
+      autoPlay: true,
+      loop: _loop,
+      queueOpen: _queueOpen,
+    );
+    _s.nav.go(VideoRoute(nextId, playlistId: listId));
   }
 
   void _onChange(VideoPlayback p) {

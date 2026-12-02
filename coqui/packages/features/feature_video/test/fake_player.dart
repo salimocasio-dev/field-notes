@@ -5,10 +5,15 @@ import 'package:material_ui/material_ui.dart';
 
 /// A player that records every command and reports what the test tells it to.
 class FakePlayer implements VideoPlayerPort {
-  FakePlayer(this.videoId, {required this.captionLanguage});
+  FakePlayer(
+    this.videoId, {
+    required this.captionLanguage,
+    this.autoPlay = false,
+  });
 
   final String videoId;
   final String captionLanguage;
+  final bool autoPlay;
   final commands = <String>[];
   double at = 0;
   bool closed = false;
