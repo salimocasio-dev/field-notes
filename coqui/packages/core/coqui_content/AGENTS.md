@@ -37,6 +37,7 @@ Reads the course, stories, review sets, books, clip list. Pure Dart.
 - Issue #175 (`MinAppCatalog`): `ContentCatalog` implements `MinAppCatalog`, reading optional top-level `minApp` from `datos/curso.json` into `minApp` (`null` when missing or null) alongside per-story `StoryMeta.minApp`.
 - Issue #59 (split-story format & word table): `ContentCatalog` accepts optional `fetchSplit` (`games/<id>.json`, `lines/<lang>/<id>.json`, `lines/<lang>/words.json`), joins split game/lines for the course's `language.code` with legacy `cuentos/<id>.json` fallback, and exposes `wordTable`, `resolveWord`, and split helpers (`joinSplitStory`, `parseWordTable`, `resolveTestedWord`).
 - `WordTableCatalog`: `ContentCatalog` implements `WordTableCatalog`, so a `CourseCatalog` holder reads `course.wordTable` and `course.resolveWord(testedId, storyPalabras: ...)` through the `CourseWordTable` extension.
+- `WordPictureCatalog`: `ContentCatalog` implements `WordPictureCatalog`: `load()` reads `libros/word_assets/index.json` into `wordPictureIndex` (`WordPictureIndex.empty` when missing or unreadable), so a `CourseCatalog` holder reads word pictures through the `CourseWordPictures` extension.
 
 ## Run and test it alone
 
