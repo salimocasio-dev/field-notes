@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 import '../bake_town_sprites.dart';
 import '../town_baker/contact_sheet.dart';
 import '../town_baker/glb_loader.dart';
+import '../town_baker/math3d.dart';
 import '../town_baker/palette.dart';
 import '../town_baker/png_codec.dart';
 import '../town_baker/rasterizer.dart';
@@ -78,6 +79,33 @@ Uint8List _firstCell(DecodedPng sheet, int cellW, int cellH) =>
       for (var y = 0; y < cellH; y++)
         ...sheet.indices!.sublist(y * sheet.width, y * sheet.width + cellW),
     ]);
+
+void _expectIndependentTopBottomSwap(
+  List<int> pal, {
+  String primaryKey = 'shirt_gold',
+  String accentKey = 'accent_plum',
+}) {
+  final primaryRamp = TownPalettes.primaryRamps[primaryKey]!;
+  final accentRamp = TownPalettes.accentRamps[accentKey]!;
+  final pSwap = applyPaletteSwap(pal, primaryRamp: primaryRamp);
+  final aSwap = applyPaletteSwap(pal, accentRamp: accentRamp);
+  for (var i = 10; i <= 13; i++) {
+    expect(pSwap[i], primaryRamp[i - 10]);
+    expect(aSwap[i], pal[i]);
+  }
+  for (var i = 14; i <= 17; i++) {
+    expect(aSwap[i], accentRamp[i - 14]);
+    expect(pSwap[i], pal[i]);
+  }
+  for (var i = 2; i <= 5; i++) {
+    expect(pSwap[i], pal[i]);
+    expect(aSwap[i], pal[i]);
+  }
+  for (var i = 22; i < 256; i++) {
+    expect(pSwap[i], pal[i]);
+    expect(aSwap[i], pal[i]);
+  }
+}
 
 void _expectGlbSemanticallyEqual(GlbModel diskGlb, GlbModel genGlb) {
   expect(diskGlb.rootNodes, equals(genGlb.rootNodes));
@@ -797,5 +825,390 @@ void main() {
         if (dedupeOut.existsSync()) dedupeOut.deleteSync(recursive: true);
       }
     });
+
+    test('independent primary & accent palette swapping on fixture adult and kid bodies', () {
+      for (final id in ['body_casual_tee_rigged', 'body_child_rigged']) {
+        _expectIndependentTopBottomSwap(
+          decodePng(File('${outA.path}/sprites/$id.png').readAsBytesSync())
+              .paletteRgba!,
+        );
+      }
+    });
+  });
+
+  group('warm-top skirt classification & kid/top-bottom palette slots', () {
+    test('PixelClassifier keeps warm coral and beige torso tops in primary, bare limbs/head in skin, and eyes fixed', () {
+      const dummyMat = GlbMaterial(
+        name: 'BodyMat',
+        baseColorFactor: Vec4(1, 1, 1, 1),
+        baseColorTexture: null,
+        alphaMode: 'OPAQUE',
+        alphaCutoff: 0.5,
+        doubleSided: true,
+      );
+
+      final skinRgb = [194, 117, 68];
+      for (final topRgb in [
+        [234, 87, 76], // warm coral
+        [212, 165, 122], // warm beige/peach close to skin
+      ]) {
+        final profile = BodyColorProfile(
+          skinRgb: skinRgb,
+          primaryRgb: topRgb,
+          accentRgb: const [38, 45, 85],
+          skinRamp: rampFromBaseRgb(skinRgb[0], skinRgb[1], skinRgb[2]),
+          primaryRamp: rampFromBaseRgb(topRgb[0], topRgb[1], topRgb[2]),
+          accentRamp: rampFromBaseRgb(38, 45, 85),
+        );
+        final classifier = PixelClassifier(
+          category: AssetCategory.body,
+          assetId: 'body_casual_skirt_rigged',
+          bodyProfile: profile,
+        );
+
+        PaletteBand band(List<int> rgb, BoneRegion region, [double z = 0.05]) =>
+            classifier.classifyBand(
+              r: rgb[0],
+              g: rgb[1],
+              b: rgb[2],
+              a: 255,
+              material: dummyMat,
+              boneRegion: region,
+              modelZ: z,
+            );
+
+        // Warm top on torso (spine01/spine02) must classify as primary, never skin.
+        expect(boneRegionFromName('spine01'), BoneRegion.torso);
+        expect(boneRegionFromName('spine02'), BoneRegion.torso);
+        expect(band(topRgb, BoneRegion.torso), PaletteBand.primary);
+
+        // Bare head, neck, hand, lowerArm, lowerLeg matching skinRgb -> skin.
+        for (final boneName in [
+          'head',
+          'neck',
+          'lefthand',
+          'leftforearm',
+          'leftleg',
+        ]) {
+          expect(
+            band(skinRgb, boneRegionFromName(boneName)),
+            PaletteBand.skin,
+            reason: 'Expected $boneName with skinRgb to classify as skin',
+          );
+        }
+
+        // Dark eye pixels on head stay fixed.
+        expect(
+          band(const [20, 16, 18], BoneRegion.head, 0.1),
+          PaletteBand.fixed,
+        );
+      }
+    });
+
+    test('full bake of warm-coral skirt and kid bodies populates primary (10..13) and accent (14..17) cleanly', () {
+      final tmpIn = Directory.systemTemp.createTempSync('town_skirt_in_');
+      final tmpOut = Directory.systemTemp.createTempSync('town_skirt_out_');
+      try {
+        File('${tmpIn.path}/body_casual_skirt_rigged.glb').writeAsBytesSync(
+          buildTestBodyGlb(
+            skinRgb: const [194, 117, 68],
+            topRgb: const [234, 87, 76],
+            bottomRgb: const [38, 45, 85],
+            skirt: true,
+          ),
+        );
+        File('${tmpIn.path}/body_kid_dress_rigged.glb').writeAsBytesSync(
+          buildTestBodyGlb(
+            scaleFactor: 0.68,
+            headScale: 1.48,
+            skinRgb: const [204, 148, 106],
+            topRgb: const [212, 165, 122],
+            bottomRgb: const [116, 60, 102],
+            skirt: true,
+          ),
+        );
+        File('${tmpIn.path}/body_kid_overalls_rigged.glb').writeAsBytesSync(
+          buildTestBodyGlb(
+            scaleFactor: 0.68,
+            headScale: 1.48,
+            skinRgb: const [196, 140, 98],
+            topRgb: const [226, 176, 52],
+            bottomRgb: const [44, 60, 96],
+            overalls: true,
+          ),
+        );
+        File('${tmpIn.path}/body_kid_hoodie_rigged.glb').writeAsBytesSync(
+          buildTestBodyGlb(
+            scaleFactor: 0.68,
+            headScale: 1.48,
+            skinRgb: const [148, 94, 60],
+            topRgb: const [222, 92, 78],
+            bottomRgb: const [64, 68, 82],
+            longSleeve: true,
+          ),
+        );
+        File('${tmpIn.path}/body_child_rigged.glb').writeAsBytesSync(
+          File('${fixturesDir.path}/body_child_rigged.glb').readAsBytesSync(),
+        );
+
+        final res = bakeTownCatalog(
+          BakeConfig(
+            inputDir: tmpIn,
+            outputDir: tmpOut,
+            directions: const [BakeDirection.front],
+          ),
+        );
+        expect(res.assetsBaked, 5);
+
+        // Check front idle cell of body_casual_skirt_rigged.
+        final skirtPng = decodePng(
+          File('${tmpOut.path}/sprites/body_casual_skirt_rigged.png')
+              .readAsBytesSync(),
+        );
+        final skirtCell = _firstCell(skirtPng, 48, 64);
+        var skinCount = 0;
+        var primaryCount = 0;
+        var accentCount = 0;
+        var torsoPrimaryCount = 0;
+        var torsoSkinCount = 0;
+        for (var y = 0; y < 64; y++) {
+          for (var x = 0; x < 48; x++) {
+            final idx = skirtCell[y * 48 + x];
+            final inTorsoBox = x >= 20 && x <= 27 && y >= 17 && y <= 26;
+            if (idx >= 2 && idx <= 5) {
+              skinCount++;
+              if (inTorsoBox) torsoSkinCount++;
+            } else if (idx >= 10 && idx <= 13) {
+              primaryCount++;
+              if (inTorsoBox) torsoPrimaryCount++;
+            } else if (idx >= 14 && idx <= 17) {
+              accentCount++;
+            }
+          }
+        }
+        expect(skinCount, greaterThan(20));
+        expect(primaryCount, greaterThan(40));
+        expect(accentCount, greaterThan(40));
+        expect(torsoPrimaryCount, greaterThan(40));
+        expect(torsoSkinCount, 0);
+
+        // Check all kid bodies have both primary and accent slots populated.
+        for (final id in [
+          'body_child_rigged',
+          'body_kid_dress_rigged',
+          'body_kid_overalls_rigged',
+          'body_kid_hoodie_rigged',
+        ]) {
+          final png = decodePng(
+            File('${tmpOut.path}/sprites/$id.png').readAsBytesSync(),
+          );
+          final used = png.indices!.toSet();
+          expect(
+            used.any((i) => i >= 10 && i <= 13),
+            isTrue,
+            reason: '$id missing primary (10..13) pixels',
+          );
+          expect(
+            used.any((i) => i >= 14 && i <= 17),
+            isTrue,
+            reason: '$id missing accent (14..17) pixels',
+          );
+        }
+
+        // Independent primary and accent palette swapping on adult & kid bodies.
+        for (final id in [
+          'body_casual_skirt_rigged',
+          'body_kid_dress_rigged',
+        ]) {
+          _expectIndependentTopBottomSwap(
+            decodePng(File('${tmpOut.path}/sprites/$id.png').readAsBytesSync())
+                .paletteRgba!,
+            primaryKey: 'shirt_indigo',
+            accentKey: 'accent_olive',
+          );
+        }
+      } finally {
+        if (tmpIn.existsSync()) tmpIn.deleteSync(recursive: true);
+        if (tmpOut.existsSync()) tmpOut.deleteSync(recursive: true);
+      }
+    });
+  });
+
+  group('hair_ponytail yaw normalization & front/back depth split', () {
+    for (final invertedYaw in [false, true]) {
+      test(
+        'ponytail (${invertedYaw ? "180-inverted" : "normal"} yaw) centers skull cap, keeps face open, and aims tail backward',
+        () {
+          final tmpIn = Directory.systemTemp.createTempSync('town_pony_in_');
+          final tmpOut = Directory.systemTemp.createTempSync('town_pony_out_');
+          try {
+            File('${tmpIn.path}/body_casual_tee_rigged.glb').writeAsBytesSync(
+              File('${fixturesDir.path}/body_casual_tee_rigged.glb')
+                  .readAsBytesSync(),
+            );
+            File(
+              '${tmpIn.path}/hair_ponytail.glb',
+            ).writeAsBytesSync(buildTestPonytailGlb(invertedYaw: invertedYaw));
+
+            final res = bakeTownCatalog(
+              BakeConfig(inputDir: tmpIn, outputDir: tmpOut),
+            );
+            final manifest = json.decode(
+              File(res.manifestPath).readAsStringSync(),
+            ) as Map<String, dynamic>;
+            final assets = manifest['assets'] as Map<String, dynamic>;
+            final hairMeta = assets['hair_ponytail'] as Map<String, dynamic>;
+            final hairAnchors =
+                ((hairMeta['poses'] as Map)['default'] as Map)['anchors']
+                    as Map<String, dynamic>;
+
+            // Check analyzeHairMount flipYaw180 directly.
+            final ponyModel = loadGlb(
+              File('${tmpIn.path}/hair_ponytail.glb').readAsBytesSync(),
+            );
+            final ponyMount = analyzeHairMount(
+              SkeletonEvaluator(ponyModel).evaluateRest(),
+            );
+            expect(ponyMount.flipYaw180, invertedYaw);
+
+            final frontPng = decodePng(
+              File('${tmpOut.path}/sprites/hair_ponytail_front.png')
+                  .readAsBytesSync(),
+            );
+            final backPng = decodePng(
+              File('${tmpOut.path}/sprites/hair_ponytail_back.png')
+                  .readAsBytesSync(),
+            );
+            final fullPng = decodePng(
+              File('${tmpOut.path}/sprites/hair_ponytail.png')
+                  .readAsBytesSync(),
+            );
+
+            // Row 0: front, Row 1: right, Row 2: back, Row 3: left.
+            Uint8List rowCell(DecodedPng png, int row) => Uint8List.fromList([
+              for (var y = 0; y < 64; y++)
+                ...png.indices!.sublist(
+                  (row * 64 + y) * 48,
+                  (row * 64 + y) * 48 + 48,
+                ),
+            ]);
+
+            final frontFaceCell = rowCell(frontPng, 0);
+            final backFaceCell = rowCell(backPng, 0);
+            final frontHeadAnchor =
+                (hairAnchors['front'] as List).first as Map<String, dynamic>;
+            final fHx = ((frontHeadAnchor['head'] as Map)['x'] as num).round();
+            final fHy = ((frontHeadAnchor['head'] as Map)['y'] as num).round();
+
+            // Center of face in hair_ponytail_front.png must be transparent (0).
+            for (var dy = -2; dy <= 2; dy++) {
+              for (var dx = -2; dx <= 2; dx++) {
+                expect(
+                  frontFaceCell[(fHy + dy) * 48 + (fHx + dx)],
+                  0,
+                  reason: 'Front hair layer occluded face center at ($dx, $dy)',
+                );
+              }
+            }
+
+            // hair_ponytail_back.png front view has back shell / ponytail pixels.
+            expect(
+              backFaceCell.where((idx) => idx >= 6 && idx <= 9).length,
+              greaterThan(20),
+            );
+
+            (int, int) xSpan(Uint8List cell) {
+              var minX = 48, maxX = -1;
+              for (var y = 0; y < 64; y++) {
+                for (var x = 0; x < 48; x++) {
+                  if (cell[y * 48 + x] > 1) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                  }
+                }
+              }
+              return (minX, maxX);
+            }
+
+            double headX(String dir) =>
+                (((hairAnchors[dir] as List).first as Map)['head']['x'] as num)
+                    .toDouble();
+
+            // Right view (row 1): ponytail extends behind head (x < headX).
+            final rHx = headX('right');
+            final (rMinX, rMaxX) = xSpan(rowCell(fullPng, 1));
+            expect(rHx - rMinX, greaterThan((rMaxX - rHx) + 3));
+
+            // Left view (row 3): ponytail extends behind head (x > headX).
+            final lHx = headX('left');
+            final (lMinX, lMaxX) = xSpan(rowCell(fullPng, 3));
+            expect(lMaxX - lHx, greaterThan((lHx - lMinX) + 3));
+
+            // Compositing hair_ponytail onto body_casual_tee_rigged preserves visible
+            // face skin AND dark eye pixels at the center of the head.
+            final bodyPng = decodePng(
+              File('${tmpOut.path}/sprites/body_casual_tee_rigged.png')
+                  .readAsBytesSync(),
+            );
+            final bodyMeta =
+                assets['body_casual_tee_rigged'] as Map<String, dynamic>;
+            final bodyFrontAnchor =
+                (((bodyMeta['poses'] as Map)['idle'] as Map)['anchors']
+                        as Map)['front']
+                    as List;
+            final composed = composeCharacterCell(
+              bodyFrame: BakedFrameData(
+                indices: _firstCell(bodyPng, 48, 64),
+                anchors: _parseAnchors(
+                  bodyFrontAnchor.first as Map<String, dynamic>,
+                ),
+              ),
+              cellW: 48,
+              cellH: 64,
+              bodyPalette: bodyPng.paletteRgba!,
+              hairBack: BakedFrameData(
+                indices: backFaceCell,
+                anchors: _parseAnchors(frontHeadAnchor),
+              ),
+              hairFront: BakedFrameData(
+                indices: frontFaceCell,
+                anchors: _parseAnchors(frontHeadAnchor),
+              ),
+              hairPalette: backPng.paletteRgba!,
+              hairW: 48,
+              hairH: 64,
+            );
+
+            final bAnchor = _parseAnchors(
+              bodyFrontAnchor.first as Map<String, dynamic>,
+            );
+            final bHx = bAnchor.head.x.round();
+            final bHy = bAnchor.head.y.round();
+            var visibleSkinInFace = 0;
+            var visibleDarkEyeInFace = 0;
+            for (var y = bHy - 4; y <= bHy + 4; y++) {
+              for (var x = bHx - 4; x <= bHx + 4; x++) {
+                final o = (y * 48 + x) * 4;
+                if (composed[o + 3] < 200) continue;
+                final r = composed[o];
+                final g = composed[o + 1];
+                final b = composed[o + 2];
+                final luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                if (luma < 58) {
+                  visibleDarkEyeInFace++;
+                } else if (r > b + 30 && luma > 100) {
+                  visibleSkinInFace++;
+                }
+              }
+            }
+            expect(visibleSkinInFace, greaterThan(10));
+            expect(visibleDarkEyeInFace, greaterThan(0));
+          } finally {
+            if (tmpIn.existsSync()) tmpIn.deleteSync(recursive: true);
+            if (tmpOut.existsSync()) tmpOut.deleteSync(recursive: true);
+          }
+        },
+      );
+    }
   });
 }

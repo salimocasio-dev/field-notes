@@ -17,6 +17,13 @@ enum BakeDirection {
   final String id;
   final double yawDegrees;
 
+  BakeDirection get opposite => switch (this) {
+    BakeDirection.front => BakeDirection.back,
+    BakeDirection.right => BakeDirection.left,
+    BakeDirection.back => BakeDirection.front,
+    BakeDirection.left => BakeDirection.right,
+  };
+
   static BakeDirection parse(String name) {
     final lower = name.trim().toLowerCase();
     for (final d in values) {
@@ -153,23 +160,39 @@ class OrthoCamera {
     required double sourceInnerRadius,
     required int cellWidth,
     required int cellHeight,
+    Vec3? headCenterOverride,
   }) {
+    final origin = headCenterOverride ?? bbox.center;
     final ppmFromHead = targetHeadRadiusPx / math.max(0.02, sourceInnerRadius);
-    final usableH = math.max(8.0, cellHeight - 6.0);
+    final halfX = math.max(
+      (bbox.max.x - origin.x).abs(),
+      (origin.x - bbox.min.x).abs(),
+    );
+    final halfZ = math.max(
+      (bbox.max.z - origin.z).abs(),
+      (origin.z - bbox.min.z).abs(),
+    );
+    final halfHoriz = math.max(0.025, math.max(halfX, halfZ));
     final usableW = math.max(8.0, cellWidth - 6.0);
+    final groundPixelY = cellHeight - 3.0;
+    final headPixelY = groundPixelY - cellHeight * 0.48;
+    final upY = math.max(0.025, bbox.max.y - origin.y);
+    final downY = math.max(0.025, origin.y - bbox.min.y);
+    final roomUp = math.max(4.0, headPixelY - 3.0);
+    final roomDown = math.max(4.0, groundPixelY - headPixelY);
     final maxAllowedPpm = math.min(
-      usableH / math.max(0.05, bbox.size.y),
-      usableW / math.max(0.05, math.max(bbox.size.x, bbox.size.z)),
+      math.min(roomUp / upY, roomDown / downY),
+      (usableW * 0.5) / halfHoriz,
     );
     final ppm = math.min(ppmFromHead, maxAllowedPpm);
     return OrthoCamera(
       cellWidth: cellWidth,
       cellHeight: cellHeight,
       pixelsPerMeter: ppm,
-      worldOriginX: bbox.center.x,
-      worldOriginZ: bbox.center.z,
-      groundWorldY: bbox.center.y - (cellHeight * 0.48) / ppm,
-      groundPixelY: cellHeight - 3.0,
+      worldOriginX: origin.x,
+      worldOriginZ: origin.z,
+      groundWorldY: origin.y - (cellHeight * 0.48) / ppm,
+      groundPixelY: groundPixelY,
     );
   }
 
@@ -234,6 +257,208 @@ class RawCellBuffer {
 
 enum HairLayerFilter { all, backOnly, frontOnly }
 
+class HairMountAnalysis {
+  const HairMountAnalysis({
+    required this.headCenter,
+    required this.sourceInnerRadius,
+    required this.flipYaw180,
+    required this.frontSplitViewZ,
+  });
+
+  final Vec3 headCenter;
+  final double sourceInnerRadius;
+  final bool flipYaw180;
+  final double frontSplitViewZ;
+}
+
+HairMountAnalysis analyzeHairMount(EvaluatedPose restPose) {
+  final bbox = restPose.metrics.bbox3d;
+  final sizeX = math.max(1e-4, bbox.size.x);
+  final sizeZ = math.max(1e-4, bbox.size.z);
+  final cx = bbox.center.x;
+  final sourceInnerRadius = math.max(0.03, 0.39 * sizeX);
+  final isElongatedZ = sizeZ > sizeX * 1.12;
+  final capDepth = isElongatedZ ? math.min(sizeZ, sizeX * 0.95) : sizeZ;
+
+  final zLoPlus = bbox.max.z - capDepth;
+  final zHiPlus = bbox.max.z;
+  final zPlus = bbox.max.z - 0.5 * capDepth;
+
+  final zLoMinus = bbox.min.z;
+  final zHiMinus = bbox.min.z + capDepth;
+  final zMinus = bbox.min.z + 0.5 * capDepth;
+
+  (double, double) capYBounds(double zLo, double zHi) {
+    if (!isElongatedZ) return (bbox.min.y, bbox.max.y);
+    var minY = double.infinity;
+    var maxY = -double.infinity;
+    for (final prim in restPose.primitives) {
+      final pos = prim.positions;
+      final vCount = pos.length ~/ 3;
+      for (var v = 0; v < vCount; v++) {
+        final z = pos[v * 3 + 2];
+        if (z >= zLo && z <= zHi) {
+          final y = pos[v * 3 + 1];
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (!minY.isFinite) return (bbox.min.y, bbox.max.y);
+    return (minY, maxY);
+  }
+
+  final yBoundsPlus = capYBounds(zLoPlus, zHiPlus);
+  final yBoundsMinus = capYBounds(zLoMinus, zHiMinus);
+
+  ({int plusCount, int minusCount, List<double> hitZs}) probeFaceCavity(
+    double splitZ,
+    double capMinY,
+    double capMaxY,
+  ) {
+    const nx = 9;
+    const ny = 7;
+    final gridMinX = cx - 0.20 * sizeX;
+    final gridMaxX = cx + 0.20 * sizeX;
+    final capSizeY = math.max(1e-4, capMaxY - capMinY);
+    final gridMinY = capMinY + 0.16 * capSizeY;
+    final gridMaxY = capMinY + 0.50 * capSizeY;
+
+    final pxs = List<double>.generate(
+      nx,
+      (ix) => gridMinX + (ix / (nx - 1)) * (gridMaxX - gridMinX),
+    );
+    final pys = List<double>.generate(
+      ny,
+      (iy) => gridMinY + (iy / (ny - 1)) * (gridMaxY - gridMinY),
+    );
+
+    final hasPlus = List<bool>.filled(nx * ny, false);
+    final hasMinus = List<bool>.filled(nx * ny, false);
+    final hitZs = <double>[];
+
+    for (final prim in restPose.primitives) {
+      final pos = prim.positions;
+      final indices = prim.indices;
+      for (var t = 0; t + 2 < indices.length; t += 3) {
+        final i0 = indices[t];
+        final i1 = indices[t + 1];
+        final i2 = indices[t + 2];
+
+        final x0 = pos[i0 * 3], y0 = pos[i0 * 3 + 1], z0 = pos[i0 * 3 + 2];
+        final x1 = pos[i1 * 3], y1 = pos[i1 * 3 + 1], z1 = pos[i1 * 3 + 2];
+        final x2 = pos[i2 * 3], y2 = pos[i2 * 3 + 1], z2 = pos[i2 * 3 + 2];
+
+        final area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+        if (area.abs() < 1e-10) continue;
+
+        final triMinX = math.min(x0, math.min(x1, x2));
+        final triMaxX = math.max(x0, math.max(x1, x2));
+        final triMinY = math.min(y0, math.min(y1, y2));
+        final triMaxY = math.max(y0, math.max(y1, y2));
+
+        if (triMaxX < gridMinX - 1e-4 ||
+            triMinX > gridMaxX + 1e-4 ||
+            triMaxY < gridMinY - 1e-4 ||
+            triMinY > gridMaxY + 1e-4) {
+          continue;
+        }
+
+        for (var iy = 0; iy < ny; iy++) {
+          final py = pys[iy];
+          if (py < triMinY - 1e-4 || py > triMaxY + 1e-4) continue;
+          for (var ix = 0; ix < nx; ix++) {
+            final px = pxs[ix];
+            if (px < triMinX - 1e-4 || px > triMaxX + 1e-4) continue;
+            final w0 = ((x1 - px) * (y2 - py) - (y1 - py) * (x2 - px)) / area;
+            final w1 = ((x2 - px) * (y0 - py) - (y2 - py) * (x0 - px)) / area;
+            final w2 = 1.0 - w0 - w1;
+            if (w0 < -1e-3 || w1 < -1e-3 || w2 < -1e-3) continue;
+
+            final pz = w0 * z0 + w1 * z1 + w2 * z2;
+            final pIdx = iy * nx + ix;
+            if (pz >= splitZ) {
+              hasPlus[pIdx] = true;
+            } else {
+              hasMinus[pIdx] = true;
+            }
+            hitZs.add(pz);
+          }
+        }
+      }
+    }
+
+    var plusCount = 0;
+    var minusCount = 0;
+    for (var i = 0; i < nx * ny; i++) {
+      if (hasPlus[i]) plusCount++;
+      if (hasMinus[i]) minusCount++;
+    }
+    return (plusCount: plusCount, minusCount: minusCount, hitZs: hitZs);
+  }
+
+  final resPlus = probeFaceCavity(zPlus, yBoundsPlus.$1, yBoundsPlus.$2);
+  final resMinus = probeFaceCavity(zMinus, yBoundsMinus.$1, yBoundsMinus.$2);
+
+  final openPlus = resPlus.minusCount - resPlus.plusCount;
+  final openMinus = resMinus.plusCount - resMinus.minusCount;
+
+  var latSumZ = 0.0;
+  var latCount = 0;
+  for (final prim in restPose.primitives) {
+    final pos = prim.positions;
+    final vCount = pos.length ~/ 3;
+    for (var v = 0; v < vCount; v++) {
+      final x = pos[v * 3];
+      if ((x - cx).abs() >= 0.32 * sizeX) {
+        latSumZ += pos[v * 3 + 2];
+        latCount++;
+      }
+    }
+  }
+  final latCenterZ = latCount > 0 ? latSumZ / latCount : bbox.center.z;
+
+  final bool flipYaw180;
+  if (openMinus > openPlus + 6) {
+    flipYaw180 = true;
+  } else if (openPlus > openMinus + 6) {
+    flipYaw180 = false;
+  } else if (isElongatedZ && latCenterZ < bbox.center.z - 0.05 * sizeZ) {
+    flipYaw180 = true;
+  } else {
+    flipYaw180 = false;
+  }
+
+  final capCenterZ = flipYaw180 ? zMinus : zPlus;
+  final selMinY = flipYaw180 ? yBoundsMinus.$1 : yBoundsPlus.$1;
+  final selMaxY = flipYaw180 ? yBoundsMinus.$2 : yBoundsPlus.$2;
+  final capCenterY = isElongatedZ ? 0.5 * (selMinY + selMaxY) : bbox.center.y;
+  final headCenter = Vec3(cx, capCenterY, capCenterZ);
+
+  final selectedHits = flipYaw180 ? resMinus.hitZs : resPlus.hitZs;
+  var maxBackWallVz = 0.0;
+  var foundBackWall = false;
+  for (final pz in selectedHits) {
+    final vz = flipYaw180 ? (capCenterZ - pz) : (pz - capCenterZ);
+    if (vz >= 0.0 && vz <= 0.22 * capDepth) {
+      if (!foundBackWall || vz > maxBackWallVz) {
+        maxBackWallVz = vz;
+        foundBackWall = true;
+      }
+    }
+  }
+  final frontSplitViewZ = foundBackWall
+      ? math.min(0.24 * capDepth, maxBackWallVz + 0.02 * capDepth)
+      : 0.0;
+
+  return HairMountAnalysis(
+    headCenter: headCenter,
+    sourceInnerRadius: sourceInnerRadius,
+    flipYaw180: flipYaw180,
+    frontSplitViewZ: frontSplitViewZ,
+  );
+}
+
 final Vec3 _viewLightDir = const Vec3(-0.35, 0.72, 0.60).normalized();
 
 int quantizeCelShade(double ndotl) {
@@ -263,13 +488,17 @@ class OrthoPixelRasterizer {
     double yShift = 0.0,
     HairLayerFilter hairFilter = HairLayerFilter.all,
     double? hairSplitViewZ,
+    Vec3? headCenterOverride,
+    bool flipYaw180 = false,
   }) {
     outBuffer.clear();
     final w = outBuffer.width;
     final h = outBuffer.height;
+    final viewDir = flipYaw180 ? direction.opposite : direction;
+    final effectiveHeadCenter = headCenterOverride ?? pose.metrics.headCenter;
     final headCenterView = camera.worldToView(
-      pose.metrics.headCenter,
-      direction,
+      effectiveHeadCenter,
+      viewDir,
       yShift: yShift,
     );
     final splitZ = hairSplitViewZ ?? headCenterView.z;
@@ -296,7 +525,7 @@ class OrthoPixelRasterizer {
         final b = i * 3;
         final vp = camera.worldToView(
           Vec3(pos[b], pos[b + 1], pos[b + 2]),
-          direction,
+          viewDir,
           yShift: yShift,
         );
         final pp = camera.projectView(vp);
@@ -306,7 +535,7 @@ class OrthoPixelRasterizer {
         if (norm != null) {
           final vn = camera.dirToView(
             Vec3(norm[b], norm[b + 1], norm[b + 2]),
-            direction,
+            viewDir,
           );
           vnx[i] = vn.x;
           vny[i] = vn.y;
@@ -347,7 +576,7 @@ class OrthoPixelRasterizer {
           final p2 = Vec3(pos[i2 * 3], pos[i2 * 3 + 1], pos[i2 * 3 + 2]);
           flatNorm = camera.dirToView(
             (p1 - p0).cross(p2 - p0).normalized(),
-            direction,
+            viewDir,
           );
         }
 
@@ -477,16 +706,16 @@ class OrthoPixelRasterizer {
     final feetPt = camera.projectView(
       camera.worldToView(
         Vec3(m.bbox3d.center.x, m.feetY, m.bbox3d.center.z),
-        direction,
+        viewDir,
         yShift: yShift,
       ),
     );
     final headPt = camera.projectView(headCenterView);
     final lHandPt = camera.projectView(
-      camera.worldToView(m.leftHand, direction, yShift: yShift),
+      camera.worldToView(m.leftHand, viewDir, yShift: yShift),
     );
     final rHandPt = camera.projectView(
-      camera.worldToView(m.rightHand, direction, yShift: yShift),
+      camera.worldToView(m.rightHand, viewDir, yShift: yShift),
     );
 
     return FrameAnchors(
