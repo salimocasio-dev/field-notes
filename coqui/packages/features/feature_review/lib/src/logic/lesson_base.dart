@@ -9,6 +9,8 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_review/src/motion.dart';
 import 'package:flutter/foundation.dart';
 
+export 'package:feature_review/src/wording.dart' show ReviewStrings;
+
 /// The host's `wait`: a future that completes after [d]. The widgets give it a timer they can cancel; the tests
 /// give it a virtual clock. The logic never makes a timer of its own (page 12, section 6).
 typedef Wait = Future<void> Function(Duration d);
@@ -26,36 +28,6 @@ enum CaptionMode { during, after, never }
 
 /// juego.js: estado(): the three states of a lesson screen.
 enum LessonScreen { start, play, end }
-
-/// The page's own words, kept as the old pages have them (English only: the Spanish comes from the catalog).
-abstract final class ReviewStrings {
-  // cual.js: cualArranca
-  static const startHint = 'Listen, then touch the picture that fits.';
-  // cual.js: cualFin
-  static const doneTitle = 'Done';
-  static const movingUp = 'moving up';
-  static const comingBackSoon = 'coming back soon';
-  static const right = 'right';
-  static const missed = 'missed';
-  static const movingUpHeading = 'Moving up';
-  static const movingUpSub = "You'll see these less often";
-  static const comingBackHeading = 'Coming back soon';
-  static const comingBackSub = "You'll see these again soon";
-  static const rightHeading = 'Right';
-  static const missedHeading = 'Missed';
-  // nivel.js
-  static const levelTitle = 'Level check';
-  static const levelDoneTitle = 'Level check done';
-  static const levelStart = 'You start at the beginning.';
-  static const toTheMap = 'To the map';
-  static String levelStoriesUnderstood(int count) =>
-      'You already understand the first $count ${count == 1 ? 'story' : 'stories'}.';
-  static String levelScore(int right, int total) => '$right of $total right';
-  static const levelScoreLabel = 'Score';
-  static const levelLevelLabel = 'Level';
-  static const levelStartPlaceLabel = 'Starting place';
-  static const levelCompletedThroughLabel = 'Completed through';
-}
 
 abstract class LessonBase extends ChangeNotifier {
   LessonBase({
