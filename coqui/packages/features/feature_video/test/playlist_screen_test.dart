@@ -144,6 +144,11 @@ void main() {
     return current;
   }
 
+  Future<void> reveal(WidgetTester t, Finder f) async {
+    await t.ensureVisible(f);
+    await t.pump();
+  }
+
   Future<void> close(WidgetTester t) => t.pumpWidget(const SizedBox());
 
   bool disabled(WidgetTester t, String key) =>
@@ -176,11 +181,13 @@ void main() {
     expect(find.byKey(const Key('video-queue')), findsOneWidget);
     expect(player!.videoId, 'bbbbbbbbbbb');
 
+    await reveal(t, find.byKey(const Key('video-next')));
     await t.tap(find.byKey(const Key('video-next')));
     await t.pump();
     expect(nav.routes, const [VideoRoute('ccccccccccc', playlistId: 'pl')]);
     expect(player!.videoId, 'ccccccccccc');
 
+    await reveal(t, find.byKey(const Key('video-prev')));
     await t.tap(find.byKey(const Key('video-prev')));
     await t.pump();
     expect(nav.routes, const [
@@ -213,12 +220,19 @@ void main() {
         t,
         initialRoute: const VideoRoute('aaaaaaaaaaa', playlistId: 'pl'),
       );
+      expect(find.byKey(const Key('video-queue-item-2')), findsNothing);
+
+      await reveal(t, find.byKey(const Key('video-queue-toggle')));
+      await t.tap(find.byKey(const Key('video-queue-toggle')));
+      await t.pump();
       expect(find.byKey(const Key('video-queue-item-2')), findsOneWidget);
 
+      await reveal(t, find.byKey(const Key('video-queue-item-0')));
       await t.tap(find.byKey(const Key('video-queue-item-0')));
       await t.pump();
       expect(nav.routes, isEmpty);
 
+      await reveal(t, find.byKey(const Key('video-queue-item-2')));
       await t.tap(find.byKey(const Key('video-queue-item-2')));
       await t.pump();
       expect(nav.routes, const [VideoRoute('ccccccccccc', playlistId: 'pl')]);
@@ -228,15 +242,19 @@ void main() {
     },
   );
 
-  testWidgets('the queue collapses and restores rows', (t) async {
+  testWidgets('the queue starts collapsed, expands and collapses rows', (
+    t,
+  ) async {
     await open(t);
+    expect(find.byKey(const Key('video-queue-item-2')), findsNothing);
+    await reveal(t, find.byKey(const Key('video-queue-toggle')));
+    await t.tap(find.byKey(const Key('video-queue-toggle')));
+    await t.pump();
     expect(find.byKey(const Key('video-queue-item-2')), findsOneWidget);
+    await reveal(t, find.byKey(const Key('video-queue-toggle')));
     await t.tap(find.byKey(const Key('video-queue-toggle')));
     await t.pump();
     expect(find.byKey(const Key('video-queue-item-2')), findsNothing);
-    await t.tap(find.byKey(const Key('video-queue-toggle')));
-    await t.pump();
-    expect(find.byKey(const Key('video-queue-item-2')), findsOneWidget);
     await close(t);
   });
 
@@ -251,6 +269,10 @@ void main() {
       list: _list(youTubePlaylistId: _buenaGenteYouTubePlaylistId),
     );
 
+    await reveal(t, find.byKey(const Key('video-queue-toggle')));
+    await t.tap(find.byKey(const Key('video-queue-toggle')));
+    await t.pump();
+    await reveal(t, find.byKey(const Key('video-queue-item-2')));
     await t.tap(find.byKey(const Key('video-queue-item-2')));
     await t.pump();
     expect(nav.routes, const [
@@ -273,8 +295,10 @@ void main() {
       );
 
       // Move to item 3 (index 2) via Next twice.
+      await reveal(t, find.byKey(const Key('video-next')));
       await t.tap(find.byKey(const Key('video-next')));
       await t.pump();
+      await reveal(t, find.byKey(const Key('video-next')));
       await t.tap(find.byKey(const Key('video-next')));
       await t.pump();
       expect(player!.autoPlay, isTrue);
@@ -288,14 +312,16 @@ void main() {
         ),
       );
 
-      // Toggle loop on and collapse the queue before reload; neither is
+      // Toggle loop on and expand the queue before reload; neither is
       // persisted across a full reload.
+      await reveal(t, find.byKey(const Key('video-loop')));
       await t.tap(find.byKey(const Key('video-loop')));
       await t.pump();
+      await reveal(t, find.byKey(const Key('video-queue-toggle')));
       await t.tap(find.byKey(const Key('video-queue-toggle')));
       await t.pump();
       expect(loopSelected(t), isTrue);
-      expect(find.byKey(const Key('video-queue-item-2')), findsNothing);
+      expect(find.byKey(const Key('video-queue-item-2')), findsOneWidget);
 
       // Tear down completely to simulate a browser page reload.
       await close(t);
@@ -312,10 +338,14 @@ void main() {
       expect(player!.videoId, buenaGente.items[2].videoId);
       expect(player!.autoPlay, isFalse);
       expect(loopSelected(t), isFalse);
+      expect(find.byKey(const Key('video-queue-item-2')), findsNothing);
       expect(
         find.textContaining(VideoWording.position(2, buenaGente.items.length)),
         findsOneWidget,
       );
+      await reveal(t, find.byKey(const Key('video-queue-toggle')));
+      await t.tap(find.byKey(const Key('video-queue-toggle')));
+      await t.pump();
       expect(
         t
             .widget<Pressable>(find.byKey(const Key('video-queue-item-2')))
@@ -339,7 +369,7 @@ void main() {
       expect(player!.autoPlay, isFalse);
       expect(find.text('1×'), findsOneWidget);
       expect(loopSelected(t), isFalse);
-      expect(find.byKey(const Key('video-queue-item-0')), findsOneWidget);
+      expect(find.byKey(const Key('video-queue-item-0')), findsNothing);
 
       await t.tap(find.byKey(const Key('video-speed')));
       await t.pump();
@@ -354,10 +384,12 @@ void main() {
       );
       clock.advance(const Duration(seconds: 90));
 
+      await reveal(t, find.byKey(const Key('video-queue-toggle')));
       await t.tap(find.byKey(const Key('video-queue-toggle')));
       await t.pump();
-      expect(find.byKey(const Key('video-queue-item-0')), findsNothing);
+      expect(find.byKey(const Key('video-queue-item-0')), findsOneWidget);
 
+      await reveal(t, find.byKey(const Key('video-next')));
       await t.tap(find.byKey(const Key('video-next')));
       await t.pump();
 
@@ -367,7 +399,7 @@ void main() {
       expect(find.text('1.25×'), findsOneWidget);
       expect(player!.commands, contains('rate 1.25'));
       expect(loopSelected(t), isTrue);
-      expect(find.byKey(const Key('video-queue-item-0')), findsNothing);
+      expect(find.byKey(const Key('video-queue-item-0')), findsOneWidget);
 
       player!.report(
         const VideoPlayback(state: VideoPlayState.playing, rate: 1.25),
@@ -521,4 +553,127 @@ void main() {
     expect(t.takeException(), isNull);
     await close(t);
   });
+
+  testWidgets(
+    'long playlist: controls and transcript sit right under the player above collapsed Up next',
+    (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+
+      final items = List.generate(
+        61,
+        (i) => VideoItem(
+          videoId: 'vid${i.toString().padLeft(8, '0')}',
+          title: 'Episode ${i + 1}',
+          minutes: 4,
+        ),
+      );
+      final longList = Playlist(
+        id: 'long-pl',
+        title: 'Long Course',
+        creator: 'c',
+        language: 'es',
+        cefrLevel: 'A1',
+        accent: 'x',
+        licenseStatus: LicenseStatus.ccBy,
+        creatorContact: 'c@example.test',
+        attribution: 'a',
+        enabled: true,
+        items: items,
+      );
+      final store = FakeKeyValueStore();
+      await TranscriptStore(store).save(
+        'vid00000000',
+        '1\n00:00:01,000 --> 00:00:03,000\nLa casa es grande\n',
+      );
+      final services = fakeServices(
+        clock: clock,
+        progress: progress,
+        nav: nav,
+        storage: (space) =>
+            space == videoStorageSpace ? store : FakeKeyValueStore(),
+      );
+
+      await t.pumpWidget(
+        MaterialApp(
+          home: VideoScreen(
+            services: services,
+            videoId: 'vid00000000',
+            playlistId: 'long-pl',
+            playlists: [longList],
+            player: (id, {required captionLanguage, bool autoPlay = false}) =>
+                player = FakePlayer(
+                  id,
+                  captionLanguage: captionLanguage,
+                  autoPlay: autoPlay,
+                ),
+          ),
+        ),
+      );
+      await t.pump();
+
+      final playerRect = t.getRect(find.byKey(const Key('video-player')));
+      expect(playerRect.width, greaterThanOrEqualTo(200));
+      expect(playerRect.height, greaterThanOrEqualTo(200));
+      expect(playerRect.top, greaterThanOrEqualTo(0));
+      expect(playerRect.bottom, lessThanOrEqualTo(844));
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('video-player')),
+          matching: find.byType(Text),
+        ),
+        findsNothing,
+      );
+
+      final controlsRect = t.getRect(find.byKey(const Key('video-controls')));
+      expect(controlsRect.top, greaterThanOrEqualTo(playerRect.bottom));
+      expect(controlsRect.bottom, lessThanOrEqualTo(844));
+      expect(find.byKey(const Key('video-back5')), findsOneWidget);
+      expect(find.byKey(const Key('video-speed')), findsOneWidget);
+      expect(find.byKey(const Key('video-play')), findsOneWidget);
+      expect(find.byKey(const Key('video-loop')), findsOneWidget);
+
+      final transcriptRect = t.getRect(
+        find.byKey(const Key('transcript-panel')),
+      );
+      final transcriptListRect = t.getRect(
+        find.byKey(const Key('transcript-list')),
+      );
+      expect(transcriptRect.top, greaterThanOrEqualTo(controlsRect.bottom));
+      expect(transcriptListRect.bottom, lessThanOrEqualTo(844));
+
+      final queueRect = t.getRect(find.byKey(const Key('video-queue')));
+      expect(queueRect.top, greaterThanOrEqualTo(transcriptRect.bottom));
+
+      expect(find.byKey(const Key('video-queue-item-0')), findsNothing);
+      expect(find.byKey(const Key('video-queue-item-60')), findsNothing);
+      expect(find.textContaining(VideoWording.position(0, 61)), findsOneWidget);
+
+      await reveal(t, find.byKey(const Key('video-queue-toggle')));
+      await t.tap(find.byKey(const Key('video-queue-toggle')));
+      await t.pump();
+
+      expect(find.byKey(const Key('video-queue-item-0')), findsOneWidget);
+      expect(find.byKey(const Key('video-queue-item-60')), findsOneWidget);
+
+      final playerExpanded = t.getRect(find.byKey(const Key('video-player')));
+      final controlsExpanded = t.getRect(
+        find.byKey(const Key('video-controls')),
+      );
+      final transcriptExpanded = t.getRect(
+        find.byKey(const Key('transcript-panel')),
+      );
+      final queueExpanded = t.getRect(find.byKey(const Key('video-queue')));
+      expect(playerExpanded.bottom, lessThanOrEqualTo(controlsExpanded.top));
+      expect(
+        controlsExpanded.bottom,
+        lessThanOrEqualTo(transcriptExpanded.top),
+      );
+      expect(transcriptExpanded.bottom, lessThanOrEqualTo(queueExpanded.top));
+
+      expect(t.takeException(), isNull);
+      await close(t);
+    },
+  );
 }
