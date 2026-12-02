@@ -69,8 +69,8 @@ class WordRowEntry {
   final DueBucket? bucket;
   final String dueLine;
 
-  /// True only when the word is due now (not later today): Repaso can ask it
-  /// now.
+  /// True when the word is due now (not merely later today): its row due line
+  /// highlights in [NocheColors.next].
   final bool isDueToday;
   final bool isGood;
 
@@ -129,7 +129,8 @@ class WordsView {
   /// Highest stage (`etapa`) for a word's [NocheStageBar]; a word there is good.
   final int stageMax;
 
-  /// True when Repaso has at least one due word it can serve.
+  /// True when Repaso has at least one due-today word it can serve (due now or
+  /// later on today's local calendar date, and not parked).
   final bool hasReviewDue;
 
   /// True when Repaso can serve at least one word he has met (ear stage above
@@ -153,11 +154,12 @@ class WordsView {
     WordsSkill.reading => reading,
   };
 
-  /// What the button area says when nothing is due now (there is no Practice):
-  /// "Nothing to review yet" before Repaso has a word,
-  /// "`<N>` word(s) back later today" when words are due later today,
-  /// "Done for today" when none returns ahead, else "Done for today · N back
-  /// WHEN". About Repaso (ear), whatever skill tab is open.
+  /// What the button area says when nothing is due for Repaso (there is no
+  /// Practice): "Nothing to review yet" before Repaso has a word,
+  /// "`<N>` word(s) back later today" when today's words are parked until
+  /// later today, "Done for today" when none returns ahead, else
+  /// "Done for today · N back WHEN". About Repaso (ear), whatever skill tab
+  /// is open.
   String get reviewDoneLine {
     if (!hasReviewWords) return WordsWording.nothingToReview;
     if (listening.dueToday > 0) {
@@ -419,7 +421,9 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
     stageMax: resolvedStageMax,
   );
 
-  final hasReviewDue = listening.rows.any((r) => r.isDueToday);
+  final hasReviewDue = listening.rows.any(
+    (r) => r.bucket == DueBucket.today && !(r.skillRecord.aparcada > nowMs),
+  );
   final hasReviewWords = listening.rows.any((r) => serves(r.record.w));
 
   // The nearest return among the words Repaso can serve, and how many read the

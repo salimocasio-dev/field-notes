@@ -60,19 +60,25 @@ void main() {
       expect(chart.items[0].value, 1);
       expect(chart.items[1].value, 1);
 
-      expect(find.byKey(const Key('words-review-button')), findsNothing);
-      expect(reviewDoneText(tester), WordsWording.backLaterToday(1));
-      expect(reviewDoneText(tester), isNot(contains(WordsWording.reviewDone)));
+      expect(find.byKey(const Key('words-review-button')), findsOneWidget);
+      expect(reviewButton(tester), (
+        label: WordsWording.startReview,
+        enabled: true,
+      ));
+      expect(reviewDoneText(tester), isNull);
       expect(dueCardCount(tester), '1');
 
       final dueCard = tester.widget<NocheCard>(
         find.byKey(const Key('words-due-card')),
       );
-      expect(dueCard.onPressed, isNull);
+      expect(dueCard.onPressed, isNotNull);
+      expect(dueCard.semanticLabel, WordsWording.dueCardSemanticLabel(1));
+      await tester.tap(find.byKey(const Key('words-review-button')));
+      await tester.pump();
       await tester.tap(find.byKey(const Key('words-due-card')));
       await tester.pump();
-      expect(rig.nav.routes, isEmpty);
-      expect(rig.haptics.ticks, 0);
+      expect(rig.nav.routes, [const ReviewRoute(), const ReviewRoute()]);
+      expect(rig.haptics.ticks, 2);
     },
   );
 
@@ -90,9 +96,17 @@ void main() {
       expect(row.daysUntilDue, 0);
       expect(row.isDueToday, isFalse);
       expect(v.listening.buckets.today, 1);
+      expect(v.hasReviewDue, isTrue);
       expect(
         _dueText(tester, 'casa', WordsWording.backToday).style?.color,
         NocheColors.label,
+      );
+      expect(find.byKey(const Key('words-review-button')), findsOneWidget);
+      expect(
+        tester
+            .widget<NocheCard>(find.byKey(const Key('words-due-card')))
+            .onPressed,
+        isNotNull,
       );
     },
   );
@@ -146,9 +160,17 @@ void main() {
       expect(sol.dueLine, WordsWording.backInStory);
       expect(v.listening.dueToday, 0);
       expect(v.listening.buckets.today, 0);
+      expect(v.hasReviewDue, isFalse);
 
       await pumpTab(tester, rig);
       expect(dueCardCount(tester), '0');
+      expect(find.byKey(const Key('words-review-button')), findsNothing);
+      expect(
+        tester
+            .widget<NocheCard>(find.byKey(const Key('words-due-card')))
+            .onPressed,
+        isNull,
+      );
       expect(
         _dueText(tester, 'sol', WordsWording.backInStory).style?.color,
         NocheColors.label,

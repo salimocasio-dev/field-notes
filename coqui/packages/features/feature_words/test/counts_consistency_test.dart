@@ -8,7 +8,7 @@ import 'package:feature_words/src/wording.dart';
 import 'package:feature_words/src/words_view.dart';
 import 'package:flutter/foundation.dart' show Key;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show Text;
+import 'package:material_ui/material_ui.dart' show SizedBox, Text;
 
 import 'support.dart';
 
@@ -211,7 +211,7 @@ void main() {
   );
 
   testWidgets(
-    'after Repaso misses (including a meaning-only word): counts, chart, disabled card, and back-later-today line all agree',
+    'after Repaso misses (including a meaning-only word): counts, chart, Start review, and tappable due card all agree',
     (tester) async {
       final now = _local(2026, 11, 30, 15);
       final setup = _levelCheckRig(now);
@@ -235,7 +235,7 @@ void main() {
       expect(v.listening.buckets.thisWeek, 0);
       expect(v.listening.buckets.later, 0);
       expect(v.listening.totalWords, 12);
-      expect(v.hasReviewDue, isFalse);
+      expect(v.hasReviewDue, isTrue);
 
       await pumpTab(tester, rig);
       expect(dueCardCount(tester), '9');
@@ -247,38 +247,77 @@ void main() {
       expect([for (final i in chart.items) i.value], [9, 2, 1, 0, 0]);
       expect(chart.items.fold<num>(0, (s, i) => s + i.value), 12);
 
-      expect(find.byKey(const Key('words-review-button')), findsNothing);
+      expect(find.byKey(const Key('words-review-button')), findsOneWidget);
+      expect(find.byKey(const Key('words-review-done')), findsNothing);
       final dueCard = tester.widget<NocheCard>(
         find.byKey(const Key('words-due-card')),
       );
-      expect(dueCard.onPressed, isNull);
-      expect(reviewDoneText(tester), WordsWording.backLaterToday(9));
-      expect(reviewDoneText(tester), isNot(contains(WordsWording.reviewDone)));
+      expect(dueCard.onPressed, isNotNull);
+      expect(dueCard.semanticLabel, WordsWording.dueCardSemanticLabel(9));
+
+      for (final w in missed) {
+        expect(
+          _dueText(tester, w, WordsWording.backToday).style?.color,
+          NocheColors.label,
+        );
+      }
+
+      await tester.tap(find.byKey(const Key('words-due-card')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('words-review-button')));
+      await tester.pump();
+      expect(rig.nav.routes, [const ReviewRoute(), const ReviewRoute()]);
     },
   );
 
   testWidgets(
-    'singular missed word due later today reads "1 word back later today"',
+    'singular missed word due later today enables Start review and due card; parked-later-today keeps back-later-today line',
     (tester) async {
       final now = _local(2026, 11, 30, 15);
-      final rig = Rig(
-        course: madeCourse(
-          places: [
-            place('a', 1, 'Place one', ['s1']),
-          ],
-          stories: {
-            's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
-          },
-          pairs: ['casa'],
-        ),
-        clock: FakeClock(now),
+      final laterToday = now + _tenMinutes;
+      final course = madeCourse(
+        places: [
+          place('a', 1, 'Place one', ['s1']),
+        ],
+        stories: {
+          's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
+        },
+        pairs: ['casa'],
       );
+      final rig = Rig(course: course, clock: FakeClock(now));
       rig.played('s1');
-      rig.word('casa', ear: 2, dueMs: (now + _tenMinutes).toDouble());
+      rig.word('casa', ear: 2, dueMs: laterToday.toDouble());
       await pumpTab(tester, rig);
 
       expect(dueCardCount(tester), '1');
+      expect(find.byKey(const Key('words-review-button')), findsOneWidget);
+      expect(find.byKey(const Key('words-review-done')), findsNothing);
+      final dueCard = tester.widget<NocheCard>(
+        find.byKey(const Key('words-due-card')),
+      );
+      expect(dueCard.onPressed, isNotNull);
+      expect(dueCard.semanticLabel, WordsWording.dueCardSemanticLabel(1));
+
+      // Now park the word until later today: button hides and back-later-today line shows.
+      await tester.pumpWidget(const SizedBox.shrink());
+      final parkedRig = Rig(course: course, clock: FakeClock(now));
+      parkedRig.played('s1');
+      parkedRig.word(
+        'casa',
+        ear: 2,
+        dueMs: laterToday.toDouble(),
+        earAparc: laterToday,
+      );
+      await pumpTab(tester, parkedRig);
+
+      expect(dueCardCount(tester), '1');
       expect(find.byKey(const Key('words-review-button')), findsNothing);
+      expect(
+        tester
+            .widget<NocheCard>(find.byKey(const Key('words-due-card')))
+            .onPressed,
+        isNull,
+      );
       expect(reviewDoneText(tester), WordsWording.backLaterToday(1));
       expect(reviewDoneText(tester), isNot(contains(WordsWording.reviewDone)));
     },

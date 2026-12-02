@@ -160,24 +160,124 @@ void main() {
     );
 
     testWidgets(
-      'words due only later today do not show Start review and due card does not launch Practice',
+      'words due later today (1 and 8): Start review and Listening due card ask for ReviewRoute() and tick',
       (tester) async {
         final now = DateTime(2026, 11, 30, 15).millisecondsSinceEpoch;
+        final dueMs = (now + 10 * 60 * 1000).toDouble();
+
+        // 1 word due in 10 minutes.
+        final oneRig = Rig(
+          course: _caseCourse(['casa']),
+          clock: FakeClock(now),
+        );
+        oneRig.played('s1');
+        oneRig.word('casa', ear: 2, dueMs: dueMs);
+        await pumpTab(tester, oneRig);
+        expect(dueCardCount(tester), '1');
+        expect(reviewButton(tester), (
+          label: WordsWording.startReview,
+          enabled: true,
+        ));
+        expect(find.byKey(const Key('words-review-done')), findsNothing);
+        final oneCard = tester.widget<NocheCard>(
+          find.byKey(const Key('words-due-card')),
+        );
+        expect(oneCard.onPressed, isNotNull);
+        expect(oneCard.semanticLabel, WordsWording.dueCardSemanticLabel(1));
+
+        await tester.tap(find.byKey(const Key('words-review-button')));
+        await tester.pump();
+        expect(oneRig.nav.routes, [const ReviewRoute()]);
+        expect(oneRig.haptics.ticks, 1);
+
+        await tester.tap(find.byKey(const Key('words-due-card')));
+        await tester.pump();
+        expect(oneRig.nav.routes, [const ReviewRoute(), const ReviewRoute()]);
+        expect(oneRig.haptics.ticks, 2);
+
+        // 8 words due in 10 minutes, plus distinct semantics and tab switching.
+        await tester.pumpWidget(const SizedBox.shrink());
         final words = [for (var i = 1; i <= 8; i++) 'palabra$i'];
         final rig = Rig(course: _caseCourse(words), clock: FakeClock(now));
         rig.played('s1');
         for (final w in words) {
-          rig.word(w, ear: 2, dueMs: (now + 10 * 60 * 1000).toDouble());
+          rig.word(w, ear: 2, dueMs: dueMs);
         }
+        final semantics = tester.ensureSemantics();
+        try {
+          await pumpTab(tester, rig);
+          expect(dueCardCount(tester), '8');
+          expect(reviewButton(tester), (
+            label: WordsWording.startReview,
+            enabled: true,
+          ));
+          expect(find.byKey(const Key('words-review-done')), findsNothing);
+          final dueCard = tester.widget<NocheCard>(
+            find.byKey(const Key('words-due-card')),
+          );
+          expect(dueCard.onPressed, isNotNull);
+          expect(dueCard.semanticLabel, WordsWording.dueCardSemanticLabel(8));
+          expect(
+            find.bySemanticsLabel(WordsWording.dueCardSemanticLabel(8)),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel(WordsWording.startReview),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.byKey(const Key('words-review-button')));
+          await tester.pump();
+          expect(rig.nav.routes, [const ReviewRoute()]);
+          expect(rig.haptics.ticks, 1);
+
+          await tester.tap(find.byKey(const Key('words-due-card')));
+          await tester.pump();
+          expect(rig.nav.routes, [const ReviewRoute(), const ReviewRoute()]);
+          expect(rig.haptics.ticks, 2);
+
+          // Speaking & Reading tabs keep due card non-tappable, Start review shown.
+          await tester.tap(find.text(WordsWording.speaking));
+          await tester.pumpAndSettle();
+          final speakingCard = tester.widget<NocheCard>(
+            find.byKey(const Key('words-due-card')),
+          );
+          expect(speakingCard.onPressed, isNull);
+          expect(speakingCard.semanticLabel, isNull);
+          expect(find.byKey(const Key('words-review-button')), findsOneWidget);
+
+          await tester.tap(find.text(WordsWording.readingLockedTab));
+          await tester.pumpAndSettle();
+          final readingCard = tester.widget<NocheCard>(
+            find.byKey(const Key('words-due-card')),
+          );
+          expect(readingCard.onPressed, isNull);
+          expect(readingCard.semanticLabel, isNull);
+          expect(find.byKey(const Key('words-review-button')), findsOneWidget);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'word parked until later today keeps Start review hidden and due card disabled',
+      (tester) async {
+        final now = DateTime(2026, 11, 30, 15).millisecondsSinceEpoch;
+        final laterToday = now + 10 * 60 * 1000;
+        final rig = Rig(course: _caseCourse(['casa']), clock: FakeClock(now));
+        rig.played('s1');
+        rig.word(
+          'casa',
+          ear: 2,
+          dueMs: laterToday.toDouble(),
+          earAparc: laterToday,
+        );
         await pumpTab(tester, rig);
-        expect(dueCardCount(tester), '8');
+        expect(dueCardCount(tester), '1');
         expect(find.byKey(const Key('words-review-button')), findsNothing);
         expect(find.byKey(const Key('words-review-done')), findsOneWidget);
-        expect(reviewDoneText(tester), WordsWording.backLaterToday(8));
-        expect(
-          reviewDoneText(tester),
-          isNot(contains(WordsWording.reviewDone)),
-        );
+        expect(reviewDoneText(tester), WordsWording.backLaterToday(1));
         final dueCard = tester.widget<NocheCard>(
           find.byKey(const Key('words-due-card')),
         );
