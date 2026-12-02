@@ -178,11 +178,15 @@ class CoquiYoutubePlayerController extends YoutubePlayerController {
 
 /// [VideoPlayerPort] on YouTube's own embedded player (IFrame API).
 class YouTubePort implements VideoPlayerPort {
-  YouTubePort(String videoId, {required String captionLanguage})
-    : _controller = CoquiYoutubePlayerController.fromVideoId(
-        videoId: videoId,
-        params: buildYoutubePlayerParams(captionLanguage: captionLanguage),
-      );
+  YouTubePort(
+    String videoId, {
+    required String captionLanguage,
+    bool autoPlay = false,
+  }) : _controller = CoquiYoutubePlayerController.fromVideoId(
+         videoId: videoId,
+         autoPlay: autoPlay,
+         params: buildYoutubePlayerParams(captionLanguage: captionLanguage),
+       );
 
   final YoutubePlayerController _controller;
 

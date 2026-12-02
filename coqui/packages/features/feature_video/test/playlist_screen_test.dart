@@ -4,7 +4,9 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
+import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/video_screen.dart';
+import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -89,8 +91,12 @@ void main() {
           playlistId: playlistId,
           playlists: [list ?? _list()],
           enablePending: enablePending,
-          player: (id, {required captionLanguage}) =>
-              player = FakePlayer(id, captionLanguage: captionLanguage),
+          player: (id, {required captionLanguage, bool autoPlay = false}) =>
+              player = FakePlayer(
+                id,
+                captionLanguage: captionLanguage,
+                autoPlay: autoPlay,
+              ),
         ),
       ),
     );
@@ -125,8 +131,12 @@ void main() {
             playlistId: route.playlistId,
             playlists: playlists ?? [_list()],
             enablePending: enablePending,
-            player: (id, {required captionLanguage}) =>
-                player = FakePlayer(id, captionLanguage: captionLanguage),
+            player: (id, {required captionLanguage, bool autoPlay = false}) =>
+                player = FakePlayer(
+                  id,
+                  captionLanguage: captionLanguage,
+                  autoPlay: autoPlay,
+                ),
           ),
         ),
       ),
@@ -258,6 +268,7 @@ void main() {
       await t.pump();
       await t.tap(find.byKey(const Key('video-next')));
       await t.pump();
+      expect(player!.autoPlay, isTrue);
 
       final savedRoute = current.value;
       expect(
@@ -281,6 +292,7 @@ void main() {
       );
 
       expect(player!.videoId, buenaGente.items[2].videoId);
+      expect(player!.autoPlay, isFalse);
       expect(
         find.textContaining(VideoWording.position(2, buenaGente.items.length)),
         findsOneWidget,
@@ -298,17 +310,59 @@ void main() {
   );
 
   testWidgets(
-    'in-place didUpdateWidget cues the new video in the same player and flushes listened minutes',
+    'remounted playlist navigation preserves playback speed and autoplays',
+    (t) async {
+      await openRouted(
+        t,
+        initialRoute: const VideoRoute('aaaaaaaaaaa', playlistId: 'pl'),
+      );
+      expect(player!.autoPlay, isFalse);
+      expect(find.text('1×'), findsOneWidget);
+
+      await t.tap(find.byKey(const Key('video-speed')));
+      await t.pump();
+      expect(find.text('1.25×'), findsOneWidget);
+
+      await t.tap(find.byKey(const Key('video-next')));
+      await t.pump();
+
+      expect(player!.videoId, 'bbbbbbbbbbb');
+      expect(player!.autoPlay, isTrue);
+      expect(find.text('1.25×'), findsOneWidget);
+      expect(player!.commands, contains('rate 1.25'));
+
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    'in-place didUpdateWidget cues the new video, preserves speed, flushes minutes, and resumes polling',
     (t) async {
       final list = _list();
+      final store = FakeKeyValueStore();
+      await TranscriptStore(store).save(
+        'ccccccccccc',
+        '1\n00:00:01,000 --> 00:00:03,000\nLa casa es grande\n',
+      );
+      final services = fakeServices(
+        clock: clock,
+        progress: progress,
+        nav: nav,
+        storage: (space) =>
+            space == videoStorageSpace ? store : FakeKeyValueStore(),
+      );
       Widget host(String videoId) => MaterialApp(
         home: VideoScreen(
-          services: s,
+          services: services,
           videoId: videoId,
           playlistId: 'pl',
           playlists: [list],
-          player: (id, {required captionLanguage}) =>
-              player ??= FakePlayer(id, captionLanguage: captionLanguage),
+          player: (id, {required captionLanguage, bool autoPlay = false}) =>
+              player ??= FakePlayer(
+                id,
+                captionLanguage: captionLanguage,
+                autoPlay: autoPlay,
+              ),
         ),
       );
 
@@ -320,16 +374,39 @@ void main() {
       final initialPlayer = player!;
       final before = progress.minutes;
 
-      initialPlayer.report(const VideoPlayback(state: VideoPlayState.playing));
+      await t.tap(find.byKey(const Key('video-speed')));
+      await t.pump();
+      expect(find.text('1.25×'), findsOneWidget);
+
+      initialPlayer.report(
+        const VideoPlayback(state: VideoPlayState.playing, rate: 1.25),
+      );
       clock.advance(const Duration(seconds: 90));
 
       await t.pumpWidget(host('ccccccccccc'));
       await t.pump();
 
       expect(progress.minutes - before, closeTo(1.5, 1e-9));
-      expect(initialPlayer.commands, contains('load ccccccccccc'));
+      expect(initialPlayer.commands, [
+        'rate 1.25',
+        'load ccccccccccc',
+        'rate 1.25',
+      ]);
+      expect(find.text('1.25×'), findsOneWidget);
       expect(find.textContaining(VideoWording.position(2, 3)), findsOneWidget);
 
+      initialPlayer.at = 2;
+      initialPlayer.report(
+        const VideoPlayback(state: VideoPlayState.playing, rate: 1.25),
+      );
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      expect(
+        t.widget<Container>(find.byKey(const Key('transcript-line-0'))).color,
+        NocheColors.litSentence,
+      );
+
+      initialPlayer.report(const VideoPlayback(state: VideoPlayState.paused));
       await close(t);
     },
   );
