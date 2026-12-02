@@ -7,6 +7,7 @@ import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/character_preview_stage.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -107,6 +108,17 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           onFrameRendered: widget.onFrameRendered,
         );
       case _TownEntryMode.home:
+        if (widget.services.townEngine != null &&
+            widget.services.townPack != null) {
+          return TownRoomScreen(
+            key: TownEntryScreen.homeScreenKey,
+            services: widget.services,
+            spritePack: _spritePack,
+            onOpenCloset: () =>
+                setState(() => _mode = _TownEntryMode.editCreator),
+            onFrameRendered: widget.onFrameRendered,
+          );
+        }
         return ColoredBox(
           key: TownEntryScreen.homeScreenKey,
           color: NocheColors.ground,

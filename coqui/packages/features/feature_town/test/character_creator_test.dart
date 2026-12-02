@@ -12,6 +12,7 @@ import 'package:feature_town/src/character_preview_stage.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
+import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -667,10 +668,8 @@ void main() {
 
         final homePixels = Uint32List.fromList(
           tester
-              .state<CharacterPreviewStageState>(
-                find.byType(CharacterPreviewStage),
-              )
-              .currentPixels,
+              .state<TownRoomScreenState>(find.byType(TownRoomScreen))
+              .currentPlayerPixels,
         );
 
         // Reload with fresh TownEntryScreen + fresh FakeTownEngine on same store.
@@ -699,10 +698,8 @@ void main() {
         expect(
           _buffersEqual(
             tester
-                .state<CharacterPreviewStageState>(
-                  find.byType(CharacterPreviewStage),
-                )
-                .currentPixels,
+                .state<TownRoomScreenState>(find.byType(TownRoomScreen))
+                .currentPlayerPixels,
             homePixels,
           ),
           isTrue,
