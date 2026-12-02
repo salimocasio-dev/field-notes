@@ -103,7 +103,10 @@ abstract final class TownVisualFlags {
     }
 
     for (final id in activeHomeItemToggles) {
-      flags.add(homeItemActiveFlag(id));
+      if (snapshot.homeItemStates[id] == true ||
+          layout.touchAreas.any((a) => a.itemId == id)) {
+        flags.add(homeItemActiveFlag(id));
+      }
     }
 
     for (final spec in layout.dynamicOverlays) {

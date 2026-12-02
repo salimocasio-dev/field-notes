@@ -1359,6 +1359,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
         ],
 
         if (showQuietBubbles) ...[
+          // Engine contract (TownWorldEngine._handleSubmitQuietBubble):
+          // - First SubmitQuietBubble(choice.id) from onPreview arms
+          //   _armedQuietBubbleOptionId while keeping _activePrompt open and
+          //   returns a TownQuietReplyEvent for audio preview.
+          // - Tapping a different bubble re-arms _armedQuietBubbleOptionId to
+          //   the new choice without confirming or clearing _activePrompt.
+          // - Second SubmitQuietBubble(choice.id) with the same optionId from
+          //   onConfirm confirms the reply and calls
+          //   _clearPromptState(emitSnapshot: true), advancing dialogue with
+          //   zero ProgressStore.answer mastery credit.
           TownQuietReplyBubbles.controlled(
             key: TownRoomScreen.quietBubblesKey,
             choices: [
@@ -1368,12 +1378,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
             previewedId: _previewedQuietOptionId,
             onPreview: (choice) {
               setState(() => _previewedQuietOptionId = choice.id);
-              if (choice.clipId != null && choice.clipId!.isNotEmpty) {
-                unawaited(widget.services.clips.play(choice.clipId!));
-              }
-              widget.services.townEngine?.dispatch(
+              final event = widget.services.townEngine?.dispatch(
                 SubmitQuietBubble(choice.id),
               );
+              final clipId =
+                  (choice.clipId != null && choice.clipId!.isNotEmpty)
+                  ? choice.clipId
+                  : (event is TownQuietReplyEvent ? event.clipId : null);
+              if (clipId != null && clipId.isNotEmpty) {
+                unawaited(widget.services.clips.play(clipId));
+              }
             },
             onConfirm: (choice) {
               setState(() => _previewedQuietOptionId = null);

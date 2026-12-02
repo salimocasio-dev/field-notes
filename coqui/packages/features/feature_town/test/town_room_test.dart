@@ -758,6 +758,132 @@ void main() {
         expect(clips.muted, isFalse);
       },
     );
+
+    testWidgets(
+      'two-tap quiet bubbles arm on tap 1, switch cleanly to another bubble, and confirm only on tap 2 with zero mastery credit',
+      (tester) async {
+        _setPhoneViewport(tester);
+        final clips = FakeClipPlayer();
+        final progress = FakeProgressStore();
+        String? armedOptionId;
+
+        final quietPrompt = TownActivePrompt(
+          kind: TownPromptKind.quietChoice,
+          speakerId: 'don_rafa',
+          text: '¿Qué deseas llevar?',
+          clipId: 'ask_carry',
+          allowQuietBubbles: true,
+          options: const [
+            TownPromptOption(
+              id: 'opt_a',
+              label: 'Pan fresco, por favor.',
+              clipId: 'clip_opt_a',
+            ),
+            TownPromptOption(
+              id: 'opt_b',
+              label: 'Solo agua, gracias.',
+              // Intentionally omit option clipId to verify TownQuietReplyEvent.clipId fallback.
+            ),
+            TownPromptOption(
+              id: 'opt_c',
+              label: 'Café con leche.',
+              clipId: 'clip_opt_c',
+            ),
+          ],
+        );
+
+        late final FakeTownEngine engine;
+        engine = FakeTownEngine(
+          initialState: _copySnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+            learnerLevel: CefrLevel.a2,
+            quietMode: true,
+            activePrompt: quietPrompt,
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case SubmitQuietBubble(:final optionId)) {
+              final prompt = eng.state.activePrompt;
+              if (prompt == null ||
+                  prompt.kind != TownPromptKind.quietChoice ||
+                  !prompt.allowQuietBubbles) {
+                return const TownNoOpEvent(reason: 'no_quiet_prompt');
+              }
+              final opt = prompt.options
+                  .where((o) => o.id == optionId)
+                  .firstOrNull;
+              if (opt == null) {
+                return const TownNoOpEvent(reason: 'invalid_option');
+              }
+              final resolvedClipId = opt.clipId ?? 'event_clip_${opt.id}';
+              if (armedOptionId != opt.id) {
+                armedOptionId = opt.id;
+              } else {
+                armedOptionId = null;
+                eng.emitSnapshot(_copySnapshot(eng.state, clearPrompt: true));
+              }
+              return TownQuietReplyEvent(
+                optionId: opt.id,
+                text: opt.label,
+                clipId: resolvedClipId,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = _makeRoomServices(
+          engine: engine,
+          clips: clips,
+          progress: progress,
+        );
+
+        await tester.pumpWidget(
+          _wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        final optA = TownQuietReplyBubbles.optionKey('opt_a');
+        final optB = TownQuietReplyBubbles.optionKey('opt_b');
+
+        // 1. Tap 1 on opt_a: previews/arms opt_a, plays opt_a clip, keeps prompt open.
+        await _tapWidget(tester, find.byKey(optA));
+        expect(engine.commands.whereType<SubmitQuietBubble>().toList(), const [
+          SubmitQuietBubble('opt_a'),
+        ]);
+        expect(armedOptionId, 'opt_a');
+        expect(clips.played, const ['clip_opt_a']);
+        expect(engine.state.activePrompt, isNotNull);
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+
+        // 2. Tap 1 on opt_b (switching bubbles): re-arms to opt_b, plays opt_b
+        // fallback event clip, and still keeps prompt open without confirming.
+        await _tapWidget(tester, find.byKey(optB));
+        expect(engine.commands.whereType<SubmitQuietBubble>().toList(), const [
+          SubmitQuietBubble('opt_a'),
+          SubmitQuietBubble('opt_b'),
+        ]);
+        expect(armedOptionId, 'opt_b');
+        expect(clips.played, const ['clip_opt_a', 'event_clip_opt_b']);
+        expect(engine.state.activePrompt, isNotNull);
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+
+        // 3. Tap 2 on opt_b: confirms armed bubble, clears activePrompt,
+        // removes TownQuietReplyBubbles, and awards zero mastery credit.
+        await _tapWidget(tester, find.byKey(optB));
+        expect(engine.commands.whereType<SubmitQuietBubble>().toList(), const [
+          SubmitQuietBubble('opt_a'),
+          SubmitQuietBubble('opt_b'),
+          SubmitQuietBubble('opt_b'),
+        ]);
+        expect(armedOptionId, isNull);
+        expect(clips.played, const ['clip_opt_a', 'event_clip_opt_b']);
+        expect(engine.state.activePrompt, isNull);
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
+        expect(progress.saves, 0);
+      },
+    );
   });
 
   group('TownRoomScreen — Immediate Home needs, Slump & Functional items', () {
@@ -978,6 +1104,31 @@ void main() {
         }
       },
     );
+
+    test('TownVisualFlags.computeFlags omits homeItemActiveFlag for unplaced non-room items', () {
+      final pack = FakeTownPack();
+      final homeRoom = pack.rooms['home_room']!;
+      final snapshot = _copySnapshot(
+        FakeTownEngine.defaultSnapshot(),
+        currentBuildingId: 'home',
+        currentRoomId: 'home_room',
+        homeItemStates: const {'radio': true, 'unplaced_fan': false},
+      );
+
+      final flags = TownVisualFlags.computeFlags(
+        layout: homeRoom,
+        snapshot: snapshot,
+        isHomeBuilding: true,
+        activeHomeItemToggles: const {'radio', 'cama', 'unplaced_fan'},
+      );
+
+      expect(flags, contains(TownVisualFlags.homeItemActiveFlag('radio')));
+      expect(flags, contains(TownVisualFlags.homeItemActiveFlag('cama')));
+      expect(
+        flags,
+        isNot(contains(TownVisualFlags.homeItemActiveFlag('unplaced_fan'))),
+      );
+    });
   });
 
   group('TownRoomScreen — Multi-language & RTL proof check', () {
