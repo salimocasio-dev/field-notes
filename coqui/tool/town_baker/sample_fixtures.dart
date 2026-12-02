@@ -230,9 +230,14 @@ class _GlbBuilder {
 }
 
 /// 16x16 body atlas PNG with 4 quadrants:
-/// top-left: skin + dark eyes, top-right: teal shirt,
-/// bottom-left: navy pants, bottom-right: grey shoes.
-Uint8List _buildBodyAtlasPng() {
+/// top-left: skin + dark eyes, top-right: shirt,
+/// bottom-left: pants/skirt, bottom-right: shoes.
+Uint8List _buildBodyAtlasPng({
+  List<int> skinRgb = const [204, 148, 106],
+  List<int> shirtRgb = const [42, 152, 156],
+  List<int> pantsRgb = const [44, 60, 96],
+  List<int> shoeRgb = const [88, 92, 102],
+}) {
   const w = 16;
   const h = 16;
   final px = Uint8List(w * h * 4);
@@ -249,16 +254,16 @@ Uint8List _buildBodyAtlasPng() {
     for (var x = 0; x < w; x++) {
       if (x < 8 && y < 8) {
         // Skin tone
-        setPx(x, y, 204, 148, 106);
+        setPx(x, y, skinRgb[0], skinRgb[1], skinRgb[2]);
       } else if (x >= 8 && y < 8) {
-        // Teal shirt
-        setPx(x, y, 42, 152, 156);
+        // Shirt
+        setPx(x, y, shirtRgb[0], shirtRgb[1], shirtRgb[2]);
       } else if (x < 8 && y >= 8) {
-        // Navy pants
-        setPx(x, y, 44, 60, 96);
+        // Pants / skirt
+        setPx(x, y, pantsRgb[0], pantsRgb[1], pantsRgb[2]);
       } else {
-        // Grey shoes
-        setPx(x, y, 88, 92, 102);
+        // Shoes
+        setPx(x, y, shoeRgb[0], shoeRgb[1], shoeRgb[2]);
       }
     }
   }
@@ -276,6 +281,13 @@ Uint8List _buildCharacterRigGlb({
   String? animName,
   bool walkCycle = false,
   bool runCycle = false,
+  List<int> skinRgb = const [204, 148, 106],
+  List<int> shirtRgb = const [42, 152, 156],
+  List<int> pantsRgb = const [44, 60, 96],
+  List<int> shoeRgb = const [88, 92, 102],
+  bool skirt = false,
+  bool overalls = false,
+  bool longSleeve = false,
 }) {
   // 24 bones in Armature (cm space, Armature scale = 0.01 * scaleFactor).
   final armScale = 0.01 * scaleFactor;
@@ -397,7 +409,7 @@ Uint8List _buildCharacterRigGlb({
     1.12 * s,
     0.09 * s,
     1,
-    shirtUv,
+    overalls ? pantsUv : shirtUv,
   );
   part(
     -0.15 * s,
@@ -407,7 +419,7 @@ Uint8List _buildCharacterRigGlb({
     1.24 * s,
     0.095 * s,
     2,
-    shirtUv,
+    overalls ? pantsUv : shirtUv,
   );
   part(
     -0.16 * s,
@@ -438,7 +450,7 @@ Uint8List _buildCharacterRigGlb({
     1.33 * s,
     0.045 * s,
     10,
-    skinUv,
+    longSleeve ? shirtUv : skinUv,
   );
   part(
     0.63 * s,
@@ -469,7 +481,7 @@ Uint8List _buildCharacterRigGlb({
     1.33 * s,
     0.045 * s,
     14,
-    skinUv,
+    longSleeve ? shirtUv : skinUv,
   );
   part(
     -0.73 * s,
@@ -483,56 +495,108 @@ Uint8List _buildCharacterRigGlb({
   );
   // Hips (0) & Left/Right Legs (16,17,18 & 20,21,22)
   part(
-    -0.14 * s,
+    (skirt ? -0.16 : -0.14) * s,
     0.86 * s,
-    -0.09 * s,
-    0.14 * s,
+    (skirt ? -0.11 : -0.09) * s,
+    (skirt ? 0.16 : 0.14) * s,
     0.98 * s,
-    0.09 * s,
+    (skirt ? 0.11 : 0.09) * s,
     0,
     pantsUv,
   );
-  part(
-    0.03 * s,
-    0.46 * s,
-    -0.07 * s,
-    0.15 * s,
-    0.86 * s,
-    0.07 * s,
-    16,
-    pantsUv,
-  );
-  part(
-    0.035 * s,
-    0.08 * s,
-    -0.06 * s,
-    0.145 * s,
-    0.46 * s,
-    0.06 * s,
-    17,
-    pantsUv,
-  );
-  part(0.03 * s, 0.0 * s, -0.06 * s, 0.15 * s, 0.08 * s, 0.13 * s, 18, shoeUv);
-  part(
-    -0.15 * s,
-    0.46 * s,
-    -0.07 * s,
-    -0.03 * s,
-    0.86 * s,
-    0.07 * s,
-    20,
-    pantsUv,
-  );
-  part(
-    -0.145 * s,
-    0.08 * s,
-    -0.06 * s,
-    -0.035 * s,
-    0.46 * s,
-    0.06 * s,
-    21,
-    pantsUv,
-  );
+  if (skirt) {
+    part(
+      -0.17 * s,
+      0.56 * s,
+      -0.12 * s,
+      0.17 * s,
+      0.86 * s,
+      0.12 * s,
+      16,
+      pantsUv,
+    );
+    part(
+      0.035 * s,
+      0.08 * s,
+      -0.06 * s,
+      0.145 * s,
+      0.46 * s,
+      0.06 * s,
+      17,
+      skinUv,
+    );
+    part(
+      0.03 * s,
+      0.0 * s,
+      -0.06 * s,
+      0.15 * s,
+      0.08 * s,
+      0.13 * s,
+      18,
+      shoeUv,
+    );
+    part(
+      -0.145 * s,
+      0.08 * s,
+      -0.06 * s,
+      -0.035 * s,
+      0.46 * s,
+      0.06 * s,
+      21,
+      skinUv,
+    );
+  } else {
+    part(
+      0.03 * s,
+      0.46 * s,
+      -0.07 * s,
+      0.15 * s,
+      0.86 * s,
+      0.07 * s,
+      16,
+      pantsUv,
+    );
+    part(
+      0.035 * s,
+      0.08 * s,
+      -0.06 * s,
+      0.145 * s,
+      0.46 * s,
+      0.06 * s,
+      17,
+      pantsUv,
+    );
+    part(
+      0.03 * s,
+      0.0 * s,
+      -0.06 * s,
+      0.15 * s,
+      0.08 * s,
+      0.13 * s,
+      18,
+      shoeUv,
+    );
+    part(
+      -0.15 * s,
+      0.46 * s,
+      -0.07 * s,
+      -0.03 * s,
+      0.86 * s,
+      0.07 * s,
+      20,
+      pantsUv,
+    );
+    part(
+      -0.145 * s,
+      0.08 * s,
+      -0.06 * s,
+      -0.035 * s,
+      0.46 * s,
+      0.06 * s,
+      21,
+      pantsUv,
+    );
+  }
   part(
     -0.15 * s,
     0.0 * s,
@@ -566,7 +630,14 @@ Uint8List _buildCharacterRigGlb({
         .toList();
     wgtAcc = gb.addUint8Vec4Accessor(wgtBytes, target: 34962, normalized: true);
     idxAcc = gb.addUint16Accessor(mb.indices, 'SCALAR', target: 34963);
-    imgBv = gb.addBufferView(_buildBodyAtlasPng());
+    imgBv = gb.addBufferView(
+      _buildBodyAtlasPng(
+        skinRgb: skinRgb,
+        shirtRgb: shirtRgb,
+        pantsRgb: pantsRgb,
+        shoeRgb: shoeRgb,
+      ),
+    );
   }
   final ibmAcc = gb.addFloatAccessor(ibmFloats, 'MAT4');
 
@@ -949,6 +1020,67 @@ Uint8List _buildAniCoquiGlb() => _buildStaticGlb(
     ),
   ],
 );
+
+/// Builds a synthetic rigged body GLB for unit tests.
+Uint8List buildTestBodyGlb({
+  double scaleFactor = 1.0,
+  double headScale = 1.0,
+  List<int> skinRgb = const [204, 148, 106],
+  List<int> topRgb = const [42, 152, 156],
+  List<int> bottomRgb = const [44, 60, 96],
+  List<int> shoeRgb = const [88, 92, 102],
+  bool skirt = false,
+  bool overalls = false,
+  bool longSleeve = false,
+}) => _buildCharacterRigGlb(
+  scaleFactor: scaleFactor,
+  headScale: headScale,
+  skinRgb: skinRgb,
+  shirtRgb: topRgb,
+  pantsRgb: bottomRgb,
+  shoeRgb: shoeRgb,
+  skirt: skirt,
+  overalls: overalls,
+  longSleeve: longSleeve,
+);
+
+/// Builds a synthetic ponytail hair GLB for unit tests.
+Uint8List buildTestPonytailGlb({bool invertedYaw = false}) {
+  List<double> zBox(
+    double x0,
+    double y0,
+    double z0,
+    double x1,
+    double y1,
+    double z1,
+  ) => invertedYaw ? [x0, y0, -z1, x1, y1, -z0] : [x0, y0, z0, x1, y1, z1];
+
+  return _buildStaticGlb(
+    name: 'hair_ponytail',
+    parts: [
+      _part(
+        [
+          // Top skull crown
+          zBox(-0.16, 0.10, -0.16, 0.16, 0.18, 0.16),
+          // Back wall behind the face cavity
+          zBox(-0.15, -0.12, -0.17, 0.15, 0.14, -0.05),
+          // Small inner back-wall ridge slightly past skull center to exercise frontSplitViewZ
+          zBox(-0.04, -0.02, -0.05, 0.04, 0.04, 0.01),
+          // Left and right temples on skull-cap side
+          zBox(0.12, -0.10, -0.12, 0.17, 0.14, 0.11),
+          zBox(-0.17, -0.10, -0.12, -0.12, 0.14, 0.11),
+          // Upper front bangs
+          zBox(-0.14, 0.10, 0.10, 0.14, 0.16, 0.16),
+          // Rear ponytail tail extending past -Z (or +Z when inverted)
+          zBox(-0.06, -0.14, -0.42, 0.06, 0.08, -0.15),
+        ],
+        'HairMat',
+        [0.22, 0.15, 0.12, 1.0],
+        doubleSided: true,
+      ),
+    ],
+  );
+}
 
 Map<String, Uint8List> generateSampleFixtures() {
   return {
