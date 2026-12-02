@@ -47,6 +47,7 @@ abstract final class ReviewStrings {
   static const levelTitle = 'Level check';
   static const levelDoneTitle = 'Level check done';
   static const levelStart = 'You start at the beginning.';
+  static const levelRetakeKept = 'Your earlier progress stays.';
   static const toTheMap = 'To the map';
   static String levelStoriesUnderstood(int count) =>
       'You already understand the first $count ${count == 1 ? 'story' : 'stories'}.';
@@ -54,6 +55,7 @@ abstract final class ReviewStrings {
   static const levelScoreLabel = 'Score';
   static const levelLevelLabel = 'Level';
   static const levelStartPlaceLabel = 'Starting place';
+  static const levelCurrentPlaceLabel = 'Current place';
   static const levelCompletedThroughLabel = 'Completed through';
 }
 

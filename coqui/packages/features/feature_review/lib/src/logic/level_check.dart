@@ -138,7 +138,9 @@ class LevelResult {
     this.cefr = 'A1',
     this.startPlace,
     this.allStoriesDone = false,
-  });
+    this.keptPrevious = false,
+    int? savedFrontier,
+  }) : savedFrontier = savedFrontier ?? frontier;
 
   /// S0: how many stories he is presumed to understand.
   final int frontier;
@@ -160,6 +162,12 @@ class LevelResult {
 
   /// Whether [frontier] covers every story currently available in the course.
   final bool allStoriesDone;
+
+  /// Whether earlier saved progress was higher than [frontier] and was kept unchanged.
+  final bool keptPrevious;
+
+  /// Effective leading-story frontier kept in saved progress after this check (`math.max(frontier, priorFrontier)`).
+  final int savedFrontier;
 }
 
 class LevelCheckSession extends LessonBase {
@@ -342,6 +350,31 @@ class LevelCheckSession extends LessonBase {
       }
     }
     return s0;
+  }
+
+  /// Highest leading-story frontier already saved in [progress]: the maximum
+  /// of the stored `levelResult['historias']` and the number of leading course
+  /// stories already marked played in [places] order.
+  static int savedProgressFrontier(ProgressStore progress, List<Place> places) {
+    final rawPrior = progress.levelResult?['historias'];
+    final priorHistorias = rawPrior is num && rawPrior.isFinite && rawPrior >= 0
+        ? rawPrior.truncate()
+        : 0;
+    final allStoryIds = [for (final l in places) ...l.stories];
+    var playedLeading = 0;
+    while (playedLeading < allStoryIds.length &&
+        progress.played(allStoryIds[playedLeading])) {
+      playedLeading++;
+    }
+    return math.max(priorHistorias, playedLeading);
+  }
+
+  static const List<String> _cefrOrder = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+
+  static String _higherCefr(String a, String b) {
+    final ia = _cefrOrder.indexOf(a);
+    final ib = _cefrOrder.indexOf(b);
+    return ib > ia ? b : a;
   }
 
   /// Resolves the learner's starting place for [frontier] stories understood.
@@ -638,28 +671,36 @@ class LevelCheckSession extends LessonBase {
     _currentClip = null;
     panels = null;
     final s0 = frontier(answers, nv, guardGuessing: guardGuessing);
-    final ids = [for (final l in course.places) ...l.stories].take(s0).toList();
-    final pal = <String>[];
-    for (final id in ids) {
-      try {
-        final j = await course.story(id);
-        for (final w in (j['focus_words'] as List?) ?? const []) {
-          if (!pal.contains(w)) pal.add(w as String);
+    final allStoryIds = [for (final l in course.places) ...l.stories];
+    final priorFrontier = savedProgressFrontier(progress, course.places);
+    final keptPrevious = s0 < priorFrontier;
+    final effectiveFrontier = keptPrevious ? priorFrontier : s0;
+    final preCefr = progress.cefrLevel;
+    final List<String> ids;
+    final List<String> pal;
+    if (keptPrevious) {
+      ids = const [];
+      pal = const [];
+    } else {
+      ids = allStoryIds.take(s0).toList();
+      pal = <String>[];
+      for (final id in ids) {
+        try {
+          final j = await course.story(id);
+          for (final w in (j['focus_words'] as List?) ?? const []) {
+            if (!pal.contains(w)) pal.add(w as String);
+          }
+        } catch (_) {
+          // a story with no file is skipped (nivel.js: try/catch around the fetch)
         }
-      } catch (_) {
-        // a story with no file is skipped (nivel.js: try/catch around the fetch)
       }
+      progress.presume(pal, ids, [for (final a in answers) a.toJson()]);
     }
-    final preCefr = progress.levelResult?['cefr'];
-    progress.presume(pal, ids, [for (final a in answers) a.toJson()]);
     final rightCount = answers.where((a) => a.ok).length;
-    final postCefr = progress.levelResult?['cefr'];
-    final cefr = (postCefr is String && postCefr.isNotEmpty)
-        ? postCefr
-        : (preCefr is String && preCefr.isNotEmpty)
+    final cefr = keptPrevious
         ? preCefr
-        : 'A1';
-    final placement = resolveStartPlace(s0, course.places);
+        : _higherCefr(preCefr, progress.cefrLevel);
+    final placement = resolveStartPlace(effectiveFrontier, course.places);
     result = LevelResult(
       frontier: s0,
       stories: ids,
@@ -669,14 +710,19 @@ class LevelCheckSession extends LessonBase {
       cefr: cefr,
       startPlace: placement.place,
       allStoriesDone: placement.allStoriesDone,
+      keptPrevious: keptPrevious,
+      savedFrontier: effectiveFrontier,
     );
     running = false;
     setScreen(LessonScreen.end);
     // the title and one short line; what happens to those words is explained in the app's Yo tab
     showScreen(ReviewStrings.levelDoneTitle, [
-      s0 != 0
-          ? ReviewStrings.levelStoriesUnderstood(s0)
-          : ReviewStrings.levelStart,
+      if (keptPrevious)
+        ReviewStrings.levelRetakeKept
+      else if (s0 != 0)
+        ReviewStrings.levelStoriesUnderstood(s0)
+      else
+        ReviewStrings.levelStart,
     ]);
   }
 

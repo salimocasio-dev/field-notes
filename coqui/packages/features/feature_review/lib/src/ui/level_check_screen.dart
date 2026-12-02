@@ -259,6 +259,8 @@ class _LevelResultCard extends StatelessWidget {
           key: const Key('level-check-result-place'),
           label: result.allStoriesDone
               ? ReviewStrings.levelCompletedThroughLabel
+              : result.keptPrevious
+              ? ReviewStrings.levelCurrentPlaceLabel
               : ReviewStrings.levelStartPlaceLabel,
           value: result.startPlace!.name,
           valueStyle: NocheType.forScript(
