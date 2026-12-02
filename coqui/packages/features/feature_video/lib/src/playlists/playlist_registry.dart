@@ -298,388 +298,278 @@ const List<Playlist> kPlaylists = [
         videoId: 'RjH0JR0T1x4',
         title: 'Ep 6.  Clase "Las Mujeres Ilustres de PR"',
         minutes: 48,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/RjH0JR0T1x4.vtt',
       ),
       VideoItem(
         videoId: '19ve8JTaJKw',
         title: 'Ep 7. Conversación- La comida típica de Puero Rico',
         minutes: 20,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/19ve8JTaJKw.vtt',
       ),
       VideoItem(
         videoId: 'IblQsprbgSQ',
         title: 'Ep 8. Clase- La comida típica de Puerto Rico',
         minutes: 41,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/IblQsprbgSQ.vtt',
       ),
       VideoItem(
         videoId: 'ZjZG178j4MU',
         title: 'Ep 10. Clase- El cine y la nostaliga de Super Mario Bros',
         minutes: 44,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/ZjZG178j4MU.vtt',
       ),
       VideoItem(
         videoId: 'y_4kdt31Ps0',
         title: 'Ep 11. Conversación- Tu personalidad en Español y el WWE',
         minutes: 21,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/y_4kdt31Ps0.vtt',
       ),
       VideoItem(
         videoId: 'f1NmzGK6epQ',
         title: 'Ep 12. Clase- Tu personalidad en Español y el WWE',
         minutes: 37,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/f1NmzGK6epQ.vtt',
       ),
       VideoItem(
         videoId: '4Ghb8eVmPzo',
         title:
             'Ep 14. Clase- Choque cultural para Alfredo en Carolina del Norte',
         minutes: 31,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/4Ghb8eVmPzo.vtt',
       ),
       VideoItem(
         videoId: 'oysekdajTLc',
         title:
             'Ep 15. Conversación- Mi maestra original del Español a lo Boricua',
         minutes: 28,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/oysekdajTLc.vtt',
       ),
       VideoItem(
         videoId: '7WKg2HPQey0',
         title: 'Ep 16. Clase- Mi maestra original del Español a lo Boricua',
         minutes: 52,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/7WKg2HPQey0.vtt',
       ),
       VideoItem(
         videoId: 'qH3faxeSr1o',
         title: 'Never miss a WORD again! 🇵🇷',
         minutes: 1,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/qH3faxeSr1o.vtt',
       ),
       VideoItem(
         videoId: 'cEEIZSBwQnY',
         title: 'Ep 17. Conversación- Ningún día de independencia',
         minutes: 20,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/cEEIZSBwQnY.vtt',
       ),
       VideoItem(
         videoId: 'Dwu3modc_VA',
         title: 'Ep 18. Clase- Ningún Día de Independencia',
         minutes: 29,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/Dwu3modc_VA.vtt',
       ),
       VideoItem(
         videoId: 'TZOEENhUwHk',
         title: 'Ep 20. Clase- Día de playa & La serie "Quarterback"',
         minutes: 39,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/TZOEENhUwHk.vtt',
       ),
       VideoItem(
         videoId: 'jLMMekMm0zs',
         title: 'Ep 21. Conversación- "El que quiere, puede" con Dean Huertas',
         minutes: 31,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/jLMMekMm0zs.vtt',
       ),
       VideoItem(
         videoId: 'GYirEfnncuc',
         title: 'Ep. 22 Clase- "El que quiere, puede" con Dean Huertas',
         minutes: 27,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/GYirEfnncuc.vtt',
       ),
       VideoItem(
         videoId: 'kl9MB-Dk6qQ',
         title: 'Ep 23. Conversación- El gym & Ser consistentes',
         minutes: 18,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/kl9MB-Dk6qQ.vtt',
       ),
       VideoItem(
         videoId: 'y5lsEuAQATk',
         title: 'Ep. 24 Clase- El Gym & Ser consistentes',
         minutes: 38,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/y5lsEuAQATk.vtt',
       ),
       VideoItem(
         videoId: 'dXjSKuvhtLc',
         title: 'Ep 25 Conversación- El primer tatuaje de Alfredo',
         minutes: 19,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/dXjSKuvhtLc.vtt',
       ),
       VideoItem(
         videoId: 'v6C5E1cs1nM',
         title: 'Ep 26 Clase- El primer tatuaje de Alfredo',
         minutes: 33,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/v6C5E1cs1nM.vtt',
       ),
       VideoItem(
         videoId: 'cwJj4zzaUlI',
         title: 'Ep 27. Conversación- Jugando trivia en Español',
         minutes: 15,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/cwJj4zzaUlI.vtt',
       ),
       VideoItem(
         videoId: 'UP8txZIuK8A',
         title: 'Ep 28 Clase- Jugando Trivia en Español',
         minutes: 24,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/UP8txZIuK8A.vtt',
       ),
       VideoItem(
         videoId: 'rGFtv5Jb2JM',
         title: '3 years later, Puerto Rico still challenges me',
         minutes: 15,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/rGFtv5Jb2JM.vtt',
       ),
       VideoItem(
         videoId: 'PB-1CFwGJLk',
         title: 'When my Puerto Rican boyfriend laughs at me 😭',
         minutes: 25,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/PB-1CFwGJLk.vtt',
       ),
       VideoItem(
         videoId: '0ZuE_4HOJpI',
         title: 'Allow Bad Bunny (and me) to Teach You Spanish',
         minutes: 13,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/0ZuE_4HOJpI.vtt',
       ),
       VideoItem(
         videoId: 'YMvS5sXyUEg',
         title: 'PART 2- Allow Bad Bunny (and me) to Teach You Spanish',
         minutes: 11,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/YMvS5sXyUEg.vtt',
       ),
       VideoItem(
         videoId: 'dkfa-vGAqn0',
         title: 'Allow Bad Bunny (and me) to Teach You Spanish- PART 3',
         minutes: 21,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/dkfa-vGAqn0.vtt',
       ),
       VideoItem(
         videoId: '2jux8QeRLUQ',
         title: 'Allow Bad Bunny (and me) to Teach You Spanish- PART 4',
         minutes: 16,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/2jux8QeRLUQ.vtt',
       ),
       VideoItem(
         videoId: 'dAZkTYmja1E',
         title: 'Allow Bad Bunny (and me) to Teach You Spanish- PART 5',
         minutes: 32,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/dAZkTYmja1E.vtt',
       ),
       VideoItem(
         videoId: 'SqJPg-ePKAQ',
         title: 'Ep 36- PRACTICE RESPONDING IN SPANISH! Basic Trivia questions',
         minutes: 7,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/SqJPg-ePKAQ.vtt',
       ),
       VideoItem(
         videoId: 'BgoTmakyxi0',
         title: 'Ep 37 CLASS- Basic Trivia',
         minutes: 21,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/BgoTmakyxi0.vtt',
       ),
       VideoItem(
         videoId: 'KpdSNVAoWqk',
         title: 'Ep 38. Learn Parranda Songs 🎵',
         minutes: 20,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/KpdSNVAoWqk.vtt',
       ),
       VideoItem(
         videoId: 'ghbeDtzs22I',
         title: 'Ep 39. CLASS- Learn Parranda Songs 🎵',
         minutes: 32,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/ghbeDtzs22I.vtt',
       ),
       VideoItem(
         videoId: 'gYiBNPlv3lw',
         title: 'Ep 40- What we REALLY think about La SanSe',
         minutes: 21,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/gYiBNPlv3lw.vtt',
       ),
       VideoItem(
         videoId: 'R_iIQwuikfw',
         title: 'Ep 41. CLASE- What we REALLY think about La SanSe',
         minutes: 10,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/R_iIQwuikfw.vtt',
       ),
       VideoItem(
         videoId: 'Fdhlxej4kk0',
         title: 'Ep 42 Ordering in a restaurant A LO BORICUA',
         minutes: 26,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/Fdhlxej4kk0.vtt',
       ),
       VideoItem(
         videoId: 'w6OEEraEeu0',
         title: 'Ep 43. CLASS- Ordering in a restaurant A LO BORICUA',
         minutes: 29,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/w6OEEraEeu0.vtt',
       ),
       VideoItem(
         videoId: 'vnk94Rhl-0I',
         title: 'Ep 44. Shopping A LO BORICUA- Grocery store, pharmacy, mall',
         minutes: 12,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/vnk94Rhl-0I.vtt',
       ),
       VideoItem(
         videoId: '2y-ou2vTNDE',
         title: '"Before I had friends, I had cashiers" 😂 | Ep 45. CLASS- Shopping a lo Boricua',
         minutes: 20,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/2y-ou2vTNDE.vtt',
       ),
       VideoItem(
         videoId: 'RMG48CoBrBs',
         title: 'SAVE THE DATE | Ep 46',
         minutes: 3,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/RMG48CoBrBs.vtt',
       ),
       VideoItem(
         videoId: 'dO21F4U3YEk',
         title: 'Getting Gas in PR | Ep. 48',
         minutes: 6,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/dO21F4U3YEk.vtt',
       ),
       VideoItem(
         videoId: '1ZIgHMug_Sw',
         title: 'The ONLY METHOD You Need to Learn Spanish- "The Slight Edge"',
         minutes: 12,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/1ZIgHMug_Sw.vtt',
       ),
       VideoItem(
         videoId: '1i17fIGrJu4',
         title: '9 Actitudes de Mindfulness | Ep 51',
         minutes: 22,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/1i17fIGrJu4.vtt',
       ),
       VideoItem(
         videoId: 's1MdR_DIhuo',
         title: 'PUERTO RICAN SPANISH- Short Convos | Ep 52',
         minutes: 9,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/s1MdR_DIhuo.vtt',
       ),
       VideoItem(
         videoId: '3QciIlWfYR0',
         title: 'PUERTO RICAN SPANISH- How was your morning? | Ep 53',
         minutes: 10,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/3QciIlWfYR0.vtt',
       ),
       VideoItem(
         videoId: '8fx359V_C4w',
         title: 'PUERTO RICAN SPANISH- La Bomba 💃 | Ep 54',
         minutes: 7,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/8fx359V_C4w.vtt',
       ),
       VideoItem(
         videoId: 'ZjOcr7EUgPs',
         title: 'Puerto Rico Spanish- Halloween | Ep 55',
         minutes: 8,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/ZjOcr7EUgPs.vtt',
       ),
       VideoItem(
         videoId: 'InikUYhfY1E',
         title: 'Historic elections in Puerto Rico | Ep 56',
         minutes: 10,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/InikUYhfY1E.vtt',
       ),
       VideoItem(
         videoId: 'IdKd5HLBOxQ',
         title: 'Bad Bunny\'s New Album! | Ep 57',
         minutes: 12,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/IdKd5HLBOxQ.vtt',
       ),
       VideoItem(
         videoId: '1s7T789QsWk',
         title: 'Our 1st PR Spanish Immersion Retreat | Ep 58',
         minutes: 20,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/1s7T789QsWk.vtt',
       ),
       VideoItem(
         videoId: 'wBq2VpzWDN8',
         title: 'APPLICATIONS OPEN- 2026 Spanish Immersion Retreat in Ponce, Puerto Rico',
         minutes: 18,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/wBq2VpzWDN8.vtt',
       ),
       VideoItem(
         videoId: '3ZwQjkUCwNQ',
         title: 'Puerto Rican Spanish for Beginners 1 Course | Ep 60',
         minutes: 13,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/3ZwQjkUCwNQ.vtt',
       ),
       VideoItem(
         videoId: 'QkJvG6b4mBI',
         title: 'APPLICATIONS OPEN- 2027 Spanish Immersion Retreat in Ponce, Puerto Rico',
         minutes: 14,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/QkJvG6b4mBI.vtt',
       ),
       VideoItem(
         videoId: 'x0sKUpwWkgE',
         title: 'Ep 9. Conversación- El cine & la nostalgia de Super Mario Bros',
         minutes: 22,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/x0sKUpwWkgE.vtt',
       ),
       VideoItem(
         videoId: '-gvEkdowykk',
         title: 'Ep 13. Conversation - Cultural shock for Alfredo in North Carolina',
         minutes: 24,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/-gvEkdowykk.vtt',
       ),
       VideoItem(
         videoId: 'BOTC7eZM5I8',
         title: 'Ep 19. Conversation - Beach Day & The "Quarterback" series',
         minutes: 23,
-        transcriptAsset:
-            'packages/feature_video/assets/transcripts/BOTC7eZM5I8.vtt',
       ),
     ],
   ),
