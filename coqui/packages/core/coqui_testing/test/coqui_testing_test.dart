@@ -511,6 +511,166 @@ void main() {
         ['sí'],
       );
     });
+
+    test(
+      'stub attaches optional confidences and keeps error/none null',
+      () async {
+        final s = FakeSpeechListener.stub(
+          'bollo/pollo|none|error:network|pan',
+          confidences: [0.87, 0.5, 0.9],
+          instant: true,
+        );
+
+        final r1 = await s.listen(locale: 'es-US', limit: Duration.zero).result;
+        expect(r1.alternatives, ['bollo', 'pollo']);
+        expect(r1.confidence, 0.87);
+
+        final r2 = await s.listen(locale: 'es-US', limit: Duration.zero).result;
+        expect(r2.error, 'no-speech');
+        expect(r2.confidence, isNull);
+
+        final r3 = await s.listen(locale: 'es-US', limit: Duration.zero).result;
+        expect(r3.error, 'network');
+        expect(r3.confidence, isNull);
+
+        final r4 = await s.listen(locale: 'es-US', limit: Duration.zero).result;
+        expect(r4.alternatives, ['pan']);
+        expect(r4.confidence, isNull);
+      },
+    );
+
+    testWidgets(
+      'scripted preserves alternatives, confidence, msToSound, timing, cancel, and exhaustion',
+      (tester) async {
+        final s = FakeSpeechListener.scripted([
+          SpeechResult(
+            alternatives: ['bollo', 'pollo'],
+            msToSound: 245,
+            confidence: 0.91,
+          ),
+          SpeechResult(error: 'not-allowed', confidence: 0.4),
+        ]);
+
+        SpeechResult? got1;
+        var ended1 = false;
+        final t1 = s.listen(locale: 'es-US', limit: const Duration(seconds: 6));
+        unawaited(t1.result.then((r) => got1 = r));
+        unawaited(t1.speechEnd.then((_) => ended1 = true));
+        await tester.pump(const Duration(milliseconds: 299));
+        expect(ended1, isFalse);
+        await tester.pump(const Duration(milliseconds: 2));
+        expect(ended1, isTrue);
+        expect(got1, isNull);
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(got1!.alternatives, ['bollo', 'pollo']);
+        expect(got1!.topGuess, 'bollo');
+        expect(got1!.msToSound, 245);
+        expect(got1!.confidence, 0.91);
+
+        SpeechResult? got2;
+        unawaited(
+          s
+              .listen(locale: 'es-US', limit: const Duration(seconds: 6))
+              .result
+              .then((r) => got2 = r),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(got2!.error, 'not-allowed');
+        expect(got2!.confidence, 0.4);
+
+        final tCancel = s.listen(
+          locale: 'es-US',
+          limit: const Duration(seconds: 6),
+        );
+        tCancel.cancel();
+        expect((await tCancel.result).error, 'aborted');
+
+        SpeechResult? exhausted;
+        unawaited(
+          s
+              .listen(locale: 'es-US', limit: const Duration(seconds: 6))
+              .result
+              .then((r) => exhausted = r),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(exhausted!.error, 'no-speech');
+      },
+    );
+
+    test(
+      'caps alternatives to maxAlternatives without mutating scripted results',
+      () async {
+        final stubMulti = FakeSpeechListener.stub(
+          'bollo/pollo|bollo/pollo|bollo/pollo',
+          instant: true,
+        );
+        final all = await stubMulti
+            .listen(locale: 'es-US', limit: Duration.zero, maxAlternatives: 5)
+            .result;
+        expect(all.alternatives, ['bollo', 'pollo']);
+        expect(all.topGuess, 'bollo');
+
+        final topOne = await stubMulti
+            .listen(locale: 'es-US', limit: Duration.zero, maxAlternatives: 1)
+            .result;
+        expect(topOne.alternatives, ['bollo']);
+        expect(topOne.topGuess, 'bollo');
+
+        final emptyCap = await stubMulti
+            .listen(locale: 'es-US', limit: Duration.zero, maxAlternatives: 0)
+            .result;
+        expect(emptyCap.alternatives, isEmpty);
+        expect(emptyCap.topGuess, isNull);
+
+        final originalAlts = ['bollo', 'pollo', 'rollo'];
+        final scriptedInput = SpeechResult(
+          alternatives: originalAlts,
+          msToSound: 150,
+          confidence: 0.77,
+        );
+        final scripted = FakeSpeechListener.scripted([
+          scriptedInput,
+          scriptedInput,
+        ], instant: true);
+
+        final capped = await scripted
+            .listen(locale: 'es-US', limit: Duration.zero, maxAlternatives: 1)
+            .result;
+        expect(capped.alternatives, ['bollo']);
+        expect(capped.topGuess, 'bollo');
+        expect(capped.confidence, 0.77);
+        expect(capped.msToSound, 150);
+        expect(scriptedInput.alternatives, ['bollo', 'pollo', 'rollo']);
+
+        final zeroCapped = await scripted
+            .listen(locale: 'es-US', limit: Duration.zero, maxAlternatives: 0)
+            .result;
+        expect(zeroCapped.alternatives, isEmpty);
+        expect(zeroCapped.topGuess, isNull);
+        expect(scriptedInput.alternatives, ['bollo', 'pollo', 'rollo']);
+      },
+    );
+
+    test('throws ArgumentError when mixing results/confidences and scriptedResults', () {
+      expect(
+        () => FakeSpeechListener(
+          results: ['hola'],
+          scriptedResults: [
+            SpeechResult(alternatives: ['hola']),
+          ],
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => FakeSpeechListener(
+          confidences: [0.5],
+          scriptedResults: [
+            SpeechResult(alternatives: ['hola']),
+          ],
+        ),
+        throwsArgumentError,
+      );
+    });
   });
 
   group('FakeCallSession (?callstub=1)', () {
