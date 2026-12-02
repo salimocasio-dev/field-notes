@@ -4,6 +4,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/block_layout.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
@@ -311,5 +312,105 @@ void main() {
       expect(panels[0].right, isTrue);
       expect(jsonEncode([for (final p in panels) p.ref.name]), isNotEmpty);
     });
+
+    testWidgets(
+      'end-to-end LevelCheckScreen with default distinctPictures shows 4 distinct panels, highlights touched choice, and records frontier',
+      (t) async {
+        final lab = await openAt(t, width: 412, height: 915, dpr: 2.625);
+        expect(lab.lv.distinctPictures, isTrue);
+        expect(lab.lv.options.all, isFalse);
+
+        final askedIndices = <int>[];
+        final askedWords = <String>[];
+
+        while (lab.lv.screen != LessonScreen.end) {
+          final currentIndex = lab.lv.index;
+          final panels = lab.lv.panels!;
+          expect(panels.length, 4);
+          expect(panels.where((p) => p.right).length, 1);
+
+          final panelWords = <String>[];
+          for (final p in panels) {
+            final parts = p.ref.name!.split('.');
+            final srcItem = course.levelItems.firstWhere(
+              (q) => q.word == parts[1],
+            );
+            panelWords.add(srcItem.pictures[int.parse(parts[2])][0] as String);
+          }
+
+          for (var i = 0; i < panels.length; i++) {
+            for (var j = i + 1; j < panels.length; j++) {
+              expect(
+                levelPicturesTooClose(
+                  wordA: panelWords[i],
+                  refA: panels[i].ref,
+                  wordB: panelWords[j],
+                  refB: panels[j].ref,
+                ),
+                isFalse,
+                reason:
+                    'question $currentIndex (${panelWords[panels.indexWhere((p) => p.right)]}) had too-close pair ${panelWords[i]} and ${panelWords[j]}',
+              );
+            }
+          }
+
+          final rightIndex = panels.indexWhere((p) => p.right);
+          final rightWord = panelWords[rightIndex];
+          final itemIndex = course.levelItems.indexWhere(
+            (q) => q.word == rightWord,
+          );
+          expect(itemIndex, isNonNegative);
+          askedIndices.add(itemIndex);
+          askedWords.add(rightWord);
+
+          await lab.touchPicture(rightIndex);
+          final choices = lab.choices;
+          expect(choices.length, 4);
+          for (var i = 0; i < choices.length; i++) {
+            expect(
+              choices[i].ring,
+              i == rightIndex ? ChoiceRing.selected : ChoiceRing.none,
+            );
+          }
+
+          await lab.until(
+            () =>
+                lab.lv.screen == LessonScreen.end ||
+                (lab.lv.ready && lab.lv.index > currentIndex),
+          );
+        }
+
+        expect(askedIndices, [
+          0,
+          4,
+          8,
+          12,
+          16,
+          20,
+          24,
+          28,
+          32,
+          36,
+          40,
+          44,
+          48,
+          51,
+          50,
+        ]);
+        expect(askedWords, containsAll(const ['silla', 'tú']));
+        expect(lab.lv.screen, LessonScreen.end);
+        expect(lab.lv.answers.length, 15);
+        for (var i = 0; i < askedIndices.length; i++) {
+          final a = lab.lv.answers[i];
+          final item = course.levelItems[askedIndices[i]];
+          expect(a.i, askedIndices[i]);
+          expect(a.word, item.word);
+          expect(a.story, item.step);
+          expect(a.ok, isTrue);
+        }
+        expect(lab.lv.result?.frontier, 35);
+        expect(t.takeException(), isNull);
+      },
+    );
   });
 }

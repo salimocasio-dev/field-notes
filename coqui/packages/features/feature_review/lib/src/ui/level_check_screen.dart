@@ -104,6 +104,10 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
       height: levelCellHeight,
       animated: true,
     );
+    // Size the inner box to an integer art-pixel multiple `k` so RenderPixelView
+    // fills it completely instead of painting only the top-left subset of its
+    // box; FittedBox(fit: BoxFit.contain) then uniformly scales the
+    // FilterQuality.none pixel art to fill the cell.
     final k = math.max(1, (r.width * dpr / levelCellWidth + 1e-6).floor());
     final innerW = levelCellWidth * k / dpr;
     final innerH = levelCellHeight * k / dpr;
