@@ -7,49 +7,38 @@ import 'package:test/test.dart';
 import 'town_test_helpers.dart';
 
 void main() {
-  final baseUtcMs = DateTime.utc(2026, 11, 20, 12, 0).millisecondsSinceEpoch;
-
   group('Plans & real-clock-only grading', () {
     test('resolveScheduledSlot computes laterToday, tomorrow, recurring', () {
-      expect(
-        resolveScheduledSlot(
-          currentTownDay: 1,
-          currentTimeBlock: TownTimeBlock.morning,
-          kind: TownPlanKind.laterToday,
-        ),
-        (townDay: 1, timeBlock: TownTimeBlock.midday),
-      );
-      expect(
-        resolveScheduledSlot(
-          currentTownDay: 1,
-          currentTimeBlock: TownTimeBlock.night,
-          kind: TownPlanKind.laterToday,
-        ),
-        (townDay: 2, timeBlock: TownTimeBlock.morning),
-      );
-      expect(
-        resolveScheduledSlot(
-          currentTownDay: 1,
-          currentTimeBlock: TownTimeBlock.afternoon,
-          kind: TownPlanKind.tomorrow,
-        ),
-        (townDay: 2, timeBlock: TownTimeBlock.morning),
-      );
-      expect(
-        resolveScheduledSlot(
-          currentTownDay: 3,
-          currentTimeBlock: TownTimeBlock.evening,
-          kind: TownPlanKind.recurring,
-        ),
-        (townDay: 4, timeBlock: TownTimeBlock.evening),
-      );
+      (int, TownTimeBlock) slot(int d, TownTimeBlock b, TownPlanKind k) {
+        final r = resolveScheduledSlot(
+          currentTownDay: d,
+          currentTimeBlock: b,
+          kind: k,
+        );
+        return (r.townDay, r.timeBlock);
+      }
+
+      expect(slot(1, TownTimeBlock.morning, TownPlanKind.laterToday), (
+        1,
+        TownTimeBlock.midday,
+      ));
+      expect(slot(1, TownTimeBlock.night, TownPlanKind.laterToday), (
+        2,
+        TownTimeBlock.morning,
+      ));
+      expect(slot(1, TownTimeBlock.afternoon, TownPlanKind.tomorrow), (
+        2,
+        TownTimeBlock.morning,
+      ));
+      expect(slot(3, TownTimeBlock.evening, TownPlanKind.recurring), (
+        4,
+        TownTimeBlock.evening,
+      ));
     });
 
     test('in-world plans resolve on arrival/expiry, recurring reschedules, and grading obeys real UTC clock only', () async {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      final pack = buildSpanishPack();
-      final engine = createTestEngine(clock, progress, pack: pack, seed: 15);
+      final pack = esPack();
+      final (:clock, :progress, :engine) = mkEnv(pack: pack, seed: 15);
 
       final planEvents = <TownPlanResolvedEvent>[];
       final sub = engine.events.listen((e) {
@@ -74,7 +63,7 @@ void main() {
       );
       expect(progress.answerCalls, isEmpty);
 
-      makeWordDue(progress, clock, 'pan');
+      dueWord(progress, clock, 'pan');
       clock.advanceDays(3);
       engine.syncClock();
       progress.clearLogs();
@@ -98,11 +87,7 @@ void main() {
         ),
         (true, true),
       );
-      expect(progress.answerCalls.length, 1);
-      expect(
-        (progress.answerCalls.single.skill, progress.answerCalls.single.ok),
-        (Skill.ear, true),
-      );
+      expect(progress.answerCalls, [(word: 'pan', skill: Skill.ear, ok: true)]);
       expect(
         (
           engine.state.activePlans.length,
@@ -127,7 +112,7 @@ void main() {
       expect(engine.state.activePlans.single.townDay, 4);
 
       final savedJson = jsonEncode(engine.exportSave().toJson());
-      final restored = createTestEngine(
+      final restored = mkEngine(
         clock,
         progress,
         pack: pack,
@@ -152,11 +137,11 @@ void main() {
     });
 
     test('recurring plan loaded from past day resolves forgotten and reschedules into the future', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      final pack = buildSpanishPack();
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      final pack = esPack();
 
-      TownSave pastRecurringSave(TownTimeBlock block) => testSave(
+      TownSave pastRecurringSave(TownTimeBlock block) => mkSave(
         clock,
         day: 5,
         plans: [
@@ -174,46 +159,46 @@ void main() {
         },
       );
 
-      final engineSame = createTestEngine(
+      final eSame = mkEngine(
         clock,
         progress,
         pack: pack,
         seed: 16,
         save: pastRecurringSave(TownTimeBlock.morning),
       );
-      final resSame = engineSame.resolvePlans();
+      final resSame = eSame.resolvePlans();
       expect(
         (
           resSame.length,
           resSame.single.remembered,
-          engineSame.state.activePlans.length,
+          eSame.state.activePlans.length,
         ),
         (1, false, 1),
       );
-      final nextSame = engineSame.state.activePlans.single;
+      final nextSame = eSame.state.activePlans.single;
       expect(nextSame.townDay, greaterThanOrEqualTo(5));
       expect(
         (nextSame.townDay, nextSame.timeBlock),
         (6, TownTimeBlock.morning),
       );
 
-      final engineEarlier = createTestEngine(
+      final eEarlier = mkEngine(
         clock,
         progress,
         pack: pack,
         seed: 17,
         save: pastRecurringSave(TownTimeBlock.evening),
       );
-      final resEarlier = engineEarlier.resolvePlans();
+      final resEarlier = eEarlier.resolvePlans();
       expect(
         (
           resEarlier.length,
           resEarlier.single.remembered,
-          engineEarlier.state.activePlans.length,
+          eEarlier.state.activePlans.length,
         ),
         (1, false, 1),
       );
-      final nextEarlier = engineEarlier.state.activePlans.single;
+      final nextEarlier = eEarlier.state.activePlans.single;
       expect(
         (nextEarlier.townDay, nextEarlier.timeBlock),
         (5, TownTimeBlock.evening),
@@ -223,8 +208,8 @@ void main() {
 
   group('Quiet mode & A1 vs A2+ bubbles', () {
     test('Quiet mode routes speaking challenges to listening, rejects SubmitSpeech, never grades mouth or sets isFullyLearned', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
+      final clock = TestClock();
+      final progress = TestProgress(clock);
       progress.markMet('pan');
       progress.answer('pan', Skill.ear, ok: true);
       clock.advanceDays(1);
@@ -233,13 +218,10 @@ void main() {
       clock.advanceDays(5);
       progress.clearLogs();
 
-      final engine = createTestEngine(clock, progress, seed: 8, quiet: true);
-      engine.dispatch(const TravelTo('colmado'));
+      final engine = mkEngine(clock, progress, seed: 8, quiet: true)
+        ..dispatch(const TravelTo('colmado'));
 
-      expect(
-        engine.dispatch(const TapPerson('don_rafa')),
-        isA<TownDialogueEvent>(),
-      );
+      expect(tapNpc(engine), isA<TownDialogueEvent>());
       expect(engine.state.activePrompt?.kind, TownPromptKind.listening);
       expect(
         engine.dispatch(SubmitSpeech(SpeechResult(alternatives: ['pan']))),
@@ -247,9 +229,7 @@ void main() {
       );
 
       expect(
-        (engine.dispatch(
-          const TapObject('ta_pan'),
-        ) as TownListeningOutcomeEvent).correct,
+        (tapObj(engine, 'ta_pan') as TownListeningOutcomeEvent).correct,
         isTrue,
       );
       expect(progress.answerCalls.single.skill, Skill.ear);
@@ -261,11 +241,7 @@ void main() {
     });
 
     test('A1 strictly forbids Quiet reply bubbles', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      final engine = createTestEngine(
-        clock,
-        progress,
+      final (:clock, :progress, :engine) = mkEnv(
         seed: 9,
         quiet: true,
         interaction: const TownInteractionConfig(
@@ -290,10 +266,7 @@ void main() {
         ),
         isNull,
       );
-      expect(
-        engine.dispatch(const TapPerson('don_rafa')),
-        isA<TownDialogueEvent>(),
-      );
+      expect(tapNpc(engine), isA<TownDialogueEvent>());
       expect(engine.state.activePrompt, isNull);
       expect(
         engine.dispatch(const SubmitQuietBubble('q1')),
@@ -302,11 +275,10 @@ void main() {
     });
 
     test('A2+ Quiet reply bubbles offer 2-3 options, preview on 1st tap, commit on 2nd tap, and give ZERO progress credit', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      progress.setCefr('A2', a1Done: true);
+      final clock = TestClock();
+      final progress = TestProgress(clock)..setCefr('A2', a1Done: true);
 
-      final engine = createTestEngine(
+      final engine = mkEngine(
         clock,
         progress,
         seed: 10,
@@ -320,14 +292,10 @@ void main() {
             ],
           },
         ),
-      );
-      engine.dispatch(const TravelTo('colmado'));
+      )..dispatch(const TravelTo('colmado'));
       progress.clearLogs();
 
-      expect(
-        engine.dispatch(const TapPerson('don_rafa')),
-        isA<TownDialogueEvent>(),
-      );
+      expect(tapNpc(engine), isA<TownDialogueEvent>());
       final prompt = engine.state.activePrompt!;
       expect(
         (
@@ -339,73 +307,55 @@ void main() {
         (TownPromptKind.quietChoice, true, 3, null),
       );
 
-      expect(
-        tapBubble(engine, 'q1'),
-        const TownQuietReplyEvent(
-          optionId: 'q1',
-          text: 'Muy bien',
-          clipId: 'c_q1',
-        ),
+      const q1Ev = TownQuietReplyEvent(
+        optionId: 'q1',
+        text: 'Muy bien',
+        clipId: 'c_q1',
       );
+      const q2Ev = TownQuietReplyEvent(
+        optionId: 'q2',
+        text: 'Más o menos',
+        clipId: 'c_q2',
+      );
+
+      expect(tapBubble(engine, 'q1'), q1Ev);
       expect(engine.isQuietBubbleArmed('q1'), isTrue);
       expect(engine.state.activePrompt, isNotNull);
 
-      expect(
-        tapBubble(engine, 'q2'),
-        const TownQuietReplyEvent(
-          optionId: 'q2',
-          text: 'Más o menos',
-          clipId: 'c_q2',
-        ),
-      );
+      expect(tapBubble(engine, 'q2'), q2Ev);
       expect(engine.armedQuietBubbleOptionId, 'q2');
       expect(engine.state.activePrompt, isNotNull);
 
-      expect(
-        tapBubble(engine, 'q2'),
-        const TownQuietReplyEvent(
-          optionId: 'q2',
-          text: 'Más o menos',
-          clipId: 'c_q2',
-        ),
-      );
+      expect(tapBubble(engine, 'q2'), q2Ev);
       expect(engine.armedQuietBubbleOptionId, isNull);
       expect(engine.state.activePrompt, isNull);
-      expectNoProgressCalls(progress);
+      expectNoProgress(progress);
     });
 
     test('TapPerson skips ungradable due items (mouth-only in Quiet, read-only or speaking-ineligible mouth-only in normal) in favor of actionable due items', () {
-      final quietClock = MutableClock(baseUtcMs);
-      final quietProgress = TestTownProgressStore(quietClock);
-      makeMouthDueKeepEarClear(quietProgress, quietClock, 'bollo');
-      makeWordDue(quietProgress, quietClock, 'pan', skill: Skill.ear);
-      final quietEngine = createTestEngine(
-        quietClock,
-        quietProgress,
-        seed: 41,
-        quiet: true,
-      )..dispatch(const TravelTo('colmado'));
+      final qEnv = mkEnv(seed: 41, quiet: true);
+      dueMouthOnly(qEnv.progress, qEnv.clock, 'bollo');
+      dueWord(qEnv.progress, qEnv.clock, 'pan');
+      qEnv.engine.dispatch(const TravelTo('colmado'));
       expect(
-        (tapNpc(quietEngine).dueWordId, quietEngine.state.activePrompt?.kind),
+        (tapNpc(qEnv.engine).dueWordId, qEnv.engine.state.activePrompt?.kind),
         ('pan', TownPromptKind.listening),
       );
 
-      final readClock = MutableClock(baseUtcMs);
-      final readProgress = TestTownProgressStore(readClock);
-      readProgress.markMet('bollo');
-      readProgress.answer('bollo', Skill.read, ok: true);
-      readClock.advanceDays(2);
-      makeWordDue(readProgress, readClock, 'pan', skill: Skill.ear);
-      final readEngine = createTestEngine(readClock, readProgress, seed: 42)
-        ..dispatch(const TravelTo('colmado'));
+      final rEnv = mkEnv(seed: 42);
+      rEnv.progress.markMet('bollo');
+      rEnv.progress.answer('bollo', Skill.read, ok: true);
+      rEnv.clock.advanceDays(2);
+      dueWord(rEnv.progress, rEnv.clock, 'pan');
+      rEnv.engine.dispatch(const TravelTo('colmado'));
       expect(
-        (tapNpc(readEngine).dueWordId, readEngine.state.activePrompt?.kind),
+        (tapNpc(rEnv.engine).dueWordId, rEnv.engine.state.activePrompt?.kind),
         ('pan', TownPromptKind.listening),
       );
 
-      final receptiveFirstPack = buildSpanishPack(
+      final recPack = esPack(
         extraItems: {
-          'bollo': townTestItem(
+          'bollo': tItem(
             'bollo',
             area: NeedArea.hungry,
             tier: SpeakingTier.receptiveFirst,
@@ -414,31 +364,25 @@ void main() {
           ),
         },
       );
-      final ineligClock = MutableClock(baseUtcMs);
-      final ineligProgress = TestTownProgressStore(ineligClock);
-      ineligProgress.markMet('bollo');
-      ineligProgress.answer('bollo', Skill.mouth, ok: false, intro: true);
-      makeWordDue(ineligProgress, ineligClock, 'pan', skill: Skill.ear);
-      final ineligEngine = createTestEngine(
-        ineligClock,
-        ineligProgress,
-        pack: receptiveFirstPack,
-        seed: 43,
-      )..dispatch(const TravelTo('colmado'));
+      final iEnv = mkEnv(pack: recPack, seed: 43);
+      iEnv.progress.markMet('bollo');
+      iEnv.progress.answer('bollo', Skill.mouth, ok: false, intro: true);
+      dueWord(iEnv.progress, iEnv.clock, 'pan');
+      iEnv.engine.dispatch(const TravelTo('colmado'));
 
       expect(
         isWordDueInProgress(
-          ineligProgress,
-          receptiveFirstPack,
+          iEnv.progress,
+          recPack,
           'bollo',
-          atMs: ineligClock.nowMs(),
+          atMs: iEnv.clock.nowMs(),
           skill: Skill.mouth,
         ),
         isTrue,
       );
-      expect(ineligEngine.isItemEligibleForSpeaking('bollo'), isFalse);
+      expect(iEnv.engine.isItemEligibleForSpeaking('bollo'), isFalse);
       expect(
-        (tapNpc(ineligEngine).dueWordId, ineligEngine.state.activePrompt?.kind),
+        (tapNpc(iEnv.engine).dueWordId, iEnv.engine.state.activePrompt?.kind),
         ('pan', TownPromptKind.listening),
       );
     });

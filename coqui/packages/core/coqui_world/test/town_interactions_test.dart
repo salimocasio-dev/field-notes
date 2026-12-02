@@ -5,17 +5,13 @@ import 'package:test/test.dart';
 import 'town_test_helpers.dart';
 
 void main() {
-  final baseUtcMs = DateTime.utc(2026, 11, 20, 12, 0).millisecondsSinceEpoch;
-
   group('Free tapping (TapObject outside challenge)', () {
     test('emits TownObjectReactedEvent and never touches ProgressStore', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      final engine = createTestEngine(clock, progress, seed: 7);
+      final (:clock, :progress, :engine) = mkEnv(seed: 7);
       progress.clearLogs();
 
       expect(
-        engine.dispatch(const TapObject('ta_mesa')),
+        tapObj(engine, 'ta_mesa'),
         const TownObjectReactedEvent(
           touchAreaId: 'ta_mesa',
           itemId: 'mesa',
@@ -24,7 +20,7 @@ void main() {
         ),
       );
       expect(
-        engine.dispatch(const TapObject('ta_sign')),
+        tapObj(engine, 'ta_sign'),
         const TownObjectReactedEvent(
           touchAreaId: 'ta_sign',
           itemId: null,
@@ -33,32 +29,26 @@ void main() {
         ),
       );
       expect(
-        engine.dispatch(const TapObject('ta_missing')),
+        tapObj(engine, 'ta_missing'),
         const TownNoOpEvent(reason: 'unknown_touch_area'),
       );
-      expectNoProgressCalls(progress);
+      expectNoProgress(progress);
     });
   });
 
   group('Listening challenges, RepeatPrompt & WalkAway', () {
     test('auto-picks 3-4 plausible options deterministically, grades first pick only, clears need & steps down slump', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      makeWordDue(progress, clock, 'pan');
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      dueWord(progress, clock, 'pan');
       progress.clearLogs();
 
-      final pack = buildSpanishPack();
-      final save = testSave(clock, building: 'colmado', money: 10, slump: 2);
-      final e1 = createTestEngine(
+      final pack = esPack();
+      final save = mkSave(clock, building: 'colmado', money: 10, slump: 2);
+      final e1 = mkEngine(clock, progress, pack: pack, seed: 99, save: save);
+      final e2 = mkEngine(
         clock,
-        progress,
-        pack: pack,
-        seed: 99,
-        save: save,
-      );
-      final e2 = createTestEngine(
-        clock,
-        TestTownProgressStore(clock),
+        TestProgress(clock),
         pack: pack,
         seed: 99,
         save: save,
@@ -93,16 +83,14 @@ void main() {
           correctionClipId: 'clip_pan',
         ),
       );
-      expect(progress.answerCalls.length, 1);
-      expect(
-        (progress.answerCalls.single.skill, progress.answerCalls.single.ok),
-        (Skill.ear, false),
-      );
+      expect(progress.answerCalls, [
+        (word: 'pan', skill: Skill.ear, ok: false),
+      ]);
       expect(e1.state.activePrompt, isNotNull);
       expect((e1.needsClearedToday, e1.slumpLevel), (0, 2));
 
       expect(
-        e1.dispatch(const TapObject('ta_pan')),
+        tapObj(e1, 'ta_pan'),
         const TownListeningOutcomeEvent(
           targetWordId: 'pan',
           pickedItemId: 'pan',
@@ -118,45 +106,42 @@ void main() {
     });
 
     test('first pick right clears need, steps down slump, closes prompt', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      makeWordDue(progress, clock, 'pan');
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      dueWord(progress, clock, 'pan');
       progress.clearLogs();
 
-      final engine = createTestEngine(
+      final engine = mkEngine(
         clock,
         progress,
         seed: 3,
-        save: testSave(clock, building: 'colmado', money: 10, slump: 2),
+        save: mkSave(clock, building: 'colmado', money: 10, slump: 2),
       );
       engine.startListeningChallenge(
         targetWordId: 'pan',
         speakerId: 'don_rafa',
       );
       expect(
-        engine.dispatch(const TapObject('ta_pan')),
+        tapObj(engine, 'ta_pan'),
         const TownListeningOutcomeEvent(
           targetWordId: 'pan',
           pickedItemId: 'pan',
           correct: true,
         ),
       );
-      expect(
-        (progress.answerCalls.single.skill, progress.answerCalls.single.ok),
-        (Skill.ear, true),
-      );
+      expect(progress.answerCalls, [(word: 'pan', skill: Skill.ear, ok: true)]);
       expect((engine.slumpLevel, engine.needsClearedToday), (1, 1));
       expect(engine.state.activePrompt, isNull);
       expect(engine.state.areaNeeds[NeedArea.hungry], NeedSeverity.none);
     });
 
     test('WalkAway closes prompt without grading or clearing need', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      makeWordDue(progress, clock, 'pan');
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      dueWord(progress, clock, 'pan');
       progress.clearLogs();
 
-      final engine = createTestEngine(clock, progress, seed: 5);
+      final engine = mkEngine(clock, progress, seed: 5);
       engine.startListeningChallenge(targetWordId: 'pan');
       expect(engine.state.activePrompt, isNotNull);
 
@@ -170,107 +155,82 @@ void main() {
     });
 
     test('re-answering an already-cleared item does not double-credit needsClearedToday or slump recovery while another item in the area remains due', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      makeWordDue(progress, clock, 'pan');
-      makeWordDue(progress, clock, 'pollo');
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      dueWord(progress, clock, 'pan');
+      dueWord(progress, clock, 'pollo');
       progress.clearLogs();
 
-      final pack = buildSpanishPack();
-      final save = testSave(clock, building: 'colmado', money: 10, slump: 2);
-      final listeningEngine = createTestEngine(
+      final pack = esPack();
+      final lEngine = mkEngine(
         clock,
         progress,
         pack: pack,
         seed: 31,
-        save: save,
+        save: mkSave(clock, building: 'colmado', money: 10, slump: 2),
       );
 
-      listeningEngine.startListeningChallenge(
+      lEngine.startListeningChallenge(
         targetWordId: 'pan',
         speakerId: 'don_rafa',
       );
       expect(
-        (listeningEngine.dispatch(
-          const TapObject('ta_pan'),
-        ) as TownListeningOutcomeEvent).correct,
+        (tapObj(lEngine, 'ta_pan') as TownListeningOutcomeEvent).correct,
         isTrue,
       );
+      expect((lEngine.needsClearedToday, lEngine.slumpLevel), (1, 1));
       expect(
-        (listeningEngine.needsClearedToday, listeningEngine.slumpLevel),
-        (1, 1),
-      );
-      expect(
-        listeningEngine.state.areaNeeds[NeedArea.hungry],
+        lEngine.state.areaNeeds[NeedArea.hungry],
         isNot(NeedSeverity.none),
       );
 
-      listeningEngine.startListeningChallenge(
+      lEngine.startListeningChallenge(
         targetWordId: 'pan',
         speakerId: 'don_rafa',
       );
       expect(
-        (listeningEngine.dispatch(
-          const TapObject('ta_pan'),
-        ) as TownListeningOutcomeEvent).correct,
+        (tapObj(lEngine, 'ta_pan') as TownListeningOutcomeEvent).correct,
         isTrue,
       );
-      expect(
-        (listeningEngine.needsClearedToday, listeningEngine.slumpLevel),
-        (1, 1),
-      );
+      expect((lEngine.needsClearedToday, lEngine.slumpLevel), (1, 1));
 
-      final speechClock = MutableClock(baseUtcMs);
-      final speechProgress = TestTownProgressStore(speechClock);
-      makeMouthDueKeepEarClear(speechProgress, speechClock, 'pan');
-      makeWordDue(speechProgress, speechClock, 'pollo', skill: Skill.ear);
-      speechProgress.clearLogs();
+      final sClock = TestClock();
+      final sProgress = TestProgress(sClock);
+      dueMouthOnly(sProgress, sClock, 'pan');
+      dueWord(sProgress, sClock, 'pollo');
+      sProgress.clearLogs();
 
-      final speakingEngine = createTestEngine(
-        speechClock,
-        speechProgress,
+      final sEngine = mkEngine(
+        sClock,
+        sProgress,
         pack: pack,
         seed: 32,
-        save: testSave(speechClock, building: 'colmado', money: 10, slump: 2),
+        save: mkSave(sClock, building: 'colmado', money: 10, slump: 2),
       );
 
-      speakingEngine.startSpeakingChallenge(
+      sEngine.startSpeakingChallenge(
         targetWordId: 'pan',
         speakerId: 'don_rafa',
       );
+      expect(say(sEngine, ['pan']).kind, TownSpeechOutcomeKind.accepted);
+      expect((sEngine.needsClearedToday, sEngine.slumpLevel), (1, 1));
       expect(
-        saySpeech(speakingEngine, ['pan']).kind,
-        TownSpeechOutcomeKind.accepted,
-      );
-      expect(
-        (speakingEngine.needsClearedToday, speakingEngine.slumpLevel),
-        (1, 1),
-      );
-      expect(
-        speakingEngine.state.areaNeeds[NeedArea.hungry],
+        sEngine.state.areaNeeds[NeedArea.hungry],
         isNot(NeedSeverity.none),
       );
 
-      speakingEngine.startSpeakingChallenge(
+      sEngine.startSpeakingChallenge(
         targetWordId: 'pan',
         speakerId: 'don_rafa',
       );
-      expect(
-        saySpeech(speakingEngine, ['pan']).kind,
-        TownSpeechOutcomeKind.accepted,
-      );
-      expect(
-        (speakingEngine.needsClearedToday, speakingEngine.slumpLevel),
-        (1, 1),
-      );
+      expect(say(sEngine, ['pan']).kind, TownSpeechOutcomeKind.accepted);
+      expect((sEngine.needsClearedToday, sEngine.slumpLevel), (1, 1));
     });
   });
 
   group('Speaking grading & normalization', () {
     test('top-1 only: never accepts alternatives[1..n]', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      final engine = createTestEngine(clock, progress, seed: 1);
+      final (:clock, :progress, :engine) = mkEnv(seed: 1);
 
       engine.startSpeakingChallenge(
         targetWordId: 'pollo',
@@ -278,7 +238,7 @@ void main() {
         sceneItemIds: const ['pollo', 'bollo', 'pan'],
       );
 
-      final ev1 = saySpeech(engine, ['bollo', 'pollo']);
+      final ev1 = say(engine, ['bollo', 'pollo']);
       expect(
         (ev1.kind, ev1.matchedItemId),
         (TownSpeechOutcomeKind.wrongValidItem, 'bollo'),
@@ -287,68 +247,57 @@ void main() {
 
       engine.retrySpeakingPrompt();
       expect(
-        saySpeech(engine, ['xyzgarble', 'pollo']).kind,
+        say(engine, ['xyzgarble', 'pollo']).kind,
         TownSpeechOutcomeKind.unrecognized,
       );
       expect(progress.answerCalls, isEmpty);
     });
 
     test('digit-to-word normalization, token boundaries, and synonyms', () {
-      final pack = buildSpanishPack();
+      final pack = esPack();
       expect(normalizeTownSpeech(pack, '3 panes!'), ' tres panes ');
       expect(normalizeTownSpeech(pack, '2 panes'), ' dos panes ');
 
       expect(
-        matchTopOneSpeech(
-          pack: pack,
-          result: SpeechResult(alternatives: ['empanada']),
-          targetWordId: 'pan',
-          sceneItemIds: const ['pan', 'bollo'],
-        ).kind,
+        matchSpeech(pack, ['empanada'], 'pan', const ['pan', 'bollo']).kind,
         TownSpeechOutcomeKind.unrecognized,
       );
       expect(
-        matchTopOneSpeech(
-          pack: pack,
-          result: SpeechResult(alternatives: ['3 panes']),
-          targetWordId: 'pan',
-          sceneItemIds: const ['pan', 'bollo'],
-        ).kind,
+        matchSpeech(pack, ['3 panes'], 'pan', const ['pan', 'bollo']).kind,
         TownSpeechOutcomeKind.accepted,
       );
 
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      makeWordDue(progress, clock, 'espejuelos', skill: Skill.mouth);
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      dueWord(progress, clock, 'espejuelos', skill: Skill.mouth);
       progress.clearLogs();
 
-      final engine = createTestEngine(clock, progress, pack: pack, seed: 2);
+      final engine = mkEngine(clock, progress, pack: pack, seed: 2);
       engine.startSpeakingChallenge(
         targetWordId: 'espejuelos',
         sceneItemIds: const ['espejuelos', 'pan'],
       );
       expect(
-        saySpeech(engine, ['quiero gafas']).kind,
+        say(engine, ['quiero gafas']).kind,
         TownSpeechOutcomeKind.accepted,
       );
-      expect(
-        (progress.answerCalls.single.skill, progress.answerCalls.single.ok),
-        (Skill.mouth, true),
-      );
+      expect(progress.answerCalls, [
+        (word: 'espejuelos', skill: Skill.mouth, ok: true),
+      ]);
       expect(progress.isFullyLearned('espejuelos'), isTrue);
       expect(engine.state.areaNeeds[NeedArea.tired], NeedSeverity.none);
     });
 
     test('longest-match precedence resolves overlapping multi-word scene items ("pan" vs "pan dulce") and breaks ties in favor of target', () {
-      final pack = buildSpanishPack(
+      final pack = esPack(
         extraItems: {
-          'pan_dulce': townTestItem(
+          'pan_dulce': tItem(
             'pan_dulce',
             lemma: 'pan dulce',
             area: NeedArea.hungry,
             tags: const {'food', 'bakery'},
           ),
-          'pan_tie': townTestItem(
+          'pan_tie': tItem(
             'pan_tie',
             lemma: 'pan',
             area: NeedArea.hungry,
@@ -358,96 +307,72 @@ void main() {
       );
       const scene = ['pan', 'pan_dulce', 'bollo'];
 
-      final wrongSpecific = matchTopOneSpeech(
-        pack: pack,
-        result: SpeechResult(alternatives: ['quiero pan dulce']),
-        targetWordId: 'pan',
-        sceneItemIds: scene,
-      );
+      final wrong = matchSpeech(pack, ['quiero pan dulce'], 'pan', scene);
       expect(
-        (wrongSpecific.kind, wrongSpecific.matchedItemId),
+        (wrong.kind, wrong.matchedItemId),
         (TownSpeechOutcomeKind.wrongValidItem, 'pan_dulce'),
       );
 
-      final rightSpecific = matchTopOneSpeech(
-        pack: pack,
-        result: SpeechResult(alternatives: ['pan dulce']),
-        targetWordId: 'pan_dulce',
-        sceneItemIds: scene,
-      );
+      final right = matchSpeech(pack, ['pan dulce'], 'pan_dulce', scene);
       expect(
-        (rightSpecific.kind, rightSpecific.matchedItemId),
+        (right.kind, right.matchedItemId),
         (TownSpeechOutcomeKind.accepted, 'pan_dulce'),
       );
 
-      final carrierPhrase = matchTopOneSpeech(
-        pack: pack,
-        result: SpeechResult(alternatives: ['quiero pan']),
-        targetWordId: 'pan',
-        sceneItemIds: scene,
-      );
+      final carrier = matchSpeech(pack, ['quiero pan'], 'pan', scene);
       expect(
-        (carrierPhrase.kind, carrierPhrase.matchedItemId),
+        (carrier.kind, carrier.matchedItemId),
         (TownSpeechOutcomeKind.accepted, 'pan'),
       );
 
-      final exactTie = matchTopOneSpeech(
-        pack: pack,
-        result: SpeechResult(alternatives: ['pan']),
-        targetWordId: 'pan',
-        sceneItemIds: const ['pan', 'pan_tie'],
-      );
+      final tie = matchSpeech(pack, ['pan'], 'pan', const ['pan', 'pan_tie']);
       expect(
-        (exactTie.kind, exactTie.matchedItemId),
+        (tie.kind, tie.matchedItemId),
         (TownSpeechOutcomeKind.accepted, 'pan'),
       );
     });
 
     test('wrongValidItem -> retry succeeds cleanly OR confirm/BuyItem records clean mouth miss (ear untouched)', () async {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
+      final clock = TestClock();
+      final progress = TestProgress(clock);
       progress.markMet('pollo');
       progress.answer('pollo', Skill.ear, ok: true);
       progress.answer('pollo', Skill.ear, ok: true);
       clock.advanceDays(3);
       progress.clearLogs();
 
-      final engine = createTestEngine(
+      final engine = mkEngine(
         clock,
         progress,
         seed: 11,
-        economy: shopConfig(),
+        economy: kShop,
         money: 20,
-      );
-      engine.dispatch(const TravelTo('colmado'));
+      )..dispatch(const TravelTo('colmado'));
 
       engine.startSpeakingChallenge(
         targetWordId: 'pollo',
         speakerId: 'don_rafa',
       );
-      expect(
-        saySpeech(engine, ['bollo']).kind,
-        TownSpeechOutcomeKind.wrongValidItem,
-      );
+      expect(say(engine, ['bollo']).kind, TownSpeechOutcomeKind.wrongValidItem);
       expect(engine.state.activePrompt?.kind, TownPromptKind.wrongItemConfirm);
       expect(progress.answerCalls, isEmpty);
 
-      expect(saySpeech(engine, ['pollo']).kind, TownSpeechOutcomeKind.accepted);
+      expect(say(engine, ['pollo']).kind, TownSpeechOutcomeKind.accepted);
       expect(progress.answerCalls.length, 1);
       expect(progress.answerCalls.single.ok, isTrue);
 
-      makeWordDue(progress, clock, 'sopa');
+      dueWord(progress, clock, 'sopa');
       progress.clearLogs();
 
-      final emittedEvents = <TownEvent>[];
-      final sub = engine.events.listen(emittedEvents.add);
+      final emitted = <TownEvent>[];
+      final sub = engine.events.listen(emitted.add);
       addTearDown(sub.cancel);
 
       engine.startSpeakingChallenge(
         targetWordId: 'sopa',
         speakerId: 'don_rafa',
       );
-      final wrongSafe = saySpeech(engine, ['pan']);
+      final wrongSafe = say(engine, ['pan']);
       expect(
         (wrongSafe.kind, wrongSafe.matchedItemId),
         (TownSpeechOutcomeKind.wrongValidItem, 'pan'),
@@ -458,20 +383,14 @@ void main() {
         isA<TownInventoryChangedEvent>(),
       );
       await Future<void>.delayed(Duration.zero);
-      expect(progress.answerCalls.length, 1);
-      expect(
-        (
-          progress.answerCalls.single.word,
-          progress.answerCalls.single.skill,
-          progress.answerCalls.single.ok,
-        ),
-        ('sopa', Skill.mouth, false),
-      );
+      expect(progress.answerCalls, [
+        (word: 'sopa', skill: Skill.mouth, ok: false),
+      ]);
       expect(progress.answerCalls.any((c) => c.skill == Skill.ear), isFalse);
       expect(engine.state.activePrompt, isNull);
       expect(engine.state.areaNeeds[NeedArea.hungry], isNot(NeedSeverity.none));
       expect(
-        emittedEvents.any(
+        emitted.any(
           (e) =>
               e is TownSpeechOutcomeEvent &&
               e.targetWordId == 'sopa' &&
@@ -486,33 +405,26 @@ void main() {
         targetWordId: 'sopa',
         speakerId: 'don_rafa',
       );
-      saySpeech(engine, ['bollo']);
+      say(engine, ['bollo']);
       expect(
         (engine.confirmWrongSpokenItem() as TownSpeechOutcomeEvent).kind,
         TownSpeechOutcomeKind.missed,
       );
-      expect(
-        (
-          progress.answerCalls.single.word,
-          progress.answerCalls.single.skill,
-          progress.answerCalls.single.ok,
-        ),
-        ('sopa', Skill.mouth, false),
-      );
+      expect(progress.answerCalls, [
+        (word: 'sopa', skill: Skill.mouth, ok: false),
+      ]);
     });
 
     test('unrecognized / low-confidence / empty / error ASR carry zero penalty; null confidence allowed', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      final engine = createTestEngine(clock, progress, seed: 4);
+      final (:clock, :progress, :engine) = mkEnv(seed: 4);
       engine.startSpeakingChallenge(targetWordId: 'pan', speakerId: 'don_rafa');
 
       for (final ev in [
-        saySpeech(engine, ['pan'], confidence: 0.2),
-        saySpeech(engine, ['pan'], confidence: double.nan),
-        saySpeech(engine, ['   ']),
-        saySpeech(engine, [], error: 'no-speech'),
-        saySpeech(engine, ['blabla']),
+        say(engine, ['pan'], confidence: 0.2),
+        say(engine, ['pan'], confidence: double.nan),
+        say(engine, ['   ']),
+        say(engine, [], error: 'no-speech'),
+        say(engine, ['blabla']),
       ]) {
         expect(
           (ev.kind, ev.responseText, ev.clipId),
@@ -523,15 +435,15 @@ void main() {
       expect(engine.state.activePrompt?.kind, TownPromptKind.speaking);
 
       expect(
-        saySpeech(engine, ['pan'], confidence: null).kind,
+        say(engine, ['pan'], confidence: null).kind,
         TownSpeechOutcomeKind.accepted,
       );
       expect(progress.answerCalls.length, 1);
     });
 
     test('Arabic / RTL pack speech normalization & digit expansion works', () {
-      final arPack = TestTownPack(
-        language: arabicLanguage(),
+      final arPack = TestPack(
+        language: arLang(),
         layout: TownLayout(
           nodes: const [TownNode(id: 'n_home', x: 0, y: 0)],
           buildings: [
@@ -543,23 +455,23 @@ void main() {
           ],
         ),
         items: {
-          'khobz': townTestItem(
+          'khobz': tItem(
             'khobz',
             lemma: 'خبز',
             forms: const {'singular': 'خبز', 'plural': 'أرغفة'},
           ),
-          'shai': townTestItem('shai', lemma: 'شاي'),
+          'shai': tItem('shai', lemma: 'شاي'),
         },
         digitWords: const {'٣': 'ثلاثة'},
       );
 
       expect(normalizeTownSpeech(arPack, '٣ أَرْغِفَة'), ' ثلاثة ارغفة ');
       expect(
-        matchTopOneSpeech(
-          pack: arPack,
-          result: SpeechResult(alternatives: ['٣ أَرْغِفَة']),
-          targetWordId: 'khobz',
-          sceneItemIds: const ['khobz', 'shai'],
+        matchSpeech(
+          arPack,
+          ['٣ أَرْغِفَة'],
+          'khobz',
+          const ['khobz', 'shai'],
         ).kind,
         TownSpeechOutcomeKind.accepted,
       );
@@ -568,12 +480,12 @@ void main() {
 
   group('Max-1-due-word guard', () {
     test('rejects >1 due word IDs, due line words, and multi-slot rules', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      makeWordDue(progress, clock, 'pan');
-      makeWordDue(progress, clock, 'sopa');
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      dueWord(progress, clock, 'pan');
+      dueWord(progress, clock, 'sopa');
 
-      final engine = createTestEngine(clock, progress, seed: 7);
+      final engine = mkEngine(clock, progress, seed: 7);
       expect(
         () => engine.startListeningChallenge(
           targetWordId: 'pan',
@@ -590,23 +502,19 @@ void main() {
       );
       expect(
         () => assertRuleMaxOneDueWord(
-          TownDialogueRule(id: 'bad_slot', template: 'x', dueWordSlot: 'a, b'),
+          tRule('bad_slot', 'x', dueWordSlot: 'a, b'),
         ),
         throwsA(isA<TownDueWordGuardError>()),
       );
       expect(
         () => assertRuleMaxOneDueWord(
-          TownDialogueRule(id: 'bad_placeholders', template: '{itemA} {itemB}'),
+          tRule('bad_placeholders', '{itemA} {itemB}'),
         ),
         throwsA(isA<TownDueWordGuardError>()),
       );
       expect(
         () => assertRuleMaxOneDueWord(
-          TownDialogueRule(
-            id: 'bad_criteria',
-            template: '{item}',
-            criteria: const {'maxDueWords': 2},
-          ),
+          tRule('bad_criteria', '{item}', criteria: const {'maxDueWords': 2}),
         ),
         throwsA(isA<TownDueWordGuardError>()),
       );
@@ -615,9 +523,9 @@ void main() {
       final okPrompt = engine.startListeningChallenge(
         targetWordId: 'pan',
         lineWordIds: const ['pan', 'sopa'],
-        rule: TownDialogueRule(
-          id: 'ok_rule',
-          template: '{speaker} {place} {item} {count}',
+        rule: tRule(
+          'ok_rule',
+          '{speaker} {place} {item} {count}',
           dueWordSlot: 'item',
         ),
       );
@@ -625,14 +533,14 @@ void main() {
     });
 
     test('canonicalizes id and lemma forms so passing the same word as both does not falsely throw', () {
-      final clock = MutableClock(baseUtcMs);
-      final progress = TestTownProgressStore(clock);
-      final pack = buildSpanishPack(
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      final pack = esPack(
         extraItems: {
-          'cafe': townTestItem('cafe', lemma: 'café', area: NeedArea.hungry),
+          'cafe': tItem('cafe', lemma: 'café', area: NeedArea.hungry),
         },
       );
-      makeWordDue(progress, clock, 'cafe');
+      dueWord(progress, clock, 'cafe');
 
       expect(
         () => assertGradedLineMaxOneDueWord(
@@ -646,14 +554,14 @@ void main() {
         returnsNormally,
       );
 
-      final lemmaClock = MutableClock(baseUtcMs);
-      final lemmaProgress = TestTownProgressStore(lemmaClock);
-      makeWordDue(lemmaProgress, lemmaClock, 'café');
+      final lClock = TestClock();
+      final lProgress = TestProgress(lClock);
+      dueWord(lProgress, lClock, 'café');
       expect(
         () => assertGradedLineMaxOneDueWord(
           pack: pack,
-          progress: lemmaProgress,
-          atMs: lemmaClock.nowMs(),
+          progress: lProgress,
+          atMs: lClock.nowMs(),
           targetWordId: 'cafe',
           dueWordIds: const ['café'],
           lineWordIds: const ['café'],
@@ -661,7 +569,7 @@ void main() {
         returnsNormally,
       );
 
-      makeWordDue(progress, clock, 'pan');
+      dueWord(progress, clock, 'pan');
       expect(
         () => assertGradedLineMaxOneDueWord(
           pack: pack,
@@ -677,20 +585,21 @@ void main() {
 
   group('Dialogue rule item criteria & dueWordSlot', () {
     test('selectDialogueRule filters item-scoped criteria before ranking so inapplicable rules never outscore fallback', () {
-      final pack = buildSpanishPack(
-        dialogueRules: [
-          TownDialogueRule(
-            id: 'fallback_prompt',
+      final pack = esPack(
+        rules: [
+          tRule(
+            'fallback_prompt',
+            'Fallback {item}',
             criteria: const {
               'event': 'prompt',
               'building': 'colmado',
               'speaker': 'don_rafa',
             },
-            template: 'Fallback {item}',
             clipId: 'clip_fb',
           ),
-          TownDialogueRule(
-            id: 'meat_only_prompt',
+          tRule(
+            'meat_only_prompt',
+            'Meat {item}',
             criteria: const {
               'event': 'prompt',
               'building': 'colmado',
@@ -698,11 +607,11 @@ void main() {
               'itemId': 'pollo',
               'itemTags': ['food', 'meat'],
             },
-            template: 'Meat {item}',
             clipId: 'clip_meat',
           ),
-          TownDialogueRule(
-            id: 'plural_required',
+          tRule(
+            'plural_required',
+            'Plural {item:plural}',
             criteria: const {
               'event': 'tap_object',
               'itemKind': 'word',
@@ -712,13 +621,12 @@ void main() {
               'itemTag': 'food',
               'requiredForms': ['plural'],
             },
-            template: 'Plural {item:plural}',
             clipId: 'clip_plural',
           ),
-          TownDialogueRule(
-            id: 'tap_fallback',
+          tRule(
+            'tap_fallback',
+            'Tap',
             criteria: const {'event': 'tap_object'},
-            template: 'Tap',
             clipId: 'clip_tap_fb',
           ),
         ],
@@ -735,81 +643,55 @@ void main() {
         },
       );
 
+      String? pick(
+        TownPack p,
+        String event,
+        String itemId, {
+        String? speaker,
+        String? building,
+      }) => selectDialogueRule(
+        pack: p,
+        event: event,
+        speakerId: speaker,
+        buildingId: building,
+        item: p.items[itemId],
+      )?.id;
+
       expect(
-        selectDialogueRule(
-          pack: pack,
-          event: 'prompt',
-          speakerId: 'don_rafa',
-          buildingId: 'colmado',
-          item: pack.items['pan'],
-        )?.id,
+        pick(pack, 'prompt', 'pan', speaker: 'don_rafa', building: 'colmado'),
         'fallback_prompt',
       );
       expect(
-        selectDialogueRule(
-          pack: pack,
-          event: 'prompt',
-          speakerId: 'don_rafa',
-          buildingId: 'colmado',
-          item: pack.items['pollo'],
-        )?.id,
+        pick(pack, 'prompt', 'pollo', speaker: 'don_rafa', building: 'colmado'),
         'meat_only_prompt',
       );
-      expect(
-        selectDialogueRule(
-          pack: pack,
-          event: 'tap_object',
-          item: pack.items['pan'],
-        )?.id,
-        'plural_required',
-      );
-      expect(
-        selectDialogueRule(
-          pack: pack,
-          event: 'tap_object',
-          item: pack.items['pollo'],
-        )?.id,
-        'tap_fallback',
-      );
+      expect(pick(pack, 'tap_object', 'pan'), 'plural_required');
+      expect(pick(pack, 'tap_object', 'pollo'), 'tap_fallback');
 
-      final sitPack = buildSpanishPack(
-        dialogueRules: [
-          TownDialogueRule(
-            id: 'sit_rule',
+      final sitPack = esPack(
+        rules: [
+          tRule(
+            'sit_rule',
+            '{item}',
             criteria: const {
               'event': 'prompt',
               'itemIds': ['sit_item'],
               'itemSituationId': 'bakery',
               'itemTags': 'food',
             },
-            template: '{item}',
           ),
         ],
         extraItems: pack.items,
       );
-      expect(
-        selectDialogueRule(
-          pack: sitPack,
-          event: 'prompt',
-          item: sitPack.items['sit_item'],
-        )?.id,
-        'sit_rule',
-      );
-      expect(
-        selectDialogueRule(
-          pack: sitPack,
-          event: 'prompt',
-          item: sitPack.items['pan'],
-        ),
-        isNull,
-      );
+      expect(pick(sitPack, 'prompt', 'sit_item'), 'sit_rule');
+      expect(pick(sitPack, 'prompt', 'pan'), isNull);
 
-      final clock = MutableClock(baseUtcMs);
-      final engine = createTestEngine(
+      final clock = TestClock();
+      final engine = mkEngine(
         clock,
-        TestTownProgressStore(clock),
+        TestProgress(clock),
         pack: pack,
-        save: testSave(clock, building: 'colmado'),
+        save: mkSave(clock, building: 'colmado'),
       );
       final prompt = engine.startListeningChallenge(
         targetWordId: 'pan',
@@ -818,32 +700,28 @@ void main() {
       expect((prompt.text, prompt.clipId), ('Fallback pan', 'clip_fb'));
       engine.dispatch(const WalkAway());
       expect(
-        (engine.dispatch(
-          const TapObject('ta_pan'),
-        ) as TownObjectReactedEvent).clipId,
+        (tapObj(engine, 'ta_pan') as TownObjectReactedEvent).clipId,
         'clip_plural',
       );
       expect(
-        (engine.dispatch(
-          const TapObject('ta_pollo'),
-        ) as TownObjectReactedEvent).clipId,
+        (tapObj(engine, 'ta_pollo') as TownObjectReactedEvent).clipId,
         'clip_tap_fb',
       );
     });
 
     test('renderDialogueTemplate and challenges resolve custom dueWordSlot placeholders', () {
-      final customRule = TownDialogueRule(
-        id: 'custom_slot_ask',
+      final customRule = tRule(
+        'custom_slot_ask',
+        '¿Tienes {word} o {word:plural}?',
         criteria: const {
           'event': 'prompt',
           'building': 'colmado',
           'speaker': 'don_rafa',
         },
-        template: '¿Tienes {word} o {word:plural}?',
         clipId: 'clip_custom',
         dueWordSlot: 'word',
       );
-      final pack = buildSpanishPack(dialogueRules: [customRule]);
+      final pack = esPack(rules: [customRule]);
 
       expect(
         renderDialogueTemplate(
@@ -855,12 +733,12 @@ void main() {
         '¿Tienes pan o panes?',
       );
 
-      final clock = MutableClock(baseUtcMs);
-      final engine = createTestEngine(
+      final clock = TestClock();
+      final engine = mkEngine(
         clock,
-        TestTownProgressStore(clock),
+        TestProgress(clock),
         pack: pack,
-        save: testSave(clock, building: 'colmado'),
+        save: mkSave(clock, building: 'colmado'),
       );
       expect(
         engine
