@@ -157,6 +157,15 @@ void main() {
           .onPressed ==
       null;
 
+  bool? loopSelected(WidgetTester t) => t
+      .widget<Pressable>(
+        find.descendant(
+          of: find.byKey(const Key('video-loop')),
+          matching: find.byType(Pressable),
+        ),
+      )
+      .selected;
+
   testWidgets('next and previous update VideoRoute with the neighbour', (
     t,
   ) async {
@@ -279,6 +288,15 @@ void main() {
         ),
       );
 
+      // Toggle loop on and collapse the queue before reload; neither is
+      // persisted across a full reload.
+      await t.tap(find.byKey(const Key('video-loop')));
+      await t.pump();
+      await t.tap(find.byKey(const Key('video-queue-toggle')));
+      await t.pump();
+      expect(loopSelected(t), isTrue);
+      expect(find.byKey(const Key('video-queue-item-2')), findsNothing);
+
       // Tear down completely to simulate a browser page reload.
       await close(t);
       player = null;
@@ -293,6 +311,7 @@ void main() {
 
       expect(player!.videoId, buenaGente.items[2].videoId);
       expect(player!.autoPlay, isFalse);
+      expect(loopSelected(t), isFalse);
       expect(
         find.textContaining(VideoWording.position(2, buenaGente.items.length)),
         findsOneWidget,
@@ -310,27 +329,58 @@ void main() {
   );
 
   testWidgets(
-    'remounted playlist navigation preserves playback speed and autoplays',
+    'remounted playlist navigation preserves playback, speed, loop, and queue state',
     (t) async {
       await openRouted(
         t,
         initialRoute: const VideoRoute('aaaaaaaaaaa', playlistId: 'pl'),
       );
+      final before = progress.minutes;
       expect(player!.autoPlay, isFalse);
       expect(find.text('1×'), findsOneWidget);
+      expect(loopSelected(t), isFalse);
+      expect(find.byKey(const Key('video-queue-item-0')), findsOneWidget);
 
       await t.tap(find.byKey(const Key('video-speed')));
       await t.pump();
       expect(find.text('1.25×'), findsOneWidget);
 
+      await t.tap(find.byKey(const Key('video-loop')));
+      await t.pump();
+      expect(loopSelected(t), isTrue);
+
+      player!.report(
+        const VideoPlayback(state: VideoPlayState.playing, rate: 1.25),
+      );
+      clock.advance(const Duration(seconds: 90));
+
+      await t.tap(find.byKey(const Key('video-queue-toggle')));
+      await t.pump();
+      expect(find.byKey(const Key('video-queue-item-0')), findsNothing);
+
       await t.tap(find.byKey(const Key('video-next')));
       await t.pump();
 
+      expect(progress.minutes - before, closeTo(1.5, 1e-9));
       expect(player!.videoId, 'bbbbbbbbbbb');
       expect(player!.autoPlay, isTrue);
       expect(find.text('1.25×'), findsOneWidget);
       expect(player!.commands, contains('rate 1.25'));
+      expect(loopSelected(t), isTrue);
+      expect(find.byKey(const Key('video-queue-item-0')), findsNothing);
 
+      player!.report(
+        const VideoPlayback(state: VideoPlayState.playing, rate: 1.25),
+      );
+      player!.report(
+        const VideoPlayback(state: VideoPlayState.ended, rate: 1.25),
+      );
+      await t.pump();
+      expect(player!.commands, ['rate 1.25', 'seek 0.0', 'play']);
+
+      player!.report(
+        const VideoPlayback(state: VideoPlayState.paused, rate: 1.25),
+      );
       await close(t);
     },
   );

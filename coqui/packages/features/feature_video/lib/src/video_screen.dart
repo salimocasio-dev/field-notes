@@ -40,12 +40,16 @@ class _PlaylistHandoff {
     required this.playlistId,
     required this.rate,
     required this.autoPlay,
+    required this.loop,
+    required this.queueOpen,
   });
 
   final String videoId;
   final String? playlistId;
   final double rate;
   final bool autoPlay;
+  final bool loop;
+  final bool queueOpen;
 }
 
 final Expando<_PlaylistHandoff> _playlistHandoffs = Expando<_PlaylistHandoff>(
@@ -118,6 +122,10 @@ class _VideoScreenState extends State<VideoScreen> {
     _videoId = widget.videoId;
     _playlist = _resolvePlaylist();
     final handoff = _takeHandoff();
+    if (handoff != null) {
+      _loop = handoff.loop;
+      _queueOpen = handoff.queueOpen;
+    }
     final initialRate = handoff?.rate ?? 1;
     final autoPlay = handoff?.autoPlay ?? false;
     _now = VideoPlayback(rate: initialRate);
@@ -194,8 +202,8 @@ class _VideoScreenState extends State<VideoScreen> {
   int get _index => _playlist?.indexOf(_videoId) ?? -1;
 
   /// Opens item [i] of the playlist via [VideoRoute] so the playing video stays
-  /// in the address across reloads, carrying playback and speed to the next
-  /// screen.
+  /// in the address across reloads, carrying playback, speed, loop, and queue
+  /// state to the next screen.
   void _goTo(int i) {
     final p = _playlist;
     if (p == null || i < 0 || i >= p.items.length || i == _index) return;
@@ -206,6 +214,8 @@ class _VideoScreenState extends State<VideoScreen> {
       playlistId: listId,
       rate: _now.rate,
       autoPlay: true,
+      loop: _loop,
+      queueOpen: _queueOpen,
     );
     _s.nav.go(VideoRoute(nextId, playlistId: listId));
   }
