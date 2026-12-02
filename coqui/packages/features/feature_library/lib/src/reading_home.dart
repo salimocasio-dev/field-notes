@@ -581,6 +581,85 @@ class _ReadingHomeState extends State<ReadingHome>
       ),
     );
 
+    final videosShelf = Padding(
+      padding: const EdgeInsetsDirectional.only(start: 16, top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const NocheSectionLabel(LibraryWording.videosSection, bottomGap: 12),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 16, bottom: 12),
+            child: Pressable(
+              key: const Key('library-videos-entry'),
+              onPressed: _busy ? null : () => _s.nav.go(const VideosRoute()),
+              semanticLabel:
+                  '${LibraryWording.videosEntryTitle}. ${LibraryWording.videosEntrySubtitle}',
+              builder: (context, _) => Container(
+                constraints: const BoxConstraints(minHeight: NocheSize.touch),
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  color: NocheColors.panel,
+                  border: Border.all(color: NocheColors.line, width: 1),
+                  borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+                ),
+                child: Row(
+                  children: [
+                    ExcludeSemantics(
+                      child: NocheIcon(
+                        NocheIcons.video,
+                        size: 22,
+                        color: NocheColors.text,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: NocheLtr(
+                              child: Text(
+                                LibraryWording.videosEntryTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: NocheType.rowTitle.copyWith(
+                                  color: NocheColors.text,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: NocheLtr(
+                              child: Text(
+                                LibraryWording.videosEntrySubtitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: NocheType.bodySmall.copyWith(
+                                  color: NocheColors.label,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const _ShelfPlank(),
+        ],
+      ),
+    );
+
     return Directionality(
       key: const Key('library-home'),
       textDirection: textDirection,
@@ -614,6 +693,7 @@ class _ReadingHomeState extends State<ReadingHome>
                           ),
                         storiesShelf,
                         booksShelf,
+                        videosShelf,
                         const SizedBox(height: 16),
                       ],
                     ),
