@@ -445,6 +445,38 @@ void main() {
       expect(directZeroConf.isTrueAccept, isTrue);
     });
 
+    test('round-trips hasConfidenceRating=false through RecordedSession JSON without promoting rawConfidence', () {
+      final originalSession = RecordedSession(
+        schemaVersion: 1,
+        sessionId: 'roundtrip_unrated',
+        platform: 'chrome',
+        trials: [
+          RecordedTrial(
+            promptId: 'mp_pollo_target',
+            alternatives: ['pollo'],
+            rawConfidence: 0.1,
+            hasConfidenceRating: false,
+          ),
+        ],
+      );
+      final encoded = jsonDecode(jsonEncode(originalSession.toJson()));
+      final decodedSession = RecordedSession.fromJson(encoded);
+      final decodedTrial = decodedSession.trials.single;
+
+      expect(decodedTrial.hasConfidenceRating, isFalse);
+      expect(decodedTrial.confidence, isNull);
+      expect(decodedTrial.rawConfidence, 0.1);
+
+      final eval = matcher.evaluateTrial(
+        sessionId: decodedSession.sessionId,
+        platform: decodedSession.platform,
+        trial: decodedTrial,
+      );
+      expect(eval.outcome, SpeechEvalOutcome.accepted);
+      expect(eval.unrecognizedReason, isNull);
+      expect(eval.isTrueAccept, isTrue);
+    });
+
     test('flags infrastructure ASR errors while keeping no-speech as a valid trial', () {
       for (final err in [
         'not-allowed',

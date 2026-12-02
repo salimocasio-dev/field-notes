@@ -319,7 +319,8 @@ final class RecordedTrial {
     this.msToSound,
     this.audioClip,
     this.notes,
-  }) : alternatives = List<String>.unmodifiable(alternatives),
+  }) : hasConfidenceRating = hasConfidenceRating,
+       alternatives = List<String>.unmodifiable(alternatives),
        rawConfidence = (rawConfidence ?? confidence)?.toDouble(),
        confidence = normalizeConfidence(
          confidence ?? rawConfidence,
@@ -390,6 +391,7 @@ final class RecordedTrial {
   final List<String> alternatives;
   final double? confidence;
   final double? rawConfidence;
+  final bool hasConfidenceRating;
   final String? error;
   final int? msToSound;
   final String? audioClip;
@@ -400,6 +402,7 @@ final class RecordedTrial {
     'alternatives': alternatives,
     if (confidence != null) 'confidence': confidence,
     if (rawConfidence != null) 'rawConfidence': rawConfidence,
+    if (!hasConfidenceRating) 'hasConfidenceRating': hasConfidenceRating,
     if (error != null) 'error': error,
     if (msToSound != null) 'msToSound': msToSound,
     if (audioClip != null) 'audioClip': audioClip,

@@ -645,6 +645,7 @@
       let trialsByPromptId = new Map();
       let activeRecognition = null;
       let suiteGeneration = 0;
+      let sessionIdEdited = false;
 
       const el = {
         platform: document.getElementById('platform'),
@@ -685,7 +686,19 @@
         el.platform.value = 'chrome';
       }
 
-      el.sessionId.value = `gate3_${el.platform.value}_${new Date().toISOString().replace(/[:.]/g, '-')}`;
+      function defaultSessionId() {
+        return `gate3_${el.platform.value}_${new Date().toISOString().replace(/[:.]/g, '-')}`;
+      }
+
+      el.sessionId.value = defaultSessionId();
+      el.sessionId.addEventListener('input', () => {
+        sessionIdEdited = true;
+      });
+      el.platform.addEventListener('change', () => {
+        if (!sessionIdEdited) {
+          el.sessionId.value = defaultSessionId();
+        }
+      });
 
       if (!SpeechCtor) {
         el.speechSupportWarning.style.display = 'block';
@@ -860,11 +873,19 @@
           } else {
             el.captureStatus.innerHTML = '';
             const strong = document.createElement('strong');
-            strong.textContent = `Speech error (${errCode}): `;
-            const msg = document.createTextNode(
-              'trial not saved. Fix microphone/network permissions and retake this prompt.'
-            );
-            el.captureStatus.append(strong, msg);
+            if (trialsByPromptId.has(prompt.id)) {
+              strong.textContent = `Error "${errCode}"`;
+              const msg = document.createTextNode(
+                ' — new capture not saved (previous capture kept; click Retake to clear).'
+              );
+              el.captureStatus.append(strong, msg);
+            } else {
+              strong.textContent = `Speech error (${errCode}): `;
+              const msg = document.createTextNode(
+                'trial not saved. Fix microphone/network permissions and retake this prompt.'
+              );
+              el.captureStatus.append(strong, msg);
+            }
           }
         };
 
