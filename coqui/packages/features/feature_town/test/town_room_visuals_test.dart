@@ -1,0 +1,856 @@
+import 'dart:typed_data';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_room_screen.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'town_room_test_helpers.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late CreatorSpritePack spritePack;
+
+  setUpAll(() async {
+    CreatorSpritePack.resetCacheForTest();
+    spritePack = await CreatorSpritePack.load();
+  });
+
+  group('TownRoomScreen — Visuals, 14fps & Signs', () {
+    testWidgets(
+      'renders Home & El colmado with frame: 2 PixelView, TownSignOverlay, and 14fps motion',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = FakeTownPack();
+        final engine = FakeTownEngine(
+          onDispatch: (cmd, eng) {
+            if (cmd case TravelTo(:final buildingId)) {
+              final b = pack.layout.buildingById(buildingId);
+              eng.emitSnapshot(
+                copyTownSnapshot(
+                  eng.state,
+                  currentBuildingId: buildingId,
+                  currentRoomId: b?.entryRoomId,
+                  clearPrompt: true,
+                ),
+              );
+              return TownTravelledEvent(
+                fromBuildingId: 'home',
+                toBuildingId: buildingId,
+                roomId: b?.entryRoomId ?? '',
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = makeRoomServices(engine: engine, pack: pack);
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.stagePixelViewKey), findsOneWidget);
+        expect(find.byKey(TownRoomScreen.signOverlayKey), findsOneWidget);
+        expect(find.text('Casa'), findsWidgets);
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(state.currentFrame.w % 6, 0);
+        expect(state.currentFrame.h % 6, 0);
+        expect(state.currentPixels.isNotEmpty, isTrue);
+
+        // 14 fps animation advances idle frame pixels over time.
+        final frame0 = Uint32List.fromList(state.currentPixels);
+        await tester.pump(const Duration(milliseconds: 280));
+        expect(buffersEqual(frame0, state.currentPixels), isFalse);
+
+        // Travel to El colmado and verify sign + pixels change.
+        await tester.tap(find.byKey(TownRoomScreen.buildingTabKey('colmado')));
+        await tester.pump();
+        expect(engine.commands.last, const TravelTo('colmado'));
+        expect(find.text('El colmado'), findsWidgets);
+      },
+    );
+
+    testWidgets('respects reduceMotion by keeping animation frames static', (
+      tester,
+    ) async {
+      final engine = FakeTownEngine();
+      final services = makeRoomServices(engine: engine, reduceMotion: true);
+
+      await tester.pumpWidget(
+        wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+      );
+      await tester.pump();
+
+      final state = tester.state<TownRoomScreenState>(
+        find.byType(TownRoomScreen),
+      );
+      final frame0 = Uint32List.fromList(state.currentPixels);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(buffersEqual(frame0, state.currentPixels), isTrue);
+    });
+  });
+
+  group('TownRoomScreen — Immediate Home needs, Slump & Functional items', () {
+    testWidgets(
+      'all 5 Home need visuals activate and clear immediately, and slump/top need render visibly',
+      (tester) async {
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            areaNeeds: const {
+              NeedArea.hungry: NeedSeverity.low,
+              NeedArea.tired: NeedSeverity.high,
+              NeedArea.messyHome: NeedSeverity.medium,
+              NeedArea.bills: NeedSeverity.low,
+              NeedArea.lonely: NeedSeverity.low,
+            },
+            slumpTier: SlumpTier.none,
+          ),
+        );
+        final services = makeRoomServices(engine: engine);
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(state.displayedTopNeed, NeedArea.tired);
+        expect(
+          state.activeVisualFlags,
+          containsAll(const [
+            TownVisualFlags.needHungry,
+            TownVisualFlags.needTired,
+            TownVisualFlags.needMessyHome,
+            TownVisualFlags.needBills,
+            TownVisualFlags.needLonely,
+          ]),
+        );
+
+        // Resolve each need one by one and confirm pixels mutate immediately.
+        var prevPixels = Uint32List.fromList(state.currentPixels);
+        final remaining = Map<NeedArea, NeedSeverity>.of(
+          engine.state.areaNeeds,
+        );
+        final flagFor = {
+          NeedArea.hungry: TownVisualFlags.needHungry,
+          NeedArea.tired: TownVisualFlags.needTired,
+          NeedArea.messyHome: TownVisualFlags.needMessyHome,
+          NeedArea.bills: TownVisualFlags.needBills,
+          NeedArea.lonely: TownVisualFlags.needLonely,
+        };
+        for (final area in NeedArea.values) {
+          remaining[area] = NeedSeverity.none;
+          engine.emitSnapshot(
+            copyTownSnapshot(engine.state, areaNeeds: remaining),
+          );
+          await tester.pump();
+          expect(state.activeVisualFlags.contains(flagFor[area]), isFalse);
+          expect(buffersEqual(prevPixels, state.currentPixels), isFalse);
+          prevPixels = Uint32List.fromList(state.currentPixels);
+        }
+        expect(state.displayedTopNeed, isNull);
+
+        // Verify slump tiers visibly alter rendered pixels.
+        for (final tier in [
+          SlumpTier.mild,
+          SlumpTier.heavy,
+          SlumpTier.passedOut,
+        ]) {
+          engine.emitSnapshot(copyTownSnapshot(engine.state, slumpTier: tier));
+          await tester.pump();
+          expect(state.displayedSlumpTier, tier);
+          expect(buffersEqual(prevPixels, state.currentPixels), isFalse);
+          prevPixels = Uint32List.fromList(state.currentPixels);
+        }
+      },
+    );
+
+    testWidgets(
+      'buy in El colmado, place in Home, and interact with functional home items (table, radio, fan)',
+      (tester) async {
+        final pack = makeHomeItemsPack();
+
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+          ),
+          onDispatch: (cmd, eng) {
+            final s = eng.state;
+            switch (cmd) {
+              case BuyItem(:final itemId):
+                eng.emitSnapshot(
+                  copyTownSnapshot(
+                    s,
+                    ownedHomeItems: [...s.ownedHomeItems, itemId],
+                  ),
+                );
+                return TownInventoryChangedEvent(
+                  itemId: itemId,
+                  money: s.money,
+                  placed: false,
+                );
+              case TravelTo(:final buildingId):
+                final b = pack.layout.buildingById(buildingId);
+                eng.emitSnapshot(
+                  copyTownSnapshot(
+                    s,
+                    currentBuildingId: buildingId,
+                    currentRoomId: b?.entryRoomId,
+                  ),
+                );
+                return TownTravelledEvent(
+                  fromBuildingId: s.currentBuildingId,
+                  toBuildingId: buildingId,
+                  roomId: b?.entryRoomId ?? '',
+                );
+              case PlaceHomeItem(:final itemId, :final spotId):
+                eng.emitSnapshot(
+                  copyTownSnapshot(
+                    s,
+                    homeItemStates: {...s.homeItemStates, itemId: true},
+                  ),
+                );
+                return TownInventoryChangedEvent(
+                  itemId: itemId,
+                  money: s.money,
+                  placed: true,
+                  spotId: spotId,
+                );
+              case TapObject(:final touchAreaId, :final itemId):
+                return TownObjectReactedEvent(
+                  touchAreaId: touchAreaId,
+                  itemId: itemId,
+                  label: itemId != null ? pack.items[itemId]?.lemma : null,
+                );
+              default:
+                return const TownNoOpEvent();
+            }
+          },
+        );
+        final services = makeRoomServices(engine: engine, pack: pack);
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        // Open Shop drawer and buy mesa (table), radio, and fan.
+        await tester.tap(find.byKey(TownRoomScreen.itemsDrawerToggleKey));
+        await tester.pump();
+
+        for (final id in ['mesa', 'radio', 'fan']) {
+          final buyFinder = find.byKey(TownRoomScreen.buyItemKey(id));
+          await tester.ensureVisible(buyFinder);
+          await tester.pump();
+          await tester.tap(buyFinder);
+          await tester.pump();
+          expect(engine.commands, contains(BuyItem(id)));
+        }
+
+        // Travel Home and place all three items.
+        await tester.tap(find.byKey(TownRoomScreen.buildingTabKey('home')));
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        var prevPixels = Uint32List.fromList(state.currentPixels);
+
+        for (final id in ['mesa', 'radio', 'fan']) {
+          final placeFinder = find.byKey(TownRoomScreen.placeItemKey(id));
+          await tester.ensureVisible(placeFinder);
+          await tester.pump();
+          await tester.tap(placeFinder);
+          await tester.pump();
+          expect(
+            state.activeVisualFlags,
+            contains(TownVisualFlags.homeItemPlacedFlag(id)),
+          );
+          expect(buffersEqual(prevPixels, state.currentPixels), isFalse);
+          prevPixels = Uint32List.fromList(state.currentPixels);
+        }
+
+        // Use/toggle placed radio & fan -> live state updates + pixels mutate.
+        for (final id in ['radio', 'fan']) {
+          final useFinder = find.byKey(TownRoomScreen.useHomeItemKey(id));
+          await tester.ensureVisible(useFinder);
+          await tester.pump();
+          await tester.tap(useFinder);
+          await tester.pump();
+          expect(state.activeHomeItemToggles, contains(id));
+          expect(
+            state.activeVisualFlags,
+            contains(TownVisualFlags.homeItemActiveFlag(id)),
+          );
+          expect(buffersEqual(prevPixels, state.currentPixels), isFalse);
+          prevPixels = Uint32List.fromList(state.currentPixels);
+        }
+      },
+    );
+
+    test('TownVisualFlags.computeFlags omits homeItemActiveFlag for unplaced non-room items', () {
+      final pack = FakeTownPack();
+      final homeRoom = pack.rooms['home_room']!;
+      final snapshot = copyTownSnapshot(
+        FakeTownEngine.defaultSnapshot(),
+        currentBuildingId: 'home',
+        currentRoomId: 'home_room',
+        homeItemStates: const {'radio': true, 'unplaced_fan': false},
+      );
+
+      final flags = TownVisualFlags.computeFlags(
+        layout: homeRoom,
+        snapshot: snapshot,
+        isHomeBuilding: true,
+        activeHomeItemToggles: const {'radio', 'cama', 'unplaced_fan'},
+      );
+
+      expect(flags, contains(TownVisualFlags.homeItemActiveFlag('radio')));
+      expect(flags, contains(TownVisualFlags.homeItemActiveFlag('cama')));
+      expect(
+        flags,
+        isNot(contains(TownVisualFlags.homeItemActiveFlag('unplaced_fan'))),
+      );
+    });
+  });
+
+  group(
+    'TownRoomVisualBundle & TownRoomScreen — Compact layouts & Multi-NPC',
+    () {
+      testWidgets(
+        'compact 120x120 TownRoomLayout with touch areas, signs, overlays, and needs renders cleanly with zero ArgumentError or overflow',
+        (tester) async {
+          setPhoneViewport(tester);
+          final basePack = FakeTownPack();
+          final compactHome = TownRoomLayout(
+            id: 'compact_home',
+            buildingId: 'home',
+            level: CefrLevel.a1,
+            sizeW: 120,
+            sizeH: 120,
+            spots: const {
+              'spawn': (x: 60.0, y: 92.0),
+              'bed': (x: 24.0, y: 74.0),
+              'table': (x: 92.0, y: 80.0),
+              'door': (x: 60.0, y: 112.0),
+              'counter': (x: 60.0, y: 66.0),
+              'clerk': (x: 60.0, y: 52.0),
+            },
+            touchAreas: const [
+              TownTouchArea(
+                id: 'home_bed',
+                itemId: 'cama',
+                x: 12,
+                y: 64,
+                w: 28,
+                h: 24,
+              ),
+              TownTouchArea(
+                id: 'home_table',
+                itemId: 'mesa',
+                x: 74,
+                y: 70,
+                w: 28,
+                h: 22,
+              ),
+              TownTouchArea(
+                id: 'home_bills',
+                itemId: 'cuenta',
+                x: 82,
+                y: 74,
+                w: 16,
+                h: 12,
+              ),
+            ],
+            signAnchors: const [
+              TownSignAnchor(
+                id: 'home_sign',
+                textKey: 'sign_home',
+                x: 16,
+                y: 12,
+                w: 88,
+                h: 18,
+              ),
+            ],
+            walkablePolygon: const [
+              (x: 10.0, y: 58.0),
+              (x: 110.0, y: 58.0),
+              (x: 110.0, y: 114.0),
+              (x: 10.0, y: 114.0),
+            ],
+            dynamicOverlays: const [
+              TownOverlaySpec(
+                id: 'compact_light',
+                kind: 'light',
+                stateFlag: 'home_lamp_on',
+                x: 80,
+                y: 44,
+              ),
+              TownOverlaySpec(
+                id: 'compact_door',
+                kind: 'door',
+                stateFlag: 'home_door_open',
+                x: 48,
+                y: 100,
+              ),
+            ],
+          );
+          final items = Map<String, TownItem>.of(basePack.items)
+            ..['radio'] = TownItem(
+              id: 'radio',
+              lemma: 'radio',
+              kind: ItemKind.word,
+              level: CefrLevel.a2,
+              tags: const {'furniture', 'home', 'radio'},
+            );
+          final pack = FakeTownPack(
+            items: items,
+            rooms: {'home_room': compactHome, 'colmado_interior': compactHome},
+          );
+          final snapshot = copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'home',
+            currentRoomId: 'home_room',
+            areaNeeds: const {
+              NeedArea.hungry: NeedSeverity.low,
+              NeedArea.tired: NeedSeverity.high,
+              NeedArea.messyHome: NeedSeverity.medium,
+              NeedArea.bills: NeedSeverity.low,
+              NeedArea.lonely: NeedSeverity.low,
+            },
+            homeItemStates: const {'radio': true},
+          );
+
+          // Verify direct visual bundle build + renderFrame for both Home & Shop modes.
+          for (final isHome in [true, false]) {
+            final bundle = TownRoomVisualBundle.build(
+              layout: compactHome,
+              pack: pack,
+              isHomeBuilding: isHome,
+            );
+            final engine = PpEngine(w: 120, h: 120, s: 26);
+            final frame = const StoryFrame(120, 120, 1);
+            final display = Uint32List(120 * 120);
+            final flags = TownVisualFlags.computeFlags(
+              layout: compactHome,
+              snapshot: snapshot,
+              isHomeBuilding: isHome,
+              activeHomeItemToggles: const {'radio'},
+            );
+            final hitRects = bundle.renderFrame(
+              engine: engine,
+              display: display,
+              frame: frame,
+              cam: const [0, 0, 120, 120],
+              snapshot: snapshot,
+              pack: pack,
+              isHomeBuilding: isHome,
+              activeFlags: flags,
+              activeHomeItemToggles: const {'radio'},
+              playerX: 60,
+              playerY: 92,
+              playerDirection: CreatorDirection.front,
+              playerPose: CreatorPose.idle,
+              animTick: 1,
+              spritePack: spritePack,
+              highlightTouchAreaId: 'home_bed',
+              sparkleTicks: 4,
+              listeningOptionItemIds: const ['cama', 'mesa'],
+              heldCorrectionItemId: 'cama',
+              counterPlacedItemId: 'pan',
+            );
+            expect(display.any((px) => px != 0), isTrue);
+            expect(hitRects, isEmpty);
+          }
+
+          // Verify full TownRoomScreen renders the 120x120 room with zero exceptions.
+          final townEngine = FakeTownEngine(initialState: snapshot);
+          final services = makeRoomServices(engine: townEngine, pack: pack);
+          await tester.pumpWidget(
+            wrapRoom(
+              TownRoomScreen(services: services, spritePack: spritePack),
+            ),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(TownRoomScreen.stagePixelViewKey), findsOneWidget);
+          expect(find.text('Casa'), findsWidgets);
+        },
+      );
+
+      testWidgets(
+        'multi-NPC room places NPCs with spots[npc.id] at distinct spots (not stacked onto clerk) and offsets fallback NPCs cleanly',
+        (tester) async {
+          setPhoneViewport(tester);
+          final basePack = FakeTownPack();
+          final baseColmado = basePack.rooms['colmado_interior']!;
+          final multiSpotRoom = TownRoomLayout(
+            id: baseColmado.id,
+            buildingId: baseColmado.buildingId,
+            level: baseColmado.level,
+            sizeW: baseColmado.sizeW,
+            sizeH: baseColmado.sizeH,
+            spots: const {
+              'spawn': (x: 108.0, y: 320.0),
+              'counter': (x: 108.0, y: 210.0),
+              'clerk': (x: 56.0, y: 168.0),
+              'vecino': (x: 164.0, y: 210.0),
+              'door': (x: 108.0, y: 356.0),
+            },
+            touchAreas: baseColmado.touchAreas,
+            signAnchors: baseColmado.signAnchors,
+            walkablePolygon: baseColmado.walkablePolygon,
+            dynamicOverlays: baseColmado.dynamicOverlays,
+          );
+          final pack = FakeTownPack(
+            rooms: {...basePack.rooms, 'colmado_interior': multiSpotRoom},
+            npcs: {
+              'don_rafa': TownNpc(
+                id: 'don_rafa',
+                name: 'Don Rafa',
+                role: 'clerk',
+                homeBuildingId: 'colmado',
+                appearance: FakeTownPack.defaultClerkAppearance,
+              ),
+              'vecino': TownNpc(
+                id: 'vecino',
+                name: 'Javier',
+                role: 'neighbor',
+                homeBuildingId: 'colmado',
+                appearance: FakeTownPack.defaultPlayerAppearance,
+              ),
+            },
+          );
+
+          final bundle = TownRoomVisualBundle.build(
+            layout: multiSpotRoom,
+            pack: pack,
+            isHomeBuilding: false,
+          );
+          final snapshot = copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+          );
+          final hitRects = bundle.renderFrame(
+            engine: PpEngine(
+              w: multiSpotRoom.sizeW,
+              h: multiSpotRoom.sizeH,
+              s: 26,
+            ),
+            display: Uint32List(multiSpotRoom.sizeW * multiSpotRoom.sizeH),
+            frame: StoryFrame(multiSpotRoom.sizeW, multiSpotRoom.sizeH, 1),
+            cam: [0, 0, multiSpotRoom.sizeW, multiSpotRoom.sizeH],
+            snapshot: snapshot,
+            pack: pack,
+            isHomeBuilding: false,
+            activeFlags: const {},
+            activeHomeItemToggles: const {},
+            playerX: 108,
+            playerY: 320,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: spritePack,
+          );
+
+          final rafaRect = hitRects['don_rafa']!;
+          final vecinoRect = hitRects['vecino']!;
+          // Don Rafa sits at clerk (56, 168); Javier sits at spots['vecino'] (164, 210).
+          expect(rafaRect.x + rafaRect.w / 2, closeTo(56.0, 0.5));
+          expect(vecinoRect.x + vecinoRect.w / 2, closeTo(164.0, 0.5));
+          expect(rafaRect != vecinoRect, isTrue);
+
+          // Verify tapping each NPC's pixel spot in TownRoomScreen targets the right NPC.
+          final engine = FakeTownEngine(
+            initialState: snapshot,
+            onDispatch: (cmd, eng) {
+              if (cmd case TapPerson(:final npcId)) {
+                return TownDialogueEvent(speakerId: npcId, text: 'Hola $npcId');
+              }
+              return const TownNoOpEvent();
+            },
+          );
+          final services = makeRoomServices(engine: engine, pack: pack);
+          await tester.pumpWidget(
+            wrapRoom(
+              TownRoomScreen(services: services, spritePack: spritePack),
+            ),
+          );
+          await tester.pump();
+
+          await tapScenePixel(
+            tester,
+            rafaRect.x + rafaRect.w / 2,
+            rafaRect.y + rafaRect.h / 2,
+          );
+          expect(engine.commands.last, const TapPerson('don_rafa'));
+
+          await tapScenePixel(
+            tester,
+            vecinoRect.x + vecinoRect.w / 2,
+            vecinoRect.y + vecinoRect.h / 2,
+          );
+          expect(engine.commands.last, const TapPerson('vecino'));
+
+          // Verify multiple NPCs without explicit spots do not stack onto clerk or each other.
+          final fallbackPack = FakeTownPack(
+            npcs: {
+              'npc_a': TownNpc(
+                id: 'npc_a',
+                name: 'Ana',
+                role: 'neighbor',
+                homeBuildingId: 'colmado',
+                appearance: FakeTownPack.defaultPlayerAppearance,
+              ),
+              'npc_b': TownNpc(
+                id: 'npc_b',
+                name: 'Luis',
+                role: 'neighbor',
+                homeBuildingId: 'colmado',
+                appearance: FakeTownPack.defaultClerkAppearance,
+              ),
+            },
+          );
+          final fallbackBundle = TownRoomVisualBundle.build(
+            layout: baseColmado,
+            pack: fallbackPack,
+            isHomeBuilding: false,
+          );
+          final fallbackRects = fallbackBundle.renderFrame(
+            engine: PpEngine(w: baseColmado.sizeW, h: baseColmado.sizeH, s: 26),
+            display: Uint32List(baseColmado.sizeW * baseColmado.sizeH),
+            frame: StoryFrame(baseColmado.sizeW, baseColmado.sizeH, 1),
+            cam: [0, 0, baseColmado.sizeW, baseColmado.sizeH],
+            snapshot: snapshot,
+            pack: fallbackPack,
+            isHomeBuilding: false,
+            activeFlags: const {},
+            activeHomeItemToggles: const {},
+            playerX: 108,
+            playerY: 320,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: spritePack,
+          );
+          final rectA = fallbackRects['npc_a']!;
+          final rectB = fallbackRects['npc_b']!;
+          expect(rectA.x, isNot(equals(rectB.x)));
+          expect(
+            rectA.x >= 0 && rectA.x + rectA.w <= baseColmado.sizeW,
+            isTrue,
+          );
+          expect(
+            rectB.x >= 0 && rectB.x + rectB.w <= baseColmado.sizeW,
+            isTrue,
+          );
+        },
+      );
+    },
+  );
+
+  group('TownRoomScreen — Visual isolation & reduceMotion snap', () {
+    testWidgets(
+      'placed and active Home items never leak flags or pixels into non-home shop rooms',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = makeHomeItemsPack();
+
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'home',
+            currentRoomId: 'home_room',
+            ownedHomeItems: const ['radio', 'fan'],
+            homeItemStates: const {'radio': true, 'fan': true},
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case TravelTo(:final buildingId)) {
+              final b = pack.layout.buildingById(buildingId);
+              eng.emitSnapshot(
+                copyTownSnapshot(
+                  eng.state,
+                  currentBuildingId: buildingId,
+                  currentRoomId: b?.entryRoomId,
+                  clearPrompt: true,
+                ),
+              );
+              return TownTravelledEvent(
+                fromBuildingId: eng.state.currentBuildingId,
+                toBuildingId: buildingId,
+                roomId: b?.entryRoomId ?? '',
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = makeRoomServices(engine: engine, pack: pack);
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        // Activate radio & fan in Home via the Home items drawer.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.itemsDrawerToggleKey),
+        );
+        for (final id in ['radio', 'fan']) {
+          await tapWidget(
+            tester,
+            find.byKey(TownRoomScreen.useHomeItemKey(id)),
+          );
+        }
+        expect(
+          state.activeVisualFlags,
+          containsAll(const [
+            'home_item_placed_radio',
+            'home_item_placed_fan',
+            'home_item_active_radio',
+            'home_item_active_fan',
+          ]),
+        );
+
+        // Travel to El colmado: NO home_item_placed_* or home_item_active_* flags.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.buildingTabKey('colmado')),
+        );
+        expect(
+          state.activeVisualFlags.any(
+            (f) =>
+                f.startsWith('home_item_placed_') ||
+                f.startsWith('home_item_active_'),
+          ),
+          isFalse,
+        );
+
+        // Direct pixel-equality check: El colmado with homeItemStates {'radio': true, 'fan': true}
+        // must produce byte-identical pixels to homeItemStates {}.
+        final colmadoLayout = pack.rooms['colmado_interior']!;
+        final bundle = TownRoomVisualBundle.build(
+          layout: colmadoLayout,
+          pack: pack,
+          isHomeBuilding: false,
+        );
+        expect(bundle.isHomeBuilding, isFalse);
+        expect(bundle.placedItemRects, isEmpty);
+
+        Uint32List renderColmado(Map<String, bool> homeStates) {
+          final snap = copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+            homeItemStates: homeStates,
+          );
+          final flags = TownVisualFlags.computeFlags(
+            layout: colmadoLayout,
+            snapshot: snap,
+            isHomeBuilding: false,
+            activeHomeItemToggles: const {'radio', 'fan'},
+          );
+          expect(
+            flags.any(
+              (f) =>
+                  f.startsWith('home_item_placed_') ||
+                  f.startsWith('home_item_active_'),
+            ),
+            isFalse,
+          );
+          final display = Uint32List(colmadoLayout.sizeW * colmadoLayout.sizeH);
+          bundle.renderFrame(
+            engine: PpEngine(
+              w: colmadoLayout.sizeW,
+              h: colmadoLayout.sizeH,
+              s: 26,
+            ),
+            display: display,
+            frame: StoryFrame(colmadoLayout.sizeW, colmadoLayout.sizeH, 1),
+            cam: [0, 0, colmadoLayout.sizeW, colmadoLayout.sizeH],
+            snapshot: snap,
+            pack: pack,
+            isHomeBuilding: false,
+            activeFlags: flags,
+            activeHomeItemToggles: const {'radio', 'fan'},
+            playerX: 108,
+            playerY: 320,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: spritePack,
+          );
+          return display;
+        }
+
+        final withItems = renderColmado(const {'radio': true, 'fan': true});
+        final withoutItems = renderColmado(const {});
+        expect(buffersEqual(withItems, withoutItems), isTrue);
+      },
+    );
+
+    testWidgets(
+      'reduceMotion snaps player immediately on tap and leaves zero stuck sparkles',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = FakeTownPack();
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'colmado',
+            currentRoomId: 'colmado_interior',
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case TapObject(:final touchAreaId, :final itemId)) {
+              return TownObjectReactedEvent(
+                touchAreaId: touchAreaId,
+                itemId: itemId,
+                label: itemId != null ? pack.items[itemId]?.lemma : null,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          reduceMotion: true,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final startPos = state.playerPosition;
+
+        // Tap 'pan' touch area (x: 36, y: 180, w: 32, h: 24 -> target (52, 204)).
+        await tapScenePixel(tester, 52, 192);
+
+        expect(state.playerPosition, isNot(equals(startPos)));
+        expect(state.sparkleTicksRemaining, 0);
+      },
+    );
+  });
+}

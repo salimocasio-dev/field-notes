@@ -8,7 +8,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/town_entry_screen.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -34,37 +34,26 @@ class TownRoomScreen extends StatefulWidget {
     this.speechTimeout = _defaultSpeechTimeout,
   });
 
-  static const Key stagePixelViewKey = ValueKey<String>('town_room_pixel_view');
-  static const Key signOverlayKey = ValueKey<String>('town_room_sign_overlay');
-  static const Key quietToggleKey = ValueKey<String>('town_room_quiet_toggle');
-  static const Key repeatButtonKey = ValueKey<String>(
-    'town_room_repeat_button',
-  );
-  static const Key walkAwayButtonKey = ValueKey<String>(
-    'town_room_walk_away_button',
-  );
-  static const Key micButtonKey = ValueKey<String>('town_room_mic_button');
-  static const Key dialogueBubbleKey = ValueKey<String>(
-    'town_room_dialogue_bubble',
-  );
-  static const Key quietBubblesKey = ValueKey<String>(
-    'town_room_quiet_bubbles',
-  );
-  static const Key itemsDrawerToggleKey = ValueKey<String>(
-    'town_room_items_drawer_toggle',
-  );
-  static const Key freeTapEchoKey = ValueKey<String>('town_room_free_tap_echo');
+  static const Key stagePixelViewKey = TownRoomKeys.stagePixelViewKey;
+  static const Key signOverlayKey = TownRoomKeys.signOverlayKey;
+  static const Key quietToggleKey = TownRoomKeys.quietToggleKey;
+  static const Key repeatButtonKey = TownRoomKeys.repeatButtonKey;
+  static const Key walkAwayButtonKey = TownRoomKeys.walkAwayButtonKey;
+  static const Key micButtonKey = TownRoomKeys.micButtonKey;
+  static const Key dialogueBubbleKey = TownRoomKeys.dialogueBubbleKey;
+  static const Key quietBubblesKey = TownRoomKeys.quietBubblesKey;
+  static const Key itemsDrawerToggleKey = TownRoomKeys.itemsDrawerToggleKey;
+  static const Key freeTapEchoKey = TownRoomKeys.freeTapEchoKey;
 
-  static Key buildingTabKey(String id) => ValueKey<String>('town_building_$id');
-  static Key npcKey(String id) => ValueKey<String>('town_npc_$id');
+  static Key buildingTabKey(String id) => TownRoomKeys.buildingTabKey(id);
+  static Key npcKey(String id) => TownRoomKeys.npcKey(id);
   static Key listeningOptionKey(String id) =>
-      ValueKey<String>('town_listening_option_$id');
+      TownRoomKeys.listeningOptionKey(id);
   static Key wrongItemOptionKey(String id) =>
-      ValueKey<String>('town_wrong_item_option_$id');
-  static Key buyItemKey(String id) => ValueKey<String>('town_buy_item_$id');
-  static Key placeItemKey(String id) => ValueKey<String>('town_place_item_$id');
-  static Key useHomeItemKey(String id) =>
-      ValueKey<String>('town_use_home_item_$id');
+      TownRoomKeys.wrongItemOptionKey(id);
+  static Key buyItemKey(String id) => TownRoomKeys.buyItemKey(id);
+  static Key placeItemKey(String id) => TownRoomKeys.placeItemKey(id);
+  static Key useHomeItemKey(String id) => TownRoomKeys.useHomeItemKey(id);
 
   final Services services;
   final CreatorSpritePack? spritePack;
@@ -850,6 +839,24 @@ class TownRoomScreenState extends State<TownRoomScreen>
     });
   }
 
+  void _handlePreviewQuietOption(TownQuietReplyChoice choice) {
+    setState(() => _previewedQuietOptionId = choice.id);
+    final event = widget.services.townEngine?.dispatch(
+      SubmitQuietBubble(choice.id),
+    );
+    final clipId = (choice.clipId != null && choice.clipId!.isNotEmpty)
+        ? choice.clipId
+        : (event is TownQuietReplyEvent ? event.clipId : null);
+    if (clipId != null && clipId.isNotEmpty) {
+      unawaited(widget.services.clips.play(clipId));
+    }
+  }
+
+  void _handleConfirmQuietOption(TownQuietReplyChoice choice) {
+    setState(() => _previewedQuietOptionId = null);
+    widget.services.townEngine?.dispatch(SubmitQuietBubble(choice.id));
+  }
+
   void _handleBuyItem(String itemId) {
     final engine = widget.services.townEngine;
     if (engine == null) return;
@@ -883,27 +890,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (engine == null || _snapshot?.currentBuildingId == buildingId) return;
     _cancelSpeechTurn();
     engine.dispatch(TravelTo(buildingId));
-  }
-
-  String _buildingLabel(TownBuilding b, TownPack pack) {
-    final signKey = 'sign_${b.id}';
-    final signText = pack.signs[signKey];
-    if (signText != null && signText.isNotEmpty) return signText;
-    final roomSignKey = pack.rooms[b.entryRoomId]?.signAnchors
-        .map((a) => pack.signs[a.textKey])
-        .firstWhere((s) => s != null && s.isNotEmpty, orElse: () => null);
-    if (roomSignKey != null && roomSignKey.isNotEmpty) return roomSignKey;
-    return TownWording.buildingFallbackLabel(b.id);
-  }
-
-  List<TownItem> _shoppableHomeItems(TownPack pack, TownSnapshot snapshot) {
-    final owned = snapshot.ownedHomeItems.toSet();
-    return [
-      for (final item in pack.items.values)
-        if (TownVisualFlags.isFunctionalHomeItem(item) &&
-            !owned.contains(item.id))
-          item,
-    ];
   }
 
   @override
@@ -973,11 +959,18 @@ class TownRoomScreenState extends State<TownRoomScreen>
             final displayW = (_frame.w * pxScale / dpr).clamp(1.0, stageAvailW);
             final displayH = (_frame.h * pxScale / dpr).clamp(1.0, stageAvailH);
 
-            final topBar = _buildTopBar(
+            final topBar = TownRoomTopBar(
               snapshot: snapshot,
               pack: pack,
               isHome: isHome,
               locale: locale,
+              quietMode: _quietMode,
+              itemsDrawerOpen: _itemsDrawerOpen,
+              onTravel: _handleTravel,
+              onToggleQuietMode: _toggleQuietMode,
+              onToggleItemsDrawer: () =>
+                  setState(() => _itemsDrawerOpen = !_itemsDrawerOpen),
+              onOpenCloset: widget.onOpenCloset,
             );
             final stageWidget = _buildStage(
               snapshot: snapshot,
@@ -987,12 +980,34 @@ class TownRoomScreenState extends State<TownRoomScreen>
               displayH: displayH,
               locale: locale,
             );
-            final controlsPanel = _buildInteractionPanel(
+            final controlsPanel = TownRoomInteractionPanel(
               snapshot: snapshot,
               pack: pack,
               isHome: isHome,
               dir: dir,
               locale: locale,
+              freeTapLabel: _freeTapLabel,
+              dialogueText: _dialogueText,
+              speechFeedbackText: _speechFeedbackText,
+              quietMode: _quietMode,
+              micState: _micState,
+              previewedQuietOptionId: _previewedQuietOptionId,
+              itemsDrawerOpen: _itemsDrawerOpen,
+              activeHomeItemToggles: _activeHomeItemToggles,
+              onTapNpc: _handleTapNpc,
+              onRepeat: _handleRepeat,
+              onWalkAway: _handleWalkAway,
+              onListeningPick: _handleListeningPick,
+              onMicPressed:
+                  (_micState == NocheMicState.ready ||
+                      _micState == NocheMicState.notYet)
+                  ? _handleMicPressed
+                  : null,
+              onPreviewQuietOption: _handlePreviewQuietOption,
+              onConfirmQuietOption: _handleConfirmQuietOption,
+              onBuyItem: _handleBuyItem,
+              onPlaceHomeItem: _handlePlaceHomeItem,
+              onUseHomeItem: _handleUseHomeItem,
             );
 
             if (isShortLandscape) {
@@ -1081,107 +1096,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
   }
 
-  Widget _buildTopBar({
-    required TownSnapshot snapshot,
-    required TownPack pack,
-    required bool isHome,
-    required Locale locale,
-  }) {
-    final unlockedBuildings = [
-      for (final b in pack.layout.buildings)
-        if (snapshot.unlockedBuildingIds.isEmpty ||
-            snapshot.unlockedBuildingIds.contains(b.id))
-          b,
-    ];
-
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 6),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final b in unlockedBuildings) ...[
-              b.id == snapshot.currentBuildingId
-                  ? NochePill.selected(
-                      key: TownRoomScreen.buildingTabKey(b.id),
-                      label: _buildingLabel(b, pack),
-                      script: pack.language.script,
-                      locale: locale,
-                      onPressed: () => _handleTravel(b.id),
-                    )
-                  : NochePill.outline(
-                      key: TownRoomScreen.buildingTabKey(b.id),
-                      label: _buildingLabel(b, pack),
-                      script: pack.language.script,
-                      locale: locale,
-                      onPressed: () => _handleTravel(b.id),
-                    ),
-              const SizedBox(width: 8),
-            ],
-            Semantics(
-              toggled: _quietMode,
-              label: _quietMode
-                  ? TownWording.quietModeOnSemantic
-                  : TownWording.quietModeOffSemantic,
-              child: _quietMode
-                  ? NochePill.selected(
-                      key: TownRoomScreen.quietToggleKey,
-                      label: TownWording.quietModeLabel,
-                      leading: NocheIcon(
-                        NocheIcons.headphones,
-                        size: 16,
-                        color: NocheColors.ground,
-                      ),
-                      onPressed: _toggleQuietMode,
-                    )
-                  : NochePill.outline(
-                      key: TownRoomScreen.quietToggleKey,
-                      label: TownWording.quietModeLabel,
-                      leading: NocheIcon(
-                        NocheIcons.headphones,
-                        size: 16,
-                        color: NocheColors.text,
-                      ),
-                      onPressed: _toggleQuietMode,
-                    ),
-            ),
-            const SizedBox(width: 8),
-            _itemsDrawerOpen
-                ? NochePill.selected(
-                    key: TownRoomScreen.itemsDrawerToggleKey,
-                    label: isHome
-                        ? TownWording.homeItemsButton
-                        : TownWording.shopItemsButton,
-                    onPressed: () =>
-                        setState(() => _itemsDrawerOpen = !_itemsDrawerOpen),
-                  )
-                : NochePill.outline(
-                    key: TownRoomScreen.itemsDrawerToggleKey,
-                    label: isHome
-                        ? TownWording.homeItemsButton
-                        : TownWording.shopItemsButton,
-                    onPressed: () =>
-                        setState(() => _itemsDrawerOpen = !_itemsDrawerOpen),
-                  ),
-            if (isHome && widget.onOpenCloset != null) ...[
-              const SizedBox(width: 8),
-              NochePill.outline(
-                key: TownEntryScreen.closetButtonKey,
-                label: TownWording.closetButton,
-                leading: const NocheIcon(
-                  TownIcons.body,
-                  size: 16,
-                  color: NocheColors.text,
-                ),
-                onPressed: widget.onOpenCloset,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildStage({
     required TownSnapshot snapshot,
     required TownPack pack,
@@ -1228,7 +1142,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
         child: ClipRRect(
           borderRadius: BorderRadius.circular(NocheSize.tileRadius),
           child: TownSignOverlay(
-            key: TownRoomScreen.signOverlayKey,
+            key: TownRoomKeys.signOverlayKey,
             sceneWidth: _frame.w,
             sceneHeight: _frame.h,
             signs: signPlacements,
@@ -1236,7 +1150,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
             script: pack.language.script,
             locale: locale,
             child: PixelView(
-              key: TownRoomScreen.stagePixelViewKey,
+              key: TownRoomKeys.stagePixelViewKey,
               pixels: _displayPixels,
               width: _frame.w,
               height: _frame.h,
@@ -1246,362 +1160,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildInteractionPanel({
-    required TownSnapshot snapshot,
-    required TownPack pack,
-    required bool isHome,
-    required TextDirection dir,
-    required Locale locale,
-  }) {
-    final prompt = snapshot.activePrompt;
-    final npcs =
-        pack.npcs.values
-            .where((n) => n.homeBuildingId == snapshot.currentBuildingId)
-            .toList()
-          ..sort((a, b) => a.id.compareTo(b.id));
-
-    final bubbleText = _speechFeedbackText ?? prompt?.text ?? _dialogueText;
-    final showQuietBubbles =
-        _quietMode &&
-        snapshot.learnerLevel.index >= CefrLevel.a2.index &&
-        prompt != null &&
-        prompt.allowQuietBubbles &&
-        prompt.options.length >= 2 &&
-        prompt.options.length <= 3;
-
-    final showMic =
-        !_quietMode &&
-        prompt != null &&
-        (prompt.kind == TownPromptKind.speaking ||
-            prompt.kind == TownPromptKind.wrongItemConfirm);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (npcs.isNotEmpty) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final npc in npcs)
-                NochePill.outline(
-                  key: TownRoomScreen.npcKey(npc.id),
-                  label: npc.name,
-                  semanticLabel: TownWording.tapNpcSemantic(npc.name),
-                  script: pack.language.script,
-                  locale: locale,
-                  onPressed: () => _handleTapNpc(npc.id),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        if (_freeTapLabel != null && _freeTapLabel!.isNotEmpty) ...[
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Container(
-              key: TownRoomScreen.freeTapEchoKey,
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 14,
-                vertical: 8,
-              ),
-              decoration: BoxDecoration(
-                color: NocheColors.chip,
-                borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-                border: Border.all(color: NocheColors.line, width: 1),
-              ),
-              child: Text(
-                _freeTapLabel!,
-                textDirection: dir,
-                locale: locale,
-                style: NocheType.forScript(
-                  NocheType.rowTitle,
-                  pack.language.script,
-                ).copyWith(color: NocheColors.text),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        if (bubbleText != null && bubbleText.isNotEmpty) ...[
-          LessonSpeechBubble(
-            key: TownRoomScreen.dialogueBubbleKey,
-            text: bubbleText,
-            textDirection: dir,
-            script: pack.language.script,
-            locale: locale,
-            tailSide: BubbleTailSide.none,
-            dark: true,
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        if (prompt != null) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              NochePill.outline(
-                key: TownRoomScreen.repeatButtonKey,
-                label: TownWording.repeatButton,
-                leading: NocheIcon(
-                  NocheIcons.speaker,
-                  size: 16,
-                  color: NocheColors.text,
-                ),
-                onPressed: _handleRepeat,
-              ),
-              NochePill.outline(
-                key: TownRoomScreen.walkAwayButtonKey,
-                label: TownWording.walkAwayButton,
-                onPressed: _handleWalkAway,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        if (prompt != null &&
-            prompt.kind == TownPromptKind.listening &&
-            prompt.options.isNotEmpty) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final opt in prompt.options)
-                NochePill.outline(
-                  key: TownRoomScreen.listeningOptionKey(opt.itemId ?? opt.id),
-                  label: opt.label,
-                  script: pack.language.script,
-                  locale: locale,
-                  onPressed: () => _handleListeningPick(opt.itemId ?? opt.id),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        if (prompt != null &&
-            prompt.kind == TownPromptKind.wrongItemConfirm &&
-            prompt.options.isNotEmpty) ...[
-          // Engine contract (TownWorldEngine._handleSubmitListeningPick):
-          // Explicitly handles TownPromptKind.wrongItemConfirm: 'retry'
-          // returns to speaking; 'confirm_wrong' / pendingWrongItemId records
-          // (Skill.mouth, ok: false) and never awards speaking credit.
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final opt in prompt.options)
-                NochePill.outline(
-                  key: TownRoomScreen.wrongItemOptionKey(opt.id),
-                  label: opt.label,
-                  script: pack.language.script,
-                  locale: locale,
-                  onPressed: () => _handleListeningPick(opt.id),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        if (showMic) ...[
-          Center(
-            child: NocheMic.custom(
-              key: TownRoomScreen.micButtonKey,
-              state: _micState,
-              micWords: pack.language.micWords,
-              script: pack.language.script,
-              textDirection: dir,
-              locale: locale,
-              a11yWords: pack.language.a11yWords,
-              onPressed:
-                  (_micState == NocheMicState.ready ||
-                      _micState == NocheMicState.notYet)
-                  ? _handleMicPressed
-                  : null,
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        if (showQuietBubbles) ...[
-          // Engine contract (TownWorldEngine._handleSubmitQuietBubble):
-          // - First SubmitQuietBubble(choice.id) from onPreview arms
-          //   _armedQuietBubbleOptionId while keeping _activePrompt open and
-          //   returns a TownQuietReplyEvent for audio preview.
-          // - Tapping a different bubble re-arms _armedQuietBubbleOptionId to
-          //   the new choice without confirming or clearing _activePrompt.
-          // - Second SubmitQuietBubble(choice.id) with the same optionId from
-          //   onConfirm confirms the reply and calls
-          //   _clearPromptState(emitSnapshot: true), advancing dialogue with
-          //   zero ProgressStore.answer mastery credit.
-          TownQuietReplyBubbles.controlled(
-            key: TownRoomScreen.quietBubblesKey,
-            choices: [
-              for (final opt in prompt.options)
-                TownQuietReplyChoice.fromPromptOption(opt),
-            ],
-            previewedId: _previewedQuietOptionId,
-            onPreview: (choice) {
-              setState(() => _previewedQuietOptionId = choice.id);
-              final event = widget.services.townEngine?.dispatch(
-                SubmitQuietBubble(choice.id),
-              );
-              final clipId =
-                  (choice.clipId != null && choice.clipId!.isNotEmpty)
-                  ? choice.clipId
-                  : (event is TownQuietReplyEvent ? event.clipId : null);
-              if (clipId != null && clipId.isNotEmpty) {
-                unawaited(widget.services.clips.play(clipId));
-              }
-            },
-            onConfirm: (choice) {
-              setState(() => _previewedQuietOptionId = null);
-              widget.services.townEngine?.dispatch(
-                SubmitQuietBubble(choice.id),
-              );
-            },
-            languageDirection: pack.language.direction,
-            script: pack.language.script,
-            locale: locale,
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        if (_itemsDrawerOpen)
-          _buildItemsDrawer(
-            snapshot: snapshot,
-            pack: pack,
-            isHome: isHome,
-            dir: dir,
-            locale: locale,
-          ),
-      ],
-    );
-  }
-
-  Widget _buildItemsDrawer({
-    required TownSnapshot snapshot,
-    required TownPack pack,
-    required bool isHome,
-    required TextDirection dir,
-    required Locale locale,
-  }) {
-    if (!isHome) {
-      final shopItems = _shoppableHomeItems(pack, snapshot);
-      return NocheCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              TownWording.shopItemsButton,
-              style: NocheType.rowTitle.copyWith(color: NocheColors.text),
-            ),
-            const SizedBox(height: 8),
-            if (shopItems.isEmpty)
-              Text(
-                TownWording.placedLabel,
-                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-              )
-            else
-              for (final item in shopItems)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(bottom: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          item.lemma,
-                          textDirection: dir,
-                          locale: locale,
-                          style: NocheType.forScript(
-                            NocheType.bodyLarge,
-                            pack.language.script,
-                          ).copyWith(color: NocheColors.text),
-                        ),
-                      ),
-                      NochePill.outline(
-                        key: TownRoomScreen.buyItemKey(item.id),
-                        label: TownWording.buyAction,
-                        onPressed: () => _handleBuyItem(item.id),
-                      ),
-                    ],
-                  ),
-                ),
-          ],
-        ),
-      );
-    }
-
-    return NocheCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            TownWording.homeItemsButton,
-            style: NocheType.rowTitle.copyWith(color: NocheColors.text),
-          ),
-          const SizedBox(height: 8),
-          if (snapshot.ownedHomeItems.isEmpty)
-            Text(
-              TownWording.shopItemsButton,
-              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-            )
-          else
-            for (final id in snapshot.ownedHomeItems)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        pack.items[id]?.lemma ??
-                            TownWording.buildingFallbackLabel(id),
-                        textDirection: dir,
-                        locale: locale,
-                        style: NocheType.forScript(
-                          NocheType.bodyLarge,
-                          pack.language.script,
-                        ).copyWith(color: NocheColors.text),
-                      ),
-                    ),
-                    if (snapshot.homeItemStates[id] == true)
-                      _activeHomeItemToggles.contains(id)
-                          ? NochePill.selected(
-                              key: TownRoomScreen.useHomeItemKey(id),
-                              label: TownWording.useAction,
-                              semanticLabel:
-                                  TownWording.itemInteractionSemantic(
-                                    pack.items[id]?.lemma ?? id,
-                                  ),
-                              onPressed: () => _handleUseHomeItem(id),
-                            )
-                          : NochePill.outline(
-                              key: TownRoomScreen.useHomeItemKey(id),
-                              label: TownWording.useAction,
-                              semanticLabel:
-                                  TownWording.itemInteractionSemantic(
-                                    pack.items[id]?.lemma ?? id,
-                                  ),
-                              onPressed: () => _handleUseHomeItem(id),
-                            )
-                    else
-                      NochePill.outline(
-                        key: TownRoomScreen.placeItemKey(id),
-                        label: TownWording.placeAction,
-                        onPressed: () => _handlePlaceHomeItem(id),
-                      ),
-                  ],
-                ),
-              ),
-        ],
       ),
     );
   }
