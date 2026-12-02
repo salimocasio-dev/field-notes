@@ -128,16 +128,15 @@ class WordsView {
   /// Highest stage (`etapa`) for a word's [NocheStageBar]; a word there is good.
   final int stageMax;
 
-  /// True when Repaso has at least one servable Listening word due today (now
-  /// or later today).
+  /// True when Repaso has at least one due word it can serve.
   final bool hasReviewDue;
 
   /// True when Repaso can serve at least one word he has met (ear stage above
   /// zero).
   final bool hasReviewWords;
 
-  /// Days (`>= 1`) until the nearest future return of a word Repaso can serve,
-  /// or `null` when none is scheduled on a future day.
+  /// Days until the nearest return of a word Repaso can serve (`0` when it is
+  /// later today), `null` when none of them is scheduled ahead.
   final int? nextBackDays;
 
   /// How many words Repaso can serve read the same "back ..." wording as
@@ -366,6 +365,10 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
     stageMax: resolvedStageMax,
   );
 
+  final repasoDue = [
+    for (final w in progress.due(Skill.ear))
+      if (serves(w)) w,
+  ];
   final askable = [
     for (final r in allWords)
       if (r.ear.etapa > 0 && serves(r.w)) r,
@@ -377,7 +380,7 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
   for (final r in askable) {
     final eff = effectiveDueMs(r.ear, nowMs);
     final days = daysUntilDue(eff, nowMs);
-    if (days != null && days > 0) ahead.add(days);
+    if (days != null && eff > nowMs) ahead.add(days);
   }
   final int? nextBackDays = ahead.isEmpty ? null : ahead.reduce(math.min);
   final nextBackCount = nextBackDays == null
@@ -392,7 +395,7 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
     reading: SkillWordsView.empty,
     tracksReading: tracksReading(progress),
     stageMax: resolvedStageMax,
-    hasReviewDue: listening.dueToday > 0,
+    hasReviewDue: repasoDue.isNotEmpty,
     hasReviewWords: askable.isNotEmpty,
     nextBackDays: nextBackDays,
     nextBackCount: nextBackCount,
