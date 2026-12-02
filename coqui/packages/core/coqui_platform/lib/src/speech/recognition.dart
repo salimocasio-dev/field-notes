@@ -14,8 +14,10 @@ abstract interface class Recognizer {
   set onspeechend(void Function()? f);
   set onaudioend(void Function()? f);
 
-  /// The transcripts of the event's last result (juego.js: `e.results[e.results.length-1]`).
-  set onresult(void Function(List<String> alternatives)? f);
+  /// The transcripts of the event's last result (juego.js: `e.results[e.results.length-1]`),
+  /// along with the top alternative's normalized confidence in `(0.0, 1.0]`, or `null` when
+  /// unavailable or unsupported.
+  set onresult(void Function(List<String> alternatives, double? confidence)? f);
 
   /// The event's `error` (null when it has none).
   set onerror(void Function(String? error)? f);
@@ -110,9 +112,10 @@ class _Turn implements SpeechTurn {
       _fin();
       return;
     }
+    final effectiveMax = maxAlternatives < 1 ? 1 : maxAlternatives;
     rc.lang = locale;
     rc.interimResults = false;
-    rc.maxAlternatives = maxAlternatives;
+    rc.maxAlternatives = effectiveMax;
     rc.continuous = false;
     rec = rc;
     rc.onspeechstart = () {
@@ -120,7 +123,11 @@ class _Turn implements SpeechTurn {
     };
     rc.onspeechend = _proc;
     rc.onaudioend = _proc;
-    rc.onresult = (a) => alts = [...a];
+    rc.onresult = (a, c) {
+      final limited = a.take(effectiveMax).toList();
+      alts = limited;
+      conf = limited.isEmpty ? null : SpeechResult.normalizeConfidence(c);
+    };
     rc.onerror = (e) => err = (e == null || e.isEmpty) ? 'error' : e;
     rc.onend = _fin;
     try {
@@ -149,6 +156,7 @@ class _Turn implements SpeechTurn {
   late final double t0;
   double? onset;
   List<String>? alts;
+  double? conf;
   String err = '';
   Recognizer? rec;
   Timer? stop6, force;
@@ -182,6 +190,7 @@ class _Turn implements SpeechTurn {
         error: err.isEmpty ? null : err,
         // the tap to the recogniser's speechstart; none when there was none (juego.js passes 0 then)
         msToSound: o == null ? null : (o - t0 + .5).floor(),
+        confidence: conf,
       ),
     );
   }

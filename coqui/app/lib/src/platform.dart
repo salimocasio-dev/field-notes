@@ -34,6 +34,7 @@ class AppPlatform {
     this.loadCourse,
     this.filePicker,
     this.bookFiles,
+    this.webPages,
   });
 
   /// A file under `historia/`, by its path, with the old pages' cache rules (`content.dart`).
@@ -80,6 +81,9 @@ class AppPlatform {
 
   /// Storage for imported book bodies (`createBookFileStore()` in the real app).
   final BookFileStore? bookFiles;
+
+  /// Web page fetcher for importing web articles into Biblioteca (`createWebPageFetcher()` in the real app).
+  final WebPageFetcher? webPages;
 }
 
 /// The time now, from the system.

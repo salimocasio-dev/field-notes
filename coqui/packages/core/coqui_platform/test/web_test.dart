@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -11,6 +12,7 @@ import 'package:coqui_platform/coqui_platform.dart';
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
 import 'package:coqui_platform/src/audio/pcm_graph.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
+import 'package:coqui_platform/src/speech/recognition.dart';
 import 'package:coqui_platform/src/web/web_audio_graph.dart';
 import 'package:coqui_platform/src/web/web_platform.dart' show browserFacts;
 import 'package:coqui_platform/src/web/web_recognizer.dart';
@@ -246,6 +248,240 @@ void main() {
       );
       expect(r.error != null || r.alternatives.isNotEmpty, isTrue);
       expect(sw.elapsedMilliseconds, lessThan(2000 + 2500 + 500));
+    });
+  });
+
+  group('WebRecognizer confidence & maxAlternatives (T3.1)', () {
+    late JSFunction fakeCls;
+
+    setUp(() {
+      globalContext.callMethod<JSAny?>(
+        'eval'.toJS,
+        '''
+        (function() {
+          globalThis.__coquiFakeRecLast = null;
+          globalThis.__CoquiFakeSpeechRecognition = function() {
+            this.lang = '';
+            this.interimResults = false;
+            this.maxAlternatives = 1;
+            this.continuous = false;
+            this.onspeechstart = null;
+            this.onspeechend = null;
+            this.onaudioend = null;
+            this.onresult = null;
+            this.onerror = null;
+            this.onend = null;
+            globalThis.__coquiFakeRecLast = this;
+          };
+          globalThis.__CoquiFakeSpeechRecognition.prototype.start = function() {};
+          globalThis.__CoquiFakeSpeechRecognition.prototype.stop = function() {};
+          globalThis.__CoquiFakeSpeechRecognition.prototype.abort = function() {};
+          globalThis.__coquiEmitResult = function(rec, resultLists) {
+            var lists = resultLists.map(function(alts) {
+              return {
+                length: alts.length,
+                item: function(i) { return alts[i]; }
+              };
+            });
+            rec.onresult({
+              results: {
+                length: lists.length,
+                item: function(i) { return lists[i]; }
+              }
+            });
+          };
+          globalThis.__coquiEmitEnd = function(rec) {
+            rec.onend({});
+          };
+        })()
+        '''
+            .toJS,
+      );
+      fakeCls = globalContext.getProperty<JSFunction>(
+        '__CoquiFakeSpeechRecognition'.toJS,
+      );
+    });
+
+    tearDown(() {
+      globalContext.callMethod<JSAny?>(
+        'eval'.toJS,
+        '''
+        delete globalThis.__CoquiFakeSpeechRecognition;
+        delete globalThis.__coquiFakeRecLast;
+        delete globalThis.__coquiEmitResult;
+        delete globalThis.__coquiEmitEnd;
+        '''
+            .toJS,
+      );
+    });
+
+    RecognizerSpeechListener makeListener() => RecognizerSpeechListener(
+      makeRecognizer: () => WebRecognizer(fakeCls),
+      online: () async => true,
+      micDenied: () async => false,
+      unavailableThisSession: () => false,
+      markUnavailable: () {},
+      afterRecognition: () {},
+      nowMs: () => 0,
+    );
+
+    void emitRawResult(String jsExpr) {
+      globalContext.callMethod<JSAny?>(
+        'eval'.toJS,
+        'globalThis.__coquiEmitResult(globalThis.__coquiFakeRecLast, $jsExpr)'
+            .toJS,
+      );
+    }
+
+    void emitEnd() {
+      globalContext.callMethod<JSAny?>(
+        'eval'.toJS,
+        'globalThis.__coquiEmitEnd(globalThis.__coquiFakeRecLast)'.toJS,
+      );
+    }
+
+    test('WebRecognizer directly enforces maxAlternatives: 1 and extracts confidence', () {
+      final rec = WebRecognizer(fakeCls);
+      List<String>? gotAlts;
+      double? gotConf;
+      var called = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (alts, conf) {
+        called = true;
+        gotAlts = alts;
+        gotConf = conf;
+      };
+      final jsRec = globalContext.getProperty<JSObject>(
+        '__coquiFakeRecLast'.toJS,
+      );
+      expect(
+        (jsRec.getProperty<JSNumber>('maxAlternatives'.toJS)).toDartInt,
+        1,
+      );
+
+      emitRawResult(
+        '[[{transcript: "pollo", confidence: 0.91}, {transcript: "bollo", confidence: 0.6}, {transcript: "rollo", confidence: 0.4}]]',
+      );
+      expect(called, isTrue);
+      expect(gotAlts, ['pollo']);
+      expect(gotConf, 0.91);
+    });
+
+    test('listener maxAlternatives: 1 writes JS maxAlternatives=1, caps alternatives, and preserves confidence', () async {
+      final listener = makeListener();
+      final turn = listener.listen(
+        locale: 'es-US',
+        limit: const Duration(seconds: 6),
+        maxAlternatives: 1,
+      );
+      final jsRec = globalContext.getProperty<JSObject>(
+        '__coquiFakeRecLast'.toJS,
+      );
+      expect(
+        (jsRec.getProperty<JSNumber>('maxAlternatives'.toJS)).toDartInt,
+        1,
+      );
+
+      emitRawResult(
+        '[[{transcript: "pollo", confidence: 0.91}, {transcript: "bollo", confidence: 0.72}, {transcript: "rollo", confidence: 0.55}]]',
+      );
+      emitEnd();
+
+      final res = await turn.result;
+      expect(res.alternatives, ['pollo']);
+      expect(res.topGuess, 'pollo');
+      expect(res.confidence, 0.91);
+    });
+
+    test('default maxAlternatives (5) preserves multiple alternatives in order and populates confidence from item(0)', () async {
+      final listener = makeListener();
+      final turn = listener.listen(
+        locale: 'es-US',
+        limit: const Duration(seconds: 6),
+      );
+      final jsRec = globalContext.getProperty<JSObject>(
+        '__coquiFakeRecLast'.toJS,
+      );
+      expect(
+        (jsRec.getProperty<JSNumber>('maxAlternatives'.toJS)).toDartInt,
+        5,
+      );
+
+      emitRawResult(
+        '[[{transcript: "casa", confidence: 0.84}, {transcript: "caza", confidence: 0.62}, {transcript: "cosa", confidence: 0.41}]]',
+      );
+      emitEnd();
+
+      final res = await turn.result;
+      expect(res.alternatives, ['casa', 'caza', 'cosa']);
+      expect(res.topGuess, 'casa');
+      expect(res.confidence, 0.84);
+    });
+
+    test('normalizes 0, negative, NaN, Infinity, undefined confidence to null and clamps > 1.0', () async {
+      final listener = makeListener();
+      for (final jsConf in ['0', '-1', 'NaN', 'Infinity', 'undefined']) {
+        final turn = listener.listen(
+          locale: 'es-US',
+          limit: const Duration(seconds: 6),
+        );
+        emitRawResult('[[{transcript: "hola", confidence: $jsConf}]]');
+        emitEnd();
+        final res = await turn.result;
+        expect(res.alternatives, ['hola'], reason: 'jsConf=$jsConf');
+        expect(res.topGuess, 'hola', reason: 'jsConf=$jsConf');
+        expect(res.confidence, isNull, reason: 'jsConf=$jsConf');
+      }
+
+      final clampedTurn = listener.listen(
+        locale: 'es-US',
+        limit: const Duration(seconds: 6),
+      );
+      emitRawResult('[[{transcript: "hola", confidence: 1.5}]]');
+      emitEnd();
+      final clampedRes = await clampedTurn.result;
+      expect(clampedRes.confidence, 1.0);
+    });
+
+    test('empty e.results and empty SpeechRecognitionResult safely return empty list and null confidence', () async {
+      final listener = makeListener();
+
+      final emptyResultsTurn = listener.listen(
+        locale: 'es-US',
+        limit: const Duration(seconds: 6),
+      );
+      emitRawResult('[]');
+      emitEnd();
+      final emptyResultsRes = await emptyResultsTurn.result;
+      expect(emptyResultsRes.alternatives, isEmpty);
+      expect(emptyResultsRes.topGuess, isNull);
+      expect(emptyResultsRes.confidence, isNull);
+
+      final emptyListTurn = listener.listen(
+        locale: 'es-US',
+        limit: const Duration(seconds: 6),
+      );
+      emitRawResult('[[]]');
+      emitEnd();
+      final emptyListRes = await emptyListTurn.result;
+      expect(emptyListRes.alternatives, isEmpty);
+      expect(emptyListRes.topGuess, isNull);
+      expect(emptyListRes.confidence, isNull);
+    });
+
+    test('digit transcript passes through verbatim', () async {
+      final listener = makeListener();
+      final turn = listener.listen(
+        locale: 'es-US',
+        limit: const Duration(seconds: 6),
+        maxAlternatives: 1,
+      );
+      emitRawResult('[[{transcript: "3", confidence: 0.88}]]');
+      emitEnd();
+      final res = await turn.result;
+      expect(res.alternatives, ['3']);
+      expect(res.topGuess, '3');
+      expect(res.confidence, 0.88);
     });
   });
 
