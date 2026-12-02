@@ -1,4 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_world/src/town_dialogue_selector.dart';
+import 'package:coqui_world/src/town_slot_renderer.dart';
 import 'package:coqui_world/src/town_speech_matcher.dart';
 import 'package:coqui_world/src/town_unlocks.dart';
 
@@ -21,38 +23,8 @@ const int kMinQuietBubbleChoices = 2;
 /// Maximum number of reply bubble choices in an A2+ Quiet-mode prompt.
 const int kMaxQuietBubbleChoices = 3;
 
-const Set<String> _contextSlots = {
-  'count',
-  'speaker',
-  'npc',
-  'player',
-  'place',
-  'building',
-  'room',
-  'timeBlock',
-  'day',
-  'money',
-  'price',
-};
-
-const Set<String> _implicitItemForms = {
-  'singular',
-  'plural',
-  'dual',
-  'gender',
-  'article',
-  'measureWord',
-  'elided',
-  'partitive',
-  'sg',
-  'pl',
-};
-
 final RegExp _dueSlotDelimiterRe = RegExp(r'[,;|\s]');
 final RegExp _dueSlotSplitRe = RegExp(r'[,;|\s]+');
-final RegExp _placeholderRe = RegExp(
-  r'\{([A-Za-z_][A-Za-z0-9_]*)(?:[:.]([A-Za-z_][A-Za-z0-9_]*))?\}',
-);
 
 /// Language-agnostic configuration for Town interaction grading and prompts.
 final class TownInteractionConfig {
@@ -105,8 +77,9 @@ void assertMaxOneDueWord(Iterable<String> dueWordIds, {String? context}) {
   }
 }
 
-/// Validates that [rule] never declares or binds more than one due word slot.
-void assertRuleMaxOneDueWord(TownDialogueRule rule) {
+({String message, List<String> dueWordIds})? _findRuleDueWordViolation(
+  TownDialogueRule rule,
+) {
   final rawSlot = rule.dueWordSlot;
   if (rawSlot != null && _dueSlotDelimiterRe.hasMatch(rawSlot.trim())) {
     final parts = rawSlot
@@ -115,9 +88,10 @@ void assertRuleMaxOneDueWord(TownDialogueRule rule) {
         .where((p) => p.isNotEmpty)
         .toList();
     final ids = parts.isNotEmpty ? parts : [rawSlot.trim()];
-    throw TownDueWordGuardError(
-      'Graded interaction may hold at most 1 due word (${rule.id}): '
-      '${ids.join(', ')}',
+    return (
+      message:
+          'Graded interaction may hold at most 1 due word (${rule.id}): '
+          '${ids.join(', ')}',
       dueWordIds: ids,
     );
   }
@@ -125,8 +99,8 @@ void assertRuleMaxOneDueWord(TownDialogueRule rule) {
   final maxDue = rule.criteria['maxDueWords'];
   final dueCount = rule.criteria['dueWordCount'];
   if ((maxDue is num && maxDue > 1) || (dueCount is num && dueCount > 1)) {
-    throw TownDueWordGuardError(
-      'Graded interaction may hold at most 1 due word (${rule.id})',
+    return (
+      message: 'Graded interaction may hold at most 1 due word (${rule.id})',
       dueWordIds: const [],
     );
   }
@@ -151,15 +125,45 @@ void assertRuleMaxOneDueWord(TownDialogueRule rule) {
     }
   }
 
-  for (final match in _placeholderRe.allMatches(rule.template)) {
+  for (final match in SlotRenderer.placeholderPattern.allMatches(
+    rule.template,
+  )) {
     final root = match.group(1)!;
     final modifier = match.group(2);
-    if (_contextSlots.contains(root)) continue;
-    if (modifier == null && _implicitItemForms.contains(root)) continue;
+    if (SlotRenderer.contextSlots.contains(root)) continue;
+    if (root == 'verb' || root == 'agree') continue;
+    if (modifier == null && SlotRenderer.implicitItemForms.contains(root)) {
+      continue;
+    }
     distinctSlots.add(root);
   }
 
-  assertMaxOneDueWord(distinctSlots, context: rule.id);
+  if (distinctSlots.length > 1) {
+    final unique = distinctSlots.toList()..sort();
+    return (
+      message:
+          'Graded interaction may hold at most 1 due word (${rule.id}): '
+          '${unique.join(', ')}',
+      dueWordIds: unique,
+    );
+  }
+
+  return null;
+}
+
+/// Returns `true` when [rule] declares or binds more than one due word slot.
+bool ruleViolatesMaxOneDueWord(TownDialogueRule rule) =>
+    _findRuleDueWordViolation(rule) != null;
+
+/// Validates that [rule] never declares or binds more than one due word slot.
+void assertRuleMaxOneDueWord(TownDialogueRule rule) {
+  final violation = _findRuleDueWordViolation(rule);
+  if (violation != null) {
+    throw TownDueWordGuardError(
+      violation.message,
+      dueWordIds: violation.dueWordIds,
+    );
+  }
 }
 
 /// Resolves the canonical key under which [wordId] is tracked in [progress].
@@ -209,7 +213,8 @@ bool isWordDueInProgress(
   return false;
 }
 
-String _canonicalItemId(TownPack pack, String rawWordId) {
+/// Resolves [rawWordId] to its canonical [TownItem.id] in [pack] if known.
+String canonicalItemId(TownPack pack, String rawWordId) {
   final trimmed = rawWordId.trim();
   if (trimmed.isEmpty) return '';
   if (pack.items.containsKey(trimmed)) return trimmed;
@@ -245,11 +250,11 @@ void assertGradedLineMaxOneDueWord({
 
   final conflicting = <String>{
     for (final id in dueWordIds)
-      if (id.trim().isNotEmpty) _canonicalItemId(pack, id),
+      if (id.trim().isNotEmpty) canonicalItemId(pack, id),
   };
 
   if (targetWordId != null && targetWordId.trim().isNotEmpty) {
-    conflicting.add(_canonicalItemId(pack, targetWordId));
+    conflicting.add(canonicalItemId(pack, targetWordId));
   }
 
   if (lineWordIds.any((w) => w.trim().isNotEmpty)) {
@@ -261,7 +266,7 @@ void assertGradedLineMaxOneDueWord({
 
     for (final rawWordId in lineWordIds) {
       if (rawWordId.trim().isEmpty) continue;
-      final canonicalId = _canonicalItemId(pack, rawWordId);
+      final canonicalId = canonicalItemId(pack, rawWordId);
       final item = pack.items[canonicalId];
       final keys = item == null ? [canonicalId] : itemWordKeys(item);
       final isDue = keys.any(
@@ -421,85 +426,6 @@ String? clipIdForItem(TownPack pack, String itemId) {
   return item?.forms['clipId'] ?? item?.forms['audio'];
 }
 
-bool _matchesCriterion(Object? criterionValue, String? actualValue) {
-  if (criterionValue == null) return true;
-  if (actualValue == null) return false;
-  if (criterionValue is String) {
-    return criterionValue == actualValue;
-  }
-  if (criterionValue is List) {
-    return criterionValue.any((entry) => entry == actualValue);
-  }
-  return false;
-}
-
-bool _matchesItemCriteria(Map<String, Object?> criteria, TownItem? item) {
-  final itemId = criteria['itemId'];
-  if (itemId != null &&
-      (item == null || itemId is! String || item.id != itemId)) {
-    return false;
-  }
-  final itemIds = criteria['itemIds'];
-  if (itemIds != null &&
-      (item == null || itemIds is! List || !itemIds.contains(item.id))) {
-    return false;
-  }
-  final itemKind = criteria['itemKind'];
-  if (itemKind != null &&
-      (item == null || !_matchesCriterion(itemKind, item.kind.name))) {
-    return false;
-  }
-  final itemLevel = criteria['itemLevel'];
-  if (itemLevel != null &&
-      (item == null || !_matchesCriterion(itemLevel, item.level.name))) {
-    return false;
-  }
-  final itemArea = criteria['itemArea'];
-  if (itemArea != null &&
-      (item == null || !_matchesCriterion(itemArea, item.area?.name))) {
-    return false;
-  }
-  final itemSituationId = criteria['itemSituationId'];
-  if (itemSituationId != null &&
-      (item == null || !_matchesCriterion(itemSituationId, item.situationId))) {
-    return false;
-  }
-  final itemSpeakingTier = criteria['itemSpeakingTier'];
-  if (itemSpeakingTier != null &&
-      (item == null ||
-          !_matchesCriterion(itemSpeakingTier, item.speakingTier.name))) {
-    return false;
-  }
-  final itemTag = criteria['itemTag'];
-  if (itemTag != null &&
-      (item == null || itemTag is! String || !item.tags.contains(itemTag))) {
-    return false;
-  }
-  final itemTags = criteria['itemTags'];
-  if (itemTags != null) {
-    if (item == null) return false;
-    if (itemTags is String) {
-      if (!item.tags.contains(itemTags)) return false;
-    } else if (itemTags is List) {
-      if (!itemTags.every((t) => t is String && item.tags.contains(t))) {
-        return false;
-      }
-    } else {
-      return false;
-    }
-  }
-  final requiredForms = criteria['requiredForms'];
-  if (requiredForms != null) {
-    if (item == null || requiredForms is! List) return false;
-    if (!requiredForms.every(
-      (f) => f is String && (item.forms[f]?.trim().isNotEmpty ?? false),
-    )) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /// Deterministically selects the most specific matching [TownDialogueRule] from
 /// [pack.dialogueRules] whose cooldown is `<= 0`.
 TownDialogueRule? selectDialogueRule({
@@ -507,70 +433,43 @@ TownDialogueRule? selectDialogueRule({
   required String event,
   String? speakerId,
   String? buildingId,
+  String? placeId,
+  String? roomId,
   TownTimeBlock? timeBlock,
   NeedArea? needArea,
+  NeedArea? activeNeed,
+  String? recentEvent,
   TownItem? item,
   CefrLevel? learnerLevel,
+  TownPromptKind? promptKind,
+  int? count,
+  Set<String> itemTags = const {},
+  Map<String, Object?> worldFlags = const {},
+  Set<String> dueWordIds = const {},
+  bool? graded,
   Map<String, int> cooldowns = const {},
-}) {
-  final effectiveNeedArea = needArea ?? item?.area;
-  TownDialogueRule? best;
-  var bestScore = -1;
-
-  for (final rule in pack.dialogueRules) {
-    if ((cooldowns[rule.id] ?? 0) > 0) continue;
-
-    final criteria = rule.criteria;
-    if (criteria.containsKey('event')) {
-      if (!_matchesCriterion(criteria['event'], event)) continue;
-    } else if (event != 'greet') {
-      continue;
-    }
-
-    if (criteria.containsKey('speaker') &&
-        !_matchesCriterion(criteria['speaker'], speakerId)) {
-      continue;
-    }
-    if (criteria.containsKey('npc') &&
-        !_matchesCriterion(criteria['npc'], speakerId)) {
-      continue;
-    }
-    if (criteria.containsKey('building') &&
-        !_matchesCriterion(criteria['building'], buildingId)) {
-      continue;
-    }
-    if (criteria.containsKey('place') &&
-        !_matchesCriterion(criteria['place'], buildingId)) {
-      continue;
-    }
-    if (criteria.containsKey('timeBlock') &&
-        !_matchesCriterion(criteria['timeBlock'], timeBlock?.name)) {
-      continue;
-    }
-    if (criteria.containsKey('need') &&
-        !_matchesCriterion(criteria['need'], effectiveNeedArea?.name)) {
-      continue;
-    }
-    if (criteria.containsKey('level') &&
-        !_matchesCriterion(criteria['level'], learnerLevel?.name)) {
-      continue;
-    }
-    if (!_matchesItemCriteria(criteria, item)) {
-      continue;
-    }
-
-    final score = criteria.length;
-    if (score > bestScore ||
-        (score == bestScore &&
-            best != null &&
-            rule.id.compareTo(best.id) < 0)) {
-      best = rule;
-      bestScore = score;
-    }
-  }
-
-  return best;
-}
+  Rng? rng,
+}) => DialogueSelector(pack, initialCooldowns: cooldowns).select(
+  DialogueContext(
+    event: event,
+    speaker: speakerId,
+    place: placeId ?? buildingId,
+    room: roomId,
+    timeBlock: timeBlock,
+    activeNeed: activeNeed ?? needArea,
+    recentEvent: recentEvent,
+    level: learnerLevel,
+    worldFlags: worldFlags,
+    itemTags: itemTags,
+    item: item,
+    promptKind: promptKind,
+    count: count,
+    dueWordIds: dueWordIds,
+    graded: graded,
+  ),
+  rng: rng,
+  applyCooldown: false,
+);
 
 /// Renders [template] using pack item forms and context values.
 String renderDialogueTemplate(
@@ -578,35 +477,36 @@ String renderDialogueTemplate(
   String template, {
   TownItem? item,
   String? dueWordSlot,
+  int? count,
+  bool? useMeasure,
+  TownItem? verbItem,
+  String? speakerId,
   String? speakerName,
+  String? playerName,
   String? buildingId,
-}) {
-  final declaredSlot = dueWordSlot?.trim();
-  return template.replaceAllMapped(_placeholderRe, (match) {
-    final root = match.group(1)!;
-    final modifier = match.group(2);
-    if (root == 'item' ||
-        (declaredSlot != null &&
-            declaredSlot.isNotEmpty &&
-            root == declaredSlot)) {
-      if (item == null) return match.group(0)!;
-      if (modifier != null) {
-        return item.forms[modifier] ?? item.lemma;
-      }
-      return item.forms['singular'] ?? item.lemma;
-    }
-    if (root == 'speaker' || root == 'npc') {
-      return speakerName ?? match.group(0)!;
-    }
-    if (root == 'building' || root == 'place') {
-      return buildingId ?? match.group(0)!;
-    }
-    if (item != null && modifier == null && _implicitItemForms.contains(root)) {
-      return item.forms[root] ?? item.lemma;
-    }
-    if (item != null && modifier != null) {
-      return item.forms[modifier] ?? item.lemma;
-    }
-    return match.group(0)!;
-  });
-}
+  String? placeName,
+  String? roomId,
+  TownTimeBlock? timeBlock,
+  int? townDay,
+  int? money,
+  int? price,
+  Map<String, String> extraSlots = const {},
+}) => SlotRenderer(pack).render(
+  template,
+  item: item,
+  dueWordSlot: dueWordSlot,
+  count: count,
+  useMeasure: useMeasure,
+  verbItem: verbItem,
+  speakerId: speakerId,
+  speakerName: speakerName,
+  playerName: playerName,
+  buildingId: buildingId,
+  placeName: placeName,
+  roomId: roomId,
+  timeBlock: timeBlock,
+  townDay: townDay,
+  money: money,
+  price: price,
+  extraSlots: extraSlots,
+);
