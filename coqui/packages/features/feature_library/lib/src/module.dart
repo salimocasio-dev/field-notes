@@ -34,6 +34,7 @@ class LibraryModule implements FeatureModule {
       services: s,
       filePicker: s.filePicker,
       bookFiles: s.bookFiles,
+      webPageFetcher: s.webPages,
     ),
     _ => null,
   };

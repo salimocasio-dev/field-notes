@@ -38,7 +38,7 @@ class ImportScreen extends StatefulWidget {
   /// Reads scanned PDF pages; null where that is not built (always on the web).
   final ScannedPageReader? scannedPageReader;
 
-  /// Fetches web pages; null where that is not built.
+  /// Fetches web pages; null falls back to [Services.webPages].
   final WebPageFetcher? webPageFetcher;
 
   /// What other apps shared into Coquí; null where sharing is not built.
@@ -58,6 +58,7 @@ class _ImportScreenState extends State<ImportScreen> {
   Services get _s => widget.services;
   ImportFilePicker? get _filePicker => widget.filePicker ?? _s.filePicker;
   BookFileStore? get _bookFiles => widget.bookFiles ?? _s.bookFiles;
+  WebPageFetcher? get _webPageFetcher => widget.webPageFetcher ?? _s.webPages;
   ReadingStore _makeStore() =>
       ReadingStore(_s.storage(ReadingStore.space), bookFiles: _bookFiles);
   late ReadingStore _store = _makeStore();
@@ -400,7 +401,7 @@ class _ImportScreenState extends State<ImportScreen> {
       );
       return;
     }
-    final fetcher = widget.webPageFetcher;
+    final fetcher = _webPageFetcher;
     if (fetcher == null) {
       _finishJobError(
         _nextJobId(),

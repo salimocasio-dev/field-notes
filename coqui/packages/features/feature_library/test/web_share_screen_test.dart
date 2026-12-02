@@ -45,7 +45,7 @@ Uint8List _wordsPdf({String? infoEntries, bool compress = false}) => pagedPdf(
 );
 
 class _App {
-  _App() {
+  _App({this.servicesWebPages}) {
     for (final entry in {'casa': 2, 'arbol': 3, 'agua': 4}.entries) {
       progress.put(
         WordRecord(
@@ -57,15 +57,46 @@ class _App {
     }
   }
 
+  final WebPageFetcher? servicesWebPages;
   final RouteNavigator nav = RouteNavigator();
   final FakeProgressStore progress = FakeProgressStore();
   final Map<String, FakeKeyValueStore> spaces = {};
 
-  late final Services services = fakeServices(
-    progress: progress,
-    nav: nav,
-    storage: (space) => spaces.putIfAbsent(space, FakeKeyValueStore.new),
-  );
+  late final Services services = _buildServices();
+
+  Services _buildServices() {
+    final base = fakeServices(
+      progress: progress,
+      nav: nav,
+      storage: (space) => spaces.putIfAbsent(space, FakeKeyValueStore.new),
+    );
+    if (servicesWebPages == null) return base;
+    return Services(
+      progress: base.progress,
+      course: base.course,
+      clips: base.clips,
+      speech: base.speech,
+      call: base.call,
+      nav: base.nav,
+      clock: base.clock,
+      rng: base.rng,
+      haptics: base.haptics,
+      info: base.info,
+      pictures: base.pictures,
+      storage: base.storage,
+      reduceMotion: base.reduceMotion,
+      entitlements: base.entitlements,
+      progressStores: base.progressStores,
+      availableCourses: base.availableCourses,
+      filePicker: base.filePicker,
+      bookFiles: base.bookFiles,
+      scannedPages: base.scannedPages,
+      webPages: servicesWebPages,
+      shareInbox: base.shareInbox,
+      townEngine: base.townEngine,
+      townPack: base.townPack,
+    );
+  }
 
   List<ReadingText> get books =>
       ReadingStore(services.storage(ReadingStore.space)).texts();
@@ -365,6 +396,99 @@ void main() {
       expect(_coverage(60), findsOneWidget);
       await _openInReader(tester, app, book);
     });
+
+    testWidgets(
+      'ImportScreen uses Services.webPages when widget.webPageFetcher is omitted',
+      (tester) async {
+        final fetcher = StubWebPageFetcher(
+          (url) async => fetched('$url', _page),
+        );
+        final app = _App(servicesWebPages: fetcher);
+        await app.pump(tester);
+
+        await _addWebPage(tester, 'https://ejemplo.pr/nota');
+
+        expect(fetcher.asked, [Uri.parse('https://ejemplo.pr/nota')]);
+        final book = app.books.single;
+        expect(book.title, 'Un paseo');
+        expect(book.format, LibraryWording.formatWebPage);
+        expect(book.body, _words);
+        expect(_meta(book), findsOneWidget);
+        expect(_coverage(60), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('explicit widget.webPageFetcher overrides Services.webPages', (
+      tester,
+    ) async {
+      final servicesFetcher = StubWebPageFetcher(
+        (url) async => fetched('$url', _page),
+      );
+      final overrideFetcher = StubWebPageFetcher(
+        (url) async => fetched('$url', _page),
+      );
+      final app = _App(servicesWebPages: servicesFetcher);
+      await app.pump(tester, webPageFetcher: overrideFetcher);
+
+      await _addWebPage(tester, 'https://ejemplo.pr/nota');
+
+      expect(overrideFetcher.asked, [Uri.parse('https://ejemplo.pr/nota')]);
+      expect(servicesFetcher.asked, isEmpty);
+      expect(app.books.single.title, 'Un paseo');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'LibraryModule.screenFor forwards Services.webPages into ImportScreen',
+      (tester) async {
+        final fetcher = StubWebPageFetcher(
+          (url) async => fetched('$url', _page),
+        );
+        final app = _App(servicesWebPages: fetcher);
+        final screen = const LibraryModule().screenFor(
+          const ImportRoute(),
+          app.services,
+        )!;
+        expect(screen, isA<ImportScreen>());
+        expect((screen as ImportScreen).webPageFetcher, same(fetcher));
+
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await tester.pumpWidget(MaterialApp(home: screen));
+        await settle(tester);
+
+        await _addWebPage(tester, 'https://ejemplo.pr/nota');
+
+        expect(fetcher.asked, [Uri.parse('https://ejemplo.pr/nota')]);
+        expect(app.books.single.title, 'Un paseo');
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'shared URL via ShareInbox falls back to Services.webPages when widget.webPageFetcher is omitted',
+      (tester) async {
+        final fetcher = StubWebPageFetcher(
+          (url) async => fetched('$url', _page),
+        );
+        final app = _App(servicesWebPages: fetcher);
+        final inbox = StubShareInbox([
+          const SharedText('https://ejemplo.pr/nota'),
+        ]);
+        await app.pump(tester, shareInbox: inbox);
+        await settle(tester);
+
+        expect(fetcher.asked, [Uri.parse('https://ejemplo.pr/nota')]);
+        expect(app.books.single.title, 'Un paseo');
+        expect(app.books.single.format, LibraryWording.formatWebPage);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('Web documents', () {
