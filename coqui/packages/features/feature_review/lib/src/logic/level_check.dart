@@ -31,6 +31,32 @@ const int levelReplayEvery = 9000;
 /// to count as visually indistinguishable in a level-check question.
 const double levelCameraOverlapThreshold = 0.85;
 
+/// Maximum upper-tail probability under uniform 4-choice guessing (`p = 0.25`)
+/// allowed for a candidate frontier's answers (`story <= s`) to count as
+/// genuine understanding rather than chance.
+const double levelMaxGuessChance = 0.01;
+
+/// Upper-tail binomial probability `P(X >= right)` for `X ~ Binomial(asked, p)`.
+double levelGuessTail(int right, int asked, {double p = 0.25}) {
+  assert(p > 0 && p < 1);
+  if (right <= 0) return 1.0;
+  if (asked <= 0 || right > asked) return 0.0;
+  var logComb = 0.0;
+  for (var i = 1; i <= right; i++) {
+    logComb += math.log(asked - right + i) - math.log(i);
+  }
+  var pmf = math.exp(
+    logComb + right * math.log(p) + (asked - right) * math.log(1.0 - p),
+  );
+  final ratio = p / (1.0 - p);
+  var tail = pmf;
+  for (var j = right; j < asked; j++) {
+    pmf *= (asked - j) / (j + 1) * ratio;
+    tail += pmf;
+  }
+  return tail;
+}
+
 /// Intersection area divided by the smaller crop area for two `[x, y, w, h]`
 /// camera rectangles.
 double levelCameraOverlap(List<num> a, List<num> b) {
@@ -127,6 +153,8 @@ class LevelCheckSession extends LessonBase {
     this.options = const LevelOptions(),
     this.warm,
     this.distinctPictures = true,
+    this.balancedPositions = true,
+    this.guardGuessing = true,
   });
 
   final Rng rng;
@@ -140,6 +168,16 @@ class LevelCheckSession extends LessonBase {
   /// with distinct-scene panels. Disable only in differential tests against
   /// `level_sessions.json`.
   final bool distinctPictures;
+
+  /// Spreads the right answer evenly across all four cells in shuffled 4-item
+  /// blocks using Fisher-Yates. Disable only in differential tests against
+  /// `level_sessions.json`.
+  final bool balancedPositions;
+
+  /// Requires answers up to a candidate frontier to beat 4-choice chance
+  /// (`levelGuessTail(right, asked) <= levelMaxGuessChance`). Disable only in
+  /// differential tests against `level_sessions.json`.
+  final bool guardGuessing;
 
   // ---- nivel.js: NN, PASO
 
@@ -170,6 +208,8 @@ class LevelCheckSession extends LessonBase {
   int _playTok = 0;
   String? _currentClip;
   void Function()? _onReplay;
+  final List<int> _rightSlotBag = [];
+  int _rightSlotBagSize = 0;
 
   /// How many times the current question's sentence has replayed.
   int replayCount = 0;
@@ -258,7 +298,11 @@ class LevelCheckSession extends LessonBase {
 
   // nivel.js: nivelFrontera: which stories he is presumed to know: every story up to the highest one where he was
   // right on all its items and on three in four of everything asked up to there
-  static int frontier(List<LevelAnswer> h, List<LevelItem> nv) {
+  static int frontier(
+    List<LevelAnswer> h,
+    List<LevelItem> nv, {
+    bool guardGuessing = true,
+  }) {
     var s0 = 0;
     if (nv.isEmpty) return s0;
     final top = nv.map((q) => q.step).reduce(math.max);
@@ -266,11 +310,51 @@ class LevelCheckSession extends LessonBase {
       final de = h.where((x) => x.story == s).toList();
       final hasta = h.where((x) => x.story <= s).toList();
       if (de.isEmpty) continue;
-      final bien = hasta.where((x) => x.ok).length / hasta.length;
+      final right = hasta.where((x) => x.ok).length;
+      final bien = right / hasta.length;
       // one slip low down does not hold him back if he is right on what comes after
-      if (de.every((x) => x.ok) && bien >= .75) s0 = s;
+      if (de.every((x) => x.ok) &&
+          bien >= .75 &&
+          (!guardGuessing ||
+              levelGuessTail(right, hasta.length) <= levelMaxGuessChance)) {
+        s0 = s;
+      }
     }
     return s0;
+  }
+
+  void _fisherYates(List<int> list) {
+    for (var i = list.length - 1; i > 0; i--) {
+      final j = (rng.next() * (i + 1)).floor().clamp(0, i);
+      final tmp = list[i];
+      list[i] = list[j];
+      list[j] = tmp;
+    }
+  }
+
+  List<int> _drawOrder(int count) {
+    if (count <= 1) return [for (var i = 0; i < count; i++) i];
+    if (!balancedPositions) {
+      final orden = [for (var i = 0; i < count; i++) i];
+      jsSort<int>(orden, (a, b) => rng.next() - .5);
+      return orden;
+    }
+    if (_rightSlotBag.isEmpty || _rightSlotBagSize != count) {
+      _rightSlotBagSize = count;
+      _rightSlotBag
+        ..clear()
+        ..addAll([for (var i = 0; i < count; i++) i]);
+      _fisherYates(_rightSlotBag);
+    }
+    final rightSlot = _rightSlotBag.removeLast();
+    final distractors = [for (var i = 1; i < count; i++) i];
+    _fisherYates(distractors);
+    final orden = List<int>.filled(count, 0);
+    var d = 0;
+    for (var slot = 0; slot < count; slot++) {
+      orden[slot] = slot == rightSlot ? 0 : distractors[d++];
+    }
+    return orden;
   }
 
   // nivel.js: nivelPanel: the square crop of picture [k] of item [q]: the picture's ref is coqui_ui's
@@ -385,6 +469,8 @@ class LevelCheckSession extends LessonBase {
     _currentClip = null;
     _playTok++;
     _playingId = null;
+    _rightSlotBag.clear();
+    _rightSlotBagSize = 0;
     setScreen(LessonScreen.play);
     showScreen('');
     await Future.any<void>([voiceReady, sleep(6000)]);
@@ -445,7 +531,7 @@ class LevelCheckSession extends LessonBase {
     _onReplay = null;
     _currentClip = null;
     panels = null;
-    final s0 = frontier(answers, nv);
+    final s0 = frontier(answers, nv, guardGuessing: guardGuessing);
     final ids = [for (final l in course.places) ...l.stories].take(s0).toList();
     final pal = <String>[];
     for (final id in ids) {
@@ -483,11 +569,7 @@ class LevelCheckSession extends LessonBase {
     _onReplay = null;
     _currentClip = it.say;
     final base = panelsForItem(place);
-    final orden = [for (var i = 0; i < base.length; i++) i];
-    jsSort<int>(
-      orden,
-      (a, b) => rng.next() - .5,
-    ); // where the right picture sits is drawn fresh
+    final orden = _drawOrder(base.length);
     panels = [for (final k in orden) base[k]];
     changed();
     await waitMs(450);
