@@ -448,6 +448,10 @@ void main() {
           expect(find.text(LibraryWording.addYourOwnPill), findsOneWidget);
           expect(find.text('STORIES'), findsOneWidget);
           expect(find.text('BOOKS'), findsOneWidget);
+          expect(find.text('VIDEOS'), findsOneWidget);
+          expect(find.byKey(const Key('library-videos-entry')), findsOneWidget);
+          expect(find.text(LibraryWording.videosEntryTitle), findsOneWidget);
+          expect(find.text(LibraryWording.videosEntrySubtitle), findsOneWidget);
 
           // Locked slot shows full reason in text color and is non-interactive.
           expect(find.text(LibraryWording.newStoryLocked), findsOneWidget);
@@ -653,6 +657,13 @@ void main() {
           await settle(tester);
           expect(rig.nav.routes.last, BookRoute(activeBook.id));
 
+          final videosEntry = find.byKey(const Key('library-videos-entry'));
+          await tester.ensureVisible(videosEntry);
+          await tester.tap(videosEntry);
+          await settle(tester);
+          expect(rig.nav.routes.last, const VideosRoute());
+          expect(tester.takeException(), isNull);
+
           // Mark finished -> Reading now shelf and Continue reading button hide.
           await store.savePlace(
             activeBook.id,
@@ -834,6 +845,41 @@ void main() {
   );
 
   testWidgets(
+    'shows visible Videos entry on Library home that opens VideosRoute even when Add your own is hidden',
+    (tester) async {
+      final rig = Rig();
+      await _pumpHome(
+        tester,
+        services: rig.services,
+        size: _viewports.first,
+        generator: _simpleGenerator(),
+      );
+
+      expect(find.text('VIDEOS'), findsOneWidget);
+      final entry = find.byKey(const Key('library-videos-entry'));
+      expect(entry, findsOneWidget);
+      await tester.ensureVisible(entry);
+      await tester.tap(entry);
+      await settle(tester);
+      expect(rig.nav.routes, [const VideosRoute()]);
+
+      await _pumpHome(
+        tester,
+        services: rig.services,
+        size: _viewports.first,
+        showAddYourOwn: false,
+        generator: _simpleGenerator(),
+      );
+      expect(find.text(LibraryWording.addYourOwnPill), findsNothing);
+      expect(entry, findsOneWidget);
+      await tester.ensureVisible(entry);
+      await tester.tap(entry);
+      await settle(tester);
+      expect(rig.nav.routes, [const VideosRoute(), const VideosRoute()]);
+    },
+  );
+
+  testWidgets(
     'RTL course mirrors bookcase, shows englishName, keeps page line NocheLtr and scene picture LTR',
     (tester) async {
       final rtlLang = _arabicLanguage();
@@ -872,6 +918,14 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('ARABIC'), findsOneWidget);
       expect(find.text('Library'), findsOneWidget);
+      expect(find.text('VIDEOS'), findsOneWidget);
+      expect(find.byKey(const Key('library-videos-entry')), findsOneWidget);
+      expect(
+        Directionality.of(
+          tester.element(find.text(LibraryWording.videosEntryTitle)),
+        ),
+        TextDirection.ltr,
+      );
 
       final libraryText = find.text('Library');
       expect(Directionality.of(tester.element(libraryText)), TextDirection.rtl);
