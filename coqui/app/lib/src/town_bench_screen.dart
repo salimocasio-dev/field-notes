@@ -237,6 +237,7 @@ class _TownBenchScreenState extends State<TownBenchScreen>
     _travelController
       ..duration = travelDuration
       ..value = 0.0;
+    final travelStartUs = _nowMicros();
     final animFuture = _travelController
         .forward(from: 0.0)
         .orCancel
@@ -251,6 +252,8 @@ class _TownBenchScreenState extends State<TownBenchScreen>
       if (!mounted || runId != _runId) return;
       runner.prebakeDuringTravel(_recorder, nowMicros: _nowMicros);
       runner.renderInitialFrame();
+      final prepUs = _nowMicros() - travelStartUs;
+      _recorder.recordTravelPrepElapsed(prepUs > 0 ? prepUs / 1000.0 : 0.0);
     } catch (error) {
       if (!mounted || runId != _runId) return;
       _travelController.stop();
@@ -702,7 +705,7 @@ class _TownBenchScreenState extends State<TownBenchScreen>
                 ),
                 _metricRow(
                   'first bake in travel',
-                  '${report.firstBakeHiddenInTravel ? 'YES' : 'NO'} (${report.totalFirstBakeMs.toStringAsFixed(1)} ms <= ${report.config.travelDurationMs} ms, play bakes: ${report.bakesDuringPlay})',
+                  '${report.firstBakeHiddenInTravel ? 'YES' : 'NO'} (prep=${(report.travelPrepElapsedMs ?? report.totalFirstBakeMs).toStringAsFixed(1)} ms <= ${report.config.travelDurationMs} ms, play bakes: ${report.bakesDuringPlay})',
                   passed: report.firstBakeHiddenInTravel,
                 ),
                 const SizedBox(height: 12),

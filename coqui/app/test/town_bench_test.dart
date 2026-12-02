@@ -346,6 +346,40 @@ void main() {
       expect(passReport.passed, isTrue);
     });
 
+    test('evaluates recordTravelPrepElapsed against travelDurationMs', () {
+      TownBenchRecorder makeRecorderWithPrep(double travelPrepMs) {
+        final r = TownBenchRecorder()..markTravelStarted();
+        r.recordRoomBake(
+          stateKey: 'manana-shut-0',
+          durationMs: 20.0,
+          isCached: false,
+        );
+        r.recordRoomBake(
+          stateKey: 'tarde-shut-0',
+          durationMs: 20.0,
+          isCached: false,
+        );
+        r.recordTravelPrepElapsed(travelPrepMs);
+        r.markPlayStarted();
+        r.recordTickCompute(2.0);
+        return r;
+      }
+
+      final failReport = makeRecorderWithPrep(900.0)
+          .buildReport(config: config, platform: platform, elapsedMs: 180000);
+      expect(failReport.totalFirstBakeMs, 40.0);
+      expect(failReport.travelPrepElapsedMs, 900.0);
+      expect(failReport.firstBakeHiddenInTravel, isFalse);
+      expect(failReport.passed, isFalse);
+
+      final passReport = makeRecorderWithPrep(600.0)
+          .buildReport(config: config, platform: platform, elapsedMs: 180000);
+      expect(passReport.totalFirstBakeMs, 40.0);
+      expect(passReport.travelPrepElapsedMs, 600.0);
+      expect(passReport.firstBakeHiddenInTravel, isTrue);
+      expect(passReport.passed, isTrue);
+    });
+
     test('fails when p95 tick exceeds 8.0 ms', () {
       final r = seedValidRecorder(tickMs: 8.01);
       final report = r.buildReport(
@@ -430,8 +464,9 @@ void main() {
       final recorder = TownBenchRecorder()..markTravelStarted();
       await runner.init();
       runner.prebakeDuringTravel(recorder);
-      // Calling prebakeDuringTravel a second time must reset cleanly without LateInitializationError.
-      runner.prebakeDuringTravel(TownBenchRecorder()..markTravelStarted());
+      // Calling prebakeDuringTravel a second time must reset cleanly and run a fresh cold bake.
+      final secondRecorder = TownBenchRecorder()..markTravelStarted();
+      runner.prebakeDuringTravel(secondRecorder);
       runner.renderInitialFrame();
 
       expect(runner.prebakedKeyCount, TownBenchRunner.prebakeStates.length);
@@ -476,6 +511,27 @@ void main() {
       expect(report.firstBakeHiddenInTravel, isTrue);
       expect(report.overlayToggles, 3);
       expect(report.tickCompute.count, 16);
+
+      secondRecorder.markPlayStarted();
+      secondRecorder.recordTickCompute(1.0);
+      final secondReport = secondRecorder.buildReport(
+        config: const TownBenchConfig(
+          durationMs: 100,
+          toggleIntervalMs: 500,
+          travelDurationMs: 5000,
+        ),
+        platform: const TownBenchPlatformInfo(
+          isWeb: false,
+          targetPlatform: 'linux',
+          build: 'dev',
+          devicePixelRatio: 2.0,
+          viewportWidth: 390,
+          viewportHeight: 844,
+        ),
+        elapsedMs: 100,
+      );
+      expect(secondReport.firstBakeMs, greaterThan(0));
+      expect(secondReport.cachedBakeMs, lessThan(secondReport.firstBakeMs));
     });
 
     testWidgets(
@@ -633,6 +689,12 @@ void main() {
         final series = decoded['series'] as Map<String, dynamic>;
         final frameSeries = series['frame_timings_ms'] as Map<String, dynamic>;
         expect(frameSeries['count'], 1);
+        final bakeSeries = series['room_bake_ms'] as Map<String, dynamic>;
+        expect(bakeSeries['travel_prep_elapsed_ms'] as num, greaterThan(0));
+        expect(
+          bakeSeries['travel_prep_elapsed_ms'] as num,
+          lessThanOrEqualTo(750),
+        );
       },
     );
 
@@ -867,6 +929,11 @@ void main() {
         expect(bakeSeries['first_bake_ms'] as num, greaterThan(0));
         expect(bakeSeries['total_first_bake_ms'] as num, greaterThan(0));
         expect(bakeSeries['cached_bake_ms'] as num, greaterThanOrEqualTo(0));
+        expect(bakeSeries['travel_prep_elapsed_ms'] as num, greaterThan(0));
+        expect(
+          bakeSeries['travel_prep_elapsed_ms'] as num,
+          lessThanOrEqualTo(750),
+        );
         expect(bakeSeries['bakes_during_play'], 0);
 
         // Ensure Clipboard symbol import is intentionally exercised if needed.

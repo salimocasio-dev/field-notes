@@ -155,6 +155,7 @@ final class TownBenchReport {
     required this.firstBakeMs,
     required this.totalFirstBakeMs,
     required this.cachedBakeMs,
+    this.travelPrepElapsedMs,
     required this.bakesDuringPlay,
     required this.firstBakeHiddenInTravel,
     required this.p95TickMs,
@@ -181,6 +182,7 @@ final class TownBenchReport {
   final double firstBakeMs;
   final double totalFirstBakeMs;
   final double cachedBakeMs;
+  final double? travelPrepElapsedMs;
   final int bakesDuringPlay;
   final bool firstBakeHiddenInTravel;
   final double p95TickMs;
@@ -228,6 +230,9 @@ final class TownBenchReport {
         'first_bake_ms': _round3(firstBakeMs),
         'total_first_bake_ms': _round3(totalFirstBakeMs),
         'cached_bake_ms': _round3(cachedBakeMs),
+        'travel_prep_elapsed_ms': travelPrepElapsedMs == null
+            ? null
+            : _round3(travelPrepElapsedMs!),
         'first_by_state_ms': {
           for (final e in firstBakeByStateMs.entries) e.key: _round3(e.value),
         },
@@ -263,9 +268,15 @@ class TownBenchRecorder {
   int _bakesDuringPlay = 0;
   int _overlayToggles = 0;
   double _maxPlayPauseMs = 0.0;
+  double? _travelPrepElapsedMs;
 
   /// Number of dynamic overlay toggles recorded so far.
   int get overlayToggles => _overlayToggles;
+
+  /// Records total wall-clock elapsed time for travel preparation in ms.
+  void recordTravelPrepElapsed(double ms) {
+    _travelPrepElapsedMs = ms;
+  }
 
   /// Marks the start of the map travel transition (when first bakes are allowed).
   void markTravelStarted() {
@@ -375,11 +386,13 @@ class TownBenchRecorder {
         tickCompute.count > 0 && p95TickMs <= townBenchP95TickLimitMs;
     final maxPlayPausePassed =
         tickCompute.count > 0 && maxPlayPauseMs <= townBenchMaxPlayPauseLimitMs;
+    final effectiveTravelPrepMs = _travelPrepElapsedMs ?? totalFirstBakeMs;
     final firstBakeHiddenInTravel =
         _firstBakeByStateMs.isNotEmpty &&
         !_hadUnplannedBake &&
         _bakesDuringPlay == 0 &&
-        totalFirstBakeMs <= config.travelDurationMs;
+        totalFirstBakeMs <= config.travelDurationMs &&
+        effectiveTravelPrepMs <= config.travelDurationMs;
     final passed =
         completedFullDuration &&
         p95TickPassed &&
@@ -406,6 +419,7 @@ class TownBenchRecorder {
       firstBakeMs: firstBakeMs,
       totalFirstBakeMs: totalFirstBakeMs,
       cachedBakeMs: cachedBakeMs,
+      travelPrepElapsedMs: _travelPrepElapsedMs,
       bakesDuringPlay: _bakesDuringPlay,
       firstBakeHiddenInTravel: firstBakeHiddenInTravel,
       p95TickMs: p95TickMs,

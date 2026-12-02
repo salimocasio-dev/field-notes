@@ -131,6 +131,7 @@ class TownBenchRunner extends ChangeNotifier {
   final Uint32List display = Uint32List(frameW * frameH);
 
   final Stopwatch _fallbackWatch = Stopwatch();
+  SetScene? _scene;
   SetBakes? _bakes;
   BakedSet? _defaultBaked;
   TownRoomRuntime? _runtime;
@@ -178,18 +179,9 @@ class TownBenchRunner extends ChangeNotifier {
     return loaded as SetScene;
   }
 
-  /// Loads `mostrador` and pre-builds sprites and dynamic overlays.
-  Future<void> init() async {
-    if (_initialized) return;
-    final loader = sceneLoader;
-    final scene = loader != null
-        ? await loader()
-        : await _loadDefaultScene(bundle);
-    final bakes = SetBakes(scene, still: false);
-    final engine = bakes.engine;
+  DynamicOverlaySet _buildOverlays(PpEngine engine) {
     final doorSprite = _buildDoorOpenSprite(engine);
-    _actorFrames = _buildActorSprites(engine);
-    final overlays = DynamicOverlaySet([
+    return DynamicOverlaySet([
       SpriteOverlayLayer.fromSpec(
         roomLayout.dynamicOverlays[0],
         sprite: doorSprite,
@@ -207,8 +199,24 @@ class TownBenchRunner extends ChangeNotifier {
         pass: OverlayPass.overSprites,
       ),
     ]);
+  }
+
+  /// Loads `mostrador` and pre-builds sprites and dynamic overlays.
+  Future<void> init() async {
+    if (_initialized) return;
+    final loader = sceneLoader;
+    final scene = loader != null
+        ? await loader()
+        : await _loadDefaultScene(bundle);
+    _scene = scene;
+    final bakes = SetBakes(scene, still: false);
+    final engine = bakes.engine;
+    _actorFrames = _buildActorSprites(engine);
     _bakes = bakes;
-    _runtime = TownRoomRuntime(layout: roomLayout, overlays: overlays);
+    _runtime = TownRoomRuntime(
+      layout: roomLayout,
+      overlays: _buildOverlays(engine),
+    );
     _resetActors();
     _initialized = true;
   }
@@ -252,10 +260,17 @@ class TownBenchRunner extends ChangeNotifier {
     int Function()? nowMicros,
   }) {
     assert(_initialized, 'Call init() before prebakeDuringTravel().');
-    final bakes = _bakes;
-    if (!_initialized || bakes == null) {
+    if (!_initialized || _scene == null) {
       throw StateError('Call init() before prebakeDuringTravel().');
     }
+    if (_bakes == null || _bakes!.keys.isNotEmpty) {
+      _bakes = SetBakes(_scene!);
+      _runtime = TownRoomRuntime(
+        layout: roomLayout,
+        overlays: _buildOverlays(_bakes!.engine),
+      );
+    }
+    final bakes = _bakes!;
     _prebaked = false;
     _defaultBaked = null;
     _prebakedKeyCount = 0;
