@@ -403,6 +403,31 @@ void main() {
         () => ReaderEarIndex([_known('Привет')], unsupported),
         throwsUnsupportedError,
       );
+      expect(
+        () => ReaderWordMeanings(
+          FakeCourseCatalog(
+            language: unsupported,
+            repaso: RepasoData(
+              sentences: const [],
+              words: [
+                RepasoWord(
+                  word: 'Привет',
+                  place: 'casa',
+                  scoring: RepasoScoring.cual,
+                  meaning: 'hello',
+                ),
+              ],
+            ),
+          ),
+        ),
+        throwsUnsupportedError,
+      );
+      expect(
+        () =>
+            ReaderWordMeanings(FakeCourseCatalog(language: unsupported))
+                .meaningOf('Привет'),
+        throwsUnsupportedError,
+      );
     });
   });
 
@@ -803,6 +828,7 @@ void main() {
                 place: 'casa',
                 scoring: RepasoScoring.cual,
                 solo: 'solo-marhaba',
+                meaning: 'hello',
               ),
             ],
             sentences: const [],
@@ -903,8 +929,62 @@ void main() {
         expect(bubbleText.textDirection, TextDirection.rtl);
         expect(bubbleText.locale, const Locale('ar'));
 
+        final meaningText = tester.widget<Text>(
+          find.descendant(
+            of: find.byType(ReaderWordBubble),
+            matching: find.text('hello'),
+          ),
+        );
+        expect(meaningText.textDirection, TextDirection.ltr);
+        expect(
+          find.descendant(
+            of: find.byType(ReaderWordBubble),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).shape == BoxShape.circle,
+            ),
+          ),
+          findsNothing,
+        );
+
         // Dismiss bubble by tapping the empty horizontal margin of the viewport.
         final readerRect = tester.getRect(find.byType(TextReader));
+        await tester.tapAt(Offset(readerRect.left + 8, readerRect.center.dy));
+        await tester.pump();
+        await tester.pump(NocheMotion.press);
+        await settle(tester);
+        expect(find.byType(ReaderWordBubble), findsNothing);
+
+        // Tap Arabic word without meaning ('جدة') in the paragraph (not the chapter title)
+        // -> renders fallback meaning LTR with zero exceptions.
+        final jiddaPara = tester.renderObject(
+          find.textContaining('مرحباً يا جدة', findRichText: true).first,
+        ) as RenderParagraph;
+        final jiddaPlain = jiddaPara.text.toPlainText();
+        final jiddaIdx = jiddaPlain.indexOf('جدة');
+        final jiddaBoxes = jiddaPara.getBoxesForSelection(
+          TextSelection(
+            baseOffset: jiddaIdx,
+            extentOffset: jiddaIdx + 'جدة'.length,
+          ),
+        );
+        await tester.tapAt(
+          jiddaPara.localToGlobal(jiddaBoxes.first.toRect().center),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        final fallbackText = tester.widget<Text>(
+          find.descendant(
+            of: find.byType(ReaderWordBubble),
+            matching: find.text(LibraryWording.wordNoMeaning),
+          ),
+        );
+        expect(fallbackText.textDirection, TextDirection.ltr);
+
+        // Dismiss bubble by tapping the empty horizontal margin of the viewport.
         await tester.tapAt(Offset(readerRect.left + 8, readerRect.center.dy));
         await tester.pump();
         await tester.pump(NocheMotion.press);

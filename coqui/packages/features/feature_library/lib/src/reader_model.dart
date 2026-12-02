@@ -601,3 +601,41 @@ class ReaderEarIndex {
     return WordMarkKind.known;
   }
 }
+
+class ReaderWordMeanings {
+  ReaderWordMeanings(CourseCatalog course) : _language = course.language {
+    final catalog = course as Object;
+    final review = catalog is RepasoCatalog ? catalog.repaso : null;
+    final useNormalized = _language.script != 'Latn';
+    for (final word in review?.words ?? const <RepasoWord>[]) {
+      final meaning = word.meaning?.trim();
+      if (meaning == null || meaning.isEmpty) continue;
+      final exactKey = readingExactKey(word.word, language: _language);
+      if (exactKey.isNotEmpty) {
+        _exact.putIfAbsent(exactKey, () => meaning);
+      }
+      if (useNormalized) {
+        final normKey = _language.normalize(word.word).trim();
+        if (normKey.isNotEmpty) {
+          _normalized.putIfAbsent(normKey, () => meaning);
+        }
+      }
+    }
+  }
+
+  final Language _language;
+  final _exact = <String, String>{};
+  final _normalized = <String, String>{};
+
+  String? meaningOf(String rawWord) {
+    final exactKey = readingExactKey(rawWord, language: _language);
+    if (exactKey.isNotEmpty) {
+      final exact = _exact[exactKey];
+      if (exact != null) return exact;
+    }
+    if (_language.script == 'Latn') return null;
+    final normKey = _language.normalize(rawWord).trim();
+    if (normKey.isEmpty) return null;
+    return _normalized[normKey];
+  }
+}
