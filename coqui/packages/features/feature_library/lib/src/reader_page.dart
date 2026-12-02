@@ -1383,6 +1383,7 @@ class ReaderWordBubble extends StatelessWidget {
       button: p.hasClip,
       label: '${selected.token}, ${p.meaningText}',
       excludeSemantics: true,
+      onTap: onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

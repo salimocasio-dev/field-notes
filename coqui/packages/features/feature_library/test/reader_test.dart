@@ -388,7 +388,7 @@ void main() {
   });
 
   group('ReaderWordMeanings lookup', () {
-    test('matches exact, case-insensitive, and normalized words, prefers exact over normalized, ignores blank meanings, and handles absent repaso', () {
+    test('matches punctuation/case and prevents Latin accent-stripped collisions while keeping Arabic normalization', () {
       final spanish = ReaderWordMeanings(
         _CourseWithRepaso(
           repaso: RepasoData(
@@ -401,16 +401,22 @@ void main() {
                 meaning: '  who  ',
               ),
               RepasoWord(
+                word: 'él',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                meaning: 'he',
+              ),
+              RepasoWord(
+                word: 'está',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                meaning: 'is',
+              ),
+              RepasoWord(
                 word: 'sí',
                 place: 'casa',
                 scoring: RepasoScoring.cual,
                 meaning: 'yes',
-              ),
-              RepasoWord(
-                word: 'si',
-                place: 'casa',
-                scoring: RepasoScoring.cual,
-                meaning: 'if',
               ),
               RepasoWord(
                 word: 'nada',
@@ -438,9 +444,13 @@ void main() {
       expect(spanish.meaningOf('quién'), 'who');
       expect(spanish.meaningOf('Quién'), 'who');
       expect(spanish.meaningOf('¿quién?'), 'who');
-      expect(spanish.meaningOf('quien'), 'who');
-      expect(spanish.meaningOf('sí'), 'yes');
-      expect(spanish.meaningOf('si'), 'if');
+      expect(spanish.meaningOf('quien'), isNull);
+      expect(spanish.meaningOf('Él'), 'he');
+      expect(spanish.meaningOf('Está'), 'is');
+      expect(spanish.meaningOf('Sí'), 'yes');
+      expect(spanish.meaningOf('el'), isNull);
+      expect(spanish.meaningOf('esta'), isNull);
+      expect(spanish.meaningOf('si'), isNull);
       expect(spanish.meaningOf('nada'), isNull);
       expect(spanish.meaningOf('vacio'), isNull);
       expect(spanish.meaningOf('nulo'), isNull);
@@ -527,221 +537,241 @@ void main() {
     testWidgets(
       'word tap bubble shows meaning (or fallback), speaker only with clip, zero dots, and dismisses',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(390, 844);
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
+        final semantics = tester.ensureSemantics();
+        try {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(390, 844);
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
 
-        final course = _CourseWithRepaso(
-          repaso: RepasoData(
-            sentences: [],
-            words: [
-              RepasoWord(
-                word: 'casa',
-                place: 'casa',
-                scoring: RepasoScoring.cual,
-                solo: 'solo-casa',
-                meaning: 'house',
-              ),
-              RepasoWord(
-                word: 'sol',
-                place: 'casa',
-                scoring: RepasoScoring.cual,
-                meaning: 'sun',
-              ),
-              RepasoWord(
-                word: 'parcha',
-                place: 'casa',
-                scoring: RepasoScoring.cual,
-                solo: 'solo-parcha',
-              ),
-            ],
-          ),
-        );
-        final progress = FakeProgressStore();
-        progress.import(
-          jsonEncode({
-            ...progress.raw,
-            'palabras': {
-              'casa': _earWord('casa', 2).toJson(),
-              'azul': _earWord('azul', 1).toJson(),
-            },
-          }),
-        );
-        final clips = TimedClips(length: const Duration(milliseconds: 50));
-        final services = fakeServices(
-          course: course,
-          clips: clips,
-          progress: progress,
-        );
-        final store = ReadingStore(services.storage(ReadingStore.space));
-        final book = await store.add(
-          now: 1,
-          title: 'Prueba',
-          body: 'La Casa sol parcha azul 123.',
-          generated: false,
-        );
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: TextReader(services: services, id: book.id, stageMax: 5),
-          ),
-        );
-        await settle(tester);
-
-        // Unrecorded learner book hides audio footer controls.
-        expect(find.byKey(const Key('reader-play-disc')), findsNothing);
-        expect(find.text('0.9×'), findsNothing);
-
-        Offset centerOfWord(String word) {
-          final para = tester.renderObject(
-            find.textContaining(word, findRichText: true),
-          ) as RenderParagraph;
-          final plain = para.text.toPlainText();
-          final idx = plain.indexOf(word);
-          final boxes = para.getBoxesForSelection(
-            TextSelection(baseOffset: idx, extentOffset: idx + word.length),
+          final course = _CourseWithRepaso(
+            repaso: RepasoData(
+              sentences: [],
+              words: [
+                RepasoWord(
+                  word: 'casa',
+                  place: 'casa',
+                  scoring: RepasoScoring.cual,
+                  solo: 'solo-casa',
+                  meaning: 'house',
+                ),
+                RepasoWord(
+                  word: 'sol',
+                  place: 'casa',
+                  scoring: RepasoScoring.cual,
+                  meaning: 'sun',
+                ),
+                RepasoWord(
+                  word: 'parcha',
+                  place: 'casa',
+                  scoring: RepasoScoring.cual,
+                  solo: 'solo-parcha',
+                ),
+              ],
+            ),
           );
-          return para.localToGlobal(boxes.first.toRect().center);
+          final progress = FakeProgressStore();
+          progress.import(
+            jsonEncode({
+              ...progress.raw,
+              'palabras': {
+                'casa': _earWord('casa', 2).toJson(),
+                'azul': _earWord('azul', 1).toJson(),
+              },
+            }),
+          );
+          final clips = TimedClips(length: const Duration(milliseconds: 50));
+          final services = fakeServices(
+            course: course,
+            clips: clips,
+            progress: progress,
+          );
+          final store = ReadingStore(services.storage(ReadingStore.space));
+          final book = await store.add(
+            now: 1,
+            title: 'Prueba',
+            body: 'La Casa sol parcha azul 123.',
+            generated: false,
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: TextReader(services: services, id: book.id, stageMax: 5),
+            ),
+          );
+          await settle(tester);
+
+          // Unrecorded learner book hides audio footer controls.
+          expect(find.byKey(const Key('reader-play-disc')), findsNothing);
+          expect(find.text('0.9×'), findsNothing);
+
+          Offset centerOfWord(String word) {
+            final para = tester.renderObject(
+              find.textContaining(word, findRichText: true),
+            ) as RenderParagraph;
+            final plain = para.text.toPlainText();
+            final idx = plain.indexOf(word);
+            final boxes = para.getBoxesForSelection(
+              TextSelection(baseOffset: idx, extentOffset: idx + word.length),
+            );
+            return para.localToGlobal(boxes.first.toRect().center);
+          }
+
+          Finder circularDotsInBubble() => find.descendant(
+            of: find.byType(ReaderWordBubble),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).shape == BoxShape.circle,
+            ),
+          );
+
+          final rect = tester.getRect(
+            find.textContaining('Casa', findRichText: true),
+          );
+
+          // 1. Word with meaning + solo clip: shows word, meaning, speaker, zero dots; plays & replays.
+          await tester.tapAt(centerOfWord('Casa'));
+          await tester.pump();
+          await tester.pump(NocheMotion.quick);
+          await settle(tester);
+
+          expect(find.byType(ReaderWordBubble), findsOneWidget);
+          expect(clips.played, ['solo-casa']);
+          expect(progress.word('casa')?.oida, 1);
+          final bubbleFinder = find.byType(ReaderWordBubble);
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.text('Casa')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.byKey(const Key('reader-word-bubble-meaning')),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.text('house')),
+            findsOneWidget,
+          );
+          expect(circularDotsInBubble(), findsNothing);
+          final casaSemantics = tester.getSemantics(bubbleFinder);
+          expect(casaSemantics.label, 'Casa, house');
+          expect(
+            casaSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+            isTrue,
+          );
+
+          // Tapping the bubble itself replays the solo clip and credits the normalized word 'casa'.
+          await tester.tap(bubbleFinder);
+          await tester.pump(const Duration(milliseconds: 100));
+          await settle(tester);
+          expect(clips.played, ['solo-casa', 'solo-casa']);
+          expect(progress.word('casa')?.oida, 2);
+
+          // Tap elsewhere dismisses bubble.
+          await tester.tapAt(Offset(rect.left + 120, rect.bottom + 80));
+          await tester.pump();
+          await tester.pump(NocheMotion.press);
+          await tester.pump(NocheMotion.press);
+          await settle(tester);
+          expect(find.byType(ReaderWordBubble), findsNothing);
+
+          // 2. Word with meaning + NO solo clip: shows word & meaning, no speaker, zero dots, plays nothing.
+          await tester.tapAt(centerOfWord('sol'));
+          await tester.pump();
+          await tester.pump(NocheMotion.quick);
+          await settle(tester);
+          expect(find.byType(ReaderWordBubble), findsOneWidget);
+          expect(clips.played, ['solo-casa', 'solo-casa']);
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.text('sol')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.text('sun')),
+            findsOneWidget,
+          );
+          expect(circularDotsInBubble(), findsNothing);
+          final solSemantics = tester.getSemantics(bubbleFinder);
+          expect(solSemantics.label, 'sol, sun');
+          expect(
+            solSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+            isFalse,
+          );
+
+          // 3. Word with solo clip + NO meaning: shows word & fallback, speaker, zero dots, plays solo clip.
+          await tester.tapAt(centerOfWord('parcha'));
+          await tester.pump(NocheMotion.quick);
+          await settle(tester);
+          expect(find.byType(ReaderWordBubble), findsOneWidget);
+          expect(clips.played, ['solo-casa', 'solo-casa', 'solo-parcha']);
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.text('parcha')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.text(LibraryWording.wordNoMeaning),
+            ),
+            findsOneWidget,
+          );
+          expect(circularDotsInBubble(), findsNothing);
+
+          // 4. Word without meaning + without solo clip: shows word & fallback, no speaker, zero dots.
+          await tester.tapAt(centerOfWord('azul'));
+          await tester.pump(NocheMotion.quick);
+          await settle(tester);
+          expect(find.byType(ReaderWordBubble), findsOneWidget);
+          expect(clips.played, ['solo-casa', 'solo-casa', 'solo-parcha']);
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: bubbleFinder, matching: find.text('azul')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: bubbleFinder,
+              matching: find.text(LibraryWording.wordNoMeaning),
+            ),
+            findsOneWidget,
+          );
+          expect(circularDotsInBubble(), findsNothing);
+
+          // Dismiss bubble before tapping purely numeric token.
+          await tester.tapAt(Offset(rect.left + 120, rect.bottom + 80));
+          await tester.pump();
+          await tester.pump(NocheMotion.press);
+          await settle(tester);
+          expect(find.byType(ReaderWordBubble), findsNothing);
+
+          // 5. Purely numeric token "123": does not open a word bubble.
+          await tester.tapAt(centerOfWord('123'));
+          await settle(tester);
+          expect(find.byType(ReaderWordBubble), findsNothing);
+        } finally {
+          semantics.dispose();
         }
-
-        Finder circularDotsInBubble() => find.descendant(
-          of: find.byType(ReaderWordBubble),
-          matching: find.byWidgetPredicate(
-            (w) =>
-                w is Container &&
-                w.decoration is BoxDecoration &&
-                (w.decoration! as BoxDecoration).shape == BoxShape.circle,
-          ),
-        );
-
-        final rect = tester.getRect(
-          find.textContaining('Casa', findRichText: true),
-        );
-
-        // 1. Word with meaning + solo clip: shows word, meaning, speaker, zero dots; plays & replays.
-        await tester.tapAt(centerOfWord('Casa'));
-        await tester.pump(NocheMotion.quick);
-        await settle(tester);
-
-        expect(find.byType(ReaderWordBubble), findsOneWidget);
-        expect(clips.played, ['solo-casa']);
-        expect(progress.word('casa')?.oida, 1);
-        final bubbleFinder = find.byType(ReaderWordBubble);
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.text('Casa')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: bubbleFinder,
-            matching: find.byKey(const Key('reader-word-bubble-meaning')),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.text('house')),
-          findsOneWidget,
-        );
-        expect(circularDotsInBubble(), findsNothing);
-
-        // Tapping the bubble itself replays the solo clip and credits the normalized word 'casa'.
-        await tester.tap(bubbleFinder);
-        await tester.pump(const Duration(milliseconds: 100));
-        await settle(tester);
-        expect(clips.played, ['solo-casa', 'solo-casa']);
-        expect(progress.word('casa')?.oida, 2);
-
-        // Tap elsewhere dismisses bubble.
-        await tester.tapAt(Offset(rect.left + 120, rect.bottom + 80));
-        await tester.pump();
-        await tester.pump(NocheMotion.press);
-        await settle(tester);
-        expect(find.byType(ReaderWordBubble), findsNothing);
-
-        // 2. Word with meaning + NO solo clip: shows word & meaning, no speaker, zero dots, plays nothing.
-        await tester.tapAt(centerOfWord('sol'));
-        await tester.pump(NocheMotion.quick);
-        await settle(tester);
-        expect(find.byType(ReaderWordBubble), findsOneWidget);
-        expect(clips.played, ['solo-casa', 'solo-casa']);
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.text('sol')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.text('sun')),
-          findsOneWidget,
-        );
-        expect(circularDotsInBubble(), findsNothing);
-
-        // 3. Word with solo clip + NO meaning: shows word & fallback, speaker, zero dots, plays solo clip.
-        await tester.tapAt(centerOfWord('parcha'));
-        await tester.pump(NocheMotion.quick);
-        await settle(tester);
-        expect(find.byType(ReaderWordBubble), findsOneWidget);
-        expect(clips.played, ['solo-casa', 'solo-casa', 'solo-parcha']);
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.text('parcha')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: bubbleFinder,
-            matching: find.text(LibraryWording.wordNoMeaning),
-          ),
-          findsOneWidget,
-        );
-        expect(circularDotsInBubble(), findsNothing);
-
-        // 4. Word without meaning + without solo clip: shows word & fallback, no speaker, zero dots.
-        await tester.tapAt(centerOfWord('azul'));
-        await tester.pump(NocheMotion.quick);
-        await settle(tester);
-        expect(find.byType(ReaderWordBubble), findsOneWidget);
-        expect(clips.played, ['solo-casa', 'solo-casa', 'solo-parcha']);
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.byType(NocheIcon)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bubbleFinder, matching: find.text('azul')),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: bubbleFinder,
-            matching: find.text(LibraryWording.wordNoMeaning),
-          ),
-          findsOneWidget,
-        );
-        expect(circularDotsInBubble(), findsNothing);
-
-        // Dismiss bubble before tapping purely numeric token.
-        await tester.tapAt(Offset(rect.left + 120, rect.bottom + 80));
-        await tester.pump();
-        await tester.pump(NocheMotion.press);
-        await settle(tester);
-        expect(find.byType(ReaderWordBubble), findsNothing);
-
-        // 5. Purely numeric token "123": does not open a word bubble.
-        await tester.tapAt(centerOfWord('123'));
-        await settle(tester);
-        expect(find.byType(ReaderWordBubble), findsNothing);
       },
     );
 
@@ -2659,6 +2689,74 @@ void _addMotionTests() {
         await tester.pump(NocheMotion.quick);
         expect(_bubbleMotionDy(tester), 0.0);
         expect(_bubbleOpacity(tester), 1.0);
+      },
+    );
+
+    testWidgets(
+      'ReaderWordBubble wraps multi-line meaning at TextScaler 1.5 and places below top-edge words clamped inside viewport',
+      (tester) async {
+        const viewport = Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = viewport;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        const topWordRect = Rect.fromLTWH(20, 20, 72, 24);
+        const longMeaning =
+            'a very large and welcoming house beside the quiet river where the whole family gathers';
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(1.5)),
+                child: SizedBox(
+                  width: viewport.width,
+                  height: viewport.height,
+                  child: Stack(
+                    children: [
+                      ReaderWordBubble(
+                        selected: const SelectedWord(
+                          chapterIndex: 0,
+                          paragraphIndex: 0,
+                          charOffset: 0,
+                          token: 'Casa',
+                          rectInViewport: topWordRect,
+                          clipId: 'solo-casa',
+                          meaning: longMeaning,
+                        ),
+                        viewportSize: viewport,
+                        settings: const ReaderSettings(),
+                        language: Language.spanish,
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        final bubbleRect = tester.getRect(
+          find.byKey(const Key('reader-word-bubble-body')),
+        );
+        expect(bubbleRect.left, greaterThanOrEqualTo(16.0));
+        expect(bubbleRect.right, lessThanOrEqualTo(viewport.width - 16.0));
+        expect(bubbleRect.top, greaterThanOrEqualTo(8.0));
+        expect(bubbleRect.bottom, lessThanOrEqualTo(viewport.height - 8.0));
+        // Placed below the top-edge word because there is not enough room above.
+        expect(bubbleRect.top, greaterThan(topWordRect.bottom));
+        // Multi-line meaning wrapped at TextScaler 1.5 (meaning height spans multiple lines).
+        final meaningRect = tester.getRect(
+          find.byKey(const Key('reader-word-bubble-meaning')),
+        );
+        expect(meaningRect.height, greaterThan(40.0));
       },
     );
   });
