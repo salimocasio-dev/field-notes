@@ -83,8 +83,9 @@ class TownRoomTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final unlockedBuildings = [
       for (final b in pack.layout.buildings)
-        if (snapshot.unlockedBuildingIds.isEmpty ||
-            snapshot.unlockedBuildingIds.contains(b.id))
+        if (snapshot.unlockedBuildingIds.isEmpty
+            ? b.id == snapshot.currentBuildingId
+            : snapshot.unlockedBuildingIds.contains(b.id))
           b,
     ];
 
@@ -244,6 +245,8 @@ class TownRoomInteractionPanel extends StatelessWidget {
         quietMode &&
         snapshot.learnerLevel.index >= CefrLevel.a2.index &&
         prompt != null &&
+        (prompt.kind == TownPromptKind.quietChoice ||
+            prompt.kind == TownPromptKind.speaking) &&
         prompt.allowQuietBubbles &&
         prompt.options.length >= 2 &&
         prompt.options.length <= 3;
@@ -500,7 +503,7 @@ class TownRoomItemsDrawer extends StatelessWidget {
             const SizedBox(height: 8),
             if (shopItems.isEmpty)
               Text(
-                TownWording.placedLabel,
+                TownWording.shopEmpty,
                 style: NocheType.bodySmall.copyWith(color: NocheColors.label),
               )
             else
@@ -544,7 +547,7 @@ class TownRoomItemsDrawer extends StatelessWidget {
           const SizedBox(height: 8),
           if (snapshot.ownedHomeItems.isEmpty)
             Text(
-              TownWording.shopItemsButton,
+              TownWording.homeItemsEmpty,
               style: NocheType.bodySmall.copyWith(color: NocheColors.label),
             )
           else
@@ -556,7 +559,7 @@ class TownRoomItemsDrawer extends StatelessWidget {
                     Expanded(
                       child: Text(
                         pack.items[id]?.lemma ??
-                            TownWording.buildingFallbackLabel(id),
+                            TownWording.itemFallbackLabel(id),
                         textDirection: dir,
                         locale: locale,
                         style: NocheType.forScript(

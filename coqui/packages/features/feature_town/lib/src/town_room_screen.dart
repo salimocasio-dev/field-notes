@@ -839,6 +839,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
     });
   }
 
+  // Engine contract (coqui_world TownWorldEngine._handleSubmitQuietBubble):
+  // SubmitQuietBubble is intentionally a two-tap arm-then-confirm command.
+  // Tap 1 (onPreview) dispatches SubmitQuietBubble(choice.id) to arm
+  // `_armedQuietBubbleOptionId` WITHOUT clearing `_activePrompt` (returning
+  // TownQuietReplyEvent for audio preview; tapping a different bubble
+  // re-arms without submitting). Tap 2 (onConfirm) dispatches
+  // SubmitQuietBubble(choice.id) with the same optionId to confirm and call
+  // `_clearPromptState(emitSnapshot: true)` (zero mastery credit; never calls
+  // ProgressStore.answer). Verified by town_room_test.dart two-tap test.
   void _handlePreviewQuietOption(TownQuietReplyChoice choice) {
     setState(() => _previewedQuietOptionId = choice.id);
     final event = widget.services.townEngine?.dispatch(

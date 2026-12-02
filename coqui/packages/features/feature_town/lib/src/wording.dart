@@ -35,6 +35,8 @@ abstract final class TownWording {
   static const String walkAwayButton = 'Walk away';
   static const String homeItemsButton = 'Home items';
   static const String shopItemsButton = 'Shop items';
+  static const String shopEmpty = 'Nothing on the shelf right now.';
+  static const String homeItemsEmpty = 'No home items yet.';
   static const String buyAction = 'Buy';
   static const String placeAction = 'Place';
   static const String placedLabel = 'Placed';
@@ -81,10 +83,8 @@ abstract final class TownWording {
     return 'Your character, $facing, $action.';
   }
 
-  /// Neutral English fallback label for a building ID when no sign text exists.
-  static String buildingFallbackLabel(String buildingId) {
-    if (buildingId == 'home') return homeTitle;
-    final parts = buildingId
+  static String _humanizeId(String id) {
+    final parts = id
         .split(RegExp(r'[-_]+'))
         .where((part) => part.isNotEmpty)
         .map(
@@ -93,8 +93,17 @@ abstract final class TownWording {
               : '${part[0].toUpperCase()}${part.substring(1)}',
         )
         .toList();
-    return parts.isEmpty ? buildingId : parts.join(' ');
+    return parts.isEmpty ? id : parts.join(' ');
   }
+
+  /// Neutral English fallback label for a building ID when no sign text exists.
+  static String buildingFallbackLabel(String buildingId) {
+    if (buildingId == 'home') return homeTitle;
+    return _humanizeId(buildingId);
+  }
+
+  /// Neutral English fallback label for an item ID when missing from the pack.
+  static String itemFallbackLabel(String itemId) => _humanizeId(itemId);
 
   /// Semantic label for tapping an object in a room.
   static String tapObjectSemantic(String label) => 'Tap $label';
