@@ -1293,27 +1293,33 @@ void main() {
           'clips': [
             'c_casa',
             'c_china',
+            'es-419/c_china',
             'c_guineo',
             'esta_casa',
             'tiene_bizcocho',
             'quieres_china',
+            'es-419/quieres_china',
             'casa_abuela',
             'es-419/extra_419',
             'w_casa',
             'w_china',
+            'es-419/w_china',
           ],
         }),
         'audio/marcas.json': jsonEncode({
           'c_casa': [0, 500, 600],
           'c_china': [0, 500, 600],
+          'es-419/c_china': [0, 500, 600],
           'c_guineo': [0, 500, 600],
           'esta_casa': [0, 800, 900],
           'tiene_bizcocho': [0, 800, 900],
           'quieres_china': [0, 800, 900],
+          'es-419/quieres_china': [0, 800, 900],
           'casa_abuela': [0, 800, 900],
           'es-419/extra_419': [10, 900, 1000],
           'w_casa': [0, 400, 500],
           'w_china': [0, 400, 500],
+          'es-419/w_china': [0, 400, 500],
         }),
       });
 
@@ -1483,10 +1489,11 @@ void main() {
           'datos/curso.json': jsonEncode(dialectCurso('es-419')),
           'audio/ready.json': jsonEncode({
             'v': 1,
-            'clips': ['c_casa', 'c_china', 'c_guineo'],
+            'clips': ['c_casa', 'es-419/c_casa', 'c_china', 'c_guineo'],
           }),
           'audio/marcas.json': jsonEncode({
             'c_casa': [0, 500, 600],
+            'es-419/c_casa': [0, 500, 600],
             'c_china': [0, 500, 600],
             'c_guineo': [0, 500, 600],
           }),
@@ -1592,6 +1599,309 @@ void main() {
         'audio/esta_casa.mp3?v=5',
       );
       expect(dialectManifestCatalog.clip('esta_casa')!.startMs, 4);
+    });
+
+    test('never falls back to ancestor/base audio when overlay changes spoken text (P1)', () async {
+      // 1. 2-level es-419 -> es:
+      // - c_bizcocho changes text in es-419 without an es-419 recording -> clip() is null and linesWith omits it.
+      // - c_agua is untouched in es-419 -> falls back to base audio/c_agua.mp3.
+      // - c_habla changes only non-text metadata ('habla') -> falls back to base audio/c_habla.mp3.
+      // - w_china in palabras-solas changes text without es-419 recording -> clip() is null.
+      final split2 = Files({
+        ...baseEsSplitFiles(),
+        'games/el-bizcocho.json': jsonEncode({
+          'format': splitGameFormat,
+          'id': 'el-bizcocho',
+          'scene': 'frente',
+          'beats': const <Object?>[],
+          'final': const <Object?>[],
+          'leer': ['c_bizcocho', 'c_agua', 'c_habla'],
+        }),
+        'lines/es/el-bizcocho.json': jsonEncode({
+          'format': splitLinesFormat,
+          'id': 'el-bizcocho',
+          'lang': 'es',
+          'title': 'El bizcocho',
+          'clips': {
+            'c_bizcocho': {
+              'who': 'narr',
+              'habla': 'abuela',
+              'text': '¿Quieres bizcocho?',
+            },
+            'c_agua': {'who': 'narr', 'text': 'Toma agua.'},
+            'c_habla': {'who': 'narr', 'habla': 'abuela', 'text': 'Es bueno.'},
+          },
+        }),
+        'lines/es-419/words.json': jsonEncode({
+          'format': splitWordsFormat,
+          'lang': 'es-419',
+          'extends': 'es',
+        }),
+        'lines/es-419/el-bizcocho.json': jsonEncode({
+          'format': splitLinesFormat,
+          'id': 'el-bizcocho',
+          'lang': 'es-419',
+          'extends': 'es',
+          'title': 'El pastel',
+          'clips': {
+            'c_bizcocho': {'text': '¿Quieres pastel?'},
+            'c_habla': {'habla': 'mama', 'text': 'Es bueno.'},
+          },
+        }),
+        'lines/es-419/palabras-solas.json': jsonEncode({
+          'format': splitLinesFormat,
+          'id': 'palabras-solas',
+          'lang': 'es-419',
+          'extends': 'es',
+          'clips': {
+            'w_china': {'text': 'Naranja.'},
+          },
+        }),
+      });
+
+      final catalog2 = ContentCatalog(
+        Files({
+          ...smallTree,
+          'datos/curso.json': jsonEncode(dialectCurso('es-419')),
+          'audio/ready.json': jsonEncode({
+            'v': 3,
+            'clips': [
+              'c_casa',
+              'c_china',
+              'c_guineo',
+              'c_bizcocho',
+              'c_agua',
+              'c_habla',
+              'w_casa',
+              'w_china',
+            ],
+          }),
+          'audio/marcas.json': jsonEncode({
+            'c_casa': [0, 500, 600],
+            'c_china': [0, 500, 600],
+            'c_guineo': [0, 500, 600],
+            'c_bizcocho': [10, 700, 800],
+            'c_agua': [20, 700, 800],
+            'c_habla': [30, 700, 800],
+            'w_casa': [40, 400, 500],
+            'w_china': [50, 400, 500],
+          }),
+        }).call,
+        fetchSplit: split2.call,
+      );
+      await catalog2.load();
+
+      // palabras-solas: overridden w_china without es-419 recording returns null; untouched w_casa falls back.
+      expect(catalog2.clip('w_china'), isNull);
+      expect(catalog2.clip('w_casa')!.url, 'audio/w_casa.mp3?v=3');
+
+      // Load story and verify text-changed clip is suppressed while untouched & metadata-only clips fall back.
+      await catalog2.story('el-bizcocho');
+      expect(catalog2.clip('c_bizcocho'), isNull);
+      expect(catalog2.clip('c_agua')!.url, 'audio/c_agua.mp3?v=3');
+      expect(catalog2.clip('c_habla')!.url, 'audio/c_habla.mp3?v=3');
+      expect(catalog2.clip('c_habla')!.habla, 'mama');
+      expect(await catalog2.linesWith('pastel', ['el-bizcocho']), isEmpty);
+      final heardAgua = await catalog2.linesWith('agua', ['el-bizcocho']);
+      expect([for (final h in heardAgua) h.clipId], ['c_agua']);
+
+      // palabras-solas: when es-419/w_china IS recorded with marks, it resolves to es-419.
+      final catalogSolasRecorded = ContentCatalog(
+        Files({
+          ...smallTree,
+          'datos/curso.json': jsonEncode(dialectCurso('es-419')),
+          'audio/ready.json': jsonEncode({
+            'v': 3,
+            'clips': ['c_casa', 'c_china', 'c_guineo', 'w_casa', 'w_china'],
+          }),
+          'audio/marcas.json': jsonEncode({
+            'c_casa': [0, 500, 600],
+            'c_china': [0, 500, 600],
+            'c_guineo': [0, 500, 600],
+            'w_casa': [40, 400, 500],
+            'w_china': [50, 400, 500],
+          }),
+          'audio/es-419/ready.json': jsonEncode({
+            'v': 12,
+            'clips': ['w_china'],
+          }),
+          'audio/es-419/marcas.json': jsonEncode({
+            'w_china': [60, 450, 550],
+          }),
+        }).call,
+        fetchSplit: split2.call,
+      );
+      await catalogSolasRecorded.load();
+      final solasClip = catalogSolasRecorded.clip('w_china')!;
+      expect(solasClip.url, 'audio/es-419/w_china.mp3?v=12');
+      expect(solasClip.text, 'Naranja.');
+
+      // 2. 3-level es-MX -> es-419 -> es where es-419 changed c_guineo's text and es-MX did not:
+      // - es-MX falls back to es-419/c_guineo when recorded.
+      // - es-MX returns null if neither es-MX nor es-419 has a usable recording (never falls back to es/bare).
+      final split3 = Files({
+        ...baseEsSplitFiles(),
+        'lines/es-419/words.json': jsonEncode({
+          'format': splitWordsFormat,
+          'lang': 'es-419',
+          'extends': 'es',
+        }),
+        'lines/es-MX/words.json': jsonEncode({
+          'format': splitWordsFormat,
+          'lang': 'es-MX',
+          'extends': 'es-419',
+        }),
+        'lines/es-419/cual-fruta.json': jsonEncode({
+          'format': splitLinesFormat,
+          'id': 'cual-fruta',
+          'lang': 'es-419',
+          'extends': 'es',
+          'clips': {
+            'c_guineo': {'text': 'Es un plátano.'},
+          },
+        }),
+        'lines/es-MX/cual-fruta.json': jsonEncode({
+          'format': splitLinesFormat,
+          'id': 'cual-fruta',
+          'lang': 'es-MX',
+          'extends': 'es-419',
+          'clips': {
+            'c_guineo': {'habla': 'danny'},
+          },
+        }),
+      });
+
+      final mxWith419Audio = ContentCatalog(
+        Files({
+          ...smallTree,
+          'datos/curso.json': jsonEncode(dialectCurso('es-MX')),
+          'audio/ready.json': jsonEncode({
+            'v': 5,
+            'clips': ['c_casa', 'c_china', 'c_guineo'],
+          }),
+          'audio/marcas.json': jsonEncode({
+            'c_casa': [0, 500, 600],
+            'c_china': [0, 500, 600],
+            'c_guineo': [0, 500, 600],
+          }),
+          'audio/es-419/ready.json': jsonEncode({
+            'v': 21,
+            'clips': ['c_guineo'],
+          }),
+          'audio/es-419/marcas.json': jsonEncode({
+            'c_guineo': [15, 650, 750],
+          }),
+        }).call,
+        fetchSplit: split3.call,
+      );
+      await mxWith419Audio.load();
+      final mxGuineo = mxWith419Audio.clip('c_guineo')!;
+      expect(mxGuineo.url, 'audio/es-419/c_guineo.mp3?v=21');
+      expect(mxGuineo.text, 'Es un plátano.');
+      expect(mxGuineo.habla, 'danny');
+
+      final mxWithoutAncestorTextAudio = ContentCatalog(
+        Files({
+          ...smallTree,
+          'datos/curso.json': jsonEncode(dialectCurso('es-MX')),
+          'audio/ready.json': jsonEncode({
+            'v': 5,
+            'clips': ['c_casa', 'c_china', 'c_guineo', 'es/c_guineo'],
+          }),
+          'audio/marcas.json': jsonEncode({
+            'c_casa': [0, 500, 600],
+            'c_china': [0, 500, 600],
+            'c_guineo': [0, 500, 600],
+            'es/c_guineo': [0, 500, 600],
+          }),
+        }).call,
+        fetchSplit: split3.call,
+      );
+      await mxWithoutAncestorTextAudio.load();
+      expect(mxWithoutAncestorTextAudio.clip('c_guineo'), isNull);
+    });
+
+    test('linesWith omits clips listed in dialect ready.json without usable marks (P2)', () async {
+      final splitFiles = Files({
+        ...baseEsSplitFiles(),
+        'games/el-bizcocho.json': jsonEncode({
+          'format': splitGameFormat,
+          'id': 'el-bizcocho',
+          'scene': 'frente',
+          'beats': const <Object?>[],
+          'final': const <Object?>[],
+          'leer': ['c_no_marks_manifest', 'c_no_marks_prefixed', 'c_valid'],
+        }),
+        'lines/es/el-bizcocho.json': jsonEncode({
+          'format': splitLinesFormat,
+          'id': 'el-bizcocho',
+          'lang': 'es',
+          'title': 'El bizcocho',
+          'clips': {
+            'c_no_marks_manifest': {'who': 'narr', 'text': 'Tiene mango.'},
+            'c_no_marks_prefixed': {'who': 'narr', 'text': 'Otro mango.'},
+            'c_valid': {'who': 'narr', 'text': 'Un buen mango.'},
+          },
+        }),
+        'lines/es-419/words.json': jsonEncode({
+          'format': splitWordsFormat,
+          'lang': 'es-419',
+          'extends': 'es',
+        }),
+        'lines/es-419/el-bizcocho.json': jsonEncode({
+          'format': splitLinesFormat,
+          'id': 'el-bizcocho',
+          'lang': 'es-419',
+          'extends': 'es',
+          'clips': {
+            'c_no_marks_manifest': {'text': 'Tiene mango rico.'},
+            'c_no_marks_prefixed': {'text': 'Otro mango rico.'},
+            'c_valid': {'text': 'Un mango muy rico.'},
+          },
+        }),
+      });
+
+      final catalog = ContentCatalog(
+        Files({
+          ...smallTree,
+          'datos/curso.json': jsonEncode(dialectCurso('es-419')),
+          'audio/ready.json': jsonEncode({
+            'v': 7,
+            'clips': [
+              'c_casa',
+              'c_china',
+              'c_guineo',
+              'c_no_marks_manifest',
+              'c_no_marks_prefixed',
+              'es-419/c_no_marks_prefixed',
+            ],
+          }),
+          'audio/marcas.json': jsonEncode({
+            'c_casa': [0, 500, 600],
+            'c_china': [0, 500, 600],
+            'c_guineo': [0, 500, 600],
+            'c_no_marks_manifest': [0, 500, 600],
+            'c_no_marks_prefixed': [0, 500, 600],
+            // Intentionally no marks for es-419/c_no_marks_prefixed!
+          }),
+          'audio/es-419/ready.json': jsonEncode({
+            'v': 14,
+            'clips': ['c_no_marks_manifest', 'c_valid'],
+          }),
+          'audio/es-419/marcas.json': jsonEncode({
+            // Intentionally no marks for c_no_marks_manifest!
+            'c_valid': [10, 600, 700],
+          }),
+        }).call,
+        fetchSplit: splitFiles.call,
+      );
+      await catalog.load();
+
+      final heard = await catalog.linesWith('mango', ['el-bizcocho']);
+      expect([for (final h in heard) h.clipId], ['c_valid']);
+      expect(catalog.clip('c_no_marks_manifest'), isNull);
+      expect(catalog.clip('c_no_marks_prefixed'), isNull);
+      expect(catalog.clip('c_valid')!.url, 'audio/es-419/c_valid.mp3?v=14');
     });
 
     test('error and safety cases: cycles, missing base, corrupt overlays, and zero extra fetches for non-overlay', () async {
