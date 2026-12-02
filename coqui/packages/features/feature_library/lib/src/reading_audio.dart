@@ -6,37 +6,62 @@ class ReadingAudio {
   ReadingAudio(CourseCatalog course) : _language = course.language {
     final catalog = course as Object;
     final review = catalog is RepasoCatalog ? catalog.repaso : null;
+    final useNormalized = _language.script != 'Latn';
+
+    void indexWord(String word, String clipId) {
+      final rawKey = readingExactKey(word, language: _language);
+      if (rawKey.isNotEmpty) {
+        _exactWords.putIfAbsent(rawKey, () => (clip: clipId, word: word));
+      }
+      if (useNormalized) {
+        final normKey = _norm(word);
+        if (normKey.isNotEmpty) {
+          _words.putIfAbsent(normKey, () => (clip: clipId, word: word));
+        }
+      }
+    }
+
+    bool matchesWord(String word, String clipText) {
+      final rawWord = readingExactKey(word, language: _language);
+      final rawClip = readingExactKey(clipText, language: _language);
+      if (rawWord.isNotEmpty && rawClip == rawWord) return true;
+      if (!useNormalized) return false;
+      final normWord = _norm(word);
+      final normClip = _norm(clipText);
+      return normWord.isNotEmpty && normClip == normWord;
+    }
+
+    String? fallbackWordClip(RepasoWord word) {
+      for (final line in word.pairLines) {
+        if (course.clip(line.clip) != null &&
+            matchesWord(word.word, line.text)) {
+          return line.clip;
+        }
+      }
+      for (final say in word.say) {
+        if (course.clip(say.clip) != null && matchesWord(word.word, say.text)) {
+          return say.clip;
+        }
+      }
+      return null;
+    }
+
     for (final word in review?.words ?? const <RepasoWord>[]) {
       final recording = word.solo;
       if (recording != null && course.clip(recording) != null) {
-        final normKey = _norm(word.word);
-        if (normKey.isNotEmpty) {
-          _words[normKey] = (clip: recording, word: word.word);
-        }
-        final rawKey = readingExactKey(word.word, language: _language);
-        if (rawKey.isNotEmpty) {
-          _exactWords[rawKey] = (clip: recording, word: word.word);
+        indexWord(word.word, recording);
+      } else {
+        final fallback = fallbackWordClip(word);
+        if (fallback != null) {
+          indexWord(word.word, fallback);
         }
       }
     }
     for (final pair in course.pairs) {
       final clip = course.clip(pair.say);
       if (clip == null) continue;
-      final normWord = _norm(pair.word);
-      final normClip = _norm(clip.text);
-      final rawWord = readingExactKey(pair.word, language: _language);
-      final rawClip = readingExactKey(clip.text, language: _language);
-      if ((normWord.isNotEmpty && normClip == normWord) ||
-          (rawWord.isNotEmpty && rawClip == rawWord)) {
-        if (normWord.isNotEmpty) {
-          _words.putIfAbsent(normWord, () => (clip: pair.say, word: pair.word));
-        }
-        if (rawWord.isNotEmpty) {
-          _exactWords.putIfAbsent(
-            rawWord,
-            () => (clip: pair.say, word: pair.word),
-          );
-        }
+      if (matchesWord(pair.word, clip.text)) {
+        indexWord(pair.word, pair.say);
       }
     }
     for (final sentence in review?.sentences ?? const <RepasoSentence>[]) {
@@ -67,6 +92,7 @@ class ReadingAudio {
       final exact = _exactWords[rawKey];
       if (exact != null) return exact;
     }
+    if (_language.script == 'Latn') return null;
     final normKey = _norm(token);
     if (normKey.isEmpty) return null;
     return _words[normKey];
