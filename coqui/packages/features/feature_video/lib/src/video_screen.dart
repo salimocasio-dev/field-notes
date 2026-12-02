@@ -104,7 +104,7 @@ class _VideoScreenState extends State<VideoScreen> {
   late PlayTimeCounter _played;
   late String _videoId;
   Playlist? _playlist;
-  bool _queueOpen = true;
+  bool _queueOpen = false;
   StreamSubscription<VideoPlayback>? _sub;
   Timer? _tick;
 
@@ -373,9 +373,6 @@ class _VideoScreenState extends State<VideoScreen> {
                               aspectRatio: width / playerHeight,
                             ),
                           ),
-                          _info(),
-                          if (_playlist != null) _queue(_playlist!),
-                          const Spacer(),
                           const SizedBox(height: 16),
                           _controls(),
                           TranscriptPanel(
@@ -388,6 +385,9 @@ class _VideoScreenState extends State<VideoScreen> {
                             provider: widget.autoTranscriptProvider,
                             autoEnabled: widget.enableAutoTranscripts,
                           ),
+                          _info(),
+                          if (_playlist != null) _queue(_playlist!),
+                          const Spacer(),
                           const SizedBox(height: 16),
                           _legal(),
                           const SizedBox(height: 24),
@@ -564,7 +564,7 @@ class _VideoScreenState extends State<VideoScreen> {
     ),
   );
 
-  /// Previous / Next and a collapsible "Up next" list, under the player.
+  /// Previous / Next and a collapsible "Up next" list, below the transcript.
   Widget _queue(Playlist p) {
     final i = _index;
     final last = p.items.length - 1;
@@ -671,6 +671,7 @@ class _VideoScreenState extends State<VideoScreen> {
         container: true,
         label: VideoWording.playback,
         child: Container(
+          key: const Key('video-controls'),
           height: 88,
           decoration: BoxDecoration(
             color: NocheColors.lessonPanel,
