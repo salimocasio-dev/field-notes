@@ -8,6 +8,22 @@ const String checkSeedKey = '_check_seed';
 /// Key in [SkillCheckInProgress.answers] holding completed play counts per task ID.
 const String checkAudioPlaysKey = '_check_audio_plays';
 
+/// Key in [SkillCheckInProgress.answers] holding selected prompt passage IDs
+/// per Writing task ID (`Map<String, String>`).
+const String checkWritingChoicesKey = '_check_writing_choices';
+
+/// Key in [SkillCheckInProgress.answers] holding selected prompt/situation IDs
+/// per Speaking task ID or item ID (`Map<String, String>`).
+const String checkSpeakingChoicesKey = '_check_speaking_choices';
+
+/// Key in [SkillCheckInProgress.answers] holding speech recognition confidence
+/// scores per Speaking item ID (`Map<String, double>`).
+const String checkSpeakingConfidencesKey = '_check_speaking_confidences';
+
+/// Key in [SkillCheckInProgress.answers] holding the current step index within
+/// the active Speaking task.
+const String checkSpeakingStepKey = '_check_speaking_step';
+
 /// Whether [key] in [SkillCheckInProgress.answers] is internal metadata rather
 /// than a learner response.
 bool isCheckMetaKey(String key) => key.startsWith('_check_');

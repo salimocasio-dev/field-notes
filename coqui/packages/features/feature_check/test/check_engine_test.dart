@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_check/src/logic/check_engine.dart';
+import 'package:feature_check/src/logic/check_scoring.dart';
 import 'package:feature_check/src/logic/check_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -414,5 +415,508 @@ void main() {
         expect(store.resultFor(CheckSkill.reading), isNull);
       },
     );
+
+    test('computes placementStage once all 4 skills are saved', () {
+      final progress = _RecordingCheckProgressStore();
+      final store = CheckStateStore(
+        progress: progress,
+        fallbackStorage: FakeKeyValueStore(),
+      );
+
+      store.saveResult(
+        SkillCheckResult.fromSielePoints(
+          skill: CheckSkill.reading,
+          points: 185,
+          completedAtMs: 100,
+        ),
+      );
+      store.saveResult(
+        SkillCheckResult.fromSielePoints(
+          skill: CheckSkill.listening,
+          points: 170,
+          completedAtMs: 200,
+        ),
+      );
+      store.saveResult(
+        SkillCheckResult.fromSielePoints(
+          skill: CheckSkill.writing,
+          points: 80,
+          completedAtMs: 300,
+        ),
+      );
+      expect(store.placementStage, isNull);
+
+      store.saveResult(
+        SkillCheckResult.fromSielePoints(
+          skill: CheckSkill.speaking,
+          points: 130,
+          completedAtMs: 400,
+        ),
+      );
+      // Lowest is Writing (A2 at 80 pts) -> placement stage is B1.
+      expect(store.placementStage, CheckLevel.b1);
+    });
+  });
+
+  group('Writing & Speaking scoring and helpers', () {
+    Language makeLanguage({
+      required String code,
+      required String script,
+      LanguageDirection direction = LanguageDirection.ltr,
+    }) {
+      return Language(
+        code: code,
+        englishName: code,
+        nativeName: code,
+        recognitionLocale: '$code-XX',
+        direction: direction,
+        script: script,
+        partnerName: 'Partner',
+        callAgentId: 'agent',
+        micWords: const {
+          'ready': 'r',
+          'listening': 'l',
+          'thinking': 't',
+          'theySpeak': 's',
+          'right': 'y',
+          'notYet': 'n',
+        },
+        tabNames: const {
+          'library': 'L',
+          'words': 'W',
+          'map': 'M',
+          'speak': 'S',
+          'me': 'Me',
+        },
+      );
+    }
+
+    final en = makeLanguage(code: 'en', script: 'Latn');
+
+    SkillCheckResult scoreW(
+      CheckPaper paper,
+      Map<String, Object?> answers, [
+      Map<String, String> choices = const {},
+    ]) => scoreWritingPaper(
+      paper,
+      answers: answers,
+      selectedPassageByTaskId: choices,
+      language: en,
+      completedAtMs: 1000,
+    );
+
+    SkillCheckResult scoreS(
+      CheckPaper paper,
+      Map<String, Object?> answers, {
+      Map<String, double> conf = const {},
+      Map<String, String> choices = const {},
+      int upTo = 0,
+    }) => scoreSpeakingPaper(
+      paper,
+      answers: answers,
+      confidences: conf,
+      selectedPassageByTaskId: choices,
+      completedUpToTaskIndex: upTo,
+      language: en,
+      completedAtMs: 2000,
+    );
+
+    test('countCheckWords handles empty, punctuation, accented, multiline, and Arabic', () {
+      expect(countCheckWords(''), 0);
+      expect(countCheckWords('   \n\t  '), 0);
+      expect(countCheckWords('!!! ??? ... —'), 0);
+      expect(countCheckWords('Café, résumé & naïve!'), 3);
+      expect(countCheckWords('First line\nSecond line here.\nThird.'), 6);
+      expect(countCheckWords('مرحبا بكم في البيت'), 4);
+    });
+
+    test('accentKeysForLanguage returns es, fr, and empty for others', () {
+      expect(
+        accentKeysForLanguage(Language.spanish),
+        equals(['á', 'é', 'í', 'ó', 'ú', 'ü', 'ñ', '¿', '¡']),
+      );
+      expect(
+        accentKeysForLanguage(makeLanguage(code: 'fr', script: 'Latn')),
+        equals([
+          'é',
+          'è',
+          'ê',
+          'ë',
+          'à',
+          'â',
+          'ç',
+          'ù',
+          'û',
+          'ô',
+          'î',
+          'ï',
+          'œ',
+        ]),
+      );
+      expect(
+        accentKeysForLanguage(
+          makeLanguage(
+            code: 'ar',
+            script: 'Arab',
+            direction: LanguageDirection.rtl,
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test(
+      'writingRangeBarFraction maps 0, below, inside [50..75%], and above',
+      () {
+        expect(writingRangeBarFraction(0, 100, 150), 0.0);
+        expect(writingRangeBarFraction(50, 100, 150), closeTo(0.25, 0.001));
+        expect(writingRangeBarFraction(100, 100, 150), closeTo(0.50, 0.001));
+        expect(writingRangeBarFraction(125, 100, 150), closeTo(0.625, 0.001));
+        expect(writingRangeBarFraction(150, 100, 150), closeTo(0.75, 0.001));
+        expect(
+          writingRangeBarFraction(200, 100, 150),
+          inInclusiveRange(0.75, 1.0),
+        );
+        expect(writingRangeBarFraction(500, 100, 150), 1.0);
+      },
+    );
+
+    test('scoreWritingTask & scoreWritingPaper differentiate empty, spam, copy-paste, A1, B1, and C1', () {
+      final paper = buildTestLevelCheck().paperFor(CheckSkill.writing)!;
+      final task1 = paper.tasks[0];
+      final task2 = paper.tasks[1];
+
+      // Empty -> 0 pts (<A1).
+      final emptyRes = scoreW(paper, const {});
+      expect(emptyRes.points, 0);
+      expect(emptyRes.level, CheckLevel.belowA1);
+
+      // Single-word repeated spam -> <A1.
+      final spamText = List.filled(120, 'hello').join(' ');
+      expect(
+        scoreWritingTask(task1, spamText, language: en),
+        lessThanOrEqualTo(0.05),
+      );
+      expect(scoreW(paper, {'w1-i1': spamText}).level, CheckLevel.belowA1);
+
+      // Copy-pasted prompt -> capped at <= 0.05 (<A1).
+      expect(
+        scoreWritingTask(task1, task1.passages.first.text!, language: en),
+        lessThanOrEqualTo(0.05),
+      );
+
+      // Short A1 response on Task 1.
+      const shortA1 =
+          'Hello Daniel. My name is Clara and I live upstairs. '
+          'Near the building there is a quiet cafe with fresh bread and warm soup. '
+          'On Saturday morning I walk in the park and visit my family for lunch.';
+      expect(
+        scoreWritingTask(task1, shortA1, language: en),
+        inInclusiveRange(0.25, 0.70),
+      );
+
+      // Solid 125-word response on Task 1 alone -> around B1.
+      const solidTask1 =
+          'Hello Daniel, welcome to our apartment building! My name is Clara '
+          'and I live on the fourth floor with my two cats. I moved into this '
+          'neighborhood three years ago, so I am happy to share a few local '
+          'favorites with you. For an affordable dinner, try the corner cafe '
+          'across from the central pharmacy. Their roasted vegetable soup, '
+          'fresh bread, and grilled chicken plates taste homemade and cost very '
+          'little compared with downtown restaurants. On weekends the avenue '
+          'feels lively and welcoming. Saturday mornings start with an outdoor '
+          'produce market near the fountain where local farmers sell fruit, '
+          'flowers, and roasted coffee. Afterward I usually cycle along the '
+          'river trail or meet friends at the community library courtyard. '
+          'Feel free to knock anytime if you need help.';
+      expect(
+        scoreWritingTask(task1, solidTask1, language: en),
+        greaterThan(0.75),
+      );
+      expect(
+        scoreW(paper, {'w1-i1': solidTask1}).level.index,
+        greaterThanOrEqualTo(CheckLevel.b1.index),
+      );
+
+      // Full strong Task 1 + Task 2 -> B2 or C1.
+      const solidTask2 =
+          'Every year, small mountain communities watch younger generations '
+          'depart toward distant coastal cities in search of university '
+          'programs and dependable salaries. While urban centers promise wider '
+          'career ladders, this steady migration leaves rural towns struggling '
+          'to maintain clinics, neighborhood schools, and seasonal traditions. '
+          'Reversing that decline requires practical investment rather than '
+          'nostalgia alone. First, regional governments and local employers '
+          'should expand reliable fiber internet and cooperative workspaces so '
+          'engineers, teachers, and designers can work remotely without '
+          'abandoning their hometowns. Second, repairing mountain highways and '
+          'funding regular commuter buses would allow residents to reach '
+          'larger hospitals and regional colleges within a reasonable hour. '
+          'Equally important are targeted grants for small family farms, '
+          'artisan bakeries, and eco-tourism lodges, which create stable '
+          'year-round livelihoods for young adults who prefer working outdoors. '
+          'Critics sometimes argue that rural development costs too much per '
+          'resident compared with dense metropolitan infrastructure. However, '
+          'allowing interior towns to empty creates far heavier expenses later, '
+          'from overcrowded city housing to neglected forests at higher risk '
+          'of seasonal fires. Furthermore, vibrant small towns preserve '
+          'agricultural knowledge, clean water basins, and cultural festivals '
+          'that enrich the entire country. When young families can earn a '
+          'fair living, educate their children safely, and travel reliably, '
+          'many choose the calmer pace and strong community bonds of mountain '
+          'life. Supporting rural opportunity therefore benefits both interior '
+          'villages and crowded coastal cities alike through balanced growth '
+          'and shared national resilience across generations.';
+      expect(
+        scoreWritingTask(
+          task2,
+          solidTask2,
+          language: en,
+          selectedPassage: task2.passages.first,
+        ),
+        greaterThan(0.75),
+      );
+      expect(
+        scoreW(
+          paper,
+          {'w1-i1': solidTask1, 'w2-i1': solidTask2},
+          {'w2': 'w2-p1'},
+        ).level.index,
+        greaterThanOrEqualTo(CheckLevel.b2.index),
+      );
+    });
+
+    test('scoreSpeakingItem, scoreSpeakingTask, and scoreSpeakingPaper enforce anti-spam, levels, and early stop', () {
+      final paper = buildTestLevelCheck().paperFor(CheckSkill.speaking)!;
+      final task1 = paper.tasks[0];
+
+      // Silence -> 0 score and shouldStopEarly == true.
+      final silenceTask = scoreSpeakingTask(
+        task1,
+        answers: const {},
+        confidences: const {},
+        language: en,
+      );
+      expect(silenceTask.score, 0.0);
+      expect(silenceTask.shouldStopEarly, isTrue);
+
+      final silencePaper = scoreS(paper, const {});
+      expect(silencePaper.points, 0);
+      expect(silencePaper.level, CheckLevel.belowA1);
+
+      // Single-word spam -> capped <= 0.10 and stops early.
+      final spamItem = scoreSpeakingItem(
+        task1,
+        task1.scoredItems.first,
+        'yes yes yes yes yes yes yes yes',
+        language: en,
+      );
+      expect(spamItem, lessThanOrEqualTo(0.10));
+
+      // Progressive rich answers across all 5 tasks climb to B2/C1.
+      final richAnswers = <String, Object?>{
+        's1-i1':
+            'My name is Elena and I live in a coastal town with my family.',
+        's1-i2': 'On weekends I visit my grandparents, cook lunch together, and walk by the sea.',
+        's1-i3': 'My apartment has two sunny bedrooms, a small kitchen, and a quiet balcony.',
+        's1-i4': 'Last Sunday I met old school friends at the bakery and read a novel.',
+        's2-i1':
+            'In this lively cafe scene two friends sit beside a sunny window sharing coffee, '
+            'smiling comfortably, and talking about their plans for the afternoon together.',
+        's3-i1':
+            'Hi Marco, thank you so much for inviting me to your birthday celebration on Saturday. '
+            'Unfortunately my evening hospital shift runs late, so could we meet Sunday morning for breakfast instead?',
+        's3-i2':
+            'Good afternoon, I bought these leather running shoes yesterday and kept the original receipt. '
+            'When I tried them at home they felt too narrow, so could I exchange them for a larger size?',
+        's4-i1':
+            'Families are moving away from crowded downtown neighborhoods because remote work lets '
+            'parents keep steady office salaries while enjoying cleaner air, affordable houses, and calmer daily schedules.',
+        's4-i2':
+            'Moving to an interior village brings clear financial relief and stronger neighborly trust, '
+            'although families must plan carefully around fewer medical clinics, longer highway drives, and limited transit.',
+        's4-i3':
+            'Communities can balance growth by funding local schools, protecting historic public squares, '
+            'and supporting small workshops so longtime residents benefit alongside newcomers without rising costs.',
+        's5-i1':
+            'While strict classroom bans reduce immediate distractions during lectures, teaching young people '
+            'practical digital habits prepares them far better for university research and modern workplaces. '
+            'Guided rules that separate quiet study blocks from verified information searches build lasting '
+            'self-discipline, critical evaluation skills, and respectful communication habits rather than secrecy.',
+      };
+
+      final fullResult = scoreS(
+        paper,
+        richAnswers,
+        conf: {for (final k in richAnswers.keys) k: 0.92},
+        choices: const {'s2': 's2-p1', 's4': 's4-p1', 's5': 's5-p2'},
+        upTo: 4,
+      );
+      expect(fullResult.level.index, greaterThanOrEqualTo(CheckLevel.b2.index));
+
+      // Early stop at task 0 leaves tasks 1..4 scoring 0.
+      final task0Answers = {
+        for (final k in const ['s1-i1', 's1-i2', 's1-i3', 's1-i4'])
+          k: richAnswers[k],
+      };
+      final partialOnlyTask0 = scoreS(paper, task0Answers);
+      final partialWithIgnoredTask1 = scoreS(paper, {
+        ...task0Answers,
+        's2-i1': richAnswers['s2-i1'], // must be ignored since stopped at 0
+      });
+      expect(partialWithIgnoredTask1.points, partialOnlyTask0.points);
+      expect(partialWithIgnoredTask1.points, lessThan(fullResult.points));
+      expect(partialWithIgnoredTask1.level, CheckLevel.a2);
+    });
+
+    test('scoreWritingPaper rejects keyboard-mash gibberish as belowA1', () {
+      final paper = buildTestLevelCheck().paperFor(CheckSkill.writing)!;
+      const c = 'bcdfghjklmnpqrstvwxz';
+      final tokens = [
+        for (var i = 0; i < 120; i++)
+          '${c[i % 20]}${c[(i * 3 + 1) % 20]}${c[(i * 5 + 2) % 20]}${c[(i * 7 + 3) % 20]}${c[(i * 11 + 4) % 20]}',
+      ];
+      final gibberish = '${tokens.join(' ')}.';
+      final result = scoreW(
+        paper,
+        {'w1-i1': gibberish, 'w2-i1': gibberish},
+        const {'w2': 'w2-p1'},
+      );
+      expect(result.points, lessThan(34));
+      expect(result.level, CheckLevel.belowA1);
+
+      // Even mixed with vowel-bearing mash like "qwerty", gibberish stays <A1.
+      final mixed =
+          '${[for (var i = 0; i < 120; i++) i.isEven ? 'qwerty${tokens[i].substring(0, 2)}' : tokens[i]].join(' ')}.';
+      final mixedResult = scoreW(
+        paper,
+        {'w1-i1': mixed, 'w2-i1': mixed},
+        const {'w2': 'w2-p1'},
+      );
+      expect(mixedResult.points, lessThan(34));
+      expect(mixedResult.level, CheckLevel.belowA1);
+    });
+
+    test('scoreWritingTask catches copy-paste from any passage when selectedPassage is null on choice task', () {
+      final task2 = buildTestLevelCheck()
+          .paperFor(CheckSkill.writing)!
+          .tasks[1];
+      expect(task2.choosePromptCount, 1);
+      expect(task2.passages.length, greaterThanOrEqualTo(2));
+      expect(
+        scoreWritingTask(
+          task2,
+          task2.passages[1].text!,
+          language: en,
+          selectedPassage: null,
+        ),
+        lessThanOrEqualTo(0.05),
+      );
+    });
+
+    test(
+      'scoreSpeakingItem weights confidence consistently across platforms',
+      () {
+        final task1 = buildTestLevelCheck()
+            .paperFor(CheckSkill.speaking)!
+            .tasks[0];
+        final item = task1.scoredItems.first;
+        const answer =
+            'My name is Elena and I live in a coastal town with my family.';
+
+        final highConf = scoreSpeakingItem(
+          task1,
+          item,
+          answer,
+          language: en,
+          confidence: 0.9,
+        );
+        final nullConf = scoreSpeakingItem(
+          task1,
+          item,
+          answer,
+          language: en,
+          confidence: null,
+        );
+        final midConf = scoreSpeakingItem(
+          task1,
+          item,
+          answer,
+          language: en,
+          confidence: 0.70,
+        );
+
+        expect(highConf, greaterThan(nullConf));
+        expect(nullConf, lessThanOrEqualTo(midConf));
+      },
+    );
+
+    test('scoreSpeakingTask and scoreSpeakingPaper ignore empty tasks without stopping early or penalizing score', () {
+      final emptyTask = CheckTask(
+        id: 's-empty',
+        number: 1,
+        kind: CheckTaskKind.spokenAnswer,
+        title: 'Empty task',
+        instructions: 'Speak.',
+        items: const [],
+      );
+      final scoredTask = CheckTask(
+        id: 's-real',
+        number: 2,
+        kind: CheckTaskKind.spokenAnswer,
+        targetLevel: CheckLevel.a1,
+        title: 'Real task',
+        instructions: 'Introduce yourself.',
+        items: [
+          CheckItem(
+            id: 'sr-i1',
+            prompt: 'What is your name and where are you from?',
+            answerKey: CheckAnswerKey(
+              minWords: 8,
+              sampleAnswers: const [
+                'My name is Elena and I live in a quiet coastal town with my family.',
+              ],
+            ),
+          ),
+        ],
+      );
+
+      final emptyResult = scoreSpeakingTask(
+        emptyTask,
+        answers: const {},
+        confidences: const {},
+        language: en,
+      );
+      expect(emptyResult.shouldStopEarly, isFalse);
+      expect(emptyResult.score, 0.0);
+
+      const answers = <String, Object?>{
+        'sr-i1': 'My name is Elena and I live in a quiet coastal town with my family.',
+      };
+      const conf = <String, double>{'sr-i1': 0.92};
+      CheckPaper paperWith(List<CheckTask> tasks) => CheckPaper(
+        id: 'sp-${tasks.length}',
+        skill: CheckSkill.speaking,
+        timeLimitSeconds: 600,
+        maxPoints: sieleMaxSkillPoints,
+        tasks: tasks,
+      );
+
+      final resWithEmpty = scoreS(
+        paperWith([emptyTask, scoredTask]),
+        answers,
+        conf: conf,
+        upTo: 1,
+      );
+      final resWithoutEmpty = scoreS(
+        paperWith([scoredTask]),
+        answers,
+        conf: conf,
+        upTo: 0,
+      );
+
+      expect(resWithEmpty.points, equals(resWithoutEmpty.points));
+      expect(resWithEmpty.points, greaterThan(0));
+    });
   });
 }

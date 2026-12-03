@@ -193,6 +193,95 @@ abstract final class CheckWording {
       'Check your connection and try again. Your plays are not used up.';
   static const String audioTryAgain = 'Try again';
 
+  // ── Writing runner ────────────────────────────────────────────────────────
+  static String taskLabel(int n) => 'Task $n';
+  static const String taskSwitcherLabel = 'Tasks';
+  static String promptChoiceLabel(int n) => 'Option $n';
+  static const String chooseTheOtherOne = 'Choose the other one';
+  static String yourAnswerIn(String languageName) =>
+      'Your answer, in $languageName';
+  static const String writeHereHint = 'Write here';
+  static String wordCountRecommended(int words, int lo, int hi) =>
+      '${words == 1 ? 'word' : 'words'} · $lo to $hi recommended';
+  static const String accentsGroupLabel = 'Accents';
+  static String typeCharacter(String c) => 'Type $c';
+  static String goToTask(int n) => 'Go to task $n';
+  static const String finishWriting = 'Finish writing';
+  static const String confirmFinishWritingTitle = 'Finish the writing test?';
+  static String writingTaskWordSummary(int taskNumber, int words) =>
+      'Task $taskNumber: $words ${words == 1 ? 'word' : 'words'}.';
+  static const String cantChangeTextsAfter =
+      "You can't change your texts after this.";
+  static const String keepWriting = 'Keep writing';
+  static const String writingSavedWaitBody =
+      'Your texts are saved. Nothing shows right or wrong now. '
+      'You see your level when all four skills are done.';
+  static const String writingSavedAllDoneBody =
+      'Your texts are saved. Nothing shows right or wrong now. '
+      'Your level is ready.';
+
+  // ── Speaking runner ───────────────────────────────────────────────────────
+  static const String checkingMicrophone = 'Checking microphone…';
+  static const String micNeededTitle = 'Microphone needed for speaking';
+  static const String micNeededBody =
+      'Speaking needs a working microphone so the app can hear your answers. '
+      'Reading, Listening, and Writing still work.';
+  static const String checkMicAgain = 'Check microphone again';
+  static const String speakingTestSubtitle = 'Sound and recording test';
+  static const String speakingMicTestTitle = 'Sound and recording test';
+  static const String speakingMicTestBodyListening =
+      'Say a few words in any language. The app checks that your microphone '
+      'hears you.';
+  static const String speakingMicTestBodyHeard =
+      'The app heard your voice. If everything is clear, start.';
+  static const String speakingMicTestBodyNothing =
+      'Nothing was heard yet. Check your microphone and try recording again.';
+  static const String speakingTestStatusListening = 'Listening…';
+  static const String speakingTestStatusHeard = 'The app heard you.';
+  static const String speakingTestStatusNothing =
+      'Nothing heard yet. Try again.';
+  static const String notScored = 'Not scored.';
+  static const String speakingTestBullet1 =
+      'You hear each question. Some can be heard once more.';
+  static const String speakingTestBullet2 =
+      'The app records every answer and shows the time left.';
+  static const String speakingTestBullet3 =
+      'You can end a recording early with Finish.';
+  static const String finishRecording = 'Finish recording';
+  static const String startSpeaking = 'Start speaking';
+  static const String recordTestAgain = 'Record the test again';
+  static const String startRecording = 'Start recording';
+  static const String listenToQuestion = 'Listen to the question';
+  static const String endOfQuestion = 'End of question';
+  static const String spokenNotWrittenHelp =
+      'The question is spoken, not written.';
+  static const String answerOrHearOnceMore =
+      'Answer now, or hear it once more.';
+  static const String heardTwiceAnswerReady =
+      'You heard it twice. Answer when you are ready.';
+  static const String answerNow = 'Answer now';
+  static const String hearOnceMore = 'Hear it once more';
+  static const String heardTwice = 'Heard twice';
+  static const String recordingYourAnswer = 'Recording your answer';
+  static String timeRemainingShort(int seconds) {
+    final safe = seconds < 0 ? 0 : seconds;
+    final mm = safe ~/ 60;
+    final ss = safe % 60;
+    return '$mm:${ss.toString().padLeft(2, '0')} left';
+  }
+
+  static const String nothingHeardTryAgain =
+      'Nothing heard yet. Try speaking again.';
+  static const String trySpeakingAgain = 'Try speaking again';
+  static const String finishAnswer = 'Finish';
+  static String answerQuestionNumber(int n) => 'Answer question $n.';
+  static const String speakingSavedWaitBody =
+      'Your answers are saved. Nothing shows right or wrong now. '
+      'You see your level when all four skills are done.';
+  static const String speakingSavedAllDoneBody =
+      'Your answers are saved. Nothing shows right or wrong now. '
+      'Your level is ready.';
+
   // ── Result screen ─────────────────────────────────────────────────────────
   static const String yourLevel = 'Your level';
   static const String whereYouStart = 'Where you start';
