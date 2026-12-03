@@ -38,6 +38,9 @@ const creatorBodyIds = [
   'body_work_shirt',
   'body_apron',
   'body_toddler',
+  'body_coat_medical',
+  'body_formal_suit',
+  'body_formal_dress',
 ];
 const creatorHairIds = [
   'hair_short_messy',
@@ -49,6 +52,7 @@ const creatorHairIds = [
   'hair_long_straight',
   'hair_bun',
   'hair_braids',
+  'hair_ponytail',
 ];
 const creatorGearIds = [
   'acc_glasses_round',
@@ -56,6 +60,12 @@ const creatorGearIds = [
   'acc_backpack',
   'acc_mustache',
   'acc_beard_short',
+  'acc_glasses_rect',
+  'acc_sunglasses',
+  'acc_sunhat',
+  'acc_beanie',
+  'acc_tote_bag',
+  'acc_briefcase',
 ];
 
 /// Face gear has no head mount in the bake. It is drawn like head gear, but
@@ -77,6 +87,36 @@ const faceGear = {
   'acc_mustache': FaceGear(1.5, 0.5, 0.8),
   'acc_beard_short': FaceGear(1.9, 0.5, 0.2),
 };
+
+/// A hat sits on the head anchor with no extra offset, so its anchors carry the
+/// look: the baked head radius is divided by [scale] (the app then draws the
+/// hat [scale] times bigger than a plain head gear) and the source point moves
+/// down by [up] pixels of an adult head (radius [_adultHead]) so the hat rides
+/// that far up. The shift grows with the head, so a kid's hat rides higher.
+class HatGear {
+  const HatGear(this.scale, this.up);
+  final double scale;
+  final double up;
+}
+
+const hatGear = {
+  'acc_sunhat': HatGear(1.45, 4),
+  'acc_beanie': HatGear(1.05, 4.5),
+};
+
+/// Hand gear hangs from the right hand of the body (`handX`, `handY` of a body
+/// cell). The value is the head radius in its anchors: an adult head radius of
+/// 4.81 divided by the wanted scale (0.25 for the tote, 0.22 for the briefcase).
+/// The grip point is the middle of the bag's box, two pixels below its top.
+const handGear = {'acc_tote_bag': 19.24, 'acc_briefcase': 21.86};
+
+/// The hair ponytail is drawn smaller and higher from the side and the back,
+/// and has no back layer in the front view (the tail hides behind the head).
+const _ponytailScale = 0.85;
+const _ponytailRaise = 0.15;
+
+/// The head radius of the adult bake, the base of the hat shifts above.
+const _adultHead = 4.81;
 
 /// The palette slots of the accent colours (gear) and of the hair colour.
 const _accentSlot = 14;
@@ -220,6 +260,15 @@ CreatorPack packCreatorSprites(
     };
   }
 
+  // Where the right hand is in a body frame, for gear that hangs from it.
+  Map<String, Object?> hand(Map a, String id) {
+    final h = a['handRight'];
+    if (h is! Map) throw CreatorPackError('$id has no handRight anchor');
+    return {'handX': h['x'], 'handY': h['y']};
+  }
+
+  double round2(double v) => (v * 100).round() / 100;
+
   Map<String, dynamic> anchorsOf(_Source s, String pose, String dir) =>
       ((s.entry['poses'] as Map)[pose] as Map)['anchors'][dir].first
           .cast<String, dynamic>();
@@ -242,6 +291,7 @@ CreatorPack packCreatorSprites(
             {
               ...put(cellOf(s, id, p, (q['startColumn'] as int) + f, d)),
               ...anchor((anchors[f] as Map).cast<String, dynamic>()),
+              ...hand((anchors[f] as Map).cast<String, dynamic>(), id),
             },
         ];
       }
@@ -259,10 +309,23 @@ CreatorPack packCreatorSprites(
     final dirs = <String, Object?>{};
     for (var r = 0; r < creatorDirections.length; r++) {
       final d = creatorDirections[r];
+      final a = anchor(anchorsOf(s, 'default', d));
+      final ponytail = id == 'hair_ponytail';
+      // Ponytail: front view as baked with an empty back layer; the other
+      // views drawn smaller and raised.
+      if (ponytail && d != 'front') {
+        final radius = round2((a['headRadiusPx'] as num) / _ponytailScale);
+        a['headRadiusPx'] = radius;
+        a['headY'] = round2((a['headY'] as num) + _ponytailRaise * radius);
+      }
       dirs[d] = {
-        'back': put(cellOf(s, id, back, 0, d)),
+        'back': put(
+          ponytail && d == 'front'
+              ? Uint8List(_cellW * _cellH)
+              : cellOf(s, id, back, 0, d),
+        ),
         'front': put(cellOf(s, id, front, 0, d)),
-        ...anchor(anchorsOf(s, 'default', d)),
+        ...a,
       };
     }
     return {'palette': palette(front), 'directions': dirs};
@@ -276,15 +339,34 @@ CreatorPack packCreatorSprites(
     final face = faceGear[id];
     final dirs = <String, Object?>{};
     if (face == null) {
+      final hat = hatGear[id];
+      final handRadius = handGear[id];
       for (var r = 0; r < creatorDirections.length; r++) {
         final d = creatorDirections[r];
-        dirs[d] = {
-          ...put(cellOf(s, id, p, 0, d)),
-          ...anchor(anchorsOf(s, 'default', d)),
-        };
+        final baked = anchorsOf(s, 'default', d);
+        final a = anchor(baked);
+        if (hat != null) {
+          final radius = round2((a['headRadiusPx'] as num) / hat.scale);
+          a['headRadiusPx'] = radius;
+          a['headY'] = round2(
+            (a['headY'] as num) + hat.up / _adultHead * radius,
+          );
+        } else if (handRadius != null) {
+          final box = (baked['bbox2d'] as Map).cast<String, num>();
+          a['headX'] = box['x']! + box['width']! / 2 - 0.5;
+          a['headY'] = box['y']! + 2;
+          a['headRadiusPx'] = handRadius;
+        }
+        dirs[d] = {...put(cellOf(s, id, p, 0, d)), ...a};
       }
       return {
-        'mount': id == 'acc_backpack' ? 'backpack' : 'head',
+        'mount': id == 'acc_backpack'
+            ? 'backpack'
+            : hat != null
+            ? 'hat'
+            : handRadius != null
+            ? 'hand'
+            : 'head',
         'palette': palette(p),
         'directions': dirs,
       };
@@ -318,7 +400,6 @@ CreatorPack packCreatorSprites(
     final frontBox = box(cells[0]);
     if (frontBox == null) throw CreatorPackError('$id has an empty front cell');
     final radius = frontBox[2] / face.widthInRadii;
-    double round2(double v) => (v * 100).round() / 100;
     for (var r = 0; r < creatorDirections.length; r++) {
       final d = creatorDirections[r];
       final b = box(cells[r]) ?? frontBox; // the back cell is blanked below

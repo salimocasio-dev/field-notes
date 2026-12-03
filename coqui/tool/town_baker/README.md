@@ -41,9 +41,22 @@ dart run tool/pack_town_creator_sprites.dart --input <baked> [--input <rebaked> 
 - `--exclude` leaves ids out.
 - A missing asset stops the run and names it.
 
-The bundle holds 11 bodies, 9 hairs and 5 gear items, in this fixed order: the 9 bodies, 9 hairs and 3 gear items of the first bundle (`body_child`, `body_kid_overalls`, `body_kid_dress`, `body_kid_hoodie`, `body_casual_tee`, `body_casual_skirt`, `body_cardigan`, `body_hoodie`, `body_work_shirt`; `hair_short_messy`, `hair_side_part`, `hair_fade`, `hair_curly_afro`, `hair_bob`, `hair_wavy_mid`, `hair_long_straight`, `hair_bun`, `hair_braids`; `acc_glasses_round`, `acc_cap`, `acc_backpack`), then the new `body_apron`, `body_toddler`, `acc_mustache` and `acc_beard_short`. The apron and the face gear are for the grocers (`content/town/fr/npcs.json`, `content/town/ar/npcs.json`) and Papá; `body_toddler` is for the kid.
+The bundle holds 14 bodies, 10 hairs and 11 gear items, in this fixed order. Bodies: `body_child`, `body_kid_overalls`, `body_kid_dress`, `body_kid_hoodie`, `body_casual_tee`, `body_casual_skirt`, `body_cardigan`, `body_hoodie`, `body_work_shirt`, `body_apron`, `body_toddler`, `body_coat_medical`, `body_formal_suit`, `body_formal_dress`. Hairs: `hair_short_messy`, `hair_side_part`, `hair_fade`, `hair_curly_afro`, `hair_bob`, `hair_wavy_mid`, `hair_long_straight`, `hair_bun`, `hair_braids`, `hair_ponytail`. Gear: `acc_glasses_round`, `acc_cap`, `acc_backpack`, `acc_mustache`, `acc_beard_short`, `acc_glasses_rect`, `acc_sunglasses`, `acc_sunhat`, `acc_beanie`, `acc_tote_bag`, `acc_briefcase`. Every id used in `content/town/{es,fr,ar}/npcs.json` is in it, except the animal's `ani_coqui`; a test checks this.
 
 Every cell is a plain cut of the baked sheet, stored as run-length pairs. The output is the same every time.
+
+### Mounts
+
+The manifest gives each gear item a `mount`: `head` (glasses, drawn on the head anchor), `face` (mustache, beard), `backpack`, `hat` and `hand`. All placement lives in the anchors, so the app draws every item with one formula: scale = body head radius / the item's `headRadiusPx`, and the item's point (`headX`, `headY`) lands on the target point.
+
+- `hat` (`acc_sunhat`, `acc_beanie`): the target is the body's head anchor with no offset. The look is in the anchors: `headRadiusPx` is the baked 4.81 divided by 1.45 (sunhat) or 1.05 (beanie), so the hat is that much bigger than the head, and `headY` is the baked value plus 4 (sunhat) or 4.5 (beanie) adult pixels, in units of the new radius (`up / 4.81 * headRadiusPx`), so the hat rides up. `headX` is the baked one.
+- `hand` (`acc_tote_bag`, `acc_briefcase`): the target is the body cell's right hand (`handX`, `handY`). The grip point is the middle of the bag's box (`x + width / 2 - 0.5`) and two pixels below its top, per direction. `headRadiusPx` is 19.24 (4.81 / 0.25) for the tote and 21.86 (4.81 / 0.22) for the briefcase.
+
+Every body cell has two more fields after `headRadiusPx`: `handX` and `handY`, the baked `handRight` anchor of that frame. Code that does not know them ignores them.
+
+### The ponytail
+
+`hair_ponytail` is baked with the tail behind the head, which makes a block above the head in the front view. The packer keeps the front layer of the front view as baked and makes its back layer empty. In the right, back and left views both layers are drawn at 0.85: `headRadiusPx` is the baked value divided by 0.85 and `headY` is the baked value plus 0.15 of that new radius.
 
 ### Face gear
 
@@ -51,18 +64,28 @@ The mustache and the beard have no head mount in the bake. The packer writes `"m
 
 ### Proof that it reproduces the committed bundle
 
-Without the four new assets, the packer gives back the committed `creator_manifest.json` and `creator_sprites.bin` byte for byte:
+Without the ten assets added by #825, the packer gives back the committed `creator_sprites.bin` (11 bodies, 9 hairs, 5 gear items) byte for byte, and the committed manifest as JSON once `handX` and `handY` are taken out of the body cells:
 
 ```
 dart run tool/pack_town_creator_sprites.dart --input <baked> --input <rebaked> \
-    --exclude body_apron,body_toddler,acc_mustache,acc_beard_short --output <out>
+    --exclude body_coat_medical,body_formal_suit,body_formal_dress,hair_ponytail,acc_glasses_rect,acc_sunglasses,acc_sunhat,acc_beanie,acc_tote_bag,acc_briefcase \
+    --output <out>
 ```
 
-- `creator_manifest.json`: sha256 `b7852288c4ac240dcb79c6ef1a86bb1f120849ffa39950c938f348d9822034f4`
-- `creator_sprites.bin`: sha256 `f65724692c80eede1538ad858492f45961f618dee6e8523ec707487efb0b56b1`
+- `creator_sprites.bin`: sha256 `70bf527f9d33aaed1e006881a27868520b0b9a10a8f656680cb2df7295183b12` (392854 bytes)
+- `creator_manifest.json` of that run (with the hand fields): sha256 `2bff23eac825d20690d0b731deee0360ccf76b456c9a9d1eaae28ff3ccb5162c` (66223 bytes)
 
-Here `<baked>` is the older bake that the committed bundle mostly came from, and `<rebaked>` is a fresh bake of the five bodies `body_casual_tee`, `body_casual_skirt`, `body_cardigan`, `body_apron` and `body_toddler`. The full bundle (11 bodies, 9 hairs, 5 gear items) from the same two folders is 56439 bytes of manifest and 392854 bytes of sprites.
+### The full bundle
 
-### Bake the bodies again
+Same command without `--exclude`:
 
-Bodies baked before the baker fix of commit `0a160282` are wrong, and the packer cannot tell. When a body is wrong it looks like this: `body_casual_skirt` has bare skin where the top should be, and `body_toddler` has half-skin shorts. Bake those bodies again with the current baker (put their GLB files in a folder and run step 1 on it) and give that folder as the later `--input`, so it wins.
+- `creator_manifest.json`: 83478 bytes, sha256 `5a787e241293fc53753bee771c8dba38f47a874040d23f9bd0976f0cf3140c53`
+- `creator_sprites.bin`: 506650 bytes, sha256 `57e1713c6ccd046c18c333786d7cc97d209589597b15fc8a825a074e5c716d96`
+
+Here `<baked>` is the older bake of the whole catalog, and `<rebaked>` is a fresh bake with the current baker of the bodies and the ponytail listed below.
+
+### Bake again
+
+Bodies baked before the baker fix of commit `0a160282` are wrong, and the packer cannot tell. When a body is wrong it looks like this: `body_casual_skirt` has bare skin where the top should be, and `body_toddler` has half-skin shorts. Bake these with the current baker (put their GLB files in a folder and run step 1 on it) and give that folder as the later `--input`, so it wins:
+
+`body_apron`, `body_cardigan`, `body_casual_skirt`, `body_casual_tee`, `body_coat_medical`, `body_formal_dress`, `body_formal_suit`, `body_toddler`, and `hair_ponytail`. The old ponytail bake sits back to front on the head.
