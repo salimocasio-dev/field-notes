@@ -20,6 +20,7 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'pdf_fixtures.dart' show drawPicture, scannedPdf, textAt;
 import 'support.dart' show Rig, TestCourse, settle;
 
 const List<Size> _viewports = [Size(390, 844), Size(412, 915)];
@@ -1446,6 +1447,58 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('Corrupto.docx'), findsOneWidget);
         expect(find.text(LibraryWording.errorInvalidDocx), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'mixed PDF without ScannedPageReader displays skipped scanned pages warning on Ready card',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final picker = _FakeFilePicker([
+          PickedImportFile(
+            name: 'Mixto.pdf',
+            bytes: scannedPdf([
+              drawPicture,
+              textAt(72, 720, 'Casa agua.'),
+              drawPicture,
+            ]),
+          ),
+        ]);
+        final services = fakeServices(progress: FakeProgressStore());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ImportScreen(
+              services: services,
+              filePicker: picker,
+              isWeb: false,
+              stepYield: () async {},
+            ),
+          ),
+        );
+        await settle(tester);
+
+        await tester.tap(find.text(LibraryWording.chooseFileButton));
+        await tester.pumpAndSettle();
+        await settle(tester);
+
+        final store = ReadingStore(services.storage(ReadingStore.space));
+        final saved = store.texts().single;
+        expect(saved.skippedScannedPages, 2);
+        expect(
+          find.byKey(Key('import-skipped-scanned-warning:${saved.id}')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(LibraryWording.skippedScannedPagesWarning(2, isWeb: false)),
+          findsOneWidget,
+        );
       },
     );
   });

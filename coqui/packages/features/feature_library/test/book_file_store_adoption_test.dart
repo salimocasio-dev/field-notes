@@ -296,37 +296,93 @@ void main() {
       );
     });
 
-    test('rolls back BookFileStore via deleteBook when chapters or texts write fails', () async {
-      final dropChaptersKv = _QuotaDropKeyValueStore(
-        dropKeyPrefix: 'chapters:',
-      );
+    test('stores chaptered book as single BookFileStore JSON without KV duplicates, hydrates on cold start, and rolls back on texts failure', () async {
+      final kv = FakeKeyValueStore();
       final files1 = FakeBookFileStore();
-      final store1 = ReadingStore(dropChaptersKv, bookFiles: files1);
-      await expectLater(
-        store1.add(
-          now: 1,
-          title: 'Capítulos',
-          body: 'Capítulo uno.',
-          generated: false,
-          chapters: const [
-            ReadingChapter(title: 'Uno', paragraphs: ['Capítulo uno.']),
-          ],
-        ),
-        throwsA(isA<ReadingStorageFullException>()),
+      final store1 = ReadingStore(kv, bookFiles: files1);
+      final added = await store1.add(
+        now: 1,
+        title: 'Capítulos',
+        body: 'Capítulo uno.\n\nCapítulo dos.',
+        generated: false,
+        chapters: const [
+          ReadingChapter(title: 'Uno', paragraphs: ['Capítulo uno.']),
+          ReadingChapter(title: 'Dos', paragraphs: ['Capítulo dos.']),
+        ],
       );
-      expect(files1.books, isEmpty);
-      expect(dropChaptersKv.read('texts'), isNull);
 
+      // Zero body:<id> or chapters:<id> keys in KV.
+      expect(kv.read(ReadingStore.bodyKeyFor(added.id)), isNull);
+      expect(kv.read(ReadingStore.chaptersKeyFor(added.id)), isNull);
+
+      final rawIndex = jsonDecode(kv.read('texts')!) as List;
+      final addedEntry = rawIndex.single as Map;
+      expect(addedEntry['bodyFile'], isTrue);
+      expect(addedEntry['chaptersFile'], isTrue);
+      expect(addedEntry.containsKey('body'), isFalse);
+      expect(addedEntry.containsKey('bodyKey'), isFalse);
+      expect(addedEntry.containsKey('chapters'), isFalse);
+      expect(addedEntry.containsKey('chaptersKey'), isFalse);
+
+      // Single JSON file in BookFileStore omits redundant body when it equals joinChapterParagraphs.
+      final fileJson = jsonDecode(files1.books[added.id]!) as Map;
+      expect(fileJson['v'], 1);
+      expect(fileJson.containsKey('body'), isFalse);
+      expect((fileJson['chapters'] as List).length, 2);
+
+      // Cold-start hydration restores both chapters and derived body.
+      final coldFiles = FakeBookFileStore(books: Map.of(files1.books));
+      final coldStore = ReadingStore(kv, bookFiles: coldFiles);
+      expect(coldStore.text(added.id), isNull);
+      final loaded = await coldStore.loadText(added.id);
+      expect(loaded, isNotNull);
+      expect(loaded!.body, 'Capítulo uno.\n\nCapítulo dos.');
+      expect(loaded.chapters, hasLength(2));
+      expect(loaded.chapters![1].title, 'Dos');
+
+      // Rollback when texts write fails cleans up the BookFileStore file.
       final dropTextsKv = _QuotaDropKeyValueStore(dropKeyPrefix: 'texts');
       final files2 = FakeBookFileStore();
       final store2 = ReadingStore(dropTextsKv, bookFiles: files2);
       await expectLater(
-        store2.add(now: 2, title: 'Índice', body: 'Texto.', generated: false),
+        store2.add(
+          now: 2,
+          title: 'Índice',
+          body: 'Texto.',
+          generated: false,
+          chapters: const [
+            ReadingChapter(title: 'Uno', paragraphs: ['Texto.']),
+          ],
+        ),
         throwsA(isA<ReadingStorageFullException>()),
       );
       expect(files2.books, isEmpty);
       expect(dropTextsKv.read('texts'), isNull);
     });
+
+    test(
+      'remove throws and restores texts if BookFileStore.deleteBook fails',
+      () async {
+        final kv = FakeKeyValueStore();
+        final files = FakeBookFileStore();
+        final store = ReadingStore(kv, bookFiles: files);
+        final book = await store.add(
+          now: 50,
+          title: 'No se borra',
+          body: 'Contenido.',
+          generated: false,
+        );
+        await store.savePlace(book.id, const ReadingPlace(page: 1));
+        final originalTexts = kv.read('texts');
+
+        files.deleteError = StateError('disk delete error');
+        await expectLater(store.remove(book.id), throwsA(isA<StateError>()));
+        expect(kv.read('texts'), originalTexts);
+        expect(kv.read('place:${book.id}'), isNotNull);
+        expect(files.books.containsKey(book.id), isTrue);
+        expect(store.text(book.id)?.body, 'Contenido.');
+      },
+    );
 
     test('remove calls deleteBook when texts rewrite succeeds and leaves bookFile intact if texts rewrite fails', () async {
       final kv = _QuotaDropKeyValueStore();
@@ -502,6 +558,55 @@ void main() {
       expect(byId['biblioteca-b']?['bodyFile'], isTrue);
       expect(byId['biblioteca-b']?.containsKey('body'), isFalse);
       expect(byId['biblioteca-b']?['isNew'], isTrue);
+    });
+
+    test('clearNew on a chaptered file-backed book preserves chaptersFile and bodyFile and hydrates both on cold start', () async {
+      final kv = FakeKeyValueStore();
+      final files = FakeBookFileStore();
+      final store = ReadingStore(kv, bookFiles: files);
+
+      final added = await store.add(
+        now: 250,
+        title: 'Capítulos nuevos',
+        body: 'Capítulo uno.\n\nCapítulo dos.',
+        generated: false,
+        isNew: true,
+        chapters: const [
+          ReadingChapter(title: 'Uno', paragraphs: ['Capítulo uno.']),
+          ReadingChapter(title: 'Dos', paragraphs: ['Capítulo dos.']),
+        ],
+      );
+
+      // Cold-start store before clearNew ensures raw index entry is updated without cache.
+      final coldBeforeClear = ReadingStore(
+        kv,
+        bookFiles: FakeBookFileStore(books: Map.of(files.books)),
+      );
+      await coldBeforeClear.clearNew(added.id);
+
+      final rawIndex = jsonDecode(kv.read('texts')!) as List;
+      final entry = rawIndex.single as Map;
+      expect(entry['id'], added.id);
+      expect(entry['bodyFile'], isTrue);
+      expect(entry['chaptersFile'], isTrue);
+      expect(entry.containsKey('isNew'), isFalse);
+      expect(entry.containsKey('body'), isFalse);
+      expect(entry.containsKey('chapters'), isFalse);
+      expect(kv.read(ReadingStore.bodyKeyFor(added.id)), isNull);
+      expect(kv.read(ReadingStore.chaptersKeyFor(added.id)), isNull);
+
+      // Fresh cold-start store hydrates both body and chapters from BookFileStore.
+      final coldAfterClear = ReadingStore(
+        kv,
+        bookFiles: FakeBookFileStore(books: Map.of(files.books)),
+      );
+      final loaded = await coldAfterClear.loadText(added.id);
+      expect(loaded, isNotNull);
+      expect(loaded!.isNew, isFalse);
+      expect(loaded.body, 'Capítulo uno.\n\nCapítulo dos.');
+      expect(loaded.chapters, hasLength(2));
+      expect(loaded.chapters![0].title, 'Uno');
+      expect(loaded.chapters![1].title, 'Dos');
     });
   });
 

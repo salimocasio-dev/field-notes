@@ -378,6 +378,9 @@ class _ReadingHomeState extends State<ReadingHome>
     _insertTimer = Timer(LibraryMotion.shelfInsertAfter, _beginStoryInsertion);
   }
 
+  bool _isRead(String id) =>
+      _store.place(id).finished || _s.progress.hasRead(id);
+
   ReviewPair? _storyPair(ReadingText text) {
     final lang = _s.course.language;
     ReviewPair? fallback;
@@ -504,6 +507,7 @@ class _ReadingHomeState extends State<ReadingHome>
                               lang: lang,
                               pair: _storyPair(story),
                               pictures: _s.pictures,
+                              isRead: _isRead(story.id),
                               onPressed: _busy ? null : () => _open(story),
                               onLongPress: null,
                             ),
@@ -515,6 +519,7 @@ class _ReadingHomeState extends State<ReadingHome>
                             lang: lang,
                             pair: _storyPair(story),
                             pictures: _s.pictures,
+                            isRead: _isRead(story.id),
                             onPressed: _busy ? null : () => _open(story),
                             onLongPress: _busy
                                 ? null
@@ -565,6 +570,7 @@ class _ReadingHomeState extends State<ReadingHome>
                       _BookShelfItem(
                         book: books[i],
                         lang: lang,
+                        isRead: _isRead(books[i].id),
                         onPressed: _busy ? null : () => _open(books[i]),
                         onLongPress: _busy
                             ? null
@@ -1244,12 +1250,38 @@ class _InsertingStoryShelfItem extends StatelessWidget {
   }
 }
 
+class _ReadBadge extends StatelessWidget {
+  const _ReadBadge({required this.id});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: Key('library-read-badge:$id'),
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: NocheColors.ground,
+      border: Border.all(color: NocheColors.line, width: 1),
+      borderRadius: BorderRadius.circular(NocheSize.pillRadius),
+    ),
+    child: NocheLtr(
+      child: Text(
+        LibraryWording.readBadge,
+        maxLines: 1,
+        softWrap: false,
+        style: NocheType.labelStrong.copyWith(color: NocheColors.text),
+      ),
+    ),
+  );
+}
+
 class _StoryShelfItem extends StatelessWidget {
   const _StoryShelfItem({
     required this.text,
     required this.lang,
     required this.pair,
     required this.pictures,
+    required this.isRead,
     required this.onPressed,
     required this.onLongPress,
   });
@@ -1258,6 +1290,7 @@ class _StoryShelfItem extends StatelessWidget {
   final Language lang;
   final ReviewPair? pair;
   final PictureSource pictures;
+  final bool isRead;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
 
@@ -1354,17 +1387,27 @@ class _StoryShelfItem extends StatelessWidget {
               ),
             ),
           ),
+        if (isRead)
+          PositionedDirectional(
+            start: 8,
+            bottom: 8,
+            child: ExcludeSemantics(child: _ReadBadge(id: text.id)),
+          ),
       ],
     );
+
+    final semanticParts = <String>[
+      text.title,
+      if (text.isNew) LibraryWording.newStoryTag,
+      if (isRead) LibraryWording.readBadge,
+    ];
 
     return _RemovableShelfItem(
       onLongPress: onLongPress,
       child: Pressable(
         key: ValueKey('library-book:${text.id}'),
         onPressed: onPressed,
-        semanticLabel: text.isNew
-            ? '${text.title}, ${LibraryWording.newStoryTag}'
-            : text.title,
+        semanticLabel: semanticParts.join(', '),
         builder: (context, _) => SizedBox(
           width: 104,
           child: Column(
@@ -1392,12 +1435,14 @@ class _BookShelfItem extends StatelessWidget {
   const _BookShelfItem({
     required this.book,
     required this.lang,
+    required this.isRead,
     required this.onPressed,
     required this.onLongPress,
   });
 
   final ReadingText book;
   final Language lang;
+  final bool isRead;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
 
@@ -1413,16 +1458,30 @@ class _BookShelfItem extends StatelessWidget {
       child: Pressable(
         key: ValueKey('library-book:${book.id}'),
         onPressed: onPressed,
-        semanticLabel: book.title,
+        semanticLabel: isRead
+            ? '${book.title}, ${LibraryWording.readBadge}'
+            : book.title,
         builder: (context, _) => SizedBox(
           width: width,
           height: height,
-          child: NocheCover(
-            bookId: book.id,
-            title: book.title,
-            size: NocheCoverSize.regular,
-            script: lang.script,
-            locale: locale,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: NocheCover(
+                  bookId: book.id,
+                  title: book.title,
+                  size: NocheCoverSize.regular,
+                  script: lang.script,
+                  locale: locale,
+                ),
+              ),
+              if (isRead)
+                PositionedDirectional(
+                  start: 6,
+                  bottom: 6,
+                  child: ExcludeSemantics(child: _ReadBadge(id: book.id)),
+                ),
+            ],
           ),
         ),
       ),

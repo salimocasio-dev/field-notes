@@ -408,32 +408,26 @@ void main() {
           ReaderFont.atkinson,
         );
 
-        // Lexend tile stays disabled until coqui_ui exposes NocheType.bookBodyLexend
-        // so learners are never shown Atkinson mislabelled as Lexend.
-        final lexendSemantics = tester.getSemantics(
-          find.bySemanticsLabel('Lexend'),
+        // Lexend tile is enabled and uses NocheType.bookBodyLexend.
+        expect(ReaderSettings.lexendAvailable, isTrue);
+        expect(
+          ReaderSettings.previewStyleFor(
+            ReaderFont.lexend,
+            NocheColors.text,
+          ).fontFamily,
+          NocheType.bookBodyLexend.fontFamily,
         );
-        if (ReaderSettings.lexendAvailable) {
-          await tester.tap(find.bySemanticsLabel('Lexend'));
-          await settle(tester);
-          final lexendStyle = _firstBodyTextStyle(tester);
-          expect(lexendStyle.fontFamily, endsWith(nocheFontLexend));
-          expect(lexendStyle.fontFamily, isNot(atkinsonStyle.fontFamily));
-        } else {
-          expect(
-            lexendSemantics.flagsCollection.isEnabled,
-            ui.Tristate.isFalse,
-          );
-          expect(lexendSemantics.hint, isNotEmpty);
-          await tester.tap(find.bySemanticsLabel('Lexend'));
-          await settle(tester);
-          expect(
-            ReaderSettings.loadFrom(services.storage('leer')).font,
-            ReaderFont.atkinson,
-          );
-        }
+        await tester.tap(find.bySemanticsLabel('Lexend'));
+        await settle(tester);
+        final lexendStyle = _firstBodyTextStyle(tester);
+        expect(lexendStyle.fontFamily, endsWith(nocheFontLexend));
+        expect(lexendStyle.fontFamily, isNot(atkinsonStyle.fontFamily));
+        expect(
+          ReaderSettings.loadFrom(services.storage('leer')).font,
+          ReaderFont.lexend,
+        );
 
-        // Restart TextReader on same storage -> Atkinson survives restart.
+        // Restart TextReader on same storage -> Lexend survives restart.
         await tester.pumpWidget(
           MaterialApp(
             key: const ValueKey('app-font2'),
@@ -447,14 +441,14 @@ void main() {
         await settle(tester);
         expect(
           _firstBodyTextStyle(tester).fontFamily,
-          NocheType.body.fontFamily,
+          NocheType.bookBodyLexend.fontFamily,
         );
         await _openSettingsSheet(tester);
-        final atkinsonSemantics = tester.getSemantics(
-          find.bySemanticsLabel('Atkinson'),
+        final lexendRestartSemantics = tester.getSemantics(
+          find.bySemanticsLabel('Lexend'),
         );
         expect(
-          atkinsonSemantics.flagsCollection.isChecked,
+          lexendRestartSemantics.flagsCollection.isChecked,
           ui.CheckedState.isTrue,
         );
       },

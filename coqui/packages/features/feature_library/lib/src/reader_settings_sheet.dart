@@ -287,8 +287,6 @@ class ReaderSettingsSheet extends StatelessWidget {
           semanticLabel: _a11yGroup('font', 'Font', a11yWords),
           selected: activeFont,
           onChanged: (font) {
-            // Disabled until coqui_ui exposes NocheType.bookBodyLexend
-            // (coqui/requests/113-feature-library-needs-coqui-ui-reader-font-styles.md).
             if (font == ReaderFont.lexend && !ReaderSettings.lexendAvailable) {
               return;
             }
