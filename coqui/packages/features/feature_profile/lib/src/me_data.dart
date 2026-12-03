@@ -20,32 +20,32 @@ const int meChartDays = 7;
 
 const Set<String> _a2AndUp = {'A2', 'B1', 'B2', 'C1', 'C2'};
 
-/// UTC calendar day key (`YYYY-MM-DD`), matching `coqui_progress`'s
-/// `isoDayFromDate` and `palabras.js`'s `toISOString().slice(0, 10)`.
-String utcIsoDay(DateTime day) {
-  final d = DateTime.fromMillisecondsSinceEpoch(
-    day.millisecondsSinceEpoch,
-    isUtc: true,
-  );
+/// Calendar date label (`YYYY-MM-DD`) formatted directly from [day]'s year,
+/// month, and day fields, matching `coqui_progress`'s `civilDayKey`.
+String civilIsoDay(DateTime day) {
   String two(int n) => n.toString().padLeft(2, '0');
-  return '${d.year.toString().padLeft(4, '0')}-${two(d.month)}-${two(d.day)}';
+  return '${day.year.toString().padLeft(4, '0')}-${two(day.month)}-${two(day.day)}';
 }
 
-/// Reads daily study minutes for [day] from [progress].
+/// Reads daily study minutes for the calendar date labeled by [day] from
+/// [progress].
 ///
-/// Queries `progress.minutesOn(day)` (via `LanguageProgress` /
-/// `LanguageProgressStore`) first and returns it when finite and positive,
-/// falling back to `progress.raw['minutosDia'][YYYY-MM-DD]` only when
-/// `minutesOn(day) <= 0` (or non-finite) so JSON-seeded test fixtures keep
-/// working unchanged. Returns `0` otherwise.
+/// Normalizes [day] to `DateTime.utc(day.year, day.month, day.day)` so both
+/// `progress.minutesOn` (via `LanguageProgress` / `LanguageProgressStore`)
+/// and the `progress.raw['minutosDia'][YYYY-MM-DD]` fallback query the exact
+/// same calendar date label regardless of whether [day] is local or UTC.
+/// Returns the store value when finite and positive, falling back to
+/// `progress.raw['minutosDia']` when `minutesOn` returns `<= 0` or
+/// non-finite, and `0` otherwise.
 double readMinutesOn(ProgressStore progress, DateTime day) {
-  final fromStore = progress.minutesOn(day);
+  final label = DateTime.utc(day.year, day.month, day.day);
+  final fromStore = progress.minutesOn(label);
   if (fromStore.isFinite && fromStore > 0) {
     return fromStore;
   }
   final byDay = progress.raw['minutosDia'];
   if (byDay is! Map) return 0;
-  final value = byDay[utcIsoDay(day)];
+  final value = byDay[civilIsoDay(label)];
   if (value is num && value.isFinite && value > 0) {
     return value.toDouble();
   }
@@ -78,14 +78,16 @@ int resolveGoalMinutes(Object? rawMin) {
 /// One column in the 7-day minutes bar chart.
 class MeDayBar {
   const MeDayBar({
-    required this.dayUtc,
+    required this.day,
     required this.label,
     required this.minutes,
     required this.roundedMinutes,
     required this.isToday,
   });
 
-  final DateTime dayUtc;
+  /// Calendar date label (`DateTime.utc(year, month, day)`) for this bar's
+  /// local calendar date.
+  final DateTime day;
   final String label;
   final double minutes;
   final int roundedMinutes;
@@ -147,19 +149,33 @@ class MeViewData {
 bool _isPlaceDone(ProgressStore progress, Place place) =>
     place.stories.isNotEmpty && place.stories.every(progress.played);
 
+DateTime _localDateAt(int instantMs, Duration? utcOffset) =>
+    switch (utcOffset) {
+      final offset? => DateTime.fromMillisecondsSinceEpoch(
+        instantMs + offset.inMilliseconds,
+        isUtc: true,
+      ),
+      null => DateTime.fromMillisecondsSinceEpoch(instantMs),
+    };
+
 /// Computes [MeViewData] from [services] and optional overrides.
 ///
 /// Reads daily minutes and `stageMax` from `services.progress` (via
 /// `LanguageProgress` / `LanguageProgressStore`) unless overridden by the
 /// optional parameters.
 ///
-/// The 7-day rolling window uses UTC calendar days from `services.clock.nowMs()`,
-/// matching `coqui_progress`'s UTC day keys for `streak` and `minutesOn`.
+/// The 7-day rolling window uses the learner's local calendar dates from
+/// `services.clock.nowMs()` (or an explicit [utcOffset] when supplied, matching
+/// `coqui_progress`'s `StudyCalendar`). Dates step by calendar year, month,
+/// and day in UTC-midnight form (`DateTime.utc(year, month, day)`) so DST
+/// transitions never skip or duplicate a day, and those same calendar labels
+/// are passed to `minutesOn` and the `minutosDia` fallback.
 MeViewData buildMeViewData({
   required Services services,
   double Function(DateTime day)? minutesOn,
   int? stageMax,
   String? level,
+  Duration? utcOffset,
 }) {
   final progress = services.progress;
   final course = services.course;
@@ -172,27 +188,20 @@ MeViewData buildMeViewData({
   final pillIndex = minutePillIndex(rawMin);
   final selectedMinutePill = pillIndex >= 0 ? minutePills[pillIndex] : null;
 
-  final nowUtc = DateTime.fromMillisecondsSinceEpoch(
-    services.clock.nowMs(),
-    isUtc: true,
-  );
-  final todayUtc = DateTime.utc(nowUtc.year, nowUtc.month, nowUtc.day);
+  final nowLocal = _localDateAt(services.clock.nowMs(), utcOffset);
+  final today = DateTime.utc(nowLocal.year, nowLocal.month, nowLocal.day);
   final readDay = minutesOn ?? (day) => readMinutesOn(progress, day);
 
   final weekBars = <MeDayBar>[];
   for (var offset = meChartDays - 1; offset >= 0; offset--) {
-    final dayUtc = DateTime.utc(
-      todayUtc.year,
-      todayUtc.month,
-      todayUtc.day - offset,
-    );
-    final rawValue = readDay(dayUtc);
+    final day = DateTime.utc(today.year, today.month, today.day - offset);
+    final rawValue = readDay(day);
     final safeMinutes = rawValue.isFinite && rawValue > 0 ? rawValue : 0.0;
     final isToday = offset == 0;
     weekBars.add(
       MeDayBar(
-        dayUtc: dayUtc,
-        label: isToday ? meTodayLabel : weekdayInitial(dayUtc.weekday),
+        day: day,
+        label: isToday ? meTodayLabel : weekdayInitial(day.weekday),
         minutes: safeMinutes,
         roundedMinutes: jsRound(safeMinutes),
         isToday: isToday,

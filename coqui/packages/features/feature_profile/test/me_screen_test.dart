@@ -75,18 +75,18 @@ class _CustomLanguageProgressStore extends FakeProgressStore {
 /// (41 Listening good, 17 Speaking good).
 DevFixture _weekLearnerFixture({int? nowMs}) {
   final clockMs = nowMs ?? _boardMondayUtcMs;
-  final todayUtc = DateTime.fromMillisecondsSinceEpoch(clockMs, isUtc: true);
+  final todayLocal = DateTime.fromMillisecondsSinceEpoch(clockMs);
   final daily = <int>[28, 35, 30, 41, 36, 30, 12];
   final minutosDia = <String, num>{};
   final dias = <String, int>{};
   for (var i = 0; i < daily.length; i++) {
     final offset = daily.length - 1 - i;
     final day = DateTime.utc(
-      todayUtc.year,
-      todayUtc.month,
-      todayUtc.day - offset,
+      todayLocal.year,
+      todayLocal.month,
+      todayLocal.day - offset,
     );
-    final key = utcIsoDay(day);
+    final key = civilIsoDay(day);
     minutosDia[key] = daily[i];
     // 6-day streak ending today (offsets 0..5).
     if (offset < 6) dias[key] = 1;
@@ -189,7 +189,7 @@ Future<void> _pumpMeWithChrome(
 void main() {
   group('me_data unit tests', () {
     test(
-      'builds 7-day rolling UTC bars with weekday initials and Today last',
+      'builds 7-day rolling local bars with weekday initials and Today last',
       () {
         final f = _weekLearnerFixture();
         final data = buildMeViewData(services: f.services);
@@ -339,15 +339,15 @@ void main() {
       expect(todoData.placeDashesSemanticLabel, 'Places: 3 done, 7 to go');
     });
 
-    test('7-day rolling window advances on UTC midnight boundaries', () {
-      final beforeMidnight = DateTime.utc(
+    test('7-day rolling window advances on local midnight boundaries', () {
+      final beforeMidnight = DateTime(
         2026,
         11,
         23,
         23,
         30,
       ).millisecondsSinceEpoch;
-      final afterMidnight = DateTime.utc(
+      final afterMidnight = DateTime(
         2026,
         11,
         24,
@@ -366,7 +366,7 @@ void main() {
         'S',
         'Today',
       ]);
-      expect(utcIsoDay(beforeData.weekBars.last.dayUtc), '2026-11-23');
+      expect(civilIsoDay(beforeData.weekBars.last.day), '2026-11-23');
 
       final fAfter = fixture(seed: 'vacio', nowMs: afterMidnight);
       final afterData = buildMeViewData(services: fAfter.services);
@@ -379,7 +379,7 @@ void main() {
         'M',
         'Today',
       ]);
-      expect(utcIsoDay(afterData.weekBars.last.dayUtc), '2026-11-24');
+      expect(civilIsoDay(afterData.weekBars.last.day), '2026-11-24');
     });
 
     test('reads multi-day minutes from LanguageProgressStore.minutesOn without raw minutosDia', () {
@@ -431,18 +431,18 @@ void main() {
 
       final rawJson = jsonEncode({
         'minutosDia': {
-          utcIsoDay(dayWithBoth): 99,
-          utcIsoDay(dayZero): 14,
-          utcIsoDay(dayNegative): 21.5,
-          utcIsoDay(dayNan): 7,
-          utcIsoDay(dayInf): 11,
+          civilIsoDay(dayWithBoth): 99,
+          civilIsoDay(dayZero): 14,
+          civilIsoDay(dayNegative): 21.5,
+          civilIsoDay(dayNan): 7,
+          civilIsoDay(dayInf): 11,
         },
       });
 
       final progress = _CustomLanguageProgressStore(
         clock: FakeClock(_boardMondayUtcMs),
         json: rawJson,
-        minutesOnOverride: (day) => switch (utcIsoDay(day)) {
+        minutesOnOverride: (day) => switch (civilIsoDay(day)) {
           '2026-11-23' => 42.5,
           '2026-11-22' => 0,
           '2026-11-21' => -5,
@@ -500,6 +500,273 @@ void main() {
       expect(overridden.stageMax, 4);
       expect(overridden.listeningGood, 3);
       expect(overridden.speakingGood, 1);
+    });
+
+    MeViewData buildViaStoreMinutesOn({
+      required int nowMs,
+      required Map<String, double> minutesByDay,
+      Duration? utcOffset,
+    }) {
+      final queriedDays = <DateTime>[];
+      final clock = FakeClock(nowMs);
+      final progress = _CustomLanguageProgressStore(
+        clock: clock,
+        minutesOnOverride: (day) {
+          queriedDays.add(day);
+          expect(day.isUtc, isTrue);
+          expect(day.hour, 0);
+          expect(day.minute, 0);
+          expect(day.second, 0);
+          expect(day.millisecond, 0);
+          expect(day.microsecond, 0);
+          return minutesByDay[civilIsoDay(day)] ?? 0;
+        },
+      );
+      expect(progress.raw['minutosDia'], isNull);
+      final data = buildMeViewData(
+        services: fakeServices(progress: progress, clock: clock),
+        utcOffset: utcOffset,
+      );
+      expect(queriedDays, data.weekBars.map((b) => b.day).toList());
+      return data;
+    }
+
+    MeViewData buildViaRawMinutosDia({
+      required int nowMs,
+      required Map<String, double> minutesByDay,
+      Duration? utcOffset,
+    }) {
+      final clock = FakeClock(nowMs);
+      final progress = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({'minutosDia': minutesByDay}),
+      );
+      for (final key in minutesByDay.keys) {
+        final parts = key.split('-').map(int.parse).toList();
+        expect(
+          progress.minutesOn(DateTime.utc(parts[0], parts[1], parts[2])),
+          0,
+        );
+      }
+      return buildMeViewData(
+        services: fakeServices(progress: progress, clock: clock),
+        utcOffset: utcOffset,
+      );
+    }
+
+    test(
+      'evening west of UTC uses local calendar day instead of tomorrow UTC',
+      () {
+        final nowMs = DateTime.utc(2026, 3, 3, 1, 0).millisecondsSinceEpoch;
+        const offset = Duration(hours: -4);
+        const seeded = <String, double>{
+          '2026-02-24': 5,
+          '2026-03-01': 9,
+          '2026-03-02': 14,
+          '2026-03-03': 27,
+        };
+        const expectedDates = [
+          '2026-02-24',
+          '2026-02-25',
+          '2026-02-26',
+          '2026-02-27',
+          '2026-02-28',
+          '2026-03-01',
+          '2026-03-02',
+        ];
+        const expectedLabels = ['T', 'W', 'T', 'F', 'S', 'S', 'Today'];
+        const expectedMinutes = <double>[5, 0, 0, 0, 0, 9, 14];
+
+        for (final data in [
+          buildViaStoreMinutesOn(
+            nowMs: nowMs,
+            minutesByDay: seeded,
+            utcOffset: offset,
+          ),
+          buildViaRawMinutosDia(
+            nowMs: nowMs,
+            minutesByDay: seeded,
+            utcOffset: offset,
+          ),
+        ]) {
+          expect(
+            data.weekBars.map((b) => civilIsoDay(b.day)).toList(),
+            expectedDates,
+          );
+          expect(data.weekBars.map((b) => b.label).toList(), expectedLabels);
+          expect(civilIsoDay(data.weekBars.last.day), '2026-03-02');
+          expect(data.weekBars.last.isToday, isTrue);
+          expect(data.weekBars.last.minutes, 14);
+          expect(data.weekBars.map((b) => b.minutes).toList(), expectedMinutes);
+        }
+      },
+    );
+
+    test('just after midnight east of UTC uses local calendar day instead of yesterday UTC', () {
+      final nowMs = DateTime.utc(2026, 3, 2, 15, 30).millisecondsSinceEpoch;
+      const offset = Duration(hours: 9);
+      const seeded = <String, double>{
+        '2026-02-25': 6,
+        '2026-03-02': 19,
+        '2026-03-03': 8,
+      };
+      const expectedDates = [
+        '2026-02-25',
+        '2026-02-26',
+        '2026-02-27',
+        '2026-02-28',
+        '2026-03-01',
+        '2026-03-02',
+        '2026-03-03',
+      ];
+      const expectedLabels = ['W', 'T', 'F', 'S', 'S', 'M', 'Today'];
+      const expectedMinutes = <double>[6, 0, 0, 0, 0, 19, 8];
+
+      for (final data in [
+        buildViaStoreMinutesOn(
+          nowMs: nowMs,
+          minutesByDay: seeded,
+          utcOffset: offset,
+        ),
+        buildViaRawMinutosDia(
+          nowMs: nowMs,
+          minutesByDay: seeded,
+          utcOffset: offset,
+        ),
+      ]) {
+        expect(
+          data.weekBars.map((b) => civilIsoDay(b.day)).toList(),
+          expectedDates,
+        );
+        expect(data.weekBars.map((b) => b.label).toList(), expectedLabels);
+        expect(civilIsoDay(data.weekBars.last.day), '2026-03-03');
+        expect(data.weekBars.last.isToday, isTrue);
+        expect(data.weekBars.last.minutes, 8);
+        expect(data.weekBars[5].minutes, 19);
+        expect(data.weekBars.map((b) => b.minutes).toList(), expectedMinutes);
+      }
+    });
+
+    test('steps across spring-forward and fall-back DST transitions without skipping or duplicating days', () {
+      const dstCases = [
+        (
+          year: 2026,
+          month: 3,
+          day: 9,
+          expectedDates: [
+            '2026-03-03',
+            '2026-03-04',
+            '2026-03-05',
+            '2026-03-06',
+            '2026-03-07',
+            '2026-03-08',
+            '2026-03-09',
+          ],
+          expectedMinutes: <double>[11, 12, 13, 14, 15, 16, 17],
+        ),
+        (
+          year: 2026,
+          month: 11,
+          day: 2,
+          expectedDates: [
+            '2026-10-27',
+            '2026-10-28',
+            '2026-10-29',
+            '2026-10-30',
+            '2026-10-31',
+            '2026-11-01',
+            '2026-11-02',
+          ],
+          expectedMinutes: <double>[21, 22, 23, 24, 25, 26, 27],
+        ),
+      ];
+
+      for (final c in dstCases) {
+        final nowMs = DateTime(
+          c.year,
+          c.month,
+          c.day,
+          0,
+          30,
+        ).millisecondsSinceEpoch;
+        final seeded = <String, double>{
+          for (var i = 0; i < c.expectedDates.length; i++)
+            c.expectedDates[i]: c.expectedMinutes[i],
+        };
+        for (final data in [
+          buildViaStoreMinutesOn(nowMs: nowMs, minutesByDay: seeded),
+          buildViaRawMinutosDia(nowMs: nowMs, minutesByDay: seeded),
+        ]) {
+          expect(
+            data.weekBars.map((b) => civilIsoDay(b.day)).toList(),
+            c.expectedDates,
+          );
+          expect(
+            data.weekBars.map((b) => b.minutes).toList(),
+            c.expectedMinutes,
+          );
+          expect(data.weekBars.last.isToday, isTrue);
+        }
+      }
+    });
+
+    test('default local path follows device local calendar and readMinutesOn normalizes local and UTC days', () {
+      for (final instant in [
+        DateTime.utc(2026, 3, 3, 1, 0),
+        DateTime.utc(2026, 3, 2, 15, 30),
+      ]) {
+        final nowMs = instant.millisecondsSinceEpoch;
+        final expectedLocal = DateTime.fromMillisecondsSinceEpoch(nowMs);
+        final prevKey = civilIsoDay(
+          DateTime.utc(
+            expectedLocal.year,
+            expectedLocal.month,
+            expectedLocal.day - 1,
+          ),
+        );
+        final todayKey = civilIsoDay(expectedLocal);
+        final nextKey = civilIsoDay(
+          DateTime.utc(
+            expectedLocal.year,
+            expectedLocal.month,
+            expectedLocal.day + 1,
+          ),
+        );
+        final seeded = <String, double>{prevKey: 31, todayKey: 42, nextKey: 53};
+        for (final data in [
+          buildViaStoreMinutesOn(nowMs: nowMs, minutesByDay: seeded),
+          buildViaRawMinutosDia(nowMs: nowMs, minutesByDay: seeded),
+        ]) {
+          expect(civilIsoDay(data.weekBars.last.day), todayKey);
+          expect(data.weekBars.last.minutes, 42);
+          expect(data.weekBars[5].minutes, 31);
+        }
+      }
+
+      // Verify readMinutesOn normalizes both local and UTC DateTimes to DateTime.utc(y, m, d).
+      final queriedStoreDays = <DateTime>[];
+      final storeProgress = _CustomLanguageProgressStore(
+        clock: FakeClock(_boardMondayUtcMs),
+        minutesOnOverride: (day) {
+          queriedStoreDays.add(day);
+          return civilIsoDay(day) == '2026-03-02' ? 18.5 : 0;
+        },
+      );
+      final localEvening = DateTime(2026, 3, 2, 21, 30);
+      final utcLabel = DateTime.utc(2026, 3, 2);
+      expect(readMinutesOn(storeProgress, localEvening), 18.5);
+      expect(readMinutesOn(storeProgress, utcLabel), 18.5);
+      expect(queriedStoreDays, [utcLabel, utcLabel]);
+      expect(queriedStoreDays.every((d) => d.isUtc), isTrue);
+
+      final fallbackProgress = FakeProgressStore(
+        clock: FakeClock(_boardMondayUtcMs),
+        json: jsonEncode({
+          'minutosDia': {'2026-03-02': 24.5},
+        }),
+      );
+      expect(readMinutesOn(fallbackProgress, localEvening), 24.5);
+      expect(readMinutesOn(fallbackProgress, utcLabel), 24.5);
     });
   });
 
