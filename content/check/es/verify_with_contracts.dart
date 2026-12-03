@@ -154,7 +154,8 @@ void main() {
     '38/38 must equal 250 SIELE points',
   );
 
-  // Verify blind single-option tapping yields belowA1 under stop-when-under-half.
+  // Verify blind option tapping yields belowA1 under stop-when-under-half,
+  // and multi-select items do not give away > half on contiguous slices.
   for (final paper in decoded.papers) {
     for (var optIdx = 0; optIdx < 3; optIdx++) {
       var correct = 0;
@@ -166,12 +167,22 @@ void main() {
           final opts = item.options.isNotEmpty
               ? item.options
               : task.sharedOptions;
-          if (optIdx >= opts.length) continue;
-          final picked = opts[optIdx].id;
           if (item.answerKey.isMultiSelect) {
-            taskCorrect += item.answerKey.matchedOptionCount([picked]);
-          } else if (item.answerKey.matchesOption(picked)) {
-            taskCorrect += 1;
+            if (opts.length < item.selectCount) continue;
+            final pickedIds = optIdx + item.selectCount <= opts.length
+                ? opts.sublist(optIdx, optIdx + item.selectCount)
+                : [
+                    for (var j = 0; j < item.selectCount; j++)
+                      opts[(optIdx + j) % opts.length],
+                  ];
+            taskCorrect += item.answerKey.matchedOptionCount(
+              pickedIds.map((o) => o.id),
+            );
+          } else {
+            if (optIdx >= opts.length) continue;
+            if (item.answerKey.matchesOption(opts[optIdx].id)) {
+              taskCorrect += 1;
+            }
           }
         }
         correct += taskCorrect;
@@ -183,6 +194,35 @@ void main() {
         lvl == CheckLevel.belowA1,
         '${paper.skill.name} blind index $optIdx got $pts ($lvl)',
       );
+    }
+
+    for (final task in paper.tasks) {
+      for (final item in task.scoredItems) {
+        if (!item.answerKey.isMultiSelect) continue;
+        final opts = item.options.isNotEmpty
+            ? item.options
+            : task.sharedOptions;
+        _assert(
+          opts.length >= item.selectCount,
+          '${item.id} has fewer options than selectCount',
+        );
+        final firstSlice = opts.sublist(0, item.selectCount);
+        final lastSlice = opts.sublist(opts.length - item.selectCount);
+        final firstMatched = item.answerKey.matchedOptionCount(
+          firstSlice.map((o) => o.id),
+        );
+        final lastMatched = item.answerKey.matchedOptionCount(
+          lastSlice.map((o) => o.id),
+        );
+        _assert(
+          firstMatched * 2 <= item.selectCount,
+          '${item.id} first-${item.selectCount} slice got $firstMatched/${item.selectCount}',
+        );
+        _assert(
+          lastMatched * 2 <= item.selectCount,
+          '${item.id} last-${item.selectCount} slice got $lastMatched/${item.selectCount}',
+        );
+      }
     }
   }
 

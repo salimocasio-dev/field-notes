@@ -23,6 +23,11 @@ VOSOTROS_PRONOUN_RX = re.compile(
 VOSOTROS_AIS_EIS_RX = re.compile(
     r"\b[a-záéíóúüñ]+(?:áis|éis)\b", re.IGNORECASE
 )
+ALLOWED_AIS_EIS_WORDS = {
+    "seis",
+    "dieciséis",
+    "veintiséis",
+}
 WORD_ENDING_IS_RX = re.compile(r"\b[a-záéíóúüñ]+ís\b", re.IGNORECASE)
 ALLOWED_IS_WORDS = {
     "país",
@@ -277,14 +282,24 @@ class LevelCheckValidationTest(unittest.TestCase):
         r5_base_wc = count_words(p5["text"])
         self.assertGreaterEqual(r5_base_wc, 375, f"r5_p1 base too short: {r5_base_wc}")
         self.assertLessEqual(r5_base_wc, 425, f"r5_p1 base too long: {r5_base_wc}")
+        r5_items_by_gap: dict[int, dict] = {}
+        for item in r5["items"]:
+            m = re.fullmatch(r"Hueco (\d+)", item["prompt"])
+            self.assertIsNotNone(m, f"Unexpected R5 prompt: {item['prompt']}")
+            gap_num = int(m.group(1))
+            self.assertNotIn(gap_num, r5_items_by_gap, f"Duplicate R5 gap {gap_num}")
+            r5_items_by_gap[gap_num] = item
+        self.assertEqual(set(r5_items_by_gap.keys()), set(range(1, 13)))
+
         filled5 = p5["text"]
-        for idx, item in enumerate(r5["items"], start=1):
+        for gap_num in range(1, 13):
+            item = r5_items_by_gap[gap_num]
             self.assertEqual(len(item["options"]), 3)
             opt_ids = {o["id"] for o in item["options"]}
             cid = item["answerKey"]["correctOptionId"]
             self.assertIn(cid, opt_ids)
             ctext = next(o["text"] for o in item["options"] if o["id"] == cid)
-            filled5 = filled5.replace("{" + str(idx) + "}", ctext)
+            filled5 = filled5.replace("{" + str(gap_num) + "}", ctext)
         r5_filled_wc = count_words(filled5)
         self.assertGreaterEqual(r5_filled_wc, 375, f"r5_p1 filled too short: {r5_filled_wc}")
         self.assertLessEqual(r5_filled_wc, 425, f"r5_p1 filled too long: {r5_filled_wc}")
@@ -464,7 +479,8 @@ class LevelCheckValidationTest(unittest.TestCase):
                             f"{task['id']} option {opt_id} appears {cnt}/{n_items} (>= half)",
                         )
 
-        # 2) Simulate tapping option index 0, 1, or 2 with stop-when-under-half rule.
+        # 2) Simulate tapping option index 0, 1, or 2 (or full selectCount slices
+        #    for multi-select items) with stop-when-under-half rule.
         for paper in self.form["papers"]:
             skill = paper["skill"]
             for opt_index in (0, 1, 2):
@@ -477,27 +493,75 @@ class LevelCheckValidationTest(unittest.TestCase):
                     shared = task.get("sharedOptions", [])
                     for item in task["items"]:
                         opts = item.get("options") or shared
-                        if opt_index >= len(opts):
-                            continue
-                        picked = opts[opt_index]["id"]
+                        select_count = item.get("selectCount", 1)
                         key = item["answerKey"]
-                        if "correctOptionId" in key:
-                            if picked == key["correctOptionId"]:
-                                task_correct += 1
-                        elif "correctOptionIds" in key:
-                            if picked in key["correctOptionIds"]:
-                                task_correct += 1
+                        if select_count > 1:
+                            if len(opts) < select_count:
+                                continue
+                            picked_ids = {
+                                opts[(opt_index + j) % len(opts)]["id"]
+                                for j in range(select_count)
+                            }
+                            task_correct += sum(
+                                1
+                                for pid in picked_ids
+                                if pid in key["correctOptionIds"]
+                            )
+                        else:
+                            if opt_index >= len(opts):
+                                continue
+                            picked = opts[opt_index]["id"]
+                            if "correctOptionId" in key:
+                                if picked == key["correctOptionId"]:
+                                    task_correct += 1
+                            elif "correctOptionIds" in key:
+                                if picked in key["correctOptionIds"]:
+                                    task_correct += 1
                     correct += task_correct
                     if task_correct * 2 < task_total:
                         break
                 pts = siele_points_from_correct(correct)
                 lvl = siele_level_for_points(skill, pts)
+                # verify_with_contracts.dart verifies exact sieleLevelForPoints
+                # thresholds directly against coqui_contracts.
                 self.assertLessEqual(
                     pts,
                     32,
                     f"{skill} blind tap index {opt_index} scored {pts} pts ({lvl})",
                 )
                 self.assertEqual(lvl, "belowA1")
+
+            # Also verify multi-select items (e.g. L6) cannot get > half on
+            # first-k, last-k, or shifted-window blind selections.
+            for task in paper["tasks"]:
+                shared = task.get("sharedOptions", [])
+                for item in task["items"]:
+                    select_count = item.get("selectCount", 1)
+                    if select_count <= 1:
+                        continue
+                    opts = item.get("options") or shared
+                    self.assertGreaterEqual(len(opts), select_count)
+                    correct_ids = set(item["answerKey"]["correctOptionIds"])
+                    slices = [
+                        ("first", opts[:select_count]),
+                        ("last", opts[-select_count:]),
+                    ] + [
+                        (
+                            f"shift_{opt_index}",
+                            opts[opt_index : opt_index + select_count],
+                        )
+                        for opt_index in (0, 1, 2)
+                        if opt_index + select_count <= len(opts)
+                    ]
+                    for label, opt_slice in slices:
+                        matched = sum(
+                            1 for o in opt_slice if o["id"] in correct_ids
+                        )
+                        self.assertLessEqual(
+                            matched,
+                            select_count // 2,
+                            f"{task['id']} {item['id']} {label} slice got {matched}/{select_count}",
+                        )
 
     def test_spanish_guardrails(self) -> None:
         all_strings = collect_spanish_strings(self.form) + collect_spanish_strings(
@@ -509,8 +573,13 @@ class LevelCheckValidationTest(unittest.TestCase):
         for text in all_strings:
             m = VOSOTROS_PRONOUN_RX.search(text)
             self.assertIsNone(m, f"Forbidden vosotros pronoun '{m and m.group(0)}' in: {text}")
-            m = VOSOTROS_AIS_EIS_RX.search(text)
-            self.assertIsNone(m, f"Forbidden -áis/-éis verb '{m and m.group(0)}' in: {text}")
+            for m in VOSOTROS_AIS_EIS_RX.finditer(text):
+                w = m.group(0).lower()
+                self.assertIn(
+                    w,
+                    ALLOWED_AIS_EIS_WORDS,
+                    f"Forbidden -áis/-éis verb '{m.group(0)}' in: {text}",
+                )
             for m in WORD_ENDING_IS_RX.finditer(text):
                 w = m.group(0).lower()
                 self.assertIn(w, ALLOWED_IS_WORDS, f"Suspicious -ís word '{w}' in: {text}")
