@@ -15,6 +15,7 @@ import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +33,7 @@ class TownRoomScreen extends StatefulWidget {
     super.key,
     required this.services,
     this.spritePack,
+    this.worldSprites,
     this.roomCache,
     this.initialQuietMode,
     this.onOpenCloset,
@@ -79,6 +81,9 @@ class TownRoomScreen extends StatefulWidget {
 
   final Services services;
   final CreatorSpritePack? spritePack;
+
+  /// The Meshy world sprites; loaded by the screen when null. Until they are there the room shows its 3D shell only.
+  final TownWorldSpritePack? worldSprites;
   final TownRoomVisualCache? roomCache;
   final bool? initialQuietMode;
   final VoidCallback? onOpenCloset;
@@ -111,6 +116,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   TownSnapshot? _snapshot;
   TownSave? _cachedSave;
   CreatorSpritePack? _spritePack;
+  TownWorldSpritePack? _worldSprites;
   TownRoomVisualBundle? _bundle;
   PpEngine? _ppEngine;
   String? _loadedRoomKey;
@@ -120,6 +126,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
   List<int> _cam = const [0, 0, frameMaxW, frameMaxH];
 
   Map<String, TownPicRect> _npcHitRects = const {};
+
+  /// Where the people of the room can be tapped, in picture px.
+  Map<String, TownPicRect> get npcHitRects => _npcHitRects;
   Set<String> _activeVisualFlags = const {};
   NeedArea? _displayedTopNeed;
 
@@ -298,6 +307,19 @@ class TownRoomScreenState extends State<TownRoomScreen>
       });
     }
 
+    _worldSprites = widget.worldSprites ?? TownWorldSpritePack.loadedOrNull;
+    if (_worldSprites == null) {
+      TownWorldSpritePack.load()
+          .then((pack) {
+            if (!mounted || _worldSprites != null) return;
+            setState(() {
+              _worldSprites = pack;
+              _reloadBundleKeepingPlayer();
+            });
+          })
+          .catchError((Object _) {});
+    }
+
     _ticker = createTicker(_onTick);
     _refreshCachedSave();
     _bindEngine(widget.services.townEngine);
@@ -324,6 +346,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (!identical(oldWidget.spritePack, widget.spritePack) &&
         widget.spritePack != null) {
       _spritePack = widget.spritePack;
+    }
+    if (!identical(oldWidget.worldSprites, widget.worldSprites) &&
+        widget.worldSprites != null) {
+      _worldSprites = widget.worldSprites;
+      _reloadBundleKeepingPlayer();
     }
     if (!identical(oldWidget.services.townEngine, widget.services.townEngine)) {
       _snapshotSub?.cancel();
@@ -552,9 +579,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
   bool _isHomeBuilding(TownSnapshot snapshot, TownPack pack) =>
       TownRoomVisualCache.isHomeBuildingFor(pack, snapshot.currentBuildingId);
 
+  /// Builds the room again (the world sprites have just arrived) and puts the player back where they were.
+  void _reloadBundleKeepingPlayer() {
+    _loadedRoomKey = null;
+    _syncRoomAndRender(notifyPaint: true, keepScene: true);
+  }
+
   void _syncRoomAndRender({
     required bool notifyPaint,
     bool deferFrameCallback = false,
+    bool keepScene = false,
   }) {
     final snapshot = _snapshot;
     final pack = widget.services.townPack;
@@ -574,16 +608,28 @@ class TownRoomScreenState extends State<TownRoomScreen>
       final isHome = _isHomeBuilding(snapshot, pack);
       final cache = widget.roomCache;
       _bundle = cache != null
-          ? cache.getOrBuild(layout: layout, pack: pack, isHomeBuilding: isHome)
+          ? cache.getOrBuild(
+              layout: layout,
+              pack: pack,
+              isHomeBuilding: isHome,
+              worldSprites: _worldSprites,
+              block: snapshot.timeBlock,
+            )
           : TownRoomVisualBundle.build(
               layout: layout,
               pack: pack,
               isHomeBuilding: isHome,
+              worldSprites: _worldSprites,
+              initialBlock: snapshot.timeBlock,
             );
       _ppEngine = PpEngine(w: layout.sizeW, h: layout.sizeH, s: 26);
       final spawn = layout.spots['spawn'];
-      _playerX = spawn?.x ?? (layout.sizeW / 2);
-      _playerY = spawn?.y ?? (layout.sizeH * 0.7);
+      // the same room built again (the sprites arrived): the player and the companion stay where they were, before
+      // the first picture of the new bundle is drawn
+      if (!keepScene) {
+        _playerX = spawn?.x ?? (layout.sizeW / 2);
+        _playerY = spawn?.y ?? (layout.sizeH * 0.7);
+      }
       final clamped = _bundle!.runtime.clampToWalkable(_playerX, _playerY);
       _playerX = clamped.x;
       _playerY = clamped.y;
@@ -594,7 +640,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
         _frame = StoryFrame(initW, initH, 1);
         _displayPixels = Uint32List(initW * initH);
       }
-      _syncCompanionInRoom();
+      _syncCompanionInRoom(preserveExisting: keepScene);
     } else {
       _syncCompanionInRoom(preserveExisting: true);
     }
@@ -889,7 +935,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
 
     // 2. Check room touchAreas.
-    final area = bundle.runtime.hitTestPicture(p.x, p.y);
+    final area = bundle.hitTest(p.x, p.y);
     if (area != null) {
       _movePlayerTo((x: area.x + area.w / 2, y: area.y + area.h), bundle);
       _handleTouchAreaOrItemTap(touchAreaId: area.id, itemId: area.itemId);
