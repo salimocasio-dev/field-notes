@@ -34,6 +34,244 @@ class _TenPlaceCourse extends FakeCourseCatalog {
   List<Place> get places => _places;
 }
 
+class _TestProgressStoreCollection implements ProgressStoreCollection {
+  _TestProgressStoreCollection({
+    required Map<String, FakeProgressStore> stores,
+    this._currentLanguageCode = 'es',
+    this.hasProgressOverride,
+  }) : _stores = Map<String, FakeProgressStore>.from(stores) {
+    for (final store in _stores.values) {
+      _listenTo(store);
+    }
+  }
+
+  final Map<String, FakeProgressStore> _stores;
+  final bool Function(String code)? hasProgressOverride;
+  final StreamController<void> _changes = StreamController<void>.broadcast();
+  final List<StreamSubscription<void>> _subscriptions = [];
+  String _currentLanguageCode;
+
+  void _listenTo(FakeProgressStore store) {
+    _subscriptions.add(
+      store.changes.listen((_) {
+        if (!_changes.isClosed) _changes.add(null);
+      }),
+    );
+  }
+
+  Future<void> dispose() async {
+    for (final sub in _subscriptions) {
+      await sub.cancel();
+    }
+    _subscriptions.clear();
+    await _changes.close();
+  }
+
+  @override
+  ProgressStore forLanguage(Language language) =>
+      _stores.putIfAbsent(language.code, () {
+        final store = FakeProgressStore(language: language);
+        _listenTo(store);
+        return store;
+      });
+
+  @override
+  bool hasProgress(String languageCode) {
+    final override = hasProgressOverride;
+    if (override != null) return override(languageCode);
+    final store = _stores[languageCode];
+    if (store == null) return false;
+    return progressHasActivity(
+      store,
+      FakeCourseCatalog(language: store.language),
+    );
+  }
+
+  @override
+  List<String> get languagesWithProgress => [
+    for (final code in _stores.keys)
+      if (hasProgress(code)) code,
+  ];
+
+  @override
+  String get currentLanguageCode => _currentLanguageCode;
+
+  @override
+  set currentLanguageCode(String code) {
+    if (_currentLanguageCode == code) return;
+    _currentLanguageCode = code;
+    if (!_changes.isClosed) _changes.add(null);
+  }
+
+  @override
+  int get streak => 0;
+
+  @override
+  double get minutes => 0;
+
+  @override
+  double minutesOn(DateTime day) => 0;
+
+  @override
+  Stream<void> get changes => _changes.stream;
+}
+
+class _LegacyOnlyProgressStore implements ProgressStore {
+  @override
+  Stream<void> get changes => const Stream<void>.empty();
+
+  @override
+  Map<String, dynamic> get raw => const {};
+
+  @override
+  Iterable<WordRecord> get words => const [];
+
+  @override
+  WordRecord? word(String w) => null;
+
+  @override
+  StoryRecord? story(String id) => null;
+
+  @override
+  bool played(String id) => false;
+
+  @override
+  List<String> due(Skill skill, {int? at}) => const [];
+
+  @override
+  WordRecord heard(String w) => throw UnimplementedError();
+
+  @override
+  SkillRecord answer(
+    String w,
+    Skill skill, {
+    required bool ok,
+    int? ms,
+    bool intro = false,
+  }) => throw UnimplementedError();
+
+  @override
+  void storyFinished(StoryResult r) => throw UnimplementedError();
+
+  @override
+  void presume(List<String> words, List<String> stories, List<Object?> log) =>
+      throw UnimplementedError();
+
+  @override
+  void listened(String id) => throw UnimplementedError();
+
+  @override
+  bool hasRead(String id) => false;
+
+  @override
+  void markRead(String id) => throw UnimplementedError();
+
+  @override
+  void addMinutes(double m) => throw UnimplementedError();
+
+  @override
+  double get minutes => 0;
+
+  @override
+  int get streak => 0;
+
+  @override
+  bool openForSpeaking(String w) => false;
+
+  @override
+  Object? setting(String key) => null;
+
+  @override
+  void setSetting(String key, Object value) => throw UnimplementedError();
+
+  @override
+  List<String> get added => const [];
+
+  @override
+  void add(String wordOrGoal) => throw UnimplementedError();
+
+  @override
+  Map<String, dynamic>? get levelResult => null;
+
+  @override
+  String export() => '{}';
+
+  @override
+  void import(String json) => throw UnimplementedError();
+
+  @override
+  void reset() => throw UnimplementedError();
+}
+
+class _MemoryCheckOnlyProgressStore extends _LegacyOnlyProgressStore
+    implements CheckProgressStore {
+  final Map<CheckSkill, SkillCheckResult> _skillCheckResults = {};
+  final Map<CheckSkill, SkillCheckInProgress> _inProgress = {};
+  final List<StageExamResult> _stageExamResults = [];
+
+  @override
+  Map<CheckSkill, SkillCheckResult> get skillCheckResults =>
+      Map<CheckSkill, SkillCheckResult>.unmodifiable(_skillCheckResults);
+
+  @override
+  SkillCheckResult? skillCheckResult(CheckSkill skill) =>
+      _skillCheckResults[skill];
+
+  @override
+  void saveSkillCheckResult(SkillCheckResult result) {
+    _skillCheckResults[result.skill] = result;
+    _inProgress.remove(result.skill);
+  }
+
+  @override
+  SkillCheckInProgress? skillCheckInProgress(CheckSkill skill) =>
+      _inProgress[skill];
+
+  @override
+  void saveSkillCheckInProgress(SkillCheckInProgress progress) {
+    _inProgress[progress.skill] = progress;
+  }
+
+  @override
+  void clearSkillCheckInProgress(CheckSkill skill) {
+    _inProgress.remove(skill);
+  }
+
+  @override
+  List<StageExamResult> get stageExamResults =>
+      List<StageExamResult>.unmodifiable(_stageExamResults);
+
+  @override
+  StageExamResult? latestStageExamResult(CheckLevel stage) {
+    StageExamResult? latest;
+    for (final result in _stageExamResults) {
+      if (result.stage != stage) continue;
+      if (latest == null || result.completedAtMs >= latest.completedAtMs) {
+        latest = result;
+      }
+    }
+    return latest;
+  }
+
+  @override
+  bool stageExamPassed(CheckLevel stage) =>
+      _stageExamResults.any((r) => r.stage == stage && r.passed);
+
+  @override
+  void saveStageExamResult(StageExamResult result) {
+    _stageExamResults.add(result);
+  }
+}
+
+StageExamResult _failedStageExam({int completedAtMs = 1000}) => StageExamResult(
+  stage: CheckLevel.a1,
+  reading: StageExamPaperResult(skill: CheckSkill.reading, points: 5),
+  writing: StageExamPaperResult(skill: CheckSkill.writing, points: 5),
+  listening: StageExamPaperResult(skill: CheckSkill.listening, points: 5),
+  speaking: StageExamPaperResult(skill: CheckSkill.speaking, points: 5),
+  completedAtMs: completedAtMs,
+);
+
 void _setPhone(
   WidgetTester tester, {
   Size size = const Size(390, 844),
@@ -245,6 +483,318 @@ void main() {
         expect(multiSource.entries.map((e) => e.level).toList(), ['A2', 'B1']);
       },
     );
+
+    test('languageEntryFrom delegates hasProgress to ProgressStoreCollection when provided', () {
+      final clock = FakeClock(referenceNowMs);
+      final esCourse = DevCourse();
+      final arCourse = _TenPlaceCourse(
+        language: arabicTestLanguage,
+        fetch: arabicSampleFile,
+      );
+      final esStore = FakeProgressStore(clock: clock);
+      _seedWords(esStore, 3);
+      final arStore = FakeProgressStore(
+        clock: clock,
+        language: arabicTestLanguage,
+      );
+      final collection = _TestProgressStoreCollection(
+        stores: {'es': esStore, 'ar': arStore},
+        hasProgressOverride: (code) => code == 'ar',
+      );
+      addTearDown(collection.dispose);
+
+      final arEntry = languageEntryFrom(
+        course: arCourse,
+        progress: arStore,
+        progressStores: collection,
+      );
+      expect(arEntry.hasProgress, isTrue);
+
+      final esEntry = languageEntryFrom(
+        course: esCourse,
+        progress: esStore,
+        progressStores: collection,
+      );
+      expect(esEntry.hasProgress, isFalse);
+    });
+
+    test('ServicesLanguagesSource uses services.progressStores and services.availableCourses when provided', () async {
+      final clock = FakeClock(referenceNowMs);
+      final esCourse = DevCourse();
+      final arCourse = _TenPlaceCourse(
+        language: arabicTestLanguage,
+        fetch: arabicSampleFile,
+      );
+      final esStore = FakeProgressStore(clock: clock);
+      final arStore = FakeProgressStore(
+        clock: clock,
+        language: arabicTestLanguage,
+      );
+      final collection = _TestProgressStoreCollection(
+        stores: {'es': esStore, 'ar': arStore},
+        hasProgressOverride: (code) => code == 'ar',
+      );
+      addTearDown(collection.dispose);
+
+      final services = fakeServices(
+        progress: esStore,
+        course: esCourse,
+        clock: clock,
+        progressStores: collection,
+        availableCourses: [esCourse, arCourse],
+      );
+      final source = ServicesLanguagesSource(services);
+
+      final initial = partitionLanguages(source);
+      expect(initial.currentCode, 'es');
+      expect(initial.yourLanguages.map((e) => e.language.code), ['es', 'ar']);
+      expect(initial.addableLanguages, isEmpty);
+
+      final emitted = expectLater(source.changes, emits(null));
+      source.selectLanguage('ar');
+      expect(collection.currentLanguageCode, 'ar');
+      await emitted;
+    });
+
+    test('CatalogLanguagesSource delegates hasProgress, currentLanguageCode, selectLanguage, and changes to progressStores', () async {
+      final clock = FakeClock(referenceNowMs);
+      final esCourse = DevCourse();
+      final arCourse = _TenPlaceCourse(
+        language: arabicTestLanguage,
+        fetch: arabicSampleFile,
+      );
+      final shared = FakeProgressStore(clock: clock);
+      final esStore = FakeProgressStore(clock: clock);
+      final arStore = FakeProgressStore(
+        clock: clock,
+        language: arabicTestLanguage,
+      );
+      final collection = _TestProgressStoreCollection(
+        stores: {'es': esStore, 'ar': arStore},
+        currentLanguageCode: 'es',
+        hasProgressOverride: (code) => code == 'ar',
+      );
+      addTearDown(collection.dispose);
+
+      final source = CatalogLanguagesSource(
+        courses: [esCourse, arCourse],
+        storeFor: collection.forLanguage,
+        sharedStore: shared,
+        progressStores: collection,
+      );
+
+      final partition = partitionLanguages(source);
+      expect(partition.currentCode, 'es');
+      expect(partition.yourLanguages.map((e) => e.language.code), ['es', 'ar']);
+      expect(partition.addableLanguages, isEmpty);
+
+      final emitted = expectLater(source.changes, emits(null));
+      source.selectLanguage('ar');
+      expect(collection.currentLanguageCode, 'ar');
+      expect(source.currentLanguageCode, 'ar');
+      expect(shared.setting(currentLanguageSettingKey), isNull);
+      await emitted;
+    });
+
+    group('progressHasActivity check-record fallback', () {
+      test('treats completed skill check (including explicit points: 0), resumable checkpoint, and failed stage exam as activity', () {
+        final clock = FakeClock(referenceNowMs);
+        final course = DevCourse();
+
+        final zeroPointStore = FakeProgressStore(clock: clock);
+        zeroPointStore.saveSkillCheckResult(
+          SkillCheckResult(
+            skill: CheckSkill.reading,
+            points: 0,
+            level: CheckLevel.belowA1,
+            completedAtMs: 1000,
+          ),
+        );
+        expect(progressHasActivity(zeroPointStore, course), isTrue);
+
+        final checkpointStore = FakeProgressStore(clock: clock);
+        checkpointStore.saveSkillCheckInProgress(
+          SkillCheckInProgress(
+            skill: CheckSkill.listening,
+            testId: 'check-listening-1',
+            taskIndex: 1,
+            startedAtMs: 1000,
+            updatedAtMs: 2000,
+          ),
+        );
+        expect(progressHasActivity(checkpointStore, course), isTrue);
+        checkpointStore.clearSkillCheckInProgress(CheckSkill.listening);
+        expect(progressHasActivity(checkpointStore, course), isFalse);
+
+        final failedExamStore = FakeProgressStore(clock: clock);
+        final exam = _failedStageExam();
+        expect(exam.passed, isFalse);
+        failedExamStore.saveStageExamResult(exam);
+        expect(progressHasActivity(failedExamStore, course), isTrue);
+      });
+
+      test('ignores empty, malformed, and incomplete check entries', () {
+        final clock = FakeClock(referenceNowMs);
+        final course = DevCourse();
+
+        final malformedPayloads = <Map<String, dynamic>>[
+          {
+            'checks': {
+              'skills': <String, dynamic>{},
+              'inProgress': <String, dynamic>{},
+              'stageExams': <Object?>[],
+            },
+          },
+          {
+            'checks': {
+              'skills': {
+                'reading': {
+                  'skill': 'reading',
+                  'level': 'a1',
+                  'completedAtMs': 1000,
+                },
+              },
+            },
+          },
+          {
+            'checks': {
+              'skills': {
+                'reading': {'skill': 'reading', 'points': 10, 'level': 'a1'},
+              },
+            },
+          },
+          {
+            'checks': {
+              'skills': {
+                'reading': {
+                  'skill': 'writing',
+                  'points': 10,
+                  'level': 'a1',
+                  'completedAtMs': 1000,
+                },
+              },
+            },
+          },
+          {
+            'checks': {
+              'skills': {
+                'reading': {
+                  'skill': 'reading',
+                  'points': -1,
+                  'level': 'a1',
+                  'completedAtMs': 1000,
+                },
+              },
+            },
+          },
+          {
+            'checks': {
+              'inProgress': {
+                'reading': {
+                  'skill': 'reading',
+                  'testId': '   ',
+                  'taskIndex': 0,
+                  'startedAtMs': 1000,
+                  'updatedAtMs': 2000,
+                },
+              },
+            },
+          },
+          {
+            'checks': {
+              'inProgress': {
+                'reading': {
+                  'skill': 'writing',
+                  'testId': 't1',
+                  'taskIndex': 0,
+                  'startedAtMs': 1000,
+                  'updatedAtMs': 2000,
+                },
+              },
+            },
+          },
+          {
+            'checks': {
+              'stageExams': [
+                {
+                  'stage': 'a1',
+                  'reading': {'skill': 'reading', 'points': 10},
+                  'writing': {'skill': 'writing', 'points': 10},
+                  'listening': {'skill': 'listening', 'points': 10},
+                  'speaking': {'skill': 'speaking', 'points': 10},
+                },
+              ],
+            },
+          },
+          {
+            'checks': {
+              'stageExams': [
+                {
+                  'stage': 'a1',
+                  'reading': {'skill': 'reading'},
+                  'writing': {'skill': 'writing', 'points': 10},
+                  'listening': {'skill': 'listening', 'points': 10},
+                  'speaking': {'skill': 'speaking', 'points': 10},
+                  'completedAtMs': 1000,
+                },
+              ],
+            },
+          },
+          {
+            'checks': {'unrelated': true},
+          },
+        ];
+
+        for (final payload in malformedPayloads) {
+          final store = FakeProgressStore(
+            clock: clock,
+            json: jsonEncode(payload),
+          );
+          expect(
+            progressHasActivity(store, course),
+            isFalse,
+            reason: 'Expected false for payload: $payload',
+          );
+        }
+      });
+
+      test('supports pure in-memory CheckProgressStore without raw checks and non-CheckProgressStore', () {
+        final course = DevCourse();
+        final memoryStore = _MemoryCheckOnlyProgressStore();
+        expect(progressHasActivity(memoryStore, course), isFalse);
+
+        memoryStore.saveSkillCheckInProgress(
+          SkillCheckInProgress(
+            skill: CheckSkill.reading,
+            testId: 'mem-read-1',
+            taskIndex: 0,
+            startedAtMs: 1000,
+            updatedAtMs: 1500,
+          ),
+        );
+        expect(progressHasActivity(memoryStore, course), isTrue);
+
+        memoryStore.clearSkillCheckInProgress(CheckSkill.reading);
+        expect(progressHasActivity(memoryStore, course), isFalse);
+
+        memoryStore.saveSkillCheckResult(
+          SkillCheckResult(
+            skill: CheckSkill.writing,
+            points: 0,
+            level: CheckLevel.belowA1,
+            completedAtMs: 2000,
+          ),
+        );
+        expect(progressHasActivity(memoryStore, course), isTrue);
+
+        final examOnlyStore = _MemoryCheckOnlyProgressStore();
+        examOnlyStore.saveStageExamResult(_failedStageExam());
+        expect(progressHasActivity(examOnlyStore, course), isTrue);
+
+        final legacyStore = _LegacyOnlyProgressStore();
+        expect(progressHasActivity(legacyStore, course), isFalse);
+      });
+    });
   });
 
   group('LanguagesSheet — Spanish only', () {
@@ -749,6 +1299,147 @@ void main() {
       expect(find.byKey(const ValueKey('language-card-ar')), findsOneWidget);
       expect(find.text('A1 · place 1 of 10 · 3 words'), findsOneWidget);
     });
+
+    testWidgets(
+      'collection path shows check-only Arabic under Your languages and updates live when last checkpoint is cleared',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+        final esStore = FakeProgressStore(clock: clock);
+        final arStore = FakeProgressStore(
+          clock: clock,
+          language: arabicTestLanguage,
+        );
+        arStore.saveSkillCheckInProgress(
+          SkillCheckInProgress(
+            skill: CheckSkill.reading,
+            testId: 'ar-read-1',
+            taskIndex: 0,
+            startedAtMs: 1000,
+            updatedAtMs: 2000,
+          ),
+        );
+        final collection = _TestProgressStoreCollection(
+          stores: {'es': esStore, 'ar': arStore},
+          currentLanguageCode: 'es',
+        );
+        addTearDown(collection.dispose);
+
+        final services = fakeServices(
+          progress: esStore,
+          course: esCourse,
+          clock: clock,
+          progressStores: collection,
+          availableCourses: [esCourse, arCourse],
+        );
+
+        await _pumpSheet(tester, services: services);
+        expect(find.byKey(const ValueKey('language-card-es')), findsOneWidget);
+        expect(find.byKey(const ValueKey('language-card-ar')), findsOneWidget);
+        expect(find.text('ADD A LANGUAGE'), findsNothing);
+
+        arStore.clearSkillCheckInProgress(CheckSkill.reading);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(const ValueKey('language-card-ar')), findsNothing);
+        expect(find.byKey(const ValueKey('add-language-ar')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'fallback path shows Arabic with only a failed stage exam under Your languages and hides Add a language',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+        final shared = FakeProgressStore(clock: clock);
+        final esStore = FakeProgressStore(clock: clock);
+        final arStore = FakeProgressStore(
+          clock: clock,
+          language: arabicTestLanguage,
+        );
+        final exam = _failedStageExam();
+        expect(exam.passed, isFalse);
+        arStore.saveStageExamResult(exam);
+
+        final services = fakeServices(
+          progress: shared,
+          course: esCourse,
+          clock: clock,
+        );
+        final source = CatalogLanguagesSource(
+          courses: [esCourse, arCourse],
+          storeFor: (l) => l.code == 'ar' ? arStore : esStore,
+          sharedStore: shared,
+        );
+
+        await _pumpSheet(tester, services: services, source: source);
+        expect(find.byKey(const ValueKey('language-card-ar')), findsOneWidget);
+        expect(find.byKey(const ValueKey('add-language-ar')), findsNothing);
+        expect(find.text('ADD A LANGUAGE'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'fallback path shows Arabic with resumable checkpoint under Your languages and moves it back to Add a language when cleared',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+        final shared = FakeProgressStore(clock: clock);
+        final esStore = FakeProgressStore(clock: clock);
+        final arStore = FakeProgressStore(
+          clock: clock,
+          language: arabicTestLanguage,
+        );
+        arStore.saveSkillCheckInProgress(
+          SkillCheckInProgress(
+            skill: CheckSkill.reading,
+            testId: 'ar-read-1',
+            taskIndex: 0,
+            startedAtMs: 1000,
+            updatedAtMs: 2000,
+          ),
+        );
+
+        final services = fakeServices(
+          progress: shared,
+          course: esCourse,
+          clock: clock,
+        );
+        final source = CatalogLanguagesSource(
+          courses: [esCourse, arCourse],
+          storeFor: (l) => l.code == 'ar' ? arStore : esStore,
+          sharedStore: shared,
+          changes: arStore.changes,
+        );
+
+        await _pumpSheet(tester, services: services, source: source);
+        expect(find.byKey(const ValueKey('language-card-ar')), findsOneWidget);
+        expect(find.byKey(const ValueKey('add-language-ar')), findsNothing);
+
+        arStore.clearSkillCheckInProgress(CheckSkill.reading);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(const ValueKey('language-card-ar')), findsNothing);
+        expect(find.byKey(const ValueKey('add-language-ar')), findsOneWidget);
+      },
+    );
   });
 
   group('LanguagesSheet — N8.16 motion', () {
