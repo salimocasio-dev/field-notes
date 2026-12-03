@@ -1,14 +1,19 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 
-/// Builds a synthetic SIELE Global [CheckTest] with 38 scored Reading points
-/// across 5 tasks and 38 scored Listening points across 6 tasks for the dev
-/// runner (`tool/dev_main.dart`). Uses neutral English sample copy only.
+/// Builds a synthetic SIELE Global [CheckTest] with all four papers (Reading,
+/// Listening, Writing, Speaking) for the dev runner (`tool/dev_main.dart`) and
+/// tests. Uses neutral English sample copy only.
 CheckTest buildFakeLevelCheckTest() {
   return CheckTest(
     id: 'fake-level-check-v1',
     kind: CheckKind.levelCheck,
     languageCode: 'en',
-    papers: [_buildReadingPaper(), _buildListeningPaper()],
+    papers: [
+      _buildReadingPaper(),
+      _buildListeningPaper(),
+      _buildWritingPaper(),
+      _buildSpeakingPaper(),
+    ],
   );
 }
 
@@ -894,5 +899,419 @@ CheckItem _threeOpt(
         CheckOption(id: 'o$i', text: opts[i]),
     ],
     answerKey: CheckAnswerKey(correctOptionId: 'o$correctIdx'),
+  );
+}
+
+CheckPaper _buildWritingPaper() {
+  return CheckPaper(
+    id: 'fake-writing',
+    skill: CheckSkill.writing,
+    timeLimitSeconds: 3000,
+    maxPoints: sieleMaxSkillPoints,
+    allowsTaskNavigation: true,
+    tasks: [
+      CheckTask(
+        id: 'w1',
+        number: 1,
+        kind: CheckTaskKind.writtenAnswer,
+        targetLevel: CheckLevel.a1,
+        targetLevelMax: CheckLevel.b1,
+        title: 'Reply to a neighbor message (100 to 150 words)',
+        instructions:
+            'Read the message from your new neighbor and write a reply. '
+            'Introduce yourself, recommend a place to eat, and share what '
+            'you do on weekends. Recommended length: 100 to 150 words.',
+        passages: [
+          CheckPassage(
+            id: 'w1-p1',
+            title: 'Message',
+            text:
+                'Hi, I am Daniel, your new neighbor in apartment 3B. I moved '
+                'in last week and do not know the neighborhood yet. Could you '
+                'recommend a good, affordable place to eat nearby and tell me '
+                'what there is to do around here on weekends? Thanks!',
+          ),
+        ],
+        items: [
+          CheckItem(
+            id: 'w1-i1',
+            passageId: 'w1-p1',
+            prompt: 'Write your reply.',
+            answerKey: CheckAnswerKey(
+              minWords: 100,
+              maxWords: 150,
+              requiredPoints: const [
+                'introduce yourself',
+                'recommend a restaurant or cafe',
+                'weekend activities',
+              ],
+              sampleAnswers: const [
+                'Welcome to the building. Near the park there is a great '
+                    'corner bakery with affordable soup and bread. On weekends '
+                    'I walk by the river, visit the morning market, and meet '
+                    'friends for coffee.',
+              ],
+            ),
+          ),
+        ],
+      ),
+      CheckTask(
+        id: 'w2',
+        number: 2,
+        kind: CheckTaskKind.writtenAnswer,
+        targetLevel: CheckLevel.b2,
+        targetLevelMax: CheckLevel.c1,
+        choosePromptCount: 1,
+        title: 'Opinion letter or article (250 to 300 words)',
+        instructions:
+            'Choose one of the two headlines and write an opinion article or '
+            'a letter to the newspaper. Recommended length: 250 to 300 words.',
+        passages: [
+          CheckPassage(
+            id: 'w2-p1',
+            title: 'Mountain towns lose young residents',
+            text:
+                'Every year, hundreds of young people leave small mountain '
+                'towns to study or work in the city, and few return. Mayors '
+                'ask for funding to create local jobs and repair roads, while '
+                'older residents wonder who will keep community traditions alive.',
+          ),
+          CheckPassage(
+            id: 'w2-p2',
+            title: 'Four-day workweek: smart shift or costly luxury?',
+            text:
+                'Several companies tested a four-day workweek this year '
+                'without cutting pay. Managers report fewer absences and steady '
+                'output, while critics argue small neighborhood shops cannot '
+                'afford to close an extra day.',
+          ),
+        ],
+        items: [
+          CheckItem(
+            id: 'w2-i1',
+            prompt: 'Write your opinion piece.',
+            answerKey: CheckAnswerKey(
+              minWords: 250,
+              maxWords: 300,
+              requiredPoints: const [
+                'clear opinion',
+                'supporting reasons and examples',
+                'conclusion',
+              ],
+              sampleAnswers: const [
+                'Young residents leave rural towns mainly for steady work and '
+                    'reliable transit. Remote jobs, small-business grants, and '
+                    'better roads can help families stay while keeping local '
+                    'schools and shops open.',
+              ],
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+CheckPaper _buildSpeakingPaper() {
+  return CheckPaper(
+    id: 'fake-speaking',
+    skill: CheckSkill.speaking,
+    timeLimitSeconds: 1200,
+    maxPoints: sieleMaxSkillPoints,
+    requiresAudioCheck: true,
+    tasks: [
+      // Task 1: 4 audio personal questions
+      CheckTask(
+        id: 's1',
+        number: 1,
+        kind: CheckTaskKind.spokenAnswer,
+        targetLevel: CheckLevel.a1,
+        title: 'Four short personal questions',
+        instructions: 'Listen to each question and answer clearly.',
+        maxPlays: 2,
+        responseSeconds: 30,
+        items: [
+          CheckItem(
+            id: 's1-i1',
+            clipId: 'fake-check-s1-q1',
+            prompt: 'What is your name and where are you from?',
+            answerKey: CheckAnswerKey(
+              minWords: 8,
+              sampleAnswers: const [
+                'My name is Elena and I live near the coast.',
+              ],
+            ),
+          ),
+          CheckItem(
+            id: 's1-i2',
+            clipId: 'fake-check-s1-q2',
+            prompt: 'What do you usually do on weekends?',
+            answerKey: CheckAnswerKey(
+              minWords: 8,
+              sampleAnswers: const [
+                'On weekends I visit family, cook dinner, and walk in the park.',
+              ],
+            ),
+          ),
+          CheckItem(
+            id: 's1-i3',
+            clipId: 'fake-check-s1-q3',
+            prompt: 'What is your home or apartment like?',
+            answerKey: CheckAnswerKey(
+              minWords: 8,
+              sampleAnswers: const [
+                'My apartment is small and bright with two bedrooms and a sunny kitchen.',
+              ],
+            ),
+          ),
+          CheckItem(
+            id: 's1-i4',
+            clipId: 'fake-check-s1-q4',
+            prompt: 'What did you do last Sunday?',
+            answerKey: CheckAnswerKey(
+              minWords: 8,
+              sampleAnswers: const [
+                'Last Sunday I met friends at the bakery and read a book.',
+              ],
+            ),
+          ),
+        ],
+      ),
+
+      // Task 2: Choose 1 of 2 photos + prep + describe
+      CheckTask(
+        id: 's2',
+        number: 2,
+        kind: CheckTaskKind.spokenAnswer,
+        targetLevel: CheckLevel.a2,
+        choosePromptCount: 1,
+        prepSeconds: 15,
+        responseSeconds: 30,
+        title: 'Describe a photo',
+        instructions:
+            'Choose one of the two photos. You will have a moment to prepare, '
+            'then describe who is in the scene, what they are doing, and how '
+            'they feel.',
+        passages: [
+          CheckPassage(
+            id: 's2-p1',
+            title: 'Friends at a neighborhood cafe',
+            picture: 'cafe',
+            text:
+                'Describe who the people are, where they are sitting, what they '
+                'are drinking, and how they feel.',
+          ),
+          CheckPassage(
+            id: 's2-p2',
+            title: 'Afternoon in the town park',
+            picture: 'park',
+            text:
+                'Describe the park scene, who is walking or resting, and what '
+                'the weather looks like.',
+          ),
+        ],
+        items: [
+          CheckItem(
+            id: 's2-i1',
+            prompt: 'Describe the photo in detail.',
+            answerKey: CheckAnswerKey(
+              minWords: 16,
+              sampleAnswers: const [
+                'In the photo two people are sitting together outdoors looking '
+                    'relaxed and happy while sharing a drink.',
+              ],
+            ),
+          ),
+        ],
+      ),
+
+      // Task 3: Two role plays, each choose 1 of 2 situations
+      CheckTask(
+        id: 's3',
+        number: 3,
+        kind: CheckTaskKind.spokenAnswer,
+        targetLevel: CheckLevel.b1,
+        responseSeconds: 30,
+        title: 'Two everyday situations',
+        instructions: 'Respond naturally as if you were in each situation.',
+        items: [
+          CheckItem(
+            id: 's3-i1',
+            prompt: 'First situation, in daily life. Choose one of the two.',
+            options: const [
+              CheckOption(
+                id: 's3-i1-o1',
+                text:
+                    'A friend invites you to a birthday party Saturday, but '
+                    'you cannot attend. Explain why and suggest another day.',
+              ),
+              CheckOption(
+                id: 's3-i1-o2',
+                text:
+                    'Your cousin is moving to your town and asks for advice. '
+                    'Recommend a neighborhood and explain why.',
+              ),
+            ],
+            answerKey: CheckAnswerKey(
+              minWords: 24,
+              sampleAnswers: const [
+                'Hi, thanks for inviting me on Saturday. Unfortunately I have '
+                    'to work late, so could we meet for coffee Sunday morning?',
+              ],
+            ),
+          ),
+          CheckItem(
+            id: 's3-i2',
+            prompt:
+                'Second situation, in a public place. Choose one of the two.',
+            options: const [
+              CheckOption(
+                id: 's3-i2-o1',
+                text:
+                    'You bought shoes that are too tight. Explain the problem '
+                    'at the shop and ask for a different size or refund.',
+              ),
+              CheckOption(
+                id: 's3-i2-o2',
+                text:
+                    'You left your backpack on the bus. Call the transit '
+                    'office, describe the bag, and ask what to do.',
+              ),
+            ],
+            answerKey: CheckAnswerKey(
+              minWords: 24,
+              sampleAnswers: const [
+                'Hello, I bought these shoes yesterday with the receipt, and '
+                    'they feel too tight. Could I exchange them for a larger size?',
+              ],
+            ),
+          ),
+        ],
+      ),
+
+      // Task 4: Choose 1 of 2 themes + read text + 3 audio questions
+      CheckTask(
+        id: 's4',
+        number: 4,
+        kind: CheckTaskKind.spokenAnswer,
+        targetLevel: CheckLevel.b2,
+        choosePromptCount: 1,
+        prepSeconds: 30,
+        responseSeconds: 30,
+        maxPlays: 2,
+        title: 'Read a text and answer three questions',
+        instructions:
+            'Choose one theme, read the short text, and answer the three '
+            'spoken questions about it.',
+        passages: [
+          CheckPassage(
+            id: 's4-p1',
+            title: 'Living in the city or the countryside',
+            text:
+                'More young families are leaving crowded city centers for '
+                'smaller inland towns. They look for affordable homes, cleaner '
+                'air, and a calmer daily pace. Remote work allows many people '
+                'to keep their office jobs without a long commute. Still, small '
+                'towns often have fewer clinics, limited bus routes, and fewer '
+                'schools, while longtime residents worry rising housing prices '
+                'could alter local community life.',
+          ),
+          CheckPassage(
+            id: 's4-p2',
+            title: 'Phones in the classroom',
+            text:
+                'Several schools now require students to lock phones away from '
+                'morning arrival until dismissal. Teachers report sharper focus '
+                'during lessons and livelier conversations at lunch. Many '
+                'parents welcome the rule, yet others prefer reaching their '
+                'children directly during emergencies. Some students also note '
+                'that banning phones removes chances to practice responsible '
+                'research habits.',
+          ),
+        ],
+        items: [
+          CheckItem(
+            id: 's4-i1',
+            clipId: 'fake-check-s4-q1',
+            prompt: 'Question 1 on the text.',
+            answerKey: CheckAnswerKey(
+              minWords: 30,
+              sampleAnswers: const [
+                'The main shift described in the text affects daily routines, '
+                    'work balance, and how families or students communicate.',
+              ],
+            ),
+          ),
+          CheckItem(
+            id: 's4-i2',
+            clipId: 'fake-check-s4-q2',
+            prompt: 'Question 2 on the text.',
+            answerKey: CheckAnswerKey(
+              minWords: 30,
+              sampleAnswers: const [
+                'There are clear advantages alongside practical drawbacks '
+                    'that communities and families need to weigh carefully.',
+              ],
+            ),
+          ),
+          CheckItem(
+            id: 's4-i3',
+            clipId: 'fake-check-s4-q3',
+            prompt: 'Question 3 on the text.',
+            answerKey: CheckAnswerKey(
+              minWords: 30,
+              sampleAnswers: const [
+                'From my experience, finding a balanced policy works better '
+                    'than ignoring either side of the debate.',
+              ],
+            ),
+          ),
+        ],
+      ),
+
+      // Task 5: Choose 1 of 2 statements + argue opinion
+      CheckTask(
+        id: 's5',
+        number: 5,
+        kind: CheckTaskKind.spokenAnswer,
+        targetLevel: CheckLevel.c1,
+        choosePromptCount: 1,
+        responseSeconds: 30,
+        title: 'Defend an argument',
+        instructions:
+            'Choose one of the two statements and give a reasoned argument in '
+            'favor or against it.',
+        passages: [
+          CheckPassage(
+            id: 's5-p1',
+            title: 'Countryside vs. city',
+            text:
+                'Small towns offer a healthier environment for raising children '
+                'than major cities.',
+          ),
+          CheckPassage(
+            id: 's5-p2',
+            title: 'Digital habits in schools',
+            text:
+                'Schools should teach responsible phone use rather than '
+                'banning devices outright.',
+          ),
+        ],
+        items: [
+          CheckItem(
+            id: 's5-i1',
+            prompt: 'Present your opinion and supporting reasons.',
+            answerKey: CheckAnswerKey(
+              minWords: 40,
+              sampleAnswers: const [
+                'While strict rules reduce distractions in the short term, '
+                    'guided practice helps young people build lasting judgment '
+                    'and self-control for university and future workplaces.',
+              ],
+            ),
+          ),
+        ],
+      ),
+    ],
   );
 }

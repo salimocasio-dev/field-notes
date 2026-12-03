@@ -8,6 +8,7 @@ import 'package:feature_check/src/logic/check_engine.dart';
 import 'package:feature_check/src/logic/check_store.dart';
 import 'package:feature_check/src/motion.dart';
 import 'package:feature_check/src/ui/check_icons.dart';
+import 'package:feature_check/src/ui/check_runner_chrome.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -591,54 +592,12 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   }
 
   void _openLeaveSheet() {
-    final skillLower = CheckWording.skillName(widget.paper.skill).toLowerCase();
-    VoidCallback? sheetClose;
-    unawaited(
-      showNocheSheet<void>(
-        context,
-        title: CheckWording.leaveSkillTitle(skillLower),
-        builder: (ctx, close) {
-          sheetClose = close;
-          _closeActiveSheet = close;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                CheckWording.leaveSkillBody,
-                style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
-              ),
-              const SizedBox(height: 16),
-              NochePrimaryButton(
-                label: CheckWording.keepGoing,
-                small: true,
-                onPressed: () {
-                  if (identical(_closeActiveSheet, close)) {
-                    _closeActiveSheet = null;
-                  }
-                  close();
-                },
-              ),
-              const SizedBox(height: 10),
-              NocheOutlineButton(
-                key: const Key('check-leave-confirm'),
-                label: CheckWording.leaveForNow,
-                onPressed: () {
-                  if (identical(_closeActiveSheet, close)) {
-                    _closeActiveSheet = null;
-                  }
-                  close();
-                  _leaveAndSave();
-                },
-              ),
-            ],
-          );
-        },
-      ).whenComplete(() {
-        if (sheetClose != null && identical(_closeActiveSheet, sheetClose)) {
-          _closeActiveSheet = null;
-        }
-      }),
+    showCheckLeaveSheet(
+      context: context,
+      skill: widget.paper.skill,
+      onLeaveConfirm: _leaveAndSave,
+      onActiveSheetChanged: (close) => _closeActiveSheet = close,
+      currentActiveSheet: () => _closeActiveSheet,
     );
   }
 
@@ -696,28 +655,11 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
     );
   }
 
-  CheckSkill? _nextSkillToOffer() {
-    final all = CheckSkill.values;
-    final startIdx = all.indexOf(widget.paper.skill);
-    for (var offset = 1; offset < all.length; offset++) {
-      final candidate = all[(startIdx + offset) % all.length];
-      if (widget.test.paperFor(candidate) != null &&
-          widget.store.resultFor(candidate) == null) {
-        return candidate;
-      }
-    }
-    return null;
-  }
+  CheckSkill? _nextSkillToOffer() =>
+      nextCheckSkillToOffer(widget.test, widget.store, widget.paper.skill);
 
-  String _formatClock() {
-    final remaining = math.max(
-      0,
-      widget.paper.timeLimitSeconds - _elapsedSeconds,
-    );
-    final mm = remaining ~/ 60;
-    final ss = remaining % 60;
-    return '$mm:${ss.toString().padLeft(2, '0')}';
-  }
+  String _formatClock() =>
+      formatCheckClock(widget.paper.timeLimitSeconds - _elapsedSeconds);
 
   @override
   Widget build(BuildContext context) {
@@ -735,7 +677,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _RunnerTopBar(
+          CheckRunnerTopBar(
             skillUpper: skillName.toUpperCase(),
             subtitle: subtitle,
             clock: _formatClock(),
@@ -749,7 +691,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
               }
             },
           ),
-          _SegmentedTaskProgress(total: totalTasks, currentTask: segIndex),
+          CheckSegmentedTaskProgress(total: totalTasks, currentTask: segIndex),
           const SizedBox(height: 4),
           Expanded(
             child: switch (_phase) {
@@ -1020,7 +962,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
             ),
           ),
         ),
-        _PinnedLinkFooter(
+        CheckPinnedLinkFooter(
           primaryLabel: primaryLabel,
           primaryKey: const Key('check-end-primary'),
           onPrimaryPressed: primaryAction,
@@ -1029,136 +971,6 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
           onQuietPressed: widget.onLeave,
         ),
       ],
-    );
-  }
-}
-
-class _RunnerTopBar extends StatelessWidget {
-  const _RunnerTopBar({
-    required this.skillUpper,
-    required this.subtitle,
-    required this.clock,
-    required this.onClose,
-  });
-
-  final String skillUpper;
-  final String subtitle;
-  final String clock;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 56,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 16, 0),
-        child: Row(
-          children: [
-            Pressable(
-              key: const Key('check-runner-close'),
-              onPressed: onClose,
-              semanticLabel: CheckWording.leaveTheTest,
-              disc: true,
-              builder: (context, _) => const SizedBox(
-                width: NocheSize.touch,
-                height: NocheSize.touch,
-                child: Center(
-                  child: NocheIcon(
-                    NocheIcons.close,
-                    size: 24,
-                    color: NocheColors.text,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    skillUpper,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: NocheType.label.copyWith(color: NocheColors.label),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: NocheType.rowTitle.copyWith(color: NocheColors.text),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Semantics(
-              label: '${CheckWording.timeLeft} $clock',
-              readOnly: true,
-              child: ExcludeSemantics(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    NocheIcon(
-                      NocheIcons.clock,
-                      size: 16,
-                      color: NocheColors.label,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      clock,
-                      style: NocheType.button.copyWith(
-                        color: NocheColors.label,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SegmentedTaskProgress extends StatelessWidget {
-  const _SegmentedTaskProgress({
-    required this.total,
-    required this.currentTask,
-  });
-
-  final int total;
-  final int currentTask;
-
-  @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-        child: Row(
-          children: [
-            for (var i = 1; i <= total; i++) ...[
-              if (i > 1) const SizedBox(width: 4),
-              Expanded(
-                child: Container(
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: i < currentTask
-                        ? NocheColors.listening
-                        : (i == currentTask
-                              ? NocheColors.text
-                              : NocheColors.line),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1195,7 +1007,7 @@ class _SoundTestView extends StatelessWidget {
                 NocheCard(
                   child: Row(
                     children: [
-                      const _AudioBars(active: true),
+                      const CheckAudioBars(active: true),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
@@ -1221,54 +1033,22 @@ class _SoundTestView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 20),
-                const _BulletLine(CheckWording.soundTestBullet1),
+                const CheckBulletLine(CheckWording.soundTestBullet1),
                 const SizedBox(height: 6),
-                const _BulletLine(CheckWording.soundTestBullet2),
+                const CheckBulletLine(CheckWording.soundTestBullet2),
                 const SizedBox(height: 6),
-                const _BulletLine(CheckWording.soundTestBullet3),
+                const CheckBulletLine(CheckWording.soundTestBullet3),
               ],
             ),
           ),
         ),
-        _PinnedLinkFooter(
+        CheckPinnedLinkFooter(
           primaryLabel: CheckWording.canHearStart,
           primaryKey: const Key('check-sound-start'),
           onPrimaryPressed: onStart,
           quietLabel: CheckWording.cantHearLeave,
           quietKey: const Key('check-sound-leave'),
           onQuietPressed: onLeave,
-        ),
-      ],
-    );
-  }
-}
-
-class _BulletLine extends StatelessWidget {
-  const _BulletLine(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.only(top: 6, end: 10),
-          child: Container(
-            width: 5,
-            height: 5,
-            decoration: const BoxDecoration(
-              color: NocheColors.label,
-              shape: BoxShape.circle,
-            ),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            text,
-            style: NocheType.bodyLarge.copyWith(color: NocheColors.label),
-          ),
         ),
       ],
     );
@@ -1329,7 +1109,7 @@ class _ListeningAudioCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              _AudioBars(active: active),
+              CheckAudioBars(active: active),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -1402,101 +1182,6 @@ class _PlayNumberBadge extends StatelessWidget {
         style: NocheType.bodySmall.copyWith(
           color: active ? NocheColors.ground : NocheColors.label,
           fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-  }
-}
-
-class _AudioBars extends StatefulWidget {
-  const _AudioBars({required this.active});
-
-  final bool active;
-
-  @override
-  State<_AudioBars> createState() => _AudioBarsState();
-}
-
-class _AudioBarsState extends State<_AudioBars>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: CheckMotion.audioBarsCycle,
-  );
-
-  bool _loops = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _loops = NocheMotion.of(context).loops;
-    _syncAnimation();
-  }
-
-  @override
-  void didUpdateWidget(_AudioBars oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.active != widget.active) {
-      _syncAnimation();
-    }
-  }
-
-  void _syncAnimation() {
-    if (widget.active && _loops) {
-      if (!_controller.isAnimating) {
-        _controller.repeat();
-      }
-    } else {
-      if (_controller.isAnimating) {
-        _controller.stop();
-      }
-      _controller.value = 0.0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const delays = [0.0, 0.125, 0.25, 0.375, 0.5];
-    return ExcludeSemantics(
-      child: SizedBox(
-        height: 24,
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                for (var i = 0; i < delays.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 3),
-                  _buildBar((_controller.value + delays[i]) % 1.0),
-                ],
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBar(double t) {
-    final scale = (widget.active && _loops)
-        ? 0.35 + 0.65 * (0.5 - 0.5 * math.cos(t * 2 * math.pi))
-        : 0.35;
-    return Transform.scale(
-      scaleY: scale,
-      child: Container(
-        width: 4,
-        height: 24,
-        decoration: BoxDecoration(
-          color: NocheColors.listening,
-          borderRadius: BorderRadius.circular(2),
         ),
       ),
     );
@@ -1972,23 +1657,12 @@ class _OptionTile extends StatelessWidget {
 
     Widget? pictureWidget;
     if (picture != null && picture.isNotEmpty) {
-      final pair = course.pairFor(picture);
-      final ref = pair != null
-          ? PictureRef.of(pair, pair.yes)
-          : PictureRef(
-              scene: picture,
-              cam: const [0, 0, 196, 104],
-              name: picture,
-            );
-      pictureWidget = SizedBox(
+      pictureWidget = CheckPictureBox(
+        picture: picture,
+        pictureSource: pictureSource,
+        course: course,
         height: 64,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: FittedBox(
-            fit: BoxFit.contain,
-            child: pictureSource.of(ref, width: 196, height: 104),
-          ),
-        ),
+        borderRadius: 10,
       );
     }
 
@@ -2314,7 +1988,7 @@ class _JumpView extends StatelessWidget {
             ),
           ),
         ),
-        _PinnedLinkFooter(
+        CheckPinnedLinkFooter(
           primaryLabel: CheckWording.startTask(nextTaskNumber),
           primaryKey: const Key('check-jump-start'),
           onPrimaryPressed: onStartNext,
@@ -2323,75 +1997,6 @@ class _JumpView extends StatelessWidget {
           onQuietPressed: onLeave,
         ),
       ],
-    );
-  }
-}
-
-class _PinnedLinkFooter extends StatelessWidget {
-  const _PinnedLinkFooter({
-    required this.primaryLabel,
-    required this.primaryKey,
-    required this.onPrimaryPressed,
-    required this.quietLabel,
-    required this.quietKey,
-    required this.onQuietPressed,
-  });
-
-  final String primaryLabel;
-  final Key primaryKey;
-  final VoidCallback onPrimaryPressed;
-  final String quietLabel;
-  final Key quietKey;
-  final VoidCallback onQuietPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: NocheColors.ground,
-        border: Border(top: BorderSide(color: NocheColors.chip, width: 1)),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            NochePrimaryButton(
-              key: primaryKey,
-              label: primaryLabel,
-              small: true,
-              onPressed: onPrimaryPressed,
-            ),
-            const SizedBox(height: 4),
-            Center(
-              child: Pressable(
-                key: quietKey,
-                onPressed: onQuietPressed,
-                semanticLabel: quietLabel,
-                builder: (context, _) => ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    child: Text(
-                      quietLabel,
-                      textAlign: TextAlign.center,
-                      style: NocheType.button.copyWith(
-                        color: NocheColors.text,
-                        decoration: TextDecoration.underline,
-                        decorationColor: NocheColors.text,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
