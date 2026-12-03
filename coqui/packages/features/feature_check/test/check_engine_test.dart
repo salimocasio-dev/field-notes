@@ -6,6 +6,7 @@ import 'package:feature_check/src/logic/check_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_level_check.dart';
+import 'legacy_progress_store.dart';
 
 class _FailingWriteKeyValueStore extends FakeKeyValueStore {
   _FailingWriteKeyValueStore();
@@ -329,7 +330,7 @@ void main() {
     test('falls back to KeyValueStore when ProgressStore lacks CheckProgressStore', () {
       final fallback = FakeKeyValueStore();
       final store1 = CheckStateStore(
-        progress: FakeProgressStore(),
+        progress: LegacyProgressStore(),
         fallbackStorage: fallback,
       );
 
@@ -348,7 +349,7 @@ void main() {
 
       // Re-reading from a new store instance with the same KeyValueStore works.
       final store2 = CheckStateStore(
-        progress: FakeProgressStore(),
+        progress: LegacyProgressStore(),
         fallbackStorage: fallback,
       );
       expect(store2.inProgressFor(CheckSkill.listening)?.taskIndex, 2);
@@ -367,7 +368,7 @@ void main() {
       expect(store2.inProgressFor(CheckSkill.listening), isNull);
 
       final store3 = CheckStateStore(
-        progress: FakeProgressStore(),
+        progress: LegacyProgressStore(),
         fallbackStorage: fallback,
       );
       expect(store3.resultFor(CheckSkill.listening), equals(res));
@@ -379,7 +380,7 @@ void main() {
         final fallback = _FailingWriteKeyValueStore();
         final errors = <Object>[];
         final store = CheckStateStore(
-          progress: FakeProgressStore(),
+          progress: LegacyProgressStore(),
           fallbackStorage: fallback,
           onStorageError: (error, _) => errors.add(error),
         );
