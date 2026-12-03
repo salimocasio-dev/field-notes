@@ -1,6 +1,7 @@
 // Noche layout geometry checks for CallScreen across all 4 phone sizes
 // (412x915, 390x844, 360x640, 844x390) in idle, Danny (theySpeak with flanking
 // bars), and Your turn (listening with flanking bars) states.
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_speaking/src/call_look.dart';
 import 'package:feature_speaking/src/call_screen.dart';
@@ -32,7 +33,7 @@ void main() {
         void verifyGeometry(
           String stage, {
           required String line,
-          required String label,
+          required String micWord,
         }) {
           expect(
             tester.takeException(),
@@ -50,7 +51,8 @@ void main() {
           final discRect = tester.getRect(
             find.byKey(const ValueKey('noche_mic_disc')),
           );
-          final labelRect = tester.getRect(find.text(label));
+          expect(find.text(micWord), findsOneWidget, reason: stage);
+          final micWordRect = tester.getRect(find.text(micWord));
           final noteRect = tester.getRect(
             find.byKey(const ValueKey('call-note')),
           );
@@ -60,6 +62,14 @@ void main() {
           expect(closeRect.height, closeTo(48, 0.01), reason: stage);
           expect(discRect.width, closeTo(NocheSize.mic, 0.01), reason: stage);
           expect(discRect.height, closeTo(NocheSize.mic, 0.01), reason: stage);
+          expect(
+            micRect.contains(micWordRect.topLeft) &&
+                micRect.contains(
+                  micWordRect.bottomRight - const Offset(0.01, 0.01),
+                ),
+            isTrue,
+            reason: '$stage mic word $micWordRect outside $micRect',
+          );
           expect(
             helpRect.width,
             closeTo(CallMetrics.helpWidth, 0.01),
@@ -73,7 +83,6 @@ void main() {
             'picture': picRect,
             'line': lineRect,
             'mic': micRect,
-            'label': labelRect,
             'note': noteRect,
             'help': helpRect,
           };
@@ -105,7 +114,7 @@ void main() {
             expect(picRect.left, 16, reason: '$stage landscape pic left');
             expect(micRect.left, greaterThan(picRect.right), reason: stage);
             expect(lineRect.left, greaterThan(picRect.right), reason: stage);
-            expect(labelRect.left, greaterThan(micRect.right), reason: stage);
+            expect(noteRect.left, greaterThan(micRect.right), reason: stage);
           } else {
             expect(
               picRect.bottom,
@@ -119,11 +128,6 @@ void main() {
             );
             expect(
               micRect.bottom,
-              lessThanOrEqualTo(labelRect.top),
-              reason: stage,
-            );
-            expect(
-              labelRect.bottom,
               lessThanOrEqualTo(noteRect.top),
               reason: stage,
             );
@@ -143,7 +147,7 @@ void main() {
         verifyGeometry(
           'idle',
           line: 'La casa · about 5 min',
-          label: 'Start call',
+          micWord: Language.spanish.micWords['ready']!,
         );
 
         await tester.tap(find.byKey(const Key('call-mic-stage')));
@@ -154,7 +158,7 @@ void main() {
         verifyGeometry(
           'danny',
           line: '¡Hola! Soy Danny. ¿Cómo estás?',
-          label: 'Danny',
+          micWord: Language.spanish.micWords['theySpeak']!,
         );
 
         w.call.go('you1');
@@ -164,7 +168,7 @@ void main() {
         verifyGeometry(
           'you',
           line: '¡Hola! Soy Danny. ¿Cómo estás?',
-          label: 'Your turn',
+          micWord: Language.spanish.micWords['listening']!,
         );
 
         await w.close(tester);
