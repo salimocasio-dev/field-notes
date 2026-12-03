@@ -90,7 +90,12 @@ void main() {
             find.text(arabicTestLanguage.englishName.toUpperCase()),
             findsOneWidget,
           );
-          expect(find.text(WordsWording.screenTitle), findsOneWidget);
+          expect(
+            find.text(WordsWording.screenTitleFor(arabicTestLanguage)),
+            findsOneWidget,
+          );
+          expect(find.text('الكلمات'), findsOneWidget);
+          expect(find.byKey(const Key('words-stage-legend')), findsOneWidget);
           for (final t in tester.widgetList<Text>(find.byType(Text))) {
             final r = tester.getRect(find.byWidget(t));
             expect(r.right, lessThanOrEqualTo(size.width + 0.5));
@@ -108,7 +113,9 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // Whole screen mirrors for RTL course (Part 1.4).
-        final wordsHeader = find.text(WordsWording.screenTitle);
+        final wordsHeader = find.text(
+          WordsWording.screenTitleFor(arabicTestLanguage),
+        );
         final addPill = find.byKey(const Key('words-add-pill'));
         expect(
           Directionality.of(tester.element(wordsHeader)),
@@ -173,6 +180,10 @@ void main() {
 
         // Fixed header preserves the word while scrolling, and big word is RTL with Locale('ar').
         expect(tester.widget<NocheSheet>(sheet).title, 'بيت');
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-dots-legend'))),
+          findsOneWidget,
+        );
         final bigWordFinder = inSheet(
           find.byKey(const Key('word-sheet-heading')),
         );

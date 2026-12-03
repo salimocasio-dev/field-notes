@@ -1,6 +1,7 @@
 // The "Start review" button or the done line uses the one serving rule in
 // coqui_contracts (page 15: picture pair OR a heard sentence that scores it).
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_words/src/words_view.dart';
 import 'package:feature_words/src/wording.dart';
@@ -10,10 +11,13 @@ import 'package:flutter/foundation.dart' show Key;
 
 import 'support.dart';
 
-RepasoSentence _sentence() => RepasoSentence(
-  clip: 'a',
-  story: 's1',
-  text: 'Abuela pone la mesa.',
+RepasoSentence _sentence([
+  String story = 's1',
+  String text = 'Abuela pone la mesa.',
+]) => RepasoSentence(
+  clip: 'a-$story',
+  story: story,
+  text: text,
   tokens: const ['abuela', 'pone', 'la', 'mesa'],
   forbidden: const ['mesa'],
   forHearing: true,
@@ -21,7 +25,7 @@ RepasoSentence _sentence() => RepasoSentence(
 );
 
 RepasoData _games() => RepasoData(
-  sentences: [_sentence()],
+  sentences: [_sentence('s1'), _sentence('s2', 'El sol brilla.')],
   words: [
     RepasoWord(
       word: 'puerta',
@@ -35,7 +39,12 @@ RepasoData _games() => RepasoData(
       scoring: RepasoScoring.queOyes,
       sentences: const [0],
     ),
-    RepasoWord(word: 'sol', place: 'casa', scoring: RepasoScoring.queOyes),
+    RepasoWord(
+      word: 'sol',
+      place: 'casa',
+      scoring: RepasoScoring.queOyes,
+      sentences: const [1],
+    ),
     RepasoWord(word: 'luna', place: 'casa', scoring: RepasoScoring.queOyes),
   ],
 );
@@ -48,10 +57,11 @@ Rig _rig({
 }) {
   final course = madeCourse(
     places: [
-      place('casa', 1, 'La casa', ['s1']),
+      place('casa', 1, 'La casa', ['s1', 's2']),
     ],
     stories: {
       's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
+      's2': {'title': 'S2', 'focus_words': <String>[], 'clips': {}},
     },
     pairs: ['puerta'],
   )..repaso = games;
@@ -122,11 +132,11 @@ void main() {
       expect(sol.daysUntilDue, 0);
       expect(sol.dueLine, WordsWording.backInStory);
       final luna = v.listening.rows.firstWhere((r) => r.record.w == 'luna');
-      expect(luna.inStory, isTrue);
+      expect(luna.inStory, isFalse);
       expect(luna.bucket, isNull);
       expect(luna.isDueToday, isFalse);
       expect(luna.daysUntilDue, 30);
-      expect(luna.dueLine, WordsWording.backInStory);
+      expect(luna.dueLine, '');
       final order = [for (final r in v.listening.rows) r.record.w];
       expect(order.indexOf('sol'), greaterThan(order.indexOf('puerta')));
       expect(order.indexOf('luna'), greaterThan(order.indexOf('puerta')));
@@ -196,6 +206,99 @@ void main() {
       without.word('puerta', ear: 0);
       await pumpTab(tester, without);
       expect(reviewDoneText(tester), WordsWording.nothingToReview);
+    },
+  );
+
+  testWidgets(
+    'listening.dueToday, buckets.today, and dueCardCount match RepasoServing.dueTodayCount across normal, later-today, parked, unservable, added, and duplicate-case keys',
+    (tester) async {
+      final now = DateTime(2026, 11, 30, 15).millisecondsSinceEpoch;
+      final laterToday = (now + 10 * 60 * 1000).toDouble();
+      final course =
+          madeCourse(
+              places: [
+                place('casa', 1, 'La casa', ['s1', 's2']),
+              ],
+              stories: {
+                's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
+                's2': {'title': 'S2', 'focus_words': <String>[], 'clips': {}},
+              },
+              pairs: ['puerta', 'casa', 'ventana'],
+            )
+            ..repaso = RepasoData(
+              sentences: [_sentence('s1'), _sentence('s2', 'El sol brilla.')],
+              words: [
+                RepasoWord(
+                  word: 'puerta',
+                  place: 'casa',
+                  scoring: RepasoScoring.cual,
+                  pairLines: [
+                    RepasoPairLine(clip: 'p', text: 'Esta es la puerta.'),
+                  ],
+                ),
+                RepasoWord(
+                  word: 'casa',
+                  place: 'casa',
+                  scoring: RepasoScoring.cual,
+                  pairLines: [
+                    RepasoPairLine(clip: 'c', text: 'Esta es la casa.'),
+                  ],
+                ),
+                RepasoWord(
+                  word: 'ventana',
+                  place: 'casa',
+                  scoring: RepasoScoring.cual,
+                  pairLines: [
+                    RepasoPairLine(clip: 'v', text: 'Esta es la ventana.'),
+                  ],
+                ),
+                RepasoWord(
+                  word: 'sol',
+                  place: 'casa',
+                  scoring: RepasoScoring.queOyes,
+                  sentences: const [1],
+                ),
+              ],
+            );
+
+      final rig = Rig(course: course, clock: FakeClock(now));
+      rig.played('s1');
+      // 1. Due now (servable).
+      rig.word('puerta', ear: 1, due: -1);
+      // 2. Due later today, unparked (servable).
+      rig.word('casa', ear: 2, dueMs: laterToday);
+      // 3. Parked until later today (excluded from dueTodayCount!).
+      rig.word(
+        'ventana',
+        ear: 2,
+        dueMs: laterToday,
+        earAparc: laterToday.toInt(),
+      );
+      // 4. Unservable word due now (excluded).
+      rig.word('sol', ear: 1, due: -1);
+      // 5. Duplicate-case key of 'puerta' (must not double-count!).
+      rig.word('Puerta', ear: 1, due: -1);
+      // 6. Added word with meaning (servable, due today).
+      rig.progress.addAddedWord(
+        AddedWord(word: 'zapato', meaning: 'shoe', addedAt: now),
+      );
+
+      await rig.services.course.load();
+      final servingCount = repasoServing(
+        rig.course,
+        rig.progress,
+      )!.dueTodayCount(atMs: rig.now);
+      expect(servingCount, 3); // puerta, casa, zapato.
+
+      final v = buildWordsViewSync(rig.services);
+      expect(v.listening.dueToday, servingCount);
+      expect(v.listening.buckets.today, servingCount);
+      expect(v.hasReviewDue, isTrue);
+      expect(v.parkedTodayCount, 1);
+
+      await pumpTab(tester, rig);
+      expect(dueCardCount(tester), '$servingCount');
+      expect(find.byKey(const Key('words-review-button')), findsOneWidget);
     },
   );
 }

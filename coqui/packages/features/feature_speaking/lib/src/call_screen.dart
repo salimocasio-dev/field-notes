@@ -25,7 +25,6 @@ class _OutgoingLiveSnapshot {
     required this.micState,
     required this.ring,
     required this.wave,
-    required this.label,
   });
 
   final ReviewPair? picturePair;
@@ -36,7 +35,6 @@ class _OutgoingLiveSnapshot {
   final CallState micState;
   final double ring;
   final double wave;
-  final String label;
 }
 
 /// Full-screen speaking call for one place (`CallRoute`) on [NocheColors.lessonGround].
@@ -150,7 +148,6 @@ class _CallScreenState extends State<CallScreen> with TickerProviderStateMixin {
     micState: c.state,
     ring: c.ring,
     wave: c.wave,
-    label: c.label,
   );
 
   void _handleExitStatus(AnimationStatus status) {
@@ -342,7 +339,12 @@ class _CallScreenState extends State<CallScreen> with TickerProviderStateMixin {
               maintainState: true,
               child: ExcludeSemantics(
                 child: NocheLtr(
-                  child: Text(c.timerText, style: CallText.timer),
+                  child: Text(
+                    c.timerText,
+                    style: c.lastMinuteWarning
+                        ? CallText.timerWarning
+                        : CallText.timer,
+                  ),
                 ),
               ),
             ),
@@ -577,19 +579,6 @@ class _CallScreenState extends State<CallScreen> with TickerProviderStateMixin {
       lang.direction == LanguageDirection.rtl && align == TextAlign.start
       ? TextAlign.end
       : align;
-
-  Widget _label(Language lang, {required TextAlign align}) => Semantics(
-    liveRegion: true,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 24),
-      child: Text(
-        c.label,
-        textAlign: _englishAlign(lang, align),
-        textDirection: TextDirection.ltr,
-        style: CallText.label,
-      ),
-    ),
-  );
 
   Widget _note(Language lang, {required TextAlign align}) {
     final noteKey = c.note.isNotEmpty ? '${_noteSeq}_${c.note}' : null;
@@ -872,8 +861,6 @@ class _CallScreenState extends State<CallScreen> with TickerProviderStateMixin {
               children: [
                 _mic(context, lang, reduce, motion, land: false, live: live),
                 const SizedBox(height: 4),
-                _label(lang, align: TextAlign.center),
-                const SizedBox(height: 4),
                 _note(lang, align: TextAlign.center),
                 const SizedBox(height: 12),
                 _help(motion),
@@ -942,7 +929,6 @@ class _CallScreenState extends State<CallScreen> with TickerProviderStateMixin {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _label(lang, align: TextAlign.start),
                           _note(lang, align: TextAlign.start),
                           const SizedBox(height: 8),
                           Align(

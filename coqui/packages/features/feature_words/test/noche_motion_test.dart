@@ -231,7 +231,7 @@ void main() {
     testWidgets(
       'Spanish (LTR) skill switches slide from end on forward and start on backward',
       (tester) async {
-        final rig = _buildSpanishRig();
+        final rig = _buildSpanishRig()..setCefr('A2');
         await _pumpWordsArrival(tester, rig);
         await tester.pumpAndSettle();
 
@@ -240,9 +240,9 @@ void main() {
           TextDirection.ltr,
         );
 
-        final listeningLabel = WordsWording.listening;
-        final speakingLabel = WordsWording.speaking;
-        const readingLabel = WordsWording.readingLockedTab;
+        const listeningLabel = WordsWording.listening;
+        const speakingLabel = WordsWording.speaking;
+        const readingLabel = WordsWording.reading;
 
         // Forward: Listening -> Speaking (+tab)
         await _verifySkillSwitch(
@@ -250,7 +250,13 @@ void main() {
           tapLabel: speakingLabel,
           expectedSign: 1.0,
           verifySettledContent: () {
-            expect(rowOrder(tester), ['la cuchara', 'la leche']);
+            expect(rowOrder(tester), [
+              'la cuchara',
+              'la leche',
+              'la mesa',
+              'el vaso',
+              'el pan',
+            ]);
           },
         );
 
@@ -260,10 +266,7 @@ void main() {
           tapLabel: readingLabel,
           expectedSign: 1.0,
           verifySettledContent: () {
-            expect(
-              find.text(WordsWording.readingLockedMessage),
-              findsOneWidget,
-            );
+            expect(find.text(WordsWording.emptyReading), findsOneWidget);
             expect(rowOrder(tester), isEmpty);
           },
         );
@@ -274,7 +277,13 @@ void main() {
           tapLabel: speakingLabel,
           expectedSign: -1.0,
           verifySettledContent: () {
-            expect(rowOrder(tester), ['la cuchara', 'la leche']);
+            expect(rowOrder(tester), [
+              'la cuchara',
+              'la leche',
+              'la mesa',
+              'el vaso',
+              'el pan',
+            ]);
           },
         );
 
@@ -300,10 +309,7 @@ void main() {
           tapLabel: readingLabel,
           expectedSign: 1.0,
           verifySettledContent: () {
-            expect(
-              find.text(WordsWording.readingLockedMessage),
-              findsOneWidget,
-            );
+            expect(find.text(WordsWording.emptyReading), findsOneWidget);
           },
         );
 
@@ -328,7 +334,7 @@ void main() {
     testWidgets(
       'Arabic (RTL) skill switches mirror travel direction in both orders',
       (tester) async {
-        final rig = _buildArabicRig();
+        final rig = _buildArabicRig()..setCefr('A2');
         await _pumpWordsArrival(tester, rig);
         await tester.pumpAndSettle();
 
@@ -337,9 +343,9 @@ void main() {
           TextDirection.rtl,
         );
 
-        final listeningLabel = WordsWording.listening;
-        final speakingLabel = WordsWording.speaking;
-        const readingLabel = WordsWording.readingLockedTab;
+        const listeningLabel = WordsWording.listening;
+        const speakingLabel = WordsWording.speaking;
+        const readingLabel = WordsWording.reading;
 
         // Forward in RTL: Listening -> Speaking (-tab, end side in RTL)
         await _verifySkillSwitch(
@@ -347,7 +353,7 @@ void main() {
           tapLabel: speakingLabel,
           expectedSign: -1.0,
           verifySettledContent: () {
-            expect(rowOrder(tester), ['باب', 'مرحباً']);
+            expect(rowOrder(tester), ['باب', 'مرحباً', 'شمس', 'بيت']);
           },
         );
 
@@ -357,10 +363,7 @@ void main() {
           tapLabel: readingLabel,
           expectedSign: -1.0,
           verifySettledContent: () {
-            expect(
-              find.text(WordsWording.readingLockedMessage),
-              findsOneWidget,
-            );
+            expect(find.text(WordsWording.emptyReading), findsOneWidget);
             expect(rowOrder(tester), isEmpty);
           },
         );
@@ -371,7 +374,7 @@ void main() {
           tapLabel: speakingLabel,
           expectedSign: 1.0,
           verifySettledContent: () {
-            expect(rowOrder(tester), ['باب', 'مرحباً']);
+            expect(rowOrder(tester), ['باب', 'مرحباً', 'شمس', 'بيت']);
           },
         );
 
@@ -391,10 +394,7 @@ void main() {
           tapLabel: readingLabel,
           expectedSign: -1.0,
           verifySettledContent: () {
-            expect(
-              find.text(WordsWording.readingLockedMessage),
-              findsOneWidget,
-            );
+            expect(find.text(WordsWording.emptyReading), findsOneWidget);
           },
         );
 
@@ -413,7 +413,7 @@ void main() {
     testWidgets(
       'tall-to-short skill switch (96 words -> Reading A2 -> Listening) has zero overflow',
       (tester) async {
-        final rig = _build96ListeningRig();
+        final rig = _build96ListeningRig()..setCefr('A2');
         await _pumpWordsArrival(tester, rig);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
@@ -425,8 +425,8 @@ void main() {
                 .ceil() +
             2;
 
-        // 96-word Listening -> Reading A2 gate message.
-        await tester.tap(find.text(WordsWording.readingLockedTab));
+        // 96-word Listening -> Reading A2.
+        await tester.tap(find.text(WordsWording.reading));
         await tester.pump();
         for (var i = 0; i < totalSteps; i++) {
           await tester.pump(step);
@@ -438,7 +438,7 @@ void main() {
         }
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.text(WordsWording.readingLockedMessage), findsOneWidget);
+        expect(find.text(WordsWording.emptyReading), findsOneWidget);
 
         // Reading A2 -> 96-word Listening.
         await tester.tap(find.text(WordsWording.listening));
@@ -597,7 +597,13 @@ void main() {
           tester,
           tapLabel: WordsWording.speaking,
           verifySettledContent: () {
-            expect(rowOrder(tester), ['la cuchara', 'la leche']);
+            expect(rowOrder(tester), [
+              'la cuchara',
+              'la leche',
+              'la mesa',
+              'el vaso',
+              'el pan',
+            ]);
           },
         );
         await _verifyReducedSkillSwitch(
@@ -628,7 +634,7 @@ void main() {
           tester,
           tapLabel: WordsWording.speaking,
           verifySettledContent: () {
-            expect(rowOrder(tester), ['باب', 'مرحباً']);
+            expect(rowOrder(tester), ['باب', 'مرحباً', 'شمس', 'بيت']);
           },
         );
         await _verifyReducedSkillSwitch(
