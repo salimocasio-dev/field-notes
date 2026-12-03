@@ -10,6 +10,7 @@
 ///   `at` an int. Every other SkillRecord field stays as page 12 types it (`gap` was already a double).
 library;
 
+export 'package:coqui_contracts/src/added_words.dart';
 export 'package:coqui_contracts/src/audio.dart';
 export 'package:coqui_contracts/src/book_import.dart';
 export 'package:coqui_contracts/src/call.dart';

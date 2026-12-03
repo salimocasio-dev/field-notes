@@ -6,10 +6,41 @@
 /// finished that story.
 library;
 
+import 'package:coqui_contracts/src/added_words.dart';
 import 'package:coqui_contracts/src/course.dart';
 import 'package:coqui_contracts/src/json.dart';
 import 'package:coqui_contracts/src/language.dart';
 import 'package:coqui_contracts/src/progress.dart';
+
+/// The individual Repaso game modes that can be offered for a word.
+enum RepasoGame {
+  /// ¿Cuál? — pick the matching picture.
+  cual,
+
+  /// ¿Qué significa? — pick the English meaning.
+  meaning,
+
+  /// ¿Qué oyes? — pick the spoken word tile.
+  hear,
+
+  /// ¿Dónde? / match — pair words or pictures.
+  match,
+
+  /// Dilo — speak the line.
+  say,
+
+  /// Arma la frase — build the sentence from tiles.
+  build;
+
+  /// Whether this game requires a non-empty English meaning.
+  bool get needsMeaning => this == RepasoGame.meaning;
+
+  /// Whether this game scores [Skill.ear] in Repaso.
+  bool get isScored =>
+      this == RepasoGame.cual ||
+      this == RepasoGame.meaning ||
+      this == RepasoGame.hear;
+}
 
 /// How a word's Ear is scored (`puntua`): by ¿Cuál? and ¿Qué oyes?, by ¿Qué oyes? only, or by no game.
 /// A word with a picture pair is `cual` in the file; it gets ¿Qué oyes? too when it has sentences for it.
@@ -276,16 +307,48 @@ class RepasoServing {
 
   final Map<String, bool> _finished = {};
 
+  late final Map<String, RepasoWord> _courseByKey = () {
+    final map = <String, RepasoWord>{};
+    for (final w in data.words) {
+      map.putIfAbsent(addedWordKey(w.word), () => w);
+    }
+    return map;
+  }();
+
+  /// Learner-added words deduplicated by [addedWordKey].
+  late final List<AddedWord> addedWords = deduplicateAddedWords(
+    progress.addedWords,
+  );
+
+  late final Map<String, AddedWord> _addedByKey = {
+    for (final w in addedWords) w.key: w,
+  };
+
   /// Whether the story is finished (null: a sentence of the pair itself, always his).
   bool finished(String? story) =>
       story == null ||
       (_finished[story] ??= repasoStoryFinished(progress, story));
 
-  /// The words he has met that the data knows, in the data's (course) order.
+  /// The words he has met (or added) that the data knows, in the data's (course) order.
   late final List<RepasoWord> met = [
     for (final w in data.words)
-      if (progress.word(w.word) != null) w,
+      if (progress.word(w.word) != null ||
+          _addedByKey.containsKey(addedWordKey(w.word)))
+        w,
   ];
+
+  /// Looks up a course word by exact [text] or by `addedWordKey(text)`.
+  RepasoWord? courseWord(String text) =>
+      data.word(text) ?? _courseByKey[addedWordKey(text)];
+
+  /// Looks up a learner-added word by `addedWordKey(text)`.
+  AddedWord? addedWord(String text) => _addedByKey[addedWordKey(text)];
+
+  /// Whether [text] is in [addedWords] (matched by [addedWordKey]).
+  bool isAddedWord(String text) => addedWord(text) != null;
+
+  /// Whether [text] resolves to a course word in [data].
+  bool isCourseWord(String text) => courseWord(text) != null;
 
   final Map<String, List<String>> _folded = {};
   List<String> _tokensOf(String s) =>
@@ -345,14 +408,7 @@ class RepasoServing {
     ];
   }
 
-  /// Whether ¿Qué significa? can score [w]: it has a non-empty solo clip, a non-empty non-cognate English meaning,
-  /// and at least one mutually fair pair among [meaningWrongChoices].
-  bool canServeMeaning(RepasoWord w) {
-    final solo = w.solo?.trim();
-    if (solo == null || solo.isEmpty) return false;
-    final key = _meaningKey(w);
-    if (key == null || w.word.trim().toLowerCase() == key) return false;
-    final choices = meaningWrongChoices(w);
+  bool _hasMutuallyFairPair(List<RepasoWord> choices) {
     for (var i = 0; i < choices.length; i++) {
       for (var j = i + 1; j < choices.length; j++) {
         if (_meaningFairPair(choices[i], choices[j])) return true;
@@ -361,16 +417,201 @@ class RepasoServing {
     return false;
   }
 
+  /// Whether ¿Qué significa? can score [w]: it has a non-empty solo clip, a non-empty non-cognate English meaning,
+  /// and at least one mutually fair pair among [meaningWrongChoices].
+  bool canServeMeaning(RepasoWord w) {
+    final solo = w.solo?.trim();
+    if (solo == null || solo.isEmpty) return false;
+    final key = _meaningKey(w);
+    if (key == null || w.word.trim().toLowerCase() == key) return false;
+    return _hasMutuallyFairPair(meaningWrongChoices(w));
+  }
+
+  bool _canServeCourseMeaningWithFallback(RepasoWord w) {
+    final solo = w.solo?.trim();
+    if (solo == null || solo.isEmpty) return false;
+    final key = _meaningKey(w);
+    if (key == null || w.word.trim().toLowerCase() == key) return false;
+    if (_hasMutuallyFairPair(meaningWrongChoices(w))) return true;
+    final allChoices = [
+      for (final m in data.words)
+        if (_meaningFairPair(w, m)) m,
+    ];
+    return _hasMutuallyFairPair(allChoices);
+  }
+
   /// Whether some game can score the word now.
   bool servable(RepasoWord w) =>
       cualLines(w).isNotEmpty ||
       w.sentences.any((k) => _hearable(w, data.sentences[k])) ||
-      canServeMeaning(w);
+      canServeMeaning(w) ||
+      (_addedByKey.containsKey(addedWordKey(w.word)) &&
+          _canServeCourseMeaningWithFallback(w));
 
-  /// Whether Repaso can serve the word [text] now: the data knows it and some game can score it.
+  /// The Repaso games available for [text] now.
+  List<RepasoGame> gamesFor(String text) {
+    final cw = courseWord(text);
+    if (cw != null) {
+      final games = <RepasoGame>[];
+      if (cualLines(cw).isNotEmpty) {
+        games.add(RepasoGame.cual);
+      }
+      if (canServeMeaning(cw) ||
+          (_addedByKey.containsKey(addedWordKey(cw.word)) &&
+              _canServeCourseMeaningWithFallback(cw))) {
+        games.add(RepasoGame.meaning);
+      }
+      if (hearSentences(cw).isNotEmpty) {
+        games.add(RepasoGame.hear);
+      }
+      if (cw.sentences.any(
+        (k) =>
+            data.sentences[k].forHearing && finished(data.sentences[k].story),
+      )) {
+        games.add(RepasoGame.match);
+      }
+      if (cw.say.any((l) => finished(l.story))) {
+        games.add(RepasoGame.say);
+      }
+      if (cw.sentences.any(
+        (k) =>
+            data.sentences[k].forBuilding && finished(data.sentences[k].story),
+      )) {
+        games.add(RepasoGame.build);
+      }
+      return List.unmodifiable(games);
+    }
+
+    final aw = addedWord(text);
+    if (aw == null) return const [];
+
+    final games = <RepasoGame>[];
+    if (aw.hasMeaning &&
+        aw.word.trim().toLowerCase() != aw.meaning!.trim().toLowerCase()) {
+      games.add(RepasoGame.meaning);
+    }
+    games.add(RepasoGame.hear);
+    games.add(RepasoGame.match);
+    games.add(RepasoGame.say);
+    if (aw.hasSentence && _tokensOf(aw.sentence!).length >= 2) {
+      games.add(RepasoGame.build);
+    }
+    return List.unmodifiable(games);
+  }
+
+  /// Whether [game] can be served for [text] now.
+  bool canServeGame(String text, RepasoGame game) =>
+      gamesFor(text).contains(game);
+
+  /// Whether Repaso can serve the word [text] now: either a course word that is [servable] or an added word with
+  /// at least one scored game.
   bool canServe(String text) {
-    final w = data.word(text);
-    return w != null && servable(w);
+    final cw = courseWord(text);
+    if (cw != null) return servable(cw);
+    final aw = addedWord(text);
+    if (aw == null) return false;
+    return gamesFor(text).any((g) => g.isScored);
+  }
+
+  /// Course words that may stand as wrong English meaning choices for an [AddedWord] target.
+  ///
+  /// Prefers met words with non-empty distinct trimmed lowercase meanings (and a mutually fair pair); falls back to
+  /// all remaining course words in [data.words] satisfying the same filter when met words have no mutually fair pair.
+  List<RepasoWord> meaningWrongChoicesForAdded(AddedWord target) {
+    if (!target.hasMeaning) return const [];
+    final targetMeaning = target.meaning!.trim().toLowerCase();
+    final targetKey = target.key;
+    bool eligible(RepasoWord m) {
+      if (addedWordKey(m.word) == targetKey) return false;
+      final mk = _meaningKey(m);
+      return mk != null && mk != targetMeaning;
+    }
+
+    final fromMet = [
+      for (final m in met)
+        if (eligible(m)) m,
+    ];
+    if (_hasMutuallyFairPair(fromMet)) return fromMet;
+    final seen = fromMet.toSet();
+    return [
+      ...fromMet,
+      for (final m in data.words)
+        if (!seen.contains(m) && eligible(m)) m,
+    ];
+  }
+
+  bool _sameLocalDate(num aMs, num bMs) {
+    if (!aMs.isFinite || !bMs.isFinite) return false;
+    final a = DateTime.fromMillisecondsSinceEpoch(aMs.truncate());
+    final b = DateTime.fromMillisecondsSinceEpoch(bMs.truncate());
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  bool _isEarDueLaterToday(SkillRecord ear, int nowMs) =>
+      ear.etapa > 0 &&
+      ear.due != 0 &&
+      ear.due.isFinite &&
+      !(ear.aparcada > nowMs) &&
+      ear.due > nowMs &&
+      _sameLocalDate(ear.due, nowMs);
+
+  /// Servable words due today on [Skill.ear] (already due per `progress.due` plus, when [atMs] is given, unparked
+  /// words due later on the same local calendar day sorted by `due` ascending then store order), deduplicated by
+  /// [addedWordKey].
+  List<String> dueToday({int? atMs}) {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final w in progress.due(Skill.ear, at: atMs)) {
+      final key = addedWordKey(w);
+      if (seen.add(key) && canServe(w)) {
+        out.add(w);
+      }
+    }
+    if (atMs != null) {
+      final laterToday = <({WordRecord record, int index})>[];
+      var index = 0;
+      for (final r in progress.words) {
+        final key = addedWordKey(r.w);
+        if (!seen.contains(key) &&
+            _isEarDueLaterToday(r.ear, atMs) &&
+            canServe(r.w)) {
+          laterToday.add((record: r, index: index));
+        }
+        index++;
+      }
+      laterToday.sort((a, b) {
+        final cmp = a.record.ear.due.compareTo(b.record.ear.due);
+        return cmp != 0 ? cmp : a.index.compareTo(b.index);
+      });
+      for (final item in laterToday) {
+        final key = addedWordKey(item.record.w);
+        if (seen.add(key)) {
+          out.add(item.record.w);
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Number of servable words due today (`dueToday(atMs: atMs).length`).
+  int dueTodayCount({int? atMs}) => dueToday(atMs: atMs).length;
+
+  /// Whether [word] is servable and due today on [Skill.ear].
+  bool isDueToday(String word, {int? atMs}) {
+    if (!canServe(word)) return false;
+    final targetKey = addedWordKey(word);
+    for (final w in progress.due(Skill.ear, at: atMs)) {
+      if (addedWordKey(w) == targetKey) return true;
+    }
+    if (atMs != null) {
+      for (final r in progress.words) {
+        if (addedWordKey(r.w) == targetKey &&
+            _isEarDueLaterToday(r.ear, atMs)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /// The words other than [target] that may stand as a wrong written tile beside [s], in the data's order: words he
