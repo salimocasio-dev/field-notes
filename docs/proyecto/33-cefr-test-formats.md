@@ -103,6 +103,8 @@ These four choices are Coquí's own proposals (shown to Salim on Dec 2, 2026 in 
 3. **Where you start:** each skill gets its own level; the learner starts in the life stage after the highest level reached in **all four skills** (e.g., reading B1, listening A2, writing A1, speaking A1 starts you in the A2 stage). If any skill scores below A1, the learner starts in the A1 stage (kid with Mamá). Words understood from stronger skills start as known in those skills.
 4. **A retake never lowers a level** (as in `#584`).
 
+For writing and speaking marking on the level check, see Section 6 below: Salim decided `"Fixed rules."` (fixed on-device rules, zero paid AI marker cost) on Dec 3, 2026 in `#689`.
+
 ---
 
 ## 3. DELE (the stage exam)
@@ -162,6 +164,9 @@ Four papers, 25 points each, in two groups: reading + writing (50 points), and l
 - It is **NOT** the fort: no fort, no map stop, no story 119. The fort check is deprecated.
 - It is the door to the next stage of life (Town plan, [`28-town-epics.md`](28-town-epics.md), T7 and T8; `#519`, `#649`): at **A1** you are a kid living with Mamá; pass and you grow up and move out into your own bare apartment (**A2**); then a job (**B1**); then a promotion, a wedding and a home (**B2**).
 - **Name on screen:** "A1 exam", "A2 exam", "B1 exam", with what it opens (e.g., "Pass it and move into your own place").
+- **Marking writing and speaking:** Fixed on-device rules in the app — zero paid AI marker cost (Salim, Dec 3, 2026, `#689`: `"Fixed rules."`).
+- **When it opens:** Opens once the learner meets the current stage's readiness/word goal in Town, and is also reachable from Me (`Yo`) when a learner wants to attempt it (clean default per Salim, Dec 3, 2026, `#689`, easy to adjust).
+- **Retake cooldown:** **7-day** default between attempts, stored in one constant/config so it can be tuned anytime (clean default per Salim, Dec 3, 2026, `#689`).
 
 ---
 
@@ -183,15 +188,31 @@ Every correction against [`27-fort-check.md`](27-fort-check.md):
 
 ---
 
-## 6. Open questions (stay open in `#689`)
+## 6. Decisions (`#689`) and remaining open details
 
-These three decisions stay open for Salim in `#689` (shown as `[NOT DECIDED]` / `[WHO MARKS THIS: not decided]` placeholders on the boards):
+### Decided by Salim (Dec 3, 2026, `#689`)
 
-1. **Who marks writing and speaking?** (SIELE uses trained raters; fixed rules in the app cost nothing but are rough; an AI marker is closer to a real rater and costs money each time.)
-2. **When does the stage exam open?** (The old design said after story 119, which no longer applies.)
-3. **How long before someone can retake it?** (The old design said 7 days.)
+Salim's words on Dec 3, 2026:
 
-Related undecided placeholders also shown on the boards:
+> Q1 (marking writing & speaking): **"Fixed rules."**
+> Q2 & Q3 (when the stage exam opens; retake cooldown): **"Those decisions don't need to hold anything up"**
+
+Decisions applied across the level check (SIELE format) and stage exams (DELE format):
+
+1. **Who marks writing and speaking?**
+   - **Salim's words:** `"Fixed rules."`
+   - **Decision:** Fixed on-device rules in the app — zero paid AI marker cost (instead of SIELE's trained raters or a paid AI marker). Every spoken answer is still heard by the app (no honor-system "I said it" button).
+2. **When does the stage exam open?**
+   - **Salim's words:** `"Those decisions don't need to hold anything up"`
+   - **Decision (clean default, easy to adjust):** Opens once the learner meets the current stage's readiness/word goal in Town, and is also reachable from Me (`Yo`) when a learner wants to attempt it.
+3. **How long before someone can retake it?**
+   - **Salim's words:** `"Those decisions don't need to hold anything up"`
+   - **Decision (clean default, easy to adjust):** Keep the existing **7-day** retake cooldown default, stored in one constant/config so it can be tuned anytime.
+
+*(Note: the historical design boards in `docs/proyecto/noche/` from `#688` still display `[NOT DECIDED]` / `[WHO MARKS THIS: not decided]` / `[WHEN THE EXAM OPENS: not decided]` placeholders until those boards are re-rendered; this section is the authoritative record of the `#689` decisions.)*
+
+### Remaining undecided details shown on the boards
+
 - Whether you can stop or rest between stage-exam papers (DELE counts one sitting).
 - What happens to a paper if you leave mid-paper.
 - Whether the level-check clock stops while away.

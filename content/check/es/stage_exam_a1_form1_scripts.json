@@ -1,0 +1,691 @@
+{
+  "schemaVersion": 1,
+  "testId": "dele_es_a1_form1",
+  "languageCode": "es",
+  "dialect": "es-PR",
+  "recorded": false,
+  "ttsCallsExecuted": 0,
+  "approvalRequired": true,
+  "summary": {
+    "clipCount": 17,
+    "listeningClipCount": 14,
+    "speakingClipCount": 2,
+    "soundTestClipCount": 1,
+    "totalWordCount": 605,
+    "listeningClipsCharCount": 2628,
+    "speakingClipsCharCount": 476,
+    "soundTestCharCount": 48,
+    "totalCharCount": 3152,
+    "totalCharCountNoSpaces": 2564,
+    "estimatedTotalDurationSeconds": 382
+  },
+  "clips": [
+    {
+      "clipId": "dele_es_a1_sound_test",
+      "paperSkill": "sound_test",
+      "taskId": null,
+      "level": "sound_test",
+      "title": "Prueba de sonido",
+      "maxDurationSeconds": null,
+      "wpmTarget": 100,
+      "estimatedDurationSeconds": 5,
+      "pacingStyle": "clear_neutral_test",
+      "speakers": [
+        {
+          "id": "locutor",
+          "name": "Luis",
+          "role": "announcer",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "locutor",
+          "text": "Hola, esta es una prueba de sonido para ustedes."
+        }
+      ],
+      "spokenText": "Hola, esta es una prueba de sonido para ustedes.",
+      "wordCount": 9,
+      "charCount": 48,
+      "charCountNoSpaces": 40
+    },
+    {
+      "clipId": "dele_es_a1_f1_l1_ex0",
+      "paperSkill": "listening",
+      "taskId": "listening_t1",
+      "level": "a1",
+      "title": "Ejemplo: En la mesa",
+      "maxDurationSeconds": 35,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 17,
+      "pacingStyle": "slow_careful_dialogue",
+      "speakers": [
+        {
+          "id": "pepe",
+          "name": "Pepe",
+          "role": "speaker",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "rosa",
+          "name": "Rosa",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "pepe",
+          "text": "Buenos días, Rosa. ¿Quiere usted un vaso de agua fría o leche?"
+        },
+        {
+          "speaker": "rosa",
+          "text": "No, gracias, Pepe. Hoy quiero una taza de café caliente con un poco de azúcar."
+        }
+      ],
+      "spokenText": "Buenos días, Rosa. ¿Quiere usted un vaso de agua fría o leche? No, gracias, Pepe. Hoy quiero una taza de café caliente con un poco de azúcar.",
+      "wordCount": 27,
+      "charCount": 141,
+      "charCountNoSpaces": 115
+    },
+    {
+      "clipId": "dele_es_a1_f1_l1_q1",
+      "paperSkill": "listening",
+      "taskId": "listening_t1",
+      "level": "a1",
+      "title": "Conversación 1: La fruta",
+      "maxDurationSeconds": 35,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 15,
+      "pacingStyle": "slow_careful_dialogue",
+      "speakers": [
+        {
+          "id": "carmen",
+          "name": "Carmen",
+          "role": "speaker",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "tito",
+          "name": "Tito",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "carmen",
+          "text": "Tito, hay fruta rica en la cocina. ¿Quieres un guineo o una china dulce?"
+        },
+        {
+          "speaker": "tito",
+          "text": "No, mamá. Hoy quiero una manzana roja, por favor."
+        }
+      ],
+      "spokenText": "Tito, hay fruta rica en la cocina. ¿Quieres un guineo o una china dulce? No, mamá. Hoy quiero una manzana roja, por favor.",
+      "wordCount": 23,
+      "charCount": 122,
+      "charCountNoSpaces": 100
+    },
+    {
+      "clipId": "dele_es_a1_f1_l1_q2",
+      "paperSkill": "listening",
+      "taskId": "listening_t1",
+      "level": "a1",
+      "title": "Conversación 2: En el patio",
+      "maxDurationSeconds": 40,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 19,
+      "pacingStyle": "slow_careful_dialogue",
+      "speakers": [
+        {
+          "id": "ana",
+          "name": "Ana",
+          "role": "speaker",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "mateo",
+          "name": "Mateo",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "ana",
+          "text": "Mateo, ¿dónde está el perro? ¿Está en el patio?"
+        },
+        {
+          "speaker": "mateo",
+          "text": "No, el perro duerme en la sala y el pato está en el parque. En el patio está mi gato blanco."
+        }
+      ],
+      "spokenText": "Mateo, ¿dónde está el perro? ¿Está en el patio? No, el perro duerme en la sala y el pato está en el parque. En el patio está mi gato blanco.",
+      "wordCount": 30,
+      "charCount": 140,
+      "charCountNoSpaces": 111
+    },
+    {
+      "clipId": "dele_es_a1_f1_l1_q3",
+      "paperSkill": "listening",
+      "taskId": "listening_t1",
+      "level": "a1",
+      "title": "Conversación 3: La mesa",
+      "maxDurationSeconds": 40,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 16,
+      "pacingStyle": "slow_careful_dialogue",
+      "speakers": [
+        {
+          "id": "rosa",
+          "name": "Rosa",
+          "role": "speaker",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "carlos",
+          "name": "Carlos",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "rosa",
+          "text": "Carlos, ya tengo el tenedor y el cuchillo en la mesa para comer."
+        },
+        {
+          "speaker": "carlos",
+          "text": "Muy bien, Rosa. Yo traigo ahora la cuchara para la sopa caliente."
+        }
+      ],
+      "spokenText": "Carlos, ya tengo el tenedor y el cuchillo en la mesa para comer. Muy bien, Rosa. Yo traigo ahora la cuchara para la sopa caliente.",
+      "wordCount": 25,
+      "charCount": 130,
+      "charCountNoSpaces": 106
+    },
+    {
+      "clipId": "dele_es_a1_f1_l1_q4",
+      "paperSkill": "listening",
+      "taskId": "listening_t1",
+      "level": "a1",
+      "title": "Conversación 4: La abuela",
+      "maxDurationSeconds": 40,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 17,
+      "pacingStyle": "slow_careful_dialogue",
+      "speakers": [
+        {
+          "id": "elena",
+          "name": "Elena",
+          "role": "speaker",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "pepe",
+          "name": "Pepe",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "elena",
+          "text": "Pepe, ¿está la abuela en la cocina o en su cuarto de la casa?"
+        },
+        {
+          "speaker": "pepe",
+          "text": "No, Elena. La abuela no está aquí; ahora camina despacio por el parque."
+        }
+      ],
+      "spokenText": "Pepe, ¿está la abuela en la cocina o en su cuarto de la casa? No, Elena. La abuela no está aquí; ahora camina despacio por el parque.",
+      "wordCount": 27,
+      "charCount": 133,
+      "charCountNoSpaces": 107
+    },
+    {
+      "clipId": "dele_es_a1_f1_l1_q5",
+      "paperSkill": "listening",
+      "taskId": "listening_t1",
+      "level": "a1",
+      "title": "Conversación 5: La comida",
+      "maxDurationSeconds": 40,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 16,
+      "pacingStyle": "slow_careful_dialogue",
+      "speakers": [
+        {
+          "id": "tito",
+          "name": "Tito",
+          "role": "speaker",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "carmen",
+          "name": "Carmen",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "tito",
+          "text": "Mamá, tengo mucha hambre. ¿Comemos hoy huevo con pan?"
+        },
+        {
+          "speaker": "carmen",
+          "text": "No, Tito, hoy no hay huevo. Hoy voy a hacer pollo rico con arroz y habichuelas."
+        }
+      ],
+      "spokenText": "Mamá, tengo mucha hambre. ¿Comemos hoy huevo con pan? No, Tito, hoy no hay huevo. Hoy voy a hacer pollo rico con arroz y habichuelas.",
+      "wordCount": 25,
+      "charCount": 133,
+      "charCountNoSpaces": 109
+    },
+    {
+      "clipId": "dele_es_a1_f1_l2_ex0",
+      "paperSkill": "listening",
+      "taskId": "listening_t2",
+      "level": "a1",
+      "title": "Ejemplo: Mensaje 0",
+      "maxDurationSeconds": 25,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 8,
+      "pacingStyle": "slow_careful_monologue",
+      "speakers": [
+        {
+          "id": "ana",
+          "name": "Ana",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "ana",
+          "text": "Hola, mamá. Mira, en el patio hay una flor roja muy bonita."
+        }
+      ],
+      "spokenText": "Hola, mamá. Mira, en el patio hay una flor roja muy bonita.",
+      "wordCount": 12,
+      "charCount": 59,
+      "charCountNoSpaces": 48
+    },
+    {
+      "clipId": "dele_es_a1_f1_l2_q1",
+      "paperSkill": "listening",
+      "taskId": "listening_t2",
+      "level": "a1",
+      "title": "Mensaje 1",
+      "maxDurationSeconds": 25,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 10,
+      "pacingStyle": "slow_careful_monologue",
+      "speakers": [
+        {
+          "id": "mateo",
+          "name": "Mateo",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "mateo",
+          "text": "¡Ay, qué calor hace hoy en la playa! Quiero una piragua dulce de limón bien fría."
+        }
+      ],
+      "spokenText": "¡Ay, qué calor hace hoy en la playa! Quiero una piragua dulce de limón bien fría.",
+      "wordCount": 16,
+      "charCount": 81,
+      "charCountNoSpaces": 66
+    },
+    {
+      "clipId": "dele_es_a1_f1_l2_q2",
+      "paperSkill": "listening",
+      "taskId": "listening_t2",
+      "level": "a1",
+      "title": "Mensaje 2",
+      "maxDurationSeconds": 25,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 10,
+      "pacingStyle": "slow_careful_monologue",
+      "speakers": [
+        {
+          "id": "rosa",
+          "name": "Rosa",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "rosa",
+          "text": "Buenos días, Pepe. Tengo mucha sed. Por favor, dame un vaso grande de jugo de china."
+        }
+      ],
+      "spokenText": "Buenos días, Pepe. Tengo mucha sed. Por favor, dame un vaso grande de jugo de china.",
+      "wordCount": 16,
+      "charCount": 84,
+      "charCountNoSpaces": 69
+    },
+    {
+      "clipId": "dele_es_a1_f1_l2_q3",
+      "paperSkill": "listening",
+      "taskId": "listening_t2",
+      "level": "a1",
+      "title": "Mensaje 3",
+      "maxDurationSeconds": 25,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 10,
+      "pacingStyle": "slow_careful_monologue",
+      "speakers": [
+        {
+          "id": "carlos",
+          "name": "Carlos",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "carlos",
+          "text": "Cuidado, Ana. Hace mucho viento en la calle. Por favor, cierra la ventana de la sala."
+        }
+      ],
+      "spokenText": "Cuidado, Ana. Hace mucho viento en la calle. Por favor, cierra la ventana de la sala.",
+      "wordCount": 16,
+      "charCount": 85,
+      "charCountNoSpaces": 70
+    },
+    {
+      "clipId": "dele_es_a1_f1_l2_q4",
+      "paperSkill": "listening",
+      "taskId": "listening_t2",
+      "level": "a1",
+      "title": "Mensaje 4",
+      "maxDurationSeconds": 25,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 9,
+      "pacingStyle": "slow_careful_monologue",
+      "speakers": [
+        {
+          "id": "sofia",
+          "name": "Sofía",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "sofia",
+          "text": "Mira arriba en ese árbol verde. Hay un pájaro pequeño que canta muy bonito."
+        }
+      ],
+      "spokenText": "Mira arriba en ese árbol verde. Hay un pájaro pequeño que canta muy bonito.",
+      "wordCount": 14,
+      "charCount": 75,
+      "charCountNoSpaces": 62
+    },
+    {
+      "clipId": "dele_es_a1_f1_l2_q5",
+      "paperSkill": "listening",
+      "taskId": "listening_t2",
+      "level": "a1",
+      "title": "Mensaje 5",
+      "maxDurationSeconds": 25,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 10,
+      "pacingStyle": "slow_careful_monologue",
+      "speakers": [
+        {
+          "id": "elena",
+          "name": "Elena",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "elena",
+          "text": "Hoy es el cumpleaños del abuelo. Vamos a comer un bizcocho grande con toda la familia."
+        }
+      ],
+      "spokenText": "Hoy es el cumpleaños del abuelo. Vamos a comer un bizcocho grande con toda la familia.",
+      "wordCount": 16,
+      "charCount": 86,
+      "charCountNoSpaces": 71
+    },
+    {
+      "clipId": "dele_es_a1_f1_l3",
+      "paperSkill": "listening",
+      "taskId": "listening_t3",
+      "level": "a1",
+      "title": "Elena habla de los amigos",
+      "maxDurationSeconds": 150,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 76,
+      "pacingStyle": "slow_careful_monologue",
+      "speakers": [
+        {
+          "id": "elena",
+          "name": "Elena",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "elena",
+          "text": "Hola a ustedes. Hoy hablo de los amigos de la ciudad."
+        },
+        {
+          "speaker": "elena",
+          "text": "Ejemplo, Rosa. Rosa vive cerca del parque grande."
+        },
+        {
+          "speaker": "elena",
+          "text": "Uno, Carmen. Carmen hace arroz con habichuelas muy rico para su familia."
+        },
+        {
+          "speaker": "elena",
+          "text": "Dos, Mateo. Mateo habla español y también inglés muy bien en su trabajo."
+        },
+        {
+          "speaker": "elena",
+          "text": "Tres, Sofía. Sofía trabaja en una farmacia cerca de la plaza."
+        },
+        {
+          "speaker": "elena",
+          "text": "Cuatro, Tito. Tito tiene un quiosco y vende fruta dulce en la plaza."
+        },
+        {
+          "speaker": "elena",
+          "text": "Cinco, Luis. A Luis le gusta la música y toca muy bien la guitarra."
+        },
+        {
+          "speaker": "elena",
+          "text": "Seis, Ana. Ana va al mar y nada temprano en la playa todos los días."
+        },
+        {
+          "speaker": "elena",
+          "text": "Siete, Carlos. Carlos toma café negro por la mañana, pero siempre sin azúcar."
+        },
+        {
+          "speaker": "elena",
+          "text": "Ocho, Beto. Beto va a la escuela en bicicleta cada mañana."
+        }
+      ],
+      "spokenText": "Hola a ustedes. Hoy hablo de los amigos de la ciudad. Ejemplo, Rosa. Rosa vive cerca del parque grande. Uno, Carmen. Carmen hace arroz con habichuelas muy rico para su familia. Dos, Mateo. Mateo habla español y también inglés muy bien en su trabajo. Tres, Sofía. Sofía trabaja en una farmacia cerca de la plaza. Cuatro, Tito. Tito tiene un quiosco y vende fruta dulce en la plaza. Cinco, Luis. A Luis le gusta la música y toca muy bien la guitarra. Seis, Ana. Ana va al mar y nada temprano en la playa todos los días. Siete, Carlos. Carlos toma café negro por la mañana, pero siempre sin azúcar. Ocho, Beto. Beto va a la escuela en bicicleta cada mañana.",
+      "wordCount": 121,
+      "charCount": 654,
+      "charCountNoSpaces": 534
+    },
+    {
+      "clipId": "dele_es_a1_f1_l4",
+      "paperSkill": "listening",
+      "taskId": "listening_t4",
+      "level": "a1",
+      "title": "La cena de la familia",
+      "maxDurationSeconds": 150,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 86,
+      "pacingStyle": "slow_careful_dialogue",
+      "speakers": [
+        {
+          "id": "mateo",
+          "name": "Mateo",
+          "role": "speaker",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "sofia",
+          "name": "Sofía",
+          "role": "speaker",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "sofia",
+          "text": "Hola, Mateo. La tienda nueva abre a las ocho, pero ¿tú vas al colmado ahora?"
+        },
+        {
+          "speaker": "mateo",
+          "text": "Sí, Sofía. Por la mañana siempre voy al colmado de la esquina."
+        },
+        {
+          "speaker": "sofia",
+          "text": "¿Qué quieres para la ensalada de esta noche?"
+        },
+        {
+          "speaker": "mateo",
+          "text": "Para la ensalada quiero cuatro aguacates frescos y dos tomates grandes."
+        },
+        {
+          "speaker": "sofia",
+          "text": "¿Cuánto cuesta toda la bolsa de comida?"
+        },
+        {
+          "speaker": "mateo",
+          "text": "Hoy es barato: toda la bolsa cuesta doce pesos."
+        },
+        {
+          "speaker": "sofia",
+          "text": "Qué bien. La abuela llega a las seis de la tarde para comer en casa."
+        },
+        {
+          "speaker": "mateo",
+          "text": "Sí, y para la cena, Sofía, ¿qué comida vas a hacer tú?"
+        },
+        {
+          "speaker": "sofia",
+          "text": "Para la cena voy a hacer pollo con arroz. Y Luis trae el bizcocho para el postre."
+        },
+        {
+          "speaker": "mateo",
+          "text": "Muy bien. Antes de comer, yo limpio la mesa de la cocina y traigo los platos."
+        },
+        {
+          "speaker": "sofia",
+          "text": "Gracias, Mateo. Ah, con el postre, la abuela siempre toma jugo de piña frío."
+        }
+      ],
+      "spokenText": "Hola, Mateo. La tienda nueva abre a las ocho, pero ¿tú vas al colmado ahora? Sí, Sofía. Por la mañana siempre voy al colmado de la esquina. ¿Qué quieres para la ensalada de esta noche? Para la ensalada quiero cuatro aguacates frescos y dos tomates grandes. ¿Cuánto cuesta toda la bolsa de comida? Hoy es barato: toda la bolsa cuesta doce pesos. Qué bien. La abuela llega a las seis de la tarde para comer en casa. Sí, y para la cena, Sofía, ¿qué comida vas a hacer tú? Para la cena voy a hacer pollo con arroz. Y Luis trae el bizcocho para el postre. Muy bien. Antes de comer, yo limpio la mesa de la cocina y traigo los platos. Gracias, Mateo. Ah, con el postre, la abuela siempre toma jugo de piña frío.",
+      "wordCount": 136,
+      "charCount": 705,
+      "charCountNoSpaces": 570
+    },
+    {
+      "clipId": "dele_es_a1_f1_s3_c1",
+      "paperSkill": "speaking",
+      "taskId": "speaking_t3",
+      "level": "a1",
+      "title": "Examinador: Tarjeta 1",
+      "maxDurationSeconds": 45,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 28,
+      "pacingStyle": "slow_clear_examiner",
+      "speakers": [
+        {
+          "id": "examinador",
+          "name": "Carlos",
+          "role": "examiner",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "examinador",
+          "text": "Muy bien. Ahora tengo preguntas de su comida y su cocina."
+        },
+        {
+          "speaker": "examinador",
+          "text": "¿Quién hace la comida en su casa?"
+        },
+        {
+          "speaker": "examinador",
+          "text": "¿Qué bebida toma usted con la comida?"
+        },
+        {
+          "speaker": "examinador",
+          "text": "¿Le gusta comer en una fonda? ¿Por qué?"
+        },
+        {
+          "speaker": "examinador",
+          "text": "Ahora usted puede hacer dos preguntas para mí del mismo tema."
+        }
+      ],
+      "spokenText": "Muy bien. Ahora tengo preguntas de su comida y su cocina. ¿Quién hace la comida en su casa? ¿Qué bebida toma usted con la comida? ¿Le gusta comer en una fonda? ¿Por qué? Ahora usted puede hacer dos preguntas para mí del mismo tema.",
+      "wordCount": 44,
+      "charCount": 231,
+      "charCountNoSpaces": 188
+    },
+    {
+      "clipId": "dele_es_a1_f1_s3_c2",
+      "paperSkill": "speaking",
+      "taskId": "speaking_t3",
+      "level": "a1",
+      "title": "Examinador: Tarjeta 2",
+      "maxDurationSeconds": 45,
+      "wpmTarget": 95,
+      "estimatedDurationSeconds": 30,
+      "pacingStyle": "slow_clear_examiner",
+      "speakers": [
+        {
+          "id": "examinador",
+          "name": "Carlos",
+          "role": "examiner",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "examinador",
+          "text": "Muy bien. Ahora tengo preguntas de su fin de semana."
+        },
+        {
+          "speaker": "examinador",
+          "text": "¿Le gusta más el parque o la playa? ¿Por qué?"
+        },
+        {
+          "speaker": "examinador",
+          "text": "¿Va usted en carro o en guagua cada fin de semana?"
+        },
+        {
+          "speaker": "examinador",
+          "text": "¿Con quién pasa usted el domingo?"
+        },
+        {
+          "speaker": "examinador",
+          "text": "Ahora usted puede hacer dos preguntas para mí del mismo tema."
+        }
+      ],
+      "spokenText": "Muy bien. Ahora tengo preguntas de su fin de semana. ¿Le gusta más el parque o la playa? ¿Por qué? ¿Va usted en carro o en guagua cada fin de semana? ¿Con quién pasa usted el domingo? Ahora usted puede hacer dos preguntas para mí del mismo tema.",
+      "wordCount": 48,
+      "charCount": 245,
+      "charCountNoSpaces": 198
+    }
+  ]
+}
