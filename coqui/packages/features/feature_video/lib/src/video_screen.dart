@@ -349,6 +349,13 @@ class _VideoScreenState extends State<VideoScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Nothing above makes room for the keyboard, so the page does. What
+    // SafeArea already keeps clear at the foot is not added again.
+    final keyboard = math.max(
+      0.0,
+      MediaQuery.viewInsetsOf(context).bottom -
+          MediaQuery.paddingOf(context).bottom,
+    );
     return Material(
       color: NocheColors.lessonGround,
       child: SafeArea(
@@ -357,8 +364,9 @@ class _VideoScreenState extends State<VideoScreen> {
             final width = math.min(box.maxWidth, 720.0);
             final playerHeight = math.max(minPlayerSide, width * 9 / 16);
             return Center(
-              child: SizedBox(
+              child: Container(
                 width: width,
+                padding: EdgeInsets.only(bottom: keyboard),
                 child: CustomScrollView(
                   slivers: [
                     SliverFillRemaining(
