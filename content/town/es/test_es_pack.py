@@ -89,7 +89,7 @@ class SpanishTownPackTest(unittest.TestCase):
     a2 = [i for i in self.items if i["level"] == "a2"]
     self.assertEqual(len(self.items), 918)
     self.assertEqual((len(a2), len(a1)), (426, 492))
-    stage_rx = re.compile(r"^a1_stage_(?:[1-9]|10)$")
+    stage_rx = re.compile(r"^stage:a1_(?:[1-9]|10)$")
     for i in a1:
       self.assertNotIn("situationId", i)
     self.assertEqual(len(self.items[594:]), 324)
@@ -97,11 +97,11 @@ class SpanishTownPackTest(unittest.TestCase):
     night = self.items_by_id["item_night"]
     self.assertEqual(night["lemma"], "noche")
     self.assertIn("la noche", night.get("synonyms", []))
-    self.assertTrue({"a1_stage_7", "a1_stage_9", "countable"} <= set(night.get("tags", [])))
+    self.assertTrue({"stage:a1_7", "stage:a1_9", "countable"} <= set(night.get("tags", [])))
     self.assertIn("doctora", self.items_by_id["item_doctor"].get("synonyms", []))
     for i in self.items[594:]:
       self.assertEqual(i["level"], "a1")
-      self.assertTrue(any(stage_rx.match(t) for t in i.get("tags", [])), f"{i['id']} missing a1_stage_* tag")
+      self.assertTrue(any(stage_rx.match(t) for t in i.get("tags", [])), f"{i['id']} missing stage:a1_* tag")
     for i in a2:
       self.assertIn(i.get("situationId"), {f"s{n}" for n in range(1, 11)})
       self.assertIn(i.get("speakingTier"), {"active", "receptiveFirst"})
@@ -363,14 +363,45 @@ class SpanishTownPackTest(unittest.TestCase):
 
     for rid in NEW_A1_ROOMS | {"colmado_interior", "plaza_square"}:
       self.assertIn("mama_spot", self.rooms[rid]["spots"], rid)
-    for rid in NEW_A1_ROOMS:
       tas = self.rooms[rid]["touchAreas"]
-      self.assertIn("spawn", self.rooms[rid]["spots"], rid)
       for idx in range(len(tas)):
         for jdx in range(idx + 1, len(tas)):
           a, b = tas[idx], tas[jdx]
           overlap = a["x"] < b["x"] + b["w"] and a["x"] + a["w"] > b["x"] and a["y"] < b["y"] + b["h"] and a["y"] + a["h"] > b["y"]
           self.assertFalse(overlap, f"Overlap in {rid}: {a['id']} & {b['id']}")
+    for rid in NEW_A1_ROOMS:
+      self.assertIn("spawn", self.rooms[rid]["spots"], rid)
+
+    # Verify stage extraction & exact building unlock stage indices (TownA1Layer.extractStages semantics)
+    by_stage: dict[str, set[str]] = {}
+    for it in self.items:
+      if it["level"] != "a1":
+        continue
+      for t in sorted(it.get("tags", [])):
+        if t.startswith("stage:"):
+          by_stage.setdefault(t[6:], set()).add(it["id"])
+          break
+    sorted_stages = sorted(by_stage, key=lambda s: int(s.split("_")[1]))
+    self.assertEqual(sorted_stages, [f"a1_{n}" for n in range(1, 11)])
+    earliest_idx: dict[str, int] = {}
+    for idx, sk in enumerate(sorted_stages):
+      iids = by_stage[sk]
+      for rm in self.rooms.values():
+        if any(ta.get("itemId") in iids for ta in rm["touchAreas"]):
+          earliest_idx.setdefault(rm["buildingId"], idx)
+    self.assertEqual(
+      earliest_idx,
+      {
+        "family_house": 0,
+        "town_park": 1,
+        "grocery_store": 3,
+        "bus_stop": 4,
+        "town_square": 5,
+        "town_beach": 6,
+        "diner": 7,
+        "town_fort": 9,
+      },
+    )
 
     self.assertEqual(len(self.npcs), 26)
     npcs_by_id = {n["id"]: n for n in self.npcs}
@@ -415,6 +446,9 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual({r["criteria"]["a1Stage"] for r in scene_beats}, {f"a1_{s}" for s in range(1, 11)})
     self.assertEqual({r["criteria"]["a1Scene"] for r in scene_beats}, {f"{s}_{m}" for s in range(1, 11) for m in range(1, 5)})
 
+    ridx = {r["id"]: idx for idx, r in enumerate(self.rules)}
+    self.assertLess(ridx["rule_a1_mama_intro_countable_pl"], ridx["rule_a1_mama_intro_countable"])
+    self.assertLess(ridx["rule_a1_mama_listen_countable_pl"], ridx["rule_a1_mama_listen_countable"])
     rby = {r["id"]: r for r in self.rules}
     self.assertNotIn("clipId", rby["rule_need_hungry_prompt"])
     self.assertNotIn("fresco", rby["rule_need_hungry_prompt"]["template"])

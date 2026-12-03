@@ -8,7 +8,9 @@
 {"id":"ta_plaza_cloud","itemId":"item_cloud","x":132,"y":64,"w":54,"h":26},
 {"id":"ta_plaza_wind","itemId":"item_wind","x":30,"y":72,"w":44,"h":24},
 {"id":"ta_plaza_music","itemId":"item_music","x":92,"y":274,"w":32,"h":24},
-{"id":"ta_plaza_baseball","itemId":"item_baseball","x":148,"y":292,"w":26,"h":24}
+{"id":"ta_plaza_baseball","itemId":"item_baseball","x":148,"y":292,"w":26,"h":24},
+{"id":"ta_plaza_calendar","itemId":"item_week","x":82,"y":120,"w":22,"h":24},
+{"id":"ta_plaza_kiosk","itemId":"item_work_job","x":108,"y":120,"w":22,"h":24}
 ],"signAnchors":[
 {"id":"sa_plaza_main","textKey":"sign_plaza","x":64,"y":24,"w":88,"h":22},
 {"id":"sa_plaza_shaved_ice","textKey":"sign_plaza_shaved_ice","x":124,"y":152,"w":80,"h":20}

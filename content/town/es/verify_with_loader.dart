@@ -186,7 +186,7 @@ Future<void> main() async {
       'room $roomId missing mama_spot',
     );
   }
-  for (final roomId in newA1Rooms) {
+  for (final roomId in {...newA1Rooms, 'colmado_interior', 'plaza_square'}) {
     final rm = pack.rooms[roomId]!;
     for (var i = 0; i < rm.touchAreas.length; i++) {
       for (var j = i + 1; j < rm.touchAreas.length; j++) {
@@ -198,9 +198,67 @@ Future<void> main() async {
     }
   }
 
+  final stageItems = <String, Set<String>>{};
+  for (final item in a1Items) {
+    final sortedTags = item.tags.toList()..sort();
+    for (final tag in sortedTags) {
+      if (tag.startsWith('stage:')) {
+        (stageItems[tag.substring(6)] ??= <String>{}).add(item.id);
+        break;
+      }
+    }
+  }
+  final sortedStageKeys = stageItems.keys.toList()
+    ..sort(
+      (a, b) =>
+          int.parse(a.split('_')[1]).compareTo(int.parse(b.split('_')[1])),
+    );
+  _assert(
+    sortedStageKeys.length == 10 &&
+        sortedStageKeys.first == 'a1_1' &&
+        sortedStageKeys.last == 'a1_10',
+    'stage keys=$sortedStageKeys',
+  );
+  final earliestBuildingIdx = <String, int>{};
+  for (var i = 0; i < sortedStageKeys.length; i++) {
+    final ids = stageItems[sortedStageKeys[i]]!;
+    for (final room in pack.rooms.values) {
+      if (room.touchAreas.any(
+        (ta) => ta.itemId != null && ids.contains(ta.itemId),
+      )) {
+        earliestBuildingIdx.putIfAbsent(room.buildingId, () => i);
+      }
+    }
+  }
+  const expectedBuildingIdx = {
+    'family_house': 0,
+    'town_park': 1,
+    'grocery_store': 3,
+    'bus_stop': 4,
+    'town_square': 5,
+    'town_beach': 6,
+    'diner': 7,
+    'town_fort': 9,
+  };
+  _assert(
+    earliestBuildingIdx.length == expectedBuildingIdx.length &&
+        expectedBuildingIdx.entries.every(
+          (e) => earliestBuildingIdx[e.key] == e.value,
+        ),
+    'building stage unlock indices mismatch: $earliestBuildingIdx',
+  );
+
   _assert(
     pack.dialogueRules.length == 469,
     'rules=${pack.dialogueRules.length}',
+  );
+  final ruleIds = [for (final r in pack.dialogueRules) r.id];
+  _assert(
+    ruleIds.indexOf('rule_a1_mama_intro_countable_pl') <
+            ruleIds.indexOf('rule_a1_mama_intro_countable') &&
+        ruleIds.indexOf('rule_a1_mama_listen_countable_pl') <
+            ruleIds.indexOf('rule_a1_mama_listen_countable'),
+    'plural mama rules must precede singular fallback rules',
   );
   _assert(
     pack.dialogueRules
@@ -343,7 +401,7 @@ Future<void> main() async {
   final clerkApp = jsonEncode(pack.npcs['colmado_clerk']!.appearance.toJson());
   final overlayFiles = <String, String>{
     'content/town/es-419/manifest.json': '{"schemaVersion":1,"packCode":"es-419","extends":"es","language":{"code":"es-419","englishName":"Spanish (Latin America)","nativeName":"Español (LatAm)","recognitionLocale":"es-419"}}',
-    'content/town/es-419/items.json': '{"items":[{"id":"item_orange","lemma":"naranja","kind":"word","level":"a1","area":"hungry","isCore":true,"forms":{"singular":"naranja","plural":"naranjas","gender":"f","article":"la"},"synonyms":["china"],"tags":["colmado","countable","a1_stage_3"]},{"id":"item_glasses","lemma":"gafas","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"gafa","plural":"gafas","gender":"f","article":"las"},"synonyms":["espejuelos"],"tags":["countable"]},{"id":"item_dress","lemma":"vestido","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"vestido","plural":"vestidos","gender":"m","article":"el"},"synonyms":["traje"],"tags":["countable"]}]}',
+    'content/town/es-419/items.json': '{"items":[{"id":"item_orange","lemma":"naranja","kind":"word","level":"a1","area":"hungry","isCore":true,"forms":{"singular":"naranja","plural":"naranjas","gender":"f","article":"la"},"synonyms":["china"],"tags":["colmado","countable","stage:a1_3"]},{"id":"item_glasses","lemma":"gafas","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"gafa","plural":"gafas","gender":"f","article":"las"},"synonyms":["espejuelos"],"tags":["countable"]},{"id":"item_dress","lemma":"vestido","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"vestido","plural":"vestidos","gender":"m","article":"el"},"synonyms":["traje"],"tags":["countable"]}]}',
     'content/town/es-419/npcs.json':
         '{"npcs":[{"id":"colmado_clerk","name":"Don Luis","role":"grocer","level":"a1","homeBuildingId":"grocery_store","voiceId":"colmado_clerk__es-419","appearance":$clerkApp}]}',
     'content/town/es-419/dialogue_rules.json': '{"rules":[{"id":"rule_quiet_grocery_juice","criteria":{"building":"grocery_store","speaker":"colmado_clerk","promptKind":"quietChoice","level":"a2"},"template":"Me da un jugo de naranja frío, por favor.","cooldownTicks":1}]}',
