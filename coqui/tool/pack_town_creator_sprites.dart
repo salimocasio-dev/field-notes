@@ -1,0 +1,94 @@
+// Packs the Character Creator bundle (bodies, hairs, gear) from baked sheets.
+//
+// Usage, at coqui/:
+//   dart run tool/pack_town_creator_sprites.dart --input <baked> [--input <baked> ...] \
+//       --output <dir> [--exclude <csv of ids>]
+//
+// --input     a baked folder (manifest.json + sprites/). Repeat it: a later
+//             folder wins per asset. A `_rigged` suffix on an id is ignored.
+// --output    where creator_manifest.json and creator_sprites.bin are written.
+//             Refused inside a package: a `feature_town` story commits them.
+// --exclude   ids to leave out (used to reproduce the committed files).
+//
+// See tool/town_baker/README.md.
+
+import 'dart:io';
+
+import 'town_baker/creator_sprite_packer.dart';
+
+export 'town_baker/creator_sprite_packer.dart';
+
+const _usage =
+    'Usage: dart run tool/pack_town_creator_sprites.dart --input <baked> '
+    '[--input <baked> ...] --output <dir> [--exclude <csv>]';
+
+/// Returns the exit code: 0 done, 1 error, 2 usage error.
+int runPackTownCreatorSprites(
+  List<String> args, {
+  required StringSink out,
+  required StringSink err,
+}) {
+  final inputs = <String>[];
+  String? output;
+  final exclude = <String>{};
+  for (var i = 0; i < args.length; i++) {
+    final a = args[i];
+    switch (a) {
+      case '-h' || '--help':
+        out.writeln(_usage);
+        return 0;
+      case '--input' || '--output' || '--exclude':
+        if (i + 1 >= args.length) {
+          err.writeln('Error: $a needs a value\n$_usage');
+          return 2;
+        }
+        final v = args[++i];
+        switch (a) {
+          case '--input':
+            inputs.add(v);
+          case '--output':
+            output = v;
+          default:
+            exclude.addAll(
+              v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty),
+            );
+        }
+      default:
+        err.writeln('Error: unknown argument $a\n$_usage');
+        return 2;
+    }
+  }
+  if (inputs.isEmpty || output == null) {
+    err.writeln('Error: --input and --output are required\n$_usage');
+    return 2;
+  }
+  final outDir = Directory(output);
+  if (outputInsidePackage(outDir)) {
+    err.writeln(
+      'Error: $output is inside a package. Write somewhere else; a feature_town '
+      'story commits the two files.',
+    );
+    return 1;
+  }
+  final CreatorPack pack;
+  try {
+    pack = packCreatorSprites([
+      for (final p in inputs) Directory(p),
+    ], exclude: exclude);
+  } on CreatorPackError catch (e) {
+    err.writeln('Error: $e');
+    return 1;
+  }
+  outDir.createSync(recursive: true);
+  File('$output/creator_manifest.json').writeAsStringSync(pack.manifestJson);
+  File('$output/creator_sprites.bin').writeAsBytesSync(pack.bin);
+  out.writeln(
+    'Packed creator bundle: manifest ${pack.manifestJson.length} bytes, '
+    'sprites ${pack.bin.length} bytes',
+  );
+  return 0;
+}
+
+void main(List<String> args) {
+  exitCode = runPackTownCreatorSprites(args, out: stdout, err: stderr);
+}
