@@ -130,8 +130,14 @@ When you need something from a package you may not touch, or a package that is n
 | speech_to_text | ^7.5.0 | coqui_platform only |
 | shared_preferences | ^2.5.6 | coqui_platform only |
 | web | ^1.1.2 | coqui_platform only |
+| file_selector | ^1.1.0 | coqui_platform only (the native phone file picker) |
+| path_provider | ^2.1.6 | coqui_platform only (the app folder) |
+| receive_sharing_intent | ^1.9.0 | coqui_platform only (Share-to-Coquí) |
 | go_router | ^18.1.4 | app only |
-| material_ui | ^1.11.1 | every Flutter package that draws widgets: coqui_ui, coqui_testing, coqui_scenes, the features (including feature_town, feature_check), app. Not the pure Dart packages, not coqui_platform |
+| archive | ^4.7.1 | feature_library only |
+| xml | ^7.1.0 | feature_library only |
+| youtube_player_iframe | ^6.0.4 | feature_video only |
+| material_ui | ^1.11.1 | every Flutter package that draws widgets: coqui_wiring, coqui_ui, coqui_testing, coqui_scenes, the features (including feature_video, feature_town, feature_check), app. Not the pure Dart packages, not coqui_platform |
 | collection | ^1.19.1 | any package |
 | flutter_lints | ^6.0.0 | Flutter packages, dev only |
 | lints | ^6.0.0 | pure Dart packages, dev only |
@@ -166,7 +172,7 @@ The site and the phone builds (order 03; the orchestrator's):
 
 ```
 bash tool/build_sitio.sh <out dir>   # the web app as the live site wants it. COQUI_BUILD=<n> sets the number it shows ("build dev" without)
-node tool/check_sitio.mjs <out dir> [--shot=<png>]   # that build, served at /field-notes/app/, in headless Chrome at phone size: starts on the map, reads its content from /field-notes/historia/, Yo shows the build number of coqui/BUILD (or --build=<n>)
+node tool/check_sitio.mjs <out dir> [--shot=<png>]   # that build, served at /field-notes/app/, in headless Chrome at phone size: starts on the Town, reads its content from /field-notes/historia/, Yo shows the build number of coqui/BUILD (or --build=<n>)
 node tool/check_app.mjs <out dir> --out=<dir>        # order 26: that build at /field-notes/app/ beside the repo's historia/, every tab and lesson on both phone sizes, screenshots, ?perf=1 timings
 bash tool/dry_sitio.sh               # dry run of the "commit to main" step of coqui-sitio.yml, on a local repo
 dart run tool/make_icons.dart        # the placeholder web icons in app/web/ (replaced after order 11)
@@ -264,7 +270,7 @@ Another session adds new stories to the course in two steps. First it pushes the
 - One clip id may be in two files only when both give it the same text and the same voice (`who`). That is how the audio job reuses a line. Any other clash fails the test.
 - The app does not see staged files. Nothing the content catalog loads, lists or counts changes because one exists: the test "staged files are invisible to the app" loads the catalog through a reader that cannot read them and compares everything it lists with the catalog over the whole folder and with the fixture.
 - A staged story's book and pictures may be in `historia/libros/` before the course names the story; the app does not ask for them.
-- "Next story" follows the course. The old page's end screen shows a green "Next story" for any `next` a story file has (unless it is told straight through). The app shows it only when `next` is a story the course names (`course.meta(next)` is not null, the test the shell uses before it opens `#/cuento/<id>`); any other `next`, a staged story such as `que-quieres` after `jugo-de-china`, gives the end screen of a story with no `next`: Map is the main button. The recorded runs hold no end buttons, so the comparison with them is unaffected; `feature_story/test/differential_test.dart` reads the buttons from the view, and its jugo-de-china test is the one to change when the course lists `que-quieres`. An address naming a staged story (`#/cuento/que-quieres`) opens the map, as any unknown address does (`app/test/start_test.dart` (k)).
+- "Next story" follows the course. The old page's end screen shows a green "Next story" for any `next` a story file has (unless it is told straight through). The app shows it only when `next` is a story the course names (`course.meta(next)` is not null, the test the shell uses before it opens `#/cuento/<id>`); any other `next`, a staged story such as `que-quieres` after `jugo-de-china`, gives the end screen of a story with no `next`: Map is the main button. The recorded runs hold no end buttons, so the comparison with them is unaffected; `feature_story/test/differential_test.dart` reads the buttons from the view, and its jugo-de-china test is the one to change when the course lists `que-quieres`. An address naming a staged story (`#/cuento/que-quieres`) opens the Town, as any unknown address does (`app/test/start_test.dart` (k)).
 - `coqui/tool/make_repaso.py` and `coqui/tool/make_palabras_solas.py` ignore staged files entirely: they do not read them, so a staged file makes no candidate, gives no word alone and adds no tracked word. Their outputs are the same, byte for byte, with the files and without them. `historia/datos/repaso.json` must still be what `make_repaso.py` makes (`test_all.sh` checks it).
 - Before the course lists a staged story, the Flutter side needs: its scene converted, or the "not in the new app yet" screen for it; its book pictures; `make_repaso.py` run again with new readers' verdicts for the changed books and words; and the counts in `real_tree_test.dart` raised (with its fixture, `fixture/real_expected.json`, made again by `tool/make_expected.mjs`).
 
