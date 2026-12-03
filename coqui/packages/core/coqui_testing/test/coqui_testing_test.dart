@@ -115,6 +115,7 @@ void main() {
         'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 0, 'habla': 1},
         'minutos': 0,
         'v': 1,
+        'nivel': {'cefr': 'A1'},
       });
       expect(p.words, isEmpty);
       expect(p.setting('min'), 30);
@@ -277,6 +278,283 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(n, 2);
       unawaited(sub.cancel());
+    });
+
+    test('defaults CEFR to A1, implements LevelProgressStore, and returns unmodifiable levelResult', () {
+      final ProgressStore asBase = p;
+      expect(p, isA<LevelProgressStore>());
+      expect(p.cefrLevel, 'A1');
+      expect(p.a1Done, isFalse);
+      expect(asBase.cefrLevel, 'A1');
+      expect(asBase.a1Done, isFalse);
+      expect(p.levelResult, {'cefr': 'A1'});
+      expect(() => p.levelResult!['cefr'] = 'C2', throwsUnsupportedError);
+    });
+
+    test('load and import normalize nivel and heal truthy a1Done', () {
+      // Missing nivel defaults to A1.
+      final missing = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({'palabras': {}, 'minutos': 5, 'v': 1}),
+      );
+      expect(missing.cefrLevel, 'A1');
+      expect(missing.a1Done, isFalse);
+      expect(missing.levelResult, {'cefr': 'A1'});
+
+      // Legacy nivel without cefr defaults to A1 while preserving fields.
+      final legacy = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({
+          'nivel': {
+            't': 1000,
+            'log': [
+              {'w': 'casa', 'ok': true},
+            ],
+            'historias': 3,
+          },
+        }),
+      );
+      expect(legacy.cefrLevel, 'A1');
+      expect(legacy.a1Done, isFalse);
+      expect(legacy.levelResult, {
+        't': 1000,
+        'log': [
+          {'w': 'casa', 'ok': true},
+        ],
+        'historias': 3,
+        'cefr': 'A1',
+      });
+
+      // Lowercase/padded cefr normalizes cleanly.
+      final padded = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({
+          'nivel': {'cefr': ' b1 '},
+        }),
+      );
+      expect(padded.cefrLevel, 'B1');
+      expect(padded.a1Done, isTrue);
+      expect(padded.levelResult, {'cefr': 'B1'});
+
+      // A1 with truthy a1Done heals to A2.
+      final healed = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({
+          'nivel': {'cefr': 'A1', 'a1Done': 123},
+        }),
+      );
+      expect(healed.cefrLevel, 'A2');
+      expect(healed.a1Done, isTrue);
+      expect(healed.levelResult, {'cefr': 'A2', 'a1Done': 123});
+
+      // Falsy a1Done values stay A1 with a1Done == false.
+      for (final falsy in <Object?>[false, 0, '', null]) {
+        final store = FakeProgressStore(
+          clock: clock,
+          json: jsonEncode({
+            'nivel': {'cefr': 'A1', 'a1Done': falsy},
+          }),
+        );
+        expect(store.cefrLevel, 'A1', reason: 'falsy=$falsy');
+        expect(store.a1Done, isFalse, reason: 'falsy=$falsy');
+      }
+
+      // Malformed nivel recovers to A1.
+      for (final rawNivel in <Object?>[null, 0, 'bad', <Object?>[]]) {
+        final malformed = FakeProgressStore(
+          clock: clock,
+          json: jsonEncode({'nivel': rawNivel}),
+        );
+        expect(malformed.cefrLevel, 'A1');
+        expect(malformed.a1Done, isFalse);
+        expect(malformed.levelResult, {'cefr': 'A1'});
+      }
+
+      // Invalid cefr falls back to A1 while preserving extra fields.
+      final invalidCefr = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({
+          'nivel': {'cefr': 'invalid', 'historias': 2, 'extra': 'keep'},
+        }),
+      );
+      expect(invalidCefr.cefrLevel, 'A1');
+      expect(invalidCefr.a1Done, isFalse);
+      expect(invalidCefr.levelResult, {
+        'cefr': 'A1',
+        'historias': 2,
+        'extra': 'keep',
+      });
+
+      // import() applies the same normalization and healing.
+      p.import(
+        jsonEncode({
+          'nivel': {'cefr': 'A1', 'a1Done': 456, 'tag': 'v1'},
+        }),
+      );
+      expect(p.cefrLevel, 'A2');
+      expect(p.a1Done, isTrue);
+      expect(p.levelResult, {'cefr': 'A2', 'a1Done': 456, 'tag': 'v1'});
+
+      p.import(
+        jsonEncode({
+          'nivel': {'cefr': ' b2 ', 'historias': 4},
+        }),
+      );
+      expect(p.cefrLevel, 'B2');
+      expect(p.a1Done, isTrue);
+      expect(p.levelResult, {'cefr': 'B2', 'historias': 4});
+    });
+
+    test('presume handles optional cefr monotonically and preserves extra nivel fields', () {
+      // Default cefr is A1 and log is defensively copied + unmodifiable on levelResult.
+      final log = <Object?>[
+        {'w': 'abre', 'ok': true},
+      ];
+      p.presume(['abre'], ['el-bizcocho'], log);
+      log.add({'w': 'mutated', 'ok': false});
+
+      expect(p.cefrLevel, 'A1');
+      expect(p.a1Done, isFalse);
+      expect(p.levelResult, {
+        't': clock.now,
+        'log': [
+          {'w': 'abre', 'ok': true},
+        ],
+        'historias': 1,
+        'cefr': 'A1',
+      });
+      expect(
+        () => (p.levelResult!['log'] as List).add({'w': 'x'}),
+        throwsUnsupportedError,
+      );
+
+      // Explicit A2 and padded lowercase b1 upgrade level.
+      clock.advance(const Duration(minutes: 1));
+      p.presume(['casa'], ['la-lluvia', 'el-bizcocho'], const [], cefr: 'A2');
+      expect(p.cefrLevel, 'A2');
+      expect(p.a1Done, isTrue);
+      expect(p.levelResult?['cefr'], 'A2');
+
+      clock.advance(const Duration(minutes: 1));
+      p.presume(['puerta'], ['s1'], const [], cefr: ' b1 ');
+      expect(p.cefrLevel, 'B1');
+      expect(p.a1Done, isTrue);
+      expect(p.levelResult?['cefr'], 'B1');
+
+      // Seed extra fields and a1Done, then verify retakes with lower or invalid cefr never lower B1.
+      final seeded = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({
+          'nivel': {'cefr': 'B1', 'a1Done': 999, 'note': 'keep-me'},
+        }),
+      );
+      clock.advance(const Duration(minutes: 1));
+      seeded.presume(['hola'], ['s1', 's2'], const [], cefr: 'A1');
+      expect(seeded.cefrLevel, 'B1');
+      expect(seeded.a1Done, isTrue);
+      expect(seeded.levelResult, {
+        't': clock.now,
+        'log': const <Object?>[],
+        'historias': 2,
+        'cefr': 'B1',
+        'a1Done': 999,
+        'note': 'keep-me',
+      });
+
+      clock.advance(const Duration(minutes: 1));
+      seeded.presume(['sol'], ['s3'], const [], cefr: 'Z9');
+      expect(seeded.cefrLevel, 'B1');
+      expect(seeded.levelResult?['cefr'], 'B1');
+      expect(seeded.levelResult?['a1Done'], 999);
+      expect(seeded.levelResult?['note'], 'keep-me');
+
+      // Invalid cefr on a fresh A1 store falls back to A1.
+      final fresh = FakeProgressStore(clock: clock);
+      fresh.presume(['sol'], const [], const [], cefr: 'invalid');
+      expect(fresh.cefrLevel, 'A1');
+      expect(fresh.a1Done, isFalse);
+      expect(fresh.levelResult?['cefr'], 'A1');
+    });
+
+    test('markA1Done upgrades A1 to A2 idempotently, handles clock 0, preserves B1, and resets cleanly', () async {
+      final events = <void>[];
+      final sub = p.changes.listen(events.add);
+      final ProgressStore asBase = p;
+
+      final savesBefore = p.saves;
+      asBase.markA1Done();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(p.saves, savesBefore + 1);
+      expect(events, hasLength(1));
+      expect(p.cefrLevel, 'A2');
+      expect(p.a1Done, isTrue);
+      expect(asBase.cefrLevel, 'A2');
+      expect(asBase.a1Done, isTrue);
+      expect(p.levelResult, {'cefr': 'A2', 'a1Done': clock.now});
+
+      // Repeat call is a no-op with zero saves or change events.
+      asBase.markA1Done();
+      await Future<void>.delayed(Duration.zero);
+      expect(p.saves, savesBefore + 1);
+      expect(events, hasLength(1));
+
+      // Survives export/import.
+      final reimported = FakeProgressStore(clock: clock);
+      reimported.import(p.export());
+      expect(reimported.cefrLevel, 'A2');
+      expect(reimported.a1Done, isTrue);
+      expect(reimported.levelResult, {'cefr': 'A2', 'a1Done': clock.now});
+
+      // reset() clears a1Done and resets cefr to A1.
+      reimported.reset();
+      expect(reimported.cefrLevel, 'A1');
+      expect(reimported.a1Done, isFalse);
+      expect(reimported.levelResult, {'cefr': 'A1'});
+
+      // Clock at 0 records a1Done = 1 and preserves existing fields.
+      final zeroStore = FakeProgressStore(
+        clock: FakeClock(0),
+        json: jsonEncode({
+          'nivel': {'cefr': 'A1', 'historias': 2, 'note': 'keep'},
+        }),
+      );
+      zeroStore.markA1Done();
+      expect(zeroStore.cefrLevel, 'A2');
+      expect(zeroStore.a1Done, isTrue);
+      expect(zeroStore.levelResult, {
+        'cefr': 'A2',
+        'historias': 2,
+        'note': 'keep',
+        'a1Done': 1,
+      });
+
+      // Never lowers B1; sets a1Done once and stays idempotent afterwards.
+      final b1Store = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({
+          'nivel': {'cefr': 'B1'},
+        }),
+      );
+      final b1Events = <void>[];
+      final b1Sub = b1Store.changes.listen(b1Events.add);
+      final b1SavesBefore = b1Store.saves;
+
+      (b1Store as ProgressStore).markA1Done();
+      await Future<void>.delayed(Duration.zero);
+      expect(b1Store.cefrLevel, 'B1');
+      expect(b1Store.a1Done, isTrue);
+      expect(b1Store.levelResult, {'cefr': 'B1', 'a1Done': clock.now});
+      expect(b1Store.saves, b1SavesBefore + 1);
+      expect(b1Events, hasLength(1));
+
+      (b1Store as ProgressStore).markA1Done();
+      await Future<void>.delayed(Duration.zero);
+      expect(b1Store.saves, b1SavesBefore + 1);
+      expect(b1Events, hasLength(1));
+
+      await sub.cancel();
+      await b1Sub.cancel();
     });
   });
 

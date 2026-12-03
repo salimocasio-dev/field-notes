@@ -9,14 +9,16 @@ import 'package:coqui_testing/src/fake_platform.dart';
 ///
 /// It is NOT the scheduler (that is order 16, coqui_progress). What it does:
 /// - Loads and resets as palabras.js does: the defaults
-///   `{palabras:{}, dias:{}, cuentos:{}, ajustes:{min:30,todo:0,bienvenida:0,habla:1}, minutos:0, v:1}`,
+///   `{palabras:{}, dias:{}, cuentos:{}, ajustes:{min:30,todo:0,bienvenida:0,habla:1}, minutos:0, v:1, nivel:{cefr:'A1'}}`,
 ///   with a given JSON laid over them; unknown keys are kept, on every key of the store and of each record.
 /// - [heard]: makes the record if new (primera = now), `oida` + 1, ear `etapa` at least 1.
 /// - [answer]: `n` + 1, `bien` + 1 when right, `ultima` = now; `etapa` at least 2 when right, at least 1 when not.
 /// - [storyFinished]: [heard] for its focus and back-again words, [answer] (ear) for each decision with a word,
 ///   the story's record (`n` + 1, `primera`, `ultima`, `perdido` = lost), and the day's count + 1.
 /// - [presume]: each word's ear at `etapa` 3 (`paso` at least 2, `presunta` 1) when it was lower; each story
-///   with no plays counted as played once (`presunto` 1); `nivel` = {t, log, historias}.
+///   with no plays counted as played once (`presunto` 1); `nivel` = {t, log, historias, cefr} (optional `cefr`
+///   defaults to `'A1'`, never lowering a higher stored CEFR level and preserving `a1Done` and extra fields).
+/// - [LevelProgressStore]: exposes [cefrLevel], [a1Done], and [markA1Done].
 /// - [due] is PAL.vence over the records as they stand; [openForSpeaking] is PAL.abiertaHabla.
 /// - [listened] (`oidos`), [markRead] (`leidos`: the time, once), [addMinutes] (`minutos`), [add] (`extra`),
 ///   settings (`ajustes`), [export], [import], [reset], as palabras.js and app.html keep them.
@@ -27,7 +29,11 @@ import 'package:coqui_testing/src/fake_platform.dart';
 /// no `aciertos`, no parking or flag, no "next morning at 4 am" and none of the old local-time mix. A test that
 /// needs a word due seeds it with [put]. Nothing is written to a [KeyValueStore].
 class FakeProgressStore
-    implements ProgressStore, CallProgressStore, LanguageProgressStore {
+    implements
+        ProgressStore,
+        CallProgressStore,
+        LanguageProgressStore,
+        LevelProgressStore {
   FakeProgressStore({
     Clock? clock,
     String? json,
@@ -37,6 +43,19 @@ class FakeProgressStore
        _language = language ?? Language.spanish {
     _db = _load(json);
   }
+
+  /// Ordered CEFR levels from lowest (`'A1'`) to highest (`'C2'`).
+  static const List<String> cefrLevels = <String>[
+    'A1',
+    'A2',
+    'B1',
+    'B2',
+    'C1',
+    'C2',
+  ];
+
+  /// Default CEFR level for a learner who has not yet unlocked a higher level.
+  static const String defaultCefrLevel = 'A1';
 
   final Clock clock;
   final Language _language;
@@ -63,6 +82,7 @@ class FakeProgressStore
     'ajustes': _defaultSettings(),
     'minutos': 0,
     'v': 1,
+    'nivel': <String, dynamic>{'cefr': defaultCefrLevel},
   };
 
   static Map<String, dynamic> _defaultSettings() => {
@@ -71,6 +91,43 @@ class FakeProgressStore
     'bienvenida': 0,
     'habla': 1,
   };
+
+  static String? _normalizeCefr(Object? value) {
+    if (value is! String) return null;
+    final upper = value.trim().toUpperCase();
+    return cefrLevels.contains(upper) ? upper : null;
+  }
+
+  static int _cefrRank(String cefr) => cefrLevels.indexOf(cefr);
+
+  static String _higherCefr(String a, String b) =>
+      _cefrRank(b) > _cefrRank(a) ? b : a;
+
+  static bool _isTruthy(Object? value) => switch (value) {
+    null => false,
+    bool b => b,
+    num n => n != 0 && !n.isNaN,
+    String s => s.isNotEmpty,
+    _ => true,
+  };
+
+  static Map<String, dynamic> _ensureNivelCefrOn(Map<String, dynamic> db) {
+    final existing = db['nivel'];
+    final Map<String, dynamic> nivel;
+    if (existing is Map<String, dynamic>) {
+      nivel = existing;
+    } else if (existing is Map) {
+      nivel = Map<String, dynamic>.from(existing);
+    } else {
+      nivel = <String, dynamic>{};
+    }
+    nivel['cefr'] = _higherCefr(
+      _normalizeCefr(nivel['cefr']) ?? defaultCefrLevel,
+      _isTruthy(nivel['a1Done']) ? 'A2' : defaultCefrLevel,
+    );
+    db['nivel'] = nivel;
+    return nivel;
+  }
 
   // palabras.js: db=Object.assign(db,JSON.parse(t)); db.cuentos=db.cuentos||{}; db.ajustes=Object.assign({...},db.ajustes||{})
   static Map<String, dynamic> _load(String? json) {
@@ -81,6 +138,7 @@ class FakeProgressStore
       ..._defaultSettings(),
       ...?(db['ajustes'] as Map?)?.cast<String, dynamic>(),
     };
+    _ensureNivelCefrOn(db);
     return db;
   }
 
@@ -235,7 +293,12 @@ class FakeProgressStore
   }
 
   @override
-  void presume(List<String> words, List<String> stories, List<Object?> log) {
+  void presume(
+    List<String> words,
+    List<String> stories,
+    List<Object?> log, {
+    String? cefr,
+  }) {
     final t = _now;
     for (final w in words) {
       final r = _rec(w);
@@ -258,7 +321,26 @@ class FakeProgressStore
         c['presunto'] = 1;
       }
     }
-    _db['nivel'] = {'t': t, 'log': log, 'historias': stories.length};
+    final existingNivel = _db['nivel'];
+    final resolvedCefr = _higherCefr(
+      _storedCefr(),
+      _normalizeCefr(cefr) ?? defaultCefrLevel,
+    );
+    final nextNivel = <String, dynamic>{
+      't': t,
+      'log': [...log],
+      'historias': stories.length,
+      'cefr': resolvedCefr,
+    };
+    if (existingNivel is Map) {
+      for (final entry in existingNivel.entries) {
+        final key = entry.key;
+        if (key is String && !nextNivel.containsKey(key)) {
+          nextNivel[key] = entry.value;
+        }
+      }
+    }
+    _db['nivel'] = nextNivel;
     _sub('dias').putIfAbsent(_day(t), () => 1);
     _save();
   }
@@ -376,9 +458,54 @@ class FakeProgressStore
     _save();
   }
 
+  String _storedCefr() {
+    final nivel = _db['nivel'];
+    if (nivel is! Map) return defaultCefrLevel;
+    var level = _normalizeCefr(nivel['cefr']) ?? defaultCefrLevel;
+    if (_isTruthy(nivel['a1Done'])) {
+      level = _higherCefr(level, 'A2');
+    }
+    return level;
+  }
+
   @override
-  Map<String, dynamic>? get levelResult =>
-      (_db['nivel'] as Map?)?.cast<String, dynamic>();
+  String get cefrLevel => _storedCefr();
+
+  @override
+  bool get a1Done => _cefrRank(_storedCefr()) >= _cefrRank('A2');
+
+  @override
+  void markA1Done() {
+    final targetCefr = _higherCefr(_storedCefr(), 'A2');
+    final existing = _db['nivel'];
+    if (existing is Map<String, dynamic> &&
+        _isTruthy(existing['a1Done']) &&
+        existing['cefr'] == targetCefr) {
+      return;
+    }
+    final nivel = _ensureNivelCefrOn(_db);
+    nivel['cefr'] = targetCefr;
+    if (!_isTruthy(nivel['a1Done'])) {
+      final t = _now;
+      nivel['a1Done'] = t == 0 ? 1 : t;
+    }
+    _save();
+  }
+
+  @override
+  Map<String, dynamic>? get levelResult {
+    final n = _db['nivel'];
+    if (n is! Map) return null;
+    final map = n is Map<String, dynamic> ? n : Map<String, dynamic>.from(n);
+    final log = map['log'];
+    if (log is List) {
+      return UnmodifiableMapView<String, dynamic>(<String, dynamic>{
+        ...map,
+        'log': List<Object?>.unmodifiable(log),
+      });
+    }
+    return UnmodifiableMapView<String, dynamic>(map);
+  }
 
   @override
   String export() => jsonEncode(_db);
