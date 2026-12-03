@@ -187,6 +187,7 @@ class YouTubeCaptionTranscriptProvider implements AutoTranscriptProvider {
     required this._store,
     this.config = const CaptionProxyConfig(),
     this.enabled = kEnableAutoTranscripts,
+    this.personalUseTranscripts = kPersonalUseTranscripts,
     int maxRetries = 1,
     this.initialRetryDelay = _defaultRetryDelay,
     this.maxRetryDelay = _defaultMaxRetryDelay,
@@ -198,6 +199,7 @@ class YouTubeCaptionTranscriptProvider implements AutoTranscriptProvider {
   final TranscriptStore _store;
   final CaptionProxyConfig config;
   final bool enabled;
+  final bool personalUseTranscripts;
   final int maxRetries;
   final Duration initialRetryDelay;
   final Duration maxRetryDelay;
@@ -211,7 +213,7 @@ class YouTubeCaptionTranscriptProvider implements AutoTranscriptProvider {
 
   @override
   Future<String> generate(String videoId, {String? languageCode}) async {
-    if (!enabled) {
+    if (!enabled || !personalUseTranscripts) {
       throw const AutoTranscriptException(
         AutoTranscriptErrorKind.disabled,
         'Auto-transcripts are disabled.',

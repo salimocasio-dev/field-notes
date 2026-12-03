@@ -56,6 +56,7 @@ class VideoScreen extends StatefulWidget {
     this.playlistId,
     this.playlists,
     this.enablePending = kEnablePendingPermissionPlaylists,
+    this.personalUseTranscripts = kPersonalUseTranscripts,
     this.autoTranscriptProvider,
     this.enableAutoTranscripts = kEnableAutoTranscripts,
     this.autoFetchTranscript = false,
@@ -77,6 +78,10 @@ class VideoScreen extends StatefulWidget {
 
   /// Tests flip the master switch here; the app uses the constant.
   final bool enablePending;
+
+  /// Build-time switch gating bundled transcripts for
+  /// `personalUsePendingPermission` playlists; tests override here.
+  final bool personalUseTranscripts;
 
   /// Makes subtitles on request (e.g. YouTube caption proxy or Scribe).
   final AutoTranscriptProvider? autoTranscriptProvider;
@@ -285,17 +290,25 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   /// The registry transcript of this video, only while its playlist is
-  /// enabled (both per-playlist `enabled` and [widget.enablePending] hold).
-  /// Also resolves known playlist videos opened without a [playlistId].
+  /// enabled (both per-playlist `enabled` and [widget.enablePending] hold) and
+  /// allowed by [widget.personalUseTranscripts]. Also resolves known playlist
+  /// videos opened without a [playlistId].
   String? get _bundledTranscript {
     final p = _playlist;
     final i = _index;
-    if (p != null && i >= 0) return p.items[i].transcriptAsset;
-    return videoFor(
+    if (p != null && i >= 0) {
+      return bundledTranscriptAssetFor(
+        p,
+        p.items[i],
+        personalUseTranscripts: widget.personalUseTranscripts,
+      );
+    }
+    return transcriptAssetForVideo(
       _videoId,
       all: widget.playlists ?? kPlaylists,
       enablePending: widget.enablePending,
-    )?.transcriptAsset;
+      personalUseTranscripts: widget.personalUseTranscripts,
+    );
   }
 
   /// Hands the minutes played so far to progress. Words do not count.
