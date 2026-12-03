@@ -681,7 +681,8 @@ class _ExamObjectiveRunnerState extends State<ExamObjectiveRunner> {
         LayoutBuilder(
           builder: (context, constraints) {
             const gap = 8.0;
-            final w = (constraints.maxWidth - gap * (cols - 1)) / cols;
+            final w = ((constraints.maxWidth - gap * (cols - 1)) / cols)
+                .floorToDouble();
             return Wrap(
               spacing: gap,
               runSpacing: gap,
@@ -919,14 +920,21 @@ class _PictureTile extends StatelessWidget {
         ),
         child: Column(
           children: [
-            ExamPicture(
-              picture: option.picture!,
-              letter: letter,
-              services: services,
-              imageUrl: imageUrl,
-              imageProvider: imageProvider,
-              maxHeight: 112,
-            ),
+            if (option.picture != null)
+              ExamPicture(
+                picture: option.picture!,
+                letter: letter,
+                services: services,
+                imageUrl: imageUrl,
+                imageProvider: imageProvider,
+                maxHeight: 112,
+              )
+            else
+              Text(
+                option.text ?? '',
+                textAlign: TextAlign.center,
+                style: NocheType.body.copyWith(color: NocheColors.text),
+              ),
             const SizedBox(height: 8),
             CheckLetterBadge(letter: letter, selected: selected, small: false),
           ],

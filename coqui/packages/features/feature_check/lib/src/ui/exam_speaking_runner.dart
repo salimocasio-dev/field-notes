@@ -402,6 +402,10 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
 
   void _enterItem() {
     _stopActivity();
+    if (_c.timeIsUp(_skill)) {
+      unawaited(_endByTime());
+      return;
+    }
     final t = _token;
     final task = _task;
     final resp = (task.responseSeconds ?? 30) * 1000;

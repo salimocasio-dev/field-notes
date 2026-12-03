@@ -151,7 +151,7 @@ class ExamController extends ChangeNotifier {
     if (s.prepStartedAtMs == null || prepRemainingSeconds() != 0) return null;
     final paper = paperOf(CheckSkill.speaking);
     final end = s.prepStartedAtMs! + paper.prepSeconds * 1000;
-    final left = paper.timeLimitSeconds * 1000 - (nowMs() - end);
+    final left = paper.timeLimitSeconds * 1000 - math.max(0, nowMs() - end);
     return left <= 0 ? 0 : (left / 1000).ceil();
   }
 

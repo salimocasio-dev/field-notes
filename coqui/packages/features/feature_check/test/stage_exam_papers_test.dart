@@ -521,4 +521,42 @@ void main() {
       handle.dispose();
     });
   });
+
+  group('narrow and fractional widths', () {
+    for (final w in [360.0, 392.7, 411.4]) {
+      testWidgets('the letter grid keeps 5 in a row at $w', (tester) async {
+        final rig = Rig();
+        await mount(tester, rig, size: Size(w, 800));
+        await start(tester);
+        for (var i = 0; i < 7; i++) {
+          await tap(tester, 'exam-next');
+        }
+        final top = tester.getTopLeft(key('exam-letter-A')).dy;
+        for (final l in ['B', 'C', 'D', 'E']) {
+          expect(tester.getTopLeft(key('exam-letter-$l')).dy, top);
+        }
+        expect(tester.getTopLeft(key('exam-letter-F')).dy, greaterThan(top));
+      });
+    }
+
+    testWidgets('a picture item with one text option shows the text', (
+      tester,
+    ) async {
+      final json = exam.toJson();
+      final options =
+          ((json['papers'] as List)[1]
+                  as Map)['tasks'][0]['items'][1]['options']
+              as List;
+      (options[2] as Map).remove('picture');
+      (options[2] as Map)['text'] = 'no picture here';
+      final edited = CheckTest.fromJson(json);
+      final rig = Rig(exam: edited);
+      seed(rig, finished: {CheckSkill.reading});
+      await mount(tester, rig);
+      await start(tester);
+      await tap(tester, 'check-sound-start', wait: Duration.zero);
+      await tap(tester, 'exam-next', wait: Duration.zero);
+      expect(find.text('no picture here'), findsOneWidget);
+    });
+  });
 }
