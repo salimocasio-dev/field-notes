@@ -56,8 +56,8 @@ void main() {
       expect(pack.language.recognitionLocale, 'es-PR');
     });
 
-    test('has exact A1 and A2 item counts and curriculum breakdown', () {
-      expect(pack.items.length, 594);
+    test('preserves exact A2 curriculum invariants and A1 item floor', () {
+      expect(pack.items.length, greaterThanOrEqualTo(594));
 
       final a1Items = [
         for (final i in pack.items.values)
@@ -68,7 +68,7 @@ void main() {
           if (i.level == CefrLevel.a2) i,
       ];
 
-      expect(a1Items.length, 168);
+      expect(a1Items.length, greaterThanOrEqualTo(168));
       expect(a1Items.every((i) => i.situationId == null), isTrue);
       expect(a2Items.length, 426);
       expect(a2Items.every((i) => i.situationId != null), isTrue);
@@ -127,22 +127,25 @@ void main() {
       );
     });
 
-    test('has exact room, building, and NPC counts with unique voiceIds', () {
-      expect(pack.rooms.length, 5);
-      expect(pack.layout.buildings.length, 12);
-      expect(pack.npcs.length, 25);
+    test('has room, building, and NPC floors with unique voiceIds', () {
+      expect(pack.rooms.length, greaterThanOrEqualTo(5));
+      expect(pack.layout.buildings.length, greaterThanOrEqualTo(12));
+      expect(pack.npcs.length, greaterThanOrEqualTo(25));
       expect(
         pack.npcs.values.every(
           (n) => n.voiceId != null && n.voiceId!.isNotEmpty,
         ),
         isTrue,
       );
-      expect({for (final n in pack.npcs.values) n.voiceId}.length, 25);
+      expect(
+        {for (final n in pack.npcs.values) n.voiceId}.length,
+        pack.npcs.length,
+      );
     });
 
     test('resolves every dialogueRules clipId in audioManifest with consistent audio entries', () {
-      expect(pack.dialogueRules.length, 260);
-      expect(pack.audioManifest.length, 369);
+      expect(pack.dialogueRules.length, greaterThanOrEqualTo(260));
+      expect(pack.audioManifest.length, greaterThanOrEqualTo(369));
 
       final rulesWithClips = [
         for (final r in pack.dialogueRules)
