@@ -180,6 +180,11 @@ class FrenchTownPackTest(unittest.TestCase):
         self.assertEqual(npc["name"], "Henri")
         self.assertEqual(npc["homeBuildingId"], "corner_shop")
         self.assertEqual(npc["voiceId"], "epicier__fr-FR")
+        self.assertIn(
+            npc["appearance"]["primaryColorId"],
+            {"shirt_teal", "shirt_coral", "shirt_gold", "shirt_indigo", "shirt_sage"},
+        )
+        self.assertEqual(npc["appearance"]["primaryColorId"], "shirt_indigo")
 
     def test_dialogue_rules_and_audio_manifest(self) -> None:
         self.assertTrue(15 <= len(self.rules) <= 20, f"rules={len(self.rules)}")

@@ -12,6 +12,7 @@
         "skinToneId": "skin_tan",
         "hairId": "hair_fade",
         "hairColorId": "hair_black",
+        "primaryColorId": "shirt_gold",
         "accentColorId": "accent_olive",
         "gearIds": ["acc_beard_short"]
       }
