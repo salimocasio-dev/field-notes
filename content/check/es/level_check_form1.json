@@ -1,0 +1,1883 @@
+{
+  "id": "siele_es_form1",
+  "kind": "levelCheck",
+  "languageCode": "es",
+  "papers": [
+    {
+      "id": "siele_es_form1_reading",
+      "skill": "reading",
+      "timeLimitSeconds": 3600,
+      "maxPoints": 250,
+      "tasks": [
+        {
+          "id": "reading_t1",
+          "number": 1,
+          "kind": "threeOptions",
+          "targetLevel": "a1",
+          "title": "Textos breves",
+          "instructions": "Lea cada texto y elija la respuesta correcta.",
+          "passages": [
+            {
+              "id": "r1_p1",
+              "title": "Mensaje",
+              "text": "Hola, Valeria. Hoy no puedo ir a estudiar contigo porque tengo que buscar a mi mamá al aeropuerto a las cuatro de la tarde. Si puedes, nos vemos mañana sábado a las nueve de la mañana en la panadería de Carolina, cerca de la plaza. Así compramos pan sobao y café y repasamos el examen con calma. Avísame cuando salgas del trabajo. Un abrazo, Mateo."
+            },
+            {
+              "id": "r1_p2",
+              "title": "Anuncio",
+              "text": "Se vende escritorio de madera con silla negra en muy buen estado. Ideal para cuarto de estudio o trabajo desde la casa. El precio por las dos piezas es de ochenta dólares e incluye una lámpara pequeña de mesa. Se recogen en Guaynabo de lunes a viernes después de las cinco de la tarde. Interesados, escribir por mensaje de texto al 787-555-0142."
+            },
+            {
+              "id": "r1_p3",
+              "title": "Aviso",
+              "text": "Aviso importante para todos los vecinos del condominio en Santurce. Este jueves vamos a limpiar la cisterna del edificio desde las nueve de la mañana hasta la una de la tarde. Durante esas horas no habrá servicio de agua en los apartamentos. Por favor, guarden agua desde el miércoles por la noche en envases limpios. Agradecemos mucho su cooperación mientras terminamos el trabajo."
+            },
+            {
+              "id": "r1_p4",
+              "title": "Correo",
+              "text": "Estimada señora Morales: le confirmamos su cita de limpieza dental para el miércoles dieciocho a las dos y media de la tarde en nuestra oficina de Bayamón. Le pedimos que llegue quince minutos antes para llenar un formulario corto. Recuerde traer su tarjeta del plan médico y una identificación con foto. Si necesita cambiar el horario, llame con un día de anticipación."
+            },
+            {
+              "id": "r1_p5",
+              "title": "Nota",
+              "text": "Javier, salí un momento al colmado de la esquina a comprar leche, plátanos verdes y pan de agua. Si tienes hambre ahora, dejé sopa de pollo en la nevera en una olla azul. Acuérdate de sacar la basura antes de las seis. El tío Héctor llega a casa a las siete y media para cenar con nosotros. Un abrazo, Diego."
+            }
+          ],
+          "items": [
+            {
+              "id": "r1_q1",
+              "prompt": "¿Por qué no puede Mateo reunirse hoy con Valeria?",
+              "passageId": "r1_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Porque tiene un examen en Carolina."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Porque va a buscar a su mamá al aeropuerto."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Porque trabaja hasta la noche."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r1_q2",
+              "prompt": "¿Qué incluye el precio de ochenta dólares?",
+              "passageId": "r1_p2",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Una computadora usada y una silla."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "La entrega gratis en todo Guaynabo."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "El escritorio, la silla y una lámpara."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r1_q3",
+              "prompt": "¿Qué deben hacer los vecinos el miércoles por la noche?",
+              "passageId": "r1_p3",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Guardar agua en envases limpios."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Bajar a limpiar la cisterna."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Salir del edificio por cuatro horas."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r1_q4",
+              "prompt": "¿Qué debe llevar la señora Morales a la cita?",
+              "passageId": "r1_p4",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Un documento firmado por su familia."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "El pago completo en efectivo."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Su tarjeta del plan médico y una identificación."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r1_q5",
+              "prompt": "¿Para qué salió Diego de la casa?",
+              "passageId": "r1_p5",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Para comprar comida en el colmado."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Para buscar al tío Héctor a las siete."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Para botar la basura en la esquina."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            }
+          ],
+          "allowBackNavigation": true
+        },
+        {
+          "id": "reading_t2",
+          "number": 2,
+          "kind": "threeOptions",
+          "targetLevel": "a2",
+          "title": "Correo electrónico",
+          "instructions": "Lea el correo y elija la respuesta correcta para cada pregunta.",
+          "passages": [
+            {
+              "id": "r2_p1",
+              "title": "Correo · Asunto: ¡Por fin nos mudamos a Ponce!",
+              "text": "Hola, Gabriel:\n\n¿Cómo estás? Por fin te escribo desde Ponce después de una semana larga moviendo cajas. Como sabes, empecé el lunes en el museo de historia del centro y estoy muy contenta con el cambio. El edificio es precioso y el equipo de trabajo me recibió con mucha amabilidad desde el primer día.\n\nConseguí un apartamento pequeño de dos cuartos en un segundo piso. Tiene un balcón fresco con varias plantas y un abanico grande en la sala que ayuda bastante al mediodía. Lo único malo es que no tiene marquesina ni estacionamiento propio, así que por suerte no traje carro. Por ahora estoy organizando la cocina poco a poco porque todavía me faltan cortinas y una mesa para comer.\n\nEn el museo trabajo muy cerca de Héctor, un compañero de taller que lleva ocho años allí. Ayer almorzamos en una fonda detrás de la plaza donde sirven un mofongo riquísimo y jugos naturales de china a buen precio. Creo que voy a comer en ese sitio más de una vez por semana.\n\nLos primeros dos días intenté ir en guagua, pero había mucho tapón por las mañanas y llegaba tarde. Al final le compré una bicicleta usada a una vecina del primer piso y ahora tardo apenas doce minutos por calles tranquilas. Además, me apunté a un club de natación y caminata que se reúne los sábados por la mañana frente al mar, en el malecón, para conocer gente nueva.\n\n¿Cuándo vienes a visitarme? El próximo mes tenemos un fin de semana largo y me encantaría enseñarte el centro y caminar por la costa contigo.\n\nUn abrazo fuerte,\nElena"
+            }
+          ],
+          "items": [
+            {
+              "id": "r2_q1",
+              "prompt": "¿Qué inconveniente tiene el apartamento nuevo de Elena?",
+              "passageId": "r2_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Está muy lejos del centro de Ponce."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "No cuenta con marquesina ni estacionamiento."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Hace demasiado calor porque no tiene balcón."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r2_q2",
+              "prompt": "¿Qué dice Elena sobre la fonda cercana al museo?",
+              "passageId": "r2_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Sirven buen mofongo y jugos a buen precio."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Solo abre los fines de semana al mediodía."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Es el lugar donde trabaja Héctor por las tardes."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r2_q3",
+              "prompt": "¿Cómo va Elena ahora al trabajo?",
+              "passageId": "r2_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "En una guagua que pasa frente al malecón."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "En el carro que compartió con su vecina."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "En una bicicleta que le compró a una vecina."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r2_q4",
+              "prompt": "¿Por qué se unió Elena al grupo de los sábados?",
+              "passageId": "r2_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Para entrenar todos los días antes de entrar al museo."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Para hacer ejercicio y conocer personas nuevas."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Para enseñar a nadar a los vecinos del edificio."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r2_q5",
+              "prompt": "¿Para qué invita Elena a Gabriel el próximo mes?",
+              "passageId": "r2_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Para ayudarla a pintar la sala y colgar cortinas."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Para acompañarla a una reunión del trabajo."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Para pasar un fin de semana largo y recorrer la ciudad."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            }
+          ],
+          "allowBackNavigation": true
+        },
+        {
+          "id": "reading_t3",
+          "number": 3,
+          "kind": "match",
+          "targetLevel": "b1",
+          "title": "Proyectos de barrio",
+          "instructions": "Lea los tres textos y relacione cada frase con la persona correspondiente.",
+          "passages": [
+            {
+              "id": "r3_p1",
+              "title": "A. Carmen",
+              "text": "Después de jubilarme como bibliotecaria escolar en Arecibo, no quería pasar las tardes mirando la calle vacía desde mi silla. Con ayuda de dos nietos pinté las paredes de la marquesina familiar, armé tres estantes de madera reciclada y abrí un rincón gratuito para intercambiar libros usados. Cualquier vecino puede llevarse una novela o un cuento infantil y dejar otro título cuando termine de leerlo. Al principio temía que faltaran ejemplares, pero varias familias donaron cajas enteras en menos de un mes. Hoy cuatro estudiantes de escuela superior colaboran conmigo dos tardes a la semana clasificando donaciones y organizando lecturas sencillas para los niños más pequeños del barrio."
+            },
+            {
+              "id": "r3_p2",
+              "title": "B. Rafael",
+              "text": "Trabajé quince años como mecánico de carros en Humacao, hasta que una lesión en la rodilla izquierda me impidió cargar piezas pesadas o pasar muchas horas debajo de los vehículos. Durante la recuperación me inscribí en un curso nocturno por internet sobre reparación, pintura y ajuste de bicicletas. Al terminar, alquilé un local pequeño cerca del paseo marítimo donde arreglo frenos, cambio gomas y preparo bicicletas usadas para jóvenes del pueblo. El trabajo actual es más tranquilo y me permite cuidar la salud diaria, aunque confieso que a veces extraño bromear y tomar café negro por las mañanas con los compañeros de mi antiguo taller."
+            },
+            {
+              "id": "r3_p3",
+              "title": "C. Sonia",
+              "text": "Como diseñadora gráfica en San Juan, pasaba demasiado tiempo frente a la pantalla y sentía la necesidad urgente de trabajar con las manos al aire libre. Decidí conservar mi empleo en la agencia solo tres días a la semana para fundar una cooperativa de huertos urbanos en un solar abandonado de Río Piedras. Mis padres pensaron al principio que era una locura dejar horas pagadas por sembrar cilantro, ajíes y tomates cada fin de semana. Sin embargo, cuando vieron a veinte familias del vecindario cosechando juntas y repartiendo verduras frescas sin gastar un centavo en el supermercado, empezaron a venir también todos los sábados por la mañana."
+            }
+          ],
+          "sharedOptions": [
+            {
+              "id": "A",
+              "label": "A",
+              "text": "Carmen"
+            },
+            {
+              "id": "B",
+              "label": "B",
+              "text": "Rafael"
+            },
+            {
+              "id": "C",
+              "label": "C",
+              "text": "Sonia"
+            }
+          ],
+          "items": [
+            {
+              "id": "r3_q1",
+              "prompt": "Tuvo que cambiar de oficio por un problema físico.",
+              "answerKey": {
+                "correctOptionId": "B"
+              }
+            },
+            {
+              "id": "r3_q2",
+              "prompt": "Sigue trabajando parte de la semana en su empleo anterior.",
+              "answerKey": {
+                "correctOptionId": "C"
+              }
+            },
+            {
+              "id": "r3_q3",
+              "prompt": "Aprovechó un espacio de su propia casa para su iniciativa.",
+              "answerKey": {
+                "correctOptionId": "A"
+              }
+            },
+            {
+              "id": "r3_q4",
+              "prompt": "Echa de menos la compañía de quienes trabajaban antes con él.",
+              "answerKey": {
+                "correctOptionId": "B"
+              }
+            },
+            {
+              "id": "r3_q5",
+              "prompt": "Cuenta con jóvenes voluntarios para mantener el proyecto al día.",
+              "answerKey": {
+                "correctOptionId": "A"
+              }
+            },
+            {
+              "id": "r3_q6",
+              "prompt": "Al comienzo su familia dudaba de que su idea valiera la pena.",
+              "answerKey": {
+                "correctOptionId": "C"
+              }
+            },
+            {
+              "id": "r3_q7",
+              "prompt": "Recibió más aportes de la comunidad de los que esperaba al principio.",
+              "answerKey": {
+                "correctOptionId": "A"
+              }
+            },
+            {
+              "id": "r3_q8",
+              "prompt": "Se formó por internet antes de abrir su propio negocio.",
+              "answerKey": {
+                "correctOptionId": "B"
+              }
+            }
+          ],
+          "allowBackNavigation": true
+        },
+        {
+          "id": "reading_t4",
+          "number": 4,
+          "kind": "fillGap",
+          "targetLevel": "b2",
+          "title": "Textos con fragmentos",
+          "instructions": "Lea los dos textos y complete cada hueco con el fragmento correcto. En cada texto sobra un fragmento.",
+          "passages": [
+            {
+              "id": "r4_p1",
+              "title": "El café de la montaña busca relevo",
+              "text": "En los barrios altos de Adjuntas y Yauco, el aroma del café recién colado forma parte diaria de la vida familiar. Sin embargo, detrás de cada taza servida en la isla persiste una pregunta urgente sobre quién cuidará los cafetales en las próximas décadas. Durante años, los bajos precios y el duro trabajo bajo el sol desanimaron a muchas familias rurales. {1} Como resultado, decenas de fincas productivas quedaron cubiertas de maleza o se vendieron por parcelas tras el retiro de sus dueños.\n\nMantener una hacienda de montaña rentable exige conocimientos técnicos y paciencia constante. {2} También hace falta podar los árboles tras cada cosecha, proteger los suelos contra la erosión y secar el grano con cuidado para conservar su aroma. Cuando un huracán o una sequía prolongada golpea la cordillera, recuperar la producción puede tardar hasta tres años enteros sin ingresos estables.\n\nAun así, una nueva generación de agricultores jóvenes comienza a renovar el panorama con ideas frescas. Algunos regresaron tras estudiar agronomía o administración para tostar su propio café en lotes pequeños y venderlo por internet sin intermediarios. {3} Allí los visitantes recorren los sembradíos entre neblina matinal y prueban preparaciones guiadas por los mismos productores.\n\nAunque los costos siguen altos y el relevo avanza despacio, estas iniciativas prueban que el campo puede reinventarse sin perder sus raíces. {4} Quienes apuestan por la calidad sostienen que el futuro del café dependerá tanto del bosque como del orgullo compartido."
+            },
+            {
+              "id": "r4_p2",
+              "title": "Dormir bien en ciudades que nunca apagan la luz",
+              "text": "Durante siglos, la caída de la tarde marcaba el ritmo del descanso humano casi de manera automática. Cuando desaparecía la luz solar, el cuerpo interpretaba la penumbra como una señal clara para bajar revoluciones y prepararse para dormir. {5} Entre rótulos comerciales, postes de alumbrado intenso y pantallas encendidas hasta la madrugada, los dormitorios urbanos rara vez quedan a oscuras por completo.\n\nLos especialistas en medicina del sueño advierten que la exposición nocturna a luz blanca o azulada confunde al reloj biológico interno. Muchas personas revisan mensajes laborales o ven series en el teléfono justo antes de apagar la lámpara de noche. {6} Incluso si logran quedarse dormidas rápido, despiertan cansadas y con dificultad para concentrarse durante toda la mañana siguiente.\n\nEl problema no depende únicamente de la disciplina individual dentro del hogar. En avenidas transitadas, la claridad excesiva de las aceras atraviesa cortinas delgadas e interfiere con la producción normal de melatonina en miles de viviendas cercanas. {7} Esos diseños orientan la luz hacia el suelo y reducen el resplandor innecesario sobre las fachadas residenciales.\n\nMientras cambian las ordenanzas urbanas, pequeñas decisiones cotidianas ofrecen un alivio inmediato y gratuito. Usar cortinas gruesas, dejar los teléfonos cargando fuera del cuarto y elegir bombillas tenues al final del día ayuda al organismo a reconocer el paso hacia la noche. {8} Recuperar espacios de verdadera calma nocturna resulta tan importante para la salud pública como cuidar la alimentación diaria."
+            }
+          ],
+          "items": [
+            {
+              "id": "r4_q1",
+              "prompt": "Hueco 1",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Otros han abierto barras de degustación en sus fincas."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Muchos hijos de caficultores buscaron empleo en la ciudad."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "En cambio, la piña exige terrenos completamente planos."
+                },
+                {
+                  "id": "d",
+                  "label": "D",
+                  "text": "Esa combinación ha devuelto optimismo a toda la comarca."
+                },
+                {
+                  "id": "e",
+                  "label": "E",
+                  "text": "No basta con recoger el grano maduro a tiempo."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r4_q2",
+              "prompt": "Hueco 2",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Otros han abierto barras de degustación en sus fincas."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Muchos hijos de caficultores buscaron empleo en la ciudad."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "En cambio, la piña exige terrenos completamente planos."
+                },
+                {
+                  "id": "d",
+                  "label": "D",
+                  "text": "Esa combinación ha devuelto optimismo a toda la comarca."
+                },
+                {
+                  "id": "e",
+                  "label": "E",
+                  "text": "No basta con recoger el grano maduro a tiempo."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "e"
+              }
+            },
+            {
+              "id": "r4_q3",
+              "prompt": "Hueco 3",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Otros han abierto barras de degustación en sus fincas."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Muchos hijos de caficultores buscaron empleo en la ciudad."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "En cambio, la piña exige terrenos completamente planos."
+                },
+                {
+                  "id": "d",
+                  "label": "D",
+                  "text": "Esa combinación ha devuelto optimismo a toda la comarca."
+                },
+                {
+                  "id": "e",
+                  "label": "E",
+                  "text": "No basta con recoger el grano maduro a tiempo."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r4_q4",
+              "prompt": "Hueco 4",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Otros han abierto barras de degustación en sus fincas."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Muchos hijos de caficultores buscaron empleo en la ciudad."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "En cambio, la piña exige terrenos completamente planos."
+                },
+                {
+                  "id": "d",
+                  "label": "D",
+                  "text": "Esa combinación ha devuelto optimismo a toda la comarca."
+                },
+                {
+                  "id": "e",
+                  "label": "E",
+                  "text": "No basta con recoger el grano maduro a tiempo."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "d"
+              }
+            },
+            {
+              "id": "r4_q5",
+              "prompt": "Hueco 5",
+              "passageId": "r4_p2",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Ese hábito retrasa el descanso profundo sin que lo notemos."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Dormir mejor deja entonces de parecer un lujo lejano."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Hoy casi nadie experimenta esa oscuridad natural al acostarse."
+                },
+                {
+                  "id": "d",
+                  "label": "D",
+                  "text": "Por supuesto, ningún edificio moderno necesita ventanas exteriores."
+                },
+                {
+                  "id": "e",
+                  "label": "E",
+                  "text": "Algunas ciudades ya sustituyen esos focos por luminarias cálidas."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r4_q6",
+              "prompt": "Hueco 6",
+              "passageId": "r4_p2",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Ese hábito retrasa el descanso profundo sin que lo notemos."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Dormir mejor deja entonces de parecer un lujo lejano."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Hoy casi nadie experimenta esa oscuridad natural al acostarse."
+                },
+                {
+                  "id": "d",
+                  "label": "D",
+                  "text": "Por supuesto, ningún edificio moderno necesita ventanas exteriores."
+                },
+                {
+                  "id": "e",
+                  "label": "E",
+                  "text": "Algunas ciudades ya sustituyen esos focos por luminarias cálidas."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r4_q7",
+              "prompt": "Hueco 7",
+              "passageId": "r4_p2",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Ese hábito retrasa el descanso profundo sin que lo notemos."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Dormir mejor deja entonces de parecer un lujo lejano."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Hoy casi nadie experimenta esa oscuridad natural al acostarse."
+                },
+                {
+                  "id": "d",
+                  "label": "D",
+                  "text": "Por supuesto, ningún edificio moderno necesita ventanas exteriores."
+                },
+                {
+                  "id": "e",
+                  "label": "E",
+                  "text": "Algunas ciudades ya sustituyen esos focos por luminarias cálidas."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "e"
+              }
+            },
+            {
+              "id": "r4_q8",
+              "prompt": "Hueco 8",
+              "passageId": "r4_p2",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Ese hábito retrasa el descanso profundo sin que lo notemos."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Dormir mejor deja entonces de parecer un lujo lejano."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Hoy casi nadie experimenta esa oscuridad natural al acostarse."
+                },
+                {
+                  "id": "d",
+                  "label": "D",
+                  "text": "Por supuesto, ningún edificio moderno necesita ventanas exteriores."
+                },
+                {
+                  "id": "e",
+                  "label": "E",
+                  "text": "Algunas ciudades ya sustituyen esos focos por luminarias cálidas."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            }
+          ],
+          "allowBackNavigation": true
+        },
+        {
+          "id": "reading_t5",
+          "number": 5,
+          "kind": "fillGap",
+          "targetLevel": "c1",
+          "title": "Completar el texto",
+          "instructions": "Lea el texto y elija la opción correcta para cada hueco.",
+          "passages": [
+            {
+              "id": "r5_p1",
+              "title": "El peso silencioso de los archivos de barrio",
+              "text": "En muchos pueblos de la isla, los documentos más reveladores sobre la vida comunitaria no reposan en grandes museos ni en salas climatizadas, {1} en armarios metálicos de centros comunales, parroquias o antiguas escuelas cerradas. Allí conviven actas de juntas vecinales, recibos de colmados desaparecidos, programas de fiestas patronales y álbumes familiares que ninguna historia oficial recogió en su momento. Cuando un grupo de vecinos decide ordenar ese material olvidado descubre enseguida que, {2} avanza la revisión cuidadosa de las carpetas, emergen detalles concretos sobre cómo se organizó el barrio tras cada temporal o apagón prolongado.\n\nDurante décadas, buena parte de estos papeles sobrevivió casi por azar, guardada en gavetas húmedas sin que nadie {3} su verdadero alcance histórico para el municipio. Sin embargo, basta leer la correspondencia de una asociación cívica de mediados del siglo pasado para comprobar que esos folios dejan {4} de discusiones apasionadas sobre acueductos, rutas escolares y defensa de espacios públicos. Hoy se trata de fondos documentales de {5} rescate depende que las nuevas generaciones comprendan por qué ciertas calles o plazas llevan nombres concretos y qué acuerdos hicieron posible el desarrollo local.\n\nQuienes impulsan estos archivos comunitarios suelen trabajar fuera de su horario laboral, digitalizando fotografías con escáneres portátiles y grabando testimonios orales de personas mayores antes de que la memoria se borre. {6}, la humedad tropical y el paso constante de los insectos aceleran el deterioro del papel ácido con mucha mayor rapidez que la capacidad humana para catalogarlo. Por eso, archiveros y docentes reclaman medidas urgentes para {7} la pérdida irreversible de cuadernos, mapas y cartas escritas a mano.\n\nLa tecnología ofrece alivio parcial cuando una biblioteca municipal presta equipo o crea repositorios abiertos en línea. Muchas familias aceptan prestar sus retratos antiguos con tal de que las copias digitales {8} accesibles de forma gratuita para toda la comunidad. Aun así, los especialistas insisten {9} proteger también los originales físicos, pues las marcas de tinta, los sellos postales y los márgenes anotados aportan pistas materiales que ninguna pantalla reproduce por completo.\n\nLas administraciones locales suelen pasar por {10} el esfuerzo silencioso de quienes sostienen estos proyectos sin sueldo fijo. Sin embargo, {11} cuenten con presupuestos modestos y locales prestados, estos pequeños archivos cumplen una labor irremplazable para {12} la vida cotidiana de épocas pasadas. Cuidar esos papeles equivale a defender el derecho de cada barrio a contar su historia con voz propia."
+            }
+          ],
+          "items": [
+            {
+              "id": "r5_q1",
+              "prompt": "Hueco 1",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "sino"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "pero"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "aunque"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r5_q2",
+              "prompt": "Hueco 2",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "mientras tanto"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "sin embargo"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "a medida que"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r5_q3",
+              "prompt": "Hueco 3",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "reconoció"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "reconociera"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "reconocerá"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r5_q4",
+              "prompt": "Hueco 4",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "constancia"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "presencia"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "distancia"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r5_q5",
+              "prompt": "Hueco 5",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "quien"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "cuyo"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "cual"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r5_q6",
+              "prompt": "Hueco 6",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Por lo demás"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "De otro modo"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "No obstante"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r5_q7",
+              "prompt": "Hueco 7",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "suscitar"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "mitigar"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "eludir"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r5_q8",
+              "prompt": "Hueco 8",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "permanezcan"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "permanecen"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "permanecieron"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r5_q9",
+              "prompt": "Hueco 9",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "con"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "por"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "en"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r5_q10",
+              "prompt": "Hueco 10",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "frente"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "alto"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "fondo"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r5_q11",
+              "prompt": "Hueco 11",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "dado que"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "puesto que"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "aunque"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r5_q12",
+              "prompt": "Hueco 12",
+              "passageId": "r5_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "reconstruir"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "desmentir"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "postergar"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            }
+          ],
+          "allowBackNavigation": true
+        }
+      ]
+    },
+    {
+      "id": "siele_es_form1_listening",
+      "skill": "listening",
+      "timeLimitSeconds": 3300,
+      "maxPoints": 250,
+      "requiresAudioCheck": true,
+      "tasks": [
+        {
+          "id": "listening_t1",
+          "number": 1,
+          "kind": "optionBank",
+          "targetLevel": "a1",
+          "title": "Conversación cotidiana",
+          "instructions": "Va a escuchar una conversación entre dos amigos, Laura y Carlos. Complete cada frase con una opción de la lista.",
+          "sharedOptions": [
+            {
+              "id": "A",
+              "label": "A",
+              "text": "el sábado"
+            },
+            {
+              "id": "B",
+              "label": "B",
+              "text": "el domingo"
+            },
+            {
+              "id": "C",
+              "label": "C",
+              "text": "el viernes"
+            },
+            {
+              "id": "D",
+              "label": "D",
+              "text": "la plaza"
+            },
+            {
+              "id": "E",
+              "label": "E",
+              "text": "la playa de Luquillo"
+            },
+            {
+              "id": "F",
+              "label": "F",
+              "text": "el parque"
+            },
+            {
+              "id": "G",
+              "label": "G",
+              "text": "a las nueve"
+            },
+            {
+              "id": "H",
+              "label": "H",
+              "text": "a las doce"
+            },
+            {
+              "id": "I",
+              "label": "I",
+              "text": "a las diez y media"
+            },
+            {
+              "id": "J",
+              "label": "J",
+              "text": "arroz con gandules"
+            },
+            {
+              "id": "K",
+              "label": "K",
+              "text": "sándwiches de jamón y queso"
+            },
+            {
+              "id": "L",
+              "label": "L",
+              "text": "mofongo con pollo"
+            },
+            {
+              "id": "M",
+              "label": "M",
+              "text": "agua de coco"
+            },
+            {
+              "id": "N",
+              "label": "N",
+              "text": "jugo de china"
+            },
+            {
+              "id": "O",
+              "label": "O",
+              "text": "limonada fría"
+            }
+          ],
+          "items": [
+            {
+              "id": "l1_q1",
+              "prompt": "Laura y Carlos van a salir con sus familias…",
+              "answerKey": {
+                "correctOptionId": "B"
+              }
+            },
+            {
+              "id": "l1_q2",
+              "prompt": "Los amigos deciden pasar el día en…",
+              "answerKey": {
+                "correctOptionId": "E"
+              }
+            },
+            {
+              "id": "l1_q3",
+              "prompt": "Quedan en encontrarse en el estacionamiento…",
+              "answerKey": {
+                "correctOptionId": "I"
+              }
+            },
+            {
+              "id": "l1_q4",
+              "prompt": "Laura va a preparar para el almuerzo…",
+              "answerKey": {
+                "correctOptionId": "K"
+              }
+            },
+            {
+              "id": "l1_q5",
+              "prompt": "Carlos va a llevar en la neverita…",
+              "answerKey": {
+                "correctOptionId": "N"
+              }
+            }
+          ],
+          "clipId": "lc_es_f1_l1",
+          "maxPlays": 2
+        },
+        {
+          "id": "listening_t2",
+          "number": 2,
+          "kind": "threeOptions",
+          "targetLevel": "a2",
+          "title": "Noticias de radio",
+          "instructions": "Va a escuchar cinco noticias breves de radio. Elija la respuesta correcta para cada pregunta.",
+          "items": [
+            {
+              "id": "l2_q1",
+              "prompt": "¿Qué cambiará en el servicio de guaguas de Bayamón desde el lunes?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "El pasaje costará menos por las tardes."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Habrá una ruta nueva hasta el hospital."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Las guaguas dejarán de pasar los domingos."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "l2_q2",
+              "prompt": "¿Qué actividad gratuita se celebrará en la plaza de Caguas este sábado?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Un torneo de pelota para niños."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Una clase de baile por la noche."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Una feria de libros usados y música."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "l2_q3",
+              "prompt": "¿Por qué cerrarán un carril de la carretera cerca de Fajardo?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Porque van a reparar el pavimento."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Porque habrá una carrera de bicicletas."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Porque se cayó un árbol grande anoche."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "l2_q4",
+              "prompt": "¿Cuándo abrirá otra vez el mercado agrícola de Mayagüez?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Este mismo jueves al mediodía."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "El próximo viernes a las siete de la mañana."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Dentro de dos semanas cuando acabe la lluvia."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "l2_q5",
+              "prompt": "¿Qué recomienda el centro cultural de Ponce para asistir al concierto?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Reservar los boletos gratis por internet antes del jueves."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Llegar sin boleto media hora antes de la entrada."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Llevar sillas plegables porque no hay asientos."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            }
+          ],
+          "clipId": "lc_es_f1_l2",
+          "maxPlays": 2
+        },
+        {
+          "id": "listening_t3",
+          "number": 3,
+          "kind": "match",
+          "targetLevel": "b1",
+          "title": "Cómo nos movemos cada día",
+          "instructions": "Va a escuchar a ocho personas hablar sobre cómo se mueven todos los días. Relacione cada persona con la frase correspondiente. Sobran tres frases.",
+          "sharedOptions": [
+            {
+              "id": "A",
+              "label": "A",
+              "text": "Camina al trabajo para cuidar su salud."
+            },
+            {
+              "id": "B",
+              "label": "B",
+              "text": "Comparte el carro con un vecino para ahorrar gasolina."
+            },
+            {
+              "id": "C",
+              "label": "C",
+              "text": "Usa el tren porque evita el tráfico de la mañana."
+            },
+            {
+              "id": "D",
+              "label": "D",
+              "text": "Prefiere conducir de noche porque hay menos semáforos."
+            },
+            {
+              "id": "E",
+              "label": "E",
+              "text": "Va en bicicleta aunque tiene que subir una cuesta difícil."
+            },
+            {
+              "id": "F",
+              "label": "F",
+              "text": "Trabaja desde su casa casi toda la semana y apenas sale."
+            },
+            {
+              "id": "G",
+              "label": "G",
+              "text": "Toma la guagua y lee noticias durante el trayecto."
+            },
+            {
+              "id": "H",
+              "label": "H",
+              "text": "Compró una motora pequeña para hacer entregas por el barrio."
+            },
+            {
+              "id": "I",
+              "label": "I",
+              "text": "Lleva a sus hijos a la escuela antes de ir a la oficina."
+            },
+            {
+              "id": "J",
+              "label": "J",
+              "text": "Usa un servicio de transporte compartido cuando llueve mucho."
+            },
+            {
+              "id": "K",
+              "label": "K",
+              "text": "Se mudó cerca del aeropuerto por los viajes de trabajo."
+            }
+          ],
+          "items": [
+            {
+              "id": "l3_q1",
+              "prompt": "Persona 1",
+              "answerKey": {
+                "correctOptionId": "C"
+              }
+            },
+            {
+              "id": "l3_q2",
+              "prompt": "Persona 2",
+              "answerKey": {
+                "correctOptionId": "G"
+              }
+            },
+            {
+              "id": "l3_q3",
+              "prompt": "Persona 3",
+              "answerKey": {
+                "correctOptionId": "A"
+              }
+            },
+            {
+              "id": "l3_q4",
+              "prompt": "Persona 4",
+              "answerKey": {
+                "correctOptionId": "J"
+              }
+            },
+            {
+              "id": "l3_q5",
+              "prompt": "Persona 5",
+              "answerKey": {
+                "correctOptionId": "E"
+              }
+            },
+            {
+              "id": "l3_q6",
+              "prompt": "Persona 6",
+              "answerKey": {
+                "correctOptionId": "B"
+              }
+            },
+            {
+              "id": "l3_q7",
+              "prompt": "Persona 7",
+              "answerKey": {
+                "correctOptionId": "I"
+              }
+            },
+            {
+              "id": "l3_q8",
+              "prompt": "Persona 8",
+              "answerKey": {
+                "correctOptionId": "F"
+              }
+            }
+          ],
+          "clipId": "lc_es_f1_l3",
+          "maxPlays": 2
+        },
+        {
+          "id": "listening_t4",
+          "number": 4,
+          "kind": "threeOptions",
+          "targetLevel": "b2",
+          "title": "Entrevista de radio",
+          "instructions": "Va a escuchar una entrevista de radio con la doctora Beatriz Ramos sobre la restauración de manglares. Elija la respuesta correcta para cada pregunta.",
+          "items": [
+            {
+              "id": "l4_q1",
+              "prompt": "¿Por qué decidió la doctora Ramos dedicarse a la ecología costera?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Por los paseos de su niñez junto a su abuelo en la laguna."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Porque obtuvo una beca municipal al terminar la escuela."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Porque su familia perdió una casa durante un huracán."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "l4_q2",
+              "prompt": "Según la entrevistada, ¿cuál es la función principal de los manglares en una tormenta?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Enfriar el aire del litoral durante las olas de calor."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Frenar la fuerza del oleaje y reducir las inundaciones."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Desviar el viento hacia zonas deshabitadas del interior."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "l4_q3",
+              "prompt": "¿Por qué fracasa a veces sembrar árboles nuevos sin preparar el terreno?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Porque las semillas locales germinan solo en invierno."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Porque los cangrejos destruyen todas las raíces jóvenes."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Porque antes hay que abrir canales para que circule el agua salada."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "l4_q4",
+              "prompt": "¿Quiénes ayudan a revisar cada mes el crecimiento de las plantas?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Ingenieros contratados por hoteles cercanos."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Estudiantes de escuela superior y pescadores del área."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Turistas voluntarios que visitan la costa los domingos."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "l4_q5",
+              "prompt": "¿Qué resultado sorprendió más a su equipo en los últimos dos años?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "La rapidez con que regresaron cangrejos y peces pequeños."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "El crecimiento acelerado de los árboles en zonas secas."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "La llegada de aves migratorias que nunca habían visto."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "l4_q6",
+              "prompt": "¿Por qué evitan usar plantas extranjeras de crecimiento rápido?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Porque resultan demasiado caras para el presupuesto."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Porque no resisten la sal del agua de mar."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Porque desplazan la vegetación nativa y alteran el ecosistema."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "l4_q7",
+              "prompt": "¿Qué obstáculo frena la expansión del proyecto a otros municipios?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "La falta de interés de las escuelas públicas."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "La lentitud en los permisos y los fondos irregulares."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "La escasez de terrenos costeros en toda la isla."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "l4_q8",
+              "prompt": "¿Qué pide la doctora Ramos a quienes escuchan el programa?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Participar en limpiezas locales y no tirar desechos en desagües."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Sembrar mangles por su cuenta en el patio de la casa."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Evitar visitar cualquier playa cercana durante el verano."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            }
+          ],
+          "clipId": "lc_es_f1_l4",
+          "maxPlays": 2
+        },
+        {
+          "id": "listening_t5",
+          "number": 5,
+          "kind": "threeOptions",
+          "targetLevel": "c1",
+          "title": "Charla en seis partes",
+          "instructions": "Va a escuchar una charla en seis partes sobre la ventilación natural y el clima en la arquitectura del Caribe. Elija la respuesta correcta para cada parte.",
+          "items": [
+            {
+              "id": "l5_q1",
+              "prompt": "Parte 1. ¿Qué función cumplían las persianas tradicionales de madera según la ponente?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Aislar por completo el interior del ruido urbano."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Dar sombra sin impedir la circulación continua del viento."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Sostener los aleros del techo durante los huracanes."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "l5_q2",
+              "prompt": "Parte 2. ¿Qué error señala la arquitecta sobre muchas construcciones de mediados del siglo XX?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Copiaron edificios cerrados pensados para climas fríos."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Emplearon maderas importadas que atraían humedad."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Eliminaron las ventanas en los pisos superiores."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "l5_q3",
+              "prompt": "Parte 3. ¿Qué factor considera decisivo al proyectar una vivienda caribeña?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "El color exterior de las paredes frente a la calle."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "La anchura exacta del balcón principal."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "La orientación respecto a los vientos alisios."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "l5_q4",
+              "prompt": "Parte 4. ¿Cómo contribuyen los techos altos y las galerías sombreadas al confort térmico?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Permiten que el aire caliente suba y salga por aberturas superiores."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Impiden que la humedad entre durante la madrugada."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Aumentan la velocidad de los abanicos de pared."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "l5_q5",
+              "prompt": "Parte 5. ¿Qué propone la arquitecta para integrar la tecnología actual?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Sustituir todas las ventanas antiguas por vidrio doble sellado."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Prohibir el aire acondicionado en edificios residenciales nuevos."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Usar diseños mixtos que reserven la climatización para picos de calor."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "l5_q6",
+              "prompt": "Parte 6. ¿Por qué insiste al final en la vegetación y los patios permeables?",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Porque revalorizan de inmediato los terrenos vecinos."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Porque refrescan el aire exterior antes de que entre a la casa."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Porque evitan tener que limpiar las aceras después de llover."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            }
+          ],
+          "clipId": "lc_es_f1_l5",
+          "maxPlays": 2
+        },
+        {
+          "id": "listening_t6",
+          "number": 6,
+          "kind": "optionBank",
+          "targetLevel": "c1",
+          "title": "Ideas principales de una charla",
+          "instructions": "Va a escuchar una charla sobre los mercados agrícolas y la seguridad alimentaria en Puerto Rico. Elija las seis ideas que se mencionan en ella.",
+          "sharedOptions": [
+            {
+              "id": "A",
+              "label": "A",
+              "text": "Puerto Rico importa la mayor parte de los alimentos que consume cada semana."
+            },
+            {
+              "id": "B",
+              "label": "B",
+              "text": "El gobierno prohibió las importaciones de frutas durante los meses de verano."
+            },
+            {
+              "id": "C",
+              "label": "C",
+              "text": "Los mercados locales permiten que pequeños agricultores reciban un pago más justo sin intermediarios."
+            },
+            {
+              "id": "D",
+              "label": "D",
+              "text": "Los mercados agrícolas solo funcionan en el área metropolitana de San Juan."
+            },
+            {
+              "id": "E",
+              "label": "E",
+              "text": "El cultivo hidropónico reemplazó por completo a la agricultura tradicional en las fincas."
+            },
+            {
+              "id": "F",
+              "label": "F",
+              "text": "Mantener centros de acopio regionales evita que las cosechas se pierdan cuando cierran carreteras."
+            },
+            {
+              "id": "G",
+              "label": "G",
+              "text": "La mayoría de los consumidores rechaza los productos frescos si no vienen empacados en plástico."
+            },
+            {
+              "id": "H",
+              "label": "H",
+              "text": "Diversificar los cultivos protege a las fincas cuando una plaga o tormenta afecta un solo producto."
+            },
+            {
+              "id": "I",
+              "label": "I",
+              "text": "Exportar café de lujo basta por sí solo para alimentar a toda la población."
+            },
+            {
+              "id": "J",
+              "label": "J",
+              "text": "Las compras estables de comedores escolares y hospitales garantizan ingresos predecibles al agricultor."
+            },
+            {
+              "id": "K",
+              "label": "K",
+              "text": "Los agricultores jóvenes prefieren trabajar aislados antes que unirse a redes vecinales."
+            },
+            {
+              "id": "L",
+              "label": "L",
+              "text": "Formar cooperativas facilita compartir transporte refrigerado y equipos costosos."
+            }
+          ],
+          "items": [
+            {
+              "id": "l6_q1",
+              "prompt": "Elija las seis ideas que se mencionan en la charla.",
+              "selectCount": 6,
+              "answerKey": {
+                "correctOptionIds": [
+                  "A",
+                  "C",
+                  "F",
+                  "H",
+                  "J",
+                  "L"
+                ]
+              },
+              "points": 6
+            }
+          ],
+          "clipId": "lc_es_f1_l6",
+          "maxPlays": 2
+        }
+      ]
+    }
+  ]
+}
