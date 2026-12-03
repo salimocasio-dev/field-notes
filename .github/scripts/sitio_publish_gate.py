@@ -23,13 +23,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from stage_pages_site import (
+    ANY_DEPTH_EXCLUDES,
+    RUNTIME_CONTENT_TREES,
+    is_content_helper_name,
+)
+
 API_BASE = "https://api.github.com"
 BUILD_RE = re.compile(r"^[0-9]+$")
 HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 ZERO_SHA = "0" * 40
 TRUTHY = {"1", "true", "yes", "on"}
 FALSY = {"0", "false", "no", "off"}
-DEFAULT_PUSH_WAIT_TIMEOUT_SECONDS = 2700.0
+# Must exceed coqui.yml's timeout-minutes (50 min = 3000s) and leave room inside the
+# sitio job's timeout (coqui-sitio.yml) for the build. workflow_dispatch still waits 0s.
+DEFAULT_PUSH_WAIT_TIMEOUT_SECONDS = 3600.0
 DEFAULT_WAIT_POLL_SECONDS = 30.0
 REGISTRATION_GRACE_SECONDS = 120.0
 
@@ -74,6 +82,18 @@ def is_publish_trigger_path(path: str) -> bool:
             or norm == "historia/notas"
             or norm.startswith("historia/notas/")
         ):
+            return False
+        return True
+    parts = norm.split("/")
+    if (
+        len(parts) >= 3
+        and parts[0] == "content"
+        and parts[1] in RUNTIME_CONTENT_TREES
+    ):
+        # Runtime content trees; helpers and cache/junk are not staged, so they do not publish.
+        if any(part in ANY_DEPTH_EXCLUDES for part in parts):
+            return False
+        if is_content_helper_name(parts[-1]):
             return False
         return True
     return False
@@ -204,14 +224,18 @@ def find_latest_actions_pages_deployment_sha(
     *,
     api_get: ApiGetFn = github_api_get_json,
 ) -> str | None:
-    """Return the commit SHA of the newest successful github-actions Pages deploy.
+    """Return the commit SHA of the most recent successful github-actions Pages deploy.
 
-    Strictly filters to deployments performed by `github-actions` so legacy
-    `github-pages` branch deployments do not suppress the first Actions deploy.
+    Walks the `github-actions` deployments newest first and returns the first one whose
+    latest status is `success`. A failed (or still running) deploy leaves the previous
+    successful one live, so that one is what counts for the already-deployed and
+    older-than-deployed checks. Strictly filters to deployments performed by
+    `github-actions` so legacy `github-pages` branch deployments do not suppress the
+    first Actions deploy. Returns None when none qualifies.
     """
     deployments_url = (
         f"{API_BASE}/repos/{repository}/deployments"
-        "?environment=github-pages&per_page=10"
+        "?environment=github-pages&per_page=30"
     )
     deployments = api_get(deployments_url, token)
     if not isinstance(deployments, list):
@@ -223,21 +247,20 @@ def find_latest_actions_pages_deployment_sha(
         if isinstance(d, dict)
         and ((d.get("performed_via_github_app") or {}).get("slug") == "github-actions")
     ]
-    if not actions_deployments:
-        return None
 
-    newest = actions_deployments[0]
-    statuses_url = newest.get("statuses_url")
-    deployed_sha = (newest.get("sha") or "").strip()
-    if not statuses_url or not deployed_sha:
-        return None
-
-    statuses = api_get(_append_query_param(str(statuses_url), "per_page", "1"), token)
-    if not isinstance(statuses, list) or not statuses:
-        return None
-    latest_status = statuses[0]
-    if isinstance(latest_status, dict) and latest_status.get("state") == "success":
-        return deployed_sha
+    for deployment in actions_deployments:
+        statuses_url = deployment.get("statuses_url")
+        deployed_sha = (deployment.get("sha") or "").strip()
+        if not statuses_url or not deployed_sha:
+            continue
+        statuses = api_get(
+            _append_query_param(str(statuses_url), "per_page", "1"), token
+        )
+        if not isinstance(statuses, list) or not statuses:
+            continue
+        latest_status = statuses[0]
+        if isinstance(latest_status, dict) and latest_status.get("state") == "success":
+            return deployed_sha
     return None
 
 
@@ -249,20 +272,24 @@ def _evaluate_main_ci_once(
     repo_root: Path | None = None,
     api_get: ApiGetFn = github_api_get_json,
 ) -> tuple[str, str]:
-    """Single poll of the latest full `coqui.yml` workflow run on `main`.
+    """Single poll of the full `coqui.yml` workflow runs on `main`, judged for `sha`.
 
     Returns `(outcome, message)` where `outcome` is one of:
-      - `"pass"`: latest full `coqui.yml` run on `main` succeeded and covers `sha`
-      - `"pending"`: latest full `coqui.yml` run on `main` is still running/queued
-      - `"awaiting_registration"`: latest green run is an ancestor and Coquí CI
-        paths changed since, so GitHub may not have listed the new run yet
-      - `"fail"`: terminal refusal (failed/cancelled run, API error, missing
-        credentials, empty runs, non-ancestor, or git diff error)
+      - `"pass"`: the run that covers `sha` succeeded
+      - `"pending"`: that run is still running/queued
+      - `"awaiting_registration"`: `sha` has no run of its own, and Coquí CI paths
+        changed since the nearest earlier run, so its own run may not be listed yet
+      - `"fail"`: terminal refusal (red/cancelled run, API error, missing
+        credentials, empty runs, no covering run, or git diff error)
 
-    Checking `full_runs[0]` strictly blocks publishing an earlier SHA while a
-    newer commit's run on `main` is pending or red (intentional fail-closed
-    safety). `coqui-sitio.yml` checks out with `fetch-depth: 0`, so ancestor
-    commits exist locally for `_is_ancestor` / `_git_diff_names`.
+    The commit's own run decides (newest run with `head_sha == sha`). When it has
+    none (the commit changed no CI paths, or the run is not registered yet), the
+    first run in list order that is an ancestor of `sha` stands in, unless Coquí CI
+    paths changed since it. Runs for commits newer than `sha` are ignored, so a
+    newer pending or red commit does not block a commit whose own CI is green.
+    `coqui-sitio.yml` checks out with `fetch-depth: 0`, so ancestor commits exist
+    locally for `_is_ancestor` / `_git_diff_names`. Rolling back to an older commit
+    is stopped separately, in `evaluate_gate`.
     """
     if not repository or not sha or not token:
         return (
@@ -305,70 +332,81 @@ def _evaluate_main_ci_once(
             f"refusing to publish {sha[:12]}: no full 'coqui' workflow runs found on main",
         )
 
-    latest = full_runs[0]
-    status = latest.get("status")
-    conclusion = latest.get("conclusion")
-    latest_sha = (latest.get("head_sha") or "").strip()
+    own_runs = [r for r in full_runs if (r.get("head_sha") or "").strip() == sha]
+    if own_runs:
+        return _judge_run(own_runs[0], sha, covers_sha=True)
 
-    if status != "completed":
-        return (
-            "pending",
-            f"refusing to publish {sha[:12]}: latest full 'coqui' run on main is pending "
-            f"(status={status}, run_sha={latest_sha[:12]})",
-        )
-
-    if conclusion != "success":
+    # No run for this exact commit: either it changed no CI paths (so `coqui.yml` never
+    # started) or its run is not registered yet. Look at the nearest earlier run instead.
+    if repo_root is None or not _commit_exists(repo_root, sha):
         return (
             "fail",
-            f"refusing to publish {sha[:12]}: latest full 'coqui' run on main is not green "
-            f"(conclusion={conclusion}, run_sha={latest_sha[:12]})",
+            f"refusing to publish {sha[:12]}: no full 'coqui' run on main for this commit "
+            "and its history is not available to look for an earlier covering run",
         )
 
-    if not latest_sha:
+    ancestor_run = None
+    for run in full_runs:
+        run_sha = (run.get("head_sha") or "").strip()
+        if (
+            run_sha
+            and _commit_exists(repo_root, run_sha)
+            and _is_ancestor(repo_root, run_sha, sha)
+        ):
+            ancestor_run = run
+            break
+    if ancestor_run is None:
         return (
             "fail",
-            f"refusing to publish {sha[:12]}: latest full 'coqui' run on main has missing head_sha",
+            f"refusing to publish {sha[:12]}: newest listed full 'coqui' run on main "
+            f"({(full_runs[0].get('head_sha') or '')[:12]}) does not cover {sha[:12]} "
+            "(no listed run is on this commit or an ancestor of it)",
         )
 
-    if latest_sha == sha:
-        return "pass", f"latest full 'coqui' run on main succeeded on {sha[:12]}"
-
-    if repo_root is None:
-        return (
-            "fail",
-            f"refusing to publish {sha[:12]}: latest green full 'coqui' run on main is on "
-            f"{latest_sha[:12]}, not {sha[:12]}",
-        )
-
-    if (
-        not _commit_exists(repo_root, latest_sha)
-        or not _commit_exists(repo_root, sha)
-        or not _is_ancestor(repo_root, latest_sha, sha)
-    ):
-        return (
-            "fail",
-            f"refusing to publish {sha[:12]}: latest green full 'coqui' run "
-            f"({latest_sha[:12]}) does not cover {sha[:12]}",
-        )
-
-    changed = _git_diff_names(repo_root, latest_sha, sha)
+    ancestor_sha = (ancestor_run.get("head_sha") or "").strip()
+    changed = _git_diff_names(repo_root, ancestor_sha, sha)
     if changed is None:
         return (
             "fail",
-            f"refusing to publish {sha[:12]}: failed to diff {latest_sha[:12]}..{sha[:12]}",
+            f"refusing to publish {sha[:12]}: failed to diff {ancestor_sha[:12]}..{sha[:12]}",
         )
 
     ci_changed = [p for p in changed if is_coqui_main_ci_path(p)]
     if ci_changed:
+        # Checked before the ancestor's status: an old red or pending run must not decide
+        # for a commit whose own run is about to appear.
         return (
             "awaiting_registration",
-            f"refusing to publish {sha[:12]}: Coquí CI paths changed since last green full "
-            f"'coqui' run ({latest_sha[:12]}): {', '.join(ci_changed[:5])}",
+            f"refusing to publish {sha[:12]}: Coquí CI paths changed since the nearest earlier "
+            f"full 'coqui' run ({ancestor_sha[:12]}): {', '.join(ci_changed[:5])}",
         )
 
+    return _judge_run(ancestor_run, sha, covers_sha=False)
+
+
+def _judge_run(run: dict[str, Any], sha: str, *, covers_sha: bool) -> tuple[str, str]:
+    """Judge one `coqui.yml` run: pending, not green, or pass."""
+    status = run.get("status")
+    conclusion = run.get("conclusion")
+    run_sha = (run.get("head_sha") or "").strip()
+
+    if status != "completed":
+        return (
+            "pending",
+            f"refusing to publish {sha[:12]}: full 'coqui' run on main is pending "
+            f"(status={status}, run_sha={run_sha[:12]})",
+        )
+    if conclusion != "success":
+        return (
+            "fail",
+            f"refusing to publish {sha[:12]}: full 'coqui' run on main is not green "
+            f"(conclusion={conclusion}, run_sha={run_sha[:12]})",
+        )
+    if covers_sha:
+        return "pass", f"full 'coqui' run on main succeeded on {sha[:12]}"
     return (
         "pass",
-        f"latest full 'coqui' run on main succeeded on {latest_sha[:12]} and no Coquí CI paths changed since",
+        f"full 'coqui' run on main succeeded on {run_sha[:12]} and no Coquí CI paths changed since",
     )
 
 
@@ -387,18 +425,16 @@ def check_main_ci_green(
     monotonic_fn: Callable[[], float] = time.monotonic,
     stderr: Any = None,
 ) -> tuple[bool, str]:
-    """Verify the latest full `coqui.yml` workflow run on `main` succeeded (#262).
+    """Verify the full `coqui.yml` run that covers `sha` on `main` succeeded (#262).
+
+    The run for `sha` itself decides; if the commit has none, the nearest earlier
+    run decides unless Coquí CI paths changed since (see `_evaluate_main_ci_once`).
+    Runs for newer commits are ignored.
 
     When `wait_timeout_seconds > 0` (the default on `push` to `main`, where
-    `coqui.yml` and `coqui-sitio.yml` start in parallel), polls while the latest
-    full `coqui.yml` run is pending or awaiting API registration. Terminal
-    failures (`failure`, `cancelled`, API errors, etc.) always refuse
-    immediately without sleeping.
-
-    Note: inspecting `full_runs[0]` strictly blocks publishing an earlier SHA
-    while a newer commit's run on `main` is pending (intentional fail-closed
-    safety), and `coqui-sitio.yml` uses `fetch-depth: 0` so ancestor commits
-    exist locally.
+    `coqui.yml` and `coqui-sitio.yml` start in parallel), polls while that run
+    is pending or awaiting API registration. Terminal failures (`failure`,
+    `cancelled`, API errors, etc.) always refuse immediately without sleeping.
     """
     if not require_green_main:
         return True, "green-main gate explicitly disabled"
@@ -549,6 +585,26 @@ def evaluate_gate(
                         should_build=False,
                         should_deploy=False,
                         reason=f"commit {resolved_sha[:12]} already deployed to github-pages",
+                    ),
+                    0,
+                )
+            if (
+                resolved_sha
+                and deployed_sha != resolved_sha
+                and _commit_exists(repo_root, deployed_sha)
+                and _commit_exists(repo_root, resolved_sha)
+                and _is_ancestor(repo_root, resolved_sha, deployed_sha)
+            ):
+                return (
+                    GateDecision(
+                        flutter=flutter,
+                        build=build,
+                        should_build=False,
+                        should_deploy=False,
+                        reason=(
+                            f"commit {resolved_sha[:12]} is older than deployed commit "
+                            f"{deployed_sha[:12]}"
+                        ),
                     ),
                     0,
                 )
