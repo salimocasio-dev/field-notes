@@ -366,7 +366,8 @@ abstract final class TownRoomArt {
     if (spritePack != null && spritePack.bodies.isNotEmpty) {
       return CharacterCompositor.compose(
         pack: spritePack,
-        rawAppearance: appearance,
+        // the player never wears the NPC-only apron, beard or mustache
+        rawAppearance: CreatorCatalog.normalizePlayerAppearance(appearance),
         direction: direction,
         pose: pose,
         frameIndex: frameIndex,

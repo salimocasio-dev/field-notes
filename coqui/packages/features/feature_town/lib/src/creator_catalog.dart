@@ -87,7 +87,7 @@ abstract final class CreatorCatalog {
   static CharacterAppearance defaultAppearanceForLevel(CefrLevel level) =>
       isKidLevel(level) ? defaultKidAppearance : defaultAdultAppearance;
 
-  /// Four A1 kid outfits in catalog order.
+  /// Five A1 kid outfits in catalog order.
   static const List<CharacterPartOption> kidBodies = [
     CharacterPartOption(
       id: 'body_child',
@@ -107,6 +107,11 @@ abstract final class CreatorCatalog {
     CharacterPartOption(
       id: 'body_kid_hoodie',
       label: TownWording.bodyKidHoodie,
+      icon: TownIcons.body,
+    ),
+    CharacterPartOption(
+      id: 'body_toddler',
+      label: TownWording.bodyToddler,
       icon: TownIcons.body,
     ),
   ];
@@ -140,14 +145,24 @@ abstract final class CreatorCatalog {
     ),
   ];
 
-  /// All nine kid + adult outfits in catalog order.
+  /// All ten kid + adult outfits the player can wear, in catalog order.
   static const List<CharacterPartOption> allBodies = [
     ...kidBodies,
     ...adultBodies,
   ];
 
-  /// All outfits present in the sprite pack.
+  /// All outfits the player can wear (the NPC-only [npcBodyIds] are not here).
   static const List<CharacterPartOption> bodies = allBodies;
+
+  /// Bodies only Town people wear, never the player: the shopkeeper's apron.
+  static const Set<String> npcBodyIds = {'body_apron'};
+
+  /// Face gear only Town people wear, never the player, in draw order (the
+  /// mustache is drawn over the beard).
+  static const List<String> npcFaceGearIds = [
+    'acc_beard_short',
+    'acc_mustache',
+  ];
 
   /// Returns the stage-appropriate outfits for [level].
   static List<CharacterPartOption> bodiesForLevel(CefrLevel level) =>
@@ -240,17 +255,23 @@ abstract final class CreatorCatalog {
     for (final a in TownCharacterSwatches.accentColors) a.id,
   };
   static final List<String> _gearOrder = [for (final g in gear) g.id];
+  static final List<String> _npcGearOrder = [..._gearOrder, ...npcFaceGearIds];
 
   /// Normalizes [raw] into valid catalog IDs, falling back unknown/legacy IDs
   /// to the stage default (or [defaultAppearance] when [learnerLevel] is
   /// omitted) and sorting/filtering [gearIds] in catalog order.
+  ///
+  /// The NPC-only ids ([npcBodyIds], [npcFaceGearIds]) are valid only when
+  /// [learnerLevel] is null, which is how the compositor draws Town people. With
+  /// a level they fall back or are dropped like any unknown id. For the
+  /// player's own look without a level use [normalizePlayerAppearance].
   static CharacterAppearance normalizeAppearance(
     CharacterAppearance raw, {
     CefrLevel? learnerLevel,
   }) {
     final rawGear = raw.gearIds.toSet();
     final normalizedGear = [
-      for (final id in _gearOrder)
+      for (final id in learnerLevel == null ? _npcGearOrder : _gearOrder)
         if (rawGear.contains(id)) id,
     ];
     final Set<String> validBodyIds;
@@ -260,7 +281,7 @@ abstract final class CreatorCatalog {
       validBodyIds = isKid ? _validKidBodyIds : _validAdultBodyIds;
       fallbackBodyId = defaultAppearanceForLevel(learnerLevel).bodyId;
     } else {
-      validBodyIds = _validAllBodyIds;
+      validBodyIds = {..._validAllBodyIds, ...npcBodyIds};
       fallbackBodyId = defaultAppearance.bodyId;
     }
     return CharacterAppearance(
@@ -285,6 +306,26 @@ abstract final class CreatorCatalog {
     );
   }
 
+  /// Normalizes the player's own [raw] look when no level is known (a saved
+  /// game, the room): like [normalizeAppearance] without a level, but the
+  /// NPC-only body falls back to the adult default and the NPC-only face gear
+  /// is dropped, so the player never keeps them.
+  static CharacterAppearance normalizePlayerAppearance(
+    CharacterAppearance raw,
+  ) {
+    final normalized = normalizeAppearance(raw);
+    final npcGear = npcFaceGearIds.toSet();
+    return normalized.copyWith(
+      bodyId: npcBodyIds.contains(normalized.bodyId)
+          ? defaultAdultAppearance.bodyId
+          : normalized.bodyId,
+      gearIds: [
+        for (final id in normalized.gearIds)
+          if (!npcGear.contains(id)) id,
+      ],
+    );
+  }
+
   /// Transitions an A1 kid [kidAppearance] into the corresponding A2+ adult
   /// outfit while preserving sex, skin tone, hair, colors, and compatible gear.
   static CharacterAppearance transitionKidToAdultAppearance(
@@ -295,6 +336,7 @@ abstract final class CreatorCatalog {
       'body_kid_hoodie' => 'body_hoodie',
       'body_kid_dress' => 'body_casual_skirt',
       'body_kid_overalls' => 'body_work_shirt',
+      'body_toddler' => 'body_casual_tee',
       _ =>
         _validAdultBodyIds.contains(kidAppearance.bodyId)
             ? kidAppearance.bodyId

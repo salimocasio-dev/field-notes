@@ -108,7 +108,7 @@ abstract final class TownSaveStore {
       slumpLevel: base.slumpLevel,
       ownedHomeItems: base.ownedHomeItems,
       activePlans: base.activePlans,
-      appearance: appearance,
+      appearance: CreatorCatalog.normalizePlayerAppearance(appearance),
       dialogueCooldowns: base.dialogueCooldowns,
       worldFlags: mergedFlags,
       normalDailyNeedTarget: base.normalDailyNeedTarget,
