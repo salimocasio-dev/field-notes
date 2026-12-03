@@ -13,6 +13,8 @@ import 'dart:ui' as ui;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_profile/feature_profile.dart';
+import 'package:feature_profile/src/texts.dart';
+import 'package:feature_profile/src/welcome.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:flutter_test/flutter_test.dart';
@@ -24,10 +26,16 @@ import 'support/harness.dart';
 Map<String, dynamic> m(Object? o) => (o as Map).cast<String, dynamic>();
 List<String> strings(Object? o) => (o as List).cast<String>();
 
-List<String> expectedWelcomeTexts(Map<String, dynamic> fact) {
+List<String> expectedWelcomeTexts(
+  Map<String, dynamic> fact, {
+  required bool seen,
+}) {
+  final k = (fact['k'] ?? fact['dot']) as int;
   final footer = strings(fact['footer']);
-  final orderedFooter = fact['dot'] == 2 ? footer.reversed.toList() : footer;
-  return [...strings(fact['texts']), ...orderedFooter];
+  final orderedFooter = seen && k == 1
+      ? [welcomeDone]
+      : (fact['dot'] == 2 ? footer.reversed.toList() : footer);
+  return [if (k > 0) welcomeBack, ...strings(fact['texts']), ...orderedFooter];
 }
 
 Finder _closeButton() =>
@@ -46,22 +54,32 @@ void main() {
   group('W1 each step, as bienvenida(k) writes it (app.html:484-492)', () {
     for (final w in (oldExpected['welcome'] as List).map(m)) {
       final seen = w['seen'] == 1;
+      final k = w['k'] as int;
+      if (seen && k == 2) continue;
       testWidgets(
-        'step ${(w['k'] as int) + 1}, ${seen ? 'from How it works' : 'the first time'}, minutes ${w['min']}',
+        'step ${k + 1}, ${seen ? 'from How it works' : 'the first time'}, minutes ${w['min']}',
         (tester) async {
           final f = fixture(json: w['stored'] as String);
-          await pumpWelcome(tester, f, seen: seen, step: w['k'] as int);
+          await pumpWelcome(tester, f, seen: seen, step: k);
           expect(
             textsOf(tester, find.byType(NocheSheet)),
-            expectedWelcomeTexts(w),
+            expectedWelcomeTexts(w, seen: seen),
           );
-          if (w['k'] == 1) {
+          if (k == 1) {
             expect(
               pillsOf(tester, find.byType(NocheSheet)),
               oldPills(w['pills']),
             );
           }
           expect(dotOf(tester), w['dot']);
+          expect(
+            tester.widget<WelcomePageDots>(find.byType(WelcomePageDots)).count,
+            seen ? howItWorksSteps : welcomeSteps,
+          );
+          expect(
+            find.byKey(const Key('welcome-back-button')),
+            k > 0 ? findsOneWidget : findsNothing,
+          );
           expect(
             tester.widget<NocheSheet>(find.byType(NocheSheet)).onClose == null,
             w['modal'],
@@ -96,14 +114,16 @@ void main() {
   group('W2 the controls (app.html:486-490, 493)', () {
     for (final h in (oldExpected['welcomeHandlers'] as List).map(m)) {
       final seen = h['seen'] == 1;
+      final k = h['k'] as int;
+      if (seen && (k >= 2 || (k == 1 && h['button'] == 'Next'))) continue;
       testWidgets(
-        '${seen ? 'from How it works' : 'first time'}, step ${(h['k'] as int) + 1}: ${h['onclick']} (${h['button']})',
+        '${seen ? 'from How it works' : 'first time'}, step ${k + 1}: ${h['onclick']} (${h['button']})',
         (tester) async {
           final f = fixture(
             json:
                 '{"palabras":{},"dias":{},"cuentos":{},"ajustes":{"min":30,"todo":0,"bienvenida":${seen ? 1 : 0},"habla":1},"minutos":0,"v":1}',
           );
-          await pumpWelcome(tester, f, seen: seen, step: h['k'] as int);
+          await pumpWelcome(tester, f, seen: seen, step: k);
           expect(settingsOf(f.progress), m(h['before']));
           await tester.tap(
             find.descendant(
@@ -128,7 +148,7 @@ void main() {
             final want = m(w);
             expect(
               textsOf(tester, find.byType(NocheSheet)),
-              expectedWelcomeTexts(want),
+              expectedWelcomeTexts(want, seen: seen),
             );
             expect(dotOf(tester), want['dot']);
             if (want['pills'] != null && (want['pills'] as List).isNotEmpty) {
@@ -226,6 +246,74 @@ void main() {
       expect(find.text('Next'), findsNothing);
       expect(f.progress.saves, saves);
     });
+
+    testWidgets(
+      'Back button walks 3 -> 2 -> 1 on first run without saving or ticking',
+      (tester) async {
+        final f = fixture();
+        await pumpGate(tester, f, step: 2);
+        final saves = f.progress.saves;
+
+        expect(dotOf(tester), 2);
+        expect(find.byKey(const Key('welcome-back-button')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('welcome-back-button')));
+        await settle(tester);
+        expect(dotOf(tester), 1);
+        expect(find.byKey(const Key('welcome-back-button')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('welcome-back-button')));
+        await settle(tester);
+        expect(dotOf(tester), 0);
+        expect(find.byKey(const Key('welcome-back-button')), findsNothing);
+        expect(f.progress.saves, saves);
+        expect(f.haptics.ticks, 0);
+      },
+    );
+
+    testWidgets(
+      'Back button walks 2 -> 1 in "How Coquí works" without saving or ticking, and mirrors in RTL',
+      (tester) async {
+        final f = fixture(seed: 'curso');
+        await pumpYo(tester, f, how: 1);
+        final saves = f.progress.saves;
+
+        expect(dotOf(tester), 1);
+        expect(find.byKey(const Key('welcome-back-button')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('welcome-back-button')));
+        await settle(tester);
+        expect(dotOf(tester), 0);
+        expect(find.byKey(const Key('welcome-back-button')), findsNothing);
+        expect(f.progress.saves, saves);
+        expect(f.haptics.ticks, 0);
+
+        // RTL mirroring check on welcome Back pill.
+        phone(tester);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                backgroundColor: NocheColors.ground,
+                body: WelcomeGate(
+                  services: fixture().services,
+                  initialStep: 1,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await settle(tester);
+        final sheetRect = tester.getRect(find.byType(NocheSheet));
+        final backRect = tester.getRect(
+          find.byKey(const Key('welcome-back-button')),
+        );
+        expect(backRect.center.dx, greaterThan(sheetRect.center.dx));
+      },
+    );
 
     testWidgets(
       'tapping the step 1 Next position three times selects beginner at both phone sizes',
@@ -327,15 +415,27 @@ void main() {
     );
 
     testWidgets(
-      'from Yo, "I\'m new to Spanish" (listo) closes it and writes bienvenida 1 again',
+      'from Yo ("How Coquí works"), step 2 ends with Done, closes with 0 saves, and never shows step 3',
       (tester) async {
         final f = fixture(seed: 'curso');
         await pumpYo(tester, f, how: 2);
         final saves = f.progress.saves;
-        await tapText(tester, "I'm new to Spanish");
+        expect(dotOf(tester), 1);
+        expect(
+          tester.widget<WelcomePageDots>(find.byType(WelcomePageDots)).count,
+          howItWorksSteps,
+        );
+        expect(find.text(welcomeStartTitle), findsNothing);
+        expect(find.text(welcomeNew), findsNothing);
+        expect(find.text(welcomeSome), findsNothing);
+        expect(find.byKey(const Key('welcome-done-button')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('welcome-done-button')));
+        await settle(tester);
         expect(sheetOpen(tester), isFalse);
-        expect(f.progress.saves, saves + 1);
-        expect(f.progress.setting('bienvenida'), 1);
+        expect(f.progress.saves, saves);
+        expect(f.haptics.ticks, 0);
+        expect(f.nav.routes, isEmpty);
       },
     );
   });
@@ -560,7 +660,23 @@ void main() {
               expect(newSize.height, greaterThanOrEqualTo(48));
               expect(someSize.height, greaterThanOrEqualTo(48));
             }
+            if (step > 0) {
+              final backSize = tester.getSize(
+                find.byKey(const Key('welcome-back-button')),
+              );
+              expect(backSize.width, greaterThanOrEqualTo(48));
+              expect(backSize.height, greaterThanOrEqualTo(48));
+            }
           }
+
+          // Also verify "How Coquí works" Done button meets 48x48 and does not overflow.
+          final returning = fixture(seed: 'curso');
+          await pumpYo(tester, returning, how: 1);
+          expect(tester.takeException(), isNull);
+          final doneSize = tester.getSize(
+            find.byKey(const Key('welcome-done-button')),
+          );
+          expect(doneSize.height, greaterThanOrEqualTo(48));
         }
       },
     );

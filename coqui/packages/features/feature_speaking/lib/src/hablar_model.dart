@@ -200,7 +200,7 @@ class HablarSnapshot {
   /// All places in map order, with their state and titled calls.
   final List<PlaceJourneyStop> stops;
 
-  /// Words open for speaking (`ear.etapa >= 3`).
+  /// Words open for speaking (`progress.openForSpeaking`).
   final List<String> openWords;
 
   /// Whether live calls are included in the learner's current plan (`Entitlements.has(Feature.calls)`).
@@ -249,6 +249,27 @@ class HablarSnapshot {
 
   /// Up to [maxCallPreviewChips] open words shown on the featured next-call card.
   List<String> get previewWords => openWords.take(maxCallPreviewChips).toList();
+
+  /// Up to [maxCallPreviewChips] open words belonging to [placeWords] when
+  /// [placeWords] is non-empty, or [previewWords] while place vocabulary is
+  /// unavailable.
+  List<String> previewWordsFor(
+    Iterable<String>? placeWords, {
+    Language? language,
+  }) {
+    if (placeWords == null) return previewWords;
+    final lang = language ?? Language.spanish;
+    final allowed = <String>{};
+    for (final w in placeWords) {
+      final norm = lang.normalize(w);
+      if (norm.trim().isNotEmpty) allowed.add(norm);
+    }
+    if (allowed.isEmpty) return previewWords;
+    return [
+      for (final w in openWords)
+        if (allowed.contains(lang.normalize(w))) w,
+    ].take(maxCallPreviewChips).toList();
+  }
 }
 
 bool _isCallDone({
@@ -616,8 +637,8 @@ HablarCallItem? _pickNextCall(List<PlaceJourneyStop> stops) {
   return null;
 }
 
-/// The words open for speaking: ear stage 3 or higher.
+/// The words open for speaking according to the progress store's unified rule.
 List<String> wordsOpenForSpeaking(ProgressStore progress) => [
   for (final r in progress.words)
-    if (r.ear.etapa >= 3) r.w,
+    if (progress.openForSpeaking(r.w)) r.w,
 ];

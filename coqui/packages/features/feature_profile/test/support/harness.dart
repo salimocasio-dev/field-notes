@@ -1,7 +1,6 @@
 // What the tests share: the old page's expected values, a phone-sized screen, and a way to read the text on it.
 import 'dart:convert';
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_profile/feature_profile.dart';
@@ -44,9 +43,7 @@ Future<void> pumpYo(
   int? how,
   bool about = false,
   double Function(DateTime day)? minutesOn,
-  int? streakFreezes,
   int? stageMax,
-  Entitlements? entitlements,
   String? level,
 }) async {
   phone(tester);
@@ -57,9 +54,7 @@ Future<void> pumpYo(
       how == null &&
       !about &&
       minutesOn == null &&
-      streakFreezes == null &&
       stageMax == null &&
-      entitlements == null &&
       level == null;
   await tester.pumpWidget(
     _app(
@@ -73,9 +68,7 @@ Future<void> pumpYo(
               howItWorksStep: how,
               aboutOpen: about,
               minutesOn: minutesOn,
-              streakFreezes: streakFreezes,
               stageMax: stageMax,
-              entitlements: entitlements,
               level: level,
             ),
     ),
@@ -142,9 +135,9 @@ List<({String text, bool on})> pillsOf(WidgetTester tester, [Finder? within]) {
   ];
 }
 
-/// The switches of Me, in the order of the page: Open every place, Speak in stories.
+/// The switches of Me, in the order of the page: Speak in stories.
 List<bool> switchesOf(WidgetTester tester) => [
-  for (final k in const ['yo-todo', 'yo-habla'])
+  for (final k in const ['yo-habla'])
     tester.widget<NocheSwitchRow>(find.byKey(Key(k))).value,
 ];
 
