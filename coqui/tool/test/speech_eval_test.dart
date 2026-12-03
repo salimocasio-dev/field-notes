@@ -73,6 +73,22 @@ void main() {
       },
     );
 
+    test('maps French ligatures Œ and œ to oe', () {
+      expect(normalizeText('œufs'), 'oeufs');
+      expect(normalizeText('Œufs'), 'oeufs');
+      expect(normalizeText('cœur'), 'coeur');
+      expect(normalizeText('SŒUR'), 'soeur');
+      expect(normalizeText('bœuf'), 'boeuf');
+      expect(normalizeText('Les œufs!'), 'les oeufs');
+      expect(normalizeText('Œ'), 'oe');
+      expect(normalizeText('œ'), 'oe');
+      expect(tokenizeNormalized('Les œufs'), ['les', 'oeufs']);
+      expect(tokenizeNormalized('3 œufs', digitWords: const {'3': 'trois'}), [
+        'trois',
+        'oeufs',
+      ]);
+    });
+
     test('maps digits only at the whole-token level', () {
       const digits = {'1': 'uno', '3': 'tres'};
       expect(tokenizeNormalized('3', digitWords: digits), ['tres']);
@@ -514,6 +530,58 @@ void main() {
       expect(noSpeechEval.outcome, SpeechEvalOutcome.unrecognized);
       expect(noSpeechEval.unrecognizedReason, UnrecognizedReason.asrError);
       expect(noSpeechEval.isUnintelligibleHandled, isTrue);
+    });
+
+    test('matches French œ/Œ ligatures equivalently with oe', () {
+      final frenchSuite = EvalSuite(
+        schemaVersion: 1,
+        id: 'fr_ligature_test',
+        languageCode: 'fr',
+        locale: 'fr-FR',
+        prompts: [
+          EvalPrompt(
+            id: 'fr_oeufs_plain',
+            category: EvalCategory.prVocab,
+            intent: EvalTrialIntent.target,
+            targetId: 'oeufs',
+            promptDisplay: 'oeufs',
+            acceptedForms: ['oeufs'],
+          ),
+          EvalPrompt(
+            id: 'fr_oeufs_ligature',
+            category: EvalCategory.prVocab,
+            intent: EvalTrialIntent.target,
+            targetId: 'oeufs_ligature',
+            promptDisplay: 'œufs',
+            acceptedForms: ['œufs'],
+          ),
+        ],
+      );
+      final frenchMatcher = Top1SpeechMatcher(frenchSuite);
+
+      for (final spoken in ['œufs', 'Œufs']) {
+        final res = frenchMatcher.evaluateTrial(
+          sessionId: 's_fr',
+          platform: 'ios',
+          trial: RecordedTrial(
+            promptId: 'fr_oeufs_plain',
+            alternatives: [spoken],
+          ),
+        );
+        expect(res.outcome, SpeechEvalOutcome.accepted, reason: spoken);
+        expect(res.isTrueAccept, isTrue, reason: spoken);
+      }
+
+      final plainOnLigature = frenchMatcher.evaluateTrial(
+        sessionId: 's_fr',
+        platform: 'ios',
+        trial: RecordedTrial(
+          promptId: 'fr_oeufs_ligature',
+          alternatives: ['oeufs'],
+        ),
+      );
+      expect(plainOnLigature.outcome, SpeechEvalOutcome.accepted);
+      expect(plainOnLigature.isTrueAccept, isTrue);
     });
   });
 

@@ -18,6 +18,7 @@ import 'package:feature_profile/feature_profile.dart';
 import 'package:feature_review/feature_review.dart';
 import 'package:feature_speaking/feature_speaking.dart';
 import 'package:feature_story/feature_story.dart';
+import 'package:feature_town/feature_town.dart';
 import 'package:feature_video/feature_video.dart';
 import 'package:feature_words/feature_words.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -50,6 +51,7 @@ List<FeatureModule> coquiModules({
     ),
   ),
   ReviewModule(imageUrl: bookImageUrl),
+  const TownModule(),
   const VideoModule(),
 ];
 
