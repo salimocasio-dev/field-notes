@@ -58,6 +58,13 @@ const String _languageSettingKey = 'idioma';
 
 final RegExp _whitespace = RegExp(r'\s');
 
+/// Every word the course knows, Repaso's tracked words first, then the picture pairs' (the first spelling wins).
+List<String> _courseWords(CourseCatalog course) => [
+  if (course case RepasoCatalog(:final repaso?))
+    for (final w in repaso.words) w.word,
+  for (final p in course.pairs) p.word,
+];
+
 bool _isValidLanguageCode(String code) =>
     code.isNotEmpty && !code.contains('.') && !_whitespace.hasMatch(code);
 
@@ -138,6 +145,9 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   int _loadTicket = 0;
   String? _requestedLanguageCode;
   Object? _activeStoreLanguageSetting;
+  // The `palabras` map of the profile whose old "Add a word" words were last migrated: a profile import gives the store a
+  // new one, every other save keeps it.
+  Object? _migratedProfile;
   bool _syncingLanguageSetting = false;
   bool _pendingGoToMap = false;
 
@@ -388,6 +398,7 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
         }
       }
       _activeStoreLanguageSetting = progress.setting(_languageSettingKey);
+      _migrateLegacyExtra(course, progress);
       final prevClips = _loaded?.clips;
       if (prevClips != null) unawaited(prevClips.stop());
       final clips = ScopedClipPlayer(
@@ -429,9 +440,21 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     }
   }
 
+  // Course words in the old "Add a word" list (`db.extra`) become added words, so Repaso serves them.
+  void _migrateLegacyExtra(CourseCatalog course, PalabrasStore progress) {
+    progress.migrateLegacyExtra(_courseWords(course));
+    _migratedProfile = progress.raw['palabras'];
+  }
+
   void _onProgressChanged(void _) {
     if (!mounted || _syncingLanguageSetting) return;
-    if (!_legacyStarted || _loaded == null) return;
+    final loaded = _loaded;
+    if (!_legacyStarted || loaded == null) return;
+    // Only a replaced profile (an import) is migrated again, not every save: a word typed in the add box goes through
+    // `progress.add` into the same list and must not vanish from the box while it is open; it moves at the next load.
+    if (!identical(loaded.progress.raw['palabras'], _migratedProfile)) {
+      _migrateLegacyExtra(loaded.course, loaded.progress);
+    }
     final currentPath = _router.routeInformationProvider.value.uri.path;
     if (currentPath == townPath || currentPath == townBenchPath) return;
     final stores = _stores;
@@ -442,8 +465,6 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       unawaited(_load(goToMap: true));
       return;
     }
-    final loaded = _loaded;
-    if (loaded == null) return;
     final storeSetting = loaded.progress.setting(_languageSettingKey);
     if (storeSetting != _activeStoreLanguageSetting) {
       _activeStoreLanguageSetting = storeSetting;
