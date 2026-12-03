@@ -515,7 +515,8 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual(rby["rule_shop_drink_1_f"]["template"].replace("{item:measureWord}", self.items_by_id["item_coffee"]["forms"]["measureWord"]), "Dame una taza de café, por favor.")
 
     cnt = [(cid, c) for cid, c in self.audio["clips"].items() if cid.startswith("cnt_")]
-    self.assertEqual(len(cnt), 150)
+    self.assertEqual(len(cnt), 275)
+    self.assertEqual(len({cid[4:].rsplit("_", 1)[0] for cid, _ in cnt}), 55)
     for cid, c in cnt:
       concept, n_str = cid[4:].rsplit("_", 1)
       n = int(n_str)
@@ -529,12 +530,25 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertEqual(c["text"], f"{nw} {unit}", cid)
 
     tap = [(cid, c) for cid, c in self.audio["clips"].items() if cid.startswith("tap_")]
-    self.assertEqual(len(tap), 57)
+    self.assertEqual(len(tap), 195)
+    self.assertEqual(sum(1 for _, c in tap if c["metadata"].get("wave", 2) == 2), 57)
+    self.assertEqual(sum(1 for _, c in tap if c["metadata"].get("wave", 2) == 1), 138)
     for cid, c in tap:
       forms = self.items_by_id[f"item_{cid[4:]}"] ["forms"]
       art = forms["article"]
       self.assertIn(art, ("el", "la", "los", "las"))
       self.assertEqual(c["text"], f"{art} {forms['plural'] if art in ('los', 'las') else forms['singular']}", cid)
+
+    a1_tap = [(cid, c) for cid, c in self.audio["clips"].items() if cid.startswith("a1_tap_")]
+    self.assertEqual(len(a1_tap), 42)
+    for cid, c in a1_tap:
+      forms = self.items_by_id[f"item_{cid[7:]}"] ["forms"]
+      art = forms["article"]
+      self.assertIn(art, ("el", "la", "los", "las"))
+      self.assertEqual(c["text"], f"{art} {forms['plural'] if art in ('los', 'las') else forms['singular']}", cid)
+
+    a1_word = [(cid, c) for cid, c in self.audio["clips"].items() if cid.startswith("a1_word_")]
+    self.assertEqual(len(a1_word), 312)
 
   def test_pr_idiom_dialogue_rules_tagged(self) -> None:
     tagged = [r for r in self.rules if "regional:pr" in r.get("tags", [])]
@@ -549,19 +563,18 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertTrue(self.audio["approvalRequired"])
     clips = self.audio["clips"]
     self.assertIsInstance(clips, dict)
-    self.assertEqual(len(clips), 589)
+    self.assertEqual(len(clips), 1206)
     self.assertNotIn("nd_hungry_prompt", clips)
     self.assertFalse(any(cid.startswith("q_") for cid in clips))
-    self.assertFalse(any(cid.startswith("a1_word_") for cid in clips))
     self.assertEqual(clips["p7_s1_u10"]["speakerId"], "vecino")
     self.assertEqual(clips["p7_s10_u07"]["speakerId"], "spouse_m")
     ce = self.audio["costEstimate"]
-    self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 589))
+    self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 1206))
     w1, w2 = ce["waves"]["wave1_a1"], ce["waves"]["wave2_a2"]
     self.assertEqual(w1["clipCount"] + w2["clipCount"], ce["clipCount"])
-    self.assertEqual((w1["clipCount"], w2["clipCount"]), (219, 370))
+    self.assertEqual((w1["clipCount"], w2["clipCount"]), (836, 370))
     self.assertLessEqual(w1["clipCount"], 1715)
-    self.assertLessEqual(w1["batchWithRetakeBufferUsd2026"], 0.7047)
+    self.assertLessEqual(w1["allInWithAuditionsAndBufferUsd2026"], 0.7047)
     self.assertEqual(w1["pacingStandard"], "A1 Gentle Slow")
     self.assertTrue(w1.get("pacingBaselineStyle"))
     self.assertEqual(w1["amountSpentUsd"], 0.0)
@@ -574,15 +587,24 @@ class SpanishTownPackTest(unittest.TestCase):
     npcs = {n["id"]: n for n in self.npcs}
     for cid, c in clips.items():
       self.assertEqual(c["path"], f"audio/es-PR/{cid}.mp3", cid)
+      self.assertTrue(bool(c.get("style", "").strip()), f"{cid} missing non-empty style")
       sp = c["speakerId"]
       self.assertEqual(c["voiceId"], f"{sp}__es-PR", cid)
       self.assertEqual(c["voiceId"], npcs[sp]["voiceId"], cid)
       self.assertIn(c["metadata"].get("wave", 2), (1, 2), cid)
       if c["metadata"].get("wave", 2) == 1:
         self.assertIn(sp, w1_voices, f"{cid} wave 1 speaker {sp} not in wave1_a1.voices")
+    for it in (i for i in self.items if i["level"] == "a1"):
+      iid = it["id"]
+      concept = iid[5:] if iid.startswith("item_") else iid
+      cands = [f"a1_tap_{concept}", f"tap_{concept}", f"a1_word_{concept}"]
+      matches = [cid for cid in cands if cid in clips and clips[cid]["metadata"].get("wave") == 1]
+      self.assertEqual(len(matches), 1, f"{iid} expected 1 wave-1 clip in {cands}, got {matches}")
+      clip = clips[matches[0]]
+      self.assertIn(clip["speakerId"], w1_voices, f"{iid} clip {matches[0]} non-wave1 speaker")
     w1_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 1]
     w2_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 2]
-    self.assertEqual((len(w1_clips), len(w2_clips)), (219, 370))
+    self.assertEqual((len(w1_clips), len(w2_clips)), (836, 370))
     w1_cats: dict[str, int] = {}
     for c in w1_clips:
       cat = c["metadata"]["cat"]
@@ -599,6 +621,10 @@ class SpanishTownPackTest(unittest.TestCase):
         "a1_scene": 120,
         "a1_sendoff": 5,
         "a1_sign": 17,
+        "a1_tap": 42,
+        "tap": 138,
+        "a1_word": 312,
+        "count": 125,
       },
     )
     for r in self.rules:

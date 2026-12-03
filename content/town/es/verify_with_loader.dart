@@ -301,18 +301,21 @@ Future<void> main() async {
   );
 
   _assert(
-    pack.audioManifest.length == 589,
+    pack.audioManifest.length == 1206,
     'audio=${pack.audioManifest.length}',
   );
   var wave1Count = 0;
   var wave2Count = 0;
   var cntCount = 0;
   var tapCount = 0;
+  var a1TapCount = 0;
+  var a1WordCount = 0;
   var signCount = 0;
   for (final e in pack.audioManifest.entries) {
     final c = e.value;
     final sp = c.speakerId;
     _assert(c.clipId == e.key && c.path == 'audio/es-PR/${e.key}.mp3', e.key);
+    _assert((c.style ?? '').trim().isNotEmpty, '${e.key} missing style');
     _assert(
       sp != null &&
           c.voiceId == '${sp}__es-PR' &&
@@ -321,6 +324,8 @@ Future<void> main() async {
     );
     if (e.key.startsWith('cnt_')) cntCount++;
     if (e.key.startsWith('tap_')) tapCount++;
+    if (e.key.startsWith('a1_tap_')) a1TapCount++;
+    if (e.key.startsWith('a1_word_')) a1WordCount++;
     if (c.metadata['cat'] == 'a1_sign') signCount++;
     final wave = c.metadata['wave'] ?? 2;
     if (wave == 1) {
@@ -332,13 +337,36 @@ Future<void> main() async {
     }
   }
   _assert(
-    wave1Count == 219 && wave2Count == 370,
+    wave1Count == 836 && wave2Count == 370,
     'wave1=$wave1Count, wave2=$wave2Count',
   );
   _assert(
-    cntCount == 150 && tapCount == 57 && signCount == 17,
-    'cnt=$cntCount, tap=$tapCount, sign=$signCount',
+    cntCount == 275 &&
+        tapCount == 195 &&
+        a1TapCount == 42 &&
+        a1WordCount == 312 &&
+        signCount == 17,
+    'cnt=$cntCount, tap=$tapCount, a1_tap=$a1TapCount, a1_word=$a1WordCount, sign=$signCount',
   );
+  for (final item in a1Items) {
+    final concept = item.id.startsWith('item_')
+        ? item.id.substring(5)
+        : item.id;
+    final candidates = ['a1_tap_$concept', 'tap_$concept', 'a1_word_$concept'];
+    final matches = [
+      for (final cid in candidates)
+        if (pack.audioManifest[cid]?.metadata['wave'] == 1) cid,
+    ];
+    _assert(
+      matches.length == 1,
+      '${item.id} expected 1 wave-1 clip in $candidates, got $matches',
+    );
+    final clip = pack.audioManifest[matches.first]!;
+    _assert(
+      pack.npcs[clip.speakerId]?.level == CefrLevel.a1,
+      '${item.id} clip ${matches.first} speaker ${clip.speakerId} must be wave 1 A1',
+    );
+  }
   for (final r in pack.dialogueRules) {
     if (r.clipId != null) {
       final clip = pack.audioManifest[r.clipId];
@@ -445,7 +473,7 @@ Future<void> main() async {
         overlayPack.rooms.length == 19 &&
         overlayPack.npcs.length == 26 &&
         overlayPack.dialogueRules.length == 469 &&
-        overlayPack.audioManifest.length == 589,
+        overlayPack.audioManifest.length == 1206,
     'overlay counts',
   );
   _assert(
