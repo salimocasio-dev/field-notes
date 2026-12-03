@@ -62,6 +62,24 @@ abstract final class RepasoStrings {
   static const tryAgain = 'Try again';
   static const sayTargetWord = 'Word to say';
   static const gotItFirst = 'Got it the first time';
+
+  // words he added
+  static const youAdded = 'You added this';
+  static const inThisReview = 'IN THIS REVIEW';
+  static String andMore(int n) => 'and $n more word${n == 1 ? '' : 's'}';
+  static String moreDue(int total, int cap) =>
+      '$total words are due today. One review takes up to $cap.';
+  static const sayWordInstruction = 'Listen. Say the word back.';
+  static const nothingYet = 'Nothing to review yet';
+  static const nothingYetSub =
+      'Play the first story on the map, or add a word of your own. '
+      'Your words show up here.';
+  static const addWord = 'Add a word';
+  static const addWordNote =
+      'A word you add goes straight into Repaso and comes back today.';
+
+  /// When a word of the end screen comes back.
+  static String back(int days) => 'back ${whenBack(days)}';
   static String heard(String what) => 'Heard: $what';
 
   /// The end screen's headline: how many of the session's scored words he got right the first time.

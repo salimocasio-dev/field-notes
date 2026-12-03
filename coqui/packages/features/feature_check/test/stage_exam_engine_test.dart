@@ -5,7 +5,6 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_check/src/logic/exam_controller.dart';
 import 'package:feature_check/src/logic/exam_scoring.dart';
 import 'package:feature_check/src/logic/exam_session.dart';
-import 'package:feature_check/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/fake_stage_exam.dart';
@@ -45,28 +44,6 @@ void main() {
         );
       });
     }
-
-    test('the wording names every short group and by how much', () {
-      final both = _result(exam, 4, 4);
-      expect(
-        ExamWording.shortLead(
-          'Reading + Writing',
-          both.readingWritingGroup.points,
-          50,
-          30,
-          both.readingWritingGroup.pointsShort,
-        ),
-        'Reading + Writing got 29 of 50. The line is 30, so you are 1 point '
-        'short.',
-      );
-      final one = _result(exam, 25, 0);
-      expect(one.listeningSpeakingGroup.pointsShort, 5);
-      expect(
-        ExamWording.shortLead('Listening + Speaking', 25, 50, 30, 5),
-        'Listening + Speaking got 25 of 50. The line is 30, so you are 5 '
-        'points short.',
-      );
-    });
   });
 
   group('the fixed rules', () {

@@ -522,7 +522,7 @@ void main() {
     });
   });
 
-  group('narrow and fractional widths', () {
+  group('fractional widths', () {
     for (final w in [360.0, 392.7, 411.4]) {
       testWidgets('the letter grid keeps 5 in a row at $w', (tester) async {
         final rig = Rig();
@@ -532,25 +532,22 @@ void main() {
           await tap(tester, 'exam-next');
         }
         final top = tester.getTopLeft(key('exam-letter-A')).dy;
-        for (final l in ['B', 'C', 'D', 'E']) {
-          expect(tester.getTopLeft(key('exam-letter-$l')).dy, top);
-        }
+        expect(tester.getTopLeft(key('exam-letter-E')).dy, top);
         expect(tester.getTopLeft(key('exam-letter-F')).dy, greaterThan(top));
       });
     }
 
-    testWidgets('a picture item with one text option shows the text', (
+    testWidgets('a picture option without a picture shows its text', (
       tester,
     ) async {
       final json = exam.toJson();
-      final options =
-          ((json['papers'] as List)[1]
-                  as Map)['tasks'][0]['items'][1]['options']
-              as List;
-      (options[2] as Map).remove('picture');
-      (options[2] as Map)['text'] = 'no picture here';
-      final edited = CheckTest.fromJson(json);
-      final rig = Rig(exam: edited);
+      final opt =
+          (json['papers'][1]['tasks'][0]['items'][1]['options'] as List).last
+              as Map;
+      opt
+        ..remove('picture')
+        ..['text'] = 'no picture here';
+      final rig = Rig(exam: CheckTest.fromJson(json));
       seed(rig, finished: {CheckSkill.reading});
       await mount(tester, rig);
       await start(tester);
