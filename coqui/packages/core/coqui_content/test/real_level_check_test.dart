@@ -97,37 +97,35 @@ void main() {
       }
     });
 
-    test(
-      'resolves all 7 unrecorded listening scripts without audio manifest',
-      () {
-        const expectedIds = [
-          'lc_es_sound_test',
-          'lc_es_f1_l1',
-          'lc_es_f1_l2',
-          'lc_es_f1_l3',
-          'lc_es_f1_l4',
-          'lc_es_f1_l5',
-          'lc_es_f1_l6',
-        ];
+    test('resolves the sound test and listening scripts first, all clips unrecorded, without audio manifest', () {
+      const expectedIds = [
+        'lc_es_sound_test',
+        'lc_es_f1_l1',
+        'lc_es_f1_l2',
+        'lc_es_f1_l3',
+        'lc_es_f1_l4',
+        'lc_es_f1_l5',
+        'lc_es_f1_l6',
+      ];
 
-        expect(loaded.soundTestClipId, 'lc_es_sound_test');
-        expect(loaded.clips.keys, expectedIds);
-        expect(loaded.requiredClipIds, expectedIds);
-        expect(loaded.missingRecordedClipIds, expectedIds);
-        expect(loaded.allListeningAudioRecorded, isFalse);
+      expect(loaded.soundTestClipId, 'lc_es_sound_test');
+      expect(loaded.clips.keys.take(7), expectedIds);
+      expect(loaded.requiredClipIds.take(7), expectedIds);
+      expect(loaded.requiredClipIds.toSet(), loaded.clips.keys.toSet());
+      expect(loaded.missingRecordedClipIds, loaded.requiredClipIds);
+      expect(loaded.allListeningAudioRecorded, isFalse);
 
-        for (final id in expectedIds) {
-          final clip = loaded.clip(id);
-          expect(clip, isNotNull, reason: id);
-          expect(clip!.title, isNotEmpty, reason: id);
-          expect(clip.spokenText, isNotEmpty, reason: id);
-          expect(clip.speakerId, isNotEmpty, reason: id);
-          expect(clip.estimatedDurationSeconds, greaterThan(0), reason: id);
-          expect(clip.isRecorded, isFalse, reason: id);
-          expect(clip.audioPath, isNull, reason: id);
-          expect(loaded.clipInfo(id), isNull, reason: id);
-        }
-      },
-    );
+      for (final id in loaded.clips.keys) {
+        final clip = loaded.clip(id);
+        expect(clip, isNotNull, reason: id);
+        expect(clip!.title, isNotEmpty, reason: id);
+        expect(clip.spokenText, isNotEmpty, reason: id);
+        expect(clip.speakerId, isNotEmpty, reason: id);
+        expect(clip.estimatedDurationSeconds, greaterThan(0), reason: id);
+        expect(clip.isRecorded, isFalse, reason: id);
+        expect(clip.audioPath, isNull, reason: id);
+        expect(loaded.clipInfo(id), isNull, reason: id);
+      }
+    });
   });
 }

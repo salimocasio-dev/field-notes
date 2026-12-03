@@ -1878,6 +1878,361 @@
           "maxPlays": 2
         }
       ]
+    },
+    {
+      "id": "siele_es_form1_writing",
+      "skill": "writing",
+      "timeLimitSeconds": 3000,
+      "maxPoints": 250,
+      "allowsTaskNavigation": true,
+      "tasks": [
+        {
+          "id": "writing_t1",
+          "number": 1,
+          "kind": "writtenAnswer",
+          "targetLevel": "a1",
+          "targetLevelMax": "b1",
+          "title": "Responder un mensaje",
+          "instructions": "Lea el mensaje de su nuevo vecino y contéstele. Preséntese, recomiéndele un lugar para comer y cuéntele qué hace usted los fines de semana. Extensión recomendada: entre 100 y 150 palabras.",
+          "passages": [
+            {
+              "id": "w1_p1",
+              "title": "Mensaje",
+              "text": "Hola, soy Daniel, su nuevo vecino del 3B. Me mudé la semana pasada y todavía no conozco bien el barrio. ¿Me recomienda un lugar bueno y barato para comer por aquí? ¿Y qué se puede hacer los fines de semana? ¡Muchas gracias!"
+            }
+          ],
+          "items": [
+            {
+              "id": "w1_q1",
+              "prompt": "Escriba su respuesta a Daniel.",
+              "passageId": "w1_p1",
+              "answerKey": {
+                "minWords": 100,
+                "maxWords": 150,
+                "requiredPoints": [
+                  "Saludar y presentarse",
+                  "Recomendar un lugar para comer y decir por qué",
+                  "Contar qué hace los fines de semana",
+                  "Despedirse"
+                ],
+                "sampleAnswers": [
+                  "Hola, Daniel:\n\nBienvenido al edificio. Me llamo Marisol y vivo en el 2A con mi hijo. Trabajo de enfermera en un hospital de Río Piedras y llevo seis años en este barrio.\n\nPara comer bien y barato, le recomiendo la fonda de la esquina. Sirven arroz con habichuelas, pollo asado y sopa del día, y la dueña trata a todo el mundo como familia. Vaya temprano, porque al mediodía se llena.\n\nLos sábados por la mañana voy a la plaza del mercado a comprar frutas y después camino por el parque. Los domingos casi siempre almuerzo con mi mamá o vamos a la playa si hace buen tiempo. Si quiere, este sábado le enseño el barrio.\n\n¡Nos vemos pronto!\nMarisol"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "writing_t2",
+          "number": 2,
+          "kind": "writtenAnswer",
+          "targetLevel": "b2",
+          "targetLevelMax": "c1",
+          "title": "Artículo de opinión o carta al periódico",
+          "instructions": "Elija uno de los dos titulares y escriba un artículo de opinión o una carta al periódico sobre ese tema. Exponga su opinión, defiéndala con razones y ejemplos y termine con una conclusión. Extensión recomendada: entre 250 y 300 palabras.",
+          "passages": [
+            {
+              "id": "w2_p1",
+              "title": "Proponen limitar las visitas a las playas más populares",
+              "text": "Un grupo de vecinos y biólogos propone limitar el número de carros y visitantes en las playas más concurridas durante los fines de semana largos. Aseguran que la basura y el ruido están dañando la arena, los arrecifes y la vida de los pueblos costeros. Los comerciantes responden que una medida así dejaría sin ingresos a muchas familias que viven del turismo."
+            },
+            {
+              "id": "w2_p2",
+              "title": "Semana laboral de cuatro días: ¿avance o lujo?",
+              "text": "Varias empresas probaron este año una semana de cuatro días sin bajar los sueldos. Los gerentes dicen que el personal falta menos y rinde igual, y muchos empleados cuentan que por fin tienen tiempo para su familia y su salud. En cambio, los dueños de negocios pequeños advierten que no pueden cerrar un día más ni pagar a otra persona para cubrir ese turno."
+            }
+          ],
+          "items": [
+            {
+              "id": "w2_q1",
+              "prompt": "Escriba su artículo o su carta.",
+              "answerKey": {
+                "minWords": 250,
+                "maxWords": 300,
+                "requiredPoints": [
+                  "Expresar una opinión clara sobre el titular elegido",
+                  "Apoyar la opinión con razones y ejemplos",
+                  "Tener en cuenta la postura contraria",
+                  "Cerrar con una conclusión"
+                ],
+                "sampleAnswers": [
+                  "Señor director:\n\nLeí con interés la noticia sobre la propuesta de limitar las visitas a las playas más populares. Vivo a diez minutos de una de ellas y, aunque entiendo la preocupación de los comerciantes, creo que la medida es necesaria si se aplica con sentido común.\n\nEn primer lugar, el problema es real. Cada vez que hay un fin de semana largo, la carretera se llena de carros desde temprano, las ambulancias no pueden pasar y el lunes encontramos botellas, platos plásticos y hasta sillas rotas enterradas en la arena. Los biólogos llevan años explicando que esa basura termina en los arrecifes, que son precisamente los que protegen la costa durante las tormentas. Si los perdemos, no habrá turismo que defender.\n\nAhora bien, limitar no significa prohibir. Se podría establecer un cupo de estacionamiento, ofrecer guaguas desde la plaza del pueblo y repartir mejor a los visitantes entre playas menos conocidas. Además, una tarifa pequeña para los carros serviría para pagar la limpieza y contratar a jóvenes de la comunidad. De ese modo, los quioscos seguirían recibiendo clientes de manera más estable a lo largo del año.\n\nReconozco que cualquier cambio tiene un costo y que las familias que viven del turismo merecen participar en la decisión. Por eso propongo que el plan se pruebe durante seis meses y que después se publiquen los resultados, tanto los ambientales como los económicos.\n\nEn conclusión, cuidar la playa no es un capricho de unos pocos vecinos, sino la única forma de que nuestros hijos puedan disfrutarla y de que los negocios tengan futuro.\n\nAtentamente,\nLourdes Rivera",
+                  "Trabajar menos para vivir mejor\n\nCuando se habla de una semana laboral de cuatro días, muchos imaginan un privilegio reservado para oficinas elegantes. Sin embargo, los resultados de las empresas que la probaron este año obligan a tomar la idea en serio. A mi juicio, se trata de un avance, siempre que no se imponga de la misma manera a todo el mundo.\n\nEl argumento más fuerte a favor es el descanso. Una persona agotada comete errores, se enferma y termina renunciando. Mi hermana, que trabaja en una compañía de seguros, participó en una de estas pruebas. Dejó de perder horas en reuniones inútiles, organizó mejor sus tareas y dedicó los viernes a llevar a mi papá a sus citas médicas. Su rendimiento no bajó; al contrario, su equipo terminó el proyecto antes de lo previsto.\n\nNo obstante, sería injusto ignorar a los dueños de negocios pequeños. Una panadería con tres empleados no puede cerrar un día más ni contratar a alguien de un momento a otro. Para ellos, una ley rígida podría significar la quiebra. Por esa razón, me parece más sensato ofrecer incentivos, permitir turnos rotativos y dejar que cada sector avance a su propio ritmo.\n\nTambién conviene recordar que la semana de cinco días pareció imposible en su momento. Hubo quien aseguró que arruinaría la economía y hoy casi nadie propone volver atrás.\n\nEn definitiva, trabajar cuatro días no es un lujo, sino una forma más inteligente de organizar el tiempo. El reto consiste en que ese beneficio llegue también a quienes abren la panadería antes de que salga el sol."
+                ]
+              }
+            }
+          ],
+          "choosePromptCount": 1
+        }
+      ]
+    },
+    {
+      "id": "siele_es_form1_speaking",
+      "skill": "speaking",
+      "timeLimitSeconds": 1200,
+      "maxPoints": 250,
+      "requiresAudioCheck": true,
+      "tasks": [
+        {
+          "id": "speaking_t1",
+          "number": 1,
+          "kind": "spokenAnswer",
+          "targetLevel": "a1",
+          "title": "Preguntas personales",
+          "instructions": "Va a escuchar cuatro preguntas sobre usted. Puede escuchar cada pregunta dos veces. Conteste con frases completas.",
+          "items": [
+            {
+              "id": "s1_q1",
+              "prompt": "¿Cómo se llama usted y de dónde es?",
+              "clipId": "lc_es_f1_s1_q1",
+              "answerKey": {
+                "minWords": 8,
+                "sampleAnswers": [
+                  "Me llamo Elena Torres y soy de Mayagüez, una ciudad del oeste de Puerto Rico."
+                ]
+              },
+              "points": 3
+            },
+            {
+              "id": "s1_q2",
+              "prompt": "¿Qué hace usted los fines de semana?",
+              "clipId": "lc_es_f1_s1_q2",
+              "answerKey": {
+                "minWords": 8,
+                "sampleAnswers": [
+                  "Los sábados voy al mercado con mi mamá y los domingos descanso en casa o camino por el parque."
+                ]
+              },
+              "points": 3
+            },
+            {
+              "id": "s1_q3",
+              "prompt": "¿Cómo es su casa o su apartamento?",
+              "clipId": "lc_es_f1_s1_q3",
+              "answerKey": {
+                "minWords": 8,
+                "sampleAnswers": [
+                  "Mi apartamento es pequeño, pero tiene mucha luz. Hay dos cuartos, una cocina y un balcón con plantas."
+                ]
+              },
+              "points": 3
+            },
+            {
+              "id": "s1_q4",
+              "prompt": "¿Qué hizo usted el domingo pasado?",
+              "clipId": "lc_es_f1_s1_q4",
+              "answerKey": {
+                "minWords": 8,
+                "sampleAnswers": [
+                  "El domingo pasado almorcé con mi familia, jugué dominó con mis primos y por la noche vi una película."
+                ]
+              },
+              "points": 3
+            }
+          ],
+          "maxPlays": 2,
+          "responseSeconds": 30
+        },
+        {
+          "id": "speaking_t2",
+          "number": 2,
+          "kind": "spokenAnswer",
+          "targetLevel": "a2",
+          "title": "Describir una imagen",
+          "instructions": "Elija una de las dos imágenes. Va a tener un momento para prepararse y después va a describirla.",
+          "passages": [
+            {
+              "id": "s2_p1",
+              "title": "Una familia",
+              "text": "Diga quiénes son las personas, cómo es cada una, qué ropa llevan y qué cree usted que van a hacer hoy.",
+              "picture": "word_assets/familia.png"
+            },
+            {
+              "id": "s2_p2",
+              "title": "Un parque",
+              "text": "Diga qué hay en el parque, cómo es el lugar, qué tiempo cree usted que hace y qué puede hacer allí la gente.",
+              "picture": "word_assets/parque.png"
+            }
+          ],
+          "items": [
+            {
+              "id": "s2_q1",
+              "prompt": "Describa la imagen con todos los detalles que pueda.",
+              "answerKey": {
+                "minWords": 16,
+                "sampleAnswers": [
+                  "En la imagen hay una familia de cuatro personas. El papá lleva una camisa azul, la mamá tiene un vestido rojo y los dos niños están a su lado. Creo que van a salir a pasear juntos.",
+                  "Es un parque pequeño con mucha hierba verde. Hay un árbol grande, unas matas y un banco de madera. Creo que hace buen tiempo y que la gente se sienta allí a descansar."
+                ]
+              },
+              "points": 12
+            }
+          ],
+          "prepSeconds": 15,
+          "responseSeconds": 30,
+          "choosePromptCount": 1
+        },
+        {
+          "id": "speaking_t3",
+          "number": 3,
+          "kind": "spokenAnswer",
+          "targetLevel": "b1",
+          "title": "Situaciones de la vida diaria",
+          "instructions": "Va a participar en dos situaciones. En cada una, elija una de las dos opciones y hable como si estuviera allí.",
+          "items": [
+            {
+              "id": "s3_q1",
+              "prompt": "Primera situación, de su vida personal. Elija una de las dos y hable como si estuviera allí.",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Su amigo Carlos celebra su cumpleaños el sábado y quiere que usted vaya, pero usted no puede. Llámelo, explíquele por qué y propóngale otro plan."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Su prima se va a mudar al pueblo donde usted vive y le pide consejo. Dígale en qué barrio le conviene vivir y por qué."
+                }
+              ],
+              "answerKey": {
+                "minWords": 24,
+                "sampleAnswers": [
+                  "Hola, Carlos, gracias por la invitación. Me da mucha pena, pero el sábado no puedo ir porque tengo que trabajar hasta tarde. ¿Qué te parece si el domingo te invito a almorzar y celebramos tu cumpleaños?",
+                  "Mira, yo creo que te conviene vivir cerca de la plaza. Los apartamentos no son muy caros, hay varios colmados y puedes ir caminando al trabajo. Además, los vecinos son muy amables y de noche es un barrio tranquilo."
+                ]
+              },
+              "points": 6
+            },
+            {
+              "id": "s3_q2",
+              "prompt": "Segunda situación, en un lugar público. Elija una de las dos y hable como si estuviera allí.",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Ayer compró unos zapatos, pero en casa vio que le quedan pequeños. Vuelva a la tienda, explique el problema y pida una solución."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Se le quedó la mochila en la guagua. Llame a la oficina de transporte, diga cómo es la mochila y pregunte qué puede hacer."
+                }
+              ],
+              "answerKey": {
+                "minWords": 24,
+                "sampleAnswers": [
+                  "Buenas tardes. Ayer compré estos zapatos aquí, pero en casa me di cuenta de que me quedan pequeños. Solo me los probé una vez y tengo el recibo. ¿Me los puede cambiar por un número más grande?",
+                  "Buenos días. Esta mañana se me quedó la mochila en la guagua que va para Bayamón. Es negra, tiene un bolsillo rojo y adentro hay una libreta y unas llaves. ¿Alguien la entregó? ¿Qué tengo que hacer para recogerla?"
+                ]
+              },
+              "points": 6
+            }
+          ],
+          "responseSeconds": 30
+        },
+        {
+          "id": "speaking_t4",
+          "number": 4,
+          "kind": "spokenAnswer",
+          "targetLevel": "b2",
+          "title": "Leer un texto y contestar preguntas",
+          "instructions": "Elija uno de los dos temas y lea el texto. Después va a escuchar tres preguntas sobre ese tema. Puede escuchar cada pregunta dos veces.",
+          "passages": [
+            {
+              "id": "s4_p1",
+              "title": "Vivir en la ciudad o en el campo",
+              "text": "Cada vez más familias jóvenes dejan la ciudad para vivir en pueblos pequeños del interior. Buscan casas más baratas, aire limpio y un ritmo de vida más tranquilo para criar a sus hijos. Gracias al trabajo a distancia, muchos ya no necesitan ir a la oficina todos los días. Sin embargo, no todo es fácil: en el campo hay menos médicos, menos escuelas y casi ningún transporte público. Algunos vecinos de toda la vida se alegran de ver gente nueva; otros temen que suban los precios y que el pueblo pierda su carácter."
+            },
+            {
+              "id": "s4_p2",
+              "title": "El teléfono en la escuela",
+              "text": "Varias escuelas han decidido que los estudiantes guarden el teléfono al entrar y no lo saquen hasta la salida. Los maestros dicen que, desde entonces, los muchachos prestan más atención en clase y hablan más entre ellos en el recreo. Muchos padres apoyan la medida, pero otros quieren poder comunicarse con sus hijos en cualquier momento. Algunos estudiantes opinan que el teléfono también es una herramienta para buscar información y que prohibirlo no les enseña a usarlo bien. El debate sigue abierto y cada escuela busca su propia solución."
+            }
+          ],
+          "items": [
+            {
+              "id": "s4_q1",
+              "prompt": "Según el texto, ¿qué cambio está ocurriendo y por qué unas personas lo apoyan y otras no?",
+              "clipId": "lc_es_f1_s4_q1",
+              "answerKey": {
+                "minWords": 30,
+                "sampleAnswers": [
+                  "Según el texto, muchas familias jóvenes se mudan al interior porque las casas cuestan menos y se vive con más calma. Algunos vecinos se alegran de que llegue gente nueva, pero otros temen que suban los precios y que el pueblo cambie demasiado.",
+                  "El texto explica que varias escuelas ya no permiten usar el teléfono durante el día. Los maestros están a favor porque los estudiantes se concentran mejor, mientras que algunos padres se oponen porque quieren poder llamar a sus hijos si surge una emergencia."
+                ]
+              },
+              "points": 4
+            },
+            {
+              "id": "s4_q2",
+              "prompt": "¿Ha vivido usted algo parecido o conoce a alguien que lo haya vivido? Cuente qué pasó.",
+              "clipId": "lc_es_f1_s4_q2",
+              "answerKey": {
+                "minWords": 30,
+                "sampleAnswers": [
+                  "Sí, mi hermano dejó San Juan hace tres años y se fue a vivir a Adjuntas con su esposa. Al principio extrañaba salir de noche y tener todo cerca, pero ahora tiene un huerto, trabaja desde la casa y dice que no volvería a la ciudad.",
+                  "En la escuela de mi sobrina empezaron a guardar los teléfonos el año pasado. Ella protestó durante las primeras semanas porque se sentía incomunicada, pero después empezó a jugar voleibol en el recreo y ahora reconoce que tiene más amigas que antes."
+                ]
+              },
+              "points": 4
+            },
+            {
+              "id": "s4_q3",
+              "prompt": "Si usted tuviera que tomar una decisión sobre este tema, ¿qué propondría y por qué?",
+              "clipId": "lc_es_f1_s4_q3",
+              "answerKey": {
+                "minWords": 30,
+                "sampleAnswers": [
+                  "Yo propondría invertir en transporte, clínicas y buen internet en los pueblos del interior antes de atraer a más gente. Si esos servicios mejoraran, las familias podrían quedarse allí sin depender tanto del carro, y los vecinos de siempre también saldrían ganando.",
+                  "Si dependiera de mí, permitiría el teléfono solo cuando el maestro lo necesitara para una actividad. Así los estudiantes aprenderían a usarlo con responsabilidad y no se distraerían el resto del día. También pondría un teléfono en la oficina para las emergencias."
+                ]
+              },
+              "points": 4
+            }
+          ],
+          "maxPlays": 2,
+          "prepSeconds": 30,
+          "responseSeconds": 30,
+          "choosePromptCount": 1
+        },
+        {
+          "id": "speaking_t5",
+          "number": 5,
+          "kind": "spokenAnswer",
+          "targetLevel": "c1",
+          "title": "Defender una opinión",
+          "instructions": "Estas dos frases tratan los temas de la tarea anterior. Elija una y defienda su opinión, a favor o en contra.",
+          "passages": [
+            {
+              "id": "s5_p1",
+              "title": "La ciudad y el campo",
+              "text": "Para criar hijos, un pueblo pequeño siempre es mejor que una ciudad grande."
+            },
+            {
+              "id": "s5_p2",
+              "title": "El teléfono y la escuela",
+              "text": "La escuela debe enseñar a usar bien el teléfono en vez de prohibirlo."
+            }
+          ],
+          "items": [
+            {
+              "id": "s5_q1",
+              "prompt": "Dé su opinión sobre esta frase, a favor o en contra, y explique sus razones.",
+              "answerKey": {
+                "minWords": 40,
+                "sampleAnswers": [
+                  "No estoy de acuerdo con la palabra «siempre». Es cierto que un pueblo pequeño ofrece tranquilidad y vecinos que se conocen, pero eso no garantiza una buena infancia. Si el médico queda a una hora y no hay biblioteca ni actividades, los niños pierden oportunidades. Lo decisivo no es el tamaño del lugar, sino los servicios y el tiempo que la familia les dedica.",
+                  "Estoy a favor, aunque con matices. Prohibir el teléfono resuelve la distracción por unas horas, pero no enseña a nadie a controlarse cuando sale por la puerta. Si los maestros mostraran cómo verificar una noticia o cuándo conviene apagar el aparato, los jóvenes llegarían a la universidad con un criterio propio. Eso sí, haría falta poner límites claros en los grados más bajos."
+                ]
+              },
+              "points": 12
+            }
+          ],
+          "responseSeconds": 30,
+          "choosePromptCount": 1
+        }
+      ]
     }
   ]
 }
