@@ -276,4 +276,25 @@ abstract final class CreatorCatalog {
       gearIds: normalizedGear,
     );
   }
+
+  /// Transitions an A1 kid [kidAppearance] into the corresponding A2+ adult
+  /// outfit while preserving sex, skin tone, hair, colors, and compatible gear.
+  static CharacterAppearance transitionKidToAdultAppearance(
+    CharacterAppearance kidAppearance,
+  ) {
+    final mappedBodyId = switch (kidAppearance.bodyId) {
+      'body_child' => 'body_casual_tee',
+      'body_kid_hoodie' => 'body_hoodie',
+      'body_kid_dress' => 'body_casual_skirt',
+      'body_kid_overalls' => 'body_work_shirt',
+      _ =>
+        _validAdultBodyIds.contains(kidAppearance.bodyId)
+            ? kidAppearance.bodyId
+            : 'body_casual_tee',
+    };
+    return normalizeAppearance(
+      kidAppearance.copyWith(bodyId: mappedBodyId),
+      learnerLevel: CefrLevel.a2,
+    );
+  }
 }

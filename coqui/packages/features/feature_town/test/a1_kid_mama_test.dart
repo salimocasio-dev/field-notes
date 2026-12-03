@@ -1,0 +1,1248 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/character_creator_screen.dart';
+import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_a1_layer.dart';
+import 'package:feature_town/src/town_entry_screen.dart';
+import 'package:feature_town/src/town_map_screen.dart';
+import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_room_screen.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_save_store.dart';
+import 'package:feature_town/src/wording.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'town_room_test_helpers.dart';
+
+FakeTownPack _makeUnifiedA1Pack({
+  Language? language,
+  String companionId = 'mama',
+  String companionName = 'Mamá',
+  String companionRole = 'mother',
+  Set<String> companionTags = const {'a1_companion', 'family'},
+  bool includeCompanion = true,
+  bool includeCompanionSpot = true,
+  List<TownDialogueRule>? extraRules,
+}) {
+  final layout = TownLayout(
+    nodes: const [
+      TownNode(id: 'node_family', x: 60, y: 140),
+      TownNode(id: 'node_park', x: 160, y: 140),
+      TownNode(id: 'node_grocery', x: 260, y: 140),
+      TownNode(id: 'node_home', x: 60, y: 240),
+      TownNode(id: 'node_bank', x: 260, y: 240),
+    ],
+    streets: [
+      TownStreet(
+        id: 'st_1',
+        fromNodeId: 'node_family',
+        toNodeId: 'node_park',
+        waypoints: const [(x: 110.0, y: 140.0)],
+      ),
+      TownStreet(
+        id: 'st_2',
+        fromNodeId: 'node_park',
+        toNodeId: 'node_grocery',
+        waypoints: const [(x: 210.0, y: 140.0)],
+      ),
+      TownStreet(
+        id: 'st_3',
+        fromNodeId: 'node_family',
+        toNodeId: 'node_home',
+        waypoints: const [(x: 60.0, y: 190.0)],
+      ),
+      TownStreet(
+        id: 'st_4',
+        fromNodeId: 'node_grocery',
+        toNodeId: 'node_bank',
+        waypoints: const [(x: 260.0, y: 190.0)],
+      ),
+    ],
+    buildings: [
+      TownBuilding(
+        id: 'family_house',
+        nodeId: 'node_family',
+        lockedUntilLevel: CefrLevel.a1,
+        entryRoomId: 'family_room',
+        primaryArea: NeedArea.tired,
+      ),
+      TownBuilding(
+        id: 'town_park',
+        nodeId: 'node_park',
+        lockedUntilLevel: CefrLevel.a1,
+        entryRoomId: 'park_exterior',
+        primaryArea: NeedArea.lonely,
+      ),
+      TownBuilding(
+        id: 'grocery_store',
+        nodeId: 'node_grocery',
+        lockedUntilLevel: CefrLevel.a1,
+        entryRoomId: 'grocery_interior',
+        primaryArea: NeedArea.hungry,
+      ),
+      TownBuilding(
+        id: 'home',
+        nodeId: 'node_home',
+        lockedUntilLevel: CefrLevel.a2,
+        entryRoomId: 'adult_home_room',
+        primaryArea: NeedArea.tired,
+      ),
+      TownBuilding(
+        id: 'bank',
+        nodeId: 'node_bank',
+        lockedUntilLevel: CefrLevel.a2,
+        unlockWords: const ['item_bank'],
+        entryRoomId: 'bank_interior',
+        primaryArea: NeedArea.bills,
+      ),
+    ],
+  );
+
+  final items = <String, TownItem>{
+    'item_bed': TownItem(
+      id: 'item_bed',
+      lemma: 'cama',
+      kind: ItemKind.word,
+      level: CefrLevel.a1,
+      situationId: 'a1_1',
+      area: NeedArea.tired,
+      tags: const {'bed'},
+      isCore: true,
+    ),
+    'item_table': TownItem(
+      id: 'item_table',
+      lemma: 'mesa',
+      kind: ItemKind.word,
+      level: CefrLevel.a1,
+      situationId: 'a1_1',
+      area: NeedArea.messyHome,
+      tags: const {'table'},
+      isCore: true,
+    ),
+    'item_water': TownItem(
+      id: 'item_water',
+      lemma: 'agua',
+      kind: ItemKind.word,
+      level: CefrLevel.a1,
+      situationId: 'a1_1',
+      area: NeedArea.hungry,
+      tags: const {'drink'},
+      isCore: true,
+    ),
+    'item_lamp': TownItem(
+      id: 'item_lamp',
+      lemma: 'lámpara',
+      kind: ItemKind.word,
+      level: CefrLevel.a1,
+      situationId: 'a1_1',
+      tags: const {'lamp'},
+      isCore: true,
+    ),
+    'item_bench': TownItem(
+      id: 'item_bench',
+      lemma: 'banco',
+      kind: ItemKind.word,
+      level: CefrLevel.a1,
+      situationId: 'a1_2',
+      tags: const {'bench'},
+      isCore: true,
+    ),
+    'item_tree': TownItem(
+      id: 'item_tree',
+      lemma: 'árbol',
+      kind: ItemKind.word,
+      level: CefrLevel.a1,
+      situationId: 'a1_2',
+      tags: const {'tree'},
+      isCore: true,
+    ),
+    'item_bread': TownItem(
+      id: 'item_bread',
+      lemma: 'pan',
+      kind: ItemKind.word,
+      level: CefrLevel.a1,
+      situationId: 'a1_3',
+      area: NeedArea.hungry,
+      tags: const {'food'},
+      isCore: true,
+    ),
+    'item_bank': TownItem(
+      id: 'item_bank',
+      lemma: 'cuenta',
+      kind: ItemKind.word,
+      level: CefrLevel.a2,
+      area: NeedArea.bills,
+      tags: const {'bills'},
+      isCore: true,
+    ),
+  };
+
+  final familySpots = <String, TownPoint>{
+    'spawn': const (x: 108.0, y: 270.0),
+    'bed': const (x: 48.0, y: 210.0),
+    'table': const (x: 150.0, y: 240.0),
+    'door': const (x: 108.0, y: 340.0),
+    if (includeCompanionSpot) '${companionId}_spot': const (x: 80.0, y: 270.0),
+  };
+
+  final rooms = <String, TownRoomLayout>{
+    'family_room': TownRoomLayout(
+      id: 'family_room',
+      buildingId: 'family_house',
+      level: CefrLevel.a1,
+      sizeW: 216,
+      sizeH: 384,
+      spots: familySpots,
+      touchAreas: const [
+        TownTouchArea(
+          id: 'ta_family_table',
+          itemId: 'item_table',
+          x: 132,
+          y: 220,
+          w: 44,
+          h: 34,
+        ),
+        TownTouchArea(
+          id: 'ta_family_water',
+          itemId: 'item_water',
+          x: 78,
+          y: 220,
+          w: 28,
+          h: 28,
+        ),
+        TownTouchArea(
+          id: 'ta_family_lamp',
+          itemId: 'item_lamp',
+          x: 140,
+          y: 184,
+          w: 24,
+          h: 28,
+        ),
+        TownTouchArea(
+          id: 'ta_family_bed',
+          itemId: 'item_bed',
+          x: 24,
+          y: 190,
+          w: 50,
+          h: 44,
+        ),
+        TownTouchArea(
+          id: 'ta_family_a2_bills',
+          itemId: 'item_bank',
+          x: 156,
+          y: 266,
+          w: 24,
+          h: 20,
+        ),
+      ],
+      signAnchors: const [
+        TownSignAnchor(
+          id: 'sign_anchor_family',
+          textKey: 'sign_family_house',
+          x: 56,
+          y: 34,
+          w: 104,
+          h: 20,
+        ),
+      ],
+      walkablePolygon: const [
+        (x: 24.0, y: 210.0),
+        (x: 192.0, y: 210.0),
+        (x: 192.0, y: 350.0),
+        (x: 24.0, y: 350.0),
+      ],
+    ),
+    'park_exterior': TownRoomLayout(
+      id: 'park_exterior',
+      buildingId: 'town_park',
+      level: CefrLevel.a1,
+      sizeW: 216,
+      sizeH: 384,
+      spots: const {
+        'spawn': (x: 108.0, y: 310.0),
+        'bench': (x: 54.0, y: 228.0),
+        'fountain': (x: 108.0, y: 176.0),
+      },
+      touchAreas: const [
+        TownTouchArea(
+          id: 'ta_park_bench',
+          itemId: 'item_bench',
+          x: 26,
+          y: 210,
+          w: 52,
+          h: 28,
+        ),
+        TownTouchArea(
+          id: 'ta_park_tree',
+          itemId: 'item_tree',
+          x: 146,
+          y: 198,
+          w: 40,
+          h: 44,
+        ),
+      ],
+      signAnchors: const [
+        TownSignAnchor(
+          id: 'sign_anchor_park',
+          textKey: 'sign_town_park',
+          x: 56,
+          y: 24,
+          w: 104,
+          h: 22,
+        ),
+      ],
+      walkablePolygon: const [
+        (x: 20.0, y: 200.0),
+        (x: 196.0, y: 200.0),
+        (x: 196.0, y: 360.0),
+        (x: 20.0, y: 360.0),
+      ],
+    ),
+    'grocery_interior': TownRoomLayout(
+      id: 'grocery_interior',
+      buildingId: 'grocery_store',
+      level: CefrLevel.a1,
+      sizeW: 216,
+      sizeH: 384,
+      spots: const {
+        'spawn': (x: 108.0, y: 310.0),
+        'counter': (x: 108.0, y: 210.0),
+        'clerk': (x: 108.0, y: 168.0),
+      },
+      touchAreas: const [
+        TownTouchArea(
+          id: 'ta_grocery_bread',
+          itemId: 'item_bread',
+          x: 42,
+          y: 184,
+          w: 32,
+          h: 24,
+        ),
+      ],
+      signAnchors: const [
+        TownSignAnchor(
+          id: 'sign_anchor_grocery',
+          textKey: 'sign_grocery_store',
+          x: 48,
+          y: 28,
+          w: 120,
+          h: 22,
+        ),
+      ],
+      walkablePolygon: const [
+        (x: 20.0, y: 220.0),
+        (x: 196.0, y: 220.0),
+        (x: 196.0, y: 360.0),
+        (x: 20.0, y: 360.0),
+      ],
+    ),
+    'adult_home_room': TownRoomLayout(
+      id: 'adult_home_room',
+      buildingId: 'home',
+      level: CefrLevel.a2,
+      sizeW: 216,
+      sizeH: 384,
+      spots: const {
+        'spawn': (x: 108.0, y: 260.0),
+        'bed': (x: 48.0, y: 210.0),
+        'table': (x: 150.0, y: 240.0),
+      },
+      touchAreas: const [
+        TownTouchArea(
+          id: 'ta_home_table',
+          itemId: 'item_table',
+          x: 132,
+          y: 220,
+          w: 44,
+          h: 34,
+        ),
+      ],
+      signAnchors: const [
+        TownSignAnchor(
+          id: 'sign_anchor_home',
+          textKey: 'sign_home',
+          x: 64,
+          y: 36,
+          w: 88,
+          h: 20,
+        ),
+      ],
+      walkablePolygon: const [
+        (x: 24.0, y: 210.0),
+        (x: 192.0, y: 210.0),
+        (x: 192.0, y: 350.0),
+        (x: 24.0, y: 350.0),
+      ],
+    ),
+    'bank_interior': TownRoomLayout(
+      id: 'bank_interior',
+      buildingId: 'bank',
+      level: CefrLevel.a2,
+      sizeW: 216,
+      sizeH: 384,
+      spots: const {
+        'spawn': (x: 108.0, y: 310.0),
+        'counter': (x: 108.0, y: 210.0),
+      },
+      touchAreas: const [
+        TownTouchArea(
+          id: 'ta_bank_bills',
+          itemId: 'item_bank',
+          x: 92,
+          y: 220,
+          w: 32,
+          h: 24,
+        ),
+      ],
+      signAnchors: const [
+        TownSignAnchor(
+          id: 'sign_anchor_bank',
+          textKey: 'sign_bank',
+          x: 64,
+          y: 28,
+          w: 88,
+          h: 22,
+        ),
+      ],
+      walkablePolygon: const [
+        (x: 20.0, y: 220.0),
+        (x: 196.0, y: 220.0),
+        (x: 196.0, y: 360.0),
+        (x: 20.0, y: 360.0),
+      ],
+    ),
+  };
+
+  final npcs = <String, TownNpc>{
+    if (includeCompanion)
+      companionId: TownNpc(
+        id: companionId,
+        name: companionName,
+        role: companionRole,
+        level: CefrLevel.a1,
+        homeBuildingId: 'family_house',
+        appearance: FakeTownPack.defaultClerkAppearance,
+        tags: companionTags,
+      ),
+    'clerk_grocery': TownNpc(
+      id: 'clerk_grocery',
+      name: 'Don Rafa',
+      role: 'clerk',
+      level: CefrLevel.a1,
+      homeBuildingId: 'grocery_store',
+      appearance: FakeTownPack.defaultClerkAppearance,
+    ),
+  };
+
+  final rules = <TownDialogueRule>[
+    TownDialogueRule(
+      id: 'warm_poke_safe_1',
+      criteria: {'speaker': companionId, 'event': 'warm_poke'},
+      template: 'Aquí estoy contigo.',
+      clipId: 'clip_warm_1',
+    ),
+    TownDialogueRule(
+      id: 'warm_poke_spoils_mesa',
+      criteria: {'speaker': companionId, 'event': 'warm_poke'},
+      template: 'Mira la mesa allá.',
+      clipId: 'clip_warm_mesa',
+    ),
+    TownDialogueRule(
+      id: 'warm_poke_pet_name_blocked',
+      criteria: {'speaker': companionId, 'event': 'warm_poke', 'petName': true},
+      template: 'mi amor',
+      clipId: 'clip_pet_blocked',
+    ),
+    TownDialogueRule(
+      id: 'listen_prompt_rule',
+      criteria: {
+        'speaker': companionId,
+        'event': 'listen_prompt',
+        'skill': 'ear',
+      },
+      template: '¿Dónde está {item}?',
+      clipId: 'clip_listen_prompt',
+      dueWordSlot: 'item',
+    ),
+    TownDialogueRule(
+      id: 'speak_prompt_rule',
+      criteria: {
+        'speaker': companionId,
+        'event': 'speak_prompt',
+        'skill': 'mouth',
+      },
+      template: '¿Qué es esto? ({item})',
+      clipId: 'clip_speak_prompt',
+      dueWordSlot: 'item',
+    ),
+    TownDialogueRule(
+      id: 'grow_up_sendoff_rule',
+      criteria: const {'event': 'grow_up_sendoff'},
+      template: '¡Ya creciste! Tu casa nueva te espera.',
+      clipId: 'clip_sendoff',
+    ),
+    ...?extraRules,
+  ];
+
+  return FakeTownPack(
+    language: language ?? Language.spanish,
+    layout: layout,
+    items: items,
+    rooms: rooms,
+    npcs: npcs,
+    dialogueRules: rules,
+    signs: const {
+      'sign_family_house': 'Casa familiar',
+      'sign_town_park': 'El parque',
+      'sign_grocery_store': 'El colmado',
+      'sign_home': 'Mi casa',
+      'sign_bank': 'El banco',
+    },
+  );
+}
+
+FakeTownEngine _makeA1Engine({
+  required FakeTownPack pack,
+  CefrLevel learnerLevel = CefrLevel.a1,
+  String currentBuildingId = 'family_house',
+  String currentRoomId = 'family_room',
+  Map<NeedArea, NeedSeverity> areaNeeds = const {},
+  Map<String, Set<NeedArea>> buildingNeeds = const {},
+  Set<String>? unlockedBuildingIds,
+  TownActivePrompt? activePrompt,
+  bool quietMode = false,
+  CharacterAppearance? appearance,
+}) {
+  return FakeTownEngine(
+    initialState: TownSnapshot(
+      currentBuildingId: currentBuildingId,
+      currentRoomId: currentRoomId,
+      timeBlock: TownTimeBlock.morning,
+      townDay: 1,
+      learnerLevel: learnerLevel,
+      areaNeeds: areaNeeds,
+      buildingNeeds: buildingNeeds,
+      activePrompt: activePrompt,
+      money: 20,
+      appearance: appearance ?? CreatorCatalog.defaultKidAppearance,
+      unlockedBuildingIds:
+          unlockedBuildingIds ??
+          const {'family_house', 'town_park', 'grocery_store', 'home', 'bank'},
+      quietMode: quietMode,
+    ),
+    onDispatch: (cmd, eng) {
+      final s = eng.state;
+      switch (cmd) {
+        case UpdateAppearance(:final appearance):
+          eng.emitSnapshot(copyTownSnapshot(s, appearance: appearance));
+          return TownAppearanceUpdatedEvent(appearance: appearance);
+        case TravelTo(:final buildingId):
+          final b = pack.layout.buildingById(buildingId);
+          final nextUnlocked = {...s.unlockedBuildingIds, buildingId};
+          eng.emitSnapshot(
+            copyTownSnapshot(
+              s,
+              currentBuildingId: buildingId,
+              currentRoomId: b?.entryRoomId,
+              clearPrompt: true,
+              unlockedBuildingIds: nextUnlocked,
+            ),
+          );
+          return TownTravelledEvent(
+            fromBuildingId: s.currentBuildingId,
+            toBuildingId: buildingId,
+            roomId: b?.entryRoomId ?? '',
+          );
+        case SubmitQuietBubble(:final optionId):
+          return TownQuietReplyEvent(optionId: optionId, text: optionId);
+        default:
+          return const TownNoOpEvent();
+      }
+    },
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late CreatorSpritePack spritePack;
+
+  setUpAll(() async {
+    CreatorSpritePack.resetCacheForTest();
+    spritePack = await CreatorSpritePack.load();
+  });
+
+  group('1. Kid/toddler start -> A2 adult transition', () {
+    testWidgets(
+      'A1 first entry saves kid stage, then reaching A2 launches Send-Off -> Adult Creator preserving identity and moving to home',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final store = FakeKeyValueStore();
+        final engine = _makeA1Engine(pack: pack);
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          townStore: store,
+          reduceMotion: true,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        // First entry opens Character Creator on kid outfits (Boy/Girl, body_child).
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+        expect(find.text(TownWording.sexBoy), findsOneWidget);
+        expect(find.text(TownWording.sexGirl), findsOneWidget);
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_child')),
+          findsOneWidget,
+        );
+
+        // Customize girl + overalls + glasses and tap Start.
+        await tapWidget(tester, find.text(TownWording.sexGirl));
+        await tapWidget(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('body_kid_overalls')),
+        );
+        await tapWidget(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('acc_glasses_round')),
+        );
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+
+        final kidSave = TownSaveStore.read(store);
+        expect(kidSave, isNotNull);
+        expect(kidSave!.appearance.sex, CharacterSex.female);
+        expect(kidSave.appearance.bodyId, 'body_kid_overalls');
+        expect(kidSave.appearance.gearIds, contains('acc_glasses_round'));
+        expect(
+          kidSave.worldFlags[TownSaveStore.lifeStageFlag],
+          TownSaveStore.lifeStageKid,
+        );
+        expect(kidSave.worldFlags[TownSaveStore.movedOutFlag], isFalse);
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+
+        // Emit A2 snapshot -> triggers Send-Off step automatically.
+        engine.emitSnapshot(
+          copyTownSnapshot(engine.state, learnerLevel: CefrLevel.a2),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
+        expect(find.text(TownWording.growUpTitle), findsOneWidget);
+        expect(find.text('Mamá'), findsOneWidget);
+
+        // Step 2: Advance to Adult Character Creator.
+        await tapWidget(tester, find.byKey(TownEntryScreen.growUpContinueKey));
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+        expect(find.text(TownWording.sexFemale), findsOneWidget);
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_work_shirt')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_child')),
+          findsNothing,
+        );
+
+        // Confirm move-out -> UpdateAppearance + TravelTo('home') + adult save.
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+
+        expect(engine.commands.whereType<UpdateAppearance>(), isNotEmpty);
+        expect(
+          engine.commands.whereType<TravelTo>(),
+          contains(const TravelTo('home')),
+        );
+        expect(engine.state.currentBuildingId, 'home');
+        expect(engine.state.unlockedBuildingIds, contains('family_house'));
+
+        final adultSave = TownSaveStore.read(store)!;
+        expect(adultSave.appearance.sex, CharacterSex.female);
+        expect(adultSave.appearance.bodyId, 'body_work_shirt');
+        expect(adultSave.appearance.gearIds, contains('acc_glasses_round'));
+        expect(
+          adultSave.worldFlags[TownSaveStore.lifeStageFlag],
+          TownSaveStore.lifeStageAdult,
+        );
+        expect(adultSave.worldFlags[TownSaveStore.movedOutFlag], isTrue);
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.isA1KidMode, isFalse);
+      },
+    );
+
+    testWidgets(
+      'reaching >= 80% A1 core word mastery shows Grow Up pill and launches Send-Off flow',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final store = FakeKeyValueStore();
+        final progress = FakeProgressStore();
+        final engine = _makeA1Engine(pack: pack);
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          townStore: store,
+          reduceMotion: true,
+        );
+
+        await TownSaveStore.persistAppearance(
+          store: store,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          clock: services.clock,
+          lifeStage: TownSaveStore.lifeStageKid,
+          movedOut: false,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+
+        // Mark 6 of 7 A1 core items met (85.7% >= 80%).
+        for (final id in [
+          'item_bed',
+          'item_table',
+          'item_water',
+          'item_lamp',
+          'item_bench',
+          'item_tree',
+        ]) {
+          progress.answer(id, Skill.ear, ok: true, intro: true);
+        }
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.a1GrowUpButtonKey), findsOneWidget);
+        await tapWidget(tester, find.byKey(TownRoomScreen.a1GrowUpButtonKey));
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
+      },
+    );
+  });
+
+  group('2. Companion following, kneeling & warm poke reactions', () {
+    testWidgets(
+      'language-agnostic companion follows in outings, kneels on warm poke/intro, and never spoils active target word',
+      (tester) async {
+        setPhoneViewport(tester);
+        final frenchLang = Language(
+          code: 'fr',
+          englishName: 'French',
+          nativeName: 'Français',
+          recognitionLocale: 'fr-FR',
+          direction: LanguageDirection.ltr,
+          script: 'Latn',
+          partnerName: 'Camille',
+          callAgentId: 'agent_fr',
+          micWords: Language.spanish.micWords,
+          tabNames: Language.spanish.tabNames,
+        );
+        final pack = _makeUnifiedA1Pack(
+          language: frenchLang,
+          companionId: 'guide_fr',
+          companionName: 'Maman',
+          companionRole: 'guardian',
+          companionTags: const {'companion'},
+          includeCompanionSpot: false,
+        );
+        final progress = FakeProgressStore(language: frenchLang);
+        final clips = FakeClipPlayer();
+
+        // Start in outing room (town_park) where companion does not have homeBuildingId.
+        final engine = _makeA1Engine(
+          pack: pack,
+          currentBuildingId: 'town_park',
+          currentRoomId: 'park_exterior',
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          clips: clips,
+          progress: progress,
+          reduceMotion: false,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(state.isA1KidMode, isTrue);
+        expect(state.activeCompanionId, 'guide_fr');
+        expect(find.byKey(TownRoomScreen.npcKey('guide_fr')), findsOneWidget);
+
+        final initialCompPos = state.companionPosition!;
+        final parkLayout = pack.rooms['park_exterior']!;
+        final runtime = TownRoomRuntime(layout: parkLayout);
+        expect(runtime.isWalkable(initialCompPos.x, initialCompPos.y), isTrue);
+
+        // Walk kid across room -> companion trails inside walkable polygon.
+        await tapScenePixel(tester, 170, 260);
+        await tester.pump(const Duration(milliseconds: 700));
+
+        final movedCompPos = state.companionPosition!;
+        expect(movedCompPos != initialCompPos, isTrue);
+        expect(runtime.isWalkable(movedCompPos.x, movedCompPos.y), isTrue);
+
+        // Compare standing vs kneeling pixel buffers directly.
+        final standingSprite = TownRoomArt.composeNpcSprite(
+          spritePack: spritePack,
+          appearance: FakeTownPack.defaultClerkAppearance,
+          frameIndex: 0,
+          pose: TownNpcPose.idle,
+        );
+        final kneelingSprite = TownRoomArt.composeNpcSprite(
+          spritePack: spritePack,
+          appearance: FakeTownPack.defaultClerkAppearance,
+          frameIndex: 0,
+          pose: TownNpcPose.kneeling,
+          warmReaction: true,
+        );
+        expect(buffersEqual(standingSprite.px, kneelingSprite.px), isFalse);
+
+        // Warm poke outside graded round -> safe warm line, zero pet names, zero progress writes.
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('guide_fr')));
+        expect(state.companionPose, TownNpcPose.kneeling);
+        expect(state.isCompanionWarmReactionActive, isTrue);
+        expect(state.companionPokeText, isNotNull);
+        expect(
+          state.companionPokeText!.toLowerCase(),
+          isNot(
+            anyOf(
+              contains('mi amor'),
+              contains('nene'),
+              contains('nena'),
+              contains('cariño'),
+            ),
+          ),
+        );
+        expect(clips.played.isNotEmpty || clips.tones.isNotEmpty, isTrue);
+        expect(progress.saves, 0);
+
+        // Now open an active graded prompt with target 'item_table' ('mesa')
+        // and poke companion -> MUST NOT pick 'Mira la mesa allá.' and keeps prompt open.
+        final gradedPrompt = TownActivePrompt(
+          kind: TownPromptKind.listening,
+          speakerId: 'guide_fr',
+          text: '¿Dónde está mesa?',
+          clipId: 'clip_ask_mesa',
+          dueWordId: 'item_table',
+          options: const [
+            TownPromptOption(
+              id: 'item_table',
+              label: 'mesa',
+              itemId: 'item_table',
+            ),
+            TownPromptOption(
+              id: 'item_water',
+              label: 'agua',
+              itemId: 'item_water',
+            ),
+          ],
+          allowQuietBubbles: false,
+        );
+        engine.emitSnapshot(
+          copyTownSnapshot(engine.state, activePrompt: gradedPrompt),
+        );
+        await tester.pump();
+
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('guide_fr')));
+        expect(state.companionPose, TownNpcPose.kneeling);
+        expect(state.effectiveActivePrompt, gradedPrompt);
+        if (state.companionPokeText != null) {
+          expect(
+            TownA1Layer.lineSpoilsTargetWord(
+              state.companionPokeText!,
+              pack.items['item_table']!,
+            ),
+            isFalse,
+          );
+        }
+        expect(progress.saves, 0);
+      },
+    );
+  });
+
+  group('3. Word-gated A1 unlocks, Minimum due review, Extra intro & Bills suppression', () {
+    testWidgets(
+      'stage progression gates buildings/A2 items, Extra intro queues re-check, Minimum grades 1 word (ear before mouth), and bills are suppressed',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final engine = _makeA1Engine(
+          pack: pack,
+          areaNeeds: const {
+            NeedArea.hungry: NeedSeverity.low,
+            NeedArea.bills: NeedSeverity.high,
+          },
+          buildingNeeds: const {
+            'family_house': {NeedArea.hungry, NeedArea.bills},
+            'bank': {NeedArea.bills},
+          },
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          clips: clips,
+          reduceMotion: true,
+        );
+
+        // Map check: initially only family_house is open; town_park, grocery_store, and bank are locked.
+        // Also verify bills need is suppressed in A1 kid mode.
+        await tester.pumpWidget(
+          wrapRoom(
+            TownMapScreen(
+              services: services,
+              spritePack: spritePack,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(TownMapKeys.buildingLockKey('family_house')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(TownMapKeys.buildingLockKey('town_park')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownMapKeys.buildingLockKey('grocery_store')),
+          findsOneWidget,
+        );
+        expect(find.byKey(TownMapKeys.buildingLockKey('bank')), findsOneWidget);
+
+        // Bills need is suppressed on TownMapScreen in a1_kid mode; hungry badge shows instead.
+        final familyBadge = tester.widget<TownNeedBadge>(
+          find.byKey(TownMapKeys.needBadgeKey('family_house')),
+        );
+        expect(familyBadge.area, NeedArea.hungry);
+        for (final t in tester.widgetList<Text>(find.byType(Text))) {
+          expect(RegExp(r'\d').hasMatch(t.data ?? ''), isFalse);
+        }
+
+        // Enter family_room in TownRoomScreen.
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: spritePack,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.displayedTopNeed, NeedArea.hungry);
+        expect(
+          roomState.activeVisualFlags,
+          isNot(contains(TownVisualFlags.needBills)),
+        );
+        expect(
+          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
+          findsNothing,
+        );
+        expect(roomState.lockedTouchAreaIds, contains('ta_family_a2_bills'));
+
+        // Tapping locked A2 touch area shows calm hint with zero progress writes.
+        await tapScenePixel(tester, 168, 276);
+        expect(
+          find.byKey(TownRoomScreen.lockedInteractionHintKey),
+          findsOneWidget,
+        );
+        expect(progress.saves, 0);
+
+        // Start Extra new-word intro -> introduces stage a1_1 words in order (cama, mesa, agua).
+        expect(
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+          findsOneWidget,
+        );
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+        expect(roomState.companionPose, TownNpcPose.kneeling);
+
+        // Wrong pick -> companion holds correction item with zero buzzer.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
+        );
+        expect(roomState.heldCorrectionItemId, 'item_bed');
+        expect(clips.noises, isEmpty);
+
+        // Correct pick for item_bed, item_table, item_water (3/4 = 75% of a1_1).
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_bed')),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_water');
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_water')),
+        );
+
+        // Stage a1_2 (town_park) unlocked automatically at 75% (3/4), while grocery_store & bank stay locked.
+        expect(
+          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.buildingTabKey('grocery_store')),
+          findsNothing,
+        );
+        expect(find.byKey(TownRoomScreen.buildingTabKey('bank')), findsNothing);
+
+        // Same-session re-check is queued under Review (Minimum).
+        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsOneWidget);
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_bed')),
+        );
+
+        // Seed a due mouth word and verify Skill.ear takes priority over Skill.mouth,
+        // and Skill.mouth only prompts once openForSpeaking is true.
+        final now = services.clock.nowMs();
+        progress.put(
+          WordRecord(
+            w: 'item_table',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 2, bien: 1, due: now - 1000),
+            mouth: SkillRecord(etapa: 1, due: now - 5000),
+          ),
+        );
+        final earFirst = TownA1Layer.nextDueReview(
+          pack: pack,
+          progress: progress,
+          nowMs: now,
+          learnerLevel: CefrLevel.a1,
+          snapshot: engine.state,
+          currentRoomId: 'family_room',
+        );
+        expect(earFirst?.item.id, 'item_table');
+        expect(earFirst?.skill, Skill.ear);
+      },
+    );
+  });
+
+  group('4. Quiet mode strictly blocks reply bubbles at CefrLevel.a1', () {
+    testWidgets(
+      'at A1 with Quiet mode ON, TownQuietReplyBubbles never renders and SubmitQuietBubble is never dispatched; A2 enables it',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final clips = FakeClipPlayer();
+        final prompt = TownActivePrompt(
+          kind: TownPromptKind.quietChoice,
+          speakerId: 'mama',
+          text: '¿Quieres agua?',
+          clipId: 'clip_q',
+          dueWordId: 'item_water',
+          allowQuietBubbles: true,
+          options: const [
+            TownPromptOption(
+              id: 'item_water',
+              label: 'Sí, agua.',
+              itemId: 'item_water',
+            ),
+            TownPromptOption(
+              id: 'item_table',
+              label: 'No, mesa.',
+              itemId: 'item_table',
+            ),
+          ],
+        );
+        final engine = _makeA1Engine(
+          pack: pack,
+          learnerLevel: CefrLevel.a1,
+          activePrompt: prompt,
+          quietMode: true,
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          clips: clips,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        expect(clips.muted, isFalse);
+        expect(find.byKey(TownRoomScreen.micButtonKey), findsNothing);
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
+        expect(engine.commands.whereType<SubmitQuietBubble>(), isEmpty);
+
+        // Also test buildA1InteractionPrompt strictly disables allowQuietBubbles.
+        final built = TownA1Layer.buildA1InteractionPrompt(
+          pack: pack,
+          targetItem: pack.items['item_water']!,
+          skill: Skill.mouth,
+          quietMode: true,
+        );
+        expect(built.kind, TownPromptKind.listening);
+        expect(built.allowQuietBubbles, isFalse);
+
+        // Upgrading to A2 unlocks TownQuietReplyBubbles.
+        engine.emitSnapshot(
+          copyTownSnapshot(
+            engine.state,
+            learnerLevel: CefrLevel.a2,
+            activePrompt: prompt,
+          ),
+        );
+        await tester.pump();
+        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+      },
+    );
+  });
+
+  group('5. Language-agnostic French (LTR) & Arabic (RTL) proof packs', () {
+    testWidgets(
+      'French LTR (no companion) and Arabic RTL (with companion) render cleanly in Entry/Room/Map without exceptions',
+      (tester) async {
+        setPhoneViewport(tester);
+
+        // French LTR without companion (like #542 epicier).
+        final frLang = Language(
+          code: 'fr',
+          englishName: 'French',
+          nativeName: 'Français',
+          recognitionLocale: 'fr-FR',
+          direction: LanguageDirection.ltr,
+          script: 'Latn',
+          partnerName: 'Camille',
+          callAgentId: 'agent_fr',
+          micWords: Language.spanish.micWords,
+          tabNames: Language.spanish.tabNames,
+        );
+        final frPack = _makeUnifiedA1Pack(
+          language: frLang,
+          includeCompanion: false,
+        );
+        final frEngine = _makeA1Engine(
+          pack: frPack,
+          currentBuildingId: 'grocery_store',
+          currentRoomId: 'grocery_interior',
+        );
+        expect(TownA1Layer.findCompanionNpc(frPack), isNull);
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(engine: frEngine, pack: frPack),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Arabic RTL with pack-defined companion.
+        final arLang = Language(
+          code: 'ar',
+          englishName: 'Arabic',
+          nativeName: 'العربية',
+          recognitionLocale: 'ar-SA',
+          direction: LanguageDirection.rtl,
+          script: 'Arab',
+          partnerName: 'سلمى',
+          callAgentId: 'agent_ar',
+          micWords: Language.spanish.micWords,
+          tabNames: Language.spanish.tabNames,
+        );
+        final arPack = _makeUnifiedA1Pack(
+          language: arLang,
+          companionId: 'ommi',
+          companionName: 'أمي',
+          companionRole: 'mother',
+          companionTags: const {'a1_companion'},
+          extraRules: [
+            TownDialogueRule(
+              id: 'ar_warm',
+              criteria: const {'speaker': 'ommi', 'event': 'warm_poke'},
+              template: 'أنا معك دائماً.',
+              clipId: 'clip_ar_warm',
+            ),
+          ],
+        );
+        final arStore = FakeKeyValueStore();
+        final arServices = makeRoomServices(
+          engine: _makeA1Engine(pack: arPack),
+          pack: arPack,
+          townStore: arStore,
+          reduceMotion: true,
+        );
+        await TownSaveStore.persistAppearance(
+          store: arStore,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          clock: arServices.clock,
+          lifeStage: TownSaveStore.lifeStageKid,
+          movedOut: false,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownEntryScreen(services: arServices, spritePack: spritePack),
+            textDirection: TextDirection.rtl,
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(TownRoomScreen.npcKey('ommi')), findsOneWidget);
+
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('ommi')));
+        expect(tester.takeException(), isNull);
+
+        await tapWidget(tester, find.byKey(TownRoomScreen.mapButtonKey));
+        expect(find.byKey(TownMapKeys.screenKey), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}

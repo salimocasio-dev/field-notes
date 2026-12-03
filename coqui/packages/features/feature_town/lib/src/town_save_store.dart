@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/town_a1_layer.dart';
 
 /// Persistence helper over [KeyValueStore] for Town save state and character
 /// appearance.
@@ -8,6 +10,11 @@ abstract final class TownSaveStore {
   static const String storageSpace = 'town';
   static const String saveKey = 'town_save';
   static const String characterCreatedFlag = 'characterCreated';
+  static const String lifeStageFlag = TownA1Layer.lifeStageFlag;
+  static const String lifeStageKid = TownA1Layer.lifeStageKid;
+  static const String lifeStageAdult = TownA1Layer.lifeStageAdult;
+  static const String movedOutFlag = TownA1Layer.movedOutFlag;
+  static const String a1StageFlag = TownA1Layer.a1StageFlag;
 
   /// Reads and decodes [TownSave] from [store], returning `null` if missing,
   /// empty, or invalid JSON.
@@ -27,29 +34,75 @@ abstract final class TownSaveStore {
   static bool hasCreatedCharacter(TownSave? save) =>
       save?.worldFlags[characterCreatedFlag] == true;
 
+  /// Resolves the persisted life stage (`'a1_kid'` or `'a2_adult'`), falling
+  /// back to [fallbackLevel].
+  static String lifeStageOf(
+    TownSave? save, {
+    CefrLevel fallbackLevel = CefrLevel.a1,
+  }) {
+    final explicit = save?.worldFlags[lifeStageFlag];
+    if (explicit == lifeStageAdult || save?.worldFlags[movedOutFlag] == true) {
+      return lifeStageAdult;
+    }
+    if (explicit == lifeStageKid) return lifeStageKid;
+    return fallbackLevel.index >= CefrLevel.a2.index
+        ? lifeStageAdult
+        : lifeStageKid;
+  }
+
+  /// Whether [save] records that the learner has moved out into adult life.
+  static bool hasMovedOut(TownSave? save) =>
+      save?.worldFlags[movedOutFlag] == true ||
+      save?.worldFlags[lifeStageFlag] == lifeStageAdult;
+
   /// Persists [appearance] into [store] under [saveKey], preserving existing
   /// [TownSave] state from [engine] or [store] (or creating a v1 initial save)
-  /// and setting `worldFlags['characterCreated'] = true`.
+  /// and updating character-created / life-stage flags.
   static Future<TownSave> persistAppearance({
     required KeyValueStore store,
     required CharacterAppearance appearance,
     TownEngine? engine,
     required Clock clock,
+    String? lifeStage,
+    bool? movedOut,
+    String? a1Stage,
+    String? currentBuildingId,
+    String? currentRoomId,
   }) async {
     final base = engine?.exportSave() ?? read(store) ?? _defaultSave(clock);
+    final mergedFlags = <String, Object?>{
+      ...base.worldFlags,
+      characterCreatedFlag: true,
+    };
+    if (lifeStage != null) {
+      mergedFlags[lifeStageFlag] = lifeStage;
+    } else {
+      mergedFlags.putIfAbsent(lifeStageFlag, () => lifeStageKid);
+    }
+    if (movedOut != null) {
+      mergedFlags[movedOutFlag] = movedOut;
+    } else {
+      mergedFlags.putIfAbsent(movedOutFlag, () => false);
+    }
+    if (a1Stage != null) {
+      mergedFlags[a1StageFlag] = a1Stage;
+    } else {
+      mergedFlags.putIfAbsent(a1StageFlag, () => 'a1_1');
+    }
+
     final updated = TownSave(
       schemaVersion: base.schemaVersion,
       townDay: base.townDay,
       timeBlock: base.timeBlock,
-      currentBuildingId: base.currentBuildingId,
-      currentRoomId: base.currentRoomId,
+      currentBuildingId: currentBuildingId ?? base.currentBuildingId,
+      currentRoomId: currentRoomId ?? base.currentRoomId,
       money: base.money,
       slumpLevel: base.slumpLevel,
       ownedHomeItems: base.ownedHomeItems,
       activePlans: base.activePlans,
       appearance: appearance,
       dialogueCooldowns: base.dialogueCooldowns,
-      worldFlags: {...base.worldFlags, characterCreatedFlag: true},
+      worldFlags: mergedFlags,
       normalDailyNeedTarget: base.normalDailyNeedTarget,
       lastRealDayUtc: base.lastRealDayUtc,
     );
@@ -68,13 +121,12 @@ abstract final class TownSaveStore {
       currentRoomId: 'home_room',
       money: 20,
       slumpLevel: 0,
-      appearance: CharacterAppearance(
-        bodyId: 'body_casual_tee',
-        skinToneId: 'skin_tan',
-        hairId: 'hair_short_messy',
-        hairColorId: 'hair_espresso',
-        accentColorId: 'accent_navy',
-      ),
+      appearance: CreatorCatalog.defaultKidAppearance,
+      worldFlags: const {
+        lifeStageFlag: lifeStageKid,
+        movedOutFlag: false,
+        a1StageFlag: 'a1_1',
+      },
       normalDailyNeedTarget: 3,
       lastRealDayUtc: '${dt.year}-$mm-$dd',
     );

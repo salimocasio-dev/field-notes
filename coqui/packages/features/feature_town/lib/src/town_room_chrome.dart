@@ -38,6 +38,21 @@ abstract final class TownRoomKeys {
   static const Key planEncounterBannerKey = ValueKey<String>(
     'town_room_plan_encounter',
   );
+  static const Key a1DueReviewButtonKey = ValueKey<String>(
+    'town_a1_due_review_button',
+  );
+  static const Key a1ExtraIntroButtonKey = ValueKey<String>(
+    'town_a1_extra_intro_button',
+  );
+  static const Key a1GrowUpButtonKey = ValueKey<String>(
+    'town_a1_grow_up_button',
+  );
+  static const Key companionWarmBannerKey = ValueKey<String>(
+    'town_companion_warm_banner',
+  );
+  static const Key lockedInteractionHintKey = ValueKey<String>(
+    'town_locked_interaction_hint',
+  );
 
   static Key buildingTabKey(String id) => ValueKey<String>('town_building_$id');
   static Key npcKey(String id) => ValueKey<String>('town_npc_$id');
@@ -68,6 +83,7 @@ class TownRoomTopBar extends StatelessWidget {
     this.onOpenCloset,
     this.onOpenMap,
     this.onSleep,
+    this.isBuildingUnlocked,
   });
 
   final TownSnapshot snapshot;
@@ -82,6 +98,7 @@ class TownRoomTopBar extends StatelessWidget {
   final VoidCallback? onOpenCloset;
   final VoidCallback? onOpenMap;
   final VoidCallback? onSleep;
+  final bool Function(TownBuilding)? isBuildingUnlocked;
 
   static String buildingLabel(TownBuilding b, TownPack pack) {
     final signKey = 'sign_${b.id}';
@@ -98,9 +115,11 @@ class TownRoomTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final unlockedBuildings = [
       for (final b in pack.layout.buildings)
-        if (snapshot.unlockedBuildingIds.isEmpty
-            ? b.id == snapshot.currentBuildingId
-            : snapshot.unlockedBuildingIds.contains(b.id))
+        if (isBuildingUnlocked != null
+            ? isBuildingUnlocked!(b)
+            : (snapshot.unlockedBuildingIds.isEmpty
+                  ? b.id == snapshot.currentBuildingId
+                  : snapshot.unlockedBuildingIds.contains(b.id)))
           b,
     ];
 
@@ -263,6 +282,19 @@ class TownRoomInteractionPanel extends StatelessWidget {
     required this.onPlaceHomeItem,
     required this.onUseHomeItem,
     this.activeArrivalPlan,
+    this.effectivePrompt,
+    this.roomNpcs,
+    this.isA1KidMode = false,
+    this.hasDueReview = false,
+    this.hasRecheckDue = false,
+    this.hasExtraIntro = false,
+    this.isA1GraduationReady = false,
+    this.companionWarmReaction = false,
+    this.companionWarmText,
+    this.lockedInteractionHint,
+    this.onStartDueReview,
+    this.onStartExtraIntro,
+    this.onRequestGrowUp,
   });
 
   final TownSnapshot snapshot;
@@ -289,15 +321,29 @@ class TownRoomInteractionPanel extends StatelessWidget {
   final ValueChanged<String> onPlaceHomeItem;
   final ValueChanged<String> onUseHomeItem;
   final TownPlan? activeArrivalPlan;
+  final TownActivePrompt? effectivePrompt;
+  final List<TownNpc>? roomNpcs;
+  final bool isA1KidMode;
+  final bool hasDueReview;
+  final bool hasRecheckDue;
+  final bool hasExtraIntro;
+  final bool isA1GraduationReady;
+  final bool companionWarmReaction;
+  final String? companionWarmText;
+  final String? lockedInteractionHint;
+  final VoidCallback? onStartDueReview;
+  final VoidCallback? onStartExtraIntro;
+  final VoidCallback? onRequestGrowUp;
 
   @override
   Widget build(BuildContext context) {
-    final prompt = snapshot.activePrompt;
+    final prompt = effectivePrompt ?? snapshot.activePrompt;
     final npcs =
-        pack.npcs.values
+        roomNpcs ??
+        (pack.npcs.values
             .where((n) => n.homeBuildingId == snapshot.currentBuildingId)
             .toList()
-          ..sort((a, b) => a.id.compareTo(b.id));
+          ..sort((a, b) => a.id.compareTo(b.id)));
 
     final bubbleText = speechFeedbackText ?? prompt?.text ?? dialogueText;
     final showQuietBubbles =
@@ -315,6 +361,13 @@ class TownRoomInteractionPanel extends StatelessWidget {
         prompt != null &&
         (prompt.kind == TownPromptKind.speaking ||
             prompt.kind == TownPromptKind.wrongItemConfirm);
+
+    final showA1Actions =
+        isA1KidMode &&
+        prompt == null &&
+        (((hasDueReview || hasRecheckDue) && onStartDueReview != null) ||
+            (hasExtraIntro && onStartExtraIntro != null) ||
+            (isA1GraduationReady && onRequestGrowUp != null));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -371,6 +424,92 @@ class TownRoomInteractionPanel extends StatelessWidget {
                   onPressed: () => onTapNpc(npc.id),
                 ),
             ],
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (showA1Actions) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if ((hasDueReview || hasRecheckDue) && onStartDueReview != null)
+                NochePill.outline(
+                  key: TownRoomKeys.a1DueReviewButtonKey,
+                  label: TownWording.a1DueReviewButton,
+                  semanticLabel: TownWording.a1DueReviewSemantic(),
+                  onPressed: onStartDueReview,
+                ),
+              if (hasExtraIntro && onStartExtraIntro != null)
+                NochePill.outline(
+                  key: TownRoomKeys.a1ExtraIntroButtonKey,
+                  label: TownWording.a1ExtraIntroButton,
+                  semanticLabel: TownWording.a1ExtraIntroSemantic(),
+                  onPressed: onStartExtraIntro,
+                ),
+              if (isA1GraduationReady && onRequestGrowUp != null)
+                NochePill.selected(
+                  key: TownRoomKeys.a1GrowUpButtonKey,
+                  label: TownWording.a1GrowUpButton,
+                  semanticLabel: TownWording.a1GrowUpSemantic(),
+                  onPressed: onRequestGrowUp,
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (lockedInteractionHint != null &&
+            lockedInteractionHint!.isNotEmpty) ...[
+          Container(
+            key: TownRoomKeys.lockedInteractionHintKey,
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 14,
+              vertical: 10,
+            ),
+            decoration: BoxDecoration(
+              color: NocheColors.panel,
+              borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+              border: Border.all(color: NocheColors.line, width: 1),
+            ),
+            child: Row(
+              children: [
+                NocheIcon(NocheIcons.lock, size: 16, color: NocheColors.label),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    lockedInteractionHint!,
+                    style: NocheType.bodySmall.copyWith(
+                      color: NocheColors.text,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (companionWarmReaction &&
+            companionWarmText != null &&
+            companionWarmText!.isNotEmpty) ...[
+          Container(
+            key: TownRoomKeys.companionWarmBannerKey,
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 14,
+              vertical: 10,
+            ),
+            decoration: BoxDecoration(
+              color: NocheColors.otherSoft,
+              borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+              border: Border.all(color: NocheColors.other, width: 1),
+            ),
+            child: Text(
+              companionWarmText!,
+              textDirection: dir,
+              locale: locale,
+              style: NocheType.forScript(
+                NocheType.bodyLarge,
+                pack.language.script,
+              ).copyWith(color: NocheColors.text),
+            ),
           ),
           const SizedBox(height: 10),
         ],

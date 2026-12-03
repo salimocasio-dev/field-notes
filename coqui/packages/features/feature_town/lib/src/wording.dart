@@ -189,4 +189,26 @@ abstract final class TownWording {
 
   /// Semantic label for the sleep transition overlay.
   static String sleepTransitionSemantic(int townDay) => 'Day $townDay, morning';
+
+  // A1 Kid + Companion & Grow-Up transition
+  static const String a1DueReviewButton = 'Review';
+  static const String a1ExtraIntroButton = 'Learn more';
+  static const String a1GrowUpButton = 'Ready to grow up';
+  static const String lockedInteractionHint =
+      'Open later as you learn more words.';
+  static const String companionWarmFallback = 'I am right here with you.';
+  static const String growUpTitle = 'Time to grow up';
+  static const String growUpSubtitle =
+      'Choose your grown-up look before moving into your own place.';
+  static const String growUpChooseOutfitButton = 'Choose grown-up outfit';
+  static const String growUpMoveOutButton = 'Move into your own place';
+
+  /// Semantic label for the A1 minimum due-word review pill.
+  static String a1DueReviewSemantic() => 'Review one due word';
+
+  /// Semantic label for the A1 extra new-word introduction pill.
+  static String a1ExtraIntroSemantic() => 'Learn new words';
+
+  /// Semantic label for the A1 graduation / grow-up pill.
+  static String a1GrowUpSemantic() => 'Grow up and move into your own place';
 }

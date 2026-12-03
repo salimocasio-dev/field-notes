@@ -28,10 +28,14 @@ abstract final class TownVisualFlags {
 
   /// Returns the single highest-severity active need (tie-broken by
   /// [NeedArea.values] order), or `null` when all needs are [NeedSeverity.none].
-  static NeedArea? topNeedFor(Map<NeedArea, NeedSeverity> areaNeeds) {
+  static NeedArea? topNeedFor(
+    Map<NeedArea, NeedSeverity> areaNeeds, {
+    bool suppressBillsNeed = false,
+  }) {
     NeedArea? bestArea;
     var bestRank = 0;
     for (final area in NeedArea.values) {
+      if (suppressBillsNeed && area == NeedArea.bills) continue;
       final severity = areaNeeds[area] ?? NeedSeverity.none;
       final rank = switch (severity) {
         NeedSeverity.none => 0,
@@ -76,6 +80,7 @@ abstract final class TownVisualFlags {
     required TownSnapshot snapshot,
     required bool isHomeBuilding,
     required Set<String> activeHomeItemToggles,
+    bool suppressBillsNeed = false,
   }) {
     final flags = <String>{timeBlockFlag(snapshot.timeBlock)};
     final isEveningOrNight =
@@ -89,6 +94,7 @@ abstract final class TownVisualFlags {
 
     if (isHomeBuilding) {
       for (final area in NeedArea.values) {
+        if (suppressBillsNeed && area == NeedArea.bills) continue;
         final sev = snapshot.areaNeeds[area] ?? NeedSeverity.none;
         if (sev == NeedSeverity.none) continue;
         flags.add(switch (area) {
@@ -806,6 +812,13 @@ class TownRoomVisualBundle {
     List<String> listeningOptionItemIds = const [],
     String? heldCorrectionItemId,
     String? counterPlacedItemId,
+    String? companionNpcId,
+    TownPoint? companionPosition,
+    CreatorDirection companionDirection = CreatorDirection.front,
+    TownNpcPose companionPose = TownNpcPose.idle,
+    bool companionWarmReaction = false,
+    bool suppressBillsNeed = false,
+    Set<String> lockedTouchAreaIds = const {},
   }) {
     final actors = <TownSpriteActor>[];
     final npcHitRects = <String, TownPicRect>{};
@@ -847,7 +860,10 @@ class TownRoomVisualBundle {
     );
 
     // Wordless top-need icon floating above player when any need is active.
-    final topNeed = TownVisualFlags.topNeedFor(snapshot.areaNeeds);
+    final topNeed = TownVisualFlags.topNeedFor(
+      snapshot.areaNeeds,
+      suppressBillsNeed: suppressBillsNeed,
+    );
     if (topNeed != null) {
       final iconSprite = needSprites[topNeed];
       if (iconSprite != null) {
@@ -862,14 +878,26 @@ class TownRoomVisualBundle {
       }
     }
 
-    // 2. NPCs present in this building.
-    final npcs =
+    // 2. NPCs present in this building (plus travelling A1 companion if set).
+    final buildingNpcs =
         pack.npcs.values
             .where((n) => n.homeBuildingId == snapshot.currentBuildingId)
             .toList()
           ..sort((a, b) => a.id.compareTo(b.id));
+    final companionNpc = companionNpcId != null
+        ? pack.npcs[companionNpcId]
+        : null;
+    final npcs = companionNpc != null
+        ? <TownNpc>[
+            companionNpc,
+            for (final n in buildingNpcs)
+              if (n.id != companionNpc.id) n,
+          ]
+        : buildingNpcs;
 
     ({double x, double y})? explicitSpotFor(TownNpc npc) =>
+        layout.spots['${npc.id}_spot'] ??
+        (npc.id == companionNpcId ? layout.spots['companion_spot'] : null) ??
         layout.spots[npc.id] ??
         layout.spots['npc_${npc.id}'] ??
         layout.spots[npc.role] ??
@@ -877,6 +905,7 @@ class TownRoomVisualBundle {
 
     var fallbackCount = 0;
     for (final npc in npcs) {
+      if (npc.id == companionNpcId && companionPosition != null) continue;
       if (explicitSpotFor(npc) == null) fallbackCount++;
     }
 
@@ -892,9 +921,15 @@ class TownRoomVisualBundle {
     );
 
     for (final npc in npcs) {
+      final isCompanion = npc.id == companionNpcId;
       final explicitSpot = explicitSpotFor(npc);
       final ({double x, double y}) spot;
-      if (explicitSpot != null) {
+      if (isCompanion && companionPosition != null) {
+        spot = runtime.clampToWalkable(
+          companionPosition.x,
+          companionPosition.y,
+        );
+      } else if (explicitSpot != null) {
         spot = explicitSpot;
       } else {
         final double fx;
@@ -917,10 +952,16 @@ class TownRoomVisualBundle {
         spot = (x: fx, y: fallbackY);
       }
 
+      final npcFrameIdx = isCompanion && companionPose == TownNpcPose.walk
+          ? (animTick ~/ 2) % 6
+          : (animTick ~/ 5) % 2;
       final npcSprite = TownRoomArt.composeNpcSprite(
         spritePack: spritePack,
         appearance: npc.appearance,
-        frameIndex: (animTick ~/ 5) % 2,
+        frameIndex: npcFrameIdx,
+        direction: isCompanion ? companionDirection : CreatorDirection.front,
+        pose: isCompanion ? companionPose : TownNpcPose.idle,
+        warmReaction: isCompanion && companionWarmReaction,
       );
       actors.add(
         TownSpriteActor(
@@ -945,6 +986,28 @@ class TownRoomVisualBundle {
       );
       npcHitRects[npc.id] = hitRect;
       primaryNpcRect ??= hitRect;
+    }
+
+    // 2b. Subtle locked dim brackets over A2+ touch areas in A1.
+    if (lockedTouchAreaIds.isNotEmpty) {
+      for (final ta in layout.touchAreas) {
+        if (!lockedTouchAreaIds.contains(ta.id)) continue;
+        actors.add(
+          TownSpriteActor(
+            id: 'locked_area_${ta.id}',
+            sprite: TownRoomArt.buildHighlightBracketSprite(
+              ta.w.round() + 2,
+              ta.h.round() + 2,
+              color: TownRoomArt.creamShade,
+            ),
+            x: ta.x - 1,
+            y: ta.y - 1,
+            anchorX: 0,
+            anchorY: 0,
+            alpha: 165,
+          ),
+        );
+      }
     }
 
     // 3. Listening prompt option highlight brackets.

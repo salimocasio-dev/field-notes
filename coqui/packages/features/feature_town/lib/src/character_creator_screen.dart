@@ -19,6 +19,8 @@ class CharacterCreatorScreen extends StatefulWidget {
     this.initialAppearance,
     this.learnerLevel,
     this.isEditMode = false,
+    this.isGrowUpTransition = false,
+    this.confirmButtonLabel,
     this.onSaved,
     this.onBack,
     this.spritePack,
@@ -48,6 +50,8 @@ class CharacterCreatorScreen extends StatefulWidget {
   final CharacterAppearance? initialAppearance;
   final CefrLevel? learnerLevel;
   final bool isEditMode;
+  final bool isGrowUpTransition;
+  final String? confirmButtonLabel;
   final ValueChanged<CharacterAppearance>? onSaved;
   final VoidCallback? onBack;
   final CreatorSpritePack? spritePack;
@@ -95,10 +99,15 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   void didUpdateWidget(CharacterCreatorScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.learnerLevel != widget.learnerLevel) {
-      _appearance = CreatorCatalog.normalizeAppearance(
-        _appearance,
-        learnerLevel: _learnerLevel,
-      );
+      final wasKid =
+          oldWidget.learnerLevel != null &&
+          CreatorCatalog.isKidLevel(oldWidget.learnerLevel!);
+      _appearance = (wasKid && !_isKidStage)
+          ? CreatorCatalog.transitionKidToAdultAppearance(_appearance)
+          : CreatorCatalog.normalizeAppearance(
+              _appearance,
+              learnerLevel: _learnerLevel,
+            );
     }
     if (!identical(oldWidget.spritePack, widget.spritePack) &&
         widget.spritePack != null) {
@@ -144,6 +153,10 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
         appearance: savedAppearance,
         engine: widget.services.townEngine,
         clock: widget.services.clock,
+        lifeStage: _isKidStage
+            ? TownSaveStore.lifeStageKid
+            : TownSaveStore.lifeStageAdult,
+        movedOut: widget.isGrowUpTransition || !_isKidStage,
       );
       if (!mounted) return;
       widget.onSaved?.call(savedAppearance);
@@ -308,9 +321,9 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final confirmLabel = widget.isEditMode
-        ? TownWording.saveButton
-        : TownWording.startButton;
+    final confirmLabel =
+        widget.confirmButtonLabel ??
+        (widget.isEditMode ? TownWording.saveButton : TownWording.startButton);
 
     return ColoredBox(
       key: CharacterCreatorScreen.screenKey,
