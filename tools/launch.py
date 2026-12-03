@@ -6,9 +6,11 @@
   python3 tools/launch.py --go             claim each story and start its T3 thread
 
 Options:
-  --agent claude|gemini    who works the wave. claude (default): Opus high plans and decides,
-                           a Sonnet executor does the work. gemini: Neon high plans and decides,
-                           a Hydrogen high executor does the work.
+  --agent claude|codex|gemini
+                           who works the wave. claude (default): Opus high plans and decides,
+                           a Sonnet executor does the work. codex: GPT-6.2 Astra high plans
+                           and decides, a GPT-6.2 Sol executor does the work. gemini: Neon
+                           high plans and decides, a Hydrogen high executor does the work.
   --max N                  start at most N stories
   --only 355,366           only these stories (still one per lane)
   --skip 371,373           leave these out
@@ -43,6 +45,7 @@ PROMPTS_DIR = _TOOLS_DIR / "prompts"
 # Which T3 provider and model runs each agent's planner thread.
 RUNNERS = {
     "claude": {"provider": "claudeAgent", "model": "claude-opus-5-5", "options": ["effort=high"]},
+    "codex": {"provider": "codex", "model": "gpt-6.2-astra", "options": ["reasoningEffort=high"]},
     "gemini": {"provider": "antigravity", "model": "gemini-4-neon", "options": ["thought_level=high"]},
 }
 
