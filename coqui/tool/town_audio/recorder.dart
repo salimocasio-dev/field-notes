@@ -138,6 +138,7 @@ Map<String, Object?> requestBody(ClipSpec clip, String voiceName) => {
     },
   ],
   'generationConfig': {
+    'maxOutputTokens': maxOutputTokens,
     'responseModalities': ['AUDIO'],
     'speechConfig': {
       'voiceConfig': {
@@ -146,6 +147,12 @@ Map<String, Object?> requestBody(ClipSpec clip, String voiceName) => {
     },
   },
 };
+
+/// The most one call can cost: its request body (UTF-8 bytes are never fewer
+/// than tokens) at the input price, plus the output limit at the output price.
+double worstCaseUsd(String body, Price price) =>
+    utf8.encode(body).length * price.inputPerM / 1e6 +
+    maxOutputTokens * price.outputPerM / 1e6;
 
 // --- the ledger ---------------------------------------------------------------
 
@@ -255,8 +262,11 @@ Object? _sorted(Object? v) {
 // --- the answer ---------------------------------------------------------------
 
 class _Audio {
-  _Audio(this.bytes, this.input);
+  _Audio(this.bytes, this.input, {this.cut = false});
   final Uint8List bytes;
+
+  /// The first candidate stopped at the token limit: the audio is cut.
+  final bool cut;
   final AudioInput? input; // null: a mime type we do not know
 }
 
@@ -278,6 +288,7 @@ _Audio? _audioOf(Map<String, Object?> json) {
     bytes.add(base64Decode(data['data'] as String));
   }
   if (mime == null) return null;
+  final cut = (candidates.first as Map)['finishReason'] == 'MAX_TOKENS';
   final kind = mime.split(';').first;
   AudioInput? input;
   if (kind == 'audio/l16' || kind == 'audio/pcm') {
@@ -288,7 +299,7 @@ _Audio? _audioOf(Map<String, Object?> json) {
       kind == 'audio/wave') {
     input = const AudioInput.wav();
   }
-  return _Audio(bytes.takeBytes(), input);
+  return _Audio(bytes.takeBytes(), input, cut: cut);
 }
 
 // --- the run ------------------------------------------------------------------
@@ -371,16 +382,9 @@ Future<int> record(RecordJob job) async {
   }
 
   for (final clip in todo) {
-    final estimate = clip.usd(price) * buffer;
-    if (ledger.totalUsd + estimate > approvedCapUsd) {
-      return stop(
-        clip,
-        'spent ${usd(ledger.totalUsd)} + ${usd(estimate)} for this clip would '
-        'pass the ${usd(approvedCapUsd)} cap',
-      );
-    }
     final stored = job.voices[clip.voiceId]!;
     final body = jsonEncode(requestBody(clip, stored));
+    final worst = worstCaseUsd(body, price);
     final headers = {
       'content-type': 'application/json',
       'x-goog-api-key': job.apiKey,
@@ -388,6 +392,14 @@ Future<int> record(RecordJob job) async {
 
     HttpReply? reply;
     for (var attempt = 0; attempt < 3; attempt++) {
+      // Before every call, retries included: could it pass the cap?
+      if (ledger.totalUsd + worst > approvedCapUsd) {
+        return stop(
+          clip,
+          'spent ${usd(ledger.totalUsd)} + ${usd(worst)} (the most one call '
+          'can cost) would pass the ${usd(approvedCapUsd)} cap',
+        );
+      }
       try {
         reply = await job.transport(
           endpoint(plan.model),
@@ -396,8 +408,8 @@ Future<int> record(RecordJob job) async {
           _timeout,
         );
       } on Object catch (e) {
-        // It may have been billed anyway: count the estimate, not finished.
-        ledger.add(clip, stored, usd: clip.usd(price), finished: false);
+        // It may have been billed anyway: count the worst case, not finished.
+        ledger.add(clip, stored, usd: worst, finished: false);
         ledger.save();
         final why = e is TimeoutException
             ? 'no answer in ${_timeout.inSeconds} seconds'
@@ -433,7 +445,7 @@ Future<int> record(RecordJob job) async {
                           : 0)) *
                   price.outputPerM /
                   1e6
-        : clip.usd(price);
+        : worst; // no usable usage: count the worst case
     ledger.add(clip, stored, usd: paid, finished: false);
     ledger.save();
 
@@ -442,6 +454,22 @@ Future<int> record(RecordJob job) async {
       audio = json == null ? null : _audioOf(json);
     } on Object {
       audio = null; // bad base64, an odd shape: the no-audio path
+    }
+    if (paid > worst) {
+      return stop(
+        clip,
+        'billed ${usd(paid)}, above the ${usd(worst)} limit of one call: the '
+        'output limit was not honoured (spend saved in the ledger)',
+        raw: audio?.bytes ?? utf8.encode(reply.body),
+      );
+    }
+    if (audio != null && audio.cut) {
+      return stop(
+        clip,
+        'the audio was cut at the $maxOutputTokens token limit '
+        '(MAX_TOKENS); the spend is saved, the clip is not finished',
+        raw: audio.bytes,
+      );
     }
     if (audio == null) {
       return stop(

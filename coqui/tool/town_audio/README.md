@@ -37,15 +37,17 @@ Only `--record` makes calls. It needs:
 GEMINI_API_KEY=... dart run tool/make_town_audio.dart --slice day1 --record --voices <file.json>
 ```
 
-It writes the mp3 files to `<out>/audio/<dialect>/` (`--out`, default the pack folder), one clip at a time.
+It writes the mp3 files to `<pack>/audio/<dialect>/`, one clip at a time. There is one output place, the pack folder, so there is one ledger.
 
 ## The cap
 
 `approvedCapUsd` is 0.29 dollars: Salim's approval of Dec 3, 2026 for the whole of Wave 1. The recorder bills at the Standard price (it uses the synchronous endpoint), with the 1.25 retake buffer. It refuses before the first call if what is already spent plus what is still to record would pass the cap, and it checks again before every call. There is no flag to raise it.
 
+Every request has a hard limit, `maxOutputTokens` 1024 (about 41 seconds of audio; the longest day1 clip is under 4 seconds). Before every call, retries included, the run stops if the ledger total plus the most that one call can cost (its request at the input price plus 1024 output tokens at the output price) would pass the cap. A call that times out, or whose answer has no usage numbers, counts that worst case. If an answer stops at the limit (`MAX_TOKENS`) or is billed above it, the audio is saved raw, the spend is kept, and the run stops.
+
 ## The ledger
 
-`<out>/audio/<dialect>/recordings.json` is written after every paid call: the total spent and, per clip, the manifest voice id, the stored Gemini voice, text, style, seconds, dollars and whether it finished. The money is written the moment the answer arrives, before the audio is read or encoded. A clip that is finished with the same voice ids, text and style, and whose mp3 exists, is skipped; a different stored voice in `--voices` records the clip again. A corrupt ledger stops the run; it is never reset.
+`<pack>/audio/<dialect>/recordings.json` is written after every paid call: the total spent and, per clip, the manifest voice id, the stored Gemini voice, text, style, seconds, dollars and whether it finished. The money is written the moment the answer arrives, before the audio is read or encoded. A clip that is finished with the same voice ids, text and style, and whose mp3 exists, is skipped; a different stored voice in `--voices` records the clip again. A corrupt ledger stops the run; it is never reset. Commit `recordings.json` together with the mp3 files: the cap counts only what that file holds.
 
 A call that times out or breaks may still have been billed. Its estimate is counted as spent (not finished), and the run stops.
 

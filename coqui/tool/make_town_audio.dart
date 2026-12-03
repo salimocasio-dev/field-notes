@@ -3,7 +3,7 @@
 // Usage, at coqui/:
 //   dart run tool/make_town_audio.dart --slice day1 [--dry-run] \
 //       [--pack ../content/town/es] [--voices <file.json>] \
-//       [--out <dir, default the pack dir>] [--record]
+//       [--record]
 //
 // Without --record (and with --dry-run) it only prints the plan and the cost:
 // no network, no files, no key or voices file needed. The same plan and cost
@@ -31,7 +31,7 @@ Usage: dart run tool/make_town_audio.dart --slice day1 [options]
   --record           really record (needs GEMINI_API_KEY, --voices, ffmpeg)
   --pack <dir>       the Town pack (default ../content/town/es)
   --voices <file>    JSON: manifest voice id -> stored Gemini voice id
-  --out <dir>        where audio/<dialect>/ goes (default: the pack dir)''';
+                     (mp3 files and the ledger go under the pack folder)''';
 
 String _usd(double v) => '\$${v.toStringAsFixed(4)}';
 
@@ -96,6 +96,28 @@ String describePlan(Plan plan, String packArg) {
     '2026 ${_usd((w1['batchUsd2026'] as num?)?.toDouble() ?? 0)}, with buffer '
     '${_usd((w1['batchWithRetakeBufferUsd2026'] as num?)?.toDouble() ?? 0)}',
   );
+  // The most one call can cost: the largest request body of the slice (a
+  // placeholder voice id of realistic length) and the output limit.
+  final bodies = [
+    for (final c in plan.clips)
+      jsonEncode(requestBody(c, 'voice_000000000000')),
+  ]..sort((a, b) => utf8.encode(a).length.compareTo(utf8.encode(b).length));
+  if (bodies.isNotEmpty) {
+    b.writeln(
+      'Per-call output limit: $maxOutputTokens tokens (about '
+      '${maxOutputTokens ~/ audioTokensPerSecond} seconds of audio). '
+      'Most one call can cost (largest request of the slice, '
+      '${utf8.encode(bodies.last).length} bytes):',
+    );
+    b.writeln(
+      '  2026: ${_usd(worstCaseUsd(bodies.last, standard2026))}  '
+      '2027: ${_usd(worstCaseUsd(bodies.last, standard2027))}',
+    );
+    b.writeln(
+      'Before every call (retries too) the run stops if the ledger total plus '
+      'that would pass the cap.',
+    );
+  }
   b.writeln();
   b.writeln(
     'Cap: ${_usd(approvedCapUsd)} (Salim, Dec 3, 2026, for the whole of Wave 1)',
@@ -134,7 +156,6 @@ Future<int> runMakeTownAudio(
   var doRecord = false;
   var packArg = '../content/town/es';
   String? voicesPath;
-  String? outArg;
   for (var i = 0; i < args.length; i++) {
     final a = args[i];
     String? value() => i + 1 < args.length ? args[++i] : null;
@@ -146,7 +167,7 @@ Future<int> runMakeTownAudio(
         dryRun = true;
       case '--record':
         doRecord = true;
-      case '--slice' || '--pack' || '--voices' || '--out':
+      case '--slice' || '--pack' || '--voices':
         final v = value();
         if (v == null) return usageError('$a needs a value');
         switch (a) {
@@ -156,8 +177,6 @@ Future<int> runMakeTownAudio(
             packArg = v;
           case '--voices':
             voicesPath = v;
-          default:
-            outArg = v;
         }
       default:
         return usageError('unknown argument $a');
@@ -241,7 +260,7 @@ Future<int> runMakeTownAudio(
         plan: plan,
         voices: voices,
         apiKey: key,
-        outDir: outArg ?? packArg,
+        outDir: packArg,
         out: out,
         transport: transport ?? httpTransport,
         encoder: encoder ?? ffmpegEncode,

@@ -14,6 +14,14 @@ const requiredModel = 'gemini-3.8-flash-tts';
 /// There is no flag to raise it.
 const approvedCapUsd = 0.29;
 
+/// The hard limit of audio-plus-thinking tokens one call may bill, sent as
+/// `generationConfig.maxOutputTokens`. It is our addition to page 31 section
+/// 2.1's example: without it one long answer could pass the cap, because the
+/// cap is checked before the call. 1024 tokens is about 41 seconds of audio;
+/// the longest day1 clip is under 4 seconds, and the rest leaves room for
+/// thinking tokens.
+const maxOutputTokens = 1024;
+
 /// Audio output is metered at 25 tokens per second (page 31 section 6.1).
 const audioTokensPerSecond = 25;
 

@@ -205,12 +205,14 @@ HttpReply audioReply({
   int? prompt,
   int? candidates,
   int? thoughts,
+  String? finishReason,
   String data = 'AQIDBA==', // base64 of [1, 2, 3, 4]
 }) => HttpReply(
   200,
   jsonEncode({
     'candidates': [
       {
+        'finishReason': ?finishReason,
         'content': {
           'parts': [
             {
@@ -299,6 +301,38 @@ void main() {
   File ledgerFile() => File('${pack.path}/audio/es-PR/recordings.json');
   Map<String, Object?> ledger() =>
       jsonDecode(ledgerFile().readAsStringSync()) as Map<String, Object?>;
+
+  /// The most one call of clip [id] can cost on the test's date.
+  double worstOf(String id) {
+    final clip = buildPlan(pack.path, day1).clips.firstWhere((c) => c.id == id);
+    final voice = clip.voiceId.startsWith('mama')
+        ? 'voice_mama1'
+        : 'voice_papa1';
+    return worstCaseUsd(jsonEncode(requestBody(clip, voice)), standard2026);
+  }
+
+  /// A ledger that already holds [usd] spent on an unrelated clip.
+  void seed(double usd) {
+    ledgerFile()
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode({
+          'totalUsd': usd,
+          'clips': {
+            'old': {
+              'voiceId': 'v',
+              'storedVoice': 's',
+              'text': 't',
+              'style': 's',
+              'seconds': 1,
+              'usd': usd,
+              'finished': true,
+            },
+          },
+        }),
+      );
+  }
+
   List<String> ids(Plan p) => [for (final c in p.clips) c.id];
 
   group('selection', () {
@@ -435,6 +469,7 @@ void main() {
         ['--slice', 'day2'],
         ['--slice'],
         ['--slice', 'day1', '--bogus'],
+        ['--slice', 'day1', '--out', 'somewhere'],
         ['--slice', 'day1', '--dry-run', '--record'],
       ]) {
         final run = await drive(args);
@@ -550,6 +585,7 @@ void main() {
           },
         ],
         'generationConfig': {
+          'maxOutputTokens': maxOutputTokens,
           'responseModalities': ['AUDIO'],
           'speechConfig': {
             'voiceConfig': {
@@ -677,12 +713,12 @@ void main() {
       expect(run.out, contains('60 seconds'));
       expect(run.out, contains('counted as spent in case it was billed'));
       expect(run.calls, hasLength(1));
-      // The estimate (Standard 2026: 20*0.5/1e6 + 1.0*25*9/1e6) is in the
-      // ledger, not finished, and counts toward the total.
+      // The worst case of the call is in the ledger, not finished, and counts
+      // toward the total.
       final entry = (ledger()['clips'] as Map)['tap_a'] as Map;
       expect(entry['finished'], isFalse);
-      expect(entry['usd'], closeTo(0.000235, 1e-9));
-      expect(ledger()['totalUsd'], closeTo(0.000235, 1e-9));
+      expect(entry['usd'], closeTo(worstOf('tap_a'), 1e-9));
+      expect(ledger()['totalUsd'], closeTo(worstOf('tap_a'), 1e-9));
     });
 
     test('a broken connection is counted as spent too', () async {
@@ -692,7 +728,7 @@ void main() {
       );
       expect(run.code, 1);
       expect(run.out, contains('counted as spent in case it was billed'));
-      expect(ledger()['totalUsd'], closeTo(0.000235, 1e-9));
+      expect(ledger()['totalUsd'], closeTo(worstOf('tap_a'), 1e-9));
     });
 
     test('an uncertain spend counts toward the cap on the next run', () async {
@@ -711,12 +747,12 @@ void main() {
       await drive(
         rec(),
         reply: (n, c) =>
-            audioReply(prompt: 100, candidates: 1000, thoughts: 500),
+            audioReply(prompt: 100, candidates: 500, thoughts: 400),
       );
-      // 100*0.5/1e6 + (1000+500)*9/1e6 = 0.01355 per clip.
+      // 100*0.5/1e6 + (500+400)*9/1e6 = 0.00815 per clip.
       expect(
         ((ledger()['clips'] as Map)['tap_a'] as Map)['usd'],
-        closeTo(0.01355, 1e-9),
+        closeTo(0.00815, 1e-9),
       );
     });
 
@@ -786,16 +822,103 @@ void main() {
       expect(seen, closeTo(0.00905, 1e-9));
     });
 
-    test('the cap stops the run before a call that would pass it', () async {
+    test(
+      'the ledger never passes the cap when every answer bills the limit',
+      () async {
+        seed(0.27);
+        final run = await drive(
+          rec(),
+          reply: (n, c) => audioReply(prompt: 100, candidates: maxOutputTokens),
+        );
+        expect(run.code, 1);
+        expect(run.out, contains('cap'));
+        expect(run.calls, isNotEmpty);
+        expect(
+          ledger()['totalUsd'] as double,
+          lessThanOrEqualTo(approvedCapUsd),
+        );
+      },
+    );
+
+    test(
+      'the cap check is exact at the boundary, and applies to the first call',
+      () async {
+        final worst = worstOf('tap_a');
+        seed(approvedCapUsd - worst + 1e-6); // just over: refused, no call
+        var run = await drive(rec());
+        expect(run.code, 1);
+        expect(run.calls, isEmpty);
+        expect(run.out, contains('would pass'));
+
+        seed(approvedCapUsd - worst - 1e-9); // just under: the call is made
+        run = await drive(
+          rec(),
+          reply: (n, c) => audioReply(prompt: 100, candidates: 1000),
+        );
+        expect(run.calls, isNotEmpty);
+      },
+    );
+
+    test('a retried call is checked again before each try', () async {
+      final worst = worstOf('tap_a');
+      seed(approvedCapUsd - worst - 1e-9);
       final run = await drive(
         rec(),
-        reply: (n, c) => audioReply(prompt: 10, candidates: 20000),
+        reply: (n, c) =>
+            n == 1 ? const HttpReply(429, 'slow') : throw TimeoutException('t'),
       );
-      // 20000*9/1e6 = 0.18 per clip: after 2 clips 0.36, so the third is refused.
-      expect(run.code, 1);
+      // Try 1: 429, nothing billed. Try 2 passes the check again, then
+      // times out: its worst case is counted, so no third try can pass.
       expect(run.calls, hasLength(2));
-      expect(run.out, contains('cap'));
-      expect(ledger()['totalUsd'], closeTo(0.36, 0.001));
+      expect(run.code, 1);
+    });
+
+    test('MAX_TOKENS: the cut audio is saved raw, not finished', () async {
+      final run = await drive(
+        rec(),
+        reply: (n, c) => audioReply(
+          prompt: 100,
+          candidates: 1000,
+          finishReason: 'MAX_TOKENS',
+        ),
+      );
+      expect(run.code, 1);
+      expect(run.calls, hasLength(1));
+      expect(run.out, contains('MAX_TOKENS'));
+      expect(File('${pack.path}/audio/es-PR/tap_a.raw').readAsBytesSync(), [
+        1,
+        2,
+        3,
+        4,
+      ]);
+      expect(File('${pack.path}/audio/es-PR/tap_a.mp3').existsSync(), isFalse);
+      final entry = (ledger()['clips'] as Map)['tap_a'] as Map;
+      expect(entry['finished'], isFalse);
+      expect(entry['usd'], closeTo(0.00905, 1e-9));
+    });
+
+    test(
+      'billing above the limit saves the ledger and the audio, then stops',
+      () async {
+        final run = await drive(
+          rec(),
+          reply: (n, c) => audioReply(prompt: 100, candidates: 5000),
+        );
+        expect(run.code, 1);
+        expect(run.calls, hasLength(1));
+        expect(run.out, contains('not honoured'));
+        expect(File('${pack.path}/audio/es-PR/tap_a.raw').existsSync(), isTrue);
+        final entry = (ledger()['clips'] as Map)['tap_a'] as Map;
+        expect(entry['finished'], isFalse);
+        expect(entry['usd'], closeTo(100 * 0.5 / 1e6 + 5000 * 9 / 1e6, 1e-9));
+      },
+    );
+
+    test('an answer without usage counts the worst case', () async {
+      final run = await drive(rec());
+      expect(run.code, 0);
+      final entry = (ledger()['clips'] as Map)['tap_a'] as Map;
+      expect(entry['usd'], closeTo(worstOf('tap_a'), 1e-9));
     });
 
     test('an unknown mime type saves the raw bytes and the spend', () async {
