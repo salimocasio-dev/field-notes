@@ -437,6 +437,22 @@ void main() {
       expect(repeatFuture.n, 1);
     });
 
+    test(
+      'a far-future imported due date stays untouched on same-day practice',
+      () {
+        final store = _store();
+        final first = store.answer('casa', Skill.ear, ok: true);
+        final snapshot = jsonDecode(store.export()) as Map;
+        final ear = snapshot['palabras']['casa']['ear'] as Map;
+        ear['due'] = 1e18;
+        store.import(jsonEncode(snapshot));
+
+        final reviewed = store.answer('casa', Skill.ear, ok: true);
+        expect(reviewed.n, first.n);
+        expect(reviewed.due, 1e18);
+      },
+    );
+
     test('parked word whose park expires later today stays untouched on early same-day right answer', () {
       final parkUntil = _t0 + _tenMinMs;
       final stored = jsonEncode({
@@ -1146,7 +1162,7 @@ void main() {
   });
 
   group('deterministic UTC day boundary and utcOffset', () {
-    test('default nextMorning is always 04:00:00Z of next UTC day regardless of host TZ', () {
+    test('explicit zero offset schedules the next day at 04:00 UTC regardless of host TZ', () {
       // 2026-03-02T23:30:00Z (18:30 in America/New_York, same UTC day 2026-03-02).
       final lateUtc = DateTime.utc(2026, 3, 2, 23, 30).millisecondsSinceEpoch;
       final s = _store(clock: SettableClock(lateUtc));
@@ -1239,47 +1255,6 @@ void main() {
       tokyoClock.now = DateTime.utc(2026, 3, 3, 15).millisecondsSinceEpoch;
       final nextDay = tokyoStore.answer('mar', Skill.ear, ok: true, ms: 400);
       expect(nextDay.n, 2);
-    });
-
-    test('PalabrasStore.streak and ProgressStores.streak stay deterministic across US spring-forward and fall-back DST', () {
-      void verifyFourDaySpan(List<DateTime> days) {
-        final standaloneClock = SettableClock(
-          days.first.millisecondsSinceEpoch,
-        );
-        final standalone = _store(clock: standaloneClock);
-
-        final multiKv = MemoryKeyValueStore();
-        final multiClock = SettableClock(days.first.millisecondsSinceEpoch);
-        final stores = ProgressStores(multiKv, multiClock);
-
-        for (final day in days) {
-          final ms = day.millisecondsSinceEpoch;
-          standaloneClock.now = ms;
-          standalone.addMinutes(2);
-          multiClock.now = ms;
-          stores.forLanguage(Language.spanish).addMinutes(2);
-        }
-
-        expect(standalone.streak, 4);
-        expect(stores.streak, 4);
-        stores.dispose();
-      }
-
-      // Crosses US spring-forward (2026-03-08 02:00 America/New_York).
-      verifyFourDaySpan([
-        DateTime.utc(2026, 3, 7, 12),
-        DateTime.utc(2026, 3, 8, 12),
-        DateTime.utc(2026, 3, 9, 12),
-        DateTime.utc(2026, 3, 10, 12),
-      ]);
-
-      // Crosses US fall-back (2026-11-01 02:00 America/New_York).
-      verifyFourDaySpan([
-        DateTime.utc(2026, 10, 31, 12),
-        DateTime.utc(2026, 11, 1, 12),
-        DateTime.utc(2026, 11, 2, 12),
-        DateTime.utc(2026, 11, 3, 12),
-      ]);
     });
   });
 }

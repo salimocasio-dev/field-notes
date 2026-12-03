@@ -4,8 +4,10 @@ import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_progress/src/check_records.dart';
 import 'package:coqui_progress/src/js.dart';
 import 'package:coqui_progress/src/shared_progress.dart' as shared_store;
+import 'package:coqui_progress/src/study_calendar.dart';
 
 /// The learner's progress: historia/palabras.js (the global PAL), ported rule for rule, on a
 /// [KeyValueStore] and a [Clock].
@@ -15,9 +17,10 @@ import 'package:coqui_progress/src/shared_progress.dart' as shared_store;
 /// and a record the old code left half empty stays half empty. The typed records of
 /// coqui_contracts are copies made from it when asked for.
 ///
-/// Day keys and the 4 am cut default to deterministic UTC (with optional [utcOffset]);
-/// `palabrasJsScheduler: true` restores palabras.js's local-time scheduler and legacy
-/// rules for the recorded replay only.
+/// Day keys use the device's local calendar. Intro reviews are due at 04:00
+/// on the next local date. An explicit `utcOffset`, including zero, selects a
+/// fixed-offset calendar. `palabrasJsScheduler: true` restores the legacy
+/// scheduler and UTC activity keys for the recorded replay.
 class PalabrasStore
     implements
         ProgressStore,
@@ -44,7 +47,7 @@ class PalabrasStore
     this._clock, {
     Language? language,
     Iterable<String>? courseWords,
-    this._utcOffset = Duration.zero,
+    Duration? utcOffset,
     this._palabrasJsIntroMiss = false,
     this._palabrasJsLevel = false,
     this._palabrasJsScheduler = false,
@@ -56,6 +59,7 @@ class PalabrasStore
            ? null
            : shared_store.SharedProgress.forStorage(_kv),
        _onSaved = null,
+       _calendar = StudyCalendar(utcOffset),
        _courseWords = courseWords == null
            ? null
            : List<String>.unmodifiable(courseWords) {
@@ -79,10 +83,11 @@ class PalabrasStore
     shared_store.SharedProgress shared, {
     this._onSaved,
     Iterable<String>? courseWords,
-    this._utcOffset = Duration.zero,
+    Duration? utcOffset,
   }) : _language = language,
        _storageKey = shared_store.languageStorageKey(language.code),
        _shared = shared,
+       _calendar = StudyCalendar(utcOffset),
        _courseWords = courseWords == null
            ? null
            : List<String>.unmodifiable(courseWords),
@@ -137,7 +142,11 @@ class PalabrasStore
   final shared_store.SharedProgress? _shared;
   final void Function()? _onSaved;
   final List<String>? _courseWords;
-  final Duration _utcOffset;
+  final StudyCalendar _calendar;
+  static const _replayActivityCalendar = StudyCalendar(Duration.zero);
+
+  StudyCalendar get _activityCalendar =>
+      _palabrasJsScheduler ? _replayActivityCalendar : _calendar;
 
   /// When true, a wrong intro answer keeps palabras.js's rule (due the next morning, like a
   /// right one). Only the replay of the palabras.js recordings (test/replay_test.dart) sets it;
@@ -286,34 +295,14 @@ class PalabrasStore
   // palabras.js: now
   int _now() => _clock.nowMs();
 
-  // Day boundary: deterministic UTC (shifted by `_utcOffset`), or legacy local time when
-  // `_palabrasJsScheduler` is true.
   int _nextMorning(int t) {
     if (_palabrasJsScheduler) {
       final d = DateTime.fromMillisecondsSinceEpoch(t);
       return DateTime(d.year, d.month, d.day, 4).millisecondsSinceEpoch +
           _day.toInt();
     }
-    final offsetMs = _utcOffset.inMilliseconds;
-    final shifted = DateTime.fromMillisecondsSinceEpoch(
-      t + offsetMs,
-      isUtc: true,
-    );
-    final morningShifted = DateTime.utc(
-      shifted.year,
-      shifted.month,
-      shifted.day,
-      4,
-    ).millisecondsSinceEpoch;
-    return morningShifted - offsetMs + _day.toInt();
+    return _calendar.nextMorning(t);
   }
-
-  // `new Date(t).toISOString().slice(0, 10)`: UTC.
-  String _isoDay(int t) => shared_store.isoDayFromMs(t);
-
-  String _dayKey(int t) => _utcOffset == Duration.zero
-      ? shared_store.isoDayFromMs(t)
-      : shared_store.isoDayFromMs(t + _utcOffset.inMilliseconds);
 
   double? _finiteTimestamp(Object? v) {
     if (v is bool || !jsTruthy(v)) return null;
@@ -462,10 +451,11 @@ class PalabrasStore
     final prevDue = jsTruthy(e['due']) ? jsNumberAt(e, 'due') : 0.0;
     final prevFallos = jsNumberAt(e, 'fallos');
     final wasRecheck = sk == Skill.ear.name && jsTruthy(r['recheck']);
+    final today = _calendar.dayKey(t);
     final alreadyGradedToday =
         prevN > 0 &&
         prevUltima.isFinite &&
-        _dayKey(prevUltima.toInt()) == _dayKey(t);
+        _calendar.dayKey(prevUltima.toInt()) == today;
 
     if (wasRecheck && ok) {
       r.remove('recheck');
@@ -483,7 +473,7 @@ class PalabrasStore
         final lastTs = aciertos.isEmpty
             ? null
             : _finiteTimestamp(aciertos.last);
-        if (lastTs == null || _dayKey(lastTs.toInt()) != _dayKey(t)) {
+        if (lastTs == null || _calendar.dayKey(lastTs.toInt()) != today) {
           aciertos.add(t);
         }
       }
@@ -497,8 +487,10 @@ class PalabrasStore
           !isParked &&
           prevDue.isFinite &&
           prevDue > t &&
-          prevDue < t + _day &&
-          _dayKey(prevDue.toInt()) == _dayKey(t);
+          // Only project timestamps within the next review boundary. Imports
+          // can contain finite due values beyond DateTime's supported range.
+          prevDue < _calendar.nextMorning(t) &&
+          _calendar.dayKey(prevDue.toInt()) == today;
       if (prevFallos == 0 &&
           (prevDue == 0 || (prevDue > t && (intro || !dueLaterToday)))) {
         return e;
@@ -688,9 +680,10 @@ class PalabrasStore
     _inc(c, 'n');
     c['ultima'] = t;
     c['perdido'] = r.lost; // S._lost||0
+    final dayKey = _activityCalendar.dayKey(_palabrasJsScheduler ? _now() : t);
     if (_shared != null) {
       _shared.recordDayActivity(
-        _now(),
+        dayKey,
         increment: true,
         languageCode: _language.code,
         hasProgress: hasProgress,
@@ -698,9 +691,8 @@ class PalabrasStore
       );
       _save(syncSharedProgress: false);
     } else {
-      final d = _isoDay(_now());
-      _dias[d] = jsNumberOut(
-        (jsTruthy(_dias[d]) ? jsToNumber(_dias[d]) : 0) + 1,
+      _dias[dayKey] = jsNumberOut(
+        (jsTruthy(_dias[dayKey]) ? jsToNumber(_dias[dayKey]) : 0) + 1,
       );
       _save();
     }
@@ -813,17 +805,17 @@ class PalabrasStore
       }
     }
     _db['nivel'] = nextNivel;
+    final dayKey = _activityCalendar.dayKey(t);
     if (_shared != null) {
       _shared.recordDayActivity(
-        t,
+        dayKey,
         languageCode: _language.code,
         hasProgress: hasProgress,
         source: this,
       );
       _save(syncSharedProgress: false);
     } else {
-      final d = _isoDay(t);
-      _dias[d] = jsTruthy(_dias[d]) ? _dias[d] : 1;
+      _dias[dayKey] = jsTruthy(_dias[dayKey]) ? _dias[dayKey] : 1;
       _save();
     }
   }
@@ -892,7 +884,7 @@ class PalabrasStore
         for (final ts in aciertos) {
           final n = _finiteTimestamp(ts);
           if (n != null) {
-            days.add(_dayKey(n.toInt()));
+            days.add(_calendar.dayKey(n.toInt()));
             if (days.length >= 2) return true;
           }
         }
@@ -915,10 +907,11 @@ class PalabrasStore
   // palabras.js: minutos
   @override
   void addMinutes(double m) {
+    final today = _activityCalendar.dateAt(_now());
     if (_shared != null) {
       _shared.addMinutes(
         m,
-        _now(),
+        today,
         languageCode: _language.code,
         hasProgress: hasProgress,
         source: this,
@@ -929,14 +922,13 @@ class PalabrasStore
     _db['minutos'] = jsNumberOut(
       (jsTruthy(_db['minutos']) ? jsToNumber(_db['minutos']) : 0) + m,
     );
-    final t = _now();
-    final d = _isoDay(t);
+    final d = civilDayKey(today);
     _dias[d] = jsTruthy(_dias[d]) ? _dias[d] : 1;
     final prev = jsTruthy(_legacyMinutesByDay[d])
         ? jsToNumber(_legacyMinutesByDay[d])
         : 0.0;
     _legacyMinutesByDay[d] = jsNumberOut(prev + m);
-    shared_store.pruneMinutesByDay(_legacyMinutesByDay, t);
+    shared_store.pruneMinutesByDay(_legacyMinutesByDay, today);
     _save();
   }
 
@@ -972,42 +964,35 @@ class PalabrasStore
     return [for (final r in rs) (r as Map<String, dynamic>)['w'] as String];
   }
 
-  // palabras.js: racha. How many days in a row, counted back from today.
+  // palabras.js: racha.
   @override
   int get streak {
+    final t = _now();
     final shared = _shared;
-    if (shared != null) return shared.streak(_now());
-    var n = 0;
-    if (_palabrasJsScheduler) {
-      var d = DateTime.fromMillisecondsSinceEpoch(_now());
-      for (;;) {
-        final k = _isoDay(d.millisecondsSinceEpoch);
-        if (jsTruthy(_dias[k])) {
-          n++;
-          d = DateTime(
-            d.year,
-            d.month,
-            d.day - 1,
-            d.hour,
-            d.minute,
-            d.second,
-            d.millisecond,
-          );
-        } else {
-          break;
-        }
-      }
-      return n;
+    if (shared != null) {
+      return shared.streak(
+        _activityCalendar.dateAt(t),
+        includeYesterday: !_palabrasJsScheduler,
+      );
     }
-    var d = DateTime.fromMillisecondsSinceEpoch(_now(), isUtc: true);
-    for (;;) {
-      final k = _isoDay(d.millisecondsSinceEpoch);
-      if (jsTruthy(_dias[k])) {
-        n++;
-        d = DateTime.utc(d.year, d.month, d.day - 1);
-      } else {
-        break;
-      }
+    if (!_palabrasJsScheduler) return countStreak(_dias, _calendar.dateAt(t));
+
+    // Replay steps by local wall time and looks up the resulting UTC labels.
+    var d = DateTime.fromMillisecondsSinceEpoch(t);
+    var n = 0;
+    while (jsTruthy(
+      _dias[_replayActivityCalendar.dayKey(d.millisecondsSinceEpoch)],
+    )) {
+      n++;
+      d = DateTime(
+        d.year,
+        d.month,
+        d.day - 1,
+        d.hour,
+        d.minute,
+        d.second,
+        d.millisecond,
+      );
     }
     return n;
   }
@@ -1036,23 +1021,19 @@ class PalabrasStore
   @override
   int? get streakFreezes => null;
 
-  /// Minutes logged on the UTC calendar day of [day]'s instant (rolling 35-day
-  /// window, matching the UTC day keys used by [streak] and [addMinutes]).
-  ///
-  /// Callers querying a specific calendar day should pass `DateTime.utc(y, m, d)`
-  /// or a `DateTime` built from `clock.nowMs()` rather than local midnight in
-  /// UTC+ time zones. In legacy single-store mode (`PalabrasStore(kv, clock)`
-  /// without `language:`), this reflects only minutes added during the current
-  /// session and is not persisted across restarts.
+  /// Minutes logged on the date labeled by [day]'s year, month, and day,
+  /// within the rolling 35-day window. A standalone store without `language:`
+  /// tracks daily minutes for the current session only.
   @override
   double minutesOn(DateTime day) {
+    final key = civilDayKey(day);
     final shared = _shared;
-    if (shared != null) return shared.minutesOn(day);
-    final v = _legacyMinutesByDay[shared_store.isoDayFromDate(day)];
+    if (shared != null) return shared.minutesOn(key);
+    final v = _legacyMinutesByDay[key];
     return jsTruthy(v) ? jsToNumber(v) : 0;
   }
 
-  /// Whether this language store currently has at least one saved word or story.
+  /// Whether this language has a saved word, story, or level check record.
   bool get hasProgress => shared_store.dbHasProgress(_db);
 
   /// Unsubscribes from shared-state notifications and closes [changes].
@@ -1510,35 +1491,13 @@ class PalabrasStore
     return true;
   }
 
-  Map<dynamic, dynamic>? _checksSubMap(String key) {
-    final checks = _db['checks'];
-    if (checks is! Map) return null;
-    final sub = checks[key];
-    return sub is Map ? sub : null;
-  }
-
-  static T? _decodeForSkill<T>(
-    CheckSkill skill,
-    Object? raw,
-    T Function(Map<String, dynamic>) fromJson,
-    CheckSkill Function(T) skillOf,
-  ) {
-    if (raw is! Map) return null;
-    try {
-      final decoded = fromJson(Map<String, dynamic>.from(raw));
-      return skillOf(decoded) == skill ? decoded : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
   @override
   Map<CheckSkill, SkillCheckResult> get skillCheckResults {
-    final skills = _checksSubMap('skills');
+    final skills = checkSubMap(_db['checks'], 'skills');
     if (skills == null) return const {};
     final results = <CheckSkill, SkillCheckResult>{};
     for (final skill in CheckSkill.values) {
-      final decoded = _decodeForSkill(
+      final decoded = decodeForSkill(
         skill,
         skills[skill.name],
         SkillCheckResult.fromJson,
@@ -1553,9 +1512,9 @@ class PalabrasStore
 
   @override
   SkillCheckResult? skillCheckResult(CheckSkill skill) {
-    final skills = _checksSubMap('skills');
+    final skills = checkSubMap(_db['checks'], 'skills');
     if (skills == null) return null;
-    return _decodeForSkill(
+    return decodeForSkill(
       skill,
       skills[skill.name],
       SkillCheckResult.fromJson,
@@ -1594,9 +1553,9 @@ class PalabrasStore
 
   @override
   SkillCheckInProgress? skillCheckInProgress(CheckSkill skill) {
-    final inProgress = _checksSubMap('inProgress');
+    final inProgress = checkSubMap(_db['checks'], 'inProgress');
     if (inProgress == null) return null;
-    return _decodeForSkill(
+    return decodeForSkill(
       skill,
       inProgress[skill.name],
       SkillCheckInProgress.fromJson,
@@ -1620,19 +1579,10 @@ class PalabrasStore
 
   @override
   List<StageExamResult> get stageExamResults {
-    final checks = _db['checks'];
-    if (checks is! Map) return const [];
-    final rawList = checks['stageExams'];
-    if (rawList is! List) return const [];
-    final results = <StageExamResult>[];
-    for (final item in rawList) {
-      if (item is! Map) continue;
-      try {
-        results.add(StageExamResult.fromJson(Map<String, dynamic>.from(item)));
-      } catch (_) {
-        // Ignore malformed stage exam entries.
-      }
-    }
+    final results = <StageExamResult>[
+      for (final item in stageExamEntries(_db['checks']))
+        ?decodeStageExam(item),
+    ];
     return List<StageExamResult>.unmodifiable(results);
   }
 
@@ -1702,13 +1652,14 @@ class PalabrasStore
 
   /// Replaces the store with [json], read as palabras.js reads its stored text when it starts
   /// (the defaults, then every key of [json] over them; `cuentos` and `ajustes` made whole),
-  /// and saves. Text that is not JSON throws a [FormatException] and the store is left as it was.
-  ///
-  /// New behaviour: the old code has no import. Its load, which this reuses, ignores text that is
-  /// not JSON and starts with an empty store, which would wipe the store here (order 43 uses it).
+  /// and saves. Input that is not a JSON object throws a [FormatException] before changing
+  /// the store.
   @override
   void import(String json) {
     final parsed = jsonDecode(json);
+    if (parsed is! Map<String, dynamic>) {
+      throw const FormatException('Progress import requires a JSON object.');
+    }
     _db = _emptyDb();
     jsAssign(_db, parsed);
     _fixLoaded();

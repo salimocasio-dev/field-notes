@@ -17,6 +17,7 @@ PalabrasStore _store({
   kv ?? MemoryKeyValueStore(key: PalabrasStore.storageKey),
   clock ?? SettableClock(_t0),
   palabrasJsIntroMiss: palabrasJsIntroMiss,
+  utcOffset: Duration.zero,
 );
 
 /// The ear record of [w] as the store keeps it.
