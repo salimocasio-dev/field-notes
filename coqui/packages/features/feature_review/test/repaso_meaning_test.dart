@@ -794,11 +794,17 @@ void main() {
         find.descendant(of: colorCard, matching: find.text('¿de qué color?')),
         findsOneWidget,
       );
+      // the word and when it comes back, nothing else
+      final colorBack = RepasoStrings.back(colorRow.days!);
       expect(
         find.descendant(of: colorCard, matching: find.byType(Text)),
+        findsNWidgets(2),
+      );
+      expect(
+        find.descendant(of: colorCard, matching: find.text(colorBack)),
         findsOneWidget,
       );
-      await t.tap(find.bySemanticsLabel('¿de qué color?'));
+      await t.tap(find.bySemanticsLabel('¿de qué color?, $colorBack'));
       await sc.settle();
       expect(sc.clips.plays.last['id'], wColor.solo);
 
@@ -807,7 +813,10 @@ void main() {
         (r) => r.word == 'puerta',
       );
       expect(
-        find.bySemanticsLabel('${puertaRow.word}: ${puertaRow.text}'),
+        find.bySemanticsLabel(
+          '${puertaRow.word}: ${puertaRow.text}, '
+          '${RepasoStrings.back(puertaRow.days!)}',
+        ),
         findsOneWidget,
       );
     },

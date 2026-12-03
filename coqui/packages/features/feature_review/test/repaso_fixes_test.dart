@@ -988,9 +988,13 @@ void main() {
           for (final r in g.rows) r,
       ];
       expect(rows, hasLength(10));
-      String rowLabel(RepasoEndRow r) => (r.text.isNotEmpty && r.text != r.word)
-          ? '${r.word}: ${r.text}'
-          : r.word;
+      // the row's label ends with when the word comes back
+      String rowLabel(RepasoEndRow r) => [
+        (r.text.isNotEmpty && r.text != r.word)
+            ? '${r.word}: ${r.text}'
+            : r.word,
+        if (r.days != null) RepasoStrings.back(r.days!),
+      ].join(', ');
       for (final r in rows) {
         expect(
           find.bySemanticsLabel(rowLabel(r)),

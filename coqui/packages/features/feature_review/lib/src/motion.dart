@@ -12,6 +12,10 @@ abstract final class ReviewMotion {
   /// Converts a millisecond wait from session timing logic into a [Duration].
   static Duration ms(int milliseconds) => NocheMotion.ms(milliseconds);
 
+  /// How long the phone's voice may take over a line of [characters] before it is given up.
+  static Duration voiceLimit(int characters) =>
+      NocheMotion.ms(4000 + 150 * characters);
+
   /// 300 ms wait after a right answer before the progress dash fills.
   static final Duration dashFillDelay = NocheMotion.ms(300);
 
