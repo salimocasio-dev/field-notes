@@ -120,8 +120,7 @@ void main() {
         final codec = await ui.instantiateImageCodec(bytes);
         try {
           final frame = await codec.getNextFrame();
-          expect(frame.image.width, greaterThan(0));
-          expect(frame.image.height, greaterThan(0));
+          expect((frame.image.width, frame.image.height), (128, 128));
           frame.image.dispose();
         } finally {
           codec.dispose();
@@ -214,6 +213,11 @@ void main() {
             t.widgetList<BookImage>(find.byType(BookImage)),
             hasLength(meaning ? 3 : 2),
           );
+          for (final image in find.byType(BookImage).evaluate()) {
+            final widget = image.widget as BookImage;
+            final side = 128 * widget.k / MediaQuery.devicePixelRatioOf(image);
+            expect(t.getSize(find.byWidget(widget)), Size.square(side));
+          }
           await screen.down(find.byType(NochePictureChoice).first);
           await screen.vt.advance(5500);
           expect(screen.s.item, same(first));

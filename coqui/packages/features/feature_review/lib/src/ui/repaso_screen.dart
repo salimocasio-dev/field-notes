@@ -24,8 +24,6 @@ import 'package:feature_review/src/logic/review_options.dart'
     show OptionRing, ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/motion.dart';
-import 'package:feature_review/src/ui/block_layout.dart'
-    show pictureHeight, pictureWidth;
 import 'package:feature_review/src/ui/book_image.dart';
 import 'package:feature_review/src/ui/host_wait.dart';
 import 'package:feature_review/src/ui/lesson_parts.dart';
@@ -196,14 +194,14 @@ class RepasoScreenState extends State<RepasoScreen> {
     if (!ok || _pendingPictures.isEmpty) result.complete(ok);
   }
 
-  Widget _scoredPicture(_GameSnap snap, String path, int scale, int w, int h) {
+  Widget _scoredPicture(_GameSnap snap, String path, int scale) {
     final provider = snap.pictureProviders[path];
     if (provider == null) return const SizedBox.shrink();
     return BookImage(
       provider: provider,
       k: scale,
-      placeholderWidth: w,
-      placeholderHeight: h,
+      placeholderWidth: _wordPictureSize,
+      placeholderHeight: _wordPictureSize,
       onResolved: (ok) => _pictureResolved(snap.entry, path, ok),
     );
   }
@@ -928,17 +926,16 @@ class RepasoScreenState extends State<RepasoScreen> {
     if (asset == null || !asset.isUsable) {
       return const _Area(SizedBox.shrink(), 0);
     }
-    final kw = (width * dpr / pictureWidth).floor();
-    final kh = ((budget - _gap) / 2 * dpr / pictureHeight).floor();
+    final kw = (width * dpr / _wordPictureSize).floor();
+    final kh = ((budget - _gap) / 2 * dpr / _wordPictureSize).floor();
     final k = math.max(1, math.min(kw, kh));
-    final w = pictureWidth * k / dpr, h = pictureHeight * k / dpr;
+    final side = _wordPictureSize * k / dpr;
     Widget pic(int i) {
       final c = snap.choices[i];
       final path = (c.right ? asset.yesAsset : asset.noAsset).trim();
-      final picture = SizedBox(
-        width: w,
-        height: h,
-        child: _scoredPicture(snap, path, k, pictureWidth, pictureHeight),
+      final picture = SizedBox.square(
+        dimension: side,
+        child: _scoredPicture(snap, path, k),
       );
       // each item's pictures are their own (a new picture is never an old one handed another pair)
       return NocheRiseIn(
@@ -963,7 +960,7 @@ class RepasoScreenState extends State<RepasoScreen> {
           ],
         ],
       ),
-      2 * h + _gap,
+      2 * side + _gap,
     );
   }
 
@@ -1151,13 +1148,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                   SizedBox(
                     width: picSide,
                     height: picSide,
-                    child: _scoredPicture(
-                      snap,
-                      it.pictures![i],
-                      scale,
-                      _wordPictureSize,
-                      _wordPictureSize,
-                    ),
+                    child: _scoredPicture(snap, it.pictures![i], scale),
                   ),
                   semanticLabel: snap.choices[i].label,
                 ),
