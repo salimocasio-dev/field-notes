@@ -12,6 +12,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
 import 'package:feature_video/src/transcripts/cue_parser.dart';
+import 'package:feature_video/src/transcripts/keep_word.dart';
 import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/transcripts/word_lookup.dart';
 import 'package:feature_video/src/video_shelf.dart';
@@ -27,6 +28,10 @@ typedef TranscriptAssetLoader = Future<String?> Function(String path);
 const double _listHeight = 260;
 
 enum _Auto { idle, loading, failed, capReached }
+
+/// The open card: the word, the one line it was tapped in, and whether it
+/// opens a sentence there.
+typedef _OpenCard = ({WordInfo info, String line, bool opensSentence});
 
 class TranscriptPanel extends StatefulWidget {
   const TranscriptPanel({
@@ -72,9 +77,11 @@ class TranscriptPanel extends StatefulWidget {
 class _TranscriptPanelState extends State<TranscriptPanel> {
   late TranscriptStore _store;
   late WordLookup _lookup;
+  late WordKeeper _keeper;
   final _field = TextEditingController();
   final _scroll = ScrollController();
   final _currentKey = GlobalKey();
+  final _cardKey = GlobalKey();
 
   String? _userRaw;
   List<Cue> _bundled = const [];
@@ -82,7 +89,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   int _current = -1;
   bool _editing = false;
   String? _editorNote;
-  WordInfo? _card;
+  _OpenCard? _card;
   _Auto _auto = _Auto.idle;
   int _loadToken = 0;
 
@@ -94,6 +101,11 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     super.initState();
     _store = TranscriptStore(_s.storage(videoStorageSpace));
     _lookup = WordLookup.fromServices(_s.progress, _s.course);
+    _keeper = WordKeeper(
+      progress: _s.progress,
+      course: _s.course,
+      nowMs: _s.clock.nowMs,
+    );
     widget.position.addListener(_onPosition);
     _load();
   }
@@ -229,6 +241,44 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     }
   }
 
+  /// Opens or changes the card, then brings all of it into view.
+  void _showCard(_OpenCard card) {
+    setState(() => _card = card);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealCard());
+  }
+
+  /// Scrolls the page no further than it takes to show the whole card.
+  void _revealCard() {
+    final ctx = _cardKey.currentContext;
+    if (!mounted || ctx == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        ctx,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        duration: _s.reduceMotion ? Duration.zero : NocheMotion.move,
+        curve: NocheMotion.travel,
+      ),
+    );
+  }
+
+  /// Keeps the card's word, then reads progress again so that the lines and the
+  /// card agree with it. The card's meaning stays as it was.
+  void _keep() {
+    final card = _card;
+    if (card == null) return;
+    _keeper.keep(card.info, line: card.line, opensSentence: card.opensSentence);
+    _lookup = WordLookup.fromServices(_s.progress, _s.course);
+    _showCard((
+      info: WordInfo(
+        word: card.info.word,
+        status: _lookup.statusOf(card.info.word),
+        meaning: card.info.meaning,
+      ),
+      line: card.line,
+      opensSentence: card.opensSentence,
+    ));
+  }
+
   /// Parses [raw] and, when it holds cues, keeps it as the learner's track.
   /// The "no subtitles found" note is for what the learner pasted or loaded
   /// ([note]); generated text that fails says so on its own line instead.
@@ -344,7 +394,8 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
               key: const Key('transcript-empty'),
               style: NocheType.bodySmall.copyWith(color: NocheColors.label),
             ),
-          if (_card != null) _wordCard(_card!),
+          if (_card != null)
+            KeyedSubtree(key: _cardKey, child: _wordCard(_card!.info)),
           const SizedBox(height: 12),
           if (_editing)
             _editor()
@@ -550,7 +601,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 child: Wrap(
                   children: [
                     for (var j = 0; j < words.length; j++)
-                      _word(i, j, words[j]),
+                      _word(i, j, words, cue.text),
                   ],
                 ),
               ),
@@ -581,7 +632,8 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     );
   }
 
-  Widget _word(int i, int j, String written) {
+  Widget _word(int i, int j, List<String> words, String line) {
+    final written = words[j];
     if (_lookup.keyOf(written).isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -602,7 +654,11 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     return GestureDetector(
       key: Key('transcript-word-$i-$j'),
       behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _card = info),
+      onTap: () => _showCard((
+        info: info,
+        line: line,
+        opensSentence: WordKeeper.opensSentence(words, j),
+      )),
       child: Semantics(
         button: true,
         label: VideoWording.wordLabel(written, _statusLabel(status)),
@@ -641,51 +697,147 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       border: Border.all(color: NocheColors.lessonBorder),
       borderRadius: BorderRadius.circular(NocheSize.tileRadius),
     ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                info.word,
-                key: const Key('transcript-card-word'),
-                style: NocheType.row.copyWith(color: NocheColors.text),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                info.meaning ?? VideoWording.noMeaning,
-                key: const Key('transcript-card-meaning'),
-                style: NocheType.body.copyWith(
-                  color: info.meaning == null
-                      ? NocheColors.label
-                      : NocheColors.text,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                _statusLabel(info.status),
-                key: const Key('transcript-card-status'),
-                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-              ),
-            ],
-          ),
-        ),
-        Pressable(
-          key: const Key('transcript-card-close'),
-          onPressed: () => setState(() => _card = null),
-          semanticLabel: VideoWording.closeCard,
-          builder: (context, _) => const SizedBox(
-            width: NocheSize.touch,
-            height: NocheSize.touch,
-            child: Center(
-              child: NocheIcon(
-                NocheIcons.close,
-                size: 20,
-                color: NocheColors.text,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    info.word,
+                    key: const Key('transcript-card-word'),
+                    style: NocheType.row.copyWith(color: NocheColors.text),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    info.meaning ?? VideoWording.noMeaning,
+                    key: const Key('transcript-card-meaning'),
+                    style: NocheType.body.copyWith(
+                      color: info.meaning == null
+                          ? NocheColors.label
+                          : NocheColors.text,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _statusLabel(info.status),
+                    key: const Key('transcript-card-status'),
+                    style: NocheType.bodySmall.copyWith(
+                      color: NocheColors.label,
+                    ),
+                  ),
+                ],
               ),
             ),
+            Pressable(
+              key: const Key('transcript-card-close'),
+              onPressed: () => setState(() => _card = null),
+              semanticLabel: VideoWording.closeCard,
+              builder: (context, _) => const SizedBox(
+                width: NocheSize.touch,
+                height: NocheSize.touch,
+                child: Center(
+                  child: NocheIcon(
+                    NocheIcons.close,
+                    size: 20,
+                    color: NocheColors.text,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        ..._repasoRow(info.word),
+      ],
+    ),
+  );
+
+  /// Under the card's own row: the button that keeps the word, or where the word
+  /// already stands with Repaso. Nothing when it can be neither.
+  List<Widget> _repasoRow(String word) {
+    final state = _keeper.stateOf(word);
+    final Widget row;
+    if (state == KeepState.notKept) {
+      if (!_keeper.canKeep) return const [];
+      row = Pressable(
+        key: const Key('transcript-card-keep'),
+        onPressed: _keep,
+        semanticLabel: VideoWording.keepWord,
+        builder: (context, _) => const _CardPill(
+          icon: NocheIcons.plus,
+          label: VideoWording.keepWord,
+          color: NocheColors.lessonGround,
+          fill: NocheColors.text,
+        ),
+      );
+    } else {
+      final text = state == KeepState.inRepasoToday
+          ? VideoWording.inRepasoToday
+          : VideoWording.inRepaso;
+      row = Semantics(
+        key: const Key('transcript-card-kept'),
+        container: true,
+        liveRegion: true,
+        label: text,
+        excludeSemantics: true,
+        child: _CardPill(
+          icon: NocheIcons.check,
+          label: text,
+          color: NocheColors.text,
+          outline: NocheColors.lessonBorder,
+        ),
+      );
+    }
+    // The card is inset 16 at its start and 4 at its end; this row 16 at both.
+    return [
+      Padding(
+        padding: const EdgeInsetsDirectional.only(top: 12, end: 12),
+        child: row,
+      ),
+    ];
+  }
+}
+
+/// The full-width pill at the foot of the word card: an icon and a label that
+/// may wrap, at least 48 high.
+class _CardPill extends StatelessWidget {
+  const _CardPill({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.fill,
+    this.outline,
+  });
+
+  final NocheIconData icon;
+  final String label;
+  final Color color;
+  final Color? fill;
+  final Color? outline;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minHeight: 48),
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 8),
+    decoration: BoxDecoration(
+      color: fill,
+      border: outline == null ? null : Border.all(color: outline!, width: 1.5),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        NocheIcon(icon, size: 18, color: color),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: NocheType.button.copyWith(color: color),
           ),
         ),
       ],

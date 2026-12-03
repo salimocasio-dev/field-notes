@@ -597,6 +597,177 @@ void main() {
     },
   );
 
+  group('keeping a word', () {
+    const otherLines = ['La casa es grande', 'Hola'];
+    final keep = find.byKey(const Key('transcript-card-keep'));
+    final kept = find.byKey(const Key('transcript-card-kept'));
+    const corre = 'transcript-word-1-2';
+
+    Future<void> tapWord(WidgetTester t, String key) async {
+      await reveal(t, find.byKey(Key(key)));
+      await t.tap(find.byKey(Key(key)));
+      await t.pumpAndSettle();
+    }
+
+    String? keptText(WidgetTester t) => t
+        .widget<Text>(find.descendant(of: kept, matching: find.byType(Text)))
+        .data;
+
+    String? cardStatus(WidgetTester t) =>
+        t.widget<Text>(find.byKey(const Key('transcript-card-status'))).data;
+
+    testWidgets('the card keeps the word with its one line', (t) async {
+      await seed();
+      await open(t);
+      expect(colorOf(t, corre), NocheColors.listening);
+      await tapWord(t, corre);
+      expect(cardStatus(t), VideoWording.statusNew);
+      expect(
+        find.descendant(of: keep, matching: find.text(VideoWording.keepWord)),
+        findsOneWidget,
+      );
+      expect(kept, findsNothing);
+      await reveal(t, keep);
+      await t.tap(keep);
+      await t.pumpAndSettle();
+      expect(keep, findsNothing);
+      expect(keptText(t), VideoWording.inRepasoToday);
+      final added = progress.addedWords.single;
+      expect(added.word, 'corre');
+      expect(added.sentence, 'El perro corre');
+      expect(added.source, AddedWordSource.video);
+      final saved = jsonEncode(progress.raw);
+      expect(saved, contains('El perro corre'));
+      for (final line in otherLines) {
+        expect(saved, isNot(contains(line)));
+      }
+      expect(colorOf(t, corre), NocheColors.next);
+      expect(cardStatus(t), VideoWording.statusLearning);
+      expect(
+        t.getSemantics(kept),
+        matchesSemantics(label: VideoWording.inRepasoToday, isLiveRegion: true),
+      );
+      await close(t);
+    });
+
+    testWidgets('it stays kept when the card and the screen open again', (
+      t,
+    ) async {
+      await seed();
+      await open(t);
+      await tapWord(t, corre);
+      await reveal(t, keep);
+      await t.tap(keep);
+      await t.pumpAndSettle();
+      await reveal(t, find.byKey(const Key('transcript-card-close')));
+      await t.tap(find.byKey(const Key('transcript-card-close')));
+      await t.pump();
+      await tapWord(t, corre);
+      expect(keep, findsNothing);
+      expect(keptText(t), VideoWording.inRepasoToday);
+      await close(t);
+
+      await open(t);
+      await tapWord(t, corre);
+      expect(keep, findsNothing);
+      expect(keptText(t), VideoWording.inRepasoToday);
+      expect(progress.addedWords, hasLength(1));
+      await close(t);
+    });
+
+    testWidgets('two quick taps keep it once', (t) async {
+      await seed();
+      await open(t);
+      await tapWord(t, corre);
+      await reveal(t, keep);
+      final saves = progress.saves;
+      await t.tap(keep);
+      await t.tap(keep);
+      await t.pumpAndSettle();
+      expect(progress.addedWords, hasLength(1));
+      expect(progress.saves, saves + 1);
+      await close(t);
+    });
+
+    testWidgets('the same word in another line is already in Repaso', (
+      t,
+    ) async {
+      await TranscriptStore(store).save(
+        _id,
+        '1\n00:00:01,000 --> 00:00:03,000\nEl perro corre\n\n'
+        '2\n00:00:04,000 --> 00:00:06,000\nCorre mucho\n',
+      );
+      await open(t);
+      await tapWord(t, 'transcript-word-0-2');
+      await reveal(t, keep);
+      await t.tap(keep);
+      await t.pumpAndSettle();
+      await tapWord(t, 'transcript-word-1-0');
+      expect(keep, findsNothing);
+      expect(keptText(t), VideoWording.inRepasoToday);
+      expect(progress.addedWords.single.sentence, 'El perro corre');
+      await close(t);
+    });
+
+    for (final inset in [false, true]) {
+      testWidgets('the whole button comes into view at 390x844'
+          '${inset ? ' with the phone\'s insets' : ''}', (t) async {
+        if (inset) {
+          t.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+          t.view.viewPadding = const FakeViewPadding(top: 47, bottom: 34);
+        }
+        await seed();
+        await open(t);
+        final page = find.byType(CustomScrollView);
+        double scrolled() => t
+            .state<ScrollableState>(
+              find
+                  .descendant(of: page, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position
+            .pixels;
+        expect(scrolled(), 0);
+        await t.tap(find.byKey(const Key('transcript-word-0-3')));
+        await t.pumpAndSettle();
+        final viewport = t.getRect(page);
+        expect(viewport.top, inset ? 47 : 0);
+        expect(viewport.bottom, inset ? 810 : 844);
+        final button = t.getRect(keep);
+        expect(button.top, greaterThanOrEqualTo(viewport.top));
+        expect(button.bottom, lessThanOrEqualTo(viewport.bottom));
+        expect(button.height, 48);
+        expect(keep.hitTestable(), findsOneWidget);
+        final card = t.getRect(find.byKey(const Key('transcript-card')));
+        expect(card.top, greaterThanOrEqualTo(viewport.top));
+        expect(card.bottom, moreOrLessEquals(viewport.bottom));
+        expect(scrolled(), greaterThan(0), reason: 'it opened below the fold');
+        // 16 inside the card's 1 point border, on both sides.
+        expect(button.left - card.left, 17);
+        expect(card.right - button.right, 17);
+        await close(t);
+      });
+    }
+
+    testWidgets('nothing overflows at 320x568 with text twice as large', (
+      t,
+    ) async {
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await seed();
+      await open(t, size: const Size(320, 568));
+      await tapWord(t, corre);
+      expect(t.takeException(), isNull);
+      expect(t.getSize(keep).height, greaterThanOrEqualTo(48));
+      await reveal(t, keep);
+      await t.tap(keep);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(t.getSize(kept).height, greaterThanOrEqualTo(48));
+      await close(t);
+    });
+  });
+
   group('the playlist kill switch', () {
     Playlist list({bool enabled = true}) => Playlist(
       id: 'pl',

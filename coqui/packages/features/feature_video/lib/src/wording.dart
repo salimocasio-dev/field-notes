@@ -46,6 +46,9 @@ abstract final class VideoWording {
   static const statusKnown = 'Known';
   static const statusLearning = 'Learning';
   static const statusNew = 'New';
+  static const keepWord = 'Keep this word';
+  static const inRepaso = 'In Repaso.';
+  static const inRepasoToday = 'In Repaso. It comes back today.';
 
   /// What a screen reader says for a transcript line: "0:03, then the text".
   static String lineLabel(String time, String text) => '$time, $text';
