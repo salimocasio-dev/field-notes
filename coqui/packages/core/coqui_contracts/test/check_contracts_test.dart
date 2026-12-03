@@ -65,6 +65,30 @@ class _FullCheckProgressStore extends _LegacyProgressStore
   }
 }
 
+class _LegacyCatalog implements CourseCatalog {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CheckAwareCatalog extends _LegacyCatalog implements CheckCatalog {
+  _CheckAwareCatalog({
+    this.levelCheck,
+    this.checkSoundTestClipId,
+    this.stageExams = const {},
+  });
+
+  @override
+  final CheckTest? levelCheck;
+
+  @override
+  final String? checkSoundTestClipId;
+
+  final Map<CheckLevel, CheckTest> stageExams;
+
+  @override
+  CheckTest? stageExam(CheckLevel stage) => stageExams[stage];
+}
+
 void main() {
   group('Check enums and constants', () {
     test('constants match SIELE and DELE specifications', () {
@@ -1317,5 +1341,50 @@ void main() {
         expect(store.stageExamPassed(CheckLevel.a2), isFalse);
       },
     );
+  });
+
+  group('CourseCheck extension on CourseCatalog', () {
+    CheckTest exam(String id, CheckLevel stage) =>
+        CheckTest(id: id, kind: CheckKind.stageExam, stage: stage);
+
+    test('a catalog without CheckCatalog has no check content', () {
+      final CourseCatalog course = _LegacyCatalog();
+
+      expect(course, isNot(isA<CheckCatalog>()));
+      expect(course.levelCheck, isNull);
+      expect(course.checkSoundTestClipId, isNull);
+      for (final stage in CheckLevel.values) {
+        expect(course.stageExam(stage), isNull, reason: stage.name);
+      }
+    });
+
+    test('a CheckCatalog catalog delegates to its content', () {
+      final levelCheck = CheckTest(id: 'level', kind: CheckKind.levelCheck);
+      final a1 = exam('a1-exam', CheckLevel.a1);
+      final a2 = exam('a2-exam', CheckLevel.a2);
+      final CourseCatalog course = _CheckAwareCatalog(
+        levelCheck: levelCheck,
+        checkSoundTestClipId: 'sound-test',
+        stageExams: {CheckLevel.a1: a1, CheckLevel.a2: a2},
+      );
+
+      expect(course.levelCheck, same(levelCheck));
+      expect(course.checkSoundTestClipId, 'sound-test');
+      expect(course.stageExam(CheckLevel.a1), same(a1));
+      expect(course.stageExam(CheckLevel.a2), same(a2));
+      expect(course.stageExam(CheckLevel.b1), isNull);
+      expect(course.stageExam(CheckLevel.belowA1), isNull);
+    });
+
+    test('a CheckCatalog catalog with no content returns null', () {
+      final CourseCatalog course = _CheckAwareCatalog();
+
+      expect(course, isA<CheckCatalog>());
+      expect(course.levelCheck, isNull);
+      expect(course.checkSoundTestClipId, isNull);
+      for (final stage in CheckLevel.values) {
+        expect(course.stageExam(stage), isNull, reason: stage.name);
+      }
+    });
   });
 }

@@ -5,6 +5,7 @@
 library;
 
 import 'package:collection/collection.dart';
+import 'package:coqui_contracts/src/course.dart';
 import 'package:coqui_contracts/src/json.dart';
 import 'package:coqui_contracts/src/progress.dart';
 
@@ -1479,5 +1480,51 @@ extension CheckProgress on ProgressStore {
     return placementStageForSkills({
       for (final e in results.entries) e.key: e.value.level,
     });
+  }
+}
+
+/// Optional interface for a [CourseCatalog] that supplies the course's level
+/// check and stage exams.
+///
+/// Kept separate from [CourseCatalog] (same pattern as `LanguageCatalog` and
+/// [CallsCatalog]): adding an abstract member directly to [CourseCatalog]
+/// would break every catalog implemented in other packages. Catalogs that do
+/// not implement this have no check content: every member of [CourseCheck]
+/// returns `null`.
+abstract interface class CheckCatalog {
+  /// The course's level check, or `null` when the course has none.
+  CheckTest? get levelCheck;
+
+  /// Clip id of the sound test played before [levelCheck]'s listening paper,
+  /// or `null` when the course has none.
+  String? get checkSoundTestClipId;
+
+  /// The exam that [stage] ends with, or `null` when the course has none for
+  /// it. Always `null` for [CheckLevel.belowA1], which is not a stage.
+  CheckTest? stageExam(CheckLevel stage);
+}
+
+/// Level-check and stage-exam content on [CourseCatalog], delegating to
+/// [CheckCatalog] when implemented and returning `null` otherwise.
+extension CourseCheck on CourseCatalog {
+  /// [CheckCatalog.levelCheck], or `null` when the catalog does not implement
+  /// [CheckCatalog].
+  CheckTest? get levelCheck {
+    final c = this;
+    return c is CheckCatalog ? (c as CheckCatalog).levelCheck : null;
+  }
+
+  /// [CheckCatalog.checkSoundTestClipId], or `null` when the catalog does not
+  /// implement [CheckCatalog].
+  String? get checkSoundTestClipId {
+    final c = this;
+    return c is CheckCatalog ? (c as CheckCatalog).checkSoundTestClipId : null;
+  }
+
+  /// [CheckCatalog.stageExam] for [stage], or `null` when the catalog does not
+  /// implement [CheckCatalog].
+  CheckTest? stageExam(CheckLevel stage) {
+    final c = this;
+    return c is CheckCatalog ? (c as CheckCatalog).stageExam(stage) : null;
   }
 }
