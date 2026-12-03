@@ -15,5 +15,15 @@ abstract final class CheckMotion {
   static final Duration recordingProgressTick = NocheMotion.ms(250);
   static final Duration speechFinishGrace = NocheMotion.ms(350);
 
+  /// The stage exam examiner moves on after this much quiet, once an answer
+  /// has been heard.
+  static final Duration examQuiet = NocheMotion.ms(8000);
+
+  /// The pause between two listening turns of one spoken answer.
+  static final Duration examTurnPause = NocheMotion.ms(200);
+
+  /// The longest one listening turn of a spoken answer may last.
+  static final Duration examTurnLimit = NocheMotion.ms(10000);
+
   static Duration seconds(int s) => NocheMotion.ms(s * 1000);
 }
