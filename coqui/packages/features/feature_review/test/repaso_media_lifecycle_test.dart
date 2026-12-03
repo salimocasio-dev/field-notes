@@ -30,6 +30,7 @@ class _PromptClips extends ScriptedClips {
   final int failAt;
   final bool throws;
   final Completer<bool>? holdReplay;
+  final pendingLoad = Completer<List<String>>();
   String? target;
   int attempts = 0;
 
@@ -40,7 +41,7 @@ class _PromptClips extends ScriptedClips {
       _Load.ready => super.preload(ids),
       _Load.missing => [target!],
       _Load.throws => throw StateError('preload failed'),
-      _Load.pending => Completer<List<String>>().future,
+      _Load.pending => pendingLoad.future,
     };
   }
 
@@ -140,6 +141,46 @@ void main() {
         expect(b.session.screen, LessonScreen.end);
         expect(b.player.attempts, 0);
         b.expectSkipped();
+        b.session.dispose();
+      },
+    );
+  }
+
+  for (final succeeds in [true, false]) {
+    test(
+      'Parejas waits for every speaker and handles load success=$succeeds',
+      () async {
+        final b = _Session(load: _Load.pending);
+        final first = b.hear();
+        final second = b.hear(differentFrom: first.clip);
+        final match = MatchItem(
+          words: [first.word, second.word],
+          sentences: [first.sentence, second.sentence],
+          wordOrder: [1, 0],
+        );
+        b.player.target = second.clip;
+        await b.start([QueueEntry.play(match)]);
+        expect(b.session.yourTurn, isFalse);
+        b.session.touchSpeaker(0);
+        b.session.touch(0);
+        expect(b.session.selectedSpeaker, isNull);
+        expect(b.session.barMarks.single, DashMark.none);
+
+        if (succeeds) {
+          b.player.pendingLoad.complete([]);
+          await b.time.settle();
+          expect(b.session.yourTurn, isTrue);
+          b.session.touchSpeaker(1);
+          expect(b.player.attempts, 1);
+          expect(b.session.selectedSpeaker, 1);
+          b.session.leave();
+        } else {
+          await b.time.runUntil(() => !b.session.running);
+          b.expectSkipped();
+          b.player.pendingLoad.complete([]);
+          await b.time.settle();
+          expect(b.session.screen, LessonScreen.end);
+        }
         b.session.dispose();
       },
     );

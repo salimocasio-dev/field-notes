@@ -842,11 +842,11 @@ class RepasoSession extends LessonBase {
 
   Future<bool> _cual(CualItem it, bool again) async {
     final asset = it.asset;
-    if (asset == null || !asset.isUsable) return _skipScored();
+    if (asset == null || !asset.isUsable) return _skipItem();
     choices = [for (var k = 0; k < 2; k++) Choice(right: k == it.rightPanel)];
     final ready = _awaitPictures([asset.yesAsset.trim(), asset.noAsset.trim()]);
     changed();
-    if (!await ready) return _skipScored();
+    if (!await ready) return _skipItem();
     return _playScoredChoices(it, again: again, answer: it.rightPanel);
   }
 
@@ -868,7 +868,7 @@ class RepasoSession extends LessonBase {
         (paths.length != it.words.length ||
             paths.toSet().length != paths.length ||
             !paths.every(isDedicatedWordAssetPath))) {
-      return _skipScored();
+      return _skipItem();
     }
     choices = [
       for (var k = 0; k < it.words.length; k++)
@@ -877,12 +877,12 @@ class RepasoSession extends LessonBase {
     if (paths != null) {
       final ready = _awaitPictures(paths);
       changed();
-      if (!await ready) return _skipScored();
+      if (!await ready) return _skipItem();
     }
     return _playScoredChoices(it, again: again, answer: it.answer);
   }
 
-  bool _skipScored() {
+  bool _skipItem() {
     _checkActive();
     _mark(DashMark.skipped);
     return true; // Do not queue a return.
@@ -903,7 +903,7 @@ class RepasoSession extends LessonBase {
     _checkActive();
     final played = loaded && await playClip(clip);
     _checkActive();
-    if (!played && !textCanStandAlone) return _skipScored();
+    if (!played && !textCanStandAlone) return _skipItem();
 
     var audible = played;
     int? got;
@@ -964,7 +964,7 @@ class RepasoSession extends LessonBase {
     }
     if (!audible && textCanStandAlone) await response.future;
     _checkActive();
-    if (!audible && got == null) return _skipScored();
+    if (!audible && got == null) return _skipItem();
     final auto = got == null;
     if (auto) ms = clock.nowMs() - tEnd;
     if (_playingId != null) hush();
@@ -1085,6 +1085,11 @@ class RepasoSession extends LessonBase {
   // ---- Parejas (play)
 
   Future<bool> _match(MatchItem it) async {
+    final clips = it.sentences.map((sentence) => sentence.clip).toList();
+    await Future.wait(clips.map(_loadClip));
+    _checkActive();
+    if (!clips.every(clipReady)) return _skipItem();
+
     speakers = [
       for (var i = 0; i < it.words.length; i++)
         Choice(clip: it.sentences[i].clip),
