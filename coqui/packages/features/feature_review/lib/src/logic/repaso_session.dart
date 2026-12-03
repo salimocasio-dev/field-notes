@@ -675,6 +675,9 @@ class RepasoSession extends LessonBase {
     required int ms,
     bool auto = false,
   }) {
+    // a word of his own removed while its item is on screen: nothing is written (a record would bring it back) and
+    // it is not listed at the end
+    if (planner.isRemoved(it.word)) return;
     final key = planner.recordKey(it.word);
     final before = progress.word(key)?.ear.etapa ?? 0;
     final due = planner.isDueToday(it.word);
@@ -1271,13 +1274,15 @@ class RepasoSession extends LessonBase {
         )) {
           heardRight = true;
           mic = MicState.ok;
-          progress.answer(
-            planner.recordKey(it.word),
-            Skill.mouth,
-            ok: true,
-            ms: r.msToSound ?? 0,
-            intro: false,
-          );
+          if (!planner.isRemoved(it.word)) {
+            progress.answer(
+              planner.recordKey(it.word),
+              Skill.mouth,
+              ok: true,
+              ms: r.msToSound ?? 0,
+              intro: false,
+            );
+          }
           _mark(DashMark.right);
           _right();
           sfxRight();
@@ -1289,7 +1294,7 @@ class RepasoSession extends LessonBase {
         // before the model plays
         notHeard = true;
         if (attempt == 2) {
-          if (spokenAttempts == 2) {
+          if (spokenAttempts == 2 && !planner.isRemoved(it.word)) {
             progress.answer(
               planner.recordKey(it.word),
               Skill.mouth,

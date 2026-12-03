@@ -674,6 +674,25 @@ void main() {
       expect([for (final q in b.s.played) q.again], [false, false]);
     });
 
+    test('removed while on screen and answered: no record comes back, and it is not listed', () async {
+      final m = _store(_emptyJson(), [
+        _word('zapato', meaning: 'shoe'),
+        _word('parcha', meaning: 'passion fruit'),
+      ]);
+      final b = _Bench(m.store, m.vt);
+      await b.reach(0);
+      final first = b.s.item!.word;
+      expect(b.s.item, isA<MeaningItem>());
+      b.store.removeAddedWord(first);
+      await m.vt.settle();
+      await b.play();
+      expect(b.s.screen, LessonScreen.end);
+      expect(b.store.word(first), isNull);
+      expect([for (final a in b.answers) a[0]], isNot(contains(first)));
+      final rows = [for (final g in b.s.end!.groups) ...g.rows];
+      expect([for (final r in rows) r.word], isNot(contains(first)));
+    });
+
     test('after leaving, an added word changes nothing', () async {
       final m = _store(_emptyJson(), [_word('zapato', meaning: 'shoe')]);
       final b = _Bench(m.store, m.vt);
