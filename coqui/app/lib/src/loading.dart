@@ -15,6 +15,9 @@ const String loadFailedLine = 'Coquí could not load. Check your connection.';
 /// The button under [loadFailedLine].
 const String tryAgainLabel = 'Try again';
 
+/// The second button of a failed load of a part: the Town works without it.
+const String backToTownLabel = 'Back to Town';
+
 /// Stable shell-owned key for the boot loading surface.
 const ValueKey<String> shellLoadingKey = ValueKey('shell-loading');
 
@@ -183,9 +186,10 @@ class _ShellLoadingState extends State<ShellLoading>
   );
 }
 
-/// The course could not be loaded (no network): one line and "Try again", on the page colour.
+/// The course could not be loaded (no network): one line and "Try again", on the page colour. With [onHome], a second
+/// button under it goes back to the Town.
 class LoadFailed extends StatelessWidget {
-  const LoadFailed({super.key, required this.onRetry});
+  const LoadFailed({super.key, required this.onRetry, this.onHome});
 
   /// Stable shell-owned key for the failed-load surface.
   static const ValueKey<String> screenKey = ValueKey('shell-load-failed');
@@ -193,11 +197,21 @@ class LoadFailed extends StatelessWidget {
   /// Stable shell-owned key for the retry button on [LoadFailed].
   static const ValueKey<String> retryKey = ValueKey('shell-load-failed-retry');
 
+  /// Stable shell-owned key for the way back to the Town on [LoadFailed].
+  static const ValueKey<String> homeKey = ValueKey('shell-load-failed-home');
+
   final VoidCallback onRetry;
+  final VoidCallback? onHome;
 
   @override
   Widget build(BuildContext context) {
     final motion = NocheMotion.of(context);
+    final home = onHome;
+    final retry = NochePrimaryButton(
+      key: retryKey,
+      label: tryAgainLabel,
+      onPressed: onRetry,
+    );
     return ColoredBox(
       key: screenKey,
       color: NocheColors.ground,
@@ -208,11 +222,21 @@ class LoadFailed extends StatelessWidget {
             child: NocheArrive(
               delay: motion.swapAfter,
               nextSpacing: ShellMotion.loadLineGap,
-              next: NochePrimaryButton(
-                key: retryKey,
-                label: tryAgainLabel,
-                onPressed: onRetry,
-              ),
+              next: home == null
+                  ? retry
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        retry,
+                        const SizedBox(height: ShellMotion.loadLineGap),
+                        NocheOutlineButton(
+                          key: homeKey,
+                          label: backToTownLabel,
+                          onPressed: home,
+                          expand: false,
+                        ),
+                      ],
+                    ),
               children: [
                 Text(
                   loadFailedLine,

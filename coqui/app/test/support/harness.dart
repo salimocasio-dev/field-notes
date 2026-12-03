@@ -21,6 +21,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/feature_profile.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The repository's root (the tests run in coqui/app).
@@ -167,6 +168,13 @@ class TestApp {
   /// Optional clip player factory passed to [AppPlatform.clipPlayer].
   ClipPlayer Function(ClipInfo? Function(String id) lookup)? clipPlayerFactory;
 
+  /// Optional Town clip player passed to [AppPlatform.townClipPlayer]; null: the Town uses [AppPlatform.clipPlayer].
+  ClipPlayer Function(String packCode, ClipInfo? Function(String id) lookup)?
+  townClipPlayer;
+
+  /// Optional recogniser in place of [speech] (a test that holds its results back).
+  SpeechListener? speechListener;
+
   /// Optional override for [AppPlatform.call].
   Future<CallSession> Function(AppInfo info)? callFactory;
 
@@ -280,7 +288,7 @@ class TestApp {
     storage: () async => spaces.storage,
     clipPlayer: (lookup) =>
         clipPlayerFactory?.call(lookup) ?? (clips = TimedClips(lookup)),
-    speech: speech,
+    speech: speechListener ?? speech,
     call: callFactory ?? (info) async => call,
     haptics: haptics,
     info: info,
@@ -302,6 +310,7 @@ class TestApp {
           return Future.value(f.readAsStringSync());
         },
     loadTownPack: loadTownPack,
+    townClipPlayer: townClipPlayer,
     historyBack: historyBack,
     filePicker: filePicker,
     bookFiles: bookFiles,
@@ -350,13 +359,17 @@ class TestApp {
   String get selectedTab =>
       tester.widget<NocheTabBar>(find.byType(NocheTabBar)).selectedId;
 
-  /// Taps the tab [id] in the tab bar.
+  /// Taps the item [id] of the tab bar (`map` is its centre disc, which goes home to the Town).
   Future<void> openTab(String id) async {
-    final label = services.course.language.tabNames[id]!;
-    await tap(
-      find.descendant(of: find.byType(NocheTabBar), matching: find.text(label)),
-    );
+    await tap(find.byKey(NocheTabBar.itemKey(id)));
     await settle(rounds: 5);
+  }
+
+  /// Opens the old map by its address, the only way to it now (`go(TabRoute('map'))` means home).
+  Future<void> openOldMap() async {
+    GoRouter.of(tester.element(find.byType(WelcomeGate))).go('/tab/map');
+    await tester.pump();
+    await settle(rounds: 10);
   }
 
   /// The services the app gave its features.
@@ -369,6 +382,10 @@ class TestApp {
     await tester.pump();
     await settle(rounds: 10);
   }
+
+  /// The Town shows: its bar is on screen and the parts' tab bar is not.
+  bool get townShown =>
+      find.byKey(TownHostKeys.bar).evaluate().isNotEmpty && !tabBarShown;
 
   /// A lesson screen is on (the tab bar is hidden).
   bool get lessonShown => !tabBarShown;

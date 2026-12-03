@@ -30,7 +30,8 @@ void main() {
       expect(tester.takeException(), isNull);
 
       for (final id in const ['library', 'words', 'speak', 'me', 'map']) {
-        await app.openTab(id);
+        // the centre disc goes to the Town: the old map is its address
+        id == 'map' ? await app.openOldMap() : await app.openTab(id);
         expect(app.selectedTab, id);
         expect(findShellTab(id).hitTestable(), findsOneWidget, reason: id);
         expect(tester.takeException(), isNull, reason: id);

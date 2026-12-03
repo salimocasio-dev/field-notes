@@ -349,7 +349,8 @@ void main() {
 
         // All five tabs mount cleanly with the preview overlay active.
         for (final id in NocheTabs.order) {
-          await app.openTab(id);
+          // the centre disc goes to the Town: the old map is its address
+          id == NocheTabs.map ? await app.openOldMap() : await app.openTab(id);
           expect(app.selectedTab, id);
           expect(findShellTab(id).hitTestable(), findsOneWidget, reason: id);
           expect(tester.takeException(), isNull, reason: id);
@@ -361,7 +362,7 @@ void main() {
         expect(app.lessonShown, isTrue);
         expect(tester.takeException(), isNull);
 
-        await app.go(const TabRoute('map'));
+        await app.openOldMap();
         await app.go(const LevelCheckRoute());
         expect(findShellRoute(const LevelCheckRoute()), findsOneWidget);
         expect(app.lessonShown, isTrue);
@@ -371,7 +372,7 @@ void main() {
     );
 
     testWidgets(
-      'a preview story whose scene is not in the registry mounts its route without a start disc and returns to map on back',
+      'a preview story whose scene is not in the registry mounts its route without a start disc and returns to the Town on back',
       (tester) async {
         final app = TestApp(tester);
         app.previa = memoryPrevia({
@@ -396,9 +397,7 @@ void main() {
         expect(await tester.binding.handlePopRoute(), isTrue);
         await app.settle(rounds: 5);
         expect(findShellRoute(const StoryRoute('previa-dos')), findsNothing);
-        expect(app.tabBarShown, isTrue);
-        expect(app.selectedTab, 'map');
-        expect(findShellTab('map').hitTestable(), findsOneWidget);
+        expect(app.townShown, isTrue);
         expect(tester.takeException(), isNull);
       },
     );

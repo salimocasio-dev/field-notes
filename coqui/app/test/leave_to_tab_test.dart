@@ -1,6 +1,7 @@
 // #462 (#451, #452): going to a tab from a screen that is not a tab ends on that tab, whatever history is behind
 // the screen. Driven on the web path: the navigator's `historyBack` is a browser-like history ([FakeBrowserHistory])
 // that answers with the address behind.
+import 'package:app/src/addresses.dart';
 import 'package:app/src/navigator.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:flutter/widgets.dart';
@@ -38,7 +39,14 @@ void main() {
     expect(history.shown, '/tab/$tab');
   }
 
-  group('level check: "To the map" opens the map (#451)', () {
+  // "To the map" and a place's back arrow send `TabRoute('map')`, which is home
+  void expectHome(TestApp app, FakeBrowserHistory history) {
+    expect(navOf(app).current, homeRoute);
+    expect(app.townShown, isTrue);
+    expect(history.shown, townPath);
+  }
+
+  group('level check: "To the map" opens the Town (#451)', () {
     testWidgets('started from the first-run welcome, Plans behind it', (
       tester,
     ) async {
@@ -57,7 +65,7 @@ void main() {
 
       expect(history.backs, 1);
       expect(findShellRoute(const PlansRoute()), findsNothing);
-      expectOnTab(app, history, 'map');
+      expectHome(app, history);
     });
 
     testWidgets('started from the Yo tab, Plans behind it', (tester) async {
@@ -75,7 +83,7 @@ void main() {
       await land(app);
 
       expect(findShellRoute(const PlansRoute()), findsNothing);
-      expectOnTab(app, history, 'map');
+      expectHome(app, history);
     });
 
     testWidgets('started from the Yo tab, the history as the app made it', (
@@ -86,8 +94,8 @@ void main() {
       await app.go(const LevelCheckRoute());
       app.services.nav.go(const TabRoute('map'));
       await land(app);
-      expectOnTab(app, history, 'map');
-      expect(history.stack, ['/tab/map']);
+      expectHome(app, history);
+      expect(history.stack, ['/town']);
     });
 
     testWidgets('opened by its address, nothing behind it', (tester) async {
@@ -98,11 +106,11 @@ void main() {
       expect(findShellRoute(const LevelCheckRoute()), findsOneWidget);
       app.services.nav.go(const TabRoute('map'));
       await land(app);
-      expectOnTab(app, history, 'map');
+      expectHome(app, history);
     });
   });
 
-  group('place page: the back arrow returns to the map (#452)', () {
+  group('place page: the back arrow returns to the Town (#452)', () {
     testWidgets('a finished story behind it in the history', (tester) async {
       final (app, history) = await openWeb(tester, stored: seed('curso'));
       // a story, finished and left by its end screen's Map
@@ -110,7 +118,7 @@ void main() {
       expect(findShellRoute(const StoryRoute('la-familia')), findsOneWidget);
       app.services.nav.go(const TabRoute('map'));
       await land(app);
-      expectOnTab(app, history, 'map');
+      expectHome(app, history);
 
       await app.go(const PlaceRoute('casa'));
       expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
@@ -125,7 +133,7 @@ void main() {
       expect(history.backs, backsBefore + 1);
       expect(findShellRoute(const StoryRoute('la-familia')), findsNothing);
       expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
-      expectOnTab(app, history, 'map');
+      expectHome(app, history);
     });
 
     testWidgets('nothing behind it: the browser does not answer', (
@@ -136,7 +144,7 @@ void main() {
       history.rewriteBehind([]);
       await app.tap(find.byKey(const Key('place-back')));
       await land(app);
-      expectOnTab(app, history, 'map');
+      expectHome(app, history);
     });
   });
 
@@ -155,7 +163,7 @@ void main() {
     }
 
     testWidgets(
-      'a lesson opened from a place, left for the map: place then map',
+      'a lesson opened from a place, left for the Town: place then tab',
       (tester) async {
         final (app, history) = await openWeb(tester, stored: seed('curso'));
         await app.go(const PlaceRoute('casa'));
@@ -168,8 +176,8 @@ void main() {
         app.services.nav.go(const TabRoute('map'));
         await land(app);
         expect(history.backs, 2);
-        expectOnTab(app, history, 'map');
-        expect(history.stack, ['/tab/map']);
+        expectHome(app, history);
+        expect(history.stack, ['/town']);
       },
     );
   });
@@ -207,7 +215,7 @@ void main() {
       await app.openTab('words');
       await app.openTab('me');
       await app.openTab('map');
-      expect(history.stack, ['/tab/map']);
+      expect(history.stack, ['/town']);
       expect(history.backs, 0);
     });
   });

@@ -56,7 +56,7 @@ List<FeatureModule> coquiModules({
 ];
 
 /// Hablar's module. There is no entry to the voice test on the tab (v=39 links it from nowhere): it opens by its
-/// address only (`#/prueba-voz`). With no [voiceTest] (its file could not be read) that address opens the map.
+/// address only (`#/prueba-voz`). With no [voiceTest] (its file could not be read) that address opens the Town.
 FeatureModule speakingModule({VoiceTestData? voiceTest}) => SpeakingModule(
   voiceTest: voiceTest == null ? null : voiceTestContent(voiceTest),
   shortCallsEnabled: true,
