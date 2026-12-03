@@ -1,0 +1,444 @@
+{
+  "schemaVersion": 1,
+  "testId": "siele_es_form1",
+  "languageCode": "es",
+  "dialect": "es-PR",
+  "recorded": false,
+  "ttsCallsExecuted": 0,
+  "approvalRequired": true,
+  "summary": {
+    "clipCount": 7,
+    "taskClipCount": 6,
+    "soundTestClipCount": 1,
+    "totalWordCount": 2162,
+    "totalCharCount": 13256,
+    "taskClipsCharCount": 13227,
+    "soundTestCharCount": 29,
+    "totalCharCountNoSpaces": 11101,
+    "estimatedTotalDurationSeconds": 958
+  },
+  "clips": [
+    {
+      "clipId": "lc_es_sound_test",
+      "taskId": null,
+      "level": "sound_test",
+      "title": "Prueba de sonido",
+      "maxDurationSeconds": null,
+      "wpmTarget": 110,
+      "estimatedDurationSeconds": 3,
+      "pacingStyle": "clear_neutral_test",
+      "speakers": [
+        {
+          "id": "locutor",
+          "name": "Locutor",
+          "role": "announcer",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "locutor",
+          "text": "Esta es una prueba de sonido."
+        }
+      ],
+      "spokenText": "Esta es una prueba de sonido.",
+      "wordCount": 6,
+      "charCount": 29,
+      "charCountNoSpaces": 24
+    },
+    {
+      "clipId": "lc_es_f1_l1",
+      "taskId": "listening_t1",
+      "level": "a1",
+      "title": "Conversación cotidiana: día en Luquillo",
+      "maxDurationSeconds": 120,
+      "wpmTarget": 100,
+      "estimatedDurationSeconds": 108,
+      "pacingStyle": "slow_careful_dialogue",
+      "speakers": [
+        {
+          "id": "laura",
+          "name": "Laura",
+          "role": "friend",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "carlos",
+          "name": "Carlos",
+          "role": "friend",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "laura",
+          "text": "Hola, Carlos. ¿Qué van a hacer tú y tu familia este fin de semana?"
+        },
+        {
+          "speaker": "carlos",
+          "text": "Hola, Laura. El sábado tengo que trabajar en la tienda hasta las cinco de la tarde, pero el domingo estoy libre todo el día. ¿Salimos juntos con los niños?"
+        },
+        {
+          "speaker": "laura",
+          "text": "Sí, qué buena idea. Podemos caminar temprano por el parque del barrio o ir a pasar el día a la playa de Luquillo."
+        },
+        {
+          "speaker": "carlos",
+          "text": "Prefiero la playa de Luquillo porque a los niños les encanta nadar en el agua tranquila y debajo de las palmas hay mucha sombra."
+        },
+        {
+          "speaker": "laura",
+          "text": "Perfecto. ¿Nos vemos entonces en el estacionamiento de la entrada a las nueve de la mañana?"
+        },
+        {
+          "speaker": "carlos",
+          "text": "A las nueve es demasiado temprano para mí los domingos. Mejor quedamos allí mismo a las diez y media."
+        },
+        {
+          "speaker": "laura",
+          "text": "Está bien, a las diez y media entonces. Yo preparo unos sándwiches de jamón y queso con pan fresco para el almuerzo."
+        },
+        {
+          "speaker": "carlos",
+          "text": "Qué rico. Yo pensaba preparar limonada fría, pero me quedé sin limones en la casa. Así que llevo bastante jugo de china en la neverita."
+        },
+        {
+          "speaker": "laura",
+          "text": "Excelente. Nos vemos el domingo allá sin prisa."
+        }
+      ],
+      "spokenText": "Hola, Carlos. ¿Qué van a hacer tú y tu familia este fin de semana? Hola, Laura. El sábado tengo que trabajar en la tienda hasta las cinco de la tarde, pero el domingo estoy libre todo el día. ¿Salimos juntos con los niños? Sí, qué buena idea. Podemos caminar temprano por el parque del barrio o ir a pasar el día a la playa de Luquillo. Prefiero la playa de Luquillo porque a los niños les encanta nadar en el agua tranquila y debajo de las palmas hay mucha sombra. Perfecto. ¿Nos vemos entonces en el estacionamiento de la entrada a las nueve de la mañana? A las nueve es demasiado temprano para mí los domingos. Mejor quedamos allí mismo a las diez y media. Está bien, a las diez y media entonces. Yo preparo unos sándwiches de jamón y queso con pan fresco para el almuerzo. Qué rico. Yo pensaba preparar limonada fría, pero me quedé sin limones en la casa. Así que llevo bastante jugo de china en la neverita. Excelente. Nos vemos el domingo allá sin prisa.",
+      "wordCount": 180,
+      "charCount": 960,
+      "charCountNoSpaces": 781
+    },
+    {
+      "clipId": "lc_es_f1_l2",
+      "taskId": "listening_t2",
+      "level": "a2",
+      "title": "Noticias de radio locales",
+      "maxDurationSeconds": 180,
+      "wpmTarget": 125,
+      "estimatedDurationSeconds": 133,
+      "pacingStyle": "clear_radio_news",
+      "speakers": [
+        {
+          "id": "locutora_radio",
+          "name": "Marta",
+          "role": "radio_anchor",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "locutora_radio",
+          "text": "Noticia uno. Desde este lunes por la mañana, el municipio de Bayamón pondrá en marcha una ruta nueva de guagua que conectará la estación principal del tren con el hospital regional cada veinte minutos. Las autoridades municipales informaron que el precio del pasaje seguirá igual que en las demás líneas y que el servicio también funcionará los domingos."
+        },
+        {
+          "speaker": "locutora_radio",
+          "text": "Noticia dos. Este sábado por la tarde se celebrará en la plaza pública de Caguas una feria gratuita de libros usados con música en vivo para toda la comunidad. Aunque el torneo infantil de pelota se pospuso para el próximo mes por mantenimiento del parque, habrá mesas de intercambio y lectura al aire libre hasta las seis."
+        },
+        {
+          "speaker": "locutora_radio",
+          "text": "Noticia tres. La oficina de tránsito informó hoy que mañana miércoles cerrarán un carril de la carretera hacia Fajardo entre las ocho de la mañana y las tres de la tarde. Las brigadas de obras públicas van a reparar varios tramos dañados del pavimento cerca de la salida, por lo que recomiendan salir con bastante tiempo."
+        },
+        {
+          "speaker": "locutora_radio",
+          "text": "Noticia cuatro. El mercado agrícola de Mayagüez permaneció cerrado este jueves por trabajos urgentes de pintura y limpieza en el techo del edificio. La administración confirmó hoy que abrirá sus puertas otra vez el próximo viernes a las siete de la mañana con más de veinte mesas de frutas, viandas y verduras frescas de la zona."
+        },
+        {
+          "speaker": "locutora_radio",
+          "text": "Noticia cinco. El centro cultural de Ponce anunció un concierto gratuito de música tradicional puertorriqueña para este fin de semana en su teatro principal. Debido a que el salón tiene cupo limitado, piden a todas las personas interesadas reservar sus boletos sin costo por internet antes del jueves al mediodía."
+        }
+      ],
+      "spokenText": "Noticia uno. Desde este lunes por la mañana, el municipio de Bayamón pondrá en marcha una ruta nueva de guagua que conectará la estación principal del tren con el hospital regional cada veinte minutos. Las autoridades municipales informaron que el precio del pasaje seguirá igual que en las demás líneas y que el servicio también funcionará los domingos. Noticia dos. Este sábado por la tarde se celebrará en la plaza pública de Caguas una feria gratuita de libros usados con música en vivo para toda la comunidad. Aunque el torneo infantil de pelota se pospuso para el próximo mes por mantenimiento del parque, habrá mesas de intercambio y lectura al aire libre hasta las seis. Noticia tres. La oficina de tránsito informó hoy que mañana miércoles cerrarán un carril de la carretera hacia Fajardo entre las ocho de la mañana y las tres de la tarde. Las brigadas de obras públicas van a reparar varios tramos dañados del pavimento cerca de la salida, por lo que recomiendan salir con bastante tiempo. Noticia cuatro. El mercado agrícola de Mayagüez permaneció cerrado este jueves por trabajos urgentes de pintura y limpieza en el techo del edificio. La administración confirmó hoy que abrirá sus puertas otra vez el próximo viernes a las siete de la mañana con más de veinte mesas de frutas, viandas y verduras frescas de la zona. Noticia cinco. El centro cultural de Ponce anunció un concierto gratuito de música tradicional puertorriqueña para este fin de semana en su teatro principal. Debido a que el salón tiene cupo limitado, piden a todas las personas interesadas reservar sus boletos sin costo por internet antes del jueves al mediodía.",
+      "wordCount": 277,
+      "charCount": 1644,
+      "charCountNoSpaces": 1368
+    },
+    {
+      "clipId": "lc_es_f1_l3",
+      "taskId": "listening_t3",
+      "level": "b1",
+      "title": "Cómo nos movemos cada día",
+      "maxDurationSeconds": null,
+      "wpmTarget": 135,
+      "estimatedDurationSeconds": 160,
+      "pacingStyle": "natural_everyday_monologues",
+      "speakers": [
+        {
+          "id": "persona_1",
+          "name": "Javier",
+          "role": "speaker_1",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "persona_2",
+          "name": "Nadia",
+          "role": "speaker_2",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "persona_3",
+          "name": "Andrés",
+          "role": "speaker_3",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "persona_4",
+          "name": "Sofía",
+          "role": "speaker_4",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "persona_5",
+          "name": "Tomás",
+          "role": "speaker_5",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "persona_6",
+          "name": "Camila",
+          "role": "speaker_6",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "persona_7",
+          "name": "Esteban",
+          "role": "speaker_7",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "persona_8",
+          "name": "Rosa",
+          "role": "speaker_8",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "persona_1",
+          "text": "Persona uno. Antes guiaba media hora hasta Santurce y me ponía de mal humor con los tapones. Desde hace un año camino diez minutos hasta la estación y cojo el tren urbano. Llego siempre a la misma hora y me olvido del tráfico pesado de las mañanas."
+        },
+        {
+          "speaker": "persona_2",
+          "text": "Persona dos. Mi oficina queda lejos de mi casa, así que cojo la guagua que sale a las siete y diez. El viaje dura cuarenta minutos, pero no me molesta porque aprovecho el camino para leer las noticias del día en mi celular con calma."
+        },
+        {
+          "speaker": "persona_3",
+          "text": "Persona tres. Tengo mucha suerte porque mi trabajo queda a quince cuadras del apartamento. Aunque podría ir en carro, prefiero caminar todos los días de ida y vuelta. El médico me recomendó moverme más y esa caminata diaria me ha ayudado muchísimo a dormir mejor."
+        },
+        {
+          "speaker": "persona_4",
+          "text": "Persona cuatro. Casi siempre ando a pie por el centro, donde todo me queda cerca. El problema empieza cuando cae un aguacero fuerte por la tarde y las calles se llenan de agua. En esos días pido un carro por aplicación para no llegar empapada a casa."
+        },
+        {
+          "speaker": "persona_5",
+          "text": "Persona cinco. Me compré una bicicleta sencilla para ir al taller y ahorrar chavos en estacionamiento. El trayecto por la costa es plano y agradable, salvo al final, donde hay una subida bastante inclinada que todavía me deja sin aliento cuando hace mucho calor."
+        },
+        {
+          "speaker": "persona_6",
+          "text": "Persona seis. Mi vecino Raúl y yo trabajamos en dos edificios que quedan a dos calles de distancia en Hato Rey. Por eso nos turnamos con el carro cada semana: así gastamos menos gasolina, pagamos la mitad en parqueo y nos hacemos compañía en la carretera."
+        },
+        {
+          "speaker": "persona_7",
+          "text": "Persona siete. Mis mañanas empiezan temprano porque antes de entrar a mi oficina paso por la escuela de mis dos hijos pequeños. Aunque me desvío un poco de la ruta principal, prefiero dejarlos personalmente en el portón antes de seguir hacia el trabajo."
+        },
+        {
+          "speaker": "persona_8",
+          "text": "Persona ocho. En mi empresa cambiamos a trabajo remoto hace dos años. De lunes a jueves me conecto desde la mesa del comedor y solamente guío hasta la oficina los viernes para las reuniones de equipo. La verdad es que ahora gasto poquísima gasolina."
+        }
+      ],
+      "spokenText": "Persona uno. Antes guiaba media hora hasta Santurce y me ponía de mal humor con los tapones. Desde hace un año camino diez minutos hasta la estación y cojo el tren urbano. Llego siempre a la misma hora y me olvido del tráfico pesado de las mañanas. Persona dos. Mi oficina queda lejos de mi casa, así que cojo la guagua que sale a las siete y diez. El viaje dura cuarenta minutos, pero no me molesta porque aprovecho el camino para leer las noticias del día en mi celular con calma. Persona tres. Tengo mucha suerte porque mi trabajo queda a quince cuadras del apartamento. Aunque podría ir en carro, prefiero caminar todos los días de ida y vuelta. El médico me recomendó moverme más y esa caminata diaria me ha ayudado muchísimo a dormir mejor. Persona cuatro. Casi siempre ando a pie por el centro, donde todo me queda cerca. El problema empieza cuando cae un aguacero fuerte por la tarde y las calles se llenan de agua. En esos días pido un carro por aplicación para no llegar empapada a casa. Persona cinco. Me compré una bicicleta sencilla para ir al taller y ahorrar chavos en estacionamiento. El trayecto por la costa es plano y agradable, salvo al final, donde hay una subida bastante inclinada que todavía me deja sin aliento cuando hace mucho calor. Persona seis. Mi vecino Raúl y yo trabajamos en dos edificios que quedan a dos calles de distancia en Hato Rey. Por eso nos turnamos con el carro cada semana: así gastamos menos gasolina, pagamos la mitad en parqueo y nos hacemos compañía en la carretera. Persona siete. Mis mañanas empiezan temprano porque antes de entrar a mi oficina paso por la escuela de mis dos hijos pequeños. Aunque me desvío un poco de la ruta principal, prefiero dejarlos personalmente en el portón antes de seguir hacia el trabajo. Persona ocho. En mi empresa cambiamos a trabajo remoto hace dos años. De lunes a jueves me conecto desde la mesa del comedor y solamente guío hasta la oficina los viernes para las reuniones de equipo. La verdad es que ahora gasto poquísima gasolina.",
+      "wordCount": 361,
+      "charCount": 2020,
+      "charCountNoSpaces": 1660
+    },
+    {
+      "clipId": "lc_es_f1_l4",
+      "taskId": "listening_t4",
+      "level": "b2",
+      "title": "Entrevista sobre restauración de manglares",
+      "maxDurationSeconds": 240,
+      "wpmTarget": 145,
+      "estimatedDurationSeconds": 214,
+      "pacingStyle": "radio_interview",
+      "speakers": [
+        {
+          "id": "entrevistador",
+          "name": "Miguel",
+          "role": "host",
+          "dialect": "es-PR"
+        },
+        {
+          "id": "beatriz_ramos",
+          "name": "Dra. Beatriz Ramos",
+          "role": "ecologist",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "entrevistador",
+          "text": "Buenas tardes a quienes nos sintonizan en el programa de hoy. Conversamos con la doctora Beatriz Ramos, especialista en ecosistemas costeros, sobre la recuperación de los manglares alrededor de la isla. Doctora, muchas gracias por acompañarnos. ¿Cómo nació su interés profesional por estos bosques junto al mar?"
+        },
+        {
+          "speaker": "beatriz_ramos",
+          "text": "Muchas gracias por la invitación, Miguel. Todo empezó en mi niñez, cuando mi abuelo me llevaba los sábados en bote por la laguna de Piñones y me enseñaba a distinguir los cangrejos, las aves y las raíces sumergidas en el agua. Aquellos paseos familiares despertaron mi curiosidad mucho antes de llegar a la universidad."
+        },
+        {
+          "speaker": "entrevistador",
+          "text": "Todavía mucha gente asocia los manglares solamente con mosquitos, humedad y barro, pero usted insiste siempre en su enorme valor para los pueblos costeros."
+        },
+        {
+          "speaker": "beatriz_ramos",
+          "text": "Así es. Sus raíces densas y entrelazadas funcionan como una barrera natural muy resistente: cuando pasa una tormenta fuerte, absorben y amortiguan la fuerza del oleaje y reducen de forma notable las inundaciones en las casas cercanas a la orilla."
+        },
+        {
+          "speaker": "entrevistador",
+          "text": "Hemos visto varias campañas donde grupos voluntarios siembran cientos de árboles pequeños y luego muchos se secan en pocos meses. ¿Qué suele fallar en esos casos?"
+        },
+        {
+          "speaker": "beatriz_ramos",
+          "text": "Sembrar sin estudiar primero la hidrología del terreno casi nunca funciona. Cuando las carreteras viejas o los rellenos bloquean el flujo del mar, el agua queda estancada y se calienta demasiado. Antes de plantar nada, debemos limpiar los canales para restablecer la circulación natural del agua salada."
+        },
+        {
+          "speaker": "entrevistador",
+          "text": "¿Quiénes sostienen el seguimiento técnico en el campo después de abrir esos canales?"
+        },
+        {
+          "speaker": "beatriz_ramos",
+          "text": "Trabajamos mano a mano con grupos de estudiantes de escuela superior y pescadores del área. Cada mes recorren las parcelas con nuestro equipo, miden la salinidad del agua y anotan cuántas plantas nuevas sobreviven y echan hojas."
+        },
+        {
+          "speaker": "entrevistador",
+          "text": "En estos últimos dos años de trabajo, ¿qué hallazgo la ha sorprendido más al revisar los datos?"
+        },
+        {
+          "speaker": "beatriz_ramos",
+          "text": "La velocidad de recuperación de la fauna marina. Apenas unos meses después de abrir el paso del agua, volvieron cardúmenes de peces jóvenes y colonias enteras de cangrejos azules que habían desaparecido por completo del sector."
+        },
+        {
+          "speaker": "entrevistador",
+          "text": "Algunas personas sugieren sembrar especies extranjeras que crecen muy rápido para acelerar la cobertura verde. ¿Qué opina usted de esa idea?"
+        },
+        {
+          "speaker": "beatriz_ramos",
+          "text": "Lo evitamos por completo en todos nuestros proyectos. Las plantas introducidas suelen competir por la luz solar, desplazar al mangle rojo y al mangle blanco nativos y cambiar la composición del suelo fangoso donde viven las especies locales."
+        },
+        {
+          "speaker": "entrevistador",
+          "text": "Si el modelo comunitario da tan buenos resultados, ¿por qué cuesta tanto llevarlo a otros municipios de la costa?"
+        },
+        {
+          "speaker": "beatriz_ramos",
+          "text": "El mayor freno no es la falta de manos dispuestas sino la lentitud administrativa. Los trámites de permisos tardan muchos meses y los fondos municipales cambian de un año a otro, lo que interrumpe el mantenimiento continuo."
+        },
+        {
+          "speaker": "entrevistador",
+          "text": "Para cerrar la entrevista, ¿qué pueden hacer quienes nos escuchan hoy desde sus comunidades?"
+        },
+        {
+          "speaker": "beatriz_ramos",
+          "text": "Les pido que ustedes se sumen a las jornadas locales de limpieza cuando se convoquen y, sobre todo, que nunca arrojen basura ni restos de poda en los caños o desagües que desembocan en la costa. Ese cuidado diario protege la vida de todo el litoral."
+        }
+      ],
+      "spokenText": "Buenas tardes a quienes nos sintonizan en el programa de hoy. Conversamos con la doctora Beatriz Ramos, especialista en ecosistemas costeros, sobre la recuperación de los manglares alrededor de la isla. Doctora, muchas gracias por acompañarnos. ¿Cómo nació su interés profesional por estos bosques junto al mar? Muchas gracias por la invitación, Miguel. Todo empezó en mi niñez, cuando mi abuelo me llevaba los sábados en bote por la laguna de Piñones y me enseñaba a distinguir los cangrejos, las aves y las raíces sumergidas en el agua. Aquellos paseos familiares despertaron mi curiosidad mucho antes de llegar a la universidad. Todavía mucha gente asocia los manglares solamente con mosquitos, humedad y barro, pero usted insiste siempre en su enorme valor para los pueblos costeros. Así es. Sus raíces densas y entrelazadas funcionan como una barrera natural muy resistente: cuando pasa una tormenta fuerte, absorben y amortiguan la fuerza del oleaje y reducen de forma notable las inundaciones en las casas cercanas a la orilla. Hemos visto varias campañas donde grupos voluntarios siembran cientos de árboles pequeños y luego muchos se secan en pocos meses. ¿Qué suele fallar en esos casos? Sembrar sin estudiar primero la hidrología del terreno casi nunca funciona. Cuando las carreteras viejas o los rellenos bloquean el flujo del mar, el agua queda estancada y se calienta demasiado. Antes de plantar nada, debemos limpiar los canales para restablecer la circulación natural del agua salada. ¿Quiénes sostienen el seguimiento técnico en el campo después de abrir esos canales? Trabajamos mano a mano con grupos de estudiantes de escuela superior y pescadores del área. Cada mes recorren las parcelas con nuestro equipo, miden la salinidad del agua y anotan cuántas plantas nuevas sobreviven y echan hojas. En estos últimos dos años de trabajo, ¿qué hallazgo la ha sorprendido más al revisar los datos? La velocidad de recuperación de la fauna marina. Apenas unos meses después de abrir el paso del agua, volvieron cardúmenes de peces jóvenes y colonias enteras de cangrejos azules que habían desaparecido por completo del sector. Algunas personas sugieren sembrar especies extranjeras que crecen muy rápido para acelerar la cobertura verde. ¿Qué opina usted de esa idea? Lo evitamos por completo en todos nuestros proyectos. Las plantas introducidas suelen competir por la luz solar, desplazar al mangle rojo y al mangle blanco nativos y cambiar la composición del suelo fangoso donde viven las especies locales. Si el modelo comunitario da tan buenos resultados, ¿por qué cuesta tanto llevarlo a otros municipios de la costa? El mayor freno no es la falta de manos dispuestas sino la lentitud administrativa. Los trámites de permisos tardan muchos meses y los fondos municipales cambian de un año a otro, lo que interrumpe el mantenimiento continuo. Para cerrar la entrevista, ¿qué pueden hacer quienes nos escuchan hoy desde sus comunidades? Les pido que ustedes se sumen a las jornadas locales de limpieza cuando se convoquen y, sobre todo, que nunca arrojen basura ni restos de poda en los caños o desagües que desembocan en la costa. Ese cuidado diario protege la vida de todo el litoral.",
+      "wordCount": 516,
+      "charCount": 3203,
+      "charCountNoSpaces": 2688
+    },
+    {
+      "clipId": "lc_es_f1_l5",
+      "taskId": "listening_t5",
+      "level": "c1",
+      "title": "Ventilación natural y clima en la arquitectura del Caribe",
+      "maxDurationSeconds": null,
+      "wpmTarget": 145,
+      "estimatedDurationSeconds": 174,
+      "pacingStyle": "academic_conference_talk",
+      "speakers": [
+        {
+          "id": "arquitecta",
+          "name": "Arq. Valeria Ortiz",
+          "role": "lecturer",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "arquitecta",
+          "text": "Parte uno. Quienes recorren los centros históricos del Caribe suelen admirar las persianas de madera de las casas antiguas por su valor estético y su cuidadoso trabajo artesanal. Sin embargo, como ustedes pueden comprobar al entrar en una de esas salas al mediodía, aquellas celosías regulables no cumplían una función meramente decorativa: filtraban la radiación solar directa, protegían la privacidad familiar y dejaban circular la brisa marina de manera continua durante todo el día."
+        },
+        {
+          "speaker": "arquitecta",
+          "text": "Parte dos. Hacia mediados del siglo veinte, ese conocimiento arquitectónico acumulado durante varias generaciones empezó a quedar relegado frente a las modas constructivas del momento. Numerosos proyectos públicos y residenciales importaron cajas cerradas de hormigón y vidrio diseñadas originalmente para ciudades templadas o frías. El resultado económico y ambiental fue del todo predecible: fachadas convertidas en verdaderos invernaderos urbanos que obligan a depender de equipos mecánicos de enfriamiento durante casi todo el año."
+        },
+        {
+          "speaker": "arquitecta",
+          "text": "Parte tres. Al analizar cualquier vivienda tropical en nuestra región, ningún recurso técnico aislado funciona bien si se descuida el punto de partida más básico del diseño: la orientación correcta dentro del solar. Colocar las aberturas principales en diálogo franco con los vientos alisios importa muchísimo más que añadir balcones amplios o aleros decorativos en paredes expuestas sin tregua al sol intenso de toda la tarde."
+        },
+        {
+          "speaker": "arquitecta",
+          "text": "Parte cuatro. Si ustedes observan con detenimiento la sección vertical de una casa tradicional bien resuelta, notarán enseguida la alianza práctica entre techos altos y galerías exteriores sombreadas. El aire más cálido asciende de forma natural hacia la parte superior de cada habitación y escapa por ventilas altas, mientras el corredor cubierto protege los muros del recalentamiento diario y refresca la corriente que entra por las ventanas bajas."
+        },
+        {
+          "speaker": "arquitecta",
+          "text": "Parte cinco. Apostar por la arquitectura pasiva en la actualidad no significa rechazar las herramientas contemporáneas ni volver al pasado sin matices prácticos ni criterio técnico alguno. Los diseños híbridos más eficaces combinan ventanas operables bien ubicadas, abanicos de techo de bajo consumo y sensores discretos de temperatura para encender el aire acondicionado únicamente durante las horas puntuales de mayor humedad y bochorno en verano."
+        },
+        {
+          "speaker": "arquitecta",
+          "text": "Parte seis. Por último, debemos recordar que ninguna casa respira aislada en medio de la cuadra: su confort interior depende estrechamente del microclima inmediato que la rodea cada tarde. Sembrar árboles de copa ancha cerca de las fachadas soleadas y conservar patios de tierra y vegetación permeable en lugar de cubrir todo el solar con pavimento permite rebajar la temperatura del aire exterior varios grados antes de que cruce el umbral de la vivienda."
+        }
+      ],
+      "spokenText": "Parte uno. Quienes recorren los centros históricos del Caribe suelen admirar las persianas de madera de las casas antiguas por su valor estético y su cuidadoso trabajo artesanal. Sin embargo, como ustedes pueden comprobar al entrar en una de esas salas al mediodía, aquellas celosías regulables no cumplían una función meramente decorativa: filtraban la radiación solar directa, protegían la privacidad familiar y dejaban circular la brisa marina de manera continua durante todo el día. Parte dos. Hacia mediados del siglo veinte, ese conocimiento arquitectónico acumulado durante varias generaciones empezó a quedar relegado frente a las modas constructivas del momento. Numerosos proyectos públicos y residenciales importaron cajas cerradas de hormigón y vidrio diseñadas originalmente para ciudades templadas o frías. El resultado económico y ambiental fue del todo predecible: fachadas convertidas en verdaderos invernaderos urbanos que obligan a depender de equipos mecánicos de enfriamiento durante casi todo el año. Parte tres. Al analizar cualquier vivienda tropical en nuestra región, ningún recurso técnico aislado funciona bien si se descuida el punto de partida más básico del diseño: la orientación correcta dentro del solar. Colocar las aberturas principales en diálogo franco con los vientos alisios importa muchísimo más que añadir balcones amplios o aleros decorativos en paredes expuestas sin tregua al sol intenso de toda la tarde. Parte cuatro. Si ustedes observan con detenimiento la sección vertical de una casa tradicional bien resuelta, notarán enseguida la alianza práctica entre techos altos y galerías exteriores sombreadas. El aire más cálido asciende de forma natural hacia la parte superior de cada habitación y escapa por ventilas altas, mientras el corredor cubierto protege los muros del recalentamiento diario y refresca la corriente que entra por las ventanas bajas. Parte cinco. Apostar por la arquitectura pasiva en la actualidad no significa rechazar las herramientas contemporáneas ni volver al pasado sin matices prácticos ni criterio técnico alguno. Los diseños híbridos más eficaces combinan ventanas operables bien ubicadas, abanicos de techo de bajo consumo y sensores discretos de temperatura para encender el aire acondicionado únicamente durante las horas puntuales de mayor humedad y bochorno en verano. Parte seis. Por último, debemos recordar que ninguna casa respira aislada en medio de la cuadra: su confort interior depende estrechamente del microclima inmediato que la rodea cada tarde. Sembrar árboles de copa ancha cerca de las fachadas soleadas y conservar patios de tierra y vegetación permeable en lugar de cubrir todo el solar con pavimento permite rebajar la temperatura del aire exterior varios grados antes de que cruce el umbral de la vivienda.",
+      "wordCount": 420,
+      "charCount": 2808,
+      "charCountNoSpaces": 2389
+    },
+    {
+      "clipId": "lc_es_f1_l6",
+      "taskId": "listening_t6",
+      "level": "c1",
+      "title": "Mercados agrícolas y seguridad alimentaria en Puerto Rico",
+      "maxDurationSeconds": null,
+      "wpmTarget": 145,
+      "estimatedDurationSeconds": 166,
+      "pacingStyle": "public_policy_talk",
+      "speakers": [
+        {
+          "id": "ponencia",
+          "name": "Dr. Ernesto Lugo",
+          "role": "economist",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "ponencia",
+          "text": "Buenas tardes a todos y gracias por acompañarnos en este foro. Piensen ustedes por un momento en los ingredientes que pusieron en el carrito la última vez que fueron a hacer compra: desde las cebollas hasta las habichuelas secas, la inmensa mayoría recorrió miles de kilómetros en barco antes de llegar a la góndola. De hecho, Puerto Rico importa alrededor de cuatro quintas partes de los alimentos que consume cada semana, una vulnerabilidad evidente cada vez que una tormenta paraliza los puertos y vacía los estantes en cuestión de horas."
+        },
+        {
+          "speaker": "ponencia",
+          "text": "Frente a ese escenario, los mercados agrícolas regionales que han surgido tanto en plazas urbanas como en pueblos costeros y de la montaña cumplen una función económica que va mucho más allá del paseo de fin de semana. Cuando una familia compra directamente al productor local, el agricultor conserva una fracción mucho mayor del precio final porque elimina varios eslabones costosos de intermediación."
+        },
+        {
+          "speaker": "ponencia",
+          "text": "Ahora bien, el entusiasmo de los sábados no basta si falta infraestructura logística entre semana. Varios municipios han demostrado que contar con centros de acopio y empaque en distintas regiones evita que toneladas de viandas y frutas frescas se pierdan en la finca cuando un derrumbe bloquea una carretera secundaria. Al mismo tiempo, las fincas que diversifican sus siembras —combinando cultivos de ciclo corto con árboles frutales y raíces resistentes— logran recuperarse mucho mejor si una plaga o un viento fuerte arrasa un solo producto."
+        },
+        {
+          "speaker": "ponencia",
+          "text": "Tampoco debemos pensar que la tecnología moderna sustituye la tierra fértil ni la experiencia rural: la hidroponía en invernaderos aporta hojas verdes constantes, pero convive y se complementa con la agricultura tradicional a campo abierto. Además, lejos de rechazar los frutos del país, el público responde con rapidez cuando encuentra comida fresca y a precio razonable, incluso sin empaques plásticos llamativos."
+        },
+        {
+          "speaker": "ponencia",
+          "text": "Por otro lado, la seguridad alimentaria de una isla no puede descansar solamente en cultivos de exportación como el café selecto ni en esfuerzos aislados de fincas solitarias. Dos mecanismos han marcado una diferencia real en la última década. Primero, los contratos estables con comedores escolares y hospitales públicos, que garantizan al productor un ingreso predecible durante todo el año. Y segundo, el impulso de jóvenes agricultores que forman cooperativas para compartir camiones refrigerados, cuartos fríos y maquinaria costosa que ninguna finca pequeña podría costear por separado. Si ustedes apoyan estas redes desde su consumo cotidiano, fortalecen la mesa de todo el país."
+        }
+      ],
+      "spokenText": "Buenas tardes a todos y gracias por acompañarnos en este foro. Piensen ustedes por un momento en los ingredientes que pusieron en el carrito la última vez que fueron a hacer compra: desde las cebollas hasta las habichuelas secas, la inmensa mayoría recorrió miles de kilómetros en barco antes de llegar a la góndola. De hecho, Puerto Rico importa alrededor de cuatro quintas partes de los alimentos que consume cada semana, una vulnerabilidad evidente cada vez que una tormenta paraliza los puertos y vacía los estantes en cuestión de horas. Frente a ese escenario, los mercados agrícolas regionales que han surgido tanto en plazas urbanas como en pueblos costeros y de la montaña cumplen una función económica que va mucho más allá del paseo de fin de semana. Cuando una familia compra directamente al productor local, el agricultor conserva una fracción mucho mayor del precio final porque elimina varios eslabones costosos de intermediación. Ahora bien, el entusiasmo de los sábados no basta si falta infraestructura logística entre semana. Varios municipios han demostrado que contar con centros de acopio y empaque en distintas regiones evita que toneladas de viandas y frutas frescas se pierdan en la finca cuando un derrumbe bloquea una carretera secundaria. Al mismo tiempo, las fincas que diversifican sus siembras —combinando cultivos de ciclo corto con árboles frutales y raíces resistentes— logran recuperarse mucho mejor si una plaga o un viento fuerte arrasa un solo producto. Tampoco debemos pensar que la tecnología moderna sustituye la tierra fértil ni la experiencia rural: la hidroponía en invernaderos aporta hojas verdes constantes, pero convive y se complementa con la agricultura tradicional a campo abierto. Además, lejos de rechazar los frutos del país, el público responde con rapidez cuando encuentra comida fresca y a precio razonable, incluso sin empaques plásticos llamativos. Por otro lado, la seguridad alimentaria de una isla no puede descansar solamente en cultivos de exportación como el café selecto ni en esfuerzos aislados de fincas solitarias. Dos mecanismos han marcado una diferencia real en la última década. Primero, los contratos estables con comedores escolares y hospitales públicos, que garantizan al productor un ingreso predecible durante todo el año. Y segundo, el impulso de jóvenes agricultores que forman cooperativas para compartir camiones refrigerados, cuartos fríos y maquinaria costosa que ninguna finca pequeña podría costear por separado. Si ustedes apoyan estas redes desde su consumo cotidiano, fortalecen la mesa de todo el país.",
+      "wordCount": 402,
+      "charCount": 2592,
+      "charCountNoSpaces": 2191
+    }
+  ]
+}

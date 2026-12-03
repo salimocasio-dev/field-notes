@@ -769,7 +769,9 @@ void main() {
         app.call = FakeCallSession();
         addTearDown(app.call.dispose);
 
-        await tester.pumpWidget(CoquiApp(platform: app.platform()));
+        await tester.pumpWidget(
+          CoquiApp(platform: app.platform(), initialLocation: '/tab/map'),
+        );
         await tester.pump();
 
         final loadingBox = tester.widget<ColoredBox>(
@@ -886,7 +888,9 @@ void main() {
         app.call = FakeCallSession();
         addTearDown(app.call.dispose);
 
-        await tester.pumpWidget(CoquiApp(platform: app.platform()));
+        await tester.pumpWidget(
+          CoquiApp(platform: app.platform(), initialLocation: '/tab/map'),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
 
@@ -937,7 +941,9 @@ void main() {
         app.call = FakeCallSession();
         addTearDown(app.call.dispose);
 
-        await tester.pumpWidget(CoquiApp(platform: app.platform()));
+        await tester.pumpWidget(
+          CoquiApp(platform: app.platform(), initialLocation: '/tab/map'),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 520));
         expect(find.byKey(shellLoadingKey), findsOneWidget);

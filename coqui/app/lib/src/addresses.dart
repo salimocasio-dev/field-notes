@@ -36,6 +36,9 @@ const List<String> tabIds = NocheTabs.order;
 /// The tab the app starts on, and where an unknown address goes.
 const String startTab = NocheTabs.map;
 
+/// Primary A1-first Town route (`#/town`, with optional `?pack=es|fr|ar`).
+const String townPath = '/town';
+
 /// Hidden/dev-only Town phone speed test bench path (gated in `app.dart`).
 const String townBenchPath = '/dev/town-bench';
 

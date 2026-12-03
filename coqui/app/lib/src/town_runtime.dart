@@ -1,0 +1,390 @@
+/// Concrete Town runtime wiring for the shell: supported packs, audio lookup,
+/// read-only [CourseCatalog] adapter, and [AppTownEngine] persistence wrapper.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:coqui_content/coqui_content.dart';
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_platform/coqui_platform.dart' show ClipLookup;
+import 'package:coqui_world/coqui_world.dart';
+
+/// Metadata for one selectable Town language pack in the shell switcher.
+class TownPackOption {
+  const TownPackOption({
+    required this.code,
+    required this.shortLabel,
+    required this.englishName,
+  });
+
+  final String code;
+  final String shortLabel;
+  final String englishName;
+}
+
+/// Supported Town packs, in switcher display order.
+const List<TownPackOption> townPackOptions = [
+  TownPackOption(code: 'es', shortLabel: 'ES', englishName: 'Spanish'),
+  TownPackOption(code: 'fr', shortLabel: 'FR', englishName: 'French'),
+  TownPackOption(code: 'ar', shortLabel: 'AR', englishName: 'Arabic'),
+];
+
+/// Normalizes [raw] (`'es'`, `'es-PR'`, `'fr'`, `'fr-FR'`, `'ar'`, `'ar-XA'`, etc.)
+/// to a supported pack code (`'es'`, `'fr'`, or `'ar'`), or `null` if empty or unrecognized.
+String? tryNormalizeTownPackCode(String? raw) {
+  if (raw == null) return null;
+  final normalized = raw.trim().toLowerCase();
+  if (normalized.isEmpty) return null;
+  if (normalized == 'es' || normalized.startsWith('es-')) return 'es';
+  if (normalized == 'fr' || normalized.startsWith('fr-')) return 'fr';
+  if (normalized == 'ar' || normalized.startsWith('ar-')) return 'ar';
+  return null;
+}
+
+/// Storage space name for Town-wide preferences (such as active pack).
+const String townPrefsStorageSpace = 'town';
+
+/// Key inside [townPrefsStorageSpace] holding the selected Town pack code.
+const String townActivePackKey = 'active_pack';
+
+/// Valid `CoquiStorage` space name (`^[A-Za-z0-9_-]+$`) for [packCode]'s
+/// isolated Town save (`town_es`, `town_fr`, `town_ar`).
+String townPackStorageSpace(String packCode) =>
+    'town_${normalizeTownPackCode(packCode)}';
+
+/// Lightweight no-op [CallSession] for Town boot so Town never blocks on
+/// initializing the legacy voice call session.
+class TownNoOpCallSession implements CallSession {
+  const TownNoOpCallSession();
+
+  @override
+  bool get available => false;
+
+  @override
+  Stream<CallEvent> get events => const Stream<CallEvent>.empty();
+
+  @override
+  Future<void> start(CallBrief brief, Map<String, String> variables) =>
+      Future<void>.value();
+
+  @override
+  void send(String text) {}
+
+  @override
+  void setVolume(double v) {}
+
+  @override
+  double inputVolume() => 0.0;
+
+  @override
+  double outputVolume() => 0.0;
+
+  @override
+  Future<void> end() => Future<void>.value();
+}
+
+/// Normalizes [raw] to a supported Town pack code, defaulting to `'es'`.
+String normalizeTownPackCode(String? raw) =>
+    tryNormalizeTownPackCode(raw) ?? 'es';
+
+/// Returns a [Language] identical to [packLanguage] except `code: packCode`
+/// (`'es'`, `'fr'`, or `'ar'`) so `ProgressStores.forLanguage(...)` uses the
+/// canonical `coqui.<packCode>.palabras.v1` storage keys.
+Language storeLanguageForPack(String packCode, Language packLanguage) =>
+    Language(
+      code: packCode,
+      englishName: packLanguage.englishName,
+      nativeName: packLanguage.nativeName,
+      recognitionLocale: packLanguage.recognitionLocale,
+      direction: packLanguage.direction,
+      script: packLanguage.script,
+      partnerName: packLanguage.partnerName,
+      callAgentId: packLanguage.callAgentId,
+      micWords: packLanguage.micWords,
+      tabNames: packLanguage.tabNames,
+      a11yWords: packLanguage.a11yWords,
+    );
+
+/// Resolves recorded Town audio clips from [pack.audioManifest].
+///
+/// Only entries with `metadata['recorded'] == true` return a [ClipInfo] so
+/// unrecorded manifest entries do not trigger browser 404 requests.
+ClipLookup townClipLookup(LoadedTownPack pack) => (clipId) {
+  final entry = pack.audioManifest[clipId];
+  if (entry == null || entry.metadata['recorded'] != true) return null;
+  return ClipInfo(
+    id: entry.clipId,
+    who: entry.speakerId ?? '',
+    text: entry.text ?? '',
+    startMs: 0,
+    endMs: 0,
+    url: entry.path,
+  );
+};
+
+/// Lightweight read-only [CourseCatalog] + [LanguageCatalog] adapter backed by
+/// a [LoadedTownPack] so `/town` boots independently of `historia/`.
+class TownCourseCatalogAdapter implements CourseCatalog, LanguageCatalog {
+  TownCourseCatalogAdapter(this.pack)
+    : language = storeLanguageForPack(pack.packCode, pack.language);
+
+  final LoadedTownPack pack;
+
+  @override
+  final Language language;
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  List<Place> get places => const [];
+
+  @override
+  StoryMeta? meta(String id) => null;
+
+  @override
+  Future<Map<String, dynamic>> story(String id) async => const {};
+
+  @override
+  Future<Book?> book(String id) async => null;
+
+  @override
+  List<ReviewPair> get pairs => const [];
+
+  @override
+  ReviewPair? pairFor(String word) => null;
+
+  @override
+  List<LevelItem> get levelItems => const [];
+
+  @override
+  CallBrief? callFor(String placeId) => null;
+
+  @override
+  ClipInfo? clip(String id) => null;
+
+  @override
+  String fixedClip(String role) => '';
+
+  @override
+  List<String> get goodbyeWords => const [];
+
+  @override
+  Future<List<HeardLine>> linesWith(
+    String word,
+    Iterable<String> storyIds, {
+    int max = 5,
+  }) async => const [];
+}
+
+/// Shell [TownEngine] wrapper over [TownWorldEngine] that resolves the A1
+/// family house vs. A2 home building and persists world commands into `townStore`.
+class AppTownEngine implements TownEngine {
+  AppTownEngine({
+    required LoadedTownPack pack,
+    required ProgressStore progress,
+    required Clock clock,
+    required Rng rng,
+    required this._townStore,
+  }) : _pack = pack,
+       _progress = progress,
+       _clock = clock,
+       _rng = rng {
+    final saved = _readSaved();
+    final homeId = resolveHomeBuildingId(pack, progress, saved);
+    _inner = TownWorldEngine(
+      pack: pack,
+      progress: progress,
+      clock: clock,
+      rng: rng,
+      homeBuildingId: homeId,
+      initialSave: saved,
+    );
+    _innerSub = _inner.changes.listen(_onInnerChanged);
+  }
+
+  static const String _saveKey = 'town_save';
+
+  final LoadedTownPack _pack;
+  final ProgressStore _progress;
+  final Clock _clock;
+  final Rng _rng;
+  final KeyValueStore _townStore;
+
+  final StreamController<TownSnapshot> _changes =
+      StreamController<TownSnapshot>.broadcast();
+  late TownWorldEngine _inner;
+  StreamSubscription<TownSnapshot>? _innerSub;
+  bool _disposed = false;
+  String? _lastRawSave;
+  TownSave? _cachedSaved;
+  Future<void> _writeQueue = Future<void>.value();
+
+  /// Resolves `'family_house'` for A1 learners when present and not yet moved
+  /// out, `'home'` for A2+ or packs without an A1 family house, or the first
+  /// building in [pack.layout].
+  static String resolveHomeBuildingId(
+    TownPack pack,
+    ProgressStore progress,
+    TownSave? saved,
+  ) {
+    final movedOut =
+        saved?.worldFlags['movedOut'] == true ||
+        saved?.worldFlags['lifeStage'] == 'a2_adult' ||
+        progress.a1Done;
+    final hasA1FamilyHouse =
+        pack.layout.buildingById('family_house')?.lockedUntilLevel ==
+        CefrLevel.a1;
+    if (!movedOut && hasA1FamilyHouse) {
+      return 'family_house';
+    }
+    if (pack.layout.buildingById('home') != null) {
+      return 'home';
+    }
+    return pack.layout.buildings.isNotEmpty
+        ? pack.layout.buildings.first.id
+        : 'home';
+  }
+
+  String get homeBuildingId => _inner.homeBuildingId;
+
+  @override
+  TownSnapshot get state => _inner.state;
+
+  @override
+  Stream<TownSnapshot> get changes => _changes.stream;
+
+  @override
+  TownSave exportSave() => _inner.exportSave();
+
+  @override
+  void loadSave(TownSave save) {
+    final desiredHomeId = resolveHomeBuildingId(_pack, _progress, save);
+    if (desiredHomeId != _inner.homeBuildingId) {
+      _swapInner(desiredHomeId, save);
+      return;
+    }
+    _inner.loadSave(save);
+  }
+
+  @override
+  TownEvent dispatch(TownCommand cmd) {
+    final event = _inner.dispatch(cmd);
+    final saved = _readSaved();
+    if (saved != null) {
+      final desiredHomeId = resolveHomeBuildingId(_pack, _progress, saved);
+      if (_inner.homeBuildingId != desiredHomeId) {
+        final merged = _mergeExternalFlags(_inner.exportSave(), saved);
+        _swapInner(desiredHomeId, merged);
+      }
+    }
+    if (cmd is! UpdateAppearance &&
+        saved?.worldFlags['characterCreated'] == true) {
+      final merged = _mergeExternalFlags(_inner.exportSave(), saved!);
+      unawaited(_persistSave(merged));
+    }
+    return event;
+  }
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    await _innerSub?.cancel();
+    _innerSub = null;
+    await _writeQueue;
+    if (!_changes.isClosed) {
+      await _changes.close();
+    }
+    await _inner.dispose();
+  }
+
+  void _onInnerChanged(TownSnapshot snapshot) {
+    if (!_disposed && !_changes.isClosed) {
+      _changes.add(snapshot);
+    }
+  }
+
+  void _swapInner(String homeId, TownSave initialSave) {
+    final oldInner = _inner;
+    final oldSub = _innerSub;
+    final nextInner = TownWorldEngine(
+      pack: _pack,
+      progress: _progress,
+      clock: _clock,
+      rng: _rng,
+      homeBuildingId: homeId,
+      initialSave: initialSave,
+    );
+    _inner = nextInner;
+    _innerSub = nextInner.changes.listen(_onInnerChanged);
+    unawaited(oldSub?.cancel());
+    unawaited(oldInner.dispose());
+    if (!_disposed && !_changes.isClosed) {
+      _changes.add(nextInner.state);
+    }
+  }
+
+  TownSave? _readSaved() {
+    final raw = _townStore.read(_saveKey);
+    if (raw == _lastRawSave) return _cachedSaved;
+    if (raw == null || raw.isEmpty) {
+      _lastRawSave = raw;
+      _cachedSaved = null;
+      return null;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        _lastRawSave = raw;
+        _cachedSaved = null;
+        return null;
+      }
+      final save = TownSave.fromJson(decoded);
+      _lastRawSave = raw;
+      _cachedSaved = save;
+      return save;
+    } on Object {
+      _lastRawSave = raw;
+      _cachedSaved = null;
+      return null;
+    }
+  }
+
+  TownSave _mergeExternalFlags(TownSave current, TownSave saved) {
+    final mergedFlags = <String, Object?>{
+      ...current.worldFlags,
+      for (final entry in saved.worldFlags.entries)
+        if (!entry.key.startsWith('world.')) entry.key: entry.value,
+    };
+    return TownSave(
+      schemaVersion: current.schemaVersion,
+      townDay: current.townDay,
+      timeBlock: current.timeBlock,
+      currentBuildingId: current.currentBuildingId,
+      currentRoomId: current.currentRoomId,
+      money: current.money,
+      slumpLevel: current.slumpLevel,
+      ownedHomeItems: current.ownedHomeItems,
+      activePlans: current.activePlans,
+      appearance: current.appearance,
+      dialogueCooldowns: current.dialogueCooldowns,
+      worldFlags: mergedFlags,
+      normalDailyNeedTarget: current.normalDailyNeedTarget,
+      lastRealDayUtc: current.lastRealDayUtc,
+    );
+  }
+
+  Future<void> _persistSave(TownSave save) {
+    final encoded = jsonEncode(save.toJson());
+    _lastRawSave = encoded;
+    _cachedSaved = save;
+    return _writeQueue = _writeQueue.then((_) async {
+      try {
+        await _townStore.write(_saveKey, encoded);
+      } on Object {
+        // Best-effort persistence; engine state remains authoritative in memory.
+      }
+    });
+  }
+}

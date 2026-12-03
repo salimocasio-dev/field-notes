@@ -17,12 +17,14 @@ dependencies:
   coqui_scenes: any
   coqui_ui: any
   coqui_wiring: any
+  coqui_world: any
   feature_library: any
   feature_map: any
   feature_profile: any
   feature_review: any
   feature_speaking: any
   feature_story: any
+  feature_town: any
   feature_video: any
   feature_words: any
   flutter:
