@@ -58,6 +58,75 @@ int _exampleCount(CheckPaper paper) => paper.tasks.fold<int>(
   (sum, task) => sum + task.items.where((item) => item.isExample).length,
 );
 
+void _verifyAntiGuessing(CheckPaper paper) {
+  var maxOpts = 0;
+  for (final task in paper.tasks) {
+    for (final item in task.scoredItems) {
+      final opts = item.options.isNotEmpty ? item.options : task.sharedOptions;
+      if (opts.length > maxOpts) {
+        maxOpts = opts.length;
+      }
+    }
+  }
+  _assert(maxOpts > 0, '${paper.id} has no options on scored items');
+
+  for (var optIndex = 0; optIndex < maxOpts; optIndex++) {
+    var score = 0.0;
+    for (final task in paper.tasks) {
+      for (final item in task.scoredItems) {
+        final opts = item.options.isNotEmpty
+            ? item.options
+            : task.sharedOptions;
+        if (optIndex < opts.length &&
+            opts[optIndex].id == item.answerKey.correctOptionId) {
+          score += item.points;
+        }
+      }
+    }
+    _assert(
+      score < 12,
+      '${paper.id} blind tap index $optIndex scored $score/25 (>= 12)',
+    );
+  }
+
+  var worstPaperSum = 0.0;
+  for (final task in paper.tasks) {
+    final keyPoints = <String, double>{};
+    var taskScoredPoints = 0.0;
+    for (final item in task.scoredItems) {
+      final pts = item.points.toDouble();
+      taskScoredPoints += pts;
+      final correctId = item.answerKey.correctOptionId;
+      _assert(
+        correctId != null,
+        '${task.id}/${item.id} missing correctOptionId',
+      );
+      keyPoints[correctId!] = (keyPoints[correctId] ?? 0.0) + pts;
+    }
+    var bestPts = 0.0;
+    for (final pts in keyPoints.values) {
+      if (pts > bestPts) bestPts = pts;
+    }
+    if (task.kind == CheckTaskKind.match ||
+        task.kind == CheckTaskKind.optionBank) {
+      _assert(
+        bestPts <= 1.0,
+        '${task.id} repeats correct key for $bestPts pts (> 1)',
+      );
+    } else {
+      _assert(
+        bestPts * 2 < taskScoredPoints,
+        '${task.id} single key reaches $bestPts/$taskScoredPoints (>= half)',
+      );
+    }
+    worstPaperSum += bestPts;
+  }
+  _assert(
+    worstPaperSum < 12,
+    '${paper.id} worst-case single-key sum $worstPaperSum/25 (>= 12)',
+  );
+}
+
 void main() {
   final repoRoot = _findRepoRoot();
   final file = File(
@@ -224,6 +293,10 @@ void main() {
   _assert(s3.passages.length == 2, 's3 examiner prompt count');
   _assert(s3.items.length == 2, 's3 item count');
   _assert(s3.items[0].points == 5 && s3.items[1].points == 4, 's3 points');
+
+  // Verify anti-guessing across all option indices and worst-case single-key frequency
+  _verifyAntiGuessing(reading);
+  _verifyAntiGuessing(listening);
 
   // Verify StageExamResult pass/fail group scoring (30/50 per group)
   final passing = StageExamResult(

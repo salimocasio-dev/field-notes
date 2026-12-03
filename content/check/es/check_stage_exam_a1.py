@@ -19,6 +19,43 @@ WORD_ASSETS_DIR = REPO_ROOT / "historia" / "libros"
 WORD_RX = re.compile(r"[0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+")
 EMAIL_RX = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 OPTION_PREFIX_RX = re.compile(r"^[A-L]\.\s+")
+OPTION_REF_RX = re.compile(r"^((?:Mensaje|Anuncio)\s+)[A-J]$")
+
+HUMAN_TEXT_KEYS = {
+    "title",
+    "instructions",
+    "text",
+    "prompt",
+    "spokenText",
+    "points",
+    "requiredPoints",
+    "sampleAnswers",
+    "name",
+}
+NON_HUMAN_META_KEYS = {
+    "id",
+    "kind",
+    "languageCode",
+    "stage",
+    "skill",
+    "targetLevel",
+    "targetLevelMax",
+    "label",
+    "picture",
+    "passageId",
+    "clipId",
+    "correctOptionId",
+    "correctOptionIds",
+    "testId",
+    "dialect",
+    "paperSkill",
+    "taskId",
+    "itemId",
+    "level",
+    "pacingStyle",
+    "role",
+    "speaker",
+}
 
 # Language & guardrail patterns
 VOSOTROS_PRONOUN_RX = re.compile(
@@ -145,8 +182,9 @@ def extract_a1_course_vocabulary() -> set[str]:
     for path in sorted((REPO_ROOT / "content" / "lines" / "es").glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         if path.name == "words.json":
-            for v in data.get("words", {}).values():
-                add_text(v)
+            # Use only the Spanish keys of words.json (values are validated Spanish-only separately).
+            for k in data.get("words", {}).keys():
+                add_text(k)
             continue
         for field in ("focus_words", "back_again", "also_heard"):
             for item in data.get(field, []):
@@ -198,22 +236,14 @@ def collect_human_strings(obj: object) -> list[str]:
     out: list[str] = []
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if k in {"title", "instructions", "text", "prompt", "spokenText"} and isinstance(
-                v, str
-            ):
-                out.append(v)
-            elif k in {"points", "requiredPoints", "sampleAnswers"} and isinstance(
-                v, list
-            ):
-                for s in v:
-                    if isinstance(s, str):
-                        out.append(s)
-            elif k == "speakers" and isinstance(v, list):
-                for sp in v:
-                    if isinstance(sp, dict) and isinstance(sp.get("name"), str):
-                        out.append(sp["name"])
-            else:
-                out.extend(collect_human_strings(v))
+            if k in HUMAN_TEXT_KEYS:
+                if isinstance(v, str):
+                    out.append(v)
+                    continue
+                if isinstance(v, list) and all(isinstance(s, str) for s in v):
+                    out.extend(v)
+                    continue
+            out.extend(collect_human_strings(v))
     elif isinstance(obj, list):
         for item in obj:
             out.extend(collect_human_strings(item))
@@ -375,12 +405,20 @@ class StageExamA1ValidationTest(unittest.TestCase):
         r1_counts = Counter(i["answerKey"]["correctOptionId"] for i in r1_scored)
         self.assertTrue(all(v <= 2 for v in r1_counts.values()), f"R1 key skew: {r1_counts}")
 
-        # R2 & R3: 10 passages A..J, 10 sharedOptions A..J, example A, 6 distinct B..J
-        for t in (tasks[1], tasks[2]):
+        # R2 & R3: 10 passages A..J, 10 neutral sharedOptions A..J, example A, 6 distinct B..J
+        for t, ref_prefix in ((tasks[1], "Mensaje"), (tasks[2], "Anuncio")):
             self.assertEqual(len(t["passages"]), 10)
             self.assertEqual(
                 [o["id"] for o in t["sharedOptions"]],
                 list("ABCDEFGHIJ"),
+            )
+            self.assertEqual(
+                [o["label"] for o in t["sharedOptions"]],
+                list("ABCDEFGHIJ"),
+            )
+            self.assertEqual(
+                [o["text"] for o in t["sharedOptions"]],
+                [f"{ref_prefix} {letter}" for letter in "ABCDEFGHIJ"],
             )
             ex = [i for i in t["items"] if i.get("isExample", False)][0]
             self.assertEqual(ex["answerKey"]["correctOptionId"], "A")
@@ -689,6 +727,7 @@ class StageExamA1ValidationTest(unittest.TestCase):
         for text in all_strings:
             cleaned = EMAIL_RX.sub(" ", text)
             cleaned = OPTION_PREFIX_RX.sub("", cleaned)
+            cleaned = OPTION_REF_RX.sub(r"\1", cleaned)
             for raw in WORD_RX.findall(cleaned):
                 tok = raw.lower()
                 if tok.isdigit():
@@ -731,10 +770,19 @@ class StageExamA1ValidationTest(unittest.TestCase):
             self.assertIsNone(m, f"Deprecated framing '{m and m.group(0)}' in: {text}")
 
     def test_anti_guessing_blind_tapping(self) -> None:
-        # Blind tapping option index 0, 1, or 2 across Reading & Listening cannot get >= 12/25
+        # 1. Blind tapping every option index (0..max_opts-1) across Reading & Listening
+        #    using weighted item points must score strictly < 12/25.
+        # 2. Worst-case single-key frequency per task (weighted) must sum to < 12/25,
+        #    with match/optionBank <= 1 pt/task and 3-option tasks < half of task points.
         for paper in self.form["papers"][:2]:
-            for opt_index in (0, 1, 2):
-                score = 0
+            max_opts = max(
+                len(item.get("options") or task.get("sharedOptions", []))
+                for task in paper["tasks"]
+                for item in task["items"]
+                if not item.get("isExample", False)
+            )
+            for opt_index in range(max_opts):
+                score = 0.0
                 for task in paper["tasks"]:
                     shared = task.get("sharedOptions", [])
                     for item in task["items"]:
@@ -743,12 +791,105 @@ class StageExamA1ValidationTest(unittest.TestCase):
                         opts = item.get("options") or shared
                         if opt_index < len(opts):
                             if opts[opt_index]["id"] == item["answerKey"]["correctOptionId"]:
-                                score += 1
+                                score += item.get("points", 1)
                 self.assertLess(
                     score,
                     12,
                     f"{paper['id']} blind tap index {opt_index} scored {score}/25 (>= 12)",
                 )
+
+            worst_paper_sum = 0.0
+            for task in paper["tasks"]:
+                key_points: Counter[str] = Counter()
+                task_scored_points = 0.0
+                for item in task["items"]:
+                    if item.get("isExample", False):
+                        continue
+                    pts = item.get("points", 1)
+                    task_scored_points += pts
+                    key_points[item["answerKey"]["correctOptionId"]] += pts
+                best_pts = max(key_points.values())
+                if task["kind"] in ("match", "optionBank"):
+                    self.assertLessEqual(
+                        best_pts,
+                        1,
+                        f"{task['id']} repeats key for {best_pts} pts (> 1)",
+                    )
+                else:
+                    self.assertLess(
+                        best_pts * 2,
+                        task_scored_points,
+                        f"{task['id']} single key reaches {best_pts}/{task_scored_points} (>= half)",
+                    )
+                worst_paper_sum += best_pts
+            self.assertLess(
+                worst_paper_sum,
+                12,
+                f"{paper['id']} worst-case single-key sum = {worst_paper_sum}/25 (>= 12)",
+            )
+
+    def test_exhaustive_json_key_coverage(self) -> None:
+        self.assertEqual(HUMAN_TEXT_KEYS & NON_HUMAN_META_KEYS, set())
+        allowed_keys = HUMAN_TEXT_KEYS | NON_HUMAN_META_KEYS
+        unknown_keys: list[str] = []
+
+        def check_keys(obj: object, path: str) -> None:
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    child_path = f"{path}.{k}"
+                    if isinstance(v, str) or (
+                        isinstance(v, list) and any(isinstance(x, str) for x in v)
+                    ):
+                        if k not in allowed_keys:
+                            unknown_keys.append(child_path)
+                        if k == "label":
+                            self.assertRegex(
+                                str(v),
+                                r"^[A-L]$",
+                                f"Unexpected non-letter option label at {child_path}: {v!r}",
+                            )
+                    check_keys(v, child_path)
+            elif isinstance(obj, list):
+                for idx, item in enumerate(obj):
+                    check_keys(item, f"{path}[{idx}]")
+
+        check_keys(self.form, "form")
+        check_keys(self.scripts, "scripts")
+        self.assertEqual(
+            unknown_keys,
+            [],
+            f"Unclassified string keys must be added to HUMAN_TEXT_KEYS or NON_HUMAN_META_KEYS: {unknown_keys}",
+        )
+
+    def test_words_json_has_no_english_glosses(self) -> None:
+        words_data = json.loads(
+            (REPO_ROOT / "content" / "lines" / "es" / "words.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(words_data.get("lang"), "es")
+        sig = json.loads(
+            (REPO_ROOT / "historia" / "datos" / "significados.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        en_glosses = {entry["en"].lower() for entry in sig.get("palabras", {}).values()}
+        es_words = {k.lower() for k in sig.get("palabras", {}).keys()}
+        # 'red' is valid Spanish for fishing net in words.json ("red": "red").
+        en_only_glosses = en_glosses - es_words - {"red"}
+
+        words_map = words_data.get("words", {})
+        self.assertTrue(words_map)
+        english_hits = [
+            (k, v)
+            for k, v in words_map.items()
+            if isinstance(v, str) and v.lower() in en_only_glosses
+        ]
+        self.assertEqual(
+            english_hits,
+            [],
+            f"English glosses found in words.json: {english_hits}",
+        )
 
 
 def print_summary() -> None:

@@ -244,52 +244,52 @@
             {
               "id": "A",
               "label": "A",
-              "text": "A. Fruta y pan en el colmado"
+              "text": "Mensaje A"
             },
             {
               "id": "B",
               "label": "B",
-              "text": "B. Días sin clases en la escuela"
+              "text": "Mensaje B"
             },
             {
               "id": "C",
               "label": "C",
-              "text": "C. Comida caliente al mediodía"
+              "text": "Mensaje C"
             },
             {
               "id": "D",
               "label": "D",
-              "text": "D. Hora de la guagua azul"
+              "text": "Mensaje D"
             },
             {
               "id": "E",
               "label": "E",
-              "text": "E. Parque cerrado por la lluvia"
+              "text": "Mensaje E"
             },
             {
               "id": "F",
               "label": "F",
-              "text": "F. Piraguas frías en la playa"
+              "text": "Mensaje F"
             },
             {
               "id": "G",
               "label": "G",
-              "text": "G. Farmacia abierta por la noche"
+              "text": "Mensaje G"
             },
             {
               "id": "H",
               "label": "H",
-              "text": "H. Clases de guitarra el sábado"
+              "text": "Mensaje H"
             },
             {
               "id": "I",
               "label": "I",
-              "text": "I. Comida en la olla de la cocina"
+              "text": "Mensaje I"
             },
             {
               "id": "J",
               "label": "J",
-              "text": "J. Fiesta el domingo en casa"
+              "text": "Mensaje J"
             }
           ],
           "items": [
@@ -410,52 +410,52 @@
             {
               "id": "A",
               "label": "A",
-              "text": "A. Bicicleta roja para niños"
+              "text": "Anuncio A"
             },
             {
               "id": "B",
               "label": "B",
-              "text": "B. Clases de español por la tarde"
+              "text": "Anuncio B"
             },
             {
               "id": "C",
               "label": "C",
-              "text": "C. Cuarto grande cerca de la universidad"
+              "text": "Anuncio C"
             },
             {
               "id": "D",
               "label": "D",
-              "text": "D. Fonda con mofongo y tostones"
+              "text": "Anuncio D"
             },
             {
               "id": "E",
               "label": "E",
-              "text": "E. Perro blanco y negro"
+              "text": "Anuncio E"
             },
             {
               "id": "F",
               "label": "F",
-              "text": "F. Mesa de cocina con silla"
+              "text": "Anuncio F"
             },
             {
               "id": "G",
               "label": "G",
-              "text": "G. Clases gratis de guitarra para niños"
+              "text": "Anuncio G"
             },
             {
               "id": "H",
               "label": "H",
-              "text": "H. Café y pan por la mañana"
+              "text": "Anuncio H"
             },
             {
               "id": "I",
               "label": "I",
-              "text": "I. Sombrero y chancletas para la playa"
+              "text": "Anuncio I"
             },
             {
               "id": "J",
               "label": "J",
-              "text": "J. Trabajo por la mañana en el colmado"
+              "text": "Anuncio J"
             }
           ],
           "items": [
@@ -1405,7 +1405,7 @@
             },
             {
               "id": "w1_a1",
-              "prompt": "¿Por qué quiere tomar clases de cocina?",
+              "prompt": "¿Qué comida quiere hacer y por qué quiere tomar clases?",
               "passageId": "w1_p1",
               "selectCount": 0,
               "answerKey": {
