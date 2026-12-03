@@ -559,6 +559,55 @@ void main() {
       expect(byId['biblioteca-b']?.containsKey('body'), isFalse);
       expect(byId['biblioteca-b']?['isNew'], isTrue);
     });
+
+    test('clearNew on a chaptered file-backed book preserves chaptersFile and bodyFile and hydrates both on cold start', () async {
+      final kv = FakeKeyValueStore();
+      final files = FakeBookFileStore();
+      final store = ReadingStore(kv, bookFiles: files);
+
+      final added = await store.add(
+        now: 250,
+        title: 'Capítulos nuevos',
+        body: 'Capítulo uno.\n\nCapítulo dos.',
+        generated: false,
+        isNew: true,
+        chapters: const [
+          ReadingChapter(title: 'Uno', paragraphs: ['Capítulo uno.']),
+          ReadingChapter(title: 'Dos', paragraphs: ['Capítulo dos.']),
+        ],
+      );
+
+      // Cold-start store before clearNew ensures raw index entry is updated without cache.
+      final coldBeforeClear = ReadingStore(
+        kv,
+        bookFiles: FakeBookFileStore(books: Map.of(files.books)),
+      );
+      await coldBeforeClear.clearNew(added.id);
+
+      final rawIndex = jsonDecode(kv.read('texts')!) as List;
+      final entry = rawIndex.single as Map;
+      expect(entry['id'], added.id);
+      expect(entry['bodyFile'], isTrue);
+      expect(entry['chaptersFile'], isTrue);
+      expect(entry.containsKey('isNew'), isFalse);
+      expect(entry.containsKey('body'), isFalse);
+      expect(entry.containsKey('chapters'), isFalse);
+      expect(kv.read(ReadingStore.bodyKeyFor(added.id)), isNull);
+      expect(kv.read(ReadingStore.chaptersKeyFor(added.id)), isNull);
+
+      // Fresh cold-start store hydrates both body and chapters from BookFileStore.
+      final coldAfterClear = ReadingStore(
+        kv,
+        bookFiles: FakeBookFileStore(books: Map.of(files.books)),
+      );
+      final loaded = await coldAfterClear.loadText(added.id);
+      expect(loaded, isNotNull);
+      expect(loaded!.isNew, isFalse);
+      expect(loaded.body, 'Capítulo uno.\n\nCapítulo dos.');
+      expect(loaded.chapters, hasLength(2));
+      expect(loaded.chapters![0].title, 'Uno');
+      expect(loaded.chapters![1].title, 'Dos');
+    });
   });
 
   group(

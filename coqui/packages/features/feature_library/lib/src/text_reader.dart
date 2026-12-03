@@ -553,13 +553,18 @@ class _TextReaderState extends State<TextReader>
     _beginSilentTiming();
   }
 
-  void _close() {
+  void _leaveReader(VoidCallback navigate) {
     if (_closing) return;
     _closing = true;
     _stopNarration();
     _savePlace();
-    _s.nav.back();
+    navigate();
   }
+
+  void _close() => _leaveReader(_s.nav.back);
+
+  void _goToLibrary() =>
+      _leaveReader(() => _s.nav.go(const TabRoute('library')));
 
   List<({int firstPage, int lastPage, ReaderSentence sentence})>
   _recordedSentences() {
@@ -1476,7 +1481,7 @@ class _TextReaderState extends State<TextReader>
               key: const Key('reader-fin-library'),
               label: LibraryWording.backToLibrary,
               small: true,
-              onPressed: _close,
+              onPressed: _goToLibrary,
             ),
             const SizedBox(height: 12),
             Pressable(

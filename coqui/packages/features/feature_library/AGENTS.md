@@ -10,7 +10,7 @@ Biblioteca and the book reader (Leer).
 
 ## May depend on
 
-- The plan's row: contracts, ui.
+- The plan's row: contracts, ui, wiring.
 - Coquí packages: `coqui_contracts`, `coqui_ui`, `coqui_wiring`.
 - Third party: `material_ui` ^1.11.1, `archive` ^4.7.1, `xml` ^7.1.0.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK), and `coqui_testing` (the fakes).

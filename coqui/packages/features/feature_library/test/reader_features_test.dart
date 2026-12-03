@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reader_page.dart';
+import 'package:feature_library/src/reader_word_keeper.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/text_reader.dart';
 import 'package:feature_library/src/wording.dart';
@@ -334,11 +336,13 @@ void main() {
           },
           recorded: {'c1'},
         );
+        final nav = FakeNavigator();
         final services = fakeServices(
           course: course,
           progress: progress,
           clips: clips,
           clock: clock,
+          nav: nav,
         );
 
         await tester.pumpWidget(
@@ -398,6 +402,8 @@ void main() {
         await tester.tap(find.byKey(const Key('reader-fin-library')));
         await settle(tester);
         expect(progress.minutes, closeTo(2.75, 1e-9));
+        expect(nav.backs, 0);
+        expect(nav.routes, [const TabRoute('library')]);
       },
     );
   });
@@ -470,6 +476,71 @@ void main() {
           find.bySemanticsLabel(NocheA11y.label(NocheA11y.listen)),
           findsOneWidget,
         );
+      },
+    );
+  });
+
+  group('ReaderWordBubble learn pill palette', () {
+    testWidgets(
+      'uses inverted bubble palette (never NocheColors.next) across Night, Sepia, and Day',
+      (tester) async {
+        _view(tester);
+        for (final theme in ReaderPageTheme.values) {
+          final palette = ReaderPalette.of(theme);
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Stack(
+                children: [
+                  ReaderWordBubble(
+                    selected: const SelectedWord(
+                      chapterIndex: 0,
+                      paragraphIndex: 0,
+                      charOffset: 3,
+                      token: 'casa',
+                      rectInViewport: Rect.fromLTWH(40, 120, 48, 24),
+                      clipId: null,
+                      meaning: 'house',
+                      sentence: 'La casa.',
+                      opensSentence: false,
+                    ),
+                    viewportSize: const Size(390, 844),
+                    settings: ReaderSettings(page: theme),
+                    palette: palette,
+                    language: Language.spanish,
+                    onTap: () {},
+                    keepState: ReaderKeepState.notKept,
+                    onLearnWord: () {},
+                    positioned: false,
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pump();
+
+          final buttonFinder = find.byKey(
+            const Key('reader-word-bubble-learn'),
+          );
+          final pillBox = tester.widget<Container>(
+            find.descendant(of: buttonFinder, matching: find.byType(Container)),
+          );
+          final decoration = pillBox.decoration! as BoxDecoration;
+          expect(
+            decoration.color,
+            palette.bubbleText,
+            reason: '$theme fill should match bubbleText',
+          );
+          expect(decoration.color, isNot(NocheColors.next));
+
+          final pillText = tester.widget<Text>(
+            find.descendant(of: buttonFinder, matching: find.byType(Text)),
+          );
+          expect(
+            pillText.style?.color,
+            palette.bubbleFill,
+            reason: '$theme label should match bubbleFill',
+          );
+        }
       },
     );
   });

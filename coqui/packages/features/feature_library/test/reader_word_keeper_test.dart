@@ -53,6 +53,71 @@ void main() {
       expect(third.sentence, 'Tercera oración.');
       expect(third.opensSentence, isTrue);
     });
+
+    test('splits RTL/Arabic sentences with ؟ and tracks sentence openers', () {
+      const paragraph = ReaderParagraph([
+        ReaderSentence(id: 'ar0', text: 'كيف حالك؟ أنا بخير. ما اسمك؟'),
+      ]);
+
+      final first = extractReaderSentence(paragraph, 0); // 'كيف'
+      expect(first.sentence, 'كيف حالك؟');
+      expect(first.opensSentence, isTrue);
+
+      final secondStart = paragraph.text.indexOf('أنا');
+      final second = extractReaderSentence(paragraph, secondStart);
+      expect(second.sentence, 'أنا بخير.');
+      expect(second.opensSentence, isTrue);
+
+      final secondBody = paragraph.text.indexOf('بخير');
+      final secondMid = extractReaderSentence(paragraph, secondBody);
+      expect(secondMid.sentence, 'أنا بخير.');
+      expect(secondMid.opensSentence, isFalse);
+
+      final thirdMid = extractReaderSentence(
+        paragraph,
+        paragraph.text.indexOf('اسمك'),
+      );
+      expect(thirdMid.sentence, 'ما اسمك؟');
+      expect(thirdMid.opensSentence, isFalse);
+    });
+
+    test(
+      'treats Spanish ¿…? openers mid-paragraph as opensSentence == true',
+      () {
+        const paragraph = ReaderParagraph([
+          ReaderSentence(id: 'es0', text: 'Hola. ¿Cómo estás hoy? ¡Qué bien!'),
+        ]);
+
+        final questionOpener = extractReaderSentence(
+          paragraph,
+          paragraph.text.indexOf('Cómo'),
+        );
+        expect(questionOpener.sentence, '¿Cómo estás hoy?');
+        expect(questionOpener.opensSentence, isTrue);
+
+        final questionMid = extractReaderSentence(
+          paragraph,
+          paragraph.text.indexOf('hoy'),
+        );
+        expect(questionMid.sentence, '¿Cómo estás hoy?');
+        expect(questionMid.opensSentence, isFalse);
+      },
+    );
+
+    test('handles charOffset landing on the joining space between two sentenceRanges', () {
+      const paragraph = ReaderParagraph([
+        ReaderSentence(id: 'c1', text: 'Primera oración.'),
+        ReaderSentence(id: 'c2', text: 'Segunda oración.'),
+      ]);
+      final ranges = paragraph.sentenceRanges;
+      final joiningSpaceOffset = ranges.first.end;
+      expect(paragraph.text[joiningSpaceOffset], ' ');
+      expect(ranges[1].start, joiningSpaceOffset + 1);
+
+      final extracted = extractReaderSentence(paragraph, joiningSpaceOffset);
+      expect(extracted.sentence, 'Primera oración.');
+      expect(extracted.opensSentence, isFalse);
+    });
   });
 
   group('ReaderWordKeeper', () {

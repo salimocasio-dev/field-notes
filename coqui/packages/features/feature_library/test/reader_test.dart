@@ -1451,7 +1451,7 @@ void main() {
         await settle(tester);
         expect(find.text('1 / 2'), findsOneWidget);
 
-        // Advance to last page and invoke Finish book -> enters "Fin", then Library navigates back.
+        // Advance to last page and invoke Finish book -> enters "Fin", then Library navigates to TabRoute('library').
         viewportSemantics().properties.onIncrease!();
         await settle(tester);
         viewportSemantics().properties.customSemanticsActions!.entries
@@ -1460,9 +1460,11 @@ void main() {
         await settle(tester);
         expect(find.byKey(const Key('reader-fin-title')), findsOneWidget);
         expect(nav.backs, 0);
+        expect(nav.routes, isEmpty);
         await tester.tap(find.byKey(const Key('reader-fin-library')));
         await settle(tester);
-        expect(nav.backs, 1);
+        expect(nav.backs, 0);
+        expect(nav.routes, [const TabRoute('library')]);
       },
     );
 

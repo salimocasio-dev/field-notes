@@ -1054,7 +1054,7 @@ void main() {
         expect(secondChapterText.textDirection, TextDirection.rtl);
         expect(secondChapterText.locale, const Locale('ar'));
 
-        // Jump to Chapter 2 (last page) and tap LEFT fifth to enter "Fin" -> marks read, then Library navigates back.
+        // Jump to Chapter 2 (last page) and tap LEFT fifth to enter "Fin" -> marks read, then Library navigates to TabRoute('library').
         await tester.tap(secondChapterFinder);
         await tester.pumpAndSettle();
         expect(find.text('$totalPages / $totalPages'), findsOneWidget);
@@ -1064,10 +1064,12 @@ void main() {
         expect(find.byKey(const Key('reader-fin-title')), findsOneWidget);
         expect(progress.hasRead(book.id), isTrue);
         expect(nav.backs, 0);
+        expect(nav.routes, isEmpty);
 
         await tester.tap(find.byKey(const Key('reader-fin-library')));
         await settle(tester);
-        expect(nav.backs, 1);
+        expect(nav.backs, 0);
+        expect(nav.routes, [const TabRoute('library')]);
       },
     );
   });

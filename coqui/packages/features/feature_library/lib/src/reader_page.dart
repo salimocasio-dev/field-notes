@@ -1536,7 +1536,7 @@ class ReaderWordBubble extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: NocheColors.next,
+                    color: activePalette.bubbleText,
                     borderRadius: BorderRadius.circular(NocheSize.pillRadius),
                   ),
                   child: Text(
@@ -1544,7 +1544,7 @@ class ReaderWordBubble extends StatelessWidget {
                     textDirection: TextDirection.ltr,
                     locale: const Locale('en'),
                     style: NocheType.button.copyWith(
-                      color: NocheColors.onAccent,
+                      color: activePalette.bubbleFill,
                     ),
                   ),
                 ),

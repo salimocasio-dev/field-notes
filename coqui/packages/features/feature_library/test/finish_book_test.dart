@@ -270,6 +270,8 @@ void main() {
       await _openFromShelf(tester, book.id);
       expect(_counter(tester), '1 / 1');
       await _close(tester);
+      expect(rig.nav.backs, 1);
+      expect(rig.nav.current, isNull);
 
       expect(_line(1, 1), findsOneWidget);
       expect(_continueButton, findsOneWidget);
@@ -292,7 +294,7 @@ void main() {
       await tester.tap(find.byKey(const Key('reader-fin-library')));
       await settle(tester);
 
-      expect(rig.nav.current, isNull);
+      expect(rig.nav.current, const TabRoute('library'));
       expect(_minLeft, findsNothing);
       expect(_continueButton, findsNothing);
       expect(_keepEyebrow, findsNothing);
@@ -344,7 +346,7 @@ void main() {
       await tester.tap(find.byKey(const Key('reader-fin-library')));
       await settle(tester);
 
-      expect(rig.nav.current, isNull);
+      expect(rig.nav.current, const TabRoute('library'));
       expect(_keepEyebrow, findsOneWidget);
       expect(_line(1, 1), findsOneWidget);
       expect(_line(1, 2), findsNothing);
@@ -357,29 +359,33 @@ void main() {
       expect(_line(1, 1), findsOneWidget);
     });
 
-    testWidgets('tapping Library twice in a row on Fin goes back once', (
-      tester,
-    ) async {
-      _view(tester);
-      final rig = await _rig();
-      final book = await _shortBook(rig.store, 'Corto', 100);
-      await _pumpHost(tester, rig);
+    testWidgets(
+      'tapping Library twice in a row on Fin navigates to library once',
+      (tester) async {
+        _view(tester);
+        final rig = await _rig();
+        final book = await _shortBook(rig.store, 'Corto', 100);
+        await _pumpHost(tester, rig);
 
-      await _openFromShelf(tester, book.id);
-      _finishAction(tester)();
-      await settle(tester);
-      expect(find.byKey(const Key('reader-fin-library')), findsOneWidget);
+        await _openFromShelf(tester, book.id);
+        _finishAction(tester)();
+        await settle(tester);
+        expect(find.byKey(const Key('reader-fin-library')), findsOneWidget);
 
-      final libraryBtn = tester.widget<NochePrimaryButton>(
-        find.byKey(const Key('reader-fin-library')),
-      );
-      libraryBtn.onPressed!();
-      libraryBtn.onPressed!();
-      await settle(tester);
+        final libraryBtn = tester.widget<NochePrimaryButton>(
+          find.byKey(const Key('reader-fin-library')),
+        );
+        libraryBtn.onPressed!();
+        libraryBtn.onPressed!();
+        await settle(tester);
 
-      expect(rig.nav.backs, 1);
-      expect(rig.nav.current, isNull);
-    });
+        expect(rig.nav.backs, 0);
+        expect(rig.nav.routes.whereType<TabRoute>(), [
+          const TabRoute('library'),
+        ]);
+        expect(rig.nav.current, const TabRoute('library'));
+      },
+    );
 
     testWidgets(
       'footer arrows navigate, Fin hides audio/minutes, Read again resets to page 1, A1 writes zero word records, and reopen preserves Read ✓',
