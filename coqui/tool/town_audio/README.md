@@ -59,8 +59,10 @@ Delete the clip's mp3 and run again. Its earlier spend stays in the total.
 
 ## What must come first (#785)
 
-1. The Town clip base. The app must play Town clips from `content/town/<pack>/`. Today the app's clip player resolves every clip under `historia/` (`real_platform.dart` gives it the `historia/` base; the `content/town/` base is used only for the Town data files). So a clip recorded here would not play until that changes.
-2. Publishing `content/town/**`.
-3. Recording, in the content lane.
+The app side is done: the app plays Town clips from `content/town/<pack>/` (`townClipPlayer` with `townClipBaseOf` in `real_platform.dart`, #791). What is left, in this order:
+
+1. A push that touches `content/town/**` must start a site publish (#795, still open). Without it the recorded files would not reach the live site.
+2. Salim picks the four voices (`mama__es-PR`, `hermana__es-PR`, `colmado_clerk__es-PR`, `papa__es-PR`) and gives the `--voices` map.
+3. Then recording, in the content lane.
 
 Do not record before those are done.
