@@ -36,7 +36,8 @@ Level check (SIELE Global format) and stage exams (DELE format).
 ```
 cd coqui/packages/features/feature_check
 flutter test
-flutter run -d chrome -t tool/dev_main.dart
+flutter run -d chrome -t tool/dev_main.dart        # the level check
+flutter run -d chrome -t tool/dev_exam_main.dart   # the A1 stage exam
 ```
 
 At `coqui/`, for the checks every branch passes:

@@ -2008,3 +2008,24 @@ String _letterFor(int index, {required bool uppercase}) {
   }
   return '${index + 1}';
 }
+
+// ── The pieces above, with names the stage exam may use ─────────────────────
+
+/// The state of a listening recording (see [_AudioPhase]).
+typedef CheckAudioPhase = _AudioPhase;
+
+/// The sound test of a listening paper.
+typedef CheckSoundTestView = _SoundTestView;
+
+/// The listening card with its two play badges.
+typedef CheckListeningAudioCard = _ListeningAudioCard;
+
+/// One answer tile (a letter badge and the option's text).
+typedef CheckOptionTile = _OptionTile;
+
+/// The round letter of an option.
+typedef CheckLetterBadge = _LetterBadge;
+
+/// `A`, `B`, ... for the option at [index].
+String checkLetterFor(int index, {required bool uppercase}) =>
+    _letterFor(index, uppercase: uppercase);
