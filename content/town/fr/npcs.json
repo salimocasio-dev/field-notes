@@ -12,6 +12,7 @@
         "skinToneId": "skin_light",
         "hairId": "hair_side_part",
         "hairColorId": "hair_chestnut",
+        "primaryColorId": "shirt_indigo",
         "accentColorId": "accent_charcoal",
         "gearIds": ["acc_mustache"]
       }
