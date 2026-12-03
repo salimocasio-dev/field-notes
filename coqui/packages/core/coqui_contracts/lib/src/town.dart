@@ -11,6 +11,7 @@ const _stringSetEq = SetEquality<String>();
 const _stringMapEq = MapEquality<String, String>();
 const _pointMapEq = MapEquality<String, TownPoint>();
 const _deepEq = DeepCollectionEquality();
+const _scheduleEq = MapEquality<TownTimeBlock, String?>();
 
 Map<String, dynamic> _pointToJson(TownPoint p) => {
   'x': jsonNumber(p.x),
@@ -349,6 +350,67 @@ final class CharacterAppearance {
       'CharacterAppearance(${sex.name}, $bodyId, $skinToneId, $hairId, primary: $primaryColorId, accent: $accentColorId, gear: ${gearIds.length})';
 }
 
+/// The learner's life stage in Town, in progression order.
+///
+/// The ids are the values stored in `TownSave.worldFlags['lifeStage']`.
+enum TownLifeStage {
+  a1Kid('a1_kid'),
+  a2Adult('a2_adult');
+
+  const TownLifeStage(this.id);
+
+  /// The id written to JSON and to the world flag.
+  final String id;
+
+  /// Reads an id; throws [ArgumentError] on anything unknown.
+  static TownLifeStage fromJson(Object? raw) {
+    for (final stage in values) {
+      if (stage.id == raw) return stage;
+    }
+    throw ArgumentError.value(raw, 'raw', 'Unknown TownLifeStage');
+  }
+
+  /// The id written to JSON.
+  String toJson() => id;
+}
+
+/// A condition on one world flag, as a value.
+final class TownFlagCondition {
+  TownFlagCondition({required this.key, Object? equals})
+    : equals = _freezeValue(equals);
+
+  factory TownFlagCondition.fromJson(Map<String, dynamic> j) =>
+      TownFlagCondition(key: j['key'] as String, equals: j['equals']);
+
+  /// The world flag to read.
+  final String key;
+
+  /// The value the flag must equal. Null means the flag must be exactly true.
+  final Object? equals;
+
+  /// Whether [worldFlags] satisfy this condition.
+  bool isMetBy(Map<String, Object?> worldFlags) => equals == null
+      ? worldFlags[key] == true
+      : _deepEq.equals(worldFlags[key], equals);
+
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    if (equals != null) 'equals': equals,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is TownFlagCondition &&
+      other.key == key &&
+      _deepEq.equals(other.equals, equals);
+
+  @override
+  int get hashCode => Object.hash(TownFlagCondition, key, _deepEq.hash(equals));
+
+  @override
+  String toString() => 'TownFlagCondition($key, equals: $equals)';
+}
+
 /// A non-player character defined in a [TownPack].
 final class TownNpc {
   TownNpc({
@@ -360,7 +422,13 @@ final class TownNpc {
     required this.appearance,
     this.voiceId,
     Set<String> tags = const {},
-  }) : tags = Set.unmodifiable(tags);
+    this.homeRoomId,
+    Map<TownTimeBlock, String?> roomSchedule = const {},
+    this.minLifeStage,
+    this.spriteId,
+    this.requiresFlag,
+  }) : tags = Set.unmodifiable(tags),
+       roomSchedule = _checkedSchedule(roomSchedule);
 
   factory TownNpc.fromJson(Map<String, dynamic> j) => TownNpc(
     id: j['id'] as String,
@@ -371,7 +439,35 @@ final class TownNpc {
     appearance: CharacterAppearance.fromJson(jsonMap(j['appearance'])),
     voiceId: j['voiceId'] as String?,
     tags: jsonStrings(j['tags']).toSet(),
+    homeRoomId: j['homeRoomId'] as String?,
+    roomSchedule: {
+      for (final e in jsonMap(j['roomSchedule']).entries)
+        _enumByName(TownTimeBlock.values, e.key): e.value as String?,
+    },
+    minLifeStage: j['minLifeStage'] == null
+        ? null
+        : TownLifeStage.fromJson(j['minLifeStage']),
+    spriteId: j['spriteId'] as String?,
+    requiresFlag: j['requiresFlag'] == null
+        ? null
+        : TownFlagCondition.fromJson(jsonMap(j['requiresFlag'])),
   );
+
+  static Map<TownTimeBlock, String?> _checkedSchedule(
+    Map<TownTimeBlock, String?> schedule,
+  ) {
+    for (final e in schedule.entries) {
+      final room = e.value;
+      if (room != null && room.trim().isEmpty) {
+        throw ArgumentError.value(
+          room,
+          'roomSchedule',
+          'Blank room id for ${e.key.name}; use null for off-stage',
+        );
+      }
+    }
+    return Map.unmodifiable(schedule);
+  }
 
   final String id;
   final String name;
@@ -382,6 +478,50 @@ final class TownNpc {
   final String? voiceId;
   final Set<String> tags;
 
+  /// The room this NPC is in by default, inside [homeBuildingId].
+  final String? homeRoomId;
+
+  /// The room per time block. A non-empty schedule is complete: a null or
+  /// omitted block means the NPC is off-stage then.
+  final Map<TownTimeBlock, String?> roomSchedule;
+
+  /// The first life stage this NPC appears in. Null means any stage.
+  final TownLifeStage? minLifeStage;
+
+  /// A non-human world sprite id, for animals and mascots.
+  final String? spriteId;
+
+  /// A world flag that must be met for this NPC to appear.
+  final TownFlagCondition? requiresFlag;
+
+  /// Whether this NPC is placed by room. False only for packs that do not
+  /// place NPCs by room, where the caller may fall back to [homeBuildingId].
+  /// When true, a null [roomForBlock] means off-stage and the caller must not
+  /// fall back.
+  bool get hasRoomPlacement => homeRoomId != null || roomSchedule.isNotEmpty;
+
+  /// The room for [block], or null when off-stage. A non-empty schedule is
+  /// complete: an omitted or null block is off-stage and never falls back to
+  /// [homeRoomId].
+  String? roomForBlock(TownTimeBlock block) =>
+      roomSchedule.isEmpty ? homeRoomId : roomSchedule[block];
+
+  /// Whether this NPC may appear for the learner. It says who may appear, not
+  /// where (see [roomForBlock]). Without [worldFlags], an NPC with
+  /// [requiresFlag] stays hidden.
+  bool isVisibleFor({
+    required CefrLevel learnerLevel,
+    required TownLifeStage lifeStage,
+    Map<String, Object?> worldFlags = const {},
+  }) {
+    if (learnerLevel.index < level.index) return false;
+    final minStage = minLifeStage;
+    if (minStage != null && lifeStage.index < minStage.index) return false;
+    final flag = requiresFlag;
+    if (flag != null && !flag.isMetBy(worldFlags)) return false;
+    return true;
+  }
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
@@ -391,6 +531,14 @@ final class TownNpc {
     'appearance': appearance.toJson(),
     if (voiceId != null) 'voiceId': voiceId,
     'tags': [...tags],
+    if (homeRoomId != null) 'homeRoomId': homeRoomId,
+    if (roomSchedule.isNotEmpty)
+      'roomSchedule': {
+        for (final e in roomSchedule.entries) e.key.name: e.value,
+      },
+    if (minLifeStage != null) 'minLifeStage': minLifeStage!.toJson(),
+    if (spriteId != null) 'spriteId': spriteId,
+    if (requiresFlag != null) 'requiresFlag': requiresFlag!.toJson(),
   };
 
   @override
@@ -403,7 +551,12 @@ final class TownNpc {
       other.homeBuildingId == homeBuildingId &&
       other.appearance == appearance &&
       other.voiceId == voiceId &&
-      _stringSetEq.equals(other.tags, tags);
+      _stringSetEq.equals(other.tags, tags) &&
+      other.homeRoomId == homeRoomId &&
+      _scheduleEq.equals(other.roomSchedule, roomSchedule) &&
+      other.minLifeStage == minLifeStage &&
+      other.spriteId == spriteId &&
+      other.requiresFlag == requiresFlag;
 
   @override
   int get hashCode => Object.hash(
@@ -416,6 +569,11 @@ final class TownNpc {
     appearance,
     voiceId,
     _stringSetEq.hash(tags),
+    homeRoomId,
+    _scheduleEq.hash(roomSchedule),
+    minLifeStage,
+    spriteId,
+    requiresFlag,
   );
 
   @override
@@ -693,6 +851,113 @@ final class TownTouchArea {
   String toString() => 'TownTouchArea($id, item: $itemId)';
 }
 
+/// Where a [TownRoomDoorway] leads.
+enum TownDoorwayTargetKind { room, townMap }
+
+/// The direction a [TownRoomDoorway] points the learner.
+enum TownDoorwayDirection { north, south, east, west, exit }
+
+/// A doorway hitbox inside a [TownRoomLayout], in picture space.
+///
+/// [labelKey] is a key in the pack's signs.
+final class TownRoomDoorway {
+  TownRoomDoorway({
+    required this.id,
+    required this.targetKind,
+    this.targetRoomId,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.direction,
+    this.labelKey,
+  }) {
+    switch (targetKind) {
+      case TownDoorwayTargetKind.room:
+        if (targetRoomId == null || targetRoomId!.trim().isEmpty) {
+          throw ArgumentError.value(
+            targetRoomId,
+            'targetRoomId',
+            'A room doorway needs a non-blank targetRoomId',
+          );
+        }
+      case TownDoorwayTargetKind.townMap:
+        if (targetRoomId != null) {
+          throw ArgumentError.value(
+            targetRoomId,
+            'targetRoomId',
+            'A townMap doorway must not have a targetRoomId',
+          );
+        }
+    }
+  }
+
+  factory TownRoomDoorway.fromJson(Map<String, dynamic> j) => TownRoomDoorway(
+    id: j['id'] as String,
+    targetKind: _enumByName(TownDoorwayTargetKind.values, j['targetKind']),
+    targetRoomId: j['targetRoomId'] as String?,
+    x: jsonDouble(j['x']),
+    y: jsonDouble(j['y']),
+    w: jsonDouble(j['w']),
+    h: jsonDouble(j['h']),
+    direction: _enumByName(TownDoorwayDirection.values, j['direction']),
+    labelKey: j['labelKey'] as String?,
+  );
+
+  final String id;
+  final TownDoorwayTargetKind targetKind;
+  final String? targetRoomId;
+  final double x;
+  final double y;
+  final double w;
+  final double h;
+  final TownDoorwayDirection direction;
+  final String? labelKey;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'targetKind': targetKind.name,
+    if (targetRoomId != null) 'targetRoomId': targetRoomId,
+    'x': jsonNumber(x),
+    'y': jsonNumber(y),
+    'w': jsonNumber(w),
+    'h': jsonNumber(h),
+    'direction': direction.name,
+    if (labelKey != null) 'labelKey': labelKey,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is TownRoomDoorway &&
+      other.id == id &&
+      other.targetKind == targetKind &&
+      other.targetRoomId == targetRoomId &&
+      other.x == x &&
+      other.y == y &&
+      other.w == w &&
+      other.h == h &&
+      other.direction == direction &&
+      other.labelKey == labelKey;
+
+  @override
+  int get hashCode => Object.hash(
+    TownRoomDoorway,
+    id,
+    targetKind,
+    targetRoomId,
+    x,
+    y,
+    w,
+    h,
+    direction,
+    labelKey,
+  );
+
+  @override
+  String toString() =>
+      'TownRoomDoorway($id, ${targetKind.name}: $targetRoomId, ${direction.name})';
+}
+
 /// An in-world readable sign anchor inside a [TownRoomLayout].
 final class TownSignAnchor {
   const TownSignAnchor({
@@ -807,11 +1072,13 @@ final class TownRoomLayout {
     List<TownSignAnchor> signAnchors = const [],
     List<TownPoint> walkablePolygon = const [],
     List<TownOverlaySpec> dynamicOverlays = const [],
+    List<TownRoomDoorway> doorways = const [],
   }) : spots = Map.unmodifiable(spots),
        touchAreas = List.unmodifiable(touchAreas),
        signAnchors = List.unmodifiable(signAnchors),
        walkablePolygon = List.unmodifiable(walkablePolygon),
-       dynamicOverlays = List.unmodifiable(dynamicOverlays);
+       dynamicOverlays = List.unmodifiable(dynamicOverlays),
+       doorways = List.unmodifiable(doorways);
 
   factory TownRoomLayout.fromJson(Map<String, dynamic> j) => TownRoomLayout(
     id: j['id'] as String,
@@ -836,6 +1103,10 @@ final class TownRoomLayout {
       for (final o in (j['dynamicOverlays'] as List?) ?? const [])
         TownOverlaySpec.fromJson(jsonMap(o)),
     ],
+    doorways: [
+      for (final d in (j['doorways'] as List?) ?? const [])
+        TownRoomDoorway.fromJson(jsonMap(d)),
+    ],
   );
 
   final String id;
@@ -849,6 +1120,9 @@ final class TownRoomLayout {
   final List<TownPoint> walkablePolygon;
   final List<TownOverlaySpec> dynamicOverlays;
 
+  /// The doorways out of this room. Empty for rooms without any.
+  final List<TownRoomDoorway> doorways;
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'buildingId': buildingId,
@@ -860,6 +1134,7 @@ final class TownRoomLayout {
     'signAnchors': [for (final s in signAnchors) s.toJson()],
     'walkablePolygon': [for (final p in walkablePolygon) _pointToJson(p)],
     'dynamicOverlays': [for (final o in dynamicOverlays) o.toJson()],
+    if (doorways.isNotEmpty) 'doorways': [for (final d in doorways) d.toJson()],
   };
 
   @override
@@ -874,7 +1149,8 @@ final class TownRoomLayout {
       _deepEq.equals(other.touchAreas, touchAreas) &&
       _deepEq.equals(other.signAnchors, signAnchors) &&
       _deepEq.equals(other.walkablePolygon, walkablePolygon) &&
-      _deepEq.equals(other.dynamicOverlays, dynamicOverlays);
+      _deepEq.equals(other.dynamicOverlays, dynamicOverlays) &&
+      _deepEq.equals(other.doorways, doorways);
 
   @override
   int get hashCode => Object.hash(
@@ -889,6 +1165,7 @@ final class TownRoomLayout {
     _deepEq.hash(signAnchors),
     _deepEq.hash(walkablePolygon),
     _deepEq.hash(dynamicOverlays),
+    _deepEq.hash(doorways),
   );
 
   @override
