@@ -1244,6 +1244,86 @@ class SitioPublishGateTests(unittest.TestCase):
             )
             self.assertEqual(out, "fail")
 
+    def test_rollback_guard_uses_last_successful_deployment(self) -> None:
+        run = self._run
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sh = self._ci_fixture(root)
+            sha1, sha2, sha3 = sh["sha1"], sh["sha2"], sh["sha3"]
+
+            def deployment(n: int, sha: str, app: str = "github-actions") -> dict[str, Any]:
+                return {
+                    "sha": sha,
+                    "statuses_url": f"https://api.github.com/repos/o/r/deployments/{n}/statuses",
+                    "performed_via_github_app": {"slug": app},
+                }
+
+            # Newest deployment (10, on sha3) failed; the one before it (9, on sha2) succeeded.
+            states = {"10": "failure", "9": "success"}
+
+            def api(url: str, _token: str) -> Any:
+                if "/deployments?" in url:
+                    self.assertIn("per_page=30", url)
+                    return [deployment(10, sha3), deployment(9, sha2)]
+                m = re.search(r"/deployments/(\d+)/statuses", url)
+                if m:
+                    self.assertIn("per_page=1", url)
+                    return [{"state": states[m.group(1)]}]
+                if "/actions/workflows/coqui.yml/runs" in url:
+                    return {"workflow_runs": [run(sha3), run(sha2), run(sha1)]}
+                raise AssertionError(f"unexpected URL: {url}")
+
+            self.assertEqual(gate.find_latest_actions_pages_deployment_sha("o/r", "tok", api_get=api), sha2)
+
+            # (a) Re-running older sha1 must not overwrite the live sha2.
+            dec, rc = gate.evaluate_gate(
+                repo_root=root,
+                event="workflow_dispatch",
+                ref="refs/heads/main",
+                sha=sha1,
+                before_sha="",
+                repository="o/r",
+                token="tok",
+                api_get=api,
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(rc, 0)
+            self.assertFalse(dec.should_build)
+            self.assertFalse(dec.should_deploy)
+            self.assertIn("is older than deployed commit", dec.reason)
+
+            # (b) Retrying the failed newer sha3 (own CI green) builds and deploys.
+            dec, rc = gate.evaluate_gate(
+                repo_root=root,
+                event="workflow_dispatch",
+                ref="refs/heads/main",
+                sha=sha3,
+                before_sha="",
+                repository="o/r",
+                token="tok",
+                api_get=api,
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(dec.should_build)
+            self.assertTrue(dec.should_deploy)
+
+            # (c) Only failed (or non-success, or malformed) deployments -> None.
+            def api_failed(url: str, _token: str) -> Any:
+                if "/deployments?" in url:
+                    return [
+                        deployment(10, sha3),
+                        deployment(9, sha2),
+                        deployment(8, sha1),
+                        {"sha": sha1, "performed_via_github_app": {"slug": "github-actions"}},
+                        deployment(7, sha1, app="github-pages"),
+                    ]
+                m = re.search(r"/deployments/(\d+)/statuses", url)
+                state = {"10": "failure", "9": "error", "8": "in_progress"}.get(m.group(1), "success")
+                return [] if m.group(1) == "8" else [{"state": state}]
+
+            self.assertIsNone(gate.find_latest_actions_pages_deployment_sha("o/r", "tok", api_get=api_failed))
+
     def test_anti_rollback_refuses_older_than_deployed_commit(self) -> None:
         run = self._run
         with tempfile.TemporaryDirectory() as tmp:

@@ -224,14 +224,18 @@ def find_latest_actions_pages_deployment_sha(
     *,
     api_get: ApiGetFn = github_api_get_json,
 ) -> str | None:
-    """Return the commit SHA of the newest successful github-actions Pages deploy.
+    """Return the commit SHA of the most recent successful github-actions Pages deploy.
 
-    Strictly filters to deployments performed by `github-actions` so legacy
-    `github-pages` branch deployments do not suppress the first Actions deploy.
+    Walks the `github-actions` deployments newest first and returns the first one whose
+    latest status is `success`. A failed (or still running) deploy leaves the previous
+    successful one live, so that one is what counts for the already-deployed and
+    older-than-deployed checks. Strictly filters to deployments performed by
+    `github-actions` so legacy `github-pages` branch deployments do not suppress the
+    first Actions deploy. Returns None when none qualifies.
     """
     deployments_url = (
         f"{API_BASE}/repos/{repository}/deployments"
-        "?environment=github-pages&per_page=10"
+        "?environment=github-pages&per_page=30"
     )
     deployments = api_get(deployments_url, token)
     if not isinstance(deployments, list):
@@ -243,21 +247,20 @@ def find_latest_actions_pages_deployment_sha(
         if isinstance(d, dict)
         and ((d.get("performed_via_github_app") or {}).get("slug") == "github-actions")
     ]
-    if not actions_deployments:
-        return None
 
-    newest = actions_deployments[0]
-    statuses_url = newest.get("statuses_url")
-    deployed_sha = (newest.get("sha") or "").strip()
-    if not statuses_url or not deployed_sha:
-        return None
-
-    statuses = api_get(_append_query_param(str(statuses_url), "per_page", "1"), token)
-    if not isinstance(statuses, list) or not statuses:
-        return None
-    latest_status = statuses[0]
-    if isinstance(latest_status, dict) and latest_status.get("state") == "success":
-        return deployed_sha
+    for deployment in actions_deployments:
+        statuses_url = deployment.get("statuses_url")
+        deployed_sha = (deployment.get("sha") or "").strip()
+        if not statuses_url or not deployed_sha:
+            continue
+        statuses = api_get(
+            _append_query_param(str(statuses_url), "per_page", "1"), token
+        )
+        if not isinstance(statuses, list) or not statuses:
+            continue
+        latest_status = statuses[0]
+        if isinstance(latest_status, dict) and latest_status.get("state") == "success":
+            return deployed_sha
     return None
 
 
