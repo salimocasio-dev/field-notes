@@ -3,7 +3,6 @@ import 'exam_support.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_check/feature_check.dart';
-import 'package:feature_check/src/logic/exam_scoring.dart';
 import 'package:feature_check/src/logic/exam_session.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,19 +106,7 @@ void main() {
       tester,
     ) async {
       final rig = Rig();
-      final fail = buildStageExamResult(
-        exam,
-        finishedSession(
-          exam,
-          reading: 0,
-          listening: 0,
-          writing: false,
-          speaking: false,
-        ),
-        Language.spanish,
-        rig.clock.nowMs(),
-      );
-      (rig.progress as ExamProgressStore).saved.add(fail);
+      seedResult(rig, writing: false, speaking: false);
       await mount(tester, rig);
       expect(find.text('Not open yet'), findsOneWidget);
       expect(find.text('You can take it again in 7 days.'), findsOneWidget);
@@ -144,14 +131,7 @@ void main() {
 
     testWidgets('a pass shows See your result', (tester) async {
       final rig = Rig();
-      (rig.progress as ExamProgressStore).saved.add(
-        buildStageExamResult(
-          exam,
-          finishedSession(exam, reading: 25, listening: 25),
-          Language.spanish,
-          rig.clock.nowMs(),
-        ),
-      );
+      seedResult(rig, reading: 25, listening: 25);
       await mount(tester, rig);
       expect(find.text('See your result'), findsOneWidget);
       await tap(tester, 'exam-entrance-primary');

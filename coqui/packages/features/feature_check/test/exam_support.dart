@@ -185,51 +185,6 @@ class FlakyClips extends FakeClipPlayer {
   }
 }
 
-/// A listener whose turns of quiet last [quiet] on the exam's clock.
-class SlowQuiet implements SpeechListener {
-  SlowQuiet(this.clock, this.words, this.quiet);
-  final FakeClock clock;
-  final List<String> words;
-  final Duration quiet;
-  int turns = 0;
-  @override
-  Future<bool> available() async => true;
-  @override
-  SpeechTurn listen({
-    required String locale,
-    required Duration limit,
-    int maxAlternatives = 5,
-  }) {
-    final n = turns++;
-    final fake = FakeSpeechListener.scripted([
-      if (n < words.length)
-        SpeechResult(alternatives: [words[n]])
-      else
-        SpeechResult(error: 'no-speech'),
-    ], instant: true);
-    if (n >= words.length) clock.advance(quiet);
-    return fake.listen(locale: locale, limit: limit);
-  }
-}
-
-/// A listener that hears the next word of a queue, else nothing.
-class SpeechQueue implements SpeechListener {
-  SpeechQueue(this.words);
-  final List<String> words;
-  @override
-  Future<bool> available() async => true;
-  @override
-  SpeechTurn listen({
-    required String locale,
-    required Duration limit,
-    int maxAlternatives = 5,
-  }) => FakeSpeechListener.scripted([
-    words.isEmpty
-        ? SpeechResult(error: 'no-speech')
-        : SpeechResult(alternatives: [words.removeAt(0)]),
-  ], instant: true).listen(locale: locale, limit: limit);
-}
-
 class Rig {
   Rig({
     this.exam,
@@ -519,6 +474,8 @@ class RealisticListener implements SpeechListener {
     this.wordsFor, {
     this.late = const Duration(milliseconds: 1500),
     this.instantFirst = true,
+    this.instant = false,
+    this.onTurn,
   });
 
   /// The words turn [n] hears (null: nothing), given its limit.
@@ -527,6 +484,12 @@ class RealisticListener implements SpeechListener {
 
   /// Whether the first turn (the microphone test) answers at once.
   final bool instantFirst;
+
+  /// Every result at once (like the scripted fake), not after the limit.
+  final bool instant;
+
+  /// Called as each turn starts, with its words (null: a quiet turn).
+  final void Function(int n, String? words)? onTurn;
   int calls = 0;
   final List<Duration> limits = [];
 
@@ -541,9 +504,11 @@ class RealisticListener implements SpeechListener {
   }) {
     final n = calls++;
     limits.add(limit);
+    final words = wordsFor(n, limit);
+    onTurn?.call(n, words);
     return _RealisticTurn(
-      n == 0 && instantFirst ? Duration.zero : limit + late,
-      wordsFor(n, limit),
+      instant || (n == 0 && instantFirst) ? Duration.zero : limit + late,
+      words,
     );
   }
 }
@@ -575,4 +540,86 @@ class _RealisticTurn implements SpeechTurn {
     _timer.cancel();
     _done(SpeechResult(error: 'aborted'));
   }
+}
+
+/// The first sample answer of the first speaking question of the fake exam.
+String firstSpeakingSample() => buildFakeStageExam()
+    .paperFor(CheckSkill.speaking)!
+    .tasks
+    .first
+    .items
+    .first
+    .answerKey
+    .sampleAnswers
+    .first;
+
+/// A saved sitting with three papers done and the talk begun [agoMs] ago.
+void seedTalk(
+  Rig rig, {
+  int agoMs = 0,
+  int taskIndex = 0,
+  int stepIndex = 0,
+  Map<String, int> plays = const {},
+  Map<String, int> spentMs = const {},
+}) {
+  final now = rig.clock.nowMs();
+  seed(
+    rig,
+    finished: {CheckSkill.reading, CheckSkill.listening, CheckSkill.writing},
+    papers: {
+      CheckSkill.speaking: ExamPaperSession(
+        startedAtMs: now - agoMs,
+        prepStartedAtMs: now - agoMs - 600000,
+        taskIndex: taskIndex,
+        stepIndex: stepIndex,
+        choices: const {'s2': 's2c1'},
+        options: const {
+          's2': [0, 1, 2],
+        },
+        plays: plays,
+        spentMs: spentMs,
+      ),
+    },
+  );
+}
+
+/// A result of a finished sitting kept by the progress store, made now.
+void seedResult(
+  Rig rig, {
+  int reading = 0,
+  int listening = 0,
+  bool writing = true,
+  bool speaking = true,
+}) {
+  (rig.progress as ExamProgressStore).saved.add(
+    buildStageExamResult(
+      rig.test,
+      finishedSession(
+        rig.test,
+        reading: reading,
+        listening: listening,
+        writing: writing,
+        speaking: speaking,
+      ),
+      Language.spanish,
+      rig.clock.nowMs(),
+    ),
+  );
+}
+
+/// Opens the exam page on a sitting with three papers done, and starts speaking.
+Future<void> openSpeaking(WidgetTester tester, Rig rig) async {
+  seed(
+    rig,
+    finished: {CheckSkill.reading, CheckSkill.listening, CheckSkill.writing},
+  );
+  await mount(tester, rig);
+  await start(tester);
+}
+
+/// Goes through the microphone test and the preparation to the talk.
+Future<void> startTalk(WidgetTester tester, Rig rig, {int card = 0}) async {
+  await openSpeaking(tester, rig);
+  await prepSpeaking(tester, rig, card: card);
+  await tap(tester, 'exam-start-speaking', wait: Duration.zero);
 }

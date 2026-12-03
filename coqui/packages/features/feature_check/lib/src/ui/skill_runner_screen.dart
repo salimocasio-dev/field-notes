@@ -14,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 enum _RunnerPhase { soundTest, run, jump, end }
 
-enum CheckAudioPhase {
+enum _AudioPhase {
   idle,
   preRead,
   playingFirst,
@@ -80,7 +80,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   int _soundTestToken = 0;
   bool _soundTestLoopActive = false;
 
-  CheckAudioPhase _audioPhase = CheckAudioPhase.idle;
+  _AudioPhase _audioPhase = _AudioPhase.idle;
   double _audioProgress = 0.0;
   VoidCallback? _closeActiveSheet;
 
@@ -169,7 +169,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
       _stopAllTimersAndAudio();
       _activePassageOverride = null;
       _stoppedEarly = false;
-      _audioPhase = CheckAudioPhase.idle;
+      _audioPhase = _AudioPhase.idle;
       _audioProgress = 0.0;
       _initSession();
     }
@@ -339,7 +339,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
     final maxPlays = task.maxPlays > 0 ? task.maxPlays : 2;
     if (plays >= maxPlays) {
       setState(() {
-        _audioPhase = CheckAudioPhase.finished;
+        _audioPhase = _AudioPhase.finished;
         _audioProgress = 1.0;
       });
       return;
@@ -374,7 +374,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
     if (completedPlays == 0) {
       if (!mounted || token != _audioSessionToken) return;
       setState(() {
-        _audioPhase = CheckAudioPhase.preRead;
+        _audioPhase = _AudioPhase.preRead;
         _audioProgress = 0.0;
       });
       final preRead = task.preReadSeconds != null
@@ -384,14 +384,14 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
 
       if (!mounted || token != _audioSessionToken) return;
       setState(() {
-        _audioPhase = CheckAudioPhase.playingFirst;
+        _audioPhase = _AudioPhase.playingFirst;
         _audioProgress = 0.35;
       });
       final allPlayed = await _playTaskClips(clipIds, token);
       if (!mounted || token != _audioSessionToken) return;
       if (!allPlayed) {
         setState(() {
-          _audioPhase = CheckAudioPhase.failed;
+          _audioPhase = _AudioPhase.failed;
           _audioProgress = 0.0;
         });
         return;
@@ -403,21 +403,21 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
     if (completedPlays < maxPlays) {
       if (!mounted || token != _audioSessionToken) return;
       setState(() {
-        _audioPhase = CheckAudioPhase.betweenPlays;
+        _audioPhase = _AudioPhase.betweenPlays;
         _audioProgress = 0.5;
       });
       if (!await _waitAudio(CheckMotion.betweenPlays, token)) return;
 
       if (!mounted || token != _audioSessionToken) return;
       setState(() {
-        _audioPhase = CheckAudioPhase.playingSecond;
+        _audioPhase = _AudioPhase.playingSecond;
         _audioProgress = 0.85;
       });
       final allPlayed = await _playTaskClips(clipIds, token);
       if (!mounted || token != _audioSessionToken) return;
       if (!allPlayed) {
         setState(() {
-          _audioPhase = CheckAudioPhase.failed;
+          _audioPhase = _AudioPhase.failed;
           _audioProgress = 0.0;
         });
         return;
@@ -428,7 +428,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
 
     if (!mounted || token != _audioSessionToken) return;
     setState(() {
-      _audioPhase = CheckAudioPhase.finished;
+      _audioPhase = _AudioPhase.finished;
       _audioProgress = 1.0;
     });
   }
@@ -510,7 +510,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
       _taskIndex += 1;
       _itemIndex = 0;
       _activePassageOverride = null;
-      _audioPhase = CheckAudioPhase.idle;
+      _audioPhase = _AudioPhase.idle;
       _audioProgress = 0.0;
       _phase = _RunnerPhase.jump;
     });
@@ -695,7 +695,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
           const SizedBox(height: 4),
           Expanded(
             child: switch (_phase) {
-              _RunnerPhase.soundTest => CheckSoundTestView(
+              _RunnerPhase.soundTest => _SoundTestView(
                 onStart: _startFromSoundTest,
                 onLeave: _leaveFromSoundTest,
               ),
@@ -787,7 +787,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    CheckListeningAudioCard(
+                    _ListeningAudioCard(
                       phase: _audioPhase,
                       progress: _audioProgress,
                       completedPlays: _audioPlayCounts()[task.id] ?? 0,
@@ -975,12 +975,8 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   }
 }
 
-class CheckSoundTestView extends StatelessWidget {
-  const CheckSoundTestView({
-    super.key,
-    required this.onStart,
-    required this.onLeave,
-  });
+class _SoundTestView extends StatelessWidget {
+  const _SoundTestView({required this.onStart, required this.onLeave});
 
   final VoidCallback onStart;
   final VoidCallback onLeave;
@@ -1059,16 +1055,15 @@ class CheckSoundTestView extends StatelessWidget {
   }
 }
 
-class CheckListeningAudioCard extends StatelessWidget {
-  const CheckListeningAudioCard({
-    super.key,
+class _ListeningAudioCard extends StatelessWidget {
+  const _ListeningAudioCard({
     required this.phase,
     required this.progress,
     required this.completedPlays,
     required this.onRetryAudio,
   });
 
-  final CheckAudioPhase phase;
+  final _AudioPhase phase;
   final double progress;
   final int completedPlays;
   final VoidCallback onRetryAudio;
@@ -1076,32 +1071,30 @@ class CheckListeningAudioCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active =
-        phase == CheckAudioPhase.playingFirst ||
-        phase == CheckAudioPhase.playingSecond;
+        phase == _AudioPhase.playingFirst || phase == _AudioPhase.playingSecond;
     final statusText = switch (phase) {
-      CheckAudioPhase.idle ||
-      CheckAudioPhase.preRead => CheckWording.recordingStartsSoon,
-      CheckAudioPhase.playingFirst => CheckWording.firstPlay,
-      CheckAudioPhase.betweenPlays => CheckWording.playingSecondTimeSoon,
-      CheckAudioPhase.playingSecond => CheckWording.secondPlay,
-      CheckAudioPhase.finished => CheckWording.endOfRecording,
-      CheckAudioPhase.failed => CheckWording.audioFailedTitle,
+      _AudioPhase.idle ||
+      _AudioPhase.preRead => CheckWording.recordingStartsSoon,
+      _AudioPhase.playingFirst => CheckWording.firstPlay,
+      _AudioPhase.betweenPlays => CheckWording.playingSecondTimeSoon,
+      _AudioPhase.playingSecond => CheckWording.secondPlay,
+      _AudioPhase.finished => CheckWording.endOfRecording,
+      _AudioPhase.failed => CheckWording.audioFailedTitle,
     };
     final subtitle = switch (phase) {
-      CheckAudioPhase.finished => CheckWording.playedTwiceFinishAnswers,
-      CheckAudioPhase.failed => CheckWording.audioFailedSub,
+      _AudioPhase.finished => CheckWording.playedTwiceFinishAnswers,
+      _AudioPhase.failed => CheckWording.audioFailedSub,
       _ => CheckWording.playsTwiceNoReplay,
     };
 
     final p1On =
-        phase == CheckAudioPhase.playingFirst ||
-        phase == CheckAudioPhase.betweenPlays ||
-        phase == CheckAudioPhase.playingSecond ||
-        phase == CheckAudioPhase.finished ||
-        (phase == CheckAudioPhase.failed && completedPlays >= 1);
+        phase == _AudioPhase.playingFirst ||
+        phase == _AudioPhase.betweenPlays ||
+        phase == _AudioPhase.playingSecond ||
+        phase == _AudioPhase.finished ||
+        (phase == _AudioPhase.failed && completedPlays >= 1);
     final p2On =
-        phase == CheckAudioPhase.playingSecond ||
-        phase == CheckAudioPhase.finished;
+        phase == _AudioPhase.playingSecond || phase == _AudioPhase.finished;
 
     return Container(
       key: const Key('check-listening-audio-card'),
@@ -1154,7 +1147,7 @@ class CheckListeningAudioCard extends StatelessWidget {
             trackColor: NocheColors.chip,
             height: 6,
           ),
-          if (phase == CheckAudioPhase.failed) ...[
+          if (phase == _AudioPhase.failed) ...[
             const SizedBox(height: 10),
             NocheOutlineButton(
               key: const Key('check-audio-retry'),
@@ -1351,10 +1344,7 @@ class _PassageCard extends StatelessWidget {
           if (text.isNotEmpty && text.length <= 16 && opts.length <= 4) {
             label = '$gapNumber · $text';
           } else {
-            final letter = checkLetterFor(
-              selectedIdx,
-              uppercase: opts.length > 3,
-            );
+            final letter = _letterFor(selectedIdx, uppercase: opts.length > 3);
             label = '$gapNumber · $letter';
           }
         }
@@ -1569,12 +1559,12 @@ class _QuestionDock extends StatelessWidget {
       children: [
         for (var i = 0; i < options.length; i++) ...[
           if (i > 0) const SizedBox(height: 8),
-          CheckOptionTile(
+          _OptionTile(
             key: Key('check-opt-$i'),
             option: options[i],
             letter: isSingleMultiSelect
                 ? null
-                : checkLetterFor(i, uppercase: uppercase),
+                : _letterFor(i, uppercase: uppercase),
             selected: _isSelected(options[i]),
             compact: options.length >= 5,
             pictureSource: pictureSource,
@@ -1598,12 +1588,12 @@ class _QuestionDock extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                child: CheckOptionTile(
+                child: _OptionTile(
                   key: Key('check-opt-$i'),
                   option: leftOpt,
                   letter: isSingleMultiSelect
                       ? null
-                      : checkLetterFor(i, uppercase: uppercase),
+                      : _letterFor(i, uppercase: uppercase),
                   selected: _isSelected(leftOpt),
                   compact: true,
                   pictureSource: pictureSource,
@@ -1615,12 +1605,12 @@ class _QuestionDock extends StatelessWidget {
               Expanded(
                 child: rightOpt == null
                     ? const SizedBox.shrink()
-                    : CheckOptionTile(
+                    : _OptionTile(
                         key: Key('check-opt-${i + 1}'),
                         option: rightOpt,
                         letter: isSingleMultiSelect
                             ? null
-                            : checkLetterFor(i + 1, uppercase: uppercase),
+                            : _letterFor(i + 1, uppercase: uppercase),
                         selected: _isSelected(rightOpt),
                         compact: true,
                         pictureSource: pictureSource,
@@ -1640,8 +1630,8 @@ class _QuestionDock extends StatelessWidget {
   }
 }
 
-class CheckOptionTile extends StatelessWidget {
-  const CheckOptionTile({
+class _OptionTile extends StatelessWidget {
+  const _OptionTile({
     super.key,
     required this.option,
     required this.letter,
@@ -1714,7 +1704,7 @@ class CheckOptionTile extends StatelessWidget {
                     Row(
                       children: [
                         if (letter != null) ...[
-                          CheckLetterBadge(
+                          _LetterBadge(
                             letter: letter!,
                             selected: selected,
                             small: compact,
@@ -1731,7 +1721,7 @@ class CheckOptionTile extends StatelessWidget {
             : Row(
                 children: [
                   if (letter != null) ...[
-                    CheckLetterBadge(
+                    _LetterBadge(
                       letter: letter!,
                       selected: selected,
                       small: compact,
@@ -1753,9 +1743,8 @@ class CheckOptionTile extends StatelessWidget {
   }
 }
 
-class CheckLetterBadge extends StatelessWidget {
-  const CheckLetterBadge({
-    super.key,
+class _LetterBadge extends StatelessWidget {
+  const _LetterBadge({
     required this.letter,
     required this.selected,
     required this.small,
@@ -2012,10 +2001,65 @@ class _JumpView extends StatelessWidget {
   }
 }
 
-String checkLetterFor(int index, {required bool uppercase}) {
+String _letterFor(int index, {required bool uppercase}) {
   final base = uppercase ? 65 : 97;
   if (index >= 0 && index < 26) {
     return String.fromCharCode(base + index);
   }
   return '${index + 1}';
 }
+
+// ── The pieces above, with names the stage exam may use ─────────────────────
+
+/// [_AudioPhase], for screens outside this file (same order).
+enum CheckAudioPhase {
+  idle,
+  preRead,
+  playingFirst,
+  betweenPlays,
+  playingSecond,
+  finished,
+  failed,
+}
+
+/// The sound test of a listening paper.
+class CheckSoundTestView extends _SoundTestView {
+  const CheckSoundTestView({required super.onStart, required super.onLeave});
+}
+
+/// The listening card with its two play badges.
+class CheckListeningAudioCard extends _ListeningAudioCard {
+  CheckListeningAudioCard({
+    required CheckAudioPhase phase,
+    required super.progress,
+    required super.completedPlays,
+    required super.onRetryAudio,
+  }) : super(phase: _AudioPhase.values[phase.index]);
+}
+
+/// One answer tile (a letter badge and the option's text).
+class CheckOptionTile extends _OptionTile {
+  const CheckOptionTile({
+    super.key,
+    required super.option,
+    required super.letter,
+    required super.selected,
+    required super.compact,
+    required super.pictureSource,
+    required super.course,
+    required super.onTap,
+  });
+}
+
+/// The round letter of an option.
+class CheckLetterBadge extends _LetterBadge {
+  const CheckLetterBadge({
+    required super.letter,
+    required super.selected,
+    required super.small,
+  });
+}
+
+/// `A`, `B`, ... for the option at [index].
+String checkLetterFor(int index, {required bool uppercase}) =>
+    _letterFor(index, uppercase: uppercase);
