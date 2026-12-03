@@ -1,0 +1,1689 @@
+{
+  "id": "dele_es_a1_form1",
+  "kind": "stageExam",
+  "languageCode": "es",
+  "stage": "a1",
+  "papers": [
+    {
+      "id": "dele_es_a1_form1_reading",
+      "skill": "reading",
+      "timeLimitSeconds": 2700,
+      "maxPoints": 25,
+      "allowsTaskNavigation": true,
+      "tasks": [
+        {
+          "id": "reading_t1",
+          "number": 1,
+          "kind": "threeOptions",
+          "targetLevel": "a1",
+          "title": "Correo de Elena",
+          "instructions": "Lea el correo de Elena y elija la mejor opción.",
+          "passages": [
+            {
+              "id": "r1_p1",
+              "title": "Correo de Elena",
+              "text": "¡Hola, Ana! ¿Cómo estás? Yo estoy muy contenta hoy porque mi abuela viene a mi casa este sábado por la tarde. Por la mañana, voy al colmado con mi mamá. Ella compra arroz, habichuelas, pollo, queso blanco y un bizcocho amarillo para el postre. También busca jugo de china bien frío. A las tres de la tarde, vamos todos al parque nuevo cerca de la plaza. Mi hermano Tito quiere jugar con su bola azul y su perro pequeño. Después, a las seis, mi papá hace comida rica en la cocina y yo escucho música con mi familia en el patio. ¿Quieres venir con tu hermana? ¡Hasta mañana! Elena."
+            }
+          ],
+          "items": [
+            {
+              "id": "r1_ex0",
+              "prompt": "Ejemplo: ¿Quién escribe el correo?",
+              "isExample": true,
+              "passageId": "r1_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Mamá."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Elena."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "La abuela."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              },
+              "points": 0
+            },
+            {
+              "id": "r1_q1",
+              "prompt": "¿Cuándo viene la abuela a la casa?",
+              "passageId": "r1_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "El sábado por la tarde."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "El sábado por la mañana."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "El domingo por la tarde."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r1_q2",
+              "prompt": "¿Qué comida compra la mamá en el colmado para el postre?",
+              "passageId": "r1_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "picture": "word_assets/manzana.png"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "picture": "word_assets/bizcocho.png"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "picture": "word_assets/piragua.png"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r1_q3",
+              "prompt": "¿Dónde van todos a las tres de la tarde?",
+              "passageId": "r1_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Al colmado."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "A la playa."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Al parque nuevo."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r1_q4",
+              "prompt": "¿Con qué quiere jugar Tito en el parque?",
+              "passageId": "r1_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "picture": "word_assets/bola.png"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "picture": "word_assets/gato.png"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "picture": "word_assets/flor.png"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r1_q5",
+              "prompt": "¿Qué hace el papá de Elena a las seis?",
+              "passageId": "r1_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Compra jugo de china."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Juega con el perro."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Hace comida en la cocina."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            }
+          ],
+          "allowBackNavigation": true
+        },
+        {
+          "id": "reading_t2",
+          "number": 2,
+          "kind": "match",
+          "targetLevel": "a1",
+          "title": "Mensajes",
+          "instructions": "Lea los diez mensajes y relacione cada pregunta con su mensaje.",
+          "passages": [
+            {
+              "id": "r2_pA",
+              "title": "A. Colmado",
+              "text": "Hoy hay china dulce, guineo y pan fresco. Abierto hasta las ocho de la noche."
+            },
+            {
+              "id": "r2_pB",
+              "title": "B. Escuela",
+              "text": "No hay clases este viernes. El lunes empezamos temprano a las ocho."
+            },
+            {
+              "id": "r2_pC",
+              "title": "C. Fonda",
+              "text": "Al mediodía hay arroz con habichuelas y pollo caliente por cinco pesos."
+            },
+            {
+              "id": "r2_pD",
+              "title": "D. Guagua",
+              "text": "La guagua azul para la plaza sale cada veinte minutos de la esquina."
+            },
+            {
+              "id": "r2_pE",
+              "title": "E. Parque",
+              "text": "Cuidado: hoy está lloviendo mucho y el parque está cerrado todo el día."
+            },
+            {
+              "id": "r2_pF",
+              "title": "F. Quiosco",
+              "text": "Hay piraguas frías de piña y limones frescos frente a la playa."
+            },
+            {
+              "id": "r2_pG",
+              "title": "G. Farmacia",
+              "text": "La farmacia está abierta hasta las diez de la noche. Aquí hay agua y jabón."
+            },
+            {
+              "id": "r2_pH",
+              "title": "H. Tienda de música",
+              "text": "Hay guitarra nueva y tambor grande. Clases cada sábado por la mañana."
+            },
+            {
+              "id": "r2_pI",
+              "title": "I. Mensaje en la mesa",
+              "text": "Luis, tengo tu comida en la cocina. La sopa de pollo está caliente en la olla."
+            },
+            {
+              "id": "r2_pJ",
+              "title": "J. Fiesta de cumpleaños",
+              "text": "Ven a mi casa el domingo a las cuatro. Hay bizcocho, música y regalos."
+            }
+          ],
+          "sharedOptions": [
+            {
+              "id": "A",
+              "label": "A",
+              "text": "A. Fruta y pan en el colmado"
+            },
+            {
+              "id": "B",
+              "label": "B",
+              "text": "B. Días sin clases en la escuela"
+            },
+            {
+              "id": "C",
+              "label": "C",
+              "text": "C. Comida caliente al mediodía"
+            },
+            {
+              "id": "D",
+              "label": "D",
+              "text": "D. Hora de la guagua azul"
+            },
+            {
+              "id": "E",
+              "label": "E",
+              "text": "E. Parque cerrado por la lluvia"
+            },
+            {
+              "id": "F",
+              "label": "F",
+              "text": "F. Piraguas frías en la playa"
+            },
+            {
+              "id": "G",
+              "label": "G",
+              "text": "G. Farmacia abierta por la noche"
+            },
+            {
+              "id": "H",
+              "label": "H",
+              "text": "H. Clases de guitarra el sábado"
+            },
+            {
+              "id": "I",
+              "label": "I",
+              "text": "I. Comida en la olla de la cocina"
+            },
+            {
+              "id": "J",
+              "label": "J",
+              "text": "J. Fiesta el domingo en casa"
+            }
+          ],
+          "items": [
+            {
+              "id": "r2_ex0",
+              "prompt": "Ejemplo: ¿Dónde hay pan fresco y china hoy?",
+              "isExample": true,
+              "answerKey": {
+                "correctOptionId": "A"
+              },
+              "points": 0
+            },
+            {
+              "id": "r2_q1",
+              "prompt": "¿Cada cuántos minutos sale la guagua de la esquina?",
+              "answerKey": {
+                "correctOptionId": "D"
+              }
+            },
+            {
+              "id": "r2_q2",
+              "prompt": "¿Hasta qué hora está abierta la farmacia hoy?",
+              "answerKey": {
+                "correctOptionId": "G"
+              }
+            },
+            {
+              "id": "r2_q3",
+              "prompt": "¿Cuánto cuesta el plato de arroz con habichuelas y pollo?",
+              "answerKey": {
+                "correctOptionId": "C"
+              }
+            },
+            {
+              "id": "r2_q4",
+              "prompt": "¿Qué día es la fiesta con bizcocho y regalos?",
+              "answerKey": {
+                "correctOptionId": "J"
+              }
+            },
+            {
+              "id": "r2_q5",
+              "prompt": "¿Dónde hay piraguas frías cerca de la playa?",
+              "answerKey": {
+                "correctOptionId": "F"
+              }
+            },
+            {
+              "id": "r2_q6",
+              "prompt": "¿Dónde está la sopa de pollo para Luis?",
+              "answerKey": {
+                "correctOptionId": "I"
+              }
+            }
+          ],
+          "allowBackNavigation": true
+        },
+        {
+          "id": "reading_t3",
+          "number": 3,
+          "kind": "match",
+          "targetLevel": "a1",
+          "title": "Anuncios",
+          "instructions": "Lea los diez anuncios y relacione cada persona con su anuncio.",
+          "passages": [
+            {
+              "id": "r3_pA",
+              "title": "A. Bicicleta roja",
+              "text": "Se vende bicicleta roja muy bonita para niño o niña. Barata: treinta pesos."
+            },
+            {
+              "id": "r3_pB",
+              "title": "B. Clases de español",
+              "text": "Buenas clases de español los martes y jueves por la tarde en la escuela."
+            },
+            {
+              "id": "r3_pC",
+              "title": "C. Cuarto libre",
+              "text": "Hay un cuarto limpio y grande con ventana y mesa cerca de la universidad."
+            },
+            {
+              "id": "r3_pD",
+              "title": "D. Comida en la plaza",
+              "text": "Fonda nueva: mofongo, tostones y plátanos frescos todo el día. Muy barato."
+            },
+            {
+              "id": "r3_pE",
+              "title": "E. Perro blanco y negro",
+              "text": "Falta mi perro blanco y negro en casa. Tiene cuatro años y es muy bueno. Teléfono: 787-555-0102."
+            },
+            {
+              "id": "r3_pF",
+              "title": "F. Mesa y silla",
+              "text": "Se vende mesa de cocina blanca con silla grande. Todo limpio y listo para usar."
+            },
+            {
+              "id": "r3_pG",
+              "title": "G. Clases de música",
+              "text": "Clases para tocar guitarra y tambor con un músico de la ciudad. Gratis para niños."
+            },
+            {
+              "id": "r3_pH",
+              "title": "H. Café y pan",
+              "text": "Café caliente, pan con mantequilla y huevo por la mañana. Abierto a las seis."
+            },
+            {
+              "id": "r3_pI",
+              "title": "I. Ropa de playa",
+              "text": "Tienda del puerto: hay sombrero, gafas de sol, toalla grande y chancletas."
+            },
+            {
+              "id": "r3_pJ",
+              "title": "J. Trabajo en el colmado",
+              "text": "Necesito joven para un trabajo por la mañana en el colmado. Buena paga los viernes."
+            }
+          ],
+          "sharedOptions": [
+            {
+              "id": "A",
+              "label": "A",
+              "text": "A. Bicicleta roja para niños"
+            },
+            {
+              "id": "B",
+              "label": "B",
+              "text": "B. Clases de español por la tarde"
+            },
+            {
+              "id": "C",
+              "label": "C",
+              "text": "C. Cuarto grande cerca de la universidad"
+            },
+            {
+              "id": "D",
+              "label": "D",
+              "text": "D. Fonda con mofongo y tostones"
+            },
+            {
+              "id": "E",
+              "label": "E",
+              "text": "E. Perro blanco y negro"
+            },
+            {
+              "id": "F",
+              "label": "F",
+              "text": "F. Mesa de cocina con silla"
+            },
+            {
+              "id": "G",
+              "label": "G",
+              "text": "G. Clases gratis de guitarra para niños"
+            },
+            {
+              "id": "H",
+              "label": "H",
+              "text": "H. Café y pan por la mañana"
+            },
+            {
+              "id": "I",
+              "label": "I",
+              "text": "I. Sombrero y chancletas para la playa"
+            },
+            {
+              "id": "J",
+              "label": "J",
+              "text": "J. Trabajo por la mañana en el colmado"
+            }
+          ],
+          "items": [
+            {
+              "id": "r3_ex0",
+              "prompt": "Ejemplo: Pepe busca una bicicleta barata para su hermana pequeña.",
+              "isExample": true,
+              "answerKey": {
+                "correctOptionId": "A"
+              },
+              "points": 0
+            },
+            {
+              "id": "r3_q1",
+              "prompt": "Mateo es estudiante y busca un cuarto cerca de la universidad.",
+              "answerKey": {
+                "correctOptionId": "C"
+              }
+            },
+            {
+              "id": "r3_q2",
+              "prompt": "Sofía es niña, le gusta la música y quiere tocar la guitarra.",
+              "answerKey": {
+                "correctOptionId": "G"
+              }
+            },
+            {
+              "id": "r3_q3",
+              "prompt": "Carlos va a la playa el sábado y necesita chancletas y un sombrero.",
+              "answerKey": {
+                "correctOptionId": "I"
+              }
+            },
+            {
+              "id": "r3_q4",
+              "prompt": "Elena quiere tomar clases de español los martes por la tarde.",
+              "answerKey": {
+                "correctOptionId": "B"
+              }
+            },
+            {
+              "id": "r3_q5",
+              "prompt": "Beto busca un trabajo por la mañana en el colmado.",
+              "answerKey": {
+                "correctOptionId": "J"
+              }
+            },
+            {
+              "id": "r3_q6",
+              "prompt": "La señora Rosa necesita una mesa y una silla para su cocina nueva.",
+              "answerKey": {
+                "correctOptionId": "F"
+              }
+            }
+          ],
+          "allowBackNavigation": true
+        },
+        {
+          "id": "reading_t4",
+          "number": 4,
+          "kind": "threeOptions",
+          "targetLevel": "a1",
+          "title": "Programa de la fiesta en la plaza",
+          "instructions": "Lea el programa de la fiesta y elija la mejor opción para cada pregunta.",
+          "passages": [
+            {
+              "id": "r4_p1",
+              "title": "Fiesta en la plaza",
+              "text": "Programa del fin de semana en la plaza\nViernes: La fiesta empieza a las cinco de la tarde con música de guitarra y tambor frente al quiosco. A las siete de la noche hay comida rica en las mesas del patio: mofongo con pollo por ocho pesos y pastelillos por dos pesos.\nSábado: Por la mañana, a las nueve, cada niño pinta flores, árboles y estrellas en el parque. Todo es gratis para la familia. Al mediodía, el señor Pepe vende piraguas de piña, china y limón. A las cuatro de la tarde, la gente joven juega con la bola.\nDomingo: A las diez de la mañana, la maestra Carmen lee un libro divertido para los niños cerca del árbol grande. A la una de la tarde, hay arroz con habichuelas, tostones y flan de queso. La fiesta termina a las seis de la tarde con una canción bonita para todos."
+            }
+          ],
+          "items": [
+            {
+              "id": "r4_ex0",
+              "prompt": "Ejemplo: ¿Dónde es la fiesta del fin de semana?",
+              "isExample": true,
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "En la plaza."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "En el colmado."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "En el hospital."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              },
+              "points": 0
+            },
+            {
+              "id": "r4_q1",
+              "prompt": "¿A qué hora empieza la música el viernes?",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "A las cuatro."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "A las cinco."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "A las siete."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r4_q2",
+              "prompt": "¿Cuánto cuesta un pastelillo el viernes por la noche?",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Ocho pesos."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Cinco pesos."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Dos pesos."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r4_q3",
+              "prompt": "¿Qué hace cada niño el sábado a las nueve?",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Pinta flores y árboles."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Juega con la bola."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Lee un libro."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r4_q4",
+              "prompt": "¿Cuánto paga la familia el sábado por la mañana?",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Dos pesos."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Es gratis."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Ocho pesos."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r4_q5",
+              "prompt": "¿Quién vende piraguas el sábado al mediodía?",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "La maestra Carmen."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "La gente joven."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "El señor Pepe."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "r4_q6",
+              "prompt": "¿Qué hace la gente joven el sábado a las cuatro de la tarde?",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Juega con la bola."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Toca el tambor."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Come en el patio."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "r4_q7",
+              "prompt": "¿Qué lee Carmen el domingo por la mañana?",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "Un programa."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "Un libro."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "Un mensaje."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "r4_q8",
+              "prompt": "¿A qué hora termina la fiesta el domingo?",
+              "passageId": "r4_p1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "text": "A las seis de la tarde."
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "text": "A la una de la tarde."
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "text": "A las diez de la mañana."
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            }
+          ],
+          "allowBackNavigation": true
+        }
+      ]
+    },
+    {
+      "id": "dele_es_a1_form1_listening",
+      "skill": "listening",
+      "timeLimitSeconds": 1500,
+      "maxPoints": 25,
+      "requiresAudioCheck": true,
+      "tasks": [
+        {
+          "id": "listening_t1",
+          "number": 1,
+          "kind": "pictureOptions",
+          "targetLevel": "a1",
+          "title": "Conversaciones",
+          "instructions": "Escuche cada conversación dos veces y elija la mejor imagen.",
+          "items": [
+            {
+              "id": "l1_ex0",
+              "prompt": "Ejemplo: ¿Qué bebe la mujer?",
+              "isExample": true,
+              "clipId": "dele_es_a1_f1_l1_ex0",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "picture": "word_assets/cafe.png"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "picture": "word_assets/agua.png"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "picture": "word_assets/leche.png"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              },
+              "points": 0
+            },
+            {
+              "id": "l1_q1",
+              "prompt": "¿Qué fruta quiere el niño?",
+              "clipId": "dele_es_a1_f1_l1_q1",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "picture": "word_assets/guineo.png"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "picture": "word_assets/manzana.png"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "picture": "word_assets/china.png"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "l1_q2",
+              "prompt": "¿Quién está en el patio?",
+              "clipId": "dele_es_a1_f1_l1_q2",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "picture": "word_assets/perro.png"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "picture": "word_assets/pato.png"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "picture": "word_assets/gato.png"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            },
+            {
+              "id": "l1_q3",
+              "prompt": "¿Qué trae papá a la mesa?",
+              "clipId": "dele_es_a1_f1_l1_q3",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "picture": "word_assets/cuchara.png"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "picture": "word_assets/tenedor.png"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "picture": "word_assets/cuchillo.png"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "a"
+              }
+            },
+            {
+              "id": "l1_q4",
+              "prompt": "¿Dónde está la abuela ahora?",
+              "clipId": "dele_es_a1_f1_l1_q4",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "picture": "word_assets/casa.png"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "picture": "word_assets/parque.png"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "picture": "word_assets/cocina.png"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "b"
+              }
+            },
+            {
+              "id": "l1_q5",
+              "prompt": "¿Qué come la familia hoy?",
+              "clipId": "dele_es_a1_f1_l1_q5",
+              "options": [
+                {
+                  "id": "a",
+                  "label": "A",
+                  "picture": "word_assets/huevo.png"
+                },
+                {
+                  "id": "b",
+                  "label": "B",
+                  "picture": "word_assets/pan.png"
+                },
+                {
+                  "id": "c",
+                  "label": "C",
+                  "picture": "word_assets/pollo.png"
+                }
+              ],
+              "answerKey": {
+                "correctOptionId": "c"
+              }
+            }
+          ],
+          "maxPlays": 2
+        },
+        {
+          "id": "listening_t2",
+          "number": 2,
+          "kind": "match",
+          "targetLevel": "a1",
+          "title": "Mensajes con imágenes",
+          "instructions": "Escuche cinco mensajes dos veces y relacione cada mensaje con su imagen.",
+          "sharedOptions": [
+            {
+              "id": "A",
+              "label": "A",
+              "picture": "word_assets/flor.png"
+            },
+            {
+              "id": "B",
+              "label": "B",
+              "picture": "word_assets/bizcocho.png"
+            },
+            {
+              "id": "C",
+              "label": "C",
+              "picture": "word_assets/jugo.png"
+            },
+            {
+              "id": "D",
+              "label": "D",
+              "picture": "word_assets/mesa.png"
+            },
+            {
+              "id": "E",
+              "label": "E",
+              "picture": "word_assets/pajaro.png"
+            },
+            {
+              "id": "F",
+              "label": "F",
+              "picture": "word_assets/pez.png"
+            },
+            {
+              "id": "G",
+              "label": "G",
+              "picture": "word_assets/piragua.png"
+            },
+            {
+              "id": "H",
+              "label": "H",
+              "picture": "word_assets/queso.png"
+            },
+            {
+              "id": "I",
+              "label": "I",
+              "picture": "word_assets/ventana.png"
+            }
+          ],
+          "items": [
+            {
+              "id": "l2_ex0",
+              "prompt": "Ejemplo: Mensaje 0",
+              "isExample": true,
+              "clipId": "dele_es_a1_f1_l2_ex0",
+              "answerKey": {
+                "correctOptionId": "A"
+              },
+              "points": 0
+            },
+            {
+              "id": "l2_q1",
+              "prompt": "Mensaje 1",
+              "clipId": "dele_es_a1_f1_l2_q1",
+              "answerKey": {
+                "correctOptionId": "G"
+              }
+            },
+            {
+              "id": "l2_q2",
+              "prompt": "Mensaje 2",
+              "clipId": "dele_es_a1_f1_l2_q2",
+              "answerKey": {
+                "correctOptionId": "C"
+              }
+            },
+            {
+              "id": "l2_q3",
+              "prompt": "Mensaje 3",
+              "clipId": "dele_es_a1_f1_l2_q3",
+              "answerKey": {
+                "correctOptionId": "I"
+              }
+            },
+            {
+              "id": "l2_q4",
+              "prompt": "Mensaje 4",
+              "clipId": "dele_es_a1_f1_l2_q4",
+              "answerKey": {
+                "correctOptionId": "E"
+              }
+            },
+            {
+              "id": "l2_q5",
+              "prompt": "Mensaje 5",
+              "clipId": "dele_es_a1_f1_l2_q5",
+              "answerKey": {
+                "correctOptionId": "B"
+              }
+            }
+          ],
+          "maxPlays": 2
+        },
+        {
+          "id": "listening_t3",
+          "number": 3,
+          "kind": "match",
+          "targetLevel": "a1",
+          "title": "Amigos de Elena",
+          "instructions": "Elena habla de los amigos de la ciudad. Escuche dos veces y relacione cada persona con una frase.",
+          "sharedOptions": [
+            {
+              "id": "A",
+              "label": "A",
+              "text": "A. Vive cerca del parque."
+            },
+            {
+              "id": "B",
+              "label": "B",
+              "text": "B. Trabaja en una farmacia."
+            },
+            {
+              "id": "C",
+              "label": "C",
+              "text": "C. Toca muy bien la guitarra."
+            },
+            {
+              "id": "D",
+              "label": "D",
+              "text": "D. Tiene un gato blanco."
+            },
+            {
+              "id": "E",
+              "label": "E",
+              "text": "E. Hace arroz con habichuelas."
+            },
+            {
+              "id": "F",
+              "label": "F",
+              "text": "F. Bebe café sin azúcar."
+            },
+            {
+              "id": "G",
+              "label": "G",
+              "text": "G. Va a la escuela en bicicleta."
+            },
+            {
+              "id": "H",
+              "label": "H",
+              "text": "H. Lee un libro por la noche."
+            },
+            {
+              "id": "I",
+              "label": "I",
+              "text": "I. Nada temprano en la playa."
+            },
+            {
+              "id": "J",
+              "label": "J",
+              "text": "J. Habla español y también inglés."
+            },
+            {
+              "id": "K",
+              "label": "K",
+              "text": "K. Vende fruta en la plaza."
+            },
+            {
+              "id": "L",
+              "label": "L",
+              "text": "L. Duerme mucho cada domingo."
+            }
+          ],
+          "items": [
+            {
+              "id": "l3_ex0",
+              "prompt": "Ejemplo: Rosa",
+              "isExample": true,
+              "answerKey": {
+                "correctOptionId": "A"
+              },
+              "points": 0
+            },
+            {
+              "id": "l3_q1",
+              "prompt": "Carmen",
+              "answerKey": {
+                "correctOptionId": "E"
+              }
+            },
+            {
+              "id": "l3_q2",
+              "prompt": "Mateo",
+              "answerKey": {
+                "correctOptionId": "J"
+              }
+            },
+            {
+              "id": "l3_q3",
+              "prompt": "Sofía",
+              "answerKey": {
+                "correctOptionId": "B"
+              }
+            },
+            {
+              "id": "l3_q4",
+              "prompt": "Tito",
+              "answerKey": {
+                "correctOptionId": "K"
+              }
+            },
+            {
+              "id": "l3_q5",
+              "prompt": "Luis",
+              "answerKey": {
+                "correctOptionId": "C"
+              }
+            },
+            {
+              "id": "l3_q6",
+              "prompt": "Ana",
+              "answerKey": {
+                "correctOptionId": "I"
+              }
+            },
+            {
+              "id": "l3_q7",
+              "prompt": "Carlos",
+              "answerKey": {
+                "correctOptionId": "F"
+              }
+            },
+            {
+              "id": "l3_q8",
+              "prompt": "Beto",
+              "answerKey": {
+                "correctOptionId": "G"
+              }
+            }
+          ],
+          "clipId": "dele_es_a1_f1_l3",
+          "maxPlays": 2
+        },
+        {
+          "id": "listening_t4",
+          "number": 4,
+          "kind": "optionBank",
+          "targetLevel": "a1",
+          "title": "Complete las frases",
+          "instructions": "Tiene treinta segundos para leer las frases. Escuche la conversación dos veces y complete cada frase con una opción.",
+          "sharedOptions": [
+            {
+              "id": "A",
+              "label": "A",
+              "text": "A. va al colmado."
+            },
+            {
+              "id": "B",
+              "label": "B",
+              "text": "B. hace pollo con arroz."
+            },
+            {
+              "id": "C",
+              "label": "C",
+              "text": "C. quiere cuatro aguacates."
+            },
+            {
+              "id": "D",
+              "label": "D",
+              "text": "D. cuesta doce pesos."
+            },
+            {
+              "id": "E",
+              "label": "E",
+              "text": "E. toma jugo de piña."
+            },
+            {
+              "id": "F",
+              "label": "F",
+              "text": "F. abre a las ocho."
+            },
+            {
+              "id": "G",
+              "label": "G",
+              "text": "G. trae el bizcocho."
+            },
+            {
+              "id": "H",
+              "label": "H",
+              "text": "H. limpia la mesa."
+            },
+            {
+              "id": "I",
+              "label": "I",
+              "text": "I. llega a las seis."
+            }
+          ],
+          "items": [
+            {
+              "id": "l4_ex0",
+              "prompt": "Ejemplo: Por la mañana, Mateo ____.",
+              "isExample": true,
+              "answerKey": {
+                "correctOptionId": "A"
+              },
+              "points": 0
+            },
+            {
+              "id": "l4_q1",
+              "prompt": "Para la ensalada, Mateo ____.",
+              "answerKey": {
+                "correctOptionId": "C"
+              }
+            },
+            {
+              "id": "l4_q2",
+              "prompt": "La bolsa de comida ____.",
+              "answerKey": {
+                "correctOptionId": "D"
+              }
+            },
+            {
+              "id": "l4_q3",
+              "prompt": "La abuela ____.",
+              "answerKey": {
+                "correctOptionId": "I"
+              }
+            },
+            {
+              "id": "l4_q4",
+              "prompt": "Para la cena, Sofía ____.",
+              "answerKey": {
+                "correctOptionId": "B"
+              }
+            },
+            {
+              "id": "l4_q5",
+              "prompt": "Luis ____.",
+              "answerKey": {
+                "correctOptionId": "G"
+              }
+            },
+            {
+              "id": "l4_q6",
+              "prompt": "Antes de comer, Mateo ____.",
+              "answerKey": {
+                "correctOptionId": "H"
+              }
+            },
+            {
+              "id": "l4_q7",
+              "prompt": "Con el postre, la abuela ____.",
+              "answerKey": {
+                "correctOptionId": "E"
+              }
+            }
+          ],
+          "clipId": "dele_es_a1_f1_l4",
+          "maxPlays": 2,
+          "preReadSeconds": 30
+        }
+      ]
+    },
+    {
+      "id": "dele_es_a1_form1_writing",
+      "skill": "writing",
+      "timeLimitSeconds": 1500,
+      "maxPoints": 25,
+      "allowsTaskNavigation": true,
+      "tasks": [
+        {
+          "id": "writing_t1",
+          "number": 1,
+          "kind": "writtenAnswer",
+          "targetLevel": "a1",
+          "title": "Formulario de clases",
+          "instructions": "Usted quiere tomar clases de cocina en la escuela de la plaza. Complete el formulario y conteste las tres preguntas.",
+          "passages": [
+            {
+              "id": "w1_p1",
+              "title": "Escuela de la Plaza — Clases de cocina",
+              "text": "Complete el formulario con su nombre y tres respuestas."
+            }
+          ],
+          "items": [
+            {
+              "id": "w1_f1",
+              "prompt": "Nombre",
+              "passageId": "w1_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 1,
+                "maxWords": 5,
+                "sampleAnswers": [
+                  "Elena"
+                ]
+              },
+              "points": 0.5
+            },
+            {
+              "id": "w1_f2",
+              "prompt": "Apellidos",
+              "passageId": "w1_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 1,
+                "maxWords": 5,
+                "sampleAnswers": [
+                  "Rivera"
+                ]
+              },
+              "points": 0.5
+            },
+            {
+              "id": "w1_f3",
+              "prompt": "Edad",
+              "passageId": "w1_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 1,
+                "maxWords": 5,
+                "sampleAnswers": [
+                  "Veinte años"
+                ]
+              },
+              "points": 0.5
+            },
+            {
+              "id": "w1_f4",
+              "prompt": "Ciudad",
+              "passageId": "w1_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 1,
+                "maxWords": 5,
+                "sampleAnswers": [
+                  "Ponce"
+                ]
+              },
+              "points": 0.5
+            },
+            {
+              "id": "w1_f5",
+              "prompt": "País",
+              "passageId": "w1_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 1,
+                "maxWords": 5,
+                "sampleAnswers": [
+                  "Puerto Rico"
+                ]
+              },
+              "points": 0.5
+            },
+            {
+              "id": "w1_f6",
+              "prompt": "Correo electrónico",
+              "passageId": "w1_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 1,
+                "maxWords": 5,
+                "sampleAnswers": [
+                  "elena@correo.com"
+                ]
+              },
+              "points": 0.5
+            },
+            {
+              "id": "w1_a1",
+              "prompt": "¿Por qué quiere tomar clases de cocina?",
+              "passageId": "w1_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 5,
+                "maxWords": 10,
+                "requiredPoints": [
+                  "Qué comida quiere hacer",
+                  "Por qué quiere tomar clases"
+                ],
+                "sampleAnswers": [
+                  "Me gusta comer bien y quiero hacer arroz."
+                ]
+              },
+              "points": 3
+            },
+            {
+              "id": "w1_a2",
+              "prompt": "¿Qué días y a qué hora puede venir a las clases?",
+              "passageId": "w1_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 5,
+                "maxWords": 10,
+                "requiredPoints": [
+                  "Qué días puede venir",
+                  "A qué hora puede venir"
+                ],
+                "sampleAnswers": [
+                  "Puedo venir los martes y jueves a las cinco."
+                ]
+              },
+              "points": 3
+            },
+            {
+              "id": "w1_a3",
+              "prompt": "¿Qué comida hace usted en su casa y con quién come?",
+              "passageId": "w1_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 10,
+                "maxWords": 15,
+                "requiredPoints": [
+                  "Qué comida hace en casa",
+                  "Con quién come esa comida"
+                ],
+                "sampleAnswers": [
+                  "En mi casa puedo hacer pollo con arroz y como con mi familia."
+                ]
+              },
+              "points": 3.5
+            }
+          ],
+          "allowBackNavigation": true
+        },
+        {
+          "id": "writing_t2",
+          "number": 2,
+          "kind": "writtenAnswer",
+          "targetLevel": "a1",
+          "title": "Mensaje a un amigo",
+          "instructions": "Usted invita a su amigo a una fiesta en su casa. Escriba un mensaje con los cuatro puntos. Escriba entre 30 y 40 palabras.",
+          "passages": [
+            {
+              "id": "w2_p1",
+              "title": "Mensaje de fiesta",
+              "text": "Escriba un mensaje a su amigo Tito. En el mensaje tiene que usar los cuatro puntos:",
+              "points": [
+                "escriba qué día y a qué hora es la fiesta",
+                "escriba dónde está su casa",
+                "escriba qué comida y bebida hay",
+                "pregunte qué bebida quiere tomar Tito"
+              ]
+            }
+          ],
+          "items": [
+            {
+              "id": "w2_q1",
+              "prompt": "Su mensaje (entre 30 y 40 palabras)",
+              "passageId": "w2_p1",
+              "selectCount": 0,
+              "answerKey": {
+                "minWords": 30,
+                "maxWords": 40,
+                "requiredPoints": [
+                  "escriba qué día y a qué hora es la fiesta",
+                  "escriba dónde está su casa",
+                  "escriba qué comida y bebida hay",
+                  "pregunte qué bebida quiere tomar Tito"
+                ],
+                "sampleAnswers": [
+                  "Hola, Tito. Te invito a mi fiesta este sábado a las cuatro de la tarde. Mi casa blanca está cerca del parque, frente al colmado. Hay arroz con habichuelas, pollo, bizcocho y jugo frío. ¿Qué bebida quieres tomar?"
+                ]
+              },
+              "points": 12.5
+            }
+          ],
+          "allowBackNavigation": true
+        }
+      ]
+    },
+    {
+      "id": "dele_es_a1_form1_speaking",
+      "skill": "speaking",
+      "timeLimitSeconds": 600,
+      "prepSeconds": 600,
+      "maxPoints": 25,
+      "requiresAudioCheck": true,
+      "tasks": [
+        {
+          "id": "speaking_t1",
+          "number": 1,
+          "kind": "spokenAnswer",
+          "targetLevel": "a1",
+          "title": "Preséntese",
+          "instructions": "Preséntese y hable de usted por uno o dos minutos con los seis puntos de la tarjeta.",
+          "passages": [
+            {
+              "id": "s1_card1",
+              "title": "Tarjeta 1: Hable de usted",
+              "text": "Hable de usted. Puede usar estos puntos:",
+              "points": [
+                "su nombre y su edad",
+                "su país y su ciudad",
+                "dónde vive y cómo es su casa",
+                "su familia y los amigos de usted",
+                "qué hace todos los días",
+                "habla español o inglés"
+              ]
+            }
+          ],
+          "items": [
+            {
+              "id": "s1_q1",
+              "prompt": "Hable de usted.",
+              "passageId": "s1_card1",
+              "selectCount": 0,
+              "answerKey": {
+                "requiredPoints": [
+                  "su nombre y su edad",
+                  "su país y su ciudad",
+                  "dónde vive y cómo es su casa",
+                  "su familia y los amigos de usted",
+                  "qué hace todos los días",
+                  "habla español o inglés"
+                ],
+                "sampleAnswers": [
+                  "Hola, me llamo Elena y tengo veinte años. Soy de Puerto Rico y vivo en Ponce con mi familia. Mi casa es blanca y tiene un patio grande. Todos los días voy a la escuela por la mañana. Hablo español y un poco de inglés."
+                ]
+              },
+              "points": 8
+            }
+          ],
+          "prepSeconds": 300,
+          "responseSeconds": 120
+        },
+        {
+          "id": "speaking_t2",
+          "number": 2,
+          "kind": "spokenAnswer",
+          "targetLevel": "a1",
+          "title": "Elija un tema",
+          "instructions": "Elija una de las dos tarjetas. Hable de tres de las cinco opciones de su tarjeta por dos o tres minutos.",
+          "passages": [
+            {
+              "id": "s2_card1",
+              "title": "Tarjeta 1: Mi comida y mi cocina",
+              "text": "Elija tres de las cinco opciones para su tema:",
+              "points": [
+                "qué come por la mañana",
+                "qué comida le gusta mucho",
+                "qué comida no le gusta",
+                "qué hay en su cocina y en la nevera",
+                "dónde compra su familia la comida"
+              ]
+            },
+            {
+              "id": "s2_card2",
+              "title": "Tarjeta 2: Mi fin de semana",
+              "text": "Elija tres de las cinco opciones para su tema:",
+              "points": [
+                "a qué hora se levanta cada sábado",
+                "dónde va con su familia o amigos",
+                "qué hace en el parque o en la playa",
+                "qué música escucha o qué toca",
+                "a qué hora se acuesta cada domingo"
+              ]
+            }
+          ],
+          "items": [
+            {
+              "id": "s2_q1",
+              "prompt": "Hable de tres opciones de su tarjeta.",
+              "selectCount": 0,
+              "answerKey": {
+                "requiredPoints": [
+                  "Elija una de las dos tarjetas",
+                  "Hable de tres de las cinco opciones de su tarjeta"
+                ],
+                "sampleAnswers": [
+                  "Hablo de la tarjeta uno. Por la mañana siempre quiero café con leche y pan con mantequilla. Me gusta mucho el arroz con habichuelas y el pollo, pero no me gusta el huevo. Mi familia busca la fruta y la comida en el colmado cerca de la plaza.",
+                  "Hablo de la tarjeta dos. Cada sábado me levanto temprano a las ocho. Voy a la playa con mi familia y mi hermano nada en el agua azul. Escucho música de guitarra y como piraguas frías con mi familia."
+                ]
+              },
+              "points": 8
+            }
+          ],
+          "prepSeconds": 300,
+          "responseSeconds": 180,
+          "choosePromptCount": 1
+        },
+        {
+          "id": "speaking_t3",
+          "number": 3,
+          "kind": "spokenAnswer",
+          "targetLevel": "a1",
+          "title": "Conversación con el examinador",
+          "instructions": "Conteste las preguntas del examinador y después pregunte dos cosas al examinador.",
+          "passages": [
+            {
+              "id": "s3_c1",
+              "title": "Preguntas para la tarjeta 1: Mi comida y mi cocina",
+              "text": "El examinador hace preguntas de la comida y la cocina.",
+              "clipId": "dele_es_a1_f1_s3_c1",
+              "points": [
+                "¿Quién hace la comida en su casa?",
+                "¿Qué bebida toma con la comida?",
+                "¿Le gusta comer en una fonda? ¿Por qué?"
+              ]
+            },
+            {
+              "id": "s3_c2",
+              "title": "Preguntas para la tarjeta 2: Mi fin de semana",
+              "text": "El examinador hace preguntas del fin de semana.",
+              "clipId": "dele_es_a1_f1_s3_c2",
+              "points": [
+                "¿Le gusta más el parque o la playa? ¿Por qué?",
+                "¿Va usted en carro o en guagua?",
+                "¿Con quién pasa el domingo?"
+              ]
+            }
+          ],
+          "items": [
+            {
+              "id": "s3_answer",
+              "prompt": "Conteste las preguntas del examinador.",
+              "selectCount": 0,
+              "answerKey": {
+                "requiredPoints": [
+                  "Contestar las preguntas del examinador",
+                  "Respuestas con buenas frases de su tema"
+                ],
+                "sampleAnswers": [
+                  "En mi casa mi papá hace la comida todos los días. Con la comida quiero agua fría o jugo de china. Sí, me gusta comer en la fonda de la plaza porque el mofongo es muy rico.",
+                  "Me gusta más la playa porque hace sol y el agua está muy limpia. Vamos en carro con mi papá y mi mamá. Cada domingo mi familia pasa el día en casa con mi abuela y mi hermano."
+                ]
+              },
+              "points": 5
+            },
+            {
+              "id": "s3_ask",
+              "prompt": "Pregunte dos cosas al examinador.",
+              "selectCount": 0,
+              "answerKey": {
+                "requiredPoints": [
+                  "Pregunta uno al examinador",
+                  "Pregunta dos al examinador"
+                ],
+                "sampleAnswers": [
+                  "¿Qué comida le gusta más a usted? ¿A usted le gusta cocinar en casa cada domingo?",
+                  "¿A qué hora se levanta usted cada sábado? ¿Le gusta ir a la playa?"
+                ]
+              },
+              "points": 4
+            }
+          ],
+          "responseSeconds": 240
+        }
+      ]
+    }
+  ]
+}
