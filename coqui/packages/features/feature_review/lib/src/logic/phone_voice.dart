@@ -110,6 +110,28 @@ class PhoneVoiceClips implements ClipPlayer {
       if (!turn.isCompleted) turn.complete(said);
     }
 
+    void startLimit() {
+      // a voice that never says it has ended must not freeze a review
+      unawaited(
+        wait(limit ?? ReviewMotion.voiceLimit(text.length)).then((_) {
+          if (!turn.isCompleted && identical(_turn, turn)) {
+            unawaited(_giveUp());
+          }
+        }),
+      );
+    }
+
+    final pending = _pendingStop;
+    if (pending != null) {
+      // the old line's stop must be over first, or it may cancel this one; the limit covers the wait
+      startLimit();
+      await Future.any<void>([pending, turn.future]);
+      if (turn.isCompleted) {
+        if (identical(_turn, turn)) _turn = null;
+        return false;
+      }
+    }
+
     try {
       unawaited(
         speakText!(
@@ -120,20 +142,14 @@ class PhoneVoiceClips implements ClipPlayer {
     } catch (_) {
       finish(false);
     }
-    if (!turn.isCompleted) {
-      // a voice that never says it has ended must not freeze a review
-      unawaited(
-        wait(limit ?? ReviewMotion.voiceLimit(text.length)).then((_) {
-          if (!turn.isCompleted && identical(_turn, turn)) {
-            unawaited(_giveUp());
-          }
-        }),
-      );
-    }
+    if (pending == null && !turn.isCompleted) startLimit();
     final said = await turn.future;
     if (identical(_turn, turn)) _turn = null;
     return said;
   }
+
+  /// The stop of the line given up last, while it is not over.
+  Future<void>? _pendingStop;
 
   /// The line being said ends here, not said to its end.
   Future<void> _giveUp() async {
@@ -142,11 +158,21 @@ class PhoneVoiceClips implements ClipPlayer {
     _turn = null;
     if (turn.isCompleted) return;
     turn.complete(false);
-    try {
-      await stopSpeaking?.call();
-    } catch (_) {
-      // a voice that cannot be stopped is left alone
-    }
+    // the stop is asked at once; what a next line waits for is this stop and every earlier one
+    final earlier = _pendingStop;
+    final stopping = () async {
+      try {
+        await stopSpeaking?.call();
+      } catch (_) {
+        // a voice that cannot be stopped is left alone
+      }
+    }();
+    final both = earlier == null
+        ? stopping
+        : Future.wait<void>([earlier, stopping]).then<void>((_) {});
+    _pendingStop = both;
+    await both;
+    if (identical(_pendingStop, both)) _pendingStop = null;
   }
 
   @override

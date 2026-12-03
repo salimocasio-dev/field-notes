@@ -466,6 +466,35 @@ void main() {
     expect(p.canServeMeaning(p.wordOf('carro')!), isTrue);
   });
 
+  test('a kept sentence that leaves no fair wrong tiles: the word alone is still asked in ¿Qué oyes?', () {
+    RepasoWord w(String word) => RepasoWord(
+      word: word,
+      place: 'x',
+      scoring: RepasoScoring.queOyes,
+      solo: 'solo_$word',
+      meaning: 'm $word',
+    );
+    final data = RepasoData(
+      sentences: [],
+      words: [w('uno'), w('dos'), w('tres')],
+    );
+    // every course word is in the sentence: none is left to stand beside it
+    final m = _store(_emptyJson(), [
+      _word('carro', sentence: 'uno dos tres carro'),
+    ]);
+    final p = _planner(m.store, data: data);
+    final own = p.wordOf('carro')!;
+    final hear = p.hearSentences(own).single;
+    expect(hear.text, 'carro');
+    expect(p.servable(own), isTrue);
+    expect(p.scoredKinds(own), [GameKind.hear]);
+    final item = p.hearItem(own, hear);
+    expect(item.clip, phoneVoiceId('carro'));
+    // with no voice there is nothing
+    final quiet = _planner(m.store, data: data, voice: false);
+    expect(quiet.hearSentences(quiet.wordOf('carro')!), isEmpty);
+  });
+
   group('the words of a session', () {
     test('15 due, one just added: it is first of the ten, and a line says how many are due', () {
       final m = _store(_dueJson(14), [_word('zapato', meaning: 'shoe')]);
@@ -683,6 +712,7 @@ void main() {
       await b.reach(0);
       final first = b.s.item!.word;
       expect(b.s.item, isA<MeaningItem>());
+      expect((b.s.item as MeaningItem).word, first);
       b.store.removeAddedWord(first);
       await m.vt.settle();
       await b.play();
@@ -815,7 +845,7 @@ void main() {
           );
           // the last line scrolls clear of the button
           await t.ensureVisible(find.text(RepasoStrings.nothingYetSub));
-          await sc.settle();
+          await empty.settle();
           // from near the top: the button and its line stand over the lower part
           await t.dragFrom(Offset(w / 2, 100), const Offset(0, -2000));
           await t.pumpAndSettle();

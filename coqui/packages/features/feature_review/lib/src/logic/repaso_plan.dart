@@ -784,8 +784,13 @@ class RepasoPlanner {
   /// Palabras so due words like `cual`-only entries are always cleared and never stuck as perpetually due.
   List<RepasoSentence> hearSentences(RepasoWord w) {
     if (_ownOf[w] case final own?) {
-      final s = own.kept?.forHearing == true ? own.kept! : own.alone;
-      return phoneVoice && _hasFairWrongTiles(w, s) ? [s] : const [];
+      if (!phoneVoice) return const [];
+      final kept = own.kept;
+      if (kept != null && kept.forHearing && _hasFairWrongTiles(w, kept)) {
+        return [kept];
+      }
+      // a kept sentence with no two fair wrong tiles: the word alone
+      return _hasFairWrongTiles(w, own.alone) ? [own.alone] : const [];
     }
     final native = language.script == 'Latn'
         ? serving.hearSentences(w)

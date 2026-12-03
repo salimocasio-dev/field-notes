@@ -22,7 +22,23 @@ class _Voice {
     return c.future;
   }
 
-  Future<void> stop() async => stops++;
+  /// When set, a stop completes only when this does.
+  Completer<void>? stopGate;
+
+  /// When true, each stop waits for its own gate in [gates].
+  bool gateEach = false;
+  final List<Completer<void>> gates = [];
+
+  Future<void> stop() async {
+    stops++;
+    if (gateEach) {
+      final c = Completer<void>();
+      gates.add(c);
+      await c.future;
+    }
+    final g = stopGate;
+    if (g != null) await g.future;
+  }
 }
 
 ({PhoneVoiceClips clips, FakeClipPlayer inner, _Voice voice, VirtualTime vt})
@@ -164,6 +180,94 @@ void main() {
       m.voice.open.last.complete(true);
       await m.vt.settle();
       expect(second(), isTrue);
+    },
+  );
+
+  test('a stop that completes later: the next line is spoken only after it, and true at its end', () async {
+    final m = _make();
+    final first = _watch(m.clips.play('voz:uno'));
+    await m.vt.advance(10);
+    final gate = m.voice.stopGate = Completer<void>();
+    unawaited(m.clips.stop());
+    await m.vt.advance(10);
+    expect(first(), isFalse);
+    final second = _watch(m.clips.play('voz:dos'));
+    await m.vt.advance(100);
+    expect(m.voice.said, hasLength(1));
+    expect(second(), isNull);
+    gate.complete();
+    await m.vt.advance(10);
+    expect(m.voice.said.map((e) => e.$1), ['uno', 'dos']);
+    m.voice.open.last.complete(true);
+    await m.vt.settle();
+    expect(second(), isTrue);
+  });
+
+  test('stopped again while it waits for the stop: the line is never spoken, and false', () async {
+    final m = _make();
+    unawaited(m.clips.play('voz:uno'));
+    await m.vt.advance(10);
+    m.voice.stopGate = Completer<void>();
+    unawaited(m.clips.stop());
+    await m.vt.advance(10);
+    final second = _watch(m.clips.play('voz:dos'));
+    await m.vt.advance(100);
+    unawaited(m.clips.stop());
+    await m.vt.advance(10);
+    expect(second(), isFalse);
+    m.voice.stopGate!.complete();
+    await m.vt.advance(10);
+    expect(m.voice.said.map((e) => e.$1), ['uno']);
+  });
+
+  test(
+    'a stop that never completes: the line returns false at the limit',
+    () async {
+      final m = _make();
+      unawaited(m.clips.play('voz:uno'));
+      await m.vt.advance(10);
+      m.voice.stopGate = Completer<void>();
+      unawaited(m.clips.stop());
+      await m.vt.advance(10);
+      final second = _watch(
+        m.clips.play('voz:dos', limit: const Duration(seconds: 1)),
+      );
+      await m.vt.advance(999);
+      expect(second(), isNull);
+      await m.vt.advance(1);
+      expect(second(), isFalse);
+      expect(m.voice.said.map((e) => e.$1), ['uno']);
+    },
+  );
+
+  test(
+    'two stops finishing in reverse order: the third line waits for both',
+    () async {
+      final m = _make();
+      m.voice.gateEach = true;
+      unawaited(m.clips.play('voz:uno'));
+      await m.vt.advance(10);
+      unawaited(m.clips.stop());
+      await m.vt.advance(10);
+      final second = _watch(m.clips.play('voz:dos'));
+      await m.vt.advance(10);
+      unawaited(m.clips.stop());
+      await m.vt.advance(10);
+      expect(second(), isFalse);
+      expect(m.voice.gates, hasLength(2));
+      final third = _watch(m.clips.play('voz:tres'));
+      await m.vt.advance(10);
+      // the later stop is over, the earlier one is not
+      m.voice.gates[1].complete();
+      await m.vt.advance(100);
+      expect(m.voice.said.map((e) => e.$1), ['uno']);
+      expect(third(), isNull);
+      m.voice.gates[0].complete();
+      await m.vt.advance(10);
+      expect(m.voice.said.map((e) => e.$1), ['uno', 'tres']);
+      m.voice.open.last.complete(true);
+      await m.vt.settle();
+      expect(third(), isTrue);
     },
   );
 
