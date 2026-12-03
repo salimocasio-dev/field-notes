@@ -49,7 +49,7 @@ Every request has a hard limit, `maxOutputTokens` 1024 (about 41 seconds of audi
 
 `<pack>/audio/<dialect>/recordings.json` is written after every paid call: the total spent and, per clip, the manifest voice id, the stored Gemini voice, text, style, seconds, dollars and whether it finished. The money is written the moment the answer arrives, before the audio is read or encoded. A clip that is finished with the same voice ids, text and style, and whose mp3 exists, is skipped; a different stored voice in `--voices` records the clip again. A corrupt ledger stops the run; it is never reset. Commit `recordings.json` together with the mp3 files: the cap counts only what that file holds.
 
-A call that times out or breaks may still have been billed. Its estimate is counted as spent (not finished), and the run stops.
+A call that times out or breaks may still have been billed. The most that call could cost is counted as spent (not finished), and the run stops.
 
 If a paid answer cannot be used (an unknown audio type, no audio, a failed encode), the raw bytes are saved next to the target as `<clip id>.raw`, the spend stays in the ledger as not finished, and the run stops. The `.raw` files are leftovers: they are never committed.
 
