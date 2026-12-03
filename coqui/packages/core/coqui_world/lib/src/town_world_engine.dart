@@ -1057,6 +1057,9 @@ class TownWorldEngine implements TownEngine {
       deferSameTimestampRefresh: true,
     );
     if (passOut != null) {
+      // Quiet mode is a learner setting, not a move in the world, so passing
+      // out must not drop it.
+      if (cmd is SetQuietMode) setQuietMode(cmd.enabled);
       _emitEvent(passOut);
       return passOut;
     }
@@ -1074,7 +1077,7 @@ class TownWorldEngine implements TownEngine {
       SubmitListeningPick() => _handleSubmitListeningPick(cmd),
       SubmitSpeech() => _handleSubmitSpeech(cmd),
       SubmitQuietBubble() => _handleSubmitQuietBubble(cmd),
-      SetQuietMode() => const TownNoOpEvent(reason: 'quiet_mode_not_wired'),
+      SetQuietMode() => _handleSetQuietMode(cmd),
     };
     _emitEvent(event);
     return event;
@@ -1248,6 +1251,16 @@ class TownWorldEngine implements TownEngine {
     _appearance = cmd.appearance;
     _refreshSnapshotAndEmit(forceEmit: true);
     return TownAppearanceUpdatedEvent(appearance: cmd.appearance);
+  }
+
+  /// Applies the learner's Quiet mode toggle. There is no dedicated event: the
+  /// new value reaches listeners through [changes] (the same shape as
+  /// `WalkAway`'s `walked_away`).
+  TownEvent _handleSetQuietMode(SetQuietMode cmd) {
+    setQuietMode(cmd.enabled);
+    return TownNoOpEvent(
+      reason: cmd.enabled ? 'quiet_mode_on' : 'quiet_mode_off',
+    );
   }
 
   @override
