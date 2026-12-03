@@ -50,7 +50,8 @@ Set<String> examLexicon(CheckTest test, Language language) {
   return words;
 }
 
-/// A short form field: no required points and at most five words.
+/// A short form field (no required points, at most five words). It has no
+/// language check: names, cities and emails are not in any word list.
 bool isExamFormField(CheckItem item) =>
     item.answerKey.requiredPoints.isEmpty &&
     item.answerKey.maxWords != null &&

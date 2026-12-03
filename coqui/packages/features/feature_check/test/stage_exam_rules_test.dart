@@ -7,6 +7,8 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_check/feature_check.dart';
 import 'package:feature_check/src/logic/exam_scoring.dart';
+import 'package:feature_check/src/logic/exam_session.dart';
+import 'package:feature_check/src/ui/exam_result_screen.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -321,6 +323,152 @@ void main() {
         expect(more.answers['s1-q1'], 'one two three four');
       },
     );
+
+    testWidgets('the last words count when the time of an answer ends', (
+      tester,
+    ) async {
+      final sample = exam
+          .paperFor(CheckSkill.speaking)!
+          .tasks
+          .first
+          .items
+          .first
+          .answerKey
+          .sampleAnswers
+          .first;
+      final speech = RealisticListener(
+        (n, limit) => n == 0
+            ? 'hello'
+            : (limit < const Duration(seconds: 10) ? sample : null),
+      );
+      final rig = Rig(speech: speech);
+      seed(rig, finished: before);
+      await mount(tester, rig);
+      await start(tester);
+      await prepSpeaking(tester, rig);
+      await tap(tester, 'exam-start-speaking', wait: Duration.zero);
+      for (var i = 0; i < 126; i++) {
+        await secs(tester, rig, 1);
+      }
+      // the turn running when the time ended was capped to the time left
+      expect(speech.limits.any((l) => l < const Duration(seconds: 10)), isTrue);
+      expect(find.text('Task 2 of 3'), findsOneWidget);
+      final saved = rig.store.session(rig.test.id)!.paper(CheckSkill.speaking);
+      expect(saved.answers['s1-q1'], sample);
+    });
+
+    testWidgets('the last words count when the time of the paper ends', (
+      tester,
+    ) async {
+      final sample = exam
+          .paperFor(CheckSkill.speaking)!
+          .tasks
+          .first
+          .items
+          .first
+          .answerKey
+          .sampleAnswers
+          .first;
+      final speech = RealisticListener(
+        (n, limit) => limit < const Duration(seconds: 10) ? sample : null,
+        instantFirst: false,
+      );
+      final rig = Rig(speech: speech);
+      final now = rig.clock.nowMs();
+      seed(
+        rig,
+        finished: before,
+        papers: {
+          CheckSkill.speaking: ExamPaperSession(
+            startedAtMs: now - 595000,
+            prepStartedAtMs: now - 1195000,
+            choices: const {'s2': 's2c1'},
+            options: const {
+              's2': [0, 1, 2],
+            },
+          ),
+        },
+      );
+      await mount(tester, rig);
+      await start(tester);
+      for (var i = 0; i < 9; i++) {
+        await secs(tester, rig, 1);
+      }
+      expect(find.text('Time is up.'), findsOneWidget);
+      expect(speech.limits.first, const Duration(seconds: 5));
+      expect(
+        rig.store.latestResult(CheckLevel.a1)!.speaking.points,
+        greaterThan(0),
+      );
+    });
+
+    testWidgets(
+      'leaving mid-answer keeps the time spent, only the rest is left',
+      (tester) async {
+        final rig = Rig(speech: FakeSpeechListener.scripted([], instant: true));
+        final now = rig.clock.nowMs();
+        seed(
+          rig,
+          finished: before,
+          papers: {
+            CheckSkill.speaking: ExamPaperSession(
+              startedAtMs: now,
+              prepStartedAtMs: now - 600000,
+              taskIndex: 2,
+              stepIndex: 1,
+              choices: const {'s2': 's2c1'},
+              options: const {
+                's2': [0, 1, 2],
+              },
+              plays: const {'s3c1': 1},
+              spentMs: const {'s3-answer': 100000},
+            ),
+          },
+        );
+        await mount(tester, rig);
+        await start(tester);
+        expect(find.text('0:00 · up to 2:20'), findsOneWidget);
+        await secs(tester, rig, 30);
+        await leave(tester);
+        final cut = rig.store.session(rig.test.id)!.paper(CheckSkill.speaking);
+        expect(cut.spentMs['s3-ask'], 30000);
+        await start(tester);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('0:30 · up to 2:20'), findsOneWidget);
+        await secs(tester, rig, 100);
+        expect(find.text('Speaking is finished.'), findsNothing);
+        await secs(tester, rig, 11);
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('Speaking is finished.'), findsOneWidget);
+      },
+    );
+
+    testWidgets('leaving stops the examiner recording', (tester) async {
+      final rig = Rig(speech: FakeSpeechListener.scripted([], instant: true));
+      final now = rig.clock.nowMs();
+      seed(
+        rig,
+        finished: before,
+        papers: {
+          CheckSkill.speaking: ExamPaperSession(
+            startedAtMs: now,
+            prepStartedAtMs: now - 600000,
+            taskIndex: 2,
+            choices: const {'s2': 's2c1'},
+            options: const {
+              's2': [0, 1, 2],
+            },
+          ),
+        },
+      );
+      await mount(tester, rig);
+      await start(tester);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rig.clips.played, ['fake-exam-s3-1']);
+      final stops = rig.clips.stops;
+      await leave(tester);
+      expect(rig.clips.stops, greaterThan(stops));
+    });
 
     testWidgets('nothing heard: the answer never ends by quiet', (
       tester,
@@ -846,6 +994,60 @@ void main() {
         inView(tester, ['exam-entrance-primary']);
       });
     }
+
+    for (final gone in [700, 1300]) {
+      testWidgets(
+        'the exam page counts the talk from the end of the prep ($gone s)',
+        (tester) async {
+          final rig = Rig();
+          final now = rig.clock.nowMs();
+          seed(
+            rig,
+            finished: {
+              CheckSkill.reading,
+              CheckSkill.listening,
+              CheckSkill.writing,
+            },
+            papers: {
+              CheckSkill.speaking: ExamPaperSession(
+                prepStartedAtMs: now - gone * 1000,
+              ),
+            },
+          );
+          await mount(tester, rig);
+          expect(
+            find.text(gone == 700 ? '9 min left' : 'Time is up'),
+            findsOneWidget,
+          );
+          expect(find.text('0 min left'), findsNothing);
+        },
+      );
+    }
+
+    testWidgets('the last stage has one Back on its points', (tester) async {
+      final c2 = buildFakeStageExam(stage: CheckLevel.c2);
+      final result = buildStageExamResult(
+        c2,
+        finishedSession(c2, reading: 25, listening: 25),
+        Language.spanish,
+        1,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ExamResultScreen(
+            result: result,
+            nav: FakeNavigator(),
+            onBackToExam: () {},
+            retakeAtMs: null,
+            nowMs: 0,
+          ),
+        ),
+      );
+      await tap(tester, 'exam-result-points');
+      expect(key('exam-points-primary'), findsOneWidget);
+      expect(key('exam-points-back'), findsNothing);
+      expect(find.text('Back'), findsOneWidget);
+    });
 
     testWidgets('a pass and its points fit', (tester) async {
       final rig = fullRig();

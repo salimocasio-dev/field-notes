@@ -47,8 +47,10 @@ final class ExamPaperSession {
     Map<String, List<int>> options = const {},
     this.notes = '',
     this.stepIndex = 0,
+    Map<String, int> spentMs = const {},
   }) : answers = Map.unmodifiable(_copyAnswers(answers)),
        plays = Map.unmodifiable(plays),
+       spentMs = Map.unmodifiable(spentMs),
        choices = Map.unmodifiable(choices),
        options = Map.unmodifiable({
          for (final e in options.entries)
@@ -86,6 +88,10 @@ final class ExamPaperSession {
       },
       notes: j['notes'] as String? ?? '',
       stepIndex: (j['stepIndex'] as num?)?.toInt() ?? 0,
+      spentMs: {
+        for (final e in typed<num>(j['spentMs']).entries)
+          e.key: e.value.toInt(),
+      },
     );
   }
 
@@ -120,6 +126,9 @@ final class ExamPaperSession {
   final String notes;
   final int stepIndex;
 
+  /// Speaking: item id to the ms already listened to for its answer.
+  final Map<String, int> spentMs;
+
   bool get started => startedAtMs != null;
   bool get finished => finishedAtMs != null;
 
@@ -138,6 +147,7 @@ final class ExamPaperSession {
     Map<String, List<int>>? options,
     String? notes,
     int? stepIndex,
+    Map<String, int>? spentMs,
   }) => ExamPaperSession(
     startedAtMs: startedAtMs ?? this.startedAtMs,
     prepStartedAtMs: prepStartedAtMs ?? this.prepStartedAtMs,
@@ -153,6 +163,7 @@ final class ExamPaperSession {
     options: options ?? this.options,
     notes: notes ?? this.notes,
     stepIndex: stepIndex ?? this.stepIndex,
+    spentMs: spentMs ?? this.spentMs,
   );
 
   Map<String, dynamic> toJson() => {
@@ -170,6 +181,7 @@ final class ExamPaperSession {
     'options': options,
     if (notes.isNotEmpty) 'notes': notes,
     'stepIndex': stepIndex,
+    if (spentMs.isNotEmpty) 'spentMs': spentMs,
   };
 }
 
@@ -240,7 +252,7 @@ final class StageExamStore {
   StageExamStore({
     required this.progress,
     required this.storage,
-    this.languageCode = 'es',
+    required this.languageCode,
   });
 
   final ProgressStore progress;

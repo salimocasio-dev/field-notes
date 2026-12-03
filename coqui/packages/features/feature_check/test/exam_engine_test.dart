@@ -203,6 +203,25 @@ void main() {
       expect(c.prepRemainingSeconds(), 0);
     });
 
+    test(
+      'the talk clock runs from the end of the preparation, away or not',
+      () {
+        final rig = examRig();
+        final c = rig.controller;
+        expect(c.talkRemainingSinceSeconds(), isNull);
+        c.update(
+          CheckSkill.speaking,
+          (s) => s.copyWith(prepStartedAtMs: rig.clock.nowMs()),
+        );
+        rig.clock.advance(const Duration(seconds: 300));
+        expect(c.talkRemainingSinceSeconds(), isNull);
+        rig.clock.advance(const Duration(seconds: 300 + 120));
+        expect(c.talkRemainingSinceSeconds(), 600 - 120);
+        rig.clock.advance(const Duration(seconds: 480));
+        expect(c.talkRemainingSinceSeconds(), 0);
+      },
+    );
+
     test('there is no clock before a paper starts or between papers', () {
       final rig = examRig();
       final c = rig.controller;
@@ -236,6 +255,10 @@ void main() {
       }
       expect(progress.saved, hasLength(1));
       expect(c.sittingResult, progress.saved.single);
+      expect(
+        c.sittingResult!.completedAtMs,
+        c.sessionOf(CheckSkill.speaking).finishedAtMs,
+      );
       expect(rig.storage.values['stage_exam_session_${exam.id}'], '');
       expect(rig.store.session(exam.id), isNull);
     });
@@ -310,6 +333,39 @@ void main() {
       );
     });
 
+    for (final saved in [true, false]) {
+      test(
+        'a sitting finished but never cleared is recovered (result ${saved ? 'already' : 'not yet'} saved)',
+        () {
+          final progress = ExamProgressStore();
+          final rig = examRig(progress: progress);
+          final session = finishedSession(exam, reading: 5, listening: 5);
+          rig.store.saveSession(session);
+          if (saved) {
+            rig.store.saveResult(
+              buildStageExamResult(exam, session, Language.spanish, 1),
+            );
+          }
+          final again = ExamController(
+            test: exam,
+            services: rig.services,
+            store: StageExamStore(
+              progress: progress,
+              storage: rig.storage,
+              languageCode: 'en',
+            ),
+          );
+          expect(progress.saved, hasLength(1));
+          expect(progress.saved.single.completedAtMs, 1);
+          expect(progress.saved.single.passed, isTrue);
+          expect(progress.a1Done, isTrue);
+          expect(progress.cefrLevel, 'A2');
+          expect(rig.storage.values['stage_exam_session_${exam.id}'], '');
+          expect(again.session.currentPaper, CheckSkill.reading);
+        },
+      );
+    }
+
     test('a broken or empty session is no session', () {
       final rig = examRig();
       rig.storage.values['stage_exam_session_${exam.id}'] = '{not json';
@@ -317,6 +373,7 @@ void main() {
         StageExamStore(
           progress: rig.services.progress,
           storage: rig.storage,
+          languageCode: 'en',
         ).session(exam.id),
         isNull,
       );
@@ -325,6 +382,7 @@ void main() {
         StageExamStore(
           progress: rig.services.progress,
           storage: rig.storage,
+          languageCode: 'en',
         ).session(exam.id),
         isNull,
       );

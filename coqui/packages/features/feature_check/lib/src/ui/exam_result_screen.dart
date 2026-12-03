@@ -168,18 +168,20 @@ class _ExamResultScreenState extends State<ExamResultScreen> {
           style: NocheType.bodyLarge.copyWith(color: NocheColors.label),
         ),
       ],
-      footer: CheckPinnedLinkFooter(
-        primaryLabel: next == null
-            ? CheckWording.back
-            : ExamWording.startStage(next),
-        primaryKey: const Key('exam-points-primary'),
-        onPrimaryPressed: next == null
-            ? () => setState(() => _points = false)
-            : _startNext,
-        quietLabel: CheckWording.back,
-        quietKey: const Key('exam-points-back'),
-        onQuietPressed: () => setState(() => _points = false),
-      ),
+      footer: next == null
+          ? CheckPinnedPrimaryFooter(
+              buttonKey: const Key('exam-points-primary'),
+              label: CheckWording.back,
+              onPressed: () => setState(() => _points = false),
+            )
+          : CheckPinnedLinkFooter(
+              primaryLabel: ExamWording.startStage(next),
+              primaryKey: const Key('exam-points-primary'),
+              onPrimaryPressed: _startNext,
+              quietLabel: CheckWording.back,
+              quietKey: const Key('exam-points-back'),
+              onQuietPressed: () => setState(() => _points = false),
+            ),
     );
   }
 

@@ -369,9 +369,14 @@ class _ExamEntranceScreenState extends State<ExamEntranceScreen> {
           ? ExamWording.timeIsUpShort
           : ExamWording.minutesLeft((left / 60).ceil());
     } else if (skill == CheckSkill.speaking && s.prepStartedAtMs != null) {
-      time = ExamWording.minutesLeft(
-        ((_c.prepRemainingSeconds() ?? 0) / 60).ceil(),
-      );
+      final talk = _c.talkRemainingSinceSeconds();
+      time = talk == null
+          ? ExamWording.minutesLeft(
+              ((_c.prepRemainingSeconds() ?? 0) / 60).ceil(),
+            )
+          : (talk == 0
+                ? ExamWording.timeIsUpShort
+                : ExamWording.minutesLeft((talk / 60).ceil()));
     } else {
       time = ExamWording.minutes((paper.timeLimitSeconds / 60).round());
       if (paper.prepSeconds > 0) {

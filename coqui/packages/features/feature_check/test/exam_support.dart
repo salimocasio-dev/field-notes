@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -510,3 +511,68 @@ Future<void> leave(WidgetTester tester) async {
 
 int playsOf(Rig rig, String clip) =>
     rig.clips.played.where((c) => c == clip).length;
+
+/// A listener like the real one: a turn gives its result [late] after its
+/// limit, and `cancel()` gives 'aborted' at once and loses what was heard.
+class RealisticListener implements SpeechListener {
+  RealisticListener(
+    this.wordsFor, {
+    this.late = const Duration(milliseconds: 1500),
+    this.instantFirst = true,
+  });
+
+  /// The words turn [n] hears (null: nothing), given its limit.
+  final String? Function(int n, Duration limit) wordsFor;
+  final Duration late;
+
+  /// Whether the first turn (the microphone test) answers at once.
+  final bool instantFirst;
+  int calls = 0;
+  final List<Duration> limits = [];
+
+  @override
+  Future<bool> available() async => true;
+
+  @override
+  SpeechTurn listen({
+    required String locale,
+    required Duration limit,
+    int maxAlternatives = 5,
+  }) {
+    final n = calls++;
+    limits.add(limit);
+    return _RealisticTurn(
+      n == 0 && instantFirst ? Duration.zero : limit + late,
+      wordsFor(n, limit),
+    );
+  }
+}
+
+class _RealisticTurn implements SpeechTurn {
+  _RealisticTurn(Duration after, String? words) {
+    _timer = Timer(after, () {
+      _done(
+        words == null
+            ? SpeechResult(error: 'no-speech')
+            : SpeechResult(alternatives: [words]),
+      );
+    });
+  }
+
+  late final Timer _timer;
+  final Completer<SpeechResult> _result = Completer();
+
+  void _done(SpeechResult r) {
+    if (!_result.isCompleted) _result.complete(r);
+  }
+
+  @override
+  Future<SpeechResult> get result => _result.future;
+  @override
+  Future<void> get speechEnd => _result.future.then((_) {});
+  @override
+  void cancel() {
+    _timer.cancel();
+    _done(SpeechResult(error: 'aborted'));
+  }
+}

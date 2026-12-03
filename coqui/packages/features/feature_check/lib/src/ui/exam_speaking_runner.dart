@@ -82,7 +82,8 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
   bool _listening = false;
   bool _examinerPlaying = false;
   bool _examinerFailed = false;
-  final Map<String, int> _spentMs = {};
+  int _baseSpentMs = 0;
+  SpeechTurn? _waiting;
 
   ExamController get _c => widget.controller;
   ExamPaperSession get _s => _c.sessionOf(_skill);
@@ -110,6 +111,7 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
   @override
   void dispose() {
     _closeSheet = null;
+    if (!_ended && _phase == _Phase.talk) _saveSpent();
     _stopActivity();
     _ticker.stop();
     _notes.dispose();
@@ -130,7 +132,31 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
     final turn = _turn;
     _turn = null;
     turn?.cancel();
+    final last = _waiting;
+    _waiting = null;
+    last?.cancel();
   }
+
+  /// Stops the chain of turns but leaves the turn in flight to end by itself.
+  void _stopLoop() {
+    _token++;
+    _pauseTimer?.cancel();
+    final p = _pause;
+    _pause = null;
+    if (p != null && !p.isCompleted) p.complete();
+  }
+
+  /// What this answer has used so far: earlier runs and this one.
+  int get _usedMs =>
+      _listening ? _baseSpentMs + _c.nowMs() - _answerStartMs : _baseSpentMs;
+
+  void _markSpent(String itemId, int ms) {
+    if (ms > (_s.spentMs[itemId] ?? 0)) {
+      _c.update(_skill, (s) => s.copyWith(spentMs: {...s.spentMs, itemId: ms}));
+    }
+  }
+
+  void _saveSpent() => _markSpent(_item.id, math.min(_usedMs, _answerLimitMs));
 
   // ── microphone ────────────────────────────────────────────────────────────
 
@@ -186,7 +212,10 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
   }
 
   void _micFailedWhileTalking() {
+    _saveSpent();
     _stopActivity();
+    _listening = false;
+    _baseSpentMs = _s.spentMs[_item.id] ?? 0;
     _c.flush();
     setState(() => _phase = _Phase.micOut);
   }
@@ -203,7 +232,7 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
         unawaited(_endByTime());
       } else if (_phase == _Phase.talk &&
           _listening &&
-          _c.nowMs() - _answerStartMs >= _answerLimitMs) {
+          _usedMs >= _answerLimitMs) {
         unawaited(_endAnswer(collect: true));
       }
     }
@@ -216,7 +245,7 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
     _closeSheet = null;
     close?.call();
     final item = _phase == _Phase.talk && _listening ? _item : null;
-    await _closeTurn(item);
+    await _lastWords(item);
     if (!mounted) return;
     _ending = false;
     _finish(timedOut: true);
@@ -237,13 +266,12 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
 
   void _leave() {
     if (_ended) return;
-    final item = _phase == _Phase.talk && _listening ? _item : null;
-    final turn = _turn;
-    _turn = null;
+    if (_phase == _Phase.talk) _saveSpent();
     _ended = true;
+    // the turn in flight is cancelled: its unfinished words are lost
     _stopActivity();
     _ticker.stop();
-    if (turn != null && item != null) unawaited(_collect(turn, item.id));
+    unawaited(widget.services.clips.stop());
     _c.flush();
     widget.onLeave();
   }
@@ -377,9 +405,14 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
     final t = _token;
     final task = _task;
     final resp = (task.responseSeconds ?? 30) * 1000;
-    final left = math.max(0, resp - (_spentMs[task.id] ?? 0));
+    var before = 0;
+    for (var i = 0; i < _itemIndex; i++) {
+      before += _s.spentMs[task.scoredItems[i].id] ?? 0;
+    }
+    final left = math.max(0, resp - before);
     final itemsLeft = task.scoredItems.length - _itemIndex;
     _answerLimitMs = (left / itemsLeft).round();
+    _baseSpentMs = _s.spentMs[_item.id] ?? 0;
     _quietMs = 0;
     _silentTurns = 0;
     _otherErrors = 0;
@@ -387,6 +420,11 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
     _examinerPlaying = false;
     _examinerFailed = false;
     setState(() {});
+    if (_baseSpentMs >= _answerLimitMs) {
+      // nothing is left of this answer's time
+      unawaited(_endAnswer(collect: false));
+      return;
+    }
     final clip = _examinerPassage;
     if (clip?.clipId != null && _plays(clip!) == 0) {
       unawaited(_playExaminer(clip, t));
@@ -396,6 +434,7 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
   }
 
   Future<void> _playExaminer(CheckPassage p, int t) async {
+    _baseSpentMs = _usedMs;
     setState(() {
       _examinerPlaying = true;
       _listening = false;
@@ -426,6 +465,7 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
     final p = _examinerPassage;
     if (p?.clipId == null || _heard || _examinerPlaying) return;
     if (_plays(p!) >= _maxExaminerPlays) return;
+    _saveSpent();
     _stopActivity();
     unawaited(_playExaminer(p, _token));
   }
@@ -459,15 +499,29 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
   /// The chain of listening turns of one answer.
   Future<void> _listenLoop(int t, CheckItem item) async {
     while (_live(t)) {
+      // a turn never runs past the time left of the answer or of the paper, so
+      // the recogniser gives its last words by itself when that time ends
+      final paperLeft = _paper.timeLimitSeconds * 1000 - _c.elapsedMs(_skill);
+      final room = math.min(_answerLimitMs - _usedMs, paperLeft);
+      if (room <= 0) {
+        await _wait(CheckMotion.examTurnPause);
+        continue;
+      }
       final startedMs = _c.nowMs();
       final turn = widget.services.speech.listen(
         locale: _language.recognitionLocale,
-        limit: CheckMotion.examTurnLimit,
+        limit: CheckMotion.millis(
+          math.max(
+            1000,
+            math.min(CheckMotion.examTurnLimit.inMilliseconds, room),
+          ),
+        ),
       );
       _turn = turn;
       final res = await turn.result;
       if (!_live(t)) return;
       _turn = null;
+      _saveSpent();
       final words = res.topGuess?.trim() ?? '';
       final error = res.error;
       if (words.isNotEmpty) {
@@ -500,37 +554,39 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
     }
   }
 
-  /// Cancels the turn in flight, keeping any words it had already heard.
-  Future<void> _collect(SpeechTurn turn, String itemId) async {
-    turn.cancel();
-    try {
-      final res = await turn.result.timeout(CheckMotion.speechFinishGrace);
-      final words = res.topGuess?.trim() ?? '';
-      if (words.isNotEmpty) _addWords(itemId, words);
-    } catch (_) {}
-  }
-
-  Future<void> _closeTurn(CheckItem? item) async {
+  /// The answer's or the paper's time ended: the turn in flight is not
+  /// cancelled, it gets [CheckMotion.examLastWords] to give its own result.
+  Future<void> _lastWords(CheckItem? item) async {
     final turn = _turn;
     _turn = null;
-    _stopActivity();
-    if (turn != null && item != null) await _collect(turn, item.id);
+    _stopLoop();
+    if (turn == null || item == null) return;
+    _waiting = turn;
+    try {
+      final res = await turn.result.timeout(CheckMotion.examLastWords);
+      final words = res.topGuess?.trim() ?? '';
+      if (words.isNotEmpty) _addWords(item.id, words);
+    } on TimeoutException {
+      turn.cancel();
+    } finally {
+      if (identical(_waiting, turn)) _waiting = null;
+    }
   }
 
   Future<void> _endAnswer({required bool collect}) async {
     if (_ended || _ending || _phase != _Phase.talk) return;
     final item = _item;
     final task = _task;
+    final used = math.min(_usedMs, _answerLimitMs);
     _ending = true;
     if (collect) {
-      await _closeTurn(item);
+      await _lastWords(item);
     } else {
       _stopActivity();
     }
     _ending = false;
     if (!mounted || _ended) return;
-    _spentMs[task.id] =
-        (_spentMs[task.id] ?? 0) + (_c.nowMs() - _answerStartMs);
+    _markSpent(item.id, used);
     if (_itemIndex + 1 < task.scoredItems.length) {
       _c.update(_skill, (s) => s.copyWith(stepIndex: _itemIndex + 1));
       _enterItem();
@@ -874,7 +930,7 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
     final examiner = _examinerPassage;
     final elapsed = math.min(
       _answerLimitMs,
-      _listening ? _c.nowMs() - _answerStartMs : 0,
+      _listening ? _usedMs : _baseSpentMs,
     );
     final canHearAgain =
         examiner?.clipId != null &&

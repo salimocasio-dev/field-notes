@@ -21,7 +21,23 @@ class ExamController extends ChangeNotifier {
     required this.store,
   }) : _session =
            store.session(test.id) ??
-           ExamSession(testId: test.id, startedAtMs: services.clock.nowMs());
+           ExamSession(testId: test.id, startedAtMs: services.clock.nowMs()) {
+    _recover();
+  }
+
+  /// A saved sitting with all four papers finished (the app closed, or the
+  /// clear failed, before the session was cleared) is not left stuck: its
+  /// result is saved (an equal one is not saved twice), the session cleared,
+  /// and a fresh sitting starts.
+  void _recover() {
+    if (_session.currentPaper != null) return;
+    final at = stageExamPaperOrder
+        .map((s) => _session.paper(s).finishedAtMs!)
+        .reduce(math.max);
+    store.saveResult(buildStageExamResult(test, _session, language, at));
+    store.clearSession(test.id);
+    _session = ExamSession(testId: test.id, startedAtMs: nowMs());
+  }
 
   final CheckTest test;
   final Services services;
@@ -123,6 +139,19 @@ class ExamController extends ChangeNotifier {
     if (sessionOf(CheckSkill.speaking).prepStartedAtMs == null) return null;
     final left =
         paperOf(CheckSkill.speaking).prepSeconds * 1000 - _prepElapsedMs();
+    return left <= 0 ? 0 : (left / 1000).ceil();
+  }
+
+  /// Seconds left of the speaking talk when the preparation ended while the
+  /// learner was away: the talk clock runs from the end of the preparation.
+  /// Null when the talk has not begun (still preparing, or not started).
+  int? talkRemainingSinceSeconds() {
+    final s = sessionOf(CheckSkill.speaking);
+    if (s.started) return remainingSeconds(CheckSkill.speaking);
+    if (s.prepStartedAtMs == null || prepRemainingSeconds() != 0) return null;
+    final paper = paperOf(CheckSkill.speaking);
+    final end = s.prepStartedAtMs! + paper.prepSeconds * 1000;
+    final left = paper.timeLimitSeconds * 1000 - (nowMs() - end);
     return left <= 0 ? 0 : (left / 1000).ceil();
   }
 
