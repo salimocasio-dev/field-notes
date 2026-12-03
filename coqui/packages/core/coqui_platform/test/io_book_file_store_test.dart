@@ -77,7 +77,8 @@ void main() {
     if (root.existsSync()) await root.delete(recursive: true);
   });
 
-  test('factories on the VM: no picker, an IoBookFileStore', () {
+  test('factories on a desktop test host: no picker, an IoBookFileStore', () {
+    // A picker exists on Android and iOS only; this host is neither.
     expect(createImportFilePicker(), isNull);
     expect(createBookFileStore(), isA<IoBookFileStore>());
   });
@@ -188,5 +189,99 @@ void main() {
     await expectLater(store.writeBook('', 'x'), throwsArgumentError);
     await expectLater(store.readBook(''), throwsArgumentError);
     await expectLater(store.deleteBook(''), throwsArgumentError);
+  });
+
+  test('defaultBookDirectory is coqui_books in the support folder', () async {
+    final d = await defaultBookDirectory(
+      supportDirectory: () async => Directory('${root.path}/support'),
+    );
+    expect(d.path, '${root.path}/support/coqui_books');
+  });
+
+  group('a store that resolves its folder', () {
+    late int lookups;
+    late Directory books;
+
+    IoBookFileStore resolving(Future<Directory> Function() lookup) =>
+        IoBookFileStore.resolving(() {
+          lookups++;
+          return lookup();
+        });
+
+    setUp(() {
+      lookups = 0;
+      books = Directory('${root.path}/support/coqui_books');
+    });
+
+    test('round-trips, delete included, and looks up once', () async {
+      final s = resolving(() async => books);
+      expect(lookups, 0);
+      await s.writeBook('a', 'hola');
+      expect(await s.readBook('a'), 'hola');
+      await s.deleteBook('a');
+      expect(await s.readBook('a'), isNull);
+      expect(lookups, 1);
+      expect(_names(books), isEmpty);
+    });
+
+    test('a failed lookup is tried again at the next call', () async {
+      var fail = true;
+      final s = resolving(() async {
+        if (fail) throw StateError('no folder yet');
+        return books;
+      });
+      await expectLater(s.writeBook('a', 'x'), throwsStateError);
+      fail = false;
+      await s.writeBook('a', 'x');
+      expect(await s.readBook('a'), 'x');
+      expect(lookups, 2);
+    });
+
+    test('a failed lookup makes read and delete throw, not miss', () async {
+      final s = resolving(() async => throw StateError('no folder'));
+      await expectLater(s.readBook('a'), throwsStateError);
+      await expectLater(s.deleteBook('a'), throwsStateError);
+      final enoent = resolving(
+        () async => throw FileSystemException(
+          'not found',
+          '/x',
+          OSError('No such file or directory', 2),
+        ),
+      );
+      await expectLater(
+        enoent.readBook('a'),
+        throwsA(isA<FileSystemException>()),
+      );
+      await expectLater(
+        enoent.deleteBook('a'),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
+
+    test('a full disk in the lookup is BookStorageFullException', () async {
+      final s = resolving(
+        () async => throw FileSystemException(
+          'create failed',
+          '/x',
+          OSError('No space left on device', 28),
+        ),
+      );
+      await expectLater(
+        s.writeBook('a', 'x'),
+        throwsA(
+          isA<BookStorageFullException>()
+              .having((e) => e.id, 'id', 'a')
+              .having((e) => e.message, 'message', 'No space left on device'),
+        ),
+      );
+    });
+
+    test('an empty id throws before any lookup', () async {
+      final s = resolving(() async => books);
+      await expectLater(s.writeBook('', 'x'), throwsArgumentError);
+      await expectLater(s.readBook(''), throwsArgumentError);
+      await expectLater(s.deleteBook(''), throwsArgumentError);
+      expect(lookups, 0);
+    });
   });
 }

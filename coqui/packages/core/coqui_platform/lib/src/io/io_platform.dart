@@ -18,6 +18,7 @@ import 'package:coqui_platform/src/call/call_stub.dart';
 import 'package:coqui_platform/src/call/call_token.dart';
 import 'package:coqui_platform/src/info/app_info.dart';
 import 'package:coqui_platform/src/io/io_book_file_store.dart';
+import 'package:coqui_platform/src/io/io_import_file_picker.dart';
 import 'package:coqui_platform/src/io/io_web_page_fetcher.dart';
 import 'package:coqui_platform/src/io/just_audio_sink.dart';
 import 'package:coqui_platform/src/io/phone_clip_player.dart';
@@ -78,12 +79,14 @@ class _PhoneHaptics implements Haptics {
 /// The platform's light haptic on a tap.
 Haptics createHaptics() => _PhoneHaptics();
 
-/// A phone build is an installed app.
+/// A phone build is an installed app. [AppInfo.callsAllowed] is false whatever COQUI_CALLS says: it
+/// matches [createCallSession], which has no calls in a phone build until there is a token server.
 AppInfo createAppInfo() => FixedAppInfo(
   isWeb: false,
   isIos: Platform.isIOS,
   isAndroid: Platform.isAndroid,
   installed: true,
+  callsAllowed: false,
 );
 
 /// No calls in a phone build until there is a token server (page 11, "Phones"): [CallSession.available]
@@ -100,13 +103,16 @@ CallSession createCallSession({
   tokenSource: tokenSource,
 );
 
-/// No file picker in a phone build yet: no native document picker plugin is allowlisted, so this is
-/// null and `feature_library` shows its "picker unavailable" card.
-ImportFilePicker? createImportFilePicker() => null;
+/// The system document picker (file_selector) on Android and iOS; null on any other host, where
+/// `feature_library` shows its "picker unavailable" card.
+ImportFilePicker? createImportFilePicker() =>
+    importFilePickerFor(isAndroid: Platform.isAndroid, isIos: Platform.isIOS);
 
-/// The book bodies of a phone build: app-private files in [defaultBookDirectory], each written to a
-/// temporary file and renamed, a full disk reported as `BookStorageFullException`.
-BookFileStore createBookFileStore() => IoBookFileStore(defaultBookDirectory());
+/// The book bodies of a phone build: app-private files in the `coqui_books` folder of path_provider's
+/// application support folder (looked up at the first use), each written to a temporary file and
+/// renamed, a full disk reported as `BookStorageFullException`.
+BookFileStore createBookFileStore() =>
+    IoBookFileStore.resolving(defaultBookDirectory);
 
 /// The [WebPageFetcher] of a phone or desktop build: `dart:io` [HttpClient] with a 20 MiB streaming
 /// body cap, 20 s deadline, and up to 5 redirects.

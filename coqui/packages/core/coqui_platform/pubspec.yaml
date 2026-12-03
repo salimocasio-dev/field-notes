@@ -12,7 +12,9 @@ dependencies:
   flutter:
     sdk: flutter
   coqui_contracts: any
+  file_selector: ^1.1.0
   just_audio: ^0.10.6
+  path_provider: ^2.1.6
   shared_preferences: ^2.5.6
   speech_to_text: ^7.5.0
   web: ^1.1.2

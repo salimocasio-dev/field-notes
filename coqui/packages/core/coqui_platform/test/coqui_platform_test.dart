@@ -17,6 +17,7 @@ void main() {
       final AppInfo i = createAppInfo();
       expect(i.isWeb, isFalse);
       expect(i.installed, isTrue);
+      expect(i.callsAllowed, isFalse);
       expect(i.build, coquiBuild);
       expect(createHaptics(), isA<Haptics>());
       expect(createSpeechListener(), isA<SpeechListener>());
