@@ -2011,54 +2011,20 @@ String _letterFor(int index, {required bool uppercase}) {
 
 // ── The pieces above, with names the stage exam may use ─────────────────────
 
-/// [_AudioPhase], for screens outside this file (same order).
-enum CheckAudioPhase {
-  idle,
-  preRead,
-  playingFirst,
-  betweenPlays,
-  playingSecond,
-  finished,
-  failed,
-}
+/// The state of a listening recording (see [_AudioPhase]).
+typedef CheckAudioPhase = _AudioPhase;
 
 /// The sound test of a listening paper.
-class CheckSoundTestView extends _SoundTestView {
-  const CheckSoundTestView({required super.onStart, required super.onLeave});
-}
+typedef CheckSoundTestView = _SoundTestView;
 
 /// The listening card with its two play badges.
-class CheckListeningAudioCard extends _ListeningAudioCard {
-  CheckListeningAudioCard({
-    required CheckAudioPhase phase,
-    required super.progress,
-    required super.completedPlays,
-    required super.onRetryAudio,
-  }) : super(phase: _AudioPhase.values[phase.index]);
-}
+typedef CheckListeningAudioCard = _ListeningAudioCard;
 
 /// One answer tile (a letter badge and the option's text).
-class CheckOptionTile extends _OptionTile {
-  const CheckOptionTile({
-    super.key,
-    required super.option,
-    required super.letter,
-    required super.selected,
-    required super.compact,
-    required super.pictureSource,
-    required super.course,
-    required super.onTap,
-  });
-}
+typedef CheckOptionTile = _OptionTile;
 
 /// The round letter of an option.
-class CheckLetterBadge extends _LetterBadge {
-  const CheckLetterBadge({
-    required super.letter,
-    required super.selected,
-    required super.small,
-  });
-}
+typedef CheckLetterBadge = _LetterBadge;
 
 /// `A`, `B`, ... for the option at [index].
 String checkLetterFor(int index, {required bool uppercase}) =>
