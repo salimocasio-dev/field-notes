@@ -66,12 +66,12 @@ class BaselineAssetCatalog {
           description: 'Kid skirt/dress body (24-bone rig)',
         ),
         MissingAssetItem(
-          id: 'body_kid_pajamas',
+          id: 'body_kid_hoodie',
           kind: 'rigged',
-          description: 'Kid hoodie/pajamas body (24-bone rig)',
+          description: 'Kid hoodie body (24-bone rig)',
         ),
         MissingAssetItem(
-          id: 'body_toddler_romper',
+          id: 'body_toddler',
           kind: 'rigged',
           description: 'Toddler proportion variant body (24-bone rig)',
           optional: true,

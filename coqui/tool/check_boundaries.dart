@@ -239,6 +239,14 @@ const thirdPartyOnly = <String, Set<String>>{
   'speech_to_text': {'coqui_platform'},
   'shared_preferences': {'coqui_platform'},
   'web': {'coqui_platform'},
+  // The phone's native file picker, app folder and Share-to-Coquí (Salim's
+  // approval of Dec 3, 2026, #796). file_selector and path_provider: flutter.dev,
+  // BSD-3. receive_sharing_intent: Apache-2.0, Swift Package Manager and
+  // built-in Kotlin support (share_handler was not chosen: its iOS side is
+  // still CocoaPods-only).
+  'file_selector': {'coqui_platform'},
+  'path_provider': {'coqui_platform'},
+  'receive_sharing_intent': {'coqui_platform'},
   'go_router': {'app'},
   'archive': {'feature_library'},
   'xml': {'feature_library'},

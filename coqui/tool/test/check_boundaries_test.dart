@@ -86,6 +86,9 @@ void main() {
             'speech_to_text',
             'shared_preferences',
             'web',
+            'file_selector',
+            'path_provider',
+            'receive_sharing_intent',
           ],
         );
         package(
@@ -95,6 +98,41 @@ void main() {
         expect(await check(), isEmpty);
       },
     );
+
+    for (final plugin in [
+      'file_selector',
+      'path_provider',
+      'receive_sharing_intent',
+    ]) {
+      test('fails: a feature lists $plugin', () async {
+        package(
+          'feature_library',
+          deps: ['coqui_contracts', 'coqui_ui', plugin],
+        );
+        final problems = await check();
+        expect(problems, hasLength(1));
+        expect(problems.single, contains('[a]'));
+        expect(problems.single, contains('feature_library lists $plugin'));
+        expect(problems.single, contains('only coqui_platform may'));
+      });
+
+      test('fails: app lists $plugin', () async {
+        package('app', deps: ['feature_words', plugin]);
+        final problems = await check();
+        expect(problems, hasLength(1));
+        expect(problems.single, contains('[a]'));
+        expect(problems.single, contains('app lists $plugin'));
+        expect(problems.single, contains('only coqui_platform may'));
+      });
+    }
+
+    test('fails: coqui_platform lists share_handler (not chosen)', () async {
+      package('coqui_platform', deps: ['coqui_contracts', 'share_handler']);
+      final problems = await check();
+      expect(problems, hasLength(1));
+      expect(problems.single, contains('share_handler'));
+      expect(problems.single, contains('third-party list'));
+    });
 
     test('fails: a feature lists go_router', () async {
       package('feature_map', deps: ['coqui_ui', 'go_router']);
