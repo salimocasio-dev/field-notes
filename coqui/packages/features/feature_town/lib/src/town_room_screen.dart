@@ -153,7 +153,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
   TownActivePrompt? _localA1Prompt;
   final List<TownItem> _extraIntroQueue = <TownItem>[];
   final Set<String> _sessionRecheckIds = <String>{};
-  bool _localPromptIsRecheck = false;
+  bool _localPromptIsIntro = false;
+  bool _a1LocalFirstPickGraded = false;
+  bool _a1LocalFirstPickMissed = false;
   Set<String> _unlockedStages = const <String>{};
   Set<String> _lockedTouchAreaIds = const <String>{};
 
@@ -486,9 +488,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _companionWarmActive = false;
       _companionPokeText = null;
       _lockedInteractionHint = null;
-      _localA1Prompt = null;
-      _extraIntroQueue.clear();
-      _localPromptIsRecheck = false;
+      _clearLocalA1PromptState(clearQueue: true);
       _freeTapLabel = null;
       _speechFeedbackText = null;
       _heldCorrectionItemId = null;
@@ -502,9 +502,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
 
     if (next.activePrompt != null) {
-      _localA1Prompt = null;
-      _extraIntroQueue.clear();
-      _localPromptIsRecheck = false;
+      _clearLocalA1PromptState(clearQueue: true);
     }
 
     if (next.activePrompt == null && _localA1Prompt == null) {
@@ -1116,6 +1114,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
   }
 
+  void _clearLocalA1PromptState({bool clearQueue = false}) {
+    _localA1Prompt = null;
+    _localPromptIsIntro = false;
+    _a1LocalFirstPickGraded = false;
+    _a1LocalFirstPickMissed = false;
+    if (clearQueue) {
+      _extraIntroQueue.clear();
+    }
+  }
+
   void _handleListeningPick(String itemId) {
     final engine = widget.services.townEngine;
     final pack = widget.services.townPack;
@@ -1129,28 +1137,24 @@ class TownRoomScreenState extends State<TownRoomScreen>
       final correct = itemId == targetId;
       if (correct) {
         widget.services.clips.tone(659.25, dur: 0.1, wave: 'sine', vol: 0.05);
-        if (_localPromptIsRecheck) {
-          widget.services.progress.answer(targetId, Skill.ear, ok: true);
-          _sessionRecheckIds.remove(targetId);
-        } else if (!TownA1Layer.isWordKeyKnownInProgress(
-          widget.services.progress,
-          targetId,
-          pack,
-        )) {
-          TownA1Layer.recordWordMetInProgress(
-            widget.services.progress,
-            targetId,
-          );
-          _sessionRecheckIds.add(targetId);
-        } else {
-          widget.services.progress.answer(targetId, Skill.ear, ok: true);
+        if (!_a1LocalFirstPickMissed) {
+          _a1LocalFirstPickGraded = true;
+          if (_localPromptIsIntro) {
+            TownA1Layer.recordWordMetInProgress(
+              widget.services.progress,
+              targetId,
+            );
+            _sessionRecheckIds.add(targetId);
+          } else {
+            widget.services.progress.answer(targetId, Skill.ear, ok: true);
+            _sessionRecheckIds.remove(targetId);
+          }
         }
         setState(() {
           _heldCorrectionItemId = null;
           _lastReactedTouchAreaId = itemId;
           _sparkleTicks = widget.services.reduceMotion ? 0 : 12;
-          _localA1Prompt = null;
-          _localPromptIsRecheck = false;
+          _clearLocalA1PromptState();
           if (_extraIntroQueue.isNotEmpty) {
             _activateNextExtraIntro(pack);
           }
@@ -1158,6 +1162,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
           _renderCurrentFrame(notifyPaint: true);
         });
       } else {
+        if (!_a1LocalFirstPickGraded) {
+          _a1LocalFirstPickGraded = true;
+          _a1LocalFirstPickMissed = true;
+          if (targetId.isNotEmpty) {
+            widget.services.progress.answer(targetId, Skill.ear, ok: false);
+          }
+        }
         setState(() {
           _heldCorrectionItemId = targetId.isNotEmpty ? targetId : null;
           _renderCurrentFrame(notifyPaint: true);
@@ -1240,9 +1251,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
       unawaited(widget.services.clips.play(prompt.clipId!));
     }
     setState(() {
-      _extraIntroQueue.clear();
+      _clearLocalA1PromptState(clearQueue: true);
       _localA1Prompt = prompt;
-      _localPromptIsRecheck = recheckItem != null;
       _companionWarmActive = false;
       _companionPokeText = null;
       _lockedInteractionHint = null;
@@ -1266,10 +1276,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (batch.isEmpty) return;
 
     setState(() {
-      _extraIntroQueue
-        ..clear()
-        ..addAll(batch);
-      _localPromptIsRecheck = false;
+      _clearLocalA1PromptState(clearQueue: true);
+      _extraIntroQueue.addAll(batch);
       _companionWarmActive = false;
       _companionPokeText = null;
       _lockedInteractionHint = null;
@@ -1283,7 +1291,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   void _activateNextExtraIntro(TownPack pack) {
     if (_extraIntroQueue.isEmpty) {
-      _localA1Prompt = null;
+      _clearLocalA1PromptState();
       return;
     }
     final nextItem = _extraIntroQueue.removeAt(0);
@@ -1299,6 +1307,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       unlockedStages: _unlockedStages,
     );
     _localA1Prompt = prompt;
+    _localPromptIsIntro = true;
+    _a1LocalFirstPickGraded = false;
+    _a1LocalFirstPickMissed = false;
     if (prompt.clipId != null && prompt.clipId!.isNotEmpty) {
       unawaited(widget.services.clips.play(prompt.clipId!));
     }
@@ -1331,9 +1342,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     engine?.dispatch(const WalkAway());
     setState(() {
       _activeArrivalPlan = null;
-      _localA1Prompt = null;
-      _extraIntroQueue.clear();
-      _localPromptIsRecheck = false;
+      _clearLocalA1PromptState(clearQueue: true);
       _companionWarmActive = false;
       _companionPokeText = null;
       _lockedInteractionHint = null;
@@ -1432,8 +1441,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       setState(() {
         if (accepted) {
           _micState = NocheMicState.right;
-          _localA1Prompt = null;
-          _localPromptIsRecheck = false;
+          _clearLocalA1PromptState();
           _sparkleTicks = widget.services.reduceMotion ? 0 : 12;
         } else {
           _micState = NocheMicState.notYet;
@@ -1579,6 +1587,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     setState(() {
       _snapshot = engine.state;
       _sleepTransitionActive = true;
+      _clearLocalA1PromptState(clearQueue: true);
       _freeTapLabel = null;
       _dialogueText = null;
       _speechFeedbackText = null;

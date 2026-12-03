@@ -20,6 +20,19 @@ import 'package:material_ui/material_ui.dart';
 
 import 'town_room_test_helpers.dart';
 
+class _FlakyKeyValueStore extends FakeKeyValueStore {
+  bool failNextWrite = false;
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (failNextWrite) {
+      failNextWrite = false;
+      throw StateError('disk full');
+    }
+    await super.write(key, value);
+  }
+}
+
 FakeTownPack _makeUnifiedA1Pack({
   Language? language,
   String companionId = 'mama',
@@ -878,6 +891,7 @@ void main() {
             TownA1Layer.lineSpoilsTargetWord(
               state.companionPokeText!,
               pack.items['item_table']!,
+              language: pack.language,
             ),
             isFalse,
           );
@@ -996,19 +1010,23 @@ void main() {
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
         expect(roomState.companionPose, TownNpcPose.kneeling);
 
-        // Wrong pick -> companion holds correction item with zero buzzer.
+        // Wrong pick -> companion holds correction item with zero buzzer and records miss.
         await tapWidget(
           tester,
           find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
         );
         expect(roomState.heldCorrectionItemId, 'item_bed');
         expect(clips.noises, isEmpty);
+        expect(progress.word('item_bed')?.ear.n, 1);
+        expect(progress.word('item_bed')?.ear.bien, 0);
 
-        // Correct pick for item_bed, item_table, item_water (3/4 = 75% of a1_1).
+        // Confirmation tap clears correction WITHOUT marking item_bed met;
+        // item_table and item_water clean picks yield 2/4 (50% < 75%).
         await tapWidget(
           tester,
           find.byKey(TownRoomScreen.listeningOptionKey('item_bed')),
         );
+        expect(progress.word('item_bed')?.ear.bien, 0);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
         await tapWidget(
           tester,
@@ -1020,7 +1038,28 @@ void main() {
           find.byKey(TownRoomScreen.listeningOptionKey('item_water')),
         );
 
-        // Stage a1_2 (town_park) unlocked automatically at 75% (3/4), while grocery_store & bank stay locked.
+        // Still only 2/4 met (50%), so town_park remains locked.
+        expect(
+          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
+          findsNothing,
+        );
+
+        // Clean Extra intro pick on item_bed reaches 3/4 (75%) and unlocks town_park.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_bed')),
+        );
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_lamp')),
+        );
+
+        // Stage a1_2 (town_park) unlocked automatically at 75%+ while grocery_store & bank stay locked.
         expect(
           find.byKey(TownRoomScreen.buildingTabKey('town_park')),
           findsOneWidget,
@@ -1593,5 +1632,423 @@ void main() {
       expect(optionIds, isNot(contains('item_bank')));
       expect(prompt.allowQuietBubbles, isFalse);
     });
+
+    testWidgets(
+      'closet edit after Grow-Up keeps adult stage when engine learnerLevel is still A1 and never re-triggers Send-Off',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final store = FakeKeyValueStore();
+        final progress = FakeProgressStore();
+        final engine = _makeA1Engine(
+          pack: pack,
+          learnerLevel: CefrLevel.a1,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          townStore: store,
+          reduceMotion: true,
+        );
+
+        await TownSaveStore.persistAppearance(
+          store: store,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          clock: services.clock,
+          lifeStage: TownSaveStore.lifeStageKid,
+          movedOut: false,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+
+        // Mark 6 of 7 A1 core items met (>= 80%) so graduation CTA appears while engine stays at A1.
+        for (final id in [
+          'item_bed',
+          'item_table',
+          'item_water',
+          'item_lamp',
+          'item_bench',
+          'item_tree',
+        ]) {
+          progress.answer(id, Skill.ear, ok: true, intro: true);
+        }
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        // Trigger Grow-Up via graduation CTA while engine.state.learnerLevel is still A1.
+        await tapWidget(tester, find.byKey(TownRoomScreen.a1GrowUpButtonKey));
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
+        await tapWidget(tester, find.byKey(TownEntryScreen.growUpContinueKey));
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+
+        expect(engine.state.learnerLevel, CefrLevel.a1);
+        expect(engine.state.currentBuildingId, 'home');
+        var roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.isA1KidMode, isFalse);
+
+        // Open Mirror & closet while engine.state.learnerLevel is STILL A1!
+        await tapWidget(tester, find.byKey(TownEntryScreen.closetButtonKey));
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+        expect(find.text(TownWording.sexMale), findsOneWidget);
+        expect(find.text(TownWording.sexFemale), findsOneWidget);
+        expect(find.text(TownWording.sexBoy), findsNothing);
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_work_shirt')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_child')),
+          findsNothing,
+        );
+
+        // Switch outfit in closet and save.
+        await tapWidget(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('body_work_shirt')),
+        );
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+
+        // Must remain a2_adult / movedOut: true and never re-trigger Send-Off.
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsNothing);
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        final saved = TownSaveStore.read(store)!;
+        expect(saved.appearance.bodyId, 'body_work_shirt');
+        expect(
+          saved.worldFlags[TownSaveStore.lifeStageFlag],
+          TownSaveStore.lifeStageAdult,
+        );
+        expect(saved.worldFlags[TownSaveStore.movedOutFlag], isTrue);
+        roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.isA1KidMode, isFalse);
+      },
+    );
+
+    testWidgets(
+      'local A1 listening prompt wrong-then-right records single miss with zero unlock/graduation credit, while clean hit grants credit',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final engine = _makeA1Engine(pack: pack);
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          clips: clips,
+          reduceMotion: true,
+        );
+
+        // Pre-seed 2/4 items in a1_1 (50%). One more met item would hit 75% (3/4) and unlock town_park!
+        progress.answer('item_table', Skill.ear, ok: true, intro: true);
+        progress.answer('item_water', Skill.ear, ok: true, intro: true);
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: spritePack,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        // Start Extra intro -> prompts unmet item_bed.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+
+        // First wrong pick -> records miss once (n == 1, bien == 0) and holds correction.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
+        );
+        expect(roomState.heldCorrectionItemId, 'item_bed');
+        expect(clips.noises, isEmpty);
+        expect(progress.word('item_bed')?.ear.n, 1);
+        expect(progress.word('item_bed')?.ear.bien, 0);
+
+        // Repeat wrong pick -> does NOT double-penalize (n stays 1).
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
+        );
+        expect(progress.word('item_bed')?.ear.n, 1);
+        expect(progress.word('item_bed')?.ear.bien, 0);
+
+        // Tapping highlighted right answer clears prompt WITHOUT marking met or recording ok: true.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_bed')),
+        );
+        expect(progress.word('item_bed')?.ear.n, 1);
+        expect(progress.word('item_bed')?.ear.bien, 0);
+        expect(
+          TownA1Layer.isItemMetInProgress(progress, pack.items['item_bed']!),
+          isFalse,
+        );
+        // Must NOT unlock stage a1_2 (town_park)!
+        expect(
+          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
+          findsNothing,
+        );
+
+        // Next item in Extra intro queue (item_lamp): clean first-pick hit DOES mark met and unlock town_park!
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_lamp');
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_lamp')),
+        );
+        expect(
+          TownA1Layer.isItemMetInProgress(progress, pack.items['item_lamp']!),
+          isTrue,
+        );
+        expect(
+          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'progress.a1Done flipping via progress.changes triggers Send-Off automatically with no engine snapshot',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final store = FakeKeyValueStore();
+        final progress = FakeProgressStore();
+        final engine = _makeA1Engine(pack: pack);
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          townStore: store,
+          reduceMotion: true,
+        );
+
+        await TownSaveStore.persistAppearance(
+          store: store,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          clock: services.clock,
+          lifeStage: TownSaveStore.lifeStageKid,
+          movedOut: false,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+
+        // Flip progress.a1Done without emitting any TownEngine snapshot.
+        progress.import(
+          jsonEncode({
+            ...progress.raw,
+            'nivel': {'a1Done': true},
+          }),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
+      },
+    );
+
+    test('lineSpoilsTargetWord uses passed non-Spanish Language.normalize and falls back cleanly when omitted', () {
+      final frenchLang = Language(
+        code: 'fr',
+        englishName: 'French',
+        nativeName: 'Français',
+        recognitionLocale: 'fr-FR',
+        direction: LanguageDirection.ltr,
+        script: 'Latn',
+        partnerName: 'Camille',
+        callAgentId: 'agent_fr',
+        micWords: Language.spanish.micWords,
+        tabNames: Language.spanish.tabNames,
+      );
+      final eggItem = TownItem(
+        id: 'item_egg',
+        lemma: 'œuf',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+      );
+      // French ligature œ folds to oe via language.normalize!
+      expect(
+        TownA1Layer.lineSpoilsTargetWord(
+          'Prends un oeuf ici.',
+          eggItem,
+          language: frenchLang,
+        ),
+        isTrue,
+      );
+      expect(
+        TownA1Layer.lineSpoilsTargetWord(
+          'Je suis avec toi.',
+          eggItem,
+          language: frenchLang,
+        ),
+        isFalse,
+      );
+
+      // Without language, lowercase/word-boundary matching works diacritic-preserving.
+      final cafeItem = TownItem(
+        id: 'item_cafe',
+        lemma: 'café',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+      );
+      expect(
+        TownA1Layer.lineSpoilsTargetWord('Voici le Café!', cafeItem),
+        isTrue,
+      );
+      expect(
+        TownA1Layer.lineSpoilsTargetWord(
+          'Voici le cafe!',
+          cafeItem,
+          language: frenchLang,
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets(
+      'Grow-Up persist failure keeps engine and storage in sync and allows clean retry',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final store = _FlakyKeyValueStore();
+        final engine = _makeA1Engine(
+          pack: pack,
+          learnerLevel: CefrLevel.a2,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          townStore: store,
+          reduceMotion: true,
+        );
+        await TownSaveStore.persistAppearance(
+          store: store,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          clock: services.clock,
+          lifeStage: TownSaveStore.lifeStageKid,
+          movedOut: false,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+        await tapWidget(tester, find.byKey(TownEntryScreen.growUpContinueKey));
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+
+        store.failNextWrite = true;
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+
+        // Persistence failed -> engine must NOT have travelled or updated appearance, user stays on creator.
+        expect(engine.commands.whereType<UpdateAppearance>(), isEmpty);
+        expect(engine.commands.whereType<TravelTo>(), isEmpty);
+        expect(engine.state.currentBuildingId, 'family_house');
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+
+        // Retry succeeds cleanly.
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+        expect(engine.state.currentBuildingId, 'home');
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        expect(
+          TownSaveStore.read(store)?.worldFlags[TownSaveStore.movedOutFlag],
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'CharacterCreatorScreen didUpdateWidget transitions kid appearance to adult on null -> A2 level update',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final engine = _makeA1Engine(pack: pack, learnerLevel: CefrLevel.a1);
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          reduceMotion: true,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            CharacterCreatorScreen(
+              services: services,
+              initialAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                bodyId: 'body_kid_overalls',
+              ),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text(TownWording.sexBoy), findsOneWidget);
+
+        // Rebuild with explicit CefrLevel.a2 (previous widget had learnerLevel: null).
+        await tester.pumpWidget(
+          wrapRoom(
+            CharacterCreatorScreen(
+              services: services,
+              learnerLevel: CefrLevel.a2,
+              initialAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                bodyId: 'body_kid_overalls',
+              ),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text(TownWording.sexMale), findsOneWidget);
+        expect(
+          find.byKey(CharacterPartPicker.optionKey('body_work_shirt')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -54,7 +55,7 @@ class CharacterCreatorScreen extends StatefulWidget {
   final bool isGrowUpTransition;
   final bool persistOnConfirm;
   final String? confirmButtonLabel;
-  final ValueChanged<CharacterAppearance>? onSaved;
+  final FutureOr<void> Function(CharacterAppearance)? onSaved;
   final VoidCallback? onBack;
   final CreatorSpritePack? spritePack;
   final ValueChanged<Uint32List>? onFrameRendered;
@@ -65,6 +66,7 @@ class CharacterCreatorScreen extends StatefulWidget {
 
 class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   late CharacterAppearance _appearance;
+  late bool _wasKidStage;
   CreatorDirection _direction = CreatorDirection.front;
   CreatorPose _pose = CreatorPose.idle;
   CreatorSpritePack? _spritePack;
@@ -82,6 +84,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   @override
   void initState() {
     super.initState();
+    _wasKidStage = _isKidStage;
     final raw =
         widget.initialAppearance ??
         widget.services.townEngine?.state.appearance ??
@@ -102,16 +105,15 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   @override
   void didUpdateWidget(CharacterCreatorScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.learnerLevel != widget.learnerLevel) {
-      final wasKid =
-          oldWidget.learnerLevel != null &&
-          CreatorCatalog.isKidLevel(oldWidget.learnerLevel!);
-      _appearance = (wasKid && !_isKidStage)
+    final isNowKid = _isKidStage;
+    if (_wasKidStage != isNowKid) {
+      _appearance = (_wasKidStage && !isNowKid)
           ? CreatorCatalog.transitionKidToAdultAppearance(_appearance)
           : CreatorCatalog.normalizeAppearance(
               _appearance,
               learnerLevel: _learnerLevel,
             );
+      _wasKidStage = isNowKid;
     }
     if (!identical(oldWidget.spritePack, widget.spritePack) &&
         widget.spritePack != null) {
@@ -151,8 +153,8 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
     setState(() => _saving = true);
     try {
       final savedAppearance = _appearance;
-      widget.services.townEngine?.dispatch(UpdateAppearance(savedAppearance));
       if (widget.persistOnConfirm) {
+        widget.services.townEngine?.dispatch(UpdateAppearance(savedAppearance));
         await TownSaveStore.persistAppearance(
           store: widget.services.storage(TownSaveStore.storageSpace),
           appearance: savedAppearance,
@@ -165,7 +167,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
         );
       }
       if (!mounted) return;
-      widget.onSaved?.call(savedAppearance);
+      await widget.onSaved?.call(savedAppearance);
     } finally {
       if (mounted) {
         setState(() => _saving = false);

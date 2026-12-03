@@ -442,7 +442,9 @@ class TownMapScreenState extends State<TownMapScreen>
   }
 
   bool _isBuildingOpen(TownBuilding building, TownSnapshot snapshot) {
-    if (identical(snapshot, _snapshot) && _effectiveSnapshot != null) {
+    if (_effectiveSnapshot != null &&
+        (identical(snapshot, _snapshot) ||
+            identical(snapshot, _effectiveSnapshot))) {
       return _effectiveUnlockedBuildingIds.contains(building.id);
     }
     final pack = widget.services.townPack;

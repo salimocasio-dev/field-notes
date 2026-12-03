@@ -37,10 +37,6 @@ abstract final class TownA1Layer {
       Expando<List<TownA1Stage>>('townA1Stages');
 
   static final RegExp _trailingIntRe = RegExp(r'(\d+)$');
-  static final RegExp _arabicCharsRe = RegExp(r'[\u0600-\u06FF]');
-  static final RegExp _latinCharsRe = RegExp(
-    r'[a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]',
-  );
   static final RegExp _stripMarksRe = RegExp(r'[\p{M}\u0640]+', unicode: true);
   static final RegExp _nonWordRe = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
@@ -188,37 +184,47 @@ abstract final class TownA1Layer {
 
   /// Language-agnostic check returning `true` if [text] contains [targetItem]'s
   /// lemma, inflected forms, or synonyms on a word boundary.
-  static bool lineSpoilsTargetWord(String text, TownItem targetItem) {
+  static bool lineSpoilsTargetWord(
+    String text,
+    TownItem targetItem, {
+    Language? language,
+  }) {
     final candidates = <String>[
       targetItem.lemma,
       for (final entry in targetItem.forms.entries)
         if (entry.key != 'gender' && entry.key != 'article') entry.value,
       ...targetItem.synonyms,
     ];
+    final normText = _normalizeForMatch(text, language);
     final normUnicodeText = _normalizeUnicode(text);
-    final normLatinText = _hasLatinWithoutArabic(text)
-        ? Language.spanish.normalize(text)
-        : null;
 
     for (final raw in candidates) {
       final trimmed = raw.trim();
       if (trimmed.isEmpty) continue;
-      final normCand = _normalizeUnicode(trimmed).trim();
-      if (normCand.isNotEmpty && normUnicodeText.contains(' $normCand ')) {
+      final normCand = _normalizeForMatch(trimmed, language).trim();
+      if (normCand.isNotEmpty && normText.contains(' $normCand ')) {
         return true;
       }
-      if (normLatinText != null && _hasLatinWithoutArabic(trimmed)) {
-        final foldedCand = Language.spanish.normalize(trimmed).trim();
-        if (foldedCand.isNotEmpty && normLatinText.contains(' $foldedCand ')) {
-          return true;
-        }
+      final unicodeCand = _normalizeUnicode(trimmed).trim();
+      if (unicodeCand.isNotEmpty &&
+          normUnicodeText.contains(' $unicodeCand ')) {
+        return true;
       }
     }
     return false;
   }
 
-  static bool _hasLatinWithoutArabic(String text) =>
-      _latinCharsRe.hasMatch(text) && !_arabicCharsRe.hasMatch(text);
+  static String _normalizeForMatch(String input, Language? language) {
+    if (language != null) {
+      try {
+        final normalized = language.normalize(input).trim();
+        return normalized.isEmpty ? '  ' : ' $normalized ';
+      } on UnsupportedError {
+        // Fall through to script-neutral normalization for unsupported scripts.
+      }
+    }
+    return _normalizeUnicode(input);
+  }
 
   static String _normalizeUnicode(String input) {
     final buf = StringBuffer();
@@ -264,7 +270,11 @@ abstract final class TownA1Layer {
         continue;
       }
       if (forbiddenTargetItem != null &&
-          lineSpoilsTargetWord(rule.template, forbiddenTargetItem)) {
+          lineSpoilsTargetWord(
+            rule.template,
+            forbiddenTargetItem,
+            language: pack.language,
+          )) {
         continue;
       }
       matches.add(rule);

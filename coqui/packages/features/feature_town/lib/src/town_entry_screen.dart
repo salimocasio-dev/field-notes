@@ -60,8 +60,10 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   late CharacterAppearance _appearance;
   TownSave? _latestSave;
   late String _lifeStage;
+  late bool _movedOut;
   bool _growUpHandledInSession = false;
   StreamSubscription<TownSnapshot>? _engineSub;
+  StreamSubscription<void>? _progressSub;
   CreatorSpritePack? _spritePack;
   bool? _quietModeOverride;
   late final TownRoomVisualCache _ownedRoomCache = TownRoomVisualCache();
@@ -69,6 +71,17 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
 
   TownRoomVisualCache get _effectiveRoomCache =>
       widget.roomCache ?? _ownedRoomCache;
+
+  CefrLevel get _effectiveCreatorLevel {
+    final engineLevel =
+        widget.services.townEngine?.state.learnerLevel ?? CefrLevel.a1;
+    if (_lifeStage == TownSaveStore.lifeStageAdult || _movedOut) {
+      return engineLevel.index >= CefrLevel.a2.index
+          ? engineLevel
+          : CefrLevel.a2;
+    }
+    return engineLevel;
+  }
 
   @override
   void initState() {
@@ -79,6 +92,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
     final engine = widget.services.townEngine;
     final initialLevel = engine?.state.learnerLevel ?? CefrLevel.a1;
     _lifeStage = TownSaveStore.lifeStageOf(saved, fallbackLevel: initialLevel);
+    _movedOut = TownSaveStore.hasMovedOut(saved);
 
     if (saved != null) {
       engine?.loadSave(saved);
@@ -105,6 +119,9 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
     }
 
     _engineSub = engine?.changes.listen(_handleEngineSnapshot);
+    _progressSub = widget.services.progress.changes.listen(
+      _handleProgressChanged,
+    );
 
     _spritePack = widget.spritePack;
     if (_spritePack == null) {
@@ -124,6 +141,12 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
         _handleEngineSnapshot,
       );
     }
+    if (!identical(oldWidget.services.progress, widget.services.progress)) {
+      _progressSub?.cancel();
+      _progressSub = widget.services.progress.changes.listen(
+        _handleProgressChanged,
+      );
+    }
     if (!identical(oldWidget.spritePack, widget.spritePack) &&
         widget.spritePack != null) {
       _spritePack = widget.spritePack;
@@ -133,14 +156,25 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   @override
   void dispose() {
     _engineSub?.cancel();
+    _progressSub?.cancel();
     super.dispose();
   }
 
   void _handleEngineSnapshot(TownSnapshot next) {
+    _checkGrowUpTrigger(next);
+  }
+
+  void _handleProgressChanged(void _) {
+    final snapshot = widget.services.townEngine?.state;
+    if (snapshot == null) return;
+    _checkGrowUpTrigger(snapshot);
+  }
+
+  void _checkGrowUpTrigger(TownSnapshot snapshot) {
     if (!mounted) return;
     if ((_mode == _TownEntryMode.room || _mode == _TownEntryMode.map) &&
         TownA1Layer.shouldTriggerGrowUp(
-          snapshot: next,
+          snapshot: snapshot,
           progress: widget.services.progress,
           save: _latestSave,
           alreadyHandledInSession: _growUpHandledInSession,
@@ -160,6 +194,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
     setState(() {
       _latestSave = saved;
       _lifeStage = TownSaveStore.lifeStageOf(saved, fallbackLevel: level);
+      _movedOut = TownSaveStore.hasMovedOut(saved);
       _appearance = savedAppearance;
       _mode = _TownEntryMode.room;
     });
@@ -172,48 +207,59 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
     final pack = widget.services.townPack;
     final store = widget.services.storage(TownSaveStore.storageSpace);
 
-    var resolvedBuildingId = engine?.state.currentBuildingId;
-    var resolvedRoomId = engine?.state.currentRoomId;
-
-    if (pack != null &&
-        pack.layout.buildingById('home') != null &&
+    final homeBuilding = pack?.layout.buildingById('home');
+    final shouldTravelHome =
+        homeBuilding != null &&
         engine != null &&
-        engine.state.currentBuildingId != 'home') {
-      final homeLayout = TownRoomVisualCache.resolveRoomLayout(pack, 'home');
+        engine.state.currentBuildingId != 'home';
+    final homeLayout = shouldTravelHome
+        ? TownRoomVisualCache.resolveRoomLayout(pack!, 'home')
+        : null;
+
+    final targetBuildingId = shouldTravelHome
+        ? 'home'
+        : engine?.state.currentBuildingId;
+    final targetRoomId = shouldTravelHome
+        ? (homeBuilding.entryRoomId.isNotEmpty
+              ? homeBuilding.entryRoomId
+              : (homeLayout?.id ?? engine.state.currentRoomId))
+        : engine?.state.currentRoomId;
+
+    final TownSave persisted;
+    try {
+      persisted = await TownSaveStore.persistAppearance(
+        store: store,
+        appearance: savedAdultAppearance,
+        engine: engine,
+        clock: widget.services.clock,
+        lifeStage: TownSaveStore.lifeStageAdult,
+        movedOut: true,
+        currentBuildingId: targetBuildingId,
+        currentRoomId: targetRoomId,
+      );
+    } on Object {
+      return;
+    }
+    if (!mounted) return;
+
+    engine?.dispatch(UpdateAppearance(savedAdultAppearance));
+    if (shouldTravelHome) {
       if (homeLayout != null) {
         _effectiveRoomCache.prebake(
           layout: homeLayout,
-          pack: pack,
+          pack: pack!,
           isHomeBuilding: true,
         );
       }
-      final event = engine.dispatch(const TravelTo('home'));
-      if (event is TownTravelledEvent) {
-        resolvedBuildingId = event.toBuildingId;
-        if (event.roomId.isNotEmpty) {
-          resolvedRoomId = event.roomId;
-        }
-      } else {
-        resolvedBuildingId = engine.state.currentBuildingId;
-        resolvedRoomId = engine.state.currentRoomId;
-      }
+      engine.dispatch(const TravelTo('home'));
     }
-
-    final persisted = await TownSaveStore.persistAppearance(
-      store: store,
-      appearance: savedAdultAppearance,
-      engine: engine,
-      clock: widget.services.clock,
-      lifeStage: TownSaveStore.lifeStageAdult,
-      movedOut: true,
-      currentBuildingId: resolvedBuildingId,
-      currentRoomId: resolvedRoomId,
-    );
     if (!mounted) return;
+
     setState(() {
       _latestSave = persisted;
       _appearance = savedAdultAppearance;
       _lifeStage = TownSaveStore.lifeStageAdult;
+      _movedOut = true;
       _growUpHandledInSession = true;
       _mode = _TownEntryMode.room;
     });
@@ -358,6 +404,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       case _TownEntryMode.firstCreator:
         return CharacterCreatorScreen(
           services: widget.services,
+          learnerLevel: _effectiveCreatorLevel,
           initialAppearance: _appearance,
           isEditMode: false,
           spritePack: _spritePack,
@@ -367,11 +414,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       case _TownEntryMode.editCreator:
         return CharacterCreatorScreen(
           services: widget.services,
-          learnerLevel:
-              engine?.state.learnerLevel ??
-              (_lifeStage == TownSaveStore.lifeStageAdult
-                  ? CefrLevel.a2
-                  : CefrLevel.a1),
+          learnerLevel: _effectiveCreatorLevel,
           initialAppearance: _appearance,
           isEditMode: true,
           spritePack: _spritePack,
