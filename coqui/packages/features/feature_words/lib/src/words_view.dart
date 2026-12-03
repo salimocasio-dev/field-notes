@@ -59,6 +59,7 @@ class WordRowEntry {
     required this.isDueToday,
     required this.isGood,
     this.inStory = false,
+    this.isAdded = false,
   });
 
   final WordRecord record;
@@ -77,6 +78,10 @@ class WordRowEntry {
   /// True for a scheduled Listening word that Repaso can't serve: it comes
   /// back in a story, not in Repaso.
   final bool inStory;
+
+  /// True for a word the learner added: its Listening row reads "added by
+  /// you" in front of when it comes back.
+  final bool isAdded;
 }
 
 /// All derived data for a single skill tab on the Words screen.
@@ -247,45 +252,51 @@ List<String> playedStories(Services s) => [
       if (s.progress.played(c)) c,
 ];
 
-String? _meaningText(RepasoWord w) {
-  final m = w.meaning?.trim();
-  return (m == null || m.isEmpty) ? null : m;
+/// What Repaso can serve and what the course knows, read once from
+/// [repasoServing] (the one rule lives in `coqui_contracts`). With no games'
+/// data the course serves the words that have a picture pair.
+class ServingView {
+  ServingView(CourseCatalog course, ProgressStore progress)
+    : serving = repasoServing(course, progress),
+      pairs = pairsByWord(course);
+
+  final CourseServing? serving;
+  final Map<String, ReviewPair> pairs;
+  final Map<String, bool> _served = {};
+
+  /// Whether Repaso can serve the word now.
+  bool canServe(String w) => _served.putIfAbsent(
+    w,
+    () => serving != null ? serving!.canServe(w) : pairs.containsKey(w),
+  );
+
+  /// Whether the course has the word (games data, or a picture pair).
+  bool courseKnows(String w) =>
+      (serving?.isCourseWord(w) ?? false) || pairs.containsKey(w);
 }
 
-String? _meaningKey(RepasoWord w) => _meaningText(w)?.toLowerCase();
-
-bool _sameMeaningAsWord(RepasoWord w) {
-  final k = _meaningKey(w);
-  return k != null && w.word.trim().toLowerCase() == k;
-}
-
-bool _meaningFairPair(RepasoWord a, RepasoWord b) {
-  if (a.word == b.word) return false;
-  if (a.apart.contains(b.word) || b.apart.contains(a.word)) return false;
-  if (a.meaningApart.contains(b.word) || b.meaningApart.contains(a.word)) {
-    return false;
+/// When the word comes back on Ear, as the word sheet and the add sheet say it:
+/// the date ([comesBack]); "Comes back in a story" for a word Repaso can't
+/// serve that is scheduled, or whose Ear has no date while the course knows
+/// it; '' when there is nothing to say. An [added] word the course does not
+/// know never claims a story: it has none.
+String earReturnLine({
+  required WordRecord? record,
+  required bool serves,
+  required bool courseKnows,
+  required bool added,
+  required int nowMs,
+}) {
+  final date = record == null
+      ? ''
+      : comesBack(effectiveDueMs(record.ear, nowMs), nowMs);
+  if (!serves) {
+    if (added && !courseKnows) return '';
+    if (date.isNotEmpty || courseKnows) return WordsWording.comesBackInStory;
+    return '';
   }
-  final ka = _meaningKey(a);
-  final kb = _meaningKey(b);
-  return ka != null && kb != null && ka != kb;
-}
-
-// Stand-in for `coqui/requests/416-feature-review-needs-coqui-contracts-repaso-serving-meaning.md`
-// until `coqui_contracts` adds meaning servability to `RepasoServing`.
-bool _canServeMeaning(RepasoServing serving, String text) {
-  final w = serving.data.word(text);
-  if (w == null || w.solo == null || w.solo!.isEmpty) return false;
-  if (_meaningText(w) == null || _sameMeaningAsWord(w)) return false;
-  final cands = [
-    for (final m in serving.met)
-      if (_meaningFairPair(w, m)) m,
-  ];
-  for (var i = 0; i < cands.length; i++) {
-    for (var j = i + 1; j < cands.length; j++) {
-      if (_meaningFairPair(cands[i], cands[j])) return true;
-    }
-  }
-  return false;
+  if (date.isEmpty && courseKnows) return WordsWording.comesBackInStory;
+  return date;
 }
 
 /// One skill's rows and chart. With [serves] (Listening), any scheduled word
@@ -297,8 +308,10 @@ SkillWordsView _buildSkillView({
   required Skill skill,
   required int nowMs,
   required int stageMax,
-  bool Function(String w)? serves,
+  ServingView? view,
+  Set<String> addedKeys = const {},
 }) {
+  final serves = view?.canServe;
   final indexed = <({int index, WordRowEntry entry})>[];
   var today = 0;
   var tomorrow = 0;
@@ -335,11 +348,24 @@ SkillWordsView _buildSkillView({
     }
 
     final isGood = sr.etapa >= stageMax;
-    final dueLine = inStory
-        ? (isGood
-              ? WordsWording.goodDue(WordsWording.backInStory)
-              : WordsWording.backInStory)
-        : formatWordDueLine(days: days, isGood: isGood);
+    final isAdded = view != null && addedKeys.contains(addedWordKey(record.w));
+    final String dueLine;
+    if (isAdded) {
+      // "added by you" stands where "good" would.
+      dueLine = days == null
+          ? WordsWording.addedByYou
+          : !servable
+          ? (view.courseKnows(record.w)
+                ? WordsWording.addedByYouDue(WordsWording.backInStory)
+                : WordsWording.addedByYou)
+          : WordsWording.addedByYouDue(whenBackLine(days));
+    } else {
+      dueLine = inStory
+          ? (isGood
+                ? WordsWording.goodDue(WordsWording.backInStory)
+                : WordsWording.backInStory)
+          : formatWordDueLine(days: days, isGood: isGood);
+    }
 
     indexed.add((
       index: i,
@@ -354,6 +380,7 @@ SkillWordsView _buildSkillView({
         isDueToday: days == 0 && effDue <= nowMs && servable,
         isGood: isGood,
         inStory: inStory,
+        isAdded: isAdded,
       ),
     ));
   }
@@ -397,22 +424,16 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
   // Repaso asks the words it can serve (page 15: a word with a picture pair, or
   // one a sentence he has heard can score; the one rule lives in coqui_contracts,
   // where the session asks it too).
-  final pairs = pairsByWord(course);
-  final serving = repasoServing(course, progress);
-  final servedCache = <String, bool>{};
-  bool serves(String w) => servedCache.putIfAbsent(
-    w,
-    () => serving != null
-        ? (serving.canServe(w) || _canServeMeaning(serving, w))
-        : pairs.containsKey(w),
-  );
+  final view = ServingView(course, progress);
+  bool serves(String w) => view.canServe(w);
 
   final listening = _buildSkillView(
     allWords: allWords,
     skill: Skill.ear,
     nowMs: nowMs,
     stageMax: resolvedStageMax,
-    serves: serves,
+    view: view,
+    addedKeys: {for (final a in progress.addedWords) a.key},
   );
   final speaking = _buildSkillView(
     allWords: allWords,

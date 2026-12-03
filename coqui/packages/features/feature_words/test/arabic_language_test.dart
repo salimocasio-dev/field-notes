@@ -145,20 +145,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(rig.nav.routes, [const ReviewRoute()]);
 
-        // Adding a goal via the header pill saves and shows the saved note.
+        // Adding a goal via the header pill saves it and lists it.
         await tester.tap(addPill);
+        await tester.pumpAndSettle();
+        await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
         await tester.pumpAndSettle();
         await tester.enterText(
           inSheet(find.byType(TextField)),
           'Speak with Tariq',
         );
-        await tester.tap(inSheet(find.text(WordsWording.addAction)));
         await tester.pumpAndSettle();
-        expect(inSheet(find.text(WordsWording.addSavedNote)), findsOneWidget);
-        expect(
-          inSheet(find.text(WordsWording.addedItem('Speak with Tariq'))),
-          findsOneWidget,
-        );
+        await tester.tap(inSheet(find.text(WordsWording.saveGoal)));
+        await tester.pumpAndSettle();
+        expect(inSheet(find.text('Speak with Tariq')), findsOneWidget);
       },
     );
 

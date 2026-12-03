@@ -8,6 +8,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/feature_words.dart';
+import 'package:feature_words/src/word_parts.dart';
 import 'package:feature_words/src/words_tab.dart';
 import 'package:feature_words/src/words_view.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -312,4 +313,10 @@ List<int> stageBarValues(WidgetTester tester, Finder of) => [
     find.descendant(of: of, matching: find.byType(NocheStageBar)),
   ))
     bar.stage,
+];
+
+/// Stage of each [StageDots] inside the open sheet, top to bottom (Ear, Mouth).
+List<int> sheetStages(WidgetTester tester) => [
+  for (final d in tester.widgetList<StageDots>(inSheet(find.byType(StageDots))))
+    d.stage,
 ];
