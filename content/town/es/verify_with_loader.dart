@@ -219,13 +219,26 @@ Future<void> main() async {
     }
   }
   _assert(
-    stagedA1ItemCount == 385,
-    'expected 385 stage-tagged A1 items (324 new + 61 existing core), got $stagedA1ItemCount',
+    stagedA1ItemCount == 492,
+    'expected 492 stage-tagged A1 items, got $stagedA1ItemCount',
   );
   _assert(
     a1CoreCount == 281 && a1CoreStagedCount == 281,
     'expected 281/281 A1 core items to carry stage:a1_* tags, got $a1CoreStagedCount/$a1CoreCount',
   );
+  for (final item in a1Items) {
+    final cid = item.forms['clipId'];
+    _assert(
+      cid != null && cid.isNotEmpty && pack.audioManifest.containsKey(cid),
+      '${item.id} missing valid forms.clipId ($cid)',
+    );
+    final clip = pack.audioManifest[cid]!;
+    _assert(clip.metadata['wave'] == 1, '${item.id} clip $cid must be wave 1');
+    _assert(
+      pack.npcs[clip.speakerId]?.level == CefrLevel.a1,
+      '${item.id} clip $cid speaker ${clip.speakerId} must be wave 1 A1',
+    );
+  }
   final sortedStageKeys = stageItems.keys.toList()
     ..sort(
       (a, b) =>

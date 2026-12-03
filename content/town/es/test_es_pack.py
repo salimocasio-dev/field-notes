@@ -103,11 +103,17 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertEqual(i["level"], "a1")
       self.assertTrue(any(stage_rx.match(t) for t in i.get("tags", [])), f"{i['id']} missing stage:a1_* tag")
     staged_a1 = [i for i in a1 if any(stage_rx.match(t) for t in i.get("tags", []))]
-    self.assertEqual(len(staged_a1), 385)
+    self.assertEqual(len(staged_a1), 492)
     a1_core = [i for i in a1 if i.get("isCore")]
     self.assertEqual(len(a1_core), 281)
     untagged_a1_core = [i["id"] for i in a1_core if not any(stage_rx.match(t) for t in i.get("tags", []))]
     self.assertEqual(untagged_a1_core, [], f"A1 core items missing stage:a1_* tag: {untagged_a1_core}")
+    for i in a1:
+      cid = i.get("forms", {}).get("clipId")
+      self.assertTrue(cid and cid in self.audio["clips"], f"{i['id']} missing valid forms.clipId={cid}")
+      clip = self.audio["clips"][cid]
+      self.assertEqual(clip["metadata"].get("wave"), 1, f"{i['id']} clip {cid} not wave 1")
+      self.assertIn(clip["speakerId"], WAVE1_A1_VOICES, f"{i['id']} clip {cid} non-wave1 speaker")
     for i in a2:
       self.assertIn(i.get("situationId"), {f"s{n}" for n in range(1, 11)})
       self.assertIn(i.get("speakingTier"), {"active", "receptiveFirst"})
