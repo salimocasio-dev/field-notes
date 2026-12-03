@@ -650,43 +650,7 @@ class _WritingDock extends StatelessWidget {
             ),
             if (accentKeys.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Semantics(
-                label: CheckWording.accentsGroupLabel,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < accentKeys.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 4),
-                      Expanded(
-                        child: Pressable(
-                          key: Key('writing-accent-${accentKeys[i]}'),
-                          onPressed: () => onTapAccent(accentKeys[i]),
-                          semanticLabel: CheckWording.typeCharacter(
-                            accentKeys[i],
-                          ),
-                          builder: (context, _) => Container(
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: NocheColors.ground,
-                              border: Border.all(
-                                color: NocheColors.line,
-                                width: 1,
-                              ),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            alignment: AlignmentDirectional.center,
-                            child: Text(
-                              accentKeys[i],
-                              style: NocheType.row.copyWith(
-                                color: NocheColors.text,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+              CheckAccentKeys(keys: accentKeys, onTap: onTapAccent),
             ],
             const SizedBox(height: 10),
             Row(
@@ -794,6 +758,49 @@ class _WritingDock extends StatelessWidget {
                   trailing,
                 ],
               ),
+      ),
+    );
+  }
+}
+
+/// The row of accent and punctuation keys under a writing field. Tapping a key
+/// calls [onTap] and never takes focus away from the field being typed in.
+class CheckAccentKeys extends StatelessWidget {
+  const CheckAccentKeys({super.key, required this.keys, required this.onTap});
+
+  final List<String> keys;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: CheckWording.accentsGroupLabel,
+      child: Row(
+        children: [
+          for (var i = 0; i < keys.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Expanded(
+              child: Pressable(
+                key: Key('writing-accent-${keys[i]}'),
+                onPressed: () => onTap(keys[i]),
+                semanticLabel: CheckWording.typeCharacter(keys[i]),
+                builder: (context, _) => Container(
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: NocheColors.ground,
+                    border: Border.all(color: NocheColors.line, width: 1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: AlignmentDirectional.center,
+                  child: Text(
+                    keys[i],
+                    style: NocheType.row.copyWith(color: NocheColors.text),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

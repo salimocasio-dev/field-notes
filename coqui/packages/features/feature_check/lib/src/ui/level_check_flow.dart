@@ -97,7 +97,7 @@ class _LevelCheckFlowState extends State<LevelCheckFlow> {
   Widget build(BuildContext context) {
     final test = widget.test;
     if (test == null) {
-      return _UnavailableScreen(onBack: widget.services.nav.back);
+      return CheckUnavailableScreen(onBack: widget.services.nav.back);
     }
 
     final languageName = widget.services.course.language.englishName;
@@ -187,10 +187,18 @@ class _LevelCheckFlowState extends State<LevelCheckFlow> {
   }
 }
 
-class _UnavailableScreen extends StatelessWidget {
-  const _UnavailableScreen({required this.onBack});
+/// The screen of a test that is not ready for the course (level check or exam).
+class CheckUnavailableScreen extends StatelessWidget {
+  const CheckUnavailableScreen({
+    super.key,
+    required this.onBack,
+    this.title = CheckWording.levelCheckTitle,
+    this.message = CheckWording.testNotReady,
+  });
 
   final VoidCallback onBack;
+  final String title;
+  final String message;
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +234,7 @@ class _UnavailableScreen extends StatelessWidget {
                     child: Semantics(
                       header: true,
                       child: Text(
-                        CheckWording.levelCheckTitle,
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: NocheType.pageTitle.copyWith(
@@ -247,7 +255,7 @@ class _UnavailableScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      CheckWording.testNotReady,
+                      message,
                       textAlign: TextAlign.center,
                       style: NocheType.lessonPrompt.copyWith(
                         color: NocheColors.label,
