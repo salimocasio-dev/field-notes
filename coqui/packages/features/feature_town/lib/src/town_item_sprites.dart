@@ -9,7 +9,6 @@ abstract final class TownItemSprites {
     'item_milk': 'prop_milk_carton',
     'item_water': 'prop_water_bottle',
     'item_juice': 'prop_glass_juice',
-    'item_drinking_glass': 'prop_glass_juice',
     'item_cup': 'prop_mug',
     'item_tea': 'prop_mug',
     'item_egg': 'prop_egg_carton',

@@ -15,6 +15,7 @@ import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_street_router.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
@@ -50,6 +51,7 @@ class TownMapScreen extends StatefulWidget {
     super.key,
     required this.services,
     this.spritePack,
+    this.worldSprites,
     this.roomCache,
     this.onBackToRoom,
     this.onTravelCompleted,
@@ -59,6 +61,7 @@ class TownMapScreen extends StatefulWidget {
 
   final Services services;
   final CreatorSpritePack? spritePack;
+  final TownWorldSpritePack? worldSprites;
   final TownRoomVisualCache? roomCache;
   final VoidCallback? onBackToRoom;
   final void Function(String buildingId, TownPlan? resolvedPlan)?
@@ -86,6 +89,7 @@ class TownMapScreenState extends State<TownMapScreen>
   Set<String> _effectiveUnlockedBuildingIds = const {};
   TownSnapshot? _effectiveSnapshot;
   CreatorSpritePack? _spritePack;
+  TownWorldSpritePack? _worldSprites;
   PpEngine? _ppEngine;
 
   StoryFrame _frame = const StoryFrame(frameMaxW, safeH, 1);
@@ -128,6 +132,15 @@ class TownMapScreenState extends State<TownMapScreen>
   void initState() {
     super.initState();
     _roomCache = widget.roomCache ?? TownRoomVisualCache();
+    _worldSprites = widget.worldSprites ?? TownWorldSpritePack.loadedOrNull;
+    if (_worldSprites == null) {
+      TownWorldSpritePack.load()
+          .then((pack) {
+            if (!mounted || _worldSprites != null) return;
+            _worldSprites = pack;
+          })
+          .catchError((Object _) {});
+    }
     _spritePack = widget.spritePack;
     if (_spritePack == null) {
       CreatorSpritePack.load().then((pack) {
@@ -533,6 +546,8 @@ class TownMapScreenState extends State<TownMapScreen>
         layout: targetLayout,
         pack: pack,
         isHomeBuilding: TownRoomVisualCache.isHomeBuildingFor(pack, buildingId),
+        worldSprites: _worldSprites,
+        block: snapshot.timeBlock,
       );
       prebaked = _roomCache.hasBaked(buildingId, targetLayout.id, pack: pack);
     }

@@ -36,29 +36,26 @@ void main() {
     },
   );
 
-  test(
-    'item art: drawn before hotspot before frame, and a Meshy sprite first',
-    () {
-      bool none(String _) => false;
-      TownItemArtChoice pick(String id) => TownItemArt.choose(id, has: none);
-      expect(pick('item_beans').kind, TownItemArtKind.drawn);
-      expect(pick('item_window').kind, TownItemArtKind.hotspot);
-      // a building part or a drawing wins over a Meshy stand-in, even when the pack has one
-      bool all(String _) => true;
-      expect(
-        TownItemArt.choose('item_kitchen_sink', has: all).kind,
-        TownItemArtKind.hotspot,
-      );
-      expect(
-        TownItemArt.choose('item_bun', has: all).kind,
-        TownItemArtKind.drawn,
-      );
-      expect(pick('item_mom').kind, TownItemArtKind.frame);
-      expect(pick('item_mom').drawn, isNotNull);
-      expect(
-        TownItemArt.choose('item_apple', has: (s) => s == 'prop_apple').kind,
-        TownItemArtKind.meshy,
-      );
-    },
-  );
+  test('item art: a building part first, then a drawing, then a Meshy sprite, then a frame', () {
+    bool none(String _) => false;
+    TownItemArtChoice pick(String id) => TownItemArt.choose(id, has: none);
+    expect(pick('item_beans').kind, TownItemArtKind.drawn);
+    expect(pick('item_window').kind, TownItemArtKind.hotspot);
+    // a building part or a drawing wins over a Meshy stand-in, even when the pack has one
+    bool all(String _) => true;
+    expect(
+      TownItemArt.choose('item_kitchen_sink', has: all).kind,
+      TownItemArtKind.hotspot,
+    );
+    expect(
+      TownItemArt.choose('item_bun', has: all).kind,
+      TownItemArtKind.drawn,
+    );
+    expect(pick('item_mom').kind, TownItemArtKind.frame);
+    expect(pick('item_mom').drawn, isNotNull);
+    expect(
+      TownItemArt.choose('item_apple', has: (s) => s == 'prop_apple').kind,
+      TownItemArtKind.meshy,
+    );
+  });
 }
