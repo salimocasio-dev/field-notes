@@ -97,7 +97,7 @@ class FrenchTownPackTest(unittest.TestCase):
 
         self.assertEqual(self.items_by_id["item_cake"]["forms"]["plural"], "gâteaux")
         self.assertEqual(self.items_by_id["item_egg"]["forms"]["singular"], "œuf")
-        self.assertEqual(self.items_by_id["item_egg"]["synonyms"], ["oeuf", "oeufs"])
+        self.assertNotIn("synonyms", self.items_by_id["item_egg"])
 
     def test_numbers_and_counts(self) -> None:
         cw = self.numbers["countWords"]
