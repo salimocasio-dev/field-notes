@@ -12,7 +12,12 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_speaking/src/call_start_reason.dart';
 import 'package:feature_speaking/src/call_text.dart';
+import 'package:feature_speaking/src/call_unlock.dart';
+import 'package:feature_speaking/src/wording.dart';
 import 'package:flutter/foundation.dart';
+
+export 'package:feature_speaking/src/call_unlock.dart'
+    show CallUnlockCheck, checkCallUnlock;
 
 /// llamada.js: `ST`, the screen's state (`data-s`).
 enum CallState { idle, connecting, danny, you, proc, err, done }
@@ -21,6 +26,7 @@ enum CallState { idle, connecting, danny, you, proc, err, done }
 const int finAtSeconds = 360;
 const int maxAtSeconds = 420;
 const int finCapMs = 15000;
+const int handshakeTimeoutMs = 20000;
 
 // llamada.js: bucle's numbers. The loop runs every 50 ms.
 const int tickMs = 50;
@@ -86,6 +92,40 @@ CallBrief? resolveCallBrief(
   return brief;
 }
 
+/// Loads deduplicated focus words for [place] from its stories, along with
+/// whether any story read failed.
+Future<({List<String> words, bool readFailed})> loadPlaceCallWords(
+  CourseCatalog course,
+  Place place,
+) async {
+  var failedReads = 0;
+  final stories = await Future.wait(
+    place.stories.map(
+      (id) => course
+          .story(id)
+          .then<Map<String, dynamic>?>(
+            (j) => j,
+            onError: (Object _) {
+              failedReads++;
+              return null;
+            },
+          ),
+    ),
+  );
+  final out = <String>[];
+  for (final j in stories) {
+    if (j == null) continue;
+    final jp = j['place'];
+    if (jp != null && jp != '' && jp != place.name) continue;
+    final fw = j['focus_words'];
+    if (fw is! List) continue;
+    for (final w in fw) {
+      if (w is String && !out.contains(w)) out.add(w);
+    }
+  }
+  return (words: out, readFailed: failedReads > 0);
+}
+
 /// One call, from the open screen to the summary. [place] and [brief] are the place and its call; with either
 /// missing there is no call ([available] is false) and the screen is not opened.
 class CallController extends ChangeNotifier {
@@ -126,8 +166,24 @@ class CallController extends ChangeNotifier {
     return null;
   }
 
+  bool get unlocked =>
+      place != null &&
+      brief != null &&
+      checkCallUnlock(
+        course: course,
+        progress: progress,
+        place: place!,
+        brief: brief!,
+      ).unlocked;
+
   bool get available =>
-      place != null && brief != null && entitlements.has(Feature.calls);
+      place != null &&
+      brief != null &&
+      unlocked &&
+      entitlements.has(Feature.calls);
+
+  /// Elapsed call seconds when the calm last-minute cue begins.
+  int get warningAtSeconds => math.max(0, effectiveMaxAtSeconds - 60);
 
   /// Soft goodbye threshold in seconds for this call's [brief].
   ///
@@ -199,6 +255,12 @@ class CallController extends ChangeNotifier {
   /// Why the call ended (llamada.js: `C.why`): x, disc, fin, cap, max.
   String why = '';
 
+  /// Transport disconnect reason passed in [Ended], when non-empty.
+  String? get disconnectReason => _disconnectReason;
+
+  /// True once the call enters its final minute before the hard duration cutoff.
+  bool get lastMinuteWarning => _lastMinuteWarning;
+
   /// The words of the place the learner has said, in the order they were said (llamada.js: `Llamada.dicho`).
   List<String> get said => [..._said.keys];
 
@@ -215,7 +277,8 @@ class CallController extends ChangeNotifier {
   List<String>? get words => _words;
 
   /// True while the screen must call [tick] (llamada.js: `LOOP` is running).
-  bool get ticking => !_closed && _t0 != null && !_done;
+  bool get ticking =>
+      !_closed && !_done && (_t0 != null || _connectDeadline != null);
 
   /// The picture's pair, from the catalog (`it.si` of the item whose word is [pictureWord]).
   ReviewPair? get picturePair {
@@ -239,13 +302,17 @@ class CallController extends ChangeNotifier {
   bool _minutesCounted = false;
   bool _callMarkedDone = false;
   bool _learnerSpoke = false;
+  bool _learnerHeard = false;
+  String? _disconnectReason;
+  bool _lastMinuteWarning = false;
   String _err = '';
   int? _noteUntil;
   int? _helpUntil;
   int? _capAt;
   int? _finishAt;
+  int? _connectDeadline;
   List<String>? _words;
-  Future<List<String>>? _wordsFuture;
+  Future<({List<String> words, bool readFailed})>? _wordsFuture;
   final Map<String, int?> _said = {};
   StreamSubscription<CallEvent>? _sub;
 
@@ -259,6 +326,16 @@ class CallController extends ChangeNotifier {
     final p = place;
     final b = brief;
     if (p == null || b == null || !entitlements.has(Feature.calls)) return;
+    final unlock = checkCallUnlock(
+      course: course,
+      progress: progress,
+      place: p,
+      brief: b,
+    );
+    if (!unlock.unlocked) {
+      _fallo(unlock.reason!, back: true);
+      return;
+    }
     final photo = b.photo;
     pictureWord = photo;
     pictureShown = photo != null && course.pairFor(photo) != null;
@@ -297,37 +374,14 @@ class CallController extends ChangeNotifier {
 
   // llamada.js: palabrasDe. The focus words of the place's stories, in the stories' order; a story that
   // cannot be read, or that belongs to another place, adds none. An empty answer is not kept.
-  Future<List<String>> _wordsOf() {
+  Future<({List<String> words, bool readFailed})> _wordsOf() {
     final cached = _wordsFuture;
     if (cached != null) return cached;
-    final f = _loadWords().then((w) {
-      if (w.isEmpty) _wordsFuture = null;
-      return w;
+    final f = loadPlaceCallWords(course, place!).then((res) {
+      if (res.words.isEmpty) _wordsFuture = null;
+      return res;
     });
     return _wordsFuture = f;
-  }
-
-  Future<List<String>> _loadWords() async {
-    final l = place!;
-    final stories = await Future.wait(
-      l.stories.map(
-        (id) => course
-            .story(id)
-            .then<Map<String, dynamic>?>((j) => j, onError: (Object _) => null),
-      ),
-    );
-    final out = <String>[];
-    for (final j in stories) {
-      if (j == null) continue;
-      final jp = j['place'];
-      if (jp != null && jp != '' && jp != l.name) continue;
-      final fw = j['focus_words'];
-      if (fw is! List) continue;
-      for (final w in fw) {
-        if (w is String && !out.contains(w)) out.add(w);
-      }
-    }
-    return out;
   }
 
   // llamada.js: inicia
@@ -340,6 +394,7 @@ class CallController extends ChangeNotifier {
         _state != CallState.idle ||
         b == null ||
         l == null ||
+        !unlocked ||
         !entitlements.has(Feature.calls)) {
       return;
     }
@@ -353,20 +408,25 @@ class CallController extends ChangeNotifier {
         c.loop('rain', false);
       }
     } catch (_) {}
+    _connectDeadline = _now() + handshakeTimeoutMs;
     _est(CallState.connecting);
     dannyLine = '';
     lineMuted = false;
-    List<String> words;
+    ({List<String> words, bool readFailed}) loaded;
     try {
-      words = await _wordsOf();
+      loaded = await _wordsOf();
     } catch (_) {
-      words = [];
+      loaded = (words: const <String>[], readFailed: true);
     }
     if (my != _run) return;
-    if (words.isEmpty) {
-      _fallo(CallTexts.notStarted);
+    if (loaded.words.isEmpty) {
+      _fallo(
+        loaded.readFailed ? CallTexts.notStarted : CallTexts.noCallWords,
+        back: !loaded.readFailed,
+      );
       return;
     }
+    final words = loaded.words;
     _words = words;
     // every word of the place is open for speaking: words_open is the whole list, words_heard is empty
     final vars = <String, String>{
@@ -402,8 +462,8 @@ class CallController extends ChangeNotifier {
     switch (e) {
       case Connected():
         _conecta(my);
-      case Ended():
-        _desconecta(my);
+      case Ended(:final reason):
+        _desconecta(my, reason);
       case AgentLine(:final text):
         _mensaje(my, text, user: false);
       case Heard(:final text):
@@ -420,6 +480,7 @@ class CallController extends ChangeNotifier {
   // llamada.js: conecta
   void _conecta(int my) {
     if (my != _run || _closed || _t0 != null) return;
+    _connectDeadline = null;
     _t0 = _now();
     _est(CallState.danny);
     timerText = '00:00';
@@ -427,8 +488,9 @@ class CallController extends ChangeNotifier {
   }
 
   // llamada.js: desconecta
-  void _desconecta(int my) {
+  void _desconecta(int my, String reason) {
     if (my != _run || _closed || _done) return;
+    _disconnectReason = reason.isEmpty ? null : reason;
     if (_t0 == null) {
       _fallo(callDroppedLine(_err));
       return;
@@ -478,6 +540,7 @@ class CallController extends ChangeNotifier {
     // our own "(ayuda)" and "(fin)" come back: not his words
     if (RegExp(r'^\s*\(').hasMatch(text)) return;
     _learnerSpoke = true;
+    _learnerHeard = true;
     heardLine = text;
     // his line is in: Danny is about to answer
     if (_state == CallState.you) _est(CallState.proc);
@@ -582,7 +645,7 @@ class CallController extends ChangeNotifier {
     final noteUntil = _noteUntil;
     if (noteUntil != null && now >= noteUntil) {
       _noteUntil = null;
-      note = '';
+      note = _lastMinuteWarning ? SpeakWording.callLastMinuteNote : '';
       changed = true;
     }
     final helpUntil = _helpUntil;
@@ -601,6 +664,17 @@ class CallController extends ChangeNotifier {
     if (cap != null && now >= cap && !_done) {
       _capAt = null;
       finish('cap');
+    }
+    final deadline = _connectDeadline;
+    if (deadline != null && now >= deadline && _t0 == null && !_done) {
+      _connectDeadline = null;
+      _run++;
+      _live = false;
+      unawaited(_sub?.cancel());
+      _sub = null;
+      _endSession();
+      _fallo(CallTexts.handshakeTimedOut, back: true);
+      return;
     }
     _bucle(now);
   }
@@ -660,6 +734,15 @@ class CallController extends ChangeNotifier {
         }
       }
     }
+    if (!_lastMinuteWarning &&
+        el >= warningAtSeconds &&
+        el < effectiveMaxAtSeconds) {
+      _lastMinuteWarning = true;
+      if (_noteUntil == null) {
+        note = SpeakWording.callLastMinuteNote;
+      }
+      changed = true;
+    }
     if (changed) _changed();
     if (_fin == null && el >= effectiveFinAtSeconds) _enviaFin();
     if (el >= effectiveMaxAtSeconds) finish('max');
@@ -689,6 +772,7 @@ class CallController extends ChangeNotifier {
     if (reason == 'x' || reason == 'cap' || reason == 'max') {
       return _learnerSpoke;
     }
+    if (reason == 'disc') return _learnerHeard;
     return false;
   }
 
@@ -737,6 +821,7 @@ class CallController extends ChangeNotifier {
   void _stopTimers() {
     _capAt = null;
     _finishAt = null;
+    _connectDeadline = null;
   }
 
   // llamada.js: fallo. One plain line and the X.

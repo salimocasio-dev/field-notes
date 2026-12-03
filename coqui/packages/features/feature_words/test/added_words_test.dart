@@ -220,6 +220,28 @@ void main() {
       tester,
     ) async {
       final rig = addedRig(solInCourse: true);
+      rig.course.repaso = RepasoData(
+        sentences: [
+          RepasoSentence(
+            clip: 'c-nube',
+            story: 's2',
+            text: 'La nube.',
+            tokens: const ['la', 'nube'],
+            forbidden: const ['nube'],
+            forHearing: true,
+            forBuilding: false,
+          ),
+        ],
+        words: [
+          ...rig.course.repaso!.words,
+          RepasoWord(
+            word: 'nube',
+            place: 'casa',
+            scoring: RepasoScoring.none,
+            sentences: const [0],
+          ),
+        ],
+      );
       await pumpTab(tester, rig);
       await _openAdd(tester);
       await _type(tester, _wordField, 'sol');
@@ -228,21 +250,30 @@ void main() {
       expect(find.textContaining('from the course'), findsNothing);
       await tester.tap(_submit);
       await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'sol${WordsWording.noticeInWordsTail}${WordsWording.noticeStoryTail}',
-        ),
-        findsOneWidget,
-      );
+      // sol has no unfinished story, so it does not claim noticeStoryTail.
+      expect(find.text('sol${WordsWording.noticeInWordsTail}'), findsOneWidget);
       expect(find.textContaining('comes back today'), findsNothing);
       expect(dueCardCount(tester), '14');
-      expect(
-        _inRow('sol', WordsWording.addedByYouDue(WordsWording.backInStory)),
-        findsOneWidget,
-      );
+      expect(_inRow('sol', WordsWording.addedByYou), findsOneWidget);
       expect(
         repasoServing(rig.course, rig.progress)!.dueToday(atMs: rig.now),
         isNot(contains('sol')),
+      );
+
+      // nube has an unfinished story sentence (s2), so it claims noticeStoryTail.
+      await _openAdd(tester);
+      await _type(tester, _wordField, 'nube');
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'nube${WordsWording.noticeInWordsTail}${WordsWording.noticeStoryTail}',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        _inRow('nube', WordsWording.addedByYouDue(WordsWording.backInStory)),
+        findsOneWidget,
       );
     });
 

@@ -271,10 +271,14 @@ void main() {
         expect(wordsOpen, contains('باب'));
         expect(wordsOpen, contains('بيت'));
 
-        // Connected -> label Tariq; Help -> note for Tariq
+        // Connected -> Arabic micWord theySpeak; Help -> note for Tariq
         w.call.go('connect');
         await w.elapse(tester, 100);
-        expect(find.text('Tariq'), findsOneWidget);
+        expect(
+          find.text(arabicTestLanguage.micWords['theySpeak']!),
+          findsOneWidget,
+        );
+        expect(find.text('Tariq'), findsNothing);
 
         await tester.tap(find.text('Help'));
         await w.elapse(tester, 50);

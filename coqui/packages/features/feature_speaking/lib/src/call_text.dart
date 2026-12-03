@@ -48,6 +48,9 @@ abstract final class CallTexts {
       'The microphone is off. Allow it in your browser to call.';
   static const notStarted =
       'The call did not start. Check your connection and try again.';
+  static const handshakeTimedOut =
+      'The call took too long to connect. Check your connection and try again.';
+  static const noCallWords = 'This call has no words ready yet.';
   static const libraryFailed =
       'The voice part did not load. Check your connection and try again.';
 

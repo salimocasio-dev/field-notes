@@ -165,8 +165,7 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
     final back = earReturnLine(
       record: r,
       serves: _sheet.serving.canServe(r.w),
-      courseKnows: _sheet.serving.courseKnows(r.w),
-      added: isAdded,
+      returnsInStory: _sheet.serving.returnsInStory(r.w),
       nowMs: now,
     );
     final mouthBack = (r.mouth.etapa == 0 && r.mouth.n == 0)
@@ -238,6 +237,14 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
             key: const Key('word-sheet-comes-back'),
           ),
           _stageRow(WordsWording.mouth, r.mouth.etapa, mouthBack),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 8),
+            child: Text(
+              WordsWording.stageDotsLegend(_sheet.stageMax),
+              key: const Key('word-sheet-dots-legend'),
+              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+            ),
+          ),
           if (isAdded && _sheet.added!.sentence != null) ...[
             const SizedBox(height: 24),
             const NocheSectionLabel(WordsWording.itsSentence, bottomGap: 12),
