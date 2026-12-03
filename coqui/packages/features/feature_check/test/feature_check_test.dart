@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_check/feature_check.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -85,42 +86,25 @@ class _ScriptedTurnSpeechListener implements SpeechListener {
     required String locale,
     required Duration limit,
     int maxAlternatives = 5,
-  }) {
-    final factory = _turns[_index++];
-    return factory(limit);
-  }
+  }) => _turns[_index++](limit);
 }
 
-class _ImmediateSpeechTurn implements SpeechTurn {
-  _ImmediateSpeechTurn(SpeechResult result) {
-    Timer(const Duration(milliseconds: 50), () {
-      if (!_speechEnd.isCompleted) _speechEnd.complete();
-      if (!_result.isCompleted) _result.complete(result);
-    });
-  }
-
-  final Completer<SpeechResult> _result = Completer();
-  final Completer<void> _speechEnd = Completer();
-
-  @override
-  Future<SpeechResult> get result => _result.future;
-
-  @override
-  Future<void> get speechEnd => _speechEnd.future;
-
-  @override
-  void cancel() {
-    if (!_speechEnd.isCompleted) _speechEnd.complete();
-    if (!_result.isCompleted) {
-      _result.complete(SpeechResult(error: 'aborted'));
+class _FakeSpeechTurn implements SpeechTurn {
+  _FakeSpeechTurn({
+    Duration? delay,
+    SpeechResult? result,
+    this.resultOnCancel,
+  }) {
+    if (delay != null && result != null) {
+      _timer = Timer(delay, () {
+        if (!_speechEnd.isCompleted) _speechEnd.complete();
+        if (!_result.isCompleted) _result.complete(result);
+      });
     }
   }
-}
 
-class _CancelDeliveredSpeechTurn implements SpeechTurn {
-  _CancelDeliveredSpeechTurn(this._resultOnCancel);
-
-  final SpeechResult _resultOnCancel;
+  Timer? _timer;
+  final SpeechResult? resultOnCancel;
   final Completer<SpeechResult> _result = Completer();
   final Completer<void> _speechEnd = Completer();
 
@@ -132,35 +116,10 @@ class _CancelDeliveredSpeechTurn implements SpeechTurn {
 
   @override
   void cancel() {
-    if (!_speechEnd.isCompleted) _speechEnd.complete();
-    if (!_result.isCompleted) _result.complete(_resultOnCancel);
-  }
-}
-
-class _PostLimitSpeechTurn implements SpeechTurn {
-  _PostLimitSpeechTurn(Duration delay, SpeechResult result) {
-    _timer = Timer(delay, () {
-      if (!_speechEnd.isCompleted) _speechEnd.complete();
-      if (!_result.isCompleted) _result.complete(result);
-    });
-  }
-
-  late final Timer _timer;
-  final Completer<SpeechResult> _result = Completer();
-  final Completer<void> _speechEnd = Completer();
-
-  @override
-  Future<SpeechResult> get result => _result.future;
-
-  @override
-  Future<void> get speechEnd => _speechEnd.future;
-
-  @override
-  void cancel() {
-    _timer.cancel();
+    _timer?.cancel();
     if (!_speechEnd.isCompleted) _speechEnd.complete();
     if (!_result.isCompleted) {
-      _result.complete(SpeechResult(error: 'aborted'));
+      _result.complete(resultOnCancel ?? SpeechResult(error: 'aborted'));
     }
   }
 }
@@ -202,6 +161,97 @@ CheckTest _buildSingleRecordSpeakingTest({int responseSeconds = 30}) {
       ),
     ],
   );
+}
+
+Future<void> _pumpLevelCheck(
+  WidgetTester tester,
+  Services services,
+  CheckTest testModel, {
+  String? soundTestClipId,
+}) {
+  return tester.pumpWidget(
+    FeatureDevApp(
+      module: CheckModule(
+        levelCheck: testModel,
+        soundTestClipId: soundTestClipId,
+      ),
+      services: services,
+      route: const LevelCheckRoute(),
+    ),
+  );
+}
+
+Future<void> _openSkillCard(
+  WidgetTester tester,
+  CheckSkill skill, {
+  bool settle = true,
+}) async {
+  final card = find.byKey(Key('skill-card-${skill.name}'));
+  await tester.ensureVisible(card);
+  await tester.tap(card);
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
+}
+
+Future<void> _leaveRunnerViaSheet(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('check-runner-close')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('check-leave-confirm')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapKey(
+  WidgetTester tester,
+  String key, {
+  bool settle = false,
+}) async {
+  await tester.tap(find.byKey(Key(key)));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
+}
+
+void _setCompactViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(360, 640);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+Future<void> _passSpeakingMicTest(
+  WidgetTester tester, {
+  Duration micWait = const Duration(milliseconds: 500),
+}) async {
+  await _openSkillCard(tester, CheckSkill.speaking, settle: false);
+  await tester.pump(micWait);
+  await tester.pump();
+  await _tapKey(tester, 'speaking-test-start');
+}
+
+Future<void> _answerSpeakingAudioQuestions(
+  WidgetTester tester,
+  int count, {
+  Duration recordWait = const Duration(milliseconds: 500),
+  bool expectRetryOnFirst = false,
+}) async {
+  for (var q = 0; q < count; q++) {
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump();
+    await _tapKey(tester, 'speaking-answer-now');
+    await tester.pump(recordWait);
+    await tester.pump();
+    if (expectRetryOnFirst && q == 0) {
+      expect(find.byKey(const Key('speaking-retry-mic')), findsOneWidget);
+    }
+    await _tapKey(tester, 'speaking-finish-answer');
+  }
 }
 
 Future<void> _tapCorrectOptionForItem(
@@ -1441,20 +1491,12 @@ void main() {
       'live word count, accent keys, task switching, choice reset, leave/resume, and finish save Writing result',
       (tester) async {
         final progress = _TestCheckProgressStore();
-        final services = fakeServices(progress: progress);
-        final testModel = buildTestLevelCheck();
-
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(levelCheck: testModel),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
+        await _pumpLevelCheck(
+          tester,
+          fakeServices(progress: progress),
+          buildTestLevelCheck(),
         );
-
-        await tester.ensureVisible(find.byKey(const Key('skill-card-writing')));
-        await tester.tap(find.byKey(const Key('skill-card-writing')));
-        await tester.pumpAndSettle();
+        await _openSkillCard(tester, CheckSkill.writing);
 
         expect(find.text(CheckWording.taskOf(1, 2)), findsOneWidget);
         expect(
@@ -1462,7 +1504,6 @@ void main() {
           '0',
         );
 
-        // Type draft and tap accent key to insert at caret.
         const task1Draft =
             'Hello Daniel! Welcome to the building. I live upstairs near the '
             'bakery and can recommend the corner cafe across from the park '
@@ -1473,38 +1514,33 @@ void main() {
         );
         await tester.pump();
 
-        final beforeAccentCount = int.parse(
-          tester
-              .widget<Text>(find.byKey(const Key('writing-word-count')))
-              .data!,
+        expect(
+          int.parse(
+            tester
+                .widget<Text>(find.byKey(const Key('writing-word-count')))
+                .data!,
+          ),
+          30,
         );
-        expect(beforeAccentCount, 30);
 
-        await tester.tap(find.byKey(const Key('writing-accent-á')));
-        await tester.pump();
-        final inputWidget = tester.widget<TextField>(
-          find.byKey(const Key('writing-input')),
-        );
-        expect(inputWidget.controller!.text.endsWith('á'), isTrue);
+        await _tapKey(tester, 'writing-accent-á');
+        String currentInput() => tester
+            .widget<TextField>(find.byKey(const Key('writing-input')))
+            .controller!
+            .text;
+        expect(currentInput().endsWith('á'), isTrue);
 
-        // Switch to Task 2 via "Go to task 2" button.
-        await tester.tap(find.byKey(const Key('writing-next-task')));
-        await tester.pumpAndSettle();
+        // Switch to Task 2, test prompt choice reset, then draft Task 2.
+        await _tapKey(tester, 'writing-next-task', settle: true);
         expect(find.text(CheckWording.taskOf(2, 2)), findsOneWidget);
         expect(find.byKey(const Key('writing-choice-0')), findsOneWidget);
         expect(find.byKey(const Key('writing-choice-1')), findsOneWidget);
 
-        // Choose prompt 0, then test "Choose the other one" and pick prompt 1.
-        await tester.tap(find.byKey(const Key('writing-choice-0')));
-        await tester.pumpAndSettle();
+        await _tapKey(tester, 'writing-choice-0', settle: true);
         expect(find.byKey(const Key('writing-change-choice')), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('writing-change-choice')));
-        await tester.pumpAndSettle();
+        await _tapKey(tester, 'writing-change-choice', settle: true);
         expect(find.byKey(const Key('writing-choice-1')), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('writing-choice-1')));
-        await tester.pumpAndSettle();
+        await _tapKey(tester, 'writing-choice-1', settle: true);
 
         const task2Draft =
             'Testing a shorter workweek helps employees balance family duties '
@@ -1516,39 +1552,19 @@ void main() {
         );
         await tester.pump();
 
-        // Switch back to Task 1 and verify Task 1 draft is preserved.
+        // Switch back to Task 1, leave mid-skill, and resume.
         await tester.tap(find.text(CheckWording.taskLabel(1)));
         await tester.pumpAndSettle();
-        expect(
-          tester
-              .widget<TextField>(find.byKey(const Key('writing-input')))
-              .controller!
-              .text,
-          '$task1Draftá',
-        );
+        expect(currentInput(), '$task1Draftá');
 
-        // Leave mid-skill and resume -> restores Task 1 draft and Task 2 choice.
-        await tester.tap(find.byKey(const Key('check-runner-close')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('check-leave-confirm')));
-        await tester.pumpAndSettle();
-
+        await _leaveRunnerViaSheet(tester);
         expect(progress.skillCheckInProgress(CheckSkill.writing), isNotNull);
 
-        await tester.ensureVisible(find.byKey(const Key('skill-card-writing')));
-        await tester.tap(find.byKey(const Key('skill-card-writing')));
-        await tester.pumpAndSettle();
-        expect(
-          tester
-              .widget<TextField>(find.byKey(const Key('writing-input')))
-              .controller!
-              .text,
-          '$task1Draftá',
-        );
+        await _openSkillCard(tester, CheckSkill.writing);
+        expect(currentInput(), '$task1Draftá');
 
         // Finish Writing via confirm sheet and check task word summaries.
-        await tester.tap(find.byKey(const Key('writing-finish')));
-        await tester.pumpAndSettle();
+        await _tapKey(tester, 'writing-finish', settle: true);
         expect(
           find.text(CheckWording.confirmFinishWritingTitle),
           findsOneWidget,
@@ -1562,9 +1578,7 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(find.byKey(const Key('writing-finish-confirm')));
-        await tester.pumpAndSettle();
-
+        await _tapKey(tester, 'writing-finish-confirm', settle: true);
         expect(
           find.text(CheckWording.allSkillTitle('writing')),
           findsOneWidget,
@@ -1580,27 +1594,9 @@ void main() {
     testWidgets('Writing renders cleanly at 360x640 with zero overflow', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(360, 640);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
-      final services = fakeServices();
-      final testModel = buildTestLevelCheck();
-
-      await tester.pumpWidget(
-        FeatureDevApp(
-          module: CheckModule(levelCheck: testModel),
-          services: services,
-          route: const LevelCheckRoute(),
-        ),
-      );
-
-      await tester.ensureVisible(find.byKey(const Key('skill-card-writing')));
-      await tester.tap(find.byKey(const Key('skill-card-writing')));
-      await tester.pumpAndSettle();
+      _setCompactViewport(tester);
+      await _pumpLevelCheck(tester, fakeServices(), buildTestLevelCheck());
+      await _openSkillCard(tester, CheckSkill.writing);
       expect(tester.takeException(), isNull);
       expect(
         tester.getRect(find.byKey(const Key('writing-finish'))).bottom,
@@ -1615,31 +1611,35 @@ void main() {
       expect(find.textContaining('Skip speaking'), findsNothing);
     }
 
+    Future<void> chooseAndRecord(
+      WidgetTester tester,
+      int choiceIdx, {
+      bool hasPrep = false,
+      int audioQuestions = 0,
+    }) async {
+      await _tapKey(tester, 'speaking-choice-$choiceIdx');
+      await _tapKey(tester, 'speaking-choice-continue');
+      if (hasPrep) await _tapKey(tester, 'speaking-prep-continue');
+      if (audioQuestions > 0) {
+        await _answerSpeakingAudioQuestions(tester, audioQuestions);
+      } else {
+        await tester.pump(const Duration(milliseconds: 500));
+        await _tapKey(tester, 'speaking-finish-answer');
+      }
+    }
+
     testWidgets(
       'unavailable mic shows clear gate without bypass, retries when available, and other 3 skills still work',
       (tester) async {
         final speech = FakeSpeechListener(isAvailable: false, instant: true);
-        final progress = _TestCheckProgressStore();
         final services = fakeServices(
-          progress: progress,
+          progress: _TestCheckProgressStore(),
           speech: speech,
           clips: FakeClipPlayer(),
         );
-        final testModel = buildTestLevelCheck();
 
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(levelCheck: testModel),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
-        );
-
-        await tester.ensureVisible(
-          find.byKey(const Key('skill-card-speaking')),
-        );
-        await tester.tap(find.byKey(const Key('skill-card-speaking')));
-        await tester.pumpAndSettle();
+        await _pumpLevelCheck(tester, services, buildTestLevelCheck());
+        await _openSkillCard(tester, CheckSkill.speaking);
 
         expect(
           find.byKey(const Key('speaking-mic-unavailable')),
@@ -1649,25 +1649,13 @@ void main() {
         expectNoSelfReportButton();
 
         // Return to Level Check and confirm Writing still launches normally.
-        await tester.tap(find.byKey(const Key('speaking-mic-back')));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.byKey(const Key('skill-card-writing')));
-        await tester.tap(find.byKey(const Key('skill-card-writing')));
-        await tester.pumpAndSettle();
+        await _tapKey(tester, 'speaking-mic-back', settle: true);
+        await _openSkillCard(tester, CheckSkill.writing);
         expect(find.byKey(const Key('writing-input')), findsOneWidget);
 
-        // Leave Writing, re-enter Speaking while mic is still off, then flip
-        // mic on and tap "Check microphone again".
-        await tester.tap(find.byKey(const Key('check-runner-close')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('check-leave-confirm')));
-        await tester.pumpAndSettle();
-
-        await tester.ensureVisible(
-          find.byKey(const Key('skill-card-speaking')),
-        );
-        await tester.tap(find.byKey(const Key('skill-card-speaking')));
-        await tester.pumpAndSettle();
+        // Leave Writing, re-enter Speaking while mic is still off, then flip mic on.
+        await _leaveRunnerViaSheet(tester);
+        await _openSkillCard(tester, CheckSkill.speaking);
         expect(
           find.byKey(const Key('speaking-mic-unavailable')),
           findsOneWidget,
@@ -1675,9 +1663,7 @@ void main() {
 
         speech.isAvailable = true;
         speech.results.add('hello testing microphone');
-        await tester.tap(find.byKey(const Key('speaking-mic-retry')));
-        await tester.pumpAndSettle();
-
+        await _tapKey(tester, 'speaking-mic-retry', settle: true);
         expect(find.byKey(const Key('speaking-test-start')), findsOneWidget);
         expectNoSelfReportButton();
       },
@@ -1702,56 +1688,21 @@ void main() {
           speech: speech,
           clips: FakeClipPlayer(),
         );
-        final testModel = buildTestLevelCheck();
 
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(levelCheck: testModel),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
-        );
+        await _pumpLevelCheck(tester, services, buildTestLevelCheck());
+        await _passSpeakingMicTest(tester);
 
-        await tester.ensureVisible(
-          find.byKey(const Key('skill-card-speaking')),
-        );
-        await tester.tap(find.byKey(const Key('skill-card-speaking')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('speaking-test-start')));
-        await tester.pump();
-
-        // Finish Task 1 cleanly -> advances to Task 2.
-        for (var q = 0; q < 4; q++) {
-          await tester.pump(const Duration(milliseconds: 150));
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('speaking-answer-now')));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 500));
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('speaking-finish-answer')));
-          await tester.pump();
-        }
+        await _answerSpeakingAudioQuestions(tester, 4);
         expect(find.text(CheckWording.taskOf(2, 5)), findsOneWidget);
 
-        // Leave during Task 2.
-        await tester.tap(find.byKey(const Key('check-runner-close')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('check-leave-confirm')));
-        await tester.pumpAndSettle();
-
+        await _leaveRunnerViaSheet(tester);
         expect(
           progress.skillCheckInProgress(CheckSkill.speaking)?.taskIndex,
           1,
         );
 
         // Resume Speaking -> skips mic test and lands directly on Task 2.
-        await tester.ensureVisible(
-          find.byKey(const Key('skill-card-speaking')),
-        );
-        await tester.tap(find.byKey(const Key('skill-card-speaking')));
-        await tester.pumpAndSettle();
+        await _openSkillCard(tester, CheckSkill.speaking);
         expect(find.text(CheckWording.taskOf(2, 5)), findsOneWidget);
         expect(find.byKey(const Key('speaking-choice-0')), findsOneWidget);
       },
@@ -1764,22 +1715,12 @@ void main() {
           results: ['error:not-allowed'],
           isAvailable: true,
         );
-        final services = fakeServices(speech: speech);
-        final testModel = buildTestLevelCheck();
-
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(levelCheck: testModel),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
+        await _pumpLevelCheck(
+          tester,
+          fakeServices(speech: speech),
+          buildTestLevelCheck(),
         );
-
-        await tester.ensureVisible(
-          find.byKey(const Key('skill-card-speaking')),
-        );
-        await tester.tap(find.byKey(const Key('skill-card-speaking')));
-        await tester.pump();
+        await _openSkillCard(tester, CheckSkill.speaking, settle: false);
         await tester.pump(const Duration(milliseconds: 200));
 
         expect(
@@ -1797,27 +1738,22 @@ void main() {
           results: [
             'none', // mic test attempt 1 -> no-speech
             'testing microphone one two three', // mic test attempt 2 -> heard
-            // Task 1 (4 personal questions)
             'My name is Elena and I live near the sunny coast with family',
             'On weekends I visit my grandparents, cook lunch, and walk outdoors',
             'My apartment has two sunny bedrooms, a kitchen, and a quiet balcony',
             'Last Sunday I met old friends at the bakery and read a novel',
-            // Task 2 (photo description)
             'In this cafe scene two friends sit by a window sharing coffee, '
                 'smiling comfortably while talking about weekend plans together',
-            // Task 3 (2 role plays)
             'Hi Marco, thank you for inviting me on Saturday evening. Sadly I '
                 'must work late, so could we meet Sunday morning for breakfast?',
             'Hello, I bought these running shoes yesterday with the receipt, and '
                 'they feel too narrow. Could I exchange them for a larger size?',
-            // Task 4 (3 audio questions)
             'Families move to inland towns because remote work lets them keep '
                 'office salaries while enjoying cleaner air and affordable homes',
             'Living in a small village lowers housing expenses, though families '
                 'must plan carefully around fewer clinics and limited bus service',
             'Local councils can balance growth by funding neighborhood schools and '
                 'small shops so longtime residents benefit alongside newcomers',
-            // Task 5 (opinion defense)
             'While banning devices reduces distractions briefly, guided classroom '
                 'habits prepare students far better for university research, '
                 'critical evaluation, and responsible digital communication across '
@@ -1839,115 +1775,58 @@ void main() {
             0.94,
           ],
         );
-        final clips = FakeClipPlayer();
         final progress = _TestCheckProgressStore();
         final services = fakeServices(
           progress: progress,
           speech: speech,
-          clips: clips,
-        );
-        final testModel = buildTestLevelCheck();
-
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(levelCheck: testModel),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
+          clips: FakeClipPlayer(),
         );
 
-        await tester.ensureVisible(
-          find.byKey(const Key('skill-card-speaking')),
-        );
-        await tester.tap(find.byKey(const Key('skill-card-speaking')));
-        await tester.pump();
+        await _pumpLevelCheck(tester, services, buildTestLevelCheck());
+        await _openSkillCard(tester, CheckSkill.speaking, settle: false);
         await tester.pump(const Duration(milliseconds: 600));
 
-        // Attempt 1 produced no-speech: Start speaking must NOT be available.
         expect(find.byKey(const Key('speaking-test-start')), findsNothing);
         expect(find.byKey(const Key('speaking-test-redo')), findsOneWidget);
         expectNoSelfReportButton();
 
         // Retry mic test -> hears speech -> Start speaking becomes available.
-        await tester.tap(find.byKey(const Key('speaking-test-redo')));
-        await tester.pump();
+        await _tapKey(tester, 'speaking-test-redo');
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.byKey(const Key('speaking-test-start')), findsOneWidget);
 
-        await tester.tap(find.byKey(const Key('speaking-test-start')));
-        await tester.pump();
-        // Task 1 Question 1 plays audio clip (100ms in FakeClipPlayer).
+        await _tapKey(tester, 'speaking-test-start');
         await tester.pump(const Duration(milliseconds: 150));
         expect(find.text(CheckWording.endOfQuestion), findsOneWidget);
         expect(find.text(CheckWording.hearOnceMore), findsOneWidget);
 
         // Hear Q1 once more -> becomes "Heard twice" and disabled after 2 plays.
-        await tester.tap(find.byKey(const Key('speaking-hear-again')));
-        await tester.pump();
+        await _tapKey(tester, 'speaking-hear-again');
         await tester.pump(const Duration(milliseconds: 150));
         expect(find.text(CheckWording.heardTwice), findsOneWidget);
 
         // Answer Q1..Q4 in Task 1.
         for (var q = 0; q < 4; q++) {
-          await tester.tap(find.byKey(const Key('speaking-answer-now')));
-          await tester.pump();
+          await _tapKey(tester, 'speaking-answer-now');
           await tester.pump(const Duration(milliseconds: 500));
-          await tester.tap(find.byKey(const Key('speaking-finish-answer')));
-          await tester.pump();
-          if (q < 3) {
-            await tester.pump(const Duration(milliseconds: 150));
-          }
+          await _tapKey(tester, 'speaking-finish-answer');
+          if (q < 3) await tester.pump(const Duration(milliseconds: 150));
         }
 
-        // Task 2: Choose photo 0 + prep + record.
+        // Tasks 2..5
         expect(find.text(CheckWording.taskOf(2, 5)), findsOneWidget);
-        await tester.tap(find.byKey(const Key('speaking-choice-0')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('speaking-choice-continue')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('speaking-prep-continue')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        await tester.tap(find.byKey(const Key('speaking-finish-answer')));
-        await tester.pump();
+        await chooseAndRecord(tester, 0, hasPrep: true);
 
-        // Task 3: Two role plays -> choose situation + record each.
         expect(find.text(CheckWording.taskOf(3, 5)), findsOneWidget);
         for (var rp = 0; rp < 2; rp++) {
-          await tester.tap(find.byKey(Key('speaking-choice-$rp')));
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('speaking-choice-continue')));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 500));
-          await tester.tap(find.byKey(const Key('speaking-finish-answer')));
-          await tester.pump();
+          await chooseAndRecord(tester, rp);
         }
 
-        // Task 4: Choose theme 0 + read text + 3 audio questions.
         expect(find.text(CheckWording.taskOf(4, 5)), findsOneWidget);
-        await tester.tap(find.byKey(const Key('speaking-choice-0')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('speaking-choice-continue')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('speaking-prep-continue')));
-        await tester.pump();
-        for (var q = 0; q < 3; q++) {
-          await tester.pump(const Duration(milliseconds: 150));
-          await tester.tap(find.byKey(const Key('speaking-answer-now')));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 500));
-          await tester.tap(find.byKey(const Key('speaking-finish-answer')));
-          await tester.pump();
-        }
+        await chooseAndRecord(tester, 0, hasPrep: true, audioQuestions: 3);
 
-        // Task 5: Choose statement 1 + record.
         expect(find.text(CheckWording.taskOf(5, 5)), findsOneWidget);
-        await tester.tap(find.byKey(const Key('speaking-choice-1')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('speaking-choice-continue')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        await tester.tap(find.byKey(const Key('speaking-finish-answer')));
+        await chooseAndRecord(tester, 1);
         await tester.pumpAndSettle();
 
         expect(
@@ -1975,39 +1854,15 @@ void main() {
           speech: speech,
           clips: FakeClipPlayer(),
         );
-        final testModel = buildTestLevelCheck();
 
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(levelCheck: testModel),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
+        await _pumpLevelCheck(tester, services, buildTestLevelCheck());
+        await _passSpeakingMicTest(tester);
+        await _answerSpeakingAudioQuestions(
+          tester,
+          4,
+          recordWait: const Duration(milliseconds: 550),
+          expectRetryOnFirst: true,
         );
-
-        await tester.ensureVisible(
-          find.byKey(const Key('skill-card-speaking')),
-        );
-        await tester.tap(find.byKey(const Key('skill-card-speaking')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('speaking-test-start')));
-        await tester.pump();
-
-        for (var q = 0; q < 4; q++) {
-          await tester.pump(const Duration(milliseconds: 150));
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('speaking-answer-now')));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 550));
-          await tester.pump();
-          if (q == 0) {
-            expect(find.byKey(const Key('speaking-retry-mic')), findsOneWidget);
-          }
-          await tester.tap(find.byKey(const Key('speaking-finish-answer')));
-          await tester.pump();
-        }
 
         await tester.pumpAndSettle();
         expect(
@@ -2024,30 +1879,17 @@ void main() {
     testWidgets('Speaking renders cleanly at 360x640 with zero overflow', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(360, 640);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
+      _setCompactViewport(tester);
       final speech = FakeSpeechListener(
         results: ['hello testing', 'my name is ana and i live in a quiet town'],
       );
-      final services = fakeServices(speech: speech, clips: FakeClipPlayer());
-      final testModel = buildTestLevelCheck();
-
-      await tester.pumpWidget(
-        FeatureDevApp(
-          module: CheckModule(levelCheck: testModel),
-          services: services,
-          route: const LevelCheckRoute(),
-        ),
+      await _pumpLevelCheck(
+        tester,
+        fakeServices(speech: speech, clips: FakeClipPlayer()),
+        buildTestLevelCheck(),
       );
 
-      await tester.ensureVisible(find.byKey(const Key('skill-card-speaking')));
-      await tester.tap(find.byKey(const Key('skill-card-speaking')));
-      await tester.pump();
+      await _openSkillCard(tester, CheckSkill.speaking, settle: false);
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
       expect(tester.takeException(), isNull);
@@ -2056,14 +1898,12 @@ void main() {
         lessThanOrEqualTo(640),
       );
 
-      await tester.tap(find.byKey(const Key('speaking-test-start')));
-      await tester.pump();
+      await _tapKey(tester, 'speaking-test-start');
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pump();
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byKey(const Key('speaking-answer-now')));
-      await tester.pump();
+      await _tapKey(tester, 'speaking-answer-now');
       expect(tester.takeException(), isNull);
       expect(
         tester.getRect(find.byKey(const Key('speaking-finish-answer'))).bottom,
@@ -2075,11 +1915,15 @@ void main() {
       'tapping Finish during recording captures transcript delivered on turn.cancel()',
       (tester) async {
         final speech = _ScriptedTurnSpeechListener([
-          (_) => _ImmediateSpeechTurn(
-            SpeechResult(alternatives: ['mic test ok'], confidence: 0.9),
+          (_) => _FakeSpeechTurn(
+            delay: const Duration(milliseconds: 50),
+            result: SpeechResult(
+              alternatives: ['mic test ok'],
+              confidence: 0.9,
+            ),
           ),
-          (_) => _CancelDeliveredSpeechTurn(
-            SpeechResult(
+          (_) => _FakeSpeechTurn(
+            resultOnCancel: SpeechResult(
               alternatives: [
                 'My name is Elena and I live in a quiet coastal town with my family',
               ],
@@ -2093,39 +1937,27 @@ void main() {
           speech: speech,
           clips: FakeClipPlayer(),
         );
-        final testModel = _buildSingleRecordSpeakingTest(responseSeconds: 30);
 
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(levelCheck: testModel),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
+        await _pumpLevelCheck(
+          tester,
+          services,
+          _buildSingleRecordSpeakingTest(responseSeconds: 30),
         );
-
-        await tester.ensureVisible(
-          find.byKey(const Key('skill-card-speaking')),
+        await _passSpeakingMicTest(
+          tester,
+          micWait: const Duration(milliseconds: 60),
         );
-        await tester.tap(find.byKey(const Key('skill-card-speaking')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 60));
-        await tester.pump();
-        expect(find.byKey(const Key('speaking-test-start')), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('speaking-test-start')));
-        await tester.pump();
         expect(find.byKey(const Key('speaking-finish-answer')), findsOneWidget);
 
-        await tester.tap(find.byKey(const Key('speaking-finish-answer')));
-        await tester.pumpAndSettle();
-
+        await _tapKey(tester, 'speaking-finish-answer', settle: true);
         expect(
           find.text(CheckWording.allSkillTitle('speaking')),
           findsOneWidget,
         );
-        final saved = progress.skillCheckResult(CheckSkill.speaking);
-        expect(saved, isNotNull);
-        expect(saved!.points, greaterThan(0));
+        expect(
+          progress.skillCheckResult(CheckSkill.speaking)?.points,
+          greaterThan(0),
+        );
       },
     );
 
@@ -2133,12 +1965,16 @@ void main() {
       'record timer expiry waits for speechFinishGrace and captures transcript arriving 50ms after limit',
       (tester) async {
         final speech = _ScriptedTurnSpeechListener([
-          (_) => _ImmediateSpeechTurn(
-            SpeechResult(alternatives: ['mic test ok'], confidence: 0.9),
+          (_) => _FakeSpeechTurn(
+            delay: const Duration(milliseconds: 50),
+            result: SpeechResult(
+              alternatives: ['mic test ok'],
+              confidence: 0.9,
+            ),
           ),
-          (limit) => _PostLimitSpeechTurn(
-            limit + const Duration(milliseconds: 50),
-            SpeechResult(
+          (limit) => _FakeSpeechTurn(
+            delay: limit + const Duration(milliseconds: 50),
+            result: SpeechResult(
               alternatives: [
                 'My name is Elena and I live in a quiet coastal town with my family',
               ],
@@ -2152,30 +1988,19 @@ void main() {
           speech: speech,
           clips: FakeClipPlayer(),
         );
-        final testModel = _buildSingleRecordSpeakingTest(responseSeconds: 2);
 
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(levelCheck: testModel),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
+        await _pumpLevelCheck(
+          tester,
+          services,
+          _buildSingleRecordSpeakingTest(responseSeconds: 2),
         );
-
-        await tester.ensureVisible(
-          find.byKey(const Key('skill-card-speaking')),
+        await _passSpeakingMicTest(
+          tester,
+          micWait: const Duration(milliseconds: 60),
         );
-        await tester.tap(find.byKey(const Key('skill-card-speaking')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 60));
-        await tester.pump();
-
-        await tester.tap(find.byKey(const Key('speaking-test-start')));
-        await tester.pump();
         expect(find.byKey(const Key('speaking-finish-answer')), findsOneWidget);
 
-        // Expire the 2-second record timer (ticks at 1s and 2s), then advance
-        // past the 50ms post-limit speech delivery inside speechFinishGrace.
+        // Expire the 2-second record timer, then advance inside speechFinishGrace.
         await tester.pump(const Duration(seconds: 1));
         await tester.pump(const Duration(seconds: 1));
         await tester.pump(const Duration(milliseconds: 100));
@@ -2185,14 +2010,39 @@ void main() {
           find.text(CheckWording.allSkillTitle('speaking')),
           findsOneWidget,
         );
-        final saved = progress.skillCheckResult(CheckSkill.speaking);
-        expect(saved, isNotNull);
-        expect(saved!.points, greaterThan(0));
+        expect(
+          progress.skillCheckResult(CheckSkill.speaking)?.points,
+          greaterThan(0),
+        );
       },
     );
   });
 
   group('End-to-end 4-skill placement flow', () {
+    Future<void> answerTaskWrongly(WidgetTester tester, CheckTask task) async {
+      for (var i = 0; i < task.scoredItems.length; i++) {
+        final item = task.scoredItems[i];
+        final opts = item.options.isNotEmpty
+            ? item.options
+            : task.sharedOptions;
+        final wrong = opts.firstWhere(
+          (o) => o.id != item.answerKey.correctOptionId,
+        );
+        final target = find.descendant(
+          of: find.byKey(const Key('check-question-dock')),
+          matching: find.text(wrong.text!),
+        );
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pump();
+        if (i < task.scoredItems.length - 1) {
+          await _tapKey(tester, 'check-next-item');
+        }
+      }
+      await _finishCurrentTaskViaSheet(tester);
+      expect(find.byKey(const Key('check-end-primary')), findsOneWidget);
+    }
+
     testWidgets(
       'completing Reading, Listening, Writing, and Speaking shows all 4 skill levels and combined placement',
       (tester) async {
@@ -2207,123 +2057,63 @@ void main() {
         );
         final testModel = buildTestLevelCheck();
 
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(
-              levelCheck: testModel,
-              soundTestClipId: 'sound-test-clip',
-            ),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
+        await _pumpLevelCheck(
+          tester,
+          services,
+          testModel,
+          soundTestClipId: 'sound-test-clip',
         );
 
         // 1. Reading: answer all Task 1 items wrongly so it finishes quickly.
-        await tester.tap(find.byKey(const Key('check-start-primary')));
-        await tester.pumpAndSettle();
-        final r1 = testModel.paperFor(CheckSkill.reading)!.tasks.first;
-        for (var i = 0; i < r1.scoredItems.length; i++) {
-          final item = r1.scoredItems[i];
-          final wrong = item.options.firstWhere(
-            (o) => o.id != item.answerKey.correctOptionId,
-          );
-          final target = find.descendant(
-            of: find.byKey(const Key('check-question-dock')),
-            matching: find.text(wrong.text!),
-          );
-          await tester.ensureVisible(target);
-          await tester.tap(target);
-          await tester.pump();
-          if (i < r1.scoredItems.length - 1) {
-            await tester.tap(find.byKey(const Key('check-next-item')));
-            await tester.pump();
-          }
-        }
-        await _finishCurrentTaskViaSheet(tester);
-        expect(find.byKey(const Key('check-end-primary')), findsOneWidget);
+        await _tapKey(tester, 'check-start-primary', settle: true);
+        await answerTaskWrongly(
+          tester,
+          testModel.paperFor(CheckSkill.reading)!.tasks.first,
+        );
 
         // 2. Next: Listening (sound test -> Task 1 wrong answers -> stops early).
-        await tester.tap(find.byKey(const Key('check-end-primary')));
+        await _tapKey(tester, 'check-end-primary');
         await tester.pump();
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('check-sound-start')));
-        await tester.pump();
-        final l1 = testModel.paperFor(CheckSkill.listening)!.tasks.first;
-        for (var i = 0; i < l1.scoredItems.length; i++) {
-          final item = l1.scoredItems[i];
-          final wrong = l1.sharedOptions.firstWhere(
-            (o) => o.id != item.answerKey.correctOptionId,
-          );
-          final target = find.descendant(
-            of: find.byKey(const Key('check-question-dock')),
-            matching: find.text(wrong.text!),
-          );
-          await tester.ensureVisible(target);
-          await tester.tap(target);
-          await tester.pump();
-          if (i < l1.scoredItems.length - 1) {
-            await tester.tap(find.byKey(const Key('check-next-item')));
-            await tester.pump();
-          }
-        }
-        await _finishCurrentTaskViaSheet(tester);
-        expect(find.byKey(const Key('check-end-primary')), findsOneWidget);
+        await _tapKey(tester, 'check-sound-start');
+        await answerTaskWrongly(
+          tester,
+          testModel.paperFor(CheckSkill.listening)!.tasks.first,
+        );
 
         // 3. Next: Writing.
-        await tester.tap(find.byKey(const Key('check-end-primary')));
-        await tester.pumpAndSettle();
+        await _tapKey(tester, 'check-end-primary', settle: true);
         await tester.enterText(
           find.byKey(const Key('writing-input')),
           'Hello Daniel, welcome! There is a bakery on the corner and a park nearby.',
         );
         await tester.pump();
-        await tester.tap(find.byKey(const Key('writing-finish')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('writing-finish-confirm')));
-        await tester.pumpAndSettle();
+        await _tapKey(tester, 'writing-finish', settle: true);
+        await _tapKey(tester, 'writing-finish-confirm', settle: true);
         expect(find.byKey(const Key('check-end-primary')), findsOneWidget);
 
         // 4. Next: Speaking (mic test -> Task 1 -> stops early).
-        await tester.tap(find.byKey(const Key('check-end-primary')));
-        await tester.pump();
+        await _tapKey(tester, 'check-end-primary');
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pump();
-        await tester.tap(find.byKey(const Key('speaking-test-start')));
-        await tester.pump();
-        for (var q = 0; q < 4; q++) {
-          await tester.pump(const Duration(milliseconds: 150));
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('speaking-answer-now')));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 550));
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('speaking-finish-answer')));
-          await tester.pump();
-        }
+        await _tapKey(tester, 'speaking-test-start');
+        await _answerSpeakingAudioQuestions(
+          tester,
+          4,
+          recordWait: const Duration(milliseconds: 550),
+        );
         await tester.pumpAndSettle();
 
         // All 4 done -> primary CTA is "See your level".
         expect(find.text(CheckWording.seeYourLevel), findsOneWidget);
-        await tester.tap(find.byKey(const Key('check-end-primary')));
-        await tester.pumpAndSettle();
+        await _tapKey(tester, 'check-end-primary', settle: true);
 
         expect(find.byKey(const Key('check-placement-card')), findsOneWidget);
-        expect(
-          find.byKey(const Key('check-result-row-reading')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('check-result-row-listening')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('check-result-row-writing')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('check-result-row-speaking')),
-          findsOneWidget,
-        );
+        for (final skill in CheckSkill.values) {
+          expect(
+            find.byKey(Key('check-result-row-${skill.name}')),
+            findsOneWidget,
+          );
+        }
         expect(progress.skillCheckResults.length, 4);
       },
     );

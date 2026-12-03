@@ -17,6 +17,30 @@ String formatCheckClock(int remainingSeconds) {
   return '$mm:${ss.toString().padLeft(2, '0')}';
 }
 
+/// Returns a shallow-cloned answer map with copied list and map entries.
+Map<String, Object?> cloneAnswersMap(Map<String, Object?> source) {
+  return {
+    for (final entry in source.entries)
+      entry.key: switch (entry.value) {
+        final List<Object?> list => List<Object?>.from(list),
+        final Map<Object?, Object?> map => Map<String, Object?>.from(map),
+        final other => other,
+      },
+  };
+}
+
+/// Extracts non-empty `String -> String` entries from a persisted map value.
+Map<String, String> readStringMap(Object? raw) {
+  if (raw is! Map) return {};
+  return {
+    for (final entry in raw.entries)
+      if (entry.key is String &&
+          entry.value is String &&
+          (entry.value as String).isNotEmpty)
+        entry.key as String: entry.value as String,
+  };
+}
+
 /// Returns the next available unfinished skill in [test] after [currentSkill],
 /// or `null` when all available skills are finished.
 CheckSkill? nextCheckSkillToOffer(
@@ -36,6 +60,83 @@ CheckSkill? nextCheckSkillToOffer(
   return null;
 }
 
+/// Opens a two-button Noche confirmation sheet and tracks active-sheet closing.
+void showCheckConfirmSheet({
+  required BuildContext context,
+  required String title,
+  required String body,
+  required String primaryLabel,
+  Key? primaryKey,
+  required VoidCallback onPrimaryPressed,
+  required String secondaryLabel,
+  Key? secondaryKey,
+  VoidCallback? onSecondaryPressed,
+  bool primaryFirst = true,
+  required ValueChanged<VoidCallback?> onActiveSheetChanged,
+  VoidCallback? Function()? currentActiveSheet,
+}) {
+  void clearIfCurrent(VoidCallback close) {
+    if (currentActiveSheet == null || identical(currentActiveSheet(), close)) {
+      onActiveSheetChanged(null);
+    }
+  }
+
+  VoidCallback? sheetClose;
+  unawaited(
+    showNocheSheet<void>(
+      context,
+      title: title,
+      builder: (ctx, close) {
+        sheetClose = close;
+        onActiveSheetChanged(close);
+        final primaryBtn = NochePrimaryButton(
+          key: primaryFirst ? primaryKey : secondaryKey,
+          label: primaryFirst ? primaryLabel : secondaryLabel,
+          small: true,
+          onPressed: () {
+            clearIfCurrent(close);
+            close();
+            if (primaryFirst) {
+              onPrimaryPressed();
+            } else {
+              onSecondaryPressed?.call();
+            }
+          },
+        );
+        final outlineBtn = NocheOutlineButton(
+          key: primaryFirst ? secondaryKey : primaryKey,
+          label: primaryFirst ? secondaryLabel : primaryLabel,
+          onPressed: () {
+            clearIfCurrent(close);
+            close();
+            if (primaryFirst) {
+              onSecondaryPressed?.call();
+            } else {
+              onPrimaryPressed();
+            }
+          },
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              body,
+              style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
+            ),
+            const SizedBox(height: 16),
+            primaryBtn,
+            const SizedBox(height: 10),
+            outlineBtn,
+          ],
+        );
+      },
+    ).whenComplete(() {
+      if (sheetClose != null) clearIfCurrent(sheetClose!);
+    }),
+  );
+}
+
 /// Opens the standard Noche confirmation sheet before leaving a skill runner.
 void showCheckLeaveSheet({
   required BuildContext context,
@@ -45,58 +146,63 @@ void showCheckLeaveSheet({
   VoidCallback? Function()? currentActiveSheet,
 }) {
   final skillLower = CheckWording.skillName(skill).toLowerCase();
-  VoidCallback? sheetClose;
-  unawaited(
-    showNocheSheet<void>(
-      context,
-      title: CheckWording.leaveSkillTitle(skillLower),
-      builder: (ctx, close) {
-        sheetClose = close;
-        onActiveSheetChanged(close);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              CheckWording.leaveSkillBody,
-              style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
-            ),
-            const SizedBox(height: 16),
-            NochePrimaryButton(
-              label: CheckWording.keepGoing,
-              small: true,
-              onPressed: () {
-                if (currentActiveSheet == null ||
-                    identical(currentActiveSheet(), close)) {
-                  onActiveSheetChanged(null);
-                }
-                close();
-              },
-            ),
-            const SizedBox(height: 10),
-            NocheOutlineButton(
-              key: const Key('check-leave-confirm'),
-              label: CheckWording.leaveForNow,
-              onPressed: () {
-                if (currentActiveSheet == null ||
-                    identical(currentActiveSheet(), close)) {
-                  onActiveSheetChanged(null);
-                }
-                close();
-                onLeaveConfirm();
-              },
-            ),
-          ],
-        );
-      },
-    ).whenComplete(() {
-      if (sheetClose != null &&
-          (currentActiveSheet == null ||
-              identical(currentActiveSheet(), sheetClose))) {
-        onActiveSheetChanged(null);
-      }
-    }),
+  showCheckConfirmSheet(
+    context: context,
+    title: CheckWording.leaveSkillTitle(skillLower),
+    body: CheckWording.leaveSkillBody,
+    primaryLabel: CheckWording.leaveForNow,
+    primaryKey: const Key('check-leave-confirm'),
+    onPrimaryPressed: onLeaveConfirm,
+    secondaryLabel: CheckWording.keepGoing,
+    primaryFirst: false,
+    onActiveSheetChanged: onActiveSheetChanged,
+    currentActiveSheet: currentActiveSheet,
   );
+}
+
+/// Shared outer scaffold with top bar and segmented task strip.
+class CheckRunnerScaffold extends StatelessWidget {
+  const CheckRunnerScaffold({
+    super.key,
+    required this.skillUpper,
+    required this.subtitle,
+    required this.clock,
+    required this.totalTasks,
+    required this.currentTask,
+    required this.onClose,
+    required this.child,
+  });
+
+  final String skillUpper;
+  final String subtitle;
+  final String clock;
+  final int totalTasks;
+  final int currentTask;
+  final VoidCallback onClose;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return NocheScreen(
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CheckRunnerTopBar(
+            skillUpper: skillUpper,
+            subtitle: subtitle,
+            clock: clock,
+            onClose: onClose,
+          ),
+          CheckSegmentedTaskProgress(
+            total: totalTasks,
+            currentTask: currentTask,
+          ),
+          const SizedBox(height: 4),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
 }
 
 /// Shared top bar for Reading, Listening, Writing, and Speaking runners.
@@ -269,20 +375,14 @@ class _CheckAudioBarsState extends State<CheckAudioBars>
   @override
   void didUpdateWidget(CheckAudioBars oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.active != widget.active) {
-      _syncAnimation();
-    }
+    if (oldWidget.active != widget.active) _syncAnimation();
   }
 
   void _syncAnimation() {
     if (widget.active && _loops) {
-      if (!_controller.isAnimating) {
-        _controller.repeat();
-      }
+      if (!_controller.isAnimating) _controller.repeat();
     } else {
-      if (_controller.isAnimating) {
-        _controller.stop();
-      }
+      if (_controller.isAnimating) _controller.stop();
       _controller.value = 0.0;
     }
   }
@@ -380,6 +480,53 @@ class CheckBulletLine extends StatelessWidget {
   }
 }
 
+/// Shared pinned bottom container with top hairline border.
+class CheckPinnedFooter extends StatelessWidget {
+  const CheckPinnedFooter({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: NocheColors.ground,
+        border: Border(top: BorderSide(color: NocheColors.chip, width: 1)),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 16),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Pinned bottom footer with one primary CTA.
+class CheckPinnedPrimaryFooter extends StatelessWidget {
+  const CheckPinnedPrimaryFooter({
+    super.key,
+    required this.buttonKey,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return CheckPinnedFooter(
+      child: NochePrimaryButton(
+        key: buttonKey,
+        label: label,
+        small: true,
+        onPressed: onPressed,
+      ),
+    );
+  }
+}
+
 /// Pinned bottom footer with one primary CTA and a quiet underlined link.
 class CheckPinnedLinkFooter extends StatelessWidget {
   const CheckPinnedLinkFooter({
@@ -401,49 +548,340 @@ class CheckPinnedLinkFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: NocheColors.ground,
-        border: Border(top: BorderSide(color: NocheColors.chip, width: 1)),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            NochePrimaryButton(
-              key: primaryKey,
-              label: primaryLabel,
-              small: true,
-              onPressed: onPrimaryPressed,
-            ),
-            const SizedBox(height: 4),
-            Center(
-              child: Pressable(
-                key: quietKey,
-                onPressed: onQuietPressed,
-                semanticLabel: quietLabel,
-                builder: (context, _) => ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    child: Text(
-                      quietLabel,
-                      textAlign: TextAlign.center,
-                      style: NocheType.button.copyWith(
-                        color: NocheColors.text,
-                        decoration: TextDecoration.underline,
-                        decorationColor: NocheColors.text,
-                      ),
+    return CheckPinnedFooter(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          NochePrimaryButton(
+            key: primaryKey,
+            label: primaryLabel,
+            small: true,
+            onPressed: onPrimaryPressed,
+          ),
+          const SizedBox(height: 4),
+          Center(
+            child: Pressable(
+              key: quietKey,
+              onPressed: onQuietPressed,
+              semanticLabel: quietLabel,
+              builder: (context, _) => ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Text(
+                    quietLabel,
+                    textAlign: TextAlign.center,
+                    style: NocheType.button.copyWith(
+                      color: NocheColors.text,
+                      decoration: TextDecoration.underline,
+                      decorationColor: NocheColors.text,
                     ),
                   ),
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared scrollable body + pinned footer layout used across runner phases.
+class CheckScrollFooterLayout extends StatelessWidget {
+  const CheckScrollFooterLayout({
+    super.key,
+    required this.children,
+    required this.footer,
+    this.padding = const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
+    this.crossAxisAlignment = CrossAxisAlignment.stretch,
+  });
+
+  final List<Widget> children;
+  final Widget footer;
+  final EdgeInsetsDirectional padding;
+  final CrossAxisAlignment crossAxisAlignment;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: padding,
+            child: Column(
+              crossAxisAlignment: crossAxisAlignment,
+              children: children,
+            ),
+          ),
+        ),
+        footer,
+      ],
+    );
+  }
+}
+
+/// Shared end-of-skill screen used after finishing Writing or Speaking.
+class CheckSkillEndView extends StatelessWidget {
+  const CheckSkillEndView({
+    super.key,
+    required this.test,
+    required this.store,
+    required this.skill,
+    required this.title,
+    required this.body,
+    required this.onLeave,
+    required this.onGoNextSkill,
+    required this.onOpenResults,
+  });
+
+  final CheckTest test;
+  final CheckStateStore store;
+  final CheckSkill skill;
+  final String title;
+  final String body;
+  final VoidCallback onLeave;
+  final ValueChanged<CheckSkill> onGoNextSkill;
+  final VoidCallback onOpenResults;
+
+  @override
+  Widget build(BuildContext context) {
+    final allDone = store.results.length == CheckSkill.values.length;
+    final nextSkill = nextCheckSkillToOffer(test, store, skill);
+
+    final String primaryLabel;
+    final VoidCallback primaryAction;
+    if (allDone) {
+      primaryLabel = CheckWording.seeYourLevel;
+      primaryAction = onOpenResults;
+    } else if (nextSkill != null) {
+      primaryLabel = CheckWording.nextSkill(
+        CheckWording.skillName(nextSkill).toLowerCase(),
+      );
+      primaryAction = () => onGoNextSkill(nextSkill);
+    } else {
+      primaryLabel = CheckWording.seeYourResults;
+      primaryAction = onOpenResults;
+    }
+
+    return CheckScrollFooterLayout(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 40, 16, 16),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      footer: CheckPinnedLinkFooter(
+        primaryLabel: primaryLabel,
+        primaryKey: const Key('check-end-primary'),
+        onPrimaryPressed: primaryAction,
+        quietLabel: CheckWording.backToLevelCheck,
+        quietKey: const Key('check-end-back'),
+        onQuietPressed: onLeave,
+      ),
+      children: [
+        Text(
+          title,
+          style: NocheType.placeTitle.copyWith(color: NocheColors.text),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          body,
+          style: NocheType.lessonPrompt.copyWith(color: NocheColors.text),
+        ),
+      ],
+    );
+  }
+}
+
+/// Shared stimulus/context card for Writing prompts and Speaking steps.
+class CheckContextCard extends StatelessWidget {
+  const CheckContextCard({
+    super.key,
+    this.passage,
+    this.option,
+    this.picture,
+    this.text,
+    required this.pictureSource,
+    required this.course,
+    this.pictureHeight = 160,
+    this.includePictureSemanticLabel = true,
+    this.footer,
+  });
+
+  final CheckPassage? passage;
+  final CheckOption? option;
+  final String? picture;
+  final String? text;
+  final PictureSource pictureSource;
+  final CourseCatalog course;
+  final double pictureHeight;
+  final bool includePictureSemanticLabel;
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final pic = passage?.picture ?? option?.picture ?? picture;
+    final title = passage?.title;
+    final body = passage?.text ?? option?.text ?? option?.label ?? text;
+    final points = passage?.points ?? const <String>[];
+    final hasPic = pic != null && pic.isNotEmpty;
+    final hasTitle = title != null && title.isNotEmpty;
+    final hasBody = body != null && body.isNotEmpty;
+
+    return Container(
+      padding: const EdgeInsetsDirectional.all(16),
+      decoration: BoxDecoration(
+        color: NocheColors.lessonPanel,
+        border: Border.all(color: NocheColors.chip, width: 1),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (hasPic) ...[
+            CheckPictureBox(
+              picture: pic,
+              pictureSource: pictureSource,
+              course: course,
+              height: pictureHeight,
+              borderRadius: 12,
+              semanticLabel: includePictureSemanticLabel
+                  ? (body ?? title ?? pic)
+                  : null,
+            ),
+            if (hasTitle || hasBody || points.isNotEmpty)
+              SizedBox(height: includePictureSemanticLabel ? 10 : 10),
+          ],
+          if (hasTitle) ...[
+            Text(
+              title,
+              style: NocheType.primarySmall.copyWith(color: NocheColors.text),
+            ),
+            if (hasBody) SizedBox(height: includePictureSemanticLabel ? 6 : 8),
+          ],
+          if (hasBody)
+            Text(
+              body,
+              style: NocheType.transcript.copyWith(color: NocheColors.text),
+            ),
+          for (final point in points) ...[
+            const SizedBox(height: 6),
+            Text(
+              point,
+              style: NocheType.body.copyWith(color: NocheColors.label),
+            ),
+          ],
+          if (footer != null) ...[const SizedBox(height: 6), footer!],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared prompt-choice card for Writing and Speaking option selection.
+class CheckChoiceCard extends StatelessWidget {
+  const CheckChoiceCard({
+    super.key,
+    required this.label,
+    required this.pictureSource,
+    required this.course,
+    required this.onTap,
+    this.selected,
+    this.picture,
+    this.title,
+    this.text,
+  });
+
+  final String label;
+  final bool? selected;
+  final String? picture;
+  final String? title;
+  final String? text;
+  final PictureSource pictureSource;
+  final CourseCatalog course;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isSelectable = selected != null;
+    final isSelected = selected ?? false;
+    final hasPic = picture != null && picture!.isNotEmpty;
+    final hasTitle = title != null && title!.isNotEmpty;
+    final hasText = text != null && text!.isNotEmpty;
+    final semantic = [
+      label,
+      if (hasTitle) title!,
+      if (hasText) text!,
+    ].join(', ');
+
+    return Pressable(
+      onPressed: onTap,
+      selected: selected,
+      scaleOnPress: !isSelectable || !hasPic,
+      semanticLabel: semantic,
+      builder: (context, _) => Container(
+        padding: const EdgeInsetsDirectional.all(14),
+        decoration: BoxDecoration(
+          color: NocheColors.panel,
+          border: Border.all(
+            color: isSelected ? NocheColors.listening : NocheColors.line,
+            width: isSelected ? 2 : 1,
+          ),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (isSelectable)
+              Container(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: isSelected ? NocheColors.listening : NocheColors.chip,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  label,
+                  style: NocheType.bodySmall.copyWith(
+                    color: isSelected ? NocheColors.ground : NocheColors.label,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              )
+            else
+              Text(
+                label.toUpperCase(),
+                style: NocheType.label.copyWith(color: NocheColors.label),
+              ),
+            if (hasPic) ...[
+              SizedBox(height: isSelectable ? 10 : 8),
+              CheckPictureBox(
+                picture: picture!,
+                pictureSource: pictureSource,
+                course: course,
+                height: isSelectable ? 130 : 120,
+                borderRadius: 12,
+                semanticLabel: isSelectable ? (hasText ? text : picture) : null,
+              ),
+            ],
+            if (hasTitle) ...[
+              const SizedBox(height: 8),
+              Text(
+                title!,
+                style: NocheType.primarySmall.copyWith(color: NocheColors.text),
+              ),
+            ],
+            if (hasText) ...[
+              SizedBox(height: isSelectable ? 10 : 6),
+              Text(
+                text!,
+                style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
+              ),
+            ],
           ],
         ),
       ),
@@ -490,9 +928,7 @@ class CheckPictureBox extends StatelessWidget {
         ),
       ),
     );
-    if (semanticLabel == null || semanticLabel!.isEmpty) {
-      return box;
-    }
+    if (semanticLabel == null || semanticLabel!.isEmpty) return box;
     return Semantics(image: true, label: semanticLabel, child: box);
   }
 }
