@@ -13,6 +13,7 @@ library;
 export 'package:coqui_contracts/src/audio.dart';
 export 'package:coqui_contracts/src/book_import.dart';
 export 'package:coqui_contracts/src/call.dart';
+export 'package:coqui_contracts/src/check.dart';
 export 'package:coqui_contracts/src/course.dart';
 export 'package:coqui_contracts/src/entitlements.dart';
 export 'package:coqui_contracts/src/import_sources.dart';

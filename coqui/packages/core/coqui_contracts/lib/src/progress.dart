@@ -533,7 +533,7 @@ bool _isJsonTruthy(Object? value) {
 }
 
 /// Optional interface for a [ProgressStore] that tracks the learner's CEFR
-/// level and A1 completion state (such as passing the A1 fort check).
+/// level and A1 completion state (such as passing the A1 stage exam).
 ///
 /// Kept separate from [ProgressStore] (same pattern as [CallProgressStore],
 /// [LanguageProgressStore], and [FlushableProgressStore]): adding abstract

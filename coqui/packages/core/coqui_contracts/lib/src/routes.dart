@@ -1,3 +1,5 @@
+import 'package:coqui_contracts/src/check.dart';
+
 /// Where the app can go. The shell maps each route to the module that answers it.
 ///
 /// Routes compare by value, so a recorded route can be checked in a test.
@@ -44,6 +46,23 @@ final class LevelCheckRoute extends AppRoute {
   int get hashCode => (LevelCheckRoute).hashCode;
   @override
   String toString() => 'LevelCheckRoute()';
+}
+
+/// The stage exam for a CEFR level (e.g. [CheckLevel.a1] to open the A2 stage).
+final class StageExamRoute extends AppRoute {
+  const StageExamRoute(this.stage)
+    : assert(stage != CheckLevel.belowA1, 'stage exam must be A1 or higher');
+
+  /// The stage level being tested.
+  final CheckLevel stage;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StageExamRoute && other.stage == stage;
+  @override
+  int get hashCode => Object.hash(StageExamRoute, stage);
+  @override
+  String toString() => 'StageExamRoute(${stage.name})';
 }
 
 /// A book in the reader.
