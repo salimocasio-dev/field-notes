@@ -26,7 +26,8 @@ class PalabrasStore
         FlushableProgressStore,
         TownProgressStore,
         LevelProgressStore,
-        CheckProgressStore {
+        CheckProgressStore,
+        AddedWordsProgressStore {
   /// Loads what is under [storageKey] in [kv] (palabras.js lines 17 to 19), as the old file
   /// does when it starts. [clock] is the old `now()`: `Date.now()` and the `__PAL_NOW` hook.
   ///
@@ -35,10 +36,14 @@ class PalabrasStore
   /// added in the current session and returns 0 after restart). When [language] is provided,
   /// stores words and stories under `coqui.<lang>.palabras.v1` and coordinates shared streak
   /// and minutes under [sharedStorageKey] across all stores on the same [kv].
+  ///
+  /// When [courseWords] is provided, exact course-word matches in legacy `db.extra` are
+  /// migrated into `addedWords` on load (saving once if any entry migrated) and on [import].
   PalabrasStore(
     this._kv,
     this._clock, {
     Language? language,
+    Iterable<String>? courseWords,
     this._utcOffset = Duration.zero,
     this._palabrasJsIntroMiss = false,
     this._palabrasJsLevel = false,
@@ -50,12 +55,19 @@ class PalabrasStore
        _shared = language == null
            ? null
            : shared_store.SharedProgress.forStorage(_kv),
-       _onSaved = null {
+       _onSaved = null,
+       _courseWords = courseWords == null
+           ? null
+           : List<String>.unmodifiable(courseWords) {
     if (language != null) {
       shared_store.migrateLegacySpanish(_kv, _shared!);
     }
     _load();
     _shared?.addListener(_onSharedChanged);
+    if (_courseWords != null &&
+        _migrateLegacyExtraInPlace(_courseWords).changed) {
+      _save();
+    }
   }
 
   /// Internal constructor used by `ProgressStores` so multiple languages share one
@@ -66,15 +78,23 @@ class PalabrasStore
     Language language,
     shared_store.SharedProgress shared, {
     this._onSaved,
+    Iterable<String>? courseWords,
     this._utcOffset = Duration.zero,
   }) : _language = language,
        _storageKey = shared_store.languageStorageKey(language.code),
        _shared = shared,
+       _courseWords = courseWords == null
+           ? null
+           : List<String>.unmodifiable(courseWords),
        _palabrasJsIntroMiss = false,
        _palabrasJsLevel = false,
        _palabrasJsScheduler = false {
     _load();
     shared.addListener(_onSharedChanged);
+    if (_courseWords != null &&
+        _migrateLegacyExtraInPlace(_courseWords).changed) {
+      _save();
+    }
   }
 
   /// The legacy key the JSON is kept under when constructed without a [Language].
@@ -105,6 +125,10 @@ class PalabrasStore
 
   static const double _day = 864e5; // DAY
   static const int _slow = 2000; // SLOW
+  static final RegExp _whitespaceRuns = RegExp(r'\s+');
+
+  static String _normalizeCanonicalWord(String raw) =>
+      raw.trim().replaceAll(_whitespaceRuns, ' ');
 
   final KeyValueStore _kv;
   final Clock _clock;
@@ -112,6 +136,7 @@ class PalabrasStore
   final String _storageKey;
   final shared_store.SharedProgress? _shared;
   final void Function()? _onSaved;
+  final List<String>? _courseWords;
   final Duration _utcOffset;
 
   /// When true, a wrong intro answer keeps palabras.js's rule (due the next morning, like a
@@ -371,6 +396,8 @@ class PalabrasStore
   // palabras.js: oida. It does not save: only a function that follows it does.
   Map<String, dynamic> _oida(String w) {
     final r = _rec(w);
+    r.remove('agregada');
+    r.remove('earAgregada');
     _inc(r, 'oida');
     final e = _skillOf(r, 'ear');
     if (jsNumberAt(e, 'etapa') < 1) e['etapa'] = 1;
@@ -694,6 +721,8 @@ class PalabrasStore
     final t = _now();
     for (final w in words) {
       final r = _rec(w);
+      r.remove('agregada');
+      r.remove('earAgregada');
       final e = _skillOf(r, 'ear');
       if (jsNumberAt(e, 'etapa') < 3) {
         e['etapa'] = 3;
@@ -728,6 +757,8 @@ class PalabrasStore
     final span = maxDays - minDays + 1;
     for (final w in words) {
       final r = _rec(w);
+      r.remove('agregada');
+      r.remove('earAgregada');
       r['met'] = true;
       r.remove('recheck');
       final e = _skillOf(r, 'ear');
@@ -816,6 +847,7 @@ class PalabrasStore
     final existing = _palabras[w];
     if (existing is Map && jsTruthy(existing['met'])) return;
     final r = _rec(w);
+    r.remove('agregada');
     r['met'] = true;
     r['recheck'] = true;
     _save();
@@ -1161,6 +1193,244 @@ class PalabrasStore
     _save();
   }
 
+  // ---- AddedWordsProgressStore (db.addedWords) ------------------------------------------------
+
+  List<AddedWord> _readAddedWords() {
+    final rawList = _db['addedWords'];
+    if (rawList is! List) return const [];
+    final parsed = <AddedWord>[];
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      try {
+        parsed.add(AddedWord.fromJson(Map<String, dynamic>.from(item)));
+      } catch (_) {
+        // Skip malformed added word entries gracefully.
+      }
+    }
+    return deduplicateAddedWords(parsed);
+  }
+
+  ({String key, Map<String, dynamic> record})? _findWordRecordByKey(
+    String key, {
+    String? rawWord,
+  }) {
+    if (key.isEmpty) return null;
+    if (rawWord != null && rawWord.isNotEmpty) {
+      final exactRaw = _palabras[rawWord];
+      if (jsTruthy(exactRaw) && exactRaw is Map<String, dynamic>) {
+        return (key: rawWord, record: exactRaw);
+      }
+    }
+    final exact = _palabras[key];
+    if (jsTruthy(exact) && exact is Map<String, dynamic>) {
+      return (key: key, record: exact);
+    }
+    for (final entry in _palabras.entries) {
+      if (addedWordKey(entry.key) == key &&
+          jsTruthy(entry.value) &&
+          entry.value is Map<String, dynamic>) {
+        return (key: entry.key, record: entry.value as Map<String, dynamic>);
+      }
+    }
+    return null;
+  }
+
+  bool _hasEarProgress(Map<String, dynamic> r) {
+    final ear = r['ear'];
+    if (ear is! Map<String, dynamic>) return false;
+    return jsNumberAt(ear, 'etapa') > 0 ||
+        jsTruthy(ear['due']) ||
+        jsNumberAt(ear, 'n') > 0 ||
+        jsTruthy(ear['presunta']);
+  }
+
+  bool _isAddedOnlyRecord(Map<String, dynamic> r) =>
+      jsTruthy(r['agregada']) &&
+      jsNumberAt(r, 'oida') == 0 &&
+      !jsTruthy(r['met']) &&
+      !(r['ear'] is Map<String, dynamic> &&
+          jsTruthy((r['ear'] as Map<String, dynamic>)['presunta']));
+
+  void _scheduleAddedWordRecord(String word, int nowMs) {
+    final existing = _findWordRecordByKey(addedWordKey(word), rawWord: word);
+    if (existing == null) {
+      final r = _rec(word);
+      r['agregada'] = 1;
+      final ear = _skillOf(r, 'ear');
+      ear['etapa'] = 1;
+      ear['gap'] = 1;
+      ear['due'] = nowMs;
+      return;
+    }
+    if (!_hasEarProgress(existing.record) &&
+        jsNumberAt(existing.record, 'oida') == 0) {
+      existing.record['earAgregada'] = 1;
+      final ear = _ensureSkill(existing.record, 'ear');
+      ear['etapa'] = 1;
+      ear['gap'] = 1;
+      ear['due'] = nowMs;
+    }
+  }
+
+  @override
+  List<AddedWord> get addedWords => _readAddedWords();
+
+  @override
+  AddedWord? addedWord(String word) {
+    final key = addedWordKey(word);
+    if (key.isEmpty) return null;
+    for (final entry in _readAddedWords()) {
+      if (entry.key == key) return entry;
+    }
+    return null;
+  }
+
+  @override
+  AddedWord addAddedWord(AddedWord entry) {
+    final current = _readAddedWords();
+    for (final existing in current) {
+      if (existing.key == entry.key) return existing;
+    }
+    final next = [...current, entry];
+    _db['addedWords'] = [for (final e in next) e.toJson()];
+    _scheduleAddedWordRecord(entry.word, _now());
+    _save();
+    return entry;
+  }
+
+  @override
+  AddedWord? editAddedWord(
+    String word, {
+    String? meaning,
+    bool clearMeaning = false,
+    String? sentence,
+    bool clearSentence = false,
+  }) {
+    final key = addedWordKey(word);
+    if (key.isEmpty) return null;
+    final entries = [..._readAddedWords()];
+    final index = entries.indexWhere((e) => e.key == key);
+    if (index < 0) return null;
+    final updated = entries[index].copyWith(
+      meaning: meaning,
+      clearMeaning: clearMeaning,
+      sentence: sentence,
+      clearSentence: clearSentence,
+    );
+    if (updated == entries[index]) return entries[index];
+    entries[index] = updated;
+    _db['addedWords'] = [for (final e in entries) e.toJson()];
+    _save();
+    return updated;
+  }
+
+  @override
+  bool removeAddedWord(String word) {
+    final key = addedWordKey(word);
+    if (key.isEmpty) return false;
+    final entries = [..._readAddedWords()];
+    final index = entries.indexWhere((e) => e.key == key);
+    if (index < 0) return false;
+    entries.removeAt(index);
+    if (entries.isEmpty) {
+      _db.remove('addedWords');
+    } else {
+      _db['addedWords'] = [for (final e in entries) e.toJson()];
+    }
+    for (final storageKey in [..._palabras.keys]) {
+      if (addedWordKey(storageKey) != key) continue;
+      final rawRecord = _palabras[storageKey];
+      if (!jsTruthy(rawRecord) || rawRecord is! Map<String, dynamic>) continue;
+      if (_isAddedOnlyRecord(rawRecord)) {
+        _palabras.remove(storageKey);
+      } else if (jsTruthy(rawRecord['earAgregada'])) {
+        rawRecord.remove('earAgregada');
+        rawRecord['ear'] = _skill();
+      }
+    }
+    _save();
+    return true;
+  }
+
+  /// Migrates exact course-word entries from legacy `db.extra` into
+  /// `addedWords` (with [AddedWordSource.migrated]) and schedules them due
+  /// today on [Skill.ear], keeping goals and non-matching entries in [added].
+  ///
+  /// Saves once if `db.extra` or `db.addedWords` changed, and returns the newly
+  /// migrated entries (empty if none).
+  List<AddedWord> migrateLegacyExtra(Iterable<String> courseWords) {
+    final result = _migrateLegacyExtraInPlace(courseWords);
+    if (result.changed) {
+      _save();
+    }
+    return List<AddedWord>.unmodifiable(result.migrated);
+  }
+
+  ({bool changed, List<AddedWord> migrated}) _migrateLegacyExtraInPlace(
+    Iterable<String> courseWords,
+  ) {
+    final rawExtra = _db['extra'];
+    if (rawExtra is! List || rawExtra.isEmpty) {
+      return (changed: false, migrated: const <AddedWord>[]);
+    }
+    final courseByKey = <String, String>{};
+    for (final raw in courseWords) {
+      final canonical = _normalizeCanonicalWord(raw);
+      if (canonical.isEmpty) continue;
+      courseByKey.putIfAbsent(addedWordKey(canonical), () => canonical);
+    }
+    if (courseByKey.isEmpty) {
+      return (changed: false, migrated: const <AddedWord>[]);
+    }
+
+    final entries = [..._readAddedWords()];
+    final existingKeys = {for (final e in entries) e.key};
+    final remainingExtra = <Object?>[];
+    final migrated = <AddedWord>[];
+    var changed = false;
+    final nowMs = _now();
+    final addedAt = nowMs < 0 ? 0 : nowMs;
+
+    for (final item in rawExtra) {
+      if (item is! String) {
+        remainingExtra.add(item);
+        continue;
+      }
+      final key = addedWordKey(item);
+      if (key.isNotEmpty && courseByKey.containsKey(key)) {
+        changed = true;
+        if (!existingKeys.contains(key)) {
+          final canonical = courseByKey[key]!;
+          final added = AddedWord(
+            word: canonical,
+            source: AddedWordSource.migrated,
+            addedAt: addedAt,
+          );
+          entries.add(added);
+          existingKeys.add(key);
+          migrated.add(added);
+          _scheduleAddedWordRecord(canonical, nowMs);
+        }
+      } else {
+        remainingExtra.add(item);
+      }
+    }
+
+    if (!changed) {
+      return (changed: false, migrated: const <AddedWord>[]);
+    }
+
+    if (remainingExtra.isEmpty) {
+      _db.remove('extra');
+    } else {
+      _db['extra'] = remainingExtra;
+    }
+    if (entries.isNotEmpty) {
+      _db['addedWords'] = [for (final e in entries) e.toJson()];
+    }
+    return (changed: true, migrated: migrated);
+  }
+
   /// The learner's current CEFR level (`'A1'`..`'C2'`), defaulting to [defaultCefrLevel].
   @override
   String get cefrLevel => _storedCefr();
@@ -1442,6 +1712,9 @@ class PalabrasStore
     _db = _emptyDb();
     jsAssign(_db, parsed);
     _fixLoaded();
+    if (_courseWords != null) {
+      _migrateLegacyExtraInPlace(_courseWords);
+    }
     _save();
   }
 }
