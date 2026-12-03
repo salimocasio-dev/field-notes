@@ -876,15 +876,26 @@ void main() {
             findsOneWidget,
           );
           expect(circularDotsInBubble(), findsNothing);
-          final casaSemantics = tester.getSemantics(bubbleFinder);
+          final bubbleHeaderFinder = find.byKey(
+            const Key('reader-word-bubble-header'),
+          );
+          final casaSemantics = tester.getSemantics(bubbleHeaderFinder);
           expect(casaSemantics.label, 'Casa, house');
           expect(
             casaSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
             isTrue,
           );
+          final learnSemantics = tester.getSemantics(
+            find.byKey(const Key('reader-word-bubble-learn')),
+          );
+          expect(learnSemantics.label, LibraryWording.learnThisWord);
+          expect(
+            learnSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+            isTrue,
+          );
 
-          // Tapping the bubble itself replays the solo clip and credits the normalized word 'casa'.
-          await tester.tap(bubbleFinder);
+          // Tapping the bubble header replays the solo clip and credits the normalized word 'casa'.
+          await tester.tap(bubbleHeaderFinder);
           await tester.pump(const Duration(milliseconds: 100));
           await settle(tester);
           expect(clips.played, ['solo-casa', 'solo-casa']);
@@ -932,7 +943,7 @@ void main() {
             findsOneWidget,
           );
           expect(circularDotsInBubble(), findsNothing);
-          final solSemantics = tester.getSemantics(bubbleFinder);
+          final solSemantics = tester.getSemantics(bubbleHeaderFinder);
           expect(
             solSemantics.label,
             'sol, sun, ${LibraryWording.wordNoRecording}',
@@ -1015,8 +1026,9 @@ void main() {
           expect(circularDotsInBubble(), findsNothing);
 
           // Dismiss bubble before tapping purely numeric token.
-          await tester.tapAt(Offset(rect.left + 120, rect.bottom + 80));
+          await tester.tapAt(Offset(rect.left + 120, rect.bottom + 200));
           await tester.pump();
+          await tester.pump(NocheMotion.press);
           await tester.pump(NocheMotion.press);
           await settle(tester);
           expect(find.byType(ReaderWordBubble), findsNothing);
@@ -1439,12 +1451,16 @@ void main() {
         await settle(tester);
         expect(find.text('1 / 2'), findsOneWidget);
 
-        // Advance to last page and invoke Finish book -> navigates back.
+        // Advance to last page and invoke Finish book -> enters "Fin", then Library navigates back.
         viewportSemantics().properties.onIncrease!();
         await settle(tester);
         viewportSemantics().properties.customSemanticsActions!.entries
             .firstWhere((e) => e.key.label == ReaderTexts.finishBook)
             .value();
+        await settle(tester);
+        expect(find.byKey(const Key('reader-fin-title')), findsOneWidget);
+        expect(nav.backs, 0);
+        await tester.tap(find.byKey(const Key('reader-fin-library')));
         await settle(tester);
         expect(nav.backs, 1);
       },
@@ -2804,7 +2820,11 @@ void _addMotionTests() {
             )
             .map((t) => t.data)
             .toList();
-        expect(bubbleTexts, ['Extraordinaria', 'extraordinary']);
+        expect(bubbleTexts, [
+          'Extraordinaria',
+          'extraordinary',
+          LibraryWording.learnThisWord,
+        ]);
 
         // Dismiss bubble -> exits in press.
         final readerRect = tester.getRect(find.byType(TextReader));

@@ -538,6 +538,7 @@ class _ImportScreenState extends State<ImportScreen> {
                 coverage: _coverageFor(_books[i], lang),
                 language: lang,
                 locale: locale,
+                isWeb: _isWeb,
                 onPressed: () => _openBook(_books[i]),
               ),
             ],
@@ -749,6 +750,7 @@ class _ReadyBookCard extends StatelessWidget {
     required this.coverage,
     required this.language,
     required this.locale,
+    required this.isWeb,
     required this.onPressed,
   });
 
@@ -757,6 +759,7 @@ class _ReadyBookCard extends StatelessWidget {
   final BookCoverage coverage;
   final Language language;
   final Locale locale;
+  final bool isWeb;
   final VoidCallback onPressed;
 
   @override
@@ -770,12 +773,19 @@ class _ReadyBookCard extends StatelessWidget {
       pages: pages,
       chapters: book.chapters?.length,
     );
+    final skippedCount = book.skippedScannedPages ?? 0;
+    final warningText = skippedCount > 0
+        ? LibraryWording.skippedScannedPagesWarning(skippedCount, isWeb: isWeb)
+        : null;
+    final semanticBase =
+        '${book.title}. $metaLine. ${coverage.headline} ${coverage.phrase}';
 
     return NocheCard(
       padding: const EdgeInsetsDirectional.all(16),
       onPressed: onPressed,
-      semanticLabel:
-          '${book.title}. $metaLine. ${coverage.headline} ${coverage.phrase}',
+      semanticLabel: warningText == null
+          ? semanticBase
+          : '$semanticBase $warningText',
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -811,6 +821,16 @@ class _ReadyBookCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 BookCoverageSummary(coverage: coverage),
+                if (warningText != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    warningText,
+                    key: Key('import-skipped-scanned-warning:${book.id}'),
+                    style: NocheType.bodySmall.copyWith(
+                      color: NocheColors.text,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
