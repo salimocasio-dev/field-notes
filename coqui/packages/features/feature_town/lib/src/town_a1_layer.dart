@@ -709,6 +709,57 @@ abstract final class TownA1Layer {
     };
   }
 
+  static final RegExp _slotPattern = RegExp(
+    r'\{([A-Za-z_][A-Za-z0-9_]*)(?:[:.]([A-Za-z_][A-Za-z0-9_]*))?\}',
+  );
+
+  static const Set<String> _implicitItemForms = {
+    'singular',
+    'plural',
+    'dual',
+    'dualAcc',
+    'definite',
+    'indefinite',
+    'gender',
+    'article',
+    'measureWord',
+    'measurePlural',
+    'measureDual',
+    'measureDualAcc',
+    'elided',
+    'partitive',
+    'sg',
+    'pl',
+  };
+
+  static const Set<String> _measureModifiers = {
+    'measureWord',
+    'measurePlural',
+    'measureDual',
+    'measureDualAcc',
+  };
+
+  static const List<String> _measurePresenceFormKeys = [
+    'measureWord',
+    'measurePlural',
+    'measureDual',
+    'measureDualAcc',
+    'measureGender',
+  ];
+
+  static const Set<String> _excludedPromptEvents = {
+    'warm_poke',
+    'poke',
+    'grow_up_sendoff',
+    'unrecognized',
+    'greet',
+    'offer',
+    'resolve',
+    'plan',
+    'weather',
+    'power_outage',
+  };
+
   /// Builds a language-agnostic A1 listening or speaking prompt for
   /// [targetItem], strictly disabling quiet bubbles (`allowQuietBubbles: false`).
   static TownActivePrompt buildA1InteractionPrompt({
@@ -722,11 +773,16 @@ abstract final class TownA1Layer {
     ProgressStore? progress,
     Set<String>? unlockedStages,
   }) {
+    final promptKind = (quietMode || skill != Skill.mouth)
+        ? TownPromptKind.listening
+        : TownPromptKind.speaking;
     final resolved = _resolvePromptLine(
       pack: pack,
       targetItem: targetItem,
       skill: skill,
+      promptKind: promptKind,
       speaker: speaker,
+      room: room,
     );
 
     if (quietMode || skill != Skill.mouth) {
@@ -815,66 +871,506 @@ abstract final class TownA1Layer {
     );
   }
 
+  /// Renders a Town dialogue [template] with `SlotRenderer`-compatible slot
+  /// substitution, returning `null` if any `{...}` placeholder remains
+  /// unresolved or the rendered output is empty.
+  static String? renderDialogueTemplate({
+    required TownPack pack,
+    required String template,
+    required TownItem targetItem,
+    String? dueWordSlot,
+    int? count,
+    bool? useMeasure,
+    TownNpc? speaker,
+    TownRoomLayout? room,
+  }) {
+    final declaredSlot = dueWordSlot?.trim();
+    if (!template.contains('{') && !template.contains('}')) {
+      final trimmed = template.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+
+    var templateUsesMeasure = false;
+    if (useMeasure == null && template.contains('measure')) {
+      for (final match in _slotPattern.allMatches(template)) {
+        final root = match.group(1)!;
+        final modifier = match.group(2);
+        if ((modifier != null && _measureModifiers.contains(modifier)) ||
+            (modifier == null && _measureModifiers.contains(root))) {
+          templateUsesMeasure = true;
+          break;
+        }
+      }
+    }
+
+    final usingMeasure = _shouldUseMeasure(
+      targetItem,
+      useMeasure: useMeasure,
+      templateUsesMeasure: templateUsesMeasure,
+      hasCount: count != null,
+    );
+
+    final rendered = template.replaceAllMapped(_slotPattern, (match) {
+      final root = match.group(1)!;
+      final modifier = match.group(2);
+
+      if (root == 'count') {
+        if (count == null) return match.group(0)!;
+        return _resolveCount(
+          pack,
+          count,
+          modifier: modifier,
+          item: targetItem,
+          usingMeasure: usingMeasure,
+        );
+      }
+
+      if (root == 'item' ||
+          root == 'word' ||
+          (declaredSlot != null &&
+              declaredSlot.isNotEmpty &&
+              root == declaredSlot)) {
+        return _resolveItemSlot(
+          targetItem,
+          modifier: modifier,
+          count: count,
+          usingMeasure: usingMeasure,
+        );
+      }
+
+      if (root == 'article' && modifier == null) {
+        return _resolveArticle(
+              targetItem,
+              count: count,
+              usingMeasure: usingMeasure,
+            ) ??
+            match.group(0)!;
+      }
+
+      if (root == 'speaker' || root == 'npc') {
+        return _nonEmpty(speaker?.name) ?? match.group(0)!;
+      }
+
+      if (root == 'place' || root == 'building') {
+        if (room == null) return match.group(0)!;
+        return _nonEmpty(pack.signs['sign_${room.buildingId}']) ??
+            _nonEmpty(room.buildingId) ??
+            match.group(0)!;
+      }
+
+      if (root == 'room') {
+        return _nonEmpty(room?.id) ?? match.group(0)!;
+      }
+
+      if (modifier == null && _implicitItemForms.contains(root)) {
+        return _resolveItemSlot(
+          targetItem,
+          modifier: root,
+          count: count,
+          usingMeasure: usingMeasure,
+        );
+      }
+
+      final refItem = pack.items[root];
+      if (refItem != null) {
+        if (modifier != null) {
+          return _nonEmpty(refItem.forms[modifier]) ?? refItem.lemma;
+        }
+        if (refItem.kind == ItemKind.verbForm ||
+            refItem.forms.containsKey('sg') ||
+            refItem.forms.containsKey('pl') ||
+            refItem.forms.containsKey('dual')) {
+          return _resolveAgreementMap(
+                refItem.forms,
+                count,
+                fallback: refItem.lemma,
+              ) ??
+              refItem.lemma;
+        }
+        return _nonEmpty(refItem.forms['singular']) ?? refItem.lemma;
+      }
+
+      if (modifier == null) {
+        final signAgreement = _resolvePrefixedAgreement(
+          pack.signs,
+          root,
+          count,
+        );
+        if (signAgreement != null) return signAgreement;
+        final directSign = _nonEmpty(pack.signs[root]);
+        if (directSign != null) return directSign;
+      }
+
+      return match.group(0)!;
+    });
+
+    if (rendered.contains('{') ||
+        rendered.contains('}') ||
+        rendered.trim().isEmpty) {
+      return null;
+    }
+    return rendered.trim();
+  }
+
+  static bool _shouldUseMeasure(
+    TownItem item, {
+    required bool? useMeasure,
+    required bool templateUsesMeasure,
+    required bool hasCount,
+  }) {
+    if (useMeasure != null) return useMeasure;
+    if (templateUsesMeasure) return true;
+    if (!hasCount) return false;
+    final hasMeasureForm = _measurePresenceFormKeys.any(
+      (key) => _nonEmpty(item.forms[key]) != null,
+    );
+    if (!hasMeasureForm) return false;
+    if (item.tags.contains('measurable')) return true;
+    return !item.tags.contains('countable');
+  }
+
+  static String _resolveCount(
+    TownPack pack,
+    int count, {
+    required String? modifier,
+    required TownItem item,
+    required bool usingMeasure,
+  }) {
+    final formsForCount = pack.countWords[count];
+    if (formsForCount != null) {
+      if (modifier != null) {
+        final direct = _nonEmpty(formsForCount[modifier]);
+        if (direct != null) return direct;
+      }
+
+      final sortedTags = item.tags.toList()..sort();
+      if (usingMeasure) {
+        for (final formKey in const [
+          'measureGender',
+          'measureClassifier',
+          'classifier',
+        ]) {
+          final lookup = _nonEmpty(item.forms[formKey]);
+          if (lookup != null) {
+            final resolved = _nonEmpty(formsForCount[lookup]);
+            if (resolved != null) return resolved;
+          }
+        }
+        for (final tag in sortedTags) {
+          if (!tag.startsWith('measure_')) continue;
+          final direct = _nonEmpty(formsForCount[tag]);
+          if (direct != null) return direct;
+          final strippedKey = tag.substring(8);
+          if (strippedKey.isNotEmpty) {
+            final stripped = _nonEmpty(formsForCount[strippedKey]);
+            if (stripped != null) return stripped;
+          }
+        }
+      }
+
+      for (final formKey in const ['countForm', 'classifier']) {
+        final lookup = _nonEmpty(item.forms[formKey]);
+        if (lookup != null) {
+          final resolved = _nonEmpty(formsForCount[lookup]);
+          if (resolved != null) return resolved;
+        }
+      }
+      for (final tag in sortedTags) {
+        final resolved = _nonEmpty(formsForCount[tag]);
+        if (resolved != null) return resolved;
+      }
+      final gender = _nonEmpty(item.forms['gender']);
+      if (gender != null) {
+        final resolved = _nonEmpty(formsForCount[gender]);
+        if (resolved != null) return resolved;
+      }
+
+      final fallback = _nonEmpty(formsForCount['default']);
+      if (fallback != null) return fallback;
+    }
+
+    return _nonEmpty(pack.digitWords['$count']) ?? '$count';
+  }
+
+  static String _resolveItemSlot(
+    TownItem item, {
+    required String? modifier,
+    required int? count,
+    required bool usingMeasure,
+  }) {
+    if (modifier != null) {
+      switch (modifier) {
+        case 'measureDualAcc':
+          return _nonEmpty(item.forms['measureDualAcc']) ??
+              _nonEmpty(item.forms['dualAcc']) ??
+              _nonEmpty(item.forms['measureDual']) ??
+              _nonEmpty(item.forms['dual']) ??
+              item.lemma;
+        case 'measureDual':
+          return _nonEmpty(item.forms['measureDual']) ??
+              _nonEmpty(item.forms['dual']) ??
+              item.lemma;
+        case 'measurePlural':
+          return _nonEmpty(item.forms['measurePlural']) ??
+              _nonEmpty(item.forms['plural']) ??
+              item.lemma;
+        case 'measureWord':
+          return _nonEmpty(item.forms['measureWord']) ??
+              _nonEmpty(item.forms['singular']) ??
+              item.lemma;
+        case 'dualAcc':
+          if (usingMeasure) {
+            final measureDualAcc = _nonEmpty(item.forms['measureDualAcc']);
+            if (measureDualAcc != null) return measureDualAcc;
+          }
+          return _nonEmpty(item.forms['dualAcc']) ??
+              (usingMeasure ? _nonEmpty(item.forms['measureDual']) : null) ??
+              _nonEmpty(item.forms['dual']) ??
+              item.lemma;
+        case 'agree' || 'verb':
+          if (count == 2) {
+            final dual = _nonEmpty(item.forms['dual']);
+            if (dual != null) return dual;
+          }
+          if (count == null || count == 1) {
+            return _nonEmpty(item.forms['sg']) ??
+                _nonEmpty(item.forms['singular']) ??
+                item.lemma;
+          }
+          return _nonEmpty(item.forms['pl']) ??
+              _nonEmpty(item.forms['plural']) ??
+              item.lemma;
+        default:
+          return _nonEmpty(item.forms[modifier]) ?? item.lemma;
+      }
+    }
+
+    if (usingMeasure) {
+      if (count == 2) {
+        final measureDual =
+            _nonEmpty(item.forms['measureDual']) ??
+            _nonEmpty(item.forms['dual']);
+        if (measureDual != null) return measureDual;
+      }
+      if (count != null && count != 1) {
+        final measurePlural =
+            _nonEmpty(item.forms['measurePlural']) ??
+            _nonEmpty(item.forms['plural']);
+        if (measurePlural != null) return measurePlural;
+      }
+      final measureWord = _nonEmpty(item.forms['measureWord']);
+      if (measureWord != null) return measureWord;
+    }
+
+    if (count == 2) {
+      return _nonEmpty(item.forms['dual']) ??
+          _nonEmpty(item.forms['plural']) ??
+          item.lemma;
+    }
+    if (count != null && count != 1) {
+      return _nonEmpty(item.forms['plural']) ?? item.lemma;
+    }
+    return _nonEmpty(item.forms['singular']) ?? item.lemma;
+  }
+
+  static String? _resolveArticle(
+    TownItem item, {
+    required int? count,
+    required bool usingMeasure,
+  }) {
+    if (usingMeasure) {
+      final measureArticle = _nonEmpty(item.forms['measureArticle']);
+      if (measureArticle != null) return measureArticle;
+    }
+    if (count == 2) {
+      final articleDual = _nonEmpty(item.forms['articleDual']);
+      if (articleDual != null) return articleDual;
+    }
+    if (count != null && count != 1) {
+      final articlePlural = _nonEmpty(item.forms['articlePlural']);
+      if (articlePlural != null) return articlePlural;
+    }
+    return _nonEmpty(item.forms['article']);
+  }
+
+  static String? _resolveAgreementMap(
+    Map<String, String> forms,
+    int? count, {
+    String? fallback,
+  }) {
+    if (count == 2) {
+      final dual = _nonEmpty(forms['dual']);
+      if (dual != null) return dual;
+    }
+    if (count == null || count == 1) {
+      final sg = _nonEmpty(forms['sg']);
+      if (sg != null) return sg;
+    } else {
+      final pl = _nonEmpty(forms['pl']);
+      if (pl != null) return pl;
+    }
+    return _nonEmpty(forms['sg']) ?? _nonEmpty(forms['default']) ?? fallback;
+  }
+
+  static String? _resolvePrefixedAgreement(
+    Map<String, String> map,
+    String key,
+    int? count,
+  ) {
+    if (count == 2) {
+      final dual = _nonEmpty(map['$key.dual']) ?? _nonEmpty(map['${key}_dual']);
+      if (dual != null) return dual;
+    }
+    final tag = (count == null || count == 1) ? 'sg' : 'pl';
+    return _nonEmpty(map['$key.$tag']) ?? _nonEmpty(map['${key}_$tag']);
+  }
+
+  static String? _nonEmpty(String? value) =>
+      value != null && value.trim().isNotEmpty ? value : null;
+
+  static String _usableTargetWordPrompt(TownItem item) =>
+      _nonEmpty(item.forms['singular']) ?? item.lemma;
+
+  static CefrLevel? _parseCefrLevel(Object? raw) {
+    if (raw is! String) return null;
+    final normalized = raw.trim().toLowerCase();
+    for (final level in CefrLevel.values) {
+      if (level.name == normalized) return level;
+    }
+    return null;
+  }
+
   static ({String text, String? clipId}) _resolvePromptLine({
     required TownPack pack,
     required TownItem targetItem,
     required Skill skill,
+    required TownPromptKind promptKind,
     TownNpc? speaker,
+    TownRoomLayout? room,
   }) {
     final targetEvent = skill == Skill.mouth ? 'speak_prompt' : 'listen_prompt';
     TownDialogueRule? bestRule;
+    String? bestRendered;
     var bestScore = -1;
 
     for (final rule in pack.dialogueRules) {
-      final event = rule.criteria['event'];
-      final kind = rule.criteria['kind'];
-      if (event == 'warm_poke' ||
-          event == 'poke' ||
-          event == 'grow_up_sendoff' ||
+      final criteria = rule.criteria;
+      final event = criteria['event'];
+      final kind = criteria['kind'];
+      if ((event is String && _excludedPromptEvents.contains(event)) ||
           kind == 'warm_poke') {
         continue;
       }
-      final ruleSpeaker = rule.criteria['speaker'];
-      final ruleRole = rule.criteria['role'];
-      if (speaker != null && ruleSpeaker != null && ruleSpeaker != speaker.id) {
-        continue;
+
+      final ruleSpeaker = criteria['speaker'];
+      final ruleRole = criteria['role'];
+      if (ruleSpeaker is String && ruleSpeaker.isNotEmpty) {
+        if (speaker == null || ruleSpeaker != speaker.id) continue;
+      } else if (ruleRole is String && ruleRole.isNotEmpty) {
+        if (speaker == null || ruleRole != speaker.role) continue;
       }
-      if (speaker != null &&
-          ruleSpeaker == null &&
-          ruleRole != null &&
-          ruleRole != speaker.role) {
+
+      final ruleBuilding = criteria['building'];
+      if (ruleBuilding is String && ruleBuilding.isNotEmpty) {
+        if (room == null || ruleBuilding != room.buildingId) continue;
+      }
+
+      final rulePromptKind = criteria['promptKind'];
+      if (rulePromptKind is String && rulePromptKind.isNotEmpty) {
+        if (rulePromptKind != promptKind.name) continue;
+      }
+
+      final ruleItemId = criteria['itemId'];
+      if (ruleItemId is String && ruleItemId.isNotEmpty) {
+        if (ruleItemId != targetItem.id) continue;
+      }
+
+      final ruleItemTags = criteria['itemTags'];
+      if (ruleItemTags is List) {
+        if (!ruleItemTags.every(
+          (t) => t is String && targetItem.tags.contains(t),
+        )) {
+          continue;
+        }
+      } else if (ruleItemTags is String && ruleItemTags.isNotEmpty) {
+        if (!targetItem.tags.contains(ruleItemTags)) continue;
+      }
+      final ruleItemTag = criteria['itemTag'];
+      if (ruleItemTag is String && ruleItemTag.isNotEmpty) {
+        if (!targetItem.tags.contains(ruleItemTag)) continue;
+      }
+
+      final rawLevel = criteria['level'];
+      if (rawLevel is String && rawLevel.trim().isNotEmpty) {
+        final ruleLevel = _parseCefrLevel(rawLevel);
+        if (ruleLevel == null || ruleLevel.index > targetItem.level.index) {
+          continue;
+        }
+      }
+
+      final ruleSkill = criteria['skill'];
+      if (ruleSkill is String && ruleSkill.isNotEmpty) {
+        if (ruleSkill != skill.name) continue;
+      }
+      if ((event == 'listen_prompt' || event == 'speak_prompt') &&
+          event != targetEvent) {
         continue;
       }
 
       final hasPlaceholder =
-          rule.dueWordSlot != null ||
-          rule.template.contains('{item}') ||
-          rule.template.contains('{word}');
+          rule.dueWordSlot != null || _slotPattern.hasMatch(rule.template);
       final matchesSkill =
-          rule.criteria['skill'] == skill.name || event == targetEvent;
+          ruleSkill == skill.name ||
+          event == targetEvent ||
+          rulePromptKind == promptKind.name;
       if (!hasPlaceholder && !matchesSkill) continue;
 
+      final ruleCount = criteria['count'] is num
+          ? (criteria['count'] as num).toInt()
+          : null;
+
       var score = 0;
-      if (speaker != null && ruleSpeaker == speaker.id) score += 4;
-      if (matchesSkill) score += 2;
-      if (hasPlaceholder) score += 1;
-      if (score > bestScore) {
-        bestScore = score;
-        bestRule = rule;
+      if (speaker != null &&
+          ruleSpeaker is String &&
+          ruleSpeaker == speaker.id) {
+        score += 8;
       }
+      if (room != null &&
+          ruleBuilding is String &&
+          ruleBuilding == room.buildingId) {
+        score += 4;
+      }
+      if (_nonEmpty(rule.clipId) != null) {
+        score += 4;
+      }
+      if (rulePromptKind is String && rulePromptKind == promptKind.name) {
+        score += 2;
+      }
+      if (matchesSkill) {
+        score += 1;
+      }
+      if (score <= bestScore) continue;
+
+      final rendered = renderDialogueTemplate(
+        pack: pack,
+        template: rule.template,
+        targetItem: targetItem,
+        dueWordSlot: rule.dueWordSlot,
+        count: ruleCount,
+        speaker: speaker,
+        room: room,
+      );
+      if (rendered == null) continue;
+
+      bestScore = score;
+      bestRule = rule;
+      bestRendered = rendered;
     }
 
-    if (bestRule == null) {
-      return (text: targetItem.lemma, clipId: null);
+    if (bestRule == null || bestRendered == null) {
+      return (text: _usableTargetWordPrompt(targetItem), clipId: null);
     }
 
-    final rendered = bestRule.template
-        .replaceAll('{item}', targetItem.lemma)
-        .replaceAll('{word}', targetItem.lemma)
-        .trim();
-    return (
-      text: rendered.isEmpty ? targetItem.lemma : rendered,
-      clipId: bestRule.clipId,
-    );
+    return (text: bestRendered, clipId: _nonEmpty(bestRule.clipId));
   }
 }

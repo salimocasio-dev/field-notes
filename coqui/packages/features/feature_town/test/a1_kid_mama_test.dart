@@ -2649,4 +2649,285 @@ void main() {
       },
     );
   });
+
+  group('6. Codex P1: SlotRenderer-compatible A1 dialogue rendering & rule filtering', () {
+    test('renderDialogueTemplate renders {item:measureWord} and {count} {item:measurePlural} cleanly', () {
+      final base = _makeUnifiedA1Pack();
+      final pack = FakeTownPack(
+        language: base.language,
+        layout: base.layout,
+        items: base.items,
+        rooms: base.rooms,
+        npcs: base.npcs,
+        dialogueRules: base.dialogueRules,
+        signs: base.signs,
+        countWords: const {
+          1: {'m': 'un', 'f': 'una', 'default': 'un'},
+          2: {'m': 'dos', 'f': 'dos', 'default': 'dos'},
+        },
+      );
+      final juice = TownItem(
+        id: 'item_juice',
+        lemma: 'jugo',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+        situationId: 'a1_3',
+        area: NeedArea.hungry,
+        tags: const {'drink', 'measurable', 'measure_m'},
+        forms: const {
+          'singular': 'jugo',
+          'plural': 'jugos',
+          'measureWord': 'vaso de jugo',
+          'measurePlural': 'vasos de jugo',
+          'measureGender': 'm',
+        },
+        isCore: true,
+      );
+
+      final renderedSingular = TownA1Layer.renderDialogueTemplate(
+        pack: pack,
+        template: 'Dame un {item:measureWord}, por favor.',
+        targetItem: juice,
+        dueWordSlot: 'item',
+        count: 1,
+        room: pack.rooms['grocery_interior'],
+      );
+      expect(renderedSingular, 'Dame un vaso de jugo, por favor.');
+      expect(renderedSingular, isNot(contains('{')));
+      expect(renderedSingular, isNot(contains('}')));
+
+      final renderedPlural = TownA1Layer.renderDialogueTemplate(
+        pack: pack,
+        template: 'Dame {count} {item:measurePlural}, por favor.',
+        targetItem: juice,
+        dueWordSlot: 'item',
+        count: 2,
+        room: pack.rooms['grocery_interior'],
+      );
+      expect(renderedPlural, 'Dame dos vasos de jugo, por favor.');
+      expect(renderedPlural, isNot(contains('{')));
+      expect(renderedPlural, isNot(contains('}')));
+    });
+
+    test('buildA1InteractionPrompt selects and renders {item:measureWord} in grocery_store for measurable drink', () {
+      final base = _makeUnifiedA1Pack();
+      final juice = TownItem(
+        id: 'item_juice',
+        lemma: 'jugo',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+        situationId: 'a1_3',
+        area: NeedArea.hungry,
+        tags: const {'drink', 'measurable', 'measure_m'},
+        forms: const {
+          'singular': 'jugo',
+          'plural': 'jugos',
+          'measureWord': 'vaso de jugo',
+          'measureGender': 'm',
+        },
+        isCore: true,
+      );
+      final pack = FakeTownPack(
+        language: base.language,
+        layout: base.layout,
+        items: {...base.items, juice.id: juice},
+        rooms: base.rooms,
+        npcs: base.npcs,
+        signs: base.signs,
+        dialogueRules: [
+          TownDialogueRule(
+            id: 'rule_shop_drink_1_m',
+            criteria: const {
+              'building': 'grocery_store',
+              'event': 'orderDrink',
+              'count': 1,
+              'itemTags': ['drink', 'measurable', 'measure_m'],
+            },
+            template: 'Dame un {item:measureWord}, por favor.',
+            dueWordSlot: 'item',
+          ),
+        ],
+      );
+
+      final prompt = TownA1Layer.buildA1InteractionPrompt(
+        pack: pack,
+        targetItem: juice,
+        skill: Skill.ear,
+        quietMode: false,
+        room: pack.rooms['grocery_interior'],
+      );
+
+      expect(prompt.text, 'Dame un vaso de jugo, por favor.');
+      expect(prompt.text, isNot(contains('{')));
+      expect(prompt.text, isNot(contains('}')));
+    });
+
+    test('rule_shop_drink_1_m is NOT selected for Mamá in family_house on non-drink item and falls back cleanly', () {
+      final base = _makeUnifiedA1Pack();
+      final door = TownItem(
+        id: 'item_door',
+        lemma: 'puerta',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+        situationId: 'a1_1',
+        tags: const {'house', 'countable'},
+        forms: const {'singular': 'puerta'},
+        isCore: true,
+      );
+      final pack = FakeTownPack(
+        language: base.language,
+        layout: base.layout,
+        items: {...base.items, door.id: door},
+        rooms: base.rooms,
+        npcs: base.npcs,
+        signs: base.signs,
+        dialogueRules: [
+          TownDialogueRule(
+            id: 'rule_shop_drink_1_m',
+            criteria: const {
+              'building': 'grocery_store',
+              'event': 'orderDrink',
+              'count': 1,
+              'itemTags': ['drink', 'measurable', 'measure_m'],
+            },
+            template: 'Dame un {item:measureWord}, por favor.',
+            dueWordSlot: 'item',
+          ),
+          TownDialogueRule(
+            id: 'rule_wrong_item_general',
+            criteria: const {
+              'promptKind': 'wrongItemConfirm',
+              'itemTags': ['countable'],
+            },
+            template: '¿{item:singular}? No, eso no es lo que pediste.',
+            dueWordSlot: 'item',
+          ),
+        ],
+      );
+
+      final prompt = TownA1Layer.buildA1InteractionPrompt(
+        pack: pack,
+        targetItem: door,
+        skill: Skill.ear,
+        quietMode: false,
+        speaker: pack.npcs['mama'],
+        room: pack.rooms['family_room'],
+      );
+
+      expect(prompt.text, 'puerta');
+      expect(prompt.clipId, isNull);
+      expect(prompt.text, isNot(contains('{')));
+      expect(prompt.text, isNot(contains('}')));
+    });
+
+    test('rules with unresolvable {unknownSlot} placeholders are rejected and fall back cleanly', () {
+      final base = _makeUnifiedA1Pack();
+      final door = TownItem(
+        id: 'item_door',
+        lemma: 'puerta',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+        situationId: 'a1_1',
+        forms: const {'singular': 'puerta'},
+        isCore: true,
+      );
+      final pack = FakeTownPack(
+        language: base.language,
+        layout: base.layout,
+        items: {...base.items, door.id: door},
+        rooms: base.rooms,
+        npcs: base.npcs,
+        signs: base.signs,
+        dialogueRules: [
+          TownDialogueRule(
+            id: 'broken_slot_rule',
+            criteria: const {
+              'speaker': 'mama',
+              'building': 'family_house',
+              'event': 'listen_prompt',
+              'skill': 'ear',
+            },
+            template: 'Mira {unknownSlot} aquí.',
+            clipId: 'clip_broken',
+            dueWordSlot: 'item',
+          ),
+        ],
+      );
+
+      expect(
+        TownA1Layer.renderDialogueTemplate(
+          pack: pack,
+          template: 'Mira {unknownSlot} aquí.',
+          targetItem: door,
+          dueWordSlot: 'item',
+          speaker: pack.npcs['mama'],
+          room: pack.rooms['family_room'],
+        ),
+        isNull,
+      );
+
+      final prompt = TownA1Layer.buildA1InteractionPrompt(
+        pack: pack,
+        targetItem: door,
+        skill: Skill.ear,
+        quietMode: false,
+        speaker: pack.npcs['mama'],
+        room: pack.rooms['family_room'],
+      );
+
+      expect(prompt.text, 'puerta');
+      expect(prompt.clipId, isNull);
+      expect(prompt.text, isNot(contains('unknownSlot')));
+      expect(prompt.text, isNot(contains('{')));
+    });
+
+    test('rules with non-empty clipId are preferred over clip-less rules when both match', () {
+      final base = _makeUnifiedA1Pack();
+      final pack = FakeTownPack(
+        language: base.language,
+        layout: base.layout,
+        items: base.items,
+        rooms: base.rooms,
+        npcs: base.npcs,
+        signs: base.signs,
+        dialogueRules: [
+          TownDialogueRule(
+            id: 'clipless_rule',
+            criteria: const {
+              'speaker': 'mama',
+              'building': 'family_house',
+              'event': 'listen_prompt',
+              'skill': 'ear',
+            },
+            template: 'Sin audio: {item}.',
+            dueWordSlot: 'item',
+          ),
+          TownDialogueRule(
+            id: 'clipped_rule',
+            criteria: const {
+              'speaker': 'mama',
+              'building': 'family_house',
+              'event': 'listen_prompt',
+              'skill': 'ear',
+            },
+            template: 'Con audio: {item}.',
+            clipId: 'clip_mama_listen',
+            dueWordSlot: 'item',
+          ),
+        ],
+      );
+
+      final prompt = TownA1Layer.buildA1InteractionPrompt(
+        pack: pack,
+        targetItem: pack.items['item_table']!,
+        skill: Skill.ear,
+        quietMode: false,
+        speaker: pack.npcs['mama'],
+        room: pack.rooms['family_room'],
+      );
+
+      expect(prompt.text, 'Con audio: mesa.');
+      expect(prompt.clipId, 'clip_mama_listen');
+    });
+  });
 }
