@@ -16,19 +16,19 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
+import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/repaso_words.dart';
-import 'package:feature_review/src/logic/review_session.dart'
+import 'package:feature_review/src/logic/review_options.dart'
     show OptionRing, ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/motion.dart';
-import 'package:feature_review/src/ui/block_layout.dart'
-    show pictureHeight, pictureWidth;
 import 'package:feature_review/src/ui/book_image.dart';
 import 'package:feature_review/src/ui/host_wait.dart';
 import 'package:feature_review/src/ui/lesson_parts.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
+import 'package:feature_review/src/ui/repaso_added.dart';
 import 'package:feature_review/src/ui/repaso_layout.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -46,6 +46,9 @@ class RepasoScreen extends StatefulWidget {
     this.wordAssets = const {},
     this.wait,
     this.endScroll,
+    this.speakText,
+    this.stopSpeaking,
+    this.canSpeakText,
   });
 
   final Services services;
@@ -58,6 +61,12 @@ class RepasoScreen extends StatefulWidget {
   /// The host's wait. Left out, a timer is used; tests give a virtual clock's.
   final Wait? wait;
   final ScrollController? endScroll;
+
+  /// The phone's voice, which says the words he added that have no recording (see phone_voice.dart). Left out,
+  /// there is none.
+  final SpeakText? speakText;
+  final StopSpeaking? stopSpeaking;
+  final CanSpeakText? canSpeakText;
 
   @override
   State<RepasoScreen> createState() => RepasoScreenState();
@@ -110,11 +119,13 @@ class _ChoiceSnap {
 
 /// Immutable snapshot of the active item in [RepasoSession].
 class _GameSnap {
-  _GameSnap.from(RepasoSession s)
+  _GameSnap.from(RepasoSession s, this.pictureProviders)
     : entry = s.entry!,
       item = s.item!,
       streak = s.streak,
       sentencePlaying = s.sentencePlaying,
+      canReplay = s.canReplay,
+      added = s.item is MeaningItem && s.planner.isAdded(s.item!.word),
       replayCount = s.replayCount,
       showText = s.showText,
       choices = [for (final c in s.choices) _ChoiceSnap.from(c)],
@@ -127,9 +138,14 @@ class _GameSnap {
       notHeard = s.notHeard;
 
   final QueueEntry entry;
+  final Map<String, ImageProvider> pictureProviders;
   final GameItem item;
   final int streak;
   final bool sentencePlaying;
+  final bool canReplay;
+
+  /// ¿Qué significa? of a word he added. Not said in the games where it would point at the answer.
+  final bool added;
   final int replayCount;
   final bool showText;
   final List<_ChoiceSnap> choices;
@@ -145,6 +161,53 @@ class _GameSnap {
 class RepasoScreenState extends State<RepasoScreen> {
   late final RepasoSession session;
   HostWait? _host;
+  QueueEntry? _pictureEntry;
+  final Set<String> _pendingPictures = {};
+  Map<String, ImageProvider> _pictureProviders = const {};
+  Completer<bool>? _pictureResult;
+
+  Future<bool> _resolvePictures(QueueEntry entry, List<String> paths) {
+    _pictureEntry = entry;
+    _pendingPictures
+      ..clear()
+      ..addAll(paths);
+    final result = _pictureResult = Completer<bool>();
+    try {
+      _pictureProviders = {for (final path in paths) path: _book(path)};
+    } catch (_) {
+      _pictureProviders = const {};
+      result.complete(false);
+    }
+    return result.future;
+  }
+
+  void _pictureResolved(QueueEntry entry, String path, bool ok) {
+    final result = _pictureResult;
+    if (!identical(entry, _pictureEntry) ||
+        !identical(entry, session.entry) ||
+        !session.running ||
+        result == null ||
+        result.isCompleted ||
+        !_pendingPictures.remove(path)) {
+      return;
+    }
+    if (!ok || _pendingPictures.isEmpty) result.complete(ok);
+  }
+
+  Widget _scoredPicture(_GameSnap snap, String path, int scale) {
+    final provider = snap.pictureProviders[path];
+    if (provider == null) return const SizedBox.shrink();
+    return BookImage(
+      provider: provider,
+      k: scale,
+      placeholderWidth: _wordPictureSize,
+      placeholderHeight: _wordPictureSize,
+      onResolved: (ok) => _pictureResolved(snap.entry, path, ok),
+    );
+  }
+
+  /// The player of the session: the recordings, and the phone's voice for the words that have none.
+  late final PhoneVoiceClips _clips;
 
   Services get _s => widget.services;
   Language get _lang => _s.course.language;
@@ -191,18 +254,28 @@ class RepasoScreenState extends State<RepasoScreen> {
     } catch (_) {
       space = null;
     }
+    _clips = PhoneVoiceClips(
+      inner: _s.clips,
+      locale: _s.course.language.recognitionLocale,
+      wait: wait,
+      speakText: widget.speakText,
+      stopSpeaking: widget.stopSpeaking,
+      canSpeakText: widget.canSpeakText,
+    );
     session = RepasoSession(
       data: widget.data,
       rng: _s.rng,
       clock: _s.clock,
       course: _s.course,
       progress: _s.progress,
-      clips: _s.clips,
+      clips: _clips,
+      phoneVoice: _clips.hasVoice,
       wait: wait,
       speech: _s.speech,
       storage: space,
       options: widget.options,
       wordAssets: widget.wordAssets,
+      resolvePictures: _resolvePictures,
     );
     session.prepare();
     session.addListener(_changed);
@@ -222,7 +295,7 @@ class RepasoScreenState extends State<RepasoScreen> {
 
   void _start() {
     if (session.screen != LessonScreen.start || session.queue.isEmpty) return;
-    unawaited(_s.clips.unlock());
+    unawaited(_clips.unlock());
     unawaited(session.run());
   }
 
@@ -231,10 +304,15 @@ class RepasoScreenState extends State<RepasoScreen> {
 
   void _close() {
     session.leave();
+    _s.nav.back();
+  }
+
+  void _words() {
+    session.leave();
     _s.nav.go(const TabRoute('words'));
   }
 
-  void _toggleSound() => setState(() => _s.clips.muted = !_s.clips.muted);
+  void _toggleSound() => setState(() => _clips.muted = !_clips.muted);
 
   bool get _still => _s.reduceMotion || MediaQuery.disableAnimationsOf(context);
 
@@ -296,6 +374,9 @@ class RepasoScreenState extends State<RepasoScreen> {
           : play
           ? s.entry!
           : 'empty';
+      final card = start ? s.startCard : null;
+      // nothing to review, and a store a word can be added to: the button adds one
+      final canAdd = start && s.queue.isEmpty && _s.progress.supportsAddedWords;
       final Widget overlayChild = start
           ? Stack(
               fit: StackFit.expand,
@@ -304,6 +385,14 @@ class RepasoScreenState extends State<RepasoScreen> {
                   box: box,
                   title: s.screenTitle,
                   lines: s.screenLines,
+                  extra: card == null
+                      ? null
+                      : RepasoStartCardView(card: card, language: _lang),
+                  // higher with the card, which must end clear of the start disc
+                  portraitTopFactor: card == null ? 0.35 : 0.12,
+                  bottomRoom: canAdd
+                      ? _addRoom(context, box, constraints)
+                      : 160,
                 ),
               ],
             )
@@ -324,7 +413,16 @@ class RepasoScreenState extends State<RepasoScreen> {
           : play
           ? Padding(
               padding: const EdgeInsetsDirectional.only(bottom: _foot),
-              child: _game(context, box, _GameSnap.from(s)),
+              child: _game(
+                context,
+                box,
+                _GameSnap.from(
+                  s,
+                  identical(_pictureEntry, s.entry)
+                      ? _pictureProviders
+                      : const {},
+                ),
+              ),
             )
           : const SizedBox.shrink();
       return NocheLessonFrame(
@@ -332,7 +430,7 @@ class RepasoScreenState extends State<RepasoScreen> {
         showClose: !end,
         showSound: !end,
         onSound: _toggleSound,
-        muted: _s.clips.muted,
+        muted: _clips.muted,
         language: _lang,
         progress: NocheReviewDashes(
           segments: s.barSegments,
@@ -359,13 +457,32 @@ class RepasoScreenState extends State<RepasoScreen> {
                 onPressed: _start,
               ),
             ),
-          if (start && s.queue.isEmpty)
+          if (canAdd)
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                NochePrimaryButton(
+                  key: const Key('review-empty-back-button'),
+                  label: RepasoStrings.addWord,
+                  // the add sheet opens from the Words tab
+                  onPressed: _words,
+                ),
+                const SizedBox(height: _gap),
+                Text(
+                  RepasoStrings.addWordNote,
+                  textAlign: TextAlign.center,
+                  style: _addNoteStyle,
+                ),
+              ],
+            )
+          else if (start && s.queue.isEmpty)
             NochePrimaryButton(
               key: const Key('review-empty-back-button'),
               label: ReviewStrings.backToWords(
                 _lang.tabNames['words'] ?? CoquiLabels.words,
               ),
-              onPressed: _close,
+              onPressed: _words,
             ),
           if (end)
             NocheRiseIn(
@@ -376,20 +493,36 @@ class RepasoScreenState extends State<RepasoScreen> {
                 label: ReviewStrings.backToWords(
                   _lang.tabNames['words'] ?? CoquiLabels.words,
                 ),
-                onPressed: () {
-                  s.leave();
-                  _s.nav.go(const TabRoute('words'));
-                },
+                onPressed: _words,
               ),
             ),
           if (play) _next(),
         ],
-        startState: start,
+        // on its side the frame centres the start button over the words: under them when there is a card or the
+        // "Add a word" line, which it would cover
+        startState: start && card == null && !canAdd,
       );
     },
   );
 
+  static final TextStyle _addNoteStyle = NocheType.body.copyWith(
+    color: NocheColors.label,
+  );
+
   // ---- the arithmetic
+
+  /// The room "Add a word" and its line take at the bottom of the empty start screen.
+  double _addRoom(BuildContext context, LessonBox box, BoxConstraints c) =>
+      NocheSize.primaryHeight +
+      _gap +
+      _textH(
+        context,
+        RepasoStrings.addWordNote,
+        _addNoteStyle,
+        _width(box, c),
+      ) +
+      24 +
+      _gap;
 
   double _width(LessonBox box, BoxConstraints c) {
     final side = box.landscape ? 0.0 : 16.0;
@@ -425,10 +558,13 @@ class RepasoScreenState extends State<RepasoScreen> {
   /// what stands under it (the round speaker) is in the same place in every game.
   double _headerH(BuildContext context, GameKind kind, double width) => [
     NocheStreakChip.height,
-    for (final k in GameKind.values)
+    for (final line in [
+      for (final k in GameKind.values) gameInstruction(k),
+      RepasoStrings.sayWordInstruction,
+    ])
       _textH(
         context,
-        gameInstruction(k),
+        line,
         _instructionStyle,
         width - NocheStreakChip.reservedWidth - 12,
       ),
@@ -573,7 +709,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                gameInstruction(it.kind),
+                                itemInstruction(it),
                                 key: const ValueKey('game-instruction'),
                                 style: _instructionStyle,
                               ),
@@ -639,7 +775,13 @@ class RepasoScreenState extends State<RepasoScreen> {
             maxWidth: room,
             maxHeight: room,
             child: NocheRoundSpeaker(
-              onTap: session.replay,
+              onTap: snap.canReplay
+                  ? () {
+                      if (identical(session.entry, snap.entry)) {
+                        session.replay();
+                      }
+                    }
+                  : null,
               playing: snap.sentencePlaying,
               replayCount: snap.replayCount,
               still: _still,
@@ -743,20 +885,25 @@ class RepasoScreenState extends State<RepasoScreen> {
   }) {
     final c = snap.choices[i];
     return _signed(
-      OptionTouch(
-        index: i,
-        onTouch: session.touch,
-        child: NochePictureChoice(
-          ring: choiceRing(c.ring),
-          dim: c.dim
-              ? ChoiceDim.unchosen
-              : (c.pre ? ChoiceDim.whileSentence : ChoiceDim.none),
-          check: c.check,
-          cross: c.cross,
-          semanticLabel: semanticLabel,
-          // a picture's frame is drawn inside its box: it is the same size marked or not
-          inside: true,
-          child: picture,
+      IgnorePointer(
+        ignoring: c.pre,
+        child: OptionTouch(
+          index: i,
+          onTouch: (k) {
+            if (identical(snap.entry, session.entry)) session.touch(k);
+          },
+          child: NochePictureChoice(
+            ring: choiceRing(c.ring),
+            dim: c.dim
+                ? ChoiceDim.unchosen
+                : (c.pre ? ChoiceDim.whileSentence : ChoiceDim.none),
+            check: c.check,
+            cross: c.cross,
+            semanticLabel: semanticLabel,
+            // a picture's frame is drawn inside its box: it is the same size marked or not
+            inside: true,
+            child: picture,
+          ),
         ),
       ),
       c.sign,
@@ -779,22 +926,16 @@ class RepasoScreenState extends State<RepasoScreen> {
     if (asset == null || !asset.isUsable) {
       return const _Area(SizedBox.shrink(), 0);
     }
-    final kw = (width * dpr / pictureWidth).floor();
-    final kh = ((budget - _gap) / 2 * dpr / pictureHeight).floor();
+    final kw = (width * dpr / _wordPictureSize).floor();
+    final kh = ((budget - _gap) / 2 * dpr / _wordPictureSize).floor();
     final k = math.max(1, math.min(kw, kh));
-    final w = pictureWidth * k / dpr, h = pictureHeight * k / dpr;
+    final side = _wordPictureSize * k / dpr;
     Widget pic(int i) {
       final c = snap.choices[i];
       final path = (c.right ? asset.yesAsset : asset.noAsset).trim();
-      final picture = SizedBox(
-        width: w,
-        height: h,
-        child: BookImage(
-          provider: _book(path),
-          k: k,
-          placeholderWidth: pictureWidth,
-          placeholderHeight: pictureHeight,
-        ),
+      final picture = SizedBox.square(
+        dimension: side,
+        child: _scoredPicture(snap, path, k),
       );
       // each item's pictures are their own (a new picture is never an old one handed another pair)
       return NocheRiseIn(
@@ -819,7 +960,7 @@ class RepasoScreenState extends State<RepasoScreen> {
           ],
         ],
       ),
-      2 * h + _gap,
+      2 * side + _gap,
     );
   }
 
@@ -889,7 +1030,28 @@ class RepasoScreenState extends State<RepasoScreen> {
       innerW,
       textDirection: _lang.textDirection,
     );
-    final promptH = promptTextH + 2 * (14 + nocheLessonBorder);
+    // the badge of a word he added, above the word
+    final badgeH = snap.added
+        ? _textH(
+                context,
+                RepasoStrings.youAdded,
+                AddedBadge.style,
+                math.max(
+                  0.0,
+                  innerW - 2 * (AddedBadge.padX + AddedBadge.border),
+                ),
+              ) +
+              2 * (AddedBadge.padY + AddedBadge.border) +
+              8
+        : 0.0;
+    final promptH = badgeH + promptTextH + 2 * (14 + nocheLessonBorder);
+    final promptWord = Text(
+      it.word,
+      textAlign: TextAlign.center,
+      textDirection: _lang.textDirection,
+      locale: _lang.locale,
+      style: promptStyle,
+    );
     Duration delayFor(int idx) =>
         ReviewMotion.itemRowsDelay + motion.stagger * math.min(idx, 4);
     final prompt = NocheRiseIn(
@@ -910,13 +1072,16 @@ class RepasoScreenState extends State<RepasoScreen> {
             width: nocheLessonBorder,
           ),
         ),
-        child: Text(
-          it.word,
-          textAlign: TextAlign.center,
-          textDirection: _lang.textDirection,
-          locale: _lang.locale,
-          style: promptStyle,
-        ),
+        child: snap.added
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const AddedBadge(),
+                  const SizedBox(height: 8),
+                  promptWord,
+                ],
+              )
+            : promptWord,
       ),
     );
     if (!it.usePictures) {
@@ -983,12 +1148,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                   SizedBox(
                     width: picSide,
                     height: picSide,
-                    child: BookImage(
-                      provider: _book(it.pictures![i]),
-                      k: scale,
-                      placeholderWidth: _wordPictureSize,
-                      placeholderHeight: _wordPictureSize,
-                    ),
+                    child: _scoredPicture(snap, it.pictures![i], scale),
                   ),
                   semanticLabel: snap.choices[i].label,
                 ),
@@ -1285,14 +1445,18 @@ class RepasoScreenState extends State<RepasoScreen> {
     final calloutH = fitsOneLine
         ? math.max(labelSize.height, pillH)
         : labelSize.height + calloutRunSpacing + pillH;
-    final sentenceH = _textH(
-      context,
-      it.line.text,
-      _courseStyle(_saySentenceStyle),
-      innerW,
-      textDirection: _lang.textDirection,
-    );
-    final cardH = 2 * (16 + nocheLessonBorder) + calloutH + 12 + sentenceH;
+    // a word with no sentence is not written twice
+    final sentenceH = it.wordAlone
+        ? 0.0
+        : 12 +
+              _textH(
+                context,
+                it.line.text,
+                _courseStyle(_saySentenceStyle),
+                innerW,
+                textDirection: _lang.textDirection,
+              );
+    final cardH = 2 * (16 + nocheLessonBorder) + calloutH + sentenceH;
     final micState = switch (snap.mic) {
       MicState.dead => NocheMicState.theySpeak,
       MicState.ready =>
@@ -1365,16 +1529,18 @@ class RepasoScreenState extends State<RepasoScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                KeyedSubtree(
-                  key: const ValueKey('say-sentence'),
-                  child: _litText(
-                    it.line.text,
-                    it.word,
-                    style: _saySentenceStyle,
-                    underline: true,
+                if (!it.wordAlone) ...[
+                  const SizedBox(height: 12),
+                  KeyedSubtree(
+                    key: const ValueKey('say-sentence'),
+                    child: _litText(
+                      it.line.text,
+                      it.word,
+                      style: _saySentenceStyle,
+                      underline: true,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -1453,6 +1619,16 @@ class _RepasoEndViewState extends State<RepasoEndView> {
         ? (r.oldStage / end.stageMax).clamp(0.0, 1.0)
         : null;
     final hasSubtitle = r.text.isNotEmpty && r.text != r.word;
+    // a word of his own with no sentence says what he typed it means
+    final meaning = hasSubtitle ? null : r.meaning;
+    final days = r.days;
+    final back = days == null ? null : RepasoStrings.back(days);
+    final label = [
+      hasSubtitle ? '${r.word}: ${r.text}' : r.word,
+      ?meaning,
+      ?back,
+      if (r.added) RepasoStrings.youAdded,
+    ].join(', ');
     return NocheRiseIn(
       key: ValueKey('end_word_${r.word}'),
       delay: wordStart,
@@ -1463,7 +1639,7 @@ class _RepasoEndViewState extends State<RepasoEndView> {
           children: [
             Pressable(
               onPressed: () => widget.onRow(r),
-              semanticLabel: hasSubtitle ? '${r.word}: ${r.text}' : r.word,
+              semanticLabel: label,
               builder: (context, pressed) => Container(
                 constraints: const BoxConstraints(minHeight: 56),
                 padding: const EdgeInsetsDirectional.symmetric(
@@ -1500,6 +1676,35 @@ class _RepasoEndViewState extends State<RepasoEndView> {
                                 NocheType.bodyLarge,
                                 _lang.script,
                               ).copyWith(color: NocheColors.label),
+                            ),
+                          ],
+                          if (meaning != null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              meaning,
+                              textDirection: TextDirection.ltr,
+                              style: NocheType.bodyLarge.copyWith(
+                                color: NocheColors.label,
+                              ),
+                            ),
+                          ],
+                          if (back != null || r.added) ...[
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (back != null)
+                                  Text(
+                                    back,
+                                    textDirection: TextDirection.ltr,
+                                    style: NocheType.body.copyWith(
+                                      color: NocheColors.label,
+                                    ),
+                                  ),
+                                if (r.added) const AddedBadge(),
+                              ],
                             ),
                           ],
                         ],

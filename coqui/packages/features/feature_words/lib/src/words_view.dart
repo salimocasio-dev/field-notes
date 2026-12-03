@@ -59,6 +59,7 @@ class WordRowEntry {
     required this.isDueToday,
     required this.isGood,
     this.inStory = false,
+    this.isAdded = false,
   });
 
   final WordRecord record;
@@ -77,6 +78,10 @@ class WordRowEntry {
   /// True for a scheduled Listening word that Repaso can't serve: it comes
   /// back in a story, not in Repaso.
   final bool inStory;
+
+  /// True for a word the learner added: its Listening row reads "added by
+  /// you" in front of when it comes back.
+  final bool isAdded;
 }
 
 /// All derived data for a single skill tab on the Words screen.
@@ -89,6 +94,7 @@ class SkillWordsView {
     required this.totalWords,
     required this.buckets,
     required this.rows,
+    this.parkedTodayCount = 0,
   });
 
   static const empty = SkillWordsView(
@@ -102,6 +108,7 @@ class SkillWordsView {
   final int totalWords;
   final DueBuckets buckets;
   final List<WordRowEntry> rows;
+  final int parkedTodayCount;
 }
 
 /// Complete view model for the Noche Words screen.
@@ -117,13 +124,17 @@ class WordsView {
     required this.nextBackDays,
     required this.nextBackCount,
     required this.added,
+    this.parkedTodayCount = 0,
+    this.speakingParkedTodayCount = 0,
+    this.speakingNextBackDays,
+    this.speakingNextBackCount = 0,
   });
 
   final SkillWordsView listening;
   final SkillWordsView speaking;
   final SkillWordsView reading;
 
-  /// True once the learner reaches A2 or above (`progress.levelResult['cefr']`).
+  /// True once the learner completes A1 (`progress.a1Done`).
   final bool tracksReading;
 
   /// Highest stage (`etapa`) for a word's [NocheStageBar]; a word there is good.
@@ -148,6 +159,18 @@ class WordsView {
   /// Saved entries from "Add a word or goal" (`db.extra`).
   final List<String> added;
 
+  /// Servable Listening words parked until later today.
+  final int parkedTodayCount;
+
+  /// Speaking words parked until later today.
+  final int speakingParkedTodayCount;
+
+  /// Days until the nearest return of a Speaking word scheduled ahead.
+  final int? speakingNextBackDays;
+
+  /// How many Speaking words share [speakingNextBackDays]'s wording.
+  final int speakingNextBackCount;
+
   SkillWordsView of(WordsSkill skill) => switch (skill) {
     WordsSkill.listening => listening,
     WordsSkill.speaking => speaking,
@@ -162,36 +185,48 @@ class WordsView {
   /// is open.
   String get reviewDoneLine {
     if (!hasReviewWords) return WordsWording.nothingToReview;
-    if (listening.dueToday > 0) {
-      return WordsWording.backLaterToday(listening.dueToday);
+    if (parkedTodayCount > 0) {
+      return WordsWording.backLaterToday(parkedTodayCount);
     }
     final d = nextBackDays;
     if (d == null) return WordsWording.reviewDone;
     return WordsWording.reviewDoneNext(nextBackCount, whenBackLine(d));
   }
+
+  /// Bottom status line for [skill] when Repaso has no review due.
+  /// Speaking uses its own schedule and practice prompt so it never contradicts
+  /// a non-zero Speaking due card with "Done for today".
+  String reviewDoneLineFor(WordsSkill skill) {
+    if (skill != WordsSkill.speaking) return reviewDoneLine;
+    if (speaking.dueToday > 0) return WordsWording.speakingPracticePrompt;
+    if (speaking.rows.isEmpty) return WordsWording.nothingToReview;
+    if (speakingParkedTodayCount > 0) {
+      return WordsWording.backLaterToday(speakingParkedTodayCount);
+    }
+    final d = speakingNextBackDays;
+    if (d == null) return WordsWording.speakingPracticePrompt;
+    return WordsWording.reviewDoneNext(speakingNextBackCount, whenBackLine(d));
+  }
 }
 
 /// Whether reading progress tracking is open (A2 and above).
-bool tracksReading(ProgressStore progress) {
-  final band = progress.levelResult?['cefr'];
-  return const ['A2', 'B1', 'B2', 'C1', 'C2'].contains(band);
-}
+bool tracksReading(ProgressStore progress) => progress.a1Done;
 
 /// Effective due timestamp for [skill] at [nowMs], honouring active parking
 /// (`aparcada > nowMs`).
 num effectiveDueMs(SkillRecord skill, int nowMs) {
   if (skill.aparcada > nowMs &&
-      (skill.due == 0 || skill.due.isNaN || skill.aparcada > skill.due)) {
+      (skill.due == 0 || !skill.due.isFinite || skill.aparcada > skill.due)) {
     return skill.aparcada;
   }
   return skill.due;
 }
 
 /// Whole days until [dueMs] from [nowMs], matching `comesBack`'s rounding:
-/// `null` when unscheduled (`0` or `NaN`), `0` when due now, overdue, or later
-/// on today's local calendar date, `>= 1` otherwise.
+/// `null` when unscheduled (`0` or non-finite), `0` when due now, overdue, or
+/// later on today's local calendar date, `>= 1` otherwise.
 int? daysUntilDue(num dueMs, int nowMs) {
-  if (dueMs == 0 || dueMs.isNaN) return null;
+  if (dueMs == 0 || !dueMs.isFinite) return null;
   if (dueMs <= nowMs) return 0;
   if (sameLocalDate(dueMs, nowMs)) return 0;
   return math.max(1, ((dueMs - nowMs) / _dayMs + 0.5).floor());
@@ -247,78 +282,244 @@ List<String> playedStories(Services s) => [
       if (s.progress.played(c)) c,
 ];
 
-String? _meaningText(RepasoWord w) {
-  final m = w.meaning?.trim();
-  return (m == null || m.isEmpty) ? null : m;
-}
+/// What Repaso can serve and what the course knows, read once from
+/// [repasoServing] (the one rule lives in `coqui_contracts`). With no games'
+/// data the course serves the words that have a picture pair.
+class ServingView {
+  ServingView(CourseCatalog course, this.progress)
+    : serving = repasoServing(course, progress),
+      pairs = pairsByWord(course);
 
-String? _meaningKey(RepasoWord w) => _meaningText(w)?.toLowerCase();
+  final RepasoServing? serving;
+  final ProgressStore progress;
+  final Map<String, ReviewPair> pairs;
+  final Map<String, bool> _served = {};
 
-bool _sameMeaningAsWord(RepasoWord w) {
-  final k = _meaningKey(w);
-  return k != null && w.word.trim().toLowerCase() == k;
-}
+  /// Whether Repaso can serve the word now.
+  bool canServe(String w) => _served.putIfAbsent(
+    w,
+    () => serving != null ? serving!.canServe(w) : pairs.containsKey(w),
+  );
 
-bool _meaningFairPair(RepasoWord a, RepasoWord b) {
-  if (a.word == b.word) return false;
-  if (a.apart.contains(b.word) || b.apart.contains(a.word)) return false;
-  if (a.meaningApart.contains(b.word) || b.meaningApart.contains(a.word)) {
-    return false;
-  }
-  final ka = _meaningKey(a);
-  final kb = _meaningKey(b);
-  return ka != null && kb != null && ka != kb;
-}
+  /// Whether the course has the word (games data, or a picture pair).
+  bool courseKnows(String w) =>
+      (serving?.isCourseWord(w) ?? false) || pairs.containsKey(w);
 
-// Stand-in for `coqui/requests/416-feature-review-needs-coqui-contracts-repaso-serving-meaning.md`
-// until `coqui_contracts` adds meaning servability to `RepasoServing`.
-bool _canServeMeaning(RepasoServing serving, String text) {
-  final w = serving.data.word(text);
-  if (w == null || w.solo == null || w.solo!.isEmpty) return false;
-  if (_meaningText(w) == null || _sameMeaningAsWord(w)) return false;
-  final cands = [
-    for (final m in serving.met)
-      if (_meaningFairPair(w, m)) m,
-  ];
-  for (var i = 0; i < cands.length; i++) {
-    for (var j = i + 1; j < cands.length; j++) {
-      if (_meaningFairPair(cands[i], cands[j])) return true;
+  /// Servable words due today on [Skill.ear] at [nowMs], matching
+  /// [RepasoServing.dueToday] (and falling back to picture pairs when
+  /// [serving] is null).
+  List<String> dueToday(int nowMs) {
+    if (serving != null) return serving!.dueToday(atMs: nowMs);
+    final seen = <String>{};
+    final out = <String>[];
+    for (final w in progress.due(Skill.ear, at: nowMs)) {
+      final key = addedWordKey(w);
+      if (seen.add(key) && pairs.containsKey(w)) {
+        out.add(w);
+      }
     }
+    final laterToday = <({WordRecord record, int index})>[];
+    var index = 0;
+    for (final r in progress.words) {
+      final key = addedWordKey(r.w);
+      final ear = r.ear;
+      if (!seen.contains(key) &&
+          ear.etapa > 0 &&
+          ear.due != 0 &&
+          ear.due.isFinite &&
+          !(ear.aparcada > nowMs) &&
+          ear.due > nowMs &&
+          sameLocalDate(ear.due, nowMs) &&
+          pairs.containsKey(r.w)) {
+        laterToday.add((record: r, index: index));
+      }
+      index++;
+    }
+    laterToday.sort((a, b) {
+      final cmp = a.record.ear.due.compareTo(b.record.ear.due);
+      return cmp != 0 ? cmp : a.index.compareTo(b.index);
+    });
+    for (final item in laterToday) {
+      final key = addedWordKey(item.record.w);
+      if (seen.add(key)) {
+        out.add(item.record.w);
+      }
+    }
+    return out;
   }
-  return false;
+
+  /// Number of servable words due today (`dueToday(nowMs).length`).
+  int dueTodayCount(int nowMs) => serving != null
+      ? serving!.dueTodayCount(atMs: nowMs)
+      : dueToday(nowMs).length;
+
+  /// Whether [w] is a course word referenced by at least one unfinished story.
+  bool returnsInStory(String w) {
+    if (serving == null) return false;
+    final cw = serving!.courseWord(w);
+    if (cw == null) return false;
+    final stories = <String>{
+      for (final k in cw.sentences)
+        if (k >= 0 && k < serving!.data.sentences.length)
+          serving!.data.sentences[k].story,
+      for (final l in cw.say) l.story,
+      for (final wh in cw.where)
+        if (wh.sentence >= 0 && wh.sentence < serving!.data.sentences.length)
+          serving!.data.sentences[wh.sentence].story,
+      for (final pl in cw.pairLines)
+        if (pl.story != null) pl.story!,
+    };
+    return stories.any((id) => !serving!.finished(id));
+  }
 }
 
-/// One skill's rows and chart. With [serves] (Listening), any scheduled word
-/// that [serves] rejects is "in a story": in no chart column, not in
-/// [SkillWordsView.totalWords], not orange, after the dated rows. Without it
-/// (Speaking), every scheduled word counts.
+/// When the word comes back on Ear, as the word sheet and the add sheet say it:
+/// the date ([comesBack]), or "Comes back in a story" only when
+/// [returnsInStory] is true; '' when there is nothing to say.
+String earReturnLine({
+  required WordRecord? record,
+  required bool serves,
+  required bool returnsInStory,
+  required int nowMs,
+}) {
+  final date = record == null
+      ? ''
+      : comesBack(effectiveDueMs(record.ear, nowMs), nowMs);
+  if (!serves) {
+    return returnsInStory ? WordsWording.comesBackInStory : '';
+  }
+  if (date.isEmpty) {
+    return returnsInStory ? WordsWording.comesBackInStory : '';
+  }
+  return date;
+}
+
+/// One skill's rows and chart. With [view] (Listening), any scheduled word
+/// that `view.canServe` rejects counts in no chart column, not in
+/// [SkillWordsView.totalWords], not orange, and sorts after dated rows (reading
+/// "back in a story" when `view.returnsInStory` is true). Without it (Speaking
+/// and Reading), every scheduled word counts.
 SkillWordsView _buildSkillView({
   required List<WordRecord> allWords,
+  required ProgressStore progress,
   required Skill skill,
   required int nowMs,
   required int stageMax,
-  bool Function(String w)? serves,
+  ServingView? view,
+  Set<String> addedKeys = const {},
+  Set<String>? dueTodayKeys,
+  int? dueTodayOverride,
 }) {
-  final indexed = <({int index, WordRowEntry entry})>[];
+  final serves = view?.canServe;
+  final indexed = <({int index, bool hasDate, WordRowEntry entry})>[];
+  final seenTodayKeys = <String>{};
+  final seenParkedKeys = <String>{};
   var today = 0;
   var tomorrow = 0;
   var threeDays = 0;
   var thisWeek = 0;
   var later = 0;
+  var parkedTodayCount = 0;
 
   for (var i = 0; i < allWords.length; i++) {
     final record = allWords[i];
-    final sr = record.of(skill);
-    final tracked = skill == Skill.ear
-        ? sr.etapa > 0
-        : (sr.etapa > 0 || sr.n > 0);
-    if (!tracked) continue;
+    final SkillRecord sr;
+    switch (skill) {
+      case Skill.ear:
+        sr = record.ear;
+        if (sr.etapa <= 0) continue;
+      case Skill.mouth:
+        if (!progress.openForSpeaking(record.w)) continue;
+        sr = record.mouth;
+      case Skill.read:
+        final readRecord = record.read;
+        if (readRecord == null || readRecord.etapa <= 0) continue;
+        sr = readRecord;
+    }
 
     final effDue = effectiveDueMs(sr, nowMs);
     final days = daysUntilDue(effDue, nowMs);
-    final servable = serves == null || serves(record.w);
-    final inStory = !servable && days != null;
-    final bucket = !servable ? null : dueBucketForDays(days);
+    final key = addedWordKey(record.w);
+    final isGood = sr.etapa >= stageMax;
+    final isAdded = view != null && addedKeys.contains(key);
+
+    final bool servable;
+    final bool inStory;
+    final bool parkedToday;
+    final DueBucket? bucket;
+    final bool isDueToday;
+    final String dueLine;
+
+    if (view != null) {
+      servable = serves!(record.w);
+      final returnsStory = !servable && view.returnsInStory(record.w);
+      inStory = returnsStory;
+      parkedToday = servable && days == 0 && sr.aparcada > nowMs;
+      if (parkedToday && seenParkedKeys.add(key)) {
+        parkedTodayCount++;
+      }
+
+      if (!servable || parkedToday) {
+        bucket = null;
+      } else {
+        final rawBucket = dueBucketForDays(days);
+        if (rawBucket == DueBucket.today) {
+          if ((dueTodayKeys == null || dueTodayKeys.contains(key)) &&
+              seenTodayKeys.add(key)) {
+            bucket = DueBucket.today;
+          } else {
+            bucket = null;
+          }
+        } else {
+          bucket = rawBucket;
+        }
+      }
+
+      isDueToday =
+          days == 0 && effDue <= nowMs && servable && !(sr.aparcada > nowMs);
+
+      if (isAdded) {
+        // "added by you" stands where "good" would.
+        if (!servable) {
+          dueLine = returnsStory
+              ? WordsWording.addedByYouDue(WordsWording.backInStory)
+              : WordsWording.addedByYou;
+        } else if (days == null) {
+          dueLine = WordsWording.addedByYou;
+        } else {
+          dueLine = WordsWording.addedByYouDue(whenBackLine(days));
+        }
+      } else if (!servable) {
+        dueLine = returnsStory
+            ? (isGood
+                  ? WordsWording.goodDue(WordsWording.backInStory)
+                  : WordsWording.backInStory)
+            : (isGood ? WordsWording.good : '');
+      } else {
+        dueLine = formatWordDueLine(days: days, isGood: isGood);
+      }
+    } else {
+      servable = true;
+      inStory = false;
+      parkedToday = days == 0 && sr.aparcada > nowMs;
+      if (parkedToday) {
+        bucket = null;
+        if (seenParkedKeys.add(key)) {
+          parkedTodayCount++;
+        }
+        isDueToday = false;
+      } else {
+        bucket = dueBucketForDays(days);
+        isDueToday = days == 0 && effDue <= nowMs;
+      }
+
+      if (skill == Skill.mouth && days == null && sr.etapa == 0 && sr.n == 0) {
+        dueLine = WordsWording.notSaidYetRow;
+      } else {
+        dueLine = formatWordDueLine(days: days, isGood: isGood);
+      }
+    }
+
     switch (bucket) {
       case DueBucket.today:
         today++;
@@ -334,15 +535,9 @@ SkillWordsView _buildSkillView({
         break;
     }
 
-    final isGood = sr.etapa >= stageMax;
-    final dueLine = inStory
-        ? (isGood
-              ? WordsWording.goodDue(WordsWording.backInStory)
-              : WordsWording.backInStory)
-        : formatWordDueLine(days: days, isGood: isGood);
-
     indexed.add((
       index: i,
+      hasDate: days != null && servable,
       entry: WordRowEntry(
         record: record,
         skillRecord: sr,
@@ -351,20 +546,19 @@ SkillWordsView _buildSkillView({
         daysUntilDue: days,
         bucket: bucket,
         dueLine: dueLine,
-        isDueToday: days == 0 && effDue <= nowMs && servable,
+        isDueToday: isDueToday,
         isGood: isGood,
         inStory: inStory,
+        isAdded: isAdded,
       ),
     ));
   }
 
-  // Soonest first; unscheduled words (due == 0) and words that come back in a
-  // story go after the words with a Repaso date; ties keep the store's order.
+  // Soonest first; unscheduled words and unservable words go after the words
+  // with a Repaso/skill date; ties keep the store's order.
   indexed.sort((a, b) {
-    final aHas = a.entry.daysUntilDue != null && !a.entry.inStory;
-    final bHas = b.entry.daysUntilDue != null && !b.entry.inStory;
-    if (aHas != bHas) return aHas ? -1 : 1;
-    if (aHas && bHas) {
+    if (a.hasDate != b.hasDate) return a.hasDate ? -1 : 1;
+    if (a.hasDate && b.hasDate) {
       final d = a.entry.effectiveDue.compareTo(b.entry.effectiveDue);
       if (d != 0) return d;
     }
@@ -372,7 +566,7 @@ SkillWordsView _buildSkillView({
   });
 
   final buckets = DueBuckets(
-    today: today,
+    today: dueTodayOverride ?? today,
     tomorrow: tomorrow,
     threeDays: threeDays,
     thisWeek: thisWeek,
@@ -383,7 +577,21 @@ SkillWordsView _buildSkillView({
     totalWords: buckets.total,
     buckets: buckets,
     rows: [for (final item in indexed) item.entry],
+    parkedTodayCount: parkedTodayCount,
   );
+}
+
+({int? days, int count}) _nextBackFor(List<WordRowEntry> rows, int nowMs) {
+  final ahead = <int>[
+    for (final r in rows)
+      if (r.bucket != null && r.daysUntilDue != null && r.effectiveDue > nowMs)
+        r.daysUntilDue!,
+  ];
+  final int? nextDays = ahead.isEmpty ? null : ahead.reduce(math.min);
+  final nextCount = nextDays == null
+      ? 0
+      : ahead.where((d) => whenBackLine(d) == whenBackLine(nextDays)).length;
+  return (days: nextDays, count: nextCount);
 }
 
 /// Synchronously builds a [WordsView] from already-loaded [Services].
@@ -391,66 +599,69 @@ WordsView buildWordsViewSync(Services s, {int? stageMax}) {
   final progress = s.progress;
   final course = s.course;
   final nowMs = s.clock.nowMs();
-  final resolvedStageMax = math.max(1, stageMax ?? defaultStageMax);
+  final resolvedStageMax = math.max(1, stageMax ?? progress.stageMax);
   final allWords = progress.words.toList(growable: false);
 
   // Repaso asks the words it can serve (page 15: a word with a picture pair, or
   // one a sentence he has heard can score; the one rule lives in coqui_contracts,
   // where the session asks it too).
-  final pairs = pairsByWord(course);
-  final serving = repasoServing(course, progress);
-  final servedCache = <String, bool>{};
-  bool serves(String w) => servedCache.putIfAbsent(
-    w,
-    () => serving != null
-        ? (serving.canServe(w) || _canServeMeaning(serving, w))
-        : pairs.containsKey(w),
-  );
+  final view = ServingView(course, progress);
+  bool serves(String w) => view.canServe(w);
+
+  final listeningDueToday = view.dueToday(nowMs);
+  final listeningDueCount = view.dueTodayCount(nowMs);
+  final listeningDueKeys = {for (final w in listeningDueToday) addedWordKey(w)};
 
   final listening = _buildSkillView(
     allWords: allWords,
+    progress: progress,
     skill: Skill.ear,
     nowMs: nowMs,
     stageMax: resolvedStageMax,
-    serves: serves,
+    view: view,
+    addedKeys: {for (final a in progress.addedWords) a.key},
+    dueTodayKeys: listeningDueKeys,
+    dueTodayOverride: listeningDueCount,
   );
   final speaking = _buildSkillView(
     allWords: allWords,
+    progress: progress,
     skill: Skill.mouth,
     nowMs: nowMs,
     stageMax: resolvedStageMax,
   );
+  final tracks = tracksReading(progress);
+  final reading = tracks
+      ? _buildSkillView(
+          allWords: allWords,
+          progress: progress,
+          skill: Skill.read,
+          nowMs: nowMs,
+          stageMax: resolvedStageMax,
+        )
+      : SkillWordsView.empty;
 
-  final hasReviewDue = listening.rows.any(
-    (r) => r.bucket == DueBucket.today && !(r.skillRecord.aparcada > nowMs),
-  );
+  final hasReviewDue = listeningDueCount > 0;
   final hasReviewWords = listening.rows.any((r) => serves(r.record.w));
 
-  // The nearest return among the words Repaso can serve, and how many read the
-  // same wording as it ("back in 3 weeks" holds 20 and 22 days).
-  final ahead = <int>[
-    for (final r in listening.rows)
-      if (r.bucket != null && r.daysUntilDue != null && r.effectiveDue > nowMs)
-        r.daysUntilDue!,
-  ];
-  final int? nextBackDays = ahead.isEmpty ? null : ahead.reduce(math.min);
-  final nextBackCount = nextBackDays == null
-      ? 0
-      : ahead
-            .where((d) => whenBackLine(d) == whenBackLine(nextBackDays))
-            .length;
+  final listeningNext = _nextBackFor(listening.rows, nowMs);
+  final speakingNext = _nextBackFor(speaking.rows, nowMs);
 
   return WordsView(
     listening: listening,
     speaking: speaking,
-    reading: SkillWordsView.empty,
-    tracksReading: tracksReading(progress),
+    reading: reading,
+    tracksReading: tracks,
     stageMax: resolvedStageMax,
     hasReviewDue: hasReviewDue,
     hasReviewWords: hasReviewWords,
-    nextBackDays: nextBackDays,
-    nextBackCount: nextBackCount,
+    nextBackDays: listeningNext.days,
+    nextBackCount: listeningNext.count,
     added: progress.added,
+    parkedTodayCount: listening.parkedTodayCount,
+    speakingParkedTodayCount: speaking.parkedTodayCount,
+    speakingNextBackDays: speakingNext.days,
+    speakingNextBackCount: speakingNext.count,
   );
 }
 

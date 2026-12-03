@@ -1,6 +1,7 @@
 /// What the shell is built on: the real platform (`real_platform.dart`) in the app, fakes in its tests.
 library;
 
+import 'package:app/src/content.dart' show townClipBaseOf;
 import 'package:app/src/previa.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -34,6 +35,7 @@ class AppPlatform {
     this.loadCourse,
     this.townFetch,
     this.loadTownPack,
+    this.townClipPlayer,
     this.filePicker,
     this.bookFiles,
     this.webPages,
@@ -84,6 +86,22 @@ class AppPlatform {
   /// Optional override for loading a Town pack by [packCode] in tests.
   /// When null, `TownPackLoader(townFetch)` loads the pack.
   final Future<LoadedTownPack> Function(String packCode)? loadTownPack;
+
+  /// The Town's clip player for the pack [packCode], whose recordings are under that pack (`content.dart`,
+  /// [townClipBaseOf]), not under `historia/`. When null (tests), [clipPlayer].
+  final ClipPlayer Function(String packCode, ClipLookup clipInfo)?
+  townClipPlayer;
+
+  /// Loads the Town pack [packCode]: [loadTownPack], else [TownPackLoader] on [townFetch].
+  Future<LoadedTownPack> loadPack(String packCode) async {
+    final load = loadTownPack;
+    if (load != null) return load(packCode);
+    final fetch = townFetch;
+    if (fetch == null) {
+      throw StateError('No townFetch configured on AppPlatform.');
+    }
+    return TownPackLoader(fetch).load(packCode);
+  }
 
   /// File picker for importing books into Biblioteca (`createImportFilePicker()` in the real app; null on platforms with no native picker yet).
   final ImportFilePicker? filePicker;

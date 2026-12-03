@@ -29,6 +29,10 @@ AppPlatform realPlatform(AppSwitches sw) {
       return AppStorage(progress: s.progress, space: s.space);
     },
     clipPlayer: (lookup) => createClipPlayer(clipInfo: lookup, base: base),
+    townClipPlayer: (packCode, lookup) => createClipPlayer(
+      clipInfo: lookup,
+      base: townClipBaseOf(townBase, packCode),
+    ),
     speech: sw.micStub != null || sw.micOff
         ? ScriptedSpeechListener(sw.micStub ?? const [], off: sw.micOff)
         : createSpeechListener(),

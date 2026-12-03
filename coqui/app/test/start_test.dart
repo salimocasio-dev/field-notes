@@ -77,7 +77,7 @@ void main() {
     },
   );
 
-  testWidgets('(k) an unknown address opens the map', (tester) async {
+  testWidgets('(k) an unknown address opens the Town', (tester) async {
     for (final at in [
       '/nada',
       '/tab/nada',
@@ -90,10 +90,9 @@ void main() {
     ]) {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'), location: at);
-      expect(app.tabBarShown, isTrue, reason: at);
-      expect(app.selectedTab, 'map', reason: at);
-      expect(findShellTab('map'), findsOneWidget, reason: at);
-      expect(findMapTopChips(), findsOneWidget, reason: at);
+      await app.until(() => app.townShown, what: 'the Town for $at');
+      expect(find.byKey(TownHostKeys.bar), findsOneWidget, reason: at);
+      expect(findShellTab('map'), findsNothing, reason: at);
       await tester.pumpWidget(const SizedBox());
     }
   });

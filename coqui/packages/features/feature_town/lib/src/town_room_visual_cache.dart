@@ -1,10 +1,14 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
 
 /// Shared cache of pre-baked [TownRoomVisualBundle]s keyed by building and room
 /// ID so street/drive travel can bake target interiors before arrival.
 class TownRoomVisualCache {
-  final Map<String, ({TownRoomVisualBundle bundle, bool isHomeBuilding})>
+  final Map<
+    String,
+    ({TownRoomVisualBundle bundle, bool isHomeBuilding, bool hasWorld})
+  >
   _entries = {};
   TownPack? _pack;
   int _buildCount = 0;
@@ -75,18 +79,33 @@ class TownRoomVisualCache {
     required TownRoomLayout layout,
     required TownPack pack,
     required bool isHomeBuilding,
-  }) => getOrBuild(layout: layout, pack: pack, isHomeBuilding: isHomeBuilding);
+    TownWorldSpritePack? worldSprites,
+    TownTimeBlock? block,
+  }) => getOrBuild(
+    layout: layout,
+    pack: pack,
+    isHomeBuilding: isHomeBuilding,
+    worldSprites: worldSprites,
+    block: block,
+  );
 
   /// Returns the cached bundle for [layout] or builds and caches it now.
+  ///
+  /// The key holds whether the Meshy world sprites were there: a room built before the pack loaded is built again
+  /// once it has. [block] is the time block baked up front (the others bake when first shown).
   TownRoomVisualBundle getOrBuild({
     required TownRoomLayout layout,
     required TownPack pack,
     required bool isHomeBuilding,
+    TownWorldSpritePack? worldSprites,
+    TownTimeBlock? block,
   }) {
     _syncPack(pack);
     final key = _key(layout.buildingId, layout.id);
     final cached = _entries[key];
-    if (cached != null && cached.isHomeBuilding == isHomeBuilding) {
+    if (cached != null &&
+        cached.isHomeBuilding == isHomeBuilding &&
+        cached.hasWorld == (worldSprites != null)) {
       _cacheHitCount++;
       return cached.bundle;
     }
@@ -96,11 +115,17 @@ class TownRoomVisualCache {
       layout: layout,
       pack: pack,
       isHomeBuilding: isHomeBuilding,
+      worldSprites: worldSprites,
+      initialBlock: block ?? TownTimeBlock.morning,
     );
     sw.stop();
     _lastBakeDurationMicros = sw.elapsedMicroseconds;
     _buildCount++;
-    _entries[key] = (bundle: bundle, isHomeBuilding: isHomeBuilding);
+    _entries[key] = (
+      bundle: bundle,
+      isHomeBuilding: isHomeBuilding,
+      hasWorld: worldSprites != null,
+    );
     return bundle;
   }
 

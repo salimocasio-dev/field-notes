@@ -271,6 +271,8 @@ void main() {
           find.text(Language.spanish.englishName.toUpperCase()),
           findsOneWidget,
         );
+        expect(WordsWording.screenTitle, CoquiLabels.words);
+        expect(WordsWording.screenTitle, 'Palabras');
         expect(find.text(WordsWording.screenTitle), findsOneWidget);
         expect(find.text(WordsWording.addPillLabel), findsOneWidget);
 
@@ -283,7 +285,12 @@ void main() {
 
         expect(find.text(WordsWording.listening), findsOneWidget);
         expect(find.text(WordsWording.speaking), findsOneWidget);
-        expect(find.text(WordsWording.readingLockedTab), findsOneWidget);
+        expect(find.text(WordsWording.reading), findsNothing);
+        expect(find.byKey(const Key('words-stage-legend')), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.byKey(const Key('words-stage-legend'))).data,
+          WordsWording.stageBarLegend(4),
+        );
 
         // Soonest-first rows with exact due lines and colours.
         expect(rowOrder(tester), ['la cuchara', 'la leche', 'la mesa']);
@@ -348,13 +355,13 @@ void main() {
       );
       expect(find.text(WordsWording.listening), findsOneWidget);
       expect(find.text(WordsWording.speaking), findsOneWidget);
-      expect(find.text(WordsWording.readingLockedTab), findsOneWidget);
+      expect(find.text(WordsWording.reading), findsNothing);
       expect(find.textContaining('${WordsWording.listening} ·'), findsNothing);
       expect(find.textContaining('${WordsWording.speaking} ·'), findsNothing);
     });
 
     testWidgets(
-      'switching skills updates due card, chart, and word list; Reading shows A2 gate message below A2',
+      'switching skills updates due card, chart, and word list; Reading is hidden in A1 and opens at A2',
       (tester) async {
         final rig = _rigWithPairs(['uno', 'dos', 'tres']);
         rig.word('uno', ear: 4, due: 0, mouth: 2, mouthN: 1, mouthDue: 3);
@@ -370,6 +377,16 @@ void main() {
         );
         expect(find.text(WordsWording.listening), findsOneWidget);
         expect(find.text(WordsWording.speaking), findsOneWidget);
+        expect(find.text(WordsWording.reading), findsNothing);
+
+        final segA1 = tester.widget<NocheSegmented<WordsSkill>>(
+          find.byType(NocheSegmented<WordsSkill>),
+        );
+        expect(segA1.role, NocheSegmentedRole.tabList);
+        expect(segA1.options.map((o) => o.value).toList(), [
+          WordsSkill.listening,
+          WordsSkill.speaking,
+        ]);
 
         // Switch to Speaking: 0 due today, 2 total, rows ['uno', 'dos'].
         await tester.tap(find.text(WordsWording.speaking));
@@ -381,25 +398,39 @@ void main() {
         );
         expect(rowOrder(tester), ['uno', 'dos']);
 
-        // Reading option is muted below A2 and tapping shows A2 gate message.
-        final seg = tester.widget<NocheSegmented<WordsSkill>>(
-          find.byType(NocheSegmented<WordsSkill>),
-        );
-        expect(seg.role, NocheSegmentedRole.tabList);
-        expect(seg.options[2].label, WordsWording.readingLockedTab);
-        expect(seg.options[2].muted, isTrue);
-
-        await tester.tap(find.text(WordsWording.readingLockedTab));
-        await tester.pumpAndSettle();
-        expect(dueCardCount(tester), '0');
-        expect(find.text(WordsWording.readingLockedMessage), findsOneWidget);
-        expect(rowOrder(tester), isEmpty);
-
-        // Once learner reaches A2, Reading is unmuted and does not show the gate line.
+        // Once learner reaches A2, Reading tab appears and opens cleanly.
         rig.setCefr('A2');
         await tester.pumpAndSettle();
         expect(find.text(WordsWording.reading), findsOneWidget);
-        expect(find.text(WordsWording.readingLockedMessage), findsNothing);
+        final segA2 = tester.widget<NocheSegmented<WordsSkill>>(
+          find.byType(NocheSegmented<WordsSkill>),
+        );
+        expect(segA2.options.map((o) => o.value).toList(), [
+          WordsSkill.listening,
+          WordsSkill.speaking,
+          WordsSkill.reading,
+        ]);
+
+        await tester.tap(find.text(WordsWording.reading));
+        await tester.pumpAndSettle();
+        expect(dueCardCount(tester), '0');
+        expect(find.text(WordsWording.emptyReading), findsOneWidget);
+        expect(rowOrder(tester), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'WordsTab(initialSkill: WordsSkill.reading) in A1 falls back cleanly to Listening',
+      (tester) async {
+        final rig = _rigWithPairs(['uno', 'dos']);
+        rig.word('uno', ear: 2, due: 0);
+        rig.word('dos', ear: 3, due: 2);
+        await pumpTab(tester, rig, initialSkill: WordsSkill.reading);
+
+        expect(find.text(WordsWording.reading), findsNothing);
+        expect(dueCardCount(tester), '1');
+        expect(rowOrder(tester), ['uno', 'dos']);
+        expect(find.text(WordsWording.emptyReading), findsNothing);
       },
     );
 
@@ -417,6 +448,10 @@ void main() {
         expect(
           find.text(WordsWording.goodDue(WordsWording.backInWeeks(3))),
           findsOneWidget,
+        );
+        expect(
+          tester.widget<Text>(find.byKey(const Key('words-stage-legend'))).data,
+          WordsWording.stageBarLegend(5),
         );
         expect(
           [
@@ -444,9 +479,11 @@ void main() {
         ]) {
           for (final cfg in configs) {
             for (final skill in WordsSkill.values) {
+              final rig = cfg.make();
+              if (skill == WordsSkill.reading) rig.setCefr('A2');
               await pumpTab(
                 tester,
-                cfg.make(),
+                rig,
                 size: screen.size,
                 ratio: screen.dpr,
                 initialSkill: skill,

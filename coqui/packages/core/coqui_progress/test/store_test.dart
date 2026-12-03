@@ -356,7 +356,7 @@ void main() {
       expect(p.language, Language.spanish);
       expect(p.stageMax, 4);
       expect(p.streakFreezes, isNull);
-      final day = DateTime.fromMillisecondsSinceEpoch(_t0, isUtc: true);
+      final day = DateTime.utc(2026, 3, 2);
       expect(p.minutesOn(day), 0);
       p.addMinutes(2.5);
       expect(p.minutesOn(day), 2.5);

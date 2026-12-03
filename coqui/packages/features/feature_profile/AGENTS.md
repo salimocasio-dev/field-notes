@@ -5,13 +5,11 @@ Yo, the welcome, settings, About.
 - Kind: Flutter package.
 - Replaces: the Yo tab and the welcome in app.html.
 - One package is one lane. Branch: `lane/feature_profile/<order number>`.
-- Work orders: 25.
 - The runbook is `../../../AGENTS.md`. Read it first.
 
 ## May depend on
 
-- The plan's row: contracts, ui.
-- Coquí packages: `coqui_contracts`, `coqui_ui`.
+- Coquí packages: `coqui_contracts`, `coqui_ui`, `coqui_wiring`.
 - Third party: `material_ui` ^1.11.1.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK), and `coqui_testing` (the fakes).
 - `coqui_testing` goes under `dev_dependencies` only. Tests and `tool/` import it. Nothing under `lib/` does.
@@ -23,7 +21,7 @@ Yo, the welcome, settings, About.
 
 - `lib/feature_profile.dart` is the one public file. Everything else is under `lib/src/`.
 - Nobody imports another package's `src/`.
-- Since order 25 the file exports two things: `ProfileModule` (the tab `me`, the Yo screen) and `WelcomeGate`, the widget the shell wraps the app in so that the welcome (app.html: `bienvenida`, `listo`) shows over everything while the `bienvenida` setting is not set: `WelcomeGate(services: s, child: app)`.
+- Exports `ProfileModule` and `WelcomeGate`. `ProfileModule` provides tab `me` (`YoScreen`), answers `LanguagesRoute` (`LanguagesSheet`), and answers `PlansRoute` (pre-billing placeholder `PlansScreen` while Plans are hidden from Me until billing exists). `WelcomeGate` wraps the app (`WelcomeGate(services: s, child: app)`) so the modal welcome shows over everything while the `bienvenida` setting is not set.
 - The dev entry is `tool/dev_main.dart`: `flutter run -d chrome -t tool/dev_main.dart`; `web/` is there for it.
 
 ## Stable widget keys
@@ -31,15 +29,17 @@ Yo, the welcome, settings, About.
 Keep these keys stable as shell and integration test contracts:
 
 - `ValueKey('welcome-step-$step')`
+- `Key('welcome-back-button')`
 - `Key('welcome-next-button')`
+- `Key('welcome-done-button')`
 - `Key('welcome-new-button')`
 - `Key('me-scroll')`
 - `Key('yo-level-check')`
 - `Key('plans-scroll')`
 - `Key('plans-back')`
+- `Key('plans-screen')`
 - `ValueKey('language-card-${code}')`
 - `Key('languages-sheet')`
-- `Key('plans-screen')`
 
 Feature-owned copy, metric formatting, and layout checks belong in `feature_profile/test/`.
 
@@ -59,18 +59,27 @@ dart format --output=none --set-exit-if-changed .
 flutter analyze
 ```
 
-The dev entry lives in `tool/dev_main.dart`, not in `lib/` (`lib/` may not import `coqui_testing`): `flutter run -d chrome -t tool/dev_main.dart` in `coqui/packages/features/feature_profile`. Page 12, section 7 says `lib/dev_main.dart`; the orchestrator changed that on Nov 19, 2026.
+The dev entry lives in `tool/dev_main.dart`, not in `lib/` (`lib/` may not import `coqui_testing`): `flutter run -d chrome -t tool/dev_main.dart` in `coqui/packages/features/feature_profile`.
 
-## Order 25: what is here
+## Files and standing screen rules
 
-- `lib/src/yo_screen.dart` (the Yo tab: `yo`, `notaHabla`, the install hint, About, the build number), `welcome.dart` (the sheet of each welcome step: `welcomeSheet` in place for the gate, `welcomeRouteSheet` for "How it works", which Yo opens with `showCoquiSheet`, above the tab bar, as does About), `welcome_gate.dart`, `about_sheet.dart`, `install_hint.dart`, `texts.dart` (every English line, with its place in app.html), `js.dart` (the JavaScript truthiness, rounding and plural the old code leans on), `licence_text.dart` (made).
-- The dev entry's address says the state (`tool/dev_main.dart` lists them): `?seed=curso`, `?screen=welcome&step=1`, `?how=2`, `?about=1`, `?mic=off`, `?ios=1`, `?do=min:120,todo,habla`, `?build=39`. The root widget and its fixture are in `test/support/dev_app.dart`, so the tests run the same.
-- Made files (each has a `--check`): `dart run tool/make_licence.dart` (the licence text from coqui_pixel's file), `dart run tool/make_seeds.dart` (`coqui/ref/pantallas/seeds/` into `test/support/seeds.dart`), `node tool/make_course.mjs` (the ten places of `historia/curso.js` into `test/support/course_places.dart`), `node tool/old_expected.mjs` (what the old `yo`, `bienvenida`, `listo` and `notaHabla` do, run in node on the real palabras.js, into `test/support/old_expected.dart`).
-- `node tool/shots.mjs` builds the dev entry for the web and captures each state of the order's reference pictures on both phones, with a pairing JSON and side-by-side pictures (the reference, the shot, the difference).
+- `lib/src/`: `module.dart`, `yo_screen.dart`, `me_data.dart`, `plans_screen.dart`, `languages_data.dart`, `languages_sheet.dart`, `language_chip.dart`, `welcome.dart` (`welcomeSheet` in place for the gate, `welcomeRouteBody` for "How Coquí works", which Yo opens with `showNocheSheet`), `welcome_gate.dart`, `about_sheet.dart`, `install_hint.dart`, `texts.dart` (every English line), `js.dart` (JavaScript truthiness, rounding, and plural helpers), `motion.dart`, `licence_text.dart` (generated).
+- Me (`YoScreen`) standing rules:
+  - No Plans row on Me while billing does not exist; `PlansRoute` opens the pre-billing placeholder `PlansScreen` with no purchase or restore actions.
+  - No `"Open every place"` switch on Me.
+  - No streak-freeze label under the streak count.
+  - `"Minutes a day"` segmented options show `min` units (`15 min`, `30 min`, `60 min`, `120 min`) with the help line `"Today's plan is sized to this."` directly underneath.
+  - Stats card reads `"minutes studied"` (and chart semantics use `"Minutes studied..."` with `min a day`).
+  - `"Your languages"` reads each language store's `cefrLevel` (`ProgressStore.cefrLevel`) instead of a hardcoded `'A1'`.
+  - Welcome has a top-start Back pill on steps after step 1; `"How Coquí works"` for returning learners ends after step 2 (`"Done"`, closing the sheet without showing `"Where do you start?"`).
+  - About includes Contact, Privacy, and Licences sections.
+- The dev entry's address sets state (`tool/dev_main.dart` lists them): `?seed=curso`, `?screen=welcome&step=1`, `?how=1`, `?about=1`, `?mic=off`, `?ios=1`, `?do=min:120,habla`, `?build=39`. The root widget and its fixture are in `test/support/dev_app.dart`.
+- Generated files (each has a `--check`): `dart run tool/make_licence.dart`, `dart run tool/make_seeds.dart`, `node tool/make_course.mjs`, `node tool/old_expected.mjs`.
+- `node tool/shots.mjs` builds the dev entry for the web and captures screenshots on both phones.
 
 ## Lines that apply
 
-Quoted exactly from the pages. Where this file and a page differ, the page wins.
+Quoted from the project pages. Where this file and a page differ, the page wins.
 
 From 03-requirements, "The app structure":
 
@@ -79,12 +88,8 @@ From 03-requirements, "The app structure":
 From 09-ui-plan, "What the doc says, in short":
 
 - Each tab keeps its state (scroll, place in a deck).
-- Avoid gamification fatigue: forgiving streaks (streak freezes), meaningful rewards, no rigid single path.
+- Avoid gamification fatigue: forgiving streaks, meaningful rewards, no rigid single path.
 
-From 09-ui-plan, "What is built (v=34, Nov 14)":
+From 09-ui-plan, "What is built":
 
-- Round 3 (v=34): map stops show done/current/open/locked with an N/M chip; the place sheet marks the next story; story ends offer Play again and Map; landscape lessons keep their controls in the right column; Hablar is one card; the level check's explanation lives in Yo.
-
-From 09-ui-plan, "Not done from the doc":
-
-- A rich haptic on unlocking a place; streak freezes; the map at an angle; finished places changing the map's art.
+- Map stops show done/current/open/locked with an N/M chip; the place sheet marks the next story; story ends offer Play again and Map; landscape lessons keep their controls in the right column; Hablar is one card; the level check's explanation lives in Yo.

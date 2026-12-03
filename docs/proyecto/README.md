@@ -13,3 +13,7 @@ Writing a story (Nov 20 2026): 16-story-kit.md and the sheet for the scene in ki
 YouTube playlists, transcripts, the 1-line kill switch, the speech-to-text comparison and the permission ledger (Dec 1 2026, #506): 29-youtube-playlists-transcripts.md. Informs #511.
 Town Cast Bible & Gemini 3.8 Flash TTS Voice Design Registry — 30 dialect-neutral cast voices (es-PR default + es-419 add-on, FR, AR), Meshy recipes, 45 PR lexical confirms, and batch cost estimate (Dec 1 2026, #538): 31-town-cast-voices.md.
 Town v1 Room-by-Room Game Design, Cast Placement, Interactive Loop & Visual Shot List — 5-minute A1 Kid + Mamá playable loop, 26-NPC room/time schedule (`<= 2` per interior), 3D `PpBuild` + Meshy sprite placement across 11 v1 rooms & Town Map, and anti-slop PR gate (Dec 3 2026, #759): 34-town-v1-game-design.md.
+Waiting for Salim's yes (Dec 3 2026, #799):
+- 35-level-check-review.md: the four rules we added to the level check, in plain English, and the price of the 31 test recordings. #696 waits for it.
+- 36-town-calls.md: calls with Danny designed from the beginning around the Town. Replaces the Classic-place calls (#3).
+- 37-llm-generation.md: stories, goal packs and word pictures made by a language model. Model, exact prices, limits and where the key lives (#788).

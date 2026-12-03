@@ -8,7 +8,7 @@ import 'package:coqui_ui/coqui_ui.dart' show DashMark;
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
-import 'package:feature_review/src/logic/review_session.dart'
+import 'package:feature_review/src/logic/review_options.dart'
     show OptionRing, ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +67,7 @@ class Bench {
     int seed = 1,
     List<String> heard = const [],
     bool speech = false,
+    bool prepare = true,
     SpeechListener? speechListener,
     ReviewOptions options = const ReviewOptions(),
     FakeKeyValueStore? space,
@@ -94,7 +95,7 @@ class Bench {
       options: options,
       wordAssets: wordAssets,
     );
-    s.prepare();
+    if (prepare) s.prepare();
   }
 
   static Map<String, WordPictureAsset> allDedicatedAssets() => {
@@ -438,7 +439,7 @@ void main() {
     var items = 0, words = 0;
     for (final w in realRepaso.words) {
       for (final right in [true, false]) {
-        final b = Bench(json: all, seed: 2);
+        final b = Bench(json: all, seed: 2, prepare: false);
         final sentences = b.s.planner.hearSentences(w);
         if (sentences.isEmpty) continue;
         if (right) words++;

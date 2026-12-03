@@ -1,8 +1,11 @@
 // The call screen, state by state, on the scripted fake call.
 // The screen makes its own controller; the test moves the clock and the fake time together.
+import 'dart:async';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_speaking/src/call_controller.dart';
 import 'package:feature_speaking/src/call_look.dart';
 import 'package:feature_speaking/src/call_mic.dart';
 import 'package:feature_speaking/src/call_screen.dart';
@@ -11,6 +14,7 @@ import 'package:feature_speaking/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/call_rig.dart';
 import 'support/scripted_call.dart';
 import 'support/world.dart';
 
@@ -71,7 +75,7 @@ Future<void> toYourTurn(WidgetTester tester, World w) async {
 void main() {
   group('idle: before the tap', () {
     testWidgets(
-      'Noche lessonGround screen, label Start call, X 48 px, timer 12 px, NocheMic 96 px disc, Help hidden, the dialog is named Call Danny',
+      'Noche lessonGround screen, single Spanish status word Toca y habla, X 48 px, timer 12 px, NocheMic 96 px disc, Help hidden, the dialog is named Call Danny',
       (tester) async {
         final handle = tester.ensureSemantics();
         final w = await pump(tester);
@@ -82,7 +86,8 @@ void main() {
           ),
           findsWidgets,
         );
-        expect(find.text('Start call'), findsOneWidget);
+        expect(find.text(Language.spanish.micWords['ready']!), findsOneWidget);
+        expect(find.text('Start call'), findsNothing);
         expect(
           tester.getSize(find.byKey(const Key('call-close'))),
           const Size(48, 48),
@@ -134,7 +139,6 @@ void main() {
             'picture': rectOf(tester, find.byType(PictureFrame)),
             'line': rectOf(tester, find.text('La casa · about 5 min')),
             'mic': rectOf(tester, find.byKey(const Key('call-mic-stage'))),
-            'label': rectOf(tester, find.text('Start call')),
             'x': rectOf(tester, find.byKey(const Key('call-close'))),
             'timer': rectOf(tester, find.text('00:00')),
           };
@@ -192,12 +196,17 @@ void main() {
 
   group('the states of the call', () {
     testWidgets(
-      'connecting: shows within 200 ms, label Calling…, NocheMic thinking dots pulse when motion is on',
+      'connecting: shows within 200 ms, single Spanish word Un momento, NocheMic thinking dots pulse when motion is on',
       (tester) async {
         final w = await pump(tester, reduce: false);
         await tapDisc(tester);
         await tester.pump(const Duration(milliseconds: 100));
-        expect(find.text('Calling…'), findsOneWidget);
+        expect(
+          find.text(Language.spanish.micWords['thinking']!),
+          findsOneWidget,
+        );
+        expect(find.text('Calling…'), findsNothing);
+        expect(find.text(SpeakWording.callingPartner('Danny')), findsNothing);
         expect(
           tester.widget<NocheMic>(find.byType(NocheMic)).state,
           NocheMicState.thinking,
@@ -228,7 +237,9 @@ void main() {
       final w = await pump(tester, reduce: true);
       await tapDisc(tester);
       await w.elapse(tester, 400);
-      expect(find.text('Calling…'), findsOneWidget);
+      expect(find.text(Language.spanish.micWords['thinking']!), findsOneWidget);
+      expect(find.text('Calling…'), findsNothing);
+      expect(find.text(SpeakWording.callingPartner('Danny')), findsNothing);
       for (var i = 0; i < 3; i++) {
         final dotOpacity = tester.widget<Opacity>(
           find
@@ -244,13 +255,17 @@ void main() {
     });
 
     testWidgets(
-      'danny: label Danny, NocheMic theySpeak with 5+5 plum bars; Danny\'s line NocheColors.text 18 px, two lines at most; Help visible, 48 px; the timer 00:00 at the start',
+      'danny: single Spanish word Escucha, NocheMic theySpeak with 5+5 plum bars; Danny\'s line NocheColors.text 18 px, two lines at most; Help visible, 48 px; the timer 00:00 at the start',
       (tester) async {
         final w = await pump(tester, reduce: false);
         await tapDisc(tester);
         w.call.go('connect');
         await w.elapse(tester, 120);
-        expect(find.text('Danny'), findsOneWidget);
+        expect(
+          find.text(Language.spanish.micWords['theySpeak']!),
+          findsOneWidget,
+        );
+        expect(find.text('Danny'), findsNothing);
         expect(find.text('00:00'), findsOneWidget);
         expect(
           tester.widget<NocheMic>(find.byType(NocheMic)).state,
@@ -303,11 +318,15 @@ void main() {
     });
 
     testWidgets(
-      'your turn: NocheMic listening with sky-blue bars that grow as the learner talks; label Your turn; Help 48 px',
+      'your turn: NocheMic listening with sky-blue bars that grow as the learner talks; single Spanish word Te escucho; Help 48 px',
       (tester) async {
         final w = await pump(tester);
         await toYourTurn(tester, w);
-        expect(find.text('Your turn'), findsOneWidget);
+        expect(
+          find.text(Language.spanish.micWords['listening']!),
+          findsOneWidget,
+        );
+        expect(find.text('Your turn'), findsNothing);
         expect(
           tester.widget<NocheMic>(find.byType(NocheMic)).state,
           NocheMicState.listening,
@@ -334,7 +353,7 @@ void main() {
     );
 
     testWidgets(
-      'one moment: NocheMic thinking with three dots, label One moment, no bars; what the app heard in NocheColors.right, 16 px',
+      'one moment: NocheMic thinking with three dots, single Spanish word Un momento, no bars; what the app heard in NocheColors.right, 16 px',
       (tester) async {
         final w = await pump(tester);
         await toYourTurn(tester, w);
@@ -342,7 +361,11 @@ void main() {
         await w.elapse(tester, 1200);
         w.call.go('quiet1');
         await w.elapse(tester, 800);
-        expect(find.text('One moment'), findsOneWidget);
+        expect(
+          find.text(Language.spanish.micWords['thinking']!),
+          findsOneWidget,
+        );
+        expect(find.text('One moment'), findsNothing);
         expect(
           tester.widget<NocheMic>(find.byType(NocheMic)).state,
           NocheMicState.thinking,
@@ -457,6 +480,7 @@ void main() {
           expect(find.byType(CircularProgressIndicator), findsNothing);
           expect(find.byType(LinearProgressIndicator), findsNothing);
           expect(find.text('Start call'), findsNothing);
+          expect(find.text(Language.spanish.micWords['ready']!), findsNothing);
           expect(find.text('Help'), findsNothing);
           expect(w.call.starts, 1);
           await w.elapse(tester, 3000);
@@ -511,6 +535,7 @@ void main() {
         expect(r0.height, 40);
         expect((r0.center.dy - r1.center.dy).abs(), lessThan(2));
         expect(find.text('Start call'), findsNothing);
+        expect(find.text(Language.spanish.micWords['ready']!), findsNothing);
         expect(find.text('Help'), findsNothing);
         final back = find.byKey(const Key('call-end-back'));
         expect(back, findsOneWidget);
@@ -614,4 +639,450 @@ void main() {
       },
     );
   });
+
+  group('T07-26, T07-10, T07-16, T07-06, and I7 CallScreen behaviors', () {
+    testWidgets(
+      'T07-26: handshake timeout when Connected never arrives shows handshakeTimedOut with Back button and ends session',
+      (tester) async {
+        Phone.android.use(tester);
+        final w = await World.create(
+          seed: 'todo',
+          stub: const {'manual'},
+          reduceMotion: true,
+        );
+        await tester.pumpWidget(
+          w.app(CallScreen(services: w.services, placeId: 'casa')),
+        );
+        await tester.pump();
+        await tapDisc(tester);
+
+        await w.elapse(tester, handshakeTimeoutMs - 100);
+        expect(find.text(CallTexts.handshakeTimedOut), findsNothing);
+        expect(
+          find.text(Language.spanish.micWords['thinking']!),
+          findsOneWidget,
+        );
+
+        await w.elapse(tester, 150);
+        expect(find.text(CallTexts.handshakeTimedOut), findsOneWidget);
+        expect(find.byKey(const Key('call-error-back')), findsOneWidget);
+        expect(w.call.ended, isTrue);
+
+        await tester.tap(find.byKey(const Key('call-error-back')));
+        await tester.pump();
+        expect(w.nav.backs, 1);
+        await w.close(tester);
+      },
+    );
+
+    testWidgets(
+      'T07-26: handshake timeout when session.start hangs shows handshakeTimedOut and Back button',
+      (tester) async {
+        Phone.android.use(tester);
+        final call = _HangingStartCall();
+        final w = await World.create(
+          seed: 'todo',
+          call: call,
+          reduceMotion: true,
+        );
+        await tester.pumpWidget(
+          w.app(CallScreen(services: w.services, placeId: 'casa')),
+        );
+        await tester.pump();
+        await tapDisc(tester);
+
+        await w.elapse(tester, handshakeTimeoutMs + 50);
+        expect(find.text(CallTexts.handshakeTimedOut), findsOneWidget);
+        expect(find.byKey(const Key('call-error-back')), findsOneWidget);
+        expect(call.endCalls, 1);
+        await w.close(tester);
+      },
+    );
+
+    testWidgets(
+      'T07-10: empty vocabulary shows noCallWords with Back button and not Check your connection',
+      (tester) async {
+        Phone.android.use(tester);
+        final clock = FakeClock();
+        final progress = RecordingProgress(clock: clock);
+        final course = _EmptyWordsCourse();
+        await course.load();
+        course.overrideStories = true;
+        for (final id in course.places.first.stories) {
+          progress.storyFinished(StoryResult(id: id));
+        }
+        final call = ScriptedCall(stub: const {'manual'});
+        final nav = FakeNavigator();
+        final services = fakeServices(
+          progress: progress,
+          course: course,
+          call: call,
+          nav: nav,
+          clock: clock,
+          reduceMotion: true,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: coquiTheme(),
+            home: Scaffold(
+              body: CallScreen(services: services, placeId: 'casa'),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tapDisc(tester);
+        await tester.pump();
+
+        expect(find.text(CallTexts.noCallWords), findsOneWidget);
+        expect(find.textContaining('Check your connection'), findsNothing);
+        expect(find.byKey(const Key('call-error-back')), findsOneWidget);
+        expect(call.starts, 0);
+
+        await tester.tap(find.byKey(const Key('call-error-back')));
+        await tester.pump();
+        expect(nav.backs, 1);
+
+        await tester.pumpWidget(const SizedBox());
+        call.dispose();
+      },
+    );
+
+    testWidgets(
+      'T07-16: direct CallScreen for locked main call (0 or 10/11 stories) shows calm unlock explanation, hides mic stage, and never starts call',
+      (tester) async {
+        for (final storiesPlayed in [0, 10]) {
+          Phone.android.use(tester);
+          final w = await World.create(seed: null, reduceMotion: true);
+          for (final id in w.course.places.first.stories.take(storiesPlayed)) {
+            w.progress.storyFinished(StoryResult(id: id));
+          }
+          await tester.pumpWidget(
+            w.app(CallScreen(services: w.services, placeId: 'casa')),
+          );
+          await tester.pump();
+
+          expect(
+            find.text(
+              SpeakWording.callOpensWhenYouFinish(
+                'De visita en la casa',
+                'La casa',
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(find.byKey(const Key('call-error-back')), findsOneWidget);
+          expect(find.text('Back to Hablar'), findsOneWidget);
+          expect(find.byType(CallMicStage), findsNothing);
+          expect(w.call.starts, 0);
+
+          await tester.tap(find.byKey(const Key('call-error-back')));
+          await tester.pump();
+          expect(w.nav.backs, 1);
+          await w.close(tester);
+        }
+      },
+    );
+
+    testWidgets(
+      'T07-16: direct CallScreen for locked short call (cocina_tomar below threshold) shows calm unlock explanation',
+      (tester) async {
+        Phone.android.use(tester);
+        final clock = FakeClock();
+        final progress = RecordingProgress(clock: clock);
+        final course = _MultiCallScreenCourse();
+        await course.load();
+        final call = ScriptedCall(stub: const {'manual'});
+        final nav = FakeNavigator();
+        final services = fakeServices(
+          progress: progress,
+          course: course,
+          call: call,
+          nav: nav,
+          clock: clock,
+          reduceMotion: true,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: coquiTheme(),
+            home: Scaffold(
+              body: CallScreen(
+                services: services,
+                placeId: 'cocina',
+                callId: 'cocina_tomar',
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final expectedUnlock = checkCallUnlock(
+          course: course,
+          progress: progress,
+          place: course.places.firstWhere((p) => p.id == 'cocina'),
+          brief: course.callFor('cocina')!,
+        );
+        expect(expectedUnlock.unlocked, isFalse);
+        expect(
+          find.textContaining('¿Qué quieres tomar? opens after story'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('call-error-back')), findsOneWidget);
+        expect(find.text('Back to Hablar'), findsOneWidget);
+        expect(find.byType(CallMicStage), findsNothing);
+        expect(call.starts, 0);
+
+        await tester.pumpWidget(const SizedBox());
+        call.dispose();
+      },
+    );
+
+    testWidgets(
+      'T07-06: each live state shows a single Spanish status word with zero English duplicates',
+      (tester) async {
+        final w = await pump(tester);
+        const englishLabels = [
+          'Start call',
+          'Calling…',
+          'Calling Danny',
+          'Your turn',
+          'One moment',
+          'Danny',
+        ];
+        void expectSingleWord(String expectedSpanish) {
+          expect(find.text(expectedSpanish), findsOneWidget);
+          for (final eng in englishLabels) {
+            expect(find.text(eng), findsNothing, reason: 'No "$eng"');
+          }
+          for (final otherEs in [
+            Language.spanish.micWords['ready']!,
+            Language.spanish.micWords['theySpeak']!,
+            Language.spanish.micWords['listening']!,
+            Language.spanish.micWords['thinking']!,
+          ]) {
+            if (otherEs != expectedSpanish) {
+              expect(find.text(otherEs), findsNothing);
+            }
+          }
+        }
+
+        // idle
+        expectSingleWord(Language.spanish.micWords['ready']!);
+
+        // connecting
+        await tapDisc(tester);
+        await w.elapse(tester, 200);
+        expectSingleWord(Language.spanish.micWords['thinking']!);
+
+        // danny
+        w.call.go('connect');
+        await w.elapse(tester, 200);
+        expectSingleWord(Language.spanish.micWords['theySpeak']!);
+
+        // you
+        w.call.go('you1');
+        await w.elapse(tester, 200);
+        expectSingleWord(Language.spanish.micWords['listening']!);
+
+        // proc
+        w.call.go('talk1');
+        await w.elapse(tester, 400);
+        w.call.go('quiet1');
+        await w.elapse(tester, 800);
+        expectSingleWord(Language.spanish.micWords['thinking']!);
+
+        await w.close(tester);
+      },
+    );
+
+    testWidgets(
+      'I7: calm last-minute warning at 6:00 (360 s) before 7:00 cutoff uses NocheColors.next, zero red, and restores after Help',
+      (tester) async {
+        final w = await pump(tester, stub: const {'manual', 'nofin'});
+        await tapDisc(tester);
+        await tester.pump();
+        w.call
+          ..go('connect')
+          ..go('danny1')
+          ..go('you1');
+        await w.elapse(tester, 100);
+
+        // Advance to 5:59 (359 s total elapsed).
+        w.clock.advance(const Duration(seconds: 359));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        expect(find.text(SpeakWording.callLastMinuteNote), findsNothing);
+        expect(styleOf(tester, '05:59').color, NocheColors.lessonLabel);
+
+        // Advance 1 s to 6:00 (360 s).
+        w.clock.advance(const Duration(seconds: 1));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        expect(find.text('06:00'), findsOneWidget);
+        expect(find.text(SpeakWording.callLastMinuteNote), findsOneWidget);
+        expect(styleOf(tester, '06:00').color, NocheColors.next);
+        expect(_isReddish(styleOf(tester, '06:00').color!), isFalse);
+
+        // Tapping Help shows help note temporarily, then restores the last-minute warning after 5 s.
+        await tester.tap(find.text('Help'));
+        await w.elapse(tester, 200);
+        expect(find.text('Danny will say it again, slowly.'), findsOneWidget);
+        expect(find.text(SpeakWording.callLastMinuteNote), findsNothing);
+
+        w.clock.advance(const Duration(milliseconds: 4500));
+        await w.elapse(tester, 500, step: 100);
+        await tester.pump();
+        expect(find.text('Danny will say it again, slowly.'), findsNothing);
+        expect(find.text(SpeakWording.callLastMinuteNote), findsOneWidget);
+
+        await w.close(tester);
+      },
+    );
+
+    testWidgets(
+      'I7: 2-minute call shows calm last-minute warning at 3:00 (180 s)',
+      (tester) async {
+        Phone.android.use(tester);
+        final clock = FakeClock();
+        final progress = RecordingProgress(clock: clock);
+        final course = _MultiCallScreenCourse();
+        await course.load();
+        for (final id
+            in course.places.firstWhere((p) => p.id == 'cocina').stories) {
+          progress.storyFinished(StoryResult(id: id));
+        }
+        final call = ScriptedCall(stub: const {'manual', 'nofin'});
+        final services = fakeServices(
+          progress: progress,
+          course: course,
+          call: call,
+          nav: FakeNavigator(),
+          clock: clock,
+          reduceMotion: true,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: coquiTheme(),
+            home: Scaffold(
+              body: CallScreen(
+                services: services,
+                placeId: 'cocina',
+                callId: 'cocina_tomar',
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tapDisc(tester);
+        await tester.pump();
+        call
+          ..go('connect')
+          ..go('danny1');
+        await tester.pump();
+        // Advance to 2:59 (179 s)
+        clock.advance(const Duration(seconds: 179));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        expect(find.text(SpeakWording.callLastMinuteNote), findsNothing);
+        expect(styleOf(tester, '02:59').color, NocheColors.lessonLabel);
+
+        // Advance to 3:00 (180 s = warningAtSeconds for 2-min call)
+        clock.advance(const Duration(seconds: 1));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        expect(find.text('03:00'), findsOneWidget);
+        expect(find.text(SpeakWording.callLastMinuteNote), findsOneWidget);
+        expect(styleOf(tester, '03:00').color, NocheColors.next);
+
+        await tester.pumpWidget(const SizedBox());
+        call.dispose();
+      },
+    );
+  });
+}
+
+bool _isReddish(Color c) {
+  final r = (c.r * 255).round();
+  final g = (c.g * 255).round();
+  final b = (c.b * 255).round();
+  return r > 170 && g < 110 && b < 110;
+}
+
+class _HangingStartCall extends ScriptedCall {
+  _HangingStartCall() : super(stub: const {'manual'});
+  int endCalls = 0;
+
+  @override
+  Future<void> start(CallBrief brief, Map<String, String> variables) {
+    starts++;
+    return Completer<void>().future;
+  }
+
+  @override
+  Future<void> end() {
+    endCalls++;
+    return super.end();
+  }
+}
+
+class _EmptyWordsCourse extends FixtureCourse {
+  bool overrideStories = false;
+
+  @override
+  Future<Map<String, dynamic>> story(String id) async {
+    if (!overrideStories) return super.story(id);
+    return const {'place': 'La casa', 'focus_words': <String>[]};
+  }
+}
+
+class _MultiCallScreenCourse extends FixtureCourse implements CallsCatalog {
+  @override
+  Future<Map<String, dynamic>> story(String id) async {
+    if (places.any((p) => p.id == 'cocina' && p.stories.contains(id))) {
+      return const {
+        'place': 'La cocina',
+        'focus_words': ['agua', 'jugo'],
+      };
+    }
+    return super.story(id);
+  }
+
+  final Map<String, List<CallBrief>> _calls = {
+    'cocina': [
+      CallBrief(
+        id: 'cocina_tomar',
+        placeId: 'cocina',
+        title: '¿Qué quieres tomar?',
+        jobEn: 'Say what you want to drink.',
+        minutes: 2,
+        job: 'Ask for a drink.',
+        opening: '¡Hola! ¿Qué quieres tomar?',
+        isMain: false,
+      ),
+      CallBrief(
+        id: 'cocina_main',
+        placeId: 'cocina',
+        title: 'Tengo hambre',
+        jobEn: 'Order food.',
+        minutes: 5,
+        job: 'Order food.',
+        opening: '¡Hola! ¿Tienes hambre?',
+        isMain: true,
+      ),
+    ],
+  };
+
+  @override
+  List<CallBrief> callsFor(String placeId) => _calls[placeId] ?? const [];
+
+  @override
+  CallBrief? callFor(String placeId) {
+    final list = callsFor(placeId);
+    for (final c in list) {
+      if (c.isMain) return c;
+    }
+    return list.isEmpty ? null : list.first;
+  }
 }

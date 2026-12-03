@@ -11,12 +11,12 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart' show CoquiLabels, DashMark;
-import 'package:coqui_wiring/coqui_wiring.dart' show PictureRef;
 import 'package:feature_review/src/logic/due_today.dart'
     show daysUntilDue, effectiveEarDueMs;
 import 'package:feature_review/src/logic/lesson_base.dart';
+import 'package:feature_review/src/logic/phone_voice.dart' show phoneVoiceText;
 import 'package:feature_review/src/logic/repaso_plan.dart';
-import 'package:feature_review/src/logic/review_session.dart'
+import 'package:feature_review/src/logic/review_options.dart'
     show OptionRing, ReviewOptions, reviewSilence;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/motion.dart';
@@ -78,6 +78,9 @@ class RepasoEndRow {
     required this.ok,
     this.oldStage = 0,
     this.newStage = 0,
+    this.added = false,
+    this.meaning,
+    this.days,
   });
   final String word;
   final String clip;
@@ -85,7 +88,34 @@ class RepasoEndRow {
   final bool ok;
   final int oldStage;
   final int newStage;
+
+  /// He added the word.
+  final bool added;
+
+  /// What he typed it means: only for a word the course does not know.
+  final String? meaning;
+
+  /// Whole days until it comes back (0: later today), or null when it is not scheduled.
+  final int? days;
 }
+
+/// A word of the start screen's card.
+class RepasoStartRow {
+  const RepasoStartRow(this.word, this.meaning, {required this.added});
+  final String word;
+  final String? meaning;
+  final bool added;
+}
+
+/// The start screen's card: the first words of the session, and how many more there are.
+class RepasoStartCard {
+  const RepasoStartCard(this.rows, this.more);
+  final List<RepasoStartRow> rows;
+  final int more;
+}
+
+/// How many words the start card names.
+const int repasoStartRows = 3;
 
 class RepasoEndGroup {
   RepasoEndGroup(this.title, this.sub, this.rows);
@@ -139,8 +169,9 @@ class RepasoSession extends LessonBase {
     this.speech,
     this.storage,
     this.options = const ReviewOptions(),
-    this.warm,
+    this.resolvePictures,
     this.wordAssets = const {},
+    this.phoneVoice = false,
   }) : super(captions: CaptionMode.never) {
     // one seed for the session: every choice of the plan follows from it
     seed = (rng.next() * 4294967296).floor();
@@ -155,6 +186,7 @@ class RepasoSession extends LessonBase {
       lastAsked: _last.read(),
       nextKind: _last.readKind(),
       wordAssets: wordAssets,
+      phoneVoice: phoneVoice,
     );
   }
 
@@ -165,8 +197,31 @@ class RepasoSession extends LessonBase {
   /// The feature's own storage space (the last sentence of each word).
   final KeyValueStore? storage;
   final ReviewOptions options;
-  final void Function(List<PictureRef> refs)? warm;
+
+  /// Widgets resolve the images they actually render. Headless sessions may omit this.
+  final Future<bool> Function(QueueEntry entry, List<String> paths)?
+  resolvePictures;
+  static const _mediaLoadMs = 6000;
+  final _stopped = Completer<void>();
+
+  Future<bool> _awaitPictures(List<String> paths) async {
+    final resolve = resolvePictures;
+    if (resolve == null) return true;
+    try {
+      return await Future.any([
+        resolve(entry!, paths),
+        sleep(_mediaLoadMs).then((_) => false),
+        _stopped.future.then((_) => false),
+      ]);
+    } catch (_) {
+      return false;
+    }
+  }
+
   final Map<String, WordPictureAsset> wordAssets;
+
+  /// Whether the phone's voice can say the course's language ([clips] then plays its ids).
+  final bool phoneVoice;
 
   late final int seed;
   late final RepasoPlanner planner;
@@ -270,29 +325,76 @@ class RepasoSession extends LessonBase {
   /// Dilo: a try was made and was not heard right (what was heard shows; "Try again" if one is left).
   bool notHeard = false;
 
-  // the clip sounding now (the round speaker pulses while the item's sentence is)
-  String? _playingId;
-  int _playTok = 0;
+  final _loadingClips = <String, Future<bool>>{};
+  final _readyClips = <String>{};
 
-  /// How many times the current item's sentence has replayed (triggers replay arrow spin).
-  int replayCount = 0;
+  Future<bool> _loadClip(String id) {
+    if (_left || clipReady(id)) return Future.value(!_left);
+    return _loadingClips.putIfAbsent(
+      id,
+      () => _fetchClip(id).whenComplete(() {
+        _loadingClips.remove(id);
+      }),
+    );
+  }
 
-  /// The item's sentence is sounding now.
-  bool get sentencePlaying {
-    final id = _playingId;
-    return id != null && id == item?.clip;
+  Future<bool> _fetchClip(String id) async {
+    try {
+      final ready = await Future.any([
+        clips.preload([id]).then((failed) => !failed.contains(id)),
+        sleep(_mediaLoadMs).then((_) => false),
+        _stopped.future.then((_) => false),
+      ]);
+      if (ready && !_left) _readyClips.add(id);
+      return ready && !_left;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _preload(Iterable<String> ids) {
+    for (final id in ids) {
+      unawaited(_loadClip(id));
+    }
   }
 
   @override
-  Future<bool> playClip(String id) async {
+  bool clipReady(String id) => _readyClips.contains(id);
+
+  String? _playingId;
+  bool _playingPrompt = false;
+  int _playTok = 0;
+  int replayCount = 0;
+
+  bool get sentencePlaying => _playingPrompt;
+  bool get canReplay => !_left && (_replayReady?.call() ?? false);
+
+  @override
+  void hush() {
+    _playTok++;
+    _playingId = null;
+    _playingPrompt = false;
+    super.hush();
+  }
+
+  @override
+  Future<bool> playClip(String id, {bool prompt = true}) async {
+    if (_left || !clipReady(id)) return false;
     final mine = ++_playTok;
     _playingId = id;
+    _playingPrompt = prompt && id == item?.clip;
     changed();
+    var played = false;
     try {
-      return await super.playClip(id);
+      played = await super.playClip(id);
+      return played;
+    } catch (_) {
+      return false;
     } finally {
       if (_playTok == mine) {
+        if (!played) _readyClips.remove(id);
         _playingId = null;
+        _playingPrompt = false;
         changed();
       }
     }
@@ -302,6 +404,7 @@ class RepasoSession extends LessonBase {
   void Function(int k)? _onChoice;
   void Function(int k)? _onSpeaker;
   void Function()? _onSentence;
+  bool Function()? _replayReady;
   void Function()? _onNext;
   void Function()? _onMic;
 
@@ -330,7 +433,106 @@ class RepasoSession extends LessonBase {
     return scored.isNotEmpty && scored.every(planner.hasAlternateSentence);
   }
 
+  /// The card of the start screen: only when the session has a word he added.
+  RepasoStartCard? get startCard {
+    if (!words.any((w) => planner.isAdded(w.word))) return null;
+    final shown = words.take(repasoStartRows).toList();
+    return RepasoStartCard([
+      for (final w in shown)
+        RepasoStartRow(
+          w.word,
+          (w.meaning?.trim().isEmpty ?? true) ? null : w.meaning!.trim(),
+          added: planner.isAdded(w.word),
+        ),
+    ], words.length - shown.length);
+  }
+
+  // ---- words he adds or removes while the review is open
+
+  StreamSubscription<void>? _changes;
+  Set<String> _addedKeys = const {};
+  bool _left = false;
+
+  Set<String> _keysNow() => {for (final w in progress.addedWords) w.key};
+
+  void _addedChanged() {
+    if (disposed || _left || screen == LessonScreen.end) return;
+    final now = _keysNow();
+    // the session's own answers fire this too
+    if (now.length == _addedKeys.length && now.containsAll(_addedKeys)) return;
+    final added = now.difference(_addedKeys);
+    final removed = _addedKeys.difference(now);
+    _addedKeys = now;
+    planner.refreshAdded();
+    if (screen == LessonScreen.start) {
+      final inSession = {for (final w in words) addedWordKey(w.word)};
+      final joins = added.any((key) {
+        final w = planner.wordOf(key);
+        return w != null &&
+            !inSession.contains(addedWordKey(w.word)) &&
+            planner.servable(w) &&
+            planner.isDueToday(w.word);
+      });
+      if (joins || removed.isNotEmpty) {
+        planner.used.clear();
+        prepare();
+        return;
+      }
+    } else if (running) {
+      removed.forEach(_drop);
+      added.forEach(_join);
+    }
+    changed();
+  }
+
+  /// A word added while he plays joins the end of the review, over the cap too.
+  void _join(String key) {
+    final w = planner.wordOf(key);
+    if (w == null) return;
+    final own = addedWordKey(w.word);
+    if (words.any((x) => addedWordKey(x.word) == own)) return;
+    if (!planner.servable(w) || !planner.isDueToday(w.word)) return;
+    words = [...words, w];
+    final item = planner.scoredItem(w);
+    queue.add(QueueEntry.scored(item));
+    final scored = queue
+        .where((q) => !q.again && !q.slot && (q.item?.scored ?? false))
+        .length;
+    if (scored % repasoPlayEvery == 0) queue.add(QueueEntry.slot());
+    _preload([?item.clip, ..._clipsOf(item)]);
+    makeDots(_planned.length);
+  }
+
+  /// A word of his own removed while he plays is not asked: what is still to come of it goes (the item on screen
+  /// stays).
+  void _drop(String key) {
+    if (planner.serving.courseWord(key) != null) return;
+    bool about(QueueEntry q) {
+      final it = q.item;
+      return it != null && it.scored && addedWordKey(it.word) == key;
+    }
+
+    final current = entry;
+    final from = current == null ? 0 : queue.indexOf(current) + 1;
+    for (var i = queue.length - 1; i >= from; i--) {
+      if (about(queue[i])) queue.removeAt(i);
+    }
+    final asked =
+        answers.any((a) => addedWordKey(a.word) == key) ||
+        (current != null && about(current));
+    if (!asked) {
+      words = [
+        for (final w in words)
+          if (addedWordKey(w.word) != key) w,
+      ];
+    }
+    makeDots(_planned.length);
+  }
+
   void prepare() {
+    _changes ??= progress.changes.listen((_) => _addedChanged());
+    planner.refreshAdded();
+    _addedKeys = _keysNow();
     final ws = planner.sessionWords(
       cap: options.cap,
       only: options.only,
@@ -348,10 +550,12 @@ class RepasoSession extends LessonBase {
         ? RepasoStrings.startHint
         : RepasoStrings.startHintPlain;
     if (n == 0) {
-      showScreen(CoquiLabels.review, [
-        ReviewStrings.nothingToReview,
-        ReviewStrings.nothingToReviewSub,
-      ]);
+      showScreen(
+        CoquiLabels.review,
+        progress.supportsAddedWords
+            ? [RepasoStrings.nothingYet, RepasoStrings.nothingYetSub]
+            : [ReviewStrings.nothingToReview, ReviewStrings.nothingToReviewSub],
+      );
     } else if (practice) {
       showScreen(CoquiLabels.review, [
         ReviewStrings.extraPracticeNotice,
@@ -359,9 +563,13 @@ class RepasoSession extends LessonBase {
         ReviewStrings.sessionMeta(n, m, practice: true),
       ]);
     } else {
-      showScreen(CoquiLabels.review, [hint, ReviewStrings.sessionMeta(n, m)]);
+      showScreen(CoquiLabels.review, [
+        hint,
+        ReviewStrings.sessionMeta(n, m),
+        if (ws.due > n) RepasoStrings.moreDue(ws.due, options.cap),
+      ]);
     }
-    loadVoice({
+    _preload({
       // each scored item's sentence, and the clips of its word tiles said alone (¿Qué oyes?: a touch on a tile's speaker
       // plays one, and must not wait for a fetch)
       for (final q in queue)
@@ -372,7 +580,7 @@ class RepasoSession extends LessonBase {
   // ---- running it
 
   Future<void> run() async {
-    if (queue.isEmpty) return;
+    if (queue.isEmpty || _left || running) return;
     beginRun();
     running = true;
     _started = true;
@@ -380,9 +588,12 @@ class RepasoSession extends LessonBase {
     _stages.clear();
     setScreen(LessonScreen.play);
     showScreen('');
-    _speechOk = await _speechAvailable();
-    await Future.any<void>([voiceReady, sleep(6000)]);
     try {
+      _speechOk = await Future.any([
+        _speechAvailable(),
+        _stopped.future.then((_) => false),
+      ]);
+      _checkActive();
       for (var i = 0; i < queue.length; i++) {
         index = i;
         final q = queue[i];
@@ -397,16 +608,24 @@ class RepasoSession extends LessonBase {
             continue;
           }
           _last.writeKind(planner.nextKind);
-          unawaited(clips.preload([?q.item!.clip, ..._clipsOf(q.item!)]));
+          _preload([?q.item!.clip, ..._clipsOf(q.item!)]);
         }
-        final ok = await _play(q);
-        if (!q.again && q.item!.scored && !ok && returns < repasoMaxReturns) {
+        final ok = await Future.any([
+          _play(q),
+          _stopped.future.then((_) => throw const SessionStopped()),
+        ]);
+        _checkActive();
+        if (!q.again &&
+            q.item!.scored &&
+            !ok &&
+            returns < repasoMaxReturns &&
+            !planner.isRemoved(q.item!.word)) {
           returns++;
           final at = i + repasoReturnAfter < queue.length
               ? i + repasoReturnAfter
               : queue.length;
           final back = planner.returnItem(q.item!);
-          unawaited(clips.preload([?back.clip, ..._clipsOf(back)]));
+          _preload([?back.clip, ..._clipsOf(back)]);
           queue.insert(at, QueueEntry.again(back, origin: q));
           changed();
         }
@@ -417,7 +636,11 @@ class RepasoSession extends LessonBase {
     _clear();
     running = false;
     _addMinutes();
-    _finish();
+    if (!_left) _finish();
+  }
+
+  void _checkActive() {
+    if (_left) throw const SessionStopped();
   }
 
   Future<bool> _speechAvailable() async {
@@ -438,13 +661,13 @@ class RepasoSession extends LessonBase {
     for (var k = i - 1; k >= 0 && recent.length < repasoPlayEvery; k--) {
       final it = queue[k].item;
       if (it == null || !it.scored || queue[k].again) continue;
-      final w = data.word(it.word);
+      final w = planner.wordOf(it.word);
       if (w != null && !recent.contains(w)) recent.add(w);
     }
     return [
       ...recent,
       for (final w in words)
-        if (!recent.contains(w)) w,
+        if (!recent.contains(w) && !planner.isRemoved(w.word)) w,
     ];
   }
 
@@ -470,17 +693,20 @@ class RepasoSession extends LessonBase {
     _onChoice = null;
     _onSpeaker = null;
     _onSentence = null;
+    _replayReady = null;
     _onNext = null;
     _onMic = null;
     hideCaption();
   }
 
   Future<bool> _play(QueueEntry q) async {
+    _checkActive();
     _clear();
     entry = q;
     played.add(q);
     changed();
     final it = q.item!;
+    _preload([?it.clip, ..._clipsOf(it)]);
     return switch (it) {
       CualItem() => _cual(it, q.again),
       HearItem() => _hear(it, q.again),
@@ -502,26 +728,17 @@ class RepasoSession extends LessonBase {
     changed();
   }
 
-  /// Waits for [p] or the silence of the scored games: 6 s after the sentence it plays again (a touch while it plays
-  /// counts); 6 s more, and the answer is shown. A speaker touched on a tile counts as not silent. True: he touched.
-  Future<bool> _silence(Completer<void> p, String clip) async {
-    Future<void> quiet() async {
-      for (;;) {
-        await Future.any<void>([p.future, waitMs(reviewSilence)]);
-        if (p.isCompleted) return;
-        final since = clock.nowMs() - _lastSpeakerTap;
-        if (_lastSpeakerTap < 0 || since >= reviewSilence) return;
+  /// Waits six seconds without an answer or a recent speaker touch.
+  Future<void> _quiet(Completer<void> response) async {
+    for (;;) {
+      await Future.any<void>([response.future, waitMs(reviewSilence)]);
+      if (response.isCompleted ||
+          (_playingId == null &&
+              (_lastSpeakerTap < 0 ||
+                  clock.nowMs() - _lastSpeakerTap >= reviewSilence))) {
+        return;
       }
     }
-
-    await quiet();
-    if (p.isCompleted) return true;
-    replayCount++;
-    changed();
-    await Future.any<void>([p.future, say(clip, 0)]);
-    if (p.isCompleted) return true;
-    await quiet();
-    return p.isCompleted;
   }
 
   /// Writes a scored answer (cual.js: an Ear answer; intro when the word is not due, as in a practice session).
@@ -529,19 +746,19 @@ class RepasoSession extends LessonBase {
     GameItem it, {
     required bool ok,
     required int ms,
-    bool auto = false,
+    required bool auto,
+    required bool heardPrompt,
   }) {
-    final before = progress.word(it.word)?.ear.etapa ?? 0;
+    // a word of his own removed while its item is on screen: nothing is written (a record would bring it back) and
+    // it is not listed at the end
+    _checkActive();
+    if (planner.isRemoved(it.word)) return;
+    final key = planner.recordKey(it.word);
+    final before = progress.word(key)?.ear.etapa ?? 0;
     final due = planner.isDueToday(it.word);
-    final rec = progress.answer(
-      it.word,
-      Skill.ear,
-      ok: ok,
-      ms: ms,
-      intro: !due,
-    );
+    final rec = progress.answer(key, Skill.ear, ok: ok, ms: ms, intro: !due);
     _stages[it.word] = (before: before, after: rec.etapa);
-    if (it.clip != null) _last.write(it.word, it.clip!);
+    if (heardPrompt && it.clip != null) _last.write(it.word, it.clip!);
     answers.add(RepasoAnswer(it.word, it.kind, ok: ok, ms: ms, auto: auto));
   }
 
@@ -563,6 +780,7 @@ class RepasoSession extends LessonBase {
       if (j == k && !p.isCompleted) p.complete();
     };
     await p.future;
+    _checkActive();
     if (speaking > 0) hush();
     choices[k]
       ..sign = false
@@ -581,6 +799,7 @@ class RepasoSession extends LessonBase {
       if (!p.isCompleted) p.complete();
     };
     await p.future;
+    _checkActive();
     canNext = false;
     _onNext = null;
   }
@@ -591,217 +810,215 @@ class RepasoSession extends LessonBase {
   Future<void> _revealAndNext() async {
     showText = true;
     canNext = true;
+    if (item?.clip case final clip? when item!.scored) {
+      _replayWith(clip, () => canNext);
+    }
     changed();
     final p = Completer<void>();
     _onNext = () {
       if (!p.isCompleted) p.complete();
     };
     await p.future;
+    _checkActive();
     hush();
     canNext = false;
     _onNext = null;
   }
 
-  /// The round speaker of a game that plays a sentence: while the sentence has not yet ended (and for a scored game
-  /// while he cannot answer), a touch on it does nothing; after, it plays the sentence again.
-  void _replayWith(String clip, bool Function() ready, {bool silence = false}) {
+  void _replayWith(
+    String clip,
+    bool Function() ready, {
+    void Function()? onFailed,
+    bool silence = false,
+  }) {
+    _replayReady = () => clipReady(clip) && !sentencePlaying && ready();
     _onSentence = () {
-      if (!ready()) return;
+      if (!canReplay) return;
       if (silence) _lastSpeakerTap = clock.nowMs();
-      replayCount++;
-      changed();
       hush();
-      unawaited(playClip(clip));
+      unawaited(_playReplay(clip, onFailed: onFailed));
     };
   }
 
-  // ---- ¿Cuál? (scored): cual.js cualItem, with this item's sentence
+  Future<void> _playReplay(String clip, {void Function()? onFailed}) async {
+    final owner = entry;
+    final playback = playClip(clip);
+    final token = _playTok;
+    final played = await playback;
+    if (_left || !identical(owner, entry) || token != _playTok) return;
+    if (played) {
+      replayCount++;
+    } else {
+      onFailed?.call();
+    }
+    changed();
+  }
 
   Future<bool> _cual(CualItem it, bool again) async {
     final asset = it.asset;
-    if (asset == null || !asset.isUsable) {
-      // Unrenderable item: do not score or write Ear progress; return true only to suppress miss re-queueing.
-      _mark(DashMark.skipped);
-      return true;
-    }
+    if (asset == null || !asset.isUsable) return _skipItem();
     choices = [for (var k = 0; k < 2; k++) Choice(right: k == it.rightPanel)];
+    final ready = _awaitPictures([asset.yesAsset.trim(), asset.noAsset.trim()]);
     changed();
-    await waitMs(500);
-    int? got;
-    var ms = 0;
-    int? tEnd;
-    final p = Completer<void>();
-    _onChoice = (k) {
-      if (tEnd == null || got != null) return;
-      got = k;
-      ms = clock.nowMs() - tEnd;
-      if (!p.isCompleted) p.complete();
-    };
-    _lastSpeakerTap = -1;
-    _replayWith(it.clip, () => tEnd != null && got == null, silence: true);
-    await say(it.clip, 0);
-    tEnd = clock.nowMs();
-    for (final c in choices) {
-      c.pre = false;
-    }
-    yourTurn = true;
-    changed();
-    final touched = await _silence(p, it.clip);
-    final auto = !touched;
-    if (auto) {
-      ms = clock.nowMs() - tEnd;
-    } else if (speaking > 0) {
-      hush();
-    }
-    _onChoice = null;
-    _onSentence = null;
-    final right = !auto && choices[got!].right;
-    _mark(right ? DashMark.right : DashMark.wrong);
-    if (!again) {
-      _score(it, ok: right, ms: ms, auto: auto);
-    } else {
-      _last.write(it.word, it.clip);
-      secondAnswers.add(RepasoAnswer(it.word, it.kind, ok: right, ms: ms));
-    }
-    if (right) {
-      _right();
-      choices[got!]
-        ..ring = OptionRing.ok
-        ..check = true;
-      choices[1 - got!].dim = true;
-      changed();
-      sfxRight();
-      await _revealAndNext();
-    } else {
-      _wrong();
-      final k = choices.indexWhere((c) => c.right);
-      if (!auto) {
-        sfxBonk();
-        _markWrong(choices[got!]);
-        replayCount++;
-        changed();
-        unawaited(playClip(it.clip));
-        await waitMs(500);
-      }
-      await _touchShown(k);
-      sfxRight();
-      await _revealAndNext();
-    }
-    return right;
+    if (!await ready) return _skipItem();
+    return _playScoredChoices(it, again: again, answer: it.rightPanel);
   }
-
-  // ---- ¿Qué oyes? and ¿Qué significa? (scored)
 
   Future<bool> _hear(HearItem it, bool again) {
     choices = [
       for (var k = 0; k < it.tiles.length; k++)
         Choice(
           label: it.tiles[k],
-          // a speaker on the tiles only when every tile of the item has a clip of its word alone
           clip: it.speakers ? it.solo[k] : null,
           right: k == it.answer,
         ),
     ];
-    return _playScoredChoices(
-      it,
-      again: again,
-      answer: it.answer,
-      tileSpeakers: true,
-    );
+    return _playScoredChoices(it, again: again, answer: it.answer);
   }
 
-  Future<bool> _meaning(MeaningItem it, bool again) {
+  Future<bool> _meaning(MeaningItem it, bool again) async {
+    final paths = it.pictures;
+    if (paths != null &&
+        (paths.length != it.words.length ||
+            paths.toSet().length != paths.length ||
+            !paths.every(isDedicatedWordAssetPath))) {
+      return _skipItem();
+    }
     choices = [
       for (var k = 0; k < it.words.length; k++)
         Choice(label: it.meanings[k], right: k == it.answer),
     ];
+    if (paths != null) {
+      final ready = _awaitPictures(paths);
+      changed();
+      if (!await ready) return _skipItem();
+    }
     return _playScoredChoices(it, again: again, answer: it.answer);
+  }
+
+  bool _skipItem() {
+    _checkActive();
+    _mark(DashMark.skipped);
+    return true; // Do not queue a return.
   }
 
   Future<bool> _playScoredChoices(
     GameItem it, {
     required bool again,
     required int answer,
-    bool tileSpeakers = false,
   }) async {
+    _checkActive();
     final clip = it.clip!;
+    final textCanStandAlone =
+        it is MeaningItem && !it.usePictures && phoneVoiceText(clip) != null;
     changed();
     await waitMs(500);
+    final loaded = clipReady(clip) || await _loadClip(clip);
+    _checkActive();
+    final played = loaded && await playClip(clip);
+    _checkActive();
+    if (!played && !textCanStandAlone) return _skipItem();
+
+    var audible = played;
     int? got;
     var ms = 0;
-    int? tEnd;
-    final p = Completer<void>();
+    final tEnd = clock.nowMs();
+    final response = Completer<void>();
+    void audioFailed() {
+      audible = false;
+      if (!textCanStandAlone && !response.isCompleted) response.complete();
+    }
+
     _onChoice = (k) {
-      if (tEnd == null || got != null) return;
+      if (response.isCompleted ||
+          (!textCanStandAlone && !clipReady(clip)) ||
+          k < 0 ||
+          k >= choices.length) {
+        return;
+      }
       got = k;
       ms = clock.nowMs() - tEnd;
-      if (!p.isCompleted) p.complete();
+      response.complete();
     };
     _lastSpeakerTap = -1;
-    if (tileSpeakers) {
-      // a tile's speaker plays the word alone, once the clip has ended
-      _onSpeaker = (k) {
-        final c = choices[k].clip;
-        if (tEnd == null || c == null || got != null) return;
-        _lastSpeakerTap = clock.nowMs();
-        hush();
-        unawaited(playClip(c));
-      };
-    }
-    _replayWith(clip, () => tEnd != null && got == null, silence: true);
-    await say(clip, 0);
-    tEnd = clock.nowMs();
+    _onSpeaker = (k) {
+      if (response.isCompleted ||
+          sentencePlaying ||
+          k < 0 ||
+          k >= choices.length) {
+        return;
+      }
+      final id = choices[k].clip;
+      if (id == null || !clipReady(id)) return;
+      _lastSpeakerTap = clock.nowMs();
+      hush();
+      unawaited(playClip(id, prompt: false));
+    };
+    _replayWith(
+      clip,
+      () => audible && !response.isCompleted,
+      onFailed: audioFailed,
+      silence: true,
+    );
     for (final c in choices) {
       c.pre = false;
     }
     yourTurn = true;
     changed();
-    final touched = await _silence(p, clip);
-    final auto = !touched;
-    if (auto) {
-      ms = clock.nowMs() - tEnd;
-    } else if (speaking > 0) {
-      hush();
+
+    if (audible) {
+      await _quiet(response);
+      if (audible && !response.isCompleted) {
+        await Future.any([
+          response.future,
+          _playReplay(clip, onFailed: audioFailed),
+        ]);
+        if (audible && !response.isCompleted) await _quiet(response);
+      }
     }
+    if (!audible && textCanStandAlone) await response.future;
+    _checkActive();
+    if (!audible && got == null) return _skipItem();
+    final auto = got == null;
+    if (auto) ms = clock.nowMs() - tEnd;
+    if (_playingId != null) hush();
     _onChoice = null;
     _onSpeaker = null;
     _onSentence = null;
-    final right = !auto && choices[got!].right;
+    _replayReady = null;
+
+    final right = !auto && got == answer;
     _mark(right ? DashMark.right : DashMark.wrong);
     if (!again) {
-      _score(it, ok: right, ms: ms, auto: auto);
-    } else {
-      if (it.clip != null) _last.write(it.word, it.clip!);
+      _score(it, ok: right, ms: ms, auto: auto, heardPrompt: played);
+    } else if (!planner.isRemoved(it.word)) {
+      if (played) _last.write(it.word, clip);
       secondAnswers.add(RepasoAnswer(it.word, it.kind, ok: right, ms: ms));
     }
     if (right) {
       _right();
-      choices[got!]
+      choices[answer]
         ..ring = OptionRing.ok
         ..check = true;
       for (var k = 0; k < choices.length; k++) {
-        if (k != got) choices[k].dim = true;
+        if (k != answer) choices[k].dim = true;
       }
       changed();
-      sfxRight();
-      await _revealAndNext();
     } else {
       _wrong();
       if (!auto) {
         sfxBonk();
         _markWrong(choices[got!]);
-        replayCount++;
-        changed();
-        unawaited(playClip(clip));
+        if (clipReady(clip)) unawaited(_playReplay(clip));
         await waitMs(500);
       }
       await _touchShown(answer);
       for (var k = 0; k < choices.length; k++) {
         if (k != answer && k != got) choices[k].dim = true;
       }
-      sfxRight();
-      await _revealAndNext();
     }
+    sfxRight();
+    await _revealAndNext();
     return right;
   }
 
@@ -854,7 +1071,10 @@ class RepasoSession extends LessonBase {
       }
     };
     await waitMs(300);
+    await _loadClip(it.clip);
+    _checkActive();
     await say(it.clip, 0);
+    _checkActive();
     listening = false;
     for (final c in choices) {
       c.pre = false;
@@ -862,6 +1082,7 @@ class RepasoSession extends LessonBase {
     yourTurn = true;
     changed();
     await p.future;
+    _checkActive();
     _onChoice = null;
     _onSentence = null;
     _mark(wrongs == 0 ? DashMark.right : DashMark.wrong);
@@ -878,6 +1099,11 @@ class RepasoSession extends LessonBase {
   // ---- Parejas (play)
 
   Future<bool> _match(MatchItem it) async {
+    final clips = it.sentences.map((sentence) => sentence.clip).toList();
+    await Future.wait(clips.map(_loadClip));
+    _checkActive();
+    if (!clips.every(clipReady)) return _skipItem();
+
     speakers = [
       for (var i = 0; i < it.words.length; i++)
         Choice(clip: it.sentences[i].clip),
@@ -971,6 +1197,7 @@ class RepasoSession extends LessonBase {
       }
     };
     await p.future;
+    _checkActive();
     _onChoice = null;
     _onSpeaker = null;
     _mark(wrongs == 0 ? DashMark.right : DashMark.wrong);
@@ -1004,7 +1231,10 @@ class RepasoSession extends LessonBase {
       if (!p.isCompleted) p.complete();
     };
     await waitMs(500);
+    await _loadClip(it.clip);
+    _checkActive();
     await say(it.clip, 0);
+    _checkActive();
     listening = false;
     for (final c in choices) {
       c.pre = false;
@@ -1012,6 +1242,7 @@ class RepasoSession extends LessonBase {
     yourTurn = true;
     changed();
     await p.future;
+    _checkActive();
     _onChoice = null;
     if (speaking > 0) hush();
     final right = choices[got!].right;
@@ -1031,9 +1262,7 @@ class RepasoSession extends LessonBase {
       _wrong();
       sfxBonk();
       _markWrong(choices[got!]);
-      replayCount++;
-      changed();
-      unawaited(playClip(it.clip));
+      if (clipReady(it.clip)) unawaited(_playReplay(it.clip));
       await waitMs(500);
       await _touchShown(answer);
       for (var k = 0; k < choices.length; k++) {
@@ -1052,24 +1281,40 @@ class RepasoSession extends LessonBase {
 
   /// "Can't speak now": no more Dilo this session; the item on screen ends.
   void cantSpeak() {
+    if (_cancelDilo == null) return;
     sayOff = true;
-    _cantSpeak?.call();
+    _cancelDilo?.call();
   }
 
-  void Function()? _cantSpeak;
+  void Function()? _cancelDilo;
+  SpeechTurn? _activeSpeech;
+
+  void _releaseSpeech() {
+    final turn = _activeSpeech;
+    _activeSpeech = null;
+    turn?.cancel();
+  }
 
   Future<bool> _say(SayItem it) async {
     final done = Completer<void>();
-    _cantSpeak = () {
+    void cancel() {
       if (!done.isCompleted) done.complete();
-    };
-    var listening = false;
-    _replayWith(it.line.clip, () => !listening && mic != MicState.ok);
+      _releaseSpeech();
+    }
+
+    _cancelDilo = cancel;
+    var listening = true;
+    _replayWith(it.line.clip, () => !listening && mic == MicState.ready);
     Future<void> turn() async {
       mic = MicState.dead;
       changed();
       await waitMs(300);
+      await _loadClip(it.line.clip);
+      if (done.isCompleted) return;
+      _checkActive();
       await say(it.line.clip, 0);
+      if (done.isCompleted) return;
+      listening = false;
       var spokenAttempts = 0;
       for (var attempt = 1; attempt <= 2 && !done.isCompleted; attempt++) {
         mic = MicState.ready;
@@ -1081,7 +1326,7 @@ class RepasoSession extends LessonBase {
         };
         await Future.any<void>([tap.future, done.future]);
         _onMic = null;
-        if (done.isCompleted) return;
+        if (done.isCompleted || _left) return;
         listening = true;
         hush();
         // the last try's line goes while the app listens again
@@ -1089,15 +1334,20 @@ class RepasoSession extends LessonBase {
         notHeard = false;
         mic = MicState.listening;
         changed();
+        if (done.isCompleted || _left) return;
         SpeechResult r;
         final t = speech!.listen(
           locale: course.language.recognitionLocale,
           limit: ReviewMotion.speechListenLimit,
           maxAlternatives: 5,
         );
+        _activeSpeech = t;
         unawaited(
           t.speechEnd.then((_) {
-            if (mic == MicState.listening) {
+            if (!_left &&
+                !done.isCompleted &&
+                identical(_activeSpeech, t) &&
+                mic == MicState.listening) {
               mic = MicState.processing;
               changed();
             }
@@ -1111,11 +1361,9 @@ class RepasoSession extends LessonBase {
         } catch (_) {
           r = SpeechResult(alternatives: const [], error: 'aborted');
         }
+        if (done.isCompleted || _left) return;
+        _activeSpeech = null;
         listening = false;
-        if (done.isCompleted) {
-          t.cancel();
-          return;
-        }
         if (_nodisp.contains(r.error)) {
           // speaking cannot work here: no more Dilo this session, nothing written; the item is skipped
           sayOff = true;
@@ -1125,20 +1373,23 @@ class RepasoSession extends LessonBase {
             r.error == null && r.alternatives.any((a) => a.trim().isNotEmpty);
         if (heardSpeech) spokenAttempts++;
         heard = r.alternatives.isEmpty ? '' : r.alternatives.first;
-        if (repasoHeardRight(
-          r.alternatives,
-          it.line.forms,
-          language: course.language,
-        )) {
+        if (heardSpeech &&
+            repasoHeardRight(
+              r.alternatives,
+              it.line.forms,
+              language: course.language,
+            )) {
           heardRight = true;
           mic = MicState.ok;
-          progress.answer(
-            it.word,
-            Skill.mouth,
-            ok: true,
-            ms: r.msToSound ?? 0,
-            intro: false,
-          );
+          if (!planner.isRemoved(it.word)) {
+            progress.answer(
+              planner.recordKey(it.word),
+              Skill.mouth,
+              ok: true,
+              ms: r.msToSound ?? 0,
+              intro: false,
+            );
+          }
           _mark(DashMark.right);
           _right();
           sfxRight();
@@ -1150,9 +1401,9 @@ class RepasoSession extends LessonBase {
         // before the model plays
         notHeard = true;
         if (attempt == 2) {
-          if (spokenAttempts == 2) {
+          if (spokenAttempts == 2 && !planner.isRemoved(it.word)) {
             progress.answer(
-              it.word,
+              planner.recordKey(it.word),
               Skill.mouth,
               ok: false,
               ms: r.msToSound ?? 0,
@@ -1168,14 +1419,17 @@ class RepasoSession extends LessonBase {
         }
       }
       if (done.isCompleted) return;
+      _checkActive();
       // two tries and not heard right: the line itself, the model (the mic keeps its X), and on
       await say(it.line.clip, 0);
     }
 
     await Future.any<void>([turn(), done.future]);
-    _cantSpeak = null;
+    _checkActive();
+    _cancelDilo = null;
     _onMic = null;
     _onSentence = null;
+    _replayReady = null;
     if (done.isCompleted || sayOff) {
       // "Can't speak now" (or speaking cannot work here): the item is skipped, neither right nor wrong
       hush();
@@ -1194,6 +1448,7 @@ class RepasoSession extends LessonBase {
     final ups = <RepasoEndRow>[];
     final soon = <RepasoEndRow>[];
     final extraClips = <String>[];
+    final nowMs = clock.nowMs();
     for (final w in words) {
       RepasoAnswer? a;
       for (final x in answers) {
@@ -1215,7 +1470,8 @@ class RepasoSession extends LessonBase {
       final clip = example?.clip ?? it!.clip!;
       final text = example?.text ?? it!.text!;
       final st = _stages[w.word];
-      final fallbackStage = progress.word(w.word)?.ear.etapa ?? 0;
+      final ear = progress.word(planner.recordKey(w.word))?.ear;
+      final fallbackStage = ear?.etapa ?? 0;
       final row = RepasoEndRow(
         w.word,
         clip,
@@ -1223,20 +1479,20 @@ class RepasoSession extends LessonBase {
         ok: a.ok,
         oldStage: st?.before ?? fallbackStage,
         newStage: st?.after ?? fallbackStage,
+        added: planner.isAdded(w.word),
+        meaning: planner.isOwn(w) ? w.meaning : null,
+        days: ear == null
+            ? null
+            : daysUntilDue(effectiveEarDueMs(ear, nowMs), nowMs),
       );
       (a.ok ? ups : soon).add(row);
     }
     if (extraClips.isNotEmpty) {
-      unawaited(clips.preload(extraClips));
+      _preload(extraClips);
     }
     final pr = practice;
     final total = ups.length + soon.length;
-    final nowMs = clock.nowMs();
-    final missedDays = <int>[
-      for (final r in soon)
-        if (progress.word(r.word)?.ear case final ear?)
-          ?daysUntilDue(effectiveEarDueMs(ear, nowMs), nowMs),
-    ];
+    final missedDays = <int>[for (final r in soon) ?r.days];
     final missedSub = missedDays.isNotEmpty && missedDays.length == soon.length
         ? RepasoStrings.missedComingBack(missedDays, count: soon.length)
         : (pr ? '' : ReviewStrings.comingBackSub);
@@ -1271,7 +1527,9 @@ class RepasoSession extends LessonBase {
   /// A row of the end screen touched: its sentence plays.
   void playRow(RepasoEndRow r) {
     hush();
-    unawaited(clips.play(r.clip));
+    unawaited(() async {
+      if (await _loadClip(r.clip) && !_left) await playClip(r.clip);
+    }());
   }
 
   void _addMinutes() {
@@ -1280,15 +1538,29 @@ class RepasoSession extends LessonBase {
     progress.addMinutes((clock.nowMs() - _t0) / 6e4);
   }
 
+  void _stop() {
+    if (_left) return;
+    _left = true;
+    running = false;
+    _stopped.complete();
+    _cancelDilo?.call();
+    _cancelDilo = null;
+    entry = null;
+    _clear();
+    _addMinutes();
+  }
+
   @override
   void leave() {
-    _addMinutes();
+    _stop();
     super.leave();
   }
 
   @override
   void dispose() {
-    if (running) _addMinutes();
+    _stop();
+    unawaited(_changes?.cancel());
+    _changes = null;
     super.dispose();
   }
 }

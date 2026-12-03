@@ -1372,6 +1372,31 @@ void main() {
   });
 
   group('6. TownSave v1 JSON round-trip', () {
+    test('preserves the save after mid-session A1 to A2 promotion', () {
+      final clock = _MutableClock(baseTime);
+      final progress = _TestTownProgressStore(clock);
+      final pack = _buildSamplePack();
+      expect(packSupportsA1KidMode(pack), isFalse);
+      final engine = TownWorldEngine(
+        pack: pack,
+        progress: progress,
+        clock: clock,
+        rng: Mulberry32(77),
+      );
+
+      final initialFlags = engine.exportSave().worldFlags;
+      expect(initialFlags.containsKey(kTownLifeStageFlag), isFalse);
+      expect(initialFlags.containsKey(kTownMovedOutFlag), isFalse);
+
+      progress.presume(const [], const [], const [], cefr: 'a2');
+      final exported = engine.exportSave();
+      expect(exported.worldFlags[kTownLifeStageFlag], kTownLifeStageAdult);
+      expect(exported.worldFlags[kTownMovedOutFlag], isTrue);
+
+      engine.loadSave(exported);
+      expect(engine.exportSave(), exported);
+    });
+
     test(
       'exportSave -> JSON -> fromJson -> loadSave preserves complete state',
       () {

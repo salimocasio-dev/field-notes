@@ -8,6 +8,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/feature_words.dart';
+import 'package:feature_words/src/word_parts.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,18 +45,28 @@ FakeCourseCatalog _caseCourse(List<String> focus, {List<String>? pairs}) =>
 void main() {
   group('WordsTab reactivity and review actions', () {
     testWidgets(
-      'only tracked words appear in their skill tab (ear > 0 for Listening; mouth > 0 or mouth.n > 0 for Speaking)',
+      'only tracked words appear in their skill tab (ear > 0 for Listening; openForSpeaking for Speaking)',
       (tester) async {
         final rig = Rig();
         rig.word('oida', ear: 1, due: 1);
+        rig.word('media', ear: 2, due: 2);
+        rig.word('sabida', ear: 3, due: 3);
         rig.word('dicha', ear: 0, mouth: 0, mouthN: 2, mouthDue: 1);
         rig.word('nada', ear: 0, mouth: 0, mouthN: 0);
         await pumpTab(tester, rig);
-        expect(rowOrder(tester), ['oida']);
+        expect(rowOrder(tester), ['oida', 'media', 'sabida']);
 
         await tester.tap(find.text(WordsWording.speaking));
         await tester.pumpAndSettle();
-        expect(rowOrder(tester), ['dicha']);
+        expect(rowOrder(tester), ['dicha', 'sabida']);
+        expect(
+          find.descendant(
+            of: wordRow('sabida'),
+            matching: find.text(WordsWording.notSaidYetRow),
+          ),
+          findsOneWidget,
+        );
+        expect(wordRow('media'), findsNothing);
       },
     );
 
@@ -198,7 +209,8 @@ void main() {
         // 8 words due in 10 minutes, plus distinct semantics and tab switching.
         await tester.pumpWidget(const SizedBox.shrink());
         final words = [for (var i = 1; i <= 8; i++) 'palabra$i'];
-        final rig = Rig(course: _caseCourse(words), clock: FakeClock(now));
+        final rig = Rig(course: _caseCourse(words), clock: FakeClock(now))
+          ..setCefr('A2');
         rig.played('s1');
         for (final w in words) {
           rig.word(w, ear: 2, dueMs: dueMs);
@@ -246,7 +258,7 @@ void main() {
           expect(speakingCard.semanticLabel, isNull);
           expect(find.byKey(const Key('words-review-button')), findsOneWidget);
 
-          await tester.tap(find.text(WordsWording.readingLockedTab));
+          await tester.tap(find.text(WordsWording.reading));
           await tester.pumpAndSettle();
           final readingCard = tester.widget<NocheCard>(
             find.byKey(const Key('words-due-card')),
@@ -261,7 +273,7 @@ void main() {
     );
 
     testWidgets(
-      'word parked until later today keeps Start review hidden and due card disabled',
+      'word parked until later today keeps due card 0, Start review hidden, and due card disabled',
       (tester) async {
         final now = DateTime(2026, 11, 30, 15).millisecondsSinceEpoch;
         final laterToday = now + 10 * 60 * 1000;
@@ -274,7 +286,7 @@ void main() {
           earAparc: laterToday,
         );
         await pumpTab(tester, rig);
-        expect(dueCardCount(tester), '1');
+        expect(dueCardCount(tester), '0');
         expect(find.byKey(const Key('words-review-button')), findsNothing);
         expect(find.byKey(const Key('words-review-done')), findsOneWidget);
         expect(reviewDoneText(tester), WordsWording.backLaterToday(1));
@@ -357,7 +369,8 @@ void main() {
       'skill switch keeps due card tappable only on Listening when Repaso has due words',
       (tester) async {
         // Both Listening (2 due) and Speaking (1 due) have due words, plus Reading tab.
-        final bothDue = Rig(course: _caseCourse(['casa', 'puerta']));
+        final bothDue = Rig(course: _caseCourse(['casa', 'puerta']))
+          ..setCefr('A2');
         bothDue.played('s1');
         bothDue.word(
           'casa',
@@ -412,7 +425,7 @@ void main() {
         expect(bothDue.haptics.ticks, 3);
 
         // Switch to Reading: due card must be non-tappable with no semanticLabel.
-        await tester.tap(find.text(WordsWording.readingLockedTab));
+        await tester.tap(find.text(WordsWording.reading));
         await tester.pumpAndSettle();
         final readingCard = tester.widget<NocheCard>(
           find.byKey(const Key('words-due-card')),
@@ -420,15 +433,24 @@ void main() {
         expect(readingCard.onPressed, isNull);
         expect(readingCard.semanticLabel, isNull);
 
-        // Listening has 0 due words, Speaking has due words.
+        // Listening has 0 due words, Speaking has 2 due words: due card shows 2
+        // and bottom status shows speakingPracticePrompt (never "Done for today").
         await tester.pumpWidget(const SizedBox.shrink());
-        final speakingDue = Rig(course: _caseCourse(['casa']));
+        final speakingDue = Rig(course: _caseCourse(['casa', 'puerta']));
         speakingDue.played('s1');
         speakingDue.word(
           'casa',
           ear: 2,
           due: 2,
           mouth: 1,
+          mouthN: 1,
+          mouthDue: -1,
+        );
+        speakingDue.word(
+          'puerta',
+          ear: 2,
+          due: 4,
+          mouth: 2,
           mouthN: 1,
           mouthDue: -1,
         );
@@ -443,8 +465,10 @@ void main() {
 
         await tester.tap(find.text(WordsWording.speaking));
         await tester.pumpAndSettle();
-        expect(dueCardCount(tester), '1');
+        expect(dueCardCount(tester), '2');
         expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(reviewDoneText(tester), WordsWording.speakingPracticePrompt);
+        expect(find.textContaining(WordsWording.reviewDone), findsNothing);
         final speakingOnlyCard = tester.widget<NocheCard>(
           find.byKey(const Key('words-due-card')),
         );
@@ -532,26 +556,70 @@ void main() {
       expect(reviewDoneText(tester), WordsWording.reviewDone);
     });
 
-    testWidgets('the done line stays the same when the skill switch changes', (
-      tester,
-    ) async {
-      final rig = Rig(course: _caseCourse(['casa']));
-      rig.played('s1');
-      rig.word('casa', ear: 3, due: 1, mouth: 1, mouthDue: 6);
-      await pumpTab(tester, rig);
-      final before = reviewDoneText(tester);
-      expect(before, WordsWording.reviewDoneNext(1, WordsWording.backTomorrow));
-      await tester.tap(find.text(WordsWording.speaking));
-      await tester.pumpAndSettle();
-      expect(reviewDoneText(tester), before);
-    });
+    testWidgets(
+      'Speaking bottom status reflects Speaking schedule instead of Listening',
+      (tester) async {
+        final rig = Rig(course: _caseCourse(['casa']));
+        rig.played('s1');
+        rig.word('casa', ear: 3, due: 1, mouth: 1, mouthN: 1, mouthDue: 6);
+        await pumpTab(tester, rig);
+        expect(
+          reviewDoneText(tester),
+          WordsWording.reviewDoneNext(1, WordsWording.backTomorrow),
+        );
+        await tester.tap(find.text(WordsWording.speaking));
+        await tester.pumpAndSettle();
+        expect(
+          reviewDoneText(tester),
+          WordsWording.reviewDoneNext(1, WordsWording.backInDays(6)),
+        );
+      },
+    );
 
     testWidgets(
-      'a tracked word Repaso cannot serve: "Nothing to review yet", and tapping does nothing',
+      'a tracked word Repaso cannot serve: "Nothing to review yet", and only shows back in a story when an unfinished story brings it',
       (tester) async {
-        final rig = Rig(course: _caseCourse(['con'], pairs: ['casa']));
+        final course =
+            madeCourse(
+                places: [
+                  place('a', 1, 'Place one', ['s1', 's2']),
+                ],
+                stories: {
+                  's1': story('S1', focus: ['con', 'sol']),
+                  's2': story('S2', focus: ['sol']),
+                },
+                pairs: ['casa'],
+              )
+              ..repaso = RepasoData(
+                sentences: [
+                  RepasoSentence(
+                    clip: 'c-sol',
+                    story: 's2',
+                    text: 'El sol.',
+                    tokens: const ['el', 'sol'],
+                    forbidden: const ['sol'],
+                    forHearing: true,
+                    forBuilding: false,
+                  ),
+                ],
+                words: [
+                  RepasoWord(
+                    word: 'con',
+                    place: 'a',
+                    scoring: RepasoScoring.none,
+                  ),
+                  RepasoWord(
+                    word: 'sol',
+                    place: 'a',
+                    scoring: RepasoScoring.none,
+                    sentences: const [0],
+                  ),
+                ],
+              );
+        final rig = Rig(course: course);
         rig.played('s1');
         rig.word('con', ear: 1, due: 2);
+        rig.word('sol', ear: 1, due: 2);
         await pumpTab(tester, rig);
         expect(find.byKey(const Key('words-review-button')), findsNothing);
         expect(reviewDoneText(tester), WordsWording.nothingToReview);
@@ -562,6 +630,13 @@ void main() {
         expect(
           find.descendant(
             of: wordRow('con'),
+            matching: find.text(WordsWording.backInStory),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: wordRow('sol'),
             matching: find.text(WordsWording.backInStory),
           ),
           findsOneWidget,
@@ -674,40 +749,49 @@ void main() {
     });
   });
 
-  group('Add a word or goal (header pill -> AddBox sheet)', () {
-    Future<Rig> openAddSheet(WidgetTester tester, {Rig? rig}) async {
+  group('Add a goal (header pill -> add sheet, "A goal")', () {
+    Future<Rig> openGoalSheet(WidgetTester tester, {Rig? rig}) async {
       final r = rig ?? Rig();
       await pumpTab(tester, r);
       await tester.tap(find.text(WordsWording.addPillLabel));
       await tester.pumpAndSettle();
       expect(sheet, findsOneWidget);
+      await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
+      await tester.pumpAndSettle();
       return r;
     }
 
-    testWidgets('an empty or whitespace-only field saves nothing', (
+    Finder saveGoal() => inSheet(find.byKey(const Key('add-goal-save')));
+
+    testWidgets('a blank or whitespace-only goal cannot be saved', (
       tester,
     ) async {
-      final rig = await openAddSheet(tester);
-      await tester.tap(inSheet(find.text(WordsWording.addAction)));
+      final rig = await openGoalSheet(tester);
+      expect(tester.widget<NochePrimaryButton>(saveGoal()).onPressed, isNull);
+      await tester.tap(saveGoal());
       await tester.pumpAndSettle();
       await tester.enterText(inSheet(find.byType(TextField)), '   ');
-      await tester.tap(inSheet(find.text(WordsWording.addAction)));
+      await tester.pumpAndSettle();
+      expect(tester.widget<NochePrimaryButton>(saveGoal()).onPressed, isNull);
+      await tester.tap(saveGoal());
       await tester.pumpAndSettle();
       expect(rig.progress.added, isEmpty);
-      expect(find.text(WordsWording.addSavedNote), findsNothing);
     });
 
     testWidgets(
-      'trimmed input is saved, field clears, and saved list updates live inside sheet',
+      'a trimmed goal is saved, the field clears, the sheet stays open and the list updates live',
       (tester) async {
-        final rig = await openAddSheet(tester);
+        final rig = await openGoalSheet(tester);
         await tester.enterText(
           inSheet(find.byType(TextField)),
           '  talk to my 1-year-old  ',
         );
-        await tester.tap(inSheet(find.text(WordsWording.addAction)));
         await tester.pumpAndSettle();
+        await tester.tap(saveGoal());
+        await tester.pumpAndSettle();
+        expect(sheet, findsOneWidget);
         expect(rig.progress.added, ['talk to my 1-year-old']);
+        expect(rig.progress.addedWords, isEmpty);
         expect(
           tester
               .widget<TextField>(inSheet(find.byType(TextField)))
@@ -715,58 +799,49 @@ void main() {
               .text,
           '',
         );
-        expect(inSheet(find.text(WordsWording.addSavedNote)), findsOneWidget);
         expect(
-          inSheet(find.text(WordsWording.addedItem('talk to my 1-year-old'))),
+          inSheet(find.text(WordsWording.yourGoals.toUpperCase())),
           findsOneWidget,
         );
+        expect(inSheet(find.text('talk to my 1-year-old')), findsOneWidget);
 
         await tester.enterText(inSheet(find.byType(TextField)), 'abuela');
-        await tester.tap(inSheet(find.text(WordsWording.addAction)));
+        await tester.pumpAndSettle();
+        await tester.tap(saveGoal());
         await tester.pumpAndSettle();
         expect(rig.progress.added, ['talk to my 1-year-old', 'abuela']);
         expect(
-          tester
-              .getTopLeft(
-                inSheet(
-                  find.text(WordsWording.addedItem('talk to my 1-year-old')),
-                ),
-              )
-              .dy,
-          lessThan(
-            tester
-                .getTopLeft(
-                  inSheet(find.text(WordsWording.addedItem('abuela'))),
-                )
-                .dy,
-          ),
+          tester.getTopLeft(inSheet(find.text('talk to my 1-year-old'))).dy,
+          lessThan(tester.getTopLeft(inSheet(find.text('abuela'))).dy),
         );
       },
     );
 
-    testWidgets('previously saved items show when the sheet opens', (
+    testWidgets('previously saved goals show when the goal part opens', (
       tester,
     ) async {
       final rig = Rig();
       rig.progress.add('uno');
       rig.progress.add('dos');
-      await openAddSheet(tester, rig: rig);
-      expect(inSheet(find.text(WordsWording.addedItem('uno'))), findsOneWidget);
-      expect(inSheet(find.text(WordsWording.addedItem('dos'))), findsOneWidget);
-      expect(inSheet(find.text(WordsWording.addSavedNote)), findsOneWidget);
+      await openGoalSheet(tester, rig: rig);
+      expect(inSheet(find.text('uno')), findsOneWidget);
+      expect(inSheet(find.text('dos')), findsOneWidget);
     });
 
     testWidgets(
-      'add sheet lifts TextField and Add button above software keyboard viewInsets',
+      'add sheet lifts the field and the button above the software keyboard viewInsets',
       (tester) async {
-        await openAddSheet(tester);
+        final rig = Rig();
+        await pumpTab(tester, rig);
+        await tester.tap(find.text(WordsWording.addPillLabel));
+        await tester.pumpAndSettle();
         final addBefore = tester
-            .getBottomLeft(inSheet(find.text(WordsWording.addAction)))
+            .getBottomLeft(inSheet(find.text(WordsWording.addToReview)))
             .dy;
         tester.view.viewInsets = const FakeViewPadding(bottom: 300 * 3);
         await tester.pumpAndSettle();
         final addAfter = tester
-            .getBottomLeft(inSheet(find.text(WordsWording.addAction)))
+            .getBottomLeft(inSheet(find.text(WordsWording.addToReview)))
             .dy;
         expect(addAfter, lessThan(addBefore));
         expect(addAfter, lessThanOrEqualTo(844 - 300));
@@ -909,7 +984,7 @@ void main() {
         findsNothing,
       );
       expect(sheetPlayButtons, findsNothing);
-      expect(inSheet(find.byType(NocheStageBar)), findsNWidgets(2));
+      expect(inSheet(find.byType(StageDots)), findsNWidgets(2));
     });
   });
 
@@ -991,10 +1066,10 @@ void main() {
     ) async {
       final rig = await rigged(tester);
       await tapWordRow(tester, 'casa');
-      expect(stageBarValues(tester, sheet), [3, 1]);
+      expect(sheetStages(tester), [3, 1]);
       rig.word('casa', ear: 4, mouth: 4, mouthN: 4, due: 9);
       await tester.pumpAndSettle();
-      expect(stageBarValues(tester, sheet), [3, 1]);
+      expect(sheetStages(tester), [3, 1]);
       await closeSheet(tester);
       expect(stageBarValues(tester, wordRow('casa')), [4]);
     });
@@ -1002,11 +1077,11 @@ void main() {
     testWidgets('comesBack formats return line inside WordSheet', (
       tester,
     ) async {
-      Future<String?> back({double? due}) async {
+      Future<String?> back({double? due, String word = 'casa'}) async {
         final rig = Rig();
-        rig.word('casa', ear: 3, due: due);
+        rig.word(word, ear: 3, due: due);
         await pumpTab(tester, rig);
-        await tapWordRow(tester, 'casa');
+        await tapWordRow(tester, word);
         final finder = inSheet(find.byKey(const Key('word-sheet-comes-back')));
         final res = finder.evaluate().isEmpty
             ? null
@@ -1015,31 +1090,99 @@ void main() {
         return res;
       }
 
+      expect(await back(word: 'zzz'), isNull);
       expect(await back(), isNull);
       expect(await back(due: -3), WordsWording.comesBackToday);
-      expect(await back(due: 1), WordsWording.comesBackInDays(1));
+      expect(await back(due: 1), WordsWording.comesBackTomorrow);
       expect(await back(due: 4.4), WordsWording.comesBackInDays(4));
+      expect(await back(due: 21), WordsWording.comesBackInWeeks(3));
     });
 
     testWidgets(
-      'a due word Repaso cannot serve says it comes back in a story',
+      'a due word Repaso cannot serve says it comes back in a story only when an unfinished story brings it',
       (tester) async {
-        final rig = Rig(
-          course: madeCourse(
-            places: [
-              place('a', 1, 'Place one', ['s1']),
-            ],
-            stories: {
-              's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
-            },
-          ),
-        );
+        final course =
+            madeCourse(
+                places: [
+                  place('a', 1, 'Place one', ['s1', 's2']),
+                ],
+                stories: {
+                  's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
+                  's2': {'title': 'S2', 'focus_words': <String>[], 'clips': {}},
+                },
+              )
+              ..repaso = RepasoData(
+                sentences: [
+                  RepasoSentence(
+                    clip: 'c-sol',
+                    story: 's2',
+                    text: 'El sol.',
+                    tokens: const ['el', 'sol'],
+                    forbidden: const ['sol'],
+                    forHearing: true,
+                    forBuilding: false,
+                  ),
+                ],
+                words: [
+                  RepasoWord(
+                    word: 'sol',
+                    place: 'a',
+                    scoring: RepasoScoring.none,
+                    sentences: const [0],
+                  ),
+                  RepasoWord(
+                    word: 'luna',
+                    place: 'a',
+                    scoring: RepasoScoring.none,
+                  ),
+                ],
+              );
+        final rig = Rig(course: course);
+        rig.played('s1');
         rig.word('sol', ear: 2, due: -1);
+        rig.word('luna', ear: 2, due: -1);
         await pumpTab(tester, rig);
+
         await tapWordRow(tester, 'sol');
-        final finder = inSheet(find.byKey(const Key('word-sheet-comes-back')));
-        expect(tester.widget<Text>(finder).data, WordsWording.comesBackInStory);
+        final solFinder = inSheet(
+          find.byKey(const Key('word-sheet-comes-back')),
+        );
+        expect(
+          tester.widget<Text>(solFinder).data,
+          WordsWording.comesBackInStory,
+        );
         expect(find.text(WordsWording.comesBackToday), findsNothing);
+        await closeSheet(tester);
+
+        await tapWordRow(tester, 'luna');
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-comes-back'))),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'WordSheet shows stageDotsLegend for default and custom stageMax with zero overflow on 390x844 and 412x915',
+      (tester) async {
+        for (final screen in const [Size(390, 844), Size(412, 915)]) {
+          for (final stageMax in const [4, 5]) {
+            final rig = await rigged(tester);
+            await pumpTab(tester, rig, size: screen, stageMax: stageMax);
+            await tapWordRow(tester, 'casa');
+            final legend = inSheet(
+              find.byKey(const Key('word-sheet-dots-legend')),
+            );
+            expect(legend, findsOneWidget);
+            expect(
+              tester.widget<Text>(legend).data,
+              WordsWording.stageDotsLegend(stageMax),
+            );
+            expect(tester.takeException(), isNull);
+            await closeSheet(tester);
+            await tester.pumpWidget(const SizedBox.shrink());
+          }
+        }
       },
     );
 

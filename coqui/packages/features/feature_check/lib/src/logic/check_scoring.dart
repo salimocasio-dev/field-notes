@@ -79,7 +79,7 @@ String _normalizeForCheck(String text, Language language) {
   }
 }
 
-List<String> _normalizedWordList(String text, Language language) {
+List<String> checkNormalizedWordList(String text, Language language) {
   final normalized = _normalizeForCheck(text, language);
   if (normalized.isEmpty) return const [];
   return [
@@ -109,7 +109,7 @@ typedef _WordAnalysis = ({
 });
 
 _WordAnalysis _analyzeWords(String text, int wordCount, Language language) {
-  final normalizedWords = _normalizedWordList(text, language);
+  final normalizedWords = checkNormalizedWordList(text, language);
   final plausibleWords = [
     for (final w in normalizedWords)
       if (_isPlausibleWord(w, language)) w,
@@ -142,7 +142,7 @@ Set<String> _referenceKeywords(
   final keywords = <String>{};
   for (final raw in texts) {
     if (raw.trim().isEmpty) continue;
-    for (final token in _normalizedWordList(raw, language)) {
+    for (final token in checkNormalizedWordList(raw, language)) {
       if (token.length >= 4) {
         keywords.add(token);
       }
@@ -151,7 +151,7 @@ Set<String> _referenceKeywords(
   return keywords;
 }
 
-bool _isCopyPastedFromPrompt(
+bool checkIsCopyPastedFromPrompt(
   String responseText,
   String? promptText, {
   required int wordCount,
@@ -166,7 +166,7 @@ bool _isCopyPastedFromPrompt(
   if (promptNorm.isEmpty || respNorm.isEmpty) return false;
   if (promptNorm.contains(respNorm)) return true;
 
-  final promptTokens = _normalizedWordList(promptText, language);
+  final promptTokens = checkNormalizedWordList(promptText, language);
   if (promptTokens.length < 3 || responseTokens.length < 3) return false;
 
   final promptTrigrams = <String>{};
@@ -219,7 +219,7 @@ double scoreWritingTask(
   }
 
   for (final passage in passagesToCheck) {
-    if (_isCopyPastedFromPrompt(
+    if (checkIsCopyPastedFromPrompt(
       text,
       passage.text,
       wordCount: wordCount,

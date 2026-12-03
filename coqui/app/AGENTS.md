@@ -27,29 +27,44 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   feature_video), opened by `VideoRoute`. A route opens the first module whose `screenFor` answers it. Removing YouTube
   from the app is removing that one line and the dependency.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
-  player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, file picker,
-  book file store, web page fetcher).
+  player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, the Town's
+  fetch, its optional pack loader and clip player, file picker, book file store, web page fetcher).
   `coquiTheme()` with `NocheColors.ground` background and `SystemUiOverlayStyle` status bars; a ground `ColoredBox`
   around a root `SafeArea` paints behind transparent system bars, including Android 16; `MaterialApp.router` on
-  go_router; the first tap anywhere calls `clips.unlock()`. The start: the storage, `ProgressStores` on its progress
-  space and the clock (migrating any legacy `coqui.palabras.v1` Spanish record into `coqui.es.palabras.v1` and seeding
-  `coqui.shared.v1` without deleting the old key), the chosen language's course (`loadCourse(code)` or default Spanish
-  `ContentCatalog.load`) before the first screen, the voice test's file, the call session, and the active language's
-  `PalabrasStore` and clip player. Listening to `ProgressStores.changes` reloads the newly selected course and its
-  progress store on language switch (`currentLanguageCode` or `'idioma'` setting), navigates to the map tab, and remounts
-  `WelcomeGate` and `AppShell` with fresh keys so no stale module state survives. While it loads: `NocheColors.ground`,
-  nothing else. If the course cannot be loaded: one line, "Coquí could not load. Check your connection.", and an orange
-  "Try again" that starts again. Then `WelcomeGate` around everything. `Services`: `Mulberry32` seeded once from the
-  clock; `reduceMotion` from `MediaQuery.disableAnimations` when the app first shows (fixed for the session, as
-  `ScenePictures(still:)` is); `ScenePictures(pairs: course.pairs)` as the picture source; storage spaces by name.
+  go_router; the first tap anywhere calls `clips.unlock()`. The Town is home (below, "The Town and the parts"). The
+  parts start the first time an address of theirs shows (a launch on the Town fetches nothing under `historia/`): the
+  storage, `ProgressStores` on its progress space and the clock (migrating any legacy `coqui.palabras.v1` Spanish
+  record into `coqui.es.palabras.v1` and seeding `coqui.shared.v1` without deleting the old key), the chosen language's
+  course before their first screen (`loadCourse(code)`; else, for `fr` and `ar`, which have no course on the old site,
+  a `TownCourseCatalogAdapter` on that language's Town pack, so they run on its own store; else the Spanish
+  `ContentCatalog.load`), the voice test's file, the call session, and the active language's `PalabrasStore` and clip
+  player. After a language's course loads, and after a profile import, the course's words in the old `db.extra` list
+  are migrated to added words (`PalabrasStore.migrateLegacyExtra`); goals and other text stay.
+  Listening to `ProgressStores.changes` reloads the newly selected course and its progress store on language switch
+  (`currentLanguageCode` or `'idioma'` setting) and remounts `WelcomeGate` and `AppShell` with fresh keys so no stale
+  module state survives: on the Town it does so behind it; elsewhere it then goes home, except from the old map's
+  address, which stays. Parts never started are not loaded for it. While they load: the shell's loading surface
+  (`lib/src/loading.dart`). If the course cannot be loaded: one line, "Coquí could not load. Check your connection.",
+  an orange "Try again" that starts again, and "Back to Town". The phone's back on either surface goes to the Town.
+  Then `WelcomeGate` around the parts. `Services`: `Mulberry32` seeded once from the clock; `reduceMotion` from
+  `MediaQuery.disableAnimations` when the app first shows (fixed for the session, as `ScenePictures(still:)` is);
+  `ScenePictures(pairs: course.pairs)` as the picture source; storage spaces by name.
+- `lib/src/town_host_screen.dart`, `town_bar.dart`, `town_runtime.dart`: the Town (below).
+  `lib/src/home_speech.dart`: the Town's recogniser. `lib/src/welcome_once.dart`: the welcome is asked once per app.
+  `lib/src/shell_names.dart`: the Town bar's names and the Town's name (`assets/shell/names.json`).
+  `lib/src/wording.dart`: the shell's English accessibility label. No course-language word is written in Dart here.
 - `lib/src/shell.dart`: the tabs, each built the first time it is shown and then kept (offstage, tickers off, when not
   shown: the map bakes once; Hablar reads `call.available`, which loads the ElevenLabs library, only once it is shown),
   epoch-keyed so swapping `Services` or `modules` discards stale tab/lesson state; `NocheTabBar` drawn over the tab body
-  with labels from `course.language.tabNames` (`FeatureTab.icon` and `FeatureTab.label` are not used); a lesson screen
+  with labels from `course.language.tabNames` (`FeatureTab.icon` and `FeatureTab.label` are not used), except the
+  centre disc, which goes home and carries the Town's name (`AppShell(homeName:)`; null: the course's map tab name); a
+  lesson screen
   over everything, the tab bar hidden; `Directionality` sets `course.language.textDirection` on lesson routes
   (`isLessonRoute`: story, review, level check, book, call, voice test) while keeping all five tabs, `NocheTabBar`, and
   non-lesson routes (`PlaceRoute`, `LanguagesRoute`, `PlansRoute`, `ImportRoute`) LTR; a `PopScope` that turns the
-  system back on a lesson into `nav.back()`.
+  system back on every tab and lesson into `nav.back()`. While the Town shows, the shell is given the home route: it
+  keeps its tabs, builds none for `town`, and drops any lesson at once, with no transition (tickers are stopped under
+  the Town, so a page sliding out would stay, and a call or a video would go on).
 - `lib/src/place_gate.dart`: a story opens behind the place gate (`PlaceCodeGate` around the story module in `modules.dart`): on the web its place's scenes download first, with the shell's loading surface (`lib/src/loading.dart`) and the course-load failed surface (Try again) if the download fails; phones load nothing. The gate finds a story's place from the course (`Place.stories`), while `loadSheet` loads the scene's place from `scenePlaces`; `place_scenes_course_test.dart` keeps the two the same.
 - `lib/src/navigator.dart`: `ShellNavigator`, the `AppNavigator` (see "Addresses" below).
 - `lib/src/content.dart`: the content base and the cache rules. `lib/src/previa.dart`: the preview content (below), the
@@ -59,8 +74,10 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   opens the voice test (no entry to it on a tab: v=39 links it from nowhere).
 - `web/index.html` carries `translate="no"`, `<meta name="google" content="notranslate">`, the old app's viewport,
   Noche `theme-color` (`#0C1926`), the Apple web-app tags, the title "Coquí", and `NocheColors.ground` (`#0C1926`) behind
-  everything until the first frame. No service worker. `web/manifest.json` and `web/icons/` are the home-screen app.
-  The Flutter engine rewrites the page's `lang` and viewport when it starts.
+  everything until the first frame. `web/manifest.json` and `web/icons/` are the home-screen app. The Flutter engine
+  rewrites the page's `lang` and viewport when it starts. There is no service worker in `web/`; the site build
+  (`../tool/build_sitio.sh`) adds a network-only `sw.js` and `sw-register.js` so that Android offers to install the
+  app. It caches nothing.
 - `android/`: application id `dev.salimocasio.coqui`, display name "Coquí". `RECORD_AUDIO` and `INTERNET`, and the
   `RecognitionService` query, as the speech_to_text README gives them. `android/debug.keystore` is the standard Android
   debug key, not a secret: it is in the repo so every build installs over the last. Not for the store. The gradle files
@@ -74,11 +91,13 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
 ## Addresses
 
 Hash addresses (GitHub Pages has no fallback for path addresses). Reloading an address opens that screen; an address
-that names nothing, or a lesson no module answers (a story the course does not have, a call for a place with none, or a
-Noche route whose module does not yet have its screen), opens the map and logs a line without crashing.
+that names nothing opens the Town, and so does a lesson no module answers when it is opened by its address (a story the
+course does not have, a call for a place with none, or a Noche route whose module does not yet have its screen): the
+app logs a line and does not crash.
 
 | Screen | Address |
 | --- | --- |
+| the Town, home (`TabRoute('town')`); `?pack=es`, `fr` or `ar` sets the language once | `#/town` |
 | a tab (`library`, `words`, `map`, `speak`, `me`) | `#/tab/<id>` |
 | a story / told straight through | `#/cuento/<id>` / `#/cuento/<id>?oir=1` |
 | Repaso / practice | `#/repaso` / `#/repaso?practica=1` |
@@ -95,19 +114,25 @@ Noche route whose module does not yet have its screen), opens the map and logs a
 go_router's paths are `addressPatterns` in `lib/src/addresses.dart`; every address needs its pattern there, or the address
 matches no route.
 
-How the app moves, as the old pages do:
+How the app moves:
 
-- A tab is switched in place (`history.replaceState`, app.html `ver`): the browser's back on a tab leaves the app.
-- A lesson opened from a tab is a new step in the history; one opened from a lesson (Next story) takes its place.
-- `back()` (a lesson's X, Android's system back) returns to the tab that opened the lesson, kept while he moves from
-  story to story (juego.js `origen`). On the web it is the browser's own `history.back()`, so the browser's back and the X
-  do the same thing and the history is as it was before the lesson. A lesson whose address was opened as it is (a
-  reload) returns to the map.
-- A place (`#/lugar/<id>`) and the Videos page (`#/videos`) are steps above their tab, and a screen opened from one (a
-  story, a call, a video) is a step above it: `back()` from that screen returns to the place or the Videos page, and
-  `back()` again to the tab (`isHub` in `navigator.dart`).
+- The Town is home. A part opened from it is a new step in the history; from part to part the part is switched in place
+  (`history.replaceState`). Back from any part is the Town. At the Town the phone's back leaves the app, except on the
+  first run, until the character is made.
+- `go(TabRoute('map'))` means home: the old map is not a destination. Its address, typed (`#/tab/map`), still opens it,
+  and lessons opened from it return to it.
+- A lesson opened from home or a tab is a new step in the history; one opened from a lesson (Next story) takes its
+  place.
+- `back()` (a lesson's X, Android's system back) returns to what opened the lesson, kept while he moves from story to
+  story (juego.js `origen`). On the web it is the browser's own `history.back()`, so the browser's back and the X do the
+  same thing and the history is as it was before the lesson. A lesson whose address was opened as it is (a reload)
+  returns to the Town.
+- A place (`#/lugar/<id>`) and the Videos page (`#/videos`) are steps above what opened them, and a screen opened from
+  one (a story, a call, a video) is a step above it: `back()` from that screen returns to the place or the Videos page,
+  and `back()` again to what opened that (`isHub` in `navigator.dart`).
 - `go(TabRoute(...))` from a lesson (a story's Map, Repaso's way back to Palabras, the level check's "To the map")
-  leaves it for that tab.
+  leaves it for that tab, or for the Town. Leaving for the Town steps back past the tab under the lesson; leaving a
+  lesson the Town opened for a tab puts the tab on top of the Town.
 
 Repaso (order 27): `ReviewModule(imageUrl: bookImageUrl)` gets the book pictures' address, as Biblioteca does. The pictures
 of a whole session for readers:
@@ -121,6 +146,38 @@ first, a returned item, a Parejas slip, Dilo's listening and not-heard tries, an
 list). It fails the run if any picture has an `ErrorWidget` or a picture that failed to draw (coqui_scenes' own red box),
 if a game's layout moved between the moment it was asked and a later one, if an end screen leaves out a scored word, or if
 a "Touch the word you heard" item is asked with a tile that has no speaker (every word has a clip of itself said alone).
+
+## The Town and the parts
+
+- Every address is one go_router page with one key, so one screen for the whole app, with two layers, each made the
+  first time it shows and then kept: the Town, and the parts (the shell). The one not shown is offstage, its tickers
+  stopped and out of focus. When the Town shows, the parts' clips stop; when it is left, the Town's do.
+- A sheet is on the root navigator, over both layers: when the address changes to the Town, any sheet still open is
+  closed after the frame (the browser's back would leave it over the Town). No other change of address closes one, and
+  a page's route is never popped.
+- One language for the whole app: `stores.currentLanguageCode` is the only record of it. The Town shows that language's
+  pack (`es`, `fr`, `ar`; Spanish for any other, writing nothing) and reloads when it changes. The language menu writes
+  it and nothing else; `?pack=` writes it once, and the address is then `/town` again.
+- The welcome is asked once per app: `bienvenida` is kept per language, and a language loaded after one whose welcome
+  is finished takes the setting (`welcome_once.dart`). A first start is the welcome over the Town, then the character
+  creator, then the room.
+- The Town bar is over the Town in every phase (loading, failed, ready): one row, always left to right, the language
+  button, then Biblioteca, Palabras, Repaso, Hablar, Videos and Yo, named in the chosen language. All seven show
+  from 360 logical pixels, each at least 48 wide and high; narrower, the row scrolls sideways. It is left out only
+  before the storage is open on the first load, so the language label and the names are never wrong.
+- The bar's names are data, `assets/shell/names.json`, by language code (`library`, `words`, `review`, `speak`,
+  `videos`, `me`, `town`, `script`, `direction`), read once with the platform's bundle before the storage is handed to
+  either layer. The bar takes them by the chosen language in every phase, never from a loaded pack, so nothing changes
+  when the pack arrives. The four tab names, `script` and `direction` are the same as in
+  `content/town/<code>/manifest.json`: a test fails if they differ, so change both. What the file does not give, or all
+  of it when it cannot be read (the start never fails for it): the Spanish tab names, `CoquiLabels.review`, the Videos
+  page's own title, and the course's map tab name for the Town.
+- The Town stays alive under a part, so its `Services.speech` is `HomeSpeech`: leaving the Town, or tearing its runtime
+  down, cancels the turn under way and ends it as `aborted` at once, whatever the recogniser gives later; a listen asked
+  while the Town is away never opens the microphone.
+- The Town's recordings are under its pack's own folder, `content/town/<pack>/` (`townClipBaseOf` in `content.dart`,
+  `AppPlatform.townClipPlayer`), and its player's clip ids are scoped `town-<pack>::`: on the web every player shares
+  one cache of sounds by clip id.
 
 ## Address switches
 
@@ -191,7 +248,7 @@ The build the live site gets, and the browser checks of it:
 ```
 COQUI_BUILD=$(cat ../BUILD) bash ../tool/build_sitio.sh <dir>
 node ../tool/check_app.mjs <dir> --out=<shots dir>   # serves <dir> at /field-notes/app/ and the repo's historia/ beside it
-node ../tool/check_sitio.mjs <dir>                   # the same serving: the app starts on the map, reads historia/, Yo shows "build <BUILD>"
+node ../tool/check_sitio.mjs <dir>                   # the same serving: the app reads historia/, Yo shows "build <BUILD>"
 ```
 
 ## Lines that apply

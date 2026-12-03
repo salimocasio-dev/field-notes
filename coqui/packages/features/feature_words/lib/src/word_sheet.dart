@@ -1,21 +1,24 @@
-/// The word sheet (app.html: `palabra`, `oyeLinea`): the big picture, the word,
-/// Ear and Mouth stage bars, when it comes back, and "Heard in", styled with
-/// Noche tokens and [showNocheSheet].
+/// The word sheet (app.html: `palabra`, `oyeLinea`; boards
+/// `Noche-Palabra-Hoja`): the picture, the word, what it means, Ear and Mouth
+/// with when each comes back, "Heard in", and for a word he added where it
+/// came from, its games and Remove. Styled with Noche tokens and
+/// [showNocheSheet].
 library;
-
-import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_words/src/clip_loop.dart';
 import 'package:feature_words/src/text_rules.dart';
+import 'package:feature_words/src/word_lookup.dart';
+import 'package:feature_words/src/word_parts.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:feature_words/src/words_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The word sheet, for [showNocheSheet]: call `showNocheSheet(context,
 /// builder: sheet.build)`, then [closed] when the sheet route completes so any
-/// playing clip stops at once.
+/// playing clip stops at once and a changed meaning is saved.
 class WordSheet {
   WordSheet({
     required this.services,
@@ -23,8 +26,7 @@ class WordSheet {
     required this.pair,
     required this.lines,
     this.stageMax = defaultStageMax,
-    this.inStory = false,
-  });
+  }) : loop = ClipLoop(clips: services.clips, haptics: services.haptics);
 
   final Services services;
   final WordRecord record;
@@ -32,30 +34,81 @@ class WordSheet {
   final List<HeardLine> lines;
   final int stageMax;
 
-  /// True for a Listening word that Repaso can't serve: its return reads
-  /// "Comes back in a story".
-  final bool inStory;
+  /// One sound at a time: the speaker and the "Heard in" buttons.
+  final ClipLoop loop;
 
-  // app.html: LOOP (what is playing now is the run of the player that has this
-  // number; a run that another has overtaken, or that the closing of the sheet
-  // has ended, goes no further)
-  int _loop = 0;
+  /// The meaning field of a word he added that the course does not know. The
+  /// body of the sheet owns and disposes both.
+  final TextEditingController meaningController = TextEditingController();
+  final FocusNode meaningFocus = FocusNode();
+
+  VoidCallback? _close;
+  bool _removed = false;
   bool _built = false;
+  bool _bodyGone = false;
 
-  late final Widget _body = _WordSheetBody(sheet: this);
+  // What the sheet shows, as it stood when it opened.
+  late final ServingView serving = ServingView(
+    services.course,
+    services.progress,
+  );
+  late final AddedWord? added = services.progress.addedWord(record.w);
+  late final RepasoWord? courseWord = serving.serving?.courseWord(record.w);
+  late final String? soloClip = soloClipOf(services.course, courseWord?.solo);
+
+  /// The meaning the course brings, else the added word's, else null.
+  late final String? meaning = () {
+    final m = courseWord?.meaning?.trim();
+    if (m != null && m.isNotEmpty) return m;
+    return added?.meaning;
+  }();
+
+  /// Whether the learner may change the meaning: a word he added that the
+  /// course does not know.
+  late final bool editable = added != null && !serving.courseKnows(record.w);
+
+  late final List<RepasoGame> games = added == null
+      ? const []
+      : (serving.serving?.gamesFor(record.w) ?? const []);
 
   /// The builder of [showNocheSheet].
   Widget build(BuildContext context, VoidCallback close) {
     _built = true;
-    return _body;
+    _close = close;
+    return _WordSheetBody(sheet: this);
+  }
+
+  /// Saves what he typed in the meaning field: trimmed; blank saves nothing
+  /// and the field goes back to the stored meaning; unchanged saves nothing.
+  void commitMeaning() {
+    if (_removed || _bodyGone || !editable) return;
+    final stored = services.progress.addedWord(record.w)?.meaning ?? '';
+    final text = meaningController.text.trim();
+    if (text.isEmpty) {
+      meaningController.text = stored;
+      return;
+    }
+    if (text == stored) return;
+    services.progress.editAddedWord(record.w, meaning: text);
+  }
+
+  /// Takes the word out of Repaso and closes the sheet. A second call does
+  /// nothing, and a meaning typed before it is not saved.
+  void remove() {
+    if (_removed) return;
+    _removed = true;
+    services.haptics.tick();
+    services.progress.removeAddedWord(record.w);
+    _close?.call();
   }
 
   /// app.html: cierra (`paraLeer()`): what is playing stops, and no run of it
-  /// goes on. Called at once when the sheet is closed, and again on dispose.
+  /// goes on; the meaning he changed is saved. Called at once when the sheet
+  /// is closed, and again on dispose.
   void closed() {
     if (!_built) return;
-    _loop++;
-    unawaited(services.clips.stop());
+    commitMeaning();
+    loop.closed();
   }
 }
 
@@ -69,35 +122,34 @@ class _WordSheetBody extends StatefulWidget {
 }
 
 class _WordSheetBodyState extends State<_WordSheetBody> {
-  // app.html: LOOP (the clip id of the line that is playing)
-  String? _playing;
+  bool _confirming = false;
 
   WordSheet get _sheet => widget.sheet;
   Services get _s => _sheet.services;
 
   @override
-  void dispose() {
-    _sheet.closed();
-    super.dispose();
+  void initState() {
+    super.initState();
+    if (_sheet.editable) {
+      _sheet.meaningController.text = _sheet.meaning ?? '';
+      _sheet.meaningFocus.addListener(_focusChanged);
+    }
   }
 
-  // app.html: oyeLinea
-  void _playLine(HeardLine line) {
-    final s = _s;
-    s.haptics.tick();
-    final was = _playing == line.clipId;
-    _sheet._loop++; // paraLeer(): stop whatever is playing
-    unawaited(s.clips.stop());
-    setState(() => _playing = null);
-    if (was) return; // a second touch stops it
-    final k = ++_sheet._loop;
-    setState(() => _playing = line.clipId);
-    unawaited(() async {
-      await s.clips.preload([line.clipId]);
-      if (_sheet._loop != k) return;
-      await s.clips.play(line.clipId);
-      if (_sheet._loop == k && mounted) setState(() => _playing = null);
-    }());
+  void _focusChanged() {
+    if (!_sheet.meaningFocus.hasFocus) _sheet.commitMeaning();
+  }
+
+  @override
+  void dispose() {
+    // The meaning is saved by `closed`, called after the sheet's route
+    // completes, not from here.
+    _sheet.meaningFocus.removeListener(_focusChanged);
+    _sheet._bodyGone = true;
+    _sheet.loop.dispose();
+    _sheet.meaningController.dispose();
+    _sheet.meaningFocus.dispose();
+    super.dispose();
   }
 
   @override
@@ -105,22 +157,37 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
     final r = _sheet.record;
     final pair = _sheet.pair;
     final lang = _s.course.language;
-    final courseDir = lang.direction == LanguageDirection.rtl
-        ? TextDirection.rtl
-        : TextDirection.ltr;
+    final courseDir = courseDirection(lang);
     final courseLocale = Locale(lang.code);
     final tokens = wordTokens(r.w, language: lang);
-    var back = comesBack(
-      effectiveDueMs(r.ear, _s.clock.nowMs()),
-      _s.clock.nowMs(),
+    final now = _s.clock.nowMs();
+    final isAdded = _sheet.added != null;
+    final back = earReturnLine(
+      record: r,
+      serves: _sheet.serving.canServe(r.w),
+      returnsInStory: _sheet.serving.returnsInStory(r.w),
+      nowMs: now,
     );
-    if (_sheet.inStory && back.isNotEmpty) {
-      back = WordsWording.comesBackInStory;
-    }
+    final mouthBack = (r.mouth.etapa == 0 && r.mouth.n == 0)
+        ? WordsWording.notSaidYet
+        : comesBack(effectiveDueMs(r.mouth, now), now);
     final wordStyle = NocheType.forScript(
       NocheType.placeTitle,
       lang.script,
     ).copyWith(color: NocheColors.text);
+    final solo = _sheet.soloClip;
+    final speaker = solo == null
+        ? null
+        : SpeakerButton(clipId: solo, loop: _sheet.loop);
+
+    final heading = Text(
+      r.w,
+      key: const Key('word-sheet-heading'),
+      textAlign: TextAlign.center,
+      textDirection: courseDir,
+      locale: courseLocale,
+      style: wordStyle,
+    );
 
     return Directionality(
       textDirection: courseDir,
@@ -128,90 +195,358 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (pair != null)
+          if (isAdded) _originRow(_sheet.added!),
+          if (pair != null) ...[
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 16),
               child: Center(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-                  child: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: _s.pictures.of(PictureRef.of(pair, pair.yes)),
-                  ),
+                // Shrink-wrapped to the picture: the speaker sits inside its
+                // top end corner.
+                child: Stack(
+                  children: [
+                    WordPicture(services: _s, pair: pair),
+                    if (speaker != null)
+                      PositionedDirectional(top: 8, end: 8, child: speaker),
+                  ],
                 ),
               ),
             ),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 16),
+              child: heading,
+            ),
+          ] else
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 16),
+              child: _tile(
+                heading: heading,
+                caption: _sheet.serving.courseKnows(r.w)
+                    ? WordsWording.noPictureYet
+                    : WordsWording.noPicture,
+                speaker: speaker,
+              ),
+            ),
+          if (_sheet.editable)
+            _meaningField()
+          else if (_sheet.meaning != null)
+            _meansRow(_sheet.meaning!),
+          _stageRow(
+            WordsWording.ear,
+            r.ear.etapa,
+            back,
+            key: const Key('word-sheet-comes-back'),
+          ),
+          _stageRow(WordsWording.mouth, r.mouth.etapa, mouthBack),
           Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: 16),
+            padding: const EdgeInsetsDirectional.only(top: 8),
             child: Text(
-              r.w,
-              key: const Key('word-sheet-heading'),
-              textAlign: TextAlign.center,
-              textDirection: courseDir,
-              locale: courseLocale,
-              style: wordStyle,
+              WordsWording.stageDotsLegend(_sheet.stageMax),
+              key: const Key('word-sheet-dots-legend'),
+              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
             ),
           ),
-          NocheCard(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 16,
-              vertical: 12,
+          if (isAdded && _sheet.added!.sentence != null) ...[
+            const SizedBox(height: 24),
+            const NocheSectionLabel(WordsWording.itsSentence, bottomGap: 12),
+            NocheCard(
+              padding: const EdgeInsetsDirectional.all(16),
+              child: Text.rich(
+                _lineSpan(_sheet.added!.sentence!, tokens, lang),
+                textDirection: courseDir,
+                locale: courseLocale,
+              ),
+            ),
+          ],
+          if (_sheet.lines.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const NocheSectionLabel(WordsWording.heardIn, bottomGap: 12),
+            ListenableBuilder(
+              listenable: _sheet.loop,
+              builder: (context, _) => NocheCard(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < _sheet.lines.length; i++)
+                      _HeardLineRow(
+                        line: _sheet.lines[i],
+                        span: _lineSpan(_sheet.lines[i].text, tokens, lang),
+                        storyStyle: NocheType.forScript(
+                          NocheType.bodySmall,
+                          lang.script,
+                        ).copyWith(color: NocheColors.label),
+                        courseDir: courseDir,
+                        courseLocale: courseLocale,
+                        playing: _sheet.loop.playing == _sheet.lines[i].clipId,
+                        showDivider: i < _sheet.lines.length - 1,
+                        onPlay: () =>
+                            _sheet.loop.toggle(_sheet.lines[i].clipId),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (isAdded) ...[
+            if (_sheet.games.isNotEmpty) _appearsIn(),
+            const SizedBox(height: 8),
+            _removeArea(r.w, lang, courseLocale),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// "You added this" and where it came from.
+  Widget _originRow(AddedWord a) {
+    final String from;
+    switch (a.source) {
+      case AddedWordSource.video:
+        from = WordsWording.keptFromVideo(a.sourceTitle);
+      case AddedWordSource.text:
+        from = WordsWording.keptFromText(a.sourceTitle);
+      case AddedWordSource.typed || AddedWordSource.migrated:
+        final days = _daysAgo(a.addedAt, _s.clock.nowMs());
+        from = days <= 0
+            ? WordsWording.typedToday
+            : days == 1
+            ? WordsWording.typedYesterday
+            : WordsWording.typedDaysAgo(days);
+    }
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const WordTag(
+            WordsWording.youAddedThis,
+            color: NocheColors.listening,
+            icon: NocheIcons.plus,
+          ),
+          Text(
+            from,
+            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Whole local calendar days from [addedAt] to [now].
+  static int _daysAgo(int addedAt, int now) {
+    final a = DateTime.fromMillisecondsSinceEpoch(addedAt);
+    final b = DateTime.fromMillisecondsSinceEpoch(now);
+    return DateTime.utc(
+      b.year,
+      b.month,
+      b.day,
+    ).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+  }
+
+  Widget _tile({
+    required Widget heading,
+    required String caption,
+    required Widget? speaker,
+  }) {
+    return Container(
+      key: const Key('word-sheet-tile'),
+      constraints: const BoxConstraints(minHeight: 104),
+      decoration: BoxDecoration(
+        color: NocheColors.ground,
+        borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+      ),
+      child: Stack(
+        alignment: AlignmentDirectional.center,
+        children: [
+          Padding(
+            padding: EdgeInsetsDirectional.symmetric(
+              horizontal: speaker == null ? 16 : 64,
+              vertical: 16,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _StageMeterRow(
-                  label: WordsWording.ear,
-                  stage: r.ear.etapa,
-                  max: _sheet.stageMax,
-                ),
-                const SizedBox(height: 12),
-                _StageMeterRow(
-                  label: WordsWording.mouth,
-                  stage: r.mouth.etapa,
-                  max: _sheet.stageMax,
+                heading,
+                const SizedBox(height: 4),
+                Text(
+                  caption,
+                  textAlign: TextAlign.center,
+                  style: NocheType.bodySmall.copyWith(color: NocheColors.label),
                 ),
               ],
             ),
           ),
-          if (back.isNotEmpty)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 16),
-              child: Text(
-                back,
-                key: const Key('word-sheet-comes-back'),
-                textAlign: TextAlign.center,
-                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+          if (speaker != null)
+            PositionedDirectional(top: 12, end: 12, child: speaker),
+        ],
+      ),
+    );
+  }
+
+  Widget _meansRow(String meaning) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: NocheColors.line)),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(
+              WordsWording.means,
+              style: NocheType.bodyLarge.copyWith(
+                color: NocheColors.text,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          if (_sheet.lines.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            const NocheSectionLabel(WordsWording.heardIn, bottomGap: 12),
-            NocheCard(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < _sheet.lines.length; i++)
-                    _HeardLineRow(
-                      line: _sheet.lines[i],
-                      span: _lineSpan(_sheet.lines[i].text, tokens, lang),
-                      storyStyle: NocheType.forScript(
-                        NocheType.bodySmall,
-                        lang.script,
-                      ).copyWith(color: NocheColors.label),
-                      courseDir: courseDir,
-                      courseLocale: courseLocale,
-                      playing: _playing == _sheet.lines[i].clipId,
-                      showDivider: i < _sheet.lines.length - 1,
-                      onPlay: () => _playLine(_sheet.lines[i]),
-                    ),
-                ],
+          ),
+          Expanded(
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text(
+                meaning,
+                style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _meaningField() {
+    return Container(
+      padding: const EdgeInsetsDirectional.only(top: 4, bottom: 16),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: NocheColors.line)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FieldLabel(WordsWording.yourMeaning),
+          NocheField(
+            key: const Key('word-sheet-meaning-field'),
+            semanticLabel: WordsWording.yourMeaning,
+            controller: _sheet.meaningController,
+            focusNode: _sheet.meaningFocus,
+            hint: WordsWording.meaningHint,
+            textDirection: TextDirection.ltr,
+            onSubmitted: (_) => _sheet.commitMeaning(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stageRow(String skill, int stage, String back, {Key? key}) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: NocheColors.line)),
+      ),
+      child: Row(
+        children: [
+          // The dots of Ear and Mouth start at the same place, unless the
+          // label is larger than that.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 64),
+            child: Text(
+              skill,
+              style: NocheType.bodyLarge.copyWith(
+                color: NocheColors.text,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          StageDots(skill: skill, stage: stage, max: _sheet.stageMax),
+          if (back.isNotEmpty) ...[
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                back,
+                key: key,
+                textAlign: TextAlign.end,
+                style: NocheType.body.copyWith(color: NocheColors.label),
               ),
             ),
           ],
         ],
       ),
+    );
+  }
+
+  Widget _appearsIn() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        const NocheSectionLabel(WordsWording.appearsIn, bottomGap: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final g in _sheet.games) GameChip(WordsWording.gameName(g)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        const NoteText(WordsWording.gamesNote),
+      ],
+    );
+  }
+
+  Widget _removeArea(String word, Language lang, Locale locale) {
+    if (!_confirming) {
+      return Center(
+        child: TextAction(
+          key: const Key('word-sheet-remove'),
+          label: WordsWording.removeFromReview,
+          onPressed: () {
+            _s.haptics.tick();
+            setState(() => _confirming = true);
+          },
+        ),
+      );
+    }
+    final own = _sheet.editable;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 8),
+        Text(
+          WordsWording.removeQuestion(word),
+          locale: locale,
+          style: NocheType.bodyLarge.copyWith(
+            color: NocheColors.text,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 4),
+        NoteText(
+          own ? WordsWording.removeBodyOwn : WordsWording.removeBodyCourse,
+        ),
+        const SizedBox(height: 12),
+        NocheOutlineButton(
+          key: const Key('word-sheet-keep'),
+          label: WordsWording.keepIt,
+          onPressed: () {
+            _s.haptics.tick();
+            setState(() => _confirming = false);
+          },
+        ),
+        const SizedBox(height: 8),
+        NochePrimaryButton.text(
+          key: const Key('word-sheet-remove-confirm'),
+          label: WordsWording.remove,
+          small: true,
+          onPressed: _sheet.remove,
+        ),
+      ],
     );
   }
 
@@ -231,32 +566,6 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
     }
     if (pos < text.length) spans.add(TextSpan(text: text.substring(pos)));
     return TextSpan(style: baseStyle, children: spans);
-  }
-}
-
-class _StageMeterRow extends StatelessWidget {
-  const _StageMeterRow({
-    required this.label,
-    required this.stage,
-    required this.max,
-  });
-
-  final String label;
-  final int stage;
-  final int max;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-        ),
-        NocheStageBar(stage: stage, max: max),
-      ],
-    );
   }
 }
 

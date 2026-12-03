@@ -8,7 +8,16 @@ Salim's words (2026-12-01):
 - "playlists require permission, permissions isnt needed at this point because its just personal use, but I need to be able to remove playlists with 1 word/line if i dont eventually receive permission or if later permission is revoked for whatever reason."
 - "I also want to take some inspo from migaku. def with auto transcripts."
 
-Status of the code today: `feature_video` has `VideoModule`, the player and the video screen (`lib/src/`). The playlist registry, the license values and the flags below are **planned, not built yet**.
+> **Update, Dec 3, 2026 (this block wins over anything below that disagrees):**
+>
+> - **Salim's override (`#713`, merged in PR `#715`):** "Personal use meant just use the transcripts since I don't need permission for personal use...." and "Yes 1+2": Spanish transcripts bundled with the playlists, and a live caption fetcher for other videos. This replaces this page's rule that a playlist waits for its creator's transcript. Both are built.
+> - **Salim's Dec 3 ruling on the public site:** personal-use transcripts are switched **off on public GitHub Pages** until the repo and site are private (`#76`). His own local or test build keeps a switch to turn them on.
+> - **The code does not follow the second ruling yet.** On `main`, `kEnablePendingPermissionPlaylists` is `true` and nothing turns off transcripts alone. Asked for in `coqui/requests/799-docs-needs-feature-video-transcripts-off-public-pages.md`.
+> - **What a switch cannot do:** the transcript files are in this public repo. Only `#76` takes them out of public view.
+> - The registry, the license values and the flags in section 1 are built now.
+> - Nothing here clears a playlist for launch. The ledger in section 4 still decides that.
+
+Status of the code on Dec 1 (see the update above): `feature_video` has `VideoModule`, the player and the video screen (`lib/src/`). The playlist registry, the license values and the flags below are **planned, not built yet**.
 
 ## 1. Isolation and the 1-line kill switch
 
@@ -138,5 +147,5 @@ Rules for the registry that follow from this ledger:
 - Only IDs found in the Drive doc may be seeded. Truncated IDs in the doc (for example `PLEVKCUCCZi_8`) are not real playlist IDs and must not be seeded.
 - Every seeded YouTube playlist starts as `personalUsePendingPermission`.
 - Moving a playlist to `licensed` needs the creator's written yes saved with the ledger. Moving the UT Austin set to `ccBy` needs the license version confirmed.
-- A playable playlist has no transcripts until the creator provides them (section 2).
+- For Salim's personal use, a playable playlist may bundle Spanish transcripts without waiting for the creator (his override in `#713`). They are off on public GitHub Pages until `#76` (his Dec 3 ruling; see the update at the top). For launch, the old rule stands: no transcript without the creator's file, an open license or written permission.
 - Contacts above are public business contact pages or addresses the creators published for inquiries. No outreach has been sent. Sending needs Salim's yes.

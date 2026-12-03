@@ -270,6 +270,8 @@ void main() {
       await _openFromShelf(tester, book.id);
       expect(_counter(tester), '1 / 1');
       await _close(tester);
+      expect(rig.nav.backs, 1);
+      expect(rig.nav.current, isNull);
 
       expect(_line(1, 1), findsOneWidget);
       expect(_continueButton, findsOneWidget);
@@ -284,7 +286,15 @@ void main() {
       _finishAction(tester)();
       await settle(tester);
 
-      expect(rig.nav.current, isNull);
+      // Entering "Fin" updates the shelf immediately even before closing.
+      expect(find.byKey(const Key('reader-fin-title')), findsOneWidget);
+      expect(find.text(LibraryWording.readerFin), findsOneWidget);
+      expect(rig.store.place(book.id).finished, isTrue);
+
+      await tester.tap(find.byKey(const Key('reader-fin-library')));
+      await settle(tester);
+
+      expect(rig.nav.current, const TabRoute('library'));
       expect(_minLeft, findsNothing);
       expect(_continueButton, findsNothing);
       expect(_keepEyebrow, findsNothing);
@@ -301,6 +311,7 @@ void main() {
       expect(_keepEyebrow, findsNothing);
       expect(_continueButton, findsNothing);
       expect(_minLeft, findsNothing);
+      expect(find.byKey(Key('library-read-badge:${book.id}')), findsOneWidget);
     });
 
     testWidgets('a two-page book falls back to the older book', (tester) async {
@@ -329,7 +340,13 @@ void main() {
       _finishAction(tester)();
       await settle(tester);
 
-      expect(rig.nav.current, isNull);
+      expect(find.byKey(const Key('reader-fin-title')), findsOneWidget);
+      expect(rig.store.place(book.id).finished, isTrue);
+
+      await tester.tap(find.byKey(const Key('reader-fin-library')));
+      await settle(tester);
+
+      expect(rig.nav.current, const TabRoute('library'));
       expect(_keepEyebrow, findsOneWidget);
       expect(_line(1, 1), findsOneWidget);
       expect(_line(1, 2), findsNothing);
@@ -342,21 +359,122 @@ void main() {
       expect(_line(1, 1), findsOneWidget);
     });
 
-    testWidgets('finishing twice in a row goes back once', (tester) async {
-      _view(tester);
-      final rig = await _rig();
-      final book = await _shortBook(rig.store, 'Corto', 100);
-      await _pumpHost(tester, rig);
+    testWidgets(
+      'tapping Library twice in a row on Fin navigates to library once',
+      (tester) async {
+        _view(tester);
+        final rig = await _rig();
+        final book = await _shortBook(rig.store, 'Corto', 100);
+        await _pumpHost(tester, rig);
 
-      await _openFromShelf(tester, book.id);
-      final finish = _finishAction(tester);
-      finish();
-      finish();
-      await settle(tester);
+        await _openFromShelf(tester, book.id);
+        _finishAction(tester)();
+        await settle(tester);
+        expect(find.byKey(const Key('reader-fin-library')), findsOneWidget);
 
-      expect(rig.nav.backs, 1);
-      expect(rig.nav.current, isNull);
-    });
+        final libraryBtn = tester.widget<NochePrimaryButton>(
+          find.byKey(const Key('reader-fin-library')),
+        );
+        libraryBtn.onPressed!();
+        libraryBtn.onPressed!();
+        await settle(tester);
+
+        expect(rig.nav.backs, 0);
+        expect(rig.nav.routes.whereType<TabRoute>(), [
+          const TabRoute('library'),
+        ]);
+        expect(rig.nav.current, const TabRoute('library'));
+      },
+    );
+
+    testWidgets(
+      'footer arrows navigate, Fin hides audio/minutes, Read again resets to page 1, A1 writes zero word records, and reopen preserves Read ✓',
+      (tester) async {
+        _view(tester);
+        final rig = await _rig();
+        final book = await _longBook(rig.store, 'Largo', 200);
+        final story = await rig.store.add(
+          now: 300,
+          title: 'La casa',
+          body: 'La casa es azul.',
+          generated: true,
+        );
+        await _pumpHost(tester, rig);
+
+        await _openFromShelf(tester, book.id);
+        expect(_counter(tester), '1 / 2');
+
+        // Next arrow goes from page 1 -> page 2.
+        await tester.tap(find.byKey(const Key('reader-next-page')));
+        await settle(tester);
+        expect(_counter(tester), '2 / 2');
+
+        // Next arrow from last page enters "Fin".
+        await tester.tap(find.byKey(const Key('reader-next-page')));
+        await settle(tester);
+        expect(find.byKey(const Key('reader-fin-title')), findsOneWidget);
+        expect(find.text(LibraryWording.readerFin), findsOneWidget);
+        expect(find.text(book.title), findsOneWidget);
+        expect(find.textContaining('min'), findsNothing);
+        expect(rig.store.place(book.id).finished, isTrue);
+
+        // A1 learner: zero word records and no ProgressStore.markRead.
+        expect(rig.services.progress.words, isEmpty);
+        expect(rig.services.progress.hasRead(book.id), isFalse);
+
+        // Back arrow on Fin returns to page 2 while keeping finished == true.
+        await tester.tap(find.byKey(const Key('reader-prev-page')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('reader-fin-title')), findsNothing);
+        expect(_counter(tester), '2 / 2');
+        expect(rig.store.place(book.id).finished, isTrue);
+
+        // Return to Fin, then tap Read again -> jumps to page 1.
+        await tester.tap(find.byKey(const Key('reader-next-page')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('reader-fin-title')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('reader-fin-again')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('reader-fin-title')), findsNothing);
+        expect(_counter(tester), '1 / 2');
+        expect(rig.store.place(book.id).finished, isTrue);
+
+        // Advance to end, finish again, and return to Library.
+        await tester.tap(find.byKey(const Key('reader-next-page')));
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('reader-next-page')));
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('reader-fin-library')));
+        await settle(tester);
+
+        expect(
+          find.byKey(Key('library-read-badge:${book.id}')),
+          findsOneWidget,
+        );
+        expect(find.text(LibraryWording.readBadge), findsOneWidget);
+
+        // Reopening the finished book starts on page 1 and preserves finished + Read ✓.
+        await _openFromShelf(tester, book.id);
+        expect(_counter(tester), '1 / 2');
+        expect(rig.store.place(book.id).finished, isTrue);
+        await _close(tester);
+        expect(
+          find.byKey(Key('library-read-badge:${book.id}')),
+          findsOneWidget,
+        );
+
+        // Generated story also shows Read ✓ badge once finished.
+        await _openFromShelf(tester, story.id);
+        await tester.tap(find.byKey(const Key('reader-next-page')));
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('reader-fin-library')));
+        await settle(tester);
+        expect(
+          find.byKey(Key('library-read-badge:${story.id}')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 
   group('ReadingStore.savePlace', () {

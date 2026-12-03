@@ -4,12 +4,15 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_library/src/entry_screen.dart';
 import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reader_page.dart';
 import 'package:feature_library/src/reader_pagination.dart';
 import 'package:feature_library/src/reader_settings_sheet.dart';
+import 'package:feature_library/src/reader_word_keeper.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/reading_audio.dart';
+import 'package:feature_library/src/wording.dart';
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +28,8 @@ abstract final class ReaderTexts {
 }
 
 class TextReader extends StatefulWidget {
+  static const int silentPageIdleCapMs = 2 * 60 * 1000;
+
   const TextReader({
     super.key,
     required this.services,
@@ -63,6 +68,11 @@ class _TextReaderState extends State<TextReader>
   late final _audio = ReadingAudio(_s.course);
   late final _meanings = ReaderWordMeanings(_s.course);
   late final _courseWordIndex = _buildCourseWordIndex();
+  late final _wordKeeper = ReaderWordKeeper(
+    progress: _s.progress,
+    course: _s.course,
+    nowMs: _s.clock.nowMs,
+  );
   late final _settingsStore = _s.storage('leer');
   final _viewportKey = GlobalKey();
   final _met = <String>{};
@@ -95,6 +105,7 @@ class _TextReaderState extends State<TextReader>
   int _playback = 0;
   bool _playing = false;
   int? _audioStartedAtMs;
+  int? _silentStartedAtMs;
   int _pendingListenedMs = 0;
   bool _hasUnsavedEarCredits = false;
   String? _activeSentenceId;
@@ -103,6 +114,9 @@ class _TextReaderState extends State<TextReader>
   bool _missing = false;
   bool _loading = true;
   bool _finished = false;
+  bool _showingFin = false;
+  bool _closing = false;
+  bool _appPaused = false;
   Future<void> _settingsWrites = Future.value();
   StreamSubscription<void>? _changes;
 
@@ -197,6 +211,7 @@ class _TextReaderState extends State<TextReader>
     if (!mounted) return;
     setState(() {
       _doc = doc;
+      _finished = place.finished;
       _pendingSavedPage = place.page;
       _pendingSavedAnchor =
           place.chapterIndex != null &&
@@ -220,11 +235,15 @@ class _TextReaderState extends State<TextReader>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _appPaused = true;
       final wasPlaying = _playing || _activeSentenceId != null;
       _stopNarration();
       if (wasPlaying && mounted) {
         setState(() {});
       }
+    } else if (state == AppLifecycleState.resumed) {
+      _appPaused = false;
+      _beginSilentTiming();
     }
   }
 
@@ -318,6 +337,7 @@ class _TextReaderState extends State<TextReader>
       if (!mounted) return;
       setState(() {});
       _savePlace();
+      _beginSilentTiming();
     });
   }
 
@@ -371,6 +391,33 @@ class _TextReaderState extends State<TextReader>
         .catchError((Object _) {});
   }
 
+  void _beginSilentTiming() {
+    if (_doc == null ||
+        _pages.isEmpty ||
+        _playing ||
+        _audioStartedAtMs != null ||
+        _showingFin ||
+        _closing ||
+        _appPaused ||
+        _silentStartedAtMs != null) {
+      return;
+    }
+    _silentStartedAtMs = _s.clock.nowMs();
+  }
+
+  void _stopSilentTiming() {
+    final startedAt = _silentStartedAtMs;
+    _silentStartedAtMs = null;
+    if (startedAt == null) return;
+    final elapsedMs = math.min(
+      math.max(0, _s.clock.nowMs() - startedAt),
+      TextReader.silentPageIdleCapMs,
+    );
+    if (elapsedMs > 0) {
+      _pendingListenedMs += elapsedMs;
+    }
+  }
+
   void _beginAudioTiming() {
     if (_s.clips.muted) {
       _audioStartedAtMs = null;
@@ -405,6 +452,7 @@ class _TextReaderState extends State<TextReader>
   }
 
   void _flushListeningProgress() {
+    _stopSilentTiming();
     _stopAudioTiming();
     if (_pendingListenedMs <= 0 && !_hasUnsavedEarCredits) return;
     final minutes = _pendingListenedMs / 6e4;
@@ -439,42 +487,85 @@ class _TextReaderState extends State<TextReader>
     if (_pages.isEmpty) return;
     _stopNarration();
     setState(() {
+      _showingFin = false;
       _selectedWord = null;
       _activeSentenceId = null;
       _setPageWithTurn(nextIndex);
     });
     _savePlace();
+    _beginSilentTiming();
   }
 
   void _turnForward() {
-    if (_pages.isEmpty) return;
+    if (_pages.isEmpty || _showingFin) return;
     if (_pageIndex >= _pages.length - 1) {
-      _finishBook();
+      _enterFinPage();
       return;
     }
     _turnToPage(_pageIndex + 1);
   }
 
   void _turnBackward() {
-    if (_pages.isEmpty || _pageIndex <= 0) return;
+    if (_pages.isEmpty) return;
+    if (_showingFin) {
+      setState(() {
+        _showingFin = false;
+        _selectedWord = null;
+        _activeSentenceId = null;
+        _pageTurnSide = NocheFollowSide.start;
+        _pageTurnId++;
+      });
+      _savePlace();
+      _beginSilentTiming();
+      return;
+    }
+    if (_pageIndex <= 0) return;
     _turnToPage(_pageIndex - 1);
   }
 
-  void _finishBook() {
-    if (_finished) return;
-    _finished = true;
-    if (tracksReading(_s.progress)) _s.progress.markRead(widget.id);
+  void _enterFinPage() {
+    if (_showingFin || _pages.isEmpty) return;
     _stopNarration();
+    setState(() {
+      _finished = true;
+      _showingFin = true;
+      _selectedWord = null;
+      _activeSentenceId = null;
+      _pageTurnSide = NocheFollowSide.end;
+      _pageTurnId++;
+    });
+    if (tracksReading(_s.progress)) _s.progress.markRead(widget.id);
     _savePlace(finished: true);
-    _s.nav.back();
   }
 
-  void _close() {
-    if (_finished) return;
+  void _readAgain() {
+    if (_pages.isEmpty) return;
+    _stopNarration();
+    setState(() {
+      _showingFin = false;
+      _selectedWord = null;
+      _activeSentenceId = null;
+      _lastSentenceId = null;
+      _pageTurnSide = NocheFollowSide.start;
+      _pageTurnId++;
+      _pageIndex = 0;
+    });
+    _savePlace();
+    _beginSilentTiming();
+  }
+
+  void _leaveReader(VoidCallback navigate) {
+    if (_closing) return;
+    _closing = true;
     _stopNarration();
     _savePlace();
-    _s.nav.back();
+    navigate();
   }
+
+  void _close() => _leaveReader(_s.nav.back);
+
+  void _goToLibrary() =>
+      _leaveReader(() => _s.nav.go(const TabRoute('library')));
 
   List<({int firstPage, int lastPage, ReaderSentence sentence})>
   _recordedSentences() {
@@ -605,7 +696,7 @@ class _TextReaderState extends State<TextReader>
   }
 
   Future<void> _toggleListen() async {
-    if (_doc == null || !_doc!.hasAudio) return;
+    if (_doc == null || !_doc!.hasAudio || _showingFin) return;
     if (_playing) {
       _playback++;
       _flushListeningProgress();
@@ -613,6 +704,7 @@ class _TextReaderState extends State<TextReader>
       setState(() {
         _playing = false;
       });
+      _beginSilentTiming();
       return;
     }
 
@@ -663,12 +755,16 @@ class _TextReaderState extends State<TextReader>
         });
         _savePlace();
 
-        final played = await _playPreparedClip(item.sentence.clipId!, request);
+        var played = false;
+        try {
+          played = await _playPreparedClip(item.sentence.clipId!, request);
+        } on Object {
+          _audioStartedAtMs = null;
+        }
         if (!mounted || request != _playback) return;
         if (played && !_s.clips.muted) {
           _creditSentenceWords(item.sentence);
         }
-        if (!played) break;
       }
     } on Object {
       // Playback failure must not count as an ear meeting or listening time.
@@ -681,6 +777,7 @@ class _TextReaderState extends State<TextReader>
       _playing = false;
       _activeSentenceId = null;
     });
+    _beginSilentTiming();
   }
 
   Future<bool> _playPreparedClip(String clipId, int request) async {
@@ -695,7 +792,7 @@ class _TextReaderState extends State<TextReader>
   }
 
   Future<void> _repeatSentence() async {
-    if (_doc == null || !_doc!.hasAudio) return;
+    if (_doc == null || !_doc!.hasAudio || _showingFin) return;
     final list = _recordedSentences();
     if (list.isEmpty) return;
 
@@ -742,6 +839,7 @@ class _TextReaderState extends State<TextReader>
       _playing = false;
       _activeSentenceId = null;
     });
+    _beginSilentTiming();
   }
 
   Future<void> _handleWordTap(
@@ -753,6 +851,18 @@ class _TextReaderState extends State<TextReader>
   ) async {
     final wordMatch = _audio.word(token);
     final meaning = _meanings.meaningOf(token);
+    final doc = _doc;
+    final paragraph =
+        doc != null &&
+            chapterIndex >= 0 &&
+            chapterIndex < doc.chapters.length &&
+            paragraphIndex >= 0 &&
+            paragraphIndex < doc.chapters[chapterIndex].paragraphs.length
+        ? doc.chapters[chapterIndex].paragraphs[paragraphIndex]
+        : null;
+    final extracted = paragraph != null
+        ? extractReaderSentence(paragraph, charOffset)
+        : (sentence: '', opensSentence: false);
 
     _playback++;
     _flushListeningProgress();
@@ -767,6 +877,8 @@ class _TextReaderState extends State<TextReader>
         clipId: wordMatch?.clip,
         audioWord: wordMatch?.word,
         meaning: meaning,
+        sentence: extracted.sentence,
+        opensSentence: extracted.opensSentence,
       );
     });
 
@@ -791,6 +903,9 @@ class _TextReaderState extends State<TextReader>
     final request = _playback;
     if (wordMatch == null) {
       await _s.clips.stop().catchError((Object _) {});
+      if (mounted && request == _playback) {
+        _beginSilentTiming();
+      }
       return;
     }
     var played = false;
@@ -812,6 +927,57 @@ class _TextReaderState extends State<TextReader>
       }
     }
     _flushListeningProgress();
+    if (mounted && request == _playback) {
+      _beginSilentTiming();
+    }
+  }
+
+  Future<void> _learnSelectedWord(SelectedWord selected) async {
+    if (!_wordKeeper.canKeep ||
+        _wordKeeper.stateOf(selected.token) != ReaderKeepState.notKept) {
+      return;
+    }
+    if (!_wordKeeper.needsMeaning(selected.token, meaning: selected.meaning)) {
+      final added = _wordKeeper.keep(
+        word: selected.token,
+        meaning: selected.meaning,
+        sentence: selected.sentence,
+        opensSentence: selected.opensSentence,
+        sourceTitle: _doc?.title,
+      );
+      if (added) {
+        _s.haptics.tick();
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+
+    final lang = _s.course.language;
+    await showNocheSheet<void>(
+      context,
+      title: selected.token,
+      closeLabel: NocheA11y.label(
+        NocheA11y.closeSheet,
+        courseWords: lang.a11yWords,
+      ),
+      builder: (context, close) => _LearnWordMeaningSheet(
+        onSubmit: (typedMeaning) {
+          final added = _wordKeeper.keep(
+            word: selected.token,
+            meaning: selected.meaning,
+            sentence: selected.sentence,
+            opensSentence: selected.opensSentence,
+            sourceTitle: _doc?.title,
+            typedMeaning: typedMeaning,
+          );
+          if (added) {
+            _s.haptics.tick();
+            if (mounted) setState(() {});
+          }
+          close();
+        },
+      ),
+    );
   }
 
   void _handleBodyTapUp(
@@ -823,6 +989,7 @@ class _TextReaderState extends State<TextReader>
       setState(() => _selectedWord = null);
       return;
     }
+    if (_showingFin) return;
     final fifth = width * 0.2;
     final x = details.localPosition.dx;
     if (x < fifth) {
@@ -1166,20 +1333,27 @@ class _TextReaderState extends State<TextReader>
                           constraints.maxHeight,
                         );
                         final isLastPage = _pageIndex >= _pages.length - 1;
+                        final canGoBack = _showingFin || _pageIndex > 0;
+                        final selected = _showingFin ? null : _selectedWord;
+                        final keepState =
+                            _wordKeeper.canKeep && selected != null
+                            ? _wordKeeper.stateOf(selected.token)
+                            : null;
                         return Semantics(
                           container: true,
-                          onIncrease: _turnForward,
-                          onDecrease: _pageIndex > 0 ? _turnBackward : null,
+                          onIncrease: _showingFin ? null : _turnForward,
+                          onDecrease: canGoBack ? _turnBackward : null,
                           customSemanticsActions: {
-                            if (_pageIndex > 0)
+                            if (canGoBack)
                               const CustomSemanticsAction(
                                 label: ReaderTexts.previousPage,
                               ): _turnBackward,
-                            CustomSemanticsAction(
-                              label: isLastPage
-                                  ? ReaderTexts.finishBook
-                                  : ReaderTexts.nextPage,
-                            ): _turnForward,
+                            if (!_showingFin)
+                              CustomSemanticsAction(
+                                label: isLastPage
+                                    ? ReaderTexts.finishBook
+                                    : ReaderTexts.nextPage,
+                              ): _turnForward,
                           },
                           child: GestureDetector(
                             key: _viewportKey,
@@ -1204,38 +1378,53 @@ class _TextReaderState extends State<TextReader>
                                     side: _pageTurnSide,
                                     distance: NocheMotion.page,
                                     child: SizedBox.expand(
-                                      child: ReaderPageView(
-                                        document: doc,
-                                        page: currentPage,
-                                        settings: _settings,
-                                        palette: palette,
-                                        language: lang,
-                                        earIndex: earIndex,
-                                        activeSentenceId: _activeSentenceId,
-                                        selectedWord: _selectedWord,
-                                        viewportKey: _viewportKey,
-                                        onWordTap: (c, p, offset, tok, rect) =>
-                                            unawaited(
-                                              _handleWordTap(
-                                                c,
-                                                p,
-                                                offset,
-                                                tok,
-                                                rect,
-                                              ),
+                                      child: _showingFin
+                                          ? _buildFinPage(
+                                              context,
+                                              doc,
+                                              lang,
+                                              palette,
+                                            )
+                                          : ReaderPageView(
+                                              document: doc,
+                                              page: currentPage,
+                                              settings: _settings,
+                                              palette: palette,
+                                              language: lang,
+                                              earIndex: earIndex,
+                                              activeSentenceId:
+                                                  _activeSentenceId,
+                                              selectedWord: selected,
+                                              viewportKey: _viewportKey,
+                                              onWordTap:
+                                                  (c, p, offset, tok, rect) =>
+                                                      unawaited(
+                                                        _handleWordTap(
+                                                          c,
+                                                          p,
+                                                          offset,
+                                                          tok,
+                                                          rect,
+                                                        ),
+                                                      ),
                                             ),
-                                      ),
                                     ),
                                   ),
                                 ),
                                 ReaderWordBubbleOverlay(
-                                  selected: _selectedWord,
+                                  selected: selected,
                                   viewportSize: viewportSize,
                                   settings: _settings,
                                   palette: palette,
                                   language: lang,
                                   onReplay: (selected) =>
                                       unawaited(_replaySelectedWord(selected)),
+                                  keepState: keepState,
+                                  onLearnWord: keepState != null
+                                      ? () => unawaited(
+                                          _learnSelectedWord(selected!),
+                                        )
+                                      : null,
                                 ),
                               ],
                             ),
@@ -1254,6 +1443,86 @@ class _TextReaderState extends State<TextReader>
     );
   }
 
+  Widget _buildFinPage(
+    BuildContext context,
+    ReaderDocument doc,
+    Language lang,
+    ReaderPalette palette,
+  ) {
+    final locale = Locale(lang.code);
+    final textDirection = lang.direction == LanguageDirection.rtl
+        ? TextDirection.rtl
+        : TextDirection.ltr;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Text(
+              LibraryWording.readerFin,
+              key: const Key('reader-fin-title'),
+              textAlign: TextAlign.center,
+              style: NocheType.pageTitle.copyWith(color: palette.heading),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              doc.title,
+              textAlign: TextAlign.center,
+              textDirection: textDirection,
+              locale: locale,
+              style: NocheType.forScript(
+                NocheType.body,
+                lang.script,
+              ).copyWith(color: palette.label),
+            ),
+            const SizedBox(height: 32),
+            NochePrimaryButton(
+              key: const Key('reader-fin-library'),
+              label: LibraryWording.backToLibrary,
+              small: true,
+              onPressed: _goToLibrary,
+            ),
+            const SizedBox(height: 12),
+            Pressable(
+              key: const Key('reader-fin-again'),
+              onPressed: _readAgain,
+              semanticLabel: LibraryWording.readAgain,
+              builder: (context, _) => Container(
+                constraints: const BoxConstraints(minHeight: NocheSize.touch),
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(NocheSize.pillRadius),
+                  border: Border.all(color: palette.rule, width: 1),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    NocheIcon(
+                      NocheIcons.replay,
+                      size: 18,
+                      color: palette.heading,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      LibraryWording.readAgain,
+                      style: NocheType.button.copyWith(color: palette.heading),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildFooter(
     BuildContext context,
     ReaderDocument doc,
@@ -1266,83 +1535,155 @@ class _TextReaderState extends State<TextReader>
     final minLeft = _pages.isEmpty
         ? 1
         : _pages[_pageIndex].minutesLeftInChapter;
+    final canGoBack = _showingFin || _pageIndex > 0;
+    final canGoForward = !_showingFin && _pages.isNotEmpty;
+    final isLastPage = _pages.isNotEmpty && _pageIndex >= _pages.length - 1;
 
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(28, 12, 28, 24),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Semantics(
-                readOnly: true,
-                label: NocheA11y.label(
-                  NocheA11y.pageProgress,
-                  courseWords: lang.a11yWords,
-                  args: {'current': '$current', 'total': '$total'},
-                ),
-                child: ExcludeSemantics(
-                  child: NocheLtr(
-                    child: Text(
-                      '$current / $total',
-                      key: const Key('reader-page-counter'),
-                      style: NocheType.bodySmall.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: palette.label,
-                      ),
-                    ),
+              Pressable(
+                key: const Key('reader-prev-page'),
+                disc: true,
+                onPressed: canGoBack ? _turnBackward : null,
+                semanticLabel: ReaderTexts.previousPage,
+                builder: (context, _) => Container(
+                  width: NocheSize.touch,
+                  height: NocheSize.touch,
+                  alignment: AlignmentDirectional.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.rule, width: 1),
+                  ),
+                  child: NocheIcon(
+                    NocheIcons.back,
+                    size: 22,
+                    strokeWidth: 2.2,
+                    color: canGoBack ? palette.chromeIcon : palette.rule,
                   ),
                 ),
               ),
-              Semantics(
-                readOnly: true,
-                label: NocheA11y.label(
-                  NocheA11y.minutesRemaining,
-                  courseWords: lang.a11yWords,
-                  args: {'minutes': '$minLeft'},
-                ),
-                child: ExcludeSemantics(
-                  child: NocheLtr(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: _showingFin
+                          ? MainAxisAlignment.start
+                          : MainAxisAlignment.spaceBetween,
                       children: [
-                        NocheIcon(
-                          NocheIcons.clock,
-                          size: 14,
-                          strokeWidth: 2.4,
-                          color: palette.label,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '$minLeft min',
-                          style: NocheType.bodySmall.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: palette.label,
+                        Semantics(
+                          readOnly: true,
+                          label: NocheA11y.label(
+                            NocheA11y.pageProgress,
+                            courseWords: lang.a11yWords,
+                            args: {'current': '$current', 'total': '$total'},
+                          ),
+                          child: ExcludeSemantics(
+                            child: NocheLtr(
+                              child: Text(
+                                '$current / $total',
+                                key: const Key('reader-page-counter'),
+                                style: NocheType.bodySmall.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.label,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
+                        if (!_showingFin)
+                          Semantics(
+                            readOnly: true,
+                            label: NocheA11y.label(
+                              NocheA11y.minutesRemaining,
+                              courseWords: lang.a11yWords,
+                              args: {'minutes': '$minLeft'},
+                            ),
+                            child: ExcludeSemantics(
+                              child: NocheLtr(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    NocheIcon(
+                                      NocheIcons.clock,
+                                      size: 14,
+                                      strokeWidth: 2.4,
+                                      color: palette.label,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '$minLeft min',
+                                      style: NocheType.bodySmall.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.label,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    TweenAnimationBuilder<double>(
+                      key: ValueKey(
+                        'reader-progress-bar-anim:${_pages.isNotEmpty}',
+                      ),
+                      tween: Tween<double>(
+                        end: _showingFin ? 1.0 : current / total,
+                      ),
+                      duration: motion.reduced ? Duration.zero : motion.move,
+                      curve: motion.travel,
+                      builder: (context, animatedValue, _) => NocheProgressBar(
+                        value: animatedValue,
+                        height: 4,
+                        trackColor: palette.track,
+                        color: palette.label,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Pressable(
+                key: const Key('reader-next-page'),
+                disc: true,
+                onPressed: canGoForward ? _turnForward : null,
+                semanticLabel: isLastPage
+                    ? ReaderTexts.finishBook
+                    : ReaderTexts.nextPage,
+                builder: (context, _) => Container(
+                  width: NocheSize.touch,
+                  height: NocheSize.touch,
+                  alignment: AlignmentDirectional.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.rule, width: 1),
+                  ),
+                  child: Transform.flip(
+                    flipX: true,
+                    child: NocheIcon(
+                      NocheIcons.back,
+                      size: 22,
+                      strokeWidth: 2.2,
+                      color: canGoForward ? palette.chromeIcon : palette.rule,
                     ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          TweenAnimationBuilder<double>(
-            key: ValueKey('reader-progress-bar-anim:${_pages.isNotEmpty}'),
-            tween: Tween<double>(end: current / total),
-            duration: motion.reduced ? Duration.zero : motion.move,
-            curve: motion.travel,
-            builder: (context, animatedValue, _) => NocheProgressBar(
-              value: animatedValue,
-              height: 4,
-              trackColor: palette.track,
-              color: palette.label,
-            ),
-          ),
-          if (doc.hasAudio) ...[
+          if (doc.hasAudio && !_showingFin) ...[
             const SizedBox(height: 20),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1408,6 +1749,82 @@ class _TextReaderState extends State<TextReader>
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LearnWordMeaningSheet extends StatefulWidget {
+  const _LearnWordMeaningSheet({required this.onSubmit});
+
+  final ValueChanged<String> onSubmit;
+
+  @override
+  State<_LearnWordMeaningSheet> createState() => _LearnWordMeaningSheetState();
+}
+
+class _LearnWordMeaningSheetState extends State<_LearnWordMeaningSheet> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final trimmed = _controller.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _error = LibraryWording.needMeaning);
+      return;
+    }
+    widget.onSubmit(trimmed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('reader-learn-meaning-field'),
+            controller: _controller,
+            autofocus: true,
+            cursorColor: NocheColors.next,
+            style: entryFieldStyle(NocheType.body, NocheColors.text),
+            textInputAction: TextInputAction.done,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _submit(),
+            decoration: entryDecoration(
+              labelText: LibraryWording.meaningLabel,
+              hintText: LibraryWording.meaningHint,
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                key: const Key('reader-learn-meaning-error'),
+                style: NocheType.bodySmall.copyWith(color: NocheColors.text),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          NochePrimaryButton(
+            key: const Key('reader-learn-meaning-submit'),
+            label: LibraryWording.learnThisWord,
+            small: true,
+            onPressed: _submit,
+          ),
         ],
       ),
     );

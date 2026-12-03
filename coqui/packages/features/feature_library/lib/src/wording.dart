@@ -44,6 +44,19 @@ abstract final class LibraryWording {
   static const String wordNoMeaning =
       'No meaning for this word in the course yet.';
   static const String wordNoRecording = 'No recording for this word yet.';
+  static const String learnThisWord = 'Learn this word';
+  static const String inRepaso = 'In Repaso.';
+  static const String inRepasoToday = 'In Repaso. It comes back today.';
+  static const String meaningLabel = 'Meaning in English';
+  static const String meaningHint = 'Type what it means';
+  static const String needMeaning =
+      'Add a meaning so Repaso can ask this word.';
+
+  // Reader completion ("Fin") and shelf badge.
+  static const String readerFin = 'Fin';
+  static const String backToLibrary = 'Library';
+  static const String readAgain = 'Read again';
+  static const String readBadge = 'Read ✓';
 
   static String keepReadingPageProgress({
     required int page,
@@ -178,6 +191,16 @@ abstract final class LibraryWording {
 
   static String errorUnsupportedFormat(List<String> formats) =>
       'Only ${formatList(formats)} files can be opened right now.';
+
+  static String skippedScannedPagesWarning(int count, {required bool isWeb}) {
+    final prefix = count == 1
+        ? '1 scanned page was skipped.'
+        : '$count scanned pages were skipped.';
+    final suffix = isWeb
+        ? ' Coquí reads scanned pages in the phone app.'
+        : " Reading scanned pages isn't available here yet.";
+    return '$prefix$suffix';
+  }
 
   static String formatFileSize(int bytes) {
     if (bytes < 1024) return '$bytes B';

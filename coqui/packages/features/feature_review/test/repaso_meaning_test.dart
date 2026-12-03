@@ -8,7 +8,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
-import 'package:feature_review/src/logic/review_session.dart' show OptionRing;
+import 'package:feature_review/src/logic/review_options.dart' show OptionRing;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/book_image.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
@@ -794,11 +794,17 @@ void main() {
         find.descendant(of: colorCard, matching: find.text('¿de qué color?')),
         findsOneWidget,
       );
+      // the word and when it comes back, nothing else
+      final colorBack = RepasoStrings.back(colorRow.days!);
       expect(
         find.descendant(of: colorCard, matching: find.byType(Text)),
+        findsNWidgets(2),
+      );
+      expect(
+        find.descendant(of: colorCard, matching: find.text(colorBack)),
         findsOneWidget,
       );
-      await t.tap(find.bySemanticsLabel('¿de qué color?'));
+      await t.tap(find.bySemanticsLabel('¿de qué color?, $colorBack'));
       await sc.settle();
       expect(sc.clips.plays.last['id'], wColor.solo);
 
@@ -807,7 +813,10 @@ void main() {
         (r) => r.word == 'puerta',
       );
       expect(
-        find.bySemanticsLabel('${puertaRow.word}: ${puertaRow.text}'),
+        find.bySemanticsLabel(
+          '${puertaRow.word}: ${puertaRow.text}, '
+          '${RepasoStrings.back(puertaRow.days!)}',
+        ),
         findsOneWidget,
       );
     },

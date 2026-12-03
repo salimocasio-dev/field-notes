@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:app/src/app.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/shell.dart';
+import 'package:app/src/shell_names.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -16,6 +17,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/harness.dart';
+
+/// The bundled names the app puts on its centre disc.
+ShellNames _names() =>
+    ShellNames.parse(repoFile('coqui/app/assets/shell/names.json'));
 
 String _storeJson({
   Map<String, Object?> words = const {},
@@ -189,7 +194,10 @@ void main() {
         final bar = tester.widget<NocheTabBar>(find.byType(NocheTabBar));
         expect(bar.languageCode, 'ar');
         expect(bar.script, 'Arab');
-        expect(bar.tabNames, arabicTestLanguage.tabNames);
+        expect(bar.tabNames, {
+          ...arabicTestLanguage.tabNames,
+          'map': _names().town(arabicTestLanguage),
+        });
         expect(findShellTab('map'), findsOneWidget);
         expect(findMapUpNextCard(), findsOneWidget);
 
@@ -221,7 +229,7 @@ void main() {
 
   group('switching language', () {
     testWidgets(
-      'switching via ProgressStores.currentLanguageCode reloads course and store on map tab while preserving shared streak and minutes',
+      'switching via ProgressStores.currentLanguageCode reloads course and store, goes home, and preserves shared streak and minutes',
       (tester) async {
         final loadedCodes = <String>[];
         final app = TestApp(tester)
@@ -266,6 +274,8 @@ void main() {
         await app.settle(rounds: 15);
 
         expect(loadedCodes, ['es', 'ar']);
+        expect(app.townShown, isTrue);
+        await app.openOldMap();
         expect(app.tabBarShown, isTrue);
         expect(app.selectedTab, 'map');
         expect(app.services.course.language.code, 'ar');
@@ -282,7 +292,10 @@ void main() {
 
         final bar = tester.widget<NocheTabBar>(find.byType(NocheTabBar));
         expect(bar.languageCode, 'ar');
-        expect(bar.tabNames, arabicTestLanguage.tabNames);
+        expect(bar.tabNames, {
+          ...arabicTestLanguage.tabNames,
+          'map': _names().town(arabicTestLanguage),
+        });
       },
     );
 
@@ -336,6 +349,8 @@ void main() {
         await app.settle(rounds: 15);
 
         expect(loadedCodes, ['es', 'ar']);
+        expect(app.townShown, isTrue);
+        await app.openOldMap();
         expect(app.selectedTab, 'map');
         expect(findShellTab('map'), findsOneWidget);
         expect(app.services.course.language.code, 'ar');
@@ -382,6 +397,8 @@ void main() {
         await app.settle(rounds: 15);
 
         expect(loadedCodes, ['es', 'ar', 'es']);
+        expect(app.townShown, isTrue);
+        await app.openOldMap();
         expect(app.selectedTab, 'map');
         expect(findShellTab('map'), findsOneWidget);
         expect(app.services.course.language.code, 'es');

@@ -500,3 +500,227 @@ abstract final class CheckWording {
 
   static String _skillWord(int n) => n == 1 ? 'skill' : 'skills';
 }
+
+/// Every word of the stage exam screens (`Etapa-*.dc.html`). English only; the
+/// exam's questions come from its content.
+abstract final class ExamWording {
+  // ── Shared ────────────────────────────────────────────────────────────────
+  static String title(String code) => '$code exam';
+  static String notReady(String code) =>
+      'The $code exam is not ready for this course yet.';
+  static const String backToExamPage = 'Back to the exam page';
+  static const String finishPaper = 'Finish paper';
+  static const String nextTask = 'Next task';
+
+  static String number(num n) =>
+      n == n.roundToDouble() ? '${n.round()}' : n.toStringAsFixed(1);
+
+  static String _plural(int n, String one) => n == 1 ? '$n $one' : '$n ${one}s';
+
+  static String _count(int n) => switch (n) {
+    1 => 'One',
+    2 => 'Two',
+    3 => 'Three',
+    4 => 'Four',
+    _ => '$n',
+  };
+
+  /// The stage the exam of [stage] opens, or null for the last stage.
+  static String? nextCode(CheckLevel stage) => switch (stage) {
+    CheckLevel.belowA1 || CheckLevel.c2 => null,
+    _ => CheckLevel.values[stage.index + 1].stageCode,
+  };
+
+  // ── Exam page ─────────────────────────────────────────────────────────────
+  static String nowChip(String code) => 'Now · $code';
+  static String opensChip(String code) => 'Opens · $code';
+
+  static String? lifeLine(CheckLevel stage, {bool next = false}) =>
+      switch (stage) {
+        CheckLevel.a1 => next ? 'Your own place' : 'A kid, with Mamá',
+        CheckLevel.a2 => next ? 'A job' : 'Your own place',
+        CheckLevel.b1 => next ? 'Promotion, wedding, home' : 'A job',
+        _ => null,
+      };
+
+  static String headline(CheckLevel stage) => switch (stage) {
+    CheckLevel.a1 => 'Pass it and move into your own place.',
+    CheckLevel.a2 => 'Pass it and start your job.',
+    CheckLevel.b1 => 'Pass it and go on to a promotion, a wedding and a home.',
+    _ =>
+      nextCode(stage) == null
+          ? 'Pass it to finish this stage.'
+          : 'Pass it and open ${nextCode(stage)}.',
+  };
+
+  static String papersLabel(int papers, int points) =>
+      '${_count(papers)} papers · $points points each';
+  static String groupTitle(int n, int points) => 'Group $n · $points points';
+  static String tasksAndQuestions(int tasks, int questions) =>
+      '${_plural(tasks, 'task')} · ${_plural(questions, 'question')}';
+  static String tasksOnly(int tasks) => _plural(tasks, 'task');
+  static String minutes(int n) => '$n min';
+  static String plusToPrepare(int n) => '+ $n to prepare';
+  static const String finished = 'Finished';
+  static const String timeIsUpShort = 'Time is up';
+  static String minutesLeft(int n) => '$n min left';
+
+  static String passRule(int pass, int max) =>
+      'To pass, you need $pass of the $max points in each group, in the same '
+      'sitting. A strong group does not make up for a weak one.';
+  static const String restLine =
+      'You can rest between papers. Once a paper starts, its clock does not '
+      'stop.';
+
+  static String startPaper(String name) => 'Start: $name';
+  static String continuePaper(String name) => 'Continue: $name';
+  static const String notOpenYet = 'Not open yet';
+  static String retakeIn(int days) => days <= 1
+      ? 'You can take it again tomorrow.'
+      : 'You can take it again in $days days.';
+  static const String seeLastResult = 'See your last result';
+  static const String seeYourResult = 'See your result';
+  static String orderLine(List<String> names) => 'Order: ${names.join(', ')}.';
+
+  // ── Runners ───────────────────────────────────────────────────────────────
+  static String skillUpper(CheckLevel stage, String skillName) =>
+      '${stage.stageCode} EXAM · ${skillName.toUpperCase()}';
+  static const String exampleLabel = 'Example · already answered · not scored';
+  static String exampleLetter(String letter) =>
+      '$letter is used in the example.';
+  static String pictureLabel(String letter) => 'Picture $letter';
+  static const String pictureNotLoaded = 'Picture not loaded';
+
+  static const String nextTaskTitle = 'Go to the next task?';
+  static String cantReturnToTask(int answered, int total) =>
+      "You answered $answered of $total. You can't come back to this task.";
+  static String finishTitle(String name) => 'Finish $name?';
+  static String finishBody(int answered, int total) =>
+      "You answered $answered of $total. You can't change your answers "
+      'after this.';
+
+  static const String leaveTitle = 'Leave the exam?';
+  static const String leaveBody =
+      "Your answers are kept, but this paper's clock keeps running. When it "
+      'ends, the paper ends with what you answered.';
+  static const String leave = 'Leave';
+
+  static String wordCount(int n) => n == 1 ? '1 word' : '$n words';
+  static String wordRange(int lo, int hi) =>
+      lo == hi ? '$lo words' : '$lo to $hi words';
+
+  // ── Speaking ──────────────────────────────────────────────────────────────
+  static const String micNeededTitle = 'Microphone needed';
+  static const String micNeededBody =
+      'Speaking needs a working microphone. Your other three papers are kept.';
+
+  static String _taskList(List<int> numbers) => switch (numbers.length) {
+    0 => '',
+    1 => 'task ${numbers.first}',
+    _ =>
+      'tasks ${numbers.sublist(0, numbers.length - 1).join(', ')} and '
+          '${numbers.last}',
+  };
+
+  static String prepareTitle(List<int> numbers) {
+    final t = _taskList(numbers);
+    return t.isEmpty ? 'Prepare' : 'Prepare $t';
+  }
+
+  static String prepIntro(int minutes, List<int> prepared, List<int> not) {
+    final base =
+        'You have $minutes minutes to prepare ${_taskList(prepared)}. '
+        'You can take notes.';
+    if (not.isEmpty) return base;
+    final t = _taskList(not);
+    return '$base ${t[0].toUpperCase()}${t.substring(1)} is not prepared.';
+  }
+
+  static String taskUpTo(int task, int minutes) =>
+      'Task $task · up to $minutes min';
+  static const String yourNotes = 'Your notes';
+  static String chooseFirst(int count, int task) =>
+      'Choose ${_count(count).toLowerCase()} options for task $task first.';
+  static const String listeningToYou = 'Listening to you';
+  static const String examinerSpeaking = 'The examiner is speaking';
+  static String elapsedOf(String elapsed, String limit) =>
+      '$elapsed · up to $limit';
+  static const String nothingHeardYet = 'Nothing heard yet. Keep talking.';
+  static const String recordingDidNotPlay =
+      "The recording didn't play, so read the questions here.";
+  static const String questionsAreHeard =
+      'The questions are only heard. There is nothing to read.';
+
+  // ── End of a paper ────────────────────────────────────────────────────────
+  static String paperFinished(String name) => '$name is finished.';
+  static const String timeIsUp = 'Time is up.';
+  static String timeIsUpBody(int minutes, String name) =>
+      'The $minutes minutes for $name are over. What you answered counts.';
+  static String answeredQuestions(int answered, int total) =>
+      'You answered $answered of $total questions.';
+  static const String nothingShowsYet =
+      'Nothing shows right or wrong until the whole exam is finished.';
+  static String nextPaper(String name) => 'Next paper: $name';
+  static const String restAndGoOn = 'Rest, and go on later';
+
+  // ── Result ────────────────────────────────────────────────────────────────
+  static String passedLabel(String code) => '$code exam · passed';
+  static String youPassed(String code) => 'You passed the $code exam.';
+  static String openedLine(CheckLevel stage) {
+    final next = nextCode(stage);
+    final what = switch (stage) {
+      CheckLevel.a1 => ' Time to move into your own place.',
+      CheckLevel.a2 => ' Time to start your job.',
+      CheckLevel.b1 => ' Time to go on to a promotion, a wedding and a home.',
+      _ => '',
+    };
+    return next == null ? 'Well done.' : '$next is open.$what';
+  }
+
+  static String startStage(String code) => 'Start $code';
+  static const String seeYourPoints = 'See your points';
+  static const String yourPoints = 'Your points';
+  static String bothPassed(int line) =>
+      'Both groups are at $line or more, so you passed.';
+
+  static const String notYet = 'Not yet';
+  static String groupSkills(String a, String b) => '$a + $b';
+  static String groupLabel(int n, String skills) => 'Group $n · $skills';
+  static String shortLead(
+    String group,
+    num points,
+    int max,
+    int line,
+    num short,
+  ) =>
+      '$group got ${number(points)} of $max. The line is $line, so you are '
+      '${number(short)} ${short == 1 ? 'point' : 'points'} short.';
+  static String otherPassed(String group) =>
+      '$group passed, but both groups must pass in the same sitting.';
+  static String sumOf(String points, int max) => '$points of $max';
+  static String theLineIs(int line) => 'the line is $line';
+  static String passedOver(String n) => 'Passed, $n over';
+  static const String passedOnTheLine = 'Passed, right on the line';
+  static String pointsUnder(num n) =>
+      '${number(n)} ${n == 1 ? 'point' : 'points'} under';
+
+  static const String practiseTitle = 'Practise before you try again';
+  static String practiseLabel(String name, num points, int max) =>
+      '$name: ${number(points)} of $max';
+  static String practiseLine(CheckSkill skill) => switch (skill) {
+    CheckSkill.reading => 'Read stories and books in the Library',
+    CheckSkill.listening => 'Listen to stories and videos in the Library',
+    CheckSkill.writing => 'Build sentences in Repaso',
+    CheckSkill.speaking => 'Talk out loud in Speak',
+  };
+  static String retakeLine(int? retakeAtMs, int nowMs) {
+    if (retakeAtMs == null || nowMs >= retakeAtMs) {
+      return 'You can take it again now.';
+    }
+    return retakeIn(
+      ((retakeAtMs - nowMs) / Duration.millisecondsPerDay).ceil(),
+    );
+  }
+
+  static String ofMax(int max) => 'of $max';
+}

@@ -238,6 +238,8 @@ void main() {
         await tester.pump();
       }
 
+      // the sheet keeps the tab it was opened from behind it
+      nav.arrive(const TabRoute('map'));
       await pumpRoute(const LanguagesRoute());
       expect(findShellRoute(const LanguagesRoute()), findsOneWidget);
       expect(findShellTab('map'), findsOneWidget);
@@ -446,7 +448,7 @@ void main() {
       expect(findShellRoute(const PlansRoute()), findsOneWidget);
       expect(find.byKey(const Key('plans-scroll')), findsOneWidget);
       expect(app.tabBarShown, isFalse, reason: 'PlansRoute()');
-      await app.go(const TabRoute('map'));
+      await app.openOldMap();
 
       // ImportRoute() opens under ShellKeys.route(ImportRoute()) (with tab bar
       // hidden) once #115 lands, or stays on map and logs unanswered before #115.
@@ -456,7 +458,7 @@ void main() {
       if (findShellRoute(const ImportRoute()).evaluate().isNotEmpty ||
           !app.tabBarShown) {
         expect(app.tabBarShown, isFalse, reason: 'ImportRoute()');
-        await app.go(const TabRoute('map'));
+        await app.openOldMap();
       } else {
         expect(app.tabBarShown, isTrue, reason: 'ImportRoute()');
         expect(app.selectedTab, 'map', reason: 'ImportRoute()');
@@ -471,7 +473,7 @@ void main() {
       expect(find.byKey(const ValueKey('language-card-es')), findsOneWidget);
       expect(app.tabBarShown, isFalse, reason: 'LanguagesRoute()');
 
-      // Opening unknown PlaceRoute directly falls back to the map and logs.
+      // Opening unknown PlaceRoute directly falls back to the Town and logs.
       logs.clear();
       await tester.pumpWidget(const SizedBox());
       final unknownPlaceDirect = TestApp(tester);
@@ -480,8 +482,7 @@ void main() {
         location: '/lugar/no-existe',
       );
       expect(findShellRoute(const PlaceRoute('no-existe')), findsNothing);
-      expect(unknownPlaceDirect.tabBarShown, isTrue);
-      expect(unknownPlaceDirect.selectedTab, 'map');
+      expect(unknownPlaceDirect.townShown, isTrue);
       expect(
         logs,
         isNotEmpty,
