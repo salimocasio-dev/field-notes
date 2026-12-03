@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -200,6 +201,50 @@ void main() {
       expect(() => source.selectLanguage('es.pr'), throwsArgumentError);
       expect(() => source.selectLanguage('es pr'), throwsArgumentError);
     });
+
+    test(
+      'ServicesLanguagesSource and CatalogLanguagesSource read store cefrLevel',
+      () {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        final shared = FakeProgressStore(clock: clock);
+        final esStore = FakeProgressStore(
+          clock: clock,
+          json: jsonEncode({
+            'nivel': {'a1Done': 1},
+          }),
+        );
+        final arStore = FakeProgressStore(
+          clock: clock,
+          json: jsonEncode({
+            'nivel': {'cefr': 'B1'},
+          }),
+        );
+
+        final services = fakeServices(
+          progress: esStore,
+          course: esCourse,
+          clock: clock,
+        );
+        final singleSource = ServicesLanguagesSource(services);
+        expect(singleSource.entries.single.level, 'A2');
+        expect(
+          singleSource.entries.single.summaryLine,
+          'A2 · place 1 of 10 · 0 words',
+        );
+
+        final multiSource = CatalogLanguagesSource(
+          courses: [esCourse, arCourse],
+          storeFor: (l) => l.code == 'ar' ? arStore : esStore,
+          sharedStore: shared,
+        );
+        expect(multiSource.entries.map((e) => e.level).toList(), ['A2', 'B1']);
+      },
+    );
   });
 
   group('LanguagesSheet — Spanish only', () {
@@ -336,6 +381,50 @@ void main() {
         expect(find.text('A1 · place 1 of 10 · 0 words'), findsOneWidget);
         expect(find.text('ADD A LANGUAGE'), findsNothing);
         expect(find.text(_expectedFootLine), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'displays each language store cefrLevel instead of hardcoded A1',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+        final shared = FakeProgressStore(clock: clock);
+        final esStore = FakeProgressStore(
+          clock: clock,
+          json: jsonEncode({
+            'nivel': {'a1Done': 1},
+          }),
+        );
+        final arStore = FakeProgressStore(
+          clock: clock,
+          json: jsonEncode({
+            'nivel': {'cefr': 'B1'},
+          }),
+        );
+        _finishPlaces(esStore, esCourse, 2);
+        _seedWords(esStore, 10);
+        _seedWords(arStore, 5, prefix: 'ar');
+
+        final services = fakeServices(
+          progress: esStore,
+          course: esCourse,
+          clock: clock,
+        );
+        final source = CatalogLanguagesSource(
+          courses: [esCourse, arCourse],
+          storeFor: (l) => l.code == 'ar' ? arStore : esStore,
+          sharedStore: shared,
+        );
+
+        await _pumpSheet(tester, services: services, source: source);
+        expect(find.text('A2 · place 3 of 10 · 10 words'), findsOneWidget);
+        expect(find.text('B1 · place 1 of 10 · 5 words'), findsOneWidget);
       },
     );
   });

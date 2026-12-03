@@ -11,6 +11,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/src/me_data.dart';
 import 'package:feature_profile/src/motion.dart';
+import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/yo_screen.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -140,9 +141,7 @@ Future<void> _pumpMeWithChrome(
   double dpr = 3.0,
   TextDirection textDirection = TextDirection.ltr,
   double Function(DateTime day)? minutesOn,
-  int? streakFreezes,
   int? stageMax,
-  Entitlements entitlements = const AllowAllEntitlements(),
   String? level,
   Key? boundaryKey,
 }) async {
@@ -154,9 +153,7 @@ Future<void> _pumpMeWithChrome(
       YoScreen(
         services: services,
         minutesOn: minutesOn,
-        streakFreezes: streakFreezes,
         stageMax: stageMax,
-        entitlements: entitlements,
         level: level,
       ),
       Align(
@@ -199,8 +196,6 @@ void main() {
         expect(data.totalMinutes, 212);
         expect(data.streak, 6);
         expect(data.streakLabel, '6 days');
-        expect(data.streakFreezes, isNull);
-        expect(data.streakFreezesLabel, isNull);
         expect(data.goalMinutes, 30);
         expect(data.selectedMinutePill, 30);
         expect(data.weekBars.map((b) => b.label).toList(), [
@@ -224,7 +219,7 @@ void main() {
         expect(data.weekBars.last.isToday, isTrue);
         expect(
           data.weekChartSemanticLabel,
-          'Minutes listened in the last 7 days: 28, 35, 30, 41, 36, 30, and 12 so far today. Your goal is 30 a day.',
+          'Minutes studied in the last 7 days: 28, 35, 30, 41, 36, 30, and 12 so far today. Your goal is 30 min a day.',
         );
         expect(data.currentPlace?.n, 3);
         expect(data.currentPlace?.name, 'La cocina');
@@ -249,32 +244,28 @@ void main() {
         expect(data.listeningGood, 41);
         expect(data.speakingGood, 17);
         expect(data.tracksReading, isFalse);
-        expect(data.planName, 'Course + Calls');
       },
     );
 
-    test('streak singular/plural and streakFreezes switch (Part 1.7)', () {
-      final f = fixture(seed: 'vacio');
-      final oneFreeze = buildMeViewData(services: f.services, streakFreezes: 1);
-      expect(oneFreeze.streakFreezesLabel, '1 freeze saved');
-
-      final twoFreezes = buildMeViewData(
-        services: f.services,
-        streakFreezes: 2,
+    test('resolveLevel reads progress.cefrLevel including a1Done upgrade', () {
+      final a1Done = fixture(
+        json: jsonEncode({
+          'nivel': {'a1Done': 1},
+        }),
       );
-      expect(twoFreezes.streakFreezesLabel, '2 freezes saved');
-
-      final noFreezes = buildMeViewData(services: f.services);
-      expect(noFreezes.streakFreezesLabel, isNull);
+      expect(resolveLevel(a1Done.progress), 'A2');
+      final data = buildMeViewData(services: a1Done.services);
+      expect(data.level, 'A2');
+      expect(data.tracksReading, isTrue);
+      expect(resolveLevel(a1Done.progress, 'B1'), 'B1');
     });
 
-    test('respects custom stageMax, minutesOn callback, level, and Plan', () {
+    test('respects custom stageMax, minutesOn callback, and level', () {
       final f = _weekLearnerFixture();
       final data = buildMeViewData(
         services: f.services,
         stageMax: 5,
         minutesOn: (_) => 15,
-        entitlements: FakeEntitlements(plan: Plan.free),
         level: 'A2',
       );
       // At stageMax = 5, words at etapa 4 are not good yet.
@@ -283,7 +274,6 @@ void main() {
       expect(data.weekBars.every((b) => b.roundedMinutes == 15), isTrue);
       expect(data.level, 'A2');
       expect(data.tracksReading, isTrue);
-      expect(data.planName, 'Free');
     });
 
     test(
@@ -427,7 +417,7 @@ void main() {
       ]);
       expect(
         data.weekChartSemanticLabel,
-        'Minutes listened in the last 7 days: 0, 0, 0, 18, 0, 26, and 12 so far today. Your goal is 30 a day.',
+        'Minutes studied in the last 7 days: 0, 0, 0, 18, 0, 26, and 12 so far today. Your goal is 30 min a day.',
       );
     });
 
@@ -470,7 +460,7 @@ void main() {
       expect(readMinutesOn(progress, dayMissing), 0);
     });
 
-    test('buildMeViewData flows store streakFreezes and stageMax and still allows explicit overrides', () {
+    test('buildMeViewData flows store stageMax and still allows explicit overrides', () {
       final clock = FakeClock(_boardMondayUtcMs);
       final progress = _CustomLanguageProgressStore(
         clock: clock,
@@ -505,19 +495,11 @@ void main() {
       expect(fromStore.stageMax, 5);
       expect(fromStore.listeningGood, 1);
       expect(fromStore.speakingGood, 1);
-      expect(fromStore.streakFreezes, 2);
-      expect(fromStore.streakFreezesLabel, '2 freezes saved');
 
-      final overridden = buildMeViewData(
-        services: services,
-        stageMax: 4,
-        streakFreezes: 1,
-      );
+      final overridden = buildMeViewData(services: services, stageMax: 4);
       expect(overridden.stageMax, 4);
       expect(overridden.listeningGood, 3);
       expect(overridden.speakingGood, 1);
-      expect(overridden.streakFreezes, 1);
-      expect(overridden.streakFreezesLabel, '1 freeze saved');
     });
   });
 
@@ -546,7 +528,7 @@ void main() {
       },
     );
     testWidgets(
-      'new learner hides streak and freeze line, shows 0s and A1 place 1',
+      'new learner hides streak, freeze line, Plans row, and Open every place; shows minutes studied, min pills, and A1 place 1',
       (tester) async {
         final f = fixture(seed: 'vacio', nowMs: _boardMondayUtcMs);
         await _pumpMeWithChrome(tester, services: f.services);
@@ -557,7 +539,8 @@ void main() {
           tester.widget<Text>(find.byKey(const Key('me-total-minutes'))).data,
           '0',
         );
-        expect(find.text('minutes listened'), findsOneWidget);
+        expect(find.text('minutes studied'), findsOneWidget);
+        expect(find.text('minutes listened'), findsNothing);
         expect(find.text('all languages'), findsOneWidget);
         expect(find.byKey(const Key('me-streak')), findsNothing);
         expect(find.byKey(const Key('me-streak-freezes')), findsNothing);
@@ -571,14 +554,29 @@ void main() {
         expect(find.text('Open now. Counts from A2.'), findsOneWidget);
 
         expect(find.text('MINUTES A DAY'), findsOneWidget);
-        expect(find.text('Your plan'), findsOneWidget);
-        expect(find.text('Course + Calls'), findsOneWidget);
-        expect(find.text('Manage ›'), findsOneWidget);
+        for (final label in const ['15 min', '30 min', '60 min', '120 min']) {
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('yo-minutes-segmented')),
+              matching: find.text(label),
+            ),
+            findsOneWidget,
+          );
+        }
+        expect(find.byKey(const Key('yo-minutes-help')), findsOneWidget);
+        expect(find.text(yoPlanSized), findsOneWidget);
+
+        expect(find.byKey(const Key('me-plan-row')), findsNothing);
+        expect(find.text('Your plan'), findsNothing);
+        expect(find.text('Course + Calls'), findsNothing);
+        expect(find.text('Manage ›'), findsNothing);
+        expect(find.byKey(const Key('yo-todo')), findsNothing);
+        expect(find.text('Open every place'), findsNothing);
       },
     );
 
     testWidgets(
-      'week learner shows streak, 7-day chart with goal, hides freeze when null, shows freeze when non-null',
+      'week learner shows streak, 7-day chart with goal, and never shows freeze, Plans, or Open every place',
       (tester) async {
         final f = _weekLearnerFixture();
         await _pumpMeWithChrome(tester, services: f.services);
@@ -590,6 +588,9 @@ void main() {
         expect(find.byKey(const Key('me-streak')), findsOneWidget);
         expect(find.text('6 days'), findsOneWidget);
         expect(find.byKey(const Key('me-streak-freezes')), findsNothing);
+        expect(find.textContaining('freeze'), findsNothing);
+        expect(find.byKey(const Key('me-plan-row')), findsNothing);
+        expect(find.byKey(const Key('yo-todo')), findsNothing);
 
         final chart = tester.widget<NocheBarChart>(
           find.byKey(const Key('me-week-chart')),
@@ -603,40 +604,22 @@ void main() {
         expect(find.text('La cocina'), findsOneWidget);
         expect(find.text('41 of 96 good'), findsOneWidget);
         expect(find.text('17 of 96 good'), findsOneWidget);
-
-        // Part 1.7 switch: setting streakFreezes non-null displays the line under the streak.
-        await _pumpMeWithChrome(tester, services: f.services, streakFreezes: 1);
-        expect(find.byKey(const Key('me-streak-freezes')), findsOneWidget);
-        expect(find.text('1 freeze saved'), findsOneWidget);
       },
     );
 
     testWidgets(
-      'language chip routes to LanguagesRoute and plan row routes to PlansRoute',
+      'language chip routes to LanguagesRoute and Me hides Plans row',
       (tester) async {
         final f = _weekLearnerFixture();
-        final entitlements = FakeEntitlements(plan: Plan.course);
-        await _pumpMeWithChrome(
-          tester,
-          services: f.services,
-          entitlements: entitlements,
-        );
+        await _pumpMeWithChrome(tester, services: f.services);
 
-        expect(find.text('Course'), findsOneWidget);
+        expect(find.byKey(const Key('me-plan-row')), findsNothing);
+        expect(find.text('Your plan'), findsNothing);
 
         await tester.tap(find.byKey(const Key('me-language-chip')));
         await settle(tester);
         expect(f.nav.routes, [const LanguagesRoute()]);
-
-        await tester.tap(find.byKey(const Key('me-plan-row')));
-        await settle(tester);
-        expect(f.nav.routes, [const LanguagesRoute(), const PlansRoute()]);
-        expect(f.haptics.ticks, 2);
-
-        // Entitlement changes update the row reactively.
-        entitlements.plan = Plan.free;
-        await settle(tester);
-        expect(find.text('Free'), findsOneWidget);
+        expect(f.haptics.ticks, 1);
       },
     );
 
@@ -649,8 +632,6 @@ void main() {
         for (final key in const [
           Key('yo-how-it-works'),
           Key('me-language-chip'),
-          Key('me-plan-row'),
-          Key('yo-todo'),
           Key('yo-habla'),
           Key('yo-level-check'),
           Key('about-row'),
@@ -668,7 +649,7 @@ void main() {
           );
         }
 
-        for (final m in const ['15', '30', '60', '120']) {
+        for (final m in const ['15 min', '30 min', '60 min', '120 min']) {
           final segOption = find.descendant(
             of: find.byKey(const Key('yo-minutes-segmented')),
             matching: find.text(m),
@@ -696,7 +677,8 @@ void main() {
         await _pumpMeWithChrome(tester, services: f.services, size: size);
         expect(tester.takeException(), isNull);
         expect(find.text('Me'), findsOneWidget);
-        expect(find.text('Your plan'), findsOneWidget);
+        expect(find.text('Speak in stories'), findsOneWidget);
+        expect(find.text('Your plan'), findsNothing);
       }
 
       // RTL mirroring with Arabic test course.
@@ -725,7 +707,7 @@ void main() {
     });
 
     testWidgets(
-      'YoScreen renders store-supplied minutesOn bars, stageMax, and streakFreezes without overrides',
+      'YoScreen renders store-supplied minutesOn bars and stageMax without overrides and never shows streakFreezes',
       (tester) async {
         final clock = FakeClock(
           DateTime.utc(2026, 11, 20, 12).millisecondsSinceEpoch,
@@ -783,8 +765,8 @@ void main() {
           12,
         ]);
 
-        expect(find.byKey(const Key('me-streak-freezes')), findsOneWidget);
-        expect(find.text('2 freezes saved'), findsOneWidget);
+        expect(find.byKey(const Key('me-streak-freezes')), findsNothing);
+        expect(find.textContaining('freeze'), findsNothing);
         expect(find.text('1 of 3 good'), findsNWidgets(2));
       },
     );
@@ -796,7 +778,6 @@ void main() {
       required Services services,
       TextDirection textDirection = TextDirection.ltr,
       bool disableAnimations = false,
-      int? streakFreezes,
     }) async {
       _setPhone(tester);
       await tester.pumpWidget(const SizedBox());
@@ -812,10 +793,7 @@ void main() {
                 textDirection: textDirection,
                 child: Scaffold(
                   backgroundColor: NocheColors.ground,
-                  body: YoScreen(
-                    services: services,
-                    streakFreezes: streakFreezes,
-                  ),
+                  body: YoScreen(services: services),
                 ),
               ),
             ),
@@ -946,7 +924,6 @@ void main() {
           tester,
           services: services,
           textDirection: TextDirection.rtl,
-          streakFreezes: 1,
         );
         await tester.pump(NocheMotion.settle + ProfileMotion.meSkillBarsDelay);
 
@@ -959,7 +936,6 @@ void main() {
         for (final ltrText in const [
           '212',
           '6 days',
-          '1 freeze saved',
           '41 of 96 good',
           '17 of 96 good',
           'A1 · place 3 of 10',
