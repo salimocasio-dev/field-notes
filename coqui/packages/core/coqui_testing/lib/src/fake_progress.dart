@@ -19,6 +19,9 @@ import 'package:coqui_testing/src/fake_platform.dart';
 ///   with no plays counted as played once (`presunto` 1); `nivel` = {t, log, historias, cefr} (optional `cefr`
 ///   defaults to `'A1'`, never lowering a higher stored CEFR level and preserving `a1Done` and extra fields).
 /// - [LevelProgressStore]: exposes [cefrLevel], [a1Done], and [markA1Done].
+/// - [AddedWordsProgressStore]: exposes [addedWords], [addedWord], [addAddedWord], [editAddedWord], and
+///   [removeAddedWord]; adding a word schedules it due today on [Skill.ear] (preserving existing progress
+///   if already tracked) and removing an added-only word takes it out of Repaso.
 /// - [due] is PAL.vence over the records as they stand; [openForSpeaking] is PAL.abiertaHabla.
 /// - [listened] (`oidos`), [markRead] (`leidos`: the time, once), [addMinutes] (`minutos`), [add] (`extra`),
 ///   settings (`ajustes`), [export], [import], [reset], as palabras.js and app.html keep them.
@@ -27,13 +30,14 @@ import 'package:coqui_testing/src/fake_platform.dart';
 ///
 /// What it does NOT do: no gaps, no `due` dates, no steps (`paso` on answers), no runs (`seguidas`, `fallos`),
 /// no `aciertos`, no parking or flag, no "next morning at 4 am" and none of the old local-time mix. A test that
-/// needs a word due seeds it with [put]. Nothing is written to a [KeyValueStore].
+/// needs a word due seeds it with [put] or adds it via [addAddedWord]. Nothing is written to a [KeyValueStore].
 class FakeProgressStore
     implements
         ProgressStore,
         CallProgressStore,
         LanguageProgressStore,
-        LevelProgressStore {
+        LevelProgressStore,
+        AddedWordsProgressStore {
   FakeProgressStore({
     Clock? clock,
     String? json,
@@ -245,6 +249,9 @@ class FakeProgressStore
     r.oida++;
     if (r.ear.etapa < 1) r.ear.etapa = 1;
     _write(r);
+    _asRecordMap(w)
+      ?..remove('agregada')
+      ..remove('earAgregada');
     _save();
     return r;
   }
@@ -309,6 +316,9 @@ class FakeProgressStore
         e.presunta = 1;
       }
       _write(r);
+      _asRecordMap(w)
+        ?..remove('agregada')
+        ..remove('earAgregada');
     }
     final cuentos = _sub('cuentos');
     for (final id in stories) {
@@ -456,6 +466,196 @@ class FakeProgressStore
   void add(String wordOrGoal) {
     ((_db['extra'] ??= <Object?>[]) as List).add(wordOrGoal);
     _save();
+  }
+
+  static double _numAt(Map<Object?, Object?> map, String key) {
+    final v = map[key];
+    return v is num && !v.isNaN ? v.toDouble() : 0;
+  }
+
+  Map<String, dynamic>? _asRecordMap(String storageKey) {
+    final raw = _words[storageKey];
+    if (raw == null) return null;
+    if (raw is Map<String, dynamic>) return raw;
+    if (raw is Map) {
+      final copy = Map<String, dynamic>.from(raw);
+      _words[storageKey] = copy;
+      return copy;
+    }
+    return null;
+  }
+
+  static Map<String, dynamic> _ensureSkillMap(
+    Map<String, dynamic> r,
+    String skillName,
+  ) {
+    final existing = r[skillName];
+    if (existing is Map<String, dynamic>) return existing;
+    if (existing is Map) {
+      final copy = Map<String, dynamic>.from(existing);
+      r[skillName] = copy;
+      return copy;
+    }
+    final created = SkillRecord().toJson();
+    r[skillName] = created;
+    return created;
+  }
+
+  List<AddedWord> _readAddedWords() {
+    final rawList = _db['addedWords'];
+    if (rawList is! List) return const [];
+    final parsed = <AddedWord>[];
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      try {
+        parsed.add(AddedWord.fromJson(Map<String, dynamic>.from(item)));
+      } catch (_) {
+        // Skip malformed added word entries gracefully.
+      }
+    }
+    return deduplicateAddedWords(parsed);
+  }
+
+  ({String key, Map<String, dynamic> record})? _findWordRecordByKey(
+    String key, {
+    String? rawWord,
+  }) {
+    if (key.isEmpty) return null;
+    if (rawWord != null && rawWord.isNotEmpty) {
+      final exactRaw = _asRecordMap(rawWord);
+      if (exactRaw != null) {
+        return (key: rawWord, record: exactRaw);
+      }
+    }
+    final exact = _asRecordMap(key);
+    if (exact != null) {
+      return (key: key, record: exact);
+    }
+    for (final storageKey in _words.keys) {
+      if (addedWordKey(storageKey) != key) continue;
+      final record = _asRecordMap(storageKey);
+      if (record != null) {
+        return (key: storageKey, record: record);
+      }
+    }
+    return null;
+  }
+
+  static bool _hasEarProgress(Map<String, dynamic> r) {
+    final ear = r['ear'];
+    if (ear is! Map<Object?, Object?>) return false;
+    return _numAt(ear, 'etapa') > 0 ||
+        _isTruthy(ear['due']) ||
+        _numAt(ear, 'n') > 0 ||
+        _isTruthy(ear['presunta']);
+  }
+
+  static bool _isAddedOnlyRecord(Map<String, dynamic> r) =>
+      _isTruthy(r['agregada']) &&
+      _numAt(r, 'oida') == 0 &&
+      !_isTruthy(r['met']) &&
+      !(r['ear'] is Map && _isTruthy((r['ear'] as Map)['presunta']));
+
+  void _scheduleAddedWordRecord(String word, int nowMs) {
+    final existing = _findWordRecordByKey(addedWordKey(word), rawWord: word);
+    if (existing == null) {
+      _rec(word);
+      final raw = _asRecordMap(word)!;
+      raw['agregada'] = 1;
+      final ear = _ensureSkillMap(raw, 'ear');
+      ear['etapa'] = 1;
+      ear['gap'] = 1;
+      ear['due'] = nowMs;
+      return;
+    }
+    if (!_hasEarProgress(existing.record) &&
+        _numAt(existing.record, 'oida') == 0) {
+      existing.record['earAgregada'] = 1;
+      final ear = _ensureSkillMap(existing.record, 'ear');
+      ear['etapa'] = 1;
+      ear['gap'] = 1;
+      ear['due'] = nowMs;
+    }
+  }
+
+  @override
+  List<AddedWord> get addedWords => _readAddedWords();
+
+  @override
+  AddedWord? addedWord(String word) {
+    final key = addedWordKey(word);
+    if (key.isEmpty) return null;
+    for (final entry in _readAddedWords()) {
+      if (entry.key == key) return entry;
+    }
+    return null;
+  }
+
+  @override
+  AddedWord addAddedWord(AddedWord entry) {
+    final current = _readAddedWords();
+    for (final existing in current) {
+      if (existing.key == entry.key) return existing;
+    }
+    final next = [...current, entry];
+    _db['addedWords'] = [for (final e in next) e.toJson()];
+    _scheduleAddedWordRecord(entry.word, _now);
+    _save();
+    return entry;
+  }
+
+  @override
+  AddedWord? editAddedWord(
+    String word, {
+    String? meaning,
+    bool clearMeaning = false,
+    String? sentence,
+    bool clearSentence = false,
+  }) {
+    final key = addedWordKey(word);
+    if (key.isEmpty) return null;
+    final entries = [..._readAddedWords()];
+    final index = entries.indexWhere((e) => e.key == key);
+    if (index < 0) return null;
+    final updated = entries[index].copyWith(
+      meaning: meaning,
+      clearMeaning: clearMeaning,
+      sentence: sentence,
+      clearSentence: clearSentence,
+    );
+    if (updated == entries[index]) return entries[index];
+    entries[index] = updated;
+    _db['addedWords'] = [for (final e in entries) e.toJson()];
+    _save();
+    return updated;
+  }
+
+  @override
+  bool removeAddedWord(String word) {
+    final key = addedWordKey(word);
+    if (key.isEmpty) return false;
+    final entries = [..._readAddedWords()];
+    final index = entries.indexWhere((e) => e.key == key);
+    if (index < 0) return false;
+    entries.removeAt(index);
+    if (entries.isEmpty) {
+      _db.remove('addedWords');
+    } else {
+      _db['addedWords'] = [for (final e in entries) e.toJson()];
+    }
+    for (final storageKey in [..._words.keys]) {
+      if (addedWordKey(storageKey) != key) continue;
+      final rawRecord = _asRecordMap(storageKey);
+      if (rawRecord == null) continue;
+      if (_isAddedOnlyRecord(rawRecord)) {
+        _words.remove(storageKey);
+      } else if (_isTruthy(rawRecord['earAgregada'])) {
+        rawRecord.remove('earAgregada');
+        rawRecord['ear'] = SkillRecord().toJson();
+      }
+    }
+    _save();
+    return true;
   }
 
   String _storedCefr() {
