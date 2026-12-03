@@ -128,6 +128,7 @@ bool isLessonRoute(AppRoute route) => switch (route) {
   StoryRoute() ||
   ReviewRoute() ||
   LevelCheckRoute() ||
+  StageExamRoute() ||
   BookRoute() ||
   CallRoute() ||
   VideoRoute() ||

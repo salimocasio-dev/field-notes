@@ -45,6 +45,7 @@ const List<String> addressPatterns = [
   '/cuento/:id',
   '/repaso',
   '/nivel',
+  '/examen/:id',
   '/libro/:id',
   '/llamada/:id',
   '/prueba-voz',
@@ -66,6 +67,7 @@ String addressOf(AppRoute route) => switch (route) {
     '/cuento/$id${listen ? '?oir=1' : ''}',
   ReviewRoute(:final practice) => '/repaso${practice ? '?practica=1' : ''}',
   LevelCheckRoute() => '/nivel',
+  StageExamRoute(:final stage) => '/examen/${stage.name}',
   BookRoute(:final id) => '/libro/$id',
   CallRoute(:final placeId, :final callId) =>
     callId == null
@@ -107,6 +109,9 @@ AppRoute? routeOf(Uri address) {
         return _callId.hasMatch(callId) ? CallRoute(id, callId: callId) : null;
       case 'lugar':
         return _id.hasMatch(id) ? PlaceRoute(id) : null;
+      case 'examen':
+        final stage = CheckLevel.fromStageSlug(id);
+        return stage == null ? null : StageExamRoute(stage);
       case 'video':
         if (!isYouTubeVideoId(id)) return null;
         final lists = address.queryParametersAll['list'];

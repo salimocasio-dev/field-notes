@@ -388,6 +388,21 @@ void main() {
     });
   });
 
+  group('StageExamRoute', () {
+    test('compares by value, formats toString, and leaves LevelCheckRoute unchanged', () {
+      const AppRoute a1 = StageExamRoute(CheckLevel.a1);
+      const AppRoute a2 = StageExamRoute(CheckLevel.a2);
+      expect(a1, const StageExamRoute(CheckLevel.a1));
+      expect(a1.hashCode, const StageExamRoute(CheckLevel.a1).hashCode);
+      expect(a1, isNot(a2));
+      expect(a1, isNot(const LevelCheckRoute()));
+      expect('$a1', 'StageExamRoute(a1)');
+      expect('$a2', 'StageExamRoute(a2)');
+      expect(const LevelCheckRoute(), const LevelCheckRoute());
+      expect('${const LevelCheckRoute()}', 'LevelCheckRoute()');
+    });
+  });
+
   group('CallBrief.agentId', () {
     test('defaults to Spanish agent id and keeps LLAMADAS JSON unchanged', () {
       final ll = jsonDecode(llamadasJson) as Map<String, dynamic>;

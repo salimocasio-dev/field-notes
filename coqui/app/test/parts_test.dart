@@ -31,6 +31,7 @@ void main() {
       ReviewRoute(),
       ReviewRoute(practice: true),
       LevelCheckRoute(),
+      StageExamRoute(CheckLevel.a1),
       BookRoute('el-bizcocho'),
       CallRoute('casa'),
       CallRoute('casa', callId: 'casa_agua'),
