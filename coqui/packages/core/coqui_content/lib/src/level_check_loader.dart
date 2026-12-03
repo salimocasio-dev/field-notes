@@ -13,6 +13,29 @@ bool _isClipPlayable(CheckAudioClip? clip) =>
     clip.endMs != null &&
     clip.endMs! > clip.startMs;
 
+/// Whether nothing is missing, every required clip is playable and, when [needsSoundTest], the sound test is too.
+bool _allClipsPlayable({
+  required List<String> missingRecordedClipIds,
+  required List<String> requiredClipIds,
+  required Map<String, CheckAudioClip> clips,
+  required bool needsSoundTest,
+  required String? soundTestClipId,
+}) {
+  if (missingRecordedClipIds.isNotEmpty) {
+    return false;
+  }
+  for (final clipId in requiredClipIds) {
+    if (!_isClipPlayable(clips[clipId])) {
+      return false;
+    }
+  }
+  if (needsSoundTest &&
+      (soundTestClipId == null || !_isClipPlayable(clips[soundTestClipId]))) {
+    return false;
+  }
+  return true;
+}
+
 const _deepEq = DeepCollectionEquality();
 
 Map<String, Object?> _freezeMap(Map<String, Object?> source) =>
@@ -30,7 +53,7 @@ Object? _freezeValue(Object? value) => switch (value) {
   _ => value,
 };
 
-/// A single schema or semantic validation failure found while loading a level check.
+/// A single schema or semantic validation failure found while loading a level check or stage exam.
 final class LevelCheckValidationIssue {
   /// Creates an immutable validation issue.
   const LevelCheckValidationIssue({
@@ -58,7 +81,8 @@ final class LevelCheckValidationIssue {
   String toString() => '[$code] $path: $message';
 }
 
-/// Exception thrown by [LevelCheckLoader.load] when a level check fails loading or validation.
+/// Exception thrown by [LevelCheckLoader.load] and [LevelCheckLoader.loadStageExam] when a level check or
+/// stage exam fails loading or validation.
 final class LevelCheckValidationException implements FormatException {
   /// Creates an immutable validation exception for [languageCode].
   LevelCheckValidationException(
@@ -233,23 +257,14 @@ final class LoadedLevelCheck {
   final List<String> missingRecordedClipIds;
 
   /// Whether every required listening clip (including any required sound test) is recorded and playable.
-  bool get allListeningAudioRecorded {
-    if (missingRecordedClipIds.isNotEmpty) {
-      return false;
-    }
-    for (final clipId in requiredClipIds) {
-      if (!_isClipPlayable(clips[clipId])) {
-        return false;
-      }
-    }
-    if (test.paperFor(CheckSkill.listening)?.requiresAudioCheck == true) {
-      if (soundTestClipId == null ||
-          !_isClipPlayable(clips[soundTestClipId!])) {
-        return false;
-      }
-    }
-    return true;
-  }
+  bool get allListeningAudioRecorded => _allClipsPlayable(
+    missingRecordedClipIds: missingRecordedClipIds,
+    requiredClipIds: requiredClipIds,
+    clips: clips,
+    needsSoundTest:
+        test.paperFor(CheckSkill.listening)?.requiresAudioCheck == true,
+    soundTestClipId: soundTestClipId,
+  );
 
   /// Returns the [CheckAudioClip] for [clipId], or `null` if unknown.
   CheckAudioClip? clip(String clipId) => clips[clipId];
@@ -288,8 +303,115 @@ final class LoadedLevelCheck {
       'LoadedLevelCheck($languageCode/$form, ${test.id}, clips: ${clips.length})';
 }
 
+/// A validated, immutable stage exam along with its resolved audio clips and picture paths.
+final class LoadedStageExam {
+  /// Creates an immutable loaded stage exam bundle.
+  LoadedStageExam({
+    required this.languageCode,
+    required this.stage,
+    required this.form,
+    this.dialect,
+    required this.test,
+    this.soundTestClipId,
+    Map<String, CheckAudioClip> clips = const {},
+    List<String> requiredClipIds = const [],
+    List<String> missingRecordedClipIds = const [],
+    Map<String, String> picturePaths = const {},
+  }) : clips = Map.unmodifiable(clips),
+       requiredClipIds = List.unmodifiable(requiredClipIds),
+       missingRecordedClipIds = List.unmodifiable(missingRecordedClipIds),
+       picturePaths = Map.unmodifiable(picturePaths);
+
+  final String languageCode;
+  final CheckLevel stage;
+  final String form;
+  final String? dialect;
+  final CheckTest test;
+  final String? soundTestClipId;
+  final Map<String, CheckAudioClip> clips;
+  final List<String> requiredClipIds;
+  final List<String> missingRecordedClipIds;
+
+  /// Each authored picture path (`word_assets/<slug>.png`) to its path relative to `historia/`.
+  final Map<String, String> picturePaths;
+
+  /// Whether every required clip (including any required sound test) is recorded and playable.
+  bool get allAudioRecorded => _allClipsPlayable(
+    missingRecordedClipIds: missingRecordedClipIds,
+    requiredClipIds: requiredClipIds,
+    clips: clips,
+    needsSoundTest: test.papers.any((p) => p.requiresAudioCheck),
+    soundTestClipId: soundTestClipId,
+  );
+
+  /// Returns the [CheckAudioClip] for [clipId], or `null` if unknown.
+  CheckAudioClip? clip(String clipId) => clips[clipId];
+
+  /// Returns the playable [ClipInfo] for [clipId], or `null` if missing or unrecorded.
+  ClipInfo? clipInfo(String clipId, {String urlPrefix = ''}) =>
+      clips[clipId]?.toClipInfo(urlPrefix: urlPrefix);
+
+  /// Returns the path relative to `historia/` for an authored [picture], or `null` if null or unknown.
+  String? picturePath(String? picture) =>
+      picture == null ? null : picturePaths[picture];
+
+  @override
+  bool operator ==(Object other) =>
+      other is LoadedStageExam &&
+      other.languageCode == languageCode &&
+      other.stage == stage &&
+      other.form == form &&
+      other.dialect == dialect &&
+      other.test == test &&
+      other.soundTestClipId == soundTestClipId &&
+      _deepEq.equals(other.clips, clips) &&
+      _deepEq.equals(other.requiredClipIds, requiredClipIds) &&
+      _deepEq.equals(other.missingRecordedClipIds, missingRecordedClipIds) &&
+      _deepEq.equals(other.picturePaths, picturePaths);
+
+  @override
+  int get hashCode => Object.hash(
+    LoadedStageExam,
+    languageCode,
+    stage,
+    form,
+    dialect,
+    test,
+    soundTestClipId,
+    _deepEq.hash(clips),
+    _deepEq.hash(requiredClipIds),
+    _deepEq.hash(missingRecordedClipIds),
+    _deepEq.hash(picturePaths),
+  );
+
+  @override
+  String toString() =>
+      'LoadedStageExam($languageCode/${stage.name}/$form, ${test.id}, clips: ${clips.length})';
+}
+
+/// What [LevelCheckLoader._loadCheck] resolves, before it becomes a public bundle.
+final class _LoadedCheck {
+  const _LoadedCheck({
+    required this.dialect,
+    required this.test,
+    required this.soundTestClipId,
+    required this.clips,
+    required this.requiredClipIds,
+    required this.missingRecordedClipIds,
+    required this.picturePaths,
+  });
+
+  final String? dialect;
+  final CheckTest test;
+  final String? soundTestClipId;
+  final Map<String, CheckAudioClip> clips;
+  final List<String> requiredClipIds;
+  final List<String> missingRecordedClipIds;
+  final Map<String, String> picturePaths;
+}
+
 /// Loads and validates a level check (`level_check_<form>.json`), optional listening
-/// scripts (`level_check_<form>_scripts.json`), and an optional audio manifest.
+/// scripts (`level_check_<form>_scripts.json`), and an optional audio manifest; also a stage exam.
 final class LevelCheckLoader {
   /// Creates a [LevelCheckLoader] backed by [_fetch] and an optional [basePath].
   const LevelCheckLoader(this._fetch, {this.basePath = ''});
@@ -309,6 +431,77 @@ final class LevelCheckLoader {
     String languageCode, {
     String form = 'form1',
     String audioManifestFile = 'audio_manifest.json',
+  }) async {
+    final r = await _loadCheck(
+      languageCode,
+      form: form,
+      stem: 'level_check_$form',
+      label: 'Level check',
+      expectedKind: CheckKind.levelCheck,
+      expectedStage: null,
+      audioManifestFile: audioManifestFile,
+      needsSoundTest: (test) =>
+          test.paperFor(CheckSkill.listening)?.requiresAudioCheck == true,
+      withPictures: false,
+    );
+    return LoadedLevelCheck(
+      languageCode: languageCode,
+      form: form,
+      dialect: r.dialect,
+      test: r.test,
+      soundTestClipId: r.soundTestClipId,
+      clips: r.clips,
+      requiredClipIds: r.requiredClipIds,
+      missingRecordedClipIds: r.missingRecordedClipIds,
+    );
+  }
+
+  /// Loads and validates the [stage] exam for [languageCode] and [form].
+  ///
+  /// The default manifest is the exam's own (`stage_exam_<stage>_<form>_audio_manifest.json`), never the level
+  /// check's `audio_manifest.json`: that one carries the level check's test id and would fail the exam with
+  /// `test_id_mismatch` once the level check is recorded.
+  Future<LoadedStageExam> loadStageExam(
+    String languageCode, {
+    CheckLevel stage = CheckLevel.a1,
+    String form = 'form1',
+    String? audioManifestFile,
+  }) async {
+    final r = await _loadCheck(
+      languageCode,
+      form: form,
+      stem: 'stage_exam_${stage.name}_$form',
+      label: 'Stage exam',
+      expectedKind: CheckKind.stageExam,
+      expectedStage: stage,
+      audioManifestFile: audioManifestFile,
+      needsSoundTest: (test) => test.papers.any((p) => p.requiresAudioCheck),
+      withPictures: true,
+    );
+    return LoadedStageExam(
+      languageCode: languageCode,
+      stage: stage,
+      form: form,
+      dialect: r.dialect,
+      test: r.test,
+      soundTestClipId: r.soundTestClipId,
+      clips: r.clips,
+      requiredClipIds: r.requiredClipIds,
+      missingRecordedClipIds: r.missingRecordedClipIds,
+      picturePaths: r.picturePaths,
+    );
+  }
+
+  Future<_LoadedCheck> _loadCheck(
+    String languageCode, {
+    required String form,
+    required String stem,
+    required String label,
+    required CheckKind expectedKind,
+    required CheckLevel? expectedStage,
+    required String? audioManifestFile,
+    required bool Function(CheckTest) needsSoundTest,
+    required bool withPictures,
   }) async {
     final issues = <LevelCheckValidationIssue>[];
 
@@ -330,7 +523,7 @@ final class LevelCheckLoader {
         ),
       );
     }
-    if (!_isSafeRelativePath(audioManifestFile)) {
+    if (audioManifestFile != null && !_isSafeRelativePath(audioManifestFile)) {
       issues.add(
         LevelCheckValidationIssue(
           code: 'invalid_audio_manifest_file',
@@ -343,7 +536,7 @@ final class LevelCheckLoader {
       throw LevelCheckValidationException(languageCode, issues);
     }
 
-    final testPath = _joinPath(languageCode, 'level_check_$form.json');
+    final testPath = _joinPath(languageCode, '$stem.json');
     final String rawTestText;
     try {
       rawTestText = await _fetch(testPath);
@@ -377,7 +570,7 @@ final class LevelCheckLoader {
         LevelCheckValidationIssue(
           code: 'invalid_json',
           path: testPath,
-          message: 'Level check file "$testPath" must decode to a JSON object.',
+          message: '$label file "$testPath" must decode to a JSON object.',
         ),
       );
       throw LevelCheckValidationException(languageCode, issues);
@@ -415,22 +608,24 @@ final class LevelCheckLoader {
       throw LevelCheckValidationException(languageCode, issues);
     }
 
-    if (test.kind != CheckKind.levelCheck) {
+    if (test.kind != expectedKind) {
       issues.add(
         LevelCheckValidationIssue(
           code: 'invalid_kind',
           path: '$testPath.kind',
           message:
-              'Expected CheckKind.levelCheck, got CheckKind.${test.kind.name}.',
+              'Expected CheckKind.${expectedKind.name}, got CheckKind.${test.kind.name}.',
         ),
       );
     }
-    if (test.stage != null) {
+    if (test.stage != expectedStage) {
       issues.add(
         LevelCheckValidationIssue(
           code: 'invalid_stage',
           path: '$testPath.stage',
-          message: 'Level check stage must be null, got "${test.stage!.name}".',
+          message: expectedStage == null
+              ? 'Level check stage must be null, got "${test.stage!.name}".'
+              : 'Stage exam stage must be "${expectedStage.name}", got ${test.stage == null ? 'none' : '"${test.stage!.name}"'}.',
         ),
       );
     }
@@ -540,11 +735,11 @@ final class LevelCheckLoader {
       }
     }
 
-    final scriptsPath = _joinPath(
+    final scriptsPath = _joinPath(languageCode, '${stem}_scripts.json');
+    final manifestPath = _joinPath(
       languageCode,
-      'level_check_${form}_scripts.json',
+      audioManifestFile ?? '${stem}_audio_manifest.json',
     );
-    final manifestPath = _joinPath(languageCode, audioManifestFile);
 
     final scriptsFuture = _fetchOptionalText(scriptsPath)..ignore();
     final manifestFuture = _fetchOptionalText(manifestPath)..ignore();
@@ -667,9 +862,7 @@ final class LevelCheckLoader {
 
     final requiredClipIds = <String>[];
     final seenRequired = <String>{};
-    final listeningPaper = test.paperFor(CheckSkill.listening);
-    if (listeningPaper != null &&
-        listeningPaper.requiresAudioCheck &&
+    if (needsSoundTest(test) &&
         soundTestClipId != null &&
         seenRequired.add(soundTestClipId)) {
       requiredClipIds.add(soundTestClipId);
@@ -685,20 +878,80 @@ final class LevelCheckLoader {
         if (!_isClipPlayable(mergedClips[clipId])) clipId,
     ];
 
+    final picturePaths = withPictures
+        ? _collectPictures(test, testPath, issues)
+        : const <String, String>{};
+
     if (issues.isNotEmpty) {
       throw LevelCheckValidationException(languageCode, issues);
     }
 
-    return LoadedLevelCheck(
-      languageCode: languageCode,
-      form: form,
+    return _LoadedCheck(
       dialect: parsedManifest?.dialect ?? parsedScripts?.dialect,
       test: test,
       soundTestClipId: soundTestClipId,
       clips: mergedClips,
       requiredClipIds: requiredClipIds,
       missingRecordedClipIds: missingRecordedClipIds,
+      picturePaths: picturePaths,
     );
+  }
+
+  /// Checks every picture in document order and maps each valid one to its path relative to `historia/`.
+  Map<String, String> _collectPictures(
+    CheckTest test,
+    String testPath,
+    List<LevelCheckValidationIssue> issues,
+  ) {
+    final paths = <String, String>{};
+    void visit(String? picture, String path) {
+      if (picture == null) return;
+      if (picture != picture.trim() ||
+          !WordPictureEntry.isValidAssetPath(picture)) {
+        issues.add(
+          LevelCheckValidationIssue(
+            code: 'invalid_picture_path',
+            path: path,
+            message:
+                'Picture "$picture" must be a dedicated word asset path (word_assets/<slug>.png).',
+          ),
+        );
+        return;
+      }
+      paths[picture] = 'libros/$picture';
+    }
+
+    for (var pIdx = 0; pIdx < test.papers.length; pIdx++) {
+      final paper = test.papers[pIdx];
+      for (var tIdx = 0; tIdx < paper.tasks.length; tIdx++) {
+        final task = paper.tasks[tIdx];
+        final taskPath = '$testPath.papers[$pIdx].tasks[$tIdx]';
+        for (var gIdx = 0; gIdx < task.passages.length; gIdx++) {
+          visit(
+            task.passages[gIdx].picture,
+            '$taskPath.passages[$gIdx].picture',
+          );
+        }
+        for (var oIdx = 0; oIdx < task.sharedOptions.length; oIdx++) {
+          visit(
+            task.sharedOptions[oIdx].picture,
+            '$taskPath.sharedOptions[$oIdx].picture',
+          );
+        }
+        for (var iIdx = 0; iIdx < task.items.length; iIdx++) {
+          final item = task.items[iIdx];
+          final itemPath = '$taskPath.items[$iIdx]';
+          visit(item.picture, '$itemPath.picture');
+          for (var oIdx = 0; oIdx < item.options.length; oIdx++) {
+            visit(
+              item.options[oIdx].picture,
+              '$itemPath.options[$oIdx].picture',
+            );
+          }
+        }
+      }
+    }
+    return paths;
   }
 
   Future<String?> _fetchOptionalText(String path) async {
