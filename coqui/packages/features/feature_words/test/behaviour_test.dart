@@ -8,6 +8,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/feature_words.dart';
+import 'package:feature_words/src/word_parts.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -674,40 +675,49 @@ void main() {
     });
   });
 
-  group('Add a word or goal (header pill -> AddBox sheet)', () {
-    Future<Rig> openAddSheet(WidgetTester tester, {Rig? rig}) async {
+  group('Add a goal (header pill -> add sheet, "A goal")', () {
+    Future<Rig> openGoalSheet(WidgetTester tester, {Rig? rig}) async {
       final r = rig ?? Rig();
       await pumpTab(tester, r);
       await tester.tap(find.text(WordsWording.addPillLabel));
       await tester.pumpAndSettle();
       expect(sheet, findsOneWidget);
+      await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
+      await tester.pumpAndSettle();
       return r;
     }
 
-    testWidgets('an empty or whitespace-only field saves nothing', (
+    Finder saveGoal() => inSheet(find.byKey(const Key('add-goal-save')));
+
+    testWidgets('a blank or whitespace-only goal cannot be saved', (
       tester,
     ) async {
-      final rig = await openAddSheet(tester);
-      await tester.tap(inSheet(find.text(WordsWording.addAction)));
+      final rig = await openGoalSheet(tester);
+      expect(tester.widget<NochePrimaryButton>(saveGoal()).onPressed, isNull);
+      await tester.tap(saveGoal());
       await tester.pumpAndSettle();
       await tester.enterText(inSheet(find.byType(TextField)), '   ');
-      await tester.tap(inSheet(find.text(WordsWording.addAction)));
+      await tester.pumpAndSettle();
+      expect(tester.widget<NochePrimaryButton>(saveGoal()).onPressed, isNull);
+      await tester.tap(saveGoal());
       await tester.pumpAndSettle();
       expect(rig.progress.added, isEmpty);
-      expect(find.text(WordsWording.addSavedNote), findsNothing);
     });
 
     testWidgets(
-      'trimmed input is saved, field clears, and saved list updates live inside sheet',
+      'a trimmed goal is saved, the field clears, the sheet stays open and the list updates live',
       (tester) async {
-        final rig = await openAddSheet(tester);
+        final rig = await openGoalSheet(tester);
         await tester.enterText(
           inSheet(find.byType(TextField)),
           '  talk to my 1-year-old  ',
         );
-        await tester.tap(inSheet(find.text(WordsWording.addAction)));
         await tester.pumpAndSettle();
+        await tester.tap(saveGoal());
+        await tester.pumpAndSettle();
+        expect(sheet, findsOneWidget);
         expect(rig.progress.added, ['talk to my 1-year-old']);
+        expect(rig.progress.addedWords, isEmpty);
         expect(
           tester
               .widget<TextField>(inSheet(find.byType(TextField)))
@@ -715,58 +725,49 @@ void main() {
               .text,
           '',
         );
-        expect(inSheet(find.text(WordsWording.addSavedNote)), findsOneWidget);
         expect(
-          inSheet(find.text(WordsWording.addedItem('talk to my 1-year-old'))),
+          inSheet(find.text(WordsWording.yourGoals.toUpperCase())),
           findsOneWidget,
         );
+        expect(inSheet(find.text('talk to my 1-year-old')), findsOneWidget);
 
         await tester.enterText(inSheet(find.byType(TextField)), 'abuela');
-        await tester.tap(inSheet(find.text(WordsWording.addAction)));
+        await tester.pumpAndSettle();
+        await tester.tap(saveGoal());
         await tester.pumpAndSettle();
         expect(rig.progress.added, ['talk to my 1-year-old', 'abuela']);
         expect(
-          tester
-              .getTopLeft(
-                inSheet(
-                  find.text(WordsWording.addedItem('talk to my 1-year-old')),
-                ),
-              )
-              .dy,
-          lessThan(
-            tester
-                .getTopLeft(
-                  inSheet(find.text(WordsWording.addedItem('abuela'))),
-                )
-                .dy,
-          ),
+          tester.getTopLeft(inSheet(find.text('talk to my 1-year-old'))).dy,
+          lessThan(tester.getTopLeft(inSheet(find.text('abuela'))).dy),
         );
       },
     );
 
-    testWidgets('previously saved items show when the sheet opens', (
+    testWidgets('previously saved goals show when the goal part opens', (
       tester,
     ) async {
       final rig = Rig();
       rig.progress.add('uno');
       rig.progress.add('dos');
-      await openAddSheet(tester, rig: rig);
-      expect(inSheet(find.text(WordsWording.addedItem('uno'))), findsOneWidget);
-      expect(inSheet(find.text(WordsWording.addedItem('dos'))), findsOneWidget);
-      expect(inSheet(find.text(WordsWording.addSavedNote)), findsOneWidget);
+      await openGoalSheet(tester, rig: rig);
+      expect(inSheet(find.text('uno')), findsOneWidget);
+      expect(inSheet(find.text('dos')), findsOneWidget);
     });
 
     testWidgets(
-      'add sheet lifts TextField and Add button above software keyboard viewInsets',
+      'add sheet lifts the field and the button above the software keyboard viewInsets',
       (tester) async {
-        await openAddSheet(tester);
+        final rig = Rig();
+        await pumpTab(tester, rig);
+        await tester.tap(find.text(WordsWording.addPillLabel));
+        await tester.pumpAndSettle();
         final addBefore = tester
-            .getBottomLeft(inSheet(find.text(WordsWording.addAction)))
+            .getBottomLeft(inSheet(find.text(WordsWording.addToReview)))
             .dy;
         tester.view.viewInsets = const FakeViewPadding(bottom: 300 * 3);
         await tester.pumpAndSettle();
         final addAfter = tester
-            .getBottomLeft(inSheet(find.text(WordsWording.addAction)))
+            .getBottomLeft(inSheet(find.text(WordsWording.addToReview)))
             .dy;
         expect(addAfter, lessThan(addBefore));
         expect(addAfter, lessThanOrEqualTo(844 - 300));
@@ -909,7 +910,7 @@ void main() {
         findsNothing,
       );
       expect(sheetPlayButtons, findsNothing);
-      expect(inSheet(find.byType(NocheStageBar)), findsNWidgets(2));
+      expect(inSheet(find.byType(StageDots)), findsNWidgets(2));
     });
   });
 
@@ -991,10 +992,10 @@ void main() {
     ) async {
       final rig = await rigged(tester);
       await tapWordRow(tester, 'casa');
-      expect(stageBarValues(tester, sheet), [3, 1]);
+      expect(sheetStages(tester), [3, 1]);
       rig.word('casa', ear: 4, mouth: 4, mouthN: 4, due: 9);
       await tester.pumpAndSettle();
-      expect(stageBarValues(tester, sheet), [3, 1]);
+      expect(sheetStages(tester), [3, 1]);
       await closeSheet(tester);
       expect(stageBarValues(tester, wordRow('casa')), [4]);
     });
@@ -1002,11 +1003,11 @@ void main() {
     testWidgets('comesBack formats return line inside WordSheet', (
       tester,
     ) async {
-      Future<String?> back({double? due}) async {
+      Future<String?> back({double? due, String word = 'casa'}) async {
         final rig = Rig();
-        rig.word('casa', ear: 3, due: due);
+        rig.word(word, ear: 3, due: due);
         await pumpTab(tester, rig);
-        await tapWordRow(tester, 'casa');
+        await tapWordRow(tester, word);
         final finder = inSheet(find.byKey(const Key('word-sheet-comes-back')));
         final res = finder.evaluate().isEmpty
             ? null
@@ -1015,7 +1016,10 @@ void main() {
         return res;
       }
 
-      expect(await back(), isNull);
+      // No date: nothing to say for a word the course does not know; a course
+      // word with no date comes back in a story.
+      expect(await back(word: 'zzz'), isNull);
+      expect(await back(), WordsWording.comesBackInStory);
       expect(await back(due: -3), WordsWording.comesBackToday);
       expect(await back(due: 1), WordsWording.comesBackInDays(1));
       expect(await back(due: 4.4), WordsWording.comesBackInDays(4));

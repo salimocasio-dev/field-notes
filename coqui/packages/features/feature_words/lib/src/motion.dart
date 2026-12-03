@@ -16,6 +16,10 @@ abstract final class WordsMotion {
   /// `.pane.on .next`).
   static const Duration reviewActionDelay = NocheMotion.followAfter;
 
+  /// How long the notice over the list stays after a word is added
+  /// (4500 ms).
+  static final Duration noticeHold = NocheMotion.ms(4500);
+
   /// Travel distance for the skill-switched word list (16 px).
   static const double skillListDistance = NocheMotion.tab;
 

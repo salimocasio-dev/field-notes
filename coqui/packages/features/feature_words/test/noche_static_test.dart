@@ -9,9 +9,12 @@ void main() {
   const libFiles = [
     'lib/feature_words.dart',
     'lib/src/add_box.dart',
+    'lib/src/clip_loop.dart',
     'lib/src/module.dart',
     'lib/src/motion.dart',
     'lib/src/text_rules.dart',
+    'lib/src/word_lookup.dart',
+    'lib/src/word_parts.dart',
     'lib/src/word_sheet.dart',
     'lib/src/wording.dart',
     'lib/src/words_tab.dart',
@@ -26,10 +29,13 @@ void main() {
       r'fromLTRB|topLeft|topRight|centerLeft|centerRight|bottomLeft|bottomRight',
     );
     for (final path in libFiles) {
+      // `NocheColors.right` is a token's name (the colour of a thing that
+      // went in), not a layout word.
       final code = File(path)
           .readAsLinesSync()
           .map((l) => l.replaceFirst(RegExp(r'//.*$'), ''))
-          .join('\n');
+          .join('\n')
+          .replaceAll('NocheColors.right', 'NocheColors.good');
       expect(
         wordRe.allMatches(code),
         isEmpty,
@@ -77,7 +83,7 @@ void main() {
 
   test('no Spanish UI string literals in feature_words lib/', () {
     final spanishRe = RegExp(
-      r'''(['"])([^'"]*(?:¿|¡|á|é|í|ó|ú|ñ|Mapa|Palabras|Biblioteca|Hablar|Repaso|Cuál)[^'"]*)\1''',
+      r'''(['"])([^'"\n]*(?:¿|¡|á|é|í|ó|ú|ñ|Mapa|Palabras|Biblioteca|Hablar|Repaso|Cuál)[^'"\n]*)\1''',
     );
     for (final path in libFiles) {
       final code = File(path)

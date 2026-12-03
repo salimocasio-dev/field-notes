@@ -8,6 +8,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/feature_words.dart';
+import 'package:feature_words/src/word_parts.dart';
 import 'package:feature_words/src/words_tab.dart';
 import 'package:feature_words/src/words_view.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,6 +148,7 @@ FakeCourseCatalog madeCourse({
   required List<Map<String, Object?>> places,
   Map<String, Map<String, Object?>> stories = const {},
   List<String> pairs = const [],
+  Map<String, List<num>> marks = const {},
 }) {
   final files = <String, String>{
     'datos/curso.json': jsonEncode({
@@ -176,7 +178,7 @@ FakeCourseCatalog madeCourse({
     'datos/nivel.json': '[]',
     'datos/llamadas.json': '{}',
     'datos/fijos.json': '{"clips":{},"despedidas":[]}',
-    'audio/marcas.json': '{}',
+    'audio/marcas.json': jsonEncode(marks),
     for (final e in stories.entries)
       'cuentos/${e.key}.json': jsonEncode(e.value),
   };
@@ -312,4 +314,91 @@ List<int> stageBarValues(WidgetTester tester, Finder of) => [
     find.descendant(of: of, matching: find.byType(NocheStageBar)),
   ))
     bar.stage,
+];
+
+/// The words of [addedRig] that Repaso can serve with a picture pair, due now.
+const dueWords = [
+  'w01',
+  'w02',
+  'w03',
+  'w04',
+  'w05',
+  'w06',
+  'w07',
+  'w08',
+  'w09',
+  'w10',
+  'w11',
+  'w12',
+  'w13',
+  'w14',
+];
+
+RepasoWord _pairWord(String w, {String? meaning, String? solo}) => RepasoWord(
+  word: w,
+  place: 'casa',
+  scoring: RepasoScoring.cual,
+  meaning: meaning,
+  solo: solo,
+  pairLines: [RepasoPairLine(clip: 'l-$w', text: 'Este es $w.')],
+);
+
+/// A rig for adding words: Repaso has games data; 14 words with a picture
+/// pair are due now, `casa` (a pair word) returns in 3 days, `pájaro` is a
+/// pair word he has not met. With [zapatoInCourse] the course also has
+/// `zapato` (picture, meaning "shoe", a solo clip); with [solInCourse] it has
+/// `sol`, which Repaso cannot serve.
+Rig addedRig({
+  bool zapatoInCourse = false,
+  bool solInCourse = false,
+  int due = 14,
+  FakeClipPlayer? clips,
+}) {
+  final pairs = [...dueWords, 'casa', 'pájaro', if (zapatoInCourse) 'zapato'];
+  final course = madeCourse(
+    places: [
+      place('casa', 1, 'La casa', ['s1']),
+    ],
+    stories: {
+      's1': {
+        'title': 'S1',
+        'focus_words': <String>[],
+        'clips': {
+          'solo-zapato': {'who': 'a', 'text': 'zapato'},
+        },
+      },
+    },
+    pairs: pairs,
+    marks: {
+      'solo-zapato': [0, 500, 500],
+    },
+  );
+  course.repaso = RepasoData(
+    sentences: [],
+    words: [
+      for (final w in dueWords) _pairWord(w),
+      _pairWord('casa', meaning: 'house'),
+      _pairWord('pájaro', meaning: 'bird'),
+      if (zapatoInCourse)
+        _pairWord('zapato', meaning: 'shoe', solo: 'solo-zapato'),
+      if (solInCourse)
+        RepasoWord(word: 'sol', place: 'casa', scoring: RepasoScoring.none),
+    ],
+  );
+  final rig = Rig(course: course, clips: clips);
+  rig.played('s1');
+  for (var i = 0; i < due; i++) {
+    rig.word(dueWords[i], ear: 1, due: -1);
+  }
+  for (var i = due; i < dueWords.length; i++) {
+    rig.word(dueWords[i], ear: 1, due: 30);
+  }
+  rig.word('casa', ear: 2, due: 3);
+  return rig;
+}
+
+/// Stage of each [StageDots] inside the open sheet, top to bottom (Ear, Mouth).
+List<int> sheetStages(WidgetTester tester) => [
+  for (final d in tester.widgetList<StageDots>(inSheet(find.byType(StageDots))))
+    d.stage,
 ];
