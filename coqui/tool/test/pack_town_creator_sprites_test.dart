@@ -68,24 +68,45 @@ void _faceBox(Uint8List px, int w, int row, int x0, int y0, int bw, int bh) {
 }
 
 /// Writes a baked folder with the whole catalog. [suffix] is added to ids.
+/// [order] is the order of the rows of every sheet (and of the `directions`
+/// list); the picture of each direction is the same whatever the order.
+/// [cellSize] bakes an asset at another size, [dropDirection] takes a direction
+/// out of an asset's `directions`, [shortRows] gives a sheet fewer rows and
+/// [shortCols] a body sheet fewer columns.
 Directory _baked({
   String suffix = '',
   int base = 2,
   Set<String> skip = const {},
   int tallIndex = 0,
+  List<String> order = _dirs,
+  Map<String, List<int>> cellSize = const {},
+  Map<String, String> dropDirection = const {},
+  Map<String, int> shortRows = const {},
+  Map<String, int> shortCols = const {},
 }) {
   final dir = Directory.systemTemp.createTempSync('creator_baked_');
   final assets = <String, Object?>{};
+  int canon(String d) => _dirs.indexOf(d); // the direction's own number
   void add(String id, Map<String, Object?> entry) {
-    if (!skip.contains(id)) assets['$id$suffix'] = entry;
+    if (skip.contains(id)) return;
+    final size = cellSize[id] ?? const [48, 64];
+    assets['$id$suffix'] = {
+      'cellWidth': size[0],
+      'cellHeight': size[1],
+      'directions': [
+        for (final d in order)
+          if (dropDirection[id] != d) d,
+      ],
+      ...entry,
+    };
   }
 
   for (final id in creatorBodyIds) {
     _sheet(
       File('${dir.path}/sprites/$id$suffix.png'),
-      4,
-      4,
-      (c, r) => base + c + 4 * r,
+      shortCols[id] ?? 4,
+      shortRows[id] ?? 4,
+      (c, r) => base + c + 4 * canon(order[r]),
       paint: id == 'body_toddler' && tallIndex > 0
           ? (px, w) => px[0] = tallIndex
           : null,
@@ -109,8 +130,19 @@ Directory _baked({
     });
   }
   for (final id in creatorHairIds) {
-    _sheet(File('${dir.path}/sprites/${id}_back.png'), 1, 4, (c, r) => 2 + r);
-    _sheet(File('${dir.path}/sprites/${id}_front.png'), 1, 4, (c, r) => 6 + r);
+    final rows = shortRows[id] ?? 4;
+    _sheet(
+      File('${dir.path}/sprites/${id}_back.png'),
+      1,
+      rows,
+      (c, r) => 2 + canon(order[r]),
+    );
+    _sheet(
+      File('${dir.path}/sprites/${id}_front.png'),
+      1,
+      rows,
+      (c, r) => 6 + canon(order[r]),
+    );
     add(id, {
       'hairBackSheet': 'sprites/${id}_back.png',
       'hairFrontSheet': 'sprites/${id}_front.png',
@@ -123,17 +155,20 @@ Directory _baked({
     _sheet(
       File('${dir.path}/sprites/$id$suffix.png'),
       1,
-      4,
+      shortRows[id] ?? 4,
       (c, r) => 0,
       paint: (px, w) {
-        if (faceGear.containsKey(id)) {
-          _faceBox(px, w, 0, 10, 30, 20, 10); // front: 20 x 10
-          _faceBox(px, w, 1, 20, 30, 8, 8); // right: 8 x 8
-          _faceBox(px, w, 2, 10, 30, 20, 10); // back (blanked by the packer)
-          _faceBox(px, w, 3, 20, 30, 8, 8); // left: 8 x 8
-        } else {
-          for (var r = 0; r < 4; r++) {
-            px[(r * 64 + 5) * w + 5] = 2 + r;
+        final rows = px.length ~/ (w * 64);
+        for (var r = 0; r < rows; r++) {
+          final d = order[r];
+          if (faceGear.containsKey(id)) {
+            if (d == 'front' || d == 'back') {
+              _faceBox(px, w, r, 10, 30, 20, 10); // 20 x 10 (back is blanked)
+            } else {
+              _faceBox(px, w, r, 20, 30, 8, 8); // right, left: 8 x 8
+            }
+          } else {
+            px[(r * 64 + 5) * w + 5] = 2 + canon(d);
           }
         }
       },
@@ -164,12 +199,22 @@ void main() {
     int base = 2,
     Set<String> skip = const {},
     int tallIndex = 0,
+    List<String> order = _dirs,
+    Map<String, List<int>> cellSize = const {},
+    Map<String, String> dropDirection = const {},
+    Map<String, int> shortRows = const {},
+    Map<String, int> shortCols = const {},
   }) {
     final d = _baked(
       suffix: suffix,
       base: base,
       skip: skip,
       tallIndex: tallIndex,
+      order: order,
+      cellSize: cellSize,
+      dropDirection: dropDirection,
+      shortRows: shortRows,
+      shortCols: shortCols,
     );
     temps.add(d);
     return d;
@@ -355,6 +400,94 @@ void main() {
     expect(b['front']['headY'], 29.24); // 34.5 - 5.263
     expect(b['right']['headX'], 21.39); // 23.5 - 0.2 * 10.526
     expect(b['left']['headX'], 25.61);
+  });
+
+  test('rows come from the asset\'s own directions list', () {
+    final normal = packCreatorSprites([baked()]);
+    final shuffled = packCreatorSprites([
+      baked(order: ['back', 'right', 'front', 'left']),
+    ]);
+    // The same pictures in another row order: the same bundle, byte for byte.
+    expect(shuffled.manifestJson, normal.manifestJson);
+    expect(shuffled.bin, normal.bin);
+    // The face gear is covered too (mustache and beard are in the catalog).
+    expect(creatorGearIds, containsAll(['acc_mustache', 'acc_beard_short']));
+  });
+
+  test('a body, a hair and a gear each need all four directions', () {
+    for (final id in ['body_child', 'hair_bob', 'acc_cap', 'acc_mustache']) {
+      final dir = baked(dropDirection: {id: 'back'});
+      expect(
+        () => packCreatorSprites([dir]),
+        throwsA(
+          isA<CreatorPackError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(id), contains('no direction back')),
+          ),
+        ),
+        reason: id,
+      );
+    }
+  });
+
+  test('an asset baked at another cell size is an error that names it', () {
+    for (final id in ['body_child', 'hair_bob', 'acc_cap']) {
+      final dir = baked(
+        cellSize: {
+          id: [96, 64],
+        },
+      );
+      expect(
+        () => packCreatorSprites([dir]),
+        throwsA(
+          isA<CreatorPackError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(id), contains('96x64'), contains('48x64')),
+          ),
+        ),
+        reason: id,
+      );
+    }
+  });
+
+  test('a sheet too small for a cell it needs is an error that names it', () {
+    // Gear with two rows: the back and left cells are missing.
+    var dir = baked(shortRows: {'acc_backpack': 2});
+    expect(
+      () => packCreatorSprites([dir]),
+      throwsA(
+        isA<CreatorPackError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('acc_backpack'), contains('too small')),
+        ),
+      ),
+    );
+    // A hair with two rows, and a body with three columns (walk needs four).
+    dir = baked(shortRows: {'hair_bob': 2});
+    expect(
+      () => packCreatorSprites([dir]),
+      throwsA(
+        isA<CreatorPackError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('hair_bob'), contains('too small')),
+        ),
+      ),
+    );
+    dir = baked(shortCols: {'body_child': 3});
+    expect(
+      () => packCreatorSprites([dir]),
+      throwsA(
+        isA<CreatorPackError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('body_child'), contains('too small')),
+        ),
+      ),
+    );
   });
 
   test('the output is deterministic', () {

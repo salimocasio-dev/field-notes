@@ -335,6 +335,10 @@ void main() {
 
   List<String> ids(Plan p) => [for (final c in p.clips) c.id];
 
+  test('the per-call output limit is 1024 tokens', () {
+    expect(maxOutputTokens, 1024);
+  });
+
   group('selection', () {
     test('order, dedupe and filters', () {
       final plan = buildPlan(pack.path, day1);

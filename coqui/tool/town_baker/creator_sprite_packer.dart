@@ -173,7 +173,28 @@ CreatorPack packCreatorSprites(
     return out;
   }
 
-  Uint8List cellOf(DecodedPng p, int col, int row) {
+  // The asset must be baked at 48 x 64 (the baker has --cell-size).
+  void checkCellSize(_Source s, String id) {
+    if (s.entry['cellWidth'] != _cellW || s.entry['cellHeight'] != _cellH) {
+      throw CreatorPackError(
+        '$id is baked at ${s.entry['cellWidth']}x${s.entry['cellHeight']}, '
+        'the creator bundle needs ${_cellW}x$_cellH',
+      );
+    }
+  }
+
+  // The cell of direction [d] at column [col]. The row comes from the asset's
+  // own `directions` list, not from an assumed order.
+  Uint8List cellOf(_Source s, String id, DecodedPng p, int col, String d) {
+    final dirs = s.entry['directions'];
+    final row = dirs is List ? dirs.indexOf(d) : -1;
+    if (row < 0) throw CreatorPackError('$id has no direction $d');
+    if ((col + 1) * _cellW > p.width || (row + 1) * _cellH > p.height) {
+      throw CreatorPackError(
+        '$id: the ${p.width}x${p.height} sheet is too small for the cell of '
+        '$d at column $col',
+      );
+    }
     final out = Uint8List(_cellW * _cellH);
     for (var y = 0; y < _cellH; y++) {
       final from = (row * _cellH + y) * p.width + col * _cellW;
@@ -205,6 +226,7 @@ CreatorPack packCreatorSprites(
 
   Map<String, Object?> body(String id) {
     final s = need(id);
+    checkCellSize(s, id);
     final p = sheet(s, id, 'sheet');
     maxIndex = 0;
     final poses = <String, Object?>{};
@@ -218,7 +240,7 @@ CreatorPack packCreatorSprites(
         byDir[d] = [
           for (var f = 0; f < (q['frameCount'] as int); f++)
             {
-              ...put(cellOf(p, (q['startColumn'] as int) + f, r)),
+              ...put(cellOf(s, id, p, (q['startColumn'] as int) + f, d)),
               ...anchor((anchors[f] as Map).cast<String, dynamic>()),
             },
         ];
@@ -230,6 +252,7 @@ CreatorPack packCreatorSprites(
 
   Map<String, Object?> hair(String id) {
     final s = need(id);
+    checkCellSize(s, id);
     final back = sheet(s, id, 'hairBackSheet');
     final front = sheet(s, id, 'hairFrontSheet');
     maxIndex = 0;
@@ -237,8 +260,8 @@ CreatorPack packCreatorSprites(
     for (var r = 0; r < creatorDirections.length; r++) {
       final d = creatorDirections[r];
       dirs[d] = {
-        'back': put(cellOf(back, 0, r)),
-        'front': put(cellOf(front, 0, r)),
+        'back': put(cellOf(s, id, back, 0, d)),
+        'front': put(cellOf(s, id, front, 0, d)),
         ...anchor(anchorsOf(s, 'default', d)),
       };
     }
@@ -247,6 +270,7 @@ CreatorPack packCreatorSprites(
 
   Map<String, Object?> gear(String id) {
     final s = need(id);
+    checkCellSize(s, id);
     final p = sheet(s, id, 'sheet');
     maxIndex = 0;
     final face = faceGear[id];
@@ -255,7 +279,7 @@ CreatorPack packCreatorSprites(
       for (var r = 0; r < creatorDirections.length; r++) {
         final d = creatorDirections[r];
         dirs[d] = {
-          ...put(cellOf(p, 0, r)),
+          ...put(cellOf(s, id, p, 0, d)),
           ...anchor(anchorsOf(s, 'default', d)),
         };
       }
@@ -271,7 +295,7 @@ CreatorPack packCreatorSprites(
     final cells = [
       for (var r = 0; r < creatorDirections.length; r++)
         Uint8List.fromList([
-          for (final v in cellOf(p, 0, r))
+          for (final v in cellOf(s, id, p, 0, creatorDirections[r]))
             v >= _accentSlot && v < _accentSlot + _slotCount
                 ? v - _accentSlot + _hairSlot
                 : v,
