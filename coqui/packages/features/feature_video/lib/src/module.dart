@@ -12,12 +12,21 @@ import 'package:material_ui/material_ui.dart';
 /// feature_video's module: no tab; it answers [VideoRoute] with the video screen
 /// and [VideosRoute] with the Videos hub.
 class VideoModule implements FeatureModule {
-  const VideoModule({this.captionProxyUrl = kCaptionProxyUrl});
+  const VideoModule({
+    this.captionProxyUrl = kCaptionProxyUrl,
+    this.personalUseTranscripts = kPersonalUseTranscripts,
+  });
 
   /// Build-time URL for the live YouTube caption proxy; empty disables live
   /// caption fetching while bundled playlist transcripts and manual subtitle
   /// imports stay active.
   final String captionProxyUrl;
+
+  /// Build-time switch enabling bundled transcripts for
+  /// `personalUsePendingPermission` playlists and live YouTube caption fetching
+  /// (`--dart-define=COQUI_PERSONAL_TRANSCRIPTS=true`). Off by default for
+  /// public builds.
+  final bool personalUseTranscripts;
 
   @override
   String get id => 'video';
@@ -26,7 +35,7 @@ class VideoModule implements FeatureModule {
   FeatureTab? tab(Services s) => null;
 
   AutoTranscriptProvider? _captionProvider(Services s) {
-    if (!kEnableAutoTranscripts) return null;
+    if (!kEnableAutoTranscripts || !personalUseTranscripts) return null;
     final webPages = s.webPages;
     if (webPages == null) return null;
     final config = CaptionProxyConfig(proxyUrl: captionProxyUrl);
@@ -35,6 +44,7 @@ class VideoModule implements FeatureModule {
       fetcher: webPages,
       store: TranscriptStore(s.storage(videoStorageSpace)),
       config: config,
+      personalUseTranscripts: personalUseTranscripts,
     );
   }
 
@@ -44,6 +54,7 @@ class VideoModule implements FeatureModule {
       key: const ValueKey('videos'),
       services: s,
       loadTranscript: loadBundledTranscript,
+      personalUseTranscripts: personalUseTranscripts,
     ),
     VideoRoute(:final videoId, :final playlistId) => () {
       final provider = _captionProvider(s);
@@ -52,6 +63,7 @@ class VideoModule implements FeatureModule {
         services: s,
         videoId: videoId,
         playlistId: playlistId,
+        personalUseTranscripts: personalUseTranscripts,
         autoTranscriptProvider: provider,
         autoFetchTranscript: provider != null,
       );

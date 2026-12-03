@@ -13,12 +13,13 @@ A tiny, zero-cost (Cloudflare Workers Free tier) helper that fetches YouTube's c
    npx wrangler secret put ALLOWED_ORIGINS
    # e.g. https://<your-domain>,http://localhost:8080
    ```
-3. Build or run Coquí with the deployed URL:
+3. Build or run Coquí with the deployed URL and personal-use transcripts enabled:
    ```bash
    flutter build web --no-web-resources-cdn \
+     --dart-define=COQUI_PERSONAL_TRANSCRIPTS=true \
      --dart-define=COQUI_CAPTION_PROXY_URL=https://coqui-caption-proxy.<your-subdomain>.workers.dev
    ```
 
 ## Kill switch
 
-Set `kEnableAutoTranscripts = false` in `lib/src/transcripts/auto_transcript.dart` (or omit `COQUI_CAPTION_PROXY_URL` at build time) to turn off live caption fetching everywhere while keeping bundled playlist transcripts and manual `.srt`/`.vtt` imports working.
+Omit `COQUI_PERSONAL_TRANSCRIPTS` (or pass `--dart-define=COQUI_PERSONAL_TRANSCRIPTS=false`, the default) to turn off both `personalUsePendingPermission` bundled transcripts and live caption fetching in public builds. You can also set `kEnableAutoTranscripts = false` in `lib/src/transcripts/auto_transcript.dart` or omit `COQUI_CAPTION_PROXY_URL` at build time to disable live caption fetching everywhere while keeping allowed bundled playlist transcripts and manual `.srt`/`.vtt` imports working.

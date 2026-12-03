@@ -2,10 +2,13 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/feature_video.dart';
+import 'package:feature_video/src/transcripts/auto_transcript.dart';
 import 'package:feature_video/src/transcripts/youtube_caption_transcript.dart';
 import 'package:feature_video/src/video_screen.dart';
 import 'package:feature_video/src/videos_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+const _hasPersonalDefine = bool.hasEnvironment('COQUI_PERSONAL_TRANSCRIPTS');
 
 Services _withWebPages(Services s, WebPageFetcher webPages) => Services(
   progress: s.progress,
@@ -55,27 +58,71 @@ void main() {
     },
   );
 
-  test(
-    'wires YouTubeCaptionTranscriptProvider when captionProxyUrl is configured',
-    () {
-      final sWithWeb = _withWebPages(s, FakeWebPageFetcher());
-      const configured = VideoModule(
-        captionProxyUrl: 'https://captions.example.test/v1',
-      );
-      final w =
-          configured.screenFor(const VideoRoute('dQw4w9WgXcQ'), sWithWeb)!
-              as VideoScreen;
-      expect(w.autoTranscriptProvider, isA<YouTubeCaptionTranscriptProvider>());
-      expect(w.autoFetchTranscript, isTrue);
+  test('gates YouTubeCaptionTranscriptProvider and screens via personalUseTranscripts', () {
+    final sWithWeb = _withWebPages(s, FakeWebPageFetcher());
 
-      // Without proxy URL, no auto provider is wired.
-      final unconfigured =
-          module.screenFor(const VideoRoute('dQw4w9WgXcQ'), sWithWeb)!
-              as VideoScreen;
-      expect(unconfigured.autoTranscriptProvider, isNull);
-      expect(unconfigured.autoFetchTranscript, isFalse);
-    },
-  );
+    const personalOff = VideoModule(
+      captionProxyUrl: 'https://captions.example.test/v1',
+      personalUseTranscripts: false,
+    );
+    final offVideo =
+        personalOff.screenFor(const VideoRoute('dQw4w9WgXcQ'), sWithWeb)!
+            as VideoScreen;
+    final offHub =
+        personalOff.screenFor(const VideosRoute(), sWithWeb)! as VideosScreen;
+    expect(offVideo.autoTranscriptProvider, isNull);
+    expect(offVideo.autoFetchTranscript, isFalse);
+    expect(offVideo.personalUseTranscripts, isFalse);
+    expect(offHub.personalUseTranscripts, isFalse);
+
+    const personalOn = VideoModule(
+      captionProxyUrl: 'https://captions.example.test/v1',
+      personalUseTranscripts: true,
+    );
+    final onVideo =
+        personalOn.screenFor(const VideoRoute('dQw4w9WgXcQ'), sWithWeb)!
+            as VideoScreen;
+    final onHub =
+        personalOn.screenFor(const VideosRoute(), sWithWeb)! as VideosScreen;
+    expect(
+      onVideo.autoTranscriptProvider,
+      isA<YouTubeCaptionTranscriptProvider>(),
+    );
+    expect(onVideo.autoFetchTranscript, isTrue);
+    expect(onVideo.personalUseTranscripts, isTrue);
+    expect(onHub.personalUseTranscripts, isTrue);
+
+    // Without proxy URL, no auto provider is wired even when personal is on.
+    const noProxy = VideoModule(personalUseTranscripts: true);
+    final noProxyVideo =
+        noProxy.screenFor(const VideoRoute('dQw4w9WgXcQ'), sWithWeb)!
+            as VideoScreen;
+    expect(noProxyVideo.autoTranscriptProvider, isNull);
+    expect(noProxyVideo.autoFetchTranscript, isFalse);
+
+    // Default VideoModule follows kPersonalUseTranscripts.
+    if (!_hasPersonalDefine) {
+      expect(kPersonalUseTranscripts, isFalse);
+    }
+    const defaultConfigured = VideoModule(
+      captionProxyUrl: 'https://captions.example.test/v1',
+    );
+    final defaultVideo =
+        defaultConfigured.screenFor(const VideoRoute('dQw4w9WgXcQ'), sWithWeb)!
+            as VideoScreen;
+    final defaultHub =
+        defaultConfigured.screenFor(const VideosRoute(), sWithWeb)!
+            as VideosScreen;
+    expect(defaultVideo.personalUseTranscripts, kPersonalUseTranscripts);
+    expect(defaultHub.personalUseTranscripts, kPersonalUseTranscripts);
+    expect(
+      defaultVideo.autoTranscriptProvider,
+      kPersonalUseTranscripts
+          ? isA<YouTubeCaptionTranscriptProvider>()
+          : isNull,
+    );
+    expect(defaultVideo.autoFetchTranscript, kPersonalUseTranscripts);
+  });
 
   test('answers nothing else', () {
     for (final r in <AppRoute>[

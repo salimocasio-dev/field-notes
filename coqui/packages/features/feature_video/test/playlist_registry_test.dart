@@ -3,6 +3,8 @@ import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
 import 'package:feature_video/src/transcripts/cue_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _hasPersonalDefine = bool.hasEnvironment('COQUI_PERSONAL_TRANSCRIPTS');
+
 Playlist _p(
   String id, {
   bool enabled = true,
@@ -166,4 +168,262 @@ void main() {
       }
     },
   );
+
+  group('kPersonalUseTranscripts and bundled transcript helpers', () {
+    const ccItem = VideoItem(
+      videoId: 'ccccccccccc',
+      title: 'CC',
+      minutes: 2,
+      transcriptAsset: 'assets/cc.vtt',
+    );
+    const licensedItem = VideoItem(
+      videoId: 'lllllllllll',
+      title: 'Licensed',
+      minutes: 2,
+      transcriptAsset: 'assets/licensed.vtt',
+    );
+    const pendingItem = VideoItem(
+      videoId: 'ppppppppppp',
+      title: 'Pending',
+      minutes: 2,
+      transcriptAsset: 'assets/pending.vtt',
+    );
+    const sharedVideoId = 'sssssssssss';
+
+    final ccPlaylist = _p('cc', items: const [ccItem]);
+    final licensedPlaylist = _p(
+      'licensed',
+      status: LicenseStatus.licensed,
+      items: const [licensedItem],
+    );
+    final pendingPlaylist = _p(
+      'pending',
+      status: LicenseStatus.personalUsePendingPermission,
+      items: const [pendingItem],
+    );
+    final disabledCcPlaylist = _p(
+      'off-cc',
+      enabled: false,
+      items: const [
+        VideoItem(
+          videoId: 'ddddddddddd',
+          title: 'Disabled',
+          minutes: 1,
+          transcriptAsset: 'assets/disabled.vtt',
+        ),
+      ],
+    );
+
+    test('kPersonalUseTranscripts defaults to false when unset', () {
+      if (!_hasPersonalDefine) {
+        expect(kPersonalUseTranscripts, isFalse);
+      }
+      expect(
+        allowBundledTranscriptFor(pendingPlaylist),
+        kPersonalUseTranscripts,
+      );
+      expect(
+        bundledTranscriptAssetFor(pendingPlaylist, pendingItem),
+        kPersonalUseTranscripts ? 'assets/pending.vtt' : null,
+      );
+      expect(
+        transcriptAssetForVideo('LtCorVH5ukU'),
+        kPersonalUseTranscripts
+            ? 'packages/feature_video/assets/transcripts/LtCorVH5ukU.vtt'
+            : null,
+      );
+    });
+
+    test('allowBundledTranscriptFor and bundledTranscriptAssetFor gate pending only', () {
+      expect(
+        allowBundledTranscriptFor(
+          pendingPlaylist,
+          personalUseTranscripts: false,
+        ),
+        isFalse,
+      );
+      expect(
+        bundledTranscriptAssetFor(
+          pendingPlaylist,
+          pendingItem,
+          personalUseTranscripts: false,
+        ),
+        isNull,
+      );
+      expect(
+        allowBundledTranscriptFor(
+          pendingPlaylist,
+          personalUseTranscripts: true,
+        ),
+        isTrue,
+      );
+      expect(
+        bundledTranscriptAssetFor(
+          pendingPlaylist,
+          pendingItem,
+          personalUseTranscripts: true,
+        ),
+        'assets/pending.vtt',
+      );
+
+      for (final personal in [false, true]) {
+        expect(
+          allowBundledTranscriptFor(
+            ccPlaylist,
+            personalUseTranscripts: personal,
+          ),
+          isTrue,
+        );
+        expect(
+          bundledTranscriptAssetFor(
+            ccPlaylist,
+            ccItem,
+            personalUseTranscripts: personal,
+          ),
+          'assets/cc.vtt',
+        );
+        expect(
+          allowBundledTranscriptFor(
+            licensedPlaylist,
+            personalUseTranscripts: personal,
+          ),
+          isTrue,
+        );
+        expect(
+          bundledTranscriptAssetFor(
+            licensedPlaylist,
+            licensedItem,
+            personalUseTranscripts: personal,
+          ),
+          'assets/licensed.vtt',
+        );
+      }
+    });
+
+    test('transcriptAssetForVideo respects personalUseTranscripts, enablePending, enabled, and multi-playlist fallback', () {
+      final playlists = [
+        pendingPlaylist,
+        ccPlaylist,
+        licensedPlaylist,
+        disabledCcPlaylist,
+      ];
+
+      expect(
+        transcriptAssetForVideo(
+          pendingItem.videoId,
+          all: playlists,
+          personalUseTranscripts: false,
+        ),
+        isNull,
+      );
+      expect(
+        transcriptAssetForVideo(
+          pendingItem.videoId,
+          all: playlists,
+          personalUseTranscripts: true,
+        ),
+        'assets/pending.vtt',
+      );
+      expect(
+        transcriptAssetForVideo(
+          pendingItem.videoId,
+          all: playlists,
+          enablePending: false,
+          personalUseTranscripts: true,
+        ),
+        isNull,
+      );
+      expect(
+        transcriptAssetForVideo(
+          ccItem.videoId,
+          all: playlists,
+          personalUseTranscripts: false,
+        ),
+        'assets/cc.vtt',
+      );
+      expect(
+        transcriptAssetForVideo(
+          licensedItem.videoId,
+          all: playlists,
+          personalUseTranscripts: false,
+        ),
+        'assets/licensed.vtt',
+      );
+      expect(
+        transcriptAssetForVideo(
+          'ddddddddddd',
+          all: playlists,
+          personalUseTranscripts: true,
+        ),
+        isNull,
+      );
+
+      // Video present in both a pending playlist and a ccBy playlist falls
+      // back to the ccBy asset when personalUseTranscripts is false.
+      final sharedPlaylists = [
+        _p(
+          'pend-shared',
+          status: LicenseStatus.personalUsePendingPermission,
+          items: const [
+            VideoItem(
+              videoId: sharedVideoId,
+              title: 'Pending copy',
+              minutes: 2,
+              transcriptAsset: 'assets/pending-shared.vtt',
+            ),
+          ],
+        ),
+        _p(
+          'cc-shared',
+          status: LicenseStatus.ccBy,
+          items: const [
+            VideoItem(
+              videoId: sharedVideoId,
+              title: 'CC copy',
+              minutes: 2,
+              transcriptAsset: 'assets/cc-shared.vtt',
+            ),
+          ],
+        ),
+      ];
+      expect(
+        transcriptAssetForVideo(
+          sharedVideoId,
+          all: sharedPlaylists,
+          personalUseTranscripts: false,
+        ),
+        'assets/cc-shared.vtt',
+      );
+      expect(
+        transcriptAssetForVideo(
+          sharedVideoId,
+          all: sharedPlaylists,
+          personalUseTranscripts: true,
+        ),
+        'assets/pending-shared.vtt',
+      );
+    });
+
+    test(
+      'real kPlaylists video LtCorVH5ukU follows personalUseTranscripts',
+      () {
+        expect(
+          transcriptAssetForVideo('LtCorVH5ukU', personalUseTranscripts: false),
+          isNull,
+        );
+        expect(
+          transcriptAssetForVideo('LtCorVH5ukU', personalUseTranscripts: true),
+          'packages/feature_video/assets/transcripts/LtCorVH5ukU.vtt',
+        );
+        expect(
+          transcriptAssetForVideo(
+            'LtCorVH5ukU',
+            enablePending: false,
+            personalUseTranscripts: true,
+          ),
+          isNull,
+        );
+      },
+    );
+  });
 }

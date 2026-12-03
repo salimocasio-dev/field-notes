@@ -1,12 +1,10 @@
 /// Data model and local adapters for the "Your languages" sheet (N2.10).
 ///
-/// Until `ProgressStoreCollection` (requested in
-/// `coqui/requests/87-coqui-progress-needs-coqui-contracts-progress-extensions.md`)
-/// and a multi-course directory land on `coqui_ui.Services`
-/// (`coqui/requests/93-feature-profile-needs-coqui-ui-services-languages.md`),
-/// [ServicesLanguagesSource] adapts a single active [Services] pair while
-/// [CatalogLanguagesSource] supports any set of catalog courses and per-language
-/// stores (used in multi-language tests and ready for N2.11 shell wiring).
+/// [ServicesLanguagesSource] uses [Services.progressStores] and
+/// [Services.availableCourses] when provided, falling back to the single active
+/// [Services.course]/[Services.progress] pair. [languageEntryFrom] and
+/// [CatalogLanguagesSource] use [ProgressStoreCollection.hasProgress] when
+/// provided, falling back to [progressHasActivity].
 library;
 
 import 'dart:async';
@@ -30,8 +28,102 @@ final RegExp _whitespace = RegExp(r'\s');
 bool _isValidLanguageCode(String code) =>
     code.isNotEmpty && !code.contains('.') && !_whitespace.hasMatch(code);
 
-/// Whether [progress] has at least one recorded word or story, matching
-/// `ProgressStores.hasProgress` in `coqui_progress`.
+Map<dynamic, dynamic>? _checkSubMap(Object? checks, String key) {
+  final value = checks is Map ? checks[key] : null;
+  return value is Map ? value : null;
+}
+
+Iterable<Object?> _stageExamEntries(Object? checks) {
+  final value = checks is Map ? checks['stageExams'] : null;
+  return value is List ? value : const [];
+}
+
+T? _decodeCheck<T>(Object? raw, T Function(Map<String, dynamic>) fromJson) {
+  if (raw is! Map) return null;
+  try {
+    return fromJson(Map<String, dynamic>.from(raw));
+  } catch (_) {
+    return null;
+  }
+}
+
+T? _decodeCheckForSkill<T>(
+  CheckSkill skill,
+  Object? raw,
+  T Function(Map<String, dynamic>) fromJson,
+  CheckSkill Function(T) skillOf,
+) {
+  final decoded = _decodeCheck(raw, fromJson);
+  return decoded != null && skillOf(decoded) == skill ? decoded : null;
+}
+
+bool _rawHasSavedChecks(Object? checks) {
+  final skills = _checkSubMap(checks, 'skills');
+  final inProgress = _checkSubMap(checks, 'inProgress');
+  for (final skill in CheckSkill.values) {
+    final result = skills?[skill.name];
+    if (result is Map &&
+        result['points'] is num &&
+        result['completedAtMs'] is num &&
+        _decodeCheckForSkill(
+              skill,
+              result,
+              SkillCheckResult.fromJson,
+              (r) => r.skill,
+            ) !=
+            null) {
+      return true;
+    }
+
+    final checkpoint = inProgress?[skill.name];
+    if (checkpoint is Map &&
+        checkpoint['taskIndex'] is num &&
+        checkpoint['startedAtMs'] is num &&
+        checkpoint['updatedAtMs'] is num) {
+      final decoded = _decodeCheckForSkill(
+        skill,
+        checkpoint,
+        SkillCheckInProgress.fromJson,
+        (r) => r.skill,
+      );
+      if (decoded != null && decoded.testId.trim().isNotEmpty) return true;
+    }
+  }
+
+  return _stageExamEntries(checks).any(
+    (entry) =>
+        entry is Map &&
+        entry['completedAtMs'] is num &&
+        CheckSkill.values.every((skill) {
+          final paper = entry[skill.name];
+          return paper is Map && paper['points'] is num;
+        }) &&
+        _decodeCheck(entry, StageExamResult.fromJson) != null,
+  );
+}
+
+bool _progressHasSavedChecks(ProgressStore progress) {
+  final raw = progress.raw;
+  if (raw.containsKey('checks')) {
+    return _rawHasSavedChecks(raw['checks']);
+  }
+  if (progress is! CheckProgressStore) return false;
+  if (progress.skillCheckResults.isNotEmpty) return true;
+  for (final skill in CheckSkill.values) {
+    final checkpoint = progress.skillCheckInProgress(skill);
+    if (checkpoint != null &&
+        checkpoint.skill == skill &&
+        checkpoint.testId.trim().isNotEmpty) {
+      return true;
+    }
+  }
+  return progress.stageExamResults.isNotEmpty;
+}
+
+/// Whether [progress] has at least one recorded word, story, or valid saved
+/// check record (completed level-check results, resumable checkpoints, and
+/// completed/failed stage exams), matching `ProgressStores.hasProgress` in
+/// `coqui_progress`.
 bool progressHasActivity(ProgressStore progress, CourseCatalog course) {
   if (progress.words.isNotEmpty) return true;
   final rawStories = progress.raw['cuentos'];
@@ -39,6 +131,7 @@ bool progressHasActivity(ProgressStore progress, CourseCatalog course) {
   for (final place in course.places) {
     if (place.stories.any(progress.played)) return true;
   }
+  if (_progressHasSavedChecks(progress)) return true;
   return false;
 }
 
@@ -83,6 +176,7 @@ class LanguageEntry {
 LanguageEntry languageEntryFrom({
   required CourseCatalog course,
   required ProgressStore progress,
+  ProgressStoreCollection? progressStores,
   String? level,
 }) {
   final resolvedLevel = level != null && level.isNotEmpty
@@ -93,9 +187,13 @@ LanguageEntry languageEntryFrom({
   final placeNumber = placeTotal == 0
       ? 0
       : places[currentPlaceIndex(progress, places)].n;
+  final hasProgress =
+      progressStores != null && _isValidLanguageCode(course.language.code)
+      ? progressStores.hasProgress(course.language.code)
+      : progressHasActivity(progress, course);
   return LanguageEntry(
     language: course.language,
-    hasProgress: progressHasActivity(progress, course),
+    hasProgress: hasProgress,
     wordCount: progress.words.length,
     placeNumber: placeNumber,
     placeTotal: placeTotal,
@@ -178,7 +276,9 @@ LanguagesPartition partitionLanguages(LanguagesSource source) {
   );
 }
 
-/// Default single-course adapter backed by [Services].
+/// Default adapter backed by [Services], using [Services.progressStores] and
+/// [Services.availableCourses] when provided and falling back to the single
+/// active [Services.course]/[Services.progress] pair.
 class ServicesLanguagesSource implements LanguagesSource {
   ServicesLanguagesSource(this.services);
 
@@ -186,6 +286,10 @@ class ServicesLanguagesSource implements LanguagesSource {
 
   @override
   String get currentLanguageCode {
+    final stores = services.progressStores;
+    if (stores != null && _isValidLanguageCode(stores.currentLanguageCode)) {
+      return stores.currentLanguageCode;
+    }
     final stored = services.progress.setting(currentLanguageSettingKey);
     if (stored is String && _isValidLanguageCode(stored)) {
       return stored;
@@ -194,33 +298,67 @@ class ServicesLanguagesSource implements LanguagesSource {
   }
 
   @override
-  List<LanguageEntry> get entries => [
-    languageEntryFrom(
-      course: services.course,
-      progress: services.progress,
-      level: services.progress.cefrLevel,
-    ),
-  ];
+  List<LanguageEntry> get entries {
+    final stores = services.progressStores;
+    if (stores != null) {
+      final courses = services.availableCourses.isNotEmpty
+          ? <CourseCatalog>[
+              if (!services.availableCourses.any(
+                (c) => c.language.code == services.course.language.code,
+              ))
+                services.course,
+              ...services.availableCourses,
+            ]
+          : <CourseCatalog>[services.course];
+      return [
+        for (final course in courses)
+          () {
+            final store = stores.forLanguage(course.language);
+            return languageEntryFrom(
+              course: course,
+              progress: store,
+              progressStores: stores,
+              level: store.cefrLevel,
+            );
+          }(),
+      ];
+    }
+    return [
+      languageEntryFrom(
+        course: services.course,
+        progress: services.progress,
+        level: services.progress.cefrLevel,
+      ),
+    ];
+  }
 
   @override
-  Stream<void> get changes => services.progress.changes;
+  Stream<void> get changes =>
+      services.progressStores?.changes ?? services.progress.changes;
 
   @override
   void selectLanguage(String code) {
     if (!_isValidLanguageCode(code)) {
       throw ArgumentError.value(code, 'code', 'invalid language code');
     }
+    final stores = services.progressStores;
+    if (stores != null) {
+      stores.currentLanguageCode = code;
+      return;
+    }
     services.progress.setSetting(currentLanguageSettingKey, code);
   }
 }
 
 /// Multi-course adapter over a catalog of [CourseCatalog]s, a per-language
-/// store lookup, and a shared store holding the current language setting.
+/// store lookup, and a shared store (or [ProgressStoreCollection]) holding the
+/// current language setting.
 class CatalogLanguagesSource implements LanguagesSource {
   CatalogLanguagesSource({
     required this.courses,
     required this.storeFor,
     required this.sharedStore,
+    this.progressStores,
     this.readCurrentLanguage,
     this.writeCurrentLanguage,
     this.levelOf,
@@ -230,6 +368,7 @@ class CatalogLanguagesSource implements LanguagesSource {
   final List<CourseCatalog> courses;
   final ProgressStore Function(Language language) storeFor;
   final ProgressStore sharedStore;
+  final ProgressStoreCollection? progressStores;
   final String Function()? readCurrentLanguage;
   final void Function(String code)? writeCurrentLanguage;
   final String Function(CourseCatalog course, ProgressStore progress)? levelOf;
@@ -240,6 +379,10 @@ class CatalogLanguagesSource implements LanguagesSource {
     final fromCallback = readCurrentLanguage?.call();
     if (fromCallback != null && _isValidLanguageCode(fromCallback)) {
       return fromCallback;
+    }
+    final stores = progressStores;
+    if (stores != null && _isValidLanguageCode(stores.currentLanguageCode)) {
+      return stores.currentLanguageCode;
     }
     final stored = sharedStore.setting(currentLanguageSettingKey);
     if (stored is String && _isValidLanguageCode(stored)) {
@@ -259,13 +402,15 @@ class CatalogLanguagesSource implements LanguagesSource {
         return languageEntryFrom(
           course: course,
           progress: store,
+          progressStores: progressStores,
           level: levelOf?.call(course, store) ?? store.cefrLevel,
         );
       }(),
   ];
 
   @override
-  Stream<void> get changes => _changesStream ?? sharedStore.changes;
+  Stream<void> get changes =>
+      _changesStream ?? progressStores?.changes ?? sharedStore.changes;
 
   @override
   void selectLanguage(String code) {
@@ -275,8 +420,13 @@ class CatalogLanguagesSource implements LanguagesSource {
     final write = writeCurrentLanguage;
     if (write != null) {
       write(code);
-    } else {
-      sharedStore.setSetting(currentLanguageSettingKey, code);
+      return;
     }
+    final stores = progressStores;
+    if (stores != null) {
+      stores.currentLanguageCode = code;
+      return;
+    }
+    sharedStore.setSetting(currentLanguageSettingKey, code);
   }
 }
