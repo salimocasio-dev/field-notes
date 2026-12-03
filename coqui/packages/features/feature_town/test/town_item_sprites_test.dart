@@ -30,7 +30,8 @@ void main() {
     expect(sprite('item_milk'), 'prop_milk_carton');
     expect(sprite('item_water'), 'prop_water_bottle');
     expect(sprite('item_juice'), 'prop_glass_juice');
-    expect(sprite('item_drinking_glass'), 'prop_glass_juice');
+    // a drinking glass is its own drawing, not the juice
+    expect(sprite('item_drinking_glass'), isNull);
     expect(sprite('item_cup'), 'prop_mug');
     expect(sprite('item_egg'), 'prop_egg_carton');
     expect(sprite('item_rice'), 'prop_rice_bag');

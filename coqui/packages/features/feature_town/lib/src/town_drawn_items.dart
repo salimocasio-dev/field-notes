@@ -152,6 +152,7 @@ abstract final class TownDrawnItems {
     'meat',
     'ice',
     'lemonade',
+    'drinking_glass',
   ];
 
   /// Every item id that has a drawing, the aliases included.
@@ -371,6 +372,11 @@ abstract final class TownDrawnItems {
         c.shRect(7, 6, 16, 20, const [250, 230, 120]);
         c.rect(7, 6, 16, 7, _Cv.rgb(255, 250, 200));
         c.shEll(15, 5, 3, 2.6, const [140, 200, 70]);
+      case 'drinking_glass':
+        // an empty tumbler: clear glass with a bright rim and a little water at the bottom
+        c.shRect(7, 7, 16, 20, const [196, 226, 238]);
+        c.rect(7, 7, 16, 8, _Cv.rgb(240, 250, 255));
+        c.rect(8, 16, 15, 19, _Cv.rgb(150, 200, 230));
     }
     c.outline();
     return c.crop();

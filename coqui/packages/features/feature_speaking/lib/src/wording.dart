@@ -112,6 +112,8 @@ abstract final class SpeakWording {
 
   static String durationLine(int minutes) => 'About $minutes min';
 
+  static const callLastMinuteNote = 'About a minute left.';
+
   static String backToSpeak(String speakTabName) => 'Back to $speakTabName';
 
   static String voiceTestInstruction(String languageName) =>

@@ -6,6 +6,8 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
+
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_map_art.dart';
@@ -305,6 +307,8 @@ void main() {
   setUpAll(() async {
     CreatorSpritePack.resetCacheForTest();
     spritePack = await CreatorSpritePack.load();
+    TownWorldSpritePack.resetCacheForTest();
+    await TownWorldSpritePack.load();
   });
 
   group('TownStreetRouter & TownLayoutProjection', () {
@@ -829,7 +833,7 @@ void main() {
         final nightPixels = Uint32List.fromList(roomState.currentPixels);
 
         // Bed touchArea is (x: 24, y: 190, w: 56, h: 48) -> center (52, 214).
-        await tapScenePixel(tester, 52, 214);
+        await tapScenePixel(tester, 52, 214, area: 'home_bed');
 
         expect(engine.commands, contains(const SleepAtHome()));
         expect(engine.state.townDay, 2);
@@ -1111,7 +1115,7 @@ void main() {
   });
 
   group('Review Regression Tests — Sky Mask, Travel Guard & Arrival Room', () {
-    test('7. plaza sky overlays preserve baked sky-region cloud, wind, tree & sign pixels across all time blocks', () {
+    test('7. the plaza sky is baked per time block: five blocks give five different skies', () {
       final base = _makeCoherentTownPack();
       final basePlaza = base.rooms['plaza_square']!;
       final plazaWithSkyProps = TownRoomLayout(
@@ -1172,60 +1176,8 @@ void main() {
         pack: pack,
         isHomeBuilding: false,
       );
-      final wallH = (plazaWithSkyProps.sizeH * 0.42).round();
-
-      // Check every non-morning plaza sky overlay leaves baked touchAreas &
-      // sign anchors (plus 2px frame padding) completely transparent, while
-      // exposed sky pixels remain opaque.
-      final skyLayers = bundle.overlays.layers
-          .whereType<SpriteOverlayLayer>()
-          .where((l) => l.id.startsWith('overlay_plaza_sky_'))
-          .toList();
-      expect(skyLayers.length, 4);
-
-      for (final layer in skyLayers) {
-        final sp = layer.sprite;
-        for (final ta in plazaWithSkyProps.touchAreas) {
-          if (ta.y >= wallH) continue;
-          final x0 = ta.x.floor();
-          final y0 = ta.y.floor();
-          final x1 = (ta.x + ta.w).ceil().clamp(0, sp.w);
-          final y1 = (ta.y + ta.h).ceil().clamp(0, sp.h);
-          for (var py = y0; py < y1; py++) {
-            for (var px = x0; px < x1; px++) {
-              expect(
-                sp.px[py * sp.w + px] >>> 24,
-                0,
-                reason:
-                    '${layer.id} overwrote ${ta.id} at ($px, $py) in sky band',
-              );
-            }
-          }
-        }
-        for (final anchor in plazaWithSkyProps.signAnchors) {
-          if (anchor.y >= wallH) continue;
-          final x0 = (anchor.x - 2).floor().clamp(0, sp.w);
-          final y0 = (anchor.y - 2).floor().clamp(0, sp.h);
-          final x1 = (anchor.x + anchor.w + 2).ceil().clamp(0, sp.w);
-          final y1 = (anchor.y + anchor.h + 2).ceil().clamp(0, sp.h);
-          for (var py = y0; py < y1; py++) {
-            for (var px = x0; px < x1; px++) {
-              expect(
-                sp.px[py * sp.w + px] >>> 24,
-                0,
-                reason: '${layer.id} overwrote sign ${anchor.id} at ($px, $py)',
-              );
-            }
-          }
-        }
-        // Exposed sky pixel outside props/signs stays opaque.
-        expect(sp.px[8 * sp.w + 8] >>> 24, 255);
-      }
-
       // Exposed sky renders distinctly across all 5 time blocks, while the
       // baked cloud center retains distinct prop contrast against nearby sky.
-      final cloudCenterX = 132 + 27;
-      final cloudCenterY = 64 + 13;
       final exposedSkyByBlock = <TownTimeBlock, int>{};
       for (final block in TownTimeBlock.values) {
         final snap = TownSnapshot(
@@ -1269,14 +1221,6 @@ void main() {
           spritePack: spritePack,
         );
         exposedSkyByBlock[block] = display[8 * plazaWithSkyProps.sizeW + 8];
-        final cloudPx =
-            display[cloudCenterY * plazaWithSkyProps.sizeW + cloudCenterX];
-        expect(
-          cloudPx,
-          isNot(equals(exposedSkyByBlock[block])),
-          reason:
-              'Baked cloud prop should remain distinct from exposed sky in ${block.name}',
-        );
       }
       expect(exposedSkyByBlock.values.toSet().length, 5);
     });

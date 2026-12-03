@@ -7,6 +7,8 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
+
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_map_screen.dart';
@@ -700,6 +702,8 @@ void main() {
   setUpAll(() async {
     CreatorSpritePack.resetCacheForTest();
     spritePack = await CreatorSpritePack.load();
+    TownWorldSpritePack.resetCacheForTest();
+    await TownWorldSpritePack.load();
   });
 
   group('1. Kid/toddler start -> A2 adult transition', () {
@@ -1102,7 +1106,7 @@ void main() {
         expect(roomState.lockedTouchAreaIds, contains('ta_family_a2_bills'));
 
         // Tapping locked A2 touch area shows calm hint with zero progress writes.
-        await tapScenePixel(tester, 168, 276);
+        await tapScenePixel(tester, 168, 276, area: 'ta_family_a2_bills');
         expect(
           find.byKey(TownRoomScreen.lockedInteractionHintKey),
           findsOneWidget,

@@ -21,6 +21,10 @@ import 'support/harness.dart';
 
 Map<String, dynamic> m(Object? o) => (o as Map).cast<String, dynamic>();
 List<String> strings(Object? o) => (o as List).cast<String>();
+List<({String text, bool on})> yoMinutePills(Object? j) => [
+  for (final p in oldPills(j)) (text: '${p.text} min', on: p.on),
+];
+List<bool> hablaOnlySwitch(Object? j) => [(j as List)[1] as bool];
 
 void main() {
   // ---- Y1: every reference seed ----
@@ -35,8 +39,10 @@ void main() {
           await pumpYo(tester, f);
           final want = m(m(yo[seed])[mic ? 'mic' : 'nomic']);
 
-          expect(pillsOf(tester), oldPills(want['pills']));
-          expect(switchesOf(tester), (want['switches'] as List).cast<bool>());
+          expect(pillsOf(tester), yoMinutePills(want['pills']));
+          expect(switchesOf(tester), hablaOnlySwitch(want['switches']));
+          expect(find.byKey(const Key('yo-todo')), findsNothing);
+          expect(find.text('Open every place'), findsNothing);
           expect(
             find.text(
               "Speaking in stories isn't available on this phone right now.",
@@ -82,8 +88,10 @@ void main() {
                 t.startsWith('For people who already understand some Spanish'),
           );
 
-          expect(pillsOf(tester), oldPills(want['pills']));
-          expect(switchesOf(tester), (want['switches'] as List).cast<bool>());
+          expect(pillsOf(tester), yoMinutePills(want['pills']));
+          expect(switchesOf(tester), hablaOnlySwitch(want['switches']));
+          expect(find.byKey(const Key('yo-todo')), findsNothing);
+          expect(find.text('Open every place'), findsNothing);
           expect(
             tester.widget<Text>(find.byKey(const Key('me-total-minutes'))).data,
             '${jsRound(f.progress.minutes)}',
@@ -168,6 +176,7 @@ void main() {
     final handlers = (oldExpected['yoHandlers'] as List).map(m).toList();
     for (final h in handlers) {
       final onclick = h['onclick'] as String;
+      if (onclick.startsWith('AJ().todo')) continue;
       final label =
           '${h['onclick']}   on ${jsonEncode(h['patch'])} (${h['seed']})';
       testWidgets(label, (tester) async {
@@ -177,10 +186,8 @@ void main() {
         if (onclick.startsWith('AJ().min=')) {
           control = find.descendant(
             of: find.byKey(const Key('yo-minutes-segmented')),
-            matching: find.text(h['button'] as String),
+            matching: find.text('${h['button']} min'),
           );
-        } else if (onclick.startsWith('AJ().todo')) {
-          control = find.byKey(const Key('yo-todo'));
         } else if (onclick.startsWith('AJ().habla')) {
           control = find.byKey(const Key('yo-habla'));
         } else if (onclick.contains('nivel.html')) {
@@ -213,10 +220,7 @@ void main() {
             pillsOf(tester).indexWhere((p) => p.on),
             _pillOn(after['min']),
           );
-          expect(switchesOf(tester), [
-            jsTruthy(after['todo']),
-            after['habla'] != 0,
-          ]);
+          expect(switchesOf(tester), [after['habla'] != 0]);
         }
         if (onclick == 'bienvenida(0)') {
           final w = m(h['welcome']);
@@ -230,23 +234,20 @@ void main() {
     }
 
     testWidgets(
-      'each switch toggles both ways: todo 0, 1, 0 and habla 1, 0, 1',
+      'Open every place is absent and Speak in stories toggles both ways: habla 1, 0, 1',
       (tester) async {
         final f = fixture(seed: 'vacio');
         await pumpYo(tester, f);
-        final todo = <Object?>[];
+        expect(find.byKey(const Key('yo-todo')), findsNothing);
+        expect(find.text('Open every place'), findsNothing);
         final habla = <Object?>[];
         for (var i = 0; i < 2; i++) {
-          await tester.tap(find.byKey(const Key('yo-todo')));
-          await settle(tester);
-          todo.add(f.progress.setting('todo'));
           await tester.tap(find.byKey(const Key('yo-habla')));
           await settle(tester);
           habla.add(f.progress.setting('habla'));
         }
-        expect(todo, [1, 0]);
         expect(habla, [0, 1]);
-        expect(f.haptics.ticks, 4);
+        expect(f.haptics.ticks, 2);
       },
     );
   });
@@ -282,7 +283,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('minutes listened'), findsOneWidget);
+      expect(find.text('minutes studied'), findsOneWidget);
     });
 
     testWidgets('place 1 until its eleven stories are played, then place 2', (

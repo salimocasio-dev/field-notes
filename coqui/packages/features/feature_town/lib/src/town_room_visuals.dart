@@ -5,9 +5,23 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/rooms/shells_generic.dart';
+import 'package:feature_town/src/rooms/town_room_baker.dart';
+import 'package:feature_town/src/rooms/town_room_kit.dart';
+import 'package:feature_town/src/rooms/town_room_plan.dart';
+import 'package:feature_town/src/rooms/town_room_specs.dart';
+import 'package:feature_town/src/town_item_art.dart';
+import 'package:feature_town/src/town_item_icons.dart';
+import 'package:feature_town/src/town_item_sprites.dart';
+import 'package:feature_town/src/town_prop_catalog.dart';
+import 'package:feature_town/src/town_room_fx.dart';
+import 'package:feature_town/src/town_walkable.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
 
 export 'package:feature_town/src/town_room_art.dart' show TownPicRect;
+
+part 'town_room_life.dart';
 
 /// State flag keys and computation helpers for Town room overlays.
 abstract final class TownVisualFlags {
@@ -170,143 +184,297 @@ abstract final class TownVisualFlags {
   }
 }
 
-/// Pre-baked pixel-art room set, dynamic overlays, item sprites, and runtime
-/// for rendering a [TownRoomLayout] at 14 fps via `coqui_pixel`.
+/// A person as drawn: the sprite, with its bottom centre at ([x], [y]) in picture px.
+typedef TownDrawnFigure = ({Sprite sprite, double x, double y});
+
+/// Whether a drawn pixel of [f] lies within [pad] px of ([px], [py]).
+bool townFigureNear(TownDrawnFigure f, double px, double py, {int pad = 2}) {
+  final s = f.sprite;
+  final left = (f.x + .5).floor() - (s.w >> 1);
+  final top = (f.y + .5).floor() - s.h;
+  final cx = px.floor() - left, cy = py.floor() - top;
+  for (var y = cy - pad; y <= cy + pad; y++) {
+    if (y < 0 || y >= s.h) continue;
+    for (var x = cx - pad; x <= cx + pad; x++) {
+      if (x < 0 || x >= s.w) continue;
+      if ((s.px[y * s.w + x] >> 24) != 0) return true;
+    }
+  }
+  return false;
+}
+
+/// What one time block of a room needs per frame: the baked state, the foreground cut-outs and the light.
+final class _BlockBake {
+  _BlockBake(this.baked, this.cuts, this.light, this.chevrons);
+
+  final BakedSet baked;
+  final List<({Sprite sprite, int x, int y, double baseY})> cuts;
+  final TownLight light;
+  final List<({double x, double y, int dir})> chevrons;
+}
+
+/// Pre-baked pixel-art room, per time block, with its foreground pieces, effective layout and runtime for rendering a
+/// [TownRoomLayout] at 14 fps via `coqui_pixel`.
 class TownRoomVisualBundle {
   TownRoomVisualBundle._({
     required this.layout,
+    required this.sourceLayout,
     required this.isHomeBuilding,
-    required this.baked,
-    required this.overlays,
     required this.runtime,
     required this.placedItemRects,
     required this.itemSprites,
     required this.needSprites,
-  });
+    required this.plan,
+    required this.world,
+    required this.doorways,
+    required this.sx,
+    required this.sy,
+    required TownTimeBlock initialBlock,
+    required _BlockBake initial,
+  }) {
+    _blocks[initialBlock] = initial;
+  }
 
+  /// The layout the room is drawn and tapped with: the source layout's ids, spots and signs, with each touch area on
+  /// the art that shows it and the walkable polygon cut to the real floor.
   final TownRoomLayout layout;
+
+  /// The layout the room was built from.
+  final TownRoomLayout sourceLayout;
   final bool isHomeBuilding;
-  final BakedSet baked;
-  final DynamicOverlaySet overlays;
   final TownRoomRuntime runtime;
   final Map<String, TownPicRect> placedItemRects;
-  final Map<String, Sprite> itemSprites;
+  final TownItemIcons itemSprites;
   final Map<NeedArea, Sprite> needSprites;
+  final TownRoomPlan plan;
+  final TownWorldSpritePack? world;
 
-  /// Builds the baked room, dynamic overlays, and item sprites for [layout].
+  /// The doorways of the room in layout picture px (id, rectangle).
+  final List<TownDoorway> doorways;
+  final double sx, sy;
+  final Map<TownTimeBlock, _BlockBake> _blocks = {};
+
+  /// How many time blocks have been baked.
+  int get bakedBlockCount => _blocks.length;
+
+  /// Whether the Meshy world sprites were there when this was built.
+  bool get hasWorldSprites => world != null;
+
+  /// The baked state of the block the bundle was built for (or any baked one).
+  BakedSet get baked => _blocks.values.first.baked;
+
+  /// Builds the room for [layout]. [worldSprites] null means the pack has not loaded: the 3D shell shows without props.
   factory TownRoomVisualBundle.build({
     required TownRoomLayout layout,
     required TownPack pack,
     required bool isHomeBuilding,
+    TownWorldSpritePack? worldSprites,
+    TownTimeBlock initialBlock = TownTimeBlock.morning,
   }) {
-    final engine = PpEngine(w: layout.sizeW, h: layout.sizeH, s: 26);
-    final wallH = TownRoomArt.clampInt(
-      (layout.sizeH * 0.42).round(),
-      48,
-      layout.sizeH - 48,
-    );
     final archetype = TownRoomArt.classifyArchetype(
       layout: layout,
       isHomeBuilding: isHomeBuilding,
       building: pack.layout.buildingById(layout.buildingId),
     );
-    Uint32List? skyOnlyPix;
-    if (archetype == TownRoomArchetype.plaza) {
-      TownRoomArt.paintPlazaSky(engine: engine, skyH: wallH);
-      skyOnlyPix = Uint32List.fromList(
-        engine.pix.sublist(0, layout.sizeW * wallH),
-      );
-      TownRoomArt.paintPlazaArchitecture(
-        engine: engine,
-        layout: layout,
-        skyH: wallH,
-        paintSky: false,
-      );
-    } else {
-      TownRoomArt.paintArchitecture(
-        engine: engine,
-        layout: layout,
-        wallH: wallH,
-        isShop: archetype == TownRoomArchetype.shop,
-        isHomeBuilding: isHomeBuilding,
+    final spec = resolveSpecFor(layout, archetype, townAuthoredRoomSpecs);
+    var plan = TownRoomPlan.resolve(
+      spec: spec,
+      layout: layout,
+      world: worldSprites,
+      items: pack.items,
+    );
+    final first = TownRoomBaker.bake(plan, initialBlock);
+    plan = plan.withDoorways(first.doorways);
+    final sx = layout.sizeW / TownRoomKit.W, sy = layout.sizeH / TownRoomKit.H;
+
+    TownPicRect scaled(TownRect r) =>
+        (x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy);
+    TownRect fit(TownRect r) {
+      final s = scaled(r);
+      final w = math.min(math.max(24.0, s.w), layout.sizeW.toDouble());
+      final h = math.min(math.max(24.0, s.h), layout.sizeH.toDouble());
+      final cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+      return (
+        x: TownRoomArt.clampDouble(cx - w / 2, 0, layout.sizeW - w),
+        y: TownRoomArt.clampDouble(cy - h / 2, 0, layout.sizeH - h),
+        w: w,
+        h: h,
       );
     }
 
-    final runtime = TownRoomRuntime(layout: layout);
-    TownRoomArt.markGround(engine, runtime, wallH);
-
-    // Draw props for every touch area inside its room rectangle.
-    for (final area in layout.touchAreas) {
-      final item = area.itemId != null ? pack.items[area.itemId!] : null;
-      final kind = TownRoomArt.classifyProp(
-        id: area.id,
-        itemId: area.itemId,
-        item: item,
-      );
-      TownRoomArt.drawPropIntoEngine(
-        engine: engine,
-        rect: (x: area.x, y: area.y, w: area.w, h: area.h),
-        kind: kind,
-        seedKey: area.itemId ?? area.id,
-      );
-    }
-
-    Uint8List? plazaSkyMask;
-    if (skyOnlyPix != null) {
-      final w = layout.sizeW;
-      final mask = Uint8List(w * wallH);
-      for (var y = 0; y < wallH; y++) {
-        final row = y * w;
-        for (var x = 0; x < w; x++) {
-          final idx = row + x;
-          if (engine.pix[idx] != skyOnlyPix[idx]) continue;
-          if (_isInsideProtectedPlazaRect(x, y, layout)) continue;
-          mask[idx] = 1;
-        }
-      }
-      plazaSkyMask = mask;
-    }
-
-    engine.bakedPix.setAll(0, engine.pix);
-    engine.bakedZ.setAll(0, engine.zb);
-    final baked = BakedSet.capture(engine);
+    final touch = <TownTouchArea>[
+      for (final ta in layout.touchAreas)
+        if (plan.touchRects[ta.id] != null && plan.touchRects[ta.id]!.w > 0)
+          () {
+            final r = fit(plan.touchRects[ta.id]!);
+            return TownTouchArea(
+              id: ta.id,
+              itemId: ta.itemId,
+              x: r.x,
+              y: r.y,
+              w: r.w,
+              h: r.h,
+            );
+          }()
+        else
+          ta,
+    ];
+    final spots = <String, TownPoint>{
+      ...layout.spots,
+      for (final e in spec.spots.entries)
+        e.key: (
+          x: e.value.x == null
+              ? (layout.spots[e.key]?.x ?? layout.sizeW / 2)
+              : e.value.x! * sx,
+          y: e.value.y * sy,
+        ),
+    };
+    final floor = [
+      for (final p in spec.floorPolygon()) (x: p.x * sx, y: p.y * sy),
+    ];
+    final walk = townWalkableFor(
+      layout.walkablePolygon,
+      floor,
+      spots['spawn'],
+      layout.sizeW,
+      layout.sizeH,
+    );
+    final effective = TownRoomLayout(
+      id: layout.id,
+      buildingId: layout.buildingId,
+      level: layout.level,
+      sizeW: layout.sizeW,
+      sizeH: layout.sizeH,
+      spots: spots,
+      touchAreas: touch,
+      signAnchors: layout.signAnchors,
+      walkablePolygon: walk,
+      dynamicOverlays: layout.dynamicOverlays,
+    );
 
     final placedItemRects = _computePlacedItemRects(
-      layout: layout,
+      layout: effective,
       pack: pack,
       isHomeBuilding: isHomeBuilding,
     );
-
-    final itemSprites = <String, Sprite>{
-      for (final entry in pack.items.entries)
-        entry.key: TownRoomArt.buildItemIconSprite(entry.value),
-    };
-
-    final overlays = _buildOverlays(
-      layout: layout,
-      pack: pack,
-      isHomeBuilding: isHomeBuilding,
-      archetype: archetype,
-      wallH: wallH,
-      placedItemRects: placedItemRects,
-      plazaSkyMask: plazaSkyMask,
-    );
-
+    final itemSprites = TownItemIcons(pack.items, worldSprites);
     final needSprites = <NeedArea, Sprite>{
       for (final area in NeedArea.values)
         area: TownRoomArt.buildNeedIconSprite(area),
     };
-
+    final doors = [
+      for (final d in first.doorways)
+        TownDoorway(
+          d.id,
+          (d.x * sx).round(),
+          (d.y * sy).round(),
+          math.max(1, (d.w * sx).round()),
+          math.max(1, (d.h * sy).round()),
+        ),
+    ];
     return TownRoomVisualBundle._(
-      layout: layout,
+      layout: effective,
+      sourceLayout: layout,
       isHomeBuilding: isHomeBuilding,
-      baked: baked,
-      overlays: overlays,
-      runtime: TownRoomRuntime(layout: layout, overlays: overlays),
+      runtime: TownRoomRuntime(layout: effective),
       placedItemRects: placedItemRects,
       itemSprites: itemSprites,
       needSprites: needSprites,
+      plan: plan,
+      world: worldSprites,
+      doorways: doors,
+      sx: sx,
+      sy: sy,
+      initialBlock: initialBlock,
+      initial: _fitBlock(first, layout.sizeW, layout.sizeH),
     );
+  }
+
+  /// The block's bake fitted to a layout of [w] x [h]: the same arrays when the size is the room's own, else nearest.
+  static _BlockBake _fitBlock(TownBakedRoom r, int w, int h) {
+    final cuts = <({Sprite sprite, int x, int y, double baseY})>[];
+    if (w == TownRoomKit.W && h == TownRoomKit.H) {
+      for (final c in r.cutouts) {
+        cuts.add((sprite: c.sprite, x: c.x, y: c.y, baseY: c.baseY));
+      }
+      return _BlockBake(r.baked, cuts, r.light, r.chevrons);
+    }
+    final fx = w / TownRoomKit.W, fy = h / TownRoomKit.H;
+    final n = w * h;
+    final pix = Uint32List(n),
+        kinds = Uint8List(n),
+        ground = Uint8List(n),
+        shadow = Uint8List(n);
+    final zb = Float32List(n), gz = Float32List(n);
+    final b = r.baked;
+    for (var y = 0; y < h; y++) {
+      final sy = math.min(TownRoomKit.H - 1, (y / fy).floor());
+      for (var x = 0; x < w; x++) {
+        final sx = math.min(TownRoomKit.W - 1, (x / fx).floor());
+        final si = sy * TownRoomKit.W + sx, di = y * w + x;
+        pix[di] = b.pix[si];
+        zb[di] = b.zb[si];
+        ground[di] = b.ground[si];
+        gz[di] = b.groundZ[si];
+        kinds[di] = b.kinds[si];
+        shadow[di] = b.staticShadow[si];
+      }
+    }
+    for (final c in r.cutouts) {
+      final tw = math.max(1, (c.sprite.w * fx).round()),
+          th = math.max(1, (c.sprite.h * fy).round());
+      final px = Uint32List(tw * th);
+      for (var y = 0; y < th; y++) {
+        for (var x = 0; x < tw; x++) {
+          px[y * tw + x] =
+              c.sprite.px[math.min(c.sprite.h - 1, (y / fy).floor()) *
+                      c.sprite.w +
+                  math.min(c.sprite.w - 1, (x / fx).floor())];
+        }
+      }
+      cuts.add((
+        sprite: Sprite(tw, th, px),
+        x: (c.x * fx).round(),
+        y: (c.y * fy).round(),
+        baseY: c.baseY * fy,
+      ));
+    }
+    return _BlockBake(
+      BakedSet(
+        pix: pix,
+        zb: zb,
+        ground: ground,
+        groundZ: gz,
+        kinds: kinds,
+        staticShadow: shadow,
+      ),
+      cuts,
+      r.light,
+      [for (final c in r.chevrons) (x: c.x * fx, y: c.y * fy, dir: c.dir)],
+    );
+  }
+
+  _BlockBake _blockFor(TownTimeBlock block) {
+    final hit = _blocks[block];
+    if (hit != null) return hit;
+    final baked = TownRoomBaker.bake(plan, block);
+    return _blocks[block] = _fitBlock(baked, layout.sizeW, layout.sizeH);
+  }
+
+  /// The touch area at picture point ([px], [py]): among those that contain it, the one whose centre is nearest.
+  TownTouchArea? hitTest(num px, num py) {
+    TownTouchArea? best;
+    var bestD = double.infinity;
+    for (final a in layout.touchAreas) {
+      if (px < a.x || px >= a.x + a.w || py < a.y || py >= a.y + a.h) continue;
+      final dx = px - (a.x + a.w / 2), dy = py - (a.y + a.h / 2);
+      final d = dx * dx + dy * dy;
+      if (d <= bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    return best;
   }
 
   static ({double x, double y})? _spotForHomeItem(
@@ -390,404 +558,6 @@ class TownRoomVisualBundle {
     return Map.unmodifiable(result);
   }
 
-  static bool _isInsideProtectedPlazaRect(int x, int y, TownRoomLayout layout) {
-    for (final ta in layout.touchAreas) {
-      if (x >= ta.x && x < ta.x + ta.w && y >= ta.y && y < ta.y + ta.h) {
-        return true;
-      }
-    }
-    for (final anchor in layout.signAnchors) {
-      if (x >= anchor.x - 2 &&
-          x < anchor.x + anchor.w + 2 &&
-          y >= anchor.y - 2 &&
-          y < anchor.y + anchor.h + 2) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  static DynamicOverlaySet _buildOverlays({
-    required TownRoomLayout layout,
-    required TownPack pack,
-    required bool isHomeBuilding,
-    required TownRoomArchetype archetype,
-    required int wallH,
-    required Map<String, TownPicRect> placedItemRects,
-    Uint8List? plazaSkyMask,
-  }) {
-    final set = DynamicOverlaySet();
-
-    // Time-of-day shifts for non-morning blocks (morning stays neutral).
-    if (archetype == TownRoomArchetype.home &&
-        layout.sizeW >= 120 &&
-        wallH >= 70) {
-      final wx = (layout.sizeW * 0.14).round();
-      for (final block in const [
-        TownTimeBlock.midday,
-        TownTimeBlock.afternoon,
-        TownTimeBlock.evening,
-        TownTimeBlock.night,
-      ]) {
-        set.add(
-          SpriteOverlayLayer(
-            id: 'overlay_window_${block.name}',
-            stateFlag: TownVisualFlags.timeBlockFlag(block),
-            sprite: TownRoomArt.buildWindowSkyOverlaySprite(block),
-            x: wx,
-            y: 44,
-            pass: OverlayPass.underSprites,
-            zOrder: 0,
-          ),
-        );
-      }
-    } else if (archetype == TownRoomArchetype.plaza) {
-      for (final block in const [
-        TownTimeBlock.midday,
-        TownTimeBlock.afternoon,
-        TownTimeBlock.evening,
-        TownTimeBlock.night,
-      ]) {
-        set.add(
-          SpriteOverlayLayer(
-            id: 'overlay_plaza_sky_${block.name}',
-            stateFlag: TownVisualFlags.timeBlockFlag(block),
-            sprite: TownRoomArt.buildPlazaSkyOverlaySprite(
-              layout.sizeW,
-              wallH,
-              block,
-              skyMask: plazaSkyMask,
-            ),
-            x: 0,
-            y: 0,
-            pass: OverlayPass.underSprites,
-            zOrder: 0,
-          ),
-        );
-      }
-    }
-
-    set.add(
-      TintOverlayLayer.rect(
-        id: 'overlay_time_midday',
-        stateFlag: TownVisualFlags.timeBlockFlag(TownTimeBlock.midday),
-        rMul: 1.04,
-        gMul: 1.04,
-        bMul: 1.02,
-        pass: OverlayPass.overSprites,
-        zOrder: 9,
-      ),
-    );
-    set.add(
-      TintOverlayLayer.rect(
-        id: 'overlay_time_afternoon',
-        stateFlag: TownVisualFlags.timeBlockFlag(TownTimeBlock.afternoon),
-        rMul: 1.08,
-        gMul: 1.01,
-        bMul: 0.90,
-        pass: OverlayPass.overSprites,
-        zOrder: 9,
-      ),
-    );
-    set.add(
-      TintOverlayLayer.rect(
-        id: 'overlay_time_evening',
-        stateFlag: TownVisualFlags.timeBlockFlag(TownTimeBlock.evening),
-        rMul: 0.86,
-        gMul: 0.80,
-        bMul: 0.92,
-        rAdd: 10,
-        pass: OverlayPass.overSprites,
-        zOrder: 9,
-      ),
-    );
-    set.add(
-      TintOverlayLayer.rect(
-        id: 'overlay_time_night',
-        stateFlag: TownVisualFlags.timeBlockFlag(TownTimeBlock.night),
-        rMul: 0.64,
-        gMul: 0.68,
-        bMul: 0.84,
-        pass: OverlayPass.overSprites,
-        zOrder: 9,
-      ),
-    );
-
-    if (isHomeBuilding) {
-      // 1. Empty open fridge for hungry need.
-      final fridgeRect = _findTouchRectByKeyword(layout, const [
-        'fridge',
-        'kitchen',
-      ]);
-      final fx = TownRoomArt.clampInt(
-        (fridgeRect?.x ?? 20.0).round(),
-        4,
-        layout.sizeW - 28,
-      );
-      final fy = TownRoomArt.clampInt(
-        (fridgeRect?.y ?? (layout.sizeH * 0.25)).round(),
-        16,
-        layout.sizeH - 38,
-      );
-      set.add(
-        SpriteOverlayLayer(
-          id: 'overlay_need_hungry',
-          stateFlag: TownVisualFlags.needHungry,
-          sprite: TownRoomArt.buildOpenEmptyFridgeSprite(),
-          x: fx,
-          y: fy,
-          pass: OverlayPass.underSprites,
-          zOrder: 1,
-        ),
-      );
-
-      // 2. Unmade rumpled bed for tired need.
-      final bedRect =
-          _findTouchRectByAreaOrKeyword(layout, pack, NeedArea.tired, const [
-            'bed',
-          ]) ??
-          _spotRect(layout, 'bed', 56, 48);
-      final bx = TownRoomArt.clampInt(
-        (bedRect?.x ?? 24.0).round(),
-        4,
-        layout.sizeW - 44,
-      );
-      final by = TownRoomArt.clampInt(
-        (bedRect?.y ?? (layout.sizeH * 0.50)).round(),
-        16,
-        layout.sizeH - 38,
-      );
-      set.add(
-        SpriteOverlayLayer(
-          id: 'overlay_need_tired',
-          stateFlag: TownVisualFlags.needTired,
-          sprite: TownRoomArt.buildRumpledBedOverlaySprite(),
-          x: bx,
-          y: by,
-          pass: OverlayPass.underSprites,
-          zOrder: 2,
-        ),
-      );
-
-      // 3. Piled dirty dishes for messyHome need.
-      final tableRect =
-          _findTouchRectByAreaOrKeyword(
-            layout,
-            pack,
-            NeedArea.messyHome,
-            const ['dish', 'table'],
-          ) ??
-          _spotRect(layout, 'table', 48, 36);
-      final tx = TownRoomArt.clampInt(
-        ((tableRect?.x ?? (layout.sizeW * 0.61)) + 6).round(),
-        4,
-        layout.sizeW - 26,
-      );
-      final ty = TownRoomArt.clampInt(
-        ((tableRect?.y ?? (layout.sizeH * 0.57)) - 2).round(),
-        16,
-        layout.sizeH - 22,
-      );
-      set.add(
-        SpriteOverlayLayer(
-          id: 'overlay_need_messy_home',
-          stateFlag: TownVisualFlags.needMessyHome,
-          sprite: TownRoomArt.buildDirtyDishesSprite(),
-          x: tx,
-          y: ty,
-          pass: OverlayPass.underSprites,
-          zOrder: 3,
-        ),
-      );
-
-      // 4. Unopened mail stack for bills need.
-      final billsRect =
-          _findTouchRectByAreaOrKeyword(layout, pack, NeedArea.bills, const [
-            'bill',
-            'mail',
-          ]) ??
-          _spotRect(layout, 'door', 28, 22);
-      final mx = TownRoomArt.clampInt(
-        (billsRect?.x ?? (layout.sizeW * 0.65)).round(),
-        4,
-        layout.sizeW - 24,
-      );
-      final my = TownRoomArt.clampInt(
-        (billsRect?.y ?? (layout.sizeH * 0.72)).round(),
-        16,
-        layout.sizeH - 20,
-      );
-      set.add(
-        SpriteOverlayLayer(
-          id: 'overlay_need_bills',
-          stateFlag: TownVisualFlags.needBills,
-          sprite: TownRoomArt.buildUnopenedMailSprite(),
-          x: mx,
-          y: my,
-          pass: OverlayPass.underSprites,
-          zOrder: 4,
-        ),
-      );
-
-      // 5. Cool dim room tint for lonely need.
-      set.add(
-        TintOverlayLayer.rect(
-          id: 'overlay_need_lonely',
-          stateFlag: TownVisualFlags.needLonely,
-          rMul: 0.72,
-          gMul: 0.76,
-          bMul: 0.88,
-          pass: OverlayPass.overSprites,
-          zOrder: 10,
-        ),
-      );
-    }
-
-    // Dynamic overlays declared in layout.dynamicOverlays.
-    for (final spec in layout.dynamicOverlays) {
-      switch (spec.kind) {
-        case 'light':
-          set.add(
-            TintOverlayLayer.fromSpec(
-              spec,
-              radius: 54,
-              rMul: 1.12,
-              gMul: 1.06,
-              bMul: 0.92,
-              rAdd: 14,
-              gAdd: 10,
-              bAdd: 2,
-              pass: OverlayPass.overSprites,
-              zOrder: 8,
-            ),
-          );
-        case 'fan':
-          set.add(
-            SpriteOverlayLayer.fromSpec(
-              spec,
-              sprite: TownRoomArt.buildFanOverlaySprite(active: true),
-              pass: OverlayPass.underSprites,
-              zOrder: 6,
-            ),
-          );
-        case 'door':
-          set.add(
-            SpriteOverlayLayer.fromSpec(
-              spec,
-              sprite: TownRoomArt.buildOpenDoorSprite(),
-              pass: OverlayPass.underSprites,
-              zOrder: 6,
-            ),
-          );
-        case 'umbrella':
-          set.add(
-            SpriteOverlayLayer.fromSpec(
-              spec,
-              sprite: TownRoomArt.buildUmbrellaOverlaySprite(),
-              pass: OverlayPass.underSprites,
-              zOrder: 6,
-            ),
-          );
-        default:
-          set.add(
-            SpriteOverlayLayer.fromSpec(
-              spec,
-              sprite: TownRoomArt.buildActiveGlowSprite(),
-              pass: OverlayPass.overSprites,
-              zOrder: 6,
-            ),
-          );
-      }
-    }
-
-    // Placed functional home items and active toggle overlays (Home only).
-    if (isHomeBuilding) {
-      for (final entry in placedItemRects.entries) {
-        final itemId = entry.key;
-        final rect = entry.value;
-        final item = pack.items[itemId];
-        final kind = TownRoomArt.classifyProp(
-          id: itemId,
-          itemId: itemId,
-          item: item,
-        );
-        set.add(
-          SpriteOverlayLayer(
-            id: 'overlay_placed_$itemId',
-            stateFlag: TownVisualFlags.homeItemPlacedFlag(itemId),
-            sprite: TownRoomArt.buildPlacedPropSprite(
-              kind,
-              rect.w.round(),
-              rect.h.round(),
-            ),
-            x: rect.x.round(),
-            y: rect.y.round(),
-            pass: OverlayPass.underSprites,
-            zOrder: 5,
-          ),
-        );
-        set.add(
-          SpriteOverlayLayer(
-            id: 'overlay_active_$itemId',
-            stateFlag: TownVisualFlags.homeItemActiveFlag(itemId),
-            sprite: TownRoomArt.buildActiveGlowSprite(),
-            x: TownRoomArt.clampInt(
-              (rect.x + rect.w / 2 - 8).round(),
-              0,
-              layout.sizeW - 16,
-            ),
-            y: TownRoomArt.clampInt(rect.y.round() - 10, 0, layout.sizeH - 16),
-            pass: OverlayPass.overSprites,
-            zOrder: 7,
-          ),
-        );
-      }
-    }
-
-    return set;
-  }
-
-  static TownPicRect? _findTouchRectByKeyword(
-    TownRoomLayout layout,
-    List<String> keywords,
-  ) {
-    for (final ta in layout.touchAreas) {
-      final key = '${ta.id} ${ta.itemId ?? ''}'.toLowerCase();
-      for (final kw in keywords) {
-        if (key.contains(kw)) {
-          return (x: ta.x, y: ta.y, w: ta.w, h: ta.h);
-        }
-      }
-    }
-    return null;
-  }
-
-  static TownPicRect? _findTouchRectByAreaOrKeyword(
-    TownRoomLayout layout,
-    TownPack pack,
-    NeedArea area,
-    List<String> keywords,
-  ) {
-    for (final ta in layout.touchAreas) {
-      final item = ta.itemId != null ? pack.items[ta.itemId!] : null;
-      if (item?.area == area) {
-        return (x: ta.x, y: ta.y, w: ta.w, h: ta.h);
-      }
-    }
-    return _findTouchRectByKeyword(layout, keywords);
-  }
-
-  static TownPicRect? _spotRect(
-    TownRoomLayout layout,
-    String spotKey,
-    double w,
-    double h,
-  ) {
-    final sp = layout.spots[spotKey];
-    if (sp == null) return null;
-    return (x: sp.x - w / 2, y: sp.y - h / 2, w: w, h: h);
-  }
-
   /// Renders the room, actors, need icons, highlights, and interactive cues
   /// into [display] and returns NPC picture-space hit rectangles.
   Map<String, TownPicRect> renderFrame({
@@ -819,9 +589,18 @@ class TownRoomVisualBundle {
     bool companionWarmReaction = false,
     bool suppressBillsNeed = false,
     Set<String> lockedTouchAreaIds = const {},
+    Map<String, TownDrawnFigure>? npcDrawnOut,
   }) {
     final actors = <TownSpriteActor>[];
+    // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing
+    final feedback = <TownSpriteActor>[];
     final npcHitRects = <String, TownPicRect>{};
+    final blk = _blockFor(snapshot.timeBlock);
+    final light = blk.light;
+    ShadowCast shadowAt(double fx, double fy, double r) {
+      final g = engine.unproject(fx, fy);
+      return (x: g.x, y: g.y, z: 0.0, r: r);
+    }
 
     // 1. Player sprite (48x64).
     final frameIndex = playerPose == CreatorPose.walk
@@ -843,10 +622,17 @@ class TownRoomVisualBundle {
       SlumpTier.passedOut => 6,
     };
 
-    final playerRoomSprite = TownRoomArt.applySlumpToSpriteCopy(
+    var playerRoomSprite = TownRoomArt.applySlumpToSpriteCopy(
       composedPlayer,
       snapshot.slumpTier,
     );
+    if (TownRoomFx.isKidBody(snapshot.appearance.bodyId)) {
+      playerRoomSprite = TownRoomFx.kidSprite(
+        playerRoomSprite,
+        'p|${_appearanceKey(snapshot.appearance)}|${playerDirection.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}',
+      );
+    }
+    playerRoomSprite = TownRoomFx.lit(playerRoomSprite, light);
     final clampedPlayer = runtime.clampToWalkable(playerX, playerY);
 
     actors.add(
@@ -855,7 +641,7 @@ class TownRoomVisualBundle {
         sprite: playerRoomSprite,
         x: clampedPlayer.x,
         y: clampedPlayer.y + slumpOffsetY,
-        shadow: (x: clampedPlayer.x, y: clampedPlayer.y, z: 0.0, r: 0.45),
+        shadow: shadowAt(clampedPlayer.x, clampedPlayer.y, 0.45),
       ),
     );
 
@@ -867,12 +653,16 @@ class TownRoomVisualBundle {
     if (topNeed != null) {
       final iconSprite = needSprites[topNeed];
       if (iconSprite != null) {
-        actors.add(
+        // just above the head: 54 px for an adult, the figure's height plus 3 for a child
+        final lift = TownRoomFx.isKidBody(snapshot.appearance.bodyId)
+            ? playerRoomSprite.h + 3
+            : 54;
+        feedback.add(
           TownSpriteActor(
             id: 'player_top_need',
             sprite: iconSprite,
             x: clampedPlayer.x,
-            y: clampedPlayer.y - 54 + slumpOffsetY,
+            y: clampedPlayer.y - lift + slumpOffsetY,
           ),
         );
       }
@@ -955,21 +745,44 @@ class TownRoomVisualBundle {
       final npcFrameIdx = isCompanion && companionPose == TownNpcPose.walk
           ? (animTick ~/ 2) % 6
           : (animTick ~/ 5) % 2;
-      final npcSprite = TownRoomArt.composeNpcSprite(
-        spritePack: spritePack,
-        appearance: npc.appearance,
-        frameIndex: npcFrameIdx,
-        direction: isCompanion ? companionDirection : CreatorDirection.front,
-        pose: isCompanion ? companionPose : TownNpcPose.idle,
-        warmReaction: isCompanion && companionWarmReaction,
-      );
+      final bodyId = npc.appearance.bodyId;
+      final animal =
+          bodyId.startsWith('ani_') && (world?.contains(bodyId) ?? false);
+      Sprite npcSprite;
+      var hop = 0.0;
+      if (animal) {
+        final size = TownPropCatalog.sizeOf(bodyId);
+        npcSprite = world!.sprite(
+          bodyId,
+          height: size.height,
+          width: size.width,
+        )!;
+        hop = (animTick % 12) < 2 ? -1.0 : 0.0;
+      } else {
+        npcSprite = TownRoomArt.composeNpcSprite(
+          spritePack: spritePack,
+          appearance: npc.appearance,
+          frameIndex: npcFrameIdx,
+          direction: isCompanion ? companionDirection : CreatorDirection.front,
+          pose: isCompanion ? companionPose : TownNpcPose.idle,
+          warmReaction: isCompanion && companionWarmReaction,
+        );
+        if (TownRoomFx.isKidBody(bodyId)) {
+          npcSprite = TownRoomFx.kidSprite(
+            npcSprite,
+            'n|${npc.id}|${isCompanion ? companionDirection.id : 'f'}|${isCompanion ? companionPose.name : 'i'}|$npcFrameIdx|${companionWarmReaction ? 1 : 0}',
+          );
+        }
+      }
+      npcSprite = TownRoomFx.lit(npcSprite, light);
+      npcDrawnOut?[npc.id] = (sprite: npcSprite, x: spot.x, y: spot.y + hop);
       actors.add(
         TownSpriteActor(
           id: 'npc_${npc.id}',
           sprite: npcSprite,
           x: spot.x,
-          y: spot.y,
-          shadow: (x: spot.x, y: spot.y, z: 0.0, r: 0.42),
+          y: spot.y + hop,
+          shadow: shadowAt(spot.x, spot.y, animal ? 0.3 : 0.42),
         ),
       );
       final hitW = math.min(36.0, layout.sizeW.toDouble());
@@ -988,11 +801,94 @@ class TownRoomVisualBundle {
       primaryNpcRect ??= hitRect;
     }
 
+    // 2a. The baked room's foreground pieces, the things only a flag shows, the need cues and the room's life.
+    final pre = <void Function()>[];
+    final post = <void Function()>[];
+    for (final c in blk.cuts) {
+      actors.add(
+        TownSpriteActor(
+          id: 'cut',
+          sprite: c.sprite,
+          x: c.x.toDouble(),
+          y: c.baseY,
+          anchorX: 0,
+          anchorY: (c.baseY - c.y).round(),
+        ),
+      );
+    }
+    _addRoomLife(
+      actors: actors,
+      pre: pre,
+      post: post,
+      engine: engine,
+      light: light,
+      chevrons: blk.chevrons,
+      activeFlags: activeFlags,
+      animTick: animTick,
+      shadowAt: shadowAt,
+    );
+
+    if (isHomeBuilding && world != null) {
+      for (final entry in placedItemRects.entries) {
+        if (!activeFlags.contains(
+          TownVisualFlags.homeItemPlacedFlag(entry.key),
+        )) {
+          continue;
+        }
+        final standing = plan.itemFor(entry.key);
+        if (standing != null) {
+          // already in the room: not a second copy, a warm rim says it is yours now
+          final it = standing;
+          post.add(() => _rimOf(engine, it, TownRoomArt.amberSoft));
+          continue;
+        }
+        final item = pack.items[entry.key];
+        final art = TownItemArt.choose(
+          entry.key,
+          has: world!.contains,
+          tags: item?.tags ?? const {},
+        );
+        Sprite? ps;
+        if (art.kind == TownItemArtKind.meshy) {
+          final sz = TownPropCatalog.sizeOf(art.spriteId!);
+          ps = world!.sprite(art.spriteId!, height: sz.height, width: sz.width);
+        } else if (art.kind == TownItemArtKind.drawn) {
+          ps = art.drawn;
+        }
+        if (ps == null) {
+          final kind = TownRoomArt.classifyProp(
+            id: entry.key,
+            itemId: entry.key,
+            item: item,
+          ).name;
+          final sid = TownItemSprites.forKindName(kind);
+          if (sid != null && world!.contains(sid)) {
+            final sz = TownPropCatalog.sizeOf(sid);
+            ps = world!.sprite(sid, height: sz.height, width: sz.width);
+          }
+        }
+        if (ps == null) continue;
+        final r = entry.value;
+        actors.add(
+          TownSpriteActor(
+            id: 'placed_${entry.key}',
+            sprite: TownRoomFx.lit(ps, light),
+            x: r.x + r.w / 2,
+            y: r.y + r.h,
+            shadow: shadowAt(r.x + r.w / 2, r.y + r.h, 0.3),
+          ),
+        );
+      }
+    }
+    if (activeFlags.contains(TownVisualFlags.needLonely)) {
+      post.add(() => TownRoomFx.dim(engine, .72, .76, .88));
+    }
+
     // 2b. Subtle locked dim brackets over A2+ touch areas in A1.
     if (lockedTouchAreaIds.isNotEmpty) {
       for (final ta in layout.touchAreas) {
         if (!lockedTouchAreaIds.contains(ta.id)) continue;
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'locked_area_${ta.id}',
             sprite: TownRoomArt.buildHighlightBracketSprite(
@@ -1015,23 +911,10 @@ class TownRoomVisualBundle {
       for (final itemId in listeningOptionItemIds) {
         final rect = _rectForItemOrTouchArea(itemId);
         if (rect == null) continue;
-        final bracket = TownRoomArt.buildHighlightBracketSprite(
-          rect.w.round() + 4,
-          rect.h.round() + 4,
-          color: (animTick & 2) == 0
-              ? TownRoomArt.skyHighlight
-              : TownRoomArt.amberSoft,
-        );
-        actors.add(
-          TownSpriteActor(
-            id: 'listen_highlight_$itemId',
-            sprite: bracket,
-            x: rect.x - 2,
-            y: rect.y - 2,
-            anchorX: 0,
-            anchorY: 0,
-          ),
-        );
+        final color = (animTick & 2) == 0
+            ? TownRoomArt.skyHighlight
+            : TownRoomArt.amberSoft;
+        post.add(() => _rimFor(engine, itemId, rect, color));
       }
     }
 
@@ -1039,18 +922,12 @@ class TownRoomVisualBundle {
     if (heldCorrectionItemId != null) {
       final targetRect = _rectForItemOrTouchArea(heldCorrectionItemId);
       if (targetRect != null) {
-        actors.add(
-          TownSpriteActor(
-            id: 'correction_target_ring',
-            sprite: TownRoomArt.buildHighlightBracketSprite(
-              targetRect.w.round() + 6,
-              targetRect.h.round() + 6,
-              color: TownRoomArt.amber,
-            ),
-            x: targetRect.x - 3,
-            y: targetRect.y - 3,
-            anchorX: 0,
-            anchorY: 0,
+        post.add(
+          () => _rimFor(
+            engine,
+            heldCorrectionItemId,
+            targetRect,
+            TownRoomArt.amber,
           ),
         );
       }
@@ -1062,7 +939,7 @@ class TownRoomVisualBundle {
         final hy = primaryNpcRect != null
             ? primaryNpcRect.y + 18
             : layout.sizeH * 0.42;
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'held_correction_badge',
             sprite: TownRoomArt.buildHeldItemBadgeSprite(heldSprite),
@@ -1082,7 +959,7 @@ class TownRoomVisualBundle {
         final counterSpot =
             layout.spots['counter'] ??
             (x: layout.sizeW * 0.5, y: layout.sizeH * 0.55);
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'counter_placed_item',
             sprite: TownRoomArt.buildHeldItemBadgeSprite(counterSprite),
@@ -1111,7 +988,7 @@ class TownRoomVisualBundle {
       if (rect != null) {
         final sparkleW = rect.w.round() + 8;
         final sparkleH = rect.h.round() + 8;
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'free_tap_sparkle',
             sprite: TownRoomArt.buildSparkleBurstSprite(
@@ -1142,7 +1019,7 @@ class TownRoomVisualBundle {
         final rect = placedItemRects[activeId];
         if (rect == null) continue;
         final pulseOffset = (animTick % 4) < 2 ? 0 : -2;
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'active_anim_$activeId',
             sprite: TownRoomArt.buildSparkleBurstSprite(
@@ -1167,19 +1044,84 @@ class TownRoomVisualBundle {
       }
     }
 
-    runtime.renderTick(
-      engine: engine,
-      baked: baked,
-      activeFlags: activeFlags,
-      actors: actors,
-      cam: cam,
-      display: display,
-      frameW: frame.w,
-      frameH: frame.h,
-    );
+    blk.baked.restoreInto(engine);
+    for (final f in pre) {
+      f();
+    }
+    for (final a in actors) {
+      final sh = a.shadow;
+      if (sh != null) engine.castShadow(sh.x, sh.y, sh.z, sh.r);
+    }
+    engine.applyShadows(engine.groundZ);
+    for (final a in _stableByY(actors)) {
+      final sprite = a.sprite;
+      final left = (a.x + 0.5).floor() - (a.anchorX ?? (sprite.w >> 1));
+      final top = (a.y + 0.5).floor() - (a.anchorY ?? sprite.h);
+      TownRoomFx.blit(
+        engine,
+        sprite,
+        left,
+        top,
+        alpha: a.alpha,
+        flipX: a.flipX,
+      );
+    }
+    for (final a in _stableByY(feedback)) {
+      TownRoomFx.blit(
+        engine,
+        a.sprite,
+        (a.x + 0.5).floor() - (a.anchorX ?? (a.sprite.w >> 1)),
+        (a.y + 0.5).floor() - (a.anchorY ?? a.sprite.h),
+        alpha: a.alpha,
+        flipX: a.flipX,
+      );
+    }
+    for (final f in post) {
+      f();
+    }
+    copyViewToDisplay(engine, display, cam, frameW: frame.w, frameH: frame.h);
 
     return npcHitRects;
   }
+
+  static List<TownSpriteActor> _stableByY(List<TownSpriteActor> actors) {
+    final out = List<TownSpriteActor>.of(actors);
+    for (var i = 1; i < out.length; i++) {
+      final a = out[i];
+      var j = i - 1;
+      while (j >= 0 && out[j].y > a.y) {
+        out[j + 1] = out[j];
+        j--;
+      }
+      out[j + 1] = a;
+    }
+    return out;
+  }
+
+  String _appearanceKey(CharacterAppearance a) =>
+      '${a.bodyId}|${a.skinToneId}|${a.hairId}|${a.hairColorId}|${a.primaryColorId}|${a.accentColorId}|${a.gearIds.join(',')}';
+
+  /// A 1 px rim round what shows [key] (a touch area id or an item id): its sprite's outline, else its rectangle.
+  void _rimFor(PpEngine engine, String key, TownPicRect rect, int color) {
+    final it = plan.itemFor(key);
+    if (it != null) {
+      _rimOf(engine, it, color);
+      return;
+    }
+    TownRoomFx.rectRim(engine, rect.x, rect.y, rect.w, rect.h, color);
+  }
+
+  /// The rim of a baked sprite: its outline at scale 1, its scaled rectangle otherwise.
+  void _rimOf(PpEngine engine, TownBakeItem it, int color) {
+    if (sx == 1 && sy == 1) {
+      TownRoomFx.rim(engine, it.sprite, it.x, it.y, color);
+      return;
+    }
+    final r = it.rect;
+    TownRoomFx.rectRim(engine, r.x * sx, r.y * sy, r.w * sx, r.h * sy, color);
+  }
+
+  final Map<TownBakeItem, Sprite> _openFridges = {};
 
   TownPicRect? _rectForTouchAreaId(String touchAreaId) {
     for (final ta in layout.touchAreas) {

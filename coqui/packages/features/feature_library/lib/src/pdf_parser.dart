@@ -2245,6 +2245,7 @@ ParsedBook buildPdfBook(
   PdfExtraction extraction,
   Language language, {
   Map<int, String> scannedText = const {},
+  int skippedScannedPages = 0,
 }) => _guard(() {
   final doc = opened._doc;
   final lines = _bodyLines(extraction.pages);
@@ -2328,5 +2329,6 @@ ParsedBook buildPdfBook(
       ),
       language,
     ),
+    skippedScannedPages: skippedScannedPages,
   );
 });

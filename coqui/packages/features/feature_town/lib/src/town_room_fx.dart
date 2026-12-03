@@ -1,0 +1,383 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/rooms/town_room_kit.dart';
+import 'package:feature_town/src/town_sprite_scaler.dart';
+
+/// Small per-frame effects of a room, drawn straight into the engine's picture: light pools, an outline rim for the
+/// highlighted thing, steam, a fan's blades, music notes, water glints, and the derived cue sprites.
+abstract final class TownRoomFx {
+  /// Children are baked 60 px tall like the adults; in a room they are drawn at this scale.
+  static const double kidScale = .8;
+
+  static const Set<String> _kidBodies = {'body_child', 'body_toddler'};
+
+  /// Whether [bodyId] is a child's body.
+  static bool isKidBody(String bodyId) =>
+      _kidBodies.contains(bodyId) || bodyId.startsWith('body_kid_');
+
+  static final Map<String, Sprite> _kidCache = {};
+
+  /// A child sprite: the opaque bbox of [cell] scaled by [factor] with the scaler, feet at the bottom row. Cached by [key] and by the pixels of [cell], at most 400 figures.
+  static Sprite kidSprite(Sprite cell, String key, {double factor = kidScale}) {
+    // the key names the figure too: a frame composed before the sprite pack loaded, or for another look, never
+    // stands in for the real child
+    final k = '$key|$factor|${cell.w}x${cell.h}|${Object.hashAll(cell.px)}';
+    final hit = _kidCache[k];
+    if (hit != null) return hit;
+    var x0 = cell.w, y0 = cell.h, x1 = -1, y1 = -1;
+    for (var y = 0; y < cell.h; y++) {
+      for (var x = 0; x < cell.w; x++) {
+        if ((cell.px[y * cell.w + x] >> 24) == 0) continue;
+        x0 = math.min(x0, x);
+        x1 = math.max(x1, x);
+        y0 = math.min(y0, y);
+        y1 = math.max(y1, y);
+      }
+    }
+    if (x1 < 0) return cell;
+    final w = x1 - x0 + 1, h = y1 - y0 + 1;
+    final crop = Uint32List(w * h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        crop[y * w + x] = cell.px[(y0 + y) * cell.w + x0 + x];
+      }
+    }
+    final tw = math.max(1, (w * factor).round()),
+        th = math.max(1, (h * factor).round());
+    final out = TownSpriteScaler.scale(TownPixels(w, h, crop), tw, th);
+    final s = Sprite(out.w, out.h, out.px);
+    if (_kidCache.length > 400) _kidCache.clear();
+    _kidCache[k] = s;
+    return s;
+  }
+
+  /// Draws [s] with its top-left at ([left], [top]); [alpha] below 255 blends; [flipX] mirrors it.
+  static void blit(
+    PpEngine e,
+    Sprite s,
+    int left,
+    int top, {
+    int alpha = 255,
+    bool flipX = false,
+  }) {
+    if (alpha <= 0) return;
+    for (var y = 0; y < s.h; y++) {
+      final iy = top + y;
+      if (iy < 0 || iy >= e.H) continue;
+      for (var x = 0; x < s.w; x++) {
+        final ix = left + x;
+        if (ix < 0 || ix >= e.W) continue;
+        final c = s.px[y * s.w + (flipX ? s.w - 1 - x : x)];
+        final a = ((c >> 24) & 255) * alpha ~/ 255;
+        if (a == 0) continue;
+        final i = iy * e.W + ix;
+        if (a >= 250) {
+          e.pix[i] = 0xFF000000 | (c & 0xFFFFFF);
+        } else {
+          final d = e.pix[i];
+          e.pix[i] = e.rgb(
+            (c & 255) * a / 255 + (d & 255) * (255 - a) / 255,
+            (c >> 8 & 255) * a / 255 + (d >> 8 & 255) * (255 - a) / 255,
+            (c >> 16 & 255) * a / 255 + (d >> 16 & 255) * (255 - a) / 255,
+          );
+        }
+      }
+    }
+  }
+
+  /// [s] with the light of the hour on every pixel.
+  static Sprite lit(Sprite s, TownLight light) {
+    final out = Uint32List(s.px.length);
+    for (var i = 0; i < out.length; i++) {
+      final c = s.px[i];
+      out[i] = (c >> 24) == 0
+          ? 0
+          : light.apply(c) & 0x00FFFFFF | (c & 0xFF000000);
+    }
+    return Sprite(s.w, s.h, out);
+  }
+
+  /// A warm pool of light at ([cx], [cy]), radius [r], dithered, added to what the engine holds.
+  static void pool(
+    PpEngine e,
+    double cx,
+    double cy,
+    double r,
+    List<int> warm, {
+    double squash = .6,
+    double strength = 1,
+  }) {
+    final ry = r * squash;
+    for (
+      var iy = math.max(0, (cy - ry).floor());
+      iy <= math.min(e.H - 1, (cy + ry).ceil());
+      iy++
+    ) {
+      for (
+        var ix = math.max(0, (cx - r).floor());
+        ix <= math.min(e.W - 1, (cx + r).ceil());
+        ix++
+      ) {
+        final i = iy * e.W + ix;
+        if (e.zb[i] < -1e8) continue;
+        final nx = (ix + .5 - cx) / r, ny = (iy + .5 - cy) / ry;
+        final q = nx * nx + ny * ny;
+        if (q >= 1) continue;
+        final f = (1 - q) * strength;
+        if (f < e.bayerAt(ix, iy) * .85) continue;
+        final k = f.clamp(0.0, 1.0);
+        final c = e.pix[i];
+        e.pix[i] = e.rgb(
+          (c & 255) * (1 + k * warm[0] / 255) + warm[0] * k * .04,
+          (c >> 8 & 255) * (1 + k * .8 * warm[1] / 255) + warm[1] * k * .03,
+          (c >> 16 & 255) * (1 + k * .5 * warm[2] / 255) + warm[2] * k * .02,
+        );
+      }
+    }
+  }
+
+  /// A 1 px rim of [color] round [s]'s outline, [s] drawn with its bottom-centre at ([cx], [baseY]).
+  static void rim(PpEngine e, Sprite s, double cx, double baseY, int color) {
+    final left = (cx - s.w / 2).round(), top = baseY.round() - s.h;
+    bool opaque(int x, int y) =>
+        x >= 0 &&
+        y >= 0 &&
+        x < s.w &&
+        y < s.h &&
+        (s.px[y * s.w + x] >> 24) != 0;
+    for (var y = -1; y <= s.h; y++) {
+      for (var x = -1; x <= s.w; x++) {
+        if (opaque(x, y)) continue;
+        if (!(opaque(x - 1, y) ||
+            opaque(x + 1, y) ||
+            opaque(x, y - 1) ||
+            opaque(x, y + 1))) {
+          continue;
+        }
+        final ix = left + x, iy = top + y;
+        if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
+        e.pix[iy * e.W + ix] = color;
+      }
+    }
+  }
+
+  /// A dotted 1 px rim round a rectangle (the thing has no sprite: a doorway, a window).
+  static void rectRim(
+    PpEngine e,
+    double x,
+    double y,
+    double w,
+    double h,
+    int color,
+  ) {
+    final x0 = x.round(),
+        y0 = y.round(),
+        x1 = (x + w).round() - 1,
+        y1 = (y + h).round() - 1;
+    void put(int ix, int iy, int n) {
+      if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H || n % 3 == 2) return;
+      e.pix[iy * e.W + ix] = color;
+    }
+
+    for (var ix = x0; ix <= x1; ix++) {
+      put(ix, y0, ix);
+      put(ix, y1, ix);
+    }
+    for (var iy = y0; iy <= y1; iy++) {
+      put(x0, iy, iy);
+      put(x1, iy, iy);
+    }
+  }
+
+  /// Steam rising from ([cx], [topY]): three puffs on a loop of [tick].
+  static void steam(PpEngine e, double cx, double topY, int tick) {
+    for (var n = 0; n < 3; n++) {
+      final t = ((tick + n * 5) % 15) / 15.0;
+      final x = cx + math.sin((tick + n * 3) * .5) * 1.6 + (n - 1) * 3;
+      final y = topY - t * 12;
+      final a = 1 - t;
+      for (final d in const [(0, 0), (1, 0), (0, 1)]) {
+        final ix = (x + d.$1).round(), iy = (y + d.$2).round();
+        if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
+        if (a < e.bayerAt(ix, iy)) continue;
+        e.pix[iy * e.W + ix] = e.rgb(236, 240, 244);
+      }
+    }
+  }
+
+  /// A fan's two blades turning, centred ([cx], [cy]), length [len].
+  static void fanBlades(
+    PpEngine e,
+    double cx,
+    double cy,
+    double len,
+    int tick,
+  ) {
+    final a = tick * math.pi / 3.5;
+    for (var b = 0; b < 2; b++) {
+      final ang = a + b * math.pi;
+      for (var t = 2.0; t <= len; t += .6) {
+        final ix = (cx + math.cos(ang) * t).round(),
+            iy = (cy + math.sin(ang) * t * .8).round();
+        if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
+        e.pix[iy * e.W + ix] = t > len * .8
+            ? e.rgb(250, 252, 250)
+            : e.rgb(196, 214, 204);
+      }
+    }
+    final hub = (cy.round()) * e.W + cx.round();
+    if (hub >= 0 && hub < e.pix.length) e.pix[hub] = e.rgb(90, 110, 104);
+  }
+
+  /// A music note floating above ([cx], [topY]) on a loop of [tick].
+  static void notes(PpEngine e, double cx, double topY, int tick) {
+    for (var n = 0; n < 2; n++) {
+      final t = ((tick + n * 8) % 16) / 16.0;
+      final x = (cx + (n == 0 ? -4 : 4) + math.sin(t * 6) * 2).round();
+      final y = (topY - t * 14).round();
+      final c = e.rgb(255, 214, 102);
+      for (final p in const [
+        (0, 0),
+        (1, 0),
+        (1, -1),
+        (1, -2),
+        (1, -3),
+        (2, -3),
+      ]) {
+        final ix = x + p.$1 - 1, iy = y + p.$2;
+        if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
+        e.pix[iy * e.W + ix] = c;
+      }
+    }
+  }
+
+  /// Glints on water: a few pixels that come and go inside ([x], [y], [w], [h]).
+  static void glints(
+    PpEngine e,
+    double x,
+    double y,
+    double w,
+    double h,
+    int tick,
+  ) {
+    for (var n = 0; n < 9; n++) {
+      final phase = (tick + n * 7) % 18;
+      if (phase > 3) continue;
+      final ix = (x + e.hash(n * 3.0, 1) * w).round(),
+          iy = (y + e.hash(n * 5.0, 2) * h).round();
+      if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
+      e.pix[iy * e.W + ix] = e.rgb(240, 252, 255);
+      if (phase == 1 && ix + 1 < e.W) {
+        e.pix[iy * e.W + ix + 1] = e.rgb(190, 232, 248);
+      }
+    }
+  }
+
+  /// A gentle pulse on a floor chevron: a brighter gold ring on alternate ticks.
+  static void chevronPulse(
+    PpEngine e,
+    double cx,
+    double cy,
+    int dir,
+    int tick,
+  ) {
+    final k = .5 + .5 * math.sin(tick * .45);
+    final gold = [255, 216, 120];
+    for (var j = -4; j <= 4; j++) {
+      final along = (j.abs() * .62).round();
+      final (ix, iy) = switch (dir) {
+        0 => (cx.round() + j, cy.round() + along),
+        2 => (cx.round() + j, cy.round() - along),
+        1 => (cx.round() - along, cy.round() + j),
+        _ => (cx.round() + along, cy.round() + j),
+      };
+      if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
+      final i = iy * e.W + ix;
+      if (e.ground[i] == 0) continue;
+      final c = e.pix[i];
+      e.pix[i] = e.rgb(
+        (c & 255) * (1 - .4 * k) + gold[0] * .4 * k,
+        (c >> 8 & 255) * (1 - .4 * k) + gold[1] * .4 * k,
+        (c >> 16 & 255) * (1 - .4 * k) + gold[2] * .4 * k,
+      );
+    }
+  }
+
+  /// The fridge standing open and empty, derived from the Meshy fridge's own pixels: its door swings to the right
+  /// edge and the inside shows pale, with bare shelves.
+  static Sprite openEmptyFridge(Sprite fridge) {
+    final w = fridge.w, h = fridge.h;
+    final out = Uint32List.fromList(fridge.px);
+    // the fridge's main colour: the commonest opaque colour
+    final counts = <int, int>{};
+    var darkest = 0xFFFFFFFF, darkestL = 1 << 30;
+    for (final c in fridge.px) {
+      if ((c >> 24) == 0) continue;
+      counts[c] = (counts[c] ?? 0) + 1;
+      final l = (c & 255) + (c >> 8 & 255) + (c >> 16 & 255);
+      if (l < darkestL) {
+        darkestL = l;
+        darkest = c;
+      }
+    }
+    var main = 0xFFB0C8C0, best = 0;
+    counts.forEach((c, n) {
+      if (n > best) {
+        best = n;
+        main = c;
+      }
+    });
+    int mulc(int c, double k, [double add = 0]) {
+      int ch(int s) => (((c >> s) & 255) * k + add).round().clamp(0, 255);
+      return 0xFF000000 | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+    }
+
+    final inside = mulc(main, 1.22, 18);
+    final x0 = (w * .14).round(),
+        x1 = (w * .66).round(),
+        y0 = (h * .1).round(),
+        y1 = (h * .93).round();
+    for (var y = y0; y < y1; y++) {
+      for (var x = x0; x < x1; x++) {
+        if ((fridge.px[y * w + x] >> 24) == 0) continue;
+        final shelf =
+            ((y - y0) % math.max(6, ((y1 - y0) / 4).round())) == 0 &&
+            y > y0 + 2;
+        final shade = x < x0 + 2 ? .78 : 1.0;
+        out[y * w + x] = shelf ? mulc(main, .7) : mulc(inside, shade);
+      }
+    }
+    // the open door: a slab of the fridge's colour on the right, seen edge-on, with the dark rim
+    for (var y = (h * .06).round(); y < (h * .97).round(); y++) {
+      for (var x = x1; x < w; x++) {
+        if ((fridge.px[y * w + x] >> 24) == 0) continue;
+        out[y * w + x] = x == x1 ? darkest : mulc(main, x > x1 + 2 ? .88 : 1.0);
+      }
+    }
+    return Sprite(w, h, out);
+  }
+
+  /// Dims everything the room holds by the given channel factors (a lonely room).
+  static void dim(PpEngine e, double r, double g, double b) {
+    for (var i = 0; i < e.pix.length; i++) {
+      if (e.zb[i] < -1e8) continue;
+      final c = e.pix[i];
+      e.pix[i] = e.rgb((c & 255) * r, (c >> 8 & 255) * g, (c >> 16 & 255) * b);
+    }
+  }
+
+  /// A small crescent moon glint for the tired cue.
+  static Sprite moonGlint() {
+    final px = Uint32List(9 * 9);
+    for (var y = 0; y < 9; y++) {
+      for (var x = 0; x < 9; x++) {
+        final a = (x - 4) * (x - 4) + (y - 4) * (y - 4);
+        final b = (x - 6) * (x - 6) + (y - 3) * (y - 3);
+        if (a <= 14 && b > 12) px[y * 9 + x] = 0xFF8CE6FF;
+      }
+    }
+    return Sprite(9, 9, px);
+  }
+}

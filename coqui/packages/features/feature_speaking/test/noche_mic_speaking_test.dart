@@ -229,8 +229,12 @@ void main() {
           NocheMicState.thinking,
         );
         expect(
-          find.text(SpeakWording.callingPartner(Language.spanish.partnerName)),
+          find.text(Language.spanish.micWords['thinking']!),
           findsOneWidget,
+        );
+        expect(
+          find.text(SpeakWording.callingPartner(Language.spanish.partnerName)),
+          findsNothing,
         );
 
         // 3. theySpeak (Danny)
