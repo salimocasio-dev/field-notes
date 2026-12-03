@@ -7,15 +7,19 @@
   "ttsCallsExecuted": 0,
   "approvalRequired": true,
   "summary": {
-    "clipCount": 7,
-    "taskClipCount": 6,
+    "clipCount": 14,
+    "taskClipCount": 13,
     "soundTestClipCount": 1,
-    "totalWordCount": 2162,
-    "totalCharCount": 13256,
-    "taskClipsCharCount": 13227,
+    "totalWordCount": 2238,
+    "totalCharCount": 13653,
+    "taskClipsCharCount": 13624,
     "soundTestCharCount": 29,
-    "totalCharCountNoSpaces": 11101,
-    "estimatedTotalDurationSeconds": 958
+    "totalCharCountNoSpaces": 11429,
+    "estimatedTotalDurationSeconds": 997,
+    "listeningClipCount": 6,
+    "speakingClipCount": 7,
+    "listeningClipsCharCount": 13227,
+    "speakingClipsCharCount": 397
   },
   "clips": [
     {
@@ -439,6 +443,202 @@
       "wordCount": 402,
       "charCount": 2592,
       "charCountNoSpaces": 2191
+    },
+    {
+      "clipId": "lc_es_f1_s1_q1",
+      "taskId": "speaking_t1",
+      "level": "a1",
+      "title": "Pregunta personal 1",
+      "maxDurationSeconds": 15,
+      "wpmTarget": 100,
+      "estimatedDurationSeconds": 5,
+      "pacingStyle": "slow_clear_examiner",
+      "speakers": [
+        {
+          "id": "examinadora",
+          "name": "Examinadora",
+          "role": "examiner",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "examinadora",
+          "text": "¿Cómo se llama usted y de dónde es?"
+        }
+      ],
+      "spokenText": "¿Cómo se llama usted y de dónde es?",
+      "wordCount": 8,
+      "charCount": 35,
+      "charCountNoSpaces": 28
+    },
+    {
+      "clipId": "lc_es_f1_s1_q2",
+      "taskId": "speaking_t1",
+      "level": "a1",
+      "title": "Pregunta personal 2",
+      "maxDurationSeconds": 15,
+      "wpmTarget": 100,
+      "estimatedDurationSeconds": 4,
+      "pacingStyle": "slow_clear_examiner",
+      "speakers": [
+        {
+          "id": "examinadora",
+          "name": "Examinadora",
+          "role": "examiner",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "examinadora",
+          "text": "¿Qué hace usted los fines de semana?"
+        }
+      ],
+      "spokenText": "¿Qué hace usted los fines de semana?",
+      "wordCount": 7,
+      "charCount": 36,
+      "charCountNoSpaces": 30
+    },
+    {
+      "clipId": "lc_es_f1_s1_q3",
+      "taskId": "speaking_t1",
+      "level": "a2",
+      "title": "Pregunta personal 3",
+      "maxDurationSeconds": 15,
+      "wpmTarget": 100,
+      "estimatedDurationSeconds": 4,
+      "pacingStyle": "slow_clear_examiner",
+      "speakers": [
+        {
+          "id": "examinadora",
+          "name": "Examinadora",
+          "role": "examiner",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "examinadora",
+          "text": "¿Cómo es su casa o su apartamento?"
+        }
+      ],
+      "spokenText": "¿Cómo es su casa o su apartamento?",
+      "wordCount": 7,
+      "charCount": 34,
+      "charCountNoSpaces": 28
+    },
+    {
+      "clipId": "lc_es_f1_s1_q4",
+      "taskId": "speaking_t1",
+      "level": "a2",
+      "title": "Pregunta personal 4",
+      "maxDurationSeconds": 15,
+      "wpmTarget": 100,
+      "estimatedDurationSeconds": 4,
+      "pacingStyle": "slow_clear_examiner",
+      "speakers": [
+        {
+          "id": "examinadora",
+          "name": "Examinadora",
+          "role": "examiner",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "examinadora",
+          "text": "¿Qué hizo usted el domingo pasado?"
+        }
+      ],
+      "spokenText": "¿Qué hizo usted el domingo pasado?",
+      "wordCount": 6,
+      "charCount": 34,
+      "charCountNoSpaces": 29
+    },
+    {
+      "clipId": "lc_es_f1_s4_q1",
+      "taskId": "speaking_t4",
+      "level": "b2",
+      "title": "Pregunta 1 sobre el texto",
+      "maxDurationSeconds": 20,
+      "wpmTarget": 130,
+      "estimatedDurationSeconds": 8,
+      "pacingStyle": "natural_clear_examiner",
+      "speakers": [
+        {
+          "id": "examinadora",
+          "name": "Examinadora",
+          "role": "examiner",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "examinadora",
+          "text": "Según el texto, ¿qué cambio está ocurriendo y por qué unas personas lo apoyan y otras no?"
+        }
+      ],
+      "spokenText": "Según el texto, ¿qué cambio está ocurriendo y por qué unas personas lo apoyan y otras no?",
+      "wordCount": 17,
+      "charCount": 89,
+      "charCountNoSpaces": 73
+    },
+    {
+      "clipId": "lc_es_f1_s4_q2",
+      "taskId": "speaking_t4",
+      "level": "b2",
+      "title": "Pregunta 2 sobre el texto",
+      "maxDurationSeconds": 20,
+      "wpmTarget": 130,
+      "estimatedDurationSeconds": 7,
+      "pacingStyle": "natural_clear_examiner",
+      "speakers": [
+        {
+          "id": "examinadora",
+          "name": "Examinadora",
+          "role": "examiner",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "examinadora",
+          "text": "¿Ha vivido usted algo parecido o conoce a alguien que lo haya vivido? Cuente qué pasó."
+        }
+      ],
+      "spokenText": "¿Ha vivido usted algo parecido o conoce a alguien que lo haya vivido? Cuente qué pasó.",
+      "wordCount": 16,
+      "charCount": 86,
+      "charCountNoSpaces": 71
+    },
+    {
+      "clipId": "lc_es_f1_s4_q3",
+      "taskId": "speaking_t4",
+      "level": "b2",
+      "title": "Pregunta 3 sobre el texto",
+      "maxDurationSeconds": 20,
+      "wpmTarget": 130,
+      "estimatedDurationSeconds": 7,
+      "pacingStyle": "natural_clear_examiner",
+      "speakers": [
+        {
+          "id": "examinadora",
+          "name": "Examinadora",
+          "role": "examiner",
+          "dialect": "es-PR"
+        }
+      ],
+      "lines": [
+        {
+          "speaker": "examinadora",
+          "text": "Si usted tuviera que tomar una decisión sobre este tema, ¿qué propondría y por qué?"
+        }
+      ],
+      "spokenText": "Si usted tuviera que tomar una decisión sobre este tema, ¿qué propondría y por qué?",
+      "wordCount": 15,
+      "charCount": 83,
+      "charCountNoSpaces": 69
     }
   ]
 }

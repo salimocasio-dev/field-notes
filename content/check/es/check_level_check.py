@@ -12,6 +12,7 @@ from pathlib import Path
 CHECK_DIR = Path(__file__).resolve().parent
 FORM_PATH = CHECK_DIR / "level_check_form1.json"
 SCRIPTS_PATH = CHECK_DIR / "level_check_form1_scripts.json"
+REPO_ROOT = CHECK_DIR.parents[2]
 
 WORD_RX = re.compile(r"[0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+")
 GAP_RX = re.compile(r"\{(\d+)\}")
@@ -70,6 +71,8 @@ def siele_level_for_points(skill: str, points: int) -> str:
     thresholds = {
         "reading": [33, 66, 118, 178, 217],
         "listening": [33, 66, 112, 164, 211],
+        "writing": [34, 69, 104, 167, 215],
+        "speaking": [40, 76, 125, 176, 215],
     }[skill]
     levels = ["belowA1", "a1", "a2", "b1", "b2", "c1"]
     for limit, level in zip(thresholds, levels):
@@ -91,6 +94,8 @@ def collect_spanish_strings(obj: object) -> list[str]:
                 "spokenText",
             } and isinstance(v, str):
                 out.append(v)
+            elif k in {"requiredPoints", "sampleAnswers"} and isinstance(v, list):
+                out.extend(x for x in v if isinstance(x, str))
             else:
                 out.extend(collect_spanish_strings(v))
     elif isinstance(obj, list):
@@ -112,9 +117,9 @@ class LevelCheckValidationTest(unittest.TestCase):
         self.assertNotIn("stage", self.form)
 
         papers = self.form["papers"]
-        self.assertEqual(len(papers), 2)
+        self.assertEqual(len(papers), 4)
 
-        reading, listening = papers
+        reading, listening, writing, speaking = papers
         self.assertEqual(reading["id"], "siele_es_form1_reading")
         self.assertEqual(reading["skill"], "reading")
         self.assertEqual(reading["timeLimitSeconds"], 3600)
@@ -130,6 +135,22 @@ class LevelCheckValidationTest(unittest.TestCase):
         self.assertFalse(listening.get("allowsTaskNavigation", False))
         self.assertTrue(listening.get("requiresAudioCheck", False))
         self.assertEqual(len(listening["tasks"]), 6)
+
+        self.assertEqual(writing["id"], "siele_es_form1_writing")
+        self.assertEqual(writing["skill"], "writing")
+        self.assertEqual(writing["timeLimitSeconds"], 3000)
+        self.assertEqual(writing["maxPoints"], 250)
+        self.assertTrue(writing.get("allowsTaskNavigation", False))
+        self.assertFalse(writing.get("requiresAudioCheck", False))
+        self.assertEqual(len(writing["tasks"]), 2)
+
+        self.assertEqual(speaking["id"], "siele_es_form1_speaking")
+        self.assertEqual(speaking["skill"], "speaking")
+        self.assertEqual(speaking["timeLimitSeconds"], 1200)
+        self.assertEqual(speaking["maxPoints"], 250)
+        self.assertFalse(speaking.get("allowsTaskNavigation", False))
+        self.assertTrue(speaking.get("requiresAudioCheck", False))
+        self.assertEqual(len(speaking["tasks"]), 5)
 
     def test_unique_ids_and_non_empty_strings(self) -> None:
         paper_ids: set[str] = set()
@@ -369,6 +390,161 @@ class LevelCheckValidationTest(unittest.TestCase):
         self.assertEqual(len(set(l6_keys)), 6)
         self.assertTrue(set(l6_keys) <= l6_shared_ids)
 
+    def test_writing_structure(self) -> None:
+        writing = self.form["papers"][2]
+        self.assertEqual(writing["skill"], "writing")
+        tasks = writing["tasks"]
+        self.assertEqual(len(tasks), 2)
+
+        expected_specs = [
+            ("writing_t1", "a1", "b1", None, 100, 150),
+            ("writing_t2", "b2", "c1", 1, 250, 300),
+        ]
+        for task, (tid, lvl, lvl_max, choose, min_w, max_w) in zip(
+            tasks, expected_specs
+        ):
+            self.assertEqual(task["id"], tid)
+            self.assertEqual(task["kind"], "writtenAnswer")
+            self.assertEqual(task["targetLevel"], lvl)
+            self.assertEqual(task["targetLevelMax"], lvl_max)
+            self.assertEqual(task.get("choosePromptCount"), choose)
+            self.assertEqual(len(task["items"]), 1)
+            item = task["items"][0]
+            key = item["answerKey"]
+            self.assertEqual(key["minWords"], min_w)
+            self.assertEqual(key["maxWords"], max_w)
+            self.assertGreaterEqual(len(key["requiredPoints"]), 3)
+            for point in key["requiredPoints"]:
+                self.assertTrue(point.strip())
+            self.assertTrue(key["sampleAnswers"])
+            for n, sample in enumerate(key["sampleAnswers"]):
+                wc = count_words(sample)
+                self.assertGreaterEqual(
+                    wc, min_w, f"{tid} sample {n} too short: {wc}"
+                )
+                self.assertLessEqual(
+                    wc, max_w, f"{tid} sample {n} too long: {wc}"
+                )
+
+        # W1: one message from the neighbour, 30-50 words.
+        w1 = tasks[0]
+        self.assertEqual(len(w1["passages"]), 1)
+        msg_wc = count_words(w1["passages"][0]["text"])
+        self.assertGreaterEqual(msg_wc, 30, f"writing message too short: {msg_wc}")
+        self.assertLessEqual(msg_wc, 50, f"writing message too long: {msg_wc}")
+        self.assertEqual(w1["items"][0]["passageId"], w1["passages"][0]["id"])
+
+        # W2: two headlines of 50-70 words, one sample answer per headline.
+        w2 = tasks[1]
+        self.assertEqual(len(w2["passages"]), 2)
+        for p in w2["passages"]:
+            wc = count_words(p["text"])
+            self.assertGreaterEqual(wc, 50, f"{p['id']} too short: {wc}")
+            self.assertLessEqual(wc, 70, f"{p['id']} too long: {wc}")
+        self.assertEqual(
+            len(w2["items"][0]["answerKey"]["sampleAnswers"]),
+            len(w2["passages"]),
+        )
+        self.assertNotIn("passageId", w2["items"][0])
+
+    def test_speaking_structure(self) -> None:
+        speaking = self.form["papers"][3]
+        self.assertEqual(speaking["skill"], "speaking")
+        tasks = speaking["tasks"]
+        self.assertEqual(len(tasks), 5)
+
+        levels = ["a1", "a2", "b1", "b2", "c1"]
+        item_counts = [4, 1, 2, 3, 1]
+        prep = [None, 15, None, 30, None]
+        choose = [None, 1, None, 1, 1]
+        max_plays = [2, None, None, 2, None]
+        min_words = [8, 16, 24, 30, 40]
+        for i, task in enumerate(tasks):
+            self.assertEqual(task["id"], f"speaking_t{i + 1}")
+            self.assertEqual(task["number"], i + 1)
+            self.assertEqual(task["kind"], "spokenAnswer")
+            self.assertEqual(task["targetLevel"], levels[i])
+            self.assertEqual(len(task["items"]), item_counts[i])
+            self.assertEqual(task["responseSeconds"], 30)
+            self.assertEqual(task.get("prepSeconds"), prep[i])
+            self.assertEqual(task.get("maxPlays"), max_plays[i])
+            self.assertEqual(task.get("choosePromptCount"), choose[i])
+            if choose[i] is not None:
+                self.assertEqual(len(task["passages"]), 2)
+                for item in task["items"]:
+                    self.assertNotIn("passageId", item)
+            for item in task["items"]:
+                key = item["answerKey"]
+                self.assertEqual(key["minWords"], min_words[i])
+                self.assertTrue(key["sampleAnswers"])
+                for n, sample in enumerate(key["sampleAnswers"]):
+                    wc = count_words(sample)
+                    self.assertGreaterEqual(
+                        wc,
+                        min_words[i],
+                        f"{item['id']} sample {n} has {wc} words",
+                    )
+
+        # T3: two role-play options per item, nothing to mark right or wrong.
+        for item in tasks[2]["items"]:
+            self.assertEqual(len(item["options"]), 2)
+            self.assertNotIn("correctOptionId", item["answerKey"])
+            self.assertNotIn("correctOptionIds", item["answerKey"])
+
+        # T4: two reading texts of 80-120 words.
+        for p in tasks[3]["passages"]:
+            wc = count_words(p["text"])
+            self.assertGreaterEqual(wc, 80, f"{p['id']} too short: {wc}")
+            self.assertLessEqual(wc, 120, f"{p['id']} too long: {wc}")
+
+        # Audio prompts: only T1 and T4 items, each with its own clip.
+        clip_ids = []
+        for i, task in enumerate(tasks):
+            for item in task["items"]:
+                if i in (0, 3):
+                    self.assertTrue(item.get("clipId"), f"{item['id']} clipId")
+                    clip_ids.append(item["clipId"])
+                else:
+                    self.assertNotIn("clipId", item)
+        self.assertEqual(len(clip_ids), 7)
+        self.assertEqual(len(set(clip_ids)), 7)
+
+        # T2: each picture is a dedicated drawing that exists in the books.
+        for p in tasks[1]["passages"]:
+            pic = p["picture"]
+            self.assertRegex(pic, r"^word_assets/[a-z0-9_-]+\.png$")
+            self.assertTrue(
+                (REPO_ROOT / "historia" / "libros" / pic).is_file(),
+                f"missing picture historia/libros/{pic}",
+            )
+
+    def test_speaking_task_weights_and_ladder(self) -> None:
+        speaking = self.form["papers"][3]
+        tasks = speaking["tasks"]
+        # With the default 1 point per item the scorer weights a task by its
+        # item count, so the four A1 questions would be worth 4/11 of 250 =
+        # 91 points. Every task must therefore add up to 12 points, which makes
+        # each of the five tasks worth 50 of 250.
+        for task in tasks:
+            self.assertEqual(
+                sum(i.get("points", 1) for i in task["items"]),
+                12,
+                f"{task['id']} weight",
+            )
+        total_weight = sum(i.get("points", 1) for t in tasks for i in t["items"])
+        expected_levels = ["a1", "a2", "b1", "b2", "c1"]
+        for answered, expected in enumerate(expected_levels, start=1):
+            done = sum(
+                i.get("points", 1) for t in tasks[:answered] for i in t["items"]
+            )
+            pts = round(done / total_weight * speaking["maxPoints"])
+            self.assertEqual(pts, 50 * answered)
+            self.assertEqual(
+                siele_level_for_points("speaking", pts),
+                expected,
+                f"{answered} tasks answered ({pts} pts)",
+            )
+
     def test_scripts_metadata_and_counts(self) -> None:
         self.assertEqual(self.scripts["schemaVersion"], 1)
         self.assertEqual(self.scripts["testId"], "siele_es_form1")
@@ -379,7 +555,7 @@ class LevelCheckValidationTest(unittest.TestCase):
         self.assertIs(self.scripts["approvalRequired"], True)
 
         clips = self.scripts["clips"]
-        self.assertEqual(len(clips), 7)
+        self.assertEqual(len(clips), 14)
         expected_ids = [
             "lc_es_sound_test",
             "lc_es_f1_l1",
@@ -388,6 +564,13 @@ class LevelCheckValidationTest(unittest.TestCase):
             "lc_es_f1_l4",
             "lc_es_f1_l5",
             "lc_es_f1_l6",
+            "lc_es_f1_s1_q1",
+            "lc_es_f1_s1_q2",
+            "lc_es_f1_s1_q3",
+            "lc_es_f1_s1_q4",
+            "lc_es_f1_s4_q1",
+            "lc_es_f1_s4_q2",
+            "lc_es_f1_s4_q3",
         ]
         self.assertEqual([c["clipId"] for c in clips], expected_ids)
 
@@ -396,9 +579,31 @@ class LevelCheckValidationTest(unittest.TestCase):
             self.assertIn(task["clipId"], clips_by_id)
             self.assertEqual(clips_by_id[task["clipId"]]["taskId"], task["id"])
 
+        # Every Speaking audio question has a script that says exactly its prompt.
+        speaking_clip_ids: list[str] = []
+        for task in self.form["papers"][3]["tasks"]:
+            for item in task["items"]:
+                if "clipId" not in item:
+                    continue
+                speaking_clip_ids.append(item["clipId"])
+                self.assertIn(item["clipId"], clips_by_id)
+                clip = clips_by_id[item["clipId"]]
+                self.assertEqual(clip["taskId"], task["id"])
+                self.assertEqual(clip["spokenText"], item["prompt"])
+        self.assertEqual(
+            sorted(speaking_clip_ids),
+            sorted(
+                c["clipId"]
+                for c in clips
+                if (c["taskId"] or "").startswith("speaking_")
+            ),
+        )
+
         recomputed_total_words = 0
         recomputed_total_chars = 0
         recomputed_task_chars = 0
+        recomputed_listening_chars = 0
+        recomputed_speaking_chars = 0
         recomputed_sound_chars = 0
         recomputed_chars_no_spaces = 0
         recomputed_duration = 0
@@ -440,11 +645,23 @@ class LevelCheckValidationTest(unittest.TestCase):
                 recomputed_sound_chars += cc
             else:
                 recomputed_task_chars += cc
+                if c["taskId"].startswith("listening_"):
+                    recomputed_listening_chars += cc
+                else:
+                    recomputed_speaking_chars += cc
 
         summary = self.scripts["summary"]
-        self.assertEqual(summary["clipCount"], 7)
-        self.assertEqual(summary["taskClipCount"], 6)
+        self.assertEqual(summary["clipCount"], 14)
+        self.assertEqual(summary["taskClipCount"], 13)
         self.assertEqual(summary["soundTestClipCount"], 1)
+        self.assertEqual(summary["listeningClipCount"], 6)
+        self.assertEqual(summary["speakingClipCount"], 7)
+        self.assertEqual(
+            summary["listeningClipsCharCount"], recomputed_listening_chars
+        )
+        self.assertEqual(
+            summary["speakingClipsCharCount"], recomputed_speaking_chars
+        )
         self.assertEqual(summary["totalWordCount"], recomputed_total_words)
         self.assertEqual(summary["totalCharCount"], recomputed_total_chars)
         self.assertEqual(summary["taskClipsCharCount"], recomputed_task_chars)
@@ -465,7 +682,13 @@ class LevelCheckValidationTest(unittest.TestCase):
 
     def test_anti_guessing_and_option_distribution(self) -> None:
         # 1) In every threeOptions task, no single option gets >= half of items.
-        for paper in self.form["papers"]:
+        # Only the objective papers (reading, listening) are marked right or
+        # wrong; Writing and Speaking are scored on the learner's own words.
+        objective = [
+            p for p in self.form["papers"] if p["skill"] in {"reading", "listening"}
+        ]
+        self.assertEqual([p["skill"] for p in objective], ["reading", "listening"])
+        for paper in objective:
             for task in paper["tasks"]:
                 if task["kind"] == "threeOptions":
                     counts = Counter(
@@ -481,7 +704,7 @@ class LevelCheckValidationTest(unittest.TestCase):
 
         # 2) Simulate tapping option index 0, 1, or 2 (or full selectCount slices
         #    for multi-select items) with stop-when-under-half rule.
-        for paper in self.form["papers"]:
+        for paper in objective:
             skill = paper["skill"]
             for opt_index in (0, 1, 2):
                 correct = 0
@@ -595,18 +818,32 @@ def print_summary() -> None:
 
     print("=== SIELE Level Check Form 1 Summary ===")
     for paper in form["papers"]:
+        objective = paper["skill"] in {"reading", "listening"}
         total_q = sum(i.get("selectCount", 1) for t in paper["tasks"] for i in t["items"])
+        counted = (
+            f"scoredQuestions={total_q}"
+            if objective
+            else f"openItems={total_q} (scored on the learner's own words)"
+        )
         print(
             f"Paper: {paper['id']} ({paper['skill']}) | tasks={len(paper['tasks'])} "
-            f"| scoredQuestions={total_q} | time={paper['timeLimitSeconds']}s"
+            f"| {counted} | time={paper['timeLimitSeconds']}s"
         )
         for t in paper["tasks"]:
             tq = sum(i.get("selectCount", 1) for i in t["items"])
+            weight = sum(i.get("points", 1) for i in t["items"])
+            detail = (
+                f"{tq} scored pts/questions"
+                if objective
+                else f"{tq} open items, weight {weight}"
+            )
             print(
                 f"  - T{t['number']} {t['id']} [{t['targetLevel'].upper()} {t['kind']}]: "
-                f"{tq} scored pts/questions"
+                f"{detail}"
             )
             for p in t.get("passages", []):
+                if "text" not in p:
+                    continue
                 bw = count_words(p["text"])
                 extra = ""
                 if t["kind"] == "fillGap":
@@ -620,7 +857,7 @@ def print_summary() -> None:
                     extra = f", filled={count_words(filled)}w"
                 print(f"      passage {p['id']}: base={bw}w{extra}")
 
-    print("\n=== Listening Clips (Character Counts to Record) ===")
+    print("\n=== Audio Clips: Listening and Speaking (Character Counts to Record) ===")
     print(
         f"{'clipId':<18} {'taskId':<14} {'lvl':<10} {'words':>5} {'chars':>6} "
         f"{'noSpc':>6} {'estSec':>6}"
@@ -633,7 +870,10 @@ def print_summary() -> None:
         )
     s = scripts["summary"]
     print(
-        f"\nTotals: clips={s['clipCount']} (task={s['taskClipCount']}, soundTest={s['soundTestClipCount']}), "
+        f"\nTotals: clips={s['clipCount']} (task={s['taskClipCount']}, soundTest={s['soundTestClipCount']}, "
+        f"listening={s['listeningClipCount']}, speaking={s['speakingClipCount']}), "
+        f"listeningClipsCharCount={s['listeningClipsCharCount']}, "
+        f"speakingClipsCharCount={s['speakingClipsCharCount']}, "
         f"words={s['totalWordCount']}, "
         f"taskClipsCharCount={s['taskClipsCharCount']}, "
         f"soundTestCharCount={s['soundTestCharCount']}, "
