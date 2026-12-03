@@ -46,6 +46,12 @@ abstract final class VideoWording {
   static const statusKnown = 'Known';
   static const statusLearning = 'Learning';
   static const statusNew = 'New';
+  static const keepWord = 'Learn this word';
+  static const inRepaso = 'In Repaso.';
+  static const inRepasoToday = 'In Repaso. It comes back today.';
+  static const meaningLabel = 'Meaning';
+  static const meaningHint = 'Type what it means';
+  static const needMeaning = 'It needs a meaning first.';
 
   /// What a screen reader says for a transcript line: "0:03, then the text".
   static String lineLabel(String time, String text) => '$time, $text';
