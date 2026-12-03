@@ -26,10 +26,13 @@ class ClipLoop extends ChangeNotifier {
 
   /// Makes [clipId] ready once. False when it cannot be made ready: the button
   /// for it hides.
-  Future<bool> ready(String clipId) => _ready.putIfAbsent(
-    clipId,
-    () async => !(await clips.preload([clipId])).contains(clipId),
-  );
+  Future<bool> ready(String clipId) => _ready.putIfAbsent(clipId, () async {
+    try {
+      return !(await clips.preload([clipId])).contains(clipId);
+    } on Object {
+      return false; // a clip that cannot be made ready: its button hides
+    }
+  });
 
   /// Touch on the button of [clipId].
   void toggle(String clipId) {
@@ -40,9 +43,17 @@ class ClipLoop extends ChangeNotifier {
     final k = ++_loop;
     _setPlaying(clipId);
     unawaited(() async {
-      await ready(clipId);
+      final isReady = await ready(clipId);
       if (_loop != k) return;
-      await clips.play(clipId);
+      if (!isReady) {
+        _setPlaying(null);
+        return;
+      }
+      try {
+        await clips.play(clipId);
+      } on Object {
+        // a clip that fails to play just ends
+      }
       if (_loop == k) _setPlaying(null);
     }());
   }

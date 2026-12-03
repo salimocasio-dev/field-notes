@@ -72,8 +72,18 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
     super.dispose();
   }
 
-  void _wordChanged(String _) {
+  String _lastWord = '';
+
+  void _wordChanged(String text) {
     if (_loop.playing != null) _loop.stopNow();
+    // A meaning typed for one word does not slip onto another: it goes when the
+    // word is emptied or starts with another letter; fixing a typo keeps it.
+    final now = text.trim().toLowerCase();
+    final before = _lastWord.trim().toLowerCase();
+    if (now.isEmpty || (before.isNotEmpty && now[0] != before[0])) {
+      _meaning.clear();
+    }
+    _lastWord = text;
     setState(() => _asTyped = false);
   }
 
@@ -148,6 +158,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
               onChanged: (k) {
                 if (k == _kind) return;
                 _s.haptics.tick();
+                if (_loop.playing != null) _loop.stopNow();
                 setState(() => _kind = k);
               },
               options: const [

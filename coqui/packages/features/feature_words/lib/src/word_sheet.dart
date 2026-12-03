@@ -344,11 +344,8 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
     required Widget? speaker,
   }) {
     return Container(
+      key: const Key('word-sheet-tile'),
       constraints: const BoxConstraints(minHeight: 104),
-      padding: EdgeInsetsDirectional.symmetric(
-        horizontal: speaker == null ? 16 : 64,
-        vertical: 16,
-      ),
       decoration: BoxDecoration(
         color: NocheColors.ground,
         borderRadius: BorderRadius.circular(NocheSize.tileRadius),
@@ -356,20 +353,26 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
       child: Stack(
         alignment: AlignmentDirectional.center,
         children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              heading,
-              const SizedBox(height: 4),
-              Text(
-                caption,
-                textAlign: TextAlign.center,
-                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-              ),
-            ],
+          Padding(
+            padding: EdgeInsetsDirectional.symmetric(
+              horizontal: speaker == null ? 16 : 64,
+              vertical: 16,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                heading,
+                const SizedBox(height: 4),
+                Text(
+                  caption,
+                  textAlign: TextAlign.center,
+                  style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+                ),
+              ],
+            ),
           ),
           if (speaker != null)
-            PositionedDirectional(top: -8, end: -56, child: speaker),
+            PositionedDirectional(top: 12, end: 12, child: speaker),
         ],
       ),
     );

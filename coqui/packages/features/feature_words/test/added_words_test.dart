@@ -6,6 +6,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_words/src/add_box.dart';
 import 'package:feature_words/src/motion.dart';
 import 'package:feature_words/src/word_sheet.dart';
+import 'package:feature_words/src/word_parts.dart' show WordPicture;
 import 'package:feature_words/src/wording.dart';
 import 'package:feature_words/src/words_view.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -376,6 +377,57 @@ void main() {
       expect(_enabled(tester, _submit), isTrue);
     });
 
+    testWidgets('a meaning typed for one word does not slip onto another', (
+      tester,
+    ) async {
+      final rig = addedRig();
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      String meaning() => tester
+          .widget<TextField>(
+            find.descendant(
+              of: _meaningField,
+              matching: find.byType(TextField),
+            ),
+          )
+          .controller!
+          .text;
+      await _type(tester, _wordField, 'zapato');
+      await _type(tester, _meaningField, 'shoe');
+      // A typo fixed: the same first letter keeps it.
+      await _type(tester, _wordField, 'zapatos');
+      await _type(tester, _wordField, 'Zapato');
+      expect(meaning(), 'shoe');
+      // Another word, another first letter: it goes.
+      await _type(tester, _wordField, 'plato');
+      expect(meaning(), '');
+      // Emptied: it goes.
+      await _type(tester, _meaningField, 'plate');
+      await _type(tester, _wordField, '  ');
+      await _type(tester, _wordField, 'plato');
+      expect(meaning(), '');
+    });
+
+    testWidgets('switching between a word and a goal stops a playing clip', (
+      tester,
+    ) async {
+      final clips = GateClips();
+      final rig = addedRig(zapatoInCourse: true, clips: clips);
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      await _type(tester, _wordField, 'zapato');
+      await tester.tap(
+        inSheet(find.byKey(const ValueKey('speaker:solo-zapato'))),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(clips.open, isNotEmpty);
+      final stops = clips.stops;
+      await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
+      await tester.pumpAndSettle();
+      expect(clips.stops, greaterThan(stops));
+    });
+
     testWidgets('a double tap adds once', (tester) async {
       final rig = addedRig();
       await pumpTab(tester, rig);
@@ -692,6 +744,44 @@ void main() {
               .text,
           'sandal',
         );
+      },
+    );
+
+    testWidgets(
+      'the meaning is saved at once when the X closes the sheet, not only when it settles',
+      (tester) async {
+        final rig = addedRig();
+        _store(rig, 'zapato', meaning: 'shoe');
+        await pumpTab(tester, rig);
+        await tapWordRow(tester, 'zapato');
+        await tester.enterText(
+          inSheet(find.byKey(const Key('word-sheet-meaning-field'))),
+          'sandal',
+        );
+        await tester.tap(sheetCloseButton);
+        await tester.pump();
+        expect(rig.progress.addedWord('zapato')?.meaning, 'sandal');
+        await tester.pumpAndSettle();
+        expect(rig.progress.addedWord('zapato')?.meaning, 'sandal');
+      },
+    );
+
+    testWidgets(
+      'the meaning is saved at once when the scrim closes the sheet',
+      (tester) async {
+        final rig = addedRig();
+        _store(rig, 'zapato', meaning: 'shoe');
+        await pumpTab(tester, rig);
+        await tapWordRow(tester, 'zapato');
+        await tester.enterText(
+          inSheet(find.byKey(const Key('word-sheet-meaning-field'))),
+          'sandal',
+        );
+        await tester.tapAt(const Offset(195, 20));
+        await tester.pump();
+        expect(rig.progress.addedWord('zapato')?.meaning, 'sandal');
+        await tester.pumpAndSettle();
+        expect(rig.progress.addedWord('zapato')?.meaning, 'sandal');
       },
     );
 
@@ -1054,6 +1144,114 @@ void main() {
       expect(heading.textDirection, TextDirection.rtl);
       expect(heading.locale, const Locale('ar'));
     });
+
+    Future<void> speakerInside(
+      WidgetTester tester,
+      Rig rig,
+      String w,
+      String clip,
+      Finder box, {
+      bool withPair = true,
+    }) async {
+      final sheetOf = WordSheet(
+        services: rig.services,
+        record: rig.progress.word(w)!,
+        pair: withPair ? pairsByWord(rig.course)[w] : null,
+        lines: const [],
+      );
+      await openSheet(tester, sheetOf.build, title: w);
+      expect(tester.takeException(), isNull, reason: w);
+      final speaker = inSheet(find.byKey(ValueKey('speaker:$clip')));
+      await tester.ensureVisible(speaker);
+      await tester.pumpAndSettle();
+      final s = tester.getRect(speaker);
+      final b = tester.getRect(box);
+      expect(
+        b.contains(s.topLeft) && b.contains(s.bottomRight),
+        isTrue,
+        reason: '$s inside $b',
+      );
+      await tester.tap(speaker);
+      await tester.pumpAndSettle();
+      expect(rig.clips.played, [clip]);
+      sheetOf.closed();
+    }
+
+    testWidgets(
+      'the speaker of a word with no picture is inside its tile and plays, 320 wide at text scale 2',
+      (tester) async {
+        final rig = addedRig();
+        rig.course.repaso = RepasoData(
+          sentences: [],
+          words: [
+            RepasoWord(
+              word: '¿cómo estás?',
+              place: 'casa',
+              scoring: RepasoScoring.none,
+              solo: 'solo-zapato',
+            ),
+          ],
+        );
+        rig.word('¿cómo estás?', ear: 1, due: -1);
+        await rig.course.load();
+        await speakerInside(
+          tester,
+          rig,
+          '¿cómo estás?',
+          'solo-zapato',
+          inSheet(find.byKey(const Key('word-sheet-tile'))),
+        );
+      },
+    );
+
+    testWidgets('the speaker of a word with a picture is inside the picture', (
+      tester,
+    ) async {
+      final rig = addedRig(zapatoInCourse: true);
+      rig.word('zapato', ear: 1, due: -1);
+      await rig.course.load();
+      await speakerInside(
+        tester,
+        rig,
+        'zapato',
+        'solo-zapato',
+        inSheet(find.byType(WordPicture)),
+      );
+    });
+
+    testWidgets(
+      'right to left: the speaker is inside the tile, on its left (end) side',
+      (tester) async {
+        final rig = Rig(course: FakeCourseCatalog.arabic());
+        await rig.playSampleStories();
+        await rig.course.load();
+        final lines = await rig.course.linesWith('بيت', [
+          'la-lluvia',
+          'el-bizcocho',
+          'donde-esta-el-pajaro',
+        ]);
+        final clip = lines.first.clipId;
+        rig.course.repaso = RepasoData(
+          sentences: [],
+          words: [
+            RepasoWord(
+              word: 'بيت',
+              place: 'casa',
+              scoring: RepasoScoring.none,
+              solo: clip,
+            ),
+          ],
+        );
+        rig.word('بيت', ear: 1, due: -1);
+        final tile = inSheet(find.byKey(const Key('word-sheet-tile')));
+        await speakerInside(tester, rig, 'بيت', clip, tile, withPair: false);
+        final s = tester.getRect(
+          inSheet(find.byKey(ValueKey('speaker:$clip'))),
+        );
+        final b = tester.getRect(tile);
+        expect(s.left - b.left, lessThan(b.right - s.right));
+      },
+    );
 
     testWidgets('Arabic: the notice after adding a word', (tester) async {
       final rig = Rig(course: FakeCourseCatalog.arabic());
