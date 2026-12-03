@@ -1,4 +1,4 @@
-{"id":"colmado_interior","buildingId":"grocery_store","level":"a1","sizeW":216,"sizeH":384,"spots":{"spawn":{"x":108,"y":330},"counter":{"x":108,"y":216},"clerk":{"x":108,"y":168},"produce":{"x":42,"y":256},"cooler":{"x":174,"y":256},"door":{"x":108,"y":362}},"touchAreas":[
+{"id":"colmado_interior","buildingId":"grocery_store","level":"a1","sizeW":216,"sizeH":384,"spots":{"spawn":{"x":108,"y":330},"counter":{"x":108,"y":216},"clerk":{"x":108,"y":168},"produce":{"x":42,"y":256},"cooler":{"x":174,"y":256},"door":{"x":108,"y":362},"mama_spot":{"x":80,"y":318}},"touchAreas":[
 {"id":"ta_colmado_bread","itemId":"item_bread","x":18,"y":154,"w":26,"h":22},
 {"id":"ta_colmado_water","itemId":"item_water","x":166,"y":154,"w":24,"h":24},
 {"id":"ta_colmado_chicken","itemId":"item_chicken","x":50,"y":154,"w":28,"h":22},
@@ -24,7 +24,9 @@
 {"id":"ta_colmado_hot_sauce","itemId":"item_hot_sauce","x":162,"y":228,"w":24,"h":22},
 {"id":"ta_colmado_juice","itemId":"item_juice","x":162,"y":254,"w":24,"h":22},
 {"id":"ta_colmado_soda","itemId":"item_soda","x":162,"y":280,"w":24,"h":22},
-{"id":"ta_colmado_beer","itemId":"item_beer","x":162,"y":306,"w":24,"h":22}
+{"id":"ta_colmado_beer","itemId":"item_beer","x":162,"y":306,"w":24,"h":22},
+{"id":"ta_colmado_can","itemId":"item_can","x":94,"y":230,"w":26,"h":20},
+{"id":"ta_colmado_box","itemId":"item_box","x":126,"y":230,"w":26,"h":20}
 ],"signAnchors":[
 {"id":"sa_grocery_main","textKey":"sign_grocery_store","x":44,"y":26,"w":128,"h":24},
 {"id":"sa_grocery_special","textKey":"sign_grocery_special","x":48,"y":60,"w":120,"h":20}

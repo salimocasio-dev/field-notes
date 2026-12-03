@@ -1,4 +1,4 @@
-{"id":"plaza_square","buildingId":"town_square","level":"a1","sizeW":216,"sizeH":384,"spots":{"spawn":{"x":108,"y":328},"bench":{"x":54,"y":228},"cart":{"x":164,"y":216},"abuelo":{"x":46,"y":216},"vendor_plaza":{"x":164,"y":192},"vecino":{"x":108,"y":254},"vecina":{"x":134,"y":260},"fountain":{"x":108,"y":176}},"touchAreas":[
+{"id":"plaza_square","buildingId":"town_square","level":"a1","sizeW":216,"sizeH":384,"spots":{"spawn":{"x":108,"y":328},"bench":{"x":54,"y":228},"cart":{"x":164,"y":216},"abuelo":{"x":46,"y":216},"vendor_plaza":{"x":164,"y":192},"vecino":{"x":108,"y":254},"vecina":{"x":134,"y":260},"fountain":{"x":108,"y":176},"mama_spot":{"x":84,"y":318}},"touchAreas":[
 {"id":"ta_plaza_bench","itemId":"item_park_bench","x":24,"y":210,"w":56,"h":30},
 {"id":"ta_plaza_shaved_ice","itemId":"item_shaved_ice","x":146,"y":196,"w":36,"h":34},
 {"id":"ta_plaza_ice_cream","itemId":"item_ice_cream","x":146,"y":236,"w":34,"h":28},
@@ -8,7 +8,9 @@
 {"id":"ta_plaza_cloud","itemId":"item_cloud","x":132,"y":64,"w":54,"h":26},
 {"id":"ta_plaza_wind","itemId":"item_wind","x":30,"y":72,"w":44,"h":24},
 {"id":"ta_plaza_music","itemId":"item_music","x":92,"y":274,"w":32,"h":24},
-{"id":"ta_plaza_baseball","itemId":"item_baseball","x":148,"y":292,"w":26,"h":24}
+{"id":"ta_plaza_baseball","itemId":"item_baseball","x":148,"y":292,"w":26,"h":24},
+{"id":"ta_plaza_calendar","itemId":"item_week","x":82,"y":120,"w":22,"h":24},
+{"id":"ta_plaza_kiosk","itemId":"item_work_job","x":108,"y":120,"w":22,"h":24}
 ],"signAnchors":[
 {"id":"sa_plaza_main","textKey":"sign_plaza","x":64,"y":24,"w":88,"h":22},
 {"id":"sa_plaza_shaved_ice","textKey":"sign_plaza_shaved_ice","x":124,"y":152,"w":80,"h":20}
