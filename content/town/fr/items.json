@@ -104,7 +104,6 @@
       "level": "a1",
       "isCore": true,
       "area": "hungry",
-      "synonyms": ["oeuf", "oeufs"],
       "tags": ["shop", "countable", "elided_vowel"],
       "forms": {
         "singular": "œuf",
