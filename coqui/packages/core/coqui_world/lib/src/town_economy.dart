@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_world/src/town_a1.dart';
 
 const _deepEq = DeepCollectionEquality();
 
@@ -19,10 +20,14 @@ final class TownEconomyConfig {
     this.billAmount = 10,
     this.rentPeriodTownDays = 7,
     double situationUnlockThreshold = 0.5,
+    double a1StageUnlockThreshold = kDefaultA1StageUnlockThreshold,
     this.receptiveFirstMinPasses = 2,
   }) : situationUnlockThreshold = situationUnlockThreshold <= 0.0
            ? 1e-9
-           : (situationUnlockThreshold > 1.0 ? 1.0 : situationUnlockThreshold);
+           : (situationUnlockThreshold > 1.0 ? 1.0 : situationUnlockThreshold),
+       a1StageUnlockThreshold = a1StageUnlockThreshold <= 0.0
+           ? 1e-9
+           : (a1StageUnlockThreshold > 1.0 ? 1.0 : a1StageUnlockThreshold);
 
   final Map<String, int> itemPrices;
   final int defaultItemPrice;
@@ -36,6 +41,7 @@ final class TownEconomyConfig {
   final int billAmount;
   final int rentPeriodTownDays;
   final double situationUnlockThreshold;
+  final double a1StageUnlockThreshold;
   final int receptiveFirstMinPasses;
 
   /// Returns the configured price for [itemId], or [defaultItemPrice],

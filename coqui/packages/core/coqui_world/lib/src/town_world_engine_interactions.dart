@@ -64,6 +64,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
         contributesToNeed && wasDue && _hasActiveNeedForArea(area);
     _ensureWordMet(key);
     _progress.answer(key, skill, ok: ok);
+    _syncA1StageProgress();
     if (ok &&
         hadActiveNeed &&
         !isWordDueInProgress(
@@ -89,6 +90,24 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     TownPromptKind? promptKind,
     int? count,
   }) {
+    final currentStage = a1Stage;
+    final includeWeather =
+        _hasWeatherCriteriaRules && _dailyState.weather.isNotEmpty;
+    final worldFlags =
+        (_externalWorldFlags.isEmpty &&
+            !includeWeather &&
+            _lifeStage == null &&
+            _movedOut == null &&
+            currentStage == null)
+        ? const <String, Object?>{}
+        : <String, Object?>{
+            ..._externalWorldFlags,
+            if (_dailyState.weather.isNotEmpty) 'weather': _dailyState.weather,
+            if (_lifeStage != null) a1.kTownLifeStageFlag: _lifeStage,
+            if (_movedOut != null) a1.kTownMovedOutFlag: _movedOut,
+            a1.kTownA1StageFlag: ?currentStage,
+          };
+
     return _dialogueSelector.select(
       DialogueContext(
         event: event,
@@ -102,15 +121,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
         promptKind: promptKind,
         count: count,
         item: item,
-        worldFlags:
-            _externalWorldFlags.isEmpty &&
-                (!_hasWeatherCriteriaRules || _dailyState.weather.isEmpty)
-            ? const {}
-            : {
-                ..._externalWorldFlags,
-                if (_dailyState.weather.isNotEmpty)
-                  'weather': _dailyState.weather,
-              },
+        worldFlags: worldFlags,
         dueWordIds: _collectActiveDueWordIds(),
       ),
       rng: _rng,
@@ -134,6 +145,14 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
         rule ??
         _selectRuleForEngine(
           event: 'prompt',
+          speakerId: speakerId,
+          item: targetItem,
+          promptKind: kind,
+        ) ??
+        _selectRuleForEngine(
+          event: kind == TownPromptKind.speaking
+              ? 'speak_prompt'
+              : 'listen_prompt',
           speakerId: speakerId,
           item: targetItem,
           promptKind: kind,
@@ -320,17 +339,78 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     );
   }
 
+  TownEvent _handleCompanionWarmPoke(
+    TownNpc companion, {
+    TownItem? forbiddenTargetItem,
+  }) {
+    final rule = a1.selectWarmPokeRule(
+      pack: _pack,
+      companion: companion,
+      cycleIndex: _companionPokeCycle,
+      forbiddenTargetItem: forbiddenTargetItem,
+      cooldowns: _dialogueSelector.cooldowns,
+      buildingId: _currentBuildingId,
+      roomId: _currentRoomId,
+      timeBlock: _timeBlock,
+      level: _learnerLevel,
+      a1Stage: a1Stage,
+      townDay: _townDay,
+      money: _money,
+    );
+    if (rule == null) {
+      return const TownNoOpEvent(reason: 'no_safe_warm_poke');
+    }
+    _companionPokeCycle += 1;
+    _applyCooldown(rule);
+    final renderedText = renderDialogueTemplate(
+      _pack,
+      rule.template,
+      speakerId: companion.id,
+      speakerName: companion.name,
+      buildingId: _currentBuildingId,
+      roomId: _currentRoomId,
+      timeBlock: _timeBlock,
+      townDay: _townDay,
+      money: _money,
+    );
+    return TownDialogueEvent(
+      speakerId: companion.id,
+      text: renderedText,
+      clipId: rule.clipId,
+      ruleId: rule.id,
+    );
+  }
+
   TownEvent _handleTapPerson(TapPerson cmd) {
     final npc = _pack.npcs[cmd.npcId];
     if (npc == null) {
       return const TownNoOpEvent(reason: 'unknown_npc');
     }
+    final companion = companionNpc;
+    final isCompanion =
+        isA1KidMode && companion != null && cmd.npcId == companion.id;
     final presentAtBuilding =
+        isCompanion ||
         npc.homeBuildingId == _currentBuildingId ||
         (_dailyState.npcPresence[_currentBuildingId]?.contains(cmd.npcId) ??
             false);
     if (!presentAtBuilding) {
       return const TownNoOpEvent(reason: 'npc_not_present');
+    }
+
+    if (isCompanion) {
+      if (_activePrompt != null) {
+        final forbiddenItem = _activePrompt!.dueWordId == null
+            ? null
+            : _itemByWordOrLemma(_activePrompt!.dueWordId!);
+        return _handleCompanionWarmPoke(
+          companion,
+          forbiddenTargetItem: forbiddenItem,
+        );
+      }
+      if (a1.hasWarmPokeRulesForCompanion(_pack, companion)) {
+        return _handleCompanionWarmPoke(companion);
+      }
     }
 
     final targetId = _findDueRoomItemId();
@@ -654,6 +734,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     for (final area in room.touchAreas) {
       final id = area.itemId;
       if (id == null || !_pack.items.containsKey(id)) continue;
+      if (!isItemUnlocked(id)) continue;
       bool due(Skill s) =>
           isWordDueInProgress(_progress, _pack, id, atMs: atMs, skill: s);
       if (due(Skill.ear) ||
