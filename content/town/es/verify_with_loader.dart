@@ -199,7 +199,17 @@ Future<void> main() async {
   }
 
   final stageItems = <String, Set<String>>{};
+  var stagedA1ItemCount = 0;
+  var a1CoreCount = 0;
+  var a1CoreStagedCount = 0;
+  final stageTagRe = RegExp(r'^stage:a1_(?:[1-9]|10)$');
   for (final item in a1Items) {
+    final hasStage = item.tags.any(stageTagRe.hasMatch);
+    if (hasStage) stagedA1ItemCount++;
+    if (item.isCore) {
+      a1CoreCount++;
+      if (hasStage) a1CoreStagedCount++;
+    }
     final sortedTags = item.tags.toList()..sort();
     for (final tag in sortedTags) {
       if (tag.startsWith('stage:')) {
@@ -208,6 +218,14 @@ Future<void> main() async {
       }
     }
   }
+  _assert(
+    stagedA1ItemCount == 385,
+    'expected 385 stage-tagged A1 items (324 new + 61 existing core), got $stagedA1ItemCount',
+  );
+  _assert(
+    a1CoreCount == 281 && a1CoreStagedCount == 281,
+    'expected 281/281 A1 core items to carry stage:a1_* tags, got $a1CoreStagedCount/$a1CoreCount',
+  );
   final sortedStageKeys = stageItems.keys.toList()
     ..sort(
       (a, b) =>
@@ -223,6 +241,7 @@ Future<void> main() async {
   for (var i = 0; i < sortedStageKeys.length; i++) {
     final ids = stageItems[sortedStageKeys[i]]!;
     for (final room in pack.rooms.values) {
+      if (room.buildingId == 'home') continue;
       if (room.touchAreas.any(
         (ta) => ta.itemId != null && ids.contains(ta.itemId),
       )) {

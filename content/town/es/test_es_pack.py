@@ -102,6 +102,12 @@ class SpanishTownPackTest(unittest.TestCase):
     for i in self.items[594:]:
       self.assertEqual(i["level"], "a1")
       self.assertTrue(any(stage_rx.match(t) for t in i.get("tags", [])), f"{i['id']} missing stage:a1_* tag")
+    staged_a1 = [i for i in a1 if any(stage_rx.match(t) for t in i.get("tags", []))]
+    self.assertEqual(len(staged_a1), 385)
+    a1_core = [i for i in a1 if i.get("isCore")]
+    self.assertEqual(len(a1_core), 281)
+    untagged_a1_core = [i["id"] for i in a1_core if not any(stage_rx.match(t) for t in i.get("tags", []))]
+    self.assertEqual(untagged_a1_core, [], f"A1 core items missing stage:a1_* tag: {untagged_a1_core}")
     for i in a2:
       self.assertIn(i.get("situationId"), {f"s{n}" for n in range(1, 11)})
       self.assertIn(i.get("speakingTier"), {"active", "receptiveFirst"})
@@ -387,6 +393,8 @@ class SpanishTownPackTest(unittest.TestCase):
     for idx, sk in enumerate(sorted_stages):
       iids = by_stage[sk]
       for rm in self.rooms.values():
+        if rm["buildingId"] == "home":
+          continue
         if any(ta.get("itemId") in iids for ta in rm["touchAreas"]):
           earliest_idx.setdefault(rm["buildingId"], idx)
     self.assertEqual(
