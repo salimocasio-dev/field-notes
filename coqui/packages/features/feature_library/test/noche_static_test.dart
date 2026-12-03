@@ -7,6 +7,7 @@ void main() {
     'lib/src/reading_home.dart',
     'lib/src/text_reader.dart',
     'lib/src/reader_model.dart',
+    'lib/src/reader_word_keeper.dart',
     'lib/src/reader_pagination.dart',
     'lib/src/reader_page.dart',
     'lib/src/reader_settings_sheet.dart',

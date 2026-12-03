@@ -105,6 +105,7 @@ class ParsedBook {
     required this.format,
     required this.byteSize,
     required this.estimatedPages,
+    this.skippedScannedPages = 0,
   });
 
   final String title;
@@ -115,6 +116,7 @@ class ParsedBook {
   final String format;
   final int byteSize;
   final int estimatedPages;
+  final int skippedScannedPages;
 }
 
 final RegExp _blankLineSplitRe = RegExp(r'\n[ \t]*\n+');
@@ -337,7 +339,8 @@ class BookImporter {
 
   static Future<void> _defaultYield() => Future<void>.delayed(Duration.zero);
 
-  Future<({ReadingText book, BookCoverage coverage})> importFile(
+  Future<({ReadingText book, BookCoverage coverage, int skippedScannedPages})>
+  importFile(
     PickedImportFile file, {
     required String jobId,
     void Function(ImportJobState state)? onProgress,
@@ -491,7 +494,12 @@ class BookImporter {
     final scanned = extraction.scannedPageIndexes;
     final reader = scannedPageReader;
     if (scanned.isEmpty || (reader == null && extraction.hasTextPages)) {
-      return buildPdfBook(opened, extraction, language);
+      return buildPdfBook(
+        opened,
+        extraction,
+        language,
+        skippedScannedPages: reader == null ? scanned.length : 0,
+      );
     }
     if (reader == null) {
       throw ImportFailure(
@@ -544,7 +552,8 @@ class BookImporter {
 
   /// Fetches the page at [url] and imports what it answers with: an HTML page,
   /// a PDF, or plain text.
-  Future<({ReadingText book, BookCoverage coverage})> importWebPage(
+  Future<({ReadingText book, BookCoverage coverage, int skippedScannedPages})>
+  importWebPage(
     Uri url, {
     required WebPageFetcher fetcher,
     required String jobId,
@@ -625,7 +634,8 @@ class BookImporter {
     }
   }
 
-  Future<({ReadingText book, BookCoverage coverage})> importPastedText({
+  Future<({ReadingText book, BookCoverage coverage, int skippedScannedPages})>
+  importPastedText({
     required String rawText,
     String? title,
     required String jobId,
@@ -670,7 +680,8 @@ class BookImporter {
     );
   }
 
-  Future<({ReadingText book, BookCoverage coverage})> _checkAndSave({
+  Future<({ReadingText book, BookCoverage coverage, int skippedScannedPages})>
+  _checkAndSave({
     required ParsedBook parsed,
     required String jobId,
     required String displayName,
@@ -701,6 +712,7 @@ class BookImporter {
         byteSize: parsed.byteSize,
         importedAt: now,
         estimatedPages: parsed.estimatedPages,
+        skippedScannedPages: parsed.skippedScannedPages,
       );
     } on ReadingStorageFullException {
       throw const ImportFailure(LibraryWording.errorStorageFull);
@@ -709,6 +721,10 @@ class BookImporter {
     }
 
     final cov = coverageOfText(book, progress.words, language);
-    return (book: book, coverage: cov);
+    return (
+      book: book,
+      coverage: cov,
+      skippedScannedPages: parsed.skippedScannedPages,
+    );
   }
 }

@@ -96,10 +96,10 @@ You cannot go back to a finished task. Time left is always on screen.
 
 ## 2. Coquí's choices on top of SIELE (ours, not SIELE's)
 
-These four choices are Coquí's own proposals (shown to Salim on Dec 2, 2026 in `#687`, not yet confirmed — Salim can overrule any of them). Each board marks them with a one-line note:
+These four choices are Coquí's own proposals (shown to Salim on Dec 2, 2026 in `#687`, not yet confirmed — Salim can overrule any of them). Each board marks them with a one-line note. **[Page 35](35-level-check-review.md) explains each one with examples, recommends an answer, and prices the 31 recordings. `#696` waits for Salim's answers there.**
 
 1. **One skill at a time:** the four skills can be done on different days if the learner likes. Nothing shows right or wrong until the end.
-2. **Each skill stops climbing when it gets too hard:** tasks run easiest first; when fewer than half of a task's questions are right, that skill ends there and unanswered questions score nothing (so a beginner does not sit for three hours).
+2. **Each skill stops climbing when it gets too hard:** tasks run easiest first; when fewer than half of a task's questions are right, that skill ends there and unanswered questions score nothing (so a beginner does not sit for three hours). Speaking stops below 40% in the code, and writing never stops early ([page 35](35-level-check-review.md), rule 2).
 3. **Where you start:** each skill gets its own level; the learner starts in the life stage after the highest level reached in **all four skills** (e.g., reading B1, listening A2, writing A1, speaking A1 starts you in the A2 stage). If any skill scores below A1, the learner starts in the A1 stage (kid with Mamá). Words understood from stronger skills start as known in those skills.
 4. **A retake never lowers a level** (as in `#584`).
 
