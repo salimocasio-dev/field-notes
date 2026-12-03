@@ -1,17 +1,21 @@
 // Order 02: expected values from the old code, for coqui_contracts and its tests.
 //
-//   cd coqui && TZ=UTC node tool/contracts/make_fixtures.mjs && dart format packages/core/coqui_contracts
+//   cd coqui && TZ=UTC node tool/contracts/make_fixtures.mjs [--out <dir>] && dart format packages/core/coqui_contracts
+//
+// Optional `--out <dir>` writes into `<dir>` instead of `packages/core/coqui_contracts`.
 //
 // It reads the old files under historia/ (never edits them) and writes two Dart files:
 //
-//   packages/core/coqui_contracts/lib/src/normalize_table.dart
+//   <out>/lib/src/normalize_table.dart
 //       What PAL.norm does to each character, per code point: today's
 //       toLowerCase().normalize("NFD") with the marks U+0300..U+036F removed and
-//       every run that is not a-z0-9 turned into one space. Dart has no NFD, so the
-//       port reads this table. Only the code points where the answer differs from
-//       "a-z0-9 stays, anything else is a space" are listed.
+//       every run that is not a-z0-9 turned into one space, plus the explicit
+//       French ligature override 'oe': '\u{152}\u{153}' (Œ/œ -> oe, which Unicode
+//       NFD does not decompose). Dart has no NFD, so the port reads this table.
+//       Only the code points where the answer differs from "a-z0-9 stays,
+//       anything else is a space" are listed.
 //
-//   packages/core/coqui_contracts/test/fixtures/old_code.dart
+//   <out>/test/fixtures/old_code.dart
 //       30 strings and what PAL.norm (historia/palabras.js, run here) gives for each;
 //       ten Mulberry32 values for seed 1; a sample store made by running palabras.js;
 //       CURSO (curso.js), NV (nivel.js), LLAMADAS (llamada.js), the items of
@@ -29,6 +33,31 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const coqui = path.resolve(here, '..', '..');
 const historia = path.resolve(coqui, '..', 'historia');
 const read = (p) => fs.readFileSync(path.join(historia, p), 'utf8');
+
+let outDir = path.join(coqui, 'packages/core/coqui_contracts');
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const arg = argv[i];
+  if (arg === '--out') {
+    const next = argv[i + 1];
+    if (next === undefined || next === '' || next.startsWith('--')) {
+      console.error('Error: --out requires a non-empty directory argument.');
+      process.exit(2);
+    }
+    outDir = path.resolve(process.cwd(), next);
+    i++;
+  } else if (arg.startsWith('--out=')) {
+    const val = arg.slice('--out='.length);
+    if (val === '') {
+      console.error('Error: --out requires a non-empty directory argument.');
+      process.exit(2);
+    }
+    outDir = path.resolve(process.cwd(), val);
+  } else {
+    console.error(`Error: unknown argument ${JSON.stringify(arg)}.`);
+    process.exit(2);
+  }
+}
 
 if (new Date(0).getTimezoneOffset() !== 0) {
   console.error('Run with TZ=UTC: the sample store holds day keys.');
@@ -131,6 +160,26 @@ for (let i = 0; i < 2000; i++) {
   if (tableNorm(s) !== PALN.norm(s)) throw new Error('the table differs from PAL.norm on ' + JSON.stringify(s));
 }
 for (const [s, e] of normExpected) if (tableNorm(s) !== e) throw new Error('the table differs on ' + JSON.stringify(s));
+
+// Explicit Latin ligatures that Unicode NFD does not decompose (merged after
+// PAL.norm verification so historia/palabras.js stays untouched).
+const extraLigatures = new Map([['oe', [0x152, 0x153]]]);
+for (const [value, codePoints] of extraLigatures) {
+  for (const [k, cs] of byValue) {
+    if (k === value) continue;
+    for (const cp of codePoints) {
+      if (cs.includes(cp)) {
+        throw new Error(`extra ligature U+${cp.toString(16)} already mapped under ${JSON.stringify(k)}`);
+      }
+    }
+  }
+  const existing = byValue.get(value) ?? [];
+  for (const cp of codePoints) {
+    if (!existing.includes(cp)) existing.push(cp);
+  }
+  existing.sort((a, b) => a - b);
+  byValue.set(value, existing);
+}
 
 // ---------- Mulberry32, seed 1 (the standard generator) ----------
 function mulberry32(a) {
@@ -241,7 +290,11 @@ const header = (what) =>
   `// Re-run: cd coqui && TZ=UTC node tool/contracts/make_fixtures.mjs && dart format packages/core/coqui_contracts\n` +
   `// ${what}\n`;
 
-let table = header('What PAL.norm makes of each character (see normalize.dart).');
+let table =
+  `// Base table made by coqui/tool/contracts/make_fixtures.mjs from PAL.norm in the old code,\n` +
+  `// plus the explicit French Latin ligature mapping 'oe': '\\u{152}\\u{153}' (Œ/œ -> 'oe',\n` +
+  `// which Unicode NFD does not decompose).\n` +
+  `// Re-run: cd coqui && TZ=UTC node tool/contracts/make_fixtures.mjs && dart format packages/core/coqui_contracts\n`;
 table += '\n/// For each result, the code points that give it. A code point not listed\n';
 table += '/// stays itself when it is a-z or 0-9 and is a space otherwise.\n';
 table += 'const Map<String, String> normalizeTable = {\n';
@@ -249,7 +302,8 @@ for (const [v, cs] of [...byValue.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 
   table += `  ${dartString(v)}: '${cs.map((c) => '\\u{' + c.toString(16) + '}').join('')}',\n`;
 }
 table += '};\n';
-fs.writeFileSync(path.join(coqui, 'packages/core/coqui_contracts/lib/src/normalize_table.dart'), table);
+fs.mkdirSync(path.join(outDir, 'lib/src'), {recursive: true});
+fs.writeFileSync(path.join(outDir, 'lib/src/normalize_table.dart'), table);
 
 let fx = header('Expected values for the coqui_contracts tests.');
 fx += '\n/// [input, PAL.norm(input)] for 30 strings.\n';
@@ -276,8 +330,8 @@ fx += '\n/// historia/cuentos/cual-frente.json, as it is.\n';
 fx += `const String cualFrenteJson = ${json(cualFrente)};\n`;
 fx += '\n/// historia/libros/la-lluvia.json, as it is.\n';
 fx += `const String bookLaLluviaJson = ${json(libro)};\n`;
-fs.mkdirSync(path.join(coqui, 'packages/core/coqui_contracts/test/fixtures'), {recursive: true});
-fs.writeFileSync(path.join(coqui, 'packages/core/coqui_contracts/test/fixtures/old_code.dart'), fx);
+fs.mkdirSync(path.join(outDir, 'test/fixtures'), {recursive: true});
+fs.writeFileSync(path.join(outDir, 'test/fixtures/old_code.dart'), fx);
 
 console.log(
   `normalize table: ${[...byValue.values()].flat().length} code points in ${byValue.size} results; ` +
