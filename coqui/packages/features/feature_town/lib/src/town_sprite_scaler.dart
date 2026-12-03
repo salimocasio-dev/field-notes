@@ -36,8 +36,8 @@ abstract final class TownSpriteScaler {
     }
     if (cur.w == tw && cur.h == th) return cur;
     final down = areaDown(cur, tw, th);
-    // A scale-up with a small leftover down step keeps its own outline; a real reduction gets the outline restored.
-    return cur.w > tw * 1.15 || cur.h > th * 1.15 ? restoreOutline(down) : down;
+    // The outline is restored only for a real reduction of the source, never for a scale-up that EPX overshot.
+    return tw * th < src.w * src.h ? restoreOutline(down) : down;
   }
 
   /// Scale2x / EPX: each source pixel becomes a 2x2 block; a corner takes a neighbour's colour when two neighbouring

@@ -335,6 +335,10 @@ RenderedRoom renderRoom({
   CharacterAppearance? appearance,
   Map<NeedArea, NeedSeverity> needs = const {},
   Map<String, TownNpc> extraNpcs = const {},
+  String? counterPlacedItemId,
+  String? heldCorrectionItemId,
+  ({double x, double y})? playerAt,
+  bool withCreators = true,
 }) {
   final pack = content.castPack(
     room,
@@ -388,12 +392,14 @@ RenderedRoom renderRoom({
     isHomeBuilding: isHome,
     activeFlags: flags,
     activeHomeItemToggles: const {},
-    playerX: spawn.x,
-    playerY: spawn.y,
+    playerX: playerAt?.x ?? spawn.x,
+    playerY: playerAt?.y ?? spawn.y,
     playerDirection: CreatorDirection.front,
     playerPose: CreatorPose.idle,
     animTick: tick,
-    spritePack: creators,
+    spritePack: withCreators ? creators : null,
+    counterPlacedItemId: counterPlacedItemId,
+    heldCorrectionItemId: heldCorrectionItemId,
   );
   return (pix: display, bundle: bundle);
 }

@@ -19,9 +19,11 @@ abstract final class TownRoomFx {
 
   static final Map<String, Sprite> _kidCache = {};
 
-  /// A child sprite: the opaque bbox of [cell] scaled by [factor] with the scaler, feet at the bottom row. Cached by [key].
+  /// A child sprite: the opaque bbox of [cell] scaled by [factor] with the scaler, feet at the bottom row. Cached by [key] and by the pixels of [cell], at most 400 figures.
   static Sprite kidSprite(Sprite cell, String key, {double factor = kidScale}) {
-    final k = '$key|$factor';
+    // the key names the figure too: a frame composed before the sprite pack loaded, or for another look, never
+    // stands in for the real child
+    final k = '$key|$factor|${cell.w}x${cell.h}|${Object.hashAll(cell.px)}';
     final hit = _kidCache[k];
     if (hit != null) return hit;
     var x0 = cell.w, y0 = cell.h, x1 = -1, y1 = -1;

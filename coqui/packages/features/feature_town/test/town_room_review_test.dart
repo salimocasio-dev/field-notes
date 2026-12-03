@@ -172,9 +172,19 @@ void main() {
     TownWorldSpritePack.resetCacheForTest();
     final good = _FileBundle();
     final bad = _FileBundle(fail: true);
-    await expectLater(
-      TownWorldSpritePack.loadCachedForTest(bad),
-      throwsA(anything),
+    Object? err;
+    StackTrace? st;
+    try {
+      await TownWorldSpritePack.loadCachedForTest(bad);
+    } on Object catch (e, s) {
+      err = e;
+      st = s;
+    }
+    expect(err, isNotNull, reason: 'the first load fails');
+    expect(
+      st.toString(),
+      contains('_FileBundle.load'),
+      reason: 'the original stack trace is kept',
     );
     final again = await TownWorldSpritePack.loadCachedForTest(good);
     expect(again.ids.length, 99);

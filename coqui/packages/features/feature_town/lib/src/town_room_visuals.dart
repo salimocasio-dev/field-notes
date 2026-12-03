@@ -570,6 +570,8 @@ class TownRoomVisualBundle {
     Set<String> lockedTouchAreaIds = const {},
   }) {
     final actors = <TownSpriteActor>[];
+    // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing, never behind a cut-out
+    final feedback = <TownSpriteActor>[];
     final npcHitRects = <String, TownPicRect>{};
     final blk = _blockFor(snapshot.timeBlock);
     final light = blk.light;
@@ -630,12 +632,16 @@ class TownRoomVisualBundle {
     if (topNeed != null) {
       final iconSprite = needSprites[topNeed];
       if (iconSprite != null) {
-        actors.add(
+        // just above the head: 54 px for a 60 px body, the figure's own height plus a gap for a child
+        final lift = TownRoomFx.isKidBody(snapshot.appearance.bodyId)
+            ? playerRoomSprite.h + 3
+            : 54;
+        feedback.add(
           TownSpriteActor(
             id: 'player_top_need',
             sprite: iconSprite,
             x: clampedPlayer.x,
-            y: clampedPlayer.y - 54 + slumpOffsetY,
+            y: clampedPlayer.y - lift + slumpOffsetY,
           ),
         );
       }
@@ -872,7 +878,7 @@ class TownRoomVisualBundle {
     if (lockedTouchAreaIds.isNotEmpty) {
       for (final ta in layout.touchAreas) {
         if (!lockedTouchAreaIds.contains(ta.id)) continue;
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'locked_area_${ta.id}',
             sprite: TownRoomArt.buildHighlightBracketSprite(
@@ -923,7 +929,7 @@ class TownRoomVisualBundle {
         final hy = primaryNpcRect != null
             ? primaryNpcRect.y + 18
             : layout.sizeH * 0.42;
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'held_correction_badge',
             sprite: TownRoomArt.buildHeldItemBadgeSprite(heldSprite),
@@ -943,7 +949,7 @@ class TownRoomVisualBundle {
         final counterSpot =
             layout.spots['counter'] ??
             (x: layout.sizeW * 0.5, y: layout.sizeH * 0.55);
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'counter_placed_item',
             sprite: TownRoomArt.buildHeldItemBadgeSprite(counterSprite),
@@ -972,7 +978,7 @@ class TownRoomVisualBundle {
       if (rect != null) {
         final sparkleW = rect.w.round() + 8;
         final sparkleH = rect.h.round() + 8;
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'free_tap_sparkle',
             sprite: TownRoomArt.buildSparkleBurstSprite(
@@ -1003,7 +1009,7 @@ class TownRoomVisualBundle {
         final rect = placedItemRects[activeId];
         if (rect == null) continue;
         final pulseOffset = (animTick % 4) < 2 ? 0 : -2;
-        actors.add(
+        feedback.add(
           TownSpriteActor(
             id: 'active_anim_$activeId',
             sprite: TownRoomArt.buildSparkleBurstSprite(
@@ -1046,6 +1052,16 @@ class TownRoomVisualBundle {
         sprite,
         left,
         top,
+        alpha: a.alpha,
+        flipX: a.flipX,
+      );
+    }
+    for (final a in _stableByY(feedback)) {
+      TownRoomFx.blit(
+        engine,
+        a.sprite,
+        (a.x + 0.5).floor() - (a.anchorX ?? (a.sprite.w >> 1)),
+        (a.y + 0.5).floor() - (a.anchorY ?? a.sprite.h),
         alpha: a.alpha,
         flipX: a.flipX,
       );
