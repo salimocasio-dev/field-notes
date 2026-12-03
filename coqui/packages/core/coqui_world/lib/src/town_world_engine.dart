@@ -284,6 +284,11 @@ class TownWorldEngine implements TownEngine {
   }
 
   void _syncA1StageProgress() {
+    // A learner can reach A2 while Town is open on a pack without A1 Kid mode.
+    if (_lifeStage == null && _learnerLevel.index >= CefrLevel.a2.index) {
+      _lifeStage = a1.kTownLifeStageAdult;
+      _movedOut = true;
+    }
     if (a1Stages.isNotEmpty &&
         (isA1KidMode || _learnerLevel == CefrLevel.a1 || _a1Stage != null)) {
       _a1Stage = _resolvedCurrentA1Stage();
