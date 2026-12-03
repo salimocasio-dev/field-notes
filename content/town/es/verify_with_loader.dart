@@ -61,8 +61,8 @@ Future<void> main() async {
     'es/es-PR language check',
   );
   _assert(
-    pack.items.length == 919,
-    'expected 919 items, got ${pack.items.length}',
+    pack.items.length == 918,
+    'expected 918 items, got ${pack.items.length}',
   );
   final a1Items = [
     for (final i in pack.items.values)
@@ -73,8 +73,14 @@ Future<void> main() async {
       if (i.level == CefrLevel.a2) i,
   ];
   _assert(
-    a1Items.length == 493 && a2Items.length == 426,
+    a1Items.length == 492 && a2Items.length == 426,
     'a1=${a1Items.length}, a2=${a2Items.length}',
+  );
+  _assert(!pack.items.containsKey('item_the_night'), 'item_the_night removed');
+  _assert(
+    pack.items['item_night']?.lemma == 'noche' &&
+        (pack.items['item_night']?.synonyms.contains('la noche') ?? false),
+    'item_night covers la noche',
   );
   _assert(
     a1Items.every((i) => i.situationId == null) &&
@@ -249,7 +255,7 @@ Future<void> main() async {
     }
   }
   _assert(
-    wave1Count == 220 && wave2Count == 369,
+    wave1Count == 219 && wave2Count == 370,
     'wave1=$wave1Count, wave2=$wave2Count',
   );
   _assert(
@@ -358,7 +364,7 @@ Future<void> main() async {
   );
   _assert(
     overlayPack.language.code == 'es-419' &&
-        overlayPack.items.length == 919 &&
+        overlayPack.items.length == 918 &&
         overlayPack.rooms.length == 19 &&
         overlayPack.npcs.length == 26 &&
         overlayPack.dialogueRules.length == 469 &&

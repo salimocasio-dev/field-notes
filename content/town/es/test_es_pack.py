@@ -87,12 +87,18 @@ class SpanishTownPackTest(unittest.TestCase):
   def test_exact_a1_and_a2_items_and_tier_split(self) -> None:
     a1 = [i for i in self.items if i["level"] == "a1"]
     a2 = [i for i in self.items if i["level"] == "a2"]
-    self.assertEqual(len(self.items), 919)
-    self.assertEqual((len(a2), len(a1)), (426, 493))
+    self.assertEqual(len(self.items), 918)
+    self.assertEqual((len(a2), len(a1)), (426, 492))
     stage_rx = re.compile(r"^a1_stage_(?:[1-9]|10)$")
     for i in a1:
       self.assertNotIn("situationId", i)
-    self.assertEqual(len(self.items[594:]), 325)
+    self.assertEqual(len(self.items[594:]), 324)
+    self.assertNotIn("item_the_night", self.items_by_id)
+    night = self.items_by_id["item_night"]
+    self.assertEqual(night["lemma"], "noche")
+    self.assertIn("la noche", night.get("synonyms", []))
+    self.assertTrue({"a1_stage_7", "a1_stage_9", "countable"} <= set(night.get("tags", [])))
+    self.assertIn("doctora", self.items_by_id["item_doctor"].get("synonyms", []))
     for i in self.items[594:]:
       self.assertEqual(i["level"], "a1")
       self.assertTrue(any(stage_rx.match(t) for t in i.get("tags", [])), f"{i['id']} missing a1_stage_* tag")
@@ -414,10 +420,16 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertNotIn("fresco", rby["rule_need_hungry_prompt"]["template"])
     self.assertEqual(rby["p7_s1_und_10"]["criteria"].get("speaker"), "vecino")
     self.assertEqual(rby["p7_s10_und_07"]["criteria"].get("speaker"), "spouse_m")
+    intro_sg = rby["rule_a1_mama_intro_countable"]
     intro_pl = rby["rule_a1_mama_intro_countable_pl"]
+    listen_sg = rby["rule_a1_mama_listen_countable"]
     listen_pl = rby["rule_a1_mama_listen_countable_pl"]
+    for rid_rule in (intro_sg, intro_pl, listen_sg, listen_pl):
+      self.assertEqual(rid_rule.get("cooldownTicks", 0), 0, rid_rule["id"])
     self.assertEqual(intro_pl["criteria"].get("itemTags"), ["countable", "plural_article"])
     self.assertEqual(listen_pl["criteria"].get("itemTags"), ["countable", "plural_article"])
+    self.assertIn("la doctora", rby["rule_a1_scene_6_3_01"]["template"])
+    self.assertNotIn("el doctor", rby["rule_a1_scene_6_3_01"]["template"])
     shoes = self.items_by_id["item_shoes"]
     sandals = self.items_by_id["item_sandals"]
     self.assertEqual(
@@ -505,14 +517,18 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 589))
     w1, w2 = ce["waves"]["wave1_a1"], ce["waves"]["wave2_a2"]
     self.assertEqual(w1["clipCount"] + w2["clipCount"], ce["clipCount"])
-    self.assertEqual((w1["clipCount"], w2["clipCount"]), (220, 369))
+    self.assertEqual((w1["clipCount"], w2["clipCount"]), (219, 370))
     self.assertLessEqual(w1["clipCount"], 1715)
     self.assertLessEqual(w1["batchWithRetakeBufferUsd2026"], 0.7047)
     self.assertEqual(w1["pacingStandard"], "A1 Gentle Slow")
     self.assertTrue(w1.get("pacingBaselineStyle"))
     self.assertEqual(w1["amountSpentUsd"], 0.0)
     self.assertEqual(w2["amountSpentUsd"], 0.0)
+    self.assertIn("la doctora", clips["a1_sc_6_3_01"]["text"])
+    self.assertNotIn("el doctor", clips["a1_sc_6_3_01"]["text"])
 
+    w1_voices = set(w1["voices"])
+    self.assertEqual(w1_voices, WAVE1_A1_VOICES)
     npcs = {n["id"]: n for n in self.npcs}
     for cid, c in clips.items():
       self.assertEqual(c["path"], f"audio/es-PR/{cid}.mp3", cid)
@@ -520,9 +536,11 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertEqual(c["voiceId"], f"{sp}__es-PR", cid)
       self.assertEqual(c["voiceId"], npcs[sp]["voiceId"], cid)
       self.assertIn(c["metadata"].get("wave", 2), (1, 2), cid)
+      if c["metadata"].get("wave", 2) == 1:
+        self.assertIn(sp, w1_voices, f"{cid} wave 1 speaker {sp} not in wave1_a1.voices")
     w1_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 1]
     w2_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 2]
-    self.assertEqual((len(w1_clips), len(w2_clips)), (220, 369))
+    self.assertEqual((len(w1_clips), len(w2_clips)), (219, 370))
     w1_cats: dict[str, int] = {}
     for c in w1_clips:
       cat = c["metadata"]["cat"]
@@ -537,7 +555,7 @@ class SpanishTownPackTest(unittest.TestCase):
         "a1_need": 4,
         "a1_outcome": 3,
         "a1_scene": 120,
-        "a1_sendoff": 6,
+        "a1_sendoff": 5,
         "a1_sign": 17,
       },
     )
