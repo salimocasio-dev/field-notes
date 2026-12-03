@@ -121,12 +121,8 @@ class Screen {
     this.wordAssets = const {},
     this.options = const ReviewOptions(),
     SpeechListener? listener,
-  }) : vt = VirtualTime(settler: t.idle) {
-    store = RecordingStore(
-      vt,
-      clock: FakeClock(curseNow),
-      json: json ?? seedJson('curso'),
-    );
+  }) : vt = VirtualTime(settler: t.idle)..now = curseNow {
+    store = RecordingStore(vt, clock: vt, json: json ?? seedJson('curso'));
     clips = ScriptedClips(vt);
     services = fakeServices(
       progress: store,
