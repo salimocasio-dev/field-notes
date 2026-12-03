@@ -57,6 +57,11 @@ int _scoredPointsTotal(CheckPaper paper) => paper.tasks.fold<int>(
       sum + task.scoredItems.fold<int>(0, (s, item) => s + item.points.toInt()),
 );
 
+List<num> _taskWeights(CheckPaper paper) => [
+  for (final task in paper.tasks)
+    task.scoredItems.fold<num>(0, (sum, item) => sum + item.points),
+];
+
 void main() {
   final repoRoot = _findRepoRoot();
   final file = File('${repoRoot.path}/content/check/es/level_check_form1.json');
@@ -77,11 +82,21 @@ void main() {
   _assert(decoded.kind == CheckKind.levelCheck, 'unexpected kind');
   _assert(decoded.languageCode == 'es', 'unexpected languageCode');
   _assert(decoded.stage == null, 'levelCheck stage must be null');
-  _assert(decoded.papers.length == 2, 'expected 2 papers');
+  _assert(decoded.papers.length == 4, 'expected 4 papers');
 
   final reading = decoded.paperFor(CheckSkill.reading);
   final listening = decoded.paperFor(CheckSkill.listening);
-  _assert(reading != null && listening != null, 'missing reading or listening');
+  final writing = decoded.paperFor(CheckSkill.writing);
+  final speaking = decoded.paperFor(CheckSkill.speaking);
+  _assert(
+    reading != null && listening != null && writing != null && speaking != null,
+    'missing a paper',
+  );
+  _assert(
+    decoded.papers.map((p) => p.skill.name).toList().join(',') ==
+        'reading,listening,writing,speaking',
+    'paper order',
+  );
 
   _assert(reading!.timeLimitSeconds == 3600, 'reading timeLimitSeconds');
   _assert(reading.maxPoints == sieleMaxSkillPoints, 'reading maxPoints');
@@ -149,6 +164,108 @@ void main() {
     _assert(task.items.length == count, '${task.id} item count');
   }
 
+  // Writing: two written tasks, free navigation, no audio check.
+  _assert(writing!.timeLimitSeconds == 3000, 'writing timeLimitSeconds');
+  _assert(writing.maxPoints == sieleMaxSkillPoints, 'writing maxPoints');
+  _assert(writing.allowsTaskNavigation, 'writing allowsTaskNavigation');
+  _assert(!writing.requiresAudioCheck, 'writing requiresAudioCheck');
+  _assert(writing.tasks.length == 2, 'expected 2 writing tasks');
+  const writingSpecs = <(CheckLevel, CheckLevel, int?, int, int)>[
+    (CheckLevel.a1, CheckLevel.b1, null, 100, 150),
+    (CheckLevel.b2, CheckLevel.c1, 1, 250, 300),
+  ];
+  for (var i = 0; i < writingSpecs.length; i++) {
+    final task = writing.tasks[i];
+    final (level, levelMax, choose, minWords, maxWords) = writingSpecs[i];
+    _assert(task.number == i + 1, 'writing task number ${task.number}');
+    _assert(
+      task.kind == CheckTaskKind.writtenAnswer,
+      '${task.id} kind ${task.kind}',
+    );
+    _assert(task.targetLevel == level, '${task.id} level');
+    _assert(task.targetLevelMax == levelMax, '${task.id} levelMax');
+    _assert(task.choosePromptCount == choose, '${task.id} choosePromptCount');
+    _assert(task.items.length == 1, '${task.id} item count');
+    final key = task.items.single.answerKey;
+    _assert(key.minWords == minWords, '${task.id} minWords');
+    _assert(key.maxWords == maxWords, '${task.id} maxWords');
+    _assert(key.requiredPoints.length >= 3, '${task.id} requiredPoints');
+    _assert(key.sampleAnswers.isNotEmpty, '${task.id} sampleAnswers');
+  }
+  _assert(writing.tasks[1].passages.length == 2, 'writing T2 headlines');
+  _assert(
+    writing.tasks[1].items.single.answerKey.sampleAnswers.length == 2,
+    'writing T2 sample per headline',
+  );
+  _assert(
+    _taskWeights(writing).toSet().length == 1,
+    'writing tasks must carry equal weight',
+  );
+
+  // Speaking: five spoken tasks, one level each, equal weight.
+  _assert(speaking!.timeLimitSeconds == 1200, 'speaking timeLimitSeconds');
+  _assert(speaking.maxPoints == sieleMaxSkillPoints, 'speaking maxPoints');
+  _assert(speaking.requiresAudioCheck, 'speaking requiresAudioCheck');
+  _assert(!speaking.allowsTaskNavigation, 'speaking allowsTaskNavigation');
+  _assert(speaking.tasks.length == 5, 'expected 5 speaking tasks');
+  const speakingLevels = <CheckLevel>[
+    CheckLevel.a1,
+    CheckLevel.a2,
+    CheckLevel.b1,
+    CheckLevel.b2,
+    CheckLevel.c1,
+  ];
+  const speakingItems = <int>[4, 1, 2, 3, 1];
+  const speakingPrep = <int?>[null, 15, null, 30, null];
+  const speakingChoose = <int?>[null, 1, null, 1, 1];
+  const speakingMaxPlays = <int>[2, 0, 0, 2, 0];
+  const speakingMinWords = <int>[8, 16, 24, 30, 40];
+  final speakingClipIds = <String>[];
+  for (var i = 0; i < speaking.tasks.length; i++) {
+    final task = speaking.tasks[i];
+    _assert(task.number == i + 1, 'speaking task number ${task.number}');
+    _assert(
+      task.kind == CheckTaskKind.spokenAnswer,
+      '${task.id} kind ${task.kind}',
+    );
+    _assert(task.targetLevel == speakingLevels[i], '${task.id} level');
+    _assert(task.targetLevelMax == null, '${task.id} levelMax');
+    _assert(task.items.length == speakingItems[i], '${task.id} item count');
+    _assert(task.responseSeconds == 30, '${task.id} responseSeconds');
+    _assert(task.prepSeconds == speakingPrep[i], '${task.id} prepSeconds');
+    _assert(
+      task.choosePromptCount == speakingChoose[i],
+      '${task.id} choosePromptCount',
+    );
+    _assert(task.maxPlays == speakingMaxPlays[i], '${task.id} maxPlays');
+    for (final item in task.items) {
+      _assert(
+        item.answerKey.minWords == speakingMinWords[i],
+        '${item.id} minWords',
+      );
+      _assert(item.answerKey.sampleAnswers.isNotEmpty, '${item.id} samples');
+      final hasClip = (item.clipId ?? '').isNotEmpty;
+      _assert(hasClip == (i == 0 || i == 3), '${item.id} clipId presence');
+      if (hasClip) speakingClipIds.add(item.clipId!);
+    }
+  }
+  _assert(
+    speakingClipIds.length == 7 && speakingClipIds.toSet().length == 7,
+    'speaking clipIds must be 7 distinct ids',
+  );
+  _assert(
+    _taskWeights(speaking).toSet().length == 1,
+    'speaking tasks must carry equal weight',
+  );
+  // n fully answered tasks are worth 50 * n points and land on a1..c1.
+  for (var n = 1; n <= speakingLevels.length; n++) {
+    _assert(
+      sieleLevelForPoints(CheckSkill.speaking, 50 * n).name ==
+          speakingLevels[n - 1].name,
+      'speaking ladder: $n tasks (${50 * n} pts)',
+    );
+  }
+
   _assert(
     sielePointsFromCorrect(sieleObjectiveItemCount) == sieleMaxSkillPoints,
     '38/38 must equal 250 SIELE points',
@@ -157,6 +274,10 @@ void main() {
   // Verify blind option tapping yields belowA1 under stop-when-under-half,
   // and multi-select items do not give away > half on contiguous slices.
   for (final paper in decoded.papers) {
+    if (paper.skill != CheckSkill.reading &&
+        paper.skill != CheckSkill.listening) {
+      continue;
+    }
     for (var optIdx = 0; optIdx < 3; optIdx++) {
       var correct = 0;
       for (final task in paper.tasks) {
@@ -230,6 +351,9 @@ void main() {
     'VERIFIED CheckTest(siele_es_form1): '
     'reading ${reading.tasks.length} tasks (${_scoredQuestionCount(reading)}q), '
     'listening ${listening.tasks.length} tasks (${_scoredQuestionCount(listening)}q), '
-    'lossless JSON round-trip and anti-guessing checks passed.',
+    'writing ${writing.tasks.length} tasks, '
+    'speaking ${speaking.tasks.length} tasks (${speakingClipIds.length} clips), '
+    'lossless JSON round-trip, equal task weights, speaking ladder and '
+    'anti-guessing checks (reading, listening) passed.',
   );
 }

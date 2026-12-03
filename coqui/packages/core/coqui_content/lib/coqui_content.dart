@@ -11,7 +11,8 @@ export 'package:coqui_content/src/level_check_loader.dart'
         LevelCheckLoader,
         LevelCheckValidationException,
         LevelCheckValidationIssue,
-        LoadedLevelCheck;
+        LoadedLevelCheck,
+        LoadedStageExam;
 export 'package:coqui_content/src/split_story.dart'
     show
         ParsedWordTable,
