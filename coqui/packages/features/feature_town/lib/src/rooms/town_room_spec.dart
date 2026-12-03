@@ -24,6 +24,7 @@ final class TownPlacement {
     this.glow = false,
     this.times,
     this.depthBias,
+    this.crop,
   });
 
   final String spriteId;
@@ -64,6 +65,10 @@ final class TownPlacement {
 
   /// The time blocks it is there in (all when null).
   final Set<TownTimeBlock>? times;
+
+  /// Shows only the columns from the first to the second fraction of the sprite's width (a sheet of cutlery shows a
+  /// fork, a knife and a spoon as three things); scaled to [height].
+  final (double, double)? crop;
 }
 
 /// A real thing in the picture that is tappable but has no sprite of its own: a window, a door, a sink, the stairs.
@@ -161,7 +166,9 @@ final class TownRoomSpec {
   /// Tappable real things, actor spots this room moves, the real floor (a polygon; derived from the walls when
   /// null, starting at [floorTop]), free places for loose items and for pictures.
   final List<TownHotspot> hotspots;
-  final Map<String, TownPoint> spots;
+
+  /// An actor's spot; a null x keeps the layout's own x (the clerk stands where the content puts them).
+  final Map<String, ({double? x, double y})> spots;
   final List<TownPoint>? floor;
   final double? floorTop;
   final List<TownSlot> slots;

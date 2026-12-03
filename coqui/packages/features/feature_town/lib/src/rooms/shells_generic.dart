@@ -26,16 +26,18 @@ int _hash(String s) {
 /// The kind of open-air place a room id names.
 enum OutdoorKind { plaza, park, beach, fort, busStop }
 
-OutdoorKind outdoorKindOf(String id) {
-  final n = id.toLowerCase();
-  if (n.contains('beach') || n.contains('shore') || n.contains('sea')) {
-    return OutdoorKind.beach;
-  }
-  if (n.contains('park')) return OutdoorKind.park;
-  if (n.contains('fort')) return OutdoorKind.fort;
-  if (n.contains('bus')) return OutdoorKind.busStop;
-  return OutdoorKind.plaza;
+/// The open-air kind a room id names, by whole `_` words (`bus_stop`, not `business`; `park`, not `parking`), or null.
+OutdoorKind? namedOutdoorKind(String id) {
+  final t = id.toLowerCase().split('_').toSet();
+  if (t.any(const {'beach', 'shore', 'sea'}.contains)) return OutdoorKind.beach;
+  if (t.contains('park')) return OutdoorKind.park;
+  if (t.contains('fort')) return OutdoorKind.fort;
+  if (t.contains('bus')) return OutdoorKind.busStop;
+  return null;
 }
+
+OutdoorKind outdoorKindOf(String id) =>
+    namedOutdoorKind(id) ?? OutdoorKind.plaza;
 
 /// A generic home room: a window, a cabinet and a wall shelf with places for loose things, pictures above.
 TownRoomSpec genericHomeSpec(TownRoomLayout layout) {
@@ -61,12 +63,13 @@ TownRoomSpec genericHomeSpec(TownRoomLayout layout) {
   final pal = palettes[h % palettes.length];
   final wood = h.isEven;
   final slots = <TownSlot>[
+    // the cabinet top: a back row and a front row, a sprite's height apart and staggered
     for (var i = 0; i < 6; i++)
-      TownSlot(88.0 + i * 14, 165.0, surface: 28, on: 'cabinet'),
+      TownSlot(86.0 + i * 16, 158.0, surface: 28, on: 'cabinet'),
     for (var i = 0; i < 8; i++)
       TownSlot(52.0 + i * 15, 105.0, surface: 73, on: 'wallshelf'),
     for (var i = 0; i < 5; i++)
-      TownSlot(94.0 + i * 16, 171.0, surface: 28, on: 'cabinet'),
+      TownSlot(94.0 + i * 16, 174.0, surface: 28, on: 'cabinet'),
   ];
   return TownRoomSpec(
     id: layout.id,
@@ -254,7 +257,7 @@ TownRoomSpec genericShopSpec(TownRoomLayout layout) {
     placements: const [],
     slots: slots,
     frames: [for (var i = 0; i < 4; i++) TownFrameSlot(48.0 + i * 24, 120)],
-    spots: hasClerk ? {'clerk': (x: double.nan, y: 208.0)} : const {},
+    spots: hasClerk ? {'clerk': (x: null, y: 208.0)} : const {},
     floor: const [
       (x: 24.0, y: 238.0),
       (x: 190.0, y: 238.0),
@@ -423,7 +426,10 @@ TownRoomSpec genericOutdoorSpec(TownRoomLayout layout) {
     ],
     frames: [for (var i = 0; i < 6; i++) TownFrameSlot(24.0 + i * 32, 40)],
     hotspots: const [
-      TownHotspot(0, 20, 216, 80, ['item_sky', 'item_cloud', 'item_wind']),
+      // under the rows of overflow pictures (y 2..50), in the open sky
+      TownHotspot(76, 56, 64, 30, ['item_sky']),
+      TownHotspot(4, 58, 60, 30, ['item_cloud']),
+      TownHotspot(150, 58, 60, 30, ['item_wind']),
     ],
     shell: (k) => outdoorShell(k, kind),
     lights: squareLights,
@@ -440,12 +446,8 @@ TownRoomSpec resolveSpecFor(
 ) {
   final a = authored[layout.id];
   if (a != null) return a;
-  final idLower = layout.id.toLowerCase();
   if (archetype != TownRoomArchetype.home &&
-      (idLower.contains('beach') ||
-          idLower.contains('park') ||
-          idLower.contains('fort') ||
-          idLower.contains('bus'))) {
+      namedOutdoorKind(layout.id) != null) {
     return genericOutdoorSpec(layout);
   }
   return switch (archetype) {

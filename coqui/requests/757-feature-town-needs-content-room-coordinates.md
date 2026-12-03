@@ -2,13 +2,7 @@
 
 The content story takes these numbers from the built rooms, because the doc 34 coordinates were written before the rooms existed: every touch area rectangle (`t`, x y w h, at least 24 x 24, inside 216 x 384), the doorways (`d`), the clerk and Papa spots (`s`; the clerk stands at y 208 behind the counter's top edge at 194) and the real floor (`f`, a polygon, instead of the 20..196 box). Printed from the code with `TOWN_TABLE_FILE=/tmp/t.md flutter test test/town_room_shots_test.dart --plain-name "prints the table"` in `coqui/packages/features/feature_town`.
 
-## Why
-
-Story 757 builds the 3D rooms. The placeholder grids in the room JSON sit on nothing in the picture.
-
-## What I am using meanwhile
-
-`TownRoomVisualBundle.layout` is an effective layout: the same ids, spots and signs, each touch area on the art that shows it, the walkable polygon cut to the real floor. Everything in `feature_town` hits and highlights against it.
+No two different words share a rectangle: their centres are at least 8 px apart, and a tap at each centre hits that word.
 
 ## Order and branch
 
@@ -25,9 +19,9 @@ One line per thing: `t` touch area, `d` doorway, `s` spot, `f` floor polygon; th
 - t ta_fh_front_window 28 100 30 56
 - t ta_fh_front_grandparent 58 109 24 24
 - t ta_fh_front_chair 36 216 24 36
-- t ta_fh_front_drinking_glass 146 216 24 24
-- t ta_fh_front_water 162 216 24 24
-- t ta_fh_front_juice 146 216 24 24
+- t ta_fh_front_drinking_glass 140 216 24 24
+- t ta_fh_front_water 163 216 24 24
+- t ta_fh_front_juice 151 216 24 24
 - d door_to_living 88 100 40 76
 - d exit_to_town_map 76 330 64 50
 - s spawn 108 332
@@ -64,11 +58,11 @@ One line per thing: `t` touch area, `d` doorway, `s` spot, `f` floor polygon; th
 
 - t ta_fh_kitchen_kitchen 124 100 40 50
 - t ta_fh_kitchen_table 110 241 72 51
-- t ta_fh_kitchen_plate 109 233 24 24
-- t ta_fh_kitchen_cup 122 229 24 24
-- t ta_fh_kitchen_spoon 135 228 24 24
-- t ta_fh_kitchen_fork 135 228 24 24
-- t ta_fh_kitchen_knife 135 228 24 24
+- t ta_fh_kitchen_plate 107 233 24 24
+- t ta_fh_kitchen_cup 118 229 24 24
+- t ta_fh_kitchen_spoon 145 228 24 24
+- t ta_fh_kitchen_fork 127 228 24 24
+- t ta_fh_kitchen_knife 136 228 24 24
 - t ta_fh_kitchen_food 126 142 24 24
 - t ta_fh_kitchen_pot 98 141 24 24
 - t ta_fh_kitchen_rice 44 87 24 24
@@ -78,8 +72,8 @@ One line per thing: `t` touch area, `d` doorway, `s` spot, `f` floor polygon; th
 - t ta_fh_kitchen_salt 96 88 24 24
 - t ta_fh_kitchen_milk 50 140 24 24
 - t ta_fh_kitchen_cheese 65 143 24 24
-- t ta_fh_kitchen_bread 146 230 24 24
-- t ta_fh_kitchen_butter 165 230 24 24
+- t ta_fh_kitchen_bread 155 230 24 24
+- t ta_fh_kitchen_butter 168 230 24 24
 - t ta_fh_kitchen_fruit 140 140 24 24
 - t ta_fh_kitchen_banana 157 136 24 24
 - t ta_fh_kitchen_apple 152 145 24 24
@@ -89,7 +83,7 @@ One line per thing: `t` touch area, `d` doorway, `s` spot, `f` floor polygon; th
 - t ta_fh_kitchen_fridge 30 142 32 58
 - d door_to_living 84 346 48 38
 - s spawn 108 334
-- s papa 162 266
+- s papa 66 262
 - f walkable (20,260) (31,196) (185,196) (196,260) (196,364) (20,364)
 
 **family_house_bedroom**
@@ -111,11 +105,11 @@ One line per thing: `t` touch area, `d` doorway, `s` spot, `f` floor polygon; th
 
 - t ta_fh_bathroom_bathroom 84 346 48 38
 - t ta_fh_bathroom_shower 34 132 46 92
-- t ta_fh_bathroom_soap 76 145 24 24
+- t ta_fh_bathroom_soap 84 148 24 24
 - t ta_fh_bathroom_brush 124 147 24 24
-- t ta_fh_bathroom_tooth 76 145 24 24
+- t ta_fh_bathroom_tooth 74 146 24 24
 - t ta_fh_bathroom_mirror 102 104 24 42
-- t ta_fh_bathroom_comb 86 147 24 24
+- t ta_fh_bathroom_comb 95 147 24 24
 - t ta_fh_bathroom_towel 136 145 24 24
 - d door_to_living 84 346 48 38
 - s spawn 108 334
@@ -154,8 +148,8 @@ One line per thing: `t` touch area, `d` doorway, `s` spot, `f` floor polygon; th
 
 - t ta_kitchen_fridge 18 142 32 58
 - t ta_kitchen_stove 96 158 32 42
-- t ta_kitchen_sink 128 150 48 50
-- t ta_kitchen_drawer 128 150 48 50
+- t ta_kitchen_sink 132 145 28 24
+- t ta_kitchen_drawer 128 174 52 24
 - t ta_kitchen_trash 166 270 24 26
 - t ta_kitchen_coffee 80 140 24 24
 - t ta_kitchen_water 156 140 24 24
@@ -184,11 +178,11 @@ One line per thing: `t` touch area, `d` doorway, `s` spot, `f` floor polygon; th
 - t ta_colmado_bread 114 137 24 24
 - t ta_colmado_water 158 133 24 24
 - t ta_colmado_chicken 40 107 24 24
-- t ta_colmado_bun 114 137 24 24
+- t ta_colmado_bun 58 106 24 24
 - t ta_colmado_coffee 74 133 24 24
 - t ta_colmado_milk 140 159 24 24
 - t ta_colmado_rice 38 131 24 24
-- t ta_colmado_beans 58 107 24 24
+- t ta_colmado_beans 78 107 24 24
 - t ta_colmado_butter 158 163 24 24
 - t ta_colmado_cheese 140 136 24 24
 - t ta_colmado_egg 94 134 24 24
@@ -197,18 +191,18 @@ One line per thing: `t` touch area, `d` doorway, `s` spot, `f` floor polygon; th
 - t ta_colmado_orange 46 218 24 24
 - t ta_colmado_banana 75 218 24 24
 - t ta_colmado_avocado 20 249 24 24
-- t ta_colmado_pineapple 78 104 24 24
-- t ta_colmado_lime 98 106 24 24
+- t ta_colmado_pineapple 98 104 24 24
+- t ta_colmado_lime 116 106 24 24
 - t ta_colmado_onion 74 251 24 24
-- t ta_colmado_plantain 116 108 24 24
+- t ta_colmado_plantain 40 80 24 24
 - t ta_colmado_tomato 46 250 24 24
-- t ta_colmado_potato 40 79 24 24
-- t ta_colmado_hot_sauce 60 76 24 24
+- t ta_colmado_potato 60 79 24 24
+- t ta_colmado_hot_sauce 82 76 24 24
 - t ta_colmado_juice 140 107 24 24
 - t ta_colmado_soda 158 107 24 24
-- t ta_colmado_beer 82 76 24 24
+- t ta_colmado_beer 102 76 24 24
 - t ta_colmado_can 56 134 24 24
-- t ta_colmado_box 102 76 24 24
+- t ta_colmado_box 118 76 24 24
 - d door_to_town_map 84 346 48 38
 - s spawn 108 330
 - s clerk 108 208

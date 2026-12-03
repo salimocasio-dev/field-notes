@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
@@ -135,6 +136,11 @@ final class TownRoomPlan {
     }
 
     Sprite? spriteFor(String id, TownPlacement p) {
+      final c = p.crop;
+      if (c != null) {
+        final whole = world.sprite(id, facing: p.facing);
+        return whole == null ? null : _crop(whole, c, p.height ?? 14);
+      }
       final size = TownPropCatalog.sizeOf(id, p.facing);
       return world.sprite(
         id,
@@ -146,6 +152,8 @@ final class TownRoomPlan {
 
     // the authored sprites
     final authored = <TownBakeItem>[];
+    final explicitIds = <TownBakeItem, Set<String>>{};
+    final claimedBy = <TownBakeItem, String>{};
     for (final p in spec.placements) {
       final s = spriteFor(p.spriteId, p);
       if (s == null) continue;
@@ -170,6 +178,7 @@ final class TownRoomPlan {
         flagged.add(it);
       } else {
         authored.add(it);
+        explicitIds[it] = {...p.itemIds};
       }
     }
 
@@ -183,12 +192,22 @@ final class TownRoomPlan {
           break;
         }
       }
-      if (r == null && ta.itemId != null) {
-        for (final it in authored) {
-          if (it.itemIds.contains(ta.itemId)) {
+      // a sprite shows one word: the first word to ask takes it (an item named by the spec before an alias of the
+      // sprite), the next word gets its own art
+      final want = ta.itemId;
+      if (r == null && want != null) {
+        for (final explicitOnly in const [true, false]) {
+          for (final it in authored) {
+            final ok = explicitOnly
+                ? explicitIds[it]!.contains(want)
+                : it.itemIds.contains(want);
+            final held = claimedBy[it];
+            if (!ok || (held != null && held != want)) continue;
+            claimedBy[it] = want;
             r = it.rect;
             break;
           }
+          if (r != null) break;
         }
       }
       if (r == null) {
@@ -405,5 +424,32 @@ final class TownRoomPlan {
       hotRects,
       overflowFrames + overflowLoosed,
     );
+  }
+
+  /// The columns [c] of [whole] (fractions of its width), trimmed to what is opaque, scaled to [height] px tall.
+  static Sprite _crop(Sprite whole, (double, double) c, int height) {
+    final x0 = (c.$1 * whole.w).round().clamp(0, whole.w);
+    final x1 = (c.$2 * whole.w).round().clamp(x0, whole.w);
+    var minX = x1, maxX = x0 - 1, minY = whole.h, maxY = -1;
+    for (var y = 0; y < whole.h; y++) {
+      for (var x = x0; x < x1; x++) {
+        if ((whole.px[y * whole.w + x] >> 24) == 0) continue;
+        minX = math.min(minX, x);
+        maxX = math.max(maxX, x);
+        minY = math.min(minY, y);
+        maxY = math.max(maxY, y);
+      }
+    }
+    if (maxX < minX) return whole;
+    final w = maxX - minX + 1, h = maxY - minY + 1;
+    final px = Uint32List(w * h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        px[y * w + x] = whole.px[(minY + y) * whole.w + minX + x];
+      }
+    }
+    final tw = math.max(1, (w * height / h).round());
+    final out = TownSpriteScaler.scale(TownPixels(w, h, px), tw, height);
+    return Sprite(out.w, out.h, out.px);
   }
 }

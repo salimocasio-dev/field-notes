@@ -5,13 +5,10 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
-import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
 
 import 'repo_root.dart';
 
@@ -84,139 +81,6 @@ final class TownShotContent {
           ),
       },
     );
-  }
-}
-
-/// A character standing at a foot point of the picture.
-final class ShotActor {
-  const ShotActor(
-    this.id,
-    this.appearance,
-    this.x,
-    this.y, [
-    this.direction = CreatorDirection.front,
-  ]);
-
-  final String id;
-  final CharacterAppearance appearance;
-  final double x;
-  final double y;
-  final CreatorDirection direction;
-}
-
-/// The opaque bbox of a composed 48x64 cell, as a cropped [Sprite].
-Sprite cropCell(Uint32List cell, int w, int h) {
-  var x0 = w, y0 = h, x1 = -1, y1 = -1;
-  for (var y = 0; y < h; y++) {
-    for (var x = 0; x < w; x++) {
-      if ((cell[y * w + x] >> 24) == 0) continue;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
-    }
-  }
-  final cw = x1 - x0 + 1, ch = y1 - y0 + 1;
-  final out = Uint32List(cw * ch);
-  for (var y = 0; y < ch; y++) {
-    for (var x = 0; x < cw; x++) {
-      out[y * cw + x] = cell[(y0 + y) * w + x0 + x];
-    }
-  }
-  return Sprite(cw, ch, out);
-}
-
-/// The picture of a bake with [actors] drawn in, y-sorted with the foreground cut-outs, lit by the block's light.
-Uint32List composeShot(
-  TownBakedRoom room,
-  CreatorSpritePack creators,
-  List<ShotActor> actors,
-) {
-  final out = Uint32List.fromList(room.pix);
-  final items = <({double y, void Function() draw})>[];
-  for (final a in actors) {
-    final cell = CharacterCompositor.compose(
-      pack: creators,
-      rawAppearance: a.appearance,
-      direction: a.direction,
-      pose: CreatorPose.idle,
-      frameIndex: 0,
-    );
-    final s = cropCell(cell, creators.cellWidth, creators.cellHeight);
-    items.add((
-      y: a.y,
-      draw: () {
-        _shadow(out, room, a.x, a.y);
-        _blit(out, s, a.x, a.y, room.light.apply);
-      },
-    ));
-  }
-  for (final c in room.cutouts) {
-    items.add((
-      y: c.baseY,
-      draw: () {
-        for (var y = 0; y < c.sprite.h; y++) {
-          for (var x = 0; x < c.sprite.w; x++) {
-            final p = c.sprite.px[y * c.sprite.w + x];
-            if ((p >> 24) == 0) continue;
-            final ix = c.x + x, iy = c.y + y;
-            if (ix < 0 ||
-                iy < 0 ||
-                ix >= TownRoomKit.W ||
-                iy >= TownRoomKit.H) {
-              continue;
-            }
-            out[iy * TownRoomKit.W + ix] = p;
-          }
-        }
-      },
-    ));
-  }
-  items.sort((a, b) => a.y.compareTo(b.y));
-  for (final it in items) {
-    it.draw();
-  }
-  return out;
-}
-
-void _shadow(Uint32List out, TownBakedRoom room, double cx, double by) {
-  for (var iy = (by - 4).floor(); iy <= (by + 4).ceil(); iy++) {
-    for (var ix = (cx - 11).floor(); ix <= (cx + 11).ceil(); ix++) {
-      if (ix < 0 || iy < 0 || ix >= TownRoomKit.W || iy >= TownRoomKit.H) {
-        continue;
-      }
-      final i = iy * TownRoomKit.W + ix;
-      if (room.ground[i] == 0) continue;
-      final nx = (ix + .5 - cx - 1.5) / 10.5, ny = (iy + .5 - by) / 3.6;
-      if (nx * nx + ny * ny > 1) continue;
-      final c = out[i];
-      out[i] =
-          0xFF000000 |
-          ((((c >> 16) & 255) * .66).round() << 16) |
-          ((((c >> 8) & 255) * .64).round() << 8) |
-          ((c & 255) * .74).round();
-    }
-  }
-}
-
-void _blit(
-  Uint32List out,
-  Sprite s,
-  double cx,
-  double by,
-  int Function(int) lit,
-) {
-  final x0 = (cx - s.w / 2).round(), y0 = by.round() - s.h;
-  for (var y = 0; y < s.h; y++) {
-    for (var x = 0; x < s.w; x++) {
-      final p = s.px[y * s.w + x];
-      if ((p >> 24) < 200) continue;
-      final ix = x0 + x, iy = y0 + y;
-      if (ix < 0 || iy < 0 || ix >= TownRoomKit.W || iy >= TownRoomKit.H) {
-        continue;
-      }
-      out[iy * TownRoomKit.W + ix] = lit(p);
-    }
   }
 }
 

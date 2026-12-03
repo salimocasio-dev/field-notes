@@ -110,7 +110,7 @@ void kitchenShell(TownRoomKit k, {bool compact = false}) {
         const [214, 128, 92],
         tw: 16,
       ),
-      exitId: compact ? 'door_to_living' : 'door_to_living',
+      exitId: 'door_to_living',
       sign: (x: 54.0, y: 24.0, w: 108.0, h: 22.0),
       decor: const [],
       openings: [

@@ -182,6 +182,25 @@ abstract final class TownVisualFlags {
   }
 }
 
+/// A person as drawn: the sprite, with its bottom centre at ([x], [y]) in picture px.
+typedef TownDrawnFigure = ({Sprite sprite, double x, double y});
+
+/// Whether a pixel of [f] that is drawn (opaque) lies within [pad] px of the picture point ([px], [py]).
+bool townFigureNear(TownDrawnFigure f, double px, double py, {int pad = 2}) {
+  final s = f.sprite;
+  final left = (f.x + .5).floor() - (s.w >> 1);
+  final top = (f.y + .5).floor() - s.h;
+  final cx = px.floor() - left, cy = py.floor() - top;
+  for (var y = cy - pad; y <= cy + pad; y++) {
+    if (y < 0 || y >= s.h) continue;
+    for (var x = cx - pad; x <= cx + pad; x++) {
+      if (x < 0 || x >= s.w) continue;
+      if ((s.px[y * s.w + x] >> 24) != 0) return true;
+    }
+  }
+  return false;
+}
+
 /// What one time block of a room needs per frame: the baked state, the foreground cut-outs and the light.
 final class _BlockBake {
   _BlockBake(this.baked, this.cuts, this.light, this.chevrons);
@@ -302,9 +321,9 @@ class TownRoomVisualBundle {
       ...layout.spots,
       for (final e in spec.spots.entries)
         e.key: (
-          x: e.value.x.isNaN
+          x: e.value.x == null
               ? (layout.spots[e.key]?.x ?? layout.sizeW / 2)
-              : e.value.x * sx,
+              : e.value.x! * sx,
           y: e.value.y * sy,
         ),
     };
@@ -568,6 +587,7 @@ class TownRoomVisualBundle {
     bool companionWarmReaction = false,
     bool suppressBillsNeed = false,
     Set<String> lockedTouchAreaIds = const {},
+    Map<String, TownDrawnFigure>? npcDrawnOut,
   }) {
     final actors = <TownSpriteActor>[];
     // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing, never behind a cut-out
@@ -575,7 +595,6 @@ class TownRoomVisualBundle {
     final npcHitRects = <String, TownPicRect>{};
     final blk = _blockFor(snapshot.timeBlock);
     final light = blk.light;
-    final identity = sx == 1 && sy == 1;
     ShadowCast shadowAt(double fx, double fy, double r) {
       final g = engine.unproject(fx, fy);
       return (x: g.x, y: g.y, z: 0.0, r: r);
@@ -754,6 +773,7 @@ class TownRoomVisualBundle {
         }
       }
       npcSprite = TownRoomFx.lit(npcSprite, light);
+      npcDrawnOut?[npc.id] = (sprite: npcSprite, x: spot.x, y: spot.y + hop);
       actors.add(
         TownSpriteActor(
           id: 'npc_${npc.id}',
@@ -794,21 +814,19 @@ class TownRoomVisualBundle {
         ),
       );
     }
-    if (identity) {
-      _addRoomLife(
-        actors: actors,
-        pre: pre,
-        post: post,
-        engine: engine,
-        light: light,
-        chevrons: blk.chevrons,
-        activeFlags: activeFlags,
-        animTick: animTick,
-        shadowAt: shadowAt,
-      );
-    }
+    _addRoomLife(
+      actors: actors,
+      pre: pre,
+      post: post,
+      engine: engine,
+      light: light,
+      chevrons: blk.chevrons,
+      activeFlags: activeFlags,
+      animTick: animTick,
+      shadowAt: shadowAt,
+    );
 
-    if (isHomeBuilding && identity && world != null) {
+    if (isHomeBuilding && world != null) {
       for (final entry in placedItemRects.entries) {
         if (!activeFlags.contains(
           TownVisualFlags.homeItemPlacedFlag(entry.key),
@@ -821,15 +839,7 @@ class TownRoomVisualBundle {
         if (standing.isNotEmpty) {
           // already in the room: not a second copy, a warm rim says it is yours now
           final it = standing.first;
-          post.add(
-            () => TownRoomFx.rim(
-              engine,
-              it.sprite,
-              it.x,
-              it.y,
-              TownRoomArt.amberSoft,
-            ),
-          );
+          post.add(() => _rimOf(engine, it, TownRoomArt.amberSoft));
           continue;
         }
         final item = pack.items[entry.key];
@@ -1095,11 +1105,21 @@ class TownRoomVisualBundle {
   void _rimFor(PpEngine engine, String key, TownPicRect rect, int color) {
     for (final it in plan.items) {
       if (it.touchIds.contains(key) || it.itemIds.contains(key)) {
-        TownRoomFx.rim(engine, it.sprite, it.x, it.y, color);
+        _rimOf(engine, it, color);
         return;
       }
     }
     TownRoomFx.rectRim(engine, rect.x, rect.y, rect.w, rect.h, color);
+  }
+
+  /// The rim of one baked sprite: its outline at the picture's scale of 1, its scaled rectangle otherwise.
+  void _rimOf(PpEngine engine, TownBakeItem it, int color) {
+    if (sx == 1 && sy == 1) {
+      TownRoomFx.rim(engine, it.sprite, it.x, it.y, color);
+      return;
+    }
+    final r = it.rect;
+    TownRoomFx.rectRim(engine, r.x * sx, r.y * sy, r.w * sx, r.h * sy, color);
   }
 
   final Map<TownBakeItem, Sprite> _openFridges = {};
@@ -1116,12 +1136,12 @@ class TownRoomVisualBundle {
     required int animTick,
     required ShadowCast Function(double, double, double) shadowAt,
   }) {
-    bool lampOn() {
-      for (final f in activeFlags) {
-        if (f.contains('lamp') || f.contains('light')) return true;
-      }
-      return false;
-    }
+    // a lamp lights its pool when it is switched on (an active flag), not merely because one stands in the room
+    bool lampOn() => activeFlags.any(
+      (f) =>
+          f.startsWith('home_item_active_') &&
+          (f.contains('lamp') || f.contains('light')),
+    );
 
     bool radioOn() => activeFlags.any(
       (f) =>
@@ -1135,24 +1155,28 @@ class TownRoomVisualBundle {
           TownSpriteActor(
             id: 'flag_${it.flag}',
             sprite: TownRoomFx.lit(it.sprite, light),
-            x: it.x,
-            y: it.y + .5,
-            shadow: it.surface == 0 ? shadowAt(it.x, it.y, 0.3) : null,
+            x: it.x * sx,
+            y: it.y * sy + .5,
+            shadow: it.surface == 0
+                ? shadowAt(it.x * sx, it.y * sy, 0.3)
+                : null,
           ),
         );
         if (it.flag == TownVisualFlags.needTired) bedOwned = true;
       }
     }
     for (final it in plan.items) {
-      final r = it.rect;
+      final r0 = it.rect;
+      final r = (x: r0.x * sx, y: r0.y * sy, w: r0.w * sx, h: r0.h * sy);
+      final ix = it.x * sx, iy = it.y * sy;
       switch (it.animation) {
         case 'lamp':
           if (lampOn()) {
             pre.add(
               () => TownRoomFx.pool(
                 engine,
-                it.x,
-                it.y - it.sprite.h * .4 + it.surface * .0,
+                ix,
+                iy - it.sprite.h * sy * .4,
                 46,
                 const [255, 200, 120],
                 strength: .9,
@@ -1163,17 +1187,17 @@ class TownRoomVisualBundle {
           post.add(
             () => TownRoomFx.fanBlades(
               engine,
-              it.x,
+              ix,
               r.y + r.h * .34,
               r.w * .3,
               animTick,
             ),
           );
         case 'steam':
-          post.add(() => TownRoomFx.steam(engine, it.x, r.y, animTick));
+          post.add(() => TownRoomFx.steam(engine, ix, r.y, animTick));
         case 'notes':
           if (radioOn()) {
-            post.add(() => TownRoomFx.notes(engine, it.x, r.y, animTick));
+            post.add(() => TownRoomFx.notes(engine, ix, r.y, animTick));
           }
         case 'fridge':
           if (activeFlags.contains(TownVisualFlags.needHungry)) {
@@ -1185,8 +1209,8 @@ class TownRoomVisualBundle {
               TownSpriteActor(
                 id: 'fridge_open',
                 sprite: TownRoomFx.lit(open, light),
-                x: it.x,
-                y: it.y + .5,
+                x: ix,
+                y: iy + .5,
               ),
             );
           }
@@ -1213,8 +1237,8 @@ class TownRoomVisualBundle {
             TownSpriteActor(
               id: 'bed_blanket',
               sprite: TownRoomFx.lit(blanket, light),
-              x: it.x,
-              y: it.y - 4,
+              x: ix,
+              y: iy - 4,
             ),
           );
           final glint = TownRoomFx.moonGlint();
@@ -1223,8 +1247,8 @@ class TownRoomVisualBundle {
             TownSpriteActor(
               id: 'bed_moon',
               sprite: glint,
-              x: it.x + 10,
-              y: it.y - it.sprite.h - 3 + bob,
+              x: ix + 10,
+              y: iy - it.sprite.h * sy - 3 + bob,
             ),
           );
         }
@@ -1232,7 +1256,13 @@ class TownRoomVisualBundle {
     }
     for (final c in chevrons) {
       post.add(
-        () => TownRoomFx.chevronPulse(engine, c.x, c.y, c.dir, animTick),
+        () => TownRoomFx.chevronPulse(
+          engine,
+          c.x * sx,
+          c.y * sy,
+          c.dir,
+          animTick,
+        ),
       );
     }
   }

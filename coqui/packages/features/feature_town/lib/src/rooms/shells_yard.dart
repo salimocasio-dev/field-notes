@@ -375,12 +375,7 @@ void doorstepShell(TownRoomKit k) {
     if (h > 84 && h < 112 && a > 34 && a < 182) {
       final rail =
           h < 88 || (h > 104 && h < 108) || (a.floor() % 5 == 0 && h < 106);
-      if (h < 90 || h > 104) {
-        if (rail) return k.tone(const [40, 40, 46], 1.6, ix, iy, .3);
-      } else if (rail) {
-        return k.tone(const [40, 40, 46], 1.6, ix, iy, .3);
-      }
-      if (a > 122 && a < 150 && h > 106) return 0;
+      if (rail) return k.tone(const [40, 40, 46], 1.6, ix, iy, .3);
     }
     if (h > 90 && h < 130 && a > 122 && a < 150) {
       return _glassPane(k, a, h, ix, iy, 122, 150, 94, 130, lit: lit);

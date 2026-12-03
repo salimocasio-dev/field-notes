@@ -126,6 +126,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
   List<int> _cam = const [0, 0, frameMaxW, frameMaxH];
 
   Map<String, TownPicRect> _npcHitRects = const {};
+  final Map<String, TownDrawnFigure> _npcDrawn = {};
+
+  /// The people as drawn last frame (for tests of taps).
+  Map<String, TownDrawnFigure> get npcDrawn => _npcDrawn;
 
   /// Where the people of the room can be tapped, in picture px.
   Map<String, TownPicRect> get npcHitRects => _npcHitRects;
@@ -728,7 +732,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
           ]
         : const <String>[];
 
+    _npcDrawn.clear();
     _npcHitRects = bundle.renderFrame(
+      npcDrawnOut: _npcDrawn,
       engine: ppEngine,
       display: _displayPixels,
       frame: _frame,
@@ -924,7 +930,54 @@ class TownRoomScreenState extends State<TownRoomScreen>
       frameH: _frame.h,
     );
 
-    // 1. Check NPCs in picture space.
+    // 1. While a listening prompt is on, a tap inside an option's touch area picks that option (the nearest centre),
+    // whoever stands there.
+    final prompt = effectiveActivePrompt;
+    if (prompt != null && prompt.kind == TownPromptKind.listening) {
+      final options = {
+        for (final opt in prompt.options) (opt.itemId ?? opt.id),
+      };
+      TownTouchArea? pick;
+      var best = double.infinity;
+      for (final a in bundle.layout.touchAreas) {
+        if (a.itemId == null || !options.contains(a.itemId)) continue;
+        if (p.x < a.x || p.x >= a.x + a.w || p.y < a.y || p.y >= a.y + a.h) {
+          continue;
+        }
+        final dx = p.x - (a.x + a.w / 2), dy = p.y - (a.y + a.h / 2);
+        if (dx * dx + dy * dy < best) {
+          best = dx * dx + dy * dy;
+          pick = a;
+        }
+      }
+      if (pick != null) {
+        _movePlayerTo((x: pick.x + pick.w / 2, y: pick.y + pick.h), bundle);
+        _handleTouchAreaOrItemTap(touchAreaId: pick.id, itemId: pick.itemId);
+        return;
+      }
+    }
+
+    // 2. A person is hit on (or within 2 px of) the pixels drawn for them.
+    for (final entry in _npcDrawn.entries) {
+      if (townFigureNear(entry.value, p.x, p.y)) {
+        final r = _npcHitRects[entry.key];
+        if (r != null) {
+          _movePlayerTo((x: r.x + r.w / 2, y: r.y + r.h + 10), bundle);
+          _handleTapNpc(entry.key);
+          return;
+        }
+      }
+    }
+
+    // 3. Room touchAreas.
+    final area = bundle.hitTest(p.x, p.y);
+    if (area != null) {
+      _movePlayerTo((x: area.x + area.w / 2, y: area.y + area.h), bundle);
+      _handleTouchAreaOrItemTap(touchAreaId: area.id, itemId: area.itemId);
+      return;
+    }
+
+    // 3b. Where no touch area is, anywhere in a person's box still talks to them.
     for (final entry in _npcHitRects.entries) {
       final r = entry.value;
       if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
@@ -934,15 +987,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       }
     }
 
-    // 2. Check room touchAreas.
-    final area = bundle.hitTest(p.x, p.y);
-    if (area != null) {
-      _movePlayerTo((x: area.x + area.w / 2, y: area.y + area.h), bundle);
-      _handleTouchAreaOrItemTap(touchAreaId: area.id, itemId: area.itemId);
-      return;
-    }
-
-    // 3. Check placed functional home items that may sit outside touchAreas.
+    // 4. Placed functional home items that may sit outside touchAreas.
     if (_isHomeBuilding(snapshot, pack)) {
       for (final entry in bundle.placedItemRects.entries) {
         final id = entry.key;
@@ -956,7 +1001,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       }
     }
 
-    // 4. Empty floor: walk there smoothly (or snap when reduceMotion is on).
+    // 5. Empty floor: walk there smoothly (or snap when reduceMotion is on).
     setState(() {
       _movePlayerTo((x: p.x, y: p.y), bundle);
       _renderCurrentFrame(notifyPaint: true);

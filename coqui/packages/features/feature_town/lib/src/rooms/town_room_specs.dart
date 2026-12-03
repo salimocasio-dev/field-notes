@@ -127,7 +127,11 @@ const _kitchen = TownRoomSpec(
   hotspots: [
     TownHotspot(124, 100, 40, 50, ['item_kitchen']),
   ],
-  spots: {'abuela': (x: 150.0, y: 220.0)},
+  spots: {
+    'abuela': (x: 150.0, y: 220.0),
+    // Papa stands on the open floor left of the table, in front of no food
+    'papa': (x: 66.0, y: 262.0),
+  },
   slots: [
     // dry goods on the two open shelf planks
     TownSlot(56, 109, surface: 69, on: 'kshelf', only: {'item_rice'}),
@@ -162,11 +166,41 @@ const _kitchen = TownRoomSpec(
     TownPlacement('prop_frying_pan', 124, 160, surface: 36),
     TownPlacement('prop_dining_table', 146, 292, width: 72),
     TownPlacement('prop_bistro_chair', 100, 292, facing: _right),
-    TownPlacement('prop_plate', 121, 246, surface: 46, cut: false),
-    TownPlacement('prop_mug', 134, 246, surface: 46, cut: false),
-    TownPlacement('prop_cutlery', 147, 246, surface: 46, cut: false),
-    TownPlacement('prop_bread', 158, 246, surface: 46, cut: false),
-    TownPlacement('prop_butter', 177, 246, surface: 46, cut: false),
+    TownPlacement('prop_plate', 119, 246, surface: 46, cut: false),
+    TownPlacement('prop_mug', 130, 246, surface: 46, cut: false),
+    // the cutlery sheet shows three things side by side: a fork, a knife and a spoon
+    TownPlacement(
+      'prop_cutlery',
+      139,
+      246,
+      surface: 46,
+      cut: false,
+      height: 12,
+      crop: (0, .31),
+      itemIds: ['item_fork'],
+    ),
+    TownPlacement(
+      'prop_cutlery',
+      148,
+      246,
+      surface: 46,
+      cut: false,
+      height: 12,
+      crop: (.31, .63),
+      itemIds: ['item_knife'],
+    ),
+    TownPlacement(
+      'prop_cutlery',
+      157,
+      246,
+      surface: 46,
+      cut: false,
+      height: 12,
+      crop: (.63, 1),
+      itemIds: ['item_spoon'],
+    ),
+    TownPlacement('prop_bread', 167, 246, surface: 46, cut: false),
+    TownPlacement('prop_butter', 180, 246, surface: 46, cut: false),
     TownPlacement('prop_trash_bin', 30, 304),
     TownPlacement(
       'prop_dirty_dishes',
@@ -189,13 +223,33 @@ const _bathroom = TownRoomSpec(
     TownHotspot(98, 58, 20, 22, ['item_electricity']),
   ],
   slots: [
-    TownSlot(98, 164, surface: 30, on: 'vanity', only: {'item_comb'}),
+    TownSlot(107, 164, surface: 30, on: 'vanity', only: {'item_comb'}),
     TownSlot(136, 164, surface: 30, on: 'vanity', only: {'item_brush'}),
     TownSlot(148, 164, surface: 30, on: 'vanity', only: {'item_towel'}),
   ],
   placements: [
     TownPlacement('prop_mirror_stand', 114, 146, surface: 30, cut: false),
-    TownPlacement('prop_toothbrush_soap', 88, 164, surface: 30, on: 'vanity'),
+    // the brush and the soap are two things of one sprite
+    TownPlacement(
+      'prop_toothbrush_soap',
+      86,
+      164,
+      surface: 30,
+      on: 'vanity',
+      height: 13,
+      crop: (0, .31),
+      itemIds: ['item_tooth'],
+    ),
+    TownPlacement(
+      'prop_toothbrush_soap',
+      96,
+      164,
+      surface: 30,
+      on: 'vanity',
+      height: 9,
+      crop: (.31, 1),
+      itemIds: ['item_soap'],
+    ),
     TownPlacement('prop_bucket', 60, 262),
     TownPlacement('prop_mop', 150, 252),
     TownPlacement('prop_trash_bin', 172, 262),
@@ -286,7 +340,8 @@ const _homeKitchen = TownRoomSpec(
   lights: kitchenLights,
   hotspots: [
     TownHotspot(124, 100, 40, 50, ['item_window']),
-    TownHotspot(128, 150, 48, 50, ['item_kitchen_sink', 'item_drawer']),
+    TownHotspot(132, 150, 28, 14, ['item_kitchen_sink']),
+    TownHotspot(128, 174, 52, 24, ['item_drawer']),
   ],
   slots: [
     TownSlot(70, 160, surface: 34, on: 'counter_l'),
@@ -340,11 +395,14 @@ const _front = TownRoomSpec(
     TownHotspot(60, 60, 96, 30, ['item_house']),
   ],
   frames: [TownFrameSlot(70, 44)],
+  slots: [
+    TownSlot(152, 236, surface: 28, only: {'item_drinking_glass'}),
+  ],
   placements: [
     TownPlacement('prop_bistro_chair', 48, 252, facing: _right),
     TownPlacement('prop_dining_table', 166, 256, width: 40),
-    TownPlacement('prop_glass_juice', 158, 236, surface: 28, cut: false),
-    TownPlacement('prop_water_bottle', 174, 236, surface: 28, cut: false),
+    TownPlacement('prop_glass_juice', 163, 236, surface: 28, cut: false),
+    TownPlacement('prop_water_bottle', 175, 236, surface: 28, cut: false),
     TownPlacement('prop_houseplant', 36, 214),
     TownPlacement('prop_mailbox', 186, 312),
     TownPlacement('prop_umbrella_stand', 140, 204),
@@ -388,10 +446,7 @@ const _colmado = TownRoomSpec(
   shell: groceryShell,
   lights: groceryLights,
   overlay: groceryGlass,
-  spots: {
-    'clerk': (x: double.nan, y: 208.0),
-    'colmado_clerk': (x: 112.0, y: 208.0),
-  },
+  spots: {'clerk': (x: null, y: 208.0), 'colmado_clerk': (x: 112.0, y: 208.0)},
   floor: [
     (x: 24.0, y: 238.0),
     (x: 190.0, y: 238.0),

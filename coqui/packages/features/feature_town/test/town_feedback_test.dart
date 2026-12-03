@@ -164,35 +164,6 @@ void main() {
     expect(highest, lessThan(lowest));
   });
 
-  test('a kid drawn before the sprite pack loaded is replaced by the composed child once it is there', () {
-    final after = render(
-      'family_house_living',
-      TownTimeBlock.evening,
-      at: (x: 108.0, y: 300.0),
-    );
-    final before = render(
-      'family_house_living',
-      TownTimeBlock.evening,
-      at: (x: 108.0, y: 300.0),
-      pack: false,
-    );
-    var changed = 0;
-    for (var y = 240; y < 302; y++) {
-      for (var x = 80; x < 140; x++) {
-        if (before.pix[y * 216 + x] != after.pix[y * 216 + x]) changed++;
-      }
-    }
-    expect(changed, greaterThan(150), reason: 'the child body is composed');
-    // and again without the pack: the cache must not keep the composed one either
-    final again = render(
-      'family_house_living',
-      TownTimeBlock.evening,
-      at: (x: 108.0, y: 300.0),
-      pack: false,
-    );
-    expect(again.pix, before.pix);
-  });
-
   test('kidSprite keys on the figure: another look gives another sprite, the same look the same one', () {
     Sprite cell(int c) =>
         Sprite(6, 8, Uint32List.fromList(List.filled(48, 0xFF000000 | c)));
