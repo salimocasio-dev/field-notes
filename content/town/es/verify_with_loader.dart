@@ -281,7 +281,7 @@ Future<void> main() async {
   );
 
   _assert(
-    pack.dialogueRules.length == 469,
+    pack.dialogueRules.length == 493,
     'rules=${pack.dialogueRules.length}',
   );
   final ruleIds = [for (final r in pack.dialogueRules) r.id];
@@ -314,7 +314,7 @@ Future<void> main() async {
   );
 
   _assert(
-    pack.audioManifest.length == 1206,
+    pack.audioManifest.length == 1230,
     'audio=${pack.audioManifest.length}',
   );
   var wave1Count = 0;
@@ -350,7 +350,7 @@ Future<void> main() async {
     }
   }
   _assert(
-    wave1Count == 836 && wave2Count == 370,
+    wave1Count == 860 && wave2Count == 370,
     'wave1=$wave1Count, wave2=$wave2Count',
   );
   _assert(
@@ -485,8 +485,8 @@ Future<void> main() async {
         overlayPack.items.length == 918 &&
         overlayPack.rooms.length == 19 &&
         overlayPack.npcs.length == 26 &&
-        overlayPack.dialogueRules.length == 469 &&
-        overlayPack.audioManifest.length == 1206,
+        overlayPack.dialogueRules.length == 493 &&
+        overlayPack.audioManifest.length == 1230,
     'overlay counts',
   );
   _assert(

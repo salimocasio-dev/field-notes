@@ -59,6 +59,13 @@ WAVE1_A1_VOICES = {
   "fonda_mesera","fonda_cook","doctor",
 }
 
+DAY1_ROOMS = ("family_house_front", "family_house_living")
+DAY1_MAMA_CONCEPTS = (
+  "house", "door", "window", "grandparent", "chair", "drinking_glass",
+  "mom", "dad", "brother", "sister", "baby", "family",
+)
+SHIRT_COLOURS = {"shirt_teal", "shirt_coral", "shirt_gold", "shirt_indigo", "shirt_sage"}
+
 
 class SpanishTownPackTest(unittest.TestCase):
   @classmethod
@@ -315,7 +322,8 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertNotIn(tok, low, f"{ident} has {tok}")
     for r in self.rules:
       self.assertNotRegex(r["template"], r"<[^>]+>")
-      if r.get("clipId"):
+      if r.get("clipId") and not r["criteria"].get("itemId"):
+        # a rule pinned to one itemId may keep the slotted template: its clip says exactly what the slots render
         self.assertNotRegex(r["template"], r"\{[^}]+\}", f"{r['id']} binds static clipId {r['clipId']} on templated text")
     for jp in list(PACK_DIR.glob("*.json")) + list((PACK_DIR / "rooms").glob("*.json")):
       raw = jp.read_text(encoding="utf-8")
@@ -436,7 +444,7 @@ class SpanishTownPackTest(unittest.TestCase):
       else:
         self.assertTrue(r.get("clipId"), r["id"])
 
-    self.assertEqual(len(self.rules), 469)
+    self.assertEqual(len(self.rules), 493)
     rids = {r["id"] for r in self.rules}
     self.assertIn("rule_wrong_item_bun", rids)
     self.assertIn("rule_need_hungry_offer", rids)
@@ -448,7 +456,7 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertNotEqual(qr["criteria"].get("level"), "a1")
 
     a1_rules = [r for r in self.rules if r["criteria"].get("level") == "a1"]
-    self.assertEqual(len(a1_rules), 209)
+    self.assertEqual(len(a1_rules), 233)
     self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "poke"), 8)
     self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "greet" and r["criteria"].get("speaker") == "mama"), 12)
     self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "greet" and r["criteria"].get("speaker") != "mama"), 36)
@@ -461,6 +469,8 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual({r["criteria"]["a1Scene"] for r in scene_beats}, {f"{s}_{m}" for s in range(1, 11) for m in range(1, 5)})
 
     ridx = {r["id"]: idx for idx, r in enumerate(self.rules)}
+    for c in DAY1_MAMA_CONCEPTS:
+      self.assertLess(ridx["rule_a1_mama_listen_drink_f"], ridx[f"rule_a1_mama_intro_{c}"])
     self.assertLess(ridx["rule_a1_mama_intro_countable_pl"], ridx["rule_a1_mama_intro_countable"])
     self.assertLess(ridx["rule_a1_mama_listen_countable_pl"], ridx["rule_a1_mama_listen_countable"])
     rby = {r["id"]: r for r in self.rules}
@@ -569,16 +579,16 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertTrue(self.audio["approvalRequired"])
     clips = self.audio["clips"]
     self.assertIsInstance(clips, dict)
-    self.assertEqual(len(clips), 1206)
+    self.assertEqual(len(clips), 1230)
     self.assertNotIn("nd_hungry_prompt", clips)
     self.assertFalse(any(cid.startswith("q_") for cid in clips))
     self.assertEqual(clips["p7_s1_u10"]["speakerId"], "vecino")
     self.assertEqual(clips["p7_s10_u07"]["speakerId"], "spouse_m")
     ce = self.audio["costEstimate"]
-    self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 1206))
+    self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 1230))
     w1, w2 = ce["waves"]["wave1_a1"], ce["waves"]["wave2_a2"]
     self.assertEqual(w1["clipCount"] + w2["clipCount"], ce["clipCount"])
-    self.assertEqual((w1["clipCount"], w2["clipCount"]), (836, 370))
+    self.assertEqual((w1["clipCount"], w2["clipCount"]), (860, 370))
     self.assertLessEqual(w1["clipCount"], 1715)
     self.assertLessEqual(w1["allInWithAuditionsAndBufferUsd2026"], 0.7047)
     self.assertEqual(w1["pacingStandard"], "A1 Gentle Slow")
@@ -610,7 +620,7 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertIn(clip["speakerId"], w1_voices, f"{iid} clip {matches[0]} non-wave1 speaker")
     w1_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 1]
     w2_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 2]
-    self.assertEqual((len(w1_clips), len(w2_clips)), (836, 370))
+    self.assertEqual((len(w1_clips), len(w2_clips)), (860, 370))
     w1_cats: dict[str, int] = {}
     for c in w1_clips:
       cat = c["metadata"]["cat"]
@@ -622,6 +632,8 @@ class SpanishTownPackTest(unittest.TestCase):
         "a1_greet": 48,
         "a1_asr": 13,
         "a1_prompt": 1,
+        "a1_intro": 12,
+        "a1_listen": 12,
         "a1_need": 4,
         "a1_outcome": 3,
         "a1_scene": 120,
@@ -667,6 +679,71 @@ class SpanishTownPackTest(unittest.TestCase):
     aud = w1["auditions"]
     self.assertEqual(w1["allInWithAuditionsAndBufferUsd2026"], round(w1["batchWithRetakeBufferUsd2026"] + aud["standardUsd2026"], 4))
     self.assertEqual(w1["allInWithAuditionsAndBufferUsd2027"], round(w1["batchWithRetakeBufferUsd2027"] + aud["standardUsd2027"], 4))
+
+  def test_every_person_has_a_valid_shirt_colour(self) -> None:
+    for n in self.npcs:
+      self.assertIn(n["appearance"].get("primaryColorId"), SHIRT_COLOURS, n["id"])
+    by_id = {n["id"]: n["appearance"] for n in self.npcs}
+    self.assertEqual(by_id["coqui_mascota"]["primaryColorId"], "shirt_sage")
+    self.assertGreater(len({a["primaryColorId"] for a in by_id.values()}), 1)
+    self.assertEqual(by_id["mama"]["primaryColorId"], "shirt_coral")
+    self.assertEqual(by_id["papa"]["primaryColorId"], "shirt_indigo")
+    self.assertEqual(by_id["abuelo"]["primaryColorId"], "shirt_gold")
+
+  def test_abuelo_hair_shows_his_face(self) -> None:
+    abuelo = next(n for n in self.npcs if n["id"] == "abuelo")
+    self.assertEqual(abuelo["appearance"]["hairId"], "hair_side_part")
+    self.assertIn("acc_mustache", abuelo["appearance"]["gearIds"])
+
+  def _render_day1(self, template: str, item: dict) -> str:
+    f = item["forms"]
+    return template.replace("{item:article}", f["article"]).replace("{item:singular}", f["singular"])
+
+  def test_mama_day1_lines_have_their_own_clips(self) -> None:
+    clips = self.audio["clips"]
+    rby = {r["id"]: r for r in self.rules}
+    generic = {
+      "intro": rby["rule_a1_mama_intro_countable"]["template"],
+      "listen": rby["rule_a1_mama_listen_countable"]["template"],
+    }
+    wanted: set[str] = set()
+    for rid in DAY1_ROOMS:
+      for ta in self.rooms[rid]["touchAreas"]:
+        item = self.items_by_id[ta["itemId"]]
+        if "stage:a1_1" in item.get("tags", []):
+          wanted.add(item["id"])
+    self.assertEqual(wanted, {f"item_{c}" for c in DAY1_MAMA_CONCEPTS})
+    covered: set[str] = set()
+    for c in DAY1_MAMA_CONCEPTS:
+      item = self.items_by_id[f"item_{c}"]
+      for kind, rule_id, clip_id, cat in (
+        ("intro", f"rule_a1_mama_intro_{c}", f"a1_mama_intro_{c}", "a1_intro"),
+        ("listen", f"rule_a1_mama_listen_{c}", f"a1_mama_where_{c}", "a1_listen"),
+      ):
+        r = rby[rule_id]
+        crit = r["criteria"]
+        base = rby[f"rule_a1_mama_{kind}_countable"]
+        self.assertEqual(crit["itemId"], item["id"], rule_id)
+        self.assertEqual({k: v for k, v in crit.items() if k != "itemId"}, base["criteria"], rule_id)
+        self.assertEqual(r["template"], generic[kind], rule_id)
+        self.assertEqual(r.get("dueWordSlot"), "item", rule_id)
+        self.assertEqual(r["clipId"], clip_id, rule_id)
+        clip = clips[clip_id]
+        self.assertEqual(clip["text"], self._render_day1(r["template"], item), rule_id)
+        self.assertEqual((clip["speakerId"], clip["voiceId"]), ("mama", "mama__es-PR"), clip_id)
+        self.assertEqual(clip["style"], "A1 Gentle Slow.")
+        self.assertEqual((clip["metadata"]["wave"], clip["metadata"]["cat"]), (1, cat), clip_id)
+        words = len(clip["text"].split())
+        self.assertEqual(clip["metadata"]["dur"], round(max(2.2, 0.42 * words), 2), clip_id)
+        self.assertEqual(clip["metadata"]["tok"], 27 + words, clip_id)
+        covered.add(item["id"])
+    self.assertEqual(covered, wanted)
+    own = {r["id"] for r in self.rules if r["id"].startswith(("rule_a1_mama_intro_", "rule_a1_mama_listen_")) and r["criteria"].get("itemId")}
+    self.assertEqual(len(own), 24)
+    self.assertEqual(
+      {cid for cid, c in clips.items() if c["metadata"].get("cat") in ("a1_intro", "a1_listen")},
+      {r["clipId"] for r in self.rules if r["id"] in own},
+    )
 
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)

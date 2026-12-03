@@ -210,6 +210,11 @@ class ArabicTownPackTest(unittest.TestCase):
         self.assertEqual(npc["role"], "grocer")
         self.assertEqual(npc["homeBuildingId"], "corner_shop")
         self.assertEqual(npc["voiceId"], "baqqal__ar-XA")
+        self.assertIn(
+            npc["appearance"]["primaryColorId"],
+            {"shirt_teal", "shirt_coral", "shirt_gold", "shirt_indigo", "shirt_sage"},
+        )
+        self.assertEqual(npc["appearance"]["primaryColorId"], "shirt_gold")
 
     def test_dialogue_rules_and_audio_manifest(self) -> None:
         self.assertEqual(len(self.rules), 19)
