@@ -5,13 +5,8 @@ library;
 // ---- yo (app.html:471-480) ----
 
 /// The tab's title is `CoquiLabels.me`.
-const String yoStreakLabel = 'day streak';
-const String yoWhereYouAre = 'Where you are';
 const String yoMinutesADay = 'Minutes a day';
 const String yoPlanSized = "Today's plan is sized to this.";
-const String yoOpenEveryPlace = 'Open every place';
-const String yoOpenEveryPlaceHelp =
-    'To look ahead. Places not built yet stay empty.';
 const String yoSpeakInStories = 'Speak in stories';
 const String yoSpeakInStoriesHelp =
     "Some of the coquí's lines become your turn: you say them and the app listens.";
@@ -22,7 +17,8 @@ const String yoLevelCheckHelp =
     'For people who already understand some Spanish. About 3 minutes, touch only.';
 const String yoLevelCheckNotDone = 'Covers the stories built so far.';
 const String yoStart = 'Start';
-const String yoHowItWorks = 'How it works';
+
+String minutePillLabel(int minutes) => '$minutes min';
 
 // ---- bienvenida (app.html:484-490) ----
 
@@ -39,7 +35,9 @@ const String welcomeLevelCheck = 'Level check';
 /// app.html:483 (`NIVELTXT`).
 const String levelCheckText =
     'The words of the stories you already understand are yours to keep: each gets one cold check tomorrow, and they are open for speaking now.';
+const String welcomeBack = 'Back';
 const String welcomeNext = 'Next';
+const String welcomeDone = 'Done';
 const String welcomeTimeTitle = 'How much time a day?';
 const String welcomeTimeHelp =
     "Today's plan is sized to it. You can change it in Yo.";
@@ -50,6 +48,14 @@ const String welcomeNew = "I'm new to Spanish";
 const String welcomeSome = 'I understand some Spanish';
 
 // ---- new in order 25 ----
+
+const String aboutContactHeading = 'Contact';
+const String aboutContactBody =
+    "Questions, feedback, or privacy requests? Use the support link on Coquí's store page or reply to your test invite.";
+const String aboutPrivacyHeading = 'Privacy';
+const String aboutPrivacyBody =
+    'Your progress and settings stay on this device. Coquí does not run ads or track you. Speech recognition and live calls use your microphone only while you use them.';
+const String aboutLicencesHeading = 'Licences';
 
 /// The About sheet's one line (the order's words).
 const String aboutCredit =
@@ -65,7 +71,7 @@ const String installHint = 'To install: Share, then Add to Home Screen';
 
 const String meTitle = 'Me';
 const String meHowCoquiWorks = 'How Coquí works';
-const String meMinutesListened = 'minutes listened';
+const String meMinutesStudied = 'minutes studied';
 const String meAllLanguages = 'all languages';
 const String meTodayLabel = 'Today';
 const List<String> meWeekdayInitials = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -74,23 +80,15 @@ const String meSpeaking = 'Speaking';
 const String meReading = 'Reading';
 const String meReadingNote = 'Open now. Counts from A2.';
 const String meReadingOpenNote = 'Open now.';
-const String meYourPlan = 'Your plan';
-const String meManage = 'Manage ›';
-const String mePlanFree = 'Free';
-const String mePlanCourse = 'Course';
-const String mePlanCourseAndCalls = 'Course + Calls';
 
 String meStreakLabel(int streak, String dayWord) => '$streak $dayWord';
-
-String meStreakFreezesLabel(int freezes, String freezeWord) =>
-    '$freezes $freezeWord saved';
 
 String meWeekChartLabel({
   required List<int> priorSix,
   required int today,
   required int goal,
 }) =>
-    'Minutes listened in the last 7 days: ${priorSix.join(', ')}, and $today so far today. Your goal is $goal a day.';
+    'Minutes studied in the last 7 days: ${priorSix.join(', ')}, and $today so far today. Your goal is $goal min a day.';
 
 String mePlaceProgressLabel({
   required String level,
@@ -112,9 +110,6 @@ String meSkillGoodLabel(int good, int total) => '$good of $total good';
 String meSkillGoodSemanticLabel(int good, int total) =>
     '$good of $total words good';
 
-String mePlanSemanticLabel(String planName) =>
-    '$meYourPlan, $planName. $meManage';
-
 String meLevelCheckDoneSuffix(String skippedText, String storyWord) =>
     'Done: $skippedText $storyWord skipped.';
 
@@ -124,27 +119,6 @@ String meBuildLabel(String build) => 'build $build';
 
 const String plansTitle = 'Plans';
 const String plansBackLabel = 'Back';
-const String plansIntro = 'One plan covers every language you learn.';
-const String plansYourPlan = 'Your plan';
-const String plansNoCost = 'No cost';
-const List<String> plansFreeBullets = [
-  'The first place in every language',
-  'Review of the words you learn there',
-];
-const List<String> plansCourseBullets = [
-  'Every place and every story',
-  'Library: new stories written for your level',
-  'Review for listening, speaking and reading',
-];
-const String plansCallsEverythingInCourse = 'Everything in Course';
-const String plansCallsLiveCalls = 'Live calls with a speaking partner';
-const String plansRestorePurchases = 'Restore purchases';
-const String plansFootNote =
-    'You manage or cancel your plan in your app store account.';
-
-String plansPricePerMonth(String price) => '$price a month';
-
-String plansCallMinutesPerMonth(int minutes) =>
-    '$minutes minutes of calls a month';
-
-String plansGetLabel(String planName) => 'Get $planName';
+const String plansUnavailableTitle = "Plans aren't open yet";
+const String plansUnavailableBody =
+    'Everything in Coquí is open at no cost while we build it.';
