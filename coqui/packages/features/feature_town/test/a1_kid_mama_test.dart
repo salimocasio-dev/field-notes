@@ -33,6 +33,117 @@ class _FlakyKeyValueStore extends FakeKeyValueStore {
   }
 }
 
+class _LevelFakeProgressStore extends FakeProgressStore
+    implements LevelProgressStore {
+  _LevelFakeProgressStore();
+
+  String _cefrLevel = 'A1';
+  bool _a1Done = false;
+  int markA1DoneCalls = 0;
+  VoidCallback? onMarkA1Done;
+
+  @override
+  String get cefrLevel => _cefrLevel;
+
+  @override
+  bool get a1Done => _a1Done;
+
+  @override
+  void markA1Done() {
+    markA1DoneCalls++;
+    if (!_a1Done) {
+      _a1Done = true;
+      if (_cefrLevel == 'A1') {
+        _cefrLevel = 'A2';
+      }
+    }
+    onMarkA1Done?.call();
+  }
+}
+
+class _LemmaTrackingProgressStore extends FakeProgressStore
+    implements TownProgressStore {
+  _LemmaTrackingProgressStore({super.clock});
+
+  final Set<String> metWords = <String>{};
+  final Set<String> recheckWords = <String>{};
+
+  @override
+  bool isMet(String w) => metWords.contains(w);
+
+  @override
+  bool needsSessionRecheck(String w) => recheckWords.contains(w);
+
+  @override
+  void markMet(String w) {
+    metWords.add(w);
+    recheckWords.add(w);
+  }
+
+  @override
+  bool isFullyLearned(String w) => (word(w)?.mouth.bien ?? 0) > 0;
+
+  @override
+  void presumeSpread(
+    List<String> words,
+    List<String> stories,
+    List<Object?> log, {
+    required Rng rng,
+    int minDays = 2,
+    int maxDays = 10,
+  }) {}
+
+  @override
+  SkillRecord answer(
+    String w,
+    Skill skill, {
+    required bool ok,
+    int? ms,
+    bool intro = false,
+  }) {
+    final res = super.answer(w, skill, ok: ok, ms: ms, intro: intro);
+    if (ok) {
+      metWords.add(w);
+      recheckWords.remove(w);
+      final rec = word(w);
+      if (rec != null) {
+        final futureDue = clock.nowMs() + 86400000;
+        final updatedEar = skill == Skill.ear
+            ? SkillRecord(
+                etapa: rec.ear.etapa < 3 ? 3 : rec.ear.etapa,
+                n: rec.ear.n,
+                bien: rec.ear.bien,
+                paso: rec.ear.paso,
+                due: futureDue,
+                ultima: rec.ear.ultima,
+              )
+            : rec.ear;
+        final updatedMouth = skill == Skill.mouth
+            ? SkillRecord(
+                etapa: rec.mouth.etapa < 2 ? 2 : rec.mouth.etapa,
+                n: rec.mouth.n,
+                bien: rec.mouth.bien,
+                paso: rec.mouth.paso,
+                due: futureDue,
+                ultima: rec.mouth.ultima,
+              )
+            : rec.mouth;
+        put(
+          WordRecord(
+            w: rec.w,
+            primera: rec.primera,
+            oida: rec.oida,
+            ear: updatedEar,
+            mouth: updatedMouth,
+            read: rec.read,
+          ),
+        );
+      }
+    }
+    return res;
+  }
+}
+
 FakeTownPack _makeUnifiedA1Pack({
   Language? language,
   String companionId = 'mama',
@@ -2047,6 +2158,493 @@ void main() {
         expect(
           find.byKey(CharacterPartPicker.optionKey('body_work_shirt')),
           findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('10. Local speech first-attempt grading, Grow-Up markA1Done & UX, and lemma keys', () {
+    testWidgets(
+      'local A1 speech: unrecognized has zero penalty; missed grades once and accepted retry does not log ok: true; clean hit logs ok: true',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final clock = FakeClock();
+        final progress = FakeProgressStore(clock: clock);
+        final speech = FakeSpeechListener(
+          scriptedResults: [
+            SpeechResult(error: 'no-speech'),
+            SpeechResult(alternatives: const ['']),
+            SpeechResult(alternatives: const ['cama'], confidence: 0.2),
+            SpeechResult(alternatives: const ['zapato']),
+            SpeechResult(alternatives: const ['perro']),
+            SpeechResult(alternatives: const ['cama']),
+            SpeechResult(alternatives: const ['mesa']),
+          ],
+          instant: true,
+        );
+        final engine = _makeA1Engine(pack: pack);
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          speech: speech,
+          reduceMotion: true,
+        );
+
+        final now = services.clock.nowMs();
+        progress.put(
+          WordRecord(
+            w: 'item_bed',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+            mouth: SkillRecord(etapa: 1, due: now - 2000),
+          ),
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: spritePack,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        // Start due speaking review for item_bed.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+
+        // 1-3. Unrecognized speech (error, empty, low confidence) -> zero penalty.
+        for (var i = 0; i < 3; i++) {
+          await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+          await tester.pump(const Duration(milliseconds: 10));
+          await tester.pump();
+          expect(progress.word('item_bed')?.mouth.n, 0);
+          expect(progress.word('item_bed')?.mouth.bien, 0);
+          expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+        }
+
+        // 4. First missed speech -> records Skill.mouth ok: false once (n == 1, bien == 0).
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+        expect(progress.word('item_bed')?.mouth.n, 1);
+        expect(progress.word('item_bed')?.mouth.bien, 0);
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+
+        // 5. Second missed speech -> does NOT increment n.
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+        expect(progress.word('item_bed')?.mouth.n, 1);
+        expect(progress.word('item_bed')?.mouth.bien, 0);
+
+        // 6. Subsequent accepted retry -> clears prompt WITHOUT logging ok: true.
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+        expect(roomState.effectiveActivePrompt, isNull);
+        expect(progress.word('item_bed')?.mouth.n, 1);
+        expect(progress.word('item_bed')?.mouth.bien, 0);
+
+        // Now test clean first-attempt accepted speech on item_table.
+        progress.put(
+          WordRecord(
+            w: 'item_bed',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+            mouth: SkillRecord(etapa: 1, n: 1, bien: 0, due: now + 86400000),
+          ),
+        );
+        progress.put(
+          WordRecord(
+            w: 'item_table',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+            mouth: SkillRecord(etapa: 1, due: now - 1000),
+          ),
+        );
+
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
+
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+        expect(roomState.effectiveActivePrompt, isNull);
+        expect(progress.word('item_table')?.mouth.n, 1);
+        expect(progress.word('item_table')?.mouth.bien, 1);
+      },
+    );
+
+    testWidgets(
+      'local A1 speech wrongValidItem offers retry/confirm_wrong and only grades confirm_wrong once',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final clock = FakeClock();
+        final progress = FakeProgressStore(clock: clock);
+        final speech = FakeSpeechListener(
+          results: const ['agua', 'agua'],
+          instant: true,
+        );
+        final engine = _makeA1Engine(pack: pack);
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          speech: speech,
+          reduceMotion: true,
+        );
+
+        final now = services.clock.nowMs();
+        progress.put(
+          WordRecord(
+            w: 'item_bed',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+            mouth: SkillRecord(etapa: 1, due: now - 2000),
+          ),
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: spritePack,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+
+        // Say another room item ('agua') -> wrongItemConfirm, zero grade yet.
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+        expect(
+          roomState.effectiveActivePrompt?.kind,
+          TownPromptKind.wrongItemConfirm,
+        );
+        expect(roomState.counterPlacedItemId, 'item_water');
+        expect(progress.word('item_bed')?.mouth.n, 0);
+
+        // Tap retry -> returns to speaking without grading.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.wrongItemOptionKey('retry')),
+        );
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        expect(roomState.counterPlacedItemId, isNull);
+        expect(progress.word('item_bed')?.mouth.n, 0);
+
+        // Say 'agua' again, then confirm_wrong -> grades Skill.mouth ok: false once.
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.wrongItemOptionKey('confirm_wrong')),
+        );
+        expect(roomState.effectiveActivePrompt, isNull);
+        expect(roomState.counterPlacedItemId, isNull);
+        expect(progress.word('item_bed')?.mouth.n, 1);
+        expect(progress.word('item_bed')?.mouth.bien, 0);
+      },
+    );
+
+    testWidgets(
+      'Codex P1: Grow-Up calls progress.markA1Done() BEFORE UpdateAppearance and TravelTo(home), and shows/clears persist error + Send-Off Back',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final store = _FlakyKeyValueStore();
+        final progress = _LevelFakeProgressStore();
+        final eventsOrder = <String>[];
+        progress.onMarkA1Done = () => eventsOrder.add('markA1Done');
+
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a2,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {
+              'family_house',
+              'town_park',
+              'grocery_store',
+              'home',
+              'bank',
+            },
+          ),
+          onDispatch: (cmd, eng) {
+            final s = eng.state;
+            switch (cmd) {
+              case UpdateAppearance(:final appearance):
+                expect(progress.cefrLevel, 'A2');
+                expect(progress.a1Done, isTrue);
+                eventsOrder.add('UpdateAppearance');
+                eng.emitSnapshot(copyTownSnapshot(s, appearance: appearance));
+                return TownAppearanceUpdatedEvent(appearance: appearance);
+              case TravelTo(:final buildingId):
+                expect(progress.cefrLevel, 'A2');
+                expect(progress.a1Done, isTrue);
+                eventsOrder.add('TravelTo:$buildingId');
+                final roomId =
+                    pack.layout.buildingById(buildingId)?.entryRoomId ??
+                    s.currentRoomId;
+                eng.emitSnapshot(
+                  copyTownSnapshot(
+                    s,
+                    currentBuildingId: buildingId,
+                    currentRoomId: roomId,
+                  ),
+                );
+                return TownTravelledEvent(
+                  fromBuildingId: s.currentBuildingId,
+                  toBuildingId: buildingId,
+                  roomId: roomId ?? '',
+                );
+              default:
+                return const TownNoOpEvent();
+            }
+          },
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          townStore: store,
+          reduceMotion: true,
+        );
+        await TownSaveStore.persistAppearance(
+          store: store,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          clock: services.clock,
+          lifeStage: TownSaveStore.lifeStageKid,
+          movedOut: false,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
+
+        // Send-Off Back button returns cleanly to room without re-triggering Send-Off.
+        await tapWidget(tester, find.byKey(TownEntryScreen.growUpBackKey));
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsNothing);
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        engine.emitSnapshot(engine.state);
+        await tester.pump();
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsNothing);
+
+        // Trigger Send-Off again via engine snapshot (simulated re-entry via room button / manual flow).
+        // Let's also verify growUpErrorKey on persist failure -> retry clears error and calls markA1Done first.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
+
+        await tapWidget(tester, find.byKey(TownEntryScreen.growUpContinueKey));
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+
+        store.failNextWrite = true;
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownEntryScreen.growUpErrorKey), findsOneWidget);
+        expect(find.text(TownWording.growUpSaveError), findsOneWidget);
+        expect(progress.markA1DoneCalls, 0);
+        expect(progress.a1Done, isFalse);
+        expect(eventsOrder, isEmpty);
+
+        // Retry succeeds, clears error, calls markA1Done() BEFORE UpdateAppearance and TravelTo('home').
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownEntryScreen.growUpErrorKey), findsNothing);
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        expect(progress.markA1DoneCalls, 1);
+        expect(progress.cefrLevel, 'A2');
+        expect(progress.a1Done, isTrue);
+        expect(eventsOrder, [
+          'markA1Done',
+          'UpdateAppearance',
+          'TravelTo:home',
+        ]);
+      },
+    );
+
+    testWidgets(
+      'Codex P2: lemma-keyed due and recheck records resolve to original progressKey and grade lemma without duplicating itemId',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final clock = FakeClock();
+        final progress = _LemmaTrackingProgressStore(clock: clock);
+        final speech = FakeSpeechListener(
+          results: const ['mesa'],
+          instant: true,
+        );
+        final engine = _makeA1Engine(pack: pack);
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          speech: speech,
+          reduceMotion: true,
+        );
+
+        final now = services.clock.nowMs();
+        // Seed lemma-keyed record ('mesa') for TownItem(id: 'item_table', lemma: 'mesa').
+        progress.put(
+          WordRecord(
+            w: 'mesa',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 2, bien: 1, due: now - 2000),
+            mouth: SkillRecord(etapa: 1, due: now - 1000),
+          ),
+        );
+
+        final dueEar = TownA1Layer.nextDueReview(
+          pack: pack,
+          progress: progress,
+          nowMs: now,
+          learnerLevel: CefrLevel.a1,
+          snapshot: engine.state,
+          currentRoomId: 'family_room',
+        );
+        expect(dueEar?.item.id, 'item_table');
+        expect(dueEar?.skill, Skill.ear);
+        expect(dueEar?.progressKey, 'mesa');
+
+        // Also check nextSessionRecheckItem returns progressKey == 'mesa' when marked for recheck.
+        progress.recheckWords.add('mesa');
+        final recheck = TownA1Layer.nextSessionRecheckItem(
+          pack: pack,
+          progress: progress,
+          localRecheckIds: const <String>{},
+          snapshot: engine.state,
+          currentRoomId: 'family_room',
+        );
+        expect(recheck?.item.id, 'item_table');
+        expect(recheck?.progressKey, 'mesa');
+        progress.recheckWords.remove('mesa');
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: spritePack,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        // 1. Listening review grades 'mesa' (Skill.ear), not 'item_table'.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
+        );
+        expect(progress.word('mesa')?.ear.bien, 2);
+        expect(progress.word('item_table'), isNull);
+
+        // 2. Now Skill.mouth on 'mesa' is next due review -> speaking review grades 'mesa'.
+        final dueMouth = TownA1Layer.nextDueReview(
+          pack: pack,
+          progress: progress,
+          nowMs: now,
+          learnerLevel: CefrLevel.a1,
+          snapshot: engine.state,
+          currentRoomId: 'family_room',
+        );
+        expect(dueMouth?.item.id, 'item_table');
+        expect(dueMouth?.skill, Skill.mouth);
+        expect(dueMouth?.progressKey, 'mesa');
+
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
+
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump();
+
+        expect(progress.word('mesa')?.mouth.bien, 1);
+        expect(progress.word('item_table'), isNull);
+        expect(
+          TownA1Layer.nextDueReview(
+            pack: pack,
+            progress: progress,
+            nowMs: now,
+            learnerLevel: CefrLevel.a1,
+            snapshot: engine.state,
+            currentRoomId: 'family_room',
+          ),
+          isNull,
+        );
+        expect(
+          TownA1Layer.nextSessionRecheckItem(
+            pack: pack,
+            progress: progress,
+            localRecheckIds: const <String>{},
+            snapshot: engine.state,
+            currentRoomId: 'family_room',
+          ),
+          isNull,
         );
       },
     );

@@ -202,6 +202,8 @@ abstract final class TownWording {
       'Choose your grown-up look before moving into your own place.';
   static const String growUpChooseOutfitButton = 'Choose grown-up outfit';
   static const String growUpMoveOutButton = 'Move into your own place';
+  static const String growUpSaveError =
+      'Could not save your move-out yet. Please try again.';
 
   /// Semantic label for the A1 minimum due-word review pill.
   static String a1DueReviewSemantic() => 'Review one due word';

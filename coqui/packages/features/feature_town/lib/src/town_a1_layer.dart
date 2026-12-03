@@ -525,10 +525,10 @@ abstract final class TownA1Layer {
     return true;
   }
 
-  /// Returns at most 1 due review item and skill (`Skill.ear` before
-  /// `Skill.mouth`, respecting [ProgressStore.openForSpeaking]), preferring items
-  /// in [currentRoomId].
-  static ({TownItem item, Skill skill})? nextDueReview({
+  /// Returns at most 1 due review item, skill, and exact matching progress key
+  /// (`Skill.ear` before `Skill.mouth`, respecting
+  /// [ProgressStore.openForSpeaking]), preferring items in [currentRoomId].
+  static ({TownItem item, Skill skill, String progressKey})? nextDueReview({
     required TownPack pack,
     required ProgressStore progress,
     required int nowMs,
@@ -550,8 +550,11 @@ abstract final class TownA1Layer {
       return null;
     }
 
-    TownItem? pickForSkill(List<String> keys, {required bool requireSpeaking}) {
-      TownItem? fallback;
+    ({TownItem item, String progressKey})? pickForSkill(
+      List<String> keys, {
+      required bool requireSpeaking,
+    }) {
+      ({TownItem item, String progressKey})? fallback;
       for (final key in keys) {
         if (requireSpeaking && !progress.openForSpeaking(key)) continue;
         final item = resolveItem(key);
@@ -566,30 +569,40 @@ abstract final class TownA1Layer {
         )) {
           continue;
         }
-        if (roomItemIds.contains(item.id)) return item;
-        fallback ??= item;
+        if (roomItemIds.contains(item.id)) {
+          return (item: item, progressKey: key);
+        }
+        fallback ??= (item: item, progressKey: key);
       }
       return fallback;
     }
 
     final earDue = progress.due(Skill.ear, at: nowMs);
-    final earItem = pickForSkill(earDue, requireSpeaking: false);
-    if (earItem != null) {
-      return (item: earItem, skill: Skill.ear);
+    final earPick = pickForSkill(earDue, requireSpeaking: false);
+    if (earPick != null) {
+      return (
+        item: earPick.item,
+        skill: Skill.ear,
+        progressKey: earPick.progressKey,
+      );
     }
 
     final mouthDue = progress.due(Skill.mouth, at: nowMs);
-    final mouthItem = pickForSkill(mouthDue, requireSpeaking: true);
-    if (mouthItem != null) {
-      return (item: mouthItem, skill: Skill.mouth);
+    final mouthPick = pickForSkill(mouthDue, requireSpeaking: true);
+    if (mouthPick != null) {
+      return (
+        item: mouthPick.item,
+        skill: Skill.mouth,
+        progressKey: mouthPick.progressKey,
+      );
     }
 
     return null;
   }
 
-  /// Returns the first unlocked A1 item needing a same-session re-check,
-  /// preferring items in [currentRoomId].
-  static TownItem? nextSessionRecheckItem({
+  /// Returns the first unlocked A1 item needing a same-session re-check and
+  /// its exact matching progress key, preferring items in [currentRoomId].
+  static ({TownItem item, String progressKey})? nextSessionRecheckItem({
     required TownPack pack,
     required ProgressStore progress,
     required Set<String> localRecheckIds,
@@ -600,7 +613,7 @@ abstract final class TownA1Layer {
     final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
         ? computeUnlockedA1Stages(pack: pack, progress: progress)
         : null;
-    TownItem? fallback;
+    ({TownItem item, String progressKey})? fallback;
     for (final item in pack.items.values) {
       if (item.level != CefrLevel.a1) continue;
       if (!isItemUnlockedForLevel(
@@ -612,17 +625,22 @@ abstract final class TownA1Layer {
       )) {
         continue;
       }
-      final needs =
-          needsSessionRecheckInProgress(progress, item.id, localRecheckIds) ||
-          (item.lemma != item.id &&
-              needsSessionRecheckInProgress(
-                progress,
-                item.lemma,
-                localRecheckIds,
-              ));
-      if (!needs) continue;
-      if (roomItemIds.contains(item.id)) return item;
-      fallback ??= item;
+      String? matchedKey;
+      if (needsSessionRecheckInProgress(progress, item.id, localRecheckIds)) {
+        matchedKey = item.id;
+      } else if (item.lemma != item.id &&
+          needsSessionRecheckInProgress(
+            progress,
+            item.lemma,
+            localRecheckIds,
+          )) {
+        matchedKey = item.lemma;
+      }
+      if (matchedKey == null) continue;
+      if (roomItemIds.contains(item.id)) {
+        return (item: item, progressKey: matchedKey);
+      }
+      fallback ??= (item: item, progressKey: matchedKey);
     }
     return fallback;
   }

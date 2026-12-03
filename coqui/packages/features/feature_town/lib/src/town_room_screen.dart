@@ -151,6 +151,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
   String? _lockedInteractionHint;
 
   TownActivePrompt? _localA1Prompt;
+  TownActivePrompt? _localA1SpeakingPrompt;
+  String? _a1LocalProgressKey;
   final List<TownItem> _extraIntroQueue = <TownItem>[];
   final Set<String> _sessionRecheckIds = <String>{};
   bool _localPromptIsIntro = false;
@@ -1116,6 +1118,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   void _clearLocalA1PromptState({bool clearQueue = false}) {
     _localA1Prompt = null;
+    _localA1SpeakingPrompt = null;
+    _a1LocalProgressKey = null;
     _localPromptIsIntro = false;
     _a1LocalFirstPickGraded = false;
     _a1LocalFirstPickMissed = false;
@@ -1134,6 +1138,43 @@ class TownRoomScreenState extends State<TownRoomScreen>
         pack != null) {
       final prompt = _localA1Prompt!;
       final targetId = prompt.dueWordId ?? '';
+      final gradeKey = _a1LocalProgressKey ?? targetId;
+      if (prompt.kind == TownPromptKind.wrongItemConfirm) {
+        if (itemId == 'retry') {
+          setState(() {
+            if (_localA1SpeakingPrompt != null) {
+              _localA1Prompt = _localA1SpeakingPrompt;
+              _localA1SpeakingPrompt = null;
+            }
+            _counterPlacedItemId = null;
+            _speechFeedbackText = null;
+            _micState = NocheMicState.ready;
+            _renderCurrentFrame(notifyPaint: true);
+          });
+          return;
+        }
+        if (itemId == 'confirm_wrong' ||
+            (_counterPlacedItemId != null && itemId == _counterPlacedItemId)) {
+          if (!_a1LocalFirstPickGraded) {
+            _a1LocalFirstPickGraded = true;
+            _a1LocalFirstPickMissed = true;
+            if (gradeKey.isNotEmpty) {
+              widget.services.progress.answer(gradeKey, Skill.mouth, ok: false);
+            }
+          }
+          setState(() {
+            _counterPlacedItemId = null;
+            _speechFeedbackText = null;
+            _micState = NocheMicState.notYet;
+            _clearLocalA1PromptState();
+            _refreshA1UnlockCache();
+            _renderCurrentFrame(notifyPaint: true);
+          });
+          return;
+        }
+        return;
+      }
+
       final correct = itemId == targetId;
       if (correct) {
         widget.services.clips.tone(659.25, dur: 0.1, wave: 'sine', vol: 0.05);
@@ -1142,12 +1183,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
           if (_localPromptIsIntro) {
             TownA1Layer.recordWordMetInProgress(
               widget.services.progress,
-              targetId,
+              gradeKey,
             );
-            _sessionRecheckIds.add(targetId);
+            _sessionRecheckIds.add(gradeKey);
           } else {
-            widget.services.progress.answer(targetId, Skill.ear, ok: true);
-            _sessionRecheckIds.remove(targetId);
+            widget.services.progress.answer(gradeKey, Skill.ear, ok: true);
+            _sessionRecheckIds.remove(gradeKey);
+            if (targetId.isNotEmpty) {
+              _sessionRecheckIds.remove(targetId);
+            }
           }
         }
         setState(() {
@@ -1165,8 +1209,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
         if (!_a1LocalFirstPickGraded) {
           _a1LocalFirstPickGraded = true;
           _a1LocalFirstPickMissed = true;
-          if (targetId.isNotEmpty) {
-            widget.services.progress.answer(targetId, Skill.ear, ok: false);
+          if (gradeKey.isNotEmpty) {
+            widget.services.progress.answer(gradeKey, Skill.ear, ok: false);
           }
         }
         setState(() {
@@ -1215,14 +1259,14 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final pack = widget.services.townPack;
     if (snapshot == null || pack == null || !isA1KidMode) return;
     final speaker = _activeCompanionNpc(pack);
-    final recheckItem = TownA1Layer.nextSessionRecheckItem(
+    final recheck = TownA1Layer.nextSessionRecheckItem(
       pack: pack,
       progress: widget.services.progress,
       localRecheckIds: _sessionRecheckIds,
       snapshot: snapshot,
       currentRoomId: snapshot.currentRoomId,
     );
-    final due = recheckItem == null
+    final due = recheck == null
         ? TownA1Layer.nextDueReview(
             pack: pack,
             progress: widget.services.progress,
@@ -1232,8 +1276,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
             currentRoomId: snapshot.currentRoomId,
           )
         : null;
-    final targetItem = recheckItem ?? due?.item;
-    final skill = recheckItem != null ? Skill.ear : (due?.skill ?? Skill.ear);
+    final targetItem = recheck?.item ?? due?.item;
+    final progressKey = recheck?.progressKey ?? due?.progressKey;
+    final skill = recheck != null ? Skill.ear : (due?.skill ?? Skill.ear);
     if (targetItem == null) return;
 
     final prompt = TownA1Layer.buildA1InteractionPrompt(
@@ -1253,10 +1298,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
     setState(() {
       _clearLocalA1PromptState(clearQueue: true);
       _localA1Prompt = prompt;
+      _a1LocalProgressKey = progressKey;
       _companionWarmActive = false;
       _companionPokeText = null;
       _lockedInteractionHint = null;
       _heldCorrectionItemId = null;
+      _counterPlacedItemId = null;
       _speechFeedbackText = null;
       _micState = NocheMicState.ready;
       _renderCurrentFrame(notifyPaint: true);
@@ -1282,6 +1329,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _companionPokeText = null;
       _lockedInteractionHint = null;
       _heldCorrectionItemId = null;
+      _counterPlacedItemId = null;
       _speechFeedbackText = null;
       _micState = NocheMicState.ready;
       _activateNextExtraIntro(pack);
@@ -1307,6 +1355,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
       unlockedStages: _unlockedStages,
     );
     _localA1Prompt = prompt;
+    _localA1SpeakingPrompt = null;
+    _a1LocalProgressKey = nextItem.id;
     _localPromptIsIntro = true;
     _a1LocalFirstPickGraded = false;
     _a1LocalFirstPickMissed = false;
@@ -1429,29 +1479,93 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
     if (_snapshot?.activePrompt == null && _localA1Prompt != null) {
       final targetId = _localA1Prompt!.dueWordId ?? '';
-      final targetItem = pack.items[targetId];
-      final spokenNorm = pack.language.normalize(result.topGuess).trim();
-      final accepted =
-          targetItem != null &&
-          spokenNorm.isNotEmpty &&
-          _matchesSpokenItem(pack.language, spokenNorm, targetItem);
-      if (targetId.isNotEmpty) {
-        widget.services.progress.answer(targetId, Skill.mouth, ok: accepted);
+      final gradeKey = _a1LocalProgressKey ?? targetId;
+      final outcome = _evaluateLocalA1Speech(
+        pack: pack,
+        result: result,
+        targetId: targetId,
+      );
+      switch (outcome.kind) {
+        case TownSpeechOutcomeKind.unrecognized:
+          setState(() {
+            _micState = NocheMicState.notYet;
+            _speechFeedbackText =
+                pack.signs['prompt_unrecognized'] ??
+                pack.language.micWords['notYet'];
+            _renderCurrentFrame(notifyPaint: true);
+          });
+        case TownSpeechOutcomeKind.wrongValidItem:
+          final wrongId = outcome.matchedItemId!;
+          final wrongItem = pack.items[wrongId];
+          final wrongLabel = wrongItem?.lemma ?? wrongId;
+          _localA1SpeakingPrompt ??= _localA1Prompt;
+          final retryLabel =
+              pack.signs['option_retry'] ??
+              pack.language.micWords['notYet'] ??
+              'retry';
+          setState(() {
+            _micState = NocheMicState.ready;
+            _counterPlacedItemId = wrongId;
+            _speechFeedbackText = pack.signs['prompt_wrong_item'] ?? wrongLabel;
+            _localA1Prompt = TownActivePrompt(
+              kind: TownPromptKind.wrongItemConfirm,
+              speakerId: _localA1SpeakingPrompt!.speakerId,
+              text: _speechFeedbackText ?? wrongLabel,
+              dueWordId: targetId,
+              options: [
+                TownPromptOption(
+                  id: 'confirm_wrong',
+                  label: wrongLabel,
+                  itemId: wrongId,
+                ),
+                TownPromptOption(id: 'retry', label: retryLabel),
+              ],
+              allowQuietBubbles: false,
+            );
+            _renderCurrentFrame(notifyPaint: true);
+          });
+        case TownSpeechOutcomeKind.missed:
+          if (!_a1LocalFirstPickGraded) {
+            _a1LocalFirstPickGraded = true;
+            _a1LocalFirstPickMissed = true;
+            if (gradeKey.isNotEmpty) {
+              widget.services.progress.answer(gradeKey, Skill.mouth, ok: false);
+            }
+          }
+          setState(() {
+            if (_localA1SpeakingPrompt != null) {
+              _localA1Prompt = _localA1SpeakingPrompt;
+              _localA1SpeakingPrompt = null;
+            }
+            _counterPlacedItemId = null;
+            _micState = NocheMicState.notYet;
+            _speechFeedbackText =
+                pack.signs['prompt_unrecognized'] ??
+                pack.language.micWords['notYet'];
+            _refreshA1UnlockCache();
+            _renderCurrentFrame(notifyPaint: true);
+          });
+        case TownSpeechOutcomeKind.accepted:
+          if (!_a1LocalFirstPickGraded) {
+            _a1LocalFirstPickGraded = true;
+            if (gradeKey.isNotEmpty) {
+              widget.services.progress.answer(gradeKey, Skill.mouth, ok: true);
+              _sessionRecheckIds.remove(gradeKey);
+            }
+            if (targetId.isNotEmpty) {
+              _sessionRecheckIds.remove(targetId);
+            }
+          }
+          setState(() {
+            _micState = NocheMicState.right;
+            _counterPlacedItemId = null;
+            _speechFeedbackText = null;
+            _clearLocalA1PromptState();
+            _sparkleTicks = widget.services.reduceMotion ? 0 : 12;
+            _refreshA1UnlockCache();
+            _renderCurrentFrame(notifyPaint: true);
+          });
       }
-      setState(() {
-        if (accepted) {
-          _micState = NocheMicState.right;
-          _clearLocalA1PromptState();
-          _sparkleTicks = widget.services.reduceMotion ? 0 : 12;
-        } else {
-          _micState = NocheMicState.notYet;
-          _speechFeedbackText =
-              pack.signs['prompt_unrecognized'] ??
-              pack.language.micWords['notYet'];
-        }
-        _refreshA1UnlockCache();
-        _renderCurrentFrame(notifyPaint: true);
-      });
       return;
     }
 
@@ -1490,6 +1604,55 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _micState = NocheMicState.ready;
       _renderCurrentFrame(notifyPaint: true);
     });
+  }
+
+  ({TownSpeechOutcomeKind kind, String? matchedItemId}) _evaluateLocalA1Speech({
+    required TownPack pack,
+    required SpeechResult result,
+    required String targetId,
+  }) {
+    if (result.error != null && result.error!.trim().isNotEmpty) {
+      return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
+    }
+    final confidence = result.confidence;
+    if (confidence != null && (!confidence.isFinite || confidence < 0.5)) {
+      return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
+    }
+    final topGuess = result.topGuess;
+    if (topGuess == null) {
+      return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
+    }
+    final spokenNorm = pack.language.normalize(topGuess).trim();
+    if (spokenNorm.isEmpty) {
+      return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
+    }
+
+    final targetItem = pack.items[targetId];
+    if (targetItem != null &&
+        _matchesSpokenItem(pack.language, spokenNorm, targetItem)) {
+      return (kind: TownSpeechOutcomeKind.accepted, matchedItemId: targetId);
+    }
+
+    final roomItems = <String>{
+      if (_bundle != null)
+        for (final ta in _bundle!.layout.touchAreas)
+          if (!_lockedTouchAreaIds.contains(ta.id) &&
+              ta.itemId != null &&
+              ta.itemId != targetId)
+            ta.itemId!,
+      if (_snapshot != null)
+        for (final id in _snapshot!.homeItemStates.keys)
+          if (id != targetId) id,
+    };
+    final sortedRoomItems = roomItems.toList()..sort();
+    for (final id in sortedRoomItems) {
+      final item = pack.items[id];
+      if (item != null && _matchesSpokenItem(pack.language, spokenNorm, item)) {
+        return (kind: TownSpeechOutcomeKind.wrongValidItem, matchedItemId: id);
+      }
+    }
+
+    return (kind: TownSpeechOutcomeKind.missed, matchedItemId: null);
   }
 
   bool _matchesSpokenItem(Language language, String spokenNorm, TownItem item) {

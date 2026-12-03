@@ -42,9 +42,11 @@ class TownEntryScreen extends StatefulWidget {
     'town_mirror_closet_button',
   );
   static const Key growUpSendOffKey = ValueKey<String>('town_grow_up_send_off');
+  static const Key growUpBackKey = ValueKey<String>('town_grow_up_back');
   static const Key growUpContinueKey = ValueKey<String>(
     'town_grow_up_continue',
   );
+  static const Key growUpErrorKey = ValueKey<String>('town_grow_up_error');
 
   final Services services;
   final CreatorSpritePack? spritePack;
@@ -62,6 +64,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   late String _lifeStage;
   late bool _movedOut;
   bool _growUpHandledInSession = false;
+  String? _growUpErrorText;
   StreamSubscription<TownSnapshot>? _engineSub;
   StreamSubscription<void>? _progressSub;
   CreatorSpritePack? _spritePack;
@@ -203,6 +206,9 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   Future<void> _handleGrowUpSaved(
     CharacterAppearance savedAdultAppearance,
   ) async {
+    if (_growUpErrorText != null) {
+      setState(() => _growUpErrorText = null);
+    }
     final engine = widget.services.townEngine;
     final pack = widget.services.townPack;
     final store = widget.services.storage(TownSaveStore.storageSpace);
@@ -238,10 +244,15 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
         currentRoomId: targetRoomId,
       );
     } on Object {
+      if (!mounted) return;
+      setState(() {
+        _growUpErrorText = TownWording.growUpSaveError;
+      });
       return;
     }
     if (!mounted) return;
 
+    widget.services.progress.markA1Done();
     engine?.dispatch(UpdateAppearance(savedAdultAppearance));
     if (shouldTravelHome) {
       if (homeLayout != null) {
@@ -261,6 +272,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       _lifeStage = TownSaveStore.lifeStageAdult;
       _movedOut = true;
       _growUpHandledInSession = true;
+      _growUpErrorText = null;
       _mode = _TownEntryMode.room;
     });
   }
@@ -310,11 +322,37 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        TownWording.growUpTitle,
-                        style: NocheType.pageTitle.copyWith(
-                          color: NocheColors.text,
-                        ),
+                      Row(
+                        children: [
+                          Pressable(
+                            key: TownEntryScreen.growUpBackKey,
+                            semanticLabel: TownWording.back,
+                            onPressed: () => setState(() {
+                              _growUpErrorText = null;
+                              _growUpHandledInSession = true;
+                              _mode = _TownEntryMode.room;
+                            }),
+                            builder: (context, _) => const SizedBox.square(
+                              dimension: NocheSize.touch,
+                              child: Center(
+                                child: NocheIcon(
+                                  NocheIcons.back,
+                                  size: 24,
+                                  color: NocheColors.text,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              TownWording.growUpTitle,
+                              style: NocheType.pageTitle.copyWith(
+                                color: NocheColors.text,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -385,8 +423,10 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
                   NochePrimaryButton(
                     key: TownEntryScreen.growUpContinueKey,
                     label: TownWording.growUpChooseOutfitButton,
-                    onPressed: () =>
-                        setState(() => _mode = _TownEntryMode.growUpCreator),
+                    onPressed: () => setState(() {
+                      _growUpErrorText = null;
+                      _mode = _TownEntryMode.growUpCreator;
+                    }),
                   ),
                 ],
               ),
@@ -439,9 +479,14 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           isGrowUpTransition: true,
           persistOnConfirm: false,
           confirmButtonLabel: TownWording.growUpMoveOutButton,
+          errorText: _growUpErrorText,
+          errorBannerKey: TownEntryScreen.growUpErrorKey,
           spritePack: _spritePack,
           onSaved: _handleGrowUpSaved,
-          onBack: () => setState(() => _mode = _TownEntryMode.growUpSendOff),
+          onBack: () => setState(() {
+            _growUpErrorText = null;
+            _mode = _TownEntryMode.growUpSendOff;
+          }),
           onFrameRendered: widget.onFrameRendered,
         );
       case _TownEntryMode.map:
@@ -470,8 +515,10 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
             onOpenCloset: () =>
                 setState(() => _mode = _TownEntryMode.editCreator),
             onOpenMap: () => setState(() => _mode = _TownEntryMode.map),
-            onRequestGrowUp: () =>
-                setState(() => _mode = _TownEntryMode.growUpSendOff),
+            onRequestGrowUp: () => setState(() {
+              _growUpErrorText = null;
+              _mode = _TownEntryMode.growUpSendOff;
+            }),
             initialArrivalPlan: _pendingArrivalPlan,
             onArrivalPlanHandled: () => _pendingArrivalPlan = null,
             onFrameRendered: widget.onFrameRendered,

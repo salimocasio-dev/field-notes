@@ -23,6 +23,8 @@ class CharacterCreatorScreen extends StatefulWidget {
     this.isGrowUpTransition = false,
     this.persistOnConfirm = true,
     this.confirmButtonLabel,
+    this.errorText,
+    this.errorBannerKey,
     this.onSaved,
     this.onBack,
     this.spritePack,
@@ -55,6 +57,8 @@ class CharacterCreatorScreen extends StatefulWidget {
   final bool isGrowUpTransition;
   final bool persistOnConfirm;
   final String? confirmButtonLabel;
+  final String? errorText;
+  final Key? errorBannerKey;
   final FutureOr<void> Function(CharacterAppearance)? onSaved;
   final VoidCallback? onBack;
   final CreatorSpritePack? spritePack;
@@ -318,6 +322,26 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
     ],
   );
 
+  Widget _buildErrorBanner() => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
+    child: Container(
+      key: widget.errorBannerKey,
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 14,
+        vertical: 10,
+      ),
+      decoration: BoxDecoration(
+        color: NocheColors.otherSoft,
+        borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+        border: Border.all(color: NocheColors.other, width: 1),
+      ),
+      child: Text(
+        widget.errorText!,
+        style: NocheType.bodySmall.copyWith(color: NocheColors.text),
+      ),
+    ),
+  );
+
   Widget _buildConfirmBar(String confirmLabel) => Padding(
     padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
     child: NochePrimaryButton(
@@ -332,6 +356,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
     final confirmLabel =
         widget.confirmButtonLabel ??
         (widget.isEditMode ? TownWording.saveButton : TownWording.startButton);
+    final hasError = widget.errorText != null && widget.errorText!.isNotEmpty;
 
     return ColoredBox(
       key: CharacterCreatorScreen.screenKey,
@@ -360,6 +385,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
                       ),
                       child: _buildPickersContent(),
                     ),
+                    if (hasError) _buildErrorBanner(),
                     _buildConfirmBar(confirmLabel),
                   ],
                 ),
@@ -386,6 +412,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
                     child: _buildPickersContent(),
                   ),
                 ),
+                if (hasError) _buildErrorBanner(),
                 _buildConfirmBar(confirmLabel),
               ],
             );
