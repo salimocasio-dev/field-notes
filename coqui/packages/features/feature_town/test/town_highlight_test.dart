@@ -23,7 +23,7 @@ void main() {
     );
   });
 
-  test('a highlight is on the word it names: every touch area of es, fr and ar, rim and plan', () {
+  test('a highlight is on the word it names (es, fr, ar)', () {
     var checked = 0;
     for (final lang in const ['es', 'fr', 'ar']) {
       final content = TownShotContent.load(lang);

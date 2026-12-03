@@ -149,8 +149,8 @@ final class TownRoomPlan {
     );
   }
 
-  /// Resolves [spec] for [layout]. [world] may be null (the pack has not loaded): then nothing is placed and every
-  /// touch area keeps the rectangle the layout gives it.
+  /// Resolves [spec] for [layout]. [world] may be null (the pack has not loaded): then nothing is placed, the plan
+  /// has no rectangles (empty [touchRects]) and the bundle falls back to the layout's own touch areas until it loads.
   static TownRoomPlan resolve({
     required TownRoomSpec spec,
     required TownRoomLayout layout,

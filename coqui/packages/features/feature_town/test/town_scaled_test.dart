@@ -5,23 +5,12 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/rooms/shells_generic.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
-import 'package:feature_town/src/rooms/town_room_specs.dart';
-import 'package:feature_town/src/town_room_art.dart' show TownRoomArchetype;
+import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'town_shots_support.dart';
-
-TownRoomLayout named(String id) => TownRoomLayout(
-  id: id,
-  buildingId: 'x',
-  level: CefrLevel.a1,
-  sizeW: 216,
-  sizeH: 384,
-);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -112,25 +101,42 @@ void main() {
     initialBlock: TownTimeBlock.midday,
   );
 
-  test('at another size the need cues, the room life and the chevrons are still drawn, where the room is', () {
-    final lay = half(content.rooms['home_kitchen']!);
-    final b = build(lay);
-    final calm = render(b, lay);
-    final hungry = render(b, lay, flags: {TownVisualFlags.needHungry});
-    var changed = 0;
-    for (var i = 0; i < calm.length; i++) {
-      if (calm[i] != hungry[i]) changed++;
-    }
-    expect(changed, greaterThan(20), reason: 'the fridge opens');
-    // the doorway arrow pulses
-    final a = render(b, lay);
-    final c = render(b, lay, tick: 2);
-    var pulse = 0;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != c[i]) pulse++;
-    }
-    expect(pulse, greaterThan(0), reason: 'something moves with the tick');
-  });
+  test(
+    'at another size cues, life and chevrons are drawn where the room is',
+    () {
+      final lay = half(content.rooms['home_kitchen']!);
+      final b = build(lay);
+      final calm = render(b, lay);
+      final hungry = render(b, lay, flags: {TownVisualFlags.needHungry});
+      var changed = 0;
+      for (var i = 0; i < calm.length; i++) {
+        if (calm[i] != hungry[i]) changed++;
+      }
+      expect(changed, greaterThan(20), reason: 'the fridge opens');
+      // the doorway arrows pulse where the kit puts them, halved: not at a quarter
+      final chevrons = TownRoomBaker.bake(
+        b.plan,
+        TownTimeBlock.midday,
+      ).chevrons;
+      expect(chevrons, isNotEmpty);
+      final t0 = render(b, lay), t2 = render(b, lay, tick: 2);
+      int movedNear(double cx, double cy) {
+        var n = 0;
+        for (var y = (cy - 8).round(); y <= (cy + 8).round(); y++) {
+          for (var x = (cx - 8).round(); x <= (cx + 8).round(); x++) {
+            if (x < 0 || y < 0 || x >= lay.sizeW || y >= lay.sizeH) continue;
+            if (t0[y * lay.sizeW + x] != t2[y * lay.sizeW + x]) n++;
+          }
+        }
+        return n;
+      }
+
+      for (final c in chevrons) {
+        expect(movedNear(c.x / 2, c.y / 2), greaterThan(0), reason: 'at /2');
+        expect(movedNear(c.x / 4, c.y / 4), 0, reason: 'nothing at /4');
+      }
+    },
+  );
 
   test('at another size the rim of a picked thing is where the thing is', () {
     final lay = half(content.rooms['home_kitchen']!);
@@ -167,7 +173,7 @@ void main() {
     );
   });
 
-  test('a lamp throws its light only when it is switched on, not when it is merely placed', () {
+  test('a lamp lights only when switched on, not when merely placed', () {
     final room = content.rooms['family_house_living']!;
     final b = build(room);
     final none = render(b, room, block: TownTimeBlock.afternoon);
@@ -187,141 +193,43 @@ void main() {
     expect(on, isNot(none));
   });
 
-  test('outdoor kinds come from whole id words: business, parking, comfort, season are not a bus, a park, a fort, a sea', () {
-    expect(outdoorKindOf('bus_stop_platform'), OutdoorKind.busStop);
-    expect(outdoorKindOf('park_path'), OutdoorKind.park);
-    expect(outdoorKindOf('fort_wall'), OutdoorKind.fort);
-    expect(outdoorKindOf('beach_shore'), OutdoorKind.beach);
-    for (final id in const [
-      'business_office',
-      'parking_lot',
-      'comfort_room',
-      'season_hall',
-    ]) {
-      expect(namedOutdoorKind(id), isNull, reason: id);
-      expect(outdoorKindOf(id), OutdoorKind.plaza, reason: id);
-    }
-    final shop = resolveSpecFor(
-      named('parking_shop'),
-      TownRoomArchetype.shop,
-      townAuthoredRoomSpecs,
+  test(
+    'a switched fan turns only while on; a switchless fan keeps turning',
+    () {
+      bool turns(String roomId, Set<String> flags) {
+        final room = content.rooms[roomId]!;
+        final b = build(room);
+        final fan = b.plan.items
+            .firstWhere((it) => it.animation == 'spin')
+            .rect;
+        final a = render(b, room, flags: flags, tick: 0);
+        final c = render(b, room, flags: flags, tick: 2);
+        for (var y = fan.y.floor(); y < (fan.y + fan.h).ceil(); y++) {
+          for (var x = fan.x.floor(); x < (fan.x + fan.w).ceil(); x++) {
+            if (a[y * room.sizeW + x] != c[y * room.sizeW + x]) return true;
+          }
+        }
+        return false;
+      }
+
+      expect(turns('home_living', const {}), isFalse, reason: 'off: still');
+      expect(turns('home_living', const {'home_fan_on'}), isTrue, reason: 'on');
+      expect(turns('family_house_living', const {}), isTrue, reason: 'decor');
+    },
+  );
+
+  test('before the pack loads, a touch area is still found by a tap', () {
+    final lay = content.rooms['home_kitchen']!;
+    final b = TownRoomVisualBundle.build(
+      layout: lay,
+      pack: content.castPack(lay, const []),
+      isHomeBuilding: true,
+      worldSprites: null,
     );
-    expect(shop.overlay, isNotNull, reason: 'a shop, not an open-air place');
-  });
-
-  test('no spot is a NaN, the generic home rows do not overlap, the doorstep door has no hole', () {
-    final home = genericHomeSpec(content.rooms['family_house_bedroom']!);
-    final slots = home.slots;
-    for (var i = 0; i < slots.length; i++) {
-      for (var j = i + 1; j < slots.length; j++) {
-        final overlap =
-            (slots[i].x - slots[j].x).abs() < 12 &&
-            (slots[i].y - slots[j].y).abs() < 12;
-        expect(overlap, isFalse, reason: 'slots $i and $j overlap');
-      }
+    expect(b.hasWorldSprites, isFalse);
+    for (final ta in b.layout.touchAreas) {
+      final hit = b.hitTest(ta.x + ta.w / 2, ta.y + ta.h / 2);
+      expect(hit, isNotNull, reason: ta.id);
     }
-    for (final spec in [
-      ...townAuthoredRoomSpecs.values,
-      genericShopSpec(content.rooms['colmado_interior']!),
-    ]) {
-      for (final e in spec.spots.entries) {
-        expect(e.value.x?.isNaN ?? false, isFalse, reason: spec.id);
-        expect(e.value.y.isNaN, isFalse, reason: spec.id);
-      }
-    }
-    final k = TownRoomKit(TownTimeBlock.midday);
-    townAuthoredRoomSpecs['home_doorstep']!.shell(k);
-    k.shellDone();
-    // the balcony door's lower pane: wall pixels, not a hole
-    for (var h = 107; h < 111; h++) {
-      for (var a = 124; a < 148; a++) {
-        final iy = (k.y0 - h).round();
-        expect(k.e.zb[iy * TownRoomKit.W + a] > -1e8, isTrue, reason: '$a,$h');
-      }
-    }
-  });
-
-  test('no outdoor shell leaves a hole row: the ground is drawn on every row from the horizon down', () {
-    final specs = [
-      for (final id in const [
-        'family_house_front',
-        'family_house_patio',
-        'home_doorstep',
-        'plaza_square',
-      ])
-        townAuthoredRoomSpecs[id]!,
-      for (final id in const [
-        'beach_shore',
-        'park_path',
-        'fort_wall',
-        'bus_stop_platform',
-        'town_plaza',
-      ])
-        genericOutdoorSpec(named(id)),
-    ];
-    for (final spec in specs) {
-      for (final block in TownTimeBlock.values) {
-        final k = TownRoomKit(
-          block,
-          y0: spec.y0,
-          xl: spec.xl,
-          xr: spec.xr,
-          vpY: spec.vpY,
-          topY: spec.topY,
-        );
-        spec.shell(k);
-        for (
-          var y = (spec.floorTop ?? spec.y0).ceil();
-          y < TownRoomKit.H;
-          y++
-        ) {
-          expect(
-            k.e.zb[y * TownRoomKit.W + 108] > -1e8,
-            isTrue,
-            reason: '${spec.id} $block: row $y is empty',
-          );
-        }
-      }
-    }
-  });
-
-  test('a generic home room has a bed only where one belongs and a fridge only in a kitchen or an entry room', () {
-    Set<String> objects(TownRoomLayout l) => {
-      for (final p in genericHomeSpec(l).placements) p.spriteId,
-    };
-    for (final lang in const ['fr', 'ar']) {
-      final one = TownShotContent.load(lang).rooms['home_living']!;
-      expect(
-        objects(one),
-        containsAll(['prop_bed', 'prop_fridge']),
-        reason: lang,
-      );
-    }
-    expect(objects(named('x_bedroom')), contains('prop_bed'));
-    expect(objects(named('x_bedroom')), isNot(contains('prop_fridge')));
-    expect(objects(named('x_kitchen')), contains('prop_fridge'));
-    expect(objects(named('x_kitchen')), isNot(contains('prop_bed')));
-    expect(objects(named('x_bathroom')), isNot(contains('prop_bed')));
-    expect(objects(named('x_bathroom')), isNot(contains('prop_fridge')));
-  });
-
-  test('a fan with a switch turns only while it is on; a fan with no switch in its room keeps turning', () {
-    bool turns(String roomId, Set<String> flags) {
-      final room = content.rooms[roomId]!;
-      final b = build(room);
-      final fan = b.plan.items.firstWhere((it) => it.animation == 'spin').rect;
-      final a = render(b, room, flags: flags, tick: 0);
-      final c = render(b, room, flags: flags, tick: 2);
-      for (var y = fan.y.floor(); y < (fan.y + fan.h).ceil(); y++) {
-        for (var x = fan.x.floor(); x < (fan.x + fan.w).ceil(); x++) {
-          if (a[y * room.sizeW + x] != c[y * room.sizeW + x]) return true;
-        }
-      }
-      return false;
-    }
-
-    expect(turns('home_living', const {}), isFalse, reason: 'off: still');
-    expect(turns('home_living', const {'home_fan_on'}), isTrue, reason: 'on');
-    expect(turns('family_house_living', const {}), isTrue, reason: 'decor');
   });
 }

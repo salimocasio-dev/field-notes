@@ -66,15 +66,18 @@ TownRoomSpec genericHomeSpec(TownRoomLayout layout) {
     ...layout.id.toLowerCase().split('_'),
     for (final t in layout.touchAreas) ...?t.itemId?.toLowerCase().split('_'),
   };
-  final entry = layout.id
-      .toLowerCase()
-      .split('_')
-      .any(const {'living', 'home'}.contains);
+  // a room named for another kind of room is never the entry room
+  final ids = layout.id.toLowerCase().split('_');
+  final entry =
+      ids.any(const {'living', 'home'}.contains) &&
+      !ids.any(
+        const {'bathroom', 'bedroom', 'kitchen', 'patio', 'doorstep'}.contains,
+      );
   final wantsBed = entry || words.contains('bedroom') || words.contains('bed');
   final wantsFridge =
       entry || words.contains('kitchen') || words.contains('fridge');
   final slots = <TownSlot>[
-    // the cabinet top: a back row and a front row, a sprite's height apart and staggered
+    // the cabinet top: a back and a front row, staggered
     for (var i = 0; i < 6; i++)
       TownSlot(86.0 + i * 16, 158.0, surface: 28, on: 'cabinet'),
     for (var i = 0; i < 8; i++)
@@ -87,8 +90,7 @@ TownRoomSpec genericHomeSpec(TownRoomLayout layout) {
     slots: slots,
     frames: [for (var i = 0; i < 6; i++) TownFrameSlot(50.0 + i * 22, 94)],
     placements: [
-      // a fridge for a kitchen and a bed for a bedroom; the entry room of a one-room home has both, any other room
-      // neither, so every need cue still has its object
+      // a fridge for a kitchen, a bed for a bedroom, both for the entry room (so every need cue has its object)
       if (wantsFridge)
         const TownPlacement('prop_fridge', 46, 200, animation: 'fridge'),
       if (wantsBed)
@@ -430,8 +432,7 @@ void outdoorShell(TownRoomKit k, OutdoorKind kind) {
   );
 }
 
-/// A generic open-air place: a ledge for loose things, six pictures, and the sky, a cloud and the wind as hotspots.
-/// More pictures than that hang in rows on the band above the hotspots.
+/// A generic open-air place: a ledge, six pictures, and the sky, a cloud and the wind as hotspots.
 TownRoomSpec genericOutdoorSpec(TownRoomLayout layout) {
   final kind = outdoorKindOf(layout.id);
   return TownRoomSpec(
@@ -447,7 +448,7 @@ TownRoomSpec genericOutdoorSpec(TownRoomLayout layout) {
     ],
     frames: [for (var i = 0; i < 6; i++) TownFrameSlot(24.0 + i * 32, 40)],
     hotspots: const [
-      // in the open sky, below the rows of pictures that overflow (y 2..50)
+      // in the open sky, below the overflow pictures (y 2..50)
       TownHotspot(76, 56, 64, 30, ['item_sky']),
       TownHotspot(4, 58, 60, 30, ['item_cloud']),
       TownHotspot(150, 58, 60, 30, ['item_wind']),
@@ -467,8 +468,12 @@ TownRoomSpec resolveSpecFor(
 ) {
   final a = authored[layout.id];
   if (a != null) return a;
+  final isShop = layout.id
+      .split('_')
+      .any(const {'shop', 'store', 'kiosk'}.contains);
   if (archetype != TownRoomArchetype.home &&
-      namedOutdoorKind(layout.id) != null) {
+      namedOutdoorKind(layout.id) != null &&
+      !isShop) {
     return genericOutdoorSpec(layout);
   }
   return switch (archetype) {

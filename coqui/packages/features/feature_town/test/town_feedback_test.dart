@@ -67,7 +67,7 @@ void main() {
     withCreators: pack,
   );
 
-  test('feedback is never behind a cut-out: the counter badge in the colmado is whole in the frame', () {
+  test('feedback is never behind a cut-out: the counter badge is whole', () {
     final r = render(
       'colmado_interior',
       TownTimeBlock.midday,
@@ -87,55 +87,58 @@ void main() {
     );
   });
 
-  test('feedback is never behind a cut-out: the held badge and the need icon show whole', () {
-    for (final id in const ['family_house_living', 'colmado_interior']) {
-      final block = id == 'colmado_interior'
-          ? TownTimeBlock.midday
-          : TownTimeBlock.evening;
-      final plain = render(id, block);
-      final held = render(id, block, held: 'item_apple');
-      final badge = TownRoomArt.buildHeldItemBadgeSprite(
-        held.bundle.itemSprites['item_apple']!,
-      );
-      var changed = 0;
-      for (var i = 0; i < plain.pix.length; i++) {
-        if (plain.pix[i] != held.pix[i]) changed++;
+  test(
+    'feedback is never behind a cut-out: held badge and need icon are whole',
+    () {
+      for (final id in const ['family_house_living', 'colmado_interior']) {
+        final block = id == 'colmado_interior'
+            ? TownTimeBlock.midday
+            : TownTimeBlock.evening;
+        final plain = render(id, block);
+        final held = render(id, block, held: 'item_apple');
+        final badge = TownRoomArt.buildHeldItemBadgeSprite(
+          held.bundle.itemSprites['item_apple']!,
+        );
+        var changed = 0;
+        for (var i = 0; i < plain.pix.length; i++) {
+          if (plain.pix[i] != held.pix[i]) changed++;
+        }
+        expect(
+          changed,
+          greaterThanOrEqualTo((_opaque(badge) * .9).floor()),
+          reason: '$id: the held badge is whole',
+        );
       }
-      expect(
-        changed,
-        greaterThanOrEqualTo((_opaque(badge) * .9).floor()),
-        reason: '$id: the held badge is whole',
-      );
-    }
-    // the player stands behind the sofa and the counter: the top-need icon must still be drawn over everything
-    for (final e in {
-      'family_house_living': (x: 68.0, y: 196.0),
-      'colmado_interior': (x: 100.0, y: 214.0),
-    }.entries) {
-      final block = e.key == 'colmado_interior'
-          ? TownTimeBlock.midday
-          : TownTimeBlock.evening;
-      final none = render(e.key, block, at: e.value);
-      final hungry = render(
-        e.key,
-        block,
-        at: e.value,
-        needs: const {NeedArea.hungry: NeedSeverity.high},
-      );
-      final icon = hungry.bundle.needSprites[NeedArea.hungry]!;
-      var changed = 0;
-      for (var i = 0; i < none.pix.length; i++) {
-        if (none.pix[i] != hungry.pix[i]) changed++;
+      // the player stands behind the sofa and the counter: the top-need icon must still be drawn over everything
+      for (final e in {
+        'family_house_living': (x: 68.0, y: 196.0),
+        'colmado_interior': (x: 100.0, y: 214.0),
+      }.entries) {
+        final block = e.key == 'colmado_interior'
+            ? TownTimeBlock.midday
+            : TownTimeBlock.evening;
+        final none = render(e.key, block, at: e.value);
+        final hungry = render(
+          e.key,
+          block,
+          at: e.value,
+          needs: const {NeedArea.hungry: NeedSeverity.high},
+        );
+        final icon = hungry.bundle.needSprites[NeedArea.hungry]!;
+        var changed = 0;
+        for (var i = 0; i < none.pix.length; i++) {
+          if (none.pix[i] != hungry.pix[i]) changed++;
+        }
+        expect(
+          changed,
+          greaterThanOrEqualTo((_opaque(icon) * .9).floor()),
+          reason: '${e.key}: the need icon is whole',
+        );
       }
-      expect(
-        changed,
-        greaterThanOrEqualTo((_opaque(icon) * .9).floor()),
-        reason: '${e.key}: the need icon is whole',
-      );
-    }
-  });
+    },
+  );
 
-  test('the need icon of a child sits just above the head, not 54 px above the feet', () {
+  test('the need icon of a child sits just above the head', () {
     final plain = render(
       'family_house_living',
       TownTimeBlock.evening,
@@ -164,7 +167,7 @@ void main() {
     expect(highest, lessThan(lowest));
   });
 
-  test('kidSprite keys on the figure: another look gives another sprite, the same look the same one', () {
+  test('kidSprite keys on the figure', () {
     Sprite cell(int c) =>
         Sprite(6, 8, Uint32List.fromList(List.filled(48, 0xFF000000 | c)));
     final a = TownRoomFx.kidSprite(cell(0x112233), 'n|x|f|i|0|0');

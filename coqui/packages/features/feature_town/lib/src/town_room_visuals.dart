@@ -21,6 +21,8 @@ import 'package:feature_town/src/town_room_art.dart';
 
 export 'package:feature_town/src/town_room_art.dart' show TownPicRect;
 
+part 'town_room_life.dart';
+
 /// State flag keys and computation helpers for Town room overlays.
 abstract final class TownVisualFlags {
   static const String needHungry = 'need_hungry';
@@ -185,7 +187,7 @@ abstract final class TownVisualFlags {
 /// A person as drawn: the sprite, with its bottom centre at ([x], [y]) in picture px.
 typedef TownDrawnFigure = ({Sprite sprite, double x, double y});
 
-/// Whether a pixel of [f] that is drawn (opaque) lies within [pad] px of the picture point ([px], [py]).
+/// Whether a drawn pixel of [f] lies within [pad] px of ([px], [py]).
 bool townFigureNear(TownDrawnFigure f, double px, double py, {int pad = 2}) {
   final s = f.sprite;
   final left = (f.x + .5).floor() - (s.w >> 1);
@@ -590,7 +592,7 @@ class TownRoomVisualBundle {
     Map<String, TownDrawnFigure>? npcDrawnOut,
   }) {
     final actors = <TownSpriteActor>[];
-    // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing, never behind a cut-out
+    // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing
     final feedback = <TownSpriteActor>[];
     final npcHitRects = <String, TownPicRect>{};
     final blk = _blockFor(snapshot.timeBlock);
@@ -651,7 +653,7 @@ class TownRoomVisualBundle {
     if (topNeed != null) {
       final iconSprite = needSprites[topNeed];
       if (iconSprite != null) {
-        // just above the head: 54 px for a 60 px body, the figure's own height plus a gap for a child
+        // just above the head: 54 px for an adult, the figure's height plus 3 for a child
         final lift = TownRoomFx.isKidBody(snapshot.appearance.bodyId)
             ? playerRoomSprite.h + 3
             : 54;
@@ -1109,7 +1111,7 @@ class TownRoomVisualBundle {
     TownRoomFx.rectRim(engine, rect.x, rect.y, rect.w, rect.h, color);
   }
 
-  /// The rim of one baked sprite: its outline at the picture's scale of 1, its scaled rectangle otherwise.
+  /// The rim of a baked sprite: its outline at scale 1, its scaled rectangle otherwise.
   void _rimOf(PpEngine engine, TownBakeItem it, int color) {
     if (sx == 1 && sy == 1) {
       TownRoomFx.rim(engine, it.sprite, it.x, it.y, color);
@@ -1120,180 +1122,6 @@ class TownRoomVisualBundle {
   }
 
   final Map<TownBakeItem, Sprite> _openFridges = {};
-
-  /// Pools of light, steam, turning blades, notes, glints, the need cues and the doorway pulse.
-  void _addRoomLife({
-    required List<TownSpriteActor> actors,
-    required List<void Function()> pre,
-    required List<void Function()> post,
-    required PpEngine engine,
-    required TownLight light,
-    required List<({double x, double y, int dir})> chevrons,
-    required Set<String> activeFlags,
-    required int animTick,
-    required ShadowCast Function(double, double, double) shadowAt,
-  }) {
-    // What the learner can switch shows its state; what has no switch in this layout is decor and keeps going.
-    // A switch is the layout's overlay for it (`fan`, or a `light` named for a lamp): on by that overlay's flag or by
-    // the item's own active toggle.
-    bool toggledOn(bool Function(String) looks) =>
-        activeFlags.any((f) => f.startsWith('home_item_active_') && looks(f));
-    TownOverlaySpec? switchOf(bool Function(TownOverlaySpec) is_) {
-      for (final o in layout.dynamicOverlays) {
-        if (is_(o)) return o;
-      }
-      return null;
-    }
-
-    bool fanOn() {
-      final sw = switchOf((o) => o.kind == 'fan');
-      if (sw == null) return true;
-      return activeFlags.contains(sw.stateFlag) ||
-          toggledOn((f) => f.contains('fan') || f.contains('cool'));
-    }
-
-    bool lampOn() {
-      final sw = switchOf(
-        (o) => o.kind == 'light' && o.stateFlag.contains('lamp'),
-      );
-      if (sw == null) {
-        // no switch: a lamp that is lit at dusk and in the night, or when the learner's item toggle says so
-        return activeFlags.contains(
-              TownVisualFlags.timeBlockFlag(TownTimeBlock.evening),
-            ) ||
-            activeFlags.contains(
-              TownVisualFlags.timeBlockFlag(TownTimeBlock.night),
-            ) ||
-            toggledOn((f) => f.contains('lamp') || f.contains('light'));
-      }
-      return activeFlags.contains(sw.stateFlag) ||
-          toggledOn((f) => f.contains('lamp') || f.contains('light'));
-    }
-
-    bool radioOn() => activeFlags.any(
-      (f) =>
-          f.startsWith('home_item_active_') &&
-          (f.contains('radio') || f.contains('music')),
-    );
-    bool bedOwned = false;
-    for (final it in plan.flagged) {
-      if (it.flag != null && activeFlags.contains(it.flag)) {
-        actors.add(
-          TownSpriteActor(
-            id: 'flag_${it.flag}',
-            sprite: TownRoomFx.lit(it.sprite, light),
-            x: it.x * sx,
-            y: it.y * sy + .5,
-            shadow: it.surface == 0
-                ? shadowAt(it.x * sx, it.y * sy, 0.3)
-                : null,
-          ),
-        );
-        if (it.flag == TownVisualFlags.needTired) bedOwned = true;
-      }
-    }
-    for (final it in plan.items) {
-      final r0 = it.rect;
-      final r = (x: r0.x * sx, y: r0.y * sy, w: r0.w * sx, h: r0.h * sy);
-      final ix = it.x * sx, iy = it.y * sy;
-      switch (it.animation) {
-        case 'lamp':
-          if (lampOn()) {
-            pre.add(
-              () => TownRoomFx.pool(
-                engine,
-                ix,
-                iy - it.sprite.h * sy * .4,
-                46,
-                const [255, 200, 120],
-                strength: .9,
-              ),
-            );
-          }
-        case 'spin':
-          // the blades turn while the fan is on; a fan with no switch in this room is decor and always turns
-          post.add(
-            () => TownRoomFx.fanBlades(
-              engine,
-              ix,
-              r.y + r.h * .34,
-              r.w * .3,
-              fanOn() ? animTick : 0,
-            ),
-          );
-        case 'steam':
-          post.add(() => TownRoomFx.steam(engine, ix, r.y, animTick));
-        case 'notes':
-          if (radioOn()) {
-            post.add(() => TownRoomFx.notes(engine, ix, r.y, animTick));
-          }
-        case 'fridge':
-          if (activeFlags.contains(TownVisualFlags.needHungry)) {
-            final open = _openFridges.putIfAbsent(
-              it,
-              () => TownRoomFx.openEmptyFridge(it.sprite),
-            );
-            actors.add(
-              TownSpriteActor(
-                id: 'fridge_open',
-                sprite: TownRoomFx.lit(open, light),
-                x: ix,
-                y: iy + .5,
-              ),
-            );
-          }
-      }
-      if (it.spriteId == 'ext_plaza_fountain') {
-        post.add(
-          () => TownRoomFx.glints(
-            engine,
-            r.x + r.w * .1,
-            r.y + r.h * .3,
-            r.w * .8,
-            r.h * .5,
-            animTick,
-          ),
-        );
-      }
-      if (it.spriteId == 'prop_bed' &&
-          !bedOwned &&
-          activeFlags.contains(TownVisualFlags.needTired) &&
-          world != null) {
-        final blanket = world!.sprite('prop_blanket_folded', width: 28);
-        if (blanket != null) {
-          actors.add(
-            TownSpriteActor(
-              id: 'bed_blanket',
-              sprite: TownRoomFx.lit(blanket, light),
-              x: ix,
-              y: iy - 4,
-            ),
-          );
-          final glint = TownRoomFx.moonGlint();
-          final bob = (animTick % 10) < 5 ? 0.0 : -1.0;
-          actors.add(
-            TownSpriteActor(
-              id: 'bed_moon',
-              sprite: glint,
-              x: ix + 10,
-              y: iy - it.sprite.h * sy - 3 + bob,
-            ),
-          );
-        }
-      }
-    }
-    for (final c in chevrons) {
-      post.add(
-        () => TownRoomFx.chevronPulse(
-          engine,
-          c.x * sx,
-          c.y * sy,
-          c.dir,
-          animTick,
-        ),
-      );
-    }
-  }
 
   TownPicRect? _rectForTouchAreaId(String touchAreaId) {
     for (final ta in layout.touchAreas) {

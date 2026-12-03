@@ -128,7 +128,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   Map<String, TownPicRect> _npcHitRects = const {};
   final Map<String, TownDrawnFigure> _npcDrawn = {};
 
-  /// The people as drawn last frame (for tests of taps).
+  /// The people as drawn last frame.
   Map<String, TownDrawnFigure> get npcDrawn => _npcDrawn;
 
   /// Where the people of the room can be tapped, in picture px.
@@ -930,8 +930,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       frameH: _frame.h,
     );
 
-    // 1. While a listening prompt is on, a tap inside an option's touch area picks that option (the nearest centre),
-    // whoever stands there.
+    // 1. Listening: a tap inside an option's touch area picks that option (nearest centre), whoever stands there.
     final prompt = effectiveActivePrompt;
     if (prompt != null && prompt.kind == TownPromptKind.listening) {
       final options = {
@@ -957,7 +956,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       }
     }
 
-    // 2. A person is hit on (or within 2 px of) the pixels drawn for them.
+    // 2. A person: on (or within 2 px of) their drawn pixels.
     for (final entry in _npcDrawn.entries) {
       if (townFigureNear(entry.value, p.x, p.y)) {
         final r = _npcHitRects[entry.key];
@@ -977,7 +976,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       return;
     }
 
-    // 3b. Where no touch area is, anywhere in a person's box still talks to them.
+    // 3b. No touch area: anywhere in a person's box.
     for (final entry in _npcHitRects.entries) {
       final r = entry.value;
       if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
