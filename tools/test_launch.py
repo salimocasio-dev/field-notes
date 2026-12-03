@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Tests for tools/launch.py. No GitHub or T3 calls.  Run: python3 tools/test_launch.py"""
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -11,8 +13,30 @@ import launch  # noqa: E402
 
 
 def story(n, lanes, agent="any", status="status:ready", extra=()):
-    labels = ["type:story", status, f"agent:{agent}", *(f"lane:{l}" for l in lanes), *extra]
+    labels = ["type:story", status, *([f"agent:{agent}"] if agent is not None else []), *(f"lane:{l}" for l in lanes), *extra]
     return {"number": n, "title": f"Story {n}", "labels": [{"name": l} for l in labels]}
+
+
+class ChooseAgent(unittest.TestCase):
+    def test_non_optimal_mode_always_returns_mode(self):
+        for mode in ("claude", "codex", "gemini"):
+            self.assertEqual(launch.choose_agent(story(1, ["tool"], agent="gemini"), mode), mode)
+            self.assertEqual(launch.choose_agent(story(2, ["docs"], agent="claude"), mode), mode)
+
+    def test_optimal_routes_claude_lanes_to_claude(self):
+        for lane in sorted(launch.OPTIMAL_CLAUDE_LANES):
+            self.assertEqual(launch.choose_agent(story(1, [lane], agent="any"), "optimal"), "claude")
+            self.assertEqual(launch.choose_agent(story(2, [lane], agent=None), "optimal"), "claude")
+
+    def test_optimal_routes_other_lanes_to_gemini(self):
+        for lane in ("app", "feature_words", "feature_town", "design", "coqui_ui", "content", "docs"):
+            self.assertEqual(launch.choose_agent(story(1, [lane], agent="any"), "optimal"), "gemini")
+            self.assertEqual(launch.choose_agent(story(2, [lane], agent=None), "optimal"), "gemini")
+
+    def test_optimal_respects_explicit_agent_labels(self):
+        self.assertEqual(launch.choose_agent(story(1, ["tool"], agent="gemini"), "optimal"), "gemini")
+        self.assertEqual(launch.choose_agent(story(2, ["docs"], agent="claude"), "optimal"), "claude")
+        self.assertEqual(launch.choose_agent(story(3, ["coqui_ui"], agent="codex"), "optimal"), "codex")
 
 
 class PickWave(unittest.TestCase):
@@ -62,6 +86,23 @@ class PickWave(unittest.TestCase):
     def test_branch_comes_from_board(self):
         wave, _ = launch.pick_wave(self.lanes, "claude", [story(355, ["coqui_ui"])], held=[])
         self.assertEqual(wave[0][1], board.branch_for(355, ["lane:coqui_ui"], self.lanes))
+
+    def test_optimal_wave_picks_mixed_agents_and_honors_lane_conflicts(self):
+        held = [story(10, ["github"], status="status:claimed")]
+        ready = [
+            story(11, ["github"], agent="any"),
+            story(12, ["tool"], agent="any"),
+            story(13, ["coqui_ui"], agent="codex"),
+            story(14, ["docs"], agent="claude"),
+            story(15, ["feature_words"], agent="any"),
+            story(16, ["feature_words"], agent="gemini"),
+            story(17, ["coqui_platform"], agent="gemini"),
+        ]
+        wave, left = launch.pick_wave(self.lanes, "optimal", ready, held=held)
+        self.assertEqual(self.numbers(wave), [12, 13, 14, 15, 17])
+        self.assertEqual([i["number"] for i, _ in left], [11, 16])
+        self.assertIn("#10", left[0][1])
+        self.assertIn("#15", left[1][1])
 
 
 class Prompts(unittest.TestCase):
@@ -131,6 +172,13 @@ class Args(unittest.TestCase):
         self.assertEqual((a["agent"], a["only"], a["max"], a["go"]), ("gemini", {355, 366}, 2, True))
         c = launch.parse_args(["--agent", "codex", "--only", "770"])
         self.assertEqual((c["agent"], c["only"], c["go"]), ("codex", {770}, False))
+        o = launch.parse_args(["--agent", "optimal"])
+        self.assertEqual((o["agent"], o["go"], o["prompts"]), ("optimal", False, False))
+
+    def test_bad_agent_lists_optimal(self):
+        msg = self.exits(["--agent", "unknown"])
+        self.assertIn("optimal", msg)
+        self.assertIn("codex", msg)
 
     def test_empty_only_set_picks_nothing(self):
         wave, _ = launch.pick_wave(board.load_lanes(), "claude", [story(1, ["docs"])], [], only=set())
@@ -152,21 +200,26 @@ class RunWave(unittest.TestCase):
 
     def setUp(self):
         self.calls = []
+        self.agent_calls = []
+        self.says = []
         self.fail_claim, self.fail_release, self.fail_say = set(), set(), set()
         self.saved = (board.cmd_claim, board.cmd_release, board.say)
 
         def claim(n, agent):
             self.calls.append(("claim", n))
+            self.agent_calls.append(("claim", n, agent))
             if n in self.fail_claim:
                 sys.exit(f"Lost the race on #{n}")
 
         def release(n, agent, why):
             self.calls.append(("release", n))
+            self.agent_calls.append(("release", n, agent))
             if n in self.fail_release:
                 sys.exit("gh api failed")
 
         def say(n, text):
             self.calls.append(("say", n))
+            self.says.append((n, text))
             if n in self.fail_say:
                 sys.exit("gh api failed")
 
@@ -180,6 +233,7 @@ class RunWave(unittest.TestCase):
     def starter(self, fail=()):
         def start(agent, issue, prompt, project):
             self.calls.append(("start", issue["number"]))
+            self.agent_calls.append(("start", issue["number"], agent))
             self.assertIn(f"#{issue['number']}", prompt)
             if issue["number"] in fail:
                 raise launch.LaunchError("T3 is closed")
@@ -225,6 +279,86 @@ class RunWave(unittest.TestCase):
             launch.PROMPTS_DIR = saved
         self.assertEqual(self.outcomes(r), [(1, "failed"), (2, "not-tried"), (3, "not-tried")])
         self.assertEqual(self.calls, [])
+
+    def test_optimal_uses_resolved_story_agent(self):
+        wave = [
+            (story(1, ["docs"], agent="any"), "lane/docs/1"),
+            (story(2, ["tool"], agent="any"), "lane/tool/2"),
+            (story(3, ["coqui_ui"], agent="codex"), "lane/coqui_ui/3"),
+        ]
+        prompts = {}
+
+        def recording_start(agent, issue, prompt, project):
+            prompts[issue["number"]] = prompt
+            return self.starter()(agent, issue, prompt, project)
+
+        r = launch.run_wave("optimal", wave, "/repo", start=recording_start)
+        self.assertEqual(self.outcomes(r), [(1, "started"), (2, "started"), (3, "started")])
+        self.assertEqual(
+            self.agent_calls,
+            [
+                ("claim", 1, "gemini"),
+                ("start", 1, "gemini"),
+                ("claim", 2, "claude"),
+                ("start", 2, "claude"),
+                ("claim", 3, "codex"),
+                ("start", 3, "codex"),
+            ],
+        )
+        self.assertTrue(self.says[0][1].startswith("LAUNCHED gemini\n"))
+        self.assertTrue(self.says[1][1].startswith("LAUNCHED claude\n"))
+        self.assertTrue(self.says[2][1].startswith("LAUNCHED codex\n"))
+        self.assertIn("Neon", prompts[1])
+        self.assertIn("Opus", prompts[2])
+        self.assertIn("Astra", prompts[3])
+
+    def test_optimal_release_uses_resolved_story_agent(self):
+        wave = [
+            (story(1, ["docs"], agent="any"), "lane/docs/1"),
+            (story(2, ["tool"], agent="any"), "lane/tool/2"),
+        ]
+        r = launch.run_wave("optimal", wave, "/repo", start=self.starter(fail={2}))
+        self.assertEqual(self.outcomes(r), [(1, "started"), (2, "failed")])
+        self.assertIn(("release", 2, "claude"), self.agent_calls)
+        self.assertNotIn(("release", 2, "optimal"), self.agent_calls)
+
+
+class OptimalMainDisplay(unittest.TestCase):
+    def setUp(self):
+        self.saved = (board.load_lanes, board.held_issues_from_github, board.open_issues)
+        board.load_lanes = lambda: self.lanes if hasattr(self, "lanes") else self.saved[0]()
+        self.lanes = self.saved[0]()
+
+    def tearDown(self):
+        board.load_lanes, board.held_issues_from_github, board.open_issues = self.saved
+
+    def test_dry_run_and_prompts_display_per_story_runners(self):
+        board.held_issues_from_github = lambda: []
+        board.open_issues = lambda q: [
+            story(10, ["docs"], agent="any"),
+            story(20, ["tool"], agent="any"),
+            story(30, ["coqui_ui"], agent="codex"),
+        ]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            launch.main(["--agent", "optimal", "--prompts"])
+        out = buf.getvalue()
+        self.assertIn("WAVE for optimal: 3 stories can run at the same time", out)
+        self.assertIn("[gemini/gemini-4-neon]", out)
+        self.assertIn("[claude/claude-opus-5-5]", out)
+        self.assertIn("[codex/gpt-6.2-astra]", out)
+        self.assertIn("#10  ->  new gemini thread [gemini/gemini-4-neon]", out)
+        self.assertIn("#20  ->  new claude thread [claude/claude-opus-5-5]", out)
+        self.assertIn("#30  ->  new codex thread [codex/gpt-6.2-astra]", out)
+
+    def test_starting_models_summary(self):
+        wave = [
+            (story(1, ["docs"], agent="any"), "lane/docs/1"),
+            (story(2, ["feature_words"], agent="any"), "lane/feature_words/2"),
+            (story(3, ["tool"], agent="any"), "lane/tool/3"),
+        ]
+        self.assertEqual(launch.starting_models_summary("claude", wave), "claude-opus-5-5")
+        self.assertEqual(launch.starting_models_summary("optimal", wave), "2x gemini-4-neon, 1x claude-opus-5-5")
 
 
 if __name__ == "__main__":

@@ -6,11 +6,14 @@
   python3 tools/launch.py --go             claim each story and start its T3 thread
 
 Options:
-  --agent claude|codex|gemini
+  --agent claude|codex|gemini|optimal
                            who works the wave. claude (default): Opus high plans and decides,
                            a Sonnet executor does the work. codex: GPT-6.2 Astra high plans
                            and decides, a GPT-6.2 Sol executor does the work. gemini: Neon
                            high plans and decides, a Hydrogen high executor does the work.
+                           optimal: route each story to its optimal runner (respect explicit
+                           agent:<runner> labels; else claude for core/tooling lanes and
+                           gemini for feature/UI/content/docs lanes).
   --max N                  start at most N stories
   --only 355,366           only these stories (still one per lane)
   --skip 371,373           leave these out
@@ -49,12 +52,31 @@ RUNNERS = {
     "gemini": {"provider": "antigravity", "model": "gemini-4-neon", "options": ["thought_level=high"]},
 }
 
+# Lanes routed to Claude (Opus + Sonnet) under --agent optimal; all others default to Gemini.
+OPTIMAL_CLAUDE_LANES = {"coqui_contracts", "coqui_platform", "coqui_progress", "coqui_world", "github", "tool"}
+
+VALID_AGENT_MODES = (*RUNNERS, "optimal")
+
 # Stories in these lanes never auto-merge (AGENTS.md): the wave still runs them, but says so.
 NO_AUTO_MERGE_LANES = {"coqui_contracts", "github"}
 
 
 class LaunchError(Exception):
     """A step of the launch failed. The message says which and why."""
+
+
+def choose_agent(issue, mode):
+    """Return the runner name for `issue` given `--agent` `mode`."""
+    if mode != "optimal":
+        return mode
+    who = board.pick(issue, "agent:")
+    if who and who.startswith("agent:"):
+        explicit = who[len("agent:"):]
+        if explicit in RUNNERS:
+            return explicit
+    if set(board.lane_ids_of(issue)) & OPTIMAL_CLAUDE_LANES:
+        return "claude"
+    return "gemini"
 
 
 def pick_wave(lane_map, agent, ready, held, limit=None, only=None, skip=()):
@@ -75,7 +97,8 @@ def pick_wave(lane_map, agent, ready, held, limit=None, only=None, skip=()):
         if limit is not None and len(wave) >= limit:
             left_out.append((issue, f"over --max {limit}"))
             continue
-        branch, err = board.evaluate_claim(lane_map, issue, agent, held)
+        story_agent = choose_agent(issue, agent)
+        branch, err = board.evaluate_claim(lane_map, issue, story_agent, held)
         if err is not None:
             left_out.append((issue, err))
             continue
@@ -189,30 +212,31 @@ def run_wave(agent, wave, project, start=start_thread):
     results = []
     for idx, (issue, branch) in enumerate(wave):
         n = issue["number"]
+        story_agent = choose_agent(issue, agent)
         try:
-            prompt = render_prompt(agent, issue, branch)
+            prompt = render_prompt(story_agent, issue, branch)
         except OSError as exc:
             results.append((n, "failed", f"prompt file unreadable, not claimed: {exc}"))
             results += [(i["number"], "not-tried", "wave stopped") for i, _ in wave[idx + 1:]]
             return results
         try:
-            _board_step(board.cmd_claim, n, agent)
+            _board_step(board.cmd_claim, n, story_agent)
         except LaunchError as exc:
             results.append((n, "not-claimed", str(exc)))
             continue
         try:
-            link = start(agent, issue, prompt, project)
+            link = start(story_agent, issue, prompt, project)
         except LaunchError as exc:
             why = f"launch.py could not start the T3 thread: {exc}"
             try:
-                _board_step(board.cmd_release, n, agent, why)
+                _board_step(board.cmd_release, n, story_agent, why)
                 results.append((n, "failed", f"{exc} (claim released)"))
             except LaunchError as rel:
                 results.append((n, "failed-claim-held", f"{exc}; release failed too: {rel}"))
             results += [(i["number"], "not-tried", "wave stopped") for i, _ in wave[idx + 1:]]
             return results
         try:
-            _board_step(board.say, n, f"LAUNCHED {agent}\nT3 thread: {link}\nBranch: `{branch}`")
+            _board_step(board.say, n, f"LAUNCHED {story_agent}\nT3 thread: {link}\nBranch: `{branch}`")
             results.append((n, "started", link))
         except LaunchError as exc:
             results.append((n, "link-not-posted", f"{link} (comment failed: {exc})"))
@@ -253,8 +277,8 @@ def parse_args(argv):
             value = argv[i + 1]
             i += 1
             if a == "--agent":
-                if value not in RUNNERS:
-                    sys.exit(f"--agent must be one of {', '.join(RUNNERS)}")
+                if value not in VALID_AGENT_MODES:
+                    sys.exit(f"--agent must be one of {', '.join(VALID_AGENT_MODES)}")
                 args["agent"] = value
             elif a == "--max":
                 if not value.isdigit() or int(value) < 1:
@@ -280,6 +304,25 @@ LABELS = {
 }
 
 
+def runner_tag(issue, mode):
+    """Display tag for `main()` when routing with `--agent optimal`."""
+    if mode != "optimal":
+        return ""
+    story_agent = choose_agent(issue, mode)
+    return f" [{story_agent}/{RUNNERS[story_agent]['model']}]"
+
+
+def starting_models_summary(mode, wave):
+    """Summarize model(s) for the `--go` status line."""
+    if mode != "optimal":
+        return RUNNERS[mode]["model"]
+    counts = {}
+    for issue, _ in wave:
+        model = RUNNERS[choose_agent(issue, mode)]["model"]
+        counts[model] = counts.get(model, 0) + 1
+    return ", ".join(f"{n}x {model}" for model, n in counts.items())
+
+
 def main(argv):
     args = parse_args(argv)
     agent = args["agent"]
@@ -290,7 +333,7 @@ def main(argv):
 
     print(f"WAVE for {agent}: {len(wave)} stories can run at the same time")
     for issue, branch in wave:
-        print(f"  #{issue['number']:<4} {'+'.join(board.lanes_of(issue)):<26} {issue['title']}{merge_note(issue)}")
+        print(f"  #{issue['number']:<4} {'+'.join(board.lanes_of(issue)):<26} {issue['title']}{runner_tag(issue, agent)}{merge_note(issue)}")
     if left_out:
         print(f"\nNEXT WAVE ({len(left_out)} waiting)")
         for issue, why in left_out:
@@ -298,8 +341,10 @@ def main(argv):
 
     if args["prompts"]:
         for issue, branch in wave:
-            print(f"\n{'=' * 72}\n#{issue['number']}  ->  new {agent} thread\n{'=' * 72}")
-            print(render_prompt(agent, issue, branch))
+            story_agent = choose_agent(issue, agent)
+            tag = runner_tag(issue, agent)
+            print(f"\n{'=' * 72}\n#{issue['number']}  ->  new {story_agent} thread{tag}\n{'=' * 72}")
+            print(render_prompt(story_agent, issue, branch))
 
     if not wave:
         return
@@ -312,7 +357,7 @@ def main(argv):
     if not ok:
         sys.exit(f"\nT3 Code is not answering, so nothing was claimed. Open T3 Code and run again.\n{why}")
     subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=project)
-    print(f"\nStarting {len(wave)} threads in T3 ({RUNNERS[agent]['model']})...")
+    print(f"\nStarting {len(wave)} threads in T3 ({starting_models_summary(agent, wave)})...")
     results = run_wave(agent, wave, project)
     for n, outcome, detail in results:
         print(f"  #{n}: {LABELS[outcome]}  {detail}")
