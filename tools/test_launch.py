@@ -40,10 +40,17 @@ class PickWave(unittest.TestCase):
         self.assertEqual(self.numbers(wave), [410])
 
     def test_agent_labels(self):
-        ready = [story(1, ["coqui_ui"], agent="gemini"), story(2, ["tool"], agent="claude"), story(3, ["docs"])]
+        ready = [
+            story(1, ["coqui_ui"], agent="gemini"),
+            story(2, ["tool"], agent="claude"),
+            story(3, ["docs"]),
+            story(4, ["coqui_world"], agent="codex"),
+        ]
         claude_wave, _ = launch.pick_wave(self.lanes, "claude", ready, held=[])
+        codex_wave, _ = launch.pick_wave(self.lanes, "codex", ready, held=[])
         gemini_wave, _ = launch.pick_wave(self.lanes, "gemini", ready, held=[])
         self.assertEqual(self.numbers(claude_wave), [2, 3])
+        self.assertEqual(self.numbers(codex_wave), [3, 4])
         self.assertEqual(self.numbers(gemini_wave), [1, 3])
 
     def test_only_skip_max(self):
@@ -71,9 +78,12 @@ class Prompts(unittest.TestCase):
     def test_right_planner_and_executor(self):
         issue = story(1, ["docs"])
         claude = launch.render_prompt("claude", issue, "b")
+        codex = launch.render_prompt("codex", issue, "b")
         gemini = launch.render_prompt("gemini", issue, "b")
         self.assertIn("Opus", claude)
         self.assertIn("Sonnet", claude)
+        self.assertIn("Astra", codex)
+        self.assertIn("Sol", codex)
         self.assertIn("Neon", gemini)
         self.assertIn("Hydrogen", gemini)
 
@@ -86,10 +96,14 @@ class T3Command(unittest.TestCase):
     def test_models(self):
         issue = story(355, ["coqui_ui"])
         claude = launch.t3_start_command("claude", issue, "/repo")
+        codex = launch.t3_start_command("codex", issue, "/repo")
         gemini = launch.t3_start_command("gemini", issue, "/repo")
         self.assertEqual(claude[1:5], ["thread", "start", "/repo", "-"])
         self.assertIn("claude-opus-5-5", claude)
         self.assertIn("effort=high", claude)
+        self.assertIn("codex", codex)
+        self.assertIn("gpt-6.2-astra", codex)
+        self.assertIn("reasoningEffort=high", codex)
         self.assertIn("gemini-4-neon", gemini)
         self.assertIn("thought_level=high", gemini)
         self.assertIn("#355 Story 355", claude)
@@ -115,6 +129,8 @@ class Args(unittest.TestCase):
     def test_good_args(self):
         a = launch.parse_args(["--agent", "gemini", "--only", "355, 366", "--max", "2", "--go"])
         self.assertEqual((a["agent"], a["only"], a["max"], a["go"]), ("gemini", {355, 366}, 2, True))
+        c = launch.parse_args(["--agent", "codex", "--only", "770"])
+        self.assertEqual((c["agent"], c["only"], c["go"]), ("codex", {770}, False))
 
     def test_empty_only_set_picks_nothing(self):
         wave, _ = launch.pick_wave(board.load_lanes(), "claude", [story(1, ["docs"])], [], only=set())
