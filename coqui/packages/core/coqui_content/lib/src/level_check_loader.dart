@@ -5,6 +5,14 @@ import 'package:coqui_content/src/content_catalog.dart';
 import 'package:coqui_content/src/split_story.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 
+bool _isClipPlayable(CheckAudioClip? clip) =>
+    clip != null &&
+    clip.isRecorded &&
+    clip.audioPath != null &&
+    clip.audioPath!.trim().isNotEmpty &&
+    clip.endMs != null &&
+    clip.endMs! > clip.startMs;
+
 const _deepEq = DeepCollectionEquality();
 
 Map<String, Object?> _freezeMap(Map<String, Object?> source) =>
@@ -129,32 +137,31 @@ final class CheckAudioClip {
   final bool isSoundTest;
   final Map<String, Object?> metadata;
 
-  /// Converts this clip to a playable [ClipInfo], or `null` when not yet recorded.
+  /// Converts this clip to a playable [ClipInfo], or `null` when not ready for playback.
   ClipInfo? toClipInfo({String urlPrefix = ''}) {
-    if (!isRecorded || audioPath == null || audioPath!.trim().isEmpty) {
+    final path = audioPath;
+    final end = endMs;
+    if (!isRecorded ||
+        path == null ||
+        path.trim().isEmpty ||
+        end == null ||
+        end <= startMs) {
       return null;
     }
     final String url;
-    if (urlPrefix.isEmpty ||
-        audioPath!.contains('://') ||
-        audioPath!.startsWith('/')) {
-      url = audioPath!;
+    if (urlPrefix.isEmpty) {
+      url = path;
     } else {
       final cleanPrefix = urlPrefix.replaceAll(RegExp(r'/+$'), '');
-      final cleanPath = audioPath!.replaceAll(RegExp(r'^/+'), '');
+      final cleanPath = path.replaceAll(RegExp(r'^/+'), '');
       url = cleanPrefix.isEmpty ? cleanPath : '$cleanPrefix/$cleanPath';
     }
-    final resolvedEndMs =
-        endMs ??
-        (estimatedDurationSeconds != null
-            ? startMs + estimatedDurationSeconds! * 1000
-            : startMs);
     return ClipInfo(
       id: clipId,
       who: speakerId ?? '',
       text: spokenText ?? '',
       startMs: startMs,
-      endMs: resolvedEndMs,
+      endMs: end,
       url: url,
     );
   }
@@ -225,14 +232,19 @@ final class LoadedLevelCheck {
   final List<String> requiredClipIds;
   final List<String> missingRecordedClipIds;
 
-  /// Whether every required listening clip (including any required sound test) is recorded.
+  /// Whether every required listening clip (including any required sound test) is recorded and playable.
   bool get allListeningAudioRecorded {
     if (missingRecordedClipIds.isNotEmpty) {
       return false;
     }
+    for (final clipId in requiredClipIds) {
+      if (!_isClipPlayable(clips[clipId])) {
+        return false;
+      }
+    }
     if (test.paperFor(CheckSkill.listening)?.requiresAudioCheck == true) {
       if (soundTestClipId == null ||
-          clips[soundTestClipId!]?.isRecorded != true) {
+          !_isClipPlayable(clips[soundTestClipId!])) {
         return false;
       }
     }
@@ -670,8 +682,7 @@ final class LevelCheckLoader {
 
     final missingRecordedClipIds = <String>[
       for (final clipId in requiredClipIds)
-        if (mergedClips[clipId] == null || !mergedClips[clipId]!.isRecorded)
-          clipId,
+        if (!_isClipPlayable(mergedClips[clipId])) clipId,
     ];
 
     if (issues.isNotEmpty) {
@@ -1013,7 +1024,7 @@ final class LevelCheckLoader {
         }
       }
 
-      final audioPath = _optionalNonEmptyPath(
+      final audioPath = _optionalSafeRelativePath(
         entry,
         entryPath: entryPath,
         code: 'invalid_scripts',
@@ -1026,12 +1037,20 @@ final class LevelCheckLoader {
         'invalid_scripts',
         issues,
       );
+      final effectiveRecorded =
+          (entryRecorded ?? fileRecorded) &&
+          audioPath != null &&
+          audioPath.trim().isNotEmpty;
+      final timing = _parseClipTiming(
+        entry,
+        entryPath: entryPath,
+        code: 'invalid_scripts',
+        requirePlayableTiming: effectiveRecorded,
+        clipId: clipId,
+        issues: issues,
+      );
 
       if (issues.length == issueCountBefore && clipId != null) {
-        final effectiveRecorded =
-            (entryRecorded ?? fileRecorded) &&
-            audioPath != null &&
-            audioPath.trim().isNotEmpty;
         clips[clipId] = CheckAudioClip(
           clipId: clipId,
           taskId: taskId,
@@ -1041,6 +1060,8 @@ final class LevelCheckLoader {
           spokenText: spokenText,
           estimatedDurationSeconds: estimatedDurationSeconds,
           audioPath: audioPath,
+          startMs: timing.startMs,
+          endMs: timing.endMs,
           isRecorded: effectiveRecorded,
           isSoundTest: _inferSoundTest(
             clipId: clipId,
@@ -1272,7 +1293,13 @@ final class LevelCheckLoader {
         );
       }
 
-      final audioPath = _optionalAudioManifestPath(entry, entryPath, issues);
+      final audioPath = _optionalSafeRelativePath(
+        entry,
+        entryPath: entryPath,
+        code: 'invalid_audio_manifest',
+        issues: issues,
+        preferPathField: true,
+      );
       final speakerId = _optionalString(
         entry['speakerId'],
         '$entryPath.speakerId',
@@ -1328,47 +1355,12 @@ final class LevelCheckLoader {
         issues,
       );
 
-      final startMs =
-          _optionalNonNegativeInt(
-            entry['startMs'],
-            '$entryPath.startMs',
-            'invalid_audio_manifest',
-            issues,
-          ) ??
-          0;
-      final rawEndMs = _optionalNonNegativeInt(
-        entry['endMs'],
-        '$entryPath.endMs',
-        'invalid_audio_manifest',
-        issues,
-      );
-      final durationMs = _optionalNonNegativeInt(
-        entry['durationMs'],
-        '$entryPath.durationMs',
-        'invalid_audio_manifest',
-        issues,
-      );
       final estimatedDurationSeconds = _optionalNonNegativeInt(
         entry['estimatedDurationSeconds'],
         '$entryPath.estimatedDurationSeconds',
         'invalid_audio_manifest',
         issues,
       );
-
-      int? resolvedEndMs = rawEndMs;
-      if (resolvedEndMs == null && durationMs != null) {
-        resolvedEndMs = startMs + durationMs;
-      }
-      if (resolvedEndMs != null && resolvedEndMs < startMs) {
-        issues.add(
-          LevelCheckValidationIssue(
-            code: 'invalid_audio_manifest',
-            path: '$entryPath.endMs',
-            message:
-                'Audio entry endMs ($resolvedEndMs) must be >= startMs ($startMs).',
-          ),
-        );
-      }
 
       final entryRecorded = _optionalBool(
         entry['recorded'],
@@ -1401,7 +1393,9 @@ final class LevelCheckLoader {
       }
 
       final shouldBeRecorded = entryRecorded ?? defaultRecorded;
-      if (shouldBeRecorded && (audioPath == null || audioPath.trim().isEmpty)) {
+      if (shouldBeRecorded &&
+          entry['path'] == null &&
+          entry['audioPath'] == null) {
         issues.add(
           LevelCheckValidationIssue(
             code: 'invalid_audio_manifest',
@@ -1412,11 +1406,18 @@ final class LevelCheckLoader {
         );
       }
 
+      final effectiveRecorded =
+          shouldBeRecorded && audioPath != null && audioPath.trim().isNotEmpty;
+      final timing = _parseClipTiming(
+        entry,
+        entryPath: entryPath,
+        code: 'invalid_audio_manifest',
+        requirePlayableTiming: effectiveRecorded,
+        clipId: clipId,
+        issues: issues,
+      );
+
       if (issues.length == issueCountBefore && clipId != null) {
-        final effectiveRecorded =
-            shouldBeRecorded &&
-            audioPath != null &&
-            audioPath.trim().isNotEmpty;
         clips[clipId] = _ManifestClipEntry(
           clipId: clipId,
           taskId: taskId,
@@ -1427,8 +1428,8 @@ final class LevelCheckLoader {
           spokenText: spokenText,
           estimatedDurationSeconds: estimatedDurationSeconds,
           audioPath: audioPath,
-          startMs: startMs,
-          endMs: resolvedEndMs,
+          startMs: timing.startMs,
+          endMs: timing.endMs,
           isRecorded: effectiveRecorded,
           isSoundTest: isSoundTest,
           metadata: metadata,
@@ -1541,70 +1542,119 @@ final class LevelCheckLoader {
     return null;
   }
 
-  String? _optionalNonEmptyPath(
+  ({int startMs, int? endMs}) _parseClipTiming(
+    Map<String, Object?> entry, {
+    required String entryPath,
+    required String code,
+    required bool requirePlayableTiming,
+    required String? clipId,
+    required List<LevelCheckValidationIssue> issues,
+  }) {
+    final startMs =
+        _optionalNonNegativeInt(
+          entry['startMs'],
+          '$entryPath.startMs',
+          code,
+          issues,
+        ) ??
+        0;
+    final rawEndMs = _optionalNonNegativeInt(
+      entry['endMs'],
+      '$entryPath.endMs',
+      code,
+      issues,
+    );
+    final durationMs = _optionalNonNegativeInt(
+      entry['durationMs'],
+      '$entryPath.durationMs',
+      code,
+      issues,
+    );
+
+    var resolvedEndMs = rawEndMs;
+    if (resolvedEndMs == null && durationMs != null) {
+      resolvedEndMs = startMs + durationMs;
+    }
+    if (resolvedEndMs != null && resolvedEndMs < startMs) {
+      issues.add(
+        LevelCheckValidationIssue(
+          code: code,
+          path: '$entryPath.endMs',
+          message:
+              'Audio entry endMs ($resolvedEndMs) must be >= startMs ($startMs).',
+        ),
+      );
+    } else if (requirePlayableTiming &&
+        (resolvedEndMs == null || resolvedEndMs <= startMs)) {
+      issues.add(
+        LevelCheckValidationIssue(
+          code: code,
+          path: rawEndMs != null
+              ? '$entryPath.endMs'
+              : (durationMs != null ? '$entryPath.durationMs' : entryPath),
+          message:
+              'Recorded audio entry "${clipId ?? '?'}" must specify endMs > startMs (or positive durationMs).',
+        ),
+      );
+    }
+    return (startMs: startMs, endMs: resolvedEndMs);
+  }
+
+  String? _optionalSafeRelativePath(
     Map<String, Object?> entry, {
     required String entryPath,
     required String code,
     required List<LevelCheckValidationIssue> issues,
+    bool preferPathField = false,
   }) {
-    final hasAudioPath = entry['audioPath'] != null;
-    final hasPath = entry['path'] != null;
-    final raw = hasAudioPath ? entry['audioPath'] : entry['path'];
-    final fieldName = hasAudioPath ? 'audioPath' : 'path';
-    if (!hasAudioPath && !hasPath) return null;
-    if (raw is! String || raw.trim().isEmpty) {
-      issues.add(
-        LevelCheckValidationIssue(
-          code: code,
-          path: '$entryPath.$fieldName',
-          message:
-              'Field "$fieldName" must be a non-empty string when present.',
-        ),
-      );
-      return null;
-    }
-    return raw;
-  }
-
-  String? _optionalAudioManifestPath(
-    Map<String, Object?> entry,
-    String entryPath,
-    List<LevelCheckValidationIssue> issues,
-  ) {
     final rawPath = entry['path'];
     final rawAudioPath = entry['audioPath'];
-    if (rawPath != null && rawPath is! String) {
-      issues.add(
-        LevelCheckValidationIssue(
-          code: 'invalid_audio_manifest',
-          path: '$entryPath.path',
-          message: 'Audio entry "path" must be a string when present.',
-        ),
-      );
-      return null;
+
+    String? validatedPath;
+    if (rawPath != null) {
+      if (rawPath is! String || !_isSafeRelativePath(rawPath)) {
+        issues.add(
+          LevelCheckValidationIssue(
+            code: code,
+            path: '$entryPath.path',
+            message: 'Field "path" must be a non-empty safe relative path without URLs or traversal.',
+          ),
+        );
+      } else {
+        validatedPath = rawPath;
+      }
     }
-    if (rawAudioPath != null && rawAudioPath is! String) {
-      issues.add(
-        LevelCheckValidationIssue(
-          code: 'invalid_audio_manifest',
-          path: '$entryPath.audioPath',
-          message: 'Audio entry "audioPath" must be a string when present.',
-        ),
-      );
-      return null;
+
+    String? validatedAudioPath;
+    if (rawAudioPath != null) {
+      if (rawAudioPath is! String || !_isSafeRelativePath(rawAudioPath)) {
+        issues.add(
+          LevelCheckValidationIssue(
+            code: code,
+            path: '$entryPath.audioPath',
+            message: 'Field "audioPath" must be a non-empty safe relative path without URLs or traversal.',
+          ),
+        );
+      } else {
+        validatedAudioPath = rawAudioPath;
+      }
     }
-    return (rawPath as String?) ?? (rawAudioPath as String?);
+
+    return preferPathField
+        ? (validatedPath ?? validatedAudioPath)
+        : (validatedAudioPath ?? validatedPath);
   }
 
-  bool _isSafeRelativePath(Object? value) {
-    if (value is! String || value.isEmpty) return false;
-    if (value.startsWith('/') ||
-        value.endsWith('/') ||
-        value.contains('\\') ||
-        value.contains('..')) {
+  bool _isSafeRelativePath(String path) {
+    if (path.isEmpty ||
+        path.contains('://') ||
+        path.startsWith('/') ||
+        path.endsWith('/') ||
+        path.contains('\\') ||
+        path.contains('..')) {
       return false;
     }
-    final segments = value.split('/');
+    final segments = path.split('/');
     return segments.isNotEmpty && segments.every(isSafeSegment);
   }
 

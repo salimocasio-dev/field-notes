@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:coqui_content/coqui_content.dart';
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -273,15 +274,16 @@ void main() {
               },
               {
                 'clipId': 'clip_l1',
-                'path': '/abs/clip_l1.mp3',
+                'path': 'audio/clip_l1.mp3',
                 'voiceId': 'voice_a',
                 'startMs': 100,
                 'endMs': 45100,
               },
               {
                 'clipId': 'clip_l2',
-                'path': 'https://cdn.example/clip_l2.mp3',
+                'path': 'audio/clip_l2.mp3',
                 'voiceId': 'voice_c',
+                'durationMs': 61500,
               },
             ],
           }),
@@ -313,15 +315,15 @@ void main() {
         )!;
         expect(clip1Info.startMs, 100);
         expect(clip1Info.endMs, 45100);
-        expect(clip1Info.url, '/abs/clip_l1.mp3');
+        expect(clip1Info.url, 'content/check/zz/audio/clip_l1.mp3');
 
         final clip2Info = loaded.clipInfo(
           'clip_l2',
           urlPrefix: 'content/check/zz',
         )!;
         expect(clip2Info.startMs, 0);
-        expect(clip2Info.endMs, 60000);
-        expect(clip2Info.url, 'https://cdn.example/clip_l2.mp3');
+        expect(clip2Info.endMs, 61500);
+        expect(clip2Info.url, 'content/check/zz/audio/clip_l2.mp3');
         expect(loaded.clip('clip_sound_test')!.metadata['provider'], 'stub');
       },
     );
@@ -333,9 +335,13 @@ void main() {
           'zz/level_check_form1.json': jsonEncode(_sampleTestJson()),
           'zz/level_check_form1_scripts.json': jsonEncode(_sampleScriptsJson()),
           'zz/audio_manifest.json': jsonEncode([
-            {'id': 'clip_sound_test', 'audioPath': 'audio/st.mp3'},
-            {'clipId': 'clip_l1', 'path': 'audio/l1.mp3'},
-            {'clipId': 'clip_l2', 'path': 'audio/l2.mp3'},
+            {
+              'id': 'clip_sound_test',
+              'audioPath': 'audio/st.mp3',
+              'durationMs': 2500,
+            },
+            {'clipId': 'clip_l1', 'path': 'audio/l1.mp3', 'endMs': 45000},
+            {'clipId': 'clip_l2', 'path': 'audio/l2.mp3', 'durationMs': 60000},
           ]),
         });
         final loadedList = await LevelCheckLoader(listManifestFiles.call)
@@ -350,9 +356,9 @@ void main() {
           'zz/level_check_form1.json': jsonEncode(_sampleTestJson()),
           'zz/level_check_form1_scripts.json': jsonEncode(_sampleScriptsJson()),
           'zz/audio_manifest.json': jsonEncode({
-            'clip_sound_test': {'path': 'audio/st.mp3'},
-            'clip_l1': {'path': 'audio/l1.mp3'},
-            'clip_l2': {'path': 'audio/l2.mp3'},
+            'clip_sound_test': {'path': 'audio/st.mp3', 'durationMs': 2500},
+            'clip_l1': {'path': 'audio/l1.mp3', 'endMs': 45000},
+            'clip_l2': {'path': 'audio/l2.mp3', 'durationMs': 60000},
           }),
         });
         final loadedMap = await LevelCheckLoader(mapManifestFiles.call)
@@ -365,9 +371,9 @@ void main() {
           'zz/level_check_form1_scripts.json': jsonEncode(_sampleScriptsJson()),
           'zz/audio_manifest.json': jsonEncode({
             'clips': {
-              'clip_sound_test': {'path': 'audio/st.mp3'},
-              'clip_l1': {'path': 'audio/l1.mp3'},
-              'clip_l2': {'path': 'audio/l2.mp3'},
+              'clip_sound_test': {'path': 'audio/st.mp3', 'durationMs': 2500},
+              'clip_l1': {'path': 'audio/l1.mp3', 'endMs': 45000},
+              'clip_l2': {'path': 'audio/l2.mp3', 'durationMs': 60000},
             },
           }),
         });
@@ -425,16 +431,19 @@ void main() {
               'speakerId': 'host',
               'text': 'Sound test line',
               'estimatedDurationSeconds': 2,
+              'durationMs': 2500,
             },
             {
               'clipId': 'clip_l1',
               'taskId': 'listening_t1',
               'path': 'audio/l1.mp3',
+              'durationMs': 15000,
             },
             {
               'clipId': 'clip_l2',
               'taskId': 'listening_t2',
               'path': 'audio/l2.mp3',
+              'endMs': 20000,
             },
           ],
         }),
@@ -445,7 +454,7 @@ void main() {
       expect(loadedManifestOnly.form, 'form2');
       expect(loadedManifestOnly.soundTestClipId, 'zz_sound_test');
       expect(loadedManifestOnly.allListeningAudioRecorded, isTrue);
-      expect(loadedManifestOnly.clipInfo('zz_sound_test')!.endMs, 2000);
+      expect(loadedManifestOnly.clipInfo('zz_sound_test')!.endMs, 2500);
 
       final testOnly = Files({
         'zz/level_check_form1.json': jsonEncode(
@@ -651,12 +660,17 @@ void main() {
               {
                 'clipId': 'clip_sound_test',
                 'path': 'audio/st.mp3',
+                'durationMs': 3000,
                 'metadata': {
                   'nested': {'a': 1},
                 },
               },
-              {'clipId': 'clip_l1', 'path': 'audio/l1.mp3'},
-              {'clipId': 'clip_l2', 'path': 'audio/l2.mp3'},
+              {'clipId': 'clip_l1', 'path': 'audio/l1.mp3', 'endMs': 45000},
+              {
+                'clipId': 'clip_l2',
+                'path': 'audio/l2.mp3',
+                'durationMs': 60000,
+              },
             ],
           }),
         });
@@ -698,5 +712,236 @@ void main() {
         );
       },
     );
+
+    test(
+      'requires explicit usable timing (endMs > startMs) on recorded clips',
+      () async {
+        final missingTiming = await _expectValidationFailure(
+          LevelCheckLoader(
+            Files({
+              'zz/level_check_form1.json': jsonEncode(_sampleTestJson()),
+              'zz/level_check_form1_scripts.json': jsonEncode(
+                _sampleScriptsJson(),
+              ),
+              'zz/audio_manifest.json': jsonEncode({
+                'clips': [
+                  {
+                    'clipId': 'clip_sound_test',
+                    'path': 'audio/st.mp3',
+                    'durationMs': 2500,
+                  },
+                  {'clipId': 'clip_l1', 'path': 'audio/l1.mp3'},
+                  {'clipId': 'clip_l2', 'path': 'audio/l2.mp3', 'endMs': 5000},
+                ],
+              }),
+            }).call,
+          ).load('zz'),
+        );
+        expect(missingTiming.issues.map((i) => i.code), [
+          'invalid_audio_manifest',
+        ]);
+
+        final zeroDuration = await _expectValidationFailure(
+          LevelCheckLoader(
+            Files({
+              'zz/level_check_form1.json': jsonEncode(_sampleTestJson()),
+              'zz/level_check_form1_scripts.json': jsonEncode(
+                _sampleScriptsJson(),
+              ),
+              'zz/audio_manifest.json': jsonEncode({
+                'clips': [
+                  {
+                    'clipId': 'clip_sound_test',
+                    'isSoundTest': true,
+                    'path': 'audio/st.mp3',
+                    'durationMs': 0,
+                  },
+                  {
+                    'clipId': 'clip_l1',
+                    'path': 'audio/l1.mp3',
+                    'durationMs': 5000,
+                  },
+                  {'clipId': 'clip_l2', 'path': 'audio/l2.mp3', 'endMs': 5000},
+                ],
+              }),
+            }).call,
+          ).load('zz'),
+        );
+        expect(zeroDuration.issues.map((i) => i.code), [
+          'invalid_audio_manifest',
+        ]);
+
+        final equalEndAndStart = await _expectValidationFailure(
+          LevelCheckLoader(
+            Files({
+              'zz/level_check_form1.json': jsonEncode(_sampleTestJson()),
+              'zz/level_check_form1_scripts.json': jsonEncode(
+                _sampleScriptsJson(),
+              ),
+              'zz/audio_manifest.json': jsonEncode({
+                'clips': [
+                  {
+                    'clipId': 'clip_sound_test',
+                    'isSoundTest': true,
+                    'path': 'audio/st.mp3',
+                    'durationMs': 2500,
+                  },
+                  {
+                    'clipId': 'clip_l1',
+                    'path': 'audio/l1.mp3',
+                    'startMs': 250,
+                    'endMs': 250,
+                  },
+                  {'clipId': 'clip_l2', 'path': 'audio/l2.mp3', 'endMs': 5000},
+                ],
+              }),
+            }).call,
+          ).load('zz'),
+        );
+        expect(equalEndAndStart.issues.map((i) => i.code), [
+          'invalid_audio_manifest',
+        ]);
+
+        final recordedScriptsMissingTiming = await _expectValidationFailure(
+          LevelCheckLoader(
+            Files({
+              'zz/level_check_form1.json': jsonEncode(_sampleTestJson()),
+              'zz/level_check_form1_scripts.json': jsonEncode(
+                _sampleScriptsJson(
+                  recorded: true,
+                  clips: [
+                    {
+                      'clipId': 'clip_sound_test',
+                      'level': 'sound_test',
+                      'audioPath': 'audio/st.mp3',
+                      'durationMs': 3000,
+                    },
+                    {
+                      'clipId': 'clip_l1',
+                      'taskId': 'listening_t1',
+                      'audioPath': 'audio/l1.mp3',
+                      'estimatedDurationSeconds': 45,
+                    },
+                    {
+                      'clipId': 'clip_l2',
+                      'taskId': 'listening_t2',
+                      'audioPath': 'audio/l2.mp3',
+                      'endMs': 12000,
+                    },
+                  ],
+                ),
+              ),
+            }).call,
+          ).load('zz'),
+        );
+        expect(recordedScriptsMissingTiming.issues.map((i) => i.code).toSet(), {
+          'invalid_scripts',
+          'missing_listening_clip',
+        });
+
+        final directMissingEnd = CheckAudioClip(
+          clipId: 'clip_a',
+          audioPath: 'audio/a.mp3',
+          estimatedDurationSeconds: 10,
+          isRecorded: true,
+        );
+        expect(directMissingEnd.toClipInfo(), isNull);
+
+        final directZeroLength = CheckAudioClip(
+          clipId: 'clip_b',
+          audioPath: 'audio/b.mp3',
+          startMs: 100,
+          endMs: 100,
+          isRecorded: true,
+        );
+        expect(directZeroLength.toClipInfo(), isNull);
+
+        final directPlayable = CheckAudioClip(
+          clipId: 'clip_c',
+          audioPath: '/audio/c.mp3',
+          startMs: 50,
+          endMs: 1550,
+          isRecorded: true,
+        );
+        final joinedInfo = directPlayable.toClipInfo(
+          urlPrefix: 'content/check/zz/',
+        )!;
+        expect(joinedInfo.startMs, 50);
+        expect(joinedInfo.endMs, 1550);
+        expect(joinedInfo.url, 'content/check/zz/audio/c.mp3');
+
+        final testObj = CheckTest.fromJson(
+          _sampleTestJson(requiresAudioCheck: false),
+        );
+        final unreadyLoaded = LoadedLevelCheck(
+          languageCode: 'zz',
+          form: 'form1',
+          test: testObj,
+          clips: {'clip_a': directMissingEnd},
+          requiredClipIds: const ['clip_a'],
+        );
+        expect(unreadyLoaded.allListeningAudioRecorded, isFalse);
+      },
+    );
+
+    test('rejects unsafe audio paths in audio manifest and scripts', () async {
+      for (final unsafePath in [
+        'https://evil.example/a.mp3',
+        '/abs/a.mp3',
+        '../escape.mp3',
+      ]) {
+        final failure = await _expectValidationFailure(
+          LevelCheckLoader(
+            Files({
+              'zz/level_check_form1.json': jsonEncode(_sampleTestJson()),
+              'zz/level_check_form1_scripts.json': jsonEncode(
+                _sampleScriptsJson(),
+              ),
+              'zz/audio_manifest.json': jsonEncode({
+                'clips': [
+                  {
+                    'clipId': 'clip_sound_test',
+                    'isSoundTest': true,
+                    'path': 'audio/st.mp3',
+                    'durationMs': 2500,
+                  },
+                  {'clipId': 'clip_l1', 'path': unsafePath, 'durationMs': 5000},
+                  {
+                    'clipId': 'clip_l2',
+                    'path': 'audio/l2.mp3',
+                    'durationMs': 5000,
+                  },
+                ],
+              }),
+            }).call,
+          ).load('zz'),
+        );
+        expect(failure.issues.map((i) => i.code), [
+          'invalid_audio_manifest',
+        ], reason: 'Expected invalid_audio_manifest for $unsafePath');
+      }
+
+      final unsafeScriptsPath = await _expectValidationFailure(
+        LevelCheckLoader(
+          Files({
+            'zz/level_check_form1.json': jsonEncode(_sampleTestJson()),
+            'zz/level_check_form1_scripts.json': jsonEncode(
+              _sampleScriptsJson(
+                clips: [
+                  {
+                    'clipId': 'clip_sound_test',
+                    'level': 'sound_test',
+                    'audioPath': '../escape.mp3',
+                  },
+                  {'clipId': 'clip_l1', 'taskId': 'listening_t1'},
+                  {'clipId': 'clip_l2', 'taskId': 'listening_t2'},
+                ],
+              ),
+            ),
+          }).call,
+        ).load('zz'),
+      );
+      expect(unsafeScriptsPath.issues.map((i) => i.code), ['invalid_scripts']);
+    });
   });
 }
