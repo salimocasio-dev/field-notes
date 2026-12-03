@@ -11,7 +11,7 @@
 3. Both stores keep the failure rules in the contract's doc comments: no dropped write, no half-written body, an unreadable body throws, a failed delete throws, deleting a missing body completes normally.
 4. Tests of each implementation against the contract's failure rules: a failed write keeps the earlier body, an unreadable read throws, a failed delete throws, cancel gives null. On iOS and Android, the book id is checked or encoded before it is used to build a file path.
 
-The `SpaceStore` item in `115-feature-library-needs-coqui-platform-book-file-store.md` (implement `DeletableKeyValueStore`) is already on main (#337). Nothing more is asked for it.
+The `SpaceStore` item in the fulfilled request `115` for the book file store (implement `DeletableKeyValueStore`; file pruned in `#799`) is already on main (#337). Nothing more is asked for it.
 
 ## Why
 

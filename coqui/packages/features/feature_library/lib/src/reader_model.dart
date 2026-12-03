@@ -6,6 +6,9 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:material_ui/material_ui.dart';
 
+export 'package:feature_library/src/reading.dart'
+    show ReaderParagraph, ReaderSentence;
+
 enum ReaderPageTheme { night, sepia, day }
 
 enum ReaderFont { literata, atkinson, lexend }
@@ -238,12 +241,8 @@ class ReaderSettings {
     return copyWith(speed: 0.75);
   }
 
-  /// Whether `coqui_ui` exposes a `NocheType` Lexend style.
-  ///
-  /// Pending `coqui/requests/113-feature-library-needs-coqui-ui-reader-font-styles.md`;
-  /// while `false`, the Lexend tile stays disabled so learners are never shown
-  /// Atkinson mislabelled as Lexend.
-  static const bool lexendAvailable = false;
+  /// Whether `coqui_ui` exposes `NocheType.bookBodyLexend`.
+  static const bool lexendAvailable = true;
 
   ReaderFont get effectiveFont => font == ReaderFont.lexend && !lexendAvailable
       ? ReaderFont.literata
@@ -258,9 +257,7 @@ class ReaderSettings {
     final base = switch (font) {
       ReaderFont.literata => NocheType.bookTitle,
       ReaderFont.atkinson => NocheType.body,
-      // Pending coqui/requests/113-feature-library-needs-coqui-ui-reader-font-styles.md
-      // for NocheType.bookBodyLexend.
-      ReaderFont.lexend => NocheType.body,
+      ReaderFont.lexend => NocheType.bookBodyLexend,
     };
     final weight = switch (font) {
       ReaderFont.literata => FontWeight.w500,
@@ -280,7 +277,7 @@ class ReaderSettings {
     final base = switch (activeFont) {
       ReaderFont.literata => NocheType.bookBody,
       ReaderFont.atkinson => NocheType.body,
-      ReaderFont.lexend => NocheType.bookBody,
+      ReaderFont.lexend => NocheType.bookBodyLexend,
     };
     final adapted = NocheType.forScript(base, language.script);
     final fontSize = language.script == 'Arab'
@@ -396,35 +393,6 @@ class ReaderSettings {
     lightUpSentence,
     speed,
   );
-}
-
-class ReaderSentence {
-  const ReaderSentence({required this.id, required this.text, this.clipId});
-
-  final String id;
-  final String text;
-  final String? clipId;
-}
-
-class ReaderParagraph {
-  const ReaderParagraph(this.sentences);
-
-  final List<ReaderSentence> sentences;
-
-  String get text => sentences.map((s) => s.text).join(' ');
-
-  List<({ReaderSentence sentence, int start, int end})> get sentenceRanges {
-    final ranges = <({ReaderSentence sentence, int start, int end})>[];
-    var offset = 0;
-    for (var i = 0; i < sentences.length; i++) {
-      if (i > 0) offset += 1;
-      final s = sentences[i];
-      final end = offset + s.text.length;
-      ranges.add((sentence: s, start: offset, end: end));
-      offset = end;
-    }
-    return ranges;
-  }
 }
 
 class ReaderChapterDoc {

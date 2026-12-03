@@ -260,6 +260,47 @@ void main() {
       expect(store.texts().map((t) => t.id), [book.id]);
     });
 
+    testWidgets(
+      'a failed BookFileStore.deleteBook keeps the sheet open and keeps the book on the shelf',
+      (tester) async {
+        final kv = FakeKeyValueStore();
+        final files = FakeBookFileStore();
+        final course = TestCourse();
+        await course.load();
+        final clk = FakeClock();
+        final services = Services(
+          progress: FakeProgressStore(clock: clk, language: course.language),
+          course: course,
+          clips: FakeClipPlayer(),
+          speech: FakeSpeechListener(),
+          call: FakeCallSession(),
+          nav: FakeNavigator(),
+          clock: clk,
+          rng: FakeRng(),
+          haptics: FakeHaptics(),
+          info: FakeAppInfo(),
+          pictures: FakePictureSource(),
+          storage: (_) => kv,
+          entitlements: FakeEntitlements(),
+          bookFiles: files,
+        );
+        final store = ReadingStore(kv, bookFiles: files);
+        final book = await _addBook(store, 100, 'Mi libro');
+        await _pumpHome(tester, services);
+
+        files.deleteError = StateError('disk delete failed');
+        await tester.longPress(find.byKey(ValueKey('library-book:${book.id}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('library-remove-confirm')));
+        await settle(tester);
+
+        expect(find.text(LibraryWording.removeFailed), findsOneWidget);
+        expect(find.text(LibraryWording.removeBookTitle), findsOneWidget);
+        expect(store.texts().map((t) => t.id), [book.id]);
+        expect(files.books.containsKey(book.id), isTrue);
+      },
+    );
+
     testWidgets('the sheet cannot be closed while removing, and the shelf '
         'follows once it ends', (tester) async {
       final kv = _SlowStore('texts');

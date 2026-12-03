@@ -150,7 +150,8 @@ void main() {
         await tester.tap(find.byKey(const Key('speak-call-disc')));
         await tester.pump();
         await tester.pump();
-        expect(find.text('Start call'), findsOneWidget);
+        expect(find.text(Language.spanish.micWords['ready']!), findsOneWidget);
+        expect(find.text('Start call'), findsNothing);
         expect(find.text('La casa · about 5 min'), findsOneWidget);
         await tester.tap(find.byKey(const Key('call-close')));
         await tester.pumpAndSettle();
@@ -162,7 +163,8 @@ void main() {
       Phone.android.use(tester);
       await tester.pumpWidget(devApp(const {'screen': 'call', 'reduce': '1'}));
       await tester.pumpAndSettle();
-      expect(find.text('Start call'), findsOneWidget);
+      expect(find.text(Language.spanish.micWords['ready']!), findsOneWidget);
+      expect(find.text('Start call'), findsNothing);
     });
 
     testWidgets('?screen=voice opens the voice test alone', (tester) async {

@@ -25,11 +25,6 @@ abstract final class CallText {
 
   static final heard = NocheType.bodyLarge.copyWith(color: NocheColors.right);
 
-  static final label = NocheType.rowTitle.copyWith(
-    height: 24 / 16,
-    color: NocheColors.text,
-  );
-
   static final note = NocheType.body.copyWith(color: NocheColors.lessonLabel);
 
   static final timer = NocheType.tabLabel.copyWith(
@@ -37,6 +32,8 @@ abstract final class CallText {
     color: NocheColors.lessonLabel,
     fontFeatures: const [FontFeature.tabularFigures()],
   );
+
+  static final timerWarning = timer.copyWith(color: NocheColors.next);
 
   static final error = line;
 

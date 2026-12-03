@@ -42,6 +42,35 @@ const int defaultStageMax = 4;
 
 const personalBookPrefix = 'biblioteca-';
 
+class ReaderSentence {
+  const ReaderSentence({required this.id, required this.text, this.clipId});
+
+  final String id;
+  final String text;
+  final String? clipId;
+}
+
+class ReaderParagraph {
+  const ReaderParagraph(this.sentences);
+
+  final List<ReaderSentence> sentences;
+
+  String get text => sentences.map((s) => s.text).join(' ');
+
+  List<({ReaderSentence sentence, int start, int end})> get sentenceRanges {
+    final ranges = <({ReaderSentence sentence, int start, int end})>[];
+    var offset = 0;
+    for (var i = 0; i < sentences.length; i++) {
+      if (i > 0) offset += 1;
+      final s = sentences[i];
+      final end = offset + s.text.length;
+      ranges.add((sentence: s, start: offset, end: end));
+      offset = end;
+    }
+    return ranges;
+  }
+}
+
 class ReadingChapter {
   const ReadingChapter({
     this.label,
@@ -76,6 +105,9 @@ class ReadingChapter {
   }
 }
 
+String joinChapterParagraphs(List<ReadingChapter> chapters) =>
+    [for (final c in chapters) ...c.paragraphs].join('\n\n');
+
 /// Thrown when writing a personal text or book to local storage fails or is
 /// dropped (for example, when browser storage quota is exceeded).
 class ReadingStorageFullException implements Exception {
@@ -95,6 +127,7 @@ class ReadingText {
     this.byteSize,
     this.importedAt,
     this.estimatedPages,
+    this.skippedScannedPages,
   });
 
   final String id;
@@ -108,6 +141,7 @@ class ReadingText {
   final int? byteSize;
   final int? importedAt;
   final int? estimatedPages;
+  final int? skippedScannedPages;
 
   Map<String, Object> toJson() => {
     'id': id,
@@ -122,12 +156,15 @@ class ReadingText {
     'byteSize': ?byteSize,
     'importedAt': ?importedAt,
     'estimatedPages': ?estimatedPages,
+    if (skippedScannedPages != null && skippedScannedPages! > 0)
+      'skippedScannedPages': skippedScannedPages!,
   };
 
   static ReadingText? fromJson(
     Object? value, {
     String? Function(String key)? readBody,
     String? bodyOverride,
+    List<ReadingChapter>? chaptersOverride,
   }) {
     if (value
         case {
@@ -136,41 +173,25 @@ class ReadingText {
           'generated': final bool generated,
         }
         when id.startsWith(personalBookPrefix)) {
-      String? body = bodyOverride;
-      if (body == null) {
-        final rawBodyKey = value['bodyKey'];
-        if (rawBodyKey is String && rawBodyKey.isNotEmpty && readBody != null) {
-          body = readBody(rawBodyKey);
-        }
-      }
-      if (body == null) {
-        final rawBody = value['body'];
-        if (rawBody is String) body = rawBody;
-      }
-      if (body == null) return null;
-
-      final rawAuthor = value['author'];
-      final author = rawAuthor is String && rawAuthor.trim().isNotEmpty
-          ? rawAuthor.trim()
-          : null;
-
-      List<ReadingChapter>? parsedChapters;
-      final rawChaptersKey = value['chaptersKey'];
-      if (rawChaptersKey is String &&
-          rawChaptersKey.isNotEmpty &&
-          readBody != null) {
-        final encodedChapters = readBody(rawChaptersKey);
-        if (encodedChapters != null && encodedChapters.isNotEmpty) {
-          try {
-            final decoded = jsonDecode(encodedChapters);
-            if (decoded is List) {
-              parsedChapters = decoded
-                  .map(ReadingChapter.fromJson)
-                  .nonNulls
-                  .toList();
+      List<ReadingChapter>? parsedChapters = chaptersOverride;
+      if (parsedChapters == null) {
+        final rawChaptersKey = value['chaptersKey'];
+        if (rawChaptersKey is String &&
+            rawChaptersKey.isNotEmpty &&
+            readBody != null) {
+          final encodedChapters = readBody(rawChaptersKey);
+          if (encodedChapters != null && encodedChapters.isNotEmpty) {
+            try {
+              final decoded = jsonDecode(encodedChapters);
+              if (decoded is List) {
+                parsedChapters = decoded
+                    .map(ReadingChapter.fromJson)
+                    .nonNulls
+                    .toList();
+              }
+            } on FormatException {
+              parsedChapters = null;
             }
-          } on FormatException {
-            parsedChapters = null;
           }
         }
       }
@@ -183,6 +204,30 @@ class ReadingText {
               .toList();
         }
       }
+
+      String? body = bodyOverride;
+      if (body == null) {
+        final rawBodyKey = value['bodyKey'];
+        if (rawBodyKey is String && rawBodyKey.isNotEmpty && readBody != null) {
+          body = readBody(rawBodyKey);
+        }
+      }
+      if (body == null) {
+        final rawBody = value['body'];
+        if (rawBody is String) body = rawBody;
+      }
+      if (body == null &&
+          parsedChapters != null &&
+          value['bodyFile'] != true &&
+          value['chaptersFile'] != true) {
+        body = joinChapterParagraphs(parsedChapters);
+      }
+      if (body == null) return null;
+
+      final rawAuthor = value['author'];
+      final author = rawAuthor is String && rawAuthor.trim().isNotEmpty
+          ? rawAuthor.trim()
+          : null;
 
       final rawFormat = value['format'];
       final format = rawFormat is String && rawFormat.isNotEmpty
@@ -200,6 +245,11 @@ class ReadingText {
       final estimatedPages = rawEstimatedPages is int && rawEstimatedPages > 0
           ? rawEstimatedPages
           : null;
+      final rawSkippedScannedPages = value['skippedScannedPages'];
+      final skippedScannedPages =
+          rawSkippedScannedPages is int && rawSkippedScannedPages > 0
+          ? rawSkippedScannedPages
+          : null;
 
       return ReadingText(
         id: id,
@@ -213,6 +263,7 @@ class ReadingText {
         byteSize: byteSize,
         importedAt: importedAt,
         estimatedPages: estimatedPages,
+        skippedScannedPages: skippedScannedPages,
       );
     }
     return null;
@@ -252,25 +303,54 @@ class ReadingStore {
 
   static String chaptersKeyFor(String id) => 'chapters:$id';
 
-  static final Expando<Map<String, String>> _bookFileCache =
-      Expando<Map<String, String>>('ReadingStore.bookFileCache');
+  static final Expando<
+    Map<String, ({String body, List<ReadingChapter>? chapters})>
+  >
+  _bookFileCache =
+      Expando<Map<String, ({String body, List<ReadingChapter>? chapters})>>(
+        'ReadingStore.bookFileCache',
+      );
 
-  String? _cachedBody(String id) {
+  ({String body, List<ReadingChapter>? chapters})? _cachedBook(String id) {
     final files = bookFiles;
     if (files == null) return null;
     return _bookFileCache[files]?[id];
   }
 
-  void _cacheBody(String id, String body) {
+  void _cacheBook(String id, String body, List<ReadingChapter>? chapters) {
     final files = bookFiles;
     if (files == null) return;
-    (_bookFileCache[files] ??= <String, String>{})[id] = body;
+    (_bookFileCache[files] ??=
+        <String, ({String body, List<ReadingChapter>? chapters})>{})[id] = (
+      body: body,
+      chapters: chapters,
+    );
   }
 
-  void _evictCachedBody(String id) {
+  void _evictCachedBook(String id) {
     final files = bookFiles;
     if (files == null) return;
     _bookFileCache[files]?.remove(id);
+  }
+
+  static ({String body, List<ReadingChapter>? chapters})?
+  _decodeBookFilePayload(String raw, {required bool chaptersFile}) {
+    if (!chaptersFile) {
+      return (body: raw, chapters: null);
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      return null;
+    }
+    if (decoded is! Map) return null;
+    final rawChapters = decoded['chapters'];
+    if (rawChapters is! List) return null;
+    final chapters = rawChapters.map(ReadingChapter.fromJson).nonNulls.toList();
+    final rawBody = decoded['body'];
+    final body = rawBody is String ? rawBody : joinChapterParagraphs(chapters);
+    return (body: body, chapters: chapters);
   }
 
   Future<void> _bestEffortDeleteBookFile(String id) async {
@@ -293,12 +373,18 @@ class ReadingStore {
     }
   }
 
-  Map<String, Object> _indexEntry(ReadingText item, {bool bodyInFile = false}) {
+  Map<String, Object> _indexEntry(
+    ReadingText item, {
+    bool bodyInFile = false,
+    bool chaptersInFile = false,
+  }) {
     final bodyKey = bodyKeyFor(item.id);
-    final hasSeparateBody = !bodyInFile && storage.read(bodyKey) != null;
+    final hasSeparateBody =
+        !bodyInFile && !chaptersInFile && storage.read(bodyKey) != null;
     final chaptersKey = chaptersKeyFor(item.id);
-    final storedChapters = storage.read(chaptersKey);
+    final storedChapters = !chaptersInFile ? storage.read(chaptersKey) : null;
     final hasSeparateChapters =
+        !chaptersInFile &&
         item.chapters != null &&
         item.chapters!.isNotEmpty &&
         storedChapters != null &&
@@ -308,23 +394,30 @@ class ReadingStore {
       'title': item.title,
       if (item.author != null && item.author!.isNotEmpty)
         'author': item.author!,
-      if (bodyInFile)
+      if (chaptersInFile) ...{
+        'bodyFile': true,
+        'chaptersFile': true,
+      } else if (bodyInFile)
         'bodyFile': true
       else if (hasSeparateBody)
         'bodyKey': bodyKey
-      else
+      else if (!hasSeparateChapters)
         'body': item.body,
       'generated': item.generated,
       if (item.isNew) 'isNew': true,
-      if (hasSeparateChapters)
-        'chaptersKey': chaptersKey
-      else if (item.chapters != null)
-        'chapters': [for (final chapter in item.chapters!) chapter.toJson()],
+      if (!chaptersInFile) ...{
+        if (hasSeparateChapters)
+          'chaptersKey': chaptersKey
+        else if (item.chapters != null)
+          'chapters': [for (final chapter in item.chapters!) chapter.toJson()],
+      },
       if (item.format != null && item.format!.isNotEmpty)
         'format': item.format!,
       'byteSize': ?item.byteSize,
       'importedAt': ?item.importedAt,
       'estimatedPages': ?item.estimatedPages,
+      if (item.skippedScannedPages != null && item.skippedScannedPages! > 0)
+        'skippedScannedPages': item.skippedScannedPages!,
     };
   }
 
@@ -347,14 +440,17 @@ class ReadingStore {
   }
 
   ReadingText? _parseSyncEntry(Object? entry) {
-    String? cached;
-    if (entry is Map && entry['id'] is String && entry['bodyFile'] == true) {
-      cached = _cachedBody(entry['id'] as String);
+    ({String body, List<ReadingChapter>? chapters})? cached;
+    if (entry is Map &&
+        entry['id'] is String &&
+        (entry['bodyFile'] == true || entry['chaptersFile'] == true)) {
+      cached = _cachedBook(entry['id'] as String);
     }
     return ReadingText.fromJson(
       entry,
       readBody: storage.read,
-      bodyOverride: cached,
+      bodyOverride: cached?.body,
+      chaptersOverride: cached?.chapters,
     );
   }
 
@@ -381,17 +477,26 @@ class ReadingStore {
     for (final entry in saved) {
       if (entry is Map && entry['id'] == id) {
         final files = bookFiles;
-        if (entry['bodyFile'] == true && files != null) {
-          final fileBody = await files.readBook(id);
-          if (fileBody != null) {
-            _cacheBody(id, fileBody);
-            return ReadingText.fromJson(
-              entry,
-              readBody: storage.read,
-              bodyOverride: fileBody,
+        final isFileBacked =
+            entry['bodyFile'] == true || entry['chaptersFile'] == true;
+        if (isFileBacked && files != null) {
+          final fileContent = await files.readBook(id);
+          if (fileContent != null) {
+            final payload = _decodeBookFilePayload(
+              fileContent,
+              chaptersFile: entry['chaptersFile'] == true,
             );
+            if (payload != null) {
+              _cacheBook(id, payload.body, payload.chapters);
+              return ReadingText.fromJson(
+                entry,
+                readBody: storage.read,
+                bodyOverride: payload.body,
+                chaptersOverride: payload.chapters,
+              );
+            }
           }
-          _evictCachedBody(id);
+          _evictCachedBook(id);
         }
         return ReadingText.fromJson(entry, readBody: storage.read);
       }
@@ -408,32 +513,43 @@ class ReadingStore {
       final ReadingText? parsed;
       if (entry is Map &&
           entry['id'] is String &&
-          entry['bodyFile'] == true &&
+          (entry['bodyFile'] == true || entry['chaptersFile'] == true) &&
           files != null) {
         final id = entry['id'] as String;
-        final cached = _cachedBody(id);
+        final cached = _cachedBook(id);
         if (cached != null) {
           parsed = ReadingText.fromJson(
             entry,
             readBody: storage.read,
-            bodyOverride: cached,
+            bodyOverride: cached.body,
+            chaptersOverride: cached.chapters,
           );
         } else {
-          final String? fileBody;
+          final String? fileContent;
           try {
-            fileBody = await files.readBook(id);
+            fileContent = await files.readBook(id);
           } on Object {
             continue;
           }
-          if (fileBody != null) {
-            _cacheBody(id, fileBody);
-            parsed = ReadingText.fromJson(
-              entry,
-              readBody: storage.read,
-              bodyOverride: fileBody,
+          if (fileContent != null) {
+            final payload = _decodeBookFilePayload(
+              fileContent,
+              chaptersFile: entry['chaptersFile'] == true,
             );
+            if (payload != null) {
+              _cacheBook(id, payload.body, payload.chapters);
+              parsed = ReadingText.fromJson(
+                entry,
+                readBody: storage.read,
+                bodyOverride: payload.body,
+                chaptersOverride: payload.chapters,
+              );
+            } else {
+              _evictCachedBook(id);
+              parsed = ReadingText.fromJson(entry, readBody: storage.read);
+            }
           } else {
-            _evictCachedBody(id);
+            _evictCachedBook(id);
             parsed = ReadingText.fromJson(entry, readBody: storage.read);
           }
         }
@@ -472,6 +588,7 @@ class ReadingStore {
     int? byteSize,
     int? importedAt,
     int? estimatedPages,
+    int? skippedScannedPages,
   }) {
     final prev = _writeQueues[storage] ?? Future<void>.value();
     final next = prev.catchError((Object _) {}).then((_) {
@@ -487,6 +604,7 @@ class ReadingStore {
         byteSize: byteSize,
         importedAt: importedAt,
         estimatedPages: estimatedPages,
+        skippedScannedPages: skippedScannedPages,
       );
     });
     _writeQueues[storage] = next.then<void>((_) {}, onError: (Object _) {});
@@ -505,6 +623,7 @@ class ReadingStore {
     int? byteSize,
     int? importedAt,
     int? estimatedPages,
+    int? skippedScannedPages,
   }) async {
     final rawSaved = _read('texts');
     final existingEntries = rawSaved is List ? rawSaved : const <Object?>[];
@@ -521,51 +640,72 @@ class ReadingStore {
 
     final files = bookFiles;
     final bodyKey = bodyKeyFor(id);
+    final chaptersKey = chaptersKeyFor(id);
+    final hasChapters = chapters != null && chapters.isNotEmpty;
+    final bodyMatchesJoined =
+        hasChapters && body == joinChapterParagraphs(chapters);
+    final wroteSeparateBody = files == null && !bodyMatchesJoined;
+
     if (files != null) {
       // BookFileStore.writeBook guarantees atomic failure without half-writing,
       // so BookStorageFullException and other write errors propagate directly
       // without calling deleteBook.
-      await files.writeBook(id, body);
+      final filePayload = hasChapters
+          ? jsonEncode({
+              'v': 1,
+              'chapters': [for (final chapter in chapters) chapter.toJson()],
+              if (!bodyMatchesJoined) 'body': body,
+            })
+          : body;
+      await files.writeBook(id, filePayload);
     } else {
-      try {
-        await storage.write(bodyKey, body);
-      } on Object {
-        await _bestEffortDelete(bodyKey);
-        throw const ReadingStorageFullException();
+      if (hasChapters) {
+        final encodedChapters = jsonEncode([
+          for (final chapter in chapters) chapter.toJson(),
+        ]);
+        try {
+          await storage.write(chaptersKey, encodedChapters);
+        } on Object {
+          await _bestEffortDelete(chaptersKey);
+          throw const ReadingStorageFullException();
+        }
+        if (storage.read(chaptersKey) != encodedChapters) {
+          await _bestEffortDelete(chaptersKey);
+          throw const ReadingStorageFullException();
+        }
       }
-      if (storage.read(bodyKey) != body) {
-        await _bestEffortDelete(bodyKey);
-        throw const ReadingStorageFullException();
+      if (wroteSeparateBody) {
+        try {
+          await storage.write(bodyKey, body);
+        } on Object {
+          await _bestEffortDelete(bodyKey);
+          if (hasChapters) await _bestEffortDelete(chaptersKey);
+          throw const ReadingStorageFullException();
+        }
+        if (storage.read(bodyKey) != body) {
+          await _bestEffortDelete(bodyKey);
+          if (hasChapters) await _bestEffortDelete(chaptersKey);
+          throw const ReadingStorageFullException();
+        }
       }
     }
 
-    Future<void> cleanupBody() => files != null
-        ? _bestEffortDeleteBookFile(id)
-        : _bestEffortDelete(bodyKey);
-
-    final chaptersKey = chaptersKeyFor(id);
-    final hasChapters = chapters != null && chapters.isNotEmpty;
-    if (hasChapters) {
-      final encodedChapters = jsonEncode([
-        for (final chapter in chapters) chapter.toJson(),
-      ]);
-      try {
-        await storage.write(chaptersKey, encodedChapters);
-      } on Object {
-        await cleanupBody();
-        await _bestEffortDelete(chaptersKey);
-        throw const ReadingStorageFullException();
-      }
-      if (storage.read(chaptersKey) != encodedChapters) {
-        await cleanupBody();
-        await _bestEffortDelete(chaptersKey);
-        throw const ReadingStorageFullException();
+    Future<void> cleanupStoredPayloads() async {
+      if (files != null) {
+        await _bestEffortDeleteBookFile(id);
+      } else {
+        if (wroteSeparateBody) await _bestEffortDelete(bodyKey);
+        if (hasChapters) await _bestEffortDelete(chaptersKey);
       }
     }
 
     final trimmedAuthor = author?.trim();
     final resolvedAuthor = trimmedAuthor != null && trimmedAuthor.isNotEmpty
         ? trimmedAuthor
+        : null;
+    final resolvedSkipped =
+        skippedScannedPages != null && skippedScannedPages > 0
+        ? skippedScannedPages
         : null;
 
     final text = ReadingText(
@@ -580,35 +720,38 @@ class ReadingStore {
       byteSize: byteSize,
       importedAt: importedAt,
       estimatedPages: estimatedPages,
+      skippedScannedPages: resolvedSkipped,
     );
 
     final encoded = jsonEncode([
-      _indexEntry(text, bodyInFile: files != null),
+      _indexEntry(
+        text,
+        bodyInFile: files != null,
+        chaptersInFile: files != null && hasChapters,
+      ),
       ...existingEntries,
     ]);
     try {
       await storage.write('texts', encoded);
     } on Object {
-      await cleanupBody();
-      if (hasChapters) await _bestEffortDelete(chaptersKey);
+      await cleanupStoredPayloads();
       throw const ReadingStorageFullException();
     }
     if (storage.read('texts') != encoded) {
-      await cleanupBody();
-      if (hasChapters) await _bestEffortDelete(chaptersKey);
+      await cleanupStoredPayloads();
       throw const ReadingStorageFullException();
     }
 
     if (files != null) {
-      _cacheBody(id, body);
+      _cacheBook(id, body, hasChapters ? chapters : null);
     }
     return text;
   }
 
   /// Takes the text [id] off the shelf: its index entry first, then its body,
   /// chapters and place. Returns false when no text has that id. Throws
-  /// [ReadingStorageFullException] when the index cannot be rewritten, and
-  /// then nothing is removed.
+  /// [ReadingStorageFullException] when the index cannot be rewritten, or
+  /// rethrows if deleting from [bookFiles] fails (restoring the index).
   Future<bool> remove(String id) {
     final prev = _writeQueues[storage] ?? Future<void>.value();
     final next = prev
@@ -628,6 +771,7 @@ class ReadingStore {
         if (!(entry is Map && entry['id'] == id)) entry,
     ];
     if (kept.length == saved.length) return false;
+    final originalTexts = storage.read('texts');
     final encoded = jsonEncode(kept);
     try {
       await storage.write('texts', encoded);
@@ -637,9 +781,21 @@ class ReadingStore {
     if (storage.read('texts') != encoded) {
       throw const ReadingStorageFullException();
     }
-    if (bookFiles != null) {
-      _evictCachedBody(id);
-      await _bestEffortDeleteBookFile(id);
+    final files = bookFiles;
+    if (files != null) {
+      try {
+        await files.deleteBook(id);
+      } on Object {
+        if (originalTexts != null) {
+          try {
+            await storage.write('texts', originalTexts);
+          } on Object {
+            // Best-effort restore of index if file deletion fails.
+          }
+        }
+        rethrow;
+      }
+      _evictCachedBook(id);
     }
     for (final key in [bodyKeyFor(id), chaptersKeyFor(id), 'place:$id']) {
       if (storage.read(key) != null) await _bestEffortDelete(key);
@@ -747,17 +903,21 @@ class ReadingStore {
 
   Future<void> markOpened(String id, int now) async {
     final existing = place(id);
+    final restartFromBeginning =
+        existing.finished &&
+        existing.totalPages != null &&
+        existing.page >= existing.totalPages! - 1;
     await savePlace(
       id,
       ReadingPlace(
-        page: existing.page,
+        page: restartFromBeginning ? 0 : existing.page,
         words: existing.words,
         openedAt: now,
-        finished: false,
+        finished: existing.finished,
         totalPages: existing.totalPages,
-        chapterIndex: existing.chapterIndex,
-        paragraphIndex: existing.paragraphIndex,
-        charOffset: existing.charOffset,
+        chapterIndex: restartFromBeginning ? null : existing.chapterIndex,
+        paragraphIndex: restartFromBeginning ? null : existing.paragraphIndex,
+        charOffset: restartFromBeginning ? null : existing.charOffset,
       ),
     );
     await clearNew(id);

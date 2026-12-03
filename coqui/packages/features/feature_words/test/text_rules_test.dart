@@ -27,33 +27,58 @@ void main() {
       );
     });
 
-    test('on a later local date: a day or less (rounded, at least one): "Comes back in 1 day"', () {
-      expect(comesBack(now + 1, now), WordsWording.comesBackInDays(1));
+    test('on a later local date: a day or less (rounded, at least one): "Comes back tomorrow"', () {
+      expect(comesBack(now + 1, now), WordsWording.comesBackTomorrow);
       expect(
         comesBack(now + dayMs ~/ 2 - 1, now),
-        WordsWording.comesBackInDays(1),
+        WordsWording.comesBackTomorrow,
       );
-      expect(comesBack(now + dayMs, now), WordsWording.comesBackInDays(1));
+      expect(comesBack(now + dayMs, now), WordsWording.comesBackTomorrow);
       expect(
         comesBack(now + 1.49 * dayMs, now),
-        WordsWording.comesBackInDays(1),
+        WordsWording.comesBackTomorrow,
       );
     });
 
-    test('more: "Comes back in N days", Math.round (a half goes up)', () {
-      expect(
-        comesBack(now + 1.5 * dayMs, now),
-        WordsWording.comesBackInDays(2),
-      );
-      expect(
-        comesBack(now + 2.4 * dayMs, now),
-        WordsWording.comesBackInDays(2),
-      );
-      expect(
-        comesBack(now + 10 * dayMs, now),
-        WordsWording.comesBackInDays(10),
-      );
-    });
+    test(
+      '2 to 13 days: "Comes back in N days", Math.round (a half goes up)',
+      () {
+        expect(
+          comesBack(now + 1.5 * dayMs, now),
+          WordsWording.comesBackInDays(2),
+        );
+        expect(
+          comesBack(now + 2.4 * dayMs, now),
+          WordsWording.comesBackInDays(2),
+        );
+        expect(
+          comesBack(now + 10 * dayMs, now),
+          WordsWording.comesBackInDays(10),
+        );
+        expect(
+          comesBack(now + 13 * dayMs, now),
+          WordsWording.comesBackInDays(13),
+        );
+      },
+    );
+
+    test(
+      '14+ days: "Comes back in N weeks", matching row interval rounding',
+      () {
+        expect(
+          comesBack(now + 14 * dayMs, now),
+          WordsWording.comesBackInWeeks(2),
+        );
+        expect(
+          comesBack(now + 20 * dayMs, now),
+          WordsWording.comesBackInWeeks(3),
+        );
+        expect(
+          comesBack(now + 21 * dayMs, now),
+          WordsWording.comesBackInWeeks(3),
+        );
+      },
+    );
 
     test('a fraction of a millisecond in the stored date is read as it is', () {
       expect(

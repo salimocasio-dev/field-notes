@@ -2,6 +2,8 @@
 // historia/tools/llamada_check.py (its name is in the test's name), and the rest of what llamada.js does.
 //
 // The call's clock is a FakeClock the test moves together with the fake call's own timers (CallRig.elapse).
+import 'dart:async';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_speaking/src/call_controller.dart';
@@ -1057,7 +1059,7 @@ void main() {
     );
 
     testWidgets(
-      'ending a live call with X after a learner turn marks the call done; instant X, mid-call drop, abort, and failed start do not',
+      'ending a live call with X after a learner turn marks the call done; mid-call drop after Heard marks done; instant X, drop without Heard, abort, and failed start do not',
       (tester) async {
         // X after a learner turn (Heard transcript) marks the call done.
         final engaged = await opened(stub: {'manual'});
@@ -1106,8 +1108,8 @@ void main() {
         expect(instantX.progress.callDone('casa'), isFalse);
         instantX.dispose();
 
-        // Mid-call session error + disconnect (why == 'disc') does NOT mark done
-        // even when the learner spoke earlier.
+        // Mid-call session error + disconnect (why == 'disc') after Heard
+        // marks the call done and records disconnectReason.
         final dropped = await opened(stub: {'manual'});
         dropped.controller.start();
         await tester.pump();
@@ -1123,7 +1125,8 @@ void main() {
         await tester.pump();
         expect(dropped.controller.state, CallState.done);
         expect(dropped.controller.why, 'disc');
-        expect(dropped.progress.callDone('casa'), isFalse);
+        expect(dropped.controller.disconnectReason, 'agent');
+        expect(dropped.progress.callDone('casa'), isTrue);
         dropped.dispose();
 
         // Aborting before connect does NOT mark done.
@@ -1154,6 +1157,10 @@ void main() {
       await course.load();
       final clock = FakeClock();
       final progress = RecordingProgress(clock: clock);
+      for (final id
+          in course.places.firstWhere((p) => p.id == 'cocina').stories) {
+        progress.storyFinished(StoryResult(id: id));
+      }
       final call = ScriptedCall(stub: {'manual'});
       final controller = CallController(
         session: call,
@@ -1216,6 +1223,317 @@ void main() {
       expect(resolveCallBrief(course, 'parque'), isNull);
     });
   });
+
+  group('T07-03: dropped-call completion & disconnectReason', () {
+    testWidgets(
+      'Ended(error) and Ended(agent) after Heard mark call done and record disconnectReason',
+      (tester) async {
+        for (final reason in ['error', 'agent']) {
+          final rig = await opened(stub: {'manual'});
+          final c = rig.controller;
+          c.start();
+          await tester.pump();
+          rig.call
+            ..go('connect')
+            ..go('danny1')
+            ..go('you1');
+          await rig.elapse(tester, 200);
+          rig.call.emit(const Heard('Hola.'));
+          await tester.pump();
+          rig.call.emit(Ended(reason));
+          await tester.pump();
+          expect(c.state, CallState.done);
+          expect(c.why, 'disc');
+          expect(c.disconnectReason, reason);
+          expect(rig.progress.callDone('casa'), isTrue);
+          rig.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'transport drop with zero Heard (including mic-onset-only and synthetic (ayuda)-only) does NOT mark call done',
+      (tester) async {
+        // 1. Mic onset only (no Heard)
+        final micOnly = await opened(stub: {'manual'});
+        micOnly.controller.start();
+        await tester.pump();
+        micOnly.call
+          ..go('connect')
+          ..go('danny1')
+          ..go('you1');
+        await micOnly.elapse(tester, 100);
+        micOnly.call.go('talk1');
+        await micOnly.elapse(tester, 200);
+        micOnly.call.emit(const Ended('error'));
+        await tester.pump();
+        expect(micOnly.controller.state, CallState.done);
+        expect(micOnly.controller.why, 'disc');
+        expect(micOnly.controller.disconnectReason, 'error');
+        expect(micOnly.progress.callDone('casa'), isFalse);
+        micOnly.dispose();
+
+        // 2. Synthetic (ayuda) only (no real learner Heard)
+        final ayudaOnly = await opened(stub: {'manual'});
+        ayudaOnly.controller.start();
+        await tester.pump();
+        ayudaOnly.call
+          ..go('connect')
+          ..go('danny1')
+          ..go('you1');
+        await ayudaOnly.elapse(tester, 100);
+        ayudaOnly.call.emit(const Heard('(ayuda)'));
+        ayudaOnly.call.emit(const Ended(''));
+        await tester.pump();
+        expect(ayudaOnly.controller.state, CallState.done);
+        expect(ayudaOnly.controller.why, 'disc');
+        expect(ayudaOnly.controller.disconnectReason, isNull);
+        expect(ayudaOnly.progress.callDone('casa'), isFalse);
+        ayudaOnly.dispose();
+      },
+    );
+  });
+
+  group('T07-26: handshake deadline', () {
+    testWidgets(
+      'controller times out after handshakeTimeoutMs when Connected never arrives after start',
+      (tester) async {
+        final rig = await opened(stub: {'manual'});
+        final c = rig.controller;
+        c.start();
+        expect(c.ticking, isTrue);
+        expect(c.busy, isTrue);
+        await tester.pump();
+
+        await rig.elapse(tester, handshakeTimeoutMs - 50);
+        expect(c.state, CallState.connecting);
+        expect(c.ticking, isTrue);
+
+        await rig.elapse(tester, 50);
+        expect(c.state, CallState.err);
+        expect(c.errorLine, CallTexts.handshakeTimedOut);
+        expect(c.errorBack, isTrue);
+        expect(rig.call.ended, isTrue);
+        expect(c.ticking, isFalse);
+        expect(c.busy, isFalse);
+
+        // Late Connected() is ignored after timeout.
+        rig.call.go('connect');
+        await tester.pump();
+        expect(c.state, CallState.err);
+        rig.dispose();
+      },
+    );
+
+    testWidgets(
+      'controller times out when session.start hangs and cancels cleanly when Connected arrives before deadline',
+      (tester) async {
+        // 1. session.start hangs
+        final hangingCall = _HangingCallSession();
+        final clock1 = FakeClock();
+        final course1 = FixtureCourse();
+        await course1.load();
+        final progress1 = RecordingProgress(clock: clock1);
+        for (final id in course1.places.first.stories) {
+          progress1.storyFinished(StoryResult(id: id));
+        }
+        final c1 = CallController(
+          session: hangingCall,
+          clock: clock1,
+          course: course1,
+          progress: progress1,
+          placeId: 'casa',
+        )..open();
+        c1.start();
+        await tester.pump();
+        expect(c1.ticking, isTrue);
+
+        clock1.advance(const Duration(milliseconds: handshakeTimeoutMs));
+        c1.tick();
+        await tester.pump();
+        expect(c1.state, CallState.err);
+        expect(c1.errorLine, CallTexts.handshakeTimedOut);
+        expect(c1.errorBack, isTrue);
+        expect(hangingCall.endedCalls, 1);
+        expect(c1.ticking, isFalse);
+        expect(c1.busy, isFalse);
+        c1.dispose();
+
+        // 2. Connected arrives before deadline: deadline cancelled cleanly
+        final rig = await opened(stub: {'manual'});
+        final c2 = rig.controller;
+        c2.start();
+        await tester.pump();
+        await rig.elapse(tester, 1000);
+        rig.call.go('connect');
+        await tester.pump();
+        expect(c2.state, CallState.danny);
+        await rig.elapse(tester, handshakeTimeoutMs + 1000);
+        expect(c2.state, CallState.danny);
+        rig.dispose();
+      },
+    );
+  });
+
+  group('T07-10: honest empty-vocabulary error', () {
+    testWidgets(
+      'empty focus_words, empty place stories, and mismatched place show CallTexts.noCallWords with errorBack=true while read failure shows CallTexts.notStarted',
+      (tester) async {
+        for (final mode in [
+          _VocabMode.emptyFocusWords,
+          _VocabMode.emptyPlaceStories,
+          _VocabMode.mismatchedPlace,
+        ]) {
+          final course = _VocabCourse(mode);
+          await course.load();
+          course.overrideStories = true;
+          final clock = FakeClock();
+          final progress = RecordingProgress(clock: clock);
+          for (final id in course.places.first.stories) {
+            progress.storyFinished(StoryResult(id: id));
+          }
+          // When place has 0 stories, unlock check blocks; use a place with 1 story for empty/mismatch,
+          // and test emptyPlaceStories via loadPlaceCallWords directly as well.
+          if (mode == _VocabMode.emptyPlaceStories) {
+            final res = await loadPlaceCallWords(course, course.places.first);
+            expect(res.words, isEmpty);
+            expect(res.readFailed, isFalse);
+            continue;
+          }
+          final call = ScriptedCall(stub: {'manual'});
+          final c = CallController(
+            session: call,
+            clock: clock,
+            course: course,
+            progress: progress,
+            placeId: 'casa',
+          )..open();
+          await c.start();
+          expect(c.state, CallState.err, reason: '$mode');
+          expect(c.errorLine, CallTexts.noCallWords, reason: '$mode');
+          expect(c.errorLine, isNot(contains('Check your connection')));
+          expect(c.errorBack, isTrue, reason: '$mode');
+          expect(call.starts, 0);
+          c.dispose();
+          call.dispose();
+        }
+      },
+    );
+  });
+
+  group('T07-16: direct-route unlock threshold enforcement', () {
+    testWidgets(
+      'locked main call (0 or 10/11 stories) and locked short call block start() and open in calm error state',
+      (tester) async {
+        for (final count in [0, 10]) {
+          final rig = await CallRig.create(casa: count, stub: {'manual'});
+          final c = rig.controller;
+          expect(c.unlocked, isFalse);
+          expect(c.available, isFalse);
+          c.open();
+          expect(c.state, CallState.err);
+          expect(c.errorBack, isTrue);
+          expect(
+            c.errorLine,
+            SpeakWording.callOpensWhenYouFinish(
+              'De visita en la casa',
+              'La casa',
+            ),
+          );
+          await c.start();
+          expect(rig.call.starts, 0);
+          rig.dispose();
+        }
+
+        // Start called directly without open() on locked controller also blocked
+        final unopen = await CallRig.create(casa: 0, stub: {'manual'});
+        await unopen.controller.start();
+        expect(unopen.call.starts, 0);
+        unopen.dispose();
+
+        // Locked short call (cocina_tomar requires 3 stories in 9-story place)
+        final course = _MultiCallCourse();
+        await course.load();
+        final clock = FakeClock();
+        final progress = RecordingProgress(clock: clock);
+        final call = ScriptedCall(stub: {'manual'});
+        final shortLocked = CallController(
+          session: call,
+          clock: clock,
+          course: course,
+          progress: progress,
+          placeId: 'cocina',
+          callId: 'cocina_tomar',
+        );
+        expect(shortLocked.unlocked, isFalse);
+        expect(shortLocked.available, isFalse);
+        shortLocked.open();
+        expect(shortLocked.state, CallState.err);
+        expect(shortLocked.errorBack, isTrue);
+        expect(
+          shortLocked.errorLine,
+          contains('¿Qué quieres tomar? opens after story'),
+        );
+        await shortLocked.start();
+        expect(call.starts, 0);
+        shortLocked.dispose();
+        call.dispose();
+      },
+    );
+  });
+
+  group('I7: calm last-minute warning before cutoff', () {
+    testWidgets(
+      '6:00 warning on 5-min call, Help-note restoration, and 3:00 warning on 2-min call',
+      (tester) async {
+        final rig = await opened(stub: {'manual', 'nofin'});
+        final c = rig.controller;
+        expect(c.warningAtSeconds, 360);
+        c.start();
+        await tester.pump();
+        rig.call
+          ..go('connect')
+          ..go('danny1')
+          ..go('you1');
+        await rig.elapse(tester, 100);
+
+        rig.clock.advance(const Duration(seconds: 359));
+        c.tick();
+        expect(c.lastMinuteWarning, isFalse);
+        expect(c.note, isEmpty);
+
+        rig.clock.advance(const Duration(seconds: 1));
+        c.tick();
+        expect(c.lastMinuteWarning, isTrue);
+        expect(c.note, SpeakWording.callLastMinuteNote);
+
+        // Help overrides note temporarily, then restores last-minute note after 5 s
+        c.help();
+        expect(c.note, CallTexts.helpNoteFor('Danny'));
+        rig.clock.advance(const Duration(seconds: 5));
+        c.tick();
+        expect(c.note, SpeakWording.callLastMinuteNote);
+        rig.dispose();
+
+        // 2-minute call: warningAtSeconds == 180 (3:00 before 4:00 max)
+        final h = await _createMultiCallHarness(
+          tester,
+          callId: 'cocina_tomar',
+          stub: {'manual', 'nofin'},
+        );
+        expect(h.controller.warningAtSeconds, 180);
+        h.clock.advance(const Duration(seconds: 179));
+        h.controller.tick();
+        expect(h.controller.lastMinuteWarning, isFalse);
+
+        h.clock.advance(const Duration(seconds: 1));
+        h.controller.tick();
+        expect(h.controller.lastMinuteWarning, isTrue);
+        expect(h.controller.note, SpeakWording.callLastMinuteNote);
+        h.dispose();
+      },
+    );
+  });
 }
 
 Future<void> _pumpControllerUntil(
@@ -1262,6 +1580,9 @@ Future<_MultiCallHarness> _createMultiCallHarness(
   await course.load();
   final clock = FakeClock();
   final progress = RecordingProgress(clock: clock);
+  for (final id in course.places.firstWhere((p) => p.id == 'cocina').stories) {
+    progress.storyFinished(StoryResult(id: id));
+  }
   final call = ScriptedCall(stub: stub);
   final controller = CallController(
     session: call,
@@ -1371,5 +1692,64 @@ class _MultiCallCourse extends FixtureCourse implements CallsCatalog {
       if (c.isMain) return c;
     }
     return list.isEmpty ? null : list.first;
+  }
+}
+
+class _HangingCallSession extends ScriptedCall {
+  _HangingCallSession() : super(stub: const {'manual'});
+  int endedCalls = 0;
+
+  @override
+  Future<void> start(CallBrief brief, Map<String, String> variables) {
+    starts++;
+    return Completer<void>().future;
+  }
+
+  @override
+  Future<void> end() {
+    endedCalls++;
+    return super.end();
+  }
+}
+
+enum _VocabMode { emptyFocusWords, emptyPlaceStories, mismatchedPlace }
+
+class _VocabCourse extends FixtureCourse {
+  _VocabCourse(this.mode);
+  final _VocabMode mode;
+  bool overrideStories = false;
+
+  @override
+  List<Place> get places {
+    if (overrideStories && mode == _VocabMode.emptyPlaceStories) {
+      final first = super.places.first;
+      return [
+        Place(
+          id: first.id,
+          n: first.n,
+          name: first.name,
+          en: first.en,
+          stories: const [],
+        ),
+        ...super.places.skip(1),
+      ];
+    }
+    return super.places;
+  }
+
+  @override
+  Future<Map<String, dynamic>> story(String id) async {
+    if (!overrideStories) return super.story(id);
+    switch (mode) {
+      case _VocabMode.emptyFocusWords:
+        return const {'place': 'La casa', 'focus_words': <String>[]};
+      case _VocabMode.emptyPlaceStories:
+        return const {'place': 'La casa', 'focus_words': <String>[]};
+      case _VocabMode.mismatchedPlace:
+        return const {
+          'place': 'El parque',
+          'focus_words': ['perro'],
+        };
+    }
   }
 }

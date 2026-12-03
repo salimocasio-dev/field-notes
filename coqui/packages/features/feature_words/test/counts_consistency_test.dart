@@ -58,7 +58,17 @@ _levelCheckRig(int nowMs) {
           pairs: pairWords,
         )
         ..repaso = RepasoData(
-          sentences: const [],
+          sentences: [
+            RepasoSentence(
+              clip: 'c-choc',
+              story: 's2',
+              text: 'El chocolate.',
+              tokens: const ['el', 'chocolate'],
+              forbidden: const ['chocolate'],
+              forHearing: true,
+              forBuilding: false,
+            ),
+          ],
           words: [
             for (final w in pairWords)
               RepasoWord(
@@ -94,6 +104,7 @@ _levelCheckRig(int nowMs) {
               scoring: RepasoScoring.queOyes,
               solo: 'solo-choc',
               meaning: 'chocolate',
+              sentences: const [0],
             ),
             RepasoWord(
               word: 'ademas',
@@ -142,21 +153,31 @@ void main() {
         expect(row.dueLine, WordsWording.backTomorrow);
       }
 
-      // Unservable words (exact cognate + no-game word) are inStory with no
-      // bucket and sort after all dated servable rows.
+      // Unservable words: exact cognate with unfinished story ('chocolate') is
+      // inStory; no-game/no-story word ('ademas') has no bucket and no story
+      // claim. Both have bucket == null and sort after all dated servable rows.
       final order = [for (final r in v.listening.rows) r.record.w];
       final lastServableIdx = [
         for (final w in [...setup.pairWords, ...setup.meaningWords])
           order.indexOf(w),
       ].reduce((a, b) => a > b ? a : b);
-      for (final w in setup.unservableWords) {
-        final row = v.listening.rows.firstWhere((r) => r.record.w == w);
-        expect(row.inStory, isTrue, reason: '$w should be inStory');
-        expect(row.bucket, isNull);
-        expect(row.isDueToday, isFalse);
-        expect(row.dueLine, WordsWording.backInStory);
-        expect(order.indexOf(w), greaterThan(lastServableIdx));
-      }
+      final chocRow = v.listening.rows.firstWhere(
+        (r) => r.record.w == 'chocolate',
+      );
+      expect(chocRow.inStory, isTrue);
+      expect(chocRow.bucket, isNull);
+      expect(chocRow.isDueToday, isFalse);
+      expect(chocRow.dueLine, WordsWording.backInStory);
+      expect(order.indexOf('chocolate'), greaterThan(lastServableIdx));
+
+      final ademasRow = v.listening.rows.firstWhere(
+        (r) => r.record.w == 'ademas',
+      );
+      expect(ademasRow.inStory, isFalse);
+      expect(ademasRow.bucket, isNull);
+      expect(ademasRow.isDueToday, isFalse);
+      expect(ademasRow.dueLine, '');
+      expect(order.indexOf('ademas'), greaterThan(lastServableIdx));
 
       // Each word is counted at most once, in one bucket.
       int rowsIn(DueBucket b) =>
@@ -298,7 +319,8 @@ void main() {
       expect(dueCard.onPressed, isNotNull);
       expect(dueCard.semanticLabel, WordsWording.dueCardSemanticLabel(1));
 
-      // Now park the word until later today: button hides and back-later-today line shows.
+      // Now park the word until later today: due card is 0 (matching RepasoServing.dueTodayCount),
+      // button hides, and back-later-today line shows.
       await tester.pumpWidget(const SizedBox.shrink());
       final parkedRig = Rig(course: course, clock: FakeClock(now));
       parkedRig.played('s1');
@@ -310,7 +332,7 @@ void main() {
       );
       await pumpTab(tester, parkedRig);
 
-      expect(dueCardCount(tester), '1');
+      expect(dueCardCount(tester), '0');
       expect(find.byKey(const Key('words-review-button')), findsNothing);
       expect(
         tester
@@ -473,11 +495,11 @@ void main() {
     WordRowEntry row(String w) =>
         v.listening.rows.firstWhere((r) => r.record.w == w);
 
-    expect(row('chocolate').inStory, isTrue);
-    expect(row('blanco').inStory, isTrue);
-    expect(row('azul').inStory, isFalse);
-    expect(row('negro').inStory, isFalse);
-    expect(row('gris').inStory, isFalse);
-    expect(row('rojo').inStory, isFalse);
+    expect(row('chocolate').bucket, isNull);
+    expect(row('blanco').bucket, isNull);
+    expect(row('azul').bucket, DueBucket.tomorrow);
+    expect(row('negro').bucket, DueBucket.tomorrow);
+    expect(row('gris').bucket, DueBucket.tomorrow);
+    expect(row('rojo').bucket, DueBucket.tomorrow);
   });
 }
