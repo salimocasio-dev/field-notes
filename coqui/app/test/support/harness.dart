@@ -96,10 +96,21 @@ class TimedClips extends FakeClipPlayer {
 class Spaces {
   Spaces([Map<String, String>? values]) : kv = FakeKeyValueStore(values);
 
+  static final RegExp _validSpaceName = RegExp(r'^[A-Za-z0-9_-]+$');
+
   final FakeKeyValueStore kv;
   late final AppStorage storage = AppStorage(
     progress: kv,
-    space: (name) => _Prefixed(kv, 'coqui.$name.'),
+    space: (name) {
+      if (!_validSpaceName.hasMatch(name)) {
+        throw ArgumentError.value(
+          name,
+          'name',
+          'a space is letters, digits, _ or -',
+        );
+      }
+      return _Prefixed(kv, 'coqui.$name.');
+    },
   );
 }
 
@@ -155,6 +166,9 @@ class TestApp {
 
   /// Optional clip player factory passed to [AppPlatform.clipPlayer].
   ClipPlayer Function(ClipInfo? Function(String id) lookup)? clipPlayerFactory;
+
+  /// Optional override for [AppPlatform.call].
+  Future<CallSession> Function(AppInfo info)? callFactory;
 
   /// Explicit entitlements passed to [AppPlatform.entitlements].
   Entitlements? entitlements;
@@ -267,7 +281,7 @@ class TestApp {
     clipPlayer: (lookup) =>
         clipPlayerFactory?.call(lookup) ?? (clips = TimedClips(lookup)),
     speech: speech,
-    call: (info) async => call,
+    call: callFactory ?? (info) async => call,
     haptics: haptics,
     info: info,
     entitlements:

@@ -48,7 +48,6 @@ typedef _TownLoaded = ({
   AppStorage storage,
   AppTownEngine engine,
   ClipPlayer clips,
-  CallSession call,
 });
 
 /// Primary host surface for Town, loading the active pack (`es`, `fr`, `ar`)
@@ -61,7 +60,6 @@ class TownHostScreen extends StatefulWidget {
     required this.nav,
     required this.rng,
     required this.ensureStorageAndStores,
-    this.ensureCallSession,
     this.requestedPackCode,
     this.onOpenLegacyApp,
     this.onOpenBench,
@@ -74,7 +72,6 @@ class TownHostScreen extends StatefulWidget {
   final Rng rng;
   final Future<({AppStorage storage, ProgressStores stores})> Function()
   ensureStorageAndStores;
-  final Future<CallSession> Function()? ensureCallSession;
   final String? requestedPackCode;
   final VoidCallback? onOpenLegacyApp;
   final VoidCallback? onOpenBench;
@@ -92,6 +89,8 @@ class TownHostScreen extends StatefulWidget {
 class _TownHostScreenState extends State<TownHostScreen> {
   _TownHostPhase _phase = _TownHostPhase.loading;
   String _activePackCode = 'es';
+  String? _lastRequestedPackCode;
+  bool _lastPersistChoice = false;
   int _generation = 0;
   int _loadTicket = 0;
 
@@ -103,7 +102,13 @@ class _TownHostScreenState extends State<TownHostScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadPack(explicitPackCode: widget.requestedPackCode));
+    final initialExplicit = tryNormalizeTownPackCode(widget.requestedPackCode);
+    unawaited(
+      _loadPack(
+        explicitPackCode: initialExplicit,
+        persistChoice: initialExplicit != null,
+      ),
+    );
   }
 
   @override
@@ -139,18 +144,18 @@ class _TownHostScreenState extends State<TownHostScreen> {
       return;
     }
     _activePackCode = packCode;
-    final currentStores = _loaded?.stores;
-    if (currentStores != null &&
-        currentStores.currentLanguageCode != packCode) {
-      currentStores.currentLanguageCode = packCode;
-    }
     _teardownActiveRuntime();
     _generation++;
-    await _loadPack(explicitPackCode: packCode);
+    await _loadPack(explicitPackCode: packCode, persistChoice: true);
   }
 
-  Future<void> _loadPack({String? explicitPackCode}) async {
+  Future<void> _loadPack({
+    String? explicitPackCode,
+    bool persistChoice = false,
+  }) async {
     final ticket = ++_loadTicket;
+    _lastRequestedPackCode = explicitPackCode;
+    _lastPersistChoice = persistChoice;
     if (_phase != _TownHostPhase.loading && mounted) {
       setState(() {
         _phase = _TownHostPhase.loading;
@@ -161,12 +166,22 @@ class _TownHostScreenState extends State<TownHostScreen> {
       final (:storage, :stores) = await widget.ensureStorageAndStores();
       if (!mounted || ticket != _loadTicket) return;
 
-      final packCode =
-          tryNormalizeTownPackCode(explicitPackCode) ??
-          normalizeTownPackCode(stores.currentLanguageCode);
+      final explicitNormalized = tryNormalizeTownPackCode(explicitPackCode);
+      final prefsStore = storage.space(townPrefsStorageSpace);
+      final storedPack = tryNormalizeTownPackCode(
+        prefsStore.read(townActivePackKey),
+      );
+      final storeHint = tryNormalizeTownPackCode(stores.currentLanguageCode);
+      final packCode = explicitNormalized ?? storedPack ?? storeHint ?? 'es';
       _activePackCode = packCode;
-      if (stores.currentLanguageCode != packCode) {
-        stores.currentLanguageCode = packCode;
+
+      if (persistChoice && explicitNormalized != null) {
+        try {
+          await prefsStore.write(townActivePackKey, packCode);
+        } on Object {
+          // Best-effort persistence; active pack remains authoritative in memory.
+        }
+        if (!mounted || ticket != _loadTicket) return;
       }
 
       final LoadedTownPack pack;
@@ -182,15 +197,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
       }
       if (!mounted || ticket != _loadTicket) return;
 
-      final callFuture =
-          widget.ensureCallSession?.call() ??
-          widget.platform.call(widget.platform.info);
-      final call = await callFuture;
-      if (!mounted || ticket != _loadTicket) return;
-
       final storeLang = storeLanguageForPack(packCode, pack.language);
       final progress = stores.forLanguage(storeLang);
-      final townStore = storage.space('town.$packCode');
+      final townStore = storage.space(townPackStorageSpace(packCode));
       final engine = AppTownEngine(
         pack: pack,
         progress: progress,
@@ -214,7 +223,6 @@ class _TownHostScreenState extends State<TownHostScreen> {
         storage: storage,
         engine: engine,
         clips: clips,
-        call: call,
       );
       _cachedServices = null;
       _cachedReduceMotion = null;
@@ -242,7 +250,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
       course: TownCourseCatalogAdapter(loaded.pack),
       clips: loaded.clips,
       speech: p.speech,
-      call: loaded.call,
+      call: const TownNoOpCallSession(),
       nav: widget.nav,
       clock: p.clock,
       rng: widget.rng,
@@ -253,8 +261,8 @@ class _TownHostScreenState extends State<TownHostScreen> {
         bundle: p.bundle,
         still: reduceMotion,
       ),
-      storage: (space) => space == 'town'
-          ? loaded.storage.space('town.${loaded.packCode}')
+      storage: (space) => space == townPrefsStorageSpace
+          ? loaded.storage.space(townPackStorageSpace(loaded.packCode))
           : loaded.storage.space(space),
       reduceMotion: reduceMotion,
       entitlements: p.entitlements,
@@ -347,30 +355,35 @@ class _TownHostScreenState extends State<TownHostScreen> {
   Widget build(BuildContext context) => switch (_phase) {
     _TownHostPhase.loading => const ShellLoading(),
     _TownHostPhase.failed => LoadFailed(
-      onRetry: () => unawaited(_loadPack(explicitPackCode: _activePackCode)),
+      onRetry: () => unawaited(
+        _loadPack(
+          explicitPackCode: _lastRequestedPackCode,
+          persistChoice: _lastPersistChoice,
+        ),
+      ),
     ),
     _TownHostPhase.ready => () {
       final loaded = _loaded!;
       final reduce = MediaQuery.disableAnimationsOf(context);
       final services = _servicesFor(loaded, reduce);
       final townTab = _townModule().tab(services)!;
-      return Directionality(
-        textDirection: TextDirection.ltr,
-        child: ColoredBox(
-          key: TownHostKeys.screen,
-          color: NocheColors.ground,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildSwitcherBar(loaded),
-              Expanded(
-                child: KeyedSubtree(
-                  key: TownHostKeys.entryKey(loaded.packCode, _generation),
-                  child: Builder(builder: townTab.builder),
-                ),
+      return ColoredBox(
+        key: TownHostKeys.screen,
+        color: NocheColors.ground,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: _buildSwitcherBar(loaded),
+            ),
+            Expanded(
+              child: KeyedSubtree(
+                key: TownHostKeys.entryKey(loaded.packCode, _generation),
+                child: Builder(builder: townTab.builder),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }(),

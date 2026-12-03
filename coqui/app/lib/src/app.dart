@@ -179,7 +179,6 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
                 nav: _nav,
                 rng: _rng,
                 ensureStorageAndStores: _ensureStorageAndStores,
-                ensureCallSession: _ensureCallSession,
                 requestedPackCode: state.uri.queryParameters['pack'],
                 onOpenLegacyApp: () =>
                     _router.go(addressOf(const TabRoute(startTab))),

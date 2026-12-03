@@ -42,6 +42,48 @@ String? tryNormalizeTownPackCode(String? raw) {
   return null;
 }
 
+/// Storage space name for Town-wide preferences (such as active pack).
+const String townPrefsStorageSpace = 'town';
+
+/// Key inside [townPrefsStorageSpace] holding the selected Town pack code.
+const String townActivePackKey = 'active_pack';
+
+/// Valid `CoquiStorage` space name (`^[A-Za-z0-9_-]+$`) for [packCode]'s
+/// isolated Town save (`town_es`, `town_fr`, `town_ar`).
+String townPackStorageSpace(String packCode) =>
+    'town_${normalizeTownPackCode(packCode)}';
+
+/// Lightweight no-op [CallSession] for Town boot so Town never blocks on
+/// initializing the legacy voice call session.
+class TownNoOpCallSession implements CallSession {
+  const TownNoOpCallSession();
+
+  @override
+  bool get available => false;
+
+  @override
+  Stream<CallEvent> get events => const Stream<CallEvent>.empty();
+
+  @override
+  Future<void> start(CallBrief brief, Map<String, String> variables) =>
+      Future<void>.value();
+
+  @override
+  void send(String text) {}
+
+  @override
+  void setVolume(double v) {}
+
+  @override
+  double inputVolume() => 0.0;
+
+  @override
+  double outputVolume() => 0.0;
+
+  @override
+  Future<void> end() => Future<void>.value();
+}
+
 /// Normalizes [raw] to a supported Town pack code, defaulting to `'es'`.
 String normalizeTownPackCode(String? raw) =>
     tryNormalizeTownPackCode(raw) ?? 'es';
@@ -175,6 +217,9 @@ class AppTownEngine implements TownEngine {
   late TownWorldEngine _inner;
   StreamSubscription<TownSnapshot>? _innerSub;
   bool _disposed = false;
+  String? _lastRawSave;
+  TownSave? _cachedSaved;
+  Future<void> _writeQueue = Future<void>.value();
 
   /// Resolves `'family_house'` for A1 learners when present and not yet moved
   /// out, `'home'` for A2+ or packs without an A1 family house, or the first
@@ -247,6 +292,7 @@ class AppTownEngine implements TownEngine {
     _disposed = true;
     await _innerSub?.cancel();
     _innerSub = null;
+    await _writeQueue;
     if (!_changes.isClosed) {
       await _changes.close();
     }
@@ -281,12 +327,26 @@ class AppTownEngine implements TownEngine {
 
   TownSave? _readSaved() {
     final raw = _townStore.read(_saveKey);
-    if (raw == null || raw.isEmpty) return null;
+    if (raw == _lastRawSave) return _cachedSaved;
+    if (raw == null || raw.isEmpty) {
+      _lastRawSave = raw;
+      _cachedSaved = null;
+      return null;
+    }
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return null;
-      return TownSave.fromJson(decoded);
+      if (decoded is! Map<String, dynamic>) {
+        _lastRawSave = raw;
+        _cachedSaved = null;
+        return null;
+      }
+      final save = TownSave.fromJson(decoded);
+      _lastRawSave = raw;
+      _cachedSaved = save;
+      return save;
     } on Object {
+      _lastRawSave = raw;
+      _cachedSaved = null;
       return null;
     }
   }
@@ -315,11 +375,16 @@ class AppTownEngine implements TownEngine {
     );
   }
 
-  Future<void> _persistSave(TownSave save) async {
-    try {
-      await _townStore.write(_saveKey, jsonEncode(save.toJson()));
-    } on Object {
-      // Best-effort persistence; engine state remains authoritative in memory.
-    }
+  Future<void> _persistSave(TownSave save) {
+    final encoded = jsonEncode(save.toJson());
+    _lastRawSave = encoded;
+    _cachedSaved = save;
+    return _writeQueue = _writeQueue.then((_) async {
+      try {
+        await _townStore.write(_saveKey, encoded);
+      } on Object {
+        // Best-effort persistence; engine state remains authoritative in memory.
+      }
+    });
   }
 }

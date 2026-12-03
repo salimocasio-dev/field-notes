@@ -5,6 +5,8 @@ import 'package:app/src/app.dart';
 import 'package:app/src/town_runtime.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_progress/coqui_progress.dart';
+import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter/services.dart' show ByteData, FontLoader;
@@ -12,6 +14,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/harness.dart';
+
+class _DelayedKeyValueStore implements KeyValueStore {
+  final Map<String, String> values = {};
+  final List<String> writtenPayloads = [];
+  int _writeCount = 0;
+
+  @override
+  String? read(String key) => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    final index = ++_writeCount;
+    // Earlier writes take longer to prove _writeQueue serializes writes in
+    // dispatch order rather than letting faster later/earlier writes race.
+    final delayMs = index == 1 ? 30 : 1;
+    await Future<void>.delayed(Duration(milliseconds: delayMs));
+    values[key] = value;
+    writtenPayloads.add(value);
+  }
+}
 
 Future<void> _loadNocheFonts() async {
   final dir = '$repoRoot/coqui/packages/core/coqui_ui';
@@ -33,55 +55,277 @@ Future<void> _loadNocheFonts() async {
 void main() {
   setUpAll(_loadNocheFonts);
 
-  test(
-    'town_runtime helpers normalize pack codes and gate unrecorded clips',
-    () {
-      expect(tryNormalizeTownPackCode(null), isNull);
-      expect(tryNormalizeTownPackCode('   '), isNull);
-      expect(tryNormalizeTownPackCode('de'), isNull);
-      expect(tryNormalizeTownPackCode('es-PR'), 'es');
-      expect(tryNormalizeTownPackCode('FR-fr'), 'fr');
-      expect(tryNormalizeTownPackCode('ar-XA'), 'ar');
-      expect(normalizeTownPackCode('unknown'), 'es');
+  test('town_runtime helpers normalize pack codes, validate space names, and gate unrecorded clips', () {
+    expect(tryNormalizeTownPackCode(null), isNull);
+    expect(tryNormalizeTownPackCode(''), isNull);
+    expect(tryNormalizeTownPackCode('   '), isNull);
+    expect(tryNormalizeTownPackCode('it'), isNull);
+    expect(tryNormalizeTownPackCode('pt'), isNull);
+    expect(tryNormalizeTownPackCode('es'), 'es');
+    expect(tryNormalizeTownPackCode('es-PR'), 'es');
+    expect(tryNormalizeTownPackCode('fr'), 'fr');
+    expect(tryNormalizeTownPackCode('fr-FR'), 'fr');
+    expect(tryNormalizeTownPackCode('FR-fr'), 'fr');
+    expect(tryNormalizeTownPackCode('ar'), 'ar');
+    expect(tryNormalizeTownPackCode('ar-XA'), 'ar');
 
-      final pack = LoadedTownPack(
-        packCode: 'es',
-        inheritanceChain: const ['es'],
-        language: Language.spanish,
-        layout: TownLayout(),
-        items: const {},
-        rooms: const {},
-        npcs: const {},
-        dialogueRules: const [],
-        countWords: const {},
-        digitWords: const {},
-        signs: const {},
-        audioManifest: {
-          'unrecorded': TownAudioEntry(
-            clipId: 'unrecorded',
-            path: 'audio/es-PR/unrecorded.mp3',
-            speakerId: 'mama',
-            text: 'Hola',
-          ),
-          'recorded': TownAudioEntry(
-            clipId: 'recorded',
-            path: 'audio/es-PR/recorded.mp3',
-            speakerId: 'mama',
-            text: 'Buenos días',
-            metadata: const {'recorded': true},
-          ),
-        },
-      );
-      final lookup = townClipLookup(pack);
-      expect(lookup('missing'), isNull);
-      expect(lookup('unrecorded'), isNull);
-      final clip = lookup('recorded');
-      expect(clip, isNotNull);
-      expect(clip!.url, 'audio/es-PR/recorded.mp3');
-      expect(clip.who, 'mama');
-      expect(clip.text, 'Buenos días');
-    },
-  );
+    expect(normalizeTownPackCode('es'), 'es');
+    expect(normalizeTownPackCode('es-PR'), 'es');
+    expect(normalizeTownPackCode('fr'), 'fr');
+    expect(normalizeTownPackCode('fr-FR'), 'fr');
+    expect(normalizeTownPackCode('ar'), 'ar');
+    expect(normalizeTownPackCode('ar-XA'), 'ar');
+    expect(normalizeTownPackCode('it'), 'es');
+    expect(normalizeTownPackCode('pt'), 'es');
+    expect(normalizeTownPackCode(''), 'es');
+    expect(normalizeTownPackCode(null), 'es');
+
+    final validSpaceRe = RegExp(r'^[A-Za-z0-9_-]+$');
+    expect(townPackStorageSpace('es'), 'town_es');
+    expect(townPackStorageSpace('fr'), 'town_fr');
+    expect(townPackStorageSpace('ar'), 'town_ar');
+    for (final code in const ['es', 'fr', 'ar']) {
+      expect(validSpaceRe.hasMatch(townPackStorageSpace(code)), isTrue);
+    }
+
+    final spaces = Spaces();
+    expect(() => spaces.storage.space('town.es'), throwsArgumentError);
+    expect(
+      spaces.storage.space(townPackStorageSpace('es')).read('missing'),
+      isNull,
+    );
+
+    final pack = LoadedTownPack(
+      packCode: 'es',
+      inheritanceChain: const ['es'],
+      language: Language.spanish,
+      layout: TownLayout(),
+      items: const {},
+      rooms: const {},
+      npcs: const {},
+      dialogueRules: const [],
+      countWords: const {},
+      digitWords: const {},
+      signs: const {},
+      audioManifest: {
+        'unrecorded': TownAudioEntry(
+          clipId: 'unrecorded',
+          path: 'audio/es-PR/unrecorded.mp3',
+          speakerId: 'mama',
+          text: 'Hola',
+        ),
+        'recorded': TownAudioEntry(
+          clipId: 'recorded',
+          path: 'audio/es-PR/recorded.mp3',
+          speakerId: 'mama',
+          text: 'Buenos días',
+          metadata: const {'recorded': true},
+        ),
+      },
+    );
+    final lookup = townClipLookup(pack);
+    expect(lookup('missing'), isNull);
+    expect(lookup('unrecorded'), isNull);
+    final clip = lookup('recorded');
+    expect(clip, isNotNull);
+    expect(clip!.url, 'audio/es-PR/recorded.mp3');
+    expect(clip.who, 'mama');
+    expect(clip.text, 'Buenos días');
+  });
+
+  test('AppTownEngine.resolveHomeBuildingId handles A1 family_house, A2 move-out, and fallbacks', () {
+    TownPack makePack(List<TownBuilding> buildings) => LoadedTownPack(
+      packCode: 'es',
+      inheritanceChain: const ['es'],
+      language: Language.spanish,
+      layout: TownLayout(buildings: buildings),
+      items: const {},
+      rooms: const {},
+      npcs: const {},
+      dialogueRules: const [],
+      countWords: const {},
+      digitWords: const {},
+      signs: const {},
+      audioManifest: const {},
+    );
+
+    TownSave makeSave({Map<String, Object?> worldFlags = const {}}) => TownSave(
+      townDay: 1,
+      timeBlock: TownTimeBlock.morning,
+      currentBuildingId: 'family_house',
+      currentRoomId: 'home_room',
+      money: 20,
+      slumpLevel: 0,
+      appearance: CharacterAppearance(
+        bodyId: 'kid_default',
+        skinToneId: 'tone_1',
+        hairId: 'hair_1',
+        hairColorId: 'black',
+        accentColorId: 'blue',
+      ),
+      worldFlags: worldFlags,
+      normalDailyNeedTarget: 3,
+      lastRealDayUtc: '2026-11-19',
+    );
+
+    final esLikePack = makePack([
+      TownBuilding(
+        id: 'home',
+        nodeId: 'n_home',
+        lockedUntilLevel: CefrLevel.a2,
+        entryRoomId: 'home_room',
+      ),
+      TownBuilding(
+        id: 'family_house',
+        nodeId: 'n_family',
+        lockedUntilLevel: CefrLevel.a1,
+        entryRoomId: 'family_room',
+      ),
+    ]);
+    final frLikePack = makePack([
+      TownBuilding(
+        id: 'home',
+        nodeId: 'n_home',
+        lockedUntilLevel: CefrLevel.a1,
+        entryRoomId: 'home_room',
+      ),
+      TownBuilding(
+        id: 'corner_shop',
+        nodeId: 'n_shop',
+        lockedUntilLevel: CefrLevel.a1,
+        entryRoomId: 'shop_room',
+      ),
+    ]);
+    final customOnlyPack = makePack([
+      TownBuilding(
+        id: 'plaza_kiosk',
+        nodeId: 'n_kiosk',
+        lockedUntilLevel: CefrLevel.a1,
+        entryRoomId: 'kiosk_room',
+      ),
+    ]);
+
+    final clock = FakeClock(seedNow);
+    final a1Stores = ProgressStores(FakeKeyValueStore(), clock);
+    final a1Progress = a1Stores.forLanguage(Language.spanish);
+    expect(
+      AppTownEngine.resolveHomeBuildingId(esLikePack, a1Progress, null),
+      'family_house',
+    );
+    expect(
+      AppTownEngine.resolveHomeBuildingId(
+        esLikePack,
+        a1Progress,
+        makeSave(worldFlags: const {'movedOut': true}),
+      ),
+      'home',
+    );
+    expect(
+      AppTownEngine.resolveHomeBuildingId(
+        esLikePack,
+        a1Progress,
+        makeSave(worldFlags: const {'lifeStage': 'a2_adult'}),
+      ),
+      'home',
+    );
+    expect(
+      AppTownEngine.resolveHomeBuildingId(frLikePack, a1Progress, null),
+      'home',
+    );
+    expect(
+      AppTownEngine.resolveHomeBuildingId(customOnlyPack, a1Progress, null),
+      'plaza_kiosk',
+    );
+
+    a1Progress.markA1Done();
+    expect(
+      AppTownEngine.resolveHomeBuildingId(esLikePack, a1Progress, null),
+      'home',
+    );
+  });
+
+  test('AppTownEngine serializes saves across rapid commands and preserves state on reload', () async {
+    final pack = await TownPackLoader(
+      (path) async => File('$repoRoot/content/town/$path').readAsStringSync(),
+    ).load('es');
+    final clock = FakeClock(seedNow);
+    final stores = ProgressStores(FakeKeyValueStore(), clock);
+    final progress = stores.forLanguage(Language.spanish);
+    final store = _DelayedKeyValueStore();
+
+    final appearance = CharacterAppearance(
+      bodyId: 'kid_default',
+      skinToneId: 'tone_2',
+      hairId: 'hair_1',
+      hairColorId: 'black',
+      accentColorId: 'coral',
+    );
+    final initialSave = TownSave(
+      townDay: 1,
+      timeBlock: TownTimeBlock.morning,
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_living',
+      money: 20,
+      slumpLevel: 0,
+      appearance: appearance,
+      worldFlags: const {
+        'characterCreated': true,
+        'lifeStage': 'a1_kid',
+        'movedOut': false,
+      },
+      normalDailyNeedTarget: 3,
+      lastRealDayUtc: '2026-11-19',
+    );
+    await store.write('town_save', jsonEncode(initialSave.toJson()));
+    store.writtenPayloads.clear();
+
+    for (final item in pack.items.values) {
+      if (item.level == CefrLevel.a1 &&
+          const {
+            'a1_1',
+            'a1_2',
+            'a1_3',
+            'a1_4',
+            'a1_5',
+          }.any((stage) => item.tags.contains('stage:$stage'))) {
+        progress.markMet(item.id);
+      }
+    }
+
+    final engine = AppTownEngine(
+      pack: pack,
+      progress: progress,
+      clock: clock,
+      rng: Mulberry32(1),
+      townStore: store,
+    );
+    engine.dispatch(const TravelTo('grocery_store'));
+    engine.dispatch(const TravelTo('family_house'));
+    engine.dispatch(const SleepAtHome());
+    await engine.dispose();
+
+    // Three rapid commands must persist strictly in order without clobbering.
+    expect(store.writtenPayloads, hasLength(3));
+    final finalWritten = TownSave.fromJson(
+      jsonDecode(store.writtenPayloads.last) as Map<String, dynamic>,
+    );
+    expect(finalWritten.townDay, 2);
+
+    final reloaded = AppTownEngine(
+      pack: pack,
+      progress: progress,
+      clock: clock,
+      rng: Mulberry32(2),
+      townStore: store,
+    );
+    expect(reloaded.state.townDay, 2);
+    expect(reloaded.state.currentBuildingId, 'family_house');
+    final reloadedSave = reloaded.exportSave();
+    expect(reloadedSave.appearance, appearance);
+    expect(reloadedSave.worldFlags['characterCreated'], isTrue);
+    expect(reloadedSave.worldFlags['lifeStage'], 'a1_kid');
+    await reloaded.dispose();
+  });
   const creatorScreenKey = ValueKey<String>('town_character_creator_screen');
   const creatorConfirmKey = ValueKey<String>('town_character_creator_confirm');
   const homeEntryScreenKey = ValueKey<String>('town_home_entry_screen');
@@ -116,7 +360,9 @@ void main() {
       (activeServices(tester).townPack! as LoadedTownPack).packCode;
 
   TownSave readTownSave(TestApp app, String packCode) {
-    final raw = app.spaces.kv.read('coqui.town.$packCode.town_save');
+    final raw = app.spaces.kv.read(
+      'coqui.${townPackStorageSpace(packCode)}.town_save',
+    );
     expect(raw, isNotNull, reason: 'Expected saved town_save for $packCode');
     return TownSave.fromJson(jsonDecode(raw!) as Map<String, dynamic>);
   }
@@ -247,7 +493,7 @@ void main() {
       await travelToBuilding(app, familyHouseCardKey);
       expect(services.townEngine!.state.currentBuildingId, 'family_house');
 
-      // Sleep at family_house advances townDay 1 -> 2 in coqui.town.es.town_save.
+      // Sleep at family_house advances townDay 1 -> 2 in coqui.town_es.town_save.
       expect(services.townEngine!.state.townDay, 1);
       await tapVisible(app, find.byKey(sleepButtonKey));
       await app.advance(1000);
@@ -307,7 +553,7 @@ void main() {
       final app = TestApp(tester);
       await openTown(app);
 
-      // Finish Spanish character creator first so coqui.town.es.town_save exists.
+      // Finish Spanish character creator first so coqui.town_es.town_save exists.
       await tapVisible(app, find.byKey(creatorConfirmKey));
       await app.until(
         () => find.byKey(homeEntryScreenKey).evaluate().isNotEmpty,
@@ -323,6 +569,7 @@ void main() {
         what: 'French Character Creator',
       );
       expect(activePackCode(tester), 'fr');
+      expect(app.clips!.unlocked, isTrue);
 
       await tapVisible(app, find.byKey(creatorConfirmKey));
       await app.until(
@@ -442,4 +689,64 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Town preserves stores.currentLanguageCode and persists coqui.town.active_pack across reloads',
+    (tester) async {
+      final seededStorage = <String, String>{
+        PalabrasStore.sharedStorageKey: jsonEncode({'idioma': 'it'}),
+      };
+      final app = TestApp(tester);
+      await app.open(legacyShell: false, initialStorage: seededStorage);
+      await app.until(
+        () => find.byKey(TownHostKeys.screen).evaluate().isNotEmpty,
+        what: 'TownHostScreen ready with unsupported store hint',
+      );
+
+      expect(activePackCode(tester), 'es');
+      expect(activeServices(tester).progressStores?.currentLanguageCode, 'it');
+      expect(app.spaces.kv.read('coqui.town.active_pack'), isNull);
+
+      // Switch to French -> persists coqui.town.active_pack = 'fr' without
+      // overwriting stores.currentLanguageCode ('it').
+      await tapVisible(app, find.byKey(TownHostKeys.packButton('fr')));
+      await app.until(
+        () =>
+            find.byKey(creatorScreenKey).evaluate().isNotEmpty &&
+            activePackCode(tester) == 'fr',
+        what: 'French Town ready',
+      );
+      expect(app.spaces.kv.read('coqui.town.active_pack'), 'fr');
+      expect(activeServices(tester).progressStores?.currentLanguageCode, 'it');
+
+      final persisted = Map<String, String>.from(app.spaces.kv.values);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      // Reload /town -> restores 'fr' from coqui.town.active_pack while still
+      // leaving stores.currentLanguageCode untouched ('it').
+      final reloaded = TestApp(tester);
+      await reloaded.open(legacyShell: false, initialStorage: persisted);
+      await reloaded.until(
+        () => find.byKey(TownHostKeys.screen).evaluate().isNotEmpty,
+        what: 'Reloaded TownHostScreen ready',
+      );
+      expect(activePackCode(tester), 'fr');
+      expect(activeServices(tester).progressStores?.currentLanguageCode, 'it');
+    },
+  );
+
+  testWidgets('Town boots cleanly even when platform.call throws', (
+    tester,
+  ) async {
+    final app = TestApp(tester)
+      ..callFactory = (_) =>
+          Future.error(StateError('CallSession unavailable'));
+    await openTown(app);
+
+    expect(activePackCode(tester), 'es');
+    expect(find.byKey(creatorScreenKey), findsOneWidget);
+    expect(activeServices(tester).call.available, isFalse);
+    expect(tester.takeException(), isNull);
+  });
 }
