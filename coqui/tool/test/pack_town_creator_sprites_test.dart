@@ -31,7 +31,7 @@ Map<String, Object?> _anchors(
           'headRadiusPx': r,
           // A body's right hand moves with the frame: (30 + f, 40 + f / 2).
           if (hands) 'handRight': {'x': 30.0 + f, 'y': 40.0 + f / 2},
-          if (bbox != null) 'bbox2d': bbox,
+          'bbox2d': ?bbox,
         },
     ],
 };
