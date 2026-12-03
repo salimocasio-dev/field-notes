@@ -39,7 +39,6 @@ abstract final class TownItemSprites {
     'item_money_pr': 'prop_cash_register',
     'item_baguette': 'prop_bread',
     'item_loaf': 'prop_bread',
-    'item_bun': 'prop_bread',
     'item_croissant': 'prop_croissant_plate',
     'item_cake': 'prop_cake_slice',
     'item_can': 'prop_canned_food',
@@ -62,9 +61,11 @@ abstract final class TownItemSprites {
     'item_electricity': 'prop_lightbulb',
     'item_soap': 'prop_toothbrush_soap',
     'item_tooth': 'prop_toothbrush_soap',
-    'item_kitchen_sink': 'prop_dirty_dishes',
     'item_fish_animal': null,
+    // the hand-drawn sprite is the honest one: a Meshy tag or stand-in must not shadow it
     'item_beer': null,
+    'item_lemonade': null,
+    'item_cloud_nine': null,
   };
 
   /// Generic categories, used last. A tag maps to a sprite only when every item with that tag can honestly use it.
@@ -117,11 +118,11 @@ abstract final class TownItemSprites {
 
   /// Every item id the map sends to [spriteId] (the `item_x` of a `prop_x` included).
   static List<String> itemsFor(String spriteId) {
-    final out = <String>[];
+    final out = <String>{};
     if (spriteId.startsWith('prop_')) out.add('item_${spriteId.substring(5)}');
     for (final e in _alias.entries) {
       if (e.value == spriteId) out.add(e.key);
     }
-    return out;
+    return out.toList();
   }
 }

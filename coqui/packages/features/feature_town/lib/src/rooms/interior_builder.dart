@@ -341,7 +341,8 @@ void buildInterior(TownRoomKit k, InteriorConfig c) {
       k.doorways.add(k.sideDoorway(id, left, o.shape));
       if (o.chevron) {
         final dm = (o.shape.a0 + o.shape.a1) / 2 / k.wallK;
-        final m = 1 / (1 - dm);
+        assert(dm < 1, 'a side opening must lie inside the wall');
+        final m = 1 / (1 - math.min(dm, .95));
         final bx = left
             ? TownRoomKit.vpX - (TownRoomKit.vpX - k.xl) * m
             : TownRoomKit.vpX + (k.xr - TownRoomKit.vpX) * m;

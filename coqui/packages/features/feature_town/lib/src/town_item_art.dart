@@ -79,27 +79,27 @@ abstract final class TownItemArt {
   static bool isArchitecture(String itemId) =>
       itemId.startsWith('item_') && architecture.contains(itemId.substring(5));
 
-  /// The art for [itemId]: a Meshy sprite when the pack has one for it, else a hand-drawn sprite, else a hotspot for
-  /// architecture, else a framed picture.
+  /// The art for [itemId]: a hotspot for a part of the building, else a hand-drawn sprite, else a Meshy sprite when the
+  /// pack has one, else a framed picture. A building part or a drawing always wins over a Meshy stand-in.
   static TownItemArtChoice choose(
     String itemId, {
     required bool Function(String) has,
     Iterable<String> tags = const [],
   }) {
-    final s = TownItemSprites.spriteFor(itemId, has: has, tags: tags);
-    if (s != null) return TownItemArtChoice(TownItemArtKind.meshy, spriteId: s);
-    final d = TownDrawnItems.forItem(itemId);
-    if (d != null) return TownItemArtChoice(TownItemArtKind.drawn, drawn: d);
     if (isArchitecture(itemId)) {
       return const TownItemArtChoice(TownItemArtKind.hotspot);
     }
+    final d = TownDrawnItems.forItem(itemId);
+    if (d != null) return TownItemArtChoice(TownItemArtKind.drawn, drawn: d);
+    final s = TownItemSprites.spriteFor(itemId, has: has, tags: tags);
+    if (s != null) return TownItemArtChoice(TownItemArtKind.meshy, spriteId: s);
     return TownItemArtChoice(
       TownItemArtKind.frame,
       drawn: TownFrameArt.forItem(itemId),
     );
   }
 
-  /// A sprite id that can show [spriteId]'s items: the Meshy id and every item id that maps to it.
-  static List<String> itemsFor(String spriteId, bool Function(String) has) =>
+  /// Every item id that [spriteId] shows (its own `item_x` and the aliases that map to it).
+  static List<String> itemsFor(String spriteId) =>
       TownItemSprites.itemsFor(spriteId);
 }

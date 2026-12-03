@@ -158,7 +158,7 @@ int houseAt(
         if (lx.floor() % 4 == 0 || h > 44) {
           return k.tone(const [244, 238, 220], 2.8, ix, iy, .3);
         }
-        return 0 == 1 ? 0 : k.tone(wall, 1.2, ix, iy, .3);
+        return k.tone(wall, 1.2, ix, iy, .3);
       }
     case 1:
       // an arcade on the ground floor
@@ -314,9 +314,6 @@ void squareShell(TownRoomKit k) {
     }
     return 0;
   });
-  for (final hs in houses) {
-    k.wallShade(hs.$2.round(), 0, hs.$2.round() + 1, 0, 0);
-  }
   k.snapWalls();
   // the paving: sandstone tiles, terracotta rings round the fountain, a curb and the road at the bottom
   const stoneA = [236, 220, 184],
