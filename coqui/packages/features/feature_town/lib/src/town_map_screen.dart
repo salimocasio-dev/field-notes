@@ -8,10 +8,12 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_map_art.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_street_router.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -52,6 +54,7 @@ class TownMapScreen extends StatefulWidget {
     this.onBackToRoom,
     this.onTravelCompleted,
     this.onFrameRendered,
+    this.lifeStage,
   });
 
   final Services services;
@@ -61,6 +64,7 @@ class TownMapScreen extends StatefulWidget {
   final void Function(String buildingId, TownPlan? resolvedPlan)?
   onTravelCompleted;
   final ValueChanged<Uint32List>? onFrameRendered;
+  final String? lifeStage;
 
   @override
   State<TownMapScreen> createState() => TownMapScreenState();
@@ -75,8 +79,12 @@ class TownMapScreenState extends State<TownMapScreen>
   late final AnimationController _travelController;
   late TownRoomVisualCache _roomCache;
   StreamSubscription<TownSnapshot>? _snapshotSub;
+  StreamSubscription<void>? _progressSub;
 
   TownSnapshot? _snapshot;
+  TownSave? _cachedSave;
+  Set<String> _effectiveUnlockedBuildingIds = const {};
+  TownSnapshot? _effectiveSnapshot;
   CreatorSpritePack? _spritePack;
   PpEngine? _ppEngine;
 
@@ -137,7 +145,10 @@ class TownMapScreenState extends State<TownMapScreen>
           ..addListener(_onTravelTick)
           ..addStatusListener(_onTravelStatus);
 
+    _refreshCachedSave();
     _bindEngine(widget.services.townEngine);
+    _bindProgress(widget.services.progress);
+    _refreshEffectiveMapState();
     _rebuildEngineForFrame();
     _renderCurrentFrame(notifyPaint: false, deferFrameCallback: true);
     if (!widget.services.reduceMotion) {
@@ -160,9 +171,19 @@ class TownMapScreenState extends State<TownMapScreen>
       _snapshotSub?.cancel();
       _bindEngine(widget.services.townEngine);
     }
+    if (!identical(oldWidget.services.progress, widget.services.progress)) {
+      _progressSub?.cancel();
+      _bindProgress(widget.services.progress);
+    }
+    if (oldWidget.lifeStage != widget.lifeStage) {
+      _refreshCachedSave();
+    }
     if (!identical(oldWidget.services.townPack, widget.services.townPack) ||
         !identical(oldWidget.services.townEngine, widget.services.townEngine) ||
-        oldWidget.spritePack != widget.spritePack) {
+        !identical(oldWidget.services.progress, widget.services.progress) ||
+        oldWidget.spritePack != widget.spritePack ||
+        oldWidget.lifeStage != widget.lifeStage) {
+      _refreshEffectiveMapState();
       _renderCurrentFrame(notifyPaint: true);
     }
     if (oldWidget.services.reduceMotion != widget.services.reduceMotion) {
@@ -178,6 +199,7 @@ class TownMapScreenState extends State<TownMapScreen>
   @override
   void dispose() {
     _snapshotSub?.cancel();
+    _progressSub?.cancel();
     _travelController
       ..removeListener(_onTravelTick)
       ..removeStatusListener(_onTravelStatus)
@@ -185,6 +207,22 @@ class TownMapScreenState extends State<TownMapScreen>
     _ticker.dispose();
     _repaint.dispose();
     super.dispose();
+  }
+
+  void _refreshCachedSave() {
+    _cachedSave = TownSaveStore.read(
+      widget.services.storage(TownSaveStore.storageSpace),
+    );
+  }
+
+  void _bindProgress(ProgressStore progress) {
+    _progressSub = progress.changes.listen((_) {
+      if (!mounted) return;
+      setState(() {
+        _refreshEffectiveMapState();
+        _renderCurrentFrame(notifyPaint: true);
+      });
+    });
   }
 
   void _bindEngine(TownEngine? engine) {
@@ -200,8 +238,75 @@ class TownMapScreenState extends State<TownMapScreen>
     if (!mounted) return;
     setState(() {
       _snapshot = next;
+      _refreshEffectiveMapState();
       _renderCurrentFrame(notifyPaint: true);
     });
+  }
+
+  void _refreshEffectiveMapState() {
+    final snapshot = _snapshot;
+    final pack = widget.services.townPack;
+    if (snapshot == null) {
+      _effectiveUnlockedBuildingIds = const {};
+      _effectiveSnapshot = null;
+      return;
+    }
+    if (pack == null) {
+      _effectiveUnlockedBuildingIds = snapshot.unlockedBuildingIds.isEmpty
+          ? {snapshot.currentBuildingId}
+          : snapshot.unlockedBuildingIds;
+      _effectiveSnapshot = snapshot;
+      return;
+    }
+
+    final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
+        ? TownA1Layer.computeUnlockedA1Stages(
+            pack: pack,
+            progress: widget.services.progress,
+          )
+        : null;
+    final unlocked = <String>{
+      for (final b in pack.layout.buildings)
+        if (TownA1Layer.isBuildingUnlockedForA1(
+          building: b,
+          snapshot: snapshot,
+          pack: pack,
+          progress: widget.services.progress,
+          unlockedStages: unlockedStages,
+        ))
+          b.id,
+      snapshot.currentBuildingId,
+    };
+    final kidMode = _isA1KidMode(snapshot, pack);
+    final effectiveBuildingNeeds = kidMode
+        ? {
+            for (final entry in snapshot.buildingNeeds.entries)
+              entry.key: {
+                for (final area in entry.value)
+                  if (area != NeedArea.bills) area,
+              },
+          }
+        : snapshot.buildingNeeds;
+
+    _effectiveUnlockedBuildingIds = Set.unmodifiable(unlocked);
+    _effectiveSnapshot = TownSnapshot(
+      currentBuildingId: snapshot.currentBuildingId,
+      currentRoomId: snapshot.currentRoomId,
+      timeBlock: snapshot.timeBlock,
+      townDay: snapshot.townDay,
+      learnerLevel: snapshot.learnerLevel,
+      areaNeeds: snapshot.areaNeeds,
+      buildingNeeds: effectiveBuildingNeeds,
+      slumpTier: snapshot.slumpTier,
+      activePrompt: snapshot.activePrompt,
+      homeItemStates: snapshot.homeItemStates,
+      ownedHomeItems: snapshot.ownedHomeItems,
+      activePlans: snapshot.activePlans,
+      money: snapshot.money,
+      appearance: snapshot.appearance,
+      unlockedBuildingIds: _effectiveUnlockedBuildingIds,
+      quietMode: snapshot.quietMode,
+    );
   }
 
   void _rebuildEngineForFrame() {
@@ -273,10 +378,10 @@ class TownMapScreenState extends State<TownMapScreen>
     required bool notifyPaint,
     bool deferFrameCallback = false,
   }) {
-    final snapshot = _snapshot;
+    final effectiveSnapshot = _effectiveSnapshot;
     final pack = widget.services.townPack;
     final engine = _ppEngine;
-    if (snapshot == null || pack == null || engine == null) {
+    if (effectiveSnapshot == null || pack == null || engine == null) {
       return;
     }
 
@@ -284,7 +389,7 @@ class TownMapScreenState extends State<TownMapScreen>
       engine: engine,
       display: _displayPixels,
       layout: pack.layout,
-      snapshot: snapshot,
+      snapshot: effectiveSnapshot,
       animTick: _animTick,
       spritePack: _spritePack,
       activeRoute: _activeRoute,
@@ -325,10 +430,36 @@ class TownMapScreenState extends State<TownMapScreen>
     }
   }
 
-  bool _isBuildingOpen(TownBuilding building, TownSnapshot snapshot) =>
-      snapshot.unlockedBuildingIds.isEmpty
-      ? building.id == snapshot.currentBuildingId
-      : snapshot.unlockedBuildingIds.contains(building.id);
+  bool _isA1KidMode(TownSnapshot snapshot, TownPack pack) {
+    if (snapshot.learnerLevel.index >= CefrLevel.a2.index) return false;
+    if (widget.lifeStage == TownSaveStore.lifeStageAdult) return false;
+    if (widget.lifeStage == TownSaveStore.lifeStageKid) return true;
+    return TownA1Layer.isA1KidMode(
+      snapshot: snapshot,
+      pack: pack,
+      save: _cachedSave,
+    );
+  }
+
+  bool _isBuildingOpen(TownBuilding building, TownSnapshot snapshot) {
+    if (_effectiveSnapshot != null &&
+        (identical(snapshot, _snapshot) ||
+            identical(snapshot, _effectiveSnapshot))) {
+      return _effectiveUnlockedBuildingIds.contains(building.id);
+    }
+    final pack = widget.services.townPack;
+    if (pack == null) {
+      return snapshot.unlockedBuildingIds.isEmpty
+          ? building.id == snapshot.currentBuildingId
+          : snapshot.unlockedBuildingIds.contains(building.id);
+    }
+    return TownA1Layer.isBuildingUnlockedForA1(
+      building: building,
+      snapshot: snapshot,
+      pack: pack,
+      progress: widget.services.progress,
+    );
+  }
 
   ({NeedArea area, NeedSeverity severity})? _topBuildingNeed(
     String buildingId,
@@ -336,12 +467,15 @@ class TownMapScreenState extends State<TownMapScreen>
   ) {
     final needs = snapshot.buildingNeeds[buildingId];
     if (needs == null || needs.isEmpty) return null;
+    final pack = widget.services.townPack;
+    final suppressBills = pack != null && _isA1KidMode(snapshot, pack);
 
     NeedArea? bestArea;
     var bestSeverity = NeedSeverity.none;
     var bestRank = 0;
 
     for (final area in NeedArea.values) {
+      if (suppressBills && area == NeedArea.bills) continue;
       if (!needs.contains(area)) continue;
       final sev = snapshot.areaNeeds[area] ?? NeedSeverity.none;
       final rank = switch (sev) {

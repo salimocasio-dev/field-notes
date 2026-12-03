@@ -13,6 +13,9 @@ typedef TownPicRect = ({double x, double y, double w, double h});
 /// Visual room architecture archetype.
 enum TownRoomArchetype { home, shop, plaza }
 
+/// Pose for NPC sprite composition in room scenes.
+enum TownNpcPose { idle, walk, kneeling, waving }
+
 /// Prop visual category for room touch areas and placed home furniture.
 enum TownPropKind {
   bed,
@@ -927,23 +930,115 @@ abstract final class TownRoomArt {
     required CreatorSpritePack? spritePack,
     required CharacterAppearance appearance,
     required int frameIndex,
+    CreatorDirection direction = CreatorDirection.front,
+    TownNpcPose pose = TownNpcPose.idle,
+    bool warmReaction = false,
   }) {
+    final Uint32List basePx;
     if (spritePack != null && spritePack.bodies.isNotEmpty) {
-      final px = CharacterCompositor.compose(
+      basePx = CharacterCompositor.compose(
         pack: spritePack,
         rawAppearance: appearance,
-        direction: CreatorDirection.front,
-        pose: CreatorPose.idle,
+        direction: direction,
+        pose: pose == TownNpcPose.walk ? CreatorPose.walk : CreatorPose.idle,
         frameIndex: frameIndex,
       );
-      return Sprite(48, 64, px);
+    } else {
+      basePx = drawProceduralCharacter(
+        dst: Uint32List(48 * 64),
+        isClerk: true,
+        frameIndex: frameIndex,
+      );
     }
-    final px = drawProceduralCharacter(
-      dst: Uint32List(48 * 64),
-      isClerk: true,
-      frameIndex: frameIndex,
-    );
-    return Sprite(48, 64, px);
+
+    if (pose == TownNpcPose.kneeling) {
+      return applyKneelingPoseToSpriteCopy(basePx, warmReaction: warmReaction);
+    }
+
+    if (pose == TownNpcPose.waving || warmReaction) {
+      final copy = Uint32List.fromList(basePx);
+      _paintWarmSparkleAccent(copy, 48, 64);
+      return Sprite(48, 64, copy);
+    }
+
+    return Sprite(48, 64, basePx);
+  }
+
+  /// Transforms a standing 48x64 sprite buffer into a visibly distinct kneeling
+  /// pose (upper body shifted 8px down to kid eye level, lower legs tucked),
+  /// optionally adding a warm rose/amber heart sparkle when [warmReaction] is
+  /// true.
+  static Sprite applyKneelingPoseToSpriteCopy(
+    Uint32List src, {
+    bool warmReaction = false,
+  }) {
+    const w = 48;
+    const h = 64;
+    final out = Uint32List(w * h);
+
+    // Shift upper body (y < 36) down by 8px to kid eye level.
+    for (var y = 0; y < 36; y++) {
+      final dstY = y + 8;
+      if (dstY >= h) continue;
+      final srcRow = y * w;
+      final dstRow = dstY * w;
+      for (var x = 0; x < w; x++) {
+        final px = src[srcRow + x];
+        if ((px >>> 24) != 0) {
+          out[dstRow + x] = px;
+        }
+      }
+    }
+
+    // Tuck lower legs (y = 36..59) compactly into rows 44..55.
+    for (var dstY = 44; dstY < 56; dstY++) {
+      final srcY = 36 + ((dstY - 44) * 2);
+      if (srcY >= h) break;
+      final srcRow = srcY * w;
+      final dstRow = dstY * w;
+      for (var x = 0; x < w; x++) {
+        final px = src[srcRow + x];
+        if ((px >>> 24) != 0) {
+          out[dstRow + x] = px;
+        }
+      }
+    }
+
+    if (warmReaction) {
+      _paintWarmSparkleAccent(out, w, h);
+    }
+    return Sprite(w, h, out);
+  }
+
+  static void _paintWarmSparkleAccent(Uint32List px, int w, int h) {
+    void dot(int x, int y, int color) {
+      if (x >= 0 && x < w && y >= 0 && y < h) {
+        px[y * w + x] = color;
+      }
+    }
+
+    // Small rose heart + golden sparkle near upper shoulder/head.
+    const cx = 37;
+    const cy = 15;
+    dot(cx - 2, cy - 1, rose);
+    dot(cx - 1, cy - 2, rose);
+    dot(cx + 1, cy - 2, rose);
+    dot(cx + 2, cy - 1, rose);
+    dot(cx - 2, cy, rose);
+    dot(cx - 1, cy - 1, rose);
+    dot(cx, cy - 1, rose);
+    dot(cx + 1, cy - 1, rose);
+    dot(cx + 2, cy, rose);
+    dot(cx - 1, cy, rose);
+    dot(cx, cy, rose);
+    dot(cx + 1, cy, rose);
+    dot(cx, cy + 1, rose);
+
+    dot(cx - 4, cy - 4, amberSoft);
+    dot(cx - 5, cy - 4, amber);
+    dot(cx - 3, cy - 4, amber);
+    dot(cx - 4, cy - 5, amber);
+    dot(cx - 4, cy - 3, amber);
   }
 
   static Uint32List drawProceduralCharacter({

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -19,6 +20,11 @@ class CharacterCreatorScreen extends StatefulWidget {
     this.initialAppearance,
     this.learnerLevel,
     this.isEditMode = false,
+    this.isGrowUpTransition = false,
+    this.persistOnConfirm = true,
+    this.confirmButtonLabel,
+    this.errorText,
+    this.errorBannerKey,
     this.onSaved,
     this.onBack,
     this.spritePack,
@@ -48,7 +54,12 @@ class CharacterCreatorScreen extends StatefulWidget {
   final CharacterAppearance? initialAppearance;
   final CefrLevel? learnerLevel;
   final bool isEditMode;
-  final ValueChanged<CharacterAppearance>? onSaved;
+  final bool isGrowUpTransition;
+  final bool persistOnConfirm;
+  final String? confirmButtonLabel;
+  final String? errorText;
+  final Key? errorBannerKey;
+  final FutureOr<void> Function(CharacterAppearance)? onSaved;
   final VoidCallback? onBack;
   final CreatorSpritePack? spritePack;
   final ValueChanged<Uint32List>? onFrameRendered;
@@ -59,6 +70,7 @@ class CharacterCreatorScreen extends StatefulWidget {
 
 class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   late CharacterAppearance _appearance;
+  late bool _wasKidStage;
   CreatorDirection _direction = CreatorDirection.front;
   CreatorPose _pose = CreatorPose.idle;
   CreatorSpritePack? _spritePack;
@@ -67,13 +79,16 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   CefrLevel get _learnerLevel =>
       widget.learnerLevel ??
       widget.services.townEngine?.state.learnerLevel ??
-      CefrLevel.a1;
+      (CreatorCatalog.isAdultBodyId(widget.initialAppearance?.bodyId)
+          ? CefrLevel.a2
+          : CefrLevel.a1);
 
   bool get _isKidStage => CreatorCatalog.isKidLevel(_learnerLevel);
 
   @override
   void initState() {
     super.initState();
+    _wasKidStage = _isKidStage;
     final raw =
         widget.initialAppearance ??
         widget.services.townEngine?.state.appearance ??
@@ -94,11 +109,15 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   @override
   void didUpdateWidget(CharacterCreatorScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.learnerLevel != widget.learnerLevel) {
-      _appearance = CreatorCatalog.normalizeAppearance(
-        _appearance,
-        learnerLevel: _learnerLevel,
-      );
+    final isNowKid = _isKidStage;
+    if (_wasKidStage != isNowKid) {
+      _appearance = (_wasKidStage && !isNowKid)
+          ? CreatorCatalog.transitionKidToAdultAppearance(_appearance)
+          : CreatorCatalog.normalizeAppearance(
+              _appearance,
+              learnerLevel: _learnerLevel,
+            );
+      _wasKidStage = isNowKid;
     }
     if (!identical(oldWidget.spritePack, widget.spritePack) &&
         widget.spritePack != null) {
@@ -138,15 +157,21 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
     setState(() => _saving = true);
     try {
       final savedAppearance = _appearance;
-      widget.services.townEngine?.dispatch(UpdateAppearance(savedAppearance));
-      await TownSaveStore.persistAppearance(
-        store: widget.services.storage(TownSaveStore.storageSpace),
-        appearance: savedAppearance,
-        engine: widget.services.townEngine,
-        clock: widget.services.clock,
-      );
+      if (widget.persistOnConfirm) {
+        widget.services.townEngine?.dispatch(UpdateAppearance(savedAppearance));
+        await TownSaveStore.persistAppearance(
+          store: widget.services.storage(TownSaveStore.storageSpace),
+          appearance: savedAppearance,
+          engine: widget.services.townEngine,
+          clock: widget.services.clock,
+          lifeStage: _isKidStage
+              ? TownSaveStore.lifeStageKid
+              : TownSaveStore.lifeStageAdult,
+          movedOut: widget.isGrowUpTransition || !_isKidStage,
+        );
+      }
       if (!mounted) return;
-      widget.onSaved?.call(savedAppearance);
+      await widget.onSaved?.call(savedAppearance);
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -297,6 +322,26 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
     ],
   );
 
+  Widget _buildErrorBanner() => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
+    child: Container(
+      key: widget.errorBannerKey,
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 14,
+        vertical: 10,
+      ),
+      decoration: BoxDecoration(
+        color: NocheColors.otherSoft,
+        borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+        border: Border.all(color: NocheColors.other, width: 1),
+      ),
+      child: Text(
+        widget.errorText!,
+        style: NocheType.bodySmall.copyWith(color: NocheColors.text),
+      ),
+    ),
+  );
+
   Widget _buildConfirmBar(String confirmLabel) => Padding(
     padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
     child: NochePrimaryButton(
@@ -308,9 +353,10 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final confirmLabel = widget.isEditMode
-        ? TownWording.saveButton
-        : TownWording.startButton;
+    final confirmLabel =
+        widget.confirmButtonLabel ??
+        (widget.isEditMode ? TownWording.saveButton : TownWording.startButton);
+    final hasError = widget.errorText != null && widget.errorText!.isNotEmpty;
 
     return ColoredBox(
       key: CharacterCreatorScreen.screenKey,
@@ -339,6 +385,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
                       ),
                       child: _buildPickersContent(),
                     ),
+                    if (hasError) _buildErrorBanner(),
                     _buildConfirmBar(confirmLabel),
                   ],
                 ),
@@ -365,6 +412,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
                     child: _buildPickersContent(),
                   ),
                 ),
+                if (hasError) _buildErrorBanner(),
                 _buildConfirmBar(confirmLabel),
               ],
             );

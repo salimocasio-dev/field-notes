@@ -47,6 +47,14 @@ abstract final class CreatorCatalog {
   /// Returns true when [level] uses the A1 kid character stage.
   static bool isKidLevel(CefrLevel level) => level == CefrLevel.a1;
 
+  /// Returns true when [id] is an A1 kid outfit in [kidBodies].
+  static bool isKidBodyId(String? id) =>
+      id != null && _validKidBodyIds.contains(id);
+
+  /// Returns true when [id] is an A2+ adult outfit in [adultBodies].
+  static bool isAdultBodyId(String? id) =>
+      id != null && _validAdultBodyIds.contains(id);
+
   /// Default player appearance for the A1 kid stage and first-time entry.
   static final CharacterAppearance defaultKidAppearance = CharacterAppearance(
     sex: CharacterSex.male,
@@ -274,6 +282,27 @@ abstract final class CreatorCatalog {
           ? raw.accentColorId
           : defaultAppearance.accentColorId,
       gearIds: normalizedGear,
+    );
+  }
+
+  /// Transitions an A1 kid [kidAppearance] into the corresponding A2+ adult
+  /// outfit while preserving sex, skin tone, hair, colors, and compatible gear.
+  static CharacterAppearance transitionKidToAdultAppearance(
+    CharacterAppearance kidAppearance,
+  ) {
+    final mappedBodyId = switch (kidAppearance.bodyId) {
+      'body_child' => 'body_casual_tee',
+      'body_kid_hoodie' => 'body_hoodie',
+      'body_kid_dress' => 'body_casual_skirt',
+      'body_kid_overalls' => 'body_work_shirt',
+      _ =>
+        _validAdultBodyIds.contains(kidAppearance.bodyId)
+            ? kidAppearance.bodyId
+            : 'body_casual_tee',
+    };
+    return normalizeAppearance(
+      kidAppearance.copyWith(bodyId: mappedBodyId),
+      learnerLevel: CefrLevel.a2,
     );
   }
 }
