@@ -64,8 +64,7 @@ class _LevelCheckFlowState extends State<LevelCheckFlow> {
   @override
   void didUpdateWidget(LevelCheckFlow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.services.progress, widget.services.progress) ||
-        !identical(oldWidget.services.storage, widget.services.storage)) {
+    if (!identical(oldWidget.services, widget.services)) {
       _store = CheckStateStore(
         progress: widget.services.progress,
         fallbackStorage: widget.services.storage(_storageSpace),

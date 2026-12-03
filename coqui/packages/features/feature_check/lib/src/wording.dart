@@ -188,6 +188,10 @@ abstract final class CheckWording {
       'It plays twice by itself. There is no replay.';
   static const String playedTwiceFinishAnswers =
       'It played twice. Finish your answers.';
+  static const String audioFailedTitle = "Recording couldn't play.";
+  static const String audioFailedSub =
+      'Check your connection and try again. Your plays are not used up.';
+  static const String audioTryAgain = 'Try again';
 
   // ── Result screen ─────────────────────────────────────────────────────────
   static const String yourLevel = 'Your level';

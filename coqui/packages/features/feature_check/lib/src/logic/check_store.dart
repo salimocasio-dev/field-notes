@@ -26,13 +26,18 @@ final class SkillAttemptOutcome {
 /// Persists level-check skill results and resumable mid-skill sessions through
 /// [CheckProgressStore] when implemented, or [fallbackStorage] otherwise.
 final class CheckStateStore {
-  CheckStateStore({required this.progress, required this.fallbackStorage});
+  CheckStateStore({
+    required this.progress,
+    required this.fallbackStorage,
+    this.onStorageError,
+  });
 
   static const String _resultsKey = 'results';
   static const String _inProgressKey = 'in_progress';
 
   final ProgressStore progress;
   final KeyValueStore fallbackStorage;
+  final void Function(Object error, StackTrace stackTrace)? onStorageError;
 
   Map<CheckSkill, SkillCheckResult>? _fallbackResultsCache;
   Map<CheckSkill, SkillCheckInProgress>? _fallbackInProgressCache;
@@ -180,14 +185,26 @@ final class CheckStateStore {
     final encoded = jsonEncode({
       for (final e in map.entries) e.key.name: e.value.toJson(),
     });
-    unawaited(fallbackStorage.write(_resultsKey, encoded));
+    unawaited(
+      Future<void>.sync(() => fallbackStorage.write(_resultsKey, encoded))
+          .catchError((Object error, StackTrace stackTrace) {
+            _fallbackResultsCache = null;
+            onStorageError?.call(error, stackTrace);
+          }),
+    );
   }
 
   void _writeFallbackInProgress(Map<CheckSkill, SkillCheckInProgress> map) {
     final encoded = jsonEncode({
       for (final e in map.entries) e.key.name: e.value.toJson(),
     });
-    unawaited(fallbackStorage.write(_inProgressKey, encoded));
+    unawaited(
+      Future<void>.sync(() => fallbackStorage.write(_inProgressKey, encoded))
+          .catchError((Object error, StackTrace stackTrace) {
+            _fallbackInProgressCache = null;
+            onStorageError?.call(error, stackTrace);
+          }),
+    );
   }
 
   static CheckSkill? _parseSkill(Object? raw) {

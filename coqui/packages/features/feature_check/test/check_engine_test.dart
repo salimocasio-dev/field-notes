@@ -6,6 +6,20 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_level_check.dart';
 
+class _FailingWriteKeyValueStore extends FakeKeyValueStore {
+  _FailingWriteKeyValueStore();
+
+  bool failWrites = true;
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (failWrites) {
+      throw StateError('Simulated write failure for $key');
+    }
+    await super.write(key, value);
+  }
+}
+
 class _RecordingCheckProgressStore extends FakeProgressStore
     implements CheckProgressStore {
   _RecordingCheckProgressStore();
@@ -143,6 +157,46 @@ void main() {
         multiOrdered[bankMulti.scoredItems.first.id],
         equals(bankMulti.scoredItems.first.options),
       );
+    });
+
+    test('distributes extra remainder slot across all option positions for uneven item counts', () {
+      final task = CheckTask(
+        id: 'uneven-4x3',
+        number: 1,
+        kind: CheckTaskKind.threeOptions,
+        title: 'Four items',
+        instructions: 'Choose one.',
+        items: [
+          for (var i = 1; i <= 4; i++)
+            CheckItem(
+              id: 'u-$i',
+              prompt: 'Question $i',
+              options: const [
+                CheckOption(id: 'o0', text: 'Zero'),
+                CheckOption(id: 'o1', text: 'One'),
+                CheckOption(id: 'o2', text: 'Two'),
+              ],
+              answerKey: CheckAnswerKey(correctOptionId: 'o0'),
+            ),
+        ],
+      );
+
+      final extraSlotsSeen = <int>{};
+      for (var seed = 1; seed <= 30; seed++) {
+        final ordered = orderedOptionsForTask(task, seed: seed);
+        final slotCounts = [0, 0, 0];
+        for (final item in task.scoredItems) {
+          final slot = ordered[item.id]!.indexWhere((o) => o.id == 'o0');
+          expect(slot, inInclusiveRange(0, 2));
+          slotCounts[slot]++;
+        }
+        // 4 items across 3 options: one slot gets 2 items and the other two get 1.
+        expect(slotCounts.where((c) => c == 2).length, 1);
+        expect(slotCounts.where((c) => c == 1).length, 2);
+        extraSlotsSeen.add(slotCounts.indexOf(2));
+      }
+
+      expect(extraSlotsSeen, equals({0, 1, 2}));
     });
   });
 
@@ -317,5 +371,48 @@ void main() {
       );
       expect(store3.resultFor(CheckSkill.listening), equals(res));
     });
+
+    test(
+      'reports fallback storage write failures and invalidates in-memory cache',
+      () async {
+        final fallback = _FailingWriteKeyValueStore();
+        final errors = <Object>[];
+        final store = CheckStateStore(
+          progress: FakeProgressStore(),
+          fallbackStorage: fallback,
+          onStorageError: (error, _) => errors.add(error),
+        );
+
+        store.saveInProgress(
+          SkillCheckInProgress(
+            skill: CheckSkill.reading,
+            testId: 't1',
+            taskIndex: 0,
+            itemIndex: 1,
+            answers: const {'r1-i1': 'a', checkSeedKey: 7},
+            elapsedSeconds: 10,
+            startedAtMs: 100,
+            updatedAtMs: 110,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(errors, hasLength(1));
+        expect(store.inProgressFor(CheckSkill.reading), isNull);
+
+        store.saveResult(
+          SkillCheckResult.fromSielePoints(
+            skill: CheckSkill.reading,
+            points: 120,
+            completedAtMs: 500,
+            testId: 't1',
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(errors, hasLength(2));
+        expect(store.resultFor(CheckSkill.reading), isNull);
+      },
+    );
   });
 }

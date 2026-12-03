@@ -14,6 +14,7 @@ class _TestCheckProgressStore extends FakeProgressStore
   final Map<CheckSkill, SkillCheckResult> _results = {};
   final Map<CheckSkill, SkillCheckInProgress> _inProgress = {};
   final List<StageExamResult> _stageExams = [];
+  int saveResultCalls = 0;
 
   @override
   Map<CheckSkill, SkillCheckResult> get skillCheckResults =>
@@ -24,6 +25,7 @@ class _TestCheckProgressStore extends FakeProgressStore
 
   @override
   void saveSkillCheckResult(SkillCheckResult result) {
+    saveResultCalls++;
     _results[result.skill] = result;
   }
 
@@ -915,6 +917,248 @@ void main() {
               .bottom,
           lessThanOrEqualTo(640),
         );
+      },
+    );
+  });
+
+  group('PR review regression tests', () {
+    CheckTest buildShortTimerReadingTest({int timeLimitSeconds = 5}) {
+      return CheckTest(
+        id: 'short-timer-test',
+        kind: CheckKind.levelCheck,
+        languageCode: 'en',
+        papers: [
+          CheckPaper(
+            id: 'short-r',
+            skill: CheckSkill.reading,
+            timeLimitSeconds: timeLimitSeconds,
+            maxPoints: sieleMaxSkillPoints,
+            tasks: [
+              CheckTask(
+                id: 'sr1',
+                number: 1,
+                kind: CheckTaskKind.threeOptions,
+                title: 'Short reading',
+                instructions: 'Pick an option.',
+                passages: [
+                  CheckPassage(id: 'sr1-p', title: 'Text', text: 'Sample'),
+                ],
+                items: [
+                  CheckItem(
+                    id: 'sr1-i1',
+                    passageId: 'sr1-p',
+                    prompt: 'Q1',
+                    options: const [
+                      CheckOption(id: 'a', text: 'Alpha'),
+                      CheckOption(id: 'b', text: 'Beta'),
+                      CheckOption(id: 'c', text: 'Gamma'),
+                    ],
+                    answerKey: CheckAnswerKey(correctOptionId: 'a'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    testWidgets(
+      'timer expiry dismisses confirm-finish sheet, finishes once, and leaves no stale inProgress',
+      (tester) async {
+        final progress = _TestCheckProgressStore();
+        final testModel = buildShortTimerReadingTest(timeLimitSeconds: 5);
+        final services = fakeServices(progress: progress);
+
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(levelCheck: testModel),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+
+        await tester.tap(find.byKey(const Key('check-start-primary')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('check-opt-0')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('check-finish-task')));
+        await tester.pumpAndSettle();
+        expect(find.text(CheckWording.confirmFinishTitle), findsOneWidget);
+
+        // Expire the 5-second skill timer while the confirm-finish sheet is open.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        expect(find.text(CheckWording.confirmFinishTitle), findsNothing);
+        expect(find.byKey(const Key('check-end-primary')), findsOneWidget);
+        expect(progress.saveResultCalls, 1);
+        expect(progress.skillCheckResult(CheckSkill.reading), isNotNull);
+        expect(progress.skillCheckInProgress(CheckSkill.reading), isNull);
+      },
+    );
+
+    testWidgets(
+      'timer expiry dismisses leave sheet, finishes once, and leaves no stale inProgress',
+      (tester) async {
+        final progress = _TestCheckProgressStore();
+        final testModel = buildShortTimerReadingTest(timeLimitSeconds: 5);
+        final services = fakeServices(progress: progress);
+
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(levelCheck: testModel),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+
+        await tester.tap(find.byKey(const Key('check-start-primary')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('check-runner-close')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('check-leave-confirm')), findsOneWidget);
+
+        // Expire the 5-second skill timer while the leave sheet is open.
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('check-leave-confirm')), findsNothing);
+        expect(find.byKey(const Key('check-end-primary')), findsOneWidget);
+        expect(progress.saveResultCalls, 1);
+        expect(progress.skillCheckResult(CheckSkill.reading), isNotNull);
+        expect(progress.skillCheckInProgress(CheckSkill.reading), isNull);
+      },
+    );
+
+    testWidgets(
+      'failed listening playback shows recovery state without using up plays, then retries cleanly twice',
+      (tester) async {
+        var allowClipPlay = false;
+        final clips = FakeClipPlayer(
+          lengthOf: (id) {
+            if (id == 'sound-test-clip') return 100;
+            return allowClipPlay ? 100 : null;
+          },
+        );
+        final progress = _TestCheckProgressStore();
+        final testModel = buildTestLevelCheck();
+        final services = fakeServices(progress: progress, clips: clips);
+
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(
+              levelCheck: testModel,
+              soundTestClipId: 'sound-test-clip',
+            ),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('skill-card-listening')),
+        );
+        await tester.tap(find.byKey(const Key('skill-card-listening')));
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('check-sound-start')));
+        await tester.pump();
+
+        // Advance past preRead (2s) -> play 1 fails because lengthOf returns null.
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(CheckWording.audioFailedTitle), findsOneWidget);
+        expect(find.text(CheckWording.audioFailedSub), findsOneWidget);
+        expect(find.text(CheckWording.audioTryAgain), findsOneWidget);
+        expect(
+          progress
+              .skillCheckInProgress(CheckSkill.listening)
+              ?.answers['_check_audio_plays'],
+          isNull,
+        );
+
+        // Fix playback and tap "Try again": plays 1 & 2 succeed, no retry/replay after.
+        allowClipPlay = true;
+        clips.played.clear();
+        await tester.tap(find.byKey(const Key('check-audio-retry')));
+        await tester.pump();
+
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(CheckWording.playingSecondTimeSoon), findsOneWidget);
+        expect(clips.played.where((id) => id == 'fake-check-l1').length, 1);
+
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text(CheckWording.endOfRecording), findsOneWidget);
+        expect(clips.played.where((id) => id == 'fake-check-l1').length, 2);
+        expect(find.text(CheckWording.audioTryAgain), findsNothing);
+        expect(find.textContaining('Replay'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'dispose saves Reading progress before first tap and after answering, but never after completion',
+      (tester) async {
+        final progress = _TestCheckProgressStore();
+        final testModel = buildShortTimerReadingTest(timeLimitSeconds: 600);
+        final services = fakeServices(progress: progress);
+
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(levelCheck: testModel),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+
+        await tester.tap(find.byKey(const Key('check-start-primary')));
+        await tester.pumpAndSettle();
+
+        // Advance timer by 12s without tapping any option, then unmount.
+        await tester.pump(const Duration(seconds: 12));
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        final savedBeforeTap = progress.skillCheckInProgress(
+          CheckSkill.reading,
+        );
+        expect(savedBeforeTap, isNotNull);
+        expect(savedBeforeTap!.elapsedSeconds, greaterThanOrEqualTo(12));
+
+        // Re-mount (resumes session), answer an option, advance 3s, and unmount.
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(levelCheck: testModel),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+        await tester.tap(find.byKey(const Key('check-start-primary')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('check-opt-0')));
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        final savedAfterTap = progress.skillCheckInProgress(CheckSkill.reading);
+        expect(savedAfterTap, isNotNull);
+        expect(savedAfterTap!.answers['sr1-i1'], 'a');
+        expect(savedAfterTap.elapsedSeconds, greaterThanOrEqualTo(15));
+
+        // Re-mount, finish Reading cleanly, then unmount -> inProgress must remain null.
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(levelCheck: testModel),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+        await tester.tap(find.byKey(const Key('check-start-primary')));
+        await tester.pumpAndSettle();
+        await _finishCurrentTaskViaSheet(tester);
+        expect(find.byKey(const Key('check-end-primary')), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(progress.skillCheckInProgress(CheckSkill.reading), isNull);
       },
     );
   });

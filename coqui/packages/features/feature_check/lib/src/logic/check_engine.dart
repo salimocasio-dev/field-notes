@@ -15,13 +15,24 @@ bool isCheckMetaKey(String key) => key.startsWith('_check_');
 /// Result of scoring a single [CheckTask].
 typedef TaskScore = ({int correct, int total, bool shouldStopEarly});
 
+/// 32-bit unsigned integer multiplication using 16-bit halves so web builds
+/// never lose precision in 53-bit doubles.
+int _imul32(int a, int b) {
+  final aLo = a & 0xFFFF;
+  final aHi = (a >>> 16) & 0xFFFF;
+  final bLo = b & 0xFFFF;
+  final bHi = (b >>> 16) & 0xFFFF;
+  return ((aLo * bLo) + (((aHi * bLo + aLo * bHi) & 0xFFFF) << 16)) &
+      0xFFFFFFFF;
+}
+
 /// Deterministic 32-bit FNV-1a hash of [value] so shuffling with [Mulberry32]
 /// stays identical across isolates, VM, and web builds.
 int _stableHash32(String value) {
   var hash = 0x811C9DC5;
   for (final unit in value.codeUnits) {
     hash ^= unit;
-    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+    hash = _imul32(hash, 0x01000193);
   }
   return hash;
 }
@@ -83,15 +94,18 @@ Map<String, List<CheckOption>> orderedOptionsForTask(
   for (final entry in byOptionCount.entries) {
     final k = entry.key;
     final group = entry.value;
-    final slots = group.length < k
-        ? (List<int>.generate(
-            k,
-            (i) => i,
-          )..let((l) => _shuffleInPlace(l, rng))).sublist(0, group.length)
-        : List<int>.generate(group.length, (i) => i % k);
-    if (group.length >= k) {
-      _shuffleInPlace(slots, rng);
+    final fullCycles = group.length ~/ k;
+    final remainder = group.length % k;
+    final slots = <int>[
+      for (var c = 0; c < fullCycles; c++)
+        for (var pos = 0; pos < k; pos++) pos,
+    ];
+    if (remainder > 0) {
+      final extra = List<int>.generate(k, (i) => i);
+      _shuffleInPlace(extra, rng);
+      slots.addAll(extra.take(remainder));
     }
+    _shuffleInPlace(slots, rng);
 
     for (var idx = 0; idx < group.length; idx++) {
       final item = group[idx];
@@ -118,13 +132,6 @@ Map<String, List<CheckOption>> orderedOptionsForTask(
   }
 
   return Map<String, List<CheckOption>>.unmodifiable(result);
-}
-
-extension _Let<T> on T {
-  T let(void Function(T value) fn) {
-    fn(this);
-    return this;
-  }
 }
 
 /// Number of objective scoring points for [item] (`0` for examples).

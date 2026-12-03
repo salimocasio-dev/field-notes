@@ -20,6 +20,7 @@ enum _AudioPhase {
   betweenPlays,
   playingSecond,
   finished,
+  failed,
 }
 
 /// Runs a single [CheckPaper] (Reading or Listening) through sound test,
@@ -79,6 +80,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
 
   _AudioPhase _audioPhase = _AudioPhase.idle;
   double _audioProgress = 0.0;
+  VoidCallback? _closeActiveSheet;
 
   @override
   void initState() {
@@ -128,6 +130,9 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
       _startSoundTestLoop();
     } else {
       _phase = _RunnerPhase.run;
+      if (!hasValidResume) {
+        _persistProgress();
+      }
       _startSkillTimer();
       _startTaskAudioIfNeeded();
     }
@@ -158,6 +163,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.paper.id != widget.paper.id ||
         oldWidget.test.id != widget.test.id) {
+      _closeActiveSheet = null;
       _stopAllTimersAndAudio();
       _activePassageOverride = null;
       _stoppedEarly = false;
@@ -169,6 +175,10 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
 
   @override
   void dispose() {
+    _closeActiveSheet = null;
+    if (_phase == _RunnerPhase.run || _phase == _RunnerPhase.jump) {
+      _persistProgress();
+    }
     _stopAllTimersAndAudio(fromDispose: true);
     super.dispose();
   }
@@ -320,6 +330,15 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
     unawaited(_runListeningAudioSequence(task, plays, maxPlays, token));
   }
 
+  Future<bool> _playTaskClips(List<String> clipIds, int token) async {
+    for (final id in clipIds) {
+      if (!mounted || token != _audioSessionToken) return false;
+      final ok = await widget.services.clips.play(id);
+      if (!ok) return false;
+    }
+    return mounted && token == _audioSessionToken;
+  }
+
   Future<void> _runListeningAudioSequence(
     CheckTask task,
     int initialPlays,
@@ -345,11 +364,15 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
         _audioPhase = _AudioPhase.playingFirst;
         _audioProgress = 0.35;
       });
-      for (final id in clipIds) {
-        if (!mounted || token != _audioSessionToken) return;
-        await widget.services.clips.play(id);
-      }
+      final allPlayed = await _playTaskClips(clipIds, token);
       if (!mounted || token != _audioSessionToken) return;
+      if (!allPlayed) {
+        setState(() {
+          _audioPhase = _AudioPhase.failed;
+          _audioProgress = 0.0;
+        });
+        return;
+      }
       completedPlays = 1;
       _recordTaskPlayCount(task.id, completedPlays);
     }
@@ -367,11 +390,15 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
         _audioPhase = _AudioPhase.playingSecond;
         _audioProgress = 0.85;
       });
-      for (final id in clipIds) {
-        if (!mounted || token != _audioSessionToken) return;
-        await widget.services.clips.play(id);
-      }
+      final allPlayed = await _playTaskClips(clipIds, token);
       if (!mounted || token != _audioSessionToken) return;
+      if (!allPlayed) {
+        setState(() {
+          _audioPhase = _AudioPhase.failed;
+          _audioProgress = 0.0;
+        });
+        return;
+      }
       completedPlays = maxPlays;
       _recordTaskPlayCount(task.id, completedPlays);
     }
@@ -414,13 +441,23 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   }
 
   void _leaveAndSave() {
+    if (!mounted) return;
     _stopAllTimersAndAudio();
-    _persistProgress();
+    if (_phase == _RunnerPhase.end) {
+      widget.onLeave();
+      return;
+    }
+    if (_phase == _RunnerPhase.run || _phase == _RunnerPhase.jump) {
+      _persistProgress();
+    }
     widget.onLeave();
   }
 
   void _handleTimeExpired() {
-    if (_phase != _RunnerPhase.run) return;
+    if (!mounted || _phase != _RunnerPhase.run) return;
+    final closeSheet = _closeActiveSheet;
+    _closeActiveSheet = null;
+    closeSheet?.call();
     final task = widget.paper.tasks[_taskIndex];
     final taskScore = scoreTask(task, _answers);
     _finishSkill(
@@ -430,7 +467,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   }
 
   void _confirmFinishTask() {
-    if (!mounted) return;
+    if (!mounted || _phase != _RunnerPhase.run) return;
     final task = widget.paper.tasks[_taskIndex];
     final taskScore = scoreTask(task, _answers);
     _cancelTaskAudio(stopPlayer: true);
@@ -495,6 +532,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   }
 
   void _selectOption(CheckTask task, CheckItem item, CheckOption option) {
+    if (_phase != _RunnerPhase.run) return;
     setState(() {
       if (item.answerKey.isMultiSelect) {
         final raw = _answers[item.id];
@@ -515,6 +553,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   }
 
   void _goToItem(int newIndex, {bool clearPassageOverride = false}) {
+    if (_phase != _RunnerPhase.run) return;
     final task = widget.paper.tasks[_taskIndex];
     final scored = task.scoredItems;
     if (scored.isEmpty) return;
@@ -531,34 +570,53 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
 
   void _openLeaveSheet() {
     final skillLower = CheckWording.skillName(widget.paper.skill).toLowerCase();
-    showNocheSheet<void>(
-      context,
-      title: CheckWording.leaveSkillTitle(skillLower),
-      builder: (ctx, close) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            CheckWording.leaveSkillBody,
-            style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
-          ),
-          const SizedBox(height: 16),
-          NochePrimaryButton(
-            label: CheckWording.keepGoing,
-            small: true,
-            onPressed: close,
-          ),
-          const SizedBox(height: 10),
-          NocheOutlineButton(
-            key: const Key('check-leave-confirm'),
-            label: CheckWording.leaveForNow,
-            onPressed: () {
-              close();
-              _leaveAndSave();
-            },
-          ),
-        ],
-      ),
+    VoidCallback? sheetClose;
+    unawaited(
+      showNocheSheet<void>(
+        context,
+        title: CheckWording.leaveSkillTitle(skillLower),
+        builder: (ctx, close) {
+          sheetClose = close;
+          _closeActiveSheet = close;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                CheckWording.leaveSkillBody,
+                style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
+              ),
+              const SizedBox(height: 16),
+              NochePrimaryButton(
+                label: CheckWording.keepGoing,
+                small: true,
+                onPressed: () {
+                  if (identical(_closeActiveSheet, close)) {
+                    _closeActiveSheet = null;
+                  }
+                  close();
+                },
+              ),
+              const SizedBox(height: 10),
+              NocheOutlineButton(
+                key: const Key('check-leave-confirm'),
+                label: CheckWording.leaveForNow,
+                onPressed: () {
+                  if (identical(_closeActiveSheet, close)) {
+                    _closeActiveSheet = null;
+                  }
+                  close();
+                  _leaveAndSave();
+                },
+              ),
+            ],
+          );
+        },
+      ).whenComplete(() {
+        if (sheetClose != null && identical(_closeActiveSheet, sheetClose)) {
+          _closeActiveSheet = null;
+        }
+      }),
     );
   }
 
@@ -566,34 +624,53 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
     final body = answeredCount < totalToAnswer
         ? CheckWording.confirmSomeAnswered(answeredCount, totalToAnswer)
         : CheckWording.confirmAllAnswered(totalToAnswer);
-    showNocheSheet<void>(
-      context,
-      title: CheckWording.confirmFinishTitle,
-      builder: (ctx, close) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            body,
-            style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
-          ),
-          const SizedBox(height: 16),
-          NochePrimaryButton(
-            key: const Key('check-finish-confirm'),
-            label: CheckWording.finishTask,
-            small: true,
-            onPressed: () {
-              close();
-              _confirmFinishTask();
-            },
-          ),
-          const SizedBox(height: 10),
-          NocheOutlineButton(
-            label: CheckWording.keepWorkingOnIt,
-            onPressed: close,
-          ),
-        ],
-      ),
+    VoidCallback? sheetClose;
+    unawaited(
+      showNocheSheet<void>(
+        context,
+        title: CheckWording.confirmFinishTitle,
+        builder: (ctx, close) {
+          sheetClose = close;
+          _closeActiveSheet = close;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                body,
+                style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
+              ),
+              const SizedBox(height: 16),
+              NochePrimaryButton(
+                key: const Key('check-finish-confirm'),
+                label: CheckWording.finishTask,
+                small: true,
+                onPressed: () {
+                  if (identical(_closeActiveSheet, close)) {
+                    _closeActiveSheet = null;
+                  }
+                  close();
+                  _confirmFinishTask();
+                },
+              ),
+              const SizedBox(height: 10),
+              NocheOutlineButton(
+                label: CheckWording.keepWorkingOnIt,
+                onPressed: () {
+                  if (identical(_closeActiveSheet, close)) {
+                    _closeActiveSheet = null;
+                  }
+                  close();
+                },
+              ),
+            ],
+          );
+        },
+      ).whenComplete(() {
+        if (sheetClose != null && identical(_closeActiveSheet, sheetClose)) {
+          _closeActiveSheet = null;
+        }
+      }),
     );
   }
 
@@ -749,6 +826,8 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
                     _ListeningAudioCard(
                       phase: _audioPhase,
                       progress: _audioProgress,
+                      completedPlays: _audioPlayCounts()[task.id] ?? 0,
+                      onRetryAudio: _startTaskAudioIfNeeded,
                     ),
                     if (examples.isNotEmpty) ...[
                       const SizedBox(height: 8),
@@ -1175,10 +1254,17 @@ class _BulletLine extends StatelessWidget {
 }
 
 class _ListeningAudioCard extends StatelessWidget {
-  const _ListeningAudioCard({required this.phase, required this.progress});
+  const _ListeningAudioCard({
+    required this.phase,
+    required this.progress,
+    required this.completedPlays,
+    required this.onRetryAudio,
+  });
 
   final _AudioPhase phase;
   final double progress;
+  final int completedPlays;
+  final VoidCallback onRetryAudio;
 
   @override
   Widget build(BuildContext context) {
@@ -1191,13 +1277,22 @@ class _ListeningAudioCard extends StatelessWidget {
       _AudioPhase.betweenPlays => CheckWording.playingSecondTimeSoon,
       _AudioPhase.playingSecond => CheckWording.secondPlay,
       _AudioPhase.finished => CheckWording.endOfRecording,
+      _AudioPhase.failed => CheckWording.audioFailedTitle,
     };
-    final subtitle = phase == _AudioPhase.finished
-        ? CheckWording.playedTwiceFinishAnswers
-        : CheckWording.playsTwiceNoReplay;
+    final subtitle = switch (phase) {
+      _AudioPhase.finished => CheckWording.playedTwiceFinishAnswers,
+      _AudioPhase.failed => CheckWording.audioFailedSub,
+      _ => CheckWording.playsTwiceNoReplay,
+    };
 
-    final p1On = phase.index >= _AudioPhase.playingFirst.index;
-    final p2On = phase.index >= _AudioPhase.playingSecond.index;
+    final p1On =
+        phase == _AudioPhase.playingFirst ||
+        phase == _AudioPhase.betweenPlays ||
+        phase == _AudioPhase.playingSecond ||
+        phase == _AudioPhase.finished ||
+        (phase == _AudioPhase.failed && completedPlays >= 1);
+    final p2On =
+        phase == _AudioPhase.playingSecond || phase == _AudioPhase.finished;
 
     return Container(
       key: const Key('check-listening-audio-card'),
@@ -1250,6 +1345,14 @@ class _ListeningAudioCard extends StatelessWidget {
             trackColor: NocheColors.chip,
             height: 6,
           ),
+          if (phase == _AudioPhase.failed) ...[
+            const SizedBox(height: 10),
+            NocheOutlineButton(
+              key: const Key('check-audio-retry'),
+              label: CheckWording.audioTryAgain,
+              onPressed: onRetryAudio,
+            ),
+          ],
         ],
       ),
     );
