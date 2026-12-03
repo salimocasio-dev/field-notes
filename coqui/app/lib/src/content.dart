@@ -11,6 +11,13 @@ import 'package:coqui_content/coqui_content.dart';
 /// The content base: `../historia/` from the app's base address ([appBase], the page's `<base href>`).
 Uri contentBaseOf(Uri appBase) => appBase.resolve('../historia/');
 
+/// The Town packs' base: `../content/town/` from the app's base address ([appBase]).
+Uri townContentBaseOf(Uri appBase) => appBase.resolve('../content/town/');
+
+/// Fetches one Town pack file under [townBase] without browser caching.
+FetchText townContentFetch(Uri townBase, HttpText get) =>
+    (path) => get(townBase.resolve(path), noStore: true);
+
 /// How one file under `historia/` is asked for: its address and whether the browser's cache may answer.
 typedef ContentRequest = ({Uri url, bool noStore});
 

@@ -15,6 +15,7 @@ import 'package:app/src/shell.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/town_bench_metrics.dart';
 import 'package:app/src/town_bench_screen.dart';
+import 'package:app/src/town_host_screen.dart';
 import 'package:app/src/voice_test_data.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -38,6 +39,8 @@ export 'package:app/src/loading.dart'
         shellLoadingLineKey,
         tryAgainLabel;
 export 'package:app/src/shell.dart' show shellCourseTurnKey;
+export 'package:app/src/town_host_screen.dart'
+    show TownHostKeys, TownHostScreen;
 
 /// System bar styling for Noche: `NocheColors.ground` bars with light icons.
 const SystemUiOverlayStyle nocheSystemUiStyle = SystemUiOverlayStyle(
@@ -120,12 +123,16 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   NocheMotionData? _cachedMotion;
   Future<AppStorage>? _storage;
   ProgressStores? _stores;
+  Future<({AppStorage storage, ProgressStores stores})>? _storageAndStores;
   StreamSubscription<void>? _storesChanges;
   CallSession? _call;
+  Future<CallSession>? _callFuture;
+  ClipPlayer? _activeTownClips;
   _Loaded? _loaded;
   Services? _services;
   List<FeatureModule>? _modules;
   bool _unlocked = false;
+  bool _legacyStarted = false;
   bool _animateInitialLoadArrival = false;
   int _generation = 0;
   int _loadTicket = 0;
@@ -144,16 +151,46 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     super.initState();
     SystemChrome.setSystemUIOverlayStyle(nocheSystemUiStyle);
     _router = GoRouter(
-      initialLocation: widget.initialLocation,
+      initialLocation: widget.initialLocation ?? townPath,
       redirect: (context, state) {
         if (state.uri.path == townBenchPath) {
           return _townBenchEnabled ? null : addressOf(const TabRoute(startTab));
+        }
+        if (state.uri.path == '/' || state.uri.path.isEmpty) {
+          return townPath;
+        }
+        if (state.uri.path == townPath) {
+          return null;
         }
         return routeOf(state.uri) == null
             ? addressOf(const TabRoute(startTab))
             : null;
       },
       routes: [
+        GoRoute(
+          path: townPath,
+          pageBuilder: (context, state) => NoTransitionPage(
+            key: const ValueKey('town-primary'),
+            child: Material(
+              type: MaterialType.transparency,
+              child: TownHostScreen(
+                platform: widget.platform,
+                switches: widget.switches,
+                nav: _nav,
+                rng: _rng,
+                ensureStorageAndStores: _ensureStorageAndStores,
+                ensureCallSession: _ensureCallSession,
+                requestedPackCode: state.uri.queryParameters['pack'],
+                onOpenLegacyApp: () =>
+                    _router.go(addressOf(const TabRoute(startTab))),
+                onOpenBench: _townBenchEnabled
+                    ? () => _router.go(townBenchPath)
+                    : null,
+                onActiveClipsChanged: _onActiveTownClipsChanged,
+              ),
+            ),
+          ),
+        ),
         GoRoute(
           path: townBenchPath,
           pageBuilder: (context, state) => NoTransitionPage(
@@ -177,7 +214,65 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       ],
     );
     _nav.router = _router;
+  }
+
+  Future<({AppStorage storage, ProgressStores stores})>
+  _ensureStorageAndStores() async {
+    final existingStorage = _storage;
+    final existingStores = _stores;
+    if (existingStorage != null && existingStores != null) {
+      final storage = await existingStorage;
+      return (storage: storage, stores: existingStores);
+    }
+    final pending = _storageAndStores;
+    if (pending != null) return pending;
+    final future = () async {
+      final storage = await (_storage ??= widget.platform.storage());
+      final stores = _stores ??= ProgressStores(
+        storage.progress,
+        widget.platform.clock,
+      );
+      _storesChanges ??= stores.changes.listen(_onProgressChanged);
+      return (storage: storage, stores: stores);
+    }();
+    _storageAndStores = future;
+    try {
+      return await future;
+    } catch (_) {
+      _storageAndStores = null;
+      _storage = null;
+      rethrow;
+    }
+  }
+
+  Future<CallSession> _ensureCallSession() async {
+    final existing = _call;
+    if (existing != null) return existing;
+    final pending = _callFuture;
+    if (pending != null) return pending;
+    final future = widget.platform.call(widget.platform.info);
+    _callFuture = future;
+    try {
+      final call = await future;
+      _call = call;
+      return call;
+    } catch (_) {
+      _callFuture = null;
+      rethrow;
+    }
+  }
+
+  void _ensureLegacyLoaded() {
+    if (_legacyStarted) return;
+    _legacyStarted = true;
     unawaited(_load());
+  }
+
+  void _onActiveTownClipsChanged(ClipPlayer? clips) {
+    _activeTownClips = clips;
+    if (_unlocked && clips != null) {
+      unawaited(clips.unlock());
+    }
   }
 
   @override
@@ -222,6 +317,7 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   // The start (and language switch): the storage, ProgressStores on it, the chosen course (before the first screen,
   // which needs it), the voice test's lines, the call, and the language's own progress store and clip player.
   Future<void> _load({bool goToMap = false}) async {
+    _legacyStarted = true;
     final ticket = ++_loadTicket;
     _pendingGoToMap = _pendingGoToMap || goToMap;
     final isCourseTurn =
@@ -240,13 +336,8 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       _start.value = (state: _Start.loading, generation: _generation);
     }
     try {
-      final storage = await (_storage ??= widget.platform.storage());
+      final (:storage, :stores) = await _ensureStorageAndStores();
       if (!mounted || ticket != _loadTicket) return;
-      final stores = _stores ??= ProgressStores(
-        storage.progress,
-        widget.platform.clock,
-      );
-      _storesChanges ??= stores.changes.listen(_onProgressChanged);
       final requestedCode = stores.currentLanguageCode;
       _requestedLanguageCode = requestedCode;
       CourseCatalog course;
@@ -271,7 +362,7 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       }
       if (!mounted || ticket != _loadTicket) return;
       // CallSession is language-agnostic: each start(CallBrief) takes its agentId from the course.
-      final call = _call ??= await widget.platform.call(widget.platform.info);
+      final call = await _ensureCallSession();
       if (!mounted || ticket != _loadTicket) return;
       if (fadeOutFuture != null) {
         await fadeOutFuture;
@@ -341,6 +432,9 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
 
   void _onProgressChanged(void _) {
     if (!mounted || _syncingLanguageSetting) return;
+    if (!_legacyStarted || _loaded == null) return;
+    final currentPath = _router.routeInformationProvider.value.uri.path;
+    if (currentPath == townPath || currentPath == townBenchPath) return;
     final stores = _stores;
     if (stores == null) return;
     final sharedCode = stores.currentLanguageCode;
@@ -420,10 +514,14 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   // The first tap anywhere once a player exists opens the sound (the browser lets a page play sound only inside a touch).
   void _firstTap(PointerDownEvent _) {
     if (_unlocked) return;
-    final clips = _loaded?.clips;
-    if (clips == null) return;
+    final legacyClips = _loaded?.clips;
+    final townClips = _activeTownClips;
+    if (legacyClips == null && townClips == null) return;
     _unlocked = true;
-    unawaited(clips.unlock());
+    if (legacyClips != null) unawaited(legacyClips.unlock());
+    if (townClips != null && !identical(townClips, legacyClips)) {
+      unawaited(townClips.unlock());
+    }
   }
 
   @override
@@ -487,6 +585,7 @@ class _ScreensState extends State<_Screens>
   @override
   void initState() {
     super.initState();
+    widget.app._ensureLegacyLoaded();
     widget.app._start.addListener(_onStartChanged);
   }
 

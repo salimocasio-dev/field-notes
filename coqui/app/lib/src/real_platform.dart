@@ -16,11 +16,14 @@ import 'package:flutter/services.dart' show rootBundle;
 
 /// The platform of the running app, for the address switches [sw].
 AppPlatform realPlatform(AppSwitches sw) {
-  final base = contentBaseOf(appBaseUri());
+  final appBase = appBaseUri();
+  final base = contentBaseOf(appBase);
+  final townBase = townContentBaseOf(appBase);
   final info = createAppInfo();
   return AppPlatform(
     fetch: contentFetch(base, httpText),
     contentBase: base,
+    townFetch: townContentFetch(townBase, httpText),
     storage: () async {
       final s = await openStorage();
       return AppStorage(progress: s.progress, space: s.space);
