@@ -37,7 +37,7 @@ class StudyCalendar {
   }
 }
 
-/// Formats the calendar fields of an already projected date.
+/// Formats a date label from the supplied calendar fields.
 String civilDayKey(DateTime day) {
   String two(int n) => n.toString().padLeft(2, '0');
   return '${day.year.toString().padLeft(4, '0')}-${two(day.month)}-${two(day.day)}';

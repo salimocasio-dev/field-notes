@@ -61,10 +61,12 @@ void main() {
 
     fixed.addMinutes(2);
     utc.addMinutes(3);
-    final instant = DateTime.fromMillisecondsSinceEpoch(clock.now, isUtc: true);
-    expect(fixed.minutesOn(instant), 2);
-    expect(stores.minutesOn(instant.toLocal()), 2);
-    expect(utc.minutesOn(instant), 3);
+    final march2 = DateTime.utc(2026, 3, 2);
+    final march3 = DateTime.utc(2026, 3, 3);
+    expect(fixed.minutesOn(march2), 2);
+    expect(utc.minutesOn(march3), 3);
+    expect(stores.minutesOn(march2), 2);
+    expect(stores.minutesOn(march3), 3);
     expect(fixed.minutes, 5);
 
     final shared = jsonDecode(kv.data[PalabrasStore.sharedStorageKey]!) as Map;
@@ -98,6 +100,29 @@ void main() {
 
       tearDown(() => shared ? collection!.dispose() : store.dispose());
 
+      test(
+        'profile UTC-midnight labels read minutes from adjacent local days',
+        () {
+          final yesterday = DateTime(2026, 3, 7, 23, 55);
+          final today = DateTime(2026, 3, 8, 0, 5);
+          at(yesterday);
+          store.addMinutes(2);
+          at(today);
+          store.addMinutes(3);
+
+          // The profile wraps each chart date's fields in DateTime.utc.
+          final labels = [DateTime.utc(2026, 3, 7), DateTime.utc(2026, 3, 8)];
+          final ProgressStore profileProgress = store;
+          expect(labels.map(profileProgress.minutesOn), [2, 3]);
+          expect([yesterday, today].map(profileProgress.minutesOn), [2, 3]);
+          final ProgressStoreCollection? sharedProgress = collection;
+          if (sharedProgress != null) {
+            expect(labels.map(sharedProgress.minutesOn), [2, 3]);
+            expect([yesterday, today].map(sharedProgress.minutesOn), [2, 3]);
+          }
+        },
+      );
+
       test('stories, placement and minutes share local date keys and keep the morning streak', () {
         final lateOnFirst = DateTime(2026, 3, 7, 23, 55);
         final earlyOnSecond = DateTime(2026, 3, 8, 0, 5);
@@ -122,8 +147,8 @@ void main() {
         store.storyFinished(StoryResult(id: 'next'));
         store.addMinutes(3);
         expect(state()['dias'], {'2026-03-07': 1, '2026-03-08': 2});
-        expect(store.minutesOn(lateOnFirst.toUtc()), 2);
-        expect(store.minutesOn(earlyOnSecond.toUtc()), 3);
+        expect(store.minutesOn(DateTime(2026, 3, 7)), 2);
+        expect(store.minutesOn(DateTime(2026, 3, 8)), 3);
 
         at(earlyOnThird);
         expect(store.streak, 2);
@@ -190,16 +215,17 @@ void main() {
           '{"dias":{"2026-03-03":1},"minutos":4,"minutosDia":{"2026-03-03":4}}';
     final stores = ProgressStores(kv, clock, utcOffset: offset);
     addTearDown(stores.dispose);
-    final beforeLocalMidnight = DateTime.utc(2026, 3, 3, 2);
+    final march2 = DateTime.utc(2026, 3, 2);
+    final march3 = DateTime.utc(2026, 3, 3);
     final afterLocalMidnight = DateTime.utc(2026, 3, 3, 4);
     expect(stores.streak, 0);
-    expect(stores.minutesOn(beforeLocalMidnight), 0);
-    expect(stores.minutesOn(afterLocalMidnight), 4);
+    expect(stores.minutesOn(march2), 0);
+    expect(stores.minutesOn(march3), 4);
     expect(kv.writes, 0);
 
     stores.forLanguage(Language.spanish).addMinutes(1);
-    expect(stores.minutesOn(beforeLocalMidnight), 1);
-    expect(stores.minutesOn(afterLocalMidnight), 4);
+    expect(stores.minutesOn(march2), 1);
+    expect(stores.minutesOn(march3), 4);
     clock.now = afterLocalMidnight.millisecondsSinceEpoch;
     expect(stores.streak, 2);
   });

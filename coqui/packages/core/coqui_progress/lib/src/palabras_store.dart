@@ -1021,13 +1021,12 @@ class PalabrasStore
   @override
   int? get streakFreezes => null;
 
-  /// Minutes logged on the local calendar date containing [day]'s instant
-  /// (or the fixed-offset date when configured), within the rolling 35-day
-  /// window. A standalone store without `language:` tracks daily minutes for
-  /// the current session only.
+  /// Minutes logged on the date labeled by [day]'s year, month, and day,
+  /// within the rolling 35-day window. A standalone store without `language:`
+  /// tracks daily minutes for the current session only.
   @override
   double minutesOn(DateTime day) {
-    final key = _activityCalendar.dayKey(day.millisecondsSinceEpoch);
+    final key = civilDayKey(day);
     final shared = _shared;
     if (shared != null) return shared.minutesOn(key);
     final v = _legacyMinutesByDay[key];

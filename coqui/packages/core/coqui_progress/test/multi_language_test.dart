@@ -254,7 +254,7 @@ void main() {
   });
 
   group('minutesOn and 35-day rolling window', () {
-    test('tracks 3-day sequence plus missed day, accumulates multiple calls, matches UTC and local DateTime, and persists', () {
+    test('tracks 3-day sequence plus missed day, accumulates multiple calls, matches UTC and local date labels, and persists', () {
       final kv = MemoryKeyValueStore();
       final clock = SettableClock(_t0);
       final stores = ProgressStores(kv, clock);
@@ -291,9 +291,9 @@ void main() {
       es.addMinutes(6.0);
       expect(es.streak, 1);
 
-      // Both UTC and local DateTime representing the same instant match.
-      expect(es.minutesOn(day1), 5.5);
-      expect(es.minutesOn(day1.toLocal()), 5.5);
+      // The same date fields select the same bucket in either representation.
+      expect(es.minutesOn(DateTime.utc(2026, 3, 2)), 5.5);
+      expect(es.minutesOn(DateTime(2026, 3, 2)), 5.5);
       expect(es.minutesOn(day2), 4.0);
       expect(es.minutesOn(day3), 1.5);
       expect(es.minutesOn(day4Missed), 0);

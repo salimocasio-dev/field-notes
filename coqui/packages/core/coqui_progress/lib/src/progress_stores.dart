@@ -108,11 +108,9 @@ class ProgressStores implements ProgressStoreCollection {
   @override
   double get minutes => _shared.minutes;
 
-  /// Shared minutes logged on the local calendar date containing [day]'s
-  /// instant (or the fixed-offset date when configured).
+  /// Shared minutes logged on the date labeled by [day]'s year, month, and day.
   @override
-  double minutesOn(DateTime day) =>
-      _shared.minutesOn(_calendar.dayKey(day.millisecondsSinceEpoch));
+  double minutesOn(DateTime day) => _shared.minutesOn(civilDayKey(day));
 
   /// Fires after any store save or shared-state change (such as changing
   /// [currentLanguageCode]).

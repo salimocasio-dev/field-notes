@@ -1,6 +1,6 @@
 ## What I need
 
-Update the daily activity, `minutesOn`, and streak calculations in `FakeProgressStore` to use the fake clock's local civil dates. Keep yesterday's consecutive streak visible before today's activity. When a fake provides language visibility for stored check records, count valid completed results, checkpoints, and stage exams.
+Use the fake clock's local civil date for daily activity and streak calculations in `FakeProgressStore`. Have `minutesOn` look up the argument's year, month, and day directly, including when the profile passes UTC midnight. Keep yesterday's consecutive streak visible before today's activity. When a fake provides language visibility for stored check records, count valid completed results, checkpoints, and stage exams.
 
 ## Why
 
