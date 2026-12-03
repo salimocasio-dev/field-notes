@@ -1,9 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_check/src/logic/exam_controller.dart';
 import 'package:feature_check/src/logic/exam_session.dart';
-import 'package:feature_check/src/ui/check_runner_chrome.dart';
 import 'package:feature_check/src/ui/exam_common.dart';
 import 'package:feature_check/src/ui/exam_entrance_screen.dart';
 import 'package:feature_check/src/ui/exam_objective_runner.dart';
@@ -183,7 +181,7 @@ class _StageExamFlowState extends State<StageExamFlow> {
           onFinished: (timedOut) => _show(_PaperEnd(skill, timedOut)),
         ),
       },
-      _PaperEnd(:final skill, :final timedOut) => _PaperEndView(
+      _PaperEnd(:final skill, :final timedOut) => ExamPaperEndView(
         controller: c,
         skill: skill,
         timedOut: timedOut,
@@ -208,106 +206,5 @@ class _StageExamFlowState extends State<StageExamFlow> {
         ),
       },
     };
-  }
-}
-
-/// What shows when a paper ends, by the learner or by its clock. It says
-/// nothing about right or wrong.
-class _PaperEndView extends StatelessWidget {
-  const _PaperEndView({
-    required this.controller,
-    required this.skill,
-    required this.timedOut,
-    required this.onNext,
-    required this.onRest,
-    required this.onResult,
-  });
-
-  final ExamController controller;
-  final CheckSkill skill;
-  final bool timedOut;
-  final ValueChanged<CheckSkill> onNext;
-  final VoidCallback onRest;
-  final VoidCallback onResult;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = CheckWording.skillName(skill);
-    final paper = controller.paperOf(skill);
-    final next = controller.session.currentPaper;
-    final objective =
-        skill == CheckSkill.reading || skill == CheckSkill.listening;
-    return NocheScreen(
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 56, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    timedOut
-                        ? ExamWording.timeIsUp
-                        : ExamWording.paperFinished(name),
-                    key: const Key('exam-end-title'),
-                    style: NocheType.placeTitle.copyWith(
-                      color: NocheColors.text,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  if (timedOut)
-                    Text(
-                      ExamWording.timeIsUpBody(
-                        (paper.timeLimitSeconds / 60).round(),
-                        name,
-                      ),
-                      style: NocheType.lessonPrompt.copyWith(
-                        color: NocheColors.text,
-                      ),
-                    ),
-                  if (objective) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      ExamWording.answeredQuestions(
-                        controller.answeredCount(skill),
-                        controller.questionCount(skill),
-                      ),
-                      style: NocheType.lessonPrompt.copyWith(
-                        color: NocheColors.text,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  Text(
-                    ExamWording.nothingShowsYet,
-                    style: NocheType.bodyLarge.copyWith(
-                      color: NocheColors.label,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          next == null
-              ? CheckPinnedPrimaryFooter(
-                  buttonKey: const Key('exam-end-primary'),
-                  label: ExamWording.seeYourResult,
-                  onPressed: onResult,
-                )
-              : CheckPinnedLinkFooter(
-                  primaryLabel: ExamWording.nextPaper(
-                    CheckWording.skillName(next),
-                  ),
-                  primaryKey: const Key('exam-end-primary'),
-                  onPrimaryPressed: () => onNext(next),
-                  quietLabel: ExamWording.restAndGoOn,
-                  quietKey: const Key('exam-end-rest'),
-                  onQuietPressed: onRest,
-                ),
-        ],
-      ),
-    );
   }
 }

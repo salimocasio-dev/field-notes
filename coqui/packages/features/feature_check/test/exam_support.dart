@@ -1,12 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
-import 'package:feature_check/src/logic/exam_controller.dart';
-import 'package:feature_check/src/logic/exam_session.dart';
-import 'package:feature_check/src/logic/exam_scoring.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_check/feature_check.dart';
+import 'package:feature_check/src/logic/exam_controller.dart';
+import 'package:feature_check/src/logic/exam_scoring.dart';
+import 'package:feature_check/src/logic/exam_session.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../tool/fake_stage_exam.dart';
 
@@ -157,3 +161,352 @@ int pointsOf(CheckTest test, ExamSession session, CheckSkill skill) =>
       Language.spanish,
       0,
     ).paperFor(skill).points.round();
+
+final Uint8List examPng = Uint8List.fromList(const [
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, //
+  0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84,
+  120, 156, 99, 0, 1, 0, 0, 5, 0, 1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78,
+  68, 174, 66, 96, 130,
+]);
+
+/// A clip player whose first plays fail.
+class FlakyClips extends FakeClipPlayer {
+  FlakyClips(this.failFirst);
+  int failFirst;
+  @override
+  Future<bool> play(String clipId, {Duration? limit}) async {
+    played.add(clipId);
+    if (failFirst > 0) {
+      failFirst--;
+      return false;
+    }
+    return true;
+  }
+}
+
+/// A listener whose turns of quiet last [quiet] on the exam's clock.
+class SlowQuiet implements SpeechListener {
+  SlowQuiet(this.clock, this.words, this.quiet);
+  final FakeClock clock;
+  final List<String> words;
+  final Duration quiet;
+  int turns = 0;
+  @override
+  Future<bool> available() async => true;
+  @override
+  SpeechTurn listen({
+    required String locale,
+    required Duration limit,
+    int maxAlternatives = 5,
+  }) {
+    final n = turns++;
+    final fake = FakeSpeechListener.scripted([
+      if (n < words.length)
+        SpeechResult(alternatives: [words[n]])
+      else
+        SpeechResult(error: 'no-speech'),
+    ], instant: true);
+    if (n >= words.length) clock.advance(quiet);
+    return fake.listen(locale: locale, limit: limit);
+  }
+}
+
+/// A listener that hears the next word of a queue, else nothing.
+class SpeechQueue implements SpeechListener {
+  SpeechQueue(this.words);
+  final List<String> words;
+  @override
+  Future<bool> available() async => true;
+  @override
+  SpeechTurn listen({
+    required String locale,
+    required Duration limit,
+    int maxAlternatives = 5,
+  }) => FakeSpeechListener.scripted([
+    words.isEmpty
+        ? SpeechResult(error: 'no-speech')
+        : SpeechResult(alternatives: [words.removeAt(0)]),
+  ], instant: true).listen(locale: locale, limit: limit);
+}
+
+class Rig {
+  Rig({
+    this.exam,
+    ProgressStore? progress,
+    FakeClipPlayer? clips,
+    SpeechListener? speech,
+    FakeKeyValueStore? storage,
+    FakeClock? clock,
+  }) : clock = clock ?? FakeClock(),
+       nav = FakeNavigator(),
+       storage = storage ?? FakeKeyValueStore() {
+    this.progress = progress ?? ExamProgressStore();
+    this.clips = clips ?? FakeClipPlayer();
+    this.speech = speech ?? FakeSpeechListener(isAvailable: true);
+    services = fakeServices(
+      clock: this.clock,
+      nav: nav,
+      progress: this.progress,
+      clips: this.clips,
+      speech: this.speech,
+      storage: (_) => this.storage,
+    );
+  }
+
+  final CheckTest? exam;
+  final FakeClock clock;
+  final FakeNavigator nav;
+  final FakeKeyValueStore storage;
+  late final ProgressStore progress;
+  late final FakeClipPlayer clips;
+  late final SpeechListener speech;
+  late final Services services;
+
+  CheckTest get test => exam ?? buildFakeStageExam();
+  StageExamStore get store => StageExamStore(
+    progress: progress,
+    storage: storage,
+    languageCode: test.languageCode,
+  );
+}
+
+/// A scripted speech listener: the microphone test, then each answer followed
+/// by six quiet turns.
+FakeSpeechListener speechScript(List<String> answers) =>
+    FakeSpeechListener.scripted([
+      SpeechResult(alternatives: ['hello']),
+      for (final a in answers) ...[
+        SpeechResult(alternatives: [a]),
+        for (var i = 0; i < 6; i++) SpeechResult(error: 'no-speech'),
+      ],
+    ], instant: true);
+
+Future<void> mount(
+  WidgetTester tester,
+  Rig rig, {
+  Size size = const Size(360, 640),
+  double dpr = 1,
+  double scale = 1,
+  double keyboard = 0,
+  CheckTest? exam,
+  bool brokenPictures = false,
+}) async {
+  tester.view.physicalSize = size * dpr;
+  tester.view.devicePixelRatio = dpr;
+  tester.view.viewInsets = FakeViewPadding(bottom: keyboard * dpr);
+  tester.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(() {
+    tester.view.reset();
+    tester.platformDispatcher.clearAllTestValues();
+  });
+  final t = exam ?? rig.test;
+  await tester.pumpWidget(
+    FeatureDevApp(
+      module: CheckModule(
+        stageExams: {CheckLevel.a1: t},
+        imageProvider: (_) =>
+            brokenPictures ? NetworkImage('nowhere') : MemoryImage(examPng),
+      ),
+      services: rig.services,
+      route: const StageExamRoute(CheckLevel.a1),
+    ),
+  );
+  await tester.pump();
+}
+
+/// Closes the exam, as when the app is shut, so it can be opened again.
+Future<void> unmount(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump();
+}
+
+Finder key(String k) => find.byKey(Key(k));
+
+Future<void> tap(
+  WidgetTester tester,
+  String k, {
+  Duration wait = const Duration(milliseconds: 700),
+}) async {
+  await tester.ensureVisible(key(k));
+  await tester.tap(key(k));
+  await tester.pump();
+  await tester.pump(wait);
+}
+
+/// Moves the exam's clock and the tester's timers by [d] together.
+Future<void> elapse(WidgetTester tester, Rig rig, Duration d) async {
+  rig.clock.advance(d);
+  await tester.pump(d);
+}
+
+Future<void> secs(WidgetTester tester, Rig rig, int s) =>
+    elapse(tester, rig, Duration(seconds: s));
+
+Future<void> start(WidgetTester tester) => tap(tester, 'exam-entrance-primary');
+
+Future<void> answerItem(WidgetTester tester, CheckTask task, CheckItem item) {
+  final options = item.options.isNotEmpty ? item.options : task.sharedOptions;
+  final i = options.indexWhere((o) => o.id == item.answerKey.correctOptionId);
+  final matches =
+      task.kind == CheckTaskKind.match || task.kind == CheckTaskKind.optionBank;
+  return tap(
+    tester,
+    matches
+        ? 'exam-letter-${options[i].id}'
+        : (options[i].picture != null ? 'exam-pic-$i' : 'exam-opt-$i'),
+  );
+}
+
+/// Goes through every page of a reading or listening paper, answering the
+/// first [correct] questions right, and finishes the paper.
+Future<void> playObjective(
+  WidgetTester tester,
+  CheckPaper paper, {
+  int correct = 1000,
+  VoidCallback? onPage,
+}) async {
+  var n = 0;
+  for (var t = 0; t < paper.tasks.length; t++) {
+    final task = paper.tasks[t];
+    for (final item in task.items) {
+      if (!item.isExample && n++ < correct) {
+        await answerItem(tester, task, item);
+      }
+      onPage?.call();
+      await tap(tester, 'exam-next');
+    }
+    if (key('exam-next-task-confirm').evaluate().isNotEmpty) {
+      await tap(tester, 'exam-next-task-confirm');
+    }
+  }
+  await tap(tester, 'exam-finish-confirm');
+}
+
+Future<void> playWriting(
+  WidgetTester tester,
+  CheckPaper paper, {
+  VoidCallback? onPage,
+}) async {
+  for (final task in paper.tasks) {
+    for (final item in task.scoredItems) {
+      await tester.ensureVisible(key('exam-input-${item.id}'));
+      await tester.enterText(
+        key('exam-input-${item.id}'),
+        item.answerKey.sampleAnswers.first,
+      );
+    }
+    onPage?.call();
+    await tap(tester, 'exam-next');
+  }
+  await tap(tester, 'exam-finish-confirm');
+}
+
+Future<void> untilEnd(WidgetTester tester, {int limit = 60}) async {
+  for (var i = 0; i < limit && key('exam-end-title').evaluate().isEmpty; i++) {
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+}
+
+Future<void> prepSpeaking(WidgetTester tester, Rig rig, {int card = 0}) async {
+  final choose = rig.test
+      .paperFor(CheckSkill.speaking)!
+      .tasks
+      .firstWhere((t) => (t.choosePromptCount ?? 0) > 0);
+  await tester.pump(const Duration(seconds: 1));
+  await tap(tester, 'exam-mic-continue');
+  await tap(tester, 'exam-card-${choose.passages[card].id}');
+  for (var i = 0; i < 3; i++) {
+    await tap(tester, 'exam-point-$i');
+  }
+}
+
+/// Plays the whole sitting through the widgets and stops on the result.
+Future<void> playAll(
+  WidgetTester tester,
+  Rig rig, {
+  int reading = 25,
+  int listening = 25,
+  VoidCallback? onPage,
+}) async {
+  final t = rig.test;
+  await start(tester);
+  await playObjective(
+    tester,
+    t.paperFor(CheckSkill.reading)!,
+    correct: reading,
+    onPage: onPage,
+  );
+  await tap(tester, 'exam-end-primary');
+  await tap(tester, 'check-sound-start');
+  onPage?.call();
+  await playObjective(
+    tester,
+    t.paperFor(CheckSkill.listening)!,
+    correct: listening,
+    onPage: onPage,
+  );
+  await tap(tester, 'exam-end-primary');
+  await playWriting(tester, t.paperFor(CheckSkill.writing)!, onPage: onPage);
+  await tap(tester, 'exam-end-primary');
+  await prepSpeaking(tester, rig);
+  onPage?.call();
+  await tap(tester, 'exam-start-speaking', wait: Duration.zero);
+  onPage?.call();
+  await untilEnd(tester);
+  await tap(tester, 'exam-end-primary');
+}
+
+Rig fullRig({ProgressStore? progress, CheckTest? exam}) {
+  final speaking = (exam ?? buildFakeStageExam()).paperFor(
+    CheckSkill.speaking,
+  )!;
+  return Rig(
+    exam: exam,
+    progress: progress,
+    speech: speechScript([
+      for (final t in speaking.tasks)
+        for (final i in t.scoredItems) i.answerKey.sampleAnswers.first,
+    ]),
+  );
+}
+
+/// The exam page, the footers and the dock of the current screen are all in
+/// the 360 x 640 window.
+void inView(WidgetTester tester, List<String> keys, {double height = 640}) {
+  for (final k in keys) {
+    if (key(k).evaluate().isEmpty) continue;
+    final r = tester.getRect(key(k));
+    expect(r.top, greaterThanOrEqualTo(0), reason: k);
+    expect(r.bottom, lessThanOrEqualTo(height), reason: k);
+    expect(r.left, greaterThanOrEqualTo(0), reason: k);
+    expect(r.right, lessThanOrEqualTo(360), reason: k);
+  }
+}
+
+/// Writes a saved sitting: [finished] papers are done, [papers] are as given.
+void seed(
+  Rig rig, {
+  Set<CheckSkill> finished = const {},
+  Map<CheckSkill, ExamPaperSession> papers = const {},
+}) {
+  final now = rig.clock.nowMs();
+  rig.store.saveSession(
+    ExamSession(
+      testId: rig.test.id,
+      startedAtMs: now,
+      papers: {
+        for (final s in finished)
+          s: ExamPaperSession(startedAtMs: now, finishedAtMs: now),
+        ...papers,
+      },
+    ),
+  );
+}
+
+Future<void> leave(WidgetTester tester) async {
+  await tap(tester, 'check-runner-close');
+  await tap(tester, 'exam-leave-confirm');
+}
+
+int playsOf(Rig rig, String clip) =>
+    rig.clips.played.where((c) => c == clip).length;
