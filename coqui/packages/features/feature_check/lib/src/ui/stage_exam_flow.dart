@@ -37,14 +37,15 @@ final class _Result extends _View {
   const _Result();
 }
 
-/// Whether [test] has all four papers, each with at least one task.
+/// Whether [test] has all four papers, each with tasks that have scored questions.
 bool stageExamIsReady(CheckTest? test) {
   if (test == null || test.kind != CheckKind.stageExam || test.stage == null) {
     return false;
   }
-  return stageExamPaperOrder.every(
-    (s) => (test.paperFor(s)?.tasks.isNotEmpty ?? false),
-  );
+  return stageExamPaperOrder.every((s) {
+    final tasks = test.paperFor(s)?.tasks ?? const <CheckTask>[];
+    return tasks.isNotEmpty && tasks.every((t) => t.scoredItems.isNotEmpty);
+  });
 }
 
 /// Coordinator of a stage exam: the exam page, then each paper, its end view,

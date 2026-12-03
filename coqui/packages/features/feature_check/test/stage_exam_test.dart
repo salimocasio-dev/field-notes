@@ -64,6 +64,24 @@ class _SlowQuiet implements SpeechListener {
   }
 }
 
+/// A listener that hears the next word of a queue, else nothing.
+class _Queue implements SpeechListener {
+  _Queue(this.words);
+  final List<String> words;
+  @override
+  Future<bool> available() async => true;
+  @override
+  SpeechTurn listen({
+    required String locale,
+    required Duration limit,
+    int maxAlternatives = 5,
+  }) => FakeSpeechListener.scripted([
+    words.isEmpty
+        ? SpeechResult(error: 'no-speech')
+        : SpeechResult(alternatives: [words.removeAt(0)]),
+  ], instant: true).listen(locale: locale, limit: limit);
+}
+
 class Rig {
   Rig({
     this.exam,
@@ -1108,6 +1126,80 @@ void main() {
       expect(find.text('Who cooks at your house?'), findsOneWidget);
       expect(find.text('What drink do you like?'), findsOneWidget);
     });
+
+    testWidgets(
+      'a microphone that fails mid-talk shows the screen, Check again resumes',
+      (tester) async {
+        final speech = FakeSpeechListener.scripted([
+          SpeechResult(alternatives: ['hello']),
+          SpeechResult(error: 'not-allowed'),
+        ], instant: true);
+        final rig = Rig(speech: speech);
+        seed(rig, finished: before);
+        await mount(tester, rig);
+        await start(tester);
+        await prepSpeaking(tester, rig);
+        await tap(tester, 'exam-start-speaking', wait: Duration.zero);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(key('exam-mic-out'), findsOneWidget);
+        await secs(tester, rig, 30);
+        expect(find.text('Check microphone again'), findsOneWidget);
+        expect(find.text('9:30'), findsOneWidget);
+        await tap(tester, 'exam-mic-retry', wait: Duration.zero);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(key('exam-talk'), findsOneWidget);
+        expect(find.text('Task 1 of 3'), findsOneWidget);
+      },
+    );
+
+    testWidgets('the examiner can be heard once more while nothing is heard', (
+      tester,
+    ) async {
+      final rig = Rig(
+        speech: speechScript(['hello I am Elena', 'I like rice']),
+      );
+      seed(rig, finished: before);
+      await mount(tester, rig);
+      await start(tester);
+      await prepSpeaking(tester, rig);
+      await tap(tester, 'exam-start-speaking', wait: Duration.zero);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Task 3 of 3'), findsOneWidget);
+      expect(rig.clips.played, ['fake-exam-s3-1']);
+      expect(key('exam-hear-again'), findsOneWidget);
+      await tap(tester, 'exam-hear-again', wait: Duration.zero);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rig.clips.played, ['fake-exam-s3-1', 'fake-exam-s3-1']);
+      expect(key('exam-hear-again'), findsNothing);
+    });
+
+    testWidgets(
+      'an answer cut by leaving keeps what was heard and adds to it',
+      (tester) async {
+        final speech = _Queue(['hello', 'one two']);
+        final rig = Rig(speech: speech);
+        seed(rig, finished: before);
+        await mount(tester, rig);
+        await start(tester);
+        await prepSpeaking(tester, rig);
+        await tap(tester, 'exam-start-speaking', wait: Duration.zero);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tap(
+          tester,
+          'check-runner-close',
+          wait: const Duration(milliseconds: 450),
+        );
+        await tap(tester, 'exam-leave-confirm', wait: Duration.zero);
+        final cut = rig.store.session(rig.test.id)!.paper(CheckSkill.speaking);
+        expect(cut.answers['s1-q1'], 'one two');
+        speech.words.add('three four');
+        await start(tester);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Task 1 of 3'), findsOneWidget);
+        final more = rig.store.session(rig.test.id)!.paper(CheckSkill.speaking);
+        expect(more.answers['s1-q1'], 'one two three four');
+      },
+    );
 
     testWidgets('nothing heard: the answer never ends by quiet', (
       tester,
