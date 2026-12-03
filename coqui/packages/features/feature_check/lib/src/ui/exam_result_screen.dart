@@ -15,11 +15,17 @@ class ExamResultScreen extends StatefulWidget {
     required this.result,
     required this.nav,
     required this.onBackToExam,
+    required this.retakeAtMs,
+    required this.nowMs,
   });
 
   final StageExamResult result;
   final AppNavigator nav;
   final VoidCallback onBackToExam;
+
+  /// When the exam may be taken again, and now (null: no wait).
+  final int? retakeAtMs;
+  final int nowMs;
 
   @override
   State<ExamResultScreen> createState() => _ExamResultScreenState();
@@ -184,7 +190,10 @@ class _ExamResultScreenState extends State<ExamResultScreen> {
     ];
     final practise =
         <StageExamPaperResult>[
-          for (final g in short) ...[g.first, g.second],
+          // the papers of a short group with less than half of its line
+          for (final g in short)
+            for (final p in [g.first, g.second])
+              if (p.points < g.passThreshold / 2) p,
         ]..sort((a, b) {
           final byPoints = a.points.compareTo(b.points);
           return byPoints != 0
@@ -235,7 +244,7 @@ class _ExamResultScreenState extends State<ExamResultScreen> {
         for (final p in practise) _practiceRow(p),
         const SizedBox(height: 12),
         Text(
-          ExamWording.retakeFoot(stageExamRetakeDays),
+          ExamWording.retakeLine(widget.retakeAtMs, widget.nowMs),
           key: const Key('exam-result-retake'),
           style: NocheType.bodyLarge.copyWith(color: NocheColors.label),
         ),
@@ -340,27 +349,24 @@ class _ExamResultScreenState extends State<ExamResultScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            ExamWording.groupLabel(number, _groupName(g)),
-            style: NocheType.labelStrong.copyWith(
-              color: number == 1 ? NocheColors.listening : NocheColors.other,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.end,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
+              Expanded(
+                child: Text(
+                  ExamWording.groupLabel(number, _groupName(g)),
+                  style: NocheType.rowTitle.copyWith(color: NocheColors.text),
+                ),
+              ),
+              const SizedBox(width: 8),
               Text(
-                ExamWording.sumOf(ExamWording.number(g.points), g.maxPoints),
-                style: NocheType.statNumber.copyWith(color: NocheColors.text),
+                ExamWording.number(g.points),
+                style: NocheType.pageTitle.copyWith(color: NocheColors.text),
               ),
               Text(
-                verdict,
-                key: Key('exam-result-verdict-$number'),
-                style: NocheType.buttonStrong.copyWith(
-                  color: g.passed ? NocheColors.listening : NocheColors.next,
-                ),
+                ' ${ExamWording.ofMax(g.maxPoints)}',
+                style: NocheType.body.copyWith(color: NocheColors.label),
               ),
             ],
           ),
@@ -406,10 +412,24 @@ class _ExamResultScreenState extends State<ExamResultScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            ExamWording.theLineIs(g.passThreshold),
-            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  verdict,
+                  key: Key('exam-result-verdict-$number'),
+                  style: NocheType.body.copyWith(
+                    color: NocheColors.text,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Text(
+                ExamWording.theLineIs(g.passThreshold),
+                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           for (final p in [g.first, g.second])

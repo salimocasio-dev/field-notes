@@ -153,7 +153,7 @@ class _ExamEntranceScreenState extends State<ExamEntranceScreen> {
                   const SizedBox(height: 16),
                   Text(
                     ExamWording.headline(_stage),
-                    style: NocheType.placeTitle.copyWith(
+                    style: NocheType.cardTitle.copyWith(
                       color: NocheColors.text,
                     ),
                   ),
@@ -399,13 +399,12 @@ class _ExamEntranceScreenState extends State<ExamEntranceScreen> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            flex: 2,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   CheckWording.skillName(skill),
-                  style: NocheType.cardTitle.copyWith(color: NocheColors.text),
+                  style: NocheType.rowTitle.copyWith(color: NocheColors.text),
                 ),
                 Text(
                   meta,
@@ -415,7 +414,8 @@ class _ExamEntranceScreenState extends State<ExamEntranceScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          Flexible(
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -431,8 +431,9 @@ class _ExamEntranceScreenState extends State<ExamEntranceScreen> {
                   Text(
                     more,
                     textAlign: TextAlign.end,
-                    style: NocheType.buttonStrong.copyWith(
+                    style: NocheType.bodySmall.copyWith(
                       color: NocheColors.text,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
               ],

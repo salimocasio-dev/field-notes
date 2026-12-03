@@ -713,5 +713,14 @@ abstract final class ExamWording {
     CheckSkill.writing => 'Build sentences in Repaso',
     CheckSkill.speaking => 'Talk out loud in Speak',
   };
-  static String retakeFoot(int days) => 'You can take it again in $days days.';
+  static String retakeLine(int? retakeAtMs, int nowMs) {
+    if (retakeAtMs == null || nowMs >= retakeAtMs) {
+      return 'You can take it again now.';
+    }
+    return retakeIn(
+      ((retakeAtMs - nowMs) / Duration.millisecondsPerDay).ceil(),
+    );
+  }
+
+  static String ofMax(int max) => 'of $max';
 }

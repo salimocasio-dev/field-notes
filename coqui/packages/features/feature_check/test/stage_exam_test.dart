@@ -1245,6 +1245,27 @@ void main() {
       expect(speech.turns, lessThanOrEqualTo(5));
     });
 
+    testWidgets('the last answer ending closes an open leave sheet', (
+      tester,
+    ) async {
+      final rig = fullRig();
+      seed(rig, finished: before);
+      await mount(tester, rig);
+      await start(tester);
+      await prepSpeaking(tester, rig);
+      await tap(tester, 'exam-start-speaking', wait: Duration.zero);
+      await tap(
+        tester,
+        'check-runner-close',
+        wait: const Duration(milliseconds: 450),
+      );
+      expect(find.text('Leave the exam?'), findsOneWidget);
+      await untilEnd(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Leave the exam?'), findsNothing);
+      expect(find.text('Speaking is finished.'), findsOneWidget);
+    });
+
     testWidgets('the time of the paper ends it, and speech heard counts', (
       tester,
     ) async {
@@ -1413,7 +1434,7 @@ void main() {
             find.text('Both groups are at 30 or more, so you passed.'),
             findsOneWidget,
           );
-          expect(find.text('50 of 50'), findsNWidgets(2));
+          expect(find.text(' of 50'), findsNWidgets(2));
           await tap(tester, 'exam-points-primary');
           expect(rig.nav.last, const TabRoute('town'));
           await unmount(tester);
@@ -1452,17 +1473,10 @@ void main() {
       expect(progress.saved, hasLength(1));
       // Reading is the weakest, then Writing
       expect(find.text('Reading: 4 of 25'), findsOneWidget);
-      expect(find.text('Writing: 25 of 25'), findsOneWidget);
+      expect(find.text('Writing: 25 of 25'), findsNothing);
       expect(find.text('Listening: 25 of 25'), findsNothing);
-      expect(
-        tester.getTopLeft(key('exam-practise-reading')).dy,
-        lessThan(tester.getTopLeft(key('exam-practise-writing')).dy),
-      );
       await tap(tester, 'exam-practise-reading');
       expect(rig.nav.last, const TabRoute('library'));
-      await tap(tester, 'exam-practise-writing');
-      expect(rig.nav.last, const ReviewRoute());
-      expect(find.text('Build sentences in Repaso'), findsOneWidget);
       await tap(tester, 'exam-result-back');
       expect(find.text('Not open yet'), findsOneWidget);
       expect(find.text('You can take it again in 7 days.'), findsOneWidget);
@@ -1488,15 +1502,120 @@ void main() {
           findsOneWidget,
         );
         expect(find.textContaining('both groups must pass'), findsNothing);
-        for (final entry in {
-          'listening': const TabRoute('library'),
-          'speaking': const TabRoute('speak'),
-        }.entries) {
-          await tap(tester, 'exam-practise-${entry.key}');
-          expect(rig.nav.last, entry.value);
-        }
+        // only the papers under half of the line are listed
+        expect(key('exam-practise-speaking'), findsNothing);
+        await tap(tester, 'exam-practise-listening');
+        expect(rig.nav.last, const TabRoute('library'));
       },
     );
+
+    testWidgets(
+      'every paper under half of the line is listed, with its place',
+      (tester) async {
+        final rig = Rig();
+        (rig.progress as ExamProgressStore).saved.add(
+          buildStageExamResult(
+            exam,
+            finishedSession(
+              exam,
+              reading: 0,
+              listening: 0,
+              writing: false,
+              speaking: false,
+            ),
+            Language.spanish,
+            rig.clock.nowMs(),
+          ),
+        );
+        await mount(tester, rig);
+        await tap(tester, 'exam-entrance-last');
+        final routes = {
+          'reading': const TabRoute('library'),
+          'listening': const TabRoute('library'),
+          'writing': const ReviewRoute(),
+          'speaking': const TabRoute('speak'),
+        };
+        for (final e in routes.entries) {
+          await tap(tester, 'exam-practise-${e.key}');
+          expect(rig.nav.last, e.value);
+        }
+        expect(find.text('Build sentences in Repaso'), findsOneWidget);
+      },
+    );
+
+    for (final days in [5, 7]) {
+      testWidgets('the result says the real time left, day $days', (
+        tester,
+      ) async {
+        final rig = Rig();
+        (rig.progress as ExamProgressStore).saved.add(
+          buildStageExamResult(
+            exam,
+            finishedSession(exam, reading: 0, listening: 0),
+            Language.spanish,
+            rig.clock.nowMs(),
+          ),
+        );
+        rig.clock.advance(Duration(days: days));
+        await mount(tester, rig);
+        await tap(tester, 'exam-entrance-last');
+        expect(
+          find.text(
+            days == 5
+                ? 'You can take it again in 2 days.'
+                : 'You can take it again now.',
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('a new Services with the same stores keeps the open paper', (
+      tester,
+    ) async {
+      final rig = Rig();
+      await mount(tester, rig);
+      await start(tester);
+      await tap(tester, 'exam-next');
+      await tap(tester, 'exam-opt-1');
+      final fresh = fakeServices(
+        clock: rig.clock,
+        nav: rig.nav,
+        progress: rig.progress,
+        clips: rig.clips,
+        speech: rig.speech,
+        storage: (_) => rig.storage,
+      );
+      await tester.pumpWidget(
+        FeatureDevApp(
+          module: CheckModule(
+            stageExams: {CheckLevel.a1: rig.test},
+            imageProvider: (_) => MemoryImage(_png),
+          ),
+          services: fresh,
+          route: const StageExamRoute(CheckLevel.a1),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('QUESTION 1 OF 5'), findsOneWidget);
+      final reading = rig.test.paperFor(CheckSkill.reading)!;
+      var pages = 0;
+      for (final task in reading.tasks) {
+        pages += task.items.length;
+      }
+      for (var i = 0; i < pages - 2; i++) {
+        await tap(tester, 'exam-next');
+        if (key('exam-next-task-confirm').evaluate().isNotEmpty) {
+          await tap(tester, 'exam-next-task-confirm');
+        }
+      }
+      await tap(tester, 'exam-next');
+      await tap(tester, 'exam-finish-confirm');
+      expect(find.text('You answered 1 of 25 questions.'), findsOneWidget);
+      expect(find.text('Next paper: Listening'), findsOneWidget);
+      await tap(tester, 'exam-end-rest');
+      expect(find.text('Continue: Listening'), findsOneWidget);
+    });
 
     testWidgets('exactly seven days opens the retake', (tester) async {
       final rig = Rig();

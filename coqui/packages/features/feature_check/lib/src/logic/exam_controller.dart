@@ -53,6 +53,7 @@ class ExamController extends ChangeNotifier {
 
   /// Writes the session now, with the clock's latest high-water marks.
   void flush() {
+    tick(CheckSkill.speaking);
     for (final skill in stageExamPaperOrder) {
       final s = sessionOf(skill);
       if (s.started && !s.finished) {
@@ -94,6 +95,12 @@ class ExamController extends ChangeNotifier {
   /// One second of the clock: remembers the most time seen, in memory.
   void tick(CheckSkill skill) {
     final s = sessionOf(skill);
+    if (skill == CheckSkill.speaking && s.prepStartedAtMs != null) {
+      final p = _prepElapsedMs();
+      if (p > s.prepElapsedMs) {
+        update(skill, (x) => x.copyWith(prepElapsedMs: p), persist: false);
+      }
+    }
     if (!s.started || s.finished) return;
     final e = elapsedMs(skill);
     if (e > s.elapsedMs) {
@@ -101,13 +108,21 @@ class ExamController extends ChangeNotifier {
     }
   }
 
-  /// Seconds left of the speaking preparation (null: not preparing).
-  int? prepRemainingSeconds() {
+  int _prepElapsedMs() {
     final s = sessionOf(CheckSkill.speaking);
     final from = s.prepStartedAtMs;
-    if (from == null) return null;
+    if (from == null) return 0;
+    return math
+        .max(s.prepElapsedMs, nowMs() - from)
+        .clamp(0, paperOf(CheckSkill.speaking).prepSeconds * 1000);
+  }
+
+  /// Seconds left of the speaking preparation (null: not preparing). Never
+  /// more than the preparation time, and a clock set back gives none back.
+  int? prepRemainingSeconds() {
+    if (sessionOf(CheckSkill.speaking).prepStartedAtMs == null) return null;
     final left =
-        paperOf(CheckSkill.speaking).prepSeconds * 1000 - (nowMs() - from);
+        paperOf(CheckSkill.speaking).prepSeconds * 1000 - _prepElapsedMs();
     return left <= 0 ? 0 : (left / 1000).ceil();
   }
 

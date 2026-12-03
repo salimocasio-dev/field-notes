@@ -354,10 +354,7 @@ class ExamChip extends StatelessWidget {
     final child = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 44),
       child: Container(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 16,
-          vertical: 10,
-        ),
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: selected ? NocheColors.text : Colors.transparent,
           border: Border.all(
@@ -366,10 +363,16 @@ class ExamChip extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(22),
         ),
-        child: Text(
-          label,
-          style: NocheType.buttonStrong.copyWith(
-            color: selected ? NocheColors.ground : NocheColors.text,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 42),
+          child: Center(
+            widthFactor: 1,
+            child: Text(
+              label,
+              style: NocheType.buttonStrong.copyWith(
+                color: selected ? NocheColors.ground : NocheColors.text,
+              ),
+            ),
           ),
         ),
       ),

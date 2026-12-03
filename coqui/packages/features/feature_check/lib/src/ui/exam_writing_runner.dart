@@ -98,6 +98,9 @@ class _ExamWritingRunnerState extends State<ExamWritingRunner> {
   void _finish({required bool timedOut}) {
     if (_ended) return;
     _ended = true;
+    final sheet = _closeSheet;
+    _closeSheet = null;
+    sheet?.call();
     _ticker.stop();
     _c.finishPaper(_skill, timedOut: timedOut);
     widget.onFinished(timedOut);

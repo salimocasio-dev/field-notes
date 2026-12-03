@@ -35,6 +35,7 @@ final class ExamPaperSession {
   ExamPaperSession({
     this.startedAtMs,
     this.prepStartedAtMs,
+    this.prepElapsedMs = 0,
     this.elapsedMs = 0,
     this.finishedAtMs,
     this.timedOut = false,
@@ -63,6 +64,7 @@ final class ExamPaperSession {
     return ExamPaperSession(
       startedAtMs: (j['startedAtMs'] as num?)?.toInt(),
       prepStartedAtMs: (j['prepStartedAtMs'] as num?)?.toInt(),
+      prepElapsedMs: (j['prepElapsedMs'] as num?)?.toInt() ?? 0,
       elapsedMs: (j['elapsedMs'] as num?)?.toInt() ?? 0,
       finishedAtMs: (j['finishedAtMs'] as num?)?.toInt(),
       timedOut: j['timedOut'] == true,
@@ -93,6 +95,9 @@ final class ExamPaperSession {
   /// When the speaking preparation started.
   final int? prepStartedAtMs;
 
+  /// The most preparation time ever seen, so a clock set back gives none back.
+  final int prepElapsedMs;
+
   /// The most time ever seen on the paper's clock, so a clock set back never
   /// gives time back.
   final int elapsedMs;
@@ -121,6 +126,7 @@ final class ExamPaperSession {
   ExamPaperSession copyWith({
     int? startedAtMs,
     int? prepStartedAtMs,
+    int? prepElapsedMs,
     int? elapsedMs,
     int? finishedAtMs,
     bool? timedOut,
@@ -135,6 +141,7 @@ final class ExamPaperSession {
   }) => ExamPaperSession(
     startedAtMs: startedAtMs ?? this.startedAtMs,
     prepStartedAtMs: prepStartedAtMs ?? this.prepStartedAtMs,
+    prepElapsedMs: prepElapsedMs ?? this.prepElapsedMs,
     elapsedMs: elapsedMs ?? this.elapsedMs,
     finishedAtMs: finishedAtMs ?? this.finishedAtMs,
     timedOut: timedOut ?? this.timedOut,
@@ -151,6 +158,7 @@ final class ExamPaperSession {
   Map<String, dynamic> toJson() => {
     if (startedAtMs != null) 'startedAtMs': startedAtMs,
     if (prepStartedAtMs != null) 'prepStartedAtMs': prepStartedAtMs,
+    if (prepElapsedMs != 0) 'prepElapsedMs': prepElapsedMs,
     'elapsedMs': elapsedMs,
     if (finishedAtMs != null) 'finishedAtMs': finishedAtMs,
     if (timedOut) 'timedOut': true,

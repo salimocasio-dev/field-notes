@@ -126,6 +126,9 @@ class _ExamObjectiveRunnerState extends State<ExamObjectiveRunner> {
   void _finish({required bool timedOut}) {
     if (_ended) return;
     _ended = true;
+    final sheet = _closeSheet;
+    _closeSheet = null;
+    sheet?.call();
     _ticker.stop();
     _cancelAudio(stop: true);
     _c.finishPaper(_skill, timedOut: timedOut);

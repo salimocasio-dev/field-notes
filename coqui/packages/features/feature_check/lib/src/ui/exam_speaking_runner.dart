@@ -225,6 +225,9 @@ class _ExamSpeakingRunnerState extends State<ExamSpeakingRunner> {
   void _finish({required bool timedOut}) {
     if (_ended) return;
     _ended = true;
+    final sheet = _closeSheet;
+    _closeSheet = null;
+    sheet?.call();
     _stopActivity();
     _ticker.stop();
     unawaited(widget.services.clips.stop());

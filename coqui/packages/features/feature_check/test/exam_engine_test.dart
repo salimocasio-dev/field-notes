@@ -185,6 +185,24 @@ void main() {
       expect(c.remainingSeconds(CheckSkill.reading), 2600);
     });
 
+    test('a clock set back gives no preparation time back', () {
+      final rig = examRig();
+      final c = rig.controller;
+      c.update(
+        CheckSkill.speaking,
+        (s) => s.copyWith(prepStartedAtMs: rig.clock.nowMs()),
+      );
+      expect(c.prepRemainingSeconds(), 600);
+      rig.clock.advance(const Duration(seconds: 100));
+      c.tick(CheckSkill.speaking);
+      rig.clock.advance(const Duration(seconds: -60));
+      expect(c.prepRemainingSeconds(), 500);
+      rig.clock.advance(const Duration(hours: -3));
+      expect(c.prepRemainingSeconds(), 500);
+      rig.clock.advance(const Duration(hours: 4));
+      expect(c.prepRemainingSeconds(), 0);
+    });
+
     test('there is no clock before a paper starts or between papers', () {
       final rig = examRig();
       final c = rig.controller;

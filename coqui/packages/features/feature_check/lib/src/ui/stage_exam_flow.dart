@@ -88,7 +88,16 @@ class _StageExamFlowState extends State<StageExamFlow> {
   @override
   void didUpdateWidget(StageExamFlow old) {
     super.didUpdateWidget(old);
-    if (!identical(old.services, widget.services) || old.test != widget.test) {
+    // A new Services with the same stores is not a new exam: only another test,
+    // stage or progress store starts the flow again, from the exam page.
+    if (old.test != widget.test ||
+        old.stage != widget.stage ||
+        !identical(old.services.progress, widget.services.progress)) {
+      final gone = _controller;
+      if (gone != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => gone.dispose());
+      }
+      _view = const _Entrance();
       _build();
     }
   }
@@ -186,6 +195,8 @@ class _StageExamFlowState extends State<StageExamFlow> {
         final StageExamResult result => ExamResultScreen(
           result: result,
           nav: widget.services.nav,
+          retakeAtMs: _store!.retakeAtMs(widget.stage),
+          nowMs: c.nowMs(),
           onBackToExam: _openEntrance,
         ),
         null => ExamEntranceScreen(
