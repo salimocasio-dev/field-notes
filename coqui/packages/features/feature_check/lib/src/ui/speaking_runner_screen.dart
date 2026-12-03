@@ -136,6 +136,8 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
   String _currentTranscript = '';
   double? _currentConfidence;
   bool _recordNoSpeech = false;
+  bool _finishingRecord = false;
+  bool _finishingMicTest = false;
 
   @override
   void initState() {
@@ -145,6 +147,8 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
 
   void _initSession() {
     _sessionToken++;
+    _finishingRecord = false;
+    _finishingMicTest = false;
     final existing = widget.store.inProgressFor(CheckSkill.speaking);
     _hasValidResume =
         existing != null &&
@@ -310,6 +314,8 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
     _audioToken++;
     _recordToken++;
     _micTestToken++;
+    _finishingRecord = false;
+    _finishingMicTest = false;
     _prepTimer?.cancel();
     _prepTimer = null;
     _recordTimer?.cancel();
@@ -401,16 +407,64 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
     });
   }
 
-  void _finishMicTestEarly() {
-    _micTestToken++;
+  Future<SpeechResult?> _awaitTurnResult(SpeechTurn turn) async {
+    try {
+      return await turn.result
+          .then<SpeechResult?>((res) => res)
+          .timeout(CheckMotion.speechFinishGrace, onTimeout: () => null);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _finishMicTestEarly() async {
+    if (_finishingMicTest || !mounted || _phase != _SpeakingPhase.micTest) {
+      return;
+    }
     final turn = _activeTurn;
     _activeTurn = null;
-    turn?.cancel();
-    if (_micTestState == _MicTestState.listening) {
-      setState(() {
-        _micTestState = _MicTestState.nothingHeard;
-      });
+    if (turn == null || _micTestState != _MicTestState.listening) {
+      _micTestToken++;
+      if (_micTestState == _MicTestState.listening) {
+        setState(() {
+          _micTestState = _MicTestState.nothingHeard;
+        });
+      }
+      return;
     }
+
+    setState(() {
+      _finishingMicTest = true;
+    });
+    final session = _sessionToken;
+    final token = _micTestToken;
+    turn.cancel();
+    final res = await _awaitTurnResult(turn);
+    if (!mounted ||
+        session != _sessionToken ||
+        token != _micTestToken ||
+        _phase != _SpeakingPhase.micTest) {
+      _finishingMicTest = false;
+      return;
+    }
+
+    _micTestToken++;
+    _finishingMicTest = false;
+    if (res != null && _fatalMicErrors.contains(res.error)) {
+      setState(() {
+        _phase = _SpeakingPhase.micUnavailable;
+      });
+      return;
+    }
+    if (res != null && res.alternatives.isNotEmpty) {
+      setState(() {
+        _micTestState = _MicTestState.heard;
+      });
+      return;
+    }
+    setState(() {
+      _micTestState = _MicTestState.nothingHeard;
+    });
   }
 
   void _startFromMicTest() {
@@ -528,7 +582,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
             return;
           }
           if (_recordRemainingSeconds <= 1) {
-            _finishRecordStep(step.item);
+            unawaited(_finishRecordStep(step.item, fromTimer: true));
             return;
           }
           setState(() {
@@ -600,7 +654,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
   }
 
   void _retryMicDuringRecord(CheckItem item) {
-    if (_phase != _SpeakingPhase.run) return;
+    if (_finishingRecord || _phase != _SpeakingPhase.run) return;
     final token = ++_recordToken;
     setState(() {
       _recordNoSpeech = false;
@@ -612,7 +666,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
         return;
       }
       if (_recordRemainingSeconds <= 1) {
-        _finishRecordStep(item);
+        unawaited(_finishRecordStep(item, fromTimer: true));
         return;
       }
       setState(() {
@@ -663,14 +717,71 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
     }
   }
 
-  void _finishRecordStep(CheckItem item) {
-    _recordToken++;
+  Future<void> _finishRecordStep(
+    CheckItem item, {
+    bool fromTimer = false,
+  }) async {
+    if (_finishingRecord || !mounted || _phase != _SpeakingPhase.run) return;
+    setState(() {
+      _finishingRecord = true;
+    });
     _recordTimer?.cancel();
     _recordTimer = null;
+
+    final session = _sessionToken;
+    final token = _recordToken;
     final turn = _activeTurn;
     _activeTurn = null;
-    turn?.cancel();
 
+    if (turn != null) {
+      if (_currentTranscript.isEmpty) {
+        SpeechResult? res;
+        if (fromTimer) {
+          res = await _awaitTurnResult(turn);
+          if (res == null &&
+              mounted &&
+              session == _sessionToken &&
+              token == _recordToken &&
+              _phase == _SpeakingPhase.run) {
+            turn.cancel();
+            res = await _awaitTurnResult(turn);
+          }
+        } else {
+          turn.cancel();
+          res = await _awaitTurnResult(turn);
+        }
+
+        if (!mounted ||
+            session != _sessionToken ||
+            token != _recordToken ||
+            _phase != _SpeakingPhase.run) {
+          _finishingRecord = false;
+          return;
+        }
+
+        if (res != null) {
+          if (_fatalMicErrors.contains(res.error)) {
+            _skillTimer?.cancel();
+            _skillTimer = null;
+            _persistProgress();
+            _finishingRecord = false;
+            setState(() {
+              _phase = _SpeakingPhase.micUnavailable;
+            });
+            return;
+          }
+          if (res.alternatives.isNotEmpty) {
+            _currentTranscript = res.topGuess ?? '';
+            _currentConfidence = res.confidence;
+          }
+        }
+      } else {
+        turn.cancel();
+      }
+    }
+
+    _recordToken++;
+    _finishingRecord = false;
     _answers[item.id] = _currentTranscript;
     if (_currentConfidence != null) {
       _confidences[item.id] = _currentConfidence!;
@@ -972,7 +1083,9 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
                 key: const Key('speaking-test-finish-rec'),
                 label: CheckWording.finishRecording,
                 small: true,
-                onPressed: _finishMicTestEarly,
+                onPressed: _finishingMicTest
+                    ? null
+                    : () => unawaited(_finishMicTestEarly()),
               ),
             ),
           )
@@ -1438,7 +1551,9 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
                   NocheOutlineButton(
                     key: const Key('speaking-retry-mic'),
                     label: CheckWording.trySpeakingAgain,
-                    onPressed: () => _retryMicDuringRecord(item),
+                    onPressed: _finishingRecord
+                        ? null
+                        : () => _retryMicDuringRecord(item),
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -1446,7 +1561,11 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
                   key: const Key('speaking-finish-answer'),
                   label: CheckWording.finishAnswer,
                   small: true,
-                  onPressed: () => _finishRecordStep(item),
+                  onPressed: _finishingRecord
+                      ? null
+                      : () => unawaited(
+                          _finishRecordStep(item, fromTimer: false),
+                        ),
                 ),
               ],
             ),

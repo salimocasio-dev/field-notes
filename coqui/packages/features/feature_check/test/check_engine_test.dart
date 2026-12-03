@@ -789,5 +789,188 @@ void main() {
       expect(partialWithIgnoredTask1.points, lessThan(fullResult.points));
       expect(partialWithIgnoredTask1.level, CheckLevel.a2);
     });
+
+    test('scoreWritingPaper rejects keyboard-mash gibberish as belowA1', () {
+      final check = buildTestLevelCheck();
+      final paper = check.paperFor(CheckSkill.writing)!;
+      final lang = makeLanguage(code: 'en', script: 'Latn');
+      const consonants = 'bcdfghjklmnpqrstvwxz';
+      final tokens = <String>[];
+      for (var i = 0; i < 120; i++) {
+        final a = consonants[i % consonants.length];
+        final b = consonants[(i * 3 + 1) % consonants.length];
+        final c = consonants[(i * 5 + 2) % consonants.length];
+        final d = consonants[(i * 7 + 3) % consonants.length];
+        final e = consonants[(i * 11 + 4) % consonants.length];
+        tokens.add('$a$b$c$d$e');
+      }
+      final gibberish = '${tokens.join(' ')}.';
+      final result = scoreWritingPaper(
+        paper,
+        answers: {'w1-i1': gibberish, 'w2-i1': gibberish},
+        selectedPassageByTaskId: const {'w2': 'w2-p1'},
+        language: lang,
+        completedAtMs: 1000,
+      );
+      expect(result.points, lessThan(34));
+      expect(result.level, CheckLevel.belowA1);
+
+      // Even mixed with vowel-bearing mash like "qwerty", gibberish stays <A1.
+      final mixedTokens = <String>[
+        for (var i = 0; i < 120; i++)
+          i.isEven ? 'qwerty${tokens[i].substring(0, 2)}' : tokens[i],
+      ];
+      final mixedResult = scoreWritingPaper(
+        paper,
+        answers: {
+          'w1-i1': '${mixedTokens.join(' ')}.',
+          'w2-i1': '${mixedTokens.join(' ')}.',
+        },
+        selectedPassageByTaskId: const {'w2': 'w2-p1'},
+        language: lang,
+        completedAtMs: 1000,
+      );
+      expect(mixedResult.points, lessThan(34));
+      expect(mixedResult.level, CheckLevel.belowA1);
+    });
+
+    test('scoreWritingTask catches copy-paste from any passage when selectedPassage is null on choice task', () {
+      final check = buildTestLevelCheck();
+      final paper = check.paperFor(CheckSkill.writing)!;
+      final task2 = paper.tasks[1];
+      final lang = makeLanguage(code: 'en', script: 'Latn');
+
+      expect(task2.choosePromptCount, 1);
+      expect(task2.passages.length, greaterThanOrEqualTo(2));
+      final secondPassageText = task2.passages[1].text!;
+      final score = scoreWritingTask(
+        task2,
+        secondPassageText,
+        language: lang,
+        selectedPassage: null,
+      );
+      expect(score, lessThanOrEqualTo(0.05));
+    });
+
+    test(
+      'scoreSpeakingItem weights confidence consistently across platforms',
+      () {
+        final check = buildTestLevelCheck();
+        final paper = check.paperFor(CheckSkill.speaking)!;
+        final task1 = paper.tasks[0];
+        final item = task1.scoredItems.first;
+        final lang = makeLanguage(code: 'en', script: 'Latn');
+        const answer =
+            'My name is Elena and I live in a coastal town with my family.';
+
+        final highConf = scoreSpeakingItem(
+          task1,
+          item,
+          answer,
+          language: lang,
+          confidence: 0.9,
+        );
+        final nullConf = scoreSpeakingItem(
+          task1,
+          item,
+          answer,
+          language: lang,
+          confidence: null,
+        );
+        final midConf = scoreSpeakingItem(
+          task1,
+          item,
+          answer,
+          language: lang,
+          confidence: 0.70,
+        );
+
+        expect(highConf, greaterThan(nullConf));
+        expect(nullConf, lessThanOrEqualTo(midConf));
+      },
+    );
+
+    test('scoreSpeakingTask and scoreSpeakingPaper ignore empty tasks without stopping early or penalizing score', () {
+      final lang = makeLanguage(code: 'en', script: 'Latn');
+      final emptyTask = CheckTask(
+        id: 's-empty',
+        number: 1,
+        kind: CheckTaskKind.spokenAnswer,
+        title: 'Empty task',
+        instructions: 'Speak.',
+        items: const [],
+      );
+      final scoredTask = CheckTask(
+        id: 's-real',
+        number: 2,
+        kind: CheckTaskKind.spokenAnswer,
+        targetLevel: CheckLevel.a1,
+        title: 'Real task',
+        instructions: 'Introduce yourself.',
+        items: [
+          CheckItem(
+            id: 'sr-i1',
+            prompt: 'What is your name and where are you from?',
+            answerKey: CheckAnswerKey(
+              minWords: 8,
+              sampleAnswers: const [
+                'My name is Elena and I live in a quiet coastal town with my family.',
+              ],
+            ),
+          ),
+        ],
+      );
+
+      final emptyResult = scoreSpeakingTask(
+        emptyTask,
+        answers: const {},
+        confidences: const {},
+        language: lang,
+      );
+      expect(emptyResult.shouldStopEarly, isFalse);
+      expect(emptyResult.score, 0.0);
+
+      const answers = <String, Object?>{
+        'sr-i1': 'My name is Elena and I live in a quiet coastal town with my family.',
+      };
+      const confidences = <String, double>{'sr-i1': 0.92};
+
+      final paperWithEmpty = CheckPaper(
+        id: 'sp-with-empty',
+        skill: CheckSkill.speaking,
+        timeLimitSeconds: 600,
+        maxPoints: sieleMaxSkillPoints,
+        tasks: [emptyTask, scoredTask],
+      );
+      final paperWithoutEmpty = CheckPaper(
+        id: 'sp-without-empty',
+        skill: CheckSkill.speaking,
+        timeLimitSeconds: 600,
+        maxPoints: sieleMaxSkillPoints,
+        tasks: [scoredTask],
+      );
+
+      final resWithEmpty = scoreSpeakingPaper(
+        paperWithEmpty,
+        answers: answers,
+        confidences: confidences,
+        selectedPassageByTaskId: const {},
+        completedUpToTaskIndex: 1,
+        language: lang,
+        completedAtMs: 1000,
+      );
+      final resWithoutEmpty = scoreSpeakingPaper(
+        paperWithoutEmpty,
+        answers: answers,
+        confidences: confidences,
+        selectedPassageByTaskId: const {},
+        completedUpToTaskIndex: 0,
+        language: lang,
+        completedAtMs: 1000,
+      );
+
+      expect(resWithEmpty.points, equals(resWithoutEmpty.points));
+      expect(resWithEmpty.points, greaterThan(0));
+    });
   });
 }

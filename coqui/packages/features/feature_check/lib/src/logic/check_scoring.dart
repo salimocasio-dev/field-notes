@@ -9,6 +9,12 @@ final RegExp _whitespaceRegex = RegExp(r'\s+');
 final RegExp _wordCharRegex = RegExp(r'[\p{L}\p{N}]', unicode: true);
 final RegExp _nonWordFallbackRegex = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 final RegExp _sentenceSplitRegex = RegExp(r'[.!?¡¿؟\n]+');
+final RegExp _digitsOnlyRegex = RegExp(r'^\d+$');
+final RegExp _repeatedCharRegex = RegExp(r'(.)\1{3,}', unicode: true);
+final RegExp _latinVowelRegex = RegExp(r'[aeiouy]');
+final RegExp _latinConsonantClusterRegex = RegExp(
+  r'[bcdfghjklmnpqrstvwxz]{5,}',
+);
 
 /// Returns the accent/diacritic quick-insert keys for [language], or an empty
 /// list when [language] has no accent bar in the Writing runner.
@@ -82,6 +88,53 @@ List<String> _normalizedWordList(String text, Language language) {
   ];
 }
 
+bool _isPlausibleWord(String normalizedWord, Language language) {
+  if (normalizedWord.isEmpty || normalizedWord.length > 24) return false;
+  if (_digitsOnlyRegex.hasMatch(normalizedWord)) return false;
+  if (_repeatedCharRegex.hasMatch(normalizedWord)) return false;
+  if (language.script == 'Latn' && normalizedWord.length >= 4) {
+    if (!_latinVowelRegex.hasMatch(normalizedWord)) return false;
+    if (_latinConsonantClusterRegex.hasMatch(normalizedWord)) return false;
+  }
+  return true;
+}
+
+typedef _WordAnalysis = ({
+  List<String> normalizedWords,
+  Set<String> uniqueWords,
+  int uniqueCount,
+  int longWords,
+  double diversityMultiplier,
+  double plausibilityMultiplier,
+});
+
+_WordAnalysis _analyzeWords(String text, int wordCount, Language language) {
+  final normalizedWords = _normalizedWordList(text, language);
+  final plausibleWords = [
+    for (final w in normalizedWords)
+      if (_isPlausibleWord(w, language)) w,
+  ];
+  final plausibleRatio = normalizedWords.isEmpty
+      ? 0.0
+      : plausibleWords.length / normalizedWords.length;
+  final plausibilityMultiplier = plausibleRatio >= 0.70
+      ? 1.0
+      : (plausibleRatio / 0.70).clamp(0.0, 1.0) *
+            (plausibleRatio / 0.70).clamp(0.0, 1.0);
+  final uniqueWords = plausibleWords.toSet();
+  final uniqueCount = uniqueWords.length;
+  final longWords = uniqueWords.where((w) => w.length >= 5).length;
+  final diversityMultiplier = (uniqueCount / wordCount / 0.35).clamp(0.0, 1.0);
+  return (
+    normalizedWords: normalizedWords,
+    uniqueWords: uniqueWords,
+    uniqueCount: uniqueCount,
+    longWords: longWords,
+    diversityMultiplier: diversityMultiplier,
+    plausibilityMultiplier: plausibilityMultiplier,
+  );
+}
+
 Set<String> _referenceKeywords(
   Language language, {
   List<String> texts = const [],
@@ -151,21 +204,30 @@ double scoreWritingTask(
   final wordCount = countCheckWords(text);
   if (wordCount == 0) return 0.0;
 
-  final normalizedWords = _normalizedWordList(text, language);
-  final uniqueWords = normalizedWords.toSet();
-  final uniqueCount = uniqueWords.length;
-  final diversityMultiplier = (uniqueCount / wordCount / 0.35).clamp(0.0, 1.0);
+  final words = _analyzeWords(text, wordCount, language);
+  final isChoiceTask =
+      task.choosePromptCount != null &&
+      task.choosePromptCount! > 0 &&
+      task.passages.length > 1;
+  final List<CheckPassage> passagesToCheck;
+  if (selectedPassage != null) {
+    passagesToCheck = [selectedPassage];
+  } else if (isChoiceTask) {
+    passagesToCheck = task.passages;
+  } else {
+    passagesToCheck = task.passages.isEmpty ? const [] : [task.passages.first];
+  }
 
-  final passage =
-      selectedPassage ?? (task.passages.isEmpty ? null : task.passages.first);
-  if (_isCopyPastedFromPrompt(
-    text,
-    passage?.text,
-    wordCount: wordCount,
-    responseTokens: normalizedWords,
-    language: language,
-  )) {
-    return 0.05;
+  for (final passage in passagesToCheck) {
+    if (_isCopyPastedFromPrompt(
+      text,
+      passage.text,
+      wordCount: wordCount,
+      responseTokens: words.normalizedWords,
+      language: language,
+    )) {
+      return 0.05;
+    }
   }
 
   final item = task.scoredItems.isEmpty ? null : task.scoredItems.first;
@@ -174,11 +236,10 @@ double scoreWritingTask(
   final lengthScore = (wordCount / math.max(1, minWords)).clamp(0.0, 1.0);
 
   final targetUnique = math.max(12, (minWords * 0.55).round());
-  final breadthScore = (uniqueCount / targetUnique).clamp(0.0, 1.0);
+  final breadthScore = (words.uniqueCount / targetUnique).clamp(0.0, 1.0);
 
-  final longWords = uniqueWords.where((w) => w.length >= 5).length;
   final longTarget = math.max(5, (minWords * 0.22).round());
-  final longScore = (longWords / longTarget).clamp(0.0, 1.0);
+  final longScore = (words.longWords / longTarget).clamp(0.0, 1.0);
   final vocabScore = 0.65 * breadthScore + 0.35 * longScore;
 
   var sentenceCount = 0;
@@ -198,8 +259,10 @@ double scoreWritingTask(
     texts: [
       if (item != null) ...item.answerKey.requiredPoints,
       if (item != null) ...item.answerKey.sampleAnswers,
-      if (passage?.title != null) passage!.title!,
-      if (passage?.text != null) passage!.text!,
+      for (final passage in passagesToCheck) ...[
+        if (passage.title != null) passage.title!,
+        if (passage.text != null) passage.text!,
+      ],
       task.instructions,
     ],
   );
@@ -207,23 +270,21 @@ double scoreWritingTask(
   if (refKeywords.isEmpty) {
     relevanceScore = 1.0;
   } else {
-    final overlap = uniqueWords.intersection(refKeywords).length;
+    final overlap = words.uniqueWords.intersection(refKeywords).length;
     relevanceScore = (overlap / math.min(4, refKeywords.length)).clamp(
       0.0,
       1.0,
     );
-    if (uniqueCount >= 10 && relevanceScore < 0.4) {
-      relevanceScore = 0.4;
-    }
   }
 
   final raw =
-      0.40 * lengthScore +
-      0.30 * vocabScore +
-      0.20 * sentenceScore +
-      0.10 * relevanceScore;
-  var score = (raw * diversityMultiplier).clamp(0.0, 1.0);
-  if (uniqueCount < 3) {
+      0.35 * lengthScore +
+      0.25 * vocabScore +
+      0.15 * sentenceScore +
+      0.25 * relevanceScore;
+  var score = (raw * words.diversityMultiplier * words.plausibilityMultiplier)
+      .clamp(0.0, 1.0);
+  if (words.uniqueCount < 3) {
     score = math.min(score, 0.05);
   }
   return score;
@@ -317,20 +378,16 @@ double scoreSpeakingItem(
   final wordCount = countCheckWords(transcript);
   if (wordCount == 0) return 0.0;
 
-  final normalizedWords = _normalizedWordList(transcript, language);
-  final uniqueWords = normalizedWords.toSet();
-  final uniqueCount = uniqueWords.length;
-  final diversityMultiplier = (uniqueCount / wordCount / 0.35).clamp(0.0, 1.0);
+  final words = _analyzeWords(transcript, wordCount, language);
 
   final minWords = item.answerKey.minWords ?? _defaultSpeakingMinWords(task);
   final lengthScore = (wordCount / math.max(1, minWords)).clamp(0.0, 1.0);
 
   final targetUnique = math.max(4, (minWords * 0.65).round());
-  final longWords = uniqueWords.where((w) => w.length >= 5).length;
   final longTarget = math.max(2, (minWords * 0.25).round());
   final vocabScore =
-      0.70 * (uniqueCount / targetUnique).clamp(0.0, 1.0) +
-      0.30 * (longWords / longTarget).clamp(0.0, 1.0);
+      0.70 * (words.uniqueCount / targetUnique).clamp(0.0, 1.0) +
+      0.30 * (words.longWords / longTarget).clamp(0.0, 1.0);
 
   final passage =
       selectedPassage ??
@@ -354,26 +411,25 @@ double scoreSpeakingItem(
   if (refKeywords.isEmpty) {
     relevanceScore = 1.0;
   } else {
-    final overlap = uniqueWords.intersection(refKeywords).length;
+    final overlap = words.uniqueWords.intersection(refKeywords).length;
     relevanceScore = (overlap / math.min(4, refKeywords.length)).clamp(
       0.0,
       1.0,
     );
-    if (uniqueCount >= 4 && relevanceScore < 0.5) {
+    if (words.uniqueCount >= 4 && relevanceScore < 0.5) {
       relevanceScore = 0.5;
     }
   }
 
-  final double clarityScore;
-  if (confidence != null && confidence.isFinite) {
-    clarityScore = 0.5 * confidence.clamp(0.0, 1.0) + 0.5 * relevanceScore;
-  } else {
-    clarityScore = 0.75 + 0.25 * relevanceScore;
-  }
+  final effectiveConfidence = (confidence != null && confidence.isFinite)
+      ? confidence.clamp(0.0, 1.0)
+      : 0.65;
+  final clarityScore = 0.5 * effectiveConfidence + 0.5 * relevanceScore;
 
   final raw = 0.45 * lengthScore + 0.35 * vocabScore + 0.20 * clarityScore;
-  var score = (raw * diversityMultiplier).clamp(0.0, 1.0);
-  if (uniqueCount < 2 && wordCount >= 3) {
+  var score = (raw * words.diversityMultiplier * words.plausibilityMultiplier)
+      .clamp(0.0, 1.0);
+  if (words.uniqueCount < 2 && wordCount >= 3) {
     score = math.min(score, 0.10);
   }
   return score;
@@ -390,7 +446,7 @@ SpeakingTaskScore scoreSpeakingTask(
 }) {
   final items = task.scoredItems;
   if (items.isEmpty) {
-    return (score: 0.0, shouldStopEarly: true);
+    return (score: 0.0, shouldStopEarly: false);
   }
 
   var total = 0.0;
@@ -441,6 +497,7 @@ SkillCheckResult scoreSpeakingPaper(
 
   for (var i = 0; i < paper.tasks.length; i++) {
     final task = paper.tasks[i];
+    if (task.scoredItems.isEmpty) continue;
     final weight = _taskWeight(task);
     totalWeight += weight;
 

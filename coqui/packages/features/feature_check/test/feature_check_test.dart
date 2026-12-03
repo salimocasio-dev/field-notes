@@ -71,6 +71,139 @@ class _PendingPreloadClipPlayer extends FakeClipPlayer {
   }
 }
 
+class _ScriptedTurnSpeechListener implements SpeechListener {
+  _ScriptedTurnSpeechListener(this._turns);
+
+  final List<SpeechTurn Function(Duration limit)> _turns;
+  int _index = 0;
+
+  @override
+  Future<bool> available() async => true;
+
+  @override
+  SpeechTurn listen({
+    required String locale,
+    required Duration limit,
+    int maxAlternatives = 5,
+  }) {
+    final factory = _turns[_index++];
+    return factory(limit);
+  }
+}
+
+class _ImmediateSpeechTurn implements SpeechTurn {
+  _ImmediateSpeechTurn(SpeechResult result) {
+    Timer(const Duration(milliseconds: 50), () {
+      if (!_speechEnd.isCompleted) _speechEnd.complete();
+      if (!_result.isCompleted) _result.complete(result);
+    });
+  }
+
+  final Completer<SpeechResult> _result = Completer();
+  final Completer<void> _speechEnd = Completer();
+
+  @override
+  Future<SpeechResult> get result => _result.future;
+
+  @override
+  Future<void> get speechEnd => _speechEnd.future;
+
+  @override
+  void cancel() {
+    if (!_speechEnd.isCompleted) _speechEnd.complete();
+    if (!_result.isCompleted) {
+      _result.complete(SpeechResult(error: 'aborted'));
+    }
+  }
+}
+
+class _CancelDeliveredSpeechTurn implements SpeechTurn {
+  _CancelDeliveredSpeechTurn(this._resultOnCancel);
+
+  final SpeechResult _resultOnCancel;
+  final Completer<SpeechResult> _result = Completer();
+  final Completer<void> _speechEnd = Completer();
+
+  @override
+  Future<SpeechResult> get result => _result.future;
+
+  @override
+  Future<void> get speechEnd => _speechEnd.future;
+
+  @override
+  void cancel() {
+    if (!_speechEnd.isCompleted) _speechEnd.complete();
+    if (!_result.isCompleted) _result.complete(_resultOnCancel);
+  }
+}
+
+class _PostLimitSpeechTurn implements SpeechTurn {
+  _PostLimitSpeechTurn(Duration delay, SpeechResult result) {
+    _timer = Timer(delay, () {
+      if (!_speechEnd.isCompleted) _speechEnd.complete();
+      if (!_result.isCompleted) _result.complete(result);
+    });
+  }
+
+  late final Timer _timer;
+  final Completer<SpeechResult> _result = Completer();
+  final Completer<void> _speechEnd = Completer();
+
+  @override
+  Future<SpeechResult> get result => _result.future;
+
+  @override
+  Future<void> get speechEnd => _speechEnd.future;
+
+  @override
+  void cancel() {
+    _timer.cancel();
+    if (!_speechEnd.isCompleted) _speechEnd.complete();
+    if (!_result.isCompleted) {
+      _result.complete(SpeechResult(error: 'aborted'));
+    }
+  }
+}
+
+CheckTest _buildSingleRecordSpeakingTest({int responseSeconds = 30}) {
+  return CheckTest(
+    id: 'single-speaking-race-v1',
+    kind: CheckKind.levelCheck,
+    languageCode: 'en',
+    papers: [
+      CheckPaper(
+        id: 'sp-race',
+        skill: CheckSkill.speaking,
+        timeLimitSeconds: 600,
+        maxPoints: sieleMaxSkillPoints,
+        tasks: [
+          CheckTask(
+            id: 'sr1',
+            number: 1,
+            kind: CheckTaskKind.spokenAnswer,
+            targetLevel: CheckLevel.a1,
+            responseSeconds: responseSeconds,
+            title: 'Introduce yourself',
+            instructions: 'Answer clearly.',
+            items: [
+              CheckItem(
+                id: 'sr1-i1',
+                prompt: 'What is your name and where are you from?',
+                answerKey: CheckAnswerKey(
+                  minWords: 8,
+                  sampleAnswers: const [
+                    'My name is Elena and I live in a quiet coastal town with my family.',
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
 Future<void> _tapCorrectOptionForItem(
   WidgetTester tester,
   CheckTask task,
@@ -1937,6 +2070,126 @@ void main() {
         lessThanOrEqualTo(640),
       );
     });
+
+    testWidgets(
+      'tapping Finish during recording captures transcript delivered on turn.cancel()',
+      (tester) async {
+        final speech = _ScriptedTurnSpeechListener([
+          (_) => _ImmediateSpeechTurn(
+            SpeechResult(alternatives: ['mic test ok'], confidence: 0.9),
+          ),
+          (_) => _CancelDeliveredSpeechTurn(
+            SpeechResult(
+              alternatives: [
+                'My name is Elena and I live in a quiet coastal town with my family',
+              ],
+              confidence: 0.92,
+            ),
+          ),
+        ]);
+        final progress = _TestCheckProgressStore();
+        final services = fakeServices(
+          progress: progress,
+          speech: speech,
+          clips: FakeClipPlayer(),
+        );
+        final testModel = _buildSingleRecordSpeakingTest(responseSeconds: 30);
+
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(levelCheck: testModel),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('skill-card-speaking')),
+        );
+        await tester.tap(find.byKey(const Key('skill-card-speaking')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pump();
+        expect(find.byKey(const Key('speaking-test-start')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('speaking-test-start')));
+        await tester.pump();
+        expect(find.byKey(const Key('speaking-finish-answer')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('speaking-finish-answer')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(CheckWording.allSkillTitle('speaking')),
+          findsOneWidget,
+        );
+        final saved = progress.skillCheckResult(CheckSkill.speaking);
+        expect(saved, isNotNull);
+        expect(saved!.points, greaterThan(0));
+      },
+    );
+
+    testWidgets(
+      'record timer expiry waits for speechFinishGrace and captures transcript arriving 50ms after limit',
+      (tester) async {
+        final speech = _ScriptedTurnSpeechListener([
+          (_) => _ImmediateSpeechTurn(
+            SpeechResult(alternatives: ['mic test ok'], confidence: 0.9),
+          ),
+          (limit) => _PostLimitSpeechTurn(
+            limit + const Duration(milliseconds: 50),
+            SpeechResult(
+              alternatives: [
+                'My name is Elena and I live in a quiet coastal town with my family',
+              ],
+              confidence: 0.91,
+            ),
+          ),
+        ]);
+        final progress = _TestCheckProgressStore();
+        final services = fakeServices(
+          progress: progress,
+          speech: speech,
+          clips: FakeClipPlayer(),
+        );
+        final testModel = _buildSingleRecordSpeakingTest(responseSeconds: 2);
+
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(levelCheck: testModel),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('skill-card-speaking')),
+        );
+        await tester.tap(find.byKey(const Key('skill-card-speaking')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pump();
+
+        await tester.tap(find.byKey(const Key('speaking-test-start')));
+        await tester.pump();
+        expect(find.byKey(const Key('speaking-finish-answer')), findsOneWidget);
+
+        // Expire the 2-second record timer (ticks at 1s and 2s), then advance
+        // past the 50ms post-limit speech delivery inside speechFinishGrace.
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(CheckWording.allSkillTitle('speaking')),
+          findsOneWidget,
+        );
+        final saved = progress.skillCheckResult(CheckSkill.speaking);
+        expect(saved, isNotNull);
+        expect(saved!.points, greaterThan(0));
+      },
+    );
   });
 
   group('End-to-end 4-skill placement flow', () {
