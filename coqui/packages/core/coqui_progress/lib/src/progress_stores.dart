@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/src/palabras_store.dart';
 import 'package:coqui_progress/src/shared_progress.dart';
+import 'package:coqui_progress/src/study_calendar.dart';
 
 /// Holds per-language [PalabrasStore] instances on one [KeyValueStore] and
 /// [Clock], sharing cross-language streak, total minutes, minutes by day,
@@ -12,13 +13,15 @@ class ProgressStores implements ProgressStoreCollection {
   /// Creates a multi-language store collection, migrating any legacy
   /// `coqui.palabras.v1` Spanish record into `coqui.es.palabras.v1` and
   /// seeding `coqui.shared.v1` on first startup without overwriting existing
-  /// data or deleting the legacy key.
+  /// data or deleting the legacy key. An omitted [utcOffset] uses the device
+  /// calendar. An explicit offset, including zero, uses a fixed-offset calendar.
   ProgressStores(
     this._kv,
     this._clock, {
     Iterable<Language> languages = const [],
-    this._utcOffset = Duration.zero,
-  }) : _shared = SharedProgress.forStorage(_kv) {
+    Duration? utcOffset,
+  }) : _calendar = StudyCalendar(utcOffset),
+       _shared = SharedProgress.forStorage(_kv) {
     migrateLegacySpanish(_kv, _shared);
     _knownCodes.add(Language.spanish.code);
     for (final language in languages) {
@@ -31,7 +34,7 @@ class ProgressStores implements ProgressStoreCollection {
   final KeyValueStore _kv;
   final Clock _clock;
   final SharedProgress _shared;
-  final Duration _utcOffset;
+  final StudyCalendar _calendar;
   final Map<String, PalabrasStore> _stores = <String, PalabrasStore>{};
   final Set<String> _knownCodes = <String>{};
   final StreamController<void> _changes = StreamController<void>.broadcast();
@@ -64,12 +67,12 @@ class ProgressStores implements ProgressStoreCollection {
         language,
         _shared,
         onSaved: _onStoreSaved,
-        utcOffset: _utcOffset,
+        utcOffset: _calendar.utcOffset,
       ),
     );
   }
 
-  /// Whether [languageCode] currently has at least one saved word or story.
+  /// Whether [languageCode] has a saved word, story, or level check record.
   @override
   bool hasProgress(String languageCode) {
     final key = languageStorageKey(languageCode);
@@ -78,8 +81,8 @@ class ProgressStores implements ProgressStoreCollection {
     return storedJsonHasProgress(safeRead(_kv, key));
   }
 
-  /// Language codes that currently have saved progress (at least one word or
-  /// story), deduplicated and ordered by recorded languages then known codes.
+  /// Language codes with saved progress, deduplicated and ordered by recorded
+  /// languages then known codes.
   @override
   List<String> get languagesWithProgress {
     final candidates = <String>{..._shared.recordedLanguages, ..._knownCodes};
@@ -99,18 +102,17 @@ class ProgressStores implements ProgressStoreCollection {
 
   /// Shared day streak across all languages.
   @override
-  int get streak => _shared.streak(_clock.nowMs());
+  int get streak => _shared.streak(_calendar.dateAt(_clock.nowMs()));
 
   /// Shared total minutes across all languages.
   @override
   double get minutes => _shared.minutes;
 
-  /// Shared minutes logged on the UTC calendar day of [day]'s instant across
-  /// all languages (rolling 35-day window, matching the UTC day keys used by
-  /// [streak]). Pass `DateTime.utc(y, m, d)` or a `DateTime` built from
-  /// `clock.nowMs()` rather than local midnight in UTC+ time zones.
+  /// Shared minutes logged on the local calendar date containing [day]'s
+  /// instant (or the fixed-offset date when configured).
   @override
-  double minutesOn(DateTime day) => _shared.minutesOn(day);
+  double minutesOn(DateTime day) =>
+      _shared.minutesOn(_calendar.dayKey(day.millisecondsSinceEpoch));
 
   /// Fires after any store save or shared-state change (such as changing
   /// [currentLanguageCode]).

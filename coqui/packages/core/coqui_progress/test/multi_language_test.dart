@@ -216,6 +216,43 @@ void main() {
     });
   });
 
+  test('invalid imports preserve language and shared progress without writes or events', () async {
+    final kv = MemoryKeyValueStore();
+    final clock = SettableClock(_t0);
+    final stores = ProgressStores(kv, clock);
+    addTearDown(stores.dispose);
+    final es = stores.forLanguage(Language.spanish);
+    final ar = stores.forLanguage(_arabicLanguage());
+    stores.currentLanguageCode = 'ar';
+    es.heard('casa', save: true);
+    ar.storyFinished(StoryResult(id: 'opening', focusWords: ['word']));
+    ar.setSetting('min', 45);
+    ar.addMinutes(8);
+    ar.heard('unsaved-word');
+
+    final export = ar.export();
+    final persisted = Map<String, String>.of(kv.data);
+    final writes = kv.writes;
+    final notifications = [
+      for (final stream in [ar.changes, es.changes, stores.changes])
+        stream.listen((_) => fail('Invalid import emitted a change')),
+    ];
+    for (final subscription in notifications) {
+      addTearDown(subscription.cancel);
+    }
+
+    for (final input in ['null', '[]', '42', 'true', '"text"', '{bad json']) {
+      expect(() => ar.import(input), throwsFormatException, reason: input);
+      expect(ar.export(), export, reason: input);
+      expect(kv.data, persisted, reason: input);
+      expect(kv.writes, writes, reason: input);
+      expect(stores.currentLanguageCode, 'ar');
+      expect(stores.languagesWithProgress, ['es', 'ar']);
+      expect(stores.minutes, 8);
+    }
+    await pumpEventQueue();
+  });
+
   group('minutesOn and 35-day rolling window', () {
     test('tracks 3-day sequence plus missed day, accumulates multiple calls, matches UTC and local DateTime, and persists', () {
       final kv = MemoryKeyValueStore();
@@ -244,9 +281,9 @@ void main() {
       expect(es.streak, 3);
       expect(stores.streak, 3);
 
-      // Day 4: missed -> streak 0, minutesOn 0.
+      // Before activity on Day 4, the streak still ends on Day 3.
       clock.now = day4Missed.millisecondsSinceEpoch;
-      expect(es.streak, 0);
+      expect(es.streak, 3);
       expect(es.minutesOn(day4Missed), 0);
 
       // Day 5: activity restarts streak at 1.

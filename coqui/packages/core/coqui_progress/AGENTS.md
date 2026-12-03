@@ -26,7 +26,9 @@ Word records and the scheduler. Pure Dart.
 - The store is the JSON object of palabras.js kept as a map, so unknown keys and half-empty records stay as they are; `WordRecord` and the other typed records are copies made from it. `Skill.read` is created lazily only when graded, never in `_rec` or `due()`.
 - One rule differs from palabras.js: a wrong intro answer (a word not due yet) is due again in 10 minutes, unless parked; a right one keeps the next morning. `palabrasJsIntroMiss: true` restores palabras.js for the recorded replay only.
 - The store keeps the learner's CEFR level in `db.nivel['cefr']` (`'A1'` from the first run and on load, never lowered by `presume`, upgraded to `'A2'` via `markA1Done`). `palabrasJsLevel: true` restores palabras.js's absent `nivel` for the recorded replay only.
-- By default, `PalabrasStore` uses a deterministic UTC day boundary (with optional `utcOffset`), proportional early-practice gap scaling, a same-real-day right-answer spacing cap, same-session `markMet` re-check gating, and 2-distinct-day speaking unlock (`openForSpeaking`). `palabrasJsScheduler: true` restores palabras.js's local-time scheduler and legacy rules for the recorded replay only.
+- `PalabrasStore` and `ProgressStores` project the injected clock onto the device's local calendar. An explicit `utcOffset`, including zero, selects a fixed-offset calendar. The scheduler uses those same dates for the same-day spacing cap, distinct-day speaking unlock, and the next calendar day's 04:00 reviews. It also scales gaps proportionally for early practice and gates same-session `markMet` re-checks.
+- Activity, daily minutes, and streaks use these dates. Stored date labels stay intact on load. An active streak still shows through the following day before the learner's first activity. `palabrasJsScheduler: true` restores the legacy scheduler and UTC activity keys for recorded replay.
+- Words, stories, and valid level check results, checkpoints, or stage exams make a language appear in the saved progress list.
 
 ## Run and test it alone
 
