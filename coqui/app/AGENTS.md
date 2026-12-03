@@ -149,6 +149,9 @@ a "Touch the word you heard" item is asked with a tile that has no speaker (ever
 - Every address is one go_router page with one key, so one screen for the whole app, with two layers, each made the
   first time it shows and then kept: the Town, and the parts (the shell). The one not shown is offstage, its tickers
   stopped and out of focus. When the Town shows, the parts' clips stop; when it is left, the Town's do.
+- A sheet is on the root navigator, over both layers: when the address changes to the Town, any sheet still open is
+  closed after the frame (the browser's back would leave it over the Town). No other change of address closes one, and
+  a page's route is never popped.
 - One language for the whole app: `stores.currentLanguageCode` is the only record of it. The Town shows that language's
   pack (`es`, `fr`, `ar`; Spanish for any other, writing nothing) and reloads when it changes. The language menu writes
   it and nothing else; `?pack=` writes it once, and the address is then `/town` again.

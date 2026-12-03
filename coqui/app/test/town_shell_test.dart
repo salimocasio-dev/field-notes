@@ -293,6 +293,45 @@ void main() {
   );
 
   testWidgets(
+    'a sheet open on a part is closed by the browser\'s back to the Town, and the part opens again without it',
+    (tester) async {
+      final app = TestApp(tester);
+      final history = FakeBrowserHistory(tester);
+      app.historyBack = history.back;
+      await _open(app, stored: seed('curso'));
+      await _townReady(app);
+      await _makeCharacter(app);
+      final field = find.byType(TextField, skipOffstage: false);
+      expect(field, findsNothing);
+
+      await _openPart(app, 'words');
+      await app.tap(find.text('+ Add a word or goal'));
+      await app.advance(1000);
+      await app.settle(rounds: 5);
+      expect(field, findsOneWidget);
+      expect(history.stack, ['/town', '/tab/words']);
+
+      history.back();
+      await _land(app);
+      expect(history.stack, ['/town']);
+      expect(field, findsNothing);
+      expect(find.byKey(_room), findsOneWidget);
+      expect(
+        find.byKey(TownHostKeys.part('words')).hitTestable(),
+        findsOneWidget,
+      );
+      // the app's own page is still there
+      expect(find.byKey(TownHostKeys.bar), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await _openPart(app, 'words');
+      expect(field, findsNothing);
+      expect(find.text('+ Add a word or goal').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'a lesson left behind is dropped when the Town shows, so nothing goes on under it',
     (tester) async {
       final app = TestApp(tester);

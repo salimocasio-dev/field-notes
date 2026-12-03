@@ -637,12 +637,28 @@ class _ScreensState extends State<_Screens>
     }
     final before = routeOf(oldWidget.address) ?? homeRoute;
     if (before == _route) return;
-    // the Town is shown over the parts: what they were saying stops
+    // the Town is shown over the parts: what they were saying stops, and no
+    // sheet of theirs stays
     if (_onTown) {
       final clips = widget.app._loaded?.clips;
       if (clips != null) unawaited(clips.stop());
+      _closeSheetsAfterFrame();
     }
     _arrive();
+  }
+
+  // A sheet is a route of the root navigator, over this page: the browser's
+  // back changes the page under it and would leave it over the Town. After the
+  // frame, so that one a feature closes itself right after `nav.go` is not
+  // popped twice. A page's route, the app's own, is never popped.
+  void _closeSheetsAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_onTown) return;
+      Navigator.of(
+        context,
+        rootNavigator: true,
+      ).popUntil((route) => route.settings is Page || route.isFirst);
+    });
   }
 
   @override
