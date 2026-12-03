@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/ui/book_image.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
@@ -19,14 +20,24 @@ import 'package:material_ui/material_ui.dart';
 /// `Services` says where from, so [imageUrl] turns its `img` (`img/<file>`) into an address (default: the old
 /// site's relative path with its `?v=39`) and [imageProvider] loads it (default: over the network), as
 /// `LibraryModule` has them.
+///
+/// A word the learner added that the course does not know has no recording: [speakText], [stopSpeaking] and
+/// [canSpeakText] are the phone's voice that says it (phone_voice.dart). Left out, such a word is asked only for its
+/// written meaning.
 class ReviewModule implements FeatureModule {
   const ReviewModule({
     this.imageUrl = defaultBookImageUrl,
     this.imageProvider = networkBookImage,
+    this.speakText,
+    this.stopSpeaking,
+    this.canSpeakText,
   });
 
   final String Function(String path) imageUrl;
   final ImageProvider Function(String url) imageProvider;
+  final SpeakText? speakText;
+  final StopSpeaking? stopSpeaking;
+  final CanSpeakText? canSpeakText;
 
   @override
   String get id => 'review';
@@ -42,6 +53,9 @@ class ReviewModule implements FeatureModule {
         data: data,
         imageUrl: imageUrl,
         imageProvider: imageProvider,
+        speakText: speakText,
+        stopSpeaking: stopSpeaking,
+        canSpeakText: canSpeakText,
       ),
       null => ReviewScreen(services: s),
     },

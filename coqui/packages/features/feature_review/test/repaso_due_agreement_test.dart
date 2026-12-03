@@ -12,6 +12,7 @@ import 'package:feature_review/src/logic/due_today.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/review_session.dart';
+import 'package:feature_review/src/wording.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:feature_review/src/ui/review_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -192,7 +193,7 @@ void main() {
     });
 
     testWidgets(
-      'RepasoScreen shows nothing-to-review copy, hides start disc, Back to Palabras navigates, and run() is a safe no-op',
+      'RepasoScreen shows nothing-to-review copy, hides start disc, Add a word navigates to Palabras, and run() is a safe no-op',
       (t) async {
         final host = await _openRepaso(
           t,
@@ -204,8 +205,9 @@ void main() {
         expect(session.words, isEmpty);
         expect(session.queue, isEmpty);
         expect(session.practice, isTrue);
-        expect(find.text(ReviewStrings.nothingToReview), findsOneWidget);
-        expect(find.text(ReviewStrings.nothingToReviewSub), findsOneWidget);
+        // this store takes added words: the empty screen offers to add one
+        expect(find.text(RepasoStrings.nothingYet), findsOneWidget);
+        expect(find.text(RepasoStrings.nothingYetSub), findsOneWidget);
         expect(find.textContaining('10 words'), findsNothing);
         expect(find.byKey(const Key('review-start-disc')), findsNothing);
         expect(
@@ -213,10 +215,8 @@ void main() {
           findsOneWidget,
         );
         expect(find.byKey(const Key('review-end-action')), findsNothing);
-        expect(
-          find.text(ReviewStrings.backToWords(CoquiLabels.words)),
-          findsOneWidget,
-        );
+        expect(find.text(RepasoStrings.addWord), findsOneWidget);
+        expect(find.text(RepasoStrings.addWordNote), findsOneWidget);
 
         await session.run();
         await host.vt.settle();

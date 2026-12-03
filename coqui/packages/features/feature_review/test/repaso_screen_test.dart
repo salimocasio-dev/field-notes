@@ -124,9 +124,12 @@ void main() {
         expect(moments, isNot(contains('turn where')));
         // the end lists each word (with its sentence when not ¿Qué significa?); a touch plays it
         final row = sc.s.end!.groups.first.rows.first;
-        final rowLabel = (row.text.isNotEmpty && row.text != row.word)
-            ? '${row.word}: ${row.text}'
-            : row.word;
+        final rowLabel = [
+          (row.text.isNotEmpty && row.text != row.word)
+              ? '${row.word}: ${row.text}'
+              : row.word,
+          if (row.days != null) RepasoStrings.back(row.days!),
+        ].join(', ');
         await t.tap(find.bySemanticsLabel(rowLabel));
         await sc.settle();
         expect(sc.clips.plays.last['id'], row.clip);

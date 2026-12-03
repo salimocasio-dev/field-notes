@@ -276,6 +276,7 @@ class LessonTextScreen extends StatelessWidget {
     required this.lines,
     this.extra,
     this.portraitTopFactor = 0.35,
+    this.bottomRoom = 160,
   });
 
   final LessonBox box;
@@ -283,6 +284,9 @@ class LessonTextScreen extends StatelessWidget {
   final List<String> lines;
   final Widget? extra;
   final double portraitTopFactor;
+
+  /// Portrait: the room left under the words for what stands at the bottom of the screen.
+  final double bottomRoom;
 
   @override
   Widget build(BuildContext context) {
@@ -296,7 +300,7 @@ class LessonTextScreen extends StatelessWidget {
         child: SingleChildScrollView(
           padding: box.landscape
               ? EdgeInsetsDirectional.fromSTEB(0, top, 0, 152)
-              : EdgeInsetsDirectional.fromSTEB(16, top, 16, 160),
+              : EdgeInsetsDirectional.fromSTEB(16, top, 16, bottomRoom),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: nocheLessonColumnMax),
