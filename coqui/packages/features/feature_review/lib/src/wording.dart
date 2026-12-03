@@ -68,4 +68,31 @@ abstract final class RepasoStrings {
   static String rightFirst(int n, int of) =>
       '$n of $of words right the first time';
   static String inARow(int n) => '$n in a row';
+
+  /// Relative return phrasing matching `feature_words`'s `comesBack` rounding.
+  static String whenBack(int days) {
+    if (days <= 0) return 'later today';
+    if (days == 1) return 'tomorrow';
+    if (days < 14) return 'in $days days';
+    return 'in ${(days / 7 + 0.5).floor()} weeks';
+  }
+
+  /// Dynamic subtitle for the missed-words group on the Done screen.
+  static String missedComingBack(List<int> daysList, {required int count}) {
+    if (daysList.isEmpty) return '';
+    final sorted = [...daysList]..sort();
+    final labels = <String>[];
+    for (final d in sorted) {
+      final label = whenBack(d);
+      if (!labels.contains(label)) labels.add(label);
+    }
+    final when = switch (labels.length) {
+      1 => labels.single,
+      2 => '${labels[0]} and ${labels[1]}',
+      _ =>
+        '${labels.sublist(0, labels.length - 1).join(', ')}, and ${labels.last}',
+    };
+    final pronoun = count == 1 ? 'this' : 'these';
+    return "You'll see $pronoun again $when";
+  }
 }
