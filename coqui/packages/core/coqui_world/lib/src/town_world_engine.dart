@@ -481,6 +481,7 @@ class TownWorldEngine implements TownEngine {
       currentRoomId: _currentRoomId,
       receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
       a1StageUnlockThreshold: _economyConfig.a1StageUnlockThreshold,
+      includeMouth: !_quietMode,
     );
     if (due == null) return null;
     final resolvedSpeakerId = speakerId ?? companionNpc?.id;

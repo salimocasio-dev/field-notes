@@ -91,12 +91,15 @@ bool isWordKnown(ProgressStore progress, String wordKey, {TownPack? pack}) {
       if (progress.word(k)?.ear.presunta != null) return true;
     } else {
       final record = progress.word(k);
+      // PalabrasStore.heard() sets ear.etapa = 1 passively (with n = 0, bien = 0),
+      // so without isMet() we require ear.etapa >= 2 for ear stage progression.
       if (record != null &&
           (record.ear.bien > 0 ||
               record.ear.presunta != null ||
               record.ear.etapa >= 2 ||
               record.mouth.bien > 0 ||
-              (record.read != null && record.read!.bien > 0))) {
+              (record.read != null &&
+                  (record.read!.bien > 0 || record.read!.etapa > 0)))) {
         return true;
       }
     }
@@ -261,7 +264,13 @@ bool isBuildingUnlocked({
         }
       }
       if (earliestIdx != null && earliestIdx > 0) {
-        final allowedStages = unlockedA1Stages ?? const <String>{};
+        final allowedStages =
+            unlockedA1Stages ??
+            computeUnlockedA1Stages(
+              pack: pack,
+              progress: progress,
+              threshold: config.a1StageUnlockThreshold,
+            );
         if (!allowedStages.contains(stages[earliestIdx].id)) {
           return false;
         }

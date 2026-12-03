@@ -980,12 +980,21 @@ void main() {
       expect(mouthPrompt?.kind, TownPromptKind.speaking);
       expect(mouthPrompt?.allowQuietBubbles, isFalse);
 
-      // In Quiet mode, due mouth item becomes listening with allowQuietBubbles == false.
+      // In Quiet mode, mouth-only due reviews are skipped (returns null when only
+      // mouth-only 'mesa' is due, never looping on mouth-only items).
       engine.setQuietMode(true);
-      final quietDue = engine.startA1DuePrompt(includeSessionRecheck: false);
-      expect(quietDue?.dueWordId, 'mesa');
-      expect(quietDue?.kind, TownPromptKind.listening);
-      expect(quietDue?.allowQuietBubbles, isFalse);
+      expect(engine.startA1DuePrompt(includeSessionRecheck: false), isNull);
+
+      // When both mouth-only 'mesa' and ear-due non-core 'luz_a1' exist in Quiet
+      // mode, startA1DuePrompt selects the ear-due word and then returns null once
+      // answered (never unlocking a1_2 or looping on mouth-only 'mesa').
+      dueWord(progress, clock, 'luz_a1', skill: Skill.ear);
+      final quietEar = engine.startA1DuePrompt(includeSessionRecheck: false);
+      expect(quietEar?.dueWordId, 'luz_a1');
+      expect(quietEar?.kind, TownPromptKind.listening);
+      expect(quietEar?.allowQuietBubbles, isFalse);
+      engine.dispatch(const SubmitListeningPick('luz_a1'));
+      expect(engine.startA1DuePrompt(includeSessionRecheck: false), isNull);
     });
 
     test('nextA1ExtraIntroBatch and startA1ExtraIntroPrompt emit up to 3 unmet unlocked items preferring current room', () {
@@ -1019,6 +1028,188 @@ void main() {
       final p2 = engine.startA1ExtraIntroPrompt();
       expect(p2?.dueWordId, 'puerta');
       expect(engine.pendingA1ExtraIntroIds, isEmpty);
+    });
+  });
+
+  group('7. Review fixes regression coverage', () {
+    test('isBuildingUnlocked with unlockedA1Stages: null computes stage unlocks accurately', () {
+      final pack = _buildA1KidPack();
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      final townPark = pack.layout.buildingById('town_park')!;
+      const config = TownEconomyConfig();
+
+      // Initially stage a1_2 (town_park) is locked.
+      expect(
+        isBuildingUnlocked(
+          building: townPark,
+          homeBuildingId: 'family_house',
+          pack: pack,
+          progress: progress,
+          learnerLevel: CefrLevel.a1,
+          unlockedSituations: const {},
+          config: config,
+          unlockedA1Stages: null,
+          isA1KidMode: true,
+        ),
+        isFalse,
+      );
+
+      // Meet 4/5 (80% >= 75%) core items in a1_1 -> a1_2 unlocks.
+      for (final id in ['puerta', 'mesa', 'silla', 'agua']) {
+        progress.markMet(id);
+      }
+
+      // Passing unlockedA1Stages: null still unlocks stage-2 town_park.
+      expect(
+        isBuildingUnlocked(
+          building: townPark,
+          homeBuildingId: 'family_house',
+          pack: pack,
+          progress: progress,
+          learnerLevel: CefrLevel.a1,
+          unlockedSituations: const {},
+          config: config,
+          unlockedA1Stages: null,
+          isA1KidMode: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test(
+      'A1 item with A2 Town situationId (s1-s10) is not treated as an A1 stage',
+      () {
+        final s1Item = TownItem(
+          id: 'hola_s1',
+          lemma: 'hola',
+          kind: ItemKind.word,
+          level: CefrLevel.a1,
+          situationId: 's1',
+          isCore: true,
+          forms: const {'singular': 'hola', 'clipId': 'clip_hola'},
+        );
+        final pack = TestPack(
+          language: Language.spanish,
+          layout: TownLayout(
+            nodes: const [TownNode(id: 'n_home', x: 0, y: 0)],
+            streets: const [],
+            buildings: [
+              TownBuilding(
+                id: 'home',
+                nodeId: 'n_home',
+                lockedUntilLevel: CefrLevel.a2,
+                entryRoomId: 'home_room',
+                primaryArea: NeedArea.bills,
+              ),
+            ],
+          ),
+          items: {'hola_s1': s1Item},
+          rooms: {
+            'home_room': TownRoomLayout(
+              id: 'home_room',
+              buildingId: 'home',
+              level: CefrLevel.a2,
+              sizeW: 200,
+              sizeH: 200,
+              touchAreas: [
+                TownTouchArea(
+                  id: 'ta_hola',
+                  itemId: 'hola_s1',
+                  x: 10,
+                  y: 20,
+                  w: 30,
+                  h: 30,
+                ),
+              ],
+            ),
+          },
+        );
+
+        expect(itemA1StageKeys(s1Item), isEmpty);
+        expect(extractA1Stages(pack), isEmpty);
+        expect(packSupportsA1KidMode(pack), isFalse);
+      },
+    );
+
+    test('findCompanionNpc prefers companion role (mother) over alphabetically earlier NPC with <id>_spot', () {
+      final room = TownRoomLayout(
+        id: 'family_house_front',
+        buildingId: 'family_house',
+        level: CefrLevel.a1,
+        sizeW: 200,
+        sizeH: 200,
+        spots: const {'abuela_spot': (x: 20, y: 100)},
+        touchAreas: const [],
+      );
+      final pack = _buildA1KidPack(
+        npcs: {
+          'abuela': TownNpc(
+            id: 'abuela',
+            name: 'Abuela',
+            role: 'villager',
+            level: CefrLevel.a1,
+            homeBuildingId: 'family_house',
+            appearance: testApp(),
+          ),
+          'mama': TownNpc(
+            id: 'mama',
+            name: 'Mamá',
+            role: 'mother',
+            level: CefrLevel.a1,
+            homeBuildingId: 'family_house',
+            appearance: testApp(),
+          ),
+        },
+        extraRooms: {'family_house_front': room},
+      );
+
+      final companion = findCompanionNpc(pack, room: room);
+      expect(companion?.id, 'mama');
+    });
+
+    test('non-TownProgressStore unlocks building unlockWords after active answer and keeps locked after passive heard', () {
+      final pack = _buildA1KidPack();
+      final clock = TestClock();
+      final store = _LevelStore(clock);
+      final diner = pack.layout.buildingById('diner')!;
+      const config = TownEconomyConfig();
+
+      // Passive heard keeps diner (unlockWords: ['agua']) locked.
+      store.heard('agua');
+      expect(isWordKnown(store, 'agua', pack: pack), isFalse);
+      expect(
+        isBuildingUnlocked(
+          building: diner,
+          homeBuildingId: 'family_house',
+          pack: pack,
+          progress: store,
+          learnerLevel: CefrLevel.a1,
+          unlockedSituations: const {},
+          config: config,
+          unlockedA1Stages: const {'a1_1'},
+          isA1KidMode: true,
+        ),
+        isFalse,
+      );
+
+      // Active answer(..., ok: true) marks 'agua' known and unlocks diner.
+      store.answer('agua', Skill.ear, ok: true);
+      expect(isWordKnown(store, 'agua', pack: pack), isTrue);
+      expect(
+        isBuildingUnlocked(
+          building: diner,
+          homeBuildingId: 'family_house',
+          pack: pack,
+          progress: store,
+          learnerLevel: CefrLevel.a1,
+          unlockedSituations: const {},
+          config: config,
+          unlockedA1Stages: const {'a1_1'},
+          isA1KidMode: true,
+        ),
+        isTrue,
+      );
     });
   });
 }

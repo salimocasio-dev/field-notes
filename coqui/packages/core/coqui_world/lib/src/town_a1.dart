@@ -108,7 +108,9 @@ List<String> itemA1StageKeys(TownItem item) {
   if (item.level != CefrLevel.a1) return const [];
   final keys = <String>{};
   final rawSituation = item.situationId?.trim();
-  if (rawSituation != null && rawSituation.isNotEmpty) {
+  if (rawSituation != null &&
+      rawSituation.isNotEmpty &&
+      !kTownSituationOrder.contains(normalizeSituationId(rawSituation))) {
     keys.add(rawSituation);
   }
   const stagePrefix = 'stage:';
@@ -191,9 +193,8 @@ List<TownA1Stage> extractA1Stages(TownPack pack) {
 bool isA1ItemMet(ProgressStore progress, TownItem item) {
   final keys = itemWordKeys(item);
   if (progress is TownProgressStore) {
-    final townProgress = progress as TownProgressStore;
     for (final k in keys) {
-      if (townProgress.isMet(k) || progress.word(k)?.ear.presunta != null) {
+      if (progress.isMet(k) || progress.word(k)?.ear.presunta != null) {
         return true;
       }
     }
@@ -273,7 +274,7 @@ bool isA1GraduationReadyForPack({
   return metCount / basis.length >= effectiveThreshold;
 }
 
-/// Finds the A1 companion NPC in [pack] using tag, spot, and role priority.
+/// Finds the A1 companion NPC in [pack] using tag, role, and spot priority.
 TownNpc? findCompanionNpc(TownPack pack, {TownRoomLayout? room}) {
   final sortedNpcs = pack.npcs.values.toList()
     ..sort((a, b) => a.id.compareTo(b.id));
@@ -285,14 +286,14 @@ TownNpc? findCompanionNpc(TownPack pack, {TownRoomLayout? room}) {
     }
   }
   for (final npc in sortedNpcs) {
-    final spotKey = '${npc.id}_spot';
-    if (room?.spots.containsKey(spotKey) == true ||
-        pack.rooms.values.any((r) => r.spots.containsKey(spotKey))) {
+    if (_kCompanionRoles.contains(npc.role)) {
       return npc;
     }
   }
   for (final npc in sortedNpcs) {
-    if (_kCompanionRoles.contains(npc.role)) {
+    final spotKey = '${npc.id}_spot';
+    if (room?.spots.containsKey(spotKey) == true ||
+        pack.rooms.values.any((r) => r.spots.containsKey(spotKey))) {
       return npc;
     }
   }
@@ -584,6 +585,7 @@ Set<String>? _effectiveUnlockedA1Stages({
   String? currentRoomId,
   int receptiveFirstMinPasses = 2,
   double a1StageUnlockThreshold = kDefaultA1StageUnlockThreshold,
+  bool includeMouth = true,
 }) {
   final stages = _effectiveUnlockedA1Stages(
     pack: pack,
@@ -638,7 +640,8 @@ Set<String>? _effectiveUnlockedA1Stages({
     return fallback;
   }
 
-  return pickForSkill(Skill.ear) ?? pickForSkill(Skill.mouth);
+  return pickForSkill(Skill.ear) ??
+      (includeMouth ? pickForSkill(Skill.mouth) : null);
 }
 
 /// Returns up to [maxBatchSize] unmet unlocked A1 items in strict stage order,
