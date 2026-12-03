@@ -235,8 +235,7 @@ class _Finder {
         back: earReturnLine(
           record: record,
           serves: view.canServe(spelling),
-          courseKnows: view.courseKnows(spelling),
-          added: addedWord != null,
+          returnsInStory: view.returnsInStory(spelling),
           nowMs: s.clock.nowMs(),
         ),
         record: record,
