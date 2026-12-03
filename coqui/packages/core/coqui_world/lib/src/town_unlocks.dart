@@ -88,7 +88,10 @@ bool isWordKnown(ProgressStore progress, String wordKey, {TownPack? pack}) {
                 (record.read!.bien > 0 || record.read!.etapa > 0));
         if (hasSignal) return true;
       }
-      if (progress.word(k)?.ear.presunta != null) return true;
+      if (!progress.needsSessionRecheck(k) &&
+          progress.word(k)?.ear.presunta != null) {
+        return true;
+      }
     } else {
       final record = progress.word(k);
       // PalabrasStore.heard() sets ear.etapa = 1 passively (with n = 0, bien = 0),
@@ -214,17 +217,25 @@ bool isItemUnlocked({
   Set<String>? unlockedA1Stages,
 }) {
   if (learnerLevel.index < item.level.index) return false;
+  final stageKeys = itemA1StageKeys(item);
   if (learnerLevel == CefrLevel.a1 &&
+      stageKeys.isNotEmpty &&
       unlockedA1Stages != null &&
       unlockedA1Stages.isNotEmpty) {
-    final stageKeys = itemA1StageKeys(item);
-    if (stageKeys.isNotEmpty) {
-      return stageKeys.any(unlockedA1Stages.contains);
-    }
+    return stageKeys.any(unlockedA1Stages.contains);
   }
   final situationId = item.situationId;
   if (situationId != null && situationId.trim().isNotEmpty) {
-    return unlockedSituations.contains(normalizeSituationId(situationId));
+    final normalized = normalizeSituationId(situationId);
+    if (item.level == CefrLevel.a1 &&
+        !kTownSituationOrder.contains(normalized)) {
+      if (learnerLevel.index >= CefrLevel.a2.index) return true;
+      if (unlockedA1Stages != null && unlockedA1Stages.isNotEmpty) {
+        return unlockedA1Stages.contains(situationId.trim());
+      }
+      return true;
+    }
+    return unlockedSituations.contains(normalized);
   }
   return true;
 }

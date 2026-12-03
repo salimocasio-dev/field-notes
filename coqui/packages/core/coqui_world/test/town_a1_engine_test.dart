@@ -1212,4 +1212,305 @@ void main() {
       );
     });
   });
+
+  group('8. Round-2 review fixes regression coverage', () {
+    test('A1 item with situationId s1 and no stage tag is returned by nextA1SessionRecheckItem and nextA1DueReview at A1', () {
+      final s1Item = TownItem(
+        id: 'hola_s1',
+        lemma: 'hola',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+        situationId: 's1',
+        isCore: true,
+        forms: const {'singular': 'hola', 'clipId': 'clip_hola'},
+      );
+      final pack = TestPack(
+        language: Language.spanish,
+        layout: TownLayout(
+          nodes: const [TownNode(id: 'n_home', x: 0, y: 0)],
+          streets: const [],
+          buildings: [
+            TownBuilding(
+              id: 'home',
+              nodeId: 'n_home',
+              lockedUntilLevel: CefrLevel.a1,
+              entryRoomId: 'home_room',
+              primaryArea: NeedArea.lonely,
+            ),
+          ],
+        ),
+        items: {'hola_s1': s1Item},
+        rooms: {
+          'home_room': TownRoomLayout(
+            id: 'home_room',
+            buildingId: 'home',
+            level: CefrLevel.a1,
+            sizeW: 200,
+            sizeH: 200,
+            touchAreas: [
+              TownTouchArea(
+                id: 'ta_hola',
+                itemId: 'hola_s1',
+                x: 10,
+                y: 20,
+                w: 30,
+                h: 30,
+              ),
+            ],
+          ),
+        },
+      );
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+
+      progress.markMet('hola_s1');
+      final recheck = nextA1SessionRecheckItem(
+        pack: pack,
+        progress: progress,
+        learnerLevel: CefrLevel.a1,
+        currentRoomId: 'home_room',
+      );
+      expect(recheck?.item.id, 'hola_s1');
+      expect(recheck?.progressKey, 'hola_s1');
+
+      dueWord(progress, clock, 'hola_s1', skill: Skill.ear);
+      final due = nextA1DueReview(
+        pack: pack,
+        progress: progress,
+        nowMs: clock.nowMs(),
+        learnerLevel: CefrLevel.a1,
+        currentRoomId: 'home_room',
+      );
+      expect(due?.item.id, 'hola_s1');
+      expect(due?.skill, Skill.ear);
+      expect(due?.progressKey, 'hola_s1');
+    });
+
+    test('A2+ learner reviewing A1 item with A1 stage situationId is unlocked and returned by A1 selectors', () {
+      final a1StageItem = TownItem(
+        id: 'puerta_stage',
+        lemma: 'puerta',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+        situationId: 'a1_1',
+        isCore: true,
+        forms: const {'singular': 'puerta', 'clipId': 'clip_puerta'},
+      );
+      final a2S1Item = TownItem(
+        id: 'llave_s1',
+        lemma: 'llave',
+        kind: ItemKind.word,
+        level: CefrLevel.a2,
+        situationId: 's1',
+        isCore: true,
+        forms: const {'singular': 'llave', 'clipId': 'clip_llave'},
+      );
+      final pack = TestPack(
+        language: Language.spanish,
+        layout: TownLayout(
+          nodes: const [TownNode(id: 'n_home', x: 0, y: 0)],
+          streets: const [],
+          buildings: [
+            TownBuilding(
+              id: 'home',
+              nodeId: 'n_home',
+              lockedUntilLevel: CefrLevel.a1,
+              entryRoomId: 'home_room',
+              primaryArea: NeedArea.bills,
+            ),
+          ],
+        ),
+        items: {'puerta_stage': a1StageItem, 'llave_s1': a2S1Item},
+        rooms: {
+          'home_room': TownRoomLayout(
+            id: 'home_room',
+            buildingId: 'home',
+            level: CefrLevel.a1,
+            sizeW: 200,
+            sizeH: 200,
+            touchAreas: [
+              TownTouchArea(
+                id: 'ta_puerta',
+                itemId: 'puerta_stage',
+                x: 10,
+                y: 20,
+                w: 30,
+                h: 30,
+              ),
+            ],
+          ),
+        },
+      );
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      progress.setCefr('A2', a1Done: true);
+
+      expect(
+        isItemUnlocked(
+          item: a1StageItem,
+          learnerLevel: CefrLevel.a2,
+          unlockedSituations: const {'s1'},
+          unlockedA1Stages: const {'a1_1'},
+        ),
+        isTrue,
+      );
+
+      progress.markMet('puerta_stage');
+      final recheck = nextA1SessionRecheckItem(
+        pack: pack,
+        progress: progress,
+        learnerLevel: CefrLevel.a2,
+        currentRoomId: 'home_room',
+      );
+      expect(recheck?.item.id, 'puerta_stage');
+      expect(recheck?.progressKey, 'puerta_stage');
+
+      dueWord(progress, clock, 'puerta_stage', skill: Skill.ear);
+      final due = nextA1DueReview(
+        pack: pack,
+        progress: progress,
+        nowMs: clock.nowMs(),
+        learnerLevel: CefrLevel.a2,
+        currentRoomId: 'home_room',
+      );
+      expect(due?.item.id, 'puerta_stage');
+      expect(due?.skill, Skill.ear);
+      expect(due?.progressKey, 'puerta_stage');
+    });
+
+    test('extra-intro listening marks item met and preserves needsSessionRecheck until recheck is answered', () {
+      final pack = _buildA1KidPack();
+      final (:clock, :progress, :engine) = mkEnv(pack: pack);
+
+      final intro = engine.startA1ExtraIntroPrompt();
+      expect(intro, isNotNull);
+      final targetId = intro!.dueWordId!;
+      final distractorId = intro.options
+          .firstWhere((o) => o.itemId != targetId)
+          .itemId!;
+
+      progress.clearLogs();
+
+      // Wrong pick during extra-intro does not mutate progress.
+      final wrongPick = engine.dispatch(SubmitListeningPick(distractorId));
+      expect(wrongPick, isA<TownListeningOutcomeEvent>());
+      expect((wrongPick as TownListeningOutcomeEvent).correct, isFalse);
+      expectNoProgress(progress);
+      expect(progress.isMet(targetId), isFalse);
+      expect(engine.state.activePrompt?.dueWordId, targetId);
+
+      // Right pick during extra-intro marks met WITHOUT calling answer,
+      // preserving needsSessionRecheck == true.
+      final rightPick = engine.dispatch(SubmitListeningPick(targetId));
+      expect(
+        rightPick,
+        TownListeningOutcomeEvent(
+          targetWordId: targetId,
+          pickedItemId: targetId,
+          correct: true,
+        ),
+      );
+      expect(progress.isMet(targetId), isTrue);
+      expect(progress.needsSessionRecheck(targetId), isTrue);
+      expect(progress.answerCalls, isEmpty);
+      expect(engine.state.activePrompt, isNull);
+
+      // Same-session recheck prompt immediately picks it up and clears recheck when answered.
+      final recheck = engine.startA1SessionRecheckPrompt();
+      expect(recheck?.dueWordId, targetId);
+      final recheckPick = engine.dispatch(SubmitListeningPick(targetId));
+      expect((recheckPick as TownListeningOutcomeEvent).correct, isTrue);
+      expect(progress.needsSessionRecheck(targetId), isFalse);
+      expect(progress.answerCalls.length, 1);
+      expect(progress.answerCalls.single.word, targetId);
+    });
+
+    test('startA1SessionRecheckPrompt and startA1DuePrompt carry item.lemma progressKey into grading when both item.id and item.lemma exist', () {
+      final aliasedItem = TownItem(
+        id: 'ventana_a1',
+        lemma: 'ventana',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+        area: NeedArea.tired,
+        isCore: true,
+        tags: const {'stage:a1_1'},
+        forms: const {'singular': 'ventana', 'clipId': 'clip_ventana'},
+      );
+      final pack = _buildA1KidPack(extraItems: {'ventana_a1': aliasedItem});
+      final (:clock, :progress, :engine) = mkEnv(pack: pack);
+
+      // Both item.id and item.lemma records exist; item.id is already answered
+      // and not recheck/due, while ONLY item.lemma needs recheck.
+      progress.markMet('ventana_a1');
+      progress.answer('ventana_a1', Skill.ear, ok: true);
+      progress.markMet('ventana');
+
+      expect(progress.needsSessionRecheck('ventana_a1'), isFalse);
+      expect(progress.needsSessionRecheck('ventana'), isTrue);
+
+      final recheck = engine.startA1SessionRecheckPrompt();
+      expect(recheck?.dueWordId, 'ventana_a1');
+      progress.clearLogs();
+
+      final recheckPick = engine.dispatch(
+        const SubmitListeningPick('ventana_a1'),
+      );
+      expect((recheckPick as TownListeningOutcomeEvent).correct, isTrue);
+      expect(progress.needsSessionRecheck('ventana'), isFalse);
+      expect(progress.answerCalls.single.word, 'ventana');
+
+      // Now make ONLY item.lemma ('ventana') due for ear while item.id is not due.
+      progress.answer('ventana', Skill.ear, ok: false, intro: true);
+      clock.advanceMs(15 * 60000);
+      expect(progress.due(Skill.ear, at: clock.nowMs()), ['ventana']);
+
+      final duePrompt = engine.startA1DuePrompt(includeSessionRecheck: false);
+      expect(duePrompt?.dueWordId, 'ventana_a1');
+      progress.clearLogs();
+
+      final duePick = engine.dispatch(const SubmitListeningPick('ventana_a1'));
+      expect((duePick as TownListeningOutcomeEvent).correct, isTrue);
+      expect(progress.answerCalls.single.word, 'ventana');
+      expect(
+        progress.due(Skill.ear, at: clock.nowMs()),
+        isNot(contains('ventana')),
+      );
+    });
+
+    test('legacy save standing in adult home without lifeStage/movedOut migrates to a2_adult without stranding', () {
+      final pack = _buildA1KidPack();
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+      final legacySave = mkSave(
+        clock,
+        building: 'home',
+        flags: const {'world.quietMode': false},
+      );
+
+      final engine = mkEngine(clock, progress, pack: pack, save: legacySave);
+
+      expect(engine.lifeStage, kTownLifeStageAdult);
+      expect(engine.movedOut, isTrue);
+      expect(engine.isA1KidMode, isFalse);
+      expect(engine.state.currentBuildingId, 'home');
+      expect(engine.isBuildingUnlocked('home'), isTrue);
+      expect(engine.state.unlockedBuildingIds, contains('home'));
+    });
+
+    test('isWordKnown on TownProgressStore does not unlock on presunta while needsSessionRecheck is true', () {
+      final pack = _buildA1KidPack();
+      final clock = TestClock();
+      final progress = TestProgress(clock);
+
+      progress.markMet('agua');
+      progress.presume(['agua'], const [], const []);
+      expect(progress.needsSessionRecheck('agua'), isTrue);
+      expect(progress.word('agua')?.ear.presunta, isNotNull);
+      expect(isWordKnown(progress, 'agua', pack: pack), isFalse);
+
+      progress.answer('agua', Skill.ear, ok: true);
+      expect(progress.needsSessionRecheck('agua'), isFalse);
+      expect(isWordKnown(progress, 'agua', pack: pack), isTrue);
+    });
+  });
 }

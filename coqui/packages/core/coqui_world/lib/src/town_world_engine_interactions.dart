@@ -52,28 +52,30 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     required bool ok,
     required int atMs,
     bool checkSpeakingEligibility = false,
+    String? progressKey,
   }) {
-    final key = canonicalProgressKey(_progress, _pack, wordId);
+    final key = progressKey ?? canonicalProgressKey(_progress, _pack, wordId);
     final item = _itemByWordOrLemma(wordId);
     final area = item?.area;
     final contributesToNeed = item != null && item.isCore && area != null;
+    bool isSelectedDue() => progressKey != null
+        ? _progress.due(skill, at: atMs).contains(key)
+        : isWordDueInProgress(
+            _progress,
+            _pack,
+            wordId,
+            atMs: atMs,
+            skill: skill,
+          );
     final wasDue =
         (!checkSpeakingEligibility || isItemEligibleForSpeaking(wordId)) &&
-        isWordDueInProgress(_progress, _pack, wordId, atMs: atMs, skill: skill);
+        isSelectedDue();
     final hadActiveNeed =
         contributesToNeed && wasDue && _hasActiveNeedForArea(area);
     _ensureWordMet(key);
     _progress.answer(key, skill, ok: ok);
     _syncA1StageProgress();
-    if (ok &&
-        hadActiveNeed &&
-        !isWordDueInProgress(
-          _progress,
-          _pack,
-          wordId,
-          atMs: atMs,
-          skill: skill,
-        )) {
+    if (ok && hadActiveNeed && !isSelectedDue()) {
       _needsClearedToday += 1;
       if (_slumpLevel > 0) {
         _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
@@ -139,6 +141,8 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     required String? clipId,
     String? correctionClipId,
     TownDialogueRule? rule,
+    String? progressKey,
+    bool isIntroOnly = false,
   }) {
     final targetItem = _pack.items[targetWordId];
     final effectiveRule =
@@ -200,6 +204,8 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
       speakerId: speakerId,
       correctionClipId: correctionClipId ?? clipIdForItem(_pack, targetWordId),
       ruleId: effectiveRule?.id,
+      progressKey: progressKey,
+      isIntroOnly: isIntroOnly,
     );
     _refreshSnapshotAndEmit(forceEmit: true);
     return _activePrompt!;
@@ -255,8 +261,10 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     required String? speakerId,
     required String? wrongId,
     required String? spokenText,
+    String? progressKey,
   }) {
-    final key = canonicalProgressKey(_progress, _pack, targetWordId);
+    final key =
+        progressKey ?? canonicalProgressKey(_progress, _pack, targetWordId);
     _ensureWordMet(key);
     _progress.answer(key, Skill.mouth, ok: false);
     _clearPromptState();
@@ -517,6 +525,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
           speakerId: prompt.speakerId,
           wrongId: challenge.pendingWrongItemId,
           spokenText: challenge.pendingWrongSpokenText,
+          progressKey: challenge.progressKey,
         );
         _refreshSnapshotAndEmit(forceEmit: true);
         return outcome;
@@ -541,6 +550,36 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     final correct = pickedId == targetWordId;
     final challenge = _activeChallenge!;
 
+    if (challenge.isIntroOnly) {
+      if (correct) {
+        final key =
+            challenge.progressKey ??
+            canonicalProgressKey(_progress, _pack, targetWordId);
+        if (_progress is TownProgressStore) {
+          _ensureWordMet(key);
+          _syncA1StageProgress();
+        } else {
+          _progress.answer(key, Skill.ear, ok: true, intro: true);
+          _syncA1StageProgress();
+        }
+        _clearPromptState(emitSnapshot: true);
+        return TownListeningOutcomeEvent(
+          targetWordId: targetWordId,
+          pickedItemId: pickedId,
+          correct: true,
+        );
+      }
+      final correctionClipId =
+          challenge.correctionClipId ?? clipIdForItem(_pack, targetWordId);
+      _refreshSnapshotAndEmit(forceEmit: true);
+      return TownListeningOutcomeEvent(
+        targetWordId: targetWordId,
+        pickedItemId: pickedId,
+        correct: false,
+        correctionClipId: correctionClipId,
+      );
+    }
+
     if (!challenge.firstPickGraded) {
       challenge.firstPickGraded = true;
       _recordGradedOutcome(
@@ -548,6 +587,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
         skill: Skill.ear,
         ok: correct,
         atMs: _clock.nowMs(),
+        progressKey: challenge.progressKey,
       );
     }
 
@@ -600,6 +640,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
           ok: true,
           atMs: _clock.nowMs(),
           checkSpeakingEligibility: true,
+          progressKey: challenge.progressKey,
         );
         _clearPromptState(emitSnapshot: true);
         return _speechOutcome(

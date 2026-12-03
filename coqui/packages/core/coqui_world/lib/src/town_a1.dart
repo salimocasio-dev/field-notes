@@ -523,6 +523,30 @@ Set<String>? _effectiveUnlockedA1Stages({
   return null;
 }
 
+bool _isA1CandidateUnlocked({
+  required TownItem item,
+  required CefrLevel learnerLevel,
+  required Set<String>? unlockedA1Stages,
+  required Set<String> unlockedSituations,
+}) {
+  if (item.level.index > learnerLevel.index) return false;
+  if (learnerLevel == CefrLevel.a1) {
+    final stageKeys = itemA1StageKeys(item);
+    if (stageKeys.isNotEmpty &&
+        unlockedA1Stages != null &&
+        unlockedA1Stages.isNotEmpty) {
+      return stageKeys.any(unlockedA1Stages.contains);
+    }
+    return true;
+  }
+  return isItemUnlocked(
+    item: item,
+    learnerLevel: learnerLevel,
+    unlockedSituations: unlockedSituations,
+    unlockedA1Stages: unlockedA1Stages,
+  );
+}
+
 /// Selects the next unlocked A1 item needing a same-session re-check, preferring
 /// items present in [currentRoomId].
 ({TownItem item, String progressKey})? nextA1SessionRecheckItem({
@@ -530,6 +554,7 @@ Set<String>? _effectiveUnlockedA1Stages({
   required ProgressStore progress,
   required CefrLevel learnerLevel,
   Set<String>? unlockedA1Stages,
+  Set<String>? unlockedSituations,
   String? currentRoomId,
   double a1StageUnlockThreshold = kDefaultA1StageUnlockThreshold,
 }) {
@@ -540,6 +565,15 @@ Set<String>? _effectiveUnlockedA1Stages({
     unlockedA1Stages: unlockedA1Stages,
     a1StageUnlockThreshold: a1StageUnlockThreshold,
   );
+  final effectiveSituations =
+      unlockedSituations ??
+      (learnerLevel.index >= CefrLevel.a2.index
+          ? computeUnlockedSituations(
+              pack: pack,
+              progress: progress,
+              learnerLevel: learnerLevel,
+            )
+          : const <String>{});
   final roomItemIds = _roomTouchItemIds(pack, currentRoomId);
   final sortedItems = pack.items.values.toList()
     ..sort((a, b) => a.id.compareTo(b.id));
@@ -547,11 +581,11 @@ Set<String>? _effectiveUnlockedA1Stages({
   ({TownItem item, String progressKey})? fallback;
   for (final item in sortedItems) {
     if (item.level != CefrLevel.a1) continue;
-    if (!isItemUnlocked(
+    if (!_isA1CandidateUnlocked(
       item: item,
       learnerLevel: learnerLevel,
-      unlockedSituations: const {},
       unlockedA1Stages: stages,
+      unlockedSituations: effectiveSituations,
     )) {
       continue;
     }
@@ -582,6 +616,7 @@ Set<String>? _effectiveUnlockedA1Stages({
   required int nowMs,
   required CefrLevel learnerLevel,
   Set<String>? unlockedA1Stages,
+  Set<String>? unlockedSituations,
   String? currentRoomId,
   int receptiveFirstMinPasses = 2,
   double a1StageUnlockThreshold = kDefaultA1StageUnlockThreshold,
@@ -594,6 +629,15 @@ Set<String>? _effectiveUnlockedA1Stages({
     unlockedA1Stages: unlockedA1Stages,
     a1StageUnlockThreshold: a1StageUnlockThreshold,
   );
+  final effectiveSituations =
+      unlockedSituations ??
+      (learnerLevel.index >= CefrLevel.a2.index
+          ? computeUnlockedSituations(
+              pack: pack,
+              progress: progress,
+              learnerLevel: learnerLevel,
+            )
+          : const <String>{});
   final roomItemIds = _roomTouchItemIds(pack, currentRoomId);
   final sortedItems = pack.items.values.toList()
     ..sort((a, b) => a.id.compareTo(b.id));
@@ -615,11 +659,11 @@ Set<String>? _effectiveUnlockedA1Stages({
       final item = resolveItem(key);
       if (item == null) continue;
       if (item.level.index > learnerLevel.index) continue;
-      if (!isItemUnlocked(
+      if (!_isA1CandidateUnlocked(
         item: item,
         learnerLevel: learnerLevel,
-        unlockedSituations: const {},
         unlockedA1Stages: stages,
+        unlockedSituations: effectiveSituations,
       )) {
         continue;
       }

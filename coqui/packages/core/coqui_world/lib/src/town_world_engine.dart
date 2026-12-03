@@ -24,6 +24,8 @@ final class _ActiveChallenge {
     this.speakerId,
     this.correctionClipId,
     this.ruleId,
+    this.progressKey,
+    this.isIntroOnly = false,
   });
 
   final String targetWordId;
@@ -33,6 +35,8 @@ final class _ActiveChallenge {
   final String? speakerId;
   final String? correctionClipId;
   final String? ruleId;
+  final String? progressKey;
+  final bool isIntroOnly;
   bool firstPickGraded = false;
   String? pendingWrongItemId;
   String? pendingWrongSpokenText;
@@ -90,6 +94,11 @@ class TownWorldEngine implements TownEngine {
       _refreshDailyWorld();
       _state = _buildSnapshot();
     }
+    _progressSub = _progress.changes.listen((_) {
+      if (!_changes.isClosed) {
+        _refreshSnapshotAndEmit();
+      }
+    });
   }
 
   static final CharacterAppearance _defaultAppearance = CharacterAppearance(
@@ -118,6 +127,7 @@ class TownWorldEngine implements TownEngine {
       StreamController<TownSnapshot>.broadcast();
   final StreamController<TownEvent> _events =
       StreamController<TownEvent>.broadcast();
+  StreamSubscription<void>? _progressSub;
 
   /// Building ID treated as the player's home.
   final String homeBuildingId;
@@ -309,6 +319,32 @@ class TownWorldEngine implements TownEngine {
     TownDialogueRule? rule,
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
+  }) => _startListeningChallengeInternal(
+    targetWordId: targetWordId,
+    speakerId: speakerId,
+    optionItemIds: optionItemIds,
+    choiceCount: choiceCount,
+    promptText: promptText,
+    clipId: clipId,
+    correctionClipId: correctionClipId,
+    rule: rule,
+    lineWordIds: lineWordIds,
+    dueWordIds: dueWordIds,
+  );
+
+  TownActivePrompt _startListeningChallengeInternal({
+    required String targetWordId,
+    String? speakerId,
+    List<String>? optionItemIds,
+    int? choiceCount,
+    String? promptText,
+    String? clipId,
+    String? correctionClipId,
+    TownDialogueRule? rule,
+    Iterable<String> lineWordIds = const [],
+    Iterable<String> dueWordIds = const [],
+    String? progressKey,
+    bool isIntroOnly = false,
   }) {
     _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
     assertGradedLineMaxOneDueWord(
@@ -354,6 +390,8 @@ class TownWorldEngine implements TownEngine {
       clipId: clipId,
       correctionClipId: correctionClipId,
       rule: rule,
+      progressKey: progressKey,
+      isIntroOnly: isIntroOnly,
     );
   }
 
@@ -368,6 +406,27 @@ class TownWorldEngine implements TownEngine {
     TownDialogueRule? rule,
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
+  }) => _startSpeakingChallengeInternal(
+    targetWordId: targetWordId,
+    speakerId: speakerId,
+    sceneItemIds: sceneItemIds,
+    promptText: promptText,
+    clipId: clipId,
+    rule: rule,
+    lineWordIds: lineWordIds,
+    dueWordIds: dueWordIds,
+  );
+
+  TownActivePrompt _startSpeakingChallengeInternal({
+    required String targetWordId,
+    String? speakerId,
+    List<String>? sceneItemIds,
+    String? promptText,
+    String? clipId,
+    TownDialogueRule? rule,
+    Iterable<String> lineWordIds = const [],
+    Iterable<String> dueWordIds = const [],
+    String? progressKey,
   }) {
     _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
     assertGradedLineMaxOneDueWord(
@@ -380,7 +439,7 @@ class TownWorldEngine implements TownEngine {
       rule: rule,
     );
     if (_quietMode) {
-      return startListeningChallenge(
+      return _startListeningChallengeInternal(
         targetWordId: targetWordId,
         speakerId: speakerId,
         promptText: promptText,
@@ -388,6 +447,7 @@ class TownWorldEngine implements TownEngine {
         rule: rule,
         lineWordIds: lineWordIds,
         dueWordIds: dueWordIds,
+        progressKey: progressKey,
       );
     }
     return _activateChallenge(
@@ -401,6 +461,7 @@ class TownWorldEngine implements TownEngine {
       promptText: promptText,
       clipId: clipId,
       rule: rule,
+      progressKey: progressKey,
     );
   }
 
@@ -450,14 +511,16 @@ class TownWorldEngine implements TownEngine {
       progress: _progress,
       learnerLevel: _learnerLevel,
       unlockedA1Stages: unlockedA1Stages,
+      unlockedSituations: unlockedSituations,
       currentRoomId: _currentRoomId,
       a1StageUnlockThreshold: _economyConfig.a1StageUnlockThreshold,
     );
     if (candidate == null) return null;
     final resolvedSpeakerId = speakerId ?? companionNpc?.id;
-    return startListeningChallenge(
+    return _startListeningChallengeInternal(
       targetWordId: candidate.item.id,
       speakerId: resolvedSpeakerId,
+      progressKey: candidate.progressKey,
     );
   }
 
@@ -478,6 +541,7 @@ class TownWorldEngine implements TownEngine {
       nowMs: _clock.nowMs(),
       learnerLevel: _learnerLevel,
       unlockedA1Stages: unlockedA1Stages,
+      unlockedSituations: unlockedSituations,
       currentRoomId: _currentRoomId,
       receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
       a1StageUnlockThreshold: _economyConfig.a1StageUnlockThreshold,
@@ -488,14 +552,16 @@ class TownWorldEngine implements TownEngine {
     if (due.skill == Skill.mouth &&
         !_quietMode &&
         isItemEligibleForSpeaking(due.item.id)) {
-      return startSpeakingChallenge(
+      return _startSpeakingChallengeInternal(
         targetWordId: due.item.id,
         speakerId: resolvedSpeakerId,
+        progressKey: due.progressKey,
       );
     }
-    return startListeningChallenge(
+    return _startListeningChallengeInternal(
       targetWordId: due.item.id,
       speakerId: resolvedSpeakerId,
+      progressKey: due.progressKey,
     );
   }
 
@@ -569,10 +635,11 @@ class TownWorldEngine implements TownEngine {
     if (introRule != null) {
       assertRuleMaxOneDueWord(introRule);
     }
-    return startListeningChallenge(
+    return _startListeningChallengeInternal(
       targetWordId: targetId,
       speakerId: resolvedSpeakerId,
       rule: introRule,
+      isIntroOnly: true,
     );
   }
 
@@ -1131,6 +1198,7 @@ class TownWorldEngine implements TownEngine {
           speakerId: _activePrompt!.speakerId,
           wrongId: cmd.itemId,
           spokenText: _activeChallenge!.pendingWrongSpokenText,
+          progressKey: _activeChallenge?.progressKey,
         ),
       );
     }
@@ -1260,6 +1328,13 @@ class TownWorldEngine implements TownEngine {
     } else if (rawLifeStage == a1.kTownLifeStageKid) {
       _lifeStage = a1.kTownLifeStageKid;
       _movedOut = false;
+    } else if (rawLifeStage == null &&
+        rawMovedOut == null &&
+        a1.packSupportsA1KidMode(_pack) &&
+        save.currentBuildingId == a1.kTownAdultHomeBuildingId &&
+        flags.keys.any((k) => k.startsWith('world.'))) {
+      _lifeStage = a1.kTownLifeStageAdult;
+      _movedOut = true;
     } else if (_learnerLevel.index >= CefrLevel.a2.index) {
       _lifeStage = a1.kTownLifeStageAdult;
       _movedOut = true;
@@ -1404,6 +1479,8 @@ class TownWorldEngine implements TownEngine {
 
   /// Closes the [changes] and [events] stream controllers.
   Future<void> dispose() async {
+    await _progressSub?.cancel();
+    _progressSub = null;
     if (!_changes.isClosed) {
       await _changes.close();
     }
