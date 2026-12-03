@@ -11,9 +11,11 @@ Options:
                            a Sonnet executor does the work. codex: GPT-6.2 Astra high plans
                            and decides, a GPT-6.2 Sol executor does the work. gemini: Neon
                            high plans and decides, a Hydrogen high executor does the work.
-                           optimal: route each story to its optimal runner (respect explicit
-                           agent:<runner> labels; else claude for core/tooling lanes and
-                           gemini for feature/UI/content/docs lanes).
+                           optimal: route each story to its optimal runner across all three
+                           vendors (respect explicit agent:<runner> labels; else claude for
+                           contracts/platform/github/design/UI lanes, codex for
+                           engines/data/pixel/testing/wiring/tool/check/review lanes, and
+                           gemini for app/feature/content/docs/scene lanes).
   --max N                  start at most N stories
   --only 355,366           only these stories (still one per lane)
   --skip 371,373           leave these out
@@ -52,8 +54,22 @@ RUNNERS = {
     "gemini": {"provider": "antigravity", "model": "gemini-4-neon", "options": ["thought_level=high"]},
 }
 
-# Lanes routed to Claude (Opus + Sonnet) under --agent optimal; all others default to Gemini.
-OPTIMAL_CLAUDE_LANES = {"coqui_contracts", "coqui_platform", "coqui_progress", "coqui_world", "github", "tool"}
+# Three-vendor optimal routing (--agent optimal):
+# - Claude (Opus + Sonnet): architecture, contracts, platform/security boundaries, CODEOWNERS/CI, Noche UI.
+# - Codex (GPT-6.2 Astra + Sol): deterministic engines, data/validators, pixel math, testing, wiring, tooling.
+# - Gemini (Neon + Hydrogen): default fallback for app, feature packages, content, docs, and scenes.
+OPTIMAL_CLAUDE_LANES = {"coqui_contracts", "coqui_platform", "github", "design", "coqui_ui"}
+OPTIMAL_CODEX_LANES = {
+    "coqui_progress",
+    "coqui_world",
+    "coqui_content",
+    "coqui_pixel",
+    "coqui_testing",
+    "coqui_wiring",
+    "tool",
+    "feature_check",
+    "feature_review",
+}
 
 VALID_AGENT_MODES = (*RUNNERS, "optimal")
 
@@ -70,12 +86,15 @@ def choose_agent(issue, mode):
     if mode != "optimal":
         return mode
     who = board.pick(issue, "agent:")
-    if who and who.startswith("agent:"):
-        explicit = who[len("agent:"):]
+    if who:
+        explicit = who[len("agent:"):] if who.startswith("agent:") else who
         if explicit in RUNNERS:
             return explicit
-    if set(board.lane_ids_of(issue)) & OPTIMAL_CLAUDE_LANES:
+    lanes = set(board.lane_ids_of(issue))
+    if lanes & OPTIMAL_CLAUDE_LANES:
         return "claude"
+    if lanes & OPTIMAL_CODEX_LANES:
+        return "codex"
     return "gemini"
 
 

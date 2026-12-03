@@ -18,6 +18,12 @@ def story(n, lanes, agent="any", status="status:ready", extra=()):
 
 
 class ChooseAgent(unittest.TestCase):
+    def test_optimal_lane_sets_are_valid_and_disjoint(self):
+        known_lanes = set(board.load_lanes().lanes)
+        self.assertFalse(launch.OPTIMAL_CLAUDE_LANES & launch.OPTIMAL_CODEX_LANES)
+        self.assertLessEqual(launch.OPTIMAL_CLAUDE_LANES, known_lanes)
+        self.assertLessEqual(launch.OPTIMAL_CODEX_LANES, known_lanes)
+
     def test_non_optimal_mode_always_returns_mode(self):
         for mode in ("claude", "codex", "gemini"):
             self.assertEqual(launch.choose_agent(story(1, ["tool"], agent="gemini"), mode), mode)
@@ -28,15 +34,52 @@ class ChooseAgent(unittest.TestCase):
             self.assertEqual(launch.choose_agent(story(1, [lane], agent="any"), "optimal"), "claude")
             self.assertEqual(launch.choose_agent(story(2, [lane], agent=None), "optimal"), "claude")
 
+    def test_optimal_routes_codex_lanes_to_codex(self):
+        for lane in sorted(launch.OPTIMAL_CODEX_LANES):
+            self.assertEqual(launch.choose_agent(story(1, [lane], agent="any"), "optimal"), "codex")
+            self.assertEqual(launch.choose_agent(story(2, [lane], agent=None), "optimal"), "codex")
+
     def test_optimal_routes_other_lanes_to_gemini(self):
-        for lane in ("app", "feature_words", "feature_town", "design", "coqui_ui", "content", "docs"):
+        gemini_lanes = (
+            "app",
+            "feature_town",
+            "feature_words",
+            "feature_library",
+            "feature_speaking",
+            "feature_video",
+            "feature_profile",
+            "feature_map",
+            "feature_story",
+            "content",
+            "docs",
+            "scene.entrada",
+        )
+        for lane in gemini_lanes:
             self.assertEqual(launch.choose_agent(story(1, [lane], agent="any"), "optimal"), "gemini")
             self.assertEqual(launch.choose_agent(story(2, [lane], agent=None), "optimal"), "gemini")
 
+    def test_optimal_tie_breaks_claude_over_codex_and_gemini(self):
+        self.assertEqual(launch.choose_agent(story(1, ["coqui_platform", "coqui_progress"], agent="any"), "optimal"), "claude")
+        self.assertEqual(launch.choose_agent(story(2, ["coqui_progress", "feature_words"], agent="any"), "optimal"), "codex")
+
     def test_optimal_respects_explicit_agent_labels(self):
-        self.assertEqual(launch.choose_agent(story(1, ["tool"], agent="gemini"), "optimal"), "gemini")
-        self.assertEqual(launch.choose_agent(story(2, ["docs"], agent="claude"), "optimal"), "claude")
-        self.assertEqual(launch.choose_agent(story(3, ["coqui_ui"], agent="codex"), "optimal"), "codex")
+        cases = (
+            (story(1, ["coqui_platform"], agent="gemini"), "agent:gemini", "gemini"),
+            (story(2, ["docs"], agent="claude"), "agent:claude", "claude"),
+            (story(3, ["coqui_ui"], agent="codex"), "agent:codex", "codex"),
+        )
+        for item, expected_label, expected_agent in cases:
+            self.assertEqual(board.pick(item, "agent:"), expected_label)
+            self.assertEqual(launch.choose_agent(item, "optimal"), expected_agent)
+
+    def test_optimal_handles_bare_agent_pick_result(self):
+        saved_pick = board.pick
+        try:
+            for agent in ("claude", "codex", "gemini"):
+                board.pick = lambda issue, prefix, a=agent: a if prefix == "agent:" else None
+                self.assertEqual(launch.choose_agent(story(1, ["coqui_platform"], agent="any"), "optimal"), agent)
+        finally:
+            board.pick = saved_pick
 
 
 class PickWave(unittest.TestCase):
@@ -283,8 +326,8 @@ class RunWave(unittest.TestCase):
     def test_optimal_uses_resolved_story_agent(self):
         wave = [
             (story(1, ["docs"], agent="any"), "lane/docs/1"),
-            (story(2, ["tool"], agent="any"), "lane/tool/2"),
-            (story(3, ["coqui_ui"], agent="codex"), "lane/coqui_ui/3"),
+            (story(2, ["coqui_platform"], agent="any"), "lane/coqui_platform/2"),
+            (story(3, ["tool"], agent="any"), "lane/tool/3"),
         ]
         prompts = {}
 
@@ -319,15 +362,15 @@ class RunWave(unittest.TestCase):
         ]
         r = launch.run_wave("optimal", wave, "/repo", start=self.starter(fail={2}))
         self.assertEqual(self.outcomes(r), [(1, "started"), (2, "failed")])
-        self.assertIn(("release", 2, "claude"), self.agent_calls)
+        self.assertIn(("release", 2, "codex"), self.agent_calls)
         self.assertNotIn(("release", 2, "optimal"), self.agent_calls)
 
 
 class OptimalMainDisplay(unittest.TestCase):
     def setUp(self):
         self.saved = (board.load_lanes, board.held_issues_from_github, board.open_issues)
-        board.load_lanes = lambda: self.lanes if hasattr(self, "lanes") else self.saved[0]()
-        self.lanes = self.saved[0]()
+        self.lanes = board.load_lanes()
+        board.load_lanes = lambda: self.lanes
 
     def tearDown(self):
         board.load_lanes, board.held_issues_from_github, board.open_issues = self.saved
@@ -336,8 +379,8 @@ class OptimalMainDisplay(unittest.TestCase):
         board.held_issues_from_github = lambda: []
         board.open_issues = lambda q: [
             story(10, ["docs"], agent="any"),
-            story(20, ["tool"], agent="any"),
-            story(30, ["coqui_ui"], agent="codex"),
+            story(20, ["coqui_platform"], agent="any"),
+            story(30, ["tool"], agent="any"),
         ]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -355,10 +398,14 @@ class OptimalMainDisplay(unittest.TestCase):
         wave = [
             (story(1, ["docs"], agent="any"), "lane/docs/1"),
             (story(2, ["feature_words"], agent="any"), "lane/feature_words/2"),
-            (story(3, ["tool"], agent="any"), "lane/tool/3"),
+            (story(3, ["coqui_platform"], agent="any"), "lane/coqui_platform/3"),
+            (story(4, ["tool"], agent="any"), "lane/tool/4"),
         ]
         self.assertEqual(launch.starting_models_summary("claude", wave), "claude-opus-5-5")
-        self.assertEqual(launch.starting_models_summary("optimal", wave), "2x gemini-4-neon, 1x claude-opus-5-5")
+        self.assertEqual(
+            launch.starting_models_summary("optimal", wave),
+            "2x gemini-4-neon, 1x claude-opus-5-5, 1x gpt-6.2-astra",
+        )
 
 
 if __name__ == "__main__":
