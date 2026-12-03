@@ -1,11 +1,14 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_check/src/ui/level_check_flow.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// feature_check's module scaffold. Level check and stage exam screens are
-/// wired in later stories.
+/// Feature module for the SIELE Global level check and DELE stage exams.
 class CheckModule implements FeatureModule {
-  const CheckModule();
+  const CheckModule({this.levelCheck, this.soundTestClipId});
+
+  final CheckTest? levelCheck;
+  final String? soundTestClipId;
 
   @override
   String get id => 'check';
@@ -14,5 +17,12 @@ class CheckModule implements FeatureModule {
   FeatureTab? tab(Services s) => null;
 
   @override
-  Widget? screenFor(AppRoute route, Services s) => null;
+  Widget? screenFor(AppRoute route, Services s) => switch (route) {
+    LevelCheckRoute() => LevelCheckFlow(
+      services: s,
+      test: levelCheck,
+      soundTestClipId: soundTestClipId,
+    ),
+    _ => null,
+  };
 }
