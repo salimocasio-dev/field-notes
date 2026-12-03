@@ -1,6 +1,7 @@
-// Made by coqui/tool/contracts/make_fixtures.mjs from the old code. Do not edit by hand.
+// Base table made by coqui/tool/contracts/make_fixtures.mjs from PAL.norm in the old code,
+// plus the explicit French Latin ligature mapping 'oe': '\u{152}\u{153}' (Œ/œ -> 'oe',
+// which Unicode NFD does not decompose).
 // Re-run: cd coqui && TZ=UTC node tool/contracts/make_fixtures.mjs && dart format packages/core/coqui_contracts
-// What PAL.norm makes of each character (see normalize.dart).
 
 /// For each result, the code points that give it. A code point not listed
 /// stays itself when it is a-z or 0-9 and is a space otherwise.
@@ -21,6 +22,7 @@ const Map<String, String> normalizeTable = {
   'm': '\u{4d}\u{1e3e}\u{1e3f}\u{1e40}\u{1e41}\u{1e42}\u{1e43}',
   'n': '\u{4e}\u{d1}\u{f1}\u{143}\u{144}\u{145}\u{146}\u{147}\u{148}\u{1f8}\u{1f9}\u{1e44}\u{1e45}\u{1e46}\u{1e47}\u{1e48}\u{1e49}\u{1e4a}\u{1e4b}',
   'o': '\u{4f}\u{d2}\u{d3}\u{d4}\u{d5}\u{d6}\u{f2}\u{f3}\u{f4}\u{f5}\u{f6}\u{14c}\u{14d}\u{14e}\u{14f}\u{150}\u{151}\u{1a0}\u{1a1}\u{1d1}\u{1d2}\u{1ea}\u{1eb}\u{1ec}\u{1ed}\u{20c}\u{20d}\u{20e}\u{20f}\u{22a}\u{22b}\u{22c}\u{22d}\u{22e}\u{22f}\u{230}\u{231}\u{1e4c}\u{1e4d}\u{1e4e}\u{1e4f}\u{1e50}\u{1e51}\u{1e52}\u{1e53}\u{1ecc}\u{1ecd}\u{1ece}\u{1ecf}\u{1ed0}\u{1ed1}\u{1ed2}\u{1ed3}\u{1ed4}\u{1ed5}\u{1ed6}\u{1ed7}\u{1ed8}\u{1ed9}\u{1eda}\u{1edb}\u{1edc}\u{1edd}\u{1ede}\u{1edf}\u{1ee0}\u{1ee1}\u{1ee2}\u{1ee3}',
+  'oe': '\u{152}\u{153}',
   'p': '\u{50}\u{1e54}\u{1e55}\u{1e56}\u{1e57}',
   'q': '\u{51}',
   'r': '\u{52}\u{154}\u{155}\u{156}\u{157}\u{158}\u{159}\u{210}\u{211}\u{212}\u{213}\u{1e58}\u{1e59}\u{1e5a}\u{1e5b}\u{1e5c}\u{1e5d}\u{1e5e}\u{1e5f}',

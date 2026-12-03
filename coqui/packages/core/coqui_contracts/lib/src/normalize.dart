@@ -9,6 +9,8 @@ import 'package:coqui_contracts/src/language.dart';
 /// is not a-z or 0-9 is one space; one space each side. Dart has no NFD, so what
 /// the first three steps do to each character is read from [normalizeTable],
 /// made from the old code by coqui/tool/contracts/make_fixtures.mjs.
+/// [normalizeTable] also folds French ligatures `œ`/`Œ` to `oe` (which NFD
+/// does not decompose).
 ///
 /// Deprecated: the word rules now live on [Language.normalize] (use
 /// `course.language.normalize` or `Language.spanish.normalize`). This global
