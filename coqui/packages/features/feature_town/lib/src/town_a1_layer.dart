@@ -26,11 +26,15 @@ final class TownA1Stage {
 /// Pure-Dart, language-agnostic A1 Kid + Companion & word-gated interaction
 /// layer for `feature_town`.
 abstract final class TownA1Layer {
+  static const String characterCreatedFlag = 'characterCreated';
   static const String lifeStageFlag = 'lifeStage';
   static const String lifeStageKid = 'a1_kid';
   static const String lifeStageAdult = 'a2_adult';
   static const String movedOutFlag = 'movedOut';
   static const String a1StageFlag = 'a1Stage';
+
+  static final Expando<List<TownA1Stage>> _stagesCache =
+      Expando<List<TownA1Stage>>('townA1Stages');
 
   static final RegExp _trailingIntRe = RegExp(r'(\d+)$');
   static final RegExp _arabicCharsRe = RegExp(r'[\u0600-\u06FF]');
@@ -69,7 +73,12 @@ abstract final class TownA1Layer {
   }) {
     if (alreadyHandledInSession) return false;
     if (save?.worldFlags[movedOutFlag] == true) return false;
-    if (save?.worldFlags[lifeStageFlag] != lifeStageKid) return false;
+    final lifeStage = save?.worldFlags[lifeStageFlag];
+    final isLegacyKid =
+        lifeStage == null &&
+        save?.worldFlags[characterCreatedFlag] == true &&
+        CreatorCatalog.isKidBodyId(save?.appearance.bodyId);
+    if (lifeStage != lifeStageKid && !isLegacyKid) return false;
     return snapshot.learnerLevel.index >= CefrLevel.a2.index || progress.a1Done;
   }
 
@@ -270,6 +279,9 @@ abstract final class TownA1Layer {
   /// `situationId` or `stage:<id>` tags. Returns empty if no A1 item declares
   /// an explicit stage.
   static List<TownA1Stage> extractStages(TownPack pack) {
+    final cached = _stagesCache[pack];
+    if (cached != null) return cached;
+
     final byStage = <String, List<TownItem>>{};
     var hasExplicitStage = false;
 
@@ -281,7 +293,10 @@ abstract final class TownA1Layer {
       (byStage[stageKey] ??= <TownItem>[]).add(item);
     }
 
-    if (!hasExplicitStage || byStage.isEmpty) return const [];
+    if (!hasExplicitStage || byStage.isEmpty) {
+      _stagesCache[pack] = const <TownA1Stage>[];
+      return const <TownA1Stage>[];
+    }
 
     final sortedKeys = byStage.keys.toList()..sort(_compareStageKeys);
     final stages = <TownA1Stage>[];
@@ -315,7 +330,9 @@ abstract final class TownA1Layer {
         ),
       );
     }
-    return stages;
+    final result = List<TownA1Stage>.unmodifiable(stages);
+    _stagesCache[pack] = result;
+    return result;
   }
 
   static String? _stageKeyForItem(TownItem item) {
@@ -440,8 +457,11 @@ abstract final class TownA1Layer {
     required TownSnapshot snapshot,
     required TownPack pack,
     required ProgressStore progress,
+    Set<String>? unlockedStages,
   }) {
     if (building.id == snapshot.currentBuildingId) return true;
+    if (snapshot.unlockedBuildingIds.isEmpty) return false;
+    if (!snapshot.unlockedBuildingIds.contains(building.id)) return false;
     if (building.lockedUntilLevel.index > snapshot.learnerLevel.index) {
       return false;
     }
@@ -461,19 +481,14 @@ abstract final class TownA1Layer {
           }
         }
         if (earliestIdx != null && earliestIdx > 0) {
-          final unlockedStages = computeUnlockedA1Stages(
-            pack: pack,
-            progress: progress,
-          );
-          if (!unlockedStages.contains(stages[earliestIdx].id)) {
+          final resolvedUnlockedStages =
+              unlockedStages ??
+              computeUnlockedA1Stages(pack: pack, progress: progress);
+          if (!resolvedUnlockedStages.contains(stages[earliestIdx].id)) {
             return false;
           }
         }
       }
-    }
-    if (snapshot.unlockedBuildingIds.isNotEmpty &&
-        !snapshot.unlockedBuildingIds.contains(building.id)) {
-      return false;
     }
     return true;
   }
@@ -485,16 +500,16 @@ abstract final class TownA1Layer {
     required TownSnapshot snapshot,
     required TownPack pack,
     required ProgressStore progress,
+    Set<String>? unlockedStages,
   }) {
     if (item.level.index > snapshot.learnerLevel.index) return false;
     if (snapshot.learnerLevel == CefrLevel.a1) {
       final stageKey = _stageKeyForItem(item);
       if (stageKey != null && extractStages(pack).isNotEmpty) {
-        final unlockedStages = computeUnlockedA1Stages(
-          pack: pack,
-          progress: progress,
-        );
-        if (!unlockedStages.contains(stageKey)) return false;
+        final resolvedUnlockedStages =
+            unlockedStages ??
+            computeUnlockedA1Stages(pack: pack, progress: progress);
+        if (!resolvedUnlockedStages.contains(stageKey)) return false;
       }
     }
     return true;
@@ -512,6 +527,9 @@ abstract final class TownA1Layer {
     String? currentRoomId,
   }) {
     final roomItemIds = _roomItemIds(pack, currentRoomId);
+    final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
+        ? computeUnlockedA1Stages(pack: pack, progress: progress)
+        : null;
 
     TownItem? resolveItem(String key) {
       final direct = pack.items[key];
@@ -534,6 +552,7 @@ abstract final class TownA1Layer {
           snapshot: snapshot,
           pack: pack,
           progress: progress,
+          unlockedStages: unlockedStages,
         )) {
           continue;
         }
@@ -568,6 +587,9 @@ abstract final class TownA1Layer {
     String? currentRoomId,
   }) {
     final roomItemIds = _roomItemIds(pack, currentRoomId);
+    final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
+        ? computeUnlockedA1Stages(pack: pack, progress: progress)
+        : null;
     TownItem? fallback;
     for (final item in pack.items.values) {
       if (item.level != CefrLevel.a1) continue;
@@ -576,6 +598,7 @@ abstract final class TownA1Layer {
         snapshot: snapshot,
         pack: pack,
         progress: progress,
+        unlockedStages: unlockedStages,
       )) {
         continue;
       }
@@ -631,6 +654,7 @@ abstract final class TownA1Layer {
               snapshot: snapshot,
               pack: pack,
               progress: progress,
+              unlockedStages: unlockedStages,
             ))
           item,
     ];
@@ -666,6 +690,9 @@ abstract final class TownA1Layer {
     required bool quietMode,
     TownNpc? speaker,
     TownRoomLayout? room,
+    TownSnapshot? snapshot,
+    ProgressStore? progress,
+    Set<String>? unlockedStages,
   }) {
     final resolved = _resolvePromptLine(
       pack: pack,
@@ -677,10 +704,29 @@ abstract final class TownA1Layer {
     if (quietMode || skill != Skill.mouth) {
       final distractors = <TownItem>[];
       final seenIds = <String>{targetItem.id};
+      final effectiveUnlockedStages =
+          unlockedStages ??
+          (snapshot != null &&
+                  progress != null &&
+                  snapshot.learnerLevel == CefrLevel.a1
+              ? computeUnlockedA1Stages(pack: pack, progress: progress)
+              : null);
 
       void addCandidate(TownItem? item) {
         if (item == null || seenIds.contains(item.id)) return;
         if (distractors.length >= 3) return;
+        if (item.level.index > targetItem.level.index) return;
+        if (snapshot != null &&
+            progress != null &&
+            !isItemUnlockedForLevel(
+              item: item,
+              snapshot: snapshot,
+              pack: pack,
+              progress: progress,
+              unlockedStages: effectiveUnlockedStages,
+            )) {
+          return;
+        }
         seenIds.add(item.id);
         distractors.add(item);
       }

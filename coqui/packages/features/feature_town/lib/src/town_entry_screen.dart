@@ -172,6 +172,9 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
     final pack = widget.services.townPack;
     final store = widget.services.storage(TownSaveStore.storageSpace);
 
+    var resolvedBuildingId = engine?.state.currentBuildingId;
+    var resolvedRoomId = engine?.state.currentRoomId;
+
     if (pack != null &&
         pack.layout.buildingById('home') != null &&
         engine != null &&
@@ -184,7 +187,16 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           isHomeBuilding: true,
         );
       }
-      engine.dispatch(const TravelTo('home'));
+      final event = engine.dispatch(const TravelTo('home'));
+      if (event is TownTravelledEvent) {
+        resolvedBuildingId = event.toBuildingId;
+        if (event.roomId.isNotEmpty) {
+          resolvedRoomId = event.roomId;
+        }
+      } else {
+        resolvedBuildingId = engine.state.currentBuildingId;
+        resolvedRoomId = engine.state.currentRoomId;
+      }
     }
 
     final persisted = await TownSaveStore.persistAppearance(
@@ -194,8 +206,8 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       clock: widget.services.clock,
       lifeStage: TownSaveStore.lifeStageAdult,
       movedOut: true,
-      currentBuildingId: engine?.state.currentBuildingId,
-      currentRoomId: engine?.state.currentRoomId,
+      currentBuildingId: resolvedBuildingId,
+      currentRoomId: resolvedRoomId,
     );
     if (!mounted) return;
     setState(() {
@@ -355,6 +367,11 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       case _TownEntryMode.editCreator:
         return CharacterCreatorScreen(
           services: widget.services,
+          learnerLevel:
+              engine?.state.learnerLevel ??
+              (_lifeStage == TownSaveStore.lifeStageAdult
+                  ? CefrLevel.a2
+                  : CefrLevel.a1),
           initialAppearance: _appearance,
           isEditMode: true,
           spritePack: _spritePack,
@@ -377,6 +394,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           ),
           isEditMode: false,
           isGrowUpTransition: true,
+          persistOnConfirm: false,
           confirmButtonLabel: TownWording.growUpMoveOutButton,
           spritePack: _spritePack,
           onSaved: _handleGrowUpSaved,

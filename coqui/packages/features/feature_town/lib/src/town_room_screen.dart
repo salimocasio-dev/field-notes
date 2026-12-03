@@ -154,6 +154,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
   final List<TownItem> _extraIntroQueue = <TownItem>[];
   final Set<String> _sessionRecheckIds = <String>{};
   bool _localPromptIsRecheck = false;
+  Set<String> _unlockedStages = const <String>{};
+  Set<String> _lockedTouchAreaIds = const <String>{};
 
   bool _quietMode = false;
   bool _itemsDrawerOpen = false;
@@ -221,30 +223,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   /// Touch area IDs in the current room locked above the learner's current
   /// CEFR level or A1 stage.
-  Set<String> get lockedTouchAreaIds {
-    final snapshot = _snapshot;
-    final pack = widget.services.townPack;
-    final bundle = _bundle;
-    if (snapshot == null || pack == null || bundle == null) {
-      return const <String>{};
-    }
-    final locked = <String>{};
-    for (final ta in bundle.layout.touchAreas) {
-      final itemId = ta.itemId;
-      if (itemId == null) continue;
-      final item = pack.items[itemId];
-      if (item == null) continue;
-      if (!TownA1Layer.isItemUnlockedForLevel(
-        item: item,
-        snapshot: snapshot,
-        pack: pack,
-        progress: widget.services.progress,
-      )) {
-        locked.add(ta.id);
-      }
-    }
-    return locked;
-  }
+  Set<String> get lockedTouchAreaIds => _lockedTouchAreaIds;
 
   /// Active visual bundle for the current room, if loaded.
   TownRoomVisualBundle? get currentVisualBundle => _bundle;
@@ -357,9 +336,14 @@ class TownRoomScreenState extends State<TownRoomScreen>
         !identical(oldWidget.services.townEngine, widget.services.townEngine)) {
       _loadedRoomKey = null;
       _syncRoomAndRender(notifyPaint: true);
-    } else if (oldWidget.spritePack != widget.spritePack ||
+    } else if (!identical(
+          oldWidget.services.progress,
+          widget.services.progress,
+        ) ||
+        oldWidget.spritePack != widget.spritePack ||
         oldWidget.lifeStage != widget.lifeStage) {
       _syncCompanionInRoom();
+      _refreshA1UnlockCache();
       _renderCurrentFrame(notifyPaint: true);
     }
 
@@ -417,9 +401,49 @@ class TownRoomScreenState extends State<TownRoomScreen>
     _progressSub = progress.changes.listen((_) {
       if (!mounted) return;
       setState(() {
+        _refreshA1UnlockCache();
         _renderCurrentFrame(notifyPaint: true);
       });
     });
+  }
+
+  void _refreshA1UnlockCache() {
+    final snapshot = _snapshot;
+    final pack = widget.services.townPack;
+    final bundle = _bundle;
+    if (snapshot == null || pack == null) {
+      _unlockedStages = const <String>{};
+      _lockedTouchAreaIds = const <String>{};
+      return;
+    }
+    final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
+        ? TownA1Layer.computeUnlockedA1Stages(
+            pack: pack,
+            progress: widget.services.progress,
+          )
+        : const <String>{};
+    _unlockedStages = unlockedStages;
+    if (bundle == null) {
+      _lockedTouchAreaIds = const <String>{};
+      return;
+    }
+    final locked = <String>{};
+    for (final ta in bundle.layout.touchAreas) {
+      final itemId = ta.itemId;
+      if (itemId == null) continue;
+      final item = pack.items[itemId];
+      if (item == null) continue;
+      if (!TownA1Layer.isItemUnlockedForLevel(
+        item: item,
+        snapshot: snapshot,
+        pack: pack,
+        progress: widget.services.progress,
+        unlockedStages: unlockedStages,
+      )) {
+        locked.add(ta.id);
+      }
+    }
+    _lockedTouchAreaIds = Set.unmodifiable(locked);
   }
 
   void _bindEngine(TownEngine? engine) {
@@ -539,6 +563,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _bundle = null;
       _ppEngine = null;
       _loadedRoomKey = null;
+      _unlockedStages = const <String>{};
+      _lockedTouchAreaIds = const <String>{};
       return;
     }
 
@@ -573,6 +599,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _syncCompanionInRoom(preserveExisting: true);
     }
 
+    _refreshA1UnlockCache();
     _renderCurrentFrame(
       notifyPaint: notifyPaint,
       deferFrameCallback: deferFrameCallback,
@@ -1127,6 +1154,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
           if (_extraIntroQueue.isNotEmpty) {
             _activateNextExtraIntro(pack);
           }
+          _refreshA1UnlockCache();
           _renderCurrentFrame(notifyPaint: true);
         });
       } else {
@@ -1204,6 +1232,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       quietMode: _quietMode,
       speaker: speaker,
       room: _bundle?.layout,
+      snapshot: snapshot,
+      progress: widget.services.progress,
+      unlockedStages: _unlockedStages,
     );
     if (prompt.clipId != null && prompt.clipId!.isNotEmpty) {
       unawaited(widget.services.clips.play(prompt.clipId!));
@@ -1263,6 +1294,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       quietMode: _quietMode,
       speaker: _activeCompanionNpc(pack),
       room: _bundle?.layout,
+      snapshot: _snapshot,
+      progress: widget.services.progress,
+      unlockedStages: _unlockedStages,
     );
     _localA1Prompt = prompt;
     if (prompt.clipId != null && prompt.clipId!.isNotEmpty) {
@@ -1407,6 +1441,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
               pack.signs['prompt_unrecognized'] ??
               pack.language.micWords['notYet'];
         }
+        _refreshA1UnlockCache();
         _renderCurrentFrame(notifyPaint: true);
       });
       return;
@@ -1679,6 +1714,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                     snapshot: snapshot,
                     pack: pack,
                     progress: widget.services.progress,
+                    unlockedStages: _unlockedStages,
                   ),
             );
             final stageWidget = _buildStage(

@@ -17,6 +17,8 @@ Story #649 (`T7.3 feature_town: Kid + Mamá mode & word-gated A1 interaction lay
 
 `feature_town` implements `TownA1Layer` (`lib/src/town_a1_layer.dart`) as a pure-Dart layer over `coqui_contracts` (`TownPack`, `TownSnapshot`, `TownSave`, `ProgressStore`), drives A1 Kid/Mamá mode and word-gated unlocks locally in `TownEntryScreen`, `TownRoomScreen`, and `TownMapScreen`, and tests everything against `FakeTownEngine` + `FakeTownPack` + `FakeProgressStore`.
 
+Note (nice-to-have in `coqui_contracts`): adding `TownSnapshot.copyWith` would let `TownMapScreen` update `buildingNeeds` / `unlockedBuildingIds` without field-by-field `TownSnapshot` reconstruction.
+
 ## Order and branch
 
 Order #649, branch `lane/feature_town/649`.

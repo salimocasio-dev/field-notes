@@ -20,6 +20,7 @@ class CharacterCreatorScreen extends StatefulWidget {
     this.learnerLevel,
     this.isEditMode = false,
     this.isGrowUpTransition = false,
+    this.persistOnConfirm = true,
     this.confirmButtonLabel,
     this.onSaved,
     this.onBack,
@@ -51,6 +52,7 @@ class CharacterCreatorScreen extends StatefulWidget {
   final CefrLevel? learnerLevel;
   final bool isEditMode;
   final bool isGrowUpTransition;
+  final bool persistOnConfirm;
   final String? confirmButtonLabel;
   final ValueChanged<CharacterAppearance>? onSaved;
   final VoidCallback? onBack;
@@ -71,7 +73,9 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   CefrLevel get _learnerLevel =>
       widget.learnerLevel ??
       widget.services.townEngine?.state.learnerLevel ??
-      CefrLevel.a1;
+      (CreatorCatalog.isAdultBodyId(widget.initialAppearance?.bodyId)
+          ? CefrLevel.a2
+          : CefrLevel.a1);
 
   bool get _isKidStage => CreatorCatalog.isKidLevel(_learnerLevel);
 
@@ -148,16 +152,18 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
     try {
       final savedAppearance = _appearance;
       widget.services.townEngine?.dispatch(UpdateAppearance(savedAppearance));
-      await TownSaveStore.persistAppearance(
-        store: widget.services.storage(TownSaveStore.storageSpace),
-        appearance: savedAppearance,
-        engine: widget.services.townEngine,
-        clock: widget.services.clock,
-        lifeStage: _isKidStage
-            ? TownSaveStore.lifeStageKid
-            : TownSaveStore.lifeStageAdult,
-        movedOut: widget.isGrowUpTransition || !_isKidStage,
-      );
+      if (widget.persistOnConfirm) {
+        await TownSaveStore.persistAppearance(
+          store: widget.services.storage(TownSaveStore.storageSpace),
+          appearance: savedAppearance,
+          engine: widget.services.townEngine,
+          clock: widget.services.clock,
+          lifeStage: _isKidStage
+              ? TownSaveStore.lifeStageKid
+              : TownSaveStore.lifeStageAdult,
+          movedOut: widget.isGrowUpTransition || !_isKidStage,
+        );
+      }
       if (!mounted) return;
       widget.onSaved?.call(savedAppearance);
     } finally {

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -1244,5 +1246,352 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  });
+
+  group('6. Claude review regression fixes', () {
+    testWidgets(
+      'legacy A2+ save without lifeStage/movedOut flags stays a2_adult across persistAppearance and CharacterCreatorScreen edits',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final store = FakeKeyValueStore();
+        final clock = FakeClock();
+        final legacySave = TownSave(
+          townDay: 3,
+          timeBlock: TownTimeBlock.afternoon,
+          currentBuildingId: 'home',
+          currentRoomId: 'adult_home_room',
+          money: 50,
+          slumpLevel: 0,
+          appearance: CreatorCatalog.defaultAdultAppearance,
+          worldFlags: const {TownSaveStore.characterCreatedFlag: true},
+          normalDailyNeedTarget: 3,
+          lastRealDayUtc: '2026-12-01',
+        );
+        await store.write(
+          TownSaveStore.saveKey,
+          jsonEncode(legacySave.toJson()),
+        );
+
+        // Direct persistAppearance without engine and without explicit lifeStage.
+        final directUpdated = await TownSaveStore.persistAppearance(
+          store: store,
+          appearance: CreatorCatalog.defaultAdultAppearance.copyWith(
+            hairId: 'hair_bob',
+          ),
+          clock: clock,
+        );
+        expect(
+          directUpdated.worldFlags[TownSaveStore.lifeStageFlag],
+          TownSaveStore.lifeStageAdult,
+        );
+        expect(directUpdated.worldFlags[TownSaveStore.movedOutFlag], isTrue);
+        expect(
+          directUpdated.worldFlags.containsKey(TownSaveStore.a1StageFlag),
+          isFalse,
+        );
+
+        // Re-seed clean legacy save without lifeStage/movedOut flags and edit via UI.
+        await store.write(
+          TownSaveStore.saveKey,
+          jsonEncode(legacySave.toJson()),
+        );
+        final engine = _makeA1Engine(
+          pack: pack,
+          learnerLevel: CefrLevel.a2,
+          currentBuildingId: 'home',
+          currentRoomId: 'adult_home_room',
+          appearance: CreatorCatalog.defaultAdultAppearance,
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          townStore: store,
+          reduceMotion: true,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        // Opens directly in adult room (no kid mode, no grow-up trigger).
+        expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
+        var roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.isA1KidMode, isFalse);
+
+        // Open Mirror & closet, change hair, and save.
+        await tapWidget(tester, find.byKey(TownEntryScreen.closetButtonKey));
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+        await tapWidget(
+          tester,
+          find.byKey(CharacterPartPicker.optionKey('hair_bob')),
+        );
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+
+        final savedAfterEdit = TownSaveStore.read(store)!;
+        expect(savedAfterEdit.appearance.hairId, 'hair_bob');
+        expect(
+          savedAfterEdit.worldFlags[TownSaveStore.lifeStageFlag],
+          TownSaveStore.lifeStageAdult,
+        );
+        expect(savedAfterEdit.worldFlags[TownSaveStore.movedOutFlag], isTrue);
+        expect(
+          savedAfterEdit.worldFlags.containsKey(TownSaveStore.a1StageFlag),
+          isFalse,
+        );
+
+        roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.isA1KidMode, isFalse);
+      },
+    );
+
+    testWidgets(
+      'empty unlockedBuildingIds opens only currentBuildingId for both A1 and A2 on TownA1Layer and TownMapScreen',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final progress = FakeProgressStore();
+        // Even if stage a1_1 is fully met, empty unlockedBuildingIds only opens currentBuildingId.
+        for (final id in [
+          'item_bed',
+          'item_table',
+          'item_water',
+          'item_lamp',
+        ]) {
+          progress.answer(id, Skill.ear, ok: true, intro: true);
+        }
+
+        final a1Engine = _makeA1Engine(
+          pack: pack,
+          learnerLevel: CefrLevel.a1,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+          unlockedBuildingIds: const {},
+        );
+        expect(
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('family_house')!,
+            snapshot: a1Engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isTrue,
+        );
+        expect(
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('town_park')!,
+            snapshot: a1Engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isFalse,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownMapScreen(
+              services: makeRoomServices(
+                engine: a1Engine,
+                pack: pack,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(TownMapKeys.buildingLockKey('family_house')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(TownMapKeys.buildingLockKey('town_park')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownMapKeys.buildingLockKey('grocery_store')),
+          findsOneWidget,
+        );
+
+        // A2 with empty unlockedBuildingIds also opens only currentBuildingId ('home').
+        final a2Engine = _makeA1Engine(
+          pack: pack,
+          learnerLevel: CefrLevel.a2,
+          currentBuildingId: 'home',
+          currentRoomId: 'adult_home_room',
+          unlockedBuildingIds: const {},
+        );
+        expect(
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('home')!,
+            snapshot: a2Engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isTrue,
+        );
+        expect(
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('family_house')!,
+            snapshot: a2Engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isFalse,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownMapScreen(
+              key: const ValueKey<String>('a2_empty_unlocked_map'),
+              services: makeRoomServices(
+                engine: a2Engine,
+                pack: pack,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownMapKeys.buildingLockKey('home')), findsNothing);
+        expect(
+          find.byKey(TownMapKeys.buildingLockKey('family_house')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownMapKeys.buildingLockKey('town_park')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'legacy A1 kid save triggers grow-up at A2 and performs only ONE TownSaveStore write on move-out confirm',
+      (tester) async {
+        setPhoneViewport(tester);
+        final pack = _makeUnifiedA1Pack();
+        final store = FakeKeyValueStore();
+        final legacyKidSave = TownSave(
+          townDay: 2,
+          timeBlock: TownTimeBlock.morning,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+          money: 20,
+          slumpLevel: 0,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          worldFlags: const {TownSaveStore.characterCreatedFlag: true},
+          normalDailyNeedTarget: 3,
+          lastRealDayUtc: '2026-12-01',
+        );
+        await store.write(
+          TownSaveStore.saveKey,
+          jsonEncode(legacyKidSave.toJson()),
+        );
+
+        final engine = _makeA1Engine(
+          pack: pack,
+          learnerLevel: CefrLevel.a2,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          townStore: store,
+          reduceMotion: true,
+        );
+
+        expect(
+          TownA1Layer.shouldTriggerGrowUp(
+            snapshot: engine.state,
+            progress: services.progress,
+            save: legacyKidSave,
+            alreadyHandledInSession: false,
+          ),
+          isTrue,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(TownEntryScreen(services: services, spritePack: spritePack)),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
+        await tapWidget(tester, find.byKey(TownEntryScreen.growUpContinueKey));
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+
+        final writesBeforeConfirm = store.writes.length;
+        await tapWidget(
+          tester,
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+        );
+        await tester.pump();
+
+        expect(store.writes.length - writesBeforeConfirm, 1);
+        expect(engine.state.currentBuildingId, 'home');
+        final persisted = TownSaveStore.read(store)!;
+        expect(
+          persisted.worldFlags[TownSaveStore.lifeStageFlag],
+          TownSaveStore.lifeStageAdult,
+        );
+        expect(persisted.worldFlags[TownSaveStore.movedOutFlag], isTrue);
+        expect(persisted.currentBuildingId, 'home');
+        expect(persisted.currentRoomId, 'adult_home_room');
+      },
+    );
+
+    test('buildA1InteractionPrompt never includes locked or A2+ items as distractors', () {
+      final base = _makeUnifiedA1Pack();
+      final constrainedPack = FakeTownPack(
+        language: base.language,
+        layout: base.layout,
+        items: {
+          'item_bed': base.items['item_bed']!,
+          'item_table': base.items['item_table']!,
+          'item_bench': base.items['item_bench']!,
+          'item_bank': base.items['item_bank']!,
+        },
+        rooms: base.rooms,
+        npcs: base.npcs,
+        dialogueRules: base.dialogueRules,
+        signs: base.signs,
+      );
+      final progress = FakeProgressStore();
+      final engine = _makeA1Engine(
+        pack: constrainedPack,
+        learnerLevel: CefrLevel.a1,
+      );
+
+      final prompt = TownA1Layer.buildA1InteractionPrompt(
+        pack: constrainedPack,
+        targetItem: constrainedPack.items['item_bed']!,
+        skill: Skill.ear,
+        quietMode: false,
+        speaker: constrainedPack.npcs['mama'],
+        room: constrainedPack.rooms['family_room'],
+        snapshot: engine.state,
+        progress: progress,
+      );
+
+      final optionIds = {for (final o in prompt.options) o.id};
+      expect(optionIds, equals({'item_bed', 'item_table'}));
+      expect(optionIds, isNot(contains('item_bench')));
+      expect(optionIds, isNot(contains('item_bank')));
+      expect(prompt.allowQuietBubbles, isFalse);
+    });
   });
 }

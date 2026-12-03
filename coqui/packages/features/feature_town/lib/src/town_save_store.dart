@@ -9,7 +9,7 @@ import 'package:feature_town/src/town_a1_layer.dart';
 abstract final class TownSaveStore {
   static const String storageSpace = 'town';
   static const String saveKey = 'town_save';
-  static const String characterCreatedFlag = 'characterCreated';
+  static const String characterCreatedFlag = TownA1Layer.characterCreatedFlag;
   static const String lifeStageFlag = TownA1Layer.lifeStageFlag;
   static const String lifeStageKid = TownA1Layer.lifeStageKid;
   static const String lifeStageAdult = TownA1Layer.lifeStageAdult;
@@ -70,23 +70,31 @@ abstract final class TownSaveStore {
     String? currentRoomId,
   }) async {
     final base = engine?.exportSave() ?? read(store) ?? _defaultSave(clock);
+    final resolvedLevel =
+        engine?.state.learnerLevel ??
+        (CreatorCatalog.isAdultBodyId(appearance.bodyId)
+            ? CefrLevel.a2
+            : CefrLevel.a1);
+    final effectiveLifeStage =
+        lifeStage ??
+        (base.worldFlags[lifeStageFlag] as String?) ??
+        (base.worldFlags[movedOutFlag] == true ||
+                resolvedLevel.index >= CefrLevel.a2.index
+            ? lifeStageAdult
+            : lifeStageKid);
+    final effectiveMovedOut =
+        movedOut ??
+        (base.worldFlags[movedOutFlag] as bool?) ??
+        (effectiveLifeStage == lifeStageAdult);
     final mergedFlags = <String, Object?>{
       ...base.worldFlags,
       characterCreatedFlag: true,
+      lifeStageFlag: effectiveLifeStage,
+      movedOutFlag: effectiveMovedOut,
     };
-    if (lifeStage != null) {
-      mergedFlags[lifeStageFlag] = lifeStage;
-    } else {
-      mergedFlags.putIfAbsent(lifeStageFlag, () => lifeStageKid);
-    }
-    if (movedOut != null) {
-      mergedFlags[movedOutFlag] = movedOut;
-    } else {
-      mergedFlags.putIfAbsent(movedOutFlag, () => false);
-    }
     if (a1Stage != null) {
       mergedFlags[a1StageFlag] = a1Stage;
-    } else {
+    } else if (effectiveLifeStage == lifeStageKid) {
       mergedFlags.putIfAbsent(a1StageFlag, () => 'a1_1');
     }
 
@@ -122,11 +130,7 @@ abstract final class TownSaveStore {
       money: 20,
       slumpLevel: 0,
       appearance: CreatorCatalog.defaultKidAppearance,
-      worldFlags: const {
-        lifeStageFlag: lifeStageKid,
-        movedOutFlag: false,
-        a1StageFlag: 'a1_1',
-      },
+      worldFlags: const {},
       normalDailyNeedTarget: 3,
       lastRealDayUtc: '${dt.year}-$mm-$dd',
     );

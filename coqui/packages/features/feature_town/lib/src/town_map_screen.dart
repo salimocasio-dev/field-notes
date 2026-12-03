@@ -83,6 +83,8 @@ class TownMapScreenState extends State<TownMapScreen>
 
   TownSnapshot? _snapshot;
   TownSave? _cachedSave;
+  Set<String> _effectiveUnlockedBuildingIds = const {};
+  TownSnapshot? _effectiveSnapshot;
   CreatorSpritePack? _spritePack;
   PpEngine? _ppEngine;
 
@@ -146,6 +148,7 @@ class TownMapScreenState extends State<TownMapScreen>
     _refreshCachedSave();
     _bindEngine(widget.services.townEngine);
     _bindProgress(widget.services.progress);
+    _refreshEffectiveMapState();
     _rebuildEngineForFrame();
     _renderCurrentFrame(notifyPaint: false, deferFrameCallback: true);
     if (!widget.services.reduceMotion) {
@@ -177,8 +180,10 @@ class TownMapScreenState extends State<TownMapScreen>
     }
     if (!identical(oldWidget.services.townPack, widget.services.townPack) ||
         !identical(oldWidget.services.townEngine, widget.services.townEngine) ||
+        !identical(oldWidget.services.progress, widget.services.progress) ||
         oldWidget.spritePack != widget.spritePack ||
         oldWidget.lifeStage != widget.lifeStage) {
+      _refreshEffectiveMapState();
       _renderCurrentFrame(notifyPaint: true);
     }
     if (oldWidget.services.reduceMotion != widget.services.reduceMotion) {
@@ -214,6 +219,7 @@ class TownMapScreenState extends State<TownMapScreen>
     _progressSub = progress.changes.listen((_) {
       if (!mounted) return;
       setState(() {
+        _refreshEffectiveMapState();
         _renderCurrentFrame(notifyPaint: true);
       });
     });
@@ -232,8 +238,75 @@ class TownMapScreenState extends State<TownMapScreen>
     if (!mounted) return;
     setState(() {
       _snapshot = next;
+      _refreshEffectiveMapState();
       _renderCurrentFrame(notifyPaint: true);
     });
+  }
+
+  void _refreshEffectiveMapState() {
+    final snapshot = _snapshot;
+    final pack = widget.services.townPack;
+    if (snapshot == null) {
+      _effectiveUnlockedBuildingIds = const {};
+      _effectiveSnapshot = null;
+      return;
+    }
+    if (pack == null) {
+      _effectiveUnlockedBuildingIds = snapshot.unlockedBuildingIds.isEmpty
+          ? {snapshot.currentBuildingId}
+          : snapshot.unlockedBuildingIds;
+      _effectiveSnapshot = snapshot;
+      return;
+    }
+
+    final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
+        ? TownA1Layer.computeUnlockedA1Stages(
+            pack: pack,
+            progress: widget.services.progress,
+          )
+        : null;
+    final unlocked = <String>{
+      for (final b in pack.layout.buildings)
+        if (TownA1Layer.isBuildingUnlockedForA1(
+          building: b,
+          snapshot: snapshot,
+          pack: pack,
+          progress: widget.services.progress,
+          unlockedStages: unlockedStages,
+        ))
+          b.id,
+      snapshot.currentBuildingId,
+    };
+    final kidMode = _isA1KidMode(snapshot, pack);
+    final effectiveBuildingNeeds = kidMode
+        ? {
+            for (final entry in snapshot.buildingNeeds.entries)
+              entry.key: {
+                for (final area in entry.value)
+                  if (area != NeedArea.bills) area,
+              },
+          }
+        : snapshot.buildingNeeds;
+
+    _effectiveUnlockedBuildingIds = Set.unmodifiable(unlocked);
+    _effectiveSnapshot = TownSnapshot(
+      currentBuildingId: snapshot.currentBuildingId,
+      currentRoomId: snapshot.currentRoomId,
+      timeBlock: snapshot.timeBlock,
+      townDay: snapshot.townDay,
+      learnerLevel: snapshot.learnerLevel,
+      areaNeeds: snapshot.areaNeeds,
+      buildingNeeds: effectiveBuildingNeeds,
+      slumpTier: snapshot.slumpTier,
+      activePrompt: snapshot.activePrompt,
+      homeItemStates: snapshot.homeItemStates,
+      ownedHomeItems: snapshot.ownedHomeItems,
+      activePlans: snapshot.activePlans,
+      money: snapshot.money,
+      appearance: snapshot.appearance,
+      unlockedBuildingIds: _effectiveUnlockedBuildingIds,
+      quietMode: snapshot.quietMode,
+    );
   }
 
   void _rebuildEngineForFrame() {
@@ -305,47 +378,12 @@ class TownMapScreenState extends State<TownMapScreen>
     required bool notifyPaint,
     bool deferFrameCallback = false,
   }) {
-    final snapshot = _snapshot;
+    final effectiveSnapshot = _effectiveSnapshot;
     final pack = widget.services.townPack;
     final engine = _ppEngine;
-    if (snapshot == null || pack == null || engine == null) {
+    if (effectiveSnapshot == null || pack == null || engine == null) {
       return;
     }
-
-    final effectiveUnlocked = <String>{
-      for (final b in pack.layout.buildings)
-        if (_isBuildingOpen(b, snapshot)) b.id,
-      snapshot.currentBuildingId,
-    };
-    final kidMode = _isA1KidMode(snapshot, pack);
-    final effectiveBuildingNeeds = kidMode
-        ? {
-            for (final entry in snapshot.buildingNeeds.entries)
-              entry.key: {
-                for (final area in entry.value)
-                  if (area != NeedArea.bills) area,
-              },
-          }
-        : snapshot.buildingNeeds;
-
-    final effectiveSnapshot = TownSnapshot(
-      currentBuildingId: snapshot.currentBuildingId,
-      currentRoomId: snapshot.currentRoomId,
-      timeBlock: snapshot.timeBlock,
-      townDay: snapshot.townDay,
-      learnerLevel: snapshot.learnerLevel,
-      areaNeeds: snapshot.areaNeeds,
-      buildingNeeds: effectiveBuildingNeeds,
-      slumpTier: snapshot.slumpTier,
-      activePrompt: snapshot.activePrompt,
-      homeItemStates: snapshot.homeItemStates,
-      ownedHomeItems: snapshot.ownedHomeItems,
-      activePlans: snapshot.activePlans,
-      money: snapshot.money,
-      appearance: snapshot.appearance,
-      unlockedBuildingIds: effectiveUnlocked,
-      quietMode: snapshot.quietMode,
-    );
 
     _buildingHitRects = TownMapArt.renderTownFrame(
       engine: engine,
@@ -404,6 +442,9 @@ class TownMapScreenState extends State<TownMapScreen>
   }
 
   bool _isBuildingOpen(TownBuilding building, TownSnapshot snapshot) {
+    if (identical(snapshot, _snapshot) && _effectiveSnapshot != null) {
+      return _effectiveUnlockedBuildingIds.contains(building.id);
+    }
     final pack = widget.services.townPack;
     if (pack == null) {
       return snapshot.unlockedBuildingIds.isEmpty

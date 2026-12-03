@@ -47,6 +47,14 @@ abstract final class CreatorCatalog {
   /// Returns true when [level] uses the A1 kid character stage.
   static bool isKidLevel(CefrLevel level) => level == CefrLevel.a1;
 
+  /// Returns true when [id] is an A1 kid outfit in [kidBodies].
+  static bool isKidBodyId(String? id) =>
+      id != null && _validKidBodyIds.contains(id);
+
+  /// Returns true when [id] is an A2+ adult outfit in [adultBodies].
+  static bool isAdultBodyId(String? id) =>
+      id != null && _validAdultBodyIds.contains(id);
+
   /// Default player appearance for the A1 kid stage and first-time entry.
   static final CharacterAppearance defaultKidAppearance = CharacterAppearance(
     sex: CharacterSex.male,
