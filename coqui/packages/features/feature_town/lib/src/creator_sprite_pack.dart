@@ -80,7 +80,7 @@ final class CreatorHairAsset {
 }
 
 /// Mount point type for starter gear overlays.
-enum CreatorGearMount { head, backpack }
+enum CreatorGearMount { head, face, backpack }
 
 /// Decoded starter gear asset across all four directions.
 final class CreatorGearAsset {
@@ -259,9 +259,11 @@ class CreatorSpritePack {
     for (final entry in rawGears.entries) {
       final gJson = entry.value as Map<String, dynamic>;
       final palette = _decodePalette(gJson['palette'] as List<dynamic>);
-      final mount = gJson['mount'] == 'backpack'
-          ? CreatorGearMount.backpack
-          : CreatorGearMount.head;
+      final mount = switch (gJson['mount']) {
+        'backpack' => CreatorGearMount.backpack,
+        'face' => CreatorGearMount.face,
+        _ => CreatorGearMount.head,
+      };
       final dirsJson = gJson['directions'] as Map<String, dynamic>;
       final dirs = <CreatorDirection, CreatorSpriteCell>{};
       for (final dir in CreatorDirection.values) {

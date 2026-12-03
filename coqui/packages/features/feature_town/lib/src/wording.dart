@@ -55,6 +55,7 @@ abstract final class TownWording {
   static const String bodyKidOveralls = 'Overalls';
   static const String bodyKidDress = 'Dress';
   static const String bodyKidHoodie = 'Hoodie';
+  static const String bodyToddler = 'Shorts';
   static const String bodyCasualTee = 'Tee';
   static const String bodyHoodie = 'Hoodie';
   static const String bodyCasualSkirt = 'Skirt';

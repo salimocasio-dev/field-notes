@@ -192,7 +192,7 @@ void main() {
         'body_casual_tee',
       );
 
-      // A1 accepts all 4 kid bodies, rejects adult body back to body_child.
+      // A1 accepts all 5 kid bodies, rejects adult body back to body_child.
       for (final opt in CreatorCatalog.kidBodies) {
         final norm = CreatorCatalog.normalizeAppearance(
           CreatorCatalog.defaultKidAppearance.copyWith(bodyId: opt.id),
@@ -224,7 +224,7 @@ void main() {
         'body_casual_tee',
       );
 
-      // learnerLevel: null accepts all 9 bodies.
+      // learnerLevel: null accepts all 10 player bodies.
       for (final opt in CreatorCatalog.allBodies) {
         final norm = CreatorCatalog.normalizeAppearance(
           CreatorCatalog.defaultAppearance.copyWith(bodyId: opt.id),
@@ -235,12 +235,13 @@ void main() {
   });
 
   group('CreatorSpritePack', () {
-    test('loads all 9 bodies, 9 hairs, and 3 starter gear with pixels', () {
+    test('loads all 11 bodies, 9 hairs, and 5 gear items with pixels', () {
       expect(pack.cellWidth, 48);
       expect(pack.cellHeight, 64);
 
-      expect(pack.bodies.length, 9);
-      expect(CreatorCatalog.bodies.length, 9);
+      expect(pack.bodies.length, 11);
+      expect(CreatorCatalog.bodies.length, 10);
+      expect(pack.bodies.keys, containsAll(CreatorCatalog.npcBodyIds));
       for (final option in CreatorCatalog.bodies) {
         final body = pack.bodies[option.id];
         expect(body, isNotNull, reason: 'Missing body ${option.id}');
@@ -279,7 +280,10 @@ void main() {
         }
       }
 
-      expect(pack.gears.length, 3);
+      expect(pack.gears.length, 5);
+      for (final id in CreatorCatalog.npcFaceGearIds) {
+        expect(pack.gears[id]!.mount, CreatorGearMount.face, reason: id);
+      }
       for (final option in CreatorCatalog.gear) {
         final gear = pack.gears[option.id];
         expect(gear, isNotNull, reason: 'Missing gear ${option.id}');

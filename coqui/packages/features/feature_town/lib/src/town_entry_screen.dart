@@ -103,9 +103,9 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
 
     if (saved != null) {
       engine?.loadSave(saved);
-      _appearance = CreatorCatalog.normalizeAppearance(saved.appearance);
+      _appearance = CreatorCatalog.normalizePlayerAppearance(saved.appearance);
     } else {
-      _appearance = CreatorCatalog.normalizeAppearance(
+      _appearance = CreatorCatalog.normalizePlayerAppearance(
         engine?.state.appearance ??
             CreatorCatalog.defaultAppearanceForLevel(initialLevel),
       );

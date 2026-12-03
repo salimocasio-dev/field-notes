@@ -217,7 +217,34 @@ abstract final class CharacterCompositor {
       );
     }
 
-    // 6. Round glasses (hidden when facing away).
+    // 6. Face gear (beard, then mustache over it) in the hair colour, hidden
+    // when facing away.
+    if (direction != CreatorDirection.back) {
+      for (final faceId in CreatorCatalog.npcFaceGearIds) {
+        if (!appearance.gearIds.contains(faceId)) continue;
+        final faceAsset = pack.gears[faceId];
+        final cell = faceAsset?.forDirection(direction);
+        if (faceAsset == null ||
+            cell == null ||
+            faceAsset.mount != CreatorGearMount.face) {
+          continue;
+        }
+        _compositeHeadAligned(
+          dst: dst,
+          w: w,
+          h: h,
+          bodyFrame: bodyFrame,
+          srcIndices: cell.indices,
+          srcPalette: swapPalette(faceAsset.palette, hairRamp: hairRamp),
+          srcHeadX: cell.headX,
+          srcHeadY: cell.headY,
+          srcHeadRadiusPx: cell.headRadiusPx,
+          dyOffset: 0.0,
+        );
+      }
+    }
+
+    // 7. Round glasses (hidden when facing away).
     if (hasGlasses && direction != CreatorDirection.back) {
       final glassesAsset = pack.gears['acc_glasses_round'];
       final cell = glassesAsset?.forDirection(direction);
@@ -237,7 +264,7 @@ abstract final class CharacterCompositor {
       }
     }
 
-    // 7. Cap on top.
+    // 8. Cap on top.
     if (hasCap) {
       final capAsset = pack.gears['acc_cap'];
       final cell = capAsset?.forDirection(direction);
