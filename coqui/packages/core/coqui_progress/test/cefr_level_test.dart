@@ -319,7 +319,7 @@ void main() {
     });
   });
 
-  group('fort check (markA1Done)', () {
+  group('A1 stage completion (markA1Done)', () {
     test('upgrades A1 to A2, sets a1Done timestamp, saves once, fires changes once, and survives restart and export/import', () async {
       final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
       final clock = SettableClock(_t0);
