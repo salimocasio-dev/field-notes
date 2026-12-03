@@ -46,7 +46,13 @@ class RecordingStore extends FakeProgressStore {
   }
 
   @override
-  void presume(List<String> words, List<String> stories, List<Object?> log) {
+  void presume(
+    List<String> words,
+    List<String> stories,
+    List<Object?> log, {
+    String? cefr,
+  }) {
+    // Forward (words, stories, log) only until FakeProgressStore.presume adds {String? cefr}.
     super.presume(words, stories, log);
     calls.add({
       't': vt.now,
