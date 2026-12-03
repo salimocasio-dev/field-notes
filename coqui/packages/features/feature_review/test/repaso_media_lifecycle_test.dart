@@ -26,7 +26,7 @@ class _PromptClips extends ScriptedClips {
     this.holdReplay,
   });
 
-  final _Load load;
+  _Load load;
   final int failAt;
   final bool throws;
   final Completer<bool>? holdReplay;
@@ -195,6 +195,40 @@ void main() {
       await b.time.runUntil(() => !b.session.running);
       expect(b.player.attempts, 1);
       b.expectSkipped();
+      b.session.dispose();
+    });
+  }
+
+  for (final failure in ['preload', 'playback']) {
+    test('a later prompt retries a clip after $failure failure', () async {
+      final b = _Session(
+        load: failure == 'preload' ? _Load.missing : _Load.ready,
+        failAt: failure == 'playback' ? 1 : 0,
+      );
+      final first = b.hear();
+      final middle = b.hear(differentFrom: first.clip);
+      b.player.target = first.clip;
+      await b.start([
+        QueueEntry.scored(first),
+        QueueEntry.scored(middle),
+        QueueEntry.scored(first),
+      ]);
+      await b.time.runUntil(
+        () => identical(b.session.item, middle) && b.session.yourTurn,
+      );
+      expect(b.session.barMarks.first, DashMark.skipped);
+      b.player.load = _Load.ready;
+      b.session.touch(middle.answer);
+      await b.time.runUntil(() => b.session.canNext);
+      b.session.pressNext();
+      await b.time.runUntil(
+        () => identical(b.session.item, first) && b.session.yourTurn,
+      );
+      expect(b.session.yourTurn, isTrue);
+      expect(b.session.clipReady(first.clip), isTrue);
+      b.session.touch(first.answer);
+      await b.time.runUntil(() => b.session.canNext);
+      expect(b.session.barMarks.last, DashMark.right);
       b.session.dispose();
     });
   }

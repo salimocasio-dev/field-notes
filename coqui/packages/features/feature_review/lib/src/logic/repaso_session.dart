@@ -207,11 +207,15 @@ class RepasoSession extends LessonBase {
   Future<bool> _awaitPictures(List<String> paths) async {
     final resolve = resolvePictures;
     if (resolve == null) return true;
-    return Future.any([
-      resolve(entry!, paths),
-      sleep(_mediaLoadMs).then((_) => false),
-      _stopped.future.then((_) => false),
-    ]);
+    try {
+      return await Future.any([
+        resolve(entry!, paths),
+        sleep(_mediaLoadMs).then((_) => false),
+        _stopped.future.then((_) => false),
+      ]);
+    } catch (_) {
+      return false;
+    }
   }
 
   final Map<String, WordPictureAsset> wordAssets;
@@ -324,7 +328,17 @@ class RepasoSession extends LessonBase {
   final _loadingClips = <String, Future<bool>>{};
   final _readyClips = <String>{};
 
-  Future<bool> _loadClip(String id) => _loadingClips.putIfAbsent(id, () async {
+  Future<bool> _loadClip(String id) {
+    if (_left || clipReady(id)) return Future.value(!_left);
+    return _loadingClips.putIfAbsent(
+      id,
+      () => _fetchClip(id).whenComplete(() {
+        _loadingClips.remove(id);
+      }),
+    );
+  }
+
+  Future<bool> _fetchClip(String id) async {
     try {
       final ready = await Future.any([
         clips.preload([id]).then((failed) => !failed.contains(id)),
@@ -336,7 +350,7 @@ class RepasoSession extends LessonBase {
     } catch (_) {
       return false;
     }
-  });
+  }
 
   void _preload(Iterable<String> ids) {
     for (final id in ids) {
