@@ -12,12 +12,19 @@ final class CreatorSpriteCell {
     required this.headX,
     required this.headY,
     required this.headRadiusPx,
+    this.handX,
+    this.handY,
   });
 
   final Uint8List indices;
   final double headX;
   final double headY;
   final double headRadiusPx;
+
+  /// The right hand of this body frame, or null (gear cells, and bodies of a
+  /// pack made before hands were packed: hand gear is then not drawn).
+  final double? handX;
+  final double? handY;
 }
 
 /// Decoded frames and palette for one body asset.
@@ -80,7 +87,7 @@ final class CreatorHairAsset {
 }
 
 /// Mount point type for starter gear overlays.
-enum CreatorGearMount { head, face, backpack }
+enum CreatorGearMount { head, face, hat, hand, backpack }
 
 /// Decoded starter gear asset across all four directions.
 final class CreatorGearAsset {
@@ -262,6 +269,8 @@ class CreatorSpritePack {
       final mount = switch (gJson['mount']) {
         'backpack' => CreatorGearMount.backpack,
         'face' => CreatorGearMount.face,
+        'hat' => CreatorGearMount.hat,
+        'hand' => CreatorGearMount.hand,
         _ => CreatorGearMount.head,
       };
       final dirsJson = gJson['directions'] as Map<String, dynamic>;
@@ -338,6 +347,8 @@ class CreatorSpritePack {
       headX: (cellJson['headX'] as num).toDouble(),
       headY: (cellJson['headY'] as num).toDouble(),
       headRadiusPx: (cellJson['headRadiusPx'] as num).toDouble(),
+      handX: (cellJson['handX'] as num?)?.toDouble(),
+      handY: (cellJson['handY'] as num?)?.toDouble(),
     );
   }
 
