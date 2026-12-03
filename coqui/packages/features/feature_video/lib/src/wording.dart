@@ -46,7 +46,7 @@ abstract final class VideoWording {
   static const statusKnown = 'Known';
   static const statusLearning = 'Learning';
   static const statusNew = 'New';
-  static const keepWord = 'Keep this word';
+  static const keepWord = 'Learn this word';
   static const inRepaso = 'In Repaso.';
   static const inRepasoToday = 'In Repaso. It comes back today.';
   static const meaningLabel = 'Meaning';
