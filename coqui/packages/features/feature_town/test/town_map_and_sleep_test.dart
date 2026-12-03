@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -1408,5 +1409,361 @@ void main() {
         expect(find.text('La plaza'), findsWidgets);
       },
     );
+  });
+
+  group('TownMapArt — Meshy Sprites, Vehicles, BakedSet Cache & Source Guard', () {
+    test('10. Meshy ext_* sprites and prop_padlock render visibly vs 3D fallback', () async {
+      TownWorldSpritePack.resetCacheForTest();
+      final world = await TownWorldSpritePack.load();
+      TownMapArt.clearCacheForTest();
+
+      final base = _makeCoherentTownPack();
+      // Extend layout with park, bus_stop, clothing_shop so all archetypes & parked vehicles appear.
+      final richLayout = TownLayout(
+        nodes: [
+          ...base.layout.nodes,
+          const TownNode(id: 'node_town_park', x: 160, y: 140),
+          const TownNode(id: 'node_clothing_shop', x: 360, y: 140),
+        ],
+        streets: [
+          ...base.layout.streets,
+          TownStreet(
+            id: 'street_family_park',
+            fromNodeId: 'node_family_house',
+            toNodeId: 'node_town_park',
+            waypoints: const [(x: 110.0, y: 140.0)],
+          ),
+          TownStreet(
+            id: 'street_park_plaza',
+            fromNodeId: 'node_town_park',
+            toNodeId: 'node_town_square',
+            waypoints: const [(x: 210.0, y: 140.0)],
+          ),
+          TownStreet(
+            id: 'street_shop_row',
+            fromNodeId: 'node_town_square',
+            toNodeId: 'node_clothing_shop',
+            waypoints: const [(x: 310.0, y: 140.0)],
+          ),
+        ],
+        buildings: [
+          ...base.layout.buildings,
+          TownBuilding(
+            id: 'town_park',
+            nodeId: 'node_town_park',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'plaza_square',
+            primaryArea: NeedArea.lonely,
+          ),
+          TownBuilding(
+            id: 'bus_stop',
+            nodeId: 'node_bus_stop',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'plaza_square',
+            primaryArea: NeedArea.bills,
+          ),
+          TownBuilding(
+            id: 'clothing_shop',
+            nodeId: 'node_clothing_shop',
+            lockedUntilLevel: CefrLevel.a2,
+            entryRoomId: 'colmado_interior',
+            primaryArea: NeedArea.messyHome,
+          ),
+        ],
+      );
+      final snap = TownSnapshot(
+        currentBuildingId: 'home',
+        currentRoomId: 'home_room',
+        timeBlock: TownTimeBlock.morning,
+        townDay: 1,
+        money: 25,
+        appearance: CreatorCatalog.defaultAppearance,
+        unlockedBuildingIds: const {
+          'home',
+          'grocery_store',
+          'town_square',
+          'town_park',
+          'bus_stop',
+        },
+      );
+
+      final worldPix = Uint32List(216 * 384);
+      final worldRects = TownMapArt.renderTownFrame(
+        engine: PpEngine(w: 216, h: 384, s: 26),
+        display: worldPix,
+        layout: richLayout,
+        snapshot: snap,
+        animTick: 0,
+        spritePack: spritePack,
+        worldSprites: world,
+        pack: base,
+      );
+      expect(worldRects.length, richLayout.buildings.length);
+
+      // Verify fallback renders distinctly when worldSprites is explicitly null
+      // and root cache is cleared.
+      TownWorldSpritePack.resetCacheForTest();
+      final fallbackPix = Uint32List(216 * 384);
+      TownMapArt.renderTownFrame(
+        engine: PpEngine(w: 216, h: 384, s: 26),
+        display: fallbackPix,
+        layout: richLayout,
+        snapshot: snap,
+        animTick: 0,
+        spritePack: spritePack,
+        worldSprites: null,
+        pack: base,
+      );
+      expect(buffersEqual(worldPix, fallbackPix), isFalse);
+
+      // Re-prime root cache for other tests.
+      await TownWorldSpritePack.load();
+
+      // Verify padlock sprite colors are present over locked building doorway (diner/bank/clothing_shop).
+      final lockRect = worldRects['bank']!;
+      final lockColors = <int>{};
+      final x0 = lockRect.x.round().clamp(0, 215);
+      final y0 = lockRect.y.round().clamp(0, 383);
+      final x1 = (lockRect.x + lockRect.w).round().clamp(0, 216);
+      final y1 = (lockRect.y + lockRect.h).round().clamp(0, 384);
+      for (var y = y0; y < y1; y++) {
+        for (var x = x0; x < x1; x++) {
+          lockColors.add(worldPix[y * 216 + x]);
+        }
+      }
+      expect(lockColors.length, greaterThan(10));
+    });
+
+    test('11. Meshy veh_* sprites render across all 4 cardinal directions plus parked vehicles', () async {
+      final world = await TownWorldSpritePack.load();
+      TownMapArt.clearCacheForTest();
+
+      // Build a 4-way intersection layout to exercise left, right, front, back travel.
+      final crossLayout = TownLayout(
+        nodes: const [
+          TownNode(id: 'node_center', x: 150, y: 150),
+          TownNode(id: 'node_left', x: 50, y: 150),
+          TownNode(id: 'node_right', x: 250, y: 150),
+          TownNode(id: 'node_up', x: 150, y: 50),
+          TownNode(id: 'node_down', x: 150, y: 250),
+        ],
+        streets: [
+          TownStreet(
+            id: 's_l',
+            fromNodeId: 'node_center',
+            toNodeId: 'node_left',
+          ),
+          TownStreet(
+            id: 's_r',
+            fromNodeId: 'node_center',
+            toNodeId: 'node_right',
+          ),
+          TownStreet(id: 's_u', fromNodeId: 'node_center', toNodeId: 'node_up'),
+          TownStreet(
+            id: 's_d',
+            fromNodeId: 'node_center',
+            toNodeId: 'node_down',
+          ),
+        ],
+        buildings: [
+          TownBuilding(
+            id: 'home',
+            nodeId: 'node_center',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'home_room',
+            primaryArea: NeedArea.tired,
+          ),
+          TownBuilding(
+            id: 'grocery_store',
+            nodeId: 'node_left',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'colmado_interior',
+            primaryArea: NeedArea.hungry,
+          ),
+          TownBuilding(
+            id: 'town_square',
+            nodeId: 'node_right',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'plaza_square',
+            primaryArea: NeedArea.lonely,
+          ),
+          TownBuilding(
+            id: 'clothing_shop',
+            nodeId: 'node_up',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'colmado_interior',
+            primaryArea: NeedArea.messyHome,
+          ),
+          TownBuilding(
+            id: 'diner',
+            nodeId: 'node_down',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'colmado_interior',
+            primaryArea: NeedArea.hungry,
+          ),
+        ],
+      );
+
+      final snap = TownSnapshot(
+        currentBuildingId: 'home',
+        currentRoomId: 'home_room',
+        timeBlock: TownTimeBlock.morning,
+        townDay: 1,
+        money: 25,
+        appearance: CreatorCatalog.defaultAppearance,
+        unlockedBuildingIds: const {
+          'home',
+          'grocery_store',
+          'town_square',
+          'clothing_shop',
+          'diner',
+        },
+      );
+
+      final idlePix = Uint32List(216 * 384);
+      TownMapArt.renderTownFrame(
+        engine: PpEngine(w: 216, h: 384, s: 26),
+        display: idlePix,
+        layout: crossLayout,
+        snapshot: snap,
+        animTick: 0,
+        spritePack: spritePack,
+        worldSprites: world,
+      );
+
+      final dirBuffers = <String, Uint32List>{};
+      for (final vehicle in [
+        'veh_car_sedan',
+        'veh_bus',
+        'veh_bicycle',
+        'veh_moto_red',
+      ]) {
+        for (final target in const [
+          (node: 'node_left', dir: CreatorDirection.left),
+          (node: 'node_right', dir: CreatorDirection.right),
+          (node: 'node_down', dir: CreatorDirection.front),
+          (node: 'node_up', dir: CreatorDirection.back),
+        ]) {
+          final route = TownStreetRouter.shortestPath(
+            crossLayout,
+            'node_center',
+            target.node,
+          );
+          expect(route.directionAt(0.5), target.dir);
+          final pix = Uint32List(216 * 384);
+          TownMapArt.renderTownFrame(
+            engine: PpEngine(w: 216, h: 384, s: 26),
+            display: pix,
+            layout: crossLayout,
+            snapshot: snap,
+            animTick: 0,
+            spritePack: spritePack,
+            worldSprites: world,
+            activeRoute: route,
+            travelProgress: 0.5,
+            travelVehicleOverride: vehicle,
+          );
+          expect(
+            buffersEqual(idlePix, pix),
+            isFalse,
+            reason: '$vehicle moving ${target.dir.name} should mutate frame',
+          );
+          dirBuffers['$vehicle:${target.dir.name}'] = pix;
+        }
+      }
+
+      // Left vs Right vs Front vs Back renders distinct frames for veh_car_sedan.
+      expect(
+        buffersEqual(
+          dirBuffers['veh_car_sedan:left']!,
+          dirBuffers['veh_car_sedan:right']!,
+        ),
+        isFalse,
+      );
+      expect(
+        buffersEqual(
+          dirBuffers['veh_car_sedan:front']!,
+          dirBuffers['veh_car_sedan:back']!,
+        ),
+        isFalse,
+      );
+    });
+
+    test('12. BakedSet LRU cache reuses static bake across ticks and re-bakes on timeBlock change', () async {
+      final world = await TownWorldSpritePack.load();
+      TownMapArt.clearCacheForTest();
+      expect(TownMapArt.bakeCountForTest, 0);
+
+      final pack = _makeCoherentTownPack();
+      final engine = PpEngine(w: 216, h: 384, s: 26);
+      final display = Uint32List(216 * 384);
+
+      TownSnapshot makeSnap(TownTimeBlock block) => TownSnapshot(
+        currentBuildingId: 'home',
+        currentRoomId: 'home_room',
+        timeBlock: block,
+        townDay: 1,
+        money: 25,
+        appearance: CreatorCatalog.defaultAppearance,
+        unlockedBuildingIds: const {'home', 'grocery_store', 'town_square'},
+      );
+
+      for (var tick = 0; tick < 6; tick++) {
+        TownMapArt.renderTownFrame(
+          engine: engine,
+          display: display,
+          layout: pack.layout,
+          snapshot: makeSnap(TownTimeBlock.morning),
+          animTick: tick,
+          spritePack: spritePack,
+          worldSprites: world,
+          pack: pack,
+        );
+      }
+      expect(TownMapArt.bakeCountForTest, 1);
+
+      // Switching timeBlock triggers one new bake, then ticks reuse it.
+      TownMapArt.renderTownFrame(
+        engine: engine,
+        display: display,
+        layout: pack.layout,
+        snapshot: makeSnap(TownTimeBlock.evening),
+        animTick: 0,
+        spritePack: spritePack,
+        worldSprites: world,
+        pack: pack,
+      );
+      expect(TownMapArt.bakeCountForTest, 2);
+
+      TownMapArt.renderTownFrame(
+        engine: engine,
+        display: display,
+        layout: pack.layout,
+        snapshot: makeSnap(TownTimeBlock.evening),
+        animTick: 3,
+        spritePack: spritePack,
+        worldSprites: world,
+        pack: pack,
+      );
+      expect(TownMapArt.bakeCountForTest, 2);
+
+      // Switching back to morning hits the LRU cache without re-baking.
+      TownMapArt.renderTownFrame(
+        engine: engine,
+        display: display,
+        layout: pack.layout,
+        snapshot: makeSnap(TownTimeBlock.morning),
+        animTick: 4,
+        spritePack: spritePack,
+        worldSprites: world,
+        pack: pack,
+      );
+      expect(TownMapArt.bakeCountForTest, 2);
+    });
+
+    test('13. town_map_art.dart contains zero fillRect helpers or calls', () {
+      final src = File('lib/src/town_map_art.dart').readAsStringSync();
+      expect(src.contains('fillRect'), isFalse);
+    });
   });
 }

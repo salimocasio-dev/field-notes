@@ -137,7 +137,10 @@ class TownMapScreenState extends State<TownMapScreen>
       TownWorldSpritePack.load()
           .then((pack) {
             if (!mounted || _worldSprites != null) return;
-            _worldSprites = pack;
+            setState(() {
+              _worldSprites = pack;
+              _renderCurrentFrame(notifyPaint: true);
+            });
           })
           .catchError((Object _) {});
     }
@@ -180,6 +183,10 @@ class TownMapScreenState extends State<TownMapScreen>
         widget.spritePack != null) {
       _spritePack = widget.spritePack;
     }
+    if (!identical(oldWidget.worldSprites, widget.worldSprites) &&
+        widget.worldSprites != null) {
+      _worldSprites = widget.worldSprites;
+    }
     if (!identical(oldWidget.services.townEngine, widget.services.townEngine)) {
       _snapshotSub?.cancel();
       _bindEngine(widget.services.townEngine);
@@ -195,6 +202,7 @@ class TownMapScreenState extends State<TownMapScreen>
         !identical(oldWidget.services.townEngine, widget.services.townEngine) ||
         !identical(oldWidget.services.progress, widget.services.progress) ||
         oldWidget.spritePack != widget.spritePack ||
+        oldWidget.worldSprites != widget.worldSprites ||
         oldWidget.lifeStage != widget.lifeStage) {
       _refreshEffectiveMapState();
       _renderCurrentFrame(notifyPaint: true);
@@ -405,6 +413,7 @@ class TownMapScreenState extends State<TownMapScreen>
       snapshot: effectiveSnapshot,
       animTick: _animTick,
       spritePack: _spritePack,
+      worldSprites: _worldSprites,
       activeRoute: _activeRoute,
       travelProgress: _travelProgress,
       pack: pack,

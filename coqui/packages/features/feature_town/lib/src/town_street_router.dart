@@ -272,11 +272,11 @@ final class TownLayoutProjection {
     required int canvasW,
     required int canvasH,
     int? skyHeight,
-    double padX = 28.0,
-    double padTop = 22.0,
-    double padBottom = 26.0,
+    double padX = 24.0,
+    double padTop = 34.0,
+    double padBottom = 24.0,
   }) {
-    final resolvedSkyH = skyHeight ?? (canvasH * 0.22).round();
+    final resolvedSkyH = skyHeight ?? (canvasH * 0.20).round();
     var minX = double.infinity;
     var maxX = double.negativeInfinity;
     var minY = double.infinity;
@@ -311,19 +311,24 @@ final class TownLayoutProjection {
     final availW = math.max(16.0, canvasW - padX * 2);
     final availH = math.max(16.0, canvasH - groundTop - padBottom);
 
-    final double scale;
+    final double scaleX;
+    final double scaleY;
     if (spanX > 1e-6 && spanY > 1e-6) {
-      scale = math.min(availW / spanX, availH / spanY);
+      final baseX = availW / spanX;
+      final baseY = availH / spanY;
+      scaleX = math.min(baseX, baseY * 1.35);
+      scaleY = math.min(baseY, scaleX * 1.65);
     } else if (spanX > 1e-6) {
-      scale = availW / spanX;
+      scaleX = scaleY = availW / spanX;
     } else if (spanY > 1e-6) {
-      scale = availH / spanY;
+      scaleX = scaleY = availH / spanY;
     } else {
-      scale = 1.0;
+      scaleX = scaleY = 1.0;
     }
+    final scale = math.min(scaleX, scaleY);
 
-    final projW = spanX * scale;
-    final projH = spanY * scale;
+    final projW = spanX * scaleX;
+    final projH = spanY * scaleY;
     final offsetX = padX + (availW - projW) * 0.5;
     final offsetY = groundTop + (availH - projH) * 0.5;
 
@@ -334,6 +339,8 @@ final class TownLayoutProjection {
       minX: minX,
       minY: minY,
       scale: scale,
+      scaleX: scaleX,
+      scaleY: scaleY,
       offsetX: offsetX,
       offsetY: offsetY,
     );
@@ -346,6 +353,8 @@ final class TownLayoutProjection {
     required this.minX,
     required this.minY,
     required this.scale,
+    required this.scaleX,
+    required this.scaleY,
     required this.offsetX,
     required this.offsetY,
   });
@@ -356,12 +365,16 @@ final class TownLayoutProjection {
   final double minX;
   final double minY;
   final double scale;
+  final double scaleX;
+  final double scaleY;
   final double offsetX;
   final double offsetY;
 
   /// Projects a layout-space point [pt] into pixel-canvas coordinates.
-  TownPoint layoutToCanvas(TownPoint pt) =>
-      (x: offsetX + (pt.x - minX) * scale, y: offsetY + (pt.y - minY) * scale);
+  TownPoint layoutToCanvas(TownPoint pt) => (
+    x: offsetX + (pt.x - minX) * scaleX,
+    y: offsetY + (pt.y - minY) * scaleY,
+  );
 
   /// Clamped pixel-canvas footprint rectangle for building [b] in [layout].
   TownPicRect buildingRect(TownBuilding b, TownLayout layout) {
@@ -371,15 +384,15 @@ final class TownLayoutProjection {
     );
     final maxW = math.max(1.0, canvasW - 8.0);
     final maxH = math.max(1.0, canvasH - 8.0);
-    final w = TownRoomArt.clampDouble(34.0, math.min(24.0, maxW), maxW);
-    final h = TownRoomArt.clampDouble(30.0, math.min(22.0, maxH), maxH);
+    final w = TownRoomArt.clampDouble(36.0, math.min(24.0, maxW), maxW);
+    final h = TownRoomArt.clampDouble(34.0, math.min(22.0, maxH), maxH);
     final x = TownRoomArt.clampDouble(
       center.x - w * 0.5,
       4.0,
       canvasW - w - 4.0,
     );
     final y = TownRoomArt.clampDouble(
-      center.y - h + 4.0,
+      center.y - h + 6.0,
       math.max(4.0, skyHeight - 10.0),
       canvasH - h - 4.0,
     );
