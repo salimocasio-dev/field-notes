@@ -164,7 +164,6 @@ int curtain(TownRoomKit k, double x, int ix, int iy, TownRgb c) {
 /// A far view out of a window: sky, a distant hill and roof line.
 int outsideView(TownRoomKit k, double hb, double hbTop, int ix, int iy) {
   final e = k.e;
-  final t = (hb - 50) / (hbTop - 50);
   final hill = 8 + e.noise(ix * .09, 3) * 10;
   if (hb - 50 < hill) {
     final roof = e.noise(ix * .2 + 9, 1) > .6 && hb - 50 > hill - 6;
@@ -178,14 +177,7 @@ int outsideView(TownRoomKit k, double hb, double hbTop, int ix, int iy) {
     );
   }
   k.markGlow(ix, iy);
-  return k.skyAt(
-    ix,
-    iy,
-    k.y0 - hbTop - 2,
-    k.y0 - 54,
-    sunX: 134,
-    sunY: 76 - t * 0,
-  );
+  return k.skyAt(ix, iy, k.y0 - hbTop - 2, k.y0 - 54, sunX: 134, sunY: 76);
 }
 
 const TownRgb mint = [190, 228, 204];

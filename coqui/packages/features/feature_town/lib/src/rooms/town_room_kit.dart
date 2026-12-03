@@ -155,6 +155,7 @@ class TownRoomKit {
     doorways.clear();
     chevrons.clear();
     _parts.clear();
+    _pendingCuts.clear();
   }
 
   // ---------- screen <-> room ----------
@@ -385,8 +386,6 @@ class TownRoomKit {
     (c >> 16 & 255) * k + add,
   );
 
-  int rgbOf(int r, int g, int c) => e.rgb(r, g, c);
-
   void markGlow(int ix, int iy) {
     if (ix >= 0 && iy >= 0 && ix < W && iy < H) glow[iy * W + ix] = 1;
   }
@@ -582,8 +581,8 @@ class TownRoomKit {
     e.shadeEdges();
   }
 
-  /// The light of the hour on everything drawn (not on glowing pixels), then the pixels no geometry reached are filled.
-  void lightPass({int void_ = 0}) {
+  /// The light of the hour on everything drawn (not on glowing pixels). Pixels no geometry reached stay as they are.
+  void lightPass() {
     for (var i = 0; i < W * H; i++) {
       if (e.zb[i] < -1e8 || glow[i] != 0) continue;
       e.pix[i] = light.apply(e.pix[i]);
@@ -724,7 +723,7 @@ class TownRoomKit {
   /// Finishes: cuts the recorded pieces out of the final picture. Call after the light pass and pools.
   void cutAll() {
     for (final p in _parts.values) {
-      _addCut(p.name, p.baseY, p.mask, W, 0, 0, W, H);
+      _addCut(p.name, p.baseY, p.mask);
     }
     for (final c in _pendingCuts) {
       _addCutLocal(c);
@@ -759,16 +758,8 @@ class TownRoomKit {
     }
   }
 
-  void _addCut(
-    String name,
-    double baseY,
-    Uint8List mask,
-    int mw,
-    int ox,
-    int oy,
-    int w,
-    int h,
-  ) {
+  void _addCut(String name, double baseY, Uint8List mask) {
+    const mw = W, w = W, h = H;
     var x0 = w, y0c = h, x1 = -1, y1c = -1;
     for (var y = 0; y < h; y++) {
       for (var x = 0; x < w; x++) {

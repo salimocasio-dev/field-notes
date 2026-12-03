@@ -151,7 +151,13 @@ abstract final class TownDrawnItems {
     'flan',
     'meat',
     'ice',
-    'lemonade', //
+    'lemonade',
+  ];
+
+  /// Every item id that has a drawing, the aliases included.
+  static List<String> get itemIds => [
+    for (final n in names) 'item_$n',
+    ..._alias.keys,
   ];
 
   static bool has(String itemId) => _name(itemId) != null;

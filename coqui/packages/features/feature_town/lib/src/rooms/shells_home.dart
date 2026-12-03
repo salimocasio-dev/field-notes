@@ -30,12 +30,12 @@ int plankRugFloor(
   final r = k.rugAt(xb, d, rug[0], rug[1], rug[2], rug[3]);
   if (r != null) {
     final edge = math.max(r.u.abs(), r.v.abs());
-    const red = [150, 52, 48], cream = [232, 214, 176], teal = [64, 130, 126];
+    const brick = [150, 52, 48], cream = [232, 214, 176], teal = [64, 130, 126];
     if (edge > .94) return k.tone(const [96, 40, 36], 1.8, ix, iy, .4);
     if (edge > .86) return k.tone(cream, 2.8, ix, iy, .4);
-    if (edge > .74) return k.tone(red, 2.3, ix, iy, .4);
+    if (edge > .74) return k.tone(brick, 2.3, ix, iy, .4);
     final dia = r.u.abs() + r.v.abs() * 2.2;
-    if (dia < .5) return k.tone(dia < .22 ? red : teal, 2.7, ix, iy, .4);
+    if (dia < .5) return k.tone(dia < .22 ? brick : teal, 2.7, ix, iy, .4);
     final band = ((r.v * 6).floor()).isEven;
     return k.tone(
       cream,
