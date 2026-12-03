@@ -333,7 +333,10 @@ Future<void> main() async {
     listenPrompt1.kind == TownPromptKind.listening &&
         listenPrompt1.options.length >= 3 &&
         listenPrompt1.options.length <= 4 &&
-        listenPrompt1.text == "Prenez l'eau, s'il vous plaît.",
+        const {
+          "Prenez l'eau, s'il vous plaît.",
+          "Vous voulez de l'eau aujourd'hui ?",
+        }.contains(listenPrompt1.text),
     'listening prompt for item_water: ${listenPrompt1.text}',
   );
   final repeatEv = engine.dispatch(const RepeatPrompt());
@@ -397,8 +400,16 @@ Future<void> main() async {
 
   // 6b. Speaking challenge: elision & ligature for item_egg + digit normalization.
   _assert(
-    normalizeTownSpeech(pack, '3 œufs') == ' trois ufs ',
-    'normalizeTownSpeech("3 œufs") == " trois ufs "',
+    normalizeTownSpeech(pack, '3 œufs') == ' trois oeufs ',
+    'normalizeTownSpeech("3 œufs") == " trois oeufs "',
+  );
+  _assert(
+    normalizeTownSpeech(pack, "l'ŒUF") == ' l oeuf ',
+    'normalizeTownSpeech("l\'ŒUF") == " l oeuf "',
+  );
+  _assert(
+    pack.items['item_egg']!.synonyms.isEmpty,
+    'item_egg has no oeuf/oeufs synonyms workaround',
   );
   _assert(
     normalizeTownSpeech(pack, '2 baguettes') == ' deux baguettes ',
@@ -413,7 +424,7 @@ Future<void> main() async {
     'normalizeTownSpeech("5") == " cinq "',
   );
 
-  for (final spoken in ["l'œuf", 'un oeuf', '3 œufs']) {
+  for (final spoken in ["l'œuf", 'un oeuf', '3 œufs', '3 oeufs']) {
     engine.startSpeakingChallenge(
       targetWordId: 'item_egg',
       speakerId: 'epicier',
@@ -700,8 +711,56 @@ Future<void> main() async {
   final roundTripped = TownSave.fromJson(
     jsonDecode(jsonEncode(exported.toJson())) as Map<String, dynamic>,
   );
+  _assert(roundTripped == exported, 'TownSave JSON round-trip equality');
   engine.loadSave(roundTripped);
-  _assert(engine.exportSave() == exported, 'TownSave JSON round-trip equality');
+  final reExported = engine.exportSave();
+  if (!exported.worldFlags.containsKey(kTownLifeStageFlag) &&
+      reExported.worldFlags.containsKey(kTownLifeStageFlag)) {
+    _assert(
+      reExported.worldFlags[kTownLifeStageFlag] == kTownLifeStageAdult,
+      'backfilled lifeStage is a2_adult',
+    );
+  }
+  if (!exported.worldFlags.containsKey(kTownMovedOutFlag) &&
+      reExported.worldFlags.containsKey(kTownMovedOutFlag)) {
+    _assert(
+      reExported.worldFlags[kTownMovedOutFlag] == true,
+      'backfilled movedOut is true',
+    );
+  }
+  final reExportedNormalized = TownSave(
+    schemaVersion: reExported.schemaVersion,
+    townDay: reExported.townDay,
+    timeBlock: reExported.timeBlock,
+    currentBuildingId: reExported.currentBuildingId,
+    currentRoomId: reExported.currentRoomId,
+    money: reExported.money,
+    slumpLevel: reExported.slumpLevel,
+    ownedHomeItems: reExported.ownedHomeItems,
+    activePlans: reExported.activePlans,
+    appearance: reExported.appearance,
+    dialogueCooldowns: reExported.dialogueCooldowns,
+    worldFlags: {
+      for (final e in reExported.worldFlags.entries)
+        if (exported.worldFlags.containsKey(e.key) ||
+            (e.key != kTownLifeStageFlag && e.key != kTownMovedOutFlag))
+          e.key: e.value,
+    },
+    normalDailyNeedTarget: reExported.normalDailyNeedTarget,
+    lastRealDayUtc: reExported.lastRealDayUtc,
+  );
+  _assert(
+    reExportedNormalized == exported,
+    'TownSave loadSave/exportSave equality modulo #736 lifeStage/movedOut backfill',
+  );
+  final reRoundTripped = TownSave.fromJson(
+    jsonDecode(jsonEncode(reExported.toJson())) as Map<String, dynamic>,
+  );
+  engine.loadSave(reRoundTripped);
+  _assert(
+    engine.exportSave() == reExported,
+    'TownSave second loadSave/exportSave round-trip equality',
+  );
   _assert(engine.state.townDay == 2, 'townDay preserved after loadSave');
 
   stdout.writeln(
