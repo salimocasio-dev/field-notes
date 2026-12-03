@@ -32,6 +32,8 @@ class AppPlatform {
     this.historyBack,
     this.previa,
     this.loadCourse,
+    this.townFetch,
+    this.loadTownPack,
     this.filePicker,
     this.bookFiles,
     this.webPages,
@@ -75,6 +77,13 @@ class AppPlatform {
   /// null, the shell loads the default Spanish [ContentCatalog] from [fetch]
   /// and [previa].
   final Future<CourseCatalog> Function(String languageCode)? loadCourse;
+
+  /// Fetches files relative to `content/town/` (e.g. `es/manifest.json`).
+  final FetchText? townFetch;
+
+  /// Optional override for loading a Town pack by [packCode] in tests.
+  /// When null, `TownPackLoader(townFetch)` loads the pack.
+  final Future<LoadedTownPack> Function(String packCode)? loadTownPack;
 
   /// File picker for importing books into Biblioteca (`createImportFilePicker()` in the real app; null on platforms with no native picker yet).
   final ImportFilePicker? filePicker;

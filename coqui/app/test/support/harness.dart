@@ -12,6 +12,7 @@ import 'package:app/src/previa.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/switches.dart';
+import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -95,10 +96,21 @@ class TimedClips extends FakeClipPlayer {
 class Spaces {
   Spaces([Map<String, String>? values]) : kv = FakeKeyValueStore(values);
 
+  static final RegExp _validSpaceName = RegExp(r'^[A-Za-z0-9_-]+$');
+
   final FakeKeyValueStore kv;
   late final AppStorage storage = AppStorage(
     progress: kv,
-    space: (name) => _Prefixed(kv, 'coqui.$name.'),
+    space: (name) {
+      if (!_validSpaceName.hasMatch(name)) {
+        throw ArgumentError.value(
+          name,
+          'name',
+          'a space is letters, digits, _ or -',
+        );
+      }
+      return _Prefixed(kv, 'coqui.$name.');
+    },
   );
 }
 
@@ -131,6 +143,9 @@ class TestApp {
   /// Every path the catalog fetched, in order.
   final List<String> fetched = [];
 
+  /// Every path the Town pack loader fetched, in order.
+  final List<String> townFetched = [];
+
   /// The network is down: every fetch fails.
   bool offline = false;
 
@@ -143,8 +158,17 @@ class TestApp {
   /// Optional per-language course loader passed to [AppPlatform.loadCourse].
   Future<CourseCatalog> Function(String languageCode)? loadCourse;
 
+  /// Optional Town content fetcher passed to [AppPlatform.townFetch].
+  FetchText? townFetch;
+
+  /// Optional Town pack loader override passed to [AppPlatform.loadTownPack].
+  Future<LoadedTownPack> Function(String packCode)? loadTownPack;
+
   /// Optional clip player factory passed to [AppPlatform.clipPlayer].
   ClipPlayer Function(ClipInfo? Function(String id) lookup)? clipPlayerFactory;
+
+  /// Optional override for [AppPlatform.call].
+  Future<CallSession> Function(AppInfo info)? callFactory;
 
   /// Explicit entitlements passed to [AppPlatform.entitlements].
   Entitlements? entitlements;
@@ -257,7 +281,7 @@ class TestApp {
     clipPlayer: (lookup) =>
         clipPlayerFactory?.call(lookup) ?? (clips = TimedClips(lookup)),
     speech: speech,
-    call: (info) async => call,
+    call: callFactory ?? (info) async => call,
     haptics: haptics,
     info: info,
     entitlements:
@@ -266,6 +290,18 @@ class TestApp {
     clock: clock,
     previa: previa,
     loadCourse: loadCourse,
+    townFetch:
+        townFetch ??
+        (path) {
+          townFetched.add(path);
+          if (offline) return Future.error(const SocketException('offline'));
+          final f = File('$repoRoot/content/town/$path');
+          if (!f.existsSync()) {
+            return Future.error(StateError('404 town/$path'));
+          }
+          return Future.value(f.readAsStringSync());
+        },
+    loadTownPack: loadTownPack,
     historyBack: historyBack,
     filePicker: filePicker,
     bookFiles: bookFiles,
@@ -278,6 +314,7 @@ class TestApp {
     String? stored,
     Map<String, String>? initialStorage,
     String? location,
+    bool legacyShell = true,
     AppSwitches switches = const AppSwitches(),
     bool welcomeDone = false,
     Size size = const Size(412, 915),
@@ -300,7 +337,7 @@ class TestApp {
       CoquiApp(
         platform: platform(),
         switches: switches,
-        initialLocation: location,
+        initialLocation: location ?? (legacyShell ? '/tab/map' : null),
       ),
     );
     await settle(rounds: 10);
