@@ -66,7 +66,8 @@ class TownSlice {
 
 /// Page 34 section 1.1, beats 1 and 2: Mamá in the front yard, then the living
 /// room, Day-1 morning. The events are the only ones the Town engine fires
-/// today that a beat-1/2 learner can hear (`scene_beat`, `need_cue` and
+/// today that a beat-1/2 learner can hear (greet, intro, poke, prompt and the
+/// speech outcomes; `scene_beat`, `need_cue` and
 /// `grow_up_sendoff` are fired by nothing on Day 1 in these rooms).
 const day1 = TownSlice(
   id: 'day1',
@@ -77,6 +78,7 @@ const day1 = TownSlice(
   level: 'a1',
   events: {
     'greet',
+    'intro',
     'poke',
     'prompt',
     'unrecognized',

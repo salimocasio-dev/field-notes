@@ -141,6 +141,7 @@ Directory makePack({
     'rules': [
       _rule('r_poke', {...ok, 'event': 'poke'}, clipId: 'line_poke'),
       _rule('r_tpl', {...ok, 'event': 'prompt'}),
+      _rule('r_intro_tpl', {...ok, 'event': 'intro'}),
       _rule('r_other_building', {
         ...ok,
         'building': 'town_park',
@@ -203,6 +204,8 @@ HttpReply audioReply({
   String mime = 'audio/L16;codec=pcm;rate=24000',
   int? prompt,
   int? candidates,
+  int? thoughts,
+  String data = 'AQIDBA==', // base64 of [1, 2, 3, 4]
 }) => HttpReply(
   200,
   jsonEncode({
@@ -211,10 +214,7 @@ HttpReply audioReply({
         'content': {
           'parts': [
             {
-              'inlineData': {
-                'mimeType': mime,
-                'data': base64Encode([1, 2, 3, 4]),
-              },
+              'inlineData': {'mimeType': mime, 'data': data},
             },
           ],
         },
@@ -224,6 +224,7 @@ HttpReply audioReply({
       'usageMetadata': {
         'promptTokenCount': prompt,
         'candidatesTokenCount': candidates,
+        'thoughtsTokenCount': ?thoughts,
       },
   }),
 );
@@ -313,7 +314,10 @@ void main() {
     });
 
     test('template lines without a clip are reported', () {
-      expect(buildPlan(pack.path, day1).silentRuleIds, ['r_tpl']);
+      expect(buildPlan(pack.path, day1).silentRuleIds, [
+        'r_tpl',
+        'r_intro_tpl',
+      ]);
     });
 
     test('a selected clip missing from the manifest is a hard error', () {
@@ -400,9 +404,9 @@ void main() {
       expect(run.out, contains('2027: \$0.0055 of \$0.2900, fits'));
       expect(
         run.out,
-        contains('1 of Doña Zeta\'s matching lines have no clip yet'),
+        contains('2 of Doña Zeta\'s matching lines have no clip yet'),
       );
-      expect(run.out, contains('r_tpl'));
+      expect(run.out, contains('r_tpl, r_intro_tpl'));
       expect(run.out, contains('mama__es-PR: 4'));
       expect(run.out, contains('papa__es-PR: 1'));
     });
@@ -671,7 +675,115 @@ void main() {
       );
       expect(run.code, 1);
       expect(run.out, contains('60 seconds'));
+      expect(run.out, contains('counted as spent in case it was billed'));
       expect(run.calls, hasLength(1));
+      // The estimate (Standard 2026: 20*0.5/1e6 + 1.0*25*9/1e6) is in the
+      // ledger, not finished, and counts toward the total.
+      final entry = (ledger()['clips'] as Map)['tap_a'] as Map;
+      expect(entry['finished'], isFalse);
+      expect(entry['usd'], closeTo(0.000235, 1e-9));
+      expect(ledger()['totalUsd'], closeTo(0.000235, 1e-9));
+    });
+
+    test('a broken connection is counted as spent too', () async {
+      final run = await drive(
+        rec(),
+        reply: (n, c) => throw const SocketException('reset'),
+      );
+      expect(run.code, 1);
+      expect(run.out, contains('counted as spent in case it was billed'));
+      expect(ledger()['totalUsd'], closeTo(0.000235, 1e-9));
+    });
+
+    test('an uncertain spend counts toward the cap on the next run', () async {
+      await drive(rec(), reply: (n, c) => throw TimeoutException('t'));
+      // Make the counted spend large: the next run must refuse up front.
+      final data = ledger();
+      ((data['clips'] as Map)['tap_a'] as Map)['usd'] = 0.2899;
+      ledgerFile().writeAsStringSync(jsonEncode(data));
+      final run = await drive(rec());
+      expect(run.code, 1);
+      expect(run.out, contains('Refused'));
+      expect(run.calls, isEmpty);
+    });
+
+    test('thoughtsTokenCount is billed as output', () async {
+      await drive(
+        rec(),
+        reply: (n, c) =>
+            audioReply(prompt: 100, candidates: 1000, thoughts: 500),
+      );
+      // 100*0.5/1e6 + (1000+500)*9/1e6 = 0.01355 per clip.
+      expect(
+        ((ledger()['clips'] as Map)['tap_a'] as Map)['usd'],
+        closeTo(0.01355, 1e-9),
+      );
+    });
+
+    test(
+      'a different stored voice is recorded again; old spend stays',
+      () async {
+        reply(int n, Call c) => audioReply(prompt: 100, candidates: 1000);
+        await drive(rec(), reply: reply);
+        voices.writeAsStringSync(
+          jsonEncode({
+            'mama__es-PR': 'voice_mama2',
+            'papa__es-PR': 'voice_papa1',
+          }),
+        );
+        final run = await drive(rec(), reply: reply);
+        expect(run.code, 0);
+        // The four clips of mama__es-PR, not the papa one.
+        expect(run.calls, hasLength(4));
+        expect(ledger()['totalUsd'], closeTo(9 * 0.00905, 1e-9));
+        final entry = (ledger()['clips'] as Map)['tap_a'] as Map;
+        expect(entry['storedVoice'], 'voice_mama2');
+        expect(entry['usd'], closeTo(2 * 0.00905, 1e-9));
+      },
+    );
+
+    test(
+      'bad base64 and a non-map candidate keep the spend and the body',
+      () async {
+        final bad = [
+          audioReply(prompt: 100, candidates: 1000, data: '***not base64***'),
+          HttpReply(
+            200,
+            jsonEncode({
+              'candidates': ['nope'],
+              'usageMetadata': {
+                'promptTokenCount': 100,
+                'candidatesTokenCount': 1000,
+              },
+            }),
+          ),
+        ];
+        for (final r in bad) {
+          final run = await drive(rec(), reply: (n, c) => r);
+          expect(run.code, 1);
+          expect(run.calls, hasLength(1));
+          final raw = File('${pack.path}/audio/es-PR/tap_a.raw');
+          expect(raw.readAsStringSync(), r.body);
+          raw.deleteSync();
+          final entry = (ledger()['clips'] as Map)['tap_a'] as Map;
+          expect(entry['finished'], isFalse);
+          expect(entry['usd'], closeTo(0.00905, 1e-9));
+          ledgerFile().deleteSync();
+        }
+      },
+    );
+
+    test('the paid call is in the ledger before the encode starts', () async {
+      double? seen;
+      await drive(
+        rec(),
+        reply: (n, c) => audioReply(prompt: 100, candidates: 1000),
+        encoder: (audio, input, path) async {
+          seen ??= ledger()['totalUsd'] as double;
+          File(path).writeAsBytesSync(audio);
+        },
+      );
+      expect(seen, closeTo(0.00905, 1e-9));
     });
 
     test('the cap stops the run before a call that would pass it', () async {

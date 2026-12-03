@@ -196,21 +196,30 @@ class Ledger {
   double get totalUsd =>
       _round(clips.values.fold(0.0, (a, c) => a + (c['usd'] as num)));
 
-  bool isDone(ClipSpec clip, File mp3) {
+  /// Done: finished with the same voice (logical and stored), text and style,
+  /// and the mp3 is there.
+  bool isDone(ClipSpec clip, String storedVoice, File mp3) {
     final c = clips[clip.id];
     return c != null &&
         c['finished'] == true &&
         c['voiceId'] == clip.voiceId &&
+        c['storedVoice'] == storedVoice &&
         c['text'] == clip.text &&
         c['style'] == clip.style &&
         mp3.existsSync();
   }
 
   /// Adds one paid call. A clip's earlier spend stays.
-  void add(ClipSpec clip, {required double usd, required bool finished}) {
+  void add(
+    ClipSpec clip,
+    String storedVoice, {
+    required double usd,
+    required bool finished,
+  }) {
     final before = (clips[clip.id]?['usd'] as num?) ?? 0;
     clips[clip.id] = {
       'voiceId': clip.voiceId,
+      'storedVoice': storedVoice,
       'text': clip.text,
       'style': clip.style,
       'seconds': clip.seconds,
@@ -218,6 +227,9 @@ class Ledger {
       'finished': finished,
     };
   }
+
+  /// Marks a clip finished (its spend was added when the call came back).
+  void finish(ClipSpec clip) => clips[clip.id]!['finished'] = true;
 
   /// Written atomically: a temp file, then a rename.
   void save() {
@@ -323,7 +335,7 @@ Future<int> record(RecordJob job) async {
 
   final todo = [
     for (final c in plan.clips)
-      if (!ledger.isDone(c, mp3Of(c))) c,
+      if (!ledger.isDone(c, job.voices[c.voiceId]!, mp3Of(c))) c,
   ];
   final need = todo.fold(0.0, (a, c) => a + c.usd(price)) * buffer;
   String usd(double v) => '\$${v.toStringAsFixed(4)}';
@@ -347,16 +359,12 @@ Future<int> record(RecordJob job) async {
   }
 
   // Saves what was paid for, so nothing is lost, then stops.
-  int stop(ClipSpec clip, String why, {double? paid, List<int>? raw}) {
+  int stop(ClipSpec clip, String why, {List<int>? raw}) {
     if (raw != null) {
       final file = File('${mp3Of(clip).parent.path}/${clip.id}.raw');
       file.parent.createSync(recursive: true);
       file.writeAsBytesSync(raw);
       job.out.writeln('  raw answer saved: ${file.path}');
-    }
-    if (paid != null) {
-      ledger.add(clip, usd: paid, finished: false);
-      ledger.save();
     }
     job.out.writeln('Stopped at ${clip.id}: ${scrub(why)}');
     return 1;
@@ -371,7 +379,8 @@ Future<int> record(RecordJob job) async {
         'pass the ${usd(approvedCapUsd)} cap',
       );
     }
-    final body = jsonEncode(requestBody(clip, job.voices[clip.voiceId]!));
+    final stored = job.voices[clip.voiceId]!;
+    final body = jsonEncode(requestBody(clip, stored));
     final headers = {
       'content-type': 'application/json',
       'x-goog-api-key': job.apiKey,
@@ -386,10 +395,14 @@ Future<int> record(RecordJob job) async {
           body,
           _timeout,
         );
-      } on TimeoutException {
-        return stop(clip, 'no answer in ${_timeout.inSeconds} seconds');
       } on Object catch (e) {
-        return stop(clip, 'the call failed ($e)');
+        // It may have been billed anyway: count the estimate, not finished.
+        ledger.add(clip, stored, usd: clip.usd(price), finished: false);
+        ledger.save();
+        final why = e is TimeoutException
+            ? 'no answer in ${_timeout.inSeconds} seconds'
+            : 'the call failed ($e)';
+        return stop(clip, '$why; counted as spent in case it was billed');
       }
       final retry = reply.status == 429 || reply.status == 503;
       if (!retry || attempt == 2) break;
@@ -400,7 +413,7 @@ Future<int> record(RecordJob job) async {
       return stop(clip, 'HTTP ${reply.status}: ${reply.body}');
     }
 
-    // From here the call is paid. Keep what came back.
+    // From here the call is paid: count it and save before anything else.
     Map<String, Object?>? json;
     try {
       final decoded = jsonDecode(reply.body);
@@ -414,14 +427,26 @@ Future<int> record(RecordJob job) async {
             usage['promptTokenCount'] is num &&
             usage['candidatesTokenCount'] is num
         ? (usage['promptTokenCount'] as num) * price.inputPerM / 1e6 +
-              (usage['candidatesTokenCount'] as num) * price.outputPerM / 1e6
+              ((usage['candidatesTokenCount'] as num) +
+                      (usage['thoughtsTokenCount'] is num
+                          ? usage['thoughtsTokenCount'] as num
+                          : 0)) *
+                  price.outputPerM /
+                  1e6
         : clip.usd(price);
-    final audio = json == null ? null : _audioOf(json);
+    ledger.add(clip, stored, usd: paid, finished: false);
+    ledger.save();
+
+    _Audio? audio;
+    try {
+      audio = json == null ? null : _audioOf(json);
+    } on Object {
+      audio = null; // bad base64, an odd shape: the no-audio path
+    }
     if (audio == null) {
       return stop(
         clip,
-        'the answer had no audio',
-        paid: paid,
+        'the answer had no usable audio',
         raw: utf8.encode(reply.body),
       );
     }
@@ -430,7 +455,6 @@ Future<int> record(RecordJob job) async {
       return stop(
         clip,
         'the answer has an audio type this tool does not know',
-        paid: paid,
         raw: audio.bytes,
       );
     }
@@ -442,9 +466,9 @@ Future<int> record(RecordJob job) async {
       tmp.renameSync(target.path);
     } on Object catch (e) {
       if (tmp.existsSync()) tmp.deleteSync();
-      return stop(clip, 'encoding failed ($e)', paid: paid, raw: audio.bytes);
+      return stop(clip, 'encoding failed ($e)', raw: audio.bytes);
     }
-    ledger.add(clip, usd: paid, finished: true);
+    ledger.finish(clip);
     ledger.save();
     job.out.writeln(
       '  recorded ${clip.id}  ${usd(paid)}  (spent ${usd(ledger.totalUsd)})',

@@ -9,9 +9,11 @@ The first couple of playable minutes: Mamá in `family_house_front`, then `famil
 It picks, from the pack in `content/town/es/` and nothing else:
 
 1. the word-tap clip of every touch area in those two rooms, in order;
-2. Mamá's A1 lines for the events a learner can hear on Day 1 (greet, poke, prompt, unrecognized, speech accepted, speech missed, wrong item) that have a clip.
+2. Mamá's A1 lines for the events a learner can hear on Day 1 (greet, intro, poke, prompt, unrecognized, speech accepted, speech missed, wrong item) that have a clip.
 
 Only Wave 1 clips are picked. Mamá's template lines (the ones with `{item:...}` slots) have no clip and stay silent; the plan lists them.
+
+The word taps are not all Mamá's voice. The slice needs four voices, and the `--voices` map must have all four: `mama__es-PR`, `hermana__es-PR`, `colmado_clerk__es-PR` and `papa__es-PR`.
 
 ## Dry run (the default)
 
@@ -43,9 +45,11 @@ It writes the mp3 files to `<out>/audio/<dialect>/` (`--out`, default the pack f
 
 ## The ledger
 
-`<out>/audio/<dialect>/recordings.json` is written after every paid call: the total spent and, per clip, voice, text, style, seconds, dollars and whether it finished. A clip that is finished with the same voice, text and style, and whose mp3 exists, is skipped. A corrupt ledger stops the run; it is never reset.
+`<out>/audio/<dialect>/recordings.json` is written after every paid call: the total spent and, per clip, the manifest voice id, the stored Gemini voice, text, style, seconds, dollars and whether it finished. The money is written the moment the answer arrives, before the audio is read or encoded. A clip that is finished with the same voice ids, text and style, and whose mp3 exists, is skipped; a different stored voice in `--voices` records the clip again. A corrupt ledger stops the run; it is never reset.
 
-If a paid answer cannot be used (an unknown audio type, a failed encode), the raw bytes are saved next to the target as `<clip id>.raw`, the spend is recorded as not finished, and the run stops.
+A call that times out or breaks may still have been billed. Its estimate is counted as spent (not finished), and the run stops.
+
+If a paid answer cannot be used (an unknown audio type, no audio, a failed encode), the raw bytes are saved next to the target as `<clip id>.raw`, the spend stays in the ledger as not finished, and the run stops. The `.raw` files are leftovers: they are never committed.
 
 ## Retakes
 
@@ -53,7 +57,7 @@ Delete the clip's mp3 and run again. Its earlier spend stays in the total.
 
 ## What must come first (#785)
 
-1. The Town clip base.
+1. The Town clip base. The app must play Town clips from `content/town/<pack>/`. Today the app's clip player resolves every clip under `historia/` (`real_platform.dart` gives it the `historia/` base; the `content/town/` base is used only for the Town data files). So a clip recorded here would not play until that changes.
 2. Publishing `content/town/**`.
 3. Recording, in the content lane.
 
