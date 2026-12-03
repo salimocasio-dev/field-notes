@@ -35,7 +35,9 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   space and the clock (migrating any legacy `coqui.palabras.v1` Spanish record into `coqui.es.palabras.v1` and seeding
   `coqui.shared.v1` without deleting the old key), the chosen language's course (`loadCourse(code)` or default Spanish
   `ContentCatalog.load`) before the first screen, the voice test's file, the call session, and the active language's
-  `PalabrasStore` and clip player. After a language's course loads, and after a profile import, the course's words in the old `db.extra` list are migrated to added words (`PalabrasStore.migrateLegacyExtra`); goals and other text stay. Listening to `ProgressStores.changes` reloads the newly selected course and its
+  `PalabrasStore` and clip player. After a language's course loads, and after a profile import, the course's words in
+  the old `db.extra` list are migrated to added words (`PalabrasStore.migrateLegacyExtra`); goals and other text stay.
+  Listening to `ProgressStores.changes` reloads the newly selected course and its
   progress store on language switch (`currentLanguageCode` or `'idioma'` setting), navigates to the map tab, and remounts
   `WelcomeGate` and `AppShell` with fresh keys so no stale module state survives. While it loads: `NocheColors.ground`,
   nothing else. If the course cannot be loaded: one line, "Coquí could not load. Check your connection.", and an orange

@@ -1,4 +1,4 @@
-// The old "Add a word" list (`db.extra`): after a language's course loads, and after a profile import, the course's
+// The `db.extra` list: after a language's course loads, and after a profile import, the course's
 // words in it become added words (`PalabrasStore.migrateLegacyExtra`); goals and other text stay.
 import 'dart:convert';
 
@@ -161,22 +161,23 @@ void main() {
       expect(app.storedFor('ar'), empty);
     });
 
-    testWidgets('a word typed in the add box stays in its list while open', (
-      tester,
-    ) async {
-      final app = TestApp(tester);
-      await app.open(
-        initialStorage: {
-          PalabrasStore.storageKeyFor('es'): _storeJson(extra: ['a goal']),
-        },
-      );
+    testWidgets(
+      'text saved with progress.add stays in the list while the app is open',
+      (tester) async {
+        final app = TestApp(tester);
+        await app.open(
+          initialStorage: {
+            PalabrasStore.storageKeyFor('es'): _storeJson(extra: ['a goal']),
+          },
+        );
 
-      app.services.progress.add('casa');
-      await app.settle(rounds: 10);
+        app.services.progress.add('casa');
+        await app.settle(rounds: 10);
 
-      expect(app.services.progress.added, ['a goal', 'casa']);
-      expect(_asAdded(app.services.progress).addedWords, isEmpty);
-    });
+        expect(app.services.progress.added, ['a goal', 'casa']);
+        expect(_asAdded(app.services.progress).addedWords, isEmpty);
+      },
+    );
   });
 
   testWidgets('each language migrates its own course words when it loads', (

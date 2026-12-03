@@ -145,7 +145,7 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   int _loadTicket = 0;
   String? _requestedLanguageCode;
   Object? _activeStoreLanguageSetting;
-  // The `palabras` map of the profile whose old "Add a word" words were last migrated: a profile import gives the store a
+  // The `palabras` map of the profile whose `db.extra` words were last migrated: a profile import gives the store a
   // new one, every other save keeps it.
   Object? _migratedProfile;
   bool _syncingLanguageSetting = false;
@@ -440,7 +440,7 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     }
   }
 
-  // Course words in the old "Add a word" list (`db.extra`) become added words, so Repaso serves them.
+  // Course words in `db.extra` become added words, so Repaso serves them.
   void _migrateLegacyExtra(CourseCatalog course, PalabrasStore progress) {
     progress.migrateLegacyExtra(_courseWords(course));
     _migratedProfile = progress.raw['palabras'];
@@ -450,8 +450,8 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     if (!mounted || _syncingLanguageSetting) return;
     final loaded = _loaded;
     if (!_legacyStarted || loaded == null) return;
-    // Only a replaced profile (an import) is migrated again, not every save: a word typed in the add box goes through
-    // `progress.add` into the same list and must not vanish from the box while it is open; it moves at the next load.
+    // Only a replaced profile (an import) is migrated again, not every save: a goal he saves goes through
+    // `progress.add` into the same list and must stay there while he looks at it.
     if (!identical(loaded.progress.raw['palabras'], _migratedProfile)) {
       _migrateLegacyExtra(loaded.course, loaded.progress);
     }
