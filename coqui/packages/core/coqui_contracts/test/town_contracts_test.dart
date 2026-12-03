@@ -724,7 +724,7 @@ void main() {
   });
 
   group('TownCommand and TownEvent exhaustive switches & equality', () {
-    test('exhaustive switch over all 12 TownCommand variants', () {
+    test('exhaustive switch over all 13 TownCommand variants', () {
       final appearance = CharacterAppearance(
         bodyId: 'b',
         skinToneId: 's',
@@ -745,6 +745,7 @@ void main() {
         const BuyItem('pan', count: 2),
         const PlaceHomeItem('lamp', spotId: 'desk'),
         UpdateAppearance(appearance),
+        const SetQuietMode(true),
       ];
 
       String describe(TownCommand c) => switch (c) {
@@ -760,6 +761,7 @@ void main() {
         BuyItem(:final itemId, :final count) => 'buy:$itemId:$count',
         PlaceHomeItem(:final itemId) => 'place:$itemId',
         UpdateAppearance() => 'appearance',
+        SetQuietMode(:final enabled) => 'quietMode:$enabled',
       };
 
       expect(commands.map(describe).toList(), [
@@ -775,6 +777,7 @@ void main() {
         'buy:pan:2',
         'place:lamp',
         'appearance',
+        'quietMode:true',
       ]);
 
       expect(
@@ -787,6 +790,28 @@ void main() {
           SubmitSpeech(SpeechResult(alternatives: ['pan'], confidence: 0.5)),
         ),
       );
+    });
+
+    test('SetQuietMode construction, equality, hashCode, and toString', () {
+      bool makeBool(bool v) => v;
+
+      expect(const SetQuietMode(true).enabled, isTrue);
+      expect(const SetQuietMode(false).enabled, isFalse);
+
+      final aTrue = SetQuietMode(makeBool(true));
+      final bTrue = SetQuietMode(makeBool(true));
+      final aFalse = SetQuietMode(makeBool(false));
+      final bFalse = SetQuietMode(makeBool(false));
+
+      expect(aTrue, equals(bTrue));
+      expect(aTrue.hashCode, equals(bTrue.hashCode));
+      expect(aFalse, equals(bFalse));
+      expect(aFalse.hashCode, equals(bFalse.hashCode));
+      expect(aTrue, isNot(equals(aFalse)));
+      expect(aTrue.hashCode, isNot(equals(aFalse.hashCode)));
+
+      expect(aTrue.toString(), 'SetQuietMode(true)');
+      expect(aFalse.toString(), 'SetQuietMode(false)');
     });
 
     test('exhaustive switch over all 11 TownEvent variants', () {
