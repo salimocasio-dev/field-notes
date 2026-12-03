@@ -131,6 +131,11 @@ void main() {
       expect(CheckLevel.fromStageSlug(' a1 '), isNull);
       expect(CheckLevel.fromStageSlug(null), isNull);
       expect(CheckLevel.fromStageSlug(''), isNull);
+
+      for (final level in CheckLevel.values.where((l) => l.isStage)) {
+        final route = StageExamRoute(level);
+        expect(CheckLevel.fromStageSlug(route.stage.name), route.stage);
+      }
     });
   });
 
@@ -642,6 +647,32 @@ void main() {
         () => CheckItem(
           id: 'x',
           prompt: 'p',
+          selectCount: 0,
+          answerKey: CheckAnswerKey(correctOptionId: 'a'),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => CheckItem(
+          id: 'x',
+          prompt: 'p',
+          selectCount: 0,
+          answerKey: CheckAnswerKey(correctOptionIds: const ['a', 'b']),
+        ),
+        throwsArgumentError,
+      );
+      final openZeroSelect = CheckItem(
+        id: 'x',
+        prompt: 'p',
+        selectCount: 0,
+        answerKey: CheckAnswerKey(minWords: 30, maxWords: 40),
+      );
+      expect(openZeroSelect.selectCount, 0);
+      expect(openZeroSelect.answerKey.isObjective, isFalse);
+      expect(
+        () => CheckItem(
+          id: 'x',
+          prompt: 'p',
           points: -1,
           answerKey: CheckAnswerKey(),
         ),
@@ -1050,11 +1081,80 @@ void main() {
         ),
         throwsArgumentError,
       );
+      expect(
+        () => StageExamGroupResult(
+          group: StageExamGroup.readingWriting,
+          first: StageExamPaperResult(
+            skill: CheckSkill.reading,
+            points: 10,
+            maxPoints: 10,
+          ),
+          second: StageExamPaperResult(
+            skill: CheckSkill.writing,
+            points: 10,
+            maxPoints: 10,
+          ),
+          passThreshold: 21,
+        ),
+        throwsRangeError,
+      );
+      expect(
+        () => StageExamResult(
+          stage: CheckLevel.a1,
+          reading: StageExamPaperResult(
+            skill: CheckSkill.reading,
+            points: 10,
+            maxPoints: 10,
+          ),
+          writing: StageExamPaperResult(
+            skill: CheckSkill.writing,
+            points: 10,
+            maxPoints: 10,
+          ),
+          listening: paper(CheckSkill.listening, 15),
+          speaking: paper(CheckSkill.speaking, 15),
+          completedAtMs: 1,
+          groupPassThreshold: 21,
+        ),
+        throwsRangeError,
+      );
+      expect(
+        () => StageExamResult(
+          stage: CheckLevel.a1,
+          reading: paper(CheckSkill.reading, 15),
+          writing: paper(CheckSkill.writing, 15),
+          listening: StageExamPaperResult(
+            skill: CheckSkill.listening,
+            points: 10,
+            maxPoints: 10,
+          ),
+          speaking: StageExamPaperResult(
+            skill: CheckSkill.speaking,
+            points: 10,
+            maxPoints: 10,
+          ),
+          completedAtMs: 1,
+          groupPassThreshold: 21,
+        ),
+        throwsRangeError,
+      );
+      expect(
+        () => StageExamResult.fromJson({
+          'stage': 'a1',
+          'reading': {'skill': 'reading', 'points': 10, 'maxPoints': 10},
+          'writing': {'skill': 'writing', 'points': 10, 'maxPoints': 10},
+          'listening': {'skill': 'listening', 'points': 15, 'maxPoints': 25},
+          'speaking': {'skill': 'speaking', 'points': 15, 'maxPoints': 25},
+          'completedAtMs': 1,
+          'groupPassThreshold': 21,
+        }),
+        throwsRangeError,
+      );
     });
   });
 
   group('CheckProgress extension on ProgressStore', () {
-    test('returns safe defaults and no-ops on legacy stores', () {
+    test('returns safe defaults for queries and throws UnsupportedError on writes/deletes for legacy stores', () {
       final ProgressStore store = _LegacyProgressStore();
       expect(store.skillCheckResults, isEmpty);
       expect(store.skillCheckResult(CheckSkill.reading), isNull);
@@ -1064,38 +1164,56 @@ void main() {
       expect(store.stageExamPassed(CheckLevel.a1), isFalse);
       expect(store.checkPlacementStage, isNull);
 
-      store.saveSkillCheckResult(
-        SkillCheckResult.fromSielePoints(
-          skill: CheckSkill.reading,
-          points: 100,
-          completedAtMs: 1000,
-        ),
-      );
-      store.saveSkillCheckInProgress(
-        SkillCheckInProgress(
-          skill: CheckSkill.reading,
-          testId: 't1',
-          taskIndex: 0,
-          startedAtMs: 100,
-          updatedAtMs: 200,
-        ),
-      );
-      store.clearSkillCheckInProgress(CheckSkill.reading);
-      store.saveStageExamResult(
-        StageExamResult(
-          stage: CheckLevel.a1,
-          reading: StageExamPaperResult(skill: CheckSkill.reading, points: 20),
-          writing: StageExamPaperResult(skill: CheckSkill.writing, points: 20),
-          listening: StageExamPaperResult(
-            skill: CheckSkill.listening,
-            points: 20,
+      expect(
+        () => store.saveSkillCheckResult(
+          SkillCheckResult.fromSielePoints(
+            skill: CheckSkill.reading,
+            points: 100,
+            completedAtMs: 1000,
           ),
-          speaking: StageExamPaperResult(
-            skill: CheckSkill.speaking,
-            points: 20,
-          ),
-          completedAtMs: 1000,
         ),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => store.saveSkillCheckInProgress(
+          SkillCheckInProgress(
+            skill: CheckSkill.reading,
+            testId: 't1',
+            taskIndex: 0,
+            startedAtMs: 100,
+            updatedAtMs: 200,
+          ),
+        ),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => store.clearSkillCheckInProgress(CheckSkill.reading),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => store.saveStageExamResult(
+          StageExamResult(
+            stage: CheckLevel.a1,
+            reading: StageExamPaperResult(
+              skill: CheckSkill.reading,
+              points: 20,
+            ),
+            writing: StageExamPaperResult(
+              skill: CheckSkill.writing,
+              points: 20,
+            ),
+            listening: StageExamPaperResult(
+              skill: CheckSkill.listening,
+              points: 20,
+            ),
+            speaking: StageExamPaperResult(
+              skill: CheckSkill.speaking,
+              points: 20,
+            ),
+            completedAtMs: 1000,
+          ),
+        ),
+        throwsUnsupportedError,
       );
       expect(store.skillCheckResults, isEmpty);
       expect(store.stageExamResults, isEmpty);

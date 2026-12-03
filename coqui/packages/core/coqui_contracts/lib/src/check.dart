@@ -474,6 +474,13 @@ final class CheckItem {
     this.points = 1,
   }) : options = List.unmodifiable(options) {
     _requireNonNegative(selectCount, 'selectCount');
+    if (answerKey.isObjective && selectCount < 1) {
+      throw ArgumentError.value(
+        selectCount,
+        'selectCount',
+        'Must be at least 1 for objective items.',
+      );
+    }
     if (!points.isFinite || points < 0) {
       throw ArgumentError.value(
         points,
@@ -1115,6 +1122,13 @@ final class StageExamGroupResult {
           );
         }
     }
+    if (passThreshold > maxPoints) {
+      throw RangeError.value(
+        passThreshold,
+        'passThreshold',
+        'Must not exceed group maxPoints ($maxPoints).',
+      );
+    }
   }
 
   factory StageExamGroupResult.fromJson(Map<String, dynamic> j) =>
@@ -1193,6 +1207,22 @@ final class StageExamResult {
     }
     if (speaking.skill != CheckSkill.speaking) {
       throw ArgumentError('speaking slot requires speaking paper.');
+    }
+    final rwMax = reading.maxPoints + writing.maxPoints;
+    if (groupPassThreshold > rwMax) {
+      throw RangeError.value(
+        groupPassThreshold,
+        'groupPassThreshold',
+        'Must not exceed reading+writing maxPoints ($rwMax).',
+      );
+    }
+    final lsMax = listening.maxPoints + speaking.maxPoints;
+    if (groupPassThreshold > lsMax) {
+      throw RangeError.value(
+        groupPassThreshold,
+        'groupPassThreshold',
+        'Must not exceed listening+speaking maxPoints ($lsMax).',
+      );
     }
   }
 
@@ -1315,7 +1345,10 @@ final class StageExamResult {
 /// results, resumable mid-skill level-check sessions, and stage-exam results.
 ///
 /// Kept separate from [ProgressStore] so existing stores keep compiling
-/// unchanged; callers read and write through [CheckProgress].
+/// unchanged; callers read and write through [CheckProgress]. When a
+/// [ProgressStore] does not implement [CheckProgressStore], read-only queries
+/// on [CheckProgress] return safe defaults while writes and deletions throw
+/// [UnsupportedError].
 abstract interface class CheckProgressStore {
   Map<CheckSkill, SkillCheckResult> get skillCheckResults;
   SkillCheckResult? skillCheckResult(CheckSkill skill);
@@ -1332,8 +1365,11 @@ abstract interface class CheckProgressStore {
 }
 
 /// Level-check and stage-exam helpers on [ProgressStore], delegating to
-/// [CheckProgressStore] when implemented and returning safe read defaults /
-/// no-op writes otherwise.
+/// [CheckProgressStore] when implemented.
+///
+/// Read-only queries return safe defaults when [CheckProgressStore] is not
+/// implemented; write and delete methods throw [UnsupportedError] so
+/// unsupported persistence or session clearing never reports quiet success.
 extension CheckProgress on ProgressStore {
   /// Saved level-check results by skill, defaulting to an empty map.
   Map<CheckSkill, SkillCheckResult> get skillCheckResults {
@@ -1351,12 +1387,17 @@ extension CheckProgress on ProgressStore {
         : null;
   }
 
-  /// Saves a level-check [result] when implemented, or acts as a no-op.
+  /// Saves a level-check [result], or throws [UnsupportedError] when this
+  /// store does not implement [CheckProgressStore].
   void saveSkillCheckResult(SkillCheckResult result) {
     final p = this;
     if (p is CheckProgressStore) {
       (p as CheckProgressStore).saveSkillCheckResult(result);
+      return;
     }
+    throw UnsupportedError(
+      '$runtimeType does not implement CheckProgressStore',
+    );
   }
 
   /// Resumable in-progress state for [skill], defaulting to `null`.
@@ -1367,21 +1408,30 @@ extension CheckProgress on ProgressStore {
         : null;
   }
 
-  /// Saves in-progress state for a skill check when implemented, or acts as a
-  /// no-op.
+  /// Saves in-progress state for a skill check, or throws [UnsupportedError]
+  /// when this store does not implement [CheckProgressStore].
   void saveSkillCheckInProgress(SkillCheckInProgress progress) {
     final p = this;
     if (p is CheckProgressStore) {
       (p as CheckProgressStore).saveSkillCheckInProgress(progress);
+      return;
     }
+    throw UnsupportedError(
+      '$runtimeType does not implement CheckProgressStore',
+    );
   }
 
-  /// Clears in-progress state for [skill] when implemented, or acts as a no-op.
+  /// Clears in-progress state for [skill], or throws [UnsupportedError] when
+  /// this store does not implement [CheckProgressStore].
   void clearSkillCheckInProgress(CheckSkill skill) {
     final p = this;
     if (p is CheckProgressStore) {
       (p as CheckProgressStore).clearSkillCheckInProgress(skill);
+      return;
     }
+    throw UnsupportedError(
+      '$runtimeType does not implement CheckProgressStore',
+    );
   }
 
   /// Saved stage-exam results, defaulting to an empty list.
@@ -1408,12 +1458,17 @@ extension CheckProgress on ProgressStore {
         : false;
   }
 
-  /// Saves a stage-exam [result] when implemented, or acts as a no-op.
+  /// Saves a stage-exam [result], or throws [UnsupportedError] when this
+  /// store does not implement [CheckProgressStore].
   void saveStageExamResult(StageExamResult result) {
     final p = this;
     if (p is CheckProgressStore) {
       (p as CheckProgressStore).saveStageExamResult(result);
+      return;
     }
+    throw UnsupportedError(
+      '$runtimeType does not implement CheckProgressStore',
+    );
   }
 
   /// Placement stage computed from [skillCheckResults] once all four skills
