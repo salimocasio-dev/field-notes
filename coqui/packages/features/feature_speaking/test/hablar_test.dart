@@ -1,5 +1,7 @@
 // The Hablar tab (order 25: one "Up next" call and a 10-stop journey by place) and its notes, in the states of the
 // reference pictures. Runs on the fakes only: no real call is ever placed.
+import 'dart:convert';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -523,14 +525,14 @@ void main() {
     );
 
     testWidgets(
-      'the words whose ear stage is 3 or more, in the order the store has them, one chip each in the sheet',
+      'the words where progress.openForSpeaking is true, in the order the store has them, one chip each in the sheet',
       (tester) async {
         Phone.android.use(tester);
         final w = await World.create(seed: 'todo');
         await tester.pumpWidget(tab(w));
         final open = [
           for (final r in w.progress.words)
-            if (r.ear.etapa >= 3) r.w,
+            if (w.progress.openForSpeaking(r.w)) r.w,
         ];
         expect(open.length, greaterThan(50));
         expect(wordsOpenForSpeaking(w.progress), open);
@@ -548,13 +550,175 @@ void main() {
       },
     );
 
-    test('a word he has said but whose ear stage is under 3 is not listed (the old page asks the stage only)', () {
+    test('a word said by mouth with ear stage under 3 is listed via progress.openForSpeaking', () {
       final p = RecordingProgress();
       p.heard('hola'); // ear etapa 1
       p.answer('hola', Skill.mouth, ok: true);
       expect(p.openForSpeaking('hola'), isTrue);
-      expect(wordsOpenForSpeaking(p), isEmpty);
+      expect(wordsOpenForSpeaking(p), ['hola']);
     });
+
+    test('wordsOpenForSpeaking respects custom ProgressStore.openForSpeaking overrides in both directions', () {
+      final p = _OverrideOpenProgress({
+        'uno': true, // ear etapa 1, explicitly opened by store override
+        'dos': false, // ear etapa 3, explicitly closed by store override
+      });
+      p.import(
+        jsonEncode({
+          'palabras': {
+            'uno': WordRecord(
+              w: 'uno',
+              primera: 1794751200000,
+              oida: 1,
+              ear: SkillRecord(etapa: 1, n: 1, bien: 1),
+            ).toJson(),
+            'dos': WordRecord(
+              w: 'dos',
+              primera: 1794751200000,
+              oida: 4,
+              ear: SkillRecord(etapa: 3, n: 2, bien: 2),
+            ).toJson(),
+            'tres': WordRecord(
+              w: 'tres',
+              primera: 1794751200000,
+              oida: 4,
+              ear: SkillRecord(etapa: 3, n: 2, bien: 2),
+            ).toJson(),
+          },
+        }),
+      );
+      expect(p.word('uno')!.ear.etapa, lessThan(3));
+      expect(p.word('dos')!.ear.etapa, greaterThanOrEqualTo(3));
+      expect(wordsOpenForSpeaking(p), ['uno', 'tres']);
+    });
+
+    test('HablarSnapshot.previewWordsFor scopes to placeWords with normalization and falls back when null or empty', () {
+      const snap = HablarSnapshot(
+        nextCall: null,
+        stops: [],
+        openWords: [
+          'café',
+          'parque',
+          'agua',
+          'puerta',
+          'silla',
+          'mesa',
+          'casa',
+        ],
+        callsEntitled: true,
+        completedCount: 0,
+      );
+      expect(snap.previewWordsFor(null), [
+        'café',
+        'parque',
+        'agua',
+        'puerta',
+        'silla',
+      ]);
+      expect(snap.previewWordsFor(const []), [
+        'café',
+        'parque',
+        'agua',
+        'puerta',
+        'silla',
+      ]);
+      expect(
+        snap.previewWordsFor(const [
+          'CAFE',
+          'agua',
+          'mesa',
+          'casa',
+          'ventana',
+          'puerta',
+          'silla',
+        ]),
+        ['café', 'agua', 'puerta', 'silla', 'mesa'],
+      );
+    });
+
+    testWidgets(
+      'HablarTab scopes call-card preview chips to the selected place and never leaks words from another place',
+      (tester) async {
+        Phone.android.use(tester);
+        final clock = FakeClock();
+        final progress = RecordingProgress(clock: clock);
+        final course = _ScopedPlacesCourse();
+        await course.load();
+        // Finish all stories in casa and parque so both are reached.
+        for (final p in course.places.take(2)) {
+          for (final id in p.stories) {
+            progress.storyFinished(StoryResult(id: id));
+          }
+        }
+        // Open words from parque first, then casa.
+        for (final w in ['perro', 'árbol', 'casa', 'agua']) {
+          progress.heard(w);
+          progress.answer(w, Skill.mouth, ok: true);
+        }
+        final call = ScriptedCall();
+        final services = fakeServices(
+          progress: progress,
+          course: course,
+          call: call,
+          nav: FakeNavigator(),
+          haptics: FakeHaptics(),
+          speech: FakeSpeechListener(),
+          clock: clock,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: coquiTheme(),
+            home: Scaffold(body: HablarTab(services: services)),
+          ),
+        );
+        // Pump so loadPlaceCallWords completes and updates the card.
+        await tester.pump();
+        await tester.pump();
+
+        final card = find.byKey(const Key('speak-next-call-card'));
+        // Default selected stop is casa (the only place with an open backed call).
+        expect(
+          find.descendant(of: card, matching: find.text('casa')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('agua')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('perro')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('árbol')),
+          findsNothing,
+        );
+
+        // Switching to El parque loads El parque's words and hides La casa's words.
+        await tester.tap(find.byKey(const Key('speak-place-parque')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: card, matching: find.text('perro')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('árbol')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('casa')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('agua')),
+          findsNothing,
+        );
+
+        await tester.pumpWidget(const SizedBox());
+        call.dispose();
+      },
+    );
   });
 
   group('hablar: the entry to the voice test, the note', () {
@@ -880,4 +1044,31 @@ void main() {
       },
     );
   });
+}
+
+class _OverrideOpenProgress extends RecordingProgress {
+  _OverrideOpenProgress(this.overrides);
+  final Map<String, bool> overrides;
+
+  @override
+  bool openForSpeaking(String w) => overrides[w] ?? super.openForSpeaking(w);
+}
+
+class _ScopedPlacesCourse extends FixtureCourse {
+  @override
+  Future<Map<String, dynamic>> story(String id) async {
+    if (places[0].stories.contains(id)) {
+      return {
+        'place': places[0].name,
+        'focus_words': ['casa', 'agua'],
+      };
+    }
+    if (places[1].stories.contains(id)) {
+      return {
+        'place': places[1].name,
+        'focus_words': ['perro', 'árbol'],
+      };
+    }
+    return super.story(id);
+  }
 }

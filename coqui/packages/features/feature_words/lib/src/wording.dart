@@ -11,7 +11,9 @@ import 'package:coqui_ui/coqui_ui.dart' show CoquiLabels;
 /// `feature_words`.
 abstract final class WordsWording {
   // Header & add-goal pill / sheet.
-  static const String screenTitle = 'Words';
+  static const String screenTitle = CoquiLabels.words;
+  static String screenTitleFor(Language lang) =>
+      lang.tabNames['words'] ?? screenTitle;
   static const String addPillLabel = '+ Add a word or goal';
   static const String addSheetTitle = 'Add a word or goal';
   static const String addKindSemantic = 'What to add';
@@ -108,9 +110,11 @@ abstract final class WordsWording {
   static const String listening = 'Listening';
   static const String speaking = 'Speaking';
   static const String reading = 'Reading';
-  static const String readingLockedTab = '$reading · A2';
-  static const String readingLockedMessage =
-      'Reading opens for tracking at A2.';
+
+  static String stageDotsLegend(int max) =>
+      '$max dots: how well you know it ($max = good).';
+  static String stageBarLegend(int max) =>
+      'Bar fills in $max steps as you learn it ($max = good).';
 
   static const String emptyListening =
       'Play the first story on the map. Your words show up here.';
@@ -123,6 +127,8 @@ abstract final class WordsWording {
   static const String startReview = 'Start review';
   static const String reviewDone = 'Done for today';
   static const String nothingToReview = 'Nothing to review yet';
+  static const String speakingPracticePrompt =
+      'Practice speaking in stories and ${CoquiLabels.speak}';
   static String reviewDoneNext(int count, String when) =>
       '$reviewDone · $count $when';
   static String backLaterToday(int count) =>
@@ -130,6 +136,7 @@ abstract final class WordsWording {
 
   // Word row due line & semantics.
   static const String good = 'good';
+  static const String notSaidYetRow = 'not said yet';
   static const String backToday = 'back today';
   static const String backInStory = 'back in a story';
   static const String backTomorrow = 'back tomorrow';
@@ -151,9 +158,11 @@ abstract final class WordsWording {
   static const String mouth = 'Mouth';
   static const String heardIn = 'Heard in';
   static const String comesBackToday = 'Comes back today';
+  static const String comesBackTomorrow = 'Comes back tomorrow';
   static const String comesBackInStory = 'Comes back in a story';
   static String comesBackInDays(int days) =>
       'Comes back in $days day${days > 1 ? 's' : ''}';
+  static String comesBackInWeeks(int weeks) => 'Comes back in $weeks weeks';
   static String playLineSemantic(String lineText) => 'Play: $lineText';
   static const String youAddedThis = 'You added this';
   static const String typedToday = 'Typed in Words, today';

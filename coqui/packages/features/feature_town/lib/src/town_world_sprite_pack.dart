@@ -110,7 +110,7 @@ class TownWorldSpritePack {
       },
       onError: (Object err, StackTrace st) {
         _cachedRootPack = null;
-        throw err;
+        Error.throwWithStackTrace(err, st);
       },
     );
   }

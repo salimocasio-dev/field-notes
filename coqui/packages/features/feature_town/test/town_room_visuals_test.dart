@@ -5,6 +5,8 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
+
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +21,8 @@ void main() {
   setUpAll(() async {
     CreatorSpritePack.resetCacheForTest();
     spritePack = await CreatorSpritePack.load();
+    TownWorldSpritePack.resetCacheForTest();
+    await TownWorldSpritePack.load();
   });
 
   group('TownRoomScreen — Visuals, 14fps & Signs', () {
@@ -846,7 +850,7 @@ void main() {
         final startPos = state.playerPosition;
 
         // Tap 'pan' touch area (x: 36, y: 180, w: 32, h: 24 -> target (52, 204)).
-        await tapScenePixel(tester, 52, 192);
+        await tapScenePixel(tester, 52, 192, area: 'colmado_pan');
 
         expect(state.playerPosition, isNot(equals(startPos)));
         expect(state.sparkleTicksRemaining, 0);
