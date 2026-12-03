@@ -20,9 +20,8 @@ final Expando<String> _notePage = Expando<String>('NOTAPAG');
 /// The Noche Me tab (`docs/proyecto/noche/Noche-Yo.dc.html`, story N4.7 /
 /// issue #107): header ("Me" + "How Coquí works"), stats card with 7-day
 /// minutes bar chart, language card with place dashes and skill bars,
-/// "Minutes a day" segmented control, "Your plan" row, and the existing
-/// scrolling settings rows ("Open every place", "Speak in stories",
-/// "Level check", "About", and build number).
+/// "Minutes a day" segmented control, and the scrolling settings rows
+/// ("Speak in stories", "Level check", "About", and build number).
 class YoScreen extends StatefulWidget {
   const YoScreen({
     super.key,
@@ -30,16 +29,15 @@ class YoScreen extends StatefulWidget {
     this.howItWorksStep,
     this.aboutOpen = false,
     this.minutesOn,
-    this.streakFreezes,
     this.stageMax,
-    this.entitlements,
     this.level,
   });
 
   final Services services;
 
   /// For a dev entry and its screenshots: open "How it works" at this step
-  /// (0 to 2) as soon as the screen is up.
+  /// (0 to 1 for returning learners, 0 to 2 for first-time learners) as soon
+  /// as the screen is up.
   final int? howItWorksStep;
 
   /// For a dev entry and its screenshots: open the About sheet as soon as the
@@ -50,18 +48,11 @@ class YoScreen extends StatefulWidget {
   /// (`LanguageProgress.minutesOn` with `raw['minutosDia']` fallback).
   final double Function(DateTime day)? minutesOn;
 
-  /// Optional saved streak freezes override (`int?`, null today per Part 1.7);
-  /// defaults to `LanguageProgress.streakFreezes`.
-  final int? streakFreezes;
-
   /// Optional maximum mastery stage override; defaults to
   /// `LanguageProgress.stageMax`.
   final int? stageMax;
 
-  /// Optional entitlements override; defaults to [Services.entitlements].
-  final Entitlements? entitlements;
-
-  /// Optional CEFR level override; defaults to `levelResult['cefr']` or `A1`.
+  /// Optional CEFR level override; defaults to `progress.cefrLevel`.
   final String? level;
 
   @override
@@ -70,7 +61,6 @@ class YoScreen extends StatefulWidget {
 
 class _YoScreenState extends State<YoScreen> {
   StreamSubscription<void>? _changes;
-  StreamSubscription<void>? _entitlementChanges;
 
   /// notaHabla(): whether the speech-unavailable note is on this draw.
   bool _note = false;
@@ -83,7 +73,6 @@ class _YoScreenState extends State<YoScreen> {
 
   Services get _s => widget.services;
   ProgressStore get _progress => _s.progress;
-  Entitlements get _entitlements => widget.entitlements ?? _s.entitlements;
 
   @override
   void initState() {
@@ -100,7 +89,6 @@ class _YoScreenState extends State<YoScreen> {
       });
     }
     _listen();
-    _listenEntitlements();
     _initHint();
     _checkNote();
   }
@@ -114,14 +102,6 @@ class _YoScreenState extends State<YoScreen> {
     });
   }
 
-  void _listenEntitlements() {
-    _entitlementChanges?.cancel();
-    _entitlementChanges = _entitlements.changes.listen((_) {
-      if (!mounted) return;
-      setState(() {});
-    });
-  }
-
   @override
   void didUpdateWidget(YoScreen old) {
     super.didUpdateWidget(old);
@@ -129,15 +109,11 @@ class _YoScreenState extends State<YoScreen> {
       _listen();
       _checkNote();
     }
-    if ((old.entitlements ?? old.services.entitlements) != _entitlements) {
-      _listenEntitlements();
-    }
   }
 
   @override
   void dispose() {
     _changes?.cancel();
-    _entitlementChanges?.cancel();
     super.dispose();
   }
 
@@ -226,9 +202,7 @@ class _YoScreenState extends State<YoScreen> {
     final data = buildMeViewData(
       services: _s,
       minutesOn: widget.minutesOn,
-      streakFreezes: widget.streakFreezes,
       stageMax: widget.stageMax,
-      entitlements: _entitlements,
       level: widget.level,
     );
     final courseLocale = Locale(data.language.code);
@@ -319,33 +293,28 @@ class _YoScreenState extends State<YoScreen> {
                             key: const Key('yo-minutes-segmented'),
                             semanticLabel: yoMinutesADay,
                             role: NocheSegmentedRole.radioGroup,
-                            large: true,
                             selected: data.selectedMinutePill ?? -1,
                             options: [
                               for (final m in minutePills)
-                                NocheSegmentOption<int>(value: m, label: '$m'),
+                                NocheSegmentOption<int>(
+                                  value: m,
+                                  label: minutePillLabel(m),
+                                ),
                             ],
                             onChanged: (m) {
                               progress.setSetting('min', m);
                               _s.haptics.tick();
                             },
                           ),
+                          const SizedBox(height: NocheSize.grid),
+                          Text(
+                            yoPlanSized,
+                            key: const Key('yo-minutes-help'),
+                            style: NocheType.bodySmall.copyWith(
+                              color: NocheColors.label,
+                            ),
+                          ),
                         ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        16,
-                        16,
-                        16,
-                        0,
-                      ),
-                      child: _PlanRow(
-                        planName: data.planName,
-                        onPressed: () {
-                          _s.haptics.tick();
-                          _s.nav.go(const PlansRoute());
-                        },
                       ),
                     ),
                     Padding(
@@ -364,24 +333,10 @@ class _YoScreenState extends State<YoScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             NocheSwitchRow(
-                              key: const Key('yo-todo'),
-                              label: yoOpenEveryPlace,
-                              subtitle: yoOpenEveryPlaceHelp,
-                              showTopBorder: false,
-                              value: jsTruthy(setting('todo')),
-                              onChanged: (_) {
-                                progress.setSetting(
-                                  'todo',
-                                  jsTruthy(setting('todo')) ? 0 : 1,
-                                );
-                                _s.haptics.tick();
-                              },
-                            ),
-                            NocheSwitchRow(
                               key: const Key('yo-habla'),
                               label: yoSpeakInStories,
                               subtitle: yoSpeakInStoriesHelp,
-                              showTopBorder: true,
+                              showTopBorder: false,
                               value: setting('habla') != 0,
                               onChanged: (_) {
                                 progress.setSetting(
@@ -490,9 +445,9 @@ class _MeHeader extends StatelessWidget {
   }
 }
 
-/// Stats card (`Noche-Yo.dc.html:24-45`): total minutes listened across all
-/// languages, streak flame + days (hidden at 0) with optional saved freezes
-/// (shown only when non-null), and the 7-day minutes bar chart with goal line.
+/// Stats card (`Noche-Yo.dc.html:24-45`): total minutes studied across all
+/// languages, streak flame + days (hidden at 0), and the 7-day minutes bar
+/// chart with goal line.
 class _StatsCard extends StatelessWidget {
   const _StatsCard({required this.data});
 
@@ -533,7 +488,7 @@ class _StatsCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            meMinutesListened,
+                            meMinutesStudied,
                             maxLines: 1,
                             softWrap: false,
                             style: NocheType.button.copyWith(
@@ -558,45 +513,25 @@ class _StatsCard extends StatelessWidget {
               ),
               if (data.streak > 0) ...[
                 const SizedBox(width: NocheSize.grid),
-                Column(
+                Row(
                   key: const Key('me-streak'),
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const NocheIcon(
-                          NocheIcons.flame,
-                          size: 18,
-                          color: NocheColors.next,
-                        ),
-                        const SizedBox(width: NocheSize.grid),
-                        NocheLtr(
-                          child: Text(
-                            data.streakLabel,
-                            style: NocheType.rowTitle.copyWith(
-                              height: 16 / 16,
-                              color: NocheColors.text,
-                            ),
-                          ),
-                        ),
-                      ],
+                    const NocheIcon(
+                      NocheIcons.flame,
+                      size: 18,
+                      color: NocheColors.next,
                     ),
-                    if (data.streakFreezesLabel != null) ...[
-                      const SizedBox(height: NocheSize.grid),
-                      NocheLtr(
-                        child: Text(
-                          data.streakFreezesLabel!,
-                          key: const Key('me-streak-freezes'),
-                          style: NocheType.bodySmall.copyWith(
-                            fontSize: 12,
-                            height: 16 / 12,
-                            color: NocheColors.label,
-                          ),
+                    const SizedBox(width: NocheSize.grid),
+                    NocheLtr(
+                      child: Text(
+                        data.streakLabel,
+                        style: NocheType.rowTitle.copyWith(
+                          height: 16 / 16,
+                          color: NocheColors.text,
                         ),
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ],
@@ -836,69 +771,6 @@ class _ReadingRow extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// `"Your plan  <plan>   Manage ›"` pill row (`Noche-Yo.dc.html:92`).
-/// Routes to [PlansRoute] (N3.2).
-class _PlanRow extends StatelessWidget {
-  const _PlanRow({required this.planName, required this.onPressed});
-
-  final String planName;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Pressable(
-      key: const Key('me-plan-row'),
-      onPressed: onPressed,
-      semanticLabel: mePlanSemanticLabel(planName),
-      builder: (context, _) => Container(
-        constraints: const BoxConstraints(minHeight: NocheSize.primaryHeight),
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 16,
-          vertical: 16,
-        ),
-        decoration: BoxDecoration(
-          border: Border.all(color: NocheColors.line, width: 1),
-          borderRadius: BorderRadius.circular(NocheSize.primaryRadius),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    meYourPlan,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: NocheType.button.copyWith(color: NocheColors.label),
-                  ),
-                  const SizedBox(width: NocheSize.grid),
-                  Flexible(
-                    child: Text(
-                      planName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: NocheType.button.copyWith(color: NocheColors.text),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: NocheSize.grid),
-            Text(
-              meManage,
-              maxLines: 1,
-              softWrap: false,
-              style: NocheType.button.copyWith(color: NocheColors.label),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -14,6 +14,7 @@ import 'package:feature_profile/src/about_sheet.dart';
 import 'package:feature_profile/src/languages_sheet.dart';
 import 'package:feature_profile/src/licence_text.dart';
 import 'package:feature_profile/src/plans_screen.dart';
+import 'package:feature_profile/src/texts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -117,14 +118,24 @@ void main() {
     );
 
     testWidgets(
-      'the sheet says exactly the credit line, then the licence text under it',
+      'the sheet shows Contact, Privacy, Licences, the credit line, and the licence text under it',
       (tester) async {
         final f = fixture(seed: 'curso');
         await pumpYo(tester, f, about: true);
         final texts = textsOf(tester, find.byKey(const ValueKey('about')));
-        expect(texts.first, credit);
-        expect(texts.skip(1).toList(), licenceParagraphs());
-        expect(texts.length, greaterThan(2));
+        expect(texts.take(7).toList(), [
+          aboutContactHeading,
+          aboutContactBody,
+          aboutPrivacyHeading,
+          aboutPrivacyBody,
+          aboutLicencesHeading,
+          credit,
+          licenceParagraphs().first,
+        ]);
+        expect(texts.skip(6).toList(), licenceParagraphs());
+        expect(find.byKey(const Key('about-contact')), findsOneWidget);
+        expect(find.byKey(const Key('about-privacy')), findsOneWidget);
+        expect(texts.length, greaterThan(7));
       },
     );
 

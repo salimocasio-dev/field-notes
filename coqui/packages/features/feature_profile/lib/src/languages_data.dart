@@ -83,8 +83,11 @@ class LanguageEntry {
 LanguageEntry languageEntryFrom({
   required CourseCatalog course,
   required ProgressStore progress,
-  String level = defaultLanguageLevel,
+  String? level,
 }) {
+  final resolvedLevel = level != null && level.isNotEmpty
+      ? level
+      : progress.cefrLevel;
   final places = course.places;
   final placeTotal = places.length;
   final placeNumber = placeTotal == 0
@@ -96,7 +99,7 @@ LanguageEntry languageEntryFrom({
     wordCount: progress.words.length,
     placeNumber: placeNumber,
     placeTotal: placeTotal,
-    level: level,
+    level: resolvedLevel,
   );
 }
 
@@ -192,7 +195,11 @@ class ServicesLanguagesSource implements LanguagesSource {
 
   @override
   List<LanguageEntry> get entries => [
-    languageEntryFrom(course: services.course, progress: services.progress),
+    languageEntryFrom(
+      course: services.course,
+      progress: services.progress,
+      level: services.progress.cefrLevel,
+    ),
   ];
 
   @override
@@ -252,7 +259,7 @@ class CatalogLanguagesSource implements LanguagesSource {
         return languageEntryFrom(
           course: course,
           progress: store,
-          level: levelOf?.call(course, store) ?? defaultLanguageLevel,
+          level: levelOf?.call(course, store) ?? store.cefrLevel,
         );
       }(),
   ];
