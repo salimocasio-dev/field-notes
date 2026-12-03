@@ -15,6 +15,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'town_shots_support.dart';
 
+TownRoomLayout named(String id) => TownRoomLayout(
+  id: id,
+  buildingId: 'x',
+  level: CefrLevel.a1,
+  sizeW: 216,
+  sizeH: 384,
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late TownWorldSpritePack world;
@@ -194,13 +202,7 @@ void main() {
       expect(outdoorKindOf(id), OutdoorKind.plaza, reason: id);
     }
     final shop = resolveSpecFor(
-      TownRoomLayout(
-        id: 'parking_shop',
-        buildingId: 'x',
-        level: CefrLevel.a1,
-        sizeW: 216,
-        sizeH: 384,
-      ),
+      named('parking_shop'),
       TownRoomArchetype.shop,
       townAuthoredRoomSpecs,
     );
@@ -255,15 +257,7 @@ void main() {
         'bus_stop_platform',
         'town_plaza',
       ])
-        genericOutdoorSpec(
-          TownRoomLayout(
-            id: id,
-            buildingId: 'x',
-            level: CefrLevel.a1,
-            sizeW: 216,
-            sizeH: 384,
-          ),
-        ),
+        genericOutdoorSpec(named(id)),
     ];
     for (final spec in specs) {
       for (final block in TownTimeBlock.values) {
@@ -295,13 +289,6 @@ void main() {
     Set<String> objects(TownRoomLayout l) => {
       for (final p in genericHomeSpec(l).placements) p.spriteId,
     };
-    TownRoomLayout named(String id) => TownRoomLayout(
-      id: id,
-      buildingId: 'x',
-      level: CefrLevel.a1,
-      sizeW: 216,
-      sizeH: 384,
-    );
     for (final lang in const ['fr', 'ar']) {
       final one = TownShotContent.load(lang).rooms['home_living']!;
       expect(

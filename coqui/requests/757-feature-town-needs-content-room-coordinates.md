@@ -1,8 +1,6 @@
 ## What I need
 
-The content story takes these numbers from the built rooms, because the doc 34 coordinates were written before the rooms existed: every touch area rectangle (`t`, x y w h, at least 24 x 24, inside 216 x 384), the doorways (`d`), the clerk and Papa spots (`s`; the clerk stands at y 208 behind the counter's top edge at 194) and the real floor (`f`, a polygon, instead of the 20..196 box). Printed from the code with `TOWN_TABLE_FILE=/tmp/t.md flutter test test/town_room_shots_test.dart --plain-name "prints the table"` in `coqui/packages/features/feature_town`.
-
-No two different words share a rectangle: their centres are at least 8 px apart, and a tap at each centre hits that word.
+The numbers of the built rooms (the doc 34 coordinates were written before the rooms existed): every touch area rectangle (`t`, x y w h, at least 24 x 24, inside 216 x 384), the doorways (`d`), the clerk and Papa spots (`s`) and the real floor (`f`, a polygon). No two different words share a rectangle: their centres are at least 8 px apart. Printed with `TOWN_TABLE_FILE=/tmp/t.md flutter test test/town_room_shots_test.dart --plain-name "prints the table"` in `coqui/packages/features/feature_town`.
 
 ## Order and branch
 
@@ -10,7 +8,7 @@ Order 757, `lane/feature_town/757`. Needs the content lane.
 
 ## The numbers
 
-One line per thing: `t` touch area, `d` doorway, `s` spot, `f` floor polygon; then the id and `x y w h`.
+One line per thing: kind, id, `x y w h`.
 
 **family_house_front**
 
