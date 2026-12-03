@@ -6,7 +6,7 @@ His ask: "Reading and flash card parts of the app need design and feature work. 
 
 ## What is wrong today
 - Leer: a 70% bottom sheet with every line of the script at once, game prompts included ("¿Puedes tocar la silla de abuela?"), no pictures, "Abuela dice:" prefixes, and 35 to 78 mp3s decoded before it opens. Only map stories; three of them use placeholder hacks.
-- Palabras: the grid shows only words with a picture pair; tapping a card plays the review sentence, not anything about the word; the mouth record never shows; "Add a word or a goal" stored text and did nothing (superseded Dec 2 — see "Added words in Repaso (Dec 2)" below).
+- Palabras: the grid shows only words with a picture pair; tapping a card plays the review sentence, not anything about the word; the mouth record never shows; "Add a word or a goal" stores text and does nothing.
 - ¿Cuál?: a word always shows the same two pictures; a miss never comes back in the session; nothing happens if he waits; the end screen is a number.
 
 ## Rules that bind this (his)
@@ -45,8 +45,8 @@ His ask: "Reading and flash card parts of the app need design and feature work. 
 ### The tab
 - Top: the review card (as today, renamed "Repaso"): "N words today · about M min" and Start; when nothing is due: "Nothing due today" and "Practice" (asks his weakest heard words, schedule untouched, as now).
 - Then words grouped by place, in story order. Each word is a card: its picture (pair words) or a plain tile (words with no picture), the word, and two small four-dot meters with labels "Ear" and "Mouth" (dots = stage 1 to 4). The word is always spelled (decided Nov 19 after the fresh read: the "?" before stage 2 read as a bug, and the books show every word written from day 1 anyway, so hiding it protected nothing).
-- Tap a card: a word sheet opens: the big picture, the word, Ear and Mouth meters with the next return in English ("Comes back in 2 days"), and "Heard in" — up to five lines from stories he has played that contain the word, each with a play button (the story's own recording). Whether the sheet also shows the meaning for course words was open on Nov 30; for added words (Dec 2, `noche/Noche-Palabra-Hoja.dc.html`), the sheet shows "You added this", an editable meaning, and Remove.
-- "Add a word or a goal" (updated Dec 2 — Salim: "a word added needs to be added to repaso dynamically."): a word and a goal are separate choices (`noche/Noche-Palabra-Agregar.dc.html`). Adding a word puts it straight into Repaso, due today, and the old "Material for it comes later." text is gone for words. Goals stay saved apart from words and never go into Repaso. See "Added words in Repaso (Dec 2)" below.
+- Tap a card: a word sheet opens: the big picture, the word, Ear and Mouth meters with the next return in English ("Comes back in 2 days"), and "Heard in" — up to five lines from stories he has played that contain the word, each with a play button (the story's own recording). Whether the sheet also shows the word's meaning is not decided.
+- "Add a word or a goal" stays (his vision) with honest text: "Saved. Material for it comes later." and the saved list.
 
 ## Repaso (¿Cuál?): the session
 - Up to 10 words a session (due first, most overdue first). If more are due, the rest wait for the next session; no backlog count is shown beyond "N words today".
@@ -58,7 +58,7 @@ His ask: "Reading and flash card parts of the app need design and feature work. 
 
 ## Not now (said so it is not invented)
 - Word-level karaoke or word audio (no word timing exists).
-- Themes (dark/sepia), reading tracking, new recordings, new review item types beyond ¿Cuál? (Nov 19; later superseded — see the Dec 2 Repaso games below), pictures for the 28 words without a pair.
+- Themes (dark/sepia), reading tracking, new recordings, new review item types beyond ¿Cuál?, pictures for the 28 words without a pair.
 
 ## After the first fresh read (Nov 19)
 - Nothing is ever covered by the tab bar or the Mapa disc: lists, grid and sheets end clear of it.
@@ -80,27 +80,3 @@ The fresh reviewer read all 43 books: 13 read well (most of them the picture sto
 - The progress bar has one segment per word of the session; a second ask adds no segment.
 - End screen: one summary line ("8 moving up · 2 coming back soon"; practice: "6 right · 2 missed"); a grey line under each group heading ("You'll see these less often" / "You'll see these again soon"; practice: none); no sound button and no X on it (the green button is the way out); grid centred, a long word wraps inside its cell, a fade at both ends of the scrolling list.
 - Not taken: English glosses (his rule), a reward animation (the reports: extrinsic rewards undermine; the summary line is enough).
-
-## Added words in Repaso (Dec 2)
-Salim's words (Dec 2): *"a word added needs to be added to repaso dynamically."* ("Yes, file them" for the boards and stories.)
-
-### Boards
-Four boards and their PNG previews live in `docs/proyecto/noche/`:
-- `Noche-Palabra-Agregar.dc.html` (`Noche-Palabra-Agregar.png`) — Add sheet with **A word** and **A goal** as separate choices (known word preview, unknown word meaning input, already-added word notice, and separate goal save).
-- `Noche-Palabra-Hoja.dc.html` (`Noche-Palabra-Hoja.png`) — Word sheet showing `"You added this"`, editable meaning, the Repaso games it can appear in, the kept sentence when saved from a video/text, and **Remove**.
-- `Noche-Repaso-Inicio.dc.html` (`Noche-Repaso-Inicio.png`) — Repaso start screen showing added words (`"You added this"`), a word joining a running review, and the empty state offering **Add a word**.
-- `Flow-Palabra.dc.html` (`Flow-Palabra.png`) — End-to-end flow from Words → Add → live count updates → Repaso start → review → Done → Words.
-
-### Behaviour
-- Adding a word puts it in Repaso at once, due today. Every count (Words and Repaso due count, Today bar, and totals) changes at the same moment. The old "Material for it comes later." text is retired for words.
-- Adding a word already in the learner's words (including case differences) does not add a duplicate; it tells the learner the word is already there and when it comes back, keeping existing progress.
-- If the course knows the word, it brings its meaning, picture, and course sound, and can appear in every Repaso game.
-- If the course does not know the word, it still goes into Repaso with a meaning the learner types (a word with no meaning is never sent to a game that needs one) and the phone's voice. It appears in the games that need only a word, a meaning, and a sound: *¿Qué significa?*, *¿Qué oyes?*, *Parejas*, and *Dilo* (and no other game unless it has a sentence).
-- A word kept from a video (or text) brings its single sentence (only the tapped line, not the whole transcript), which also lets it appear in sentence-based games such as *Arma la frase*.
-- A word added while a review is open joins the end of that review.
-- After being added, it behaves like any other word: it follows the normal Repaso timing, a miss brings it back in the same review, and removing it takes it out of Repaso.
-
-### Still undecided (open for Salim)
-- **Where a meaning comes from when the course doesn't have the word:** undecided. Until Salim decides, the learner types it.
-- **What a goal ("talk to my son at home") does:** undecided. A goal is kept as it is today, apart from words, and never goes into Repaso.
-- Also marked undecided on the boards: where an added word falls in a review's order (shown first in `Flow-Palabra.dc.html`) and how the learner gets back to a running review (`Noche-Repaso-Inicio.dc.html`).
