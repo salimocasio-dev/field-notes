@@ -13,12 +13,46 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'review_differential_test.dart' show deepEqual, expectList, norm;
 import 'support/fixture_catalog.dart';
 import 'support/recording_store.dart';
 import '../tool/support/scripted_clips.dart';
 import 'support/snapshots.dart';
 import '../tool/support/virtual_time.dart';
+
+Object? norm(Object? x) => jsonDecode(jsonEncode(x));
+
+/// JSON values equal as JavaScript sees them: 784 and 784.0 are the same number.
+bool deepEqual(Object? a, Object? b) {
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final k in a.keys) {
+      if (!b.containsKey(k) || !deepEqual(a[k], b[k])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+/// Fails with the first place where two lists of the same kind of thing differ.
+void expectList(List<Object?> actual, List<Object?> expected, String what) {
+  final a = norm(actual) as List;
+  final e = norm(expected) as List;
+  for (var i = 0; i < a.length && i < e.length; i++) {
+    if (!deepEqual(a[i], e[i])) {
+      fail(
+        '$what differs at $i of ${e.length}:\n  dart: ${jsonEncode(a[i])}\n  node: ${jsonEncode(e[i])}',
+      );
+    }
+  }
+  expect(a.length, e.length, reason: '$what: how many');
+}
 
 void main() {
   final fixture = readFixture('level_sessions.json');
@@ -54,8 +88,7 @@ void main() {
         wait: vt.wait,
         options: LevelOptions(all: q['todo'] != null),
         // Differential test compares the rest of the port line-for-line against
-        // level_sessions.json (like review_differential_test.dart passes
-        // praise: true); level_check_pictures_test.dart tests distinctPictures: true
+        // level_sessions.json; level_check_pictures_test.dart tests distinctPictures: true
         // and level_check_guessing_test.dart tests the defaults
         // (balancedPositions: true, guardGuessing: true).
         distinctPictures: false,

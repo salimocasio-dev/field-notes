@@ -8,7 +8,7 @@ import 'package:feature_review/src/logic/due_today.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
-import 'package:feature_review/src/logic/review_session.dart'
+import 'package:feature_review/src/logic/review_options.dart'
     show ReviewOptions;
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';

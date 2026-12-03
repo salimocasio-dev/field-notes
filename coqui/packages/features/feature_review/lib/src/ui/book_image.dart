@@ -46,12 +46,14 @@ class BookImage extends StatefulWidget {
     super.key,
     required this.provider,
     required this.k,
+    this.onResolved,
     this.placeholderWidth = bookPictureWidth,
     this.placeholderHeight = bookPictureHeight,
   });
 
   final ImageProvider provider;
   final int k;
+  final ValueChanged<bool>? onResolved;
   final int placeholderWidth;
   final int placeholderHeight;
 
@@ -77,8 +79,6 @@ class _BookImageState extends State<BookImage> {
     super.didUpdateWidget(old);
     if (old.provider != widget.provider) {
       _forget();
-      _image = null;
-      _pixels = null;
       _resolve();
     }
   }
@@ -95,37 +95,51 @@ class _BookImageState extends State<BookImage> {
     if (l != null) _stream?.removeListener(l);
     _stream = null;
     _listener = null;
+    _image?.dispose();
+    _image = null;
+    _pixels = null;
   }
 
   void _resolve() {
-    final stream = widget.provider.resolve(ImageConfiguration.empty);
     final token = ++_token;
-    final listener = ImageStreamListener(
-      (info, sync) => unawaited(_got(info.image, token)),
-      onError: (error, stack) {},
-    );
-    _stream = stream;
-    _listener = listener;
-    stream.addListener(listener);
+    try {
+      final stream = widget.provider.resolve(ImageConfiguration.empty);
+      final listener = ImageStreamListener(
+        (info, sync) => unawaited(_got(info.image, token)),
+        onError: (error, stack) {
+          if (mounted && token == _token && _image == null) {
+            widget.onResolved?.call(false);
+          }
+        },
+      );
+      _stream = stream;
+      _listener = listener;
+      stream.addListener(listener);
+    } catch (_) {
+      widget.onResolved?.call(false);
+    }
   }
 
   Future<void> _got(ui.Image image, int token) async {
+    if (!mounted || token != _token || _image != null) {
+      image.dispose();
+      return;
+    }
+    setState(() => _image = image);
+    widget.onResolved?.call(true);
     ByteData? bytes;
     try {
       bytes = await image.toByteData();
     } on Object {
-      bytes = null;
+      return; // The decoded image can still draw through RawImage.
     }
-    if (!mounted || token != _token) return;
+    if (!mounted || token != _token || bytes == null) return;
     setState(() {
-      _image = image;
-      _pixels = bytes == null
-          ? null
-          : Uint32List.view(
-              bytes.buffer,
-              bytes.offsetInBytes,
-              image.width * image.height,
-            );
+      _pixels = Uint32List.view(
+        bytes!.buffer,
+        bytes.offsetInBytes,
+        image.width * image.height,
+      );
     });
   }
 

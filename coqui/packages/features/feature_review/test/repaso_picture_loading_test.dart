@@ -1,0 +1,328 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_review/feature_review.dart';
+import 'package:feature_review/src/logic/lesson_base.dart';
+import 'package:feature_review/src/logic/repaso_plan.dart';
+import 'package:feature_review/src/logic/word_picture.dart';
+import 'package:feature_review/src/ui/book_image.dart';
+import 'package:feature_review/src/ui/noche_lesson_parts.dart';
+import 'package:feature_review/src/ui/repaso_screen.dart';
+import 'package:feature_review/src/wording.dart';
+import 'package:flutter/foundation.dart' show SynchronousFuture;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'support/repaso_course.dart';
+import 'support/repaso_screen_rig.dart';
+
+class _PictureCourse extends RepasoTestCourse implements WordPictureCatalog {
+  _PictureCourse(this.wordPictureIndex);
+
+  @override
+  final WordPictureIndex wordPictureIndex;
+}
+
+class _HeldPicture extends ImageProvider<_HeldPicture> {
+  final frame = _HeldFrame();
+
+  @override
+  Future<_HeldPicture> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _HeldPicture key,
+    ImageDecoderCallback decode,
+  ) => frame;
+}
+
+class _HeldFrame extends ImageStreamCompleter {
+  void failDecode() =>
+      reportError(exception: StateError('image failed to decode'));
+
+  void resolveImage() {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawColor(NocheColors.right, BlendMode.src);
+    final picture = recorder.endRecording();
+    setImage(ImageInfo(image: picture.toImageSync(128, 128)));
+    picture.dispose();
+  }
+}
+
+String _path(String name) => 'word_assets/$name.png';
+
+GameItem _pictureItem(
+  Screen screen, {
+  required bool meaning,
+  String suffix = '',
+}) {
+  const word = 'puerta';
+  final yes = _path('door$suffix');
+  final no = _path('window$suffix');
+  if (meaning) {
+    return MeaningItem(
+      word: word,
+      solo: 'solo$suffix',
+      words: const [word, 'ventana', 'casa'],
+      meanings: const ['door', 'window', 'house'],
+      pictures: [yes, no, _path('house$suffix')],
+      answer: 0,
+    );
+  }
+  return CualItem(
+    word: word,
+    pair: screen.services.course.pairFor(word)!,
+    line: RepasoPairLine(clip: 'cue$suffix', text: word),
+    rightPanel: 0,
+    asset: WordPictureAsset(word: word, yesAsset: yes, noAsset: no),
+  );
+}
+
+void main() {
+  test(
+    'the production module wires the 65 exact validated word-asset paths',
+    () async {
+      final historia = '${repoRoot.path}/historia';
+      final raw = jsonDecode(
+        File('$historia/$wordPictureIndexPath').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final index = WordPictureIndex.fromJson(raw);
+      final entries = raw['palabras'] as List;
+      final expected = <String, String>{
+        for (final entry in entries.cast<Map<String, dynamic>>())
+          if (entry['picturable'] == true && entry['img'] is String)
+            entry['w'] as String: entry['img'] as String,
+      };
+      expect(expected, hasLength(65));
+      final screen =
+          const ReviewModule().screenFor(
+                const ReviewRoute(),
+                fakeServices(course: _PictureCourse(index)),
+              )!
+              as RepasoScreen;
+      expect(
+        screen.wordAssets.map(
+          (word, image) => MapEntry(word, image.singleAsset),
+        ),
+        expected,
+      );
+      for (final entry in expected.entries) {
+        final asset = screen.wordAssets[entry.key]!;
+        expect(asset.word, entry.key);
+        expect(WordPictureEntry.isValidAssetPath(entry.value), isTrue);
+        expect(screen.imageUrl(entry.value), 'libros/${entry.value}?v=39');
+        final bytes = File('$historia/libros/${entry.value}').readAsBytesSync();
+        final codec = await ui.instantiateImageCodec(bytes);
+        try {
+          final frame = await codec.getNextFrame();
+          expect(frame.image.width, greaterThan(0));
+          expect(frame.image.height, greaterThan(0));
+          frame.image.dispose();
+        } finally {
+          codec.dispose();
+        }
+      }
+    },
+  );
+
+  test('a validated single remains available when the only other drawing is listed as confusable', () {
+    final course = _PictureCourse(
+      WordPictureIndex(
+        entries: [
+          for (final word in ['ventana', 'ven'])
+            WordPictureEntry(
+              word: word,
+              place: 'dev',
+              picturable: true,
+              image: _path(word),
+            ),
+          WordPictureEntry(
+            word: 'casa',
+            place: 'dev',
+            picturable: true,
+            image: 'img/casa.png',
+          ),
+        ],
+      ),
+    );
+    final clock = FakeClock(curseNow);
+    final progress = FakeProgressStore(
+      clock: clock,
+      json: everythingJson(realRepaso),
+    );
+    final services = fakeServices(
+      course: course,
+      progress: progress,
+      clock: clock,
+    );
+    final widget =
+        const ReviewModule().screenFor(const ReviewRoute(), services)!
+            as RepasoScreen;
+    final planner = RepasoPlanner(
+      data: realRepaso,
+      progress: progress,
+      pairs: course.pairs,
+      rng: Mulberry32(1),
+      clock: clock,
+      wordAssets: widget.wordAssets,
+    );
+    expect(widget.wordAssets.keys, ['ventana', 'ven']);
+    expect(planner.singlePictureFor('ventana'), _path('ventana'));
+    expect(planner.cualLines(realRepaso.word('ventana')!), isEmpty);
+  });
+
+  for (final kind in ['Cual', 'picture Meaning']) {
+    for (final mode in ['decode error', 'timeout']) {
+      testWidgets(
+        '$kind item with $mode cannot score and late frames cannot enable the next item',
+        (t) async {
+          final screen = Screen(t);
+          final outgoing = _HeldPicture();
+          final incoming = _HeldPicture();
+          await screen.open(
+            imageProvider: (url) {
+              if (url.contains('window.png')) return outgoing;
+              if (url.contains('window_second.png')) return incoming;
+              return dotPicture;
+            },
+          );
+          final meaning = kind == 'picture Meaning';
+          final first = _pictureItem(screen, meaning: meaning);
+          final second = _pictureItem(
+            screen,
+            meaning: meaning,
+            suffix: '_second',
+          );
+          screen.s.queue = [
+            QueueEntry.scored(first),
+            QueueEntry.scored(second),
+          ];
+          await t.tap(find.byKey(const Key('review-start-disc')));
+          await screen.settle();
+          expect(screen.s.item, same(first));
+          expect(screen.s.yourTurn, isFalse);
+          expect(
+            t.widget<NocheRoundSpeaker>(find.byType(NocheRoundSpeaker)).onTap,
+            isNull,
+          );
+          expect(
+            t.widgetList<BookImage>(find.byType(BookImage)),
+            hasLength(meaning ? 3 : 2),
+          );
+          await screen.down(find.byType(NochePictureChoice).first);
+          await screen.vt.advance(5500);
+          expect(screen.s.item, same(first));
+          expect(screen.s.yourTurn, isFalse);
+          expect(screen.clips.plays, isEmpty);
+
+          if (mode == 'decode error') outgoing.frame.failDecode();
+          await screen.vt.advance(501);
+          await screen.settle();
+          expect(screen.s.item, same(second));
+          expect(screen.s.barMarks, [DashMark.skipped, DashMark.none]);
+          expect(screen.s.streak, 0);
+          expect(screen.s.returns, 0);
+          expect(screen.s.answers, isEmpty);
+          expect(
+            screen.store.calls.where((c) => c['op'] == 'responde'),
+            isEmpty,
+          );
+
+          if (mode == 'timeout') outgoing.frame.resolveImage();
+          await screen.vt.advance(1000);
+          await screen.settle();
+          expect(screen.s.yourTurn, isFalse);
+          expect(screen.clips.plays, isEmpty);
+
+          incoming.frame.resolveImage();
+          await screen.vt.runUntil(() => screen.s.yourTurn);
+          await screen.settle();
+          expect(screen.s.yourTurn, isTrue);
+          expect(
+            t.widget<NocheRoundSpeaker>(find.byType(NocheRoundSpeaker)).onTap,
+            isNotNull,
+          );
+          await screen.down(find.byType(NochePictureChoice).first);
+          expect(screen.s.answers.single.ok, isTrue);
+          expect(screen.s.canNext, isTrue);
+        },
+      );
+    }
+  }
+
+  testWidgets('X closes a pending image item and returns to its caller', (
+    t,
+  ) async {
+    final screen = Screen(t);
+    final held = _HeldPicture();
+    await screen.open(imageProvider: (_) => held);
+    final session = screen.s;
+    session.queue = [QueueEntry.scored(_pictureItem(screen, meaning: false))];
+    await t.tap(find.byKey(const Key('review-start-disc')));
+    await screen.settle();
+    expect(session.yourTurn, isFalse);
+    await t.tap(find.byKey(const Key('review-close-button')));
+    expect(screen.nav.backs, 1);
+    expect(screen.nav.routes, isEmpty);
+    expect(session.running, isFalse);
+    held.frame.resolveImage();
+    await screen.vt.advance(30000);
+    expect(session.end, isNull);
+    expect(session.answers, isEmpty);
+    expect(screen.clips.plays, isEmpty);
+    expect(screen.store.addedMinutes, hasLength(1));
+  });
+
+  for (final malformed in [false, true]) {
+    testWidgets(
+      '${malformed ? 'malformed' : 'missing'} Repaso data shows unavailable with X to origin',
+      (t) async {
+        final nav = FakeNavigator();
+        final course = FakeCourseCatalog(
+          fetch: (path) => malformed && path == 'datos/repaso.json'
+              ? Future.value('{bad json')
+              : sampleFile(path),
+        );
+        await course.load();
+        final services = fakeServices(course: course, nav: nav);
+        final page = const ReviewModule().screenFor(
+          const ReviewRoute(),
+          services,
+        )!;
+        await t.pumpWidget(MaterialApp(theme: coquiTheme(), home: page));
+        expect(find.text(RepasoStrings.unavailable), findsOneWidget);
+        expect(find.byKey(const Key('review-start-disc')), findsNothing);
+        expect(find.byType(NochePictureChoice), findsNothing);
+        await t.tap(find.byKey(const Key('review-close-button')));
+        expect(nav.backs, 1);
+        expect(nav.routes, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('Words-labeled Done goes to Words', (t) async {
+    final screen = Screen(t);
+    await screen.open();
+    final word = realRepaso.words.firstWhere(
+      (word) => screen.s.planner.hearSentences(word).isNotEmpty,
+    );
+    final line = screen.s.planner.hearSentences(word).first;
+    final item = screen.s.planner.hearItem(word, line);
+    screen.s.queue = [QueueEntry.scored(item)];
+    await t.tap(find.byKey(const Key('review-start-disc')));
+    await screen.vt.runUntil(() => screen.s.yourTurn);
+    screen.s.touch(item.answer);
+    await screen.vt.runUntil(() => screen.s.canNext);
+    screen.s.pressNext();
+    await screen.vt.runUntil(() => screen.s.screen == LessonScreen.end);
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.byKey(const Key('review-end-action')));
+    expect(screen.nav.backs, 0);
+    expect(screen.nav.routes, [const TabRoute('words')]);
+  });
+}

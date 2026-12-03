@@ -156,7 +156,7 @@ abstract class LessonBase extends ChangeNotifier {
 
   /// juego.js: playClip: the clip plays through the clip player; false when it is not ready, or was cut off.
   Future<bool> playClip(String id) async {
-    if (!_clipReady(id)) return false;
+    if (!clipReady(id)) return false;
     final gen = ++_playGen;
     _speaking++;
     _letras(id);
@@ -175,7 +175,7 @@ abstract class LessonBase extends ChangeNotifier {
   /// Replays [id]: plays the recording if ready, or shows its caption for the
   /// spoken duration when no recording is ready (matching [say]'s fallback).
   Future<bool> replayClip(String id) async {
-    if (_clipReady(id)) return playClip(id);
+    if (clipReady(id)) return playClip(id);
     final my = _runId;
     final gen = ++_playGen;
     final tok = ++_silentTok;
@@ -207,7 +207,7 @@ abstract class LessonBase extends ChangeNotifier {
   /// line with no recording ready runs for the time its words take, 360 ms a word and 300.
   Future<void> say(String id, int gap) async {
     final my = _runId;
-    if (_clipReady(id)) {
+    if (clipReady(id)) {
       final ok = await playClip(id);
       if (ok) await sleep(gap);
     } else {

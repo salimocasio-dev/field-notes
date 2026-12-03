@@ -13,7 +13,6 @@ import 'package:feature_review/src/logic/repaso_words.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
-import 'package:feature_review/src/ui/review_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -789,116 +788,7 @@ void main() {
     }
   });
 
-  group('Arabic classic ReviewScreen and LevelCheckScreen', () {
-    testWidgets(
-      'ReviewScreen runs on FakeCourseCatalog.arabic() with RTL captions, RTL end grid, LTR pixel pictures, and English menus',
-      (t) async {
-        t.view.devicePixelRatio = 3;
-        t.view.physicalSize = const Size(390 * 3, 844 * 3);
-        addTearDown(t.view.reset);
-
-        final course = FakeCourseCatalog.arabic();
-        await course.load();
-        final vt = VirtualTime(settler: t.idle);
-        final dueWords = [for (final p in course.pairs.take(2)) p.word];
-        final store = RecordingStore(
-          vt,
-          clock: FakeClock(_now),
-          json: _arabicProgressJson(dueWords),
-        );
-        final clips = ScriptedClips(vt);
-        final nav = FakeNavigator();
-        final services = fakeServices(
-          progress: store,
-          course: course,
-          clips: clips,
-          clock: vt,
-          rng: FakeRng(1),
-          nav: nav,
-          reduceMotion: true,
-        );
-        final key = GlobalKey<ReviewScreenState>();
-
-        await t.pumpWidget(
-          MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: coquiTheme(),
-            home: ReviewScreen(key: key, services: services, wait: vt.wait),
-          ),
-        );
-        await vt.settle();
-        await t.pump(const Duration(milliseconds: 50));
-        expect(t.takeException(), isNull);
-        expect(find.text(ReviewStrings.startHint), findsOneWidget);
-
-        await t.tap(find.byType(NochePlayDisc));
-        await vt.settle();
-        await t.pump(const Duration(milliseconds: 50));
-
-        final session = key.currentState!.session;
-        var sawArabicCaption = false;
-        var acted = -1;
-        for (
-          var step = 0;
-          step < 2000 && session.screen != LessonScreen.end;
-          step++
-        ) {
-          if (!sawArabicCaption && session.caption.isNotEmpty) {
-            await t.pump(const Duration(milliseconds: 50));
-            final capFinder = find.text(session.caption);
-            if (capFinder.evaluate().isNotEmpty) {
-              final capWidget = t.widget<Text>(capFinder);
-              expect(capWidget.textDirection, TextDirection.rtl);
-              expect(capWidget.locale, const Locale('ar'));
-              sawArabicCaption = true;
-            }
-          }
-          if (session.panels != null &&
-              session.ready &&
-              acted != session.index) {
-            acted = session.index;
-            await t.pump(const Duration(milliseconds: 200));
-            expect(t.takeException(), isNull);
-            final right = session.panels!.indexWhere((p) => p.right);
-            final pic = find.byType(NochePictureChoice).at(right);
-            final g = await t.startGesture(t.getCenter(pic));
-            await g.up();
-            await vt.settle();
-            await t.pump(const Duration(milliseconds: 200));
-          } else {
-            if (!vt.fireNext()) break;
-            await vt.settle();
-          }
-        }
-        await t.pump(const Duration(milliseconds: 1500));
-        expect(t.takeException(), isNull);
-        expect(session.screen, LessonScreen.end);
-        expect(sawArabicCaption, isTrue);
-
-        // End screen: English headings LTR, Arabic word cells flow RTL, pictures stay LTR
-        expect(
-          Directionality.of(t.element(find.text(ReviewStrings.doneTitle))),
-          TextDirection.ltr,
-        );
-        final firstCellText = find.text(dueWords[0]);
-        final secondCellText = find.text(dueWords[1]);
-        expect(firstCellText, findsOneWidget);
-        expect(secondCellText, findsOneWidget);
-        expect(Directionality.of(t.element(firstCellText)), TextDirection.rtl);
-        expect(t.widget<Text>(firstCellText).locale, const Locale('ar'));
-        expect(
-          t.getRect(firstCellText).left,
-          greaterThan(t.getRect(secondCellText).left),
-          reason:
-              'RTL end grid lays first Arabic word cell to the right of second',
-        );
-        expect(
-          find.text('Back to ${arabicTestLanguage.tabNames['words']}'),
-          findsOneWidget,
-        );
-      },
-    );
-
+  group('Arabic LevelCheckScreen', () {
     testWidgets(
       'LevelCheckScreen runs on FakeCourseCatalog.arabic() with RTL caption and English chrome',
       (t) async {
