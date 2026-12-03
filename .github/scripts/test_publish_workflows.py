@@ -91,8 +91,28 @@ class SitioPublishGateTests(unittest.TestCase):
             "historia/datos/curso.json",
             "historia/tools_extra.js",
             "historia/notas_extra.md",
+            "content/town/es/manifest.json",
+            "content/town/es/audio/hola.mp3",
+            "content/check/es/a1.json",
+            "content/games/cual.json",
+            "content/lines/es/x.json",
+            "./content/games/cual.json",
         ]
         trigger_false = [
+            "content/town/README.md",
+            "content/town/es/README.md",
+            "content/town/es/test_es_pack.py",
+            "content/town/es/verify_with_loader.dart",
+            "content/games/make_games.py",
+            "content/check/es/__pycache__/x.pyc",
+            "content/lines/.DS_Store",
+            "content/word_assets/es/a.json",
+            "content/story_thumbs/a.json",
+            "content/townhall/x.json",
+            "content/checks/x.json",
+            "content/games",
+            "content/town",
+            "content/other/x.json",
             "historia/tools/voz.py",
             "historia/notas/danny.md",
             "coqui/app/lib/main.dart",
@@ -1003,7 +1023,7 @@ class SitioPublishGateTests(unittest.TestCase):
             self.assertEqual(sleeps, [])
             self.assertIn("pending", dec.reason)
 
-            # 7. Newer commit (sha2) pending on main blocks publishing earlier already-green sha1 (strict full_runs[0])
+            # 7. A newer commit (sha2) pending on main no longer blocks earlier green sha1
             sleeps, fake_sleep, fake_monotonic = make_clock()
             err_buf = io.StringIO()
             dec, rc = gate.evaluate_gate(
@@ -1025,12 +1045,302 @@ class SitioPublishGateTests(unittest.TestCase):
                 monotonic_fn=fake_monotonic,
                 stderr=err_buf,
             )
-            self.assertEqual(rc, 1)
-            self.assertFalse(dec.should_build)
-            self.assertFalse(dec.should_deploy)
+            self.assertEqual(rc, 0)
+            self.assertTrue(dec.should_build)
+            self.assertTrue(dec.should_deploy)
             self.assertEqual(sleeps, [])
-            self.assertIn("pending", dec.reason)
-            self.assertIn(sha2[:12], dec.reason)
+
+    def _ci_fixture(self, root: Path) -> dict[str, str]:
+        sha0 = self._make_base_repo(root)
+        _write_file(root / "coqui" / "BUILD", "18\n")
+        sha1 = _commit_all(root, "bump BUILD to 18")
+        _write_file(root / "coqui" / "BUILD", "19\n")
+        sha2 = _commit_all(root, "bump BUILD to 19")
+        _write_file(root / "index.html", "<html>no CI change</html>\n")
+        sha3 = _commit_all(root, "index.html only")
+        return {"sha0": sha0, "sha1": sha1, "sha2": sha2, "sha3": sha3}
+
+    @staticmethod
+    def _run(
+        head_sha: str,
+        status: str = "completed",
+        conclusion: str | None = "success",
+    ) -> dict[str, Any]:
+        return {
+            "head_branch": "main",
+            "event": "push",
+            "status": status,
+            "conclusion": conclusion,
+            "head_sha": head_sha,
+        }
+
+    def _dispatch(
+        self,
+        root: Path,
+        sha: str,
+        api_get: Any,
+        *,
+        wait: float = 0.0,
+        poll: float = 30.0,
+        sleeps: list[float] | None = None,
+    ) -> tuple[Any, int]:
+        now = [0.0]
+        sl = sleeps if sleeps is not None else []
+
+        def fake_sleep(dt: float) -> None:
+            sl.append(dt)
+            now[0] += dt
+
+        return gate.evaluate_gate(
+            repo_root=root,
+            event="workflow_dispatch",
+            ref="refs/heads/main",
+            sha=sha,
+            before_sha="",
+            repository="o/r",
+            token="tok",
+            skip_api=True,
+            wait_timeout_seconds=wait,
+            poll_interval_seconds=poll,
+            api_get=api_get,
+            sleep_fn=fake_sleep,
+            monotonic_fn=lambda: now[0],
+            stderr=io.StringIO(),
+        )
+
+    def test_green_main_gates_on_the_commits_own_run(self) -> None:
+        run = self._run
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sh = self._ci_fixture(root)
+            sha1, sha2, sha3 = sh["sha1"], sh["sha2"], sh["sha3"]
+
+            # Newer sha2 red, sha1 green: sha1 passes.
+            dec, rc = self._dispatch(
+                root,
+                sha1,
+                lambda _u, _t: {
+                    "workflow_runs": [
+                        run(sha2, conclusion="failure"),
+                        run(sha1),
+                    ]
+                },
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(dec.should_deploy)
+
+            # sha1 red, newer sha2 green: sha1 refuses.
+            dec, rc = self._dispatch(
+                root,
+                sha1,
+                lambda _u, _t: {
+                    "workflow_runs": [
+                        run(sha2),
+                        run(sha1, conclusion="failure"),
+                    ]
+                },
+            )
+            self.assertEqual(rc, 1)
+            self.assertFalse(dec.should_deploy)
+            self.assertIn("not green", dec.reason)
+
+            # Newest run for the same sha decides (a re-run that is green after a red one).
+            dec, rc = self._dispatch(
+                root,
+                sha1,
+                lambda _u, _t: {
+                    "workflow_runs": [run(sha1), run(sha1, conclusion="failure")]
+                },
+            )
+            self.assertEqual(rc, 0)
+
+            # No CI changes (sha3 touched index.html): nearest ancestor run (sha2) pending, waits, passes.
+            seq = iter(
+                [
+                    {"workflow_runs": [run(sha2, "queued", None), run(sha1)]},
+                    {"workflow_runs": [run(sha2, "in_progress", None), run(sha1)]},
+                    {"workflow_runs": [run(sha2), run(sha1)]},
+                ]
+            )
+            sleeps: list[float] = []
+            dec, rc = self._dispatch(
+                root,
+                sha3,
+                lambda _u, _t: next(seq),
+                wait=300.0,
+                poll=30.0,
+                sleeps=sleeps,
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(dec.should_deploy)
+            self.assertEqual(sleeps, [30.0, 30.0])
+
+            # Same, but the ancestor run is red: refuses, "not green".
+            dec, rc = self._dispatch(
+                root,
+                sha3,
+                lambda _u, _t: {"workflow_runs": [run(sha2, conclusion="failure")]},
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("not green", dec.reason)
+
+            # Red ancestor (sha1) plus CI paths changed (sha2 bumped coqui/BUILD): the commit's own run
+            # is about to appear, so wait, then pass when its own green run shows up.
+            seq2 = iter(
+                [
+                    {"workflow_runs": [run(sha1, conclusion="failure")]},
+                    {"workflow_runs": [run(sha1, conclusion="failure")]},
+                    {"workflow_runs": [run(sha2), run(sha1, conclusion="failure")]},
+                ]
+            )
+            out, msg = gate._evaluate_main_ci_once(
+                "o/r",
+                sha2,
+                "tok",
+                repo_root=root,
+                api_get=lambda _u, _t: {
+                    "workflow_runs": [run(sha1, conclusion="failure")]
+                },
+            )
+            self.assertEqual(out, "awaiting_registration")
+            self.assertIn("Coquí CI paths changed since", msg)
+            sleeps = []
+            dec, rc = self._dispatch(
+                root,
+                sha2,
+                lambda _u, _t: next(seq2),
+                wait=300.0,
+                poll=30.0,
+                sleeps=sleeps,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(sleeps, [30.0, 30.0])
+
+            # No covering run at all (only an unknown commit): refuses.
+            out, msg = gate._evaluate_main_ci_once(
+                "o/r",
+                sha3,
+                "tok",
+                repo_root=root,
+                api_get=lambda _u, _t: {"workflow_runs": [run("f" * 40)]},
+            )
+            self.assertEqual(out, "fail")
+            self.assertIn("does not cover", msg)
+
+            # A run only on a newer commit does not cover an older one.
+            out, msg = gate._evaluate_main_ci_once(
+                "o/r",
+                sha1,
+                "tok",
+                repo_root=root,
+                api_get=lambda _u, _t: {"workflow_runs": [run(sha3)]},
+            )
+            self.assertEqual(out, "fail")
+            self.assertIn("does not cover", msg)
+
+            # Without repo_root a commit with no run of its own refuses.
+            out, _ = gate._evaluate_main_ci_once(
+                "o/r", sha3, "tok", api_get=lambda _u, _t: {"workflow_runs": [run(sha2)]}
+            )
+            self.assertEqual(out, "fail")
+
+    def test_anti_rollback_refuses_older_than_deployed_commit(self) -> None:
+        run = self._run
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sh = self._ci_fixture(root)
+            sha1, sha2 = sh["sha1"], sh["sha2"]
+
+            def api(url: str, _token: str) -> Any:
+                if "/deployments?" in url:
+                    return [
+                        {
+                            "sha": sha2,
+                            "statuses_url": "https://api.github.com/repos/o/r/deployments/9/statuses",
+                            "performed_via_github_app": {"slug": "github-actions"},
+                        }
+                    ]
+                if "/deployments/9/statuses" in url:
+                    return [{"state": "success"}]
+                if "/actions/workflows/coqui.yml/runs" in url:
+                    return {"workflow_runs": [run(sha2), run(sha1)]}
+                raise AssertionError(f"unexpected URL: {url}")
+
+            for event in ("push", "workflow_dispatch"):
+                with self.subTest(event=event):
+                    dec, rc = gate.evaluate_gate(
+                        repo_root=root,
+                        event=event,
+                        ref="refs/heads/main",
+                        sha=sha1,
+                        before_sha=sh["sha0"],
+                        repository="o/r",
+                        token="tok",
+                        api_get=api,
+                        stderr=io.StringIO(),
+                    )
+                    self.assertEqual(rc, 0)
+                    self.assertFalse(dec.should_build)
+                    self.assertFalse(dec.should_deploy)
+                    self.assertIn("is older than deployed commit", dec.reason)
+                    self.assertIn(sha1[:12], dec.reason)
+                    self.assertIn(sha2[:12], dec.reason)
+
+            # A newer commit than the deployed one still goes on to the CI check.
+            def api_deployed_sha1(url: str, token: str) -> Any:
+                if "/deployments?" in url:
+                    return [
+                        {
+                            "sha": sha1,
+                            "statuses_url": "https://api.github.com/repos/o/r/deployments/9/statuses",
+                            "performed_via_github_app": {"slug": "github-actions"},
+                        }
+                    ]
+                return api(url, token)
+
+            dec, rc = gate.evaluate_gate(
+                repo_root=root,
+                event="workflow_dispatch",
+                ref="refs/heads/main",
+                sha=sha2,
+                before_sha="",
+                repository="o/r",
+                token="tok",
+                api_get=api_deployed_sha1,
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(dec.should_deploy)
+
+            # With force the rollback check is skipped and the CI check decides.
+            dec, rc = gate.evaluate_gate(
+                repo_root=root,
+                event="workflow_dispatch",
+                ref="refs/heads/main",
+                sha=sha1,
+                before_sha="",
+                repository="o/r",
+                token="tok",
+                force=True,
+                api_get=lambda _u, _t: {"workflow_runs": [run(sha1, conclusion="failure")]},
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("not green", dec.reason)
+            dec, rc = gate.evaluate_gate(
+                repo_root=root,
+                event="workflow_dispatch",
+                ref="refs/heads/main",
+                sha=sha1,
+                before_sha="",
+                repository="o/r",
+                token="tok",
+                force=True,
+                api_get=lambda _u, _t: {"workflow_runs": [run(sha1)]},
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(dec.should_deploy)
 
 
 class StagePagesSiteTests(unittest.TestCase):
@@ -1336,6 +1646,177 @@ class StagePagesSiteTests(unittest.TestCase):
             self.assertEqual(list(staged_town.rglob("README.md")), [])
 
 
+    def _trees_fixture(self, base: Path) -> tuple[Path, Path, Path]:
+        repo = base / "repo"
+        app_dir = base / "built_app"
+        out_dir = base / "pages_out"
+        self._populate_fixture(repo, app_dir)
+        for tree in stage.RUNTIME_CONTENT_TREES:
+            root = repo / "content" / tree
+            _write_file(root / "es" / "a.json", "{}\n")
+            _write_file(root / "es" / "deep" / "b.json", "{}\n")
+            _write_file(root / "es" / "make_it.py", "# helper\n")
+            _write_file(root / "es" / "tool.dart", "// helper\n")
+            _write_file(root / "README.md", "# readme\n")
+            _write_file(root / "es" / "__pycache__" / "x.pyc", "pyc")
+            _write_file(root / ".DS_Store", "junk")
+        _write_file(repo / "content" / "town" / "es" / "manifest.json", "{}\n")
+        _write_file(repo / "content" / "word_assets" / "es" / "w.json", "{}\n")
+        _write_file(repo / "content" / "story_thumbs" / "t.json", "{}\n")
+        return repo, app_dir, out_dir
+
+    def test_stage_stages_all_four_content_trees_without_helpers(self) -> None:
+        self.assertEqual(stage.RUNTIME_CONTENT_TREES, ("town", "check", "games", "lines"))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, app_dir, out_dir = self._trees_fixture(Path(tmp))
+            sha, _count = stage.stage_site(
+                repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=False
+            )
+            self.assertEqual(len(sha), 64)
+            for tree in stage.RUNTIME_CONTENT_TREES:
+                with self.subTest(tree=tree):
+                    staged = out_dir / "content" / tree
+                    self.assertTrue((staged / "es" / "a.json").is_file())
+                    self.assertTrue((staged / "es" / "deep" / "b.json").is_file())
+                    self.assertEqual(list(staged.rglob("*.py")), [])
+                    self.assertEqual(list(staged.rglob("*.dart")), [])
+                    self.assertEqual(list(staged.rglob("README.md")), [])
+                    self.assertFalse((staged / "es" / "__pycache__").exists())
+                    self.assertFalse((staged / ".DS_Store").exists())
+            self.assertFalse((out_dir / "content" / "word_assets").exists())
+            self.assertFalse((out_dir / "content" / "story_thumbs").exists())
+
+    def test_stage_missing_content_tree_is_fine(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, app_dir, out_dir = self._trees_fixture(Path(tmp))
+            shutil.rmtree(repo / "content" / "lines")
+            stage.stage_site(repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=False)
+            self.assertFalse((out_dir / "content" / "lines").exists())
+            self.assertTrue((out_dir / "content" / "games" / "es" / "a.json").is_file())
+
+    def test_stage_content_tree_overlap_refused_for_each_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, app_dir, _out = self._trees_fixture(Path(tmp))
+            for tree in stage.RUNTIME_CONTENT_TREES:
+                for bad_out in (
+                    repo / "content",
+                    repo / "content" / tree,
+                    repo / "content" / tree / "nested_out",
+                ):
+                    with self.subTest(tree=tree, bad_out=str(bad_out)):
+                        with self.assertRaises(ValueError) as ctx:
+                            stage.stage_site(
+                                repo_root=repo, app_dir=app_dir, out_dir=bad_out, clean=True
+                            )
+                        self.assertIn("overlaps", str(ctx.exception))
+
+    def test_stage_content_tree_symlinks_refused_for_each_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            outside = base / "outside.txt"
+            _write_file(outside, "sensitive")
+            outside_dir = base / "outside_dir"
+            outside_dir.mkdir()
+            for tree in stage.RUNTIME_CONTENT_TREES:
+                with tempfile.TemporaryDirectory() as tmp2:
+                    repo, app_dir, out_dir = self._trees_fixture(Path(tmp2))
+                    tree_dir = repo / "content" / tree
+                    for name in ("leak.json", "leak.py", "README.md"):
+                        with self.subTest(tree=tree, link=name):
+                            link = tree_dir / "es" / name
+                            link.symlink_to(outside)
+                            with self.assertRaises(ValueError) as ctx:
+                                stage.stage_site(
+                                    repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True
+                                )
+                            self.assertIn("symlink", str(ctx.exception).lower())
+                            link.unlink()
+                    with self.subTest(tree=tree, link="dir"):
+                        link = tree_dir / "linked_dir"
+                        link.symlink_to(outside_dir)
+                        with self.assertRaises(ValueError) as ctx:
+                            stage.stage_site(
+                                repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True
+                            )
+                        self.assertIn("symlink", str(ctx.exception).lower())
+                        link.unlink()
+                    with self.subTest(tree=tree, link="tree"):
+                        shutil.rmtree(tree_dir)
+                        tree_dir.symlink_to(outside_dir)
+                        with self.assertRaises(ValueError) as ctx:
+                            stage.stage_site(
+                                repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True
+                            )
+                        self.assertIn("symlink", str(ctx.exception).lower())
+                    with self.subTest(tree=tree, link="expected directory"):
+                        tree_dir.unlink()
+                        _write_file(tree_dir, "not a directory")
+                        with self.assertRaises(ValueError) as ctx:
+                            stage.stage_site(
+                                repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True
+                            )
+                        self.assertIn("expected directory", str(ctx.exception))
+
+    def test_stage_content_tree_without_json_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, app_dir, out_dir = self._trees_fixture(Path(tmp))
+            for tree in ("check", "games", "lines"):
+                with self.subTest(tree=tree):
+                    tree_dir = repo / "content" / tree
+                    shutil.rmtree(tree_dir)
+                    _write_file(tree_dir / "es" / "only.mp3", "mp3")
+                    _write_file(tree_dir / "es" / "helper.py", "# helper\n")
+                    with self.assertRaises(ValueError) as ctx:
+                        stage.stage_site(
+                            repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True
+                        )
+                    self.assertIn(f"content/{tree}", str(ctx.exception))
+                    shutil.rmtree(tree_dir)
+                    _write_file(tree_dir / "es" / "a.json", "{}\n")
+            # town: json present but no manifest names the manifest.
+            town = repo / "content" / "town"
+            shutil.rmtree(town)
+            _write_file(town / "es" / "x.json", "{}\n")
+            with self.assertRaises(ValueError) as ctx:
+                stage.stage_site(repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True)
+            self.assertIn("content/town/es/manifest.json", str(ctx.exception))
+            # town: no json at all is refused naming content/town.
+            shutil.rmtree(town)
+            _write_file(town / "es" / "only.mp3", "mp3")
+            with self.assertRaises(ValueError) as ctx:
+                stage.stage_site(repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True)
+            self.assertIn("content/town", str(ctx.exception))
+
+    def test_stage_real_repo_content_trees(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            app_dir = base / "built_app"
+            out_dir = base / "pages_out"
+            self._populate_fixture(repo, app_dir)
+            for tree in stage.RUNTIME_CONTENT_TREES:
+                real = REPO_ROOT / "content" / tree
+                self.assertTrue(real.is_dir(), f"expected {real} in repo")
+                shutil.copytree(real, repo / "content" / tree, symlinks=True)
+
+            sha, count = stage.stage_site(
+                repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=False
+            )
+            self.assertEqual(len(sha), 64)
+            self.assertGreater(count, 10)
+            for tree in stage.RUNTIME_CONTENT_TREES:
+                with self.subTest(tree=tree):
+                    staged = out_dir / "content" / tree
+                    self.assertTrue(staged.is_dir())
+                    self.assertTrue(list(staged.rglob("*.json")))
+                    self.assertEqual(list(staged.rglob("*.py")), [])
+                    self.assertEqual(list(staged.rglob("*.dart")), [])
+                    self.assertEqual(list(staged.rglob("README.md")), [])
+            self.assertTrue((out_dir / "content" / "town" / "es" / "manifest.json").is_file())
+            self.assertFalse((out_dir / "content" / "word_assets").exists())
+            self.assertFalse((out_dir / "content" / "story_thumbs").exists())
+
+
 class VozPublishPrTests(unittest.TestCase):
     def _setup_clone_with_origin(self, base: Path) -> tuple[Path, Path]:
         origin = base / "origin.git"
@@ -1593,6 +2074,66 @@ class WorkflowStaticValidationTests(unittest.TestCase):
         self.assertIn("actions/configure-pages@", text)
         self.assertIn("actions/upload-pages-artifact@", text)
         self.assertIn("actions/deploy-pages@", text)
+
+    def _workflow(self, name: str) -> str:
+        return (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+
+    def test_main_ci_runs_never_cancel_each_other(self) -> None:
+        text = self._workflow("coqui.yml")
+        self.assertIn(
+            "group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}",
+            text,
+        )
+        self.assertIn("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", text)
+        self.assertNotIn("cancel-in-progress: true", text)
+
+    def test_publish_wait_outlasts_ci_and_fits_the_sitio_job(self) -> None:
+        ci = re.search(r"^\s+timeout-minutes:\s*(\d+)", self._workflow("coqui.yml"), re.M)
+        self.assertIsNotNone(ci)
+        ci_seconds = int(ci.group(1)) * 60
+        self.assertGreater(gate.DEFAULT_PUSH_WAIT_TIMEOUT_SECONDS, ci_seconds)
+
+        sitio = re.search(
+            r"^  sitio:\n.*?^\s+timeout-minutes:\s*(\d+)",
+            self._workflow("coqui-sitio.yml"),
+            re.M | re.S,
+        )
+        self.assertIsNotNone(sitio)
+        self.assertGreaterEqual(
+            int(sitio.group(1)) * 60,
+            gate.DEFAULT_PUSH_WAIT_TIMEOUT_SECONDS + 15 * 60,
+        )
+
+    def test_sitio_push_paths_cover_runtime_content_trees(self) -> None:
+        text = self._workflow("coqui-sitio.yml")
+        push = re.search(r"^  push:\n(.*?)^  workflow_dispatch:", text, re.M | re.S)
+        self.assertIsNotNone(push)
+        paths = re.findall(r'^\s+-\s+"([^"]+)"\s*$', push.group(1), re.M)
+        for tree in stage.RUNTIME_CONTENT_TREES:
+            self.assertIn(f"content/{tree}/**", paths)
+        negations = ["!content/**/*.py", "!content/**/*.dart", "!content/**/README.md"]
+        for neg in negations:
+            self.assertIn(neg, paths)
+            self.assertGreater(
+                paths.index(neg),
+                max(paths.index(f"content/{t}/**") for t in stage.RUNTIME_CONTENT_TREES),
+            )
+        for lookalike in ("content/word_assets/**", "content/story_thumbs/**", "content/**"):
+            self.assertNotIn(lookalike, paths)
+
+    def test_phone_builds_read_the_build_number(self) -> None:
+        for name in ("coqui-android.yml", "coqui-ios.yml"):
+            with self.subTest(workflow=name):
+                text = self._workflow(name)
+                self.assertIn("name: Read the build number", text)
+                self.assertIn("id: build", text)
+                self.assertIn("coqui/BUILD", text)
+                self.assertIn("^[0-9]+$", text)
+                self.assertIn("::error::", text)
+                self.assertIn('echo "number=$n" >> "$GITHUB_OUTPUT"', text)
+                self.assertIn("COQUI_BUILD: ${{ steps.build.outputs.number }}", text)
+                self.assertIn('--dart-define=COQUI_BUILD="$COQUI_BUILD"', text)
+                self.assertIn('--dart-define=COQUI_APP_BASE="$COQUI_APP_BASE"', text)
 
     def test_voz_workflow_contract_and_dry_voz_compatibility(self) -> None:
         wf_path = REPO_ROOT / ".github" / "workflows" / "voz.yml"

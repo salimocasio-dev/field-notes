@@ -14,9 +14,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Runs on main must never cancel each other: cancel-in-progress: false alone is not enough,
+# because GitHub cancels a *pending* run in a group when a newer one queues. So every main run
+# gets its own group (its run id); other refs (pull requests) still cancel their older runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   coqui:
     runs-on: ubuntu-latest

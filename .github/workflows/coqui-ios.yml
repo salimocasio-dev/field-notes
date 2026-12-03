@@ -6,7 +6,7 @@
 # billing page ("GitHub Actions billing") says: "The use of standard GitHub-hosted runners is free:
 # In public repositories". `macos-latest` is a standard runner. Larger runners are billed, so never
 # change this to a "-large" or "-xlarge" label.
-# The Flutter version is the one in coqui/.flutter-version.
+# The Flutter version is the one in coqui/.flutter-version. The app shows the number in coqui/BUILD.
 name: Coquí iOS
 on:
   schedule:
@@ -28,6 +28,15 @@ jobs:
           flutter-version: ${{ steps.pin.outputs.flutter }}
           channel: stable
           cache: true
+      - name: Read the build number
+        id: build
+        run: |
+          n="$(tr -d '[:space:]' < coqui/BUILD)"
+          if ! [[ "$n" =~ ^[0-9]+$ ]]; then
+            echo "::error::coqui/BUILD must hold one non-negative integer, not '$n'"
+            exit 1
+          fi
+          echo "number=$n" >> "$GITHUB_OUTPUT"
       - name: flutter pub get
         run: flutter pub get
         working-directory: coqui
@@ -37,5 +46,6 @@ jobs:
       - name: Build for iOS, no signing
         env:
           COQUI_APP_BASE: ${{ vars.COQUI_APP_BASE || 'https://salimocasio-dev.github.io/field-notes/app/' }}
-        run: flutter build ios --no-codesign --dart-define=COQUI_APP_BASE="$COQUI_APP_BASE"
+          COQUI_BUILD: ${{ steps.build.outputs.number }}
+        run: flutter build ios --no-codesign --dart-define=COQUI_APP_BASE="$COQUI_APP_BASE" --dart-define=COQUI_BUILD="$COQUI_BUILD"
         working-directory: coqui/app

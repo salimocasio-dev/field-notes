@@ -5,7 +5,9 @@
 # zero ruleset bypasses and no `contents: write` permission here.
 #
 # Starts on pushes to `main` touching publish-trigger paths (coqui/BUILD, index.html,
-# prueba/index.html, or runtime historia/**) or manually via workflow_dispatch.
+# prueba/index.html, runtime historia/**, or the runtime content trees content/town,
+# content/check, content/games and content/lines without their README.md, *.py and *.dart
+# helpers) or manually via workflow_dispatch.
 # On any ref other than `main` (and on a pull request) it builds and uploads the
 # `coqui-sitio` debug artifact without deploying.
 name: Coquí sitio
@@ -19,6 +21,13 @@ on:
       - "historia/**"
       - "!historia/tools/**"
       - "!historia/notas/**"
+      - "content/town/**"
+      - "content/check/**"
+      - "content/games/**"
+      - "content/lines/**"
+      - "!content/**/*.py"
+      - "!content/**/*.dart"
+      - "!content/**/README.md"
   workflow_dispatch:
     inputs:
       force:
@@ -38,7 +47,8 @@ concurrency:
 jobs:
   sitio:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The publish gate may wait up to 60 min for main CI, then the build runs.
+    timeout-minutes: 90
     outputs:
       should_deploy: ${{ steps.gate.outputs.should_deploy }}
       build: ${{ steps.gate.outputs.build }}
