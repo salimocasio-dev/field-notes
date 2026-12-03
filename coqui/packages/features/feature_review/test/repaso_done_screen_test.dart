@@ -600,7 +600,9 @@ void main() {
         await normal.playToEnd(shouldMiss: (it, idx) => true);
         expect(normal.s.practice, isFalse);
         expect(find.text(ReviewStrings.comingBackSub), findsOneWidget);
-        expect(find.textContaining('later today'), findsNothing);
+        // only the scheduled word's own row says when
+        expect(find.textContaining('later today'), findsOneWidget);
+        expect(find.text(RepasoStrings.back(0)), findsOneWidget);
 
         // Practice mode fallback -> ''
         final base = jsonDecode(seedJson('curso')) as Map<String, dynamic>;
@@ -630,7 +632,9 @@ void main() {
           (g) => g.title == ReviewStrings.missedHeading,
         );
         expect(missedGroup.sub, '');
-        expect(find.textContaining('tomorrow'), findsNothing);
+        // only the scheduled word's own row says when
+        expect(find.textContaining('tomorrow'), findsOneWidget);
+        expect(find.text(RepasoStrings.back(1)), findsOneWidget);
       },
     );
   });
@@ -754,12 +758,18 @@ void main() {
         expect(row1.word, 'toca');
         expect(row1.clip, 'w_toca');
         expect(row1.text, 'toca');
+        // the word and when it comes back, no sentence line
         expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('end_word_toca')),
-            matching: find.byType(Text),
-          ),
-          findsOneWidget,
+          [
+            for (final w in t.widgetList<Text>(
+              find.descendant(
+                of: find.byKey(const ValueKey('end_word_toca')),
+                matching: find.byType(Text),
+              ),
+            ))
+              w.data,
+          ],
+          ['toca', RepasoStrings.back(row1.days!)],
         );
         expect(
           find.text('Coquí toca la puerta. ¡Toc, toc, toc!'),
@@ -803,12 +813,18 @@ void main() {
         expect(row2.word, 'toca');
         expect(row2.clip, 'w_toca');
         expect(row2.text, 'toca');
+        // the word and when it comes back, no sentence line
         expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('end_word_toca')),
-            matching: find.byType(Text),
-          ),
-          findsOneWidget,
+          [
+            for (final w in t.widgetList<Text>(
+              find.descendant(
+                of: find.byKey(const ValueKey('end_word_toca')),
+                matching: find.byType(Text),
+              ),
+            ))
+              w.data,
+          ],
+          ['toca', RepasoStrings.back(row2.days!)],
         );
         expect(
           find.text('Coquí toca la puerta. ¡Toc, toc, toc!'),

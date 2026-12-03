@@ -9,6 +9,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
+import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/review_session.dart'
@@ -121,6 +122,8 @@ class Screen {
     this.wordAssets = const {},
     this.options = const ReviewOptions(),
     SpeechListener? listener,
+    this.speakText,
+    this.stopSpeaking,
   }) : vt = VirtualTime(settler: t.idle)..now = curseNow {
     store = RecordingStore(vt, clock: vt, json: json ?? seedJson('curso'));
     clips = ScriptedClips(vt);
@@ -147,6 +150,10 @@ class Screen {
   final PictureSource? pictures;
   final Map<String, WordPictureAsset> wordAssets;
   final ReviewOptions options;
+
+  /// The phone's voice, when the test gives one.
+  final SpeakText? speakText;
+  final StopSpeaking? stopSpeaking;
   final VirtualTime vt;
   late final RecordingStore store;
   late final ScriptedClips clips;
@@ -185,6 +192,8 @@ class Screen {
               wait: vt.wait,
               options: options,
               wordAssets: wordAssets,
+              speakText: speakText,
+              stopSpeaking: stopSpeaking,
               imageProvider: imageProvider ?? (_) => bookPicture ?? dotPicture,
             ),
           ),

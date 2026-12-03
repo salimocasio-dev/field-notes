@@ -748,7 +748,10 @@ void main() {
         );
         expect(_translateYOf(t, actionFinder), closeTo(0.0, 0.01));
         final rowRect = t.getRect(
-          find.bySemanticsLabel('${movedUpRow.word}: ${movedUpRow.text}'),
+          find.bySemanticsLabel(
+            '${movedUpRow.word}: ${movedUpRow.text}, '
+            '${RepasoStrings.back(movedUpRow.days!)}',
+          ),
         );
         final barRect = t.getRect(movedBarFinder);
         expect(barRect.width, closeTo(rowRect.width, 0.5));

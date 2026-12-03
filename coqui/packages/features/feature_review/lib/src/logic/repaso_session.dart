@@ -78,6 +78,9 @@ class RepasoEndRow {
     required this.ok,
     this.oldStage = 0,
     this.newStage = 0,
+    this.added = false,
+    this.meaning,
+    this.days,
   });
   final String word;
   final String clip;
@@ -85,7 +88,34 @@ class RepasoEndRow {
   final bool ok;
   final int oldStage;
   final int newStage;
+
+  /// He added the word.
+  final bool added;
+
+  /// What he typed it means: only for a word the course does not know.
+  final String? meaning;
+
+  /// Whole days until it comes back (0: later today), or null when it is not scheduled.
+  final int? days;
 }
+
+/// A word of the start screen's card.
+class RepasoStartRow {
+  const RepasoStartRow(this.word, this.meaning, {required this.added});
+  final String word;
+  final String? meaning;
+  final bool added;
+}
+
+/// The start screen's card: the first words of the session, and how many more there are.
+class RepasoStartCard {
+  const RepasoStartCard(this.rows, this.more);
+  final List<RepasoStartRow> rows;
+  final int more;
+}
+
+/// How many words the start card names.
+const int repasoStartRows = 3;
 
 class RepasoEndGroup {
   RepasoEndGroup(this.title, this.sub, this.rows);
@@ -141,6 +171,7 @@ class RepasoSession extends LessonBase {
     this.options = const ReviewOptions(),
     this.warm,
     this.wordAssets = const {},
+    this.phoneVoice = false,
   }) : super(captions: CaptionMode.never) {
     // one seed for the session: every choice of the plan follows from it
     seed = (rng.next() * 4294967296).floor();
@@ -155,6 +186,7 @@ class RepasoSession extends LessonBase {
       lastAsked: _last.read(),
       nextKind: _last.readKind(),
       wordAssets: wordAssets,
+      phoneVoice: phoneVoice,
     );
   }
 
@@ -167,6 +199,9 @@ class RepasoSession extends LessonBase {
   final ReviewOptions options;
   final void Function(List<PictureRef> refs)? warm;
   final Map<String, WordPictureAsset> wordAssets;
+
+  /// Whether the phone's voice can say the course's language ([clips] then plays its ids).
+  final bool phoneVoice;
 
   late final int seed;
   late final RepasoPlanner planner;
@@ -330,7 +365,106 @@ class RepasoSession extends LessonBase {
     return scored.isNotEmpty && scored.every(planner.hasAlternateSentence);
   }
 
+  /// The card of the start screen: only when the session has a word he added.
+  RepasoStartCard? get startCard {
+    if (!words.any((w) => planner.isAdded(w.word))) return null;
+    final shown = words.take(repasoStartRows).toList();
+    return RepasoStartCard([
+      for (final w in shown)
+        RepasoStartRow(
+          w.word,
+          (w.meaning?.trim().isEmpty ?? true) ? null : w.meaning!.trim(),
+          added: planner.isAdded(w.word),
+        ),
+    ], words.length - shown.length);
+  }
+
+  // ---- words he adds or removes while the review is open
+
+  StreamSubscription<void>? _changes;
+  Set<String> _addedKeys = const {};
+  bool _left = false;
+
+  Set<String> _keysNow() => {for (final w in progress.addedWords) w.key};
+
+  void _addedChanged() {
+    if (disposed || _left || screen == LessonScreen.end) return;
+    final now = _keysNow();
+    // the session's own answers fire this too
+    if (now.length == _addedKeys.length && now.containsAll(_addedKeys)) return;
+    final added = now.difference(_addedKeys);
+    final removed = _addedKeys.difference(now);
+    _addedKeys = now;
+    planner.refreshAdded();
+    if (screen == LessonScreen.start) {
+      final inSession = {for (final w in words) addedWordKey(w.word)};
+      final joins = added.any((key) {
+        final w = planner.wordOf(key);
+        return w != null &&
+            !inSession.contains(addedWordKey(w.word)) &&
+            planner.servable(w) &&
+            planner.isDueToday(w.word);
+      });
+      if (joins || removed.isNotEmpty) {
+        planner.used.clear();
+        prepare();
+        return;
+      }
+    } else if (running) {
+      removed.forEach(_drop);
+      added.forEach(_join);
+    }
+    changed();
+  }
+
+  /// A word added while he plays joins the end of the review, over the cap too.
+  void _join(String key) {
+    final w = planner.wordOf(key);
+    if (w == null) return;
+    final own = addedWordKey(w.word);
+    if (words.any((x) => addedWordKey(x.word) == own)) return;
+    if (!planner.servable(w) || !planner.isDueToday(w.word)) return;
+    words = [...words, w];
+    final item = planner.scoredItem(w);
+    queue.add(QueueEntry.scored(item));
+    final scored = queue
+        .where((q) => !q.again && !q.slot && (q.item?.scored ?? false))
+        .length;
+    if (scored % repasoPlayEvery == 0) queue.add(QueueEntry.slot());
+    unawaited(clips.preload([?item.clip, ..._clipsOf(item)]));
+    makeDots(_planned.length);
+  }
+
+  /// A word of his own removed while he plays is not asked: what is still to come of it goes (the item on screen
+  /// stays).
+  void _drop(String key) {
+    if (planner.serving.courseWord(key) != null) return;
+    bool about(QueueEntry q) {
+      final it = q.item;
+      return it != null && it.scored && addedWordKey(it.word) == key;
+    }
+
+    final current = entry;
+    final from = current == null ? 0 : queue.indexOf(current) + 1;
+    for (var i = queue.length - 1; i >= from; i--) {
+      if (about(queue[i])) queue.removeAt(i);
+    }
+    final asked =
+        answers.any((a) => addedWordKey(a.word) == key) ||
+        (current != null && about(current));
+    if (!asked) {
+      words = [
+        for (final w in words)
+          if (addedWordKey(w.word) != key) w,
+      ];
+    }
+    makeDots(_planned.length);
+  }
+
   void prepare() {
+    _changes ??= progress.changes.listen((_) => _addedChanged());
+    planner.refreshAdded();
+    _addedKeys = _keysNow();
     final ws = planner.sessionWords(
       cap: options.cap,
       only: options.only,
@@ -348,10 +482,12 @@ class RepasoSession extends LessonBase {
         ? RepasoStrings.startHint
         : RepasoStrings.startHintPlain;
     if (n == 0) {
-      showScreen(CoquiLabels.review, [
-        ReviewStrings.nothingToReview,
-        ReviewStrings.nothingToReviewSub,
-      ]);
+      showScreen(
+        CoquiLabels.review,
+        progress.supportsAddedWords
+            ? [RepasoStrings.nothingYet, RepasoStrings.nothingYetSub]
+            : [ReviewStrings.nothingToReview, ReviewStrings.nothingToReviewSub],
+      );
     } else if (practice) {
       showScreen(CoquiLabels.review, [
         ReviewStrings.extraPracticeNotice,
@@ -359,7 +495,11 @@ class RepasoSession extends LessonBase {
         ReviewStrings.sessionMeta(n, m, practice: true),
       ]);
     } else {
-      showScreen(CoquiLabels.review, [hint, ReviewStrings.sessionMeta(n, m)]);
+      showScreen(CoquiLabels.review, [
+        hint,
+        ReviewStrings.sessionMeta(n, m),
+        if (ws.due > n) RepasoStrings.moreDue(ws.due, options.cap),
+      ]);
     }
     loadVoice({
       // each scored item's sentence, and the clips of its word tiles said alone (¿Qué oyes?: a touch on a tile's speaker
@@ -400,7 +540,11 @@ class RepasoSession extends LessonBase {
           unawaited(clips.preload([?q.item!.clip, ..._clipsOf(q.item!)]));
         }
         final ok = await _play(q);
-        if (!q.again && q.item!.scored && !ok && returns < repasoMaxReturns) {
+        if (!q.again &&
+            q.item!.scored &&
+            !ok &&
+            returns < repasoMaxReturns &&
+            !planner.isRemoved(q.item!.word)) {
           returns++;
           final at = i + repasoReturnAfter < queue.length
               ? i + repasoReturnAfter
@@ -438,13 +582,13 @@ class RepasoSession extends LessonBase {
     for (var k = i - 1; k >= 0 && recent.length < repasoPlayEvery; k--) {
       final it = queue[k].item;
       if (it == null || !it.scored || queue[k].again) continue;
-      final w = data.word(it.word);
+      final w = planner.wordOf(it.word);
       if (w != null && !recent.contains(w)) recent.add(w);
     }
     return [
       ...recent,
       for (final w in words)
-        if (!recent.contains(w)) w,
+        if (!recent.contains(w) && !planner.isRemoved(w.word)) w,
     ];
   }
 
@@ -531,15 +675,13 @@ class RepasoSession extends LessonBase {
     required int ms,
     bool auto = false,
   }) {
-    final before = progress.word(it.word)?.ear.etapa ?? 0;
+    // a word of his own removed while its item is on screen: nothing is written (a record would bring it back) and
+    // it is not listed at the end
+    if (planner.isRemoved(it.word)) return;
+    final key = planner.recordKey(it.word);
+    final before = progress.word(key)?.ear.etapa ?? 0;
     final due = planner.isDueToday(it.word);
-    final rec = progress.answer(
-      it.word,
-      Skill.ear,
-      ok: ok,
-      ms: ms,
-      intro: !due,
-    );
+    final rec = progress.answer(key, Skill.ear, ok: ok, ms: ms, intro: !due);
     _stages[it.word] = (before: before, after: rec.etapa);
     if (it.clip != null) _last.write(it.word, it.clip!);
     answers.add(RepasoAnswer(it.word, it.kind, ok: ok, ms: ms, auto: auto));
@@ -1132,13 +1274,15 @@ class RepasoSession extends LessonBase {
         )) {
           heardRight = true;
           mic = MicState.ok;
-          progress.answer(
-            it.word,
-            Skill.mouth,
-            ok: true,
-            ms: r.msToSound ?? 0,
-            intro: false,
-          );
+          if (!planner.isRemoved(it.word)) {
+            progress.answer(
+              planner.recordKey(it.word),
+              Skill.mouth,
+              ok: true,
+              ms: r.msToSound ?? 0,
+              intro: false,
+            );
+          }
           _mark(DashMark.right);
           _right();
           sfxRight();
@@ -1150,9 +1294,9 @@ class RepasoSession extends LessonBase {
         // before the model plays
         notHeard = true;
         if (attempt == 2) {
-          if (spokenAttempts == 2) {
+          if (spokenAttempts == 2 && !planner.isRemoved(it.word)) {
             progress.answer(
-              it.word,
+              planner.recordKey(it.word),
               Skill.mouth,
               ok: false,
               ms: r.msToSound ?? 0,
@@ -1194,6 +1338,7 @@ class RepasoSession extends LessonBase {
     final ups = <RepasoEndRow>[];
     final soon = <RepasoEndRow>[];
     final extraClips = <String>[];
+    final nowMs = clock.nowMs();
     for (final w in words) {
       RepasoAnswer? a;
       for (final x in answers) {
@@ -1215,7 +1360,8 @@ class RepasoSession extends LessonBase {
       final clip = example?.clip ?? it!.clip!;
       final text = example?.text ?? it!.text!;
       final st = _stages[w.word];
-      final fallbackStage = progress.word(w.word)?.ear.etapa ?? 0;
+      final ear = progress.word(planner.recordKey(w.word))?.ear;
+      final fallbackStage = ear?.etapa ?? 0;
       final row = RepasoEndRow(
         w.word,
         clip,
@@ -1223,6 +1369,11 @@ class RepasoSession extends LessonBase {
         ok: a.ok,
         oldStage: st?.before ?? fallbackStage,
         newStage: st?.after ?? fallbackStage,
+        added: planner.isAdded(w.word),
+        meaning: planner.isOwn(w) ? w.meaning : null,
+        days: ear == null
+            ? null
+            : daysUntilDue(effectiveEarDueMs(ear, nowMs), nowMs),
       );
       (a.ok ? ups : soon).add(row);
     }
@@ -1231,12 +1382,7 @@ class RepasoSession extends LessonBase {
     }
     final pr = practice;
     final total = ups.length + soon.length;
-    final nowMs = clock.nowMs();
-    final missedDays = <int>[
-      for (final r in soon)
-        if (progress.word(r.word)?.ear case final ear?)
-          ?daysUntilDue(effectiveEarDueMs(ear, nowMs), nowMs),
-    ];
+    final missedDays = <int>[for (final r in soon) ?r.days];
     final missedSub = missedDays.isNotEmpty && missedDays.length == soon.length
         ? RepasoStrings.missedComingBack(missedDays, count: soon.length)
         : (pr ? '' : ReviewStrings.comingBackSub);
@@ -1282,6 +1428,7 @@ class RepasoSession extends LessonBase {
 
   @override
   void leave() {
+    _left = true;
     _addMinutes();
     super.leave();
   }
@@ -1289,6 +1436,8 @@ class RepasoSession extends LessonBase {
   @override
   void dispose() {
     if (running) _addMinutes();
+    unawaited(_changes?.cancel());
+    _changes = null;
     super.dispose();
   }
 }
