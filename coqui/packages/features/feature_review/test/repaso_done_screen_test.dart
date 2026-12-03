@@ -580,16 +580,82 @@ void main() {
         expect(missedGroup.sub, '');
       },
     );
+
+    testWidgets(
+      'mixed scheduled and unscheduled (due == 0) missed words fall back rather than overstating dates',
+      (t) async {
+        // Normal mode fallback -> ReviewStrings.comingBackSub
+        final normal = _DoneHarness(
+          t,
+          nowMs: noon,
+          options: const ReviewOptions(only: ['toca', 'puerta']),
+          onAnswer: (word, ear, ok, intro) {
+            if (!ok && !intro) {
+              ear.due = word == 'toca' ? noon + 10 * _minMs : 0;
+              ear.aparcada = 0;
+            }
+          },
+        );
+        await normal.open();
+        await normal.playToEnd(shouldMiss: (it, idx) => true);
+        expect(normal.s.practice, isFalse);
+        expect(find.text(ReviewStrings.comingBackSub), findsOneWidget);
+        expect(find.textContaining('later today'), findsNothing);
+
+        // Practice mode fallback -> ''
+        final base = jsonDecode(seedJson('curso')) as Map<String, dynamic>;
+        final palabras = base['palabras'] as Map<String, dynamic>;
+        for (final entry in palabras.values) {
+          final ear =
+              (entry as Map<String, dynamic>)['ear'] as Map<String, dynamic>;
+          ear['due'] = noon + _dayMs;
+          ear['aparcada'] = 0;
+        }
+        final practice = _DoneHarness(
+          t,
+          nowMs: noon,
+          json: jsonEncode(base),
+          options: const ReviewOptions(only: ['toca', 'puerta']),
+          onAnswer: (word, ear, ok, intro) {
+            if (!ok) {
+              ear.due = word == 'toca' ? noon + _dayMs : 0;
+              ear.aparcada = 0;
+            }
+          },
+        );
+        await practice.open();
+        expect(practice.s.practice, isTrue);
+        await practice.playToEnd(shouldMiss: (it, idx) => true);
+        final missedGroup = practice.s.end!.groups.firstWhere(
+          (g) => g.title == ReviewStrings.missedHeading,
+        );
+        expect(missedGroup.sub, '');
+        expect(find.textContaining('tomorrow'), findsNothing);
+      },
+    );
   });
 
   group('Done screen MeaningItem example sentences', () {
     testWidgets(
-      '"toca" asked via MeaningItem in curso.json shows Tier 4 example sentence, preloads it, and tap plays it',
+      '"toca" asked via MeaningItem when d-toc-toc is finished shows its finished-story example sentence, preloads it, and tap plays it',
       (t) async {
-        // Unmodified curso.json has toca.ear.n == 2; after answering right, n == 3 -> index 3 (dt09).
+        // Record d-toc-toc as finished in oidos and set toca.ear.n = 5 (odd -> MeaningItem;
+        // answering increments n to 6 -> 6 % 3 == 0 in d-toc-toc sentences -> dt04).
+        final base = jsonDecode(seedJson('curso')) as Map<String, dynamic>;
+        final oidos =
+            (base['oidos'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+        oidos['d-toc-toc'] = 1;
+        base['oidos'] = oidos;
+        final tocaEar =
+            ((base['palabras'] as Map<String, dynamic>)['toca']
+                    as Map<String, dynamic>)['ear']
+                as Map<String, dynamic>;
+        tocaEar['n'] = 5;
+
         final h = _DoneHarness(
           t,
           nowMs: curseNow,
+          json: jsonEncode(base),
           options: const ReviewOptions(only: ['toca']),
         );
         await h.open();
@@ -600,12 +666,12 @@ void main() {
         );
         expect(playedToca.item, isA<MeaningItem>());
 
-        const expectedSentence = 'Coquí toca la puerta. ¡Toc, toc, toc!';
+        const expectedSentence = 'Coquí toca la puerta. ¡Toc, toc!';
         final row = h.s.end!.groups.single.rows.single;
         expect(row.word, 'toca');
-        expect(row.clip, 'dt09');
+        expect(row.clip, 'dt04');
         expect(row.text, expectedSentence);
-        expect(h.clips.preloaded, contains('dt09'));
+        expect(h.clips.preloaded, contains('dt04'));
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('end_word_toca')),
@@ -618,41 +684,142 @@ void main() {
         h.clips.plays.clear();
         await t.tap(find.byKey(const ValueKey('end_word_toca')));
         await h.settle();
-        expect(h.clips.plays.last['id'], 'dt09');
+        expect(h.clips.plays.last['id'], 'dt04');
+
+        // Also check cuentos (n: 1, not presumed) with initial ear.n == 1 -> increments to 2 -> 2 % 3 == 2 (dt09).
+        final baseCuento =
+            jsonDecode(seedJson('curso')) as Map<String, dynamic>;
+        final cuentos = baseCuento['cuentos'] as Map<String, dynamic>;
+        cuentos['d-toc-toc'] = {
+          'n': 1,
+          'primera': curseNow - _dayMs,
+          'ultima': curseNow - _dayMs,
+          'perdido': 0,
+        };
+        final tocaEar2 =
+            ((baseCuento['palabras'] as Map<String, dynamic>)['toca']
+                    as Map<String, dynamic>)['ear']
+                as Map<String, dynamic>;
+        tocaEar2['n'] = 1;
+
+        final h2 = _DoneHarness(
+          t,
+          nowMs: curseNow,
+          json: jsonEncode(baseCuento),
+          options: const ReviewOptions(only: ['toca']),
+        );
+        await h2.open();
+        await h2.playToEnd();
+
+        final playedToca2 = h2.s.played.firstWhere(
+          (q) => !q.again && q.item?.word == 'toca',
+        );
+        expect(playedToca2.item, isA<MeaningItem>());
+
+        const expectedSentence2 = 'Coquí toca la puerta. ¡Toc, toc, toc!';
+        final row2 = h2.s.end!.groups.single.rows.single;
+        expect(row2.word, 'toca');
+        expect(row2.clip, 'dt09');
+        expect(row2.text, expectedSentence2);
+        expect(h2.clips.preloaded, contains('dt09'));
+        expect(find.text(expectedSentence2), findsOneWidget);
+
+        h2.clips.plays.clear();
+        await t.tap(find.byKey(const ValueKey('end_word_toca')));
+        await h2.settle();
+        expect(h2.clips.plays.last['id'], 'dt09');
       },
     );
 
     testWidgets(
-      '"toca" asked via MeaningItem at n % 6 == 0 shows dt04, preloads dt04, and tap plays dt04',
+      '"toca" asked via MeaningItem when d-toc-toc is unplayed or merely presumed stays single-line and plays solo',
       (t) async {
-        final base = jsonDecode(seedJson('curso')) as Map<String, dynamic>;
-        final tocaEar =
-            ((base['palabras'] as Map<String, dynamic>)['toca']
-                    as Map<String, dynamic>)['ear']
-                as Map<String, dynamic>;
-        tocaEar['n'] = 5; // increments to 6 on answer -> 6 % 6 == 0 (dt04)
-
-        final h = _DoneHarness(
+        // 1. Unmodified curso.json: d-toc-toc (and all other stories with "toca" sentences) is unplayed.
+        final unplayed = _DoneHarness(
           t,
           nowMs: curseNow,
-          json: jsonEncode(base),
           options: const ReviewOptions(only: ['toca']),
         );
-        await h.open();
-        await h.playToEnd();
+        await unplayed.open();
+        await unplayed.playToEnd();
 
-        const expectedSentence = 'Coquí toca la puerta. ¡Toc, toc!';
-        final row = h.s.end!.groups.single.rows.single;
-        expect(row.word, 'toca');
-        expect(row.clip, 'dt04');
-        expect(row.text, expectedSentence);
-        expect(h.clips.preloaded, contains('dt04'));
-        expect(find.text(expectedSentence), findsOneWidget);
+        final tocaWord = realRepaso.word('toca')!;
+        expect(unplayed.s.planner.exampleSentence(tocaWord), isNull);
+        final playedUnplayed = unplayed.s.played.firstWhere(
+          (q) => !q.again && q.item?.word == 'toca',
+        );
+        expect(playedUnplayed.item, isA<MeaningItem>());
 
-        h.clips.plays.clear();
+        final row1 = unplayed.s.end!.groups.single.rows.single;
+        expect(row1.word, 'toca');
+        expect(row1.clip, 'w_toca');
+        expect(row1.text, 'toca');
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('end_word_toca')),
+            matching: find.byType(Text),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Coquí toca la puerta. ¡Toc, toc, toc!'),
+          findsNothing,
+        );
+        expect(find.text('Coquí toca la puerta. ¡Toc, toc!'), findsNothing);
+
+        unplayed.clips.plays.clear();
         await t.tap(find.byKey(const ValueKey('end_word_toca')));
-        await h.settle();
-        expect(h.clips.plays.last['id'], 'dt04');
+        await unplayed.settle();
+        expect(unplayed.clips.plays.last['id'], 'w_toca');
+
+        // 2. Level-check presumed story (cuentos['d-toc-toc'] = {'n': 1, 'presunto': 1}) does not count as finished.
+        final presumedJson =
+            jsonDecode(seedJson('curso')) as Map<String, dynamic>;
+        final cuentos = presumedJson['cuentos'] as Map<String, dynamic>;
+        cuentos['d-toc-toc'] = {
+          'n': 1,
+          'primera': curseNow - _dayMs,
+          'ultima': curseNow - _dayMs,
+          'perdido': 0,
+          'presunto': 1,
+        };
+
+        final presumed = _DoneHarness(
+          t,
+          nowMs: curseNow,
+          json: jsonEncode(presumedJson),
+          options: const ReviewOptions(only: ['toca']),
+        );
+        await presumed.open();
+        await presumed.playToEnd();
+
+        expect(presumed.s.planner.exampleSentence(tocaWord), isNull);
+        final playedPresumed = presumed.s.played.firstWhere(
+          (q) => !q.again && q.item?.word == 'toca',
+        );
+        expect(playedPresumed.item, isA<MeaningItem>());
+
+        final row2 = presumed.s.end!.groups.single.rows.single;
+        expect(row2.word, 'toca');
+        expect(row2.clip, 'w_toca');
+        expect(row2.text, 'toca');
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('end_word_toca')),
+            matching: find.byType(Text),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Coquí toca la puerta. ¡Toc, toc, toc!'),
+          findsNothing,
+        );
+        expect(find.text('Coquí toca la puerta. ¡Toc, toc!'), findsNothing);
+
+        presumed.clips.plays.clear();
+        await t.tap(find.byKey(const ValueKey('end_word_toca')));
+        await presumed.settle();
+        expect(presumed.clips.plays.last['id'], 'w_toca');
       },
     );
 
@@ -883,6 +1050,19 @@ void main() {
             for (final r in rows) {
               expect(r.text, isNotEmpty, reason: r.word);
               expect(r.text, isNot(r.word), reason: r.word);
+              final played = h.s.played.firstWhere(
+                (q) =>
+                    !q.again &&
+                    q.item?.scored == true &&
+                    q.item!.word == r.word,
+              );
+              if (played.item is MeaningItem) {
+                expect(
+                  h.s.planner.exampleSentence(realRepaso.word(r.word)!),
+                  isNotNull,
+                  reason: r.word,
+                );
+              }
             }
 
             final missedSub = RepasoStrings.missedComingBack([0], count: 1);

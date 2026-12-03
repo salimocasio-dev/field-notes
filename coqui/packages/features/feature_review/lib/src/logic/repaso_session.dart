@@ -1237,7 +1237,7 @@ class RepasoSession extends LessonBase {
         if (progress.word(r.word)?.ear case final ear?)
           ?daysUntilDue(effectiveEarDueMs(ear, nowMs), nowMs),
     ];
-    final missedSub = missedDays.isNotEmpty
+    final missedSub = missedDays.isNotEmpty && missedDays.length == soon.length
         ? RepasoStrings.missedComingBack(missedDays, count: soon.length)
         : (pr ? '' : ReviewStrings.comingBackSub);
     end = RepasoEnd(

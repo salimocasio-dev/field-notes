@@ -644,6 +644,10 @@ class RepasoPlanner {
 
   /// A full-sentence example for [w] (clip and text) to show on the Done screen
   /// when [w] was asked via `¿Qué significa?` (solo-word clip only).
+  ///
+  /// Only returns eligible sentences from stories the learner has finished (or
+  /// storyless pair lines), and returns `null` otherwise so unplayed or merely
+  /// level-check-presumed stories never leak.
   ({String clip, String text})? exampleSentence(RepasoWord w) {
     bool isSentence(String text) {
       final trimmed = text.trim();
@@ -686,26 +690,6 @@ class RepasoPlanner {
     ];
     if (sayLines.isNotEmpty) {
       final pick = sayLines[sentenceIndex(w, sayLines.length)];
-      return (clip: pick.clip, text: pick.text);
-    }
-
-    // Tier 4: fallback for met words whose sentences live in unplayed stories,
-    // guarded so no unknown tracked word leaks.
-    final fallbackSentences = [
-      for (final k in w.sentences)
-        if (k >= 0 &&
-            k < data.sentences.length &&
-            isSentence(data.sentences[k].text) &&
-            data.sentences[k].forbidden.every((x) => progress.word(x) != null))
-          data.sentences[k],
-    ];
-    if (fallbackSentences.isNotEmpty) {
-      final hearing = [
-        for (final s in fallbackSentences)
-          if (s.forHearing) s,
-      ];
-      final pool = hearing.isNotEmpty ? hearing : fallbackSentences;
-      final pick = pool[sentenceIndex(w, pool.length)];
       return (clip: pick.clip, text: pick.text);
     }
 
