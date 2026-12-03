@@ -33,7 +33,7 @@ class NocheField extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.textInputAction = TextInputAction.done,
-    this.semanticLabel,
+    required this.semanticLabel,
   });
 
   final TextEditingController controller;
@@ -47,7 +47,9 @@ class NocheField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
   final TextInputAction textInputAction;
-  final String? semanticLabel;
+
+  /// The visible label above the field, which names it for a screen reader.
+  final String semanticLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -112,13 +114,16 @@ class FieldLabel extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsetsDirectional.only(bottom: 8),
-    child: Text(
-      text,
-      style: NocheType.body.copyWith(
-        color: NocheColors.text,
-        fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) => ExcludeSemantics(
+    // The field it labels carries this text as its name.
+    child: Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 8),
+      child: Text(
+        text,
+        style: NocheType.body.copyWith(
+          color: NocheColors.text,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     ),
   );

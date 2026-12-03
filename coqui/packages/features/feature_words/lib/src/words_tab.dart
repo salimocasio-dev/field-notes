@@ -151,8 +151,7 @@ class _WordsTabState extends State<WordsTab> {
     if (!mounted) return;
     final addedWord = added;
     if (addedWord != null) {
-      await _load();
-      if (mounted) _showNotice(addedWord);
+      _showNotice(addedWord);
     }
     final seeWord = see;
     if (seeWord != null && mounted) await _openWord(seeWord);
@@ -173,10 +172,11 @@ class _WordsTabState extends State<WordsTab> {
   /// Says what happened to [word], from the view as it stands now: it is in
   /// Repaso and comes back today only when the view really has it due today.
   void _showNotice(String word) {
-    final v = _view;
+    // A fresh view, not `_view`: a later save may have made a load give way.
+    final v = buildWordsViewSync(_s, stageMax: widget.stageMax);
     final key = addedWordKey(word);
     final row = [
-      for (final e in v?.listening.rows ?? const <WordRowEntry>[])
+      for (final e in v.listening.rows)
         if (addedWordKey(e.record.w) == key) e,
     ];
     final entry = row.isEmpty ? null : row.first;

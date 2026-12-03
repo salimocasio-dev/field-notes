@@ -83,7 +83,7 @@ void main() {
 
   test('no Spanish UI string literals in feature_words lib/', () {
     final spanishRe = RegExp(
-      r'''(['"])([^'"]*(?:¿|¡|á|é|í|ó|ú|ñ|Mapa|Palabras|Biblioteca|Hablar|Repaso|Cuál)[^'"]*)\1''',
+      r'''(['"])([^'"\n]*(?:¿|¡|á|é|í|ó|ú|ñ|Mapa|Palabras|Biblioteca|Hablar|Repaso|Cuál)[^'"\n]*)\1''',
     );
     for (final path in libFiles) {
       final code = File(path)

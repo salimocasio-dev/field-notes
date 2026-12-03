@@ -260,7 +260,7 @@ class ServingView {
     : serving = repasoServing(course, progress),
       pairs = pairsByWord(course);
 
-  final CourseServing? serving;
+  final RepasoServing? serving;
   final Map<String, ReviewPair> pairs;
   final Map<String, bool> _served = {};
 

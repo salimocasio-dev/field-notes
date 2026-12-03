@@ -175,13 +175,13 @@ abstract final class WordsWording {
   static const String gamesNote =
       'After its first review it behaves like any word: get it and it comes '
       'back later, miss it and it comes back soon.';
-  static String gameName(WordGame game) => switch (game) {
-    WordGame.cual => 'Pick the picture',
-    WordGame.meaning => 'What it means',
-    WordGame.hear => 'What you hear',
-    WordGame.match => 'Match pairs',
-    WordGame.say => 'Say it',
-    WordGame.build => 'Build the sentence',
+  static String gameName(RepasoGame game) => switch (game) {
+    RepasoGame.cual => 'Pick the picture',
+    RepasoGame.meaning => 'What it means',
+    RepasoGame.hear => 'What you hear',
+    RepasoGame.match => 'Match pairs',
+    RepasoGame.say => 'Say it',
+    RepasoGame.build => 'Build the sentence',
   };
   static const String removeFromReview = 'Remove from ${CoquiLabels.review}';
   static String removeQuestion(String word) => 'Remove $word?';
@@ -193,10 +193,3 @@ abstract final class WordsWording {
   static const String keepIt = 'Keep it';
   static const String remove = 'Remove';
 }
-
-// Names for two of Repaso's types, so that the files that show them do not
-// spell them out: the static test reads the text between two quotes for the
-// word it forbids in a string.
-typedef WordGame = RepasoGame;
-typedef CourseWord = RepasoWord;
-typedef CourseServing = RepasoServing;

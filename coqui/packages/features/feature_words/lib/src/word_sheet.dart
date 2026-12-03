@@ -53,7 +53,7 @@ class WordSheet {
     services.progress,
   );
   late final AddedWord? added = services.progress.addedWord(record.w);
-  late final CourseWord? courseWord = serving.serving?.courseWord(record.w);
+  late final RepasoWord? courseWord = serving.serving?.courseWord(record.w);
   late final String? soloClip = soloClipOf(services.course, courseWord?.solo);
 
   /// The meaning the course brings, else the added word's, else null.
@@ -67,7 +67,7 @@ class WordSheet {
   /// course does not know.
   late final bool editable = added != null && !serving.courseKnows(record.w);
 
-  late final List<WordGame> games = added == null
+  late final List<RepasoGame> games = added == null
       ? const []
       : (serving.serving?.gamesFor(record.w) ?? const []);
 
@@ -198,17 +198,19 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
         children: [
           if (isAdded) _originRow(_sheet.added!),
           if (pair != null) ...[
-            Stack(
-              children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(bottom: 16),
-                  child: Center(
-                    child: WordPicture(services: _s, pair: pair),
-                  ),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 16),
+              child: Center(
+                // Shrink-wrapped to the picture: the speaker sits inside its
+                // top end corner.
+                child: Stack(
+                  children: [
+                    WordPicture(services: _s, pair: pair),
+                    if (speaker != null)
+                      PositionedDirectional(top: 8, end: 8, child: speaker),
+                  ],
                 ),
-                if (speaker != null)
-                  PositionedDirectional(top: 8, end: 0, child: speaker),
-              ],
+              ),
             ),
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 16),
@@ -418,6 +420,7 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
           const FieldLabel(WordsWording.yourMeaning),
           NocheField(
             key: const Key('word-sheet-meaning-field'),
+            semanticLabel: WordsWording.yourMeaning,
             controller: _sheet.meaningController,
             focusNode: _sheet.meaningFocus,
             hint: WordsWording.meaningHint,

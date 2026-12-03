@@ -263,6 +263,67 @@ void main() {
     );
   });
 
+  group('the notice and the fields stay right', () {
+    testWidgets(
+      'another save as the sheet closes does not change what the notice says',
+      (tester) async {
+        final rig = addedRig();
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'zapato');
+        await _type(tester, _meaningField, 'shoe');
+        await tester.tap(_submit);
+        // A later save, before anything has been drawn.
+        rig.progress.add('a goal');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('zapato${WordsWording.noticeInReviewTail}'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('the add sheet names its fields by their labels, once', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final rig = addedRig();
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      expect(
+        find.bySemanticsLabel(WordsWording.wordFieldLabel('Spanish')),
+        findsOneWidget,
+      );
+      await _type(tester, _wordField, 'zapato');
+      expect(
+        find.bySemanticsLabel(RegExp('^${WordsWording.meaningLabel}')),
+        findsOneWidget,
+      );
+      await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('add-goal-field')),
+          matching: find.bySemanticsLabel(WordsWording.goalLabel),
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the word sheet names its meaning field by its label', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final rig = addedRig();
+      _store(rig, 'zapato', meaning: 'shoe');
+      await pumpTab(tester, rig);
+      await tapWordRow(tester, 'zapato');
+      expect(find.bySemanticsLabel(WordsWording.yourMeaning), findsOneWidget);
+      handle.dispose();
+    });
+  });
+
   group('the word field', () {
     testWidgets('empty: the note and a disabled button', (tester) async {
       final rig = addedRig();
@@ -669,7 +730,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(rig.clips.played, ['solo-zapato']);
         expect(
-          inSheet(find.text(WordsWording.gameName(WordGame.cual))),
+          inSheet(find.text(WordsWording.gameName(RepasoGame.cual))),
           findsOneWidget,
         );
       },
@@ -697,11 +758,11 @@ void main() {
         findsOneWidget,
       );
       for (final g in [
-        WordGame.meaning,
-        WordGame.hear,
-        WordGame.match,
-        WordGame.say,
-        WordGame.build,
+        RepasoGame.meaning,
+        RepasoGame.hear,
+        RepasoGame.match,
+        RepasoGame.say,
+        RepasoGame.build,
       ]) {
         await tester.scrollUntilVisible(
           inSheet(find.text(WordsWording.gameName(g))),
@@ -712,7 +773,7 @@ void main() {
       }
       expect(inSheet(find.text(WordsWording.gamesNote)), findsOneWidget);
       expect(
-        inSheet(find.text(WordsWording.gameName(WordGame.cual))),
+        inSheet(find.text(WordsWording.gameName(RepasoGame.cual))),
         findsNothing,
       );
     });

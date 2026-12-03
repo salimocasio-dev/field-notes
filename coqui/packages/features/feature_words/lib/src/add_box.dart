@@ -184,6 +184,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
         FieldLabel(WordsWording.wordFieldLabel(lang.englishName)),
         NocheField(
           key: const Key('add-word-field'),
+          semanticLabel: WordsWording.wordFieldLabel(lang.englishName),
           controller: _word,
           textDirection: courseDirection(lang),
           locale: Locale(lang.code),
@@ -262,6 +263,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
                 const FieldLabel(WordsWording.meaningLabel),
                 NocheField(
                   key: const Key('add-meaning-field'),
+                  semanticLabel: WordsWording.meaningLabel,
                   controller: _meaning,
                   focusNode: _meaningFocus,
                   hint: WordsWording.meaningHint,
@@ -390,6 +392,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
         const FieldLabel(WordsWording.goalLabel),
         NocheField(
           key: const Key('add-goal-field'),
+          semanticLabel: WordsWording.goalLabel,
           controller: _goal,
           textDirection: TextDirection.ltr,
           onChanged: (_) => setState(() {}),
