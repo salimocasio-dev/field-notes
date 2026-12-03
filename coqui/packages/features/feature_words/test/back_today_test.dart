@@ -116,7 +116,7 @@ void main() {
     expect(comesBack(now + _tenMinutes, now), WordsWording.comesBackToday);
     expect(
       comesBack(_local(2026, 12, 1, 8), now),
-      WordsWording.comesBackInDays(1),
+      WordsWording.comesBackTomorrow,
     );
     final late = _local(2026, 11, 30, 23, 55);
     expect(daysUntilDue(_local(2026, 12, 1, 0, 5), late), 1);
@@ -125,39 +125,71 @@ void main() {
   });
 
   testWidgets(
-    'a listening word due later today that Repaso cannot serve reads back in a story and is in no count',
+    'a listening word due later today that Repaso cannot serve is in no count and only reads back in a story when an unfinished story brings it',
     (tester) async {
       final now = _local(2026, 11, 30, 15);
-      final course = _course(['puerta'])
-        ..repaso = RepasoData(
-          sentences: const [],
-          words: [
-            RepasoWord(
-              word: 'puerta',
-              place: 'casa',
-              scoring: RepasoScoring.cual,
-              pairLines: [
-                RepasoPairLine(clip: 'p', text: 'Esta es la puerta.'),
+      final course =
+          madeCourse(
+              places: [
+                place('casa', 1, 'Casa', ['s1', 's2']),
               ],
-            ),
-            RepasoWord(
-              word: 'sol',
-              place: 'casa',
-              scoring: RepasoScoring.queOyes,
-            ),
-          ],
-        );
+              stories: {
+                's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
+                's2': {'title': 'S2', 'focus_words': <String>[], 'clips': {}},
+              },
+              pairs: ['puerta'],
+            )
+            ..repaso = RepasoData(
+              sentences: [
+                RepasoSentence(
+                  clip: 'c-luna',
+                  story: 's2',
+                  text: 'La luna.',
+                  tokens: const ['la', 'luna'],
+                  forbidden: const ['luna'],
+                  forHearing: true,
+                  forBuilding: false,
+                ),
+              ],
+              words: [
+                RepasoWord(
+                  word: 'puerta',
+                  place: 'casa',
+                  scoring: RepasoScoring.cual,
+                  pairLines: [
+                    RepasoPairLine(clip: 'p', text: 'Esta es la puerta.'),
+                  ],
+                ),
+                RepasoWord(
+                  word: 'sol',
+                  place: 'casa',
+                  scoring: RepasoScoring.queOyes,
+                ),
+                RepasoWord(
+                  word: 'luna',
+                  place: 'casa',
+                  scoring: RepasoScoring.queOyes,
+                  sentences: const [0],
+                ),
+              ],
+            );
       final rig = Rig(course: course, clock: FakeClock(now));
       rig.played('s1');
       rig.word('puerta', ear: 1, due: 30);
       rig.word('sol', ear: 1, dueMs: (now + _tenMinutes).toDouble());
+      rig.word('luna', ear: 1, dueMs: (now + _tenMinutes).toDouble());
 
       final v = buildWordsViewSync(rig.services);
       final sol = v.listening.rows.firstWhere((r) => r.record.w == 'sol');
-      expect(sol.inStory, isTrue);
+      expect(sol.inStory, isFalse);
       expect(sol.bucket, isNull);
       expect(sol.isDueToday, isFalse);
-      expect(sol.dueLine, WordsWording.backInStory);
+      expect(sol.dueLine, '');
+      final luna = v.listening.rows.firstWhere((r) => r.record.w == 'luna');
+      expect(luna.inStory, isTrue);
+      expect(luna.bucket, isNull);
+      expect(luna.isDueToday, isFalse);
+      expect(luna.dueLine, WordsWording.backInStory);
       expect(v.listening.dueToday, 0);
       expect(v.listening.buckets.today, 0);
       expect(v.hasReviewDue, isFalse);
@@ -172,7 +204,7 @@ void main() {
         isNull,
       );
       expect(
-        _dueText(tester, 'sol', WordsWording.backInStory).style?.color,
+        _dueText(tester, 'luna', WordsWording.backInStory).style?.color,
         NocheColors.label,
       );
     },

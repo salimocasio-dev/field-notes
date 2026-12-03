@@ -20,6 +20,10 @@ abstract final class WordsMotion {
   /// (4500 ms).
   static final Duration noticeHold = NocheMotion.ms(4500);
 
+  /// Safety margin past local midnight so the rollover timer fires on the new
+  /// calendar day (1000 ms).
+  static final Duration midnightMargin = NocheMotion.ms(1000);
+
   /// Travel distance for the skill-switched word list (16 px).
   static const double skillListDistance = NocheMotion.tab;
 

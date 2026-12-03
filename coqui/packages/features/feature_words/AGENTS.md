@@ -10,8 +10,8 @@ Palabras.
 
 ## May depend on
 
-- The plan's row: contracts, ui.
-- Coquí packages: `coqui_contracts`, `coqui_ui`.
+- The plan's row: contracts, wiring, ui.
+- Coquí packages: `coqui_contracts`, `coqui_wiring`, `coqui_ui`.
 - Third party: `material_ui` ^1.11.1.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK), and `coqui_testing` (the fakes).
 - `coqui_testing` goes under `dev_dependencies` only. Tests and `tool/` import it. Nothing under `lib/` does.
@@ -24,10 +24,14 @@ Palabras.
 - `lib/feature_words.dart` is the one public file. Everything else is under `lib/src/`.
 - Nobody imports another package's `src/`.
 - It exports one thing: its module, `WordsModule` (boundary rule 4). Its id is `words`; `tab(s)` is the Palabras tab; `screenFor` answers `TabRoute('words')` with the same screen and every other route with null.
-- Since order 21 the screen is the Palabras tab of v=39 (`lib/src/`): `words_view.dart` (app.html `palabras`: what is shown, worked out from `Services.progress` and `Services.course`), `words_tab.dart` (the tab), `word_sheet.dart` (`palabra` and `oyeLinea`: the word sheet's content, opened with coqui_ui's `showNocheSheet` so that its scrim dims the tab bar), `add_box.dart` (the add sheet: a word or a goal), `word_lookup.dart` (what the add sheet finds for a typed word), `word_parts.dart` (the small pieces the sheets share), `clip_loop.dart` (one sound at a time in a sheet), `balanced_key_line.dart` (the key line, see "Stand-ins"), `text_rules.dart` (`occs`, `vuelve`). The tab reads the store again after every save of it. "Palabras" and "Repaso" come from `CoquiLabels`.
-- The Repaso card's count ("N words today") and the done line's "back" count use the words Repaso can serve (`RepasoServing.canServe` in coqui_contracts, read through `ServingView` in `words_view.dart`), not only the words with a picture pair; with no games' data (`repasoServing` null), today's rule. The counts equal `repasoServing(...).dueTodayCount(atMs: now)`. `test/repaso_count_test.dart`.
-- Any scheduled Listening word Repaso can't serve counts in no chart column, not in the chart total (`totalWords == buckets.total`), not in the due card, and not in the bottom line; its row reads "back in a story" in grey after dated rows, and its word sheet says "Comes back in a story". Speaking is unchanged. `test/repaso_count_test.dart`.
-- A word due later today (after now, on the same local calendar date) reads "back today" (grey until due now), counts in the Today column and due card, and enables `Start review` and the Listening due card (unless actively parked, in which case the bottom line reads `<N> word(s) back later today` and never "Done for today"). The word sheet says "Comes back today". A word due on a later date reads as before.
+- The Noche screen files under `lib/src/` are: `words_view.dart` (view model built from `Services.progress`, `Services.course`, and `Services.clock`), `words_tab.dart` (the tab), `word_sheet.dart` (the word detail sheet opened with `showNocheSheet`), `add_box.dart` (the add sheet: a word or a goal), `word_lookup.dart` (what the add sheet finds for a typed word), `word_parts.dart` (shared sheet widgets), `clip_loop.dart` (one sound at a time in a sheet), `motion.dart` (motion timing and direction helpers), `wording.dart` (all screen wording), and `text_rules.dart` (`occurrences`, `wordTokens`, `sameLocalDate`, `comesBack`). The tab reads the store again after every save of it. Screen heading uses `CoquiLabels.words` (`Palabras`, or `lang.tabNames['words']`), and `Repaso` / `Hablar` come from `CoquiLabels`.
+- Listening due counts (`listening.dueToday`, `buckets.today`, `hasReviewDue`) use `RepasoServing.dueTodayCount(atMs: now)` (picture-pair fallback when `repasoServing` is null); parked-later-today words are excluded from `dueToday` / `buckets.today` while the bottom line reads `<N> word(s) back later today`. `test/repaso_count_test.dart`, `test/counts_consistency_test.dart`.
+- Any scheduled Listening word Repaso can't serve counts in no chart column, not in the chart total (`totalWords == buckets.total`), not in the due card, and not in the bottom line, sorting after dated rows. Its row reads "back in a story" in grey and its word sheet says "Comes back in a story" only when `ServingView.returnsInStory` finds an unfinished course story for the word. Speaking is unchanged. `test/repaso_count_test.dart`.
+- A word due later today (after now, on the same local calendar date) reads "back today" (grey until due now), counts in the Today column and due card, and enables `Start review` and the Listening due card (unless actively parked, in which case it is excluded from `dueToday` / `buckets.today` and the bottom line reads `<N> word(s) back later today` and never "Done for today"). The word sheet and word rows share day/week interval wording (`whenBackLine` / `comesBack`: today, tomorrow, N days, N weeks).
+- Speaking list uses `progress.openForSpeaking`, and Speaking's bottom status line (`reviewDoneLineFor`) reflects Speaking so it never contradicts `"N words come back today"` with `"Done for today"`.
+- Reading tab is hidden in A1 (`!tracksReading`, using `progress.a1Done`) and opens at A2+; `WordsSkill.reading` falls back to Listening in A1.
+- `WordsTab` refreshes across local midnight via a local-midnight `Timer` plus `WidgetsBindingObserver` on `AppLifecycleState.resumed`.
+- Mastery dots in `WordSheet` and stage bars in `WordsTab` include one-line legends (`stageDotsLegend` / `stageBarLegend`).
 - When nothing is due today: no Practice; the bottom line says `Done for today · <N> back <when>` (or `Done for today` if none is scheduled ahead, or `Nothing to review yet` before Repaso has a word). Salim's override (Nov 30, 2026) of page 10's "Practice" line: practice ran the same games he had just finished and changed no schedule.
 - The dev entry is `tool/dev_main.dart` (below); `web/` is there for it.
 
@@ -49,7 +53,6 @@ Words tab copy assertions (due-words caption, "Start review" label, section head
 What this package carries because the shared packages do not have it. The requests for them are answered (the files in `coqui/requests/` are gone); these stay in the package.
 
 - `NocheField` (`lib/src/word_parts.dart`): the text field of the add sheet and of the word sheet's meaning, a Material `TextField` set to the Noche look (56 high, `bar` ring, `text` ring when focused, radius 16). coqui_ui has no text field; `coquiTheme()` gives the standard density.
-- `BalancedKeyLine` and `BalancedText` (`lib/src/balanced_key_line.dart`): the grey key line under the first place title, with `text-wrap: balance` (`KeyLine` of coqui_ui does not balance its lines).
 - The full sample course (`tool/make_dev_data.mjs`, `tool/dev_data/`): the whole of `historia/` behind `FakeCourseCatalog(fetch:)` and the seeds of `coqui/ref/pantallas/seeds/`, so that the dev entry shows every reference state. coqui_testing's sample course holds three stories.
 - `DevPictures` and `DevClips` (`tool/dev_services.dart`): grey pictures with the real source's geometry and a clip player whose clips play for their own length, for the dev entry and the screenshots. `GateClips` (`test/support.dart`) is the player of the tests: its clips end when the test says.
 

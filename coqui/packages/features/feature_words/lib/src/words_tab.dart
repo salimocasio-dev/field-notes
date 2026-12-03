@@ -43,7 +43,7 @@ class WordsTab extends StatefulWidget {
   State<WordsTab> createState() => _WordsTabState();
 }
 
-class _WordsTabState extends State<WordsTab> {
+class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
   final _scroll = ScrollController();
   StreamSubscription<void>? _changes;
   WordsView? _view;
@@ -55,6 +55,10 @@ class _WordsTabState extends State<WordsTab> {
   bool _openingWord = false;
   bool _openingAdd = false;
 
+  // Local-midnight rollover refresh.
+  Timer? _midnightTimer;
+  (int, int, int)? _loadedDate;
+
   // The notice over the list after a word is added: its words, the time it
   // went up (a new one restarts the animation), and the timer that takes it
   // down again.
@@ -64,10 +68,17 @@ class _WordsTabState extends State<WordsTab> {
 
   Services get _s => widget.services;
 
+  (int, int, int) _localDate(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    return (d.year, d.month, d.day);
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _changes = _s.progress.changes.listen((_) => unawaited(_load()));
+    _scheduleMidnightRefresh();
     unawaited(_load());
   }
 
@@ -78,26 +89,64 @@ class _WordsTabState extends State<WordsTab> {
     final b = widget.services;
     if (!identical(a.progress, b.progress) ||
         !identical(a.course, b.course) ||
+        !identical(a.clock, b.clock) ||
         old.stageMax != widget.stageMax) {
       unawaited(_changes?.cancel());
       _changes = b.progress.changes.listen((_) => unawaited(_load()));
+      _scheduleMidnightRefresh();
       unawaited(_load());
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _midnightTimer?.cancel();
     unawaited(_changes?.cancel());
     _noticeTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
 
+  void _scheduleMidnightRefresh() {
+    _midnightTimer?.cancel();
+    final now = DateTime.fromMillisecondsSinceEpoch(_s.clock.nowMs());
+    final nextMidnight = DateTime(now.year, now.month, now.day + 1);
+    final delta = nextMidnight.difference(now);
+    final wait = delta.isNegative
+        ? WordsMotion.midnightMargin
+        : delta + WordsMotion.midnightMargin;
+    _midnightTimer = Timer(wait, _onMidnight);
+  }
+
+  void _onMidnight() {
+    if (!mounted) return;
+    unawaited(_load());
+    _scheduleMidnightRefresh();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (_loadedDate != _localDate(_s.clock.nowMs())) {
+        unawaited(_load());
+      }
+      _scheduleMidnightRefresh();
+    }
+  }
+
   Future<void> _load() async {
     final my = ++_gen;
+    final loadedDate = _localDate(_s.clock.nowMs());
     final view = await buildWordsView(_s, stageMax: widget.stageMax);
     if (my != _gen || !mounted) return;
-    setState(() => _view = view);
+    setState(() {
+      _view = view;
+      _loadedDate = loadedDate;
+      if (!view.tracksReading && _skill == WordsSkill.reading) {
+        _skill = WordsSkill.listening;
+      }
+    });
   }
 
   // app.html: palabra
@@ -187,7 +236,7 @@ class _WordsTabState extends State<WordsTab> {
       tail = WordsWording.noticeInReviewTail;
     } else {
       final serving = ServingView(_s.course, _s.progress);
-      final story = !serving.canServe(shown) && serving.courseKnows(shown);
+      final story = !serving.canServe(shown) && serving.returnsInStory(shown);
       tail =
           WordsWording.noticeInWordsTail +
           (story ? WordsWording.noticeStoryTail : '');
@@ -245,11 +294,14 @@ class _WordsTabState extends State<WordsTab> {
   }
 
   Widget _buildContent(WordsView v, Language lang, Locale courseLocale) {
-    final skillView = v.of(_skill);
+    final effectiveSkill = (!v.tracksReading && _skill == WordsSkill.reading)
+        ? WordsSkill.listening
+        : _skill;
+    final skillView = v.of(effectiveSkill);
     final b = skillView.buckets;
     final dueLabel = WordsWording.dueTodayLabel(skillView.dueToday);
     final canTapDueCard =
-        _skill == WordsSkill.listening &&
+        effectiveSkill == WordsSkill.listening &&
         v.hasReviewDue &&
         skillView.dueToday > 0;
     final chartHeading = WordsWording.chartHeading(skillView.totalWords);
@@ -277,6 +329,9 @@ class _WordsTabState extends State<WordsTab> {
                         children: [
                           _WordsHeader(
                             languageName: lang.englishName,
+                            title: WordsWording.screenTitleFor(lang),
+                            script: lang.script,
+                            locale: courseLocale,
                             onAddTap: _openAddBox,
                           ),
                           Padding(
@@ -367,24 +422,22 @@ class _WordsTabState extends State<WordsTab> {
                               role: NocheSegmentedRole.tabList,
                               semanticLabel:
                                   WordsWording.skillSwitchSemanticLabel,
-                              selected: _skill,
+                              selected: effectiveSkill,
                               onChanged: _selectSkill,
                               options: [
-                                NocheSegmentOption(
+                                const NocheSegmentOption(
                                   value: WordsSkill.listening,
                                   label: WordsWording.listening,
                                 ),
-                                NocheSegmentOption(
+                                const NocheSegmentOption(
                                   value: WordsSkill.speaking,
                                   label: WordsWording.speaking,
                                 ),
-                                NocheSegmentOption(
-                                  value: WordsSkill.reading,
-                                  label: v.tracksReading
-                                      ? WordsWording.reading
-                                      : WordsWording.readingLockedTab,
-                                  muted: !v.tracksReading,
-                                ),
+                                if (v.tracksReading)
+                                  const NocheSegmentOption(
+                                    value: WordsSkill.reading,
+                                    label: WordsWording.reading,
+                                  ),
                               ],
                             ),
                           ),
@@ -394,12 +447,13 @@ class _WordsTabState extends State<WordsTab> {
                     ),
                     SliverToBoxAdapter(
                       child: NocheFollow(
-                        contentKey: _skill,
+                        contentKey: effectiveSkill,
                         side: _skillFollowSide,
                         distance: WordsMotion.skillListDistance,
                         child: _SkillListViewport(
                           child: _buildSkillList(
                             v,
+                            effectiveSkill,
                             skillView,
                             lang,
                             courseLocale,
@@ -436,7 +490,7 @@ class _WordsTabState extends State<WordsTab> {
                     ),
                     child: Center(
                       child: Text(
-                        v.reviewDoneLine,
+                        v.reviewDoneLineFor(effectiveSkill),
                         key: const Key('words-review-done'),
                         textAlign: TextAlign.center,
                         style: NocheType.row.copyWith(color: NocheColors.label),
@@ -452,23 +506,15 @@ class _WordsTabState extends State<WordsTab> {
 
   Widget _buildSkillList(
     WordsView v,
+    WordsSkill skill,
     SkillWordsView skillView,
     Language lang,
     Locale courseLocale,
   ) {
-    if (_skill == WordsSkill.reading && !v.tracksReading) {
-      return Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 16),
-        child: Text(
-          WordsWording.readingLockedMessage,
-          style: NocheType.body.copyWith(color: NocheColors.label),
-        ),
-      );
-    }
     if (skillView.rows.isEmpty) {
       return Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 16),
-        child: Text(switch (_skill) {
+        child: Text(switch (skill) {
           WordsSkill.listening => WordsWording.emptyListening,
           WordsSkill.speaking => WordsWording.emptySpeaking,
           WordsSkill.reading => WordsWording.emptyReading,
@@ -481,6 +527,14 @@ class _WordsTabState extends State<WordsTab> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 4, bottom: 4),
+            child: Text(
+              WordsWording.stageBarLegend(v.stageMax),
+              key: const Key('words-stage-legend'),
+              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+            ),
+          ),
           for (var i = 0; i < skillView.rows.length; i++)
             _WordRow(
               entry: skillView.rows[i],
@@ -605,9 +659,18 @@ class _SkillListViewport extends StatelessWidget {
 }
 
 class _WordsHeader extends StatelessWidget {
-  const _WordsHeader({required this.languageName, required this.onAddTap});
+  const _WordsHeader({
+    required this.languageName,
+    required this.title,
+    required this.script,
+    required this.locale,
+    required this.onAddTap,
+  });
 
   final String languageName;
+  final String title;
+  final String script;
+  final Locale locale;
   final VoidCallback onAddTap;
 
   @override
@@ -635,12 +698,14 @@ class _WordsHeader extends StatelessWidget {
                   Semantics(
                     header: true,
                     child: Text(
-                      WordsWording.screenTitle,
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: NocheType.pageTitle.copyWith(
-                        color: NocheColors.text,
-                      ),
+                      locale: locale,
+                      style: NocheType.forScript(
+                        NocheType.pageTitle,
+                        script,
+                      ).copyWith(color: NocheColors.text),
                     ),
                   ),
                 ],
