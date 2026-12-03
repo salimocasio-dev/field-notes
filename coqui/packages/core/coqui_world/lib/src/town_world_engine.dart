@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_world/src/town_a1.dart' as a1;
 import 'package:coqui_world/src/town_dialogue_selector.dart';
 import 'package:coqui_world/src/town_economy.dart';
 import 'package:coqui_world/src/town_interactions.dart';
@@ -23,6 +24,8 @@ final class _ActiveChallenge {
     this.speakerId,
     this.correctionClipId,
     this.ruleId,
+    this.progressKey,
+    this.isIntroOnly = false,
   });
 
   final String targetWordId;
@@ -32,6 +35,8 @@ final class _ActiveChallenge {
   final String? speakerId;
   final String? correctionClipId;
   final String? ruleId;
+  final String? progressKey;
+  final bool isIntroOnly;
   bool firstPickGraded = false;
   String? pendingWrongItemId;
   String? pendingWrongSpokenText;
@@ -54,23 +59,46 @@ class TownWorldEngine implements TownEngine {
     this._quietMode = false,
     TownSave? initialSave,
   }) : _pack = pack,
+       _hasExplicitHomeBuildingOverride = homeBuildingId != null,
        homeBuildingId = _resolveHomeBuildingId(pack, homeBuildingId),
        _normalDailyNeedTarget = normalDailyNeedTarget < 1
            ? 1
            : normalDailyNeedTarget,
        _appearance = initialAppearance ?? _defaultAppearance,
        _money = initialMoney {
-    _currentBuildingId = this.homeBuildingId;
-    _currentRoomId = _pack.layout
-        .buildingById(this.homeBuildingId)
-        ?.entryRoomId;
     _lastRealDayUtc = utcDayKey(_clock.nowMs());
     if (initialSave != null) {
       _loadSaveInternal(initialSave, emit: false);
     } else {
+      final level = unlocks.resolveLearnerLevel(
+        _progress,
+        minimumLevel: _initialLearnerLevel,
+      );
+      if (level.index >= CefrLevel.a2.index) {
+        _lifeStage = a1.kTownLifeStageAdult;
+        _movedOut = true;
+        _a1Stage = null;
+      } else if (a1.packSupportsA1KidMode(_pack)) {
+        _lifeStage = a1.kTownLifeStageKid;
+        _movedOut = false;
+        _a1Stage = _resolvedCurrentA1Stage();
+      } else {
+        _lifeStage = null;
+        _movedOut = null;
+        _a1Stage = null;
+      }
+      _currentBuildingId = activeHomeBuildingId;
+      _currentRoomId = _pack.layout
+          .buildingById(_currentBuildingId)
+          ?.entryRoomId;
       _refreshDailyWorld();
       _state = _buildSnapshot();
     }
+    _progressSub = _progress.changes.listen((_) {
+      if (!_changes.isClosed) {
+        _refreshSnapshotAndEmit();
+      }
+    });
   }
 
   static final CharacterAppearance _defaultAppearance = CharacterAppearance(
@@ -99,9 +127,11 @@ class TownWorldEngine implements TownEngine {
       StreamController<TownSnapshot>.broadcast();
   final StreamController<TownEvent> _events =
       StreamController<TownEvent>.broadcast();
+  StreamSubscription<void>? _progressSub;
 
   /// Building ID treated as the player's home.
   final String homeBuildingId;
+  final bool _hasExplicitHomeBuildingOverride;
 
   int _normalDailyNeedTarget;
   int _townDay = 1;
@@ -117,6 +147,11 @@ class TownWorldEngine implements TownEngine {
   int _newWordsMetYesterday = 0;
   int _bingeSurplus = 0;
   bool _quietMode;
+  String? _lifeStage;
+  bool? _movedOut;
+  String? _a1Stage;
+  int _companionPokeCycle = 0;
+  final List<String> _a1ExtraIntroQueue = <String>[];
 
   List<String> _ownedHomeItems = [];
   Map<String, bool> _homeItemStates = {};
@@ -181,6 +216,80 @@ class TownWorldEngine implements TownEngine {
       _bingeSurplus > 0;
   TownDailyState get dailyState => _dailyState;
 
+  String? get lifeStage => _lifeStage;
+
+  bool get movedOut => _movedOut ?? (_lifeStage == a1.kTownLifeStageAdult);
+
+  bool get isA1KidMode => _lifeStage == a1.kTownLifeStageKid;
+
+  late final List<a1.TownA1Stage> _a1Stages = a1.extractA1Stages(_pack);
+  late final TownNpc? _defaultCompanionNpc = a1.findCompanionNpc(_pack);
+
+  List<a1.TownA1Stage> get a1Stages => _a1Stages;
+
+  Set<String> get unlockedA1Stages {
+    final stages = _a1Stages;
+    if (stages.isEmpty) return const <String>{};
+    if (_learnerLevel.index >= CefrLevel.a2.index) {
+      return Set.unmodifiable({for (final s in stages) s.id});
+    }
+    return a1.computeUnlockedA1Stages(
+      pack: _pack,
+      progress: _progress,
+      threshold: _economyConfig.a1StageUnlockThreshold,
+    );
+  }
+
+  String? get a1Stage {
+    if (_a1Stages.isNotEmpty &&
+        (isA1KidMode || _learnerLevel == CefrLevel.a1 || _a1Stage != null)) {
+      return _resolvedCurrentA1Stage();
+    }
+    return _a1Stage;
+  }
+
+  bool isA1StageUnlocked(String stageId) =>
+      unlockedA1Stages.contains(stageId.trim());
+
+  bool get isA1GraduationReady =>
+      a1.isA1GraduationReadyForPack(pack: _pack, progress: _progress);
+
+  TownNpc? get companionNpc => _currentRoomId == null
+      ? _defaultCompanionNpc
+      : a1.findCompanionNpc(_pack, room: _pack.rooms[_currentRoomId]);
+
+  String get activeHomeBuildingId =>
+      (isA1KidMode &&
+          !_hasExplicitHomeBuildingOverride &&
+          _pack.layout.buildingById(a1.kTownFamilyHouseBuildingId) != null)
+      ? a1.kTownFamilyHouseBuildingId
+      : homeBuildingId;
+
+  List<String> get pendingA1ExtraIntroIds =>
+      List.unmodifiable(_a1ExtraIntroQueue);
+
+  Set<NeedArea> get _suppressedNeedAreas =>
+      isA1KidMode ? const {NeedArea.bills} : const {};
+
+  String? _resolvedCurrentA1Stage() {
+    final stages = a1Stages;
+    if (stages.isEmpty) return _a1Stage;
+    final unlocked = unlockedA1Stages;
+    for (var i = stages.length - 1; i >= 0; i--) {
+      if (unlocked.contains(stages[i].id)) {
+        return stages[i].id;
+      }
+    }
+    return stages.first.id;
+  }
+
+  void _syncA1StageProgress() {
+    if (a1Stages.isNotEmpty &&
+        (isA1KidMode || _learnerLevel == CefrLevel.a1 || _a1Stage != null)) {
+      _a1Stage = _resolvedCurrentA1Stage();
+    }
+  }
+
   /// Enables or disables Quiet mode, clearing incompatible active prompts.
   void setQuietMode(bool enabled) {
     if (_quietMode == enabled) return;
@@ -210,6 +319,32 @@ class TownWorldEngine implements TownEngine {
     TownDialogueRule? rule,
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
+  }) => _startListeningChallengeInternal(
+    targetWordId: targetWordId,
+    speakerId: speakerId,
+    optionItemIds: optionItemIds,
+    choiceCount: choiceCount,
+    promptText: promptText,
+    clipId: clipId,
+    correctionClipId: correctionClipId,
+    rule: rule,
+    lineWordIds: lineWordIds,
+    dueWordIds: dueWordIds,
+  );
+
+  TownActivePrompt _startListeningChallengeInternal({
+    required String targetWordId,
+    String? speakerId,
+    List<String>? optionItemIds,
+    int? choiceCount,
+    String? promptText,
+    String? clipId,
+    String? correctionClipId,
+    TownDialogueRule? rule,
+    Iterable<String> lineWordIds = const [],
+    Iterable<String> dueWordIds = const [],
+    String? progressKey,
+    bool isIntroOnly = false,
   }) {
     _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
     assertGradedLineMaxOneDueWord(
@@ -221,6 +356,10 @@ class TownWorldEngine implements TownEngine {
       dueWordIds: dueWordIds,
       rule: rule,
     );
+    final level = _learnerLevel;
+    final a1Unlocked = level == CefrLevel.a1 && a1Stages.isNotEmpty
+        ? unlockedA1Stages
+        : null;
     final options = buildListeningOptions(
       pack: _pack,
       rng: _rng,
@@ -229,6 +368,14 @@ class TownWorldEngine implements TownEngine {
       explicitOptionItemIds: optionItemIds,
       desiredCount:
           choiceCount ?? _interactionConfig.defaultListeningChoiceCount,
+      isItemAllowed: a1Unlocked == null
+          ? null
+          : (item) => unlocks.isItemUnlocked(
+              item: item,
+              learnerLevel: level,
+              unlockedSituations: const {},
+              unlockedA1Stages: a1Unlocked,
+            ),
     );
     return _activateChallenge(
       kind: TownPromptKind.listening,
@@ -243,6 +390,8 @@ class TownWorldEngine implements TownEngine {
       clipId: clipId,
       correctionClipId: correctionClipId,
       rule: rule,
+      progressKey: progressKey,
+      isIntroOnly: isIntroOnly,
     );
   }
 
@@ -257,6 +406,27 @@ class TownWorldEngine implements TownEngine {
     TownDialogueRule? rule,
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
+  }) => _startSpeakingChallengeInternal(
+    targetWordId: targetWordId,
+    speakerId: speakerId,
+    sceneItemIds: sceneItemIds,
+    promptText: promptText,
+    clipId: clipId,
+    rule: rule,
+    lineWordIds: lineWordIds,
+    dueWordIds: dueWordIds,
+  );
+
+  TownActivePrompt _startSpeakingChallengeInternal({
+    required String targetWordId,
+    String? speakerId,
+    List<String>? sceneItemIds,
+    String? promptText,
+    String? clipId,
+    TownDialogueRule? rule,
+    Iterable<String> lineWordIds = const [],
+    Iterable<String> dueWordIds = const [],
+    String? progressKey,
   }) {
     _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
     assertGradedLineMaxOneDueWord(
@@ -269,7 +439,7 @@ class TownWorldEngine implements TownEngine {
       rule: rule,
     );
     if (_quietMode) {
-      return startListeningChallenge(
+      return _startListeningChallengeInternal(
         targetWordId: targetWordId,
         speakerId: speakerId,
         promptText: promptText,
@@ -277,6 +447,7 @@ class TownWorldEngine implements TownEngine {
         rule: rule,
         lineWordIds: lineWordIds,
         dueWordIds: dueWordIds,
+        progressKey: progressKey,
       );
     }
     return _activateChallenge(
@@ -290,6 +461,7 @@ class TownWorldEngine implements TownEngine {
       promptText: promptText,
       clipId: clipId,
       rule: rule,
+      progressKey: progressKey,
     );
   }
 
@@ -328,6 +500,147 @@ class TownWorldEngine implements TownEngine {
     );
     _refreshSnapshotAndEmit(forceEmit: true);
     return _activePrompt;
+  }
+
+  /// Starts a listening prompt for the next unlocked A1 item needing a
+  /// same-session re-check, or returns `null` when none is pending.
+  TownActivePrompt? startA1SessionRecheckPrompt({String? speakerId}) {
+    _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
+    final candidate = a1.nextA1SessionRecheckItem(
+      pack: _pack,
+      progress: _progress,
+      learnerLevel: _learnerLevel,
+      unlockedA1Stages: unlockedA1Stages,
+      unlockedSituations: unlockedSituations,
+      currentRoomId: _currentRoomId,
+      a1StageUnlockThreshold: _economyConfig.a1StageUnlockThreshold,
+    );
+    if (candidate == null) return null;
+    final resolvedSpeakerId = speakerId ?? companionNpc?.id;
+    return _startListeningChallengeInternal(
+      targetWordId: candidate.item.id,
+      speakerId: resolvedSpeakerId,
+      progressKey: candidate.progressKey,
+    );
+  }
+
+  /// Starts an A1 prompt for a same-session re-check (when
+  /// [includeSessionRecheck] is true) or the next unlocked due review.
+  TownActivePrompt? startA1DuePrompt({
+    String? speakerId,
+    bool includeSessionRecheck = true,
+  }) {
+    _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
+    if (includeSessionRecheck) {
+      final recheck = startA1SessionRecheckPrompt(speakerId: speakerId);
+      if (recheck != null) return recheck;
+    }
+    final due = a1.nextA1DueReview(
+      pack: _pack,
+      progress: _progress,
+      nowMs: _clock.nowMs(),
+      learnerLevel: _learnerLevel,
+      unlockedA1Stages: unlockedA1Stages,
+      unlockedSituations: unlockedSituations,
+      currentRoomId: _currentRoomId,
+      receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
+      a1StageUnlockThreshold: _economyConfig.a1StageUnlockThreshold,
+      includeMouth: !_quietMode,
+    );
+    if (due == null) return null;
+    final resolvedSpeakerId = speakerId ?? companionNpc?.id;
+    if (due.skill == Skill.mouth &&
+        !_quietMode &&
+        isItemEligibleForSpeaking(due.item.id)) {
+      return _startSpeakingChallengeInternal(
+        targetWordId: due.item.id,
+        speakerId: resolvedSpeakerId,
+        progressKey: due.progressKey,
+      );
+    }
+    return _startListeningChallengeInternal(
+      targetWordId: due.item.id,
+      speakerId: resolvedSpeakerId,
+      progressKey: due.progressKey,
+    );
+  }
+
+  /// Returns up to [maxBatchSize] unmet unlocked A1 items in strict stage order.
+  List<TownItem> nextA1ExtraIntroBatch({
+    int maxBatchSize = a1.kDefaultA1ExtraIntroBatchSize,
+  }) {
+    _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
+    return a1.nextA1ExtraIntroBatch(
+      pack: _pack,
+      progress: _progress,
+      learnerLevel: _learnerLevel,
+      unlockedA1Stages: unlockedA1Stages,
+      currentRoomId: _currentRoomId,
+      maxBatchSize: maxBatchSize,
+      a1StageUnlockThreshold: _economyConfig.a1StageUnlockThreshold,
+    );
+  }
+
+  /// Pops the next item from the A1 extra-intro batch (replenishing up to
+  /// [maxBatchSize] unmet unlocked items) and starts a listening prompt.
+  TownActivePrompt? startA1ExtraIntroPrompt({
+    String? speakerId,
+    int maxBatchSize = a1.kDefaultA1ExtraIntroBatchSize,
+  }) {
+    _syncClockInternal(emit: true, deferSameTimestampRefresh: true);
+    _a1ExtraIntroQueue.removeWhere((id) {
+      final item = _pack.items[id];
+      return item == null ||
+          a1.isA1ItemMet(_progress, item) ||
+          !isItemUnlocked(id);
+    });
+    if (_a1ExtraIntroQueue.isEmpty) {
+      final batch = a1.nextA1ExtraIntroBatch(
+        pack: _pack,
+        progress: _progress,
+        learnerLevel: _learnerLevel,
+        unlockedA1Stages: unlockedA1Stages,
+        currentRoomId: _currentRoomId,
+        maxBatchSize: maxBatchSize,
+        a1StageUnlockThreshold: _economyConfig.a1StageUnlockThreshold,
+      );
+      for (final item in batch) {
+        _a1ExtraIntroQueue.add(item.id);
+      }
+    }
+    if (_a1ExtraIntroQueue.isEmpty) return null;
+
+    final targetId = _a1ExtraIntroQueue.removeAt(0);
+    final targetItem = _pack.items[targetId];
+    final resolvedSpeakerId = speakerId ?? companionNpc?.id;
+    final introRule =
+        _selectRuleForEngine(
+          event: 'intro',
+          speakerId: resolvedSpeakerId,
+          item: targetItem,
+          promptKind: TownPromptKind.listening,
+        ) ??
+        _selectRuleForEngine(
+          event: 'prompt',
+          speakerId: resolvedSpeakerId,
+          item: targetItem,
+          promptKind: TownPromptKind.listening,
+        ) ??
+        _selectRuleForEngine(
+          event: 'listen_prompt',
+          speakerId: resolvedSpeakerId,
+          item: targetItem,
+          promptKind: TownPromptKind.listening,
+        );
+    if (introRule != null) {
+      assertRuleMaxOneDueWord(introRule);
+    }
+    return _startListeningChallengeInternal(
+      targetWordId: targetId,
+      speakerId: resolvedSpeakerId,
+      rule: introRule,
+      isIntroOnly: true,
+    );
   }
 
   /// Confirms the wrong spoken valid item during a `wrongItemConfirm` prompt,
@@ -455,7 +768,8 @@ class TownWorldEngine implements TownEngine {
       activeHomeCapabilities.contains(capability);
 
   bool isBuildingUnlocked(String buildingId) {
-    if (buildingId == homeBuildingId) return true;
+    final homeId = activeHomeBuildingId;
+    if (buildingId == homeId) return true;
     final building = _pack.layout.buildingById(buildingId);
     if (building == null) return false;
     final level = unlocks.resolveLearnerLevel(
@@ -470,12 +784,14 @@ class TownWorldEngine implements TownEngine {
     );
     return unlocks.isBuildingUnlocked(
       building: building,
-      homeBuildingId: homeBuildingId,
+      homeBuildingId: homeId,
       pack: _pack,
       progress: _progress,
       learnerLevel: level,
       unlockedSituations: situations,
       config: _economyConfig,
+      unlockedA1Stages: _a1Stages.isEmpty ? const <String>{} : unlockedA1Stages,
+      isA1KidMode: isA1KidMode,
     );
   }
 
@@ -496,6 +812,7 @@ class TownWorldEngine implements TownEngine {
       item: item,
       learnerLevel: level,
       unlockedSituations: situations,
+      unlockedA1Stages: _a1Stages.isEmpty ? const <String>{} : unlockedA1Stages,
     );
   }
 
@@ -543,6 +860,7 @@ class TownWorldEngine implements TownEngine {
       atMs: _clock.nowMs(),
       unlockedBuildingIds: unlockedBuildings,
       receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
+      suppressedAreas: _suppressedNeedAreas,
     );
   }
 
@@ -579,6 +897,7 @@ class TownWorldEngine implements TownEngine {
         atMs: utcDayEndMs(_lastRealDayUtc),
         unlockedBuildingIds: unlockedBuildings,
         receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
+        suppressedAreas: _suppressedNeedAreas,
       );
 
       final rollover = evaluateRealDayRollover(
@@ -593,6 +912,7 @@ class TownWorldEngine implements TownEngine {
             atMs: utcDayEndMs(skippedDay),
             unlockedBuildingIds: unlockedBuildings,
             receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
+            suppressedAreas: _suppressedNeedAreas,
           );
           return report.hasAnyNeed;
         },
@@ -612,8 +932,9 @@ class TownWorldEngine implements TownEngine {
       _gradedPlanWordsToday.clear();
 
       if (rollover.passedOut) {
-        _currentBuildingId = homeBuildingId;
-        _currentRoomId = _pack.layout.buildingById(homeBuildingId)?.entryRoomId;
+        final homeId = activeHomeBuildingId;
+        _currentBuildingId = homeId;
+        _currentRoomId = _pack.layout.buildingById(homeId)?.entryRoomId;
         _activePrompt = null;
         _activeChallenge = null;
         _armedQuietBubbleOptionId = null;
@@ -633,6 +954,7 @@ class TownWorldEngine implements TownEngine {
       }
     }
 
+    _syncA1StageProgress();
     final clockChanged = _clock.nowMs() != _lastSnapshotAtMs;
     if (daysElapsed > 0 ||
         passOutEvent != null ||
@@ -656,6 +978,7 @@ class TownWorldEngine implements TownEngine {
       _progress.markMet(wordId);
       _newWordsMetToday += 1;
     }
+    _syncA1StageProgress();
     _refreshSnapshotAndEmit();
   }
 
@@ -779,6 +1102,15 @@ class TownWorldEngine implements TownEngine {
         ? const <String>[]
         : _shortestStreetPath(fromNodeId, targetBuilding.nodeId);
 
+    if (targetBuilding.id == a1.kTownAdultHomeBuildingId &&
+        (_lifeStage == a1.kTownLifeStageKid || _movedOut == false)) {
+      _lifeStage = a1.kTownLifeStageAdult;
+      _movedOut = true;
+    }
+    if (targetBuilding.id != fromBuildingId) {
+      _a1ExtraIntroQueue.clear();
+    }
+
     _currentBuildingId = targetBuilding.id;
     _currentRoomId = targetRoomId;
     _activePrompt = null;
@@ -795,7 +1127,7 @@ class TownWorldEngine implements TownEngine {
   }
 
   TownEvent _handleSleepAtHome() {
-    if (_currentBuildingId != homeBuildingId) {
+    if (_currentBuildingId != activeHomeBuildingId) {
       return const TownNoOpEvent(reason: 'not_at_home');
     }
     _townDay += 1;
@@ -866,6 +1198,7 @@ class TownWorldEngine implements TownEngine {
           speakerId: _activePrompt!.speakerId,
           wrongId: cmd.itemId,
           spokenText: _activeChallenge!.pendingWrongSpokenText,
+          progressKey: _activeChallenge?.progressKey,
         ),
       );
     }
@@ -879,7 +1212,7 @@ class TownWorldEngine implements TownEngine {
   }
 
   TownEvent _handlePlaceHomeItem(PlaceHomeItem cmd) {
-    if (_currentBuildingId != homeBuildingId) {
+    if (_currentBuildingId != activeHomeBuildingId) {
       return const TownNoOpEvent(reason: 'not_at_home');
     }
     if (!_ownedHomeItems.contains(cmd.itemId)) {
@@ -918,10 +1251,15 @@ class TownWorldEngine implements TownEngine {
 
   @override
   TownSave exportSave() {
+    _syncA1StageProgress();
     final sortedRecurring = [..._recurringPlanIds]..sort();
     final sortedGradedToday = [..._gradedPlanWordsToday]..sort();
+    final currentStage = a1Stage;
     final worldFlags = <String, Object?>{
       ..._externalWorldFlags,
+      if (_lifeStage != null) a1.kTownLifeStageFlag: _lifeStage,
+      if (_movedOut != null) a1.kTownMovedOutFlag: _movedOut,
+      a1.kTownA1StageFlag: ?currentStage,
       'world.homeItemStates': Map<String, bool>.from(_homeItemStates),
       'world.placedHomeItemSpots': Map<String, String>.from(
         _placedHomeItemSpots,
@@ -971,11 +1309,57 @@ class TownWorldEngine implements TownEngine {
     }
     parseUtcDayKey(save.lastRealDayUtc);
 
+    final flags = save.worldFlags;
+    _externalWorldFlags = {
+      for (final e in flags.entries)
+        if (!e.key.startsWith('world.') &&
+            e.key != a1.kTownLifeStageFlag &&
+            e.key != a1.kTownMovedOutFlag &&
+            e.key != a1.kTownA1StageFlag)
+          e.key: e.value,
+    };
+
+    final rawLifeStage = flags[a1.kTownLifeStageFlag];
+    final rawMovedOut = flags[a1.kTownMovedOutFlag];
+    final rawA1Stage = flags[a1.kTownA1StageFlag];
+    if (rawLifeStage == a1.kTownLifeStageAdult || rawMovedOut == true) {
+      _lifeStage = a1.kTownLifeStageAdult;
+      _movedOut = true;
+    } else if (rawLifeStage == a1.kTownLifeStageKid) {
+      _lifeStage = a1.kTownLifeStageKid;
+      _movedOut = false;
+    } else if (rawLifeStage == null &&
+        rawMovedOut == null &&
+        a1.packSupportsA1KidMode(_pack) &&
+        save.currentBuildingId == a1.kTownAdultHomeBuildingId &&
+        flags.keys.any((k) => k.startsWith('world.'))) {
+      _lifeStage = a1.kTownLifeStageAdult;
+      _movedOut = true;
+    } else if (_learnerLevel.index >= CefrLevel.a2.index) {
+      _lifeStage = a1.kTownLifeStageAdult;
+      _movedOut = true;
+    } else if (a1.packSupportsA1KidMode(_pack)) {
+      _lifeStage = a1.kTownLifeStageKid;
+      _movedOut = false;
+    } else {
+      _lifeStage = null;
+      _movedOut = null;
+    }
+    if (rawA1Stage is String && rawA1Stage.trim().isNotEmpty) {
+      _a1Stage = rawA1Stage.trim();
+    } else if (_lifeStage == a1.kTownLifeStageKid) {
+      _a1Stage = _resolvedCurrentA1Stage();
+    } else {
+      _a1Stage = null;
+    }
+    _a1ExtraIntroQueue.clear();
+    _companionPokeCycle = 0;
+
     _townDay = save.townDay < 1 ? 1 : save.townDay;
     _timeBlock = save.timeBlock;
     if (_pack.layout.buildings.isNotEmpty &&
         _pack.layout.buildingById(save.currentBuildingId) == null) {
-      _currentBuildingId = homeBuildingId;
+      _currentBuildingId = activeHomeBuildingId;
     } else {
       _currentBuildingId = save.currentBuildingId;
     }
@@ -1006,12 +1390,6 @@ class TownWorldEngine implements TownEngine {
     _activeChallenge = null;
     _armedQuietBubbleOptionId = null;
     _lastResolvedPlans.clear();
-
-    final flags = save.worldFlags;
-    _externalWorldFlags = {
-      for (final e in flags.entries)
-        if (!e.key.startsWith('world.')) e.key: e.value,
-    };
 
     final homeStates = <String, bool>{};
     final rawHomeStates = flags['world.homeItemStates'];
@@ -1101,6 +1479,8 @@ class TownWorldEngine implements TownEngine {
 
   /// Closes the [changes] and [events] stream controllers.
   Future<void> dispose() async {
+    await _progressSub?.cancel();
+    _progressSub = null;
     if (!_changes.isClosed) {
       await _changes.close();
     }
@@ -1126,6 +1506,7 @@ class TownWorldEngine implements TownEngine {
 
   bool _hasActiveNeedForArea(NeedArea? area) {
     if (area != null) {
+      if (_suppressedNeedAreas.contains(area)) return false;
       final atMs = _clock.nowMs();
       final earDue = _progress.due(Skill.ear, at: atMs).toSet();
       final mouthDue = _progress.due(Skill.mouth, at: atMs).toSet();
@@ -1273,16 +1654,21 @@ class TownWorldEngine implements TownEngine {
     CefrLevel level,
     Set<String> unlockedSituations,
   ) {
-    final unlocked = <String>{homeBuildingId};
+    final homeId = activeHomeBuildingId;
+    final stages = _a1Stages.isEmpty ? const <String>{} : unlockedA1Stages;
+    final kidMode = isA1KidMode;
+    final unlocked = <String>{homeId};
     for (final building in _pack.layout.buildings) {
       if (unlocks.isBuildingUnlocked(
         building: building,
-        homeBuildingId: homeBuildingId,
+        homeBuildingId: homeId,
         pack: _pack,
         progress: _progress,
         learnerLevel: level,
         unlockedSituations: unlockedSituations,
         config: _economyConfig,
+        unlockedA1Stages: stages,
+        isA1KidMode: kidMode,
       )) {
         unlocked.add(building.id);
       }
@@ -1313,6 +1699,7 @@ class TownWorldEngine implements TownEngine {
   TownSnapshot _buildSnapshot() {
     final nowMs = _clock.nowMs();
     _lastSnapshotAtMs = nowMs;
+    _syncA1StageProgress();
     final level = unlocks.resolveLearnerLevel(
       _progress,
       minimumLevel: _initialLearnerLevel,
@@ -1330,6 +1717,7 @@ class TownWorldEngine implements TownEngine {
       atMs: nowMs,
       unlockedBuildingIds: unlockedBuildings,
       receptiveFirstMinPasses: _economyConfig.receptiveFirstMinPasses,
+      suppressedAreas: _suppressedNeedAreas,
     );
 
     return TownSnapshot(

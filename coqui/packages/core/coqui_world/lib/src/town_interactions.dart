@@ -300,6 +300,7 @@ List<TownPromptOption> buildListeningOptions({
   String? currentRoomId,
   List<String>? explicitOptionItemIds,
   int desiredCount = 4,
+  bool Function(TownItem item)? isItemAllowed,
 }) {
   if (explicitOptionItemIds != null) {
     final seen = <String>{};
@@ -361,35 +362,49 @@ List<TownPromptOption> buildListeningOptions({
     }
   }
 
-  final priority1 = <String>[];
-  final priority2 = <String>[];
+  final allowedP1 = <String>[];
+  final allowedP2 = <String>[];
+  final disallowedP1 = <String>[];
+  final disallowedP2 = <String>[];
   for (final id in roomItemIds) {
     final item = pack.items[id]!;
+    final allowed = isItemAllowed == null || isItemAllowed(item);
     if (sharesAreaOrTag(item)) {
-      priority1.add(id);
+      (allowed ? allowedP1 : disallowedP1).add(id);
     } else {
-      priority2.add(id);
+      (allowed ? allowedP2 : disallowedP2).add(id);
     }
   }
 
-  // priority1 and priority2 are disjoint deduplicated sets from roomItemIds.
   final neededDistractors = targetCount - 1;
-  final priority3 = <String>[];
-  final priority4 = <String>[];
-  if (priority1.length + priority2.length < neededDistractors) {
+  final allowedP3 = <String>[];
+  final allowedP4 = <String>[];
+  final disallowedP3 = <String>[];
+  final disallowedP4 = <String>[];
+  if (allowedP1.length + allowedP2.length < neededDistractors) {
     for (final entry in pack.items.entries) {
       final id = entry.key;
       if (id == targetWordId || roomItemIds.contains(id)) continue;
+      final allowed = isItemAllowed == null || isItemAllowed(entry.value);
       if (sharesAreaOrTag(entry.value)) {
-        priority3.add(id);
+        (allowed ? allowedP3 : disallowedP3).add(id);
       } else {
-        priority4.add(id);
+        (allowed ? allowedP4 : disallowedP4).add(id);
       }
     }
   }
 
   final distractors = <String>[];
-  for (final bucket in [priority1, priority2, priority3, priority4]) {
+  for (final bucket in [
+    allowedP1,
+    allowedP2,
+    allowedP3,
+    allowedP4,
+    disallowedP1,
+    disallowedP2,
+    disallowedP3,
+    disallowedP4,
+  ]) {
     if (distractors.length >= neededDistractors) break;
     if (bucket.isEmpty) continue;
     bucket.sort();

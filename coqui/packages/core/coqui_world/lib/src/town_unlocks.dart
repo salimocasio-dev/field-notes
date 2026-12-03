@@ -1,4 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_world/src/town_a1.dart';
 import 'package:coqui_world/src/town_economy.dart';
 
 /// Canonical ordering of the ten Town everyday situations (`S1`–`S10`).
@@ -18,26 +19,35 @@ const List<String> kTownSituationOrder = [
 /// Normalizes a situation identifier for comparison (`' S1 '` -> `'s1'`).
 String normalizeSituationId(String id) => id.trim().toLowerCase();
 
+CefrLevel? _parseCefrLevel(Object? raw) {
+  if (raw is! String) return null;
+  return switch (raw.trim().toLowerCase()) {
+    'a1' => CefrLevel.a1,
+    'a2' => CefrLevel.a2,
+    'b1' => CefrLevel.b1,
+    'b2' || 'c1' || 'c2' => CefrLevel.b2,
+    _ => null,
+  };
+}
+
 /// Derives the learner's active [CefrLevel] from [progress], taking at least
 /// [minimumLevel] when supplied.
 CefrLevel resolveLearnerLevel(
   ProgressStore progress, {
   CefrLevel? minimumLevel,
 }) {
-  final nivel = progress.levelResult;
   var derived = CefrLevel.a1;
-  final rawCefr = nivel?['cefr'];
-  if (rawCefr is String) {
-    derived = switch (rawCefr.trim().toLowerCase()) {
-      'a1' => CefrLevel.a1,
-      'a2' => CefrLevel.a2,
-      'b1' => CefrLevel.b1,
-      'b2' || 'c1' || 'c2' => CefrLevel.b2,
-      _ => CefrLevel.a1,
-    };
+  var hasA1Done = false;
+  if (progress is LevelProgressStore) {
+    final levelStore = progress as LevelProgressStore;
+    derived = _parseCefrLevel(levelStore.cefrLevel) ?? CefrLevel.a1;
+    hasA1Done = levelStore.a1Done;
+  } else {
+    final nivel = progress.levelResult;
+    derived = _parseCefrLevel(nivel?['cefr']) ?? CefrLevel.a1;
+    final a1Done = nivel?['a1Done'];
+    hasA1Done = a1Done == true || (a1Done is num && a1Done > 0);
   }
-  final a1Done = nivel?['a1Done'];
-  final hasA1Done = a1Done == true || (a1Done is num && a1Done > 0);
   if (hasA1Done && derived.index < CefrLevel.a2.index) {
     derived = CefrLevel.a2;
   }
@@ -62,19 +72,39 @@ bool isItemMet(ProgressStore progress, TownItem item) {
 bool isWordKnown(ProgressStore progress, String wordKey, {TownPack? pack}) {
   final item = pack?.items[wordKey];
   final keys = item == null ? [wordKey] : itemWordKeys(item);
+  final isTownStore = progress is TownProgressStore;
   for (final k in keys) {
-    if (progress.isFullyLearned(k)) return true;
-    if (progress.isMet(k) && !progress.needsSessionRecheck(k)) {
+    if (isTownStore) {
+      if (progress.isFullyLearned(k)) return true;
+      if (progress.isMet(k) && !progress.needsSessionRecheck(k)) {
+        final record = progress.word(k);
+        if (record == null) return true;
+        final hasSignal =
+            record.ear.bien > 0 ||
+            record.ear.presunta != null ||
+            record.ear.etapa > 0 ||
+            record.mouth.bien > 0 ||
+            (record.read != null &&
+                (record.read!.bien > 0 || record.read!.etapa > 0));
+        if (hasSignal) return true;
+      }
+      if (!progress.needsSessionRecheck(k) &&
+          progress.word(k)?.ear.presunta != null) {
+        return true;
+      }
+    } else {
       final record = progress.word(k);
-      if (record == null) return true;
-      final hasSignal =
-          record.ear.bien > 0 ||
-          record.ear.presunta != null ||
-          record.ear.etapa > 0 ||
-          record.mouth.bien > 0 ||
-          (record.read != null &&
-              (record.read!.bien > 0 || record.read!.etapa > 0));
-      if (hasSignal) return true;
+      // PalabrasStore.heard() sets ear.etapa = 1 passively (with n = 0, bien = 0),
+      // so without isMet() we require ear.etapa >= 2 for ear stage progression.
+      if (record != null &&
+          (record.ear.bien > 0 ||
+              record.ear.presunta != null ||
+              record.ear.etapa >= 2 ||
+              record.mouth.bien > 0 ||
+              (record.read != null &&
+                  (record.read!.bien > 0 || record.read!.etapa > 0)))) {
+        return true;
+      }
     }
   }
   return false;
@@ -178,22 +208,40 @@ Set<String> computeUnlockedSituations({
   return Set.unmodifiable(unlocked);
 }
 
-/// Whether [item] is unlocked at [learnerLevel] and [unlockedSituations].
+/// Whether [item] is unlocked at [learnerLevel], [unlockedSituations], and
+/// [unlockedA1Stages].
 bool isItemUnlocked({
   required TownItem item,
   required CefrLevel learnerLevel,
   required Set<String> unlockedSituations,
+  Set<String>? unlockedA1Stages,
 }) {
   if (learnerLevel.index < item.level.index) return false;
+  final stageKeys = itemA1StageKeys(item);
+  if (learnerLevel == CefrLevel.a1 &&
+      stageKeys.isNotEmpty &&
+      unlockedA1Stages != null &&
+      unlockedA1Stages.isNotEmpty) {
+    return stageKeys.any(unlockedA1Stages.contains);
+  }
   final situationId = item.situationId;
   if (situationId != null && situationId.trim().isNotEmpty) {
-    return unlockedSituations.contains(normalizeSituationId(situationId));
+    final normalized = normalizeSituationId(situationId);
+    if (item.level == CefrLevel.a1 &&
+        !kTownSituationOrder.contains(normalized)) {
+      if (learnerLevel.index >= CefrLevel.a2.index) return true;
+      if (unlockedA1Stages != null && unlockedA1Stages.isNotEmpty) {
+        return unlockedA1Stages.contains(situationId.trim());
+      }
+      return true;
+    }
+    return unlockedSituations.contains(normalized);
   }
   return true;
 }
 
-/// Whether [building] is accessible given level, word gates, and situation
-/// requirements.
+/// Whether [building] is accessible given level, word gates, A1 stages, and
+/// situation requirements.
 bool isBuildingUnlocked({
   required TownBuilding building,
   required String homeBuildingId,
@@ -202,11 +250,43 @@ bool isBuildingUnlocked({
   required CefrLevel learnerLevel,
   required Set<String> unlockedSituations,
   required TownEconomyConfig config,
+  Set<String>? unlockedA1Stages,
+  bool isA1KidMode = false,
 }) {
   if (building.id == homeBuildingId) return true;
+  if (isA1KidMode &&
+      learnerLevel == CefrLevel.a1 &&
+      building.id == kTownAdultHomeBuildingId &&
+      pack.layout.buildingById(kTownFamilyHouseBuildingId) != null) {
+    return false;
+  }
   if (learnerLevel.index < building.lockedUntilLevel.index) return false;
   for (final wordKey in building.unlockWords) {
     if (!isWordKnown(progress, wordKey, pack: pack)) return false;
+  }
+  if (learnerLevel == CefrLevel.a1) {
+    final stages = extractA1Stages(pack);
+    if (stages.isNotEmpty) {
+      int? earliestIdx;
+      for (var i = 0; i < stages.length; i++) {
+        if (stages[i].buildingIds.contains(building.id)) {
+          earliestIdx = i;
+          break;
+        }
+      }
+      if (earliestIdx != null && earliestIdx > 0) {
+        final allowedStages =
+            unlockedA1Stages ??
+            computeUnlockedA1Stages(
+              pack: pack,
+              progress: progress,
+              threshold: config.a1StageUnlockThreshold,
+            );
+        if (!allowedStages.contains(stages[earliestIdx].id)) {
+          return false;
+        }
+      }
+    }
   }
   final requiredSituation = config.buildingSituationRequirements[building.id];
   if (requiredSituation != null && requiredSituation.trim().isNotEmpty) {

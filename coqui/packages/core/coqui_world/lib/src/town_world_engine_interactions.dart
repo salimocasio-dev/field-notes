@@ -52,27 +52,30 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     required bool ok,
     required int atMs,
     bool checkSpeakingEligibility = false,
+    String? progressKey,
   }) {
-    final key = canonicalProgressKey(_progress, _pack, wordId);
+    final key = progressKey ?? canonicalProgressKey(_progress, _pack, wordId);
     final item = _itemByWordOrLemma(wordId);
     final area = item?.area;
     final contributesToNeed = item != null && item.isCore && area != null;
+    bool isSelectedDue() => progressKey != null
+        ? _progress.due(skill, at: atMs).contains(key)
+        : isWordDueInProgress(
+            _progress,
+            _pack,
+            wordId,
+            atMs: atMs,
+            skill: skill,
+          );
     final wasDue =
         (!checkSpeakingEligibility || isItemEligibleForSpeaking(wordId)) &&
-        isWordDueInProgress(_progress, _pack, wordId, atMs: atMs, skill: skill);
+        isSelectedDue();
     final hadActiveNeed =
         contributesToNeed && wasDue && _hasActiveNeedForArea(area);
     _ensureWordMet(key);
     _progress.answer(key, skill, ok: ok);
-    if (ok &&
-        hadActiveNeed &&
-        !isWordDueInProgress(
-          _progress,
-          _pack,
-          wordId,
-          atMs: atMs,
-          skill: skill,
-        )) {
+    _syncA1StageProgress();
+    if (ok && hadActiveNeed && !isSelectedDue()) {
       _needsClearedToday += 1;
       if (_slumpLevel > 0) {
         _slumpLevel = recoverSlumpOnNeedCleared(_slumpLevel);
@@ -89,6 +92,24 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     TownPromptKind? promptKind,
     int? count,
   }) {
+    final currentStage = a1Stage;
+    final includeWeather =
+        _hasWeatherCriteriaRules && _dailyState.weather.isNotEmpty;
+    final worldFlags =
+        (_externalWorldFlags.isEmpty &&
+            !includeWeather &&
+            _lifeStage == null &&
+            _movedOut == null &&
+            currentStage == null)
+        ? const <String, Object?>{}
+        : <String, Object?>{
+            ..._externalWorldFlags,
+            if (_dailyState.weather.isNotEmpty) 'weather': _dailyState.weather,
+            if (_lifeStage != null) a1.kTownLifeStageFlag: _lifeStage,
+            if (_movedOut != null) a1.kTownMovedOutFlag: _movedOut,
+            a1.kTownA1StageFlag: ?currentStage,
+          };
+
     return _dialogueSelector.select(
       DialogueContext(
         event: event,
@@ -102,15 +123,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
         promptKind: promptKind,
         count: count,
         item: item,
-        worldFlags:
-            _externalWorldFlags.isEmpty &&
-                (!_hasWeatherCriteriaRules || _dailyState.weather.isEmpty)
-            ? const {}
-            : {
-                ..._externalWorldFlags,
-                if (_dailyState.weather.isNotEmpty)
-                  'weather': _dailyState.weather,
-              },
+        worldFlags: worldFlags,
         dueWordIds: _collectActiveDueWordIds(),
       ),
       rng: _rng,
@@ -128,12 +141,22 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     required String? clipId,
     String? correctionClipId,
     TownDialogueRule? rule,
+    String? progressKey,
+    bool isIntroOnly = false,
   }) {
     final targetItem = _pack.items[targetWordId];
     final effectiveRule =
         rule ??
         _selectRuleForEngine(
           event: 'prompt',
+          speakerId: speakerId,
+          item: targetItem,
+          promptKind: kind,
+        ) ??
+        _selectRuleForEngine(
+          event: kind == TownPromptKind.speaking
+              ? 'speak_prompt'
+              : 'listen_prompt',
           speakerId: speakerId,
           item: targetItem,
           promptKind: kind,
@@ -181,6 +204,8 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
       speakerId: speakerId,
       correctionClipId: correctionClipId ?? clipIdForItem(_pack, targetWordId),
       ruleId: effectiveRule?.id,
+      progressKey: progressKey,
+      isIntroOnly: isIntroOnly,
     );
     _refreshSnapshotAndEmit(forceEmit: true);
     return _activePrompt!;
@@ -236,8 +261,10 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     required String? speakerId,
     required String? wrongId,
     required String? spokenText,
+    String? progressKey,
   }) {
-    final key = canonicalProgressKey(_progress, _pack, targetWordId);
+    final key =
+        progressKey ?? canonicalProgressKey(_progress, _pack, targetWordId);
     _ensureWordMet(key);
     _progress.answer(key, Skill.mouth, ok: false);
     _clearPromptState();
@@ -320,17 +347,78 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     );
   }
 
+  TownEvent _handleCompanionWarmPoke(
+    TownNpc companion, {
+    TownItem? forbiddenTargetItem,
+  }) {
+    final rule = a1.selectWarmPokeRule(
+      pack: _pack,
+      companion: companion,
+      cycleIndex: _companionPokeCycle,
+      forbiddenTargetItem: forbiddenTargetItem,
+      cooldowns: _dialogueSelector.cooldowns,
+      buildingId: _currentBuildingId,
+      roomId: _currentRoomId,
+      timeBlock: _timeBlock,
+      level: _learnerLevel,
+      a1Stage: a1Stage,
+      townDay: _townDay,
+      money: _money,
+    );
+    if (rule == null) {
+      return const TownNoOpEvent(reason: 'no_safe_warm_poke');
+    }
+    _companionPokeCycle += 1;
+    _applyCooldown(rule);
+    final renderedText = renderDialogueTemplate(
+      _pack,
+      rule.template,
+      speakerId: companion.id,
+      speakerName: companion.name,
+      buildingId: _currentBuildingId,
+      roomId: _currentRoomId,
+      timeBlock: _timeBlock,
+      townDay: _townDay,
+      money: _money,
+    );
+    return TownDialogueEvent(
+      speakerId: companion.id,
+      text: renderedText,
+      clipId: rule.clipId,
+      ruleId: rule.id,
+    );
+  }
+
   TownEvent _handleTapPerson(TapPerson cmd) {
     final npc = _pack.npcs[cmd.npcId];
     if (npc == null) {
       return const TownNoOpEvent(reason: 'unknown_npc');
     }
+    final companion = companionNpc;
+    final isCompanion =
+        isA1KidMode && companion != null && cmd.npcId == companion.id;
     final presentAtBuilding =
+        isCompanion ||
         npc.homeBuildingId == _currentBuildingId ||
         (_dailyState.npcPresence[_currentBuildingId]?.contains(cmd.npcId) ??
             false);
     if (!presentAtBuilding) {
       return const TownNoOpEvent(reason: 'npc_not_present');
+    }
+
+    if (isCompanion) {
+      if (_activePrompt != null) {
+        final forbiddenItem = _activePrompt!.dueWordId == null
+            ? null
+            : _itemByWordOrLemma(_activePrompt!.dueWordId!);
+        return _handleCompanionWarmPoke(
+          companion,
+          forbiddenTargetItem: forbiddenItem,
+        );
+      }
+      if (a1.hasWarmPokeRulesForCompanion(_pack, companion)) {
+        return _handleCompanionWarmPoke(companion);
+      }
     }
 
     final targetId = _findDueRoomItemId();
@@ -437,6 +525,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
           speakerId: prompt.speakerId,
           wrongId: challenge.pendingWrongItemId,
           spokenText: challenge.pendingWrongSpokenText,
+          progressKey: challenge.progressKey,
         );
         _refreshSnapshotAndEmit(forceEmit: true);
         return outcome;
@@ -461,6 +550,36 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     final correct = pickedId == targetWordId;
     final challenge = _activeChallenge!;
 
+    if (challenge.isIntroOnly) {
+      if (correct) {
+        final key =
+            challenge.progressKey ??
+            canonicalProgressKey(_progress, _pack, targetWordId);
+        if (_progress is TownProgressStore) {
+          _ensureWordMet(key);
+          _syncA1StageProgress();
+        } else {
+          _progress.answer(key, Skill.ear, ok: true, intro: true);
+          _syncA1StageProgress();
+        }
+        _clearPromptState(emitSnapshot: true);
+        return TownListeningOutcomeEvent(
+          targetWordId: targetWordId,
+          pickedItemId: pickedId,
+          correct: true,
+        );
+      }
+      final correctionClipId =
+          challenge.correctionClipId ?? clipIdForItem(_pack, targetWordId);
+      _refreshSnapshotAndEmit(forceEmit: true);
+      return TownListeningOutcomeEvent(
+        targetWordId: targetWordId,
+        pickedItemId: pickedId,
+        correct: false,
+        correctionClipId: correctionClipId,
+      );
+    }
+
     if (!challenge.firstPickGraded) {
       challenge.firstPickGraded = true;
       _recordGradedOutcome(
@@ -468,6 +587,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
         skill: Skill.ear,
         ok: correct,
         atMs: _clock.nowMs(),
+        progressKey: challenge.progressKey,
       );
     }
 
@@ -520,6 +640,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
           ok: true,
           atMs: _clock.nowMs(),
           checkSpeakingEligibility: true,
+          progressKey: challenge.progressKey,
         );
         _clearPromptState(emitSnapshot: true);
         return _speechOutcome(
@@ -654,6 +775,7 @@ extension _TownWorldEngineInteractions on TownWorldEngine {
     for (final area in room.touchAreas) {
       final id = area.itemId;
       if (id == null || !_pack.items.containsKey(id)) continue;
+      if (!isItemUnlocked(id)) continue;
       bool due(Skill s) =>
           isWordDueInProgress(_progress, _pack, id, atMs: atMs, skill: s);
       if (due(Skill.ear) ||

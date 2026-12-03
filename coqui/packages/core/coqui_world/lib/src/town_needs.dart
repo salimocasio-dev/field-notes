@@ -36,6 +36,7 @@ TownNeedReport evaluateNeeds({
   required int atMs,
   required Set<String> unlockedBuildingIds,
   int receptiveFirstMinPasses = 2,
+  Set<NeedArea> suppressedAreas = const {},
 }) {
   final earDue = progress.due(Skill.ear, at: atMs).toSet();
   final mouthDue = progress.due(Skill.mouth, at: atMs).toSet();
@@ -54,6 +55,7 @@ TownNeedReport evaluateNeeds({
   for (final item in pack.items.values) {
     final area = item.area;
     if (!item.isCore || area == null) continue;
+    if (suppressedAreas.contains(area)) continue;
 
     if (!isItemMet(progress, item)) continue;
 
