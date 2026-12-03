@@ -147,10 +147,22 @@ void main() {
       final history = FakeBrowserHistory(tester);
       final nav = await _videoFromVideosPage(tester, history: history);
 
+      nav.go(const TabRoute('words'));
+      await _land(tester);
+      _expectShown(nav, const TabRoute('words'));
+      expect(history.shown, '/tab/words');
+    });
+
+    testWidgets('the old map asked for from the video is the Town', (
+      tester,
+    ) async {
+      final history = FakeBrowserHistory(tester);
+      final nav = await _videoFromVideosPage(tester, history: history);
+
       nav.go(const TabRoute('map'));
       await _land(tester);
-      _expectShown(nav, const TabRoute('map'));
-      expect(history.shown, '/tab/map');
+      _expectShown(nav, homeRoute);
+      expect(history.shown, townPath);
     });
 
     testWidgets('a video opened from a tab returns to that tab', (

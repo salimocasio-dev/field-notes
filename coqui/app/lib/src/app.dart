@@ -13,10 +13,10 @@ import 'package:app/src/previa.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/switches.dart';
-import 'package:app/src/town_bench_metrics.dart';
-import 'package:app/src/town_bench_screen.dart';
 import 'package:app/src/town_host_screen.dart';
+import 'package:app/src/town_runtime.dart';
 import 'package:app/src/voice_test_data.dart';
+import 'package:app/src/welcome_once.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
@@ -32,6 +32,7 @@ export 'package:app/src/loading.dart'
     show
         LoadFailed,
         ShellLoading,
+        backToTownLabel,
         loadFailedLine,
         loadingCourseLine,
         shellLoadingDotsKey,
@@ -52,6 +53,10 @@ const SystemUiOverlayStyle nocheSystemUiStyle = SystemUiOverlayStyle(
   systemNavigationBarIconBrightness: Brightness.light,
   systemNavigationBarContrastEnforced: false,
 );
+
+// The app's two layers: the Town, and the parts.
+const ValueKey<String> _townLayerKey = ValueKey('town-layer');
+const ValueKey<String> _partsLayerKey = ValueKey('parts-layer');
 
 /// Setting key used by language pickers to store the active language code.
 const String _languageSettingKey = 'idioma';
@@ -98,13 +103,11 @@ class CoquiApp extends StatefulWidget {
     required this.platform,
     this.switches = const AppSwitches(),
     this.initialLocation,
-    this.allowTownBench,
   });
 
   final AppPlatform platform;
   final AppSwitches switches;
   final String? initialLocation;
-  final bool? allowTownBench;
 
   @override
   State<CoquiApp> createState() => _CoquiAppState();
@@ -149,12 +152,11 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   // new one, every other save keeps it.
   Object? _migratedProfile;
   bool _syncingLanguageSetting = false;
-  bool _pendingGoToMap = false;
+  bool _pendingGoHome = false;
+  // the welcome is asked once per app, whatever language is shown
+  final WelcomeOnce _welcome = WelcomeOnce();
 
   static const _page = ValueKey('coqui');
-
-  bool get _townBenchEnabled =>
-      widget.allowTownBench ?? townBenchAllowed(switches: widget.switches);
 
   @override
   void initState() {
@@ -162,56 +164,11 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     SystemChrome.setSystemUIOverlayStyle(nocheSystemUiStyle);
     _router = GoRouter(
       initialLocation: widget.initialLocation ?? townPath,
-      redirect: (context, state) {
-        if (state.uri.path == townBenchPath) {
-          return _townBenchEnabled ? null : addressOf(const TabRoute(startTab));
-        }
-        if (state.uri.path == '/' || state.uri.path.isEmpty) {
-          return townPath;
-        }
-        if (state.uri.path == townPath) {
-          return null;
-        }
-        return routeOf(state.uri) == null
-            ? addressOf(const TabRoute(startTab))
-            : null;
-      },
+      redirect: (context, state) =>
+          routeOf(state.uri) == null ? townPath : null,
       routes: [
-        GoRoute(
-          path: townPath,
-          pageBuilder: (context, state) => NoTransitionPage(
-            key: const ValueKey('town-primary'),
-            child: Material(
-              type: MaterialType.transparency,
-              child: TownHostScreen(
-                platform: widget.platform,
-                switches: widget.switches,
-                nav: _nav,
-                rng: _rng,
-                ensureStorageAndStores: _ensureStorageAndStores,
-                requestedPackCode: state.uri.queryParameters['pack'],
-                onOpenLegacyApp: () =>
-                    _router.go(addressOf(const TabRoute(startTab))),
-                onOpenBench: _townBenchEnabled
-                    ? () => _router.go(townBenchPath)
-                    : null,
-                onActiveClipsChanged: _onActiveTownClipsChanged,
-              ),
-            ),
-          ),
-        ),
-        GoRoute(
-          path: townBenchPath,
-          pageBuilder: (context, state) => NoTransitionPage(
-            key: const ValueKey('town-bench'),
-            child: TownBenchScreen(
-              bundle: widget.platform.bundle,
-              appInfo: widget.platform.info,
-              config: TownBenchConfig.fromQuery(state.uri.queryParameters),
-              onClose: () => _router.go(addressOf(const TabRoute(startTab))),
-            ),
-          ),
-        ),
+        // Every address, the Town's too, is one page with one key: one
+        // `_Screens` for the whole app, so the Town and the parts both stay.
         for (final path in addressPatterns)
           GoRoute(
             path: path,
@@ -284,6 +241,25 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     }
   }
 
+  // `/town?pack=fr` has been applied: the address is `/town` again, in place.
+  void _dropPackQuery() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted) return;
+        final uri = _router.routeInformationProvider.value.uri;
+        if (uri.path != townPath || !uri.queryParameters.containsKey('pack')) {
+          return;
+        }
+        final ctx = _router.routerDelegate.navigatorKey.currentContext;
+        if (ctx == null) {
+          _router.go(townPath);
+        } else {
+          Router.neglect(ctx, () => _router.go(townPath));
+        }
+      })
+      ..ensureVisualUpdate();
+  }
+
   @override
   void dispose() {
     unawaited(_storesChanges?.cancel());
@@ -315,6 +291,12 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       await course.load();
       return course;
     }
+    // French and Arabic have no course on the old site: the parts run on that
+    // language's Town pack (and its own store).
+    final packCode = tryNormalizeTownPackCode(languageCode);
+    if (packCode != null && packCode != Language.spanish.code) {
+      return TownCourseCatalogAdapter(await widget.platform.loadPack(packCode));
+    }
     // the site's files, with the preview content merged in (previa.dart)
     final course = ContentCatalog(
       previaFetch(widget.platform.fetch, widget.platform.previa ?? noPrevia),
@@ -325,12 +307,12 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
 
   // The start (and language switch): the storage, ProgressStores on it, the chosen course (before the first screen,
   // which needs it), the voice test's lines, the call, and the language's own progress store and clip player.
-  Future<void> _load({bool goToMap = false}) async {
+  Future<void> _load({bool goHome = false}) async {
     _legacyStarted = true;
     final ticket = ++_loadTicket;
-    _pendingGoToMap = _pendingGoToMap || goToMap;
+    _pendingGoHome = _pendingGoHome || goHome;
     final isCourseTurn =
-        goToMap && _loaded != null && _start.value.state == _Start.ready;
+        goHome && _loaded != null && _start.value.state == _Start.ready;
     Future<void>? fadeOutFuture;
     if (isCourseTurn) {
       _courseTurnBlocking.value = true;
@@ -398,6 +380,7 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
         }
       }
       _activeStoreLanguageSetting = progress.setting(_languageSettingKey);
+      _welcome.loaded(progress);
       _migrateLegacyExtra(course, progress);
       final prevClips = _loaded?.clips;
       if (prevClips != null) unawaited(prevClips.stop());
@@ -412,13 +395,15 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       _services = null;
       _modules = null;
       _generation++;
-      final shouldGoToMap = _pendingGoToMap;
-      _pendingGoToMap = false;
-      if (shouldGoToMap &&
+      final shouldGoHome = _pendingGoHome;
+      _pendingGoHome = false;
+      final shown = routeOf(_router.routeInformationProvider.value.uri);
+      // the old map, opened by its address, stays where it is
+      if (shouldGoHome &&
           !_nav.isLeavingLesson &&
-          routeOf(_router.routeInformationProvider.value.uri) !=
-              const TabRoute(startTab)) {
-        _nav.go(const TabRoute(startTab));
+          shown != homeRoute &&
+          shown != const TabRoute(NocheTabs.map)) {
+        _nav.go(homeRoute);
       }
       _courseTurnBlocking.value = false;
       _start.value = (state: _Start.ready, generation: _generation);
@@ -448,23 +433,32 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
 
   void _onProgressChanged(void _) {
     if (!mounted || _syncingLanguageSetting) return;
-    final loaded = _loaded;
-    if (!_legacyStarted || loaded == null) return;
-    // Only a replaced profile (an import) is migrated again, not every save: a goal he saves goes through
-    // `progress.add` into the same list and must stay there while he looks at it.
-    if (!identical(loaded.progress.raw['palabras'], _migratedProfile)) {
-      _migrateLegacyExtra(loaded.course, loaded.progress);
-    }
-    final currentPath = _router.routeInformationProvider.value.uri.path;
-    if (currentPath == townPath || currentPath == townBenchPath) return;
+    // parts never started have nothing to reload
+    if (!_legacyStarted) return;
     final stores = _stores;
     if (stores == null) return;
+    final loaded = _loaded;
+    // Only a replaced profile (an import) is migrated again, not every save: a goal he saves goes through
+    // `progress.add` into the same list and must stay there while he looks at it.
+    if (loaded != null &&
+        !identical(loaded.progress.raw['palabras'], _migratedProfile)) {
+      _migrateLegacyExtra(loaded.course, loaded.progress);
+    }
+    // On the Town the parts change behind it; elsewhere the app goes home.
+    final onTown = _router.routeInformationProvider.value.uri.path == townPath;
+    void reload(String code) {
+      _requestedLanguageCode = code;
+      if (onTown) _pendingGoHome = false;
+      unawaited(_load(goHome: !onTown));
+    }
+
     final sharedCode = stores.currentLanguageCode;
     if (_requestedLanguageCode != null &&
         sharedCode != _requestedLanguageCode) {
-      unawaited(_load(goToMap: true));
+      reload(sharedCode);
       return;
     }
+    if (loaded == null) return;
     final storeSetting = loaded.progress.setting(_languageSettingKey);
     if (storeSetting != _activeStoreLanguageSetting) {
       _activeStoreLanguageSetting = storeSetting;
@@ -472,14 +466,13 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
           _isValidLanguageCode(storeSetting) &&
           storeSetting != _requestedLanguageCode &&
           storeSetting != loaded.course.language.code) {
-        _requestedLanguageCode = storeSetting;
         _syncingLanguageSetting = true;
         try {
           stores.currentLanguageCode = storeSetting;
         } finally {
           _syncingLanguageSetting = false;
         }
-        unawaited(_load(goToMap: true));
+        reload(storeSetting);
       }
     }
   }
@@ -574,7 +567,8 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   );
 }
 
-/// The page for one address: the start's state, then the app.
+/// The app's one page: the Town, and the parts in its place. Each of the two is made the first time its address shows,
+/// then kept: the Town stays alive while a part is open, and a part while the Town shows.
 class _Screens extends StatefulWidget {
   const _Screens({required this.app, required this.address});
 
@@ -595,6 +589,8 @@ class _ScreensState extends State<_Screens>
   _Start? _outgoingState;
   NocheMotionData _motion = NocheMotion.normal;
   NocheMotionData _outgoingMotion = NocheMotion.normal;
+  bool _townMade = false;
+  bool _partsMade = false;
 
   late final AnimationController _outgoingController = AnimationController(
     vsync: this,
@@ -602,11 +598,27 @@ class _ScreensState extends State<_Screens>
     animationBehavior: AnimationBehavior.preserve,
   )..addStatusListener(_handleOutgoingStatus);
 
+  AppRoute get _route => routeOf(widget.address) ?? homeRoute;
+  bool get _onTown => _route == homeRoute;
+
   @override
   void initState() {
     super.initState();
-    widget.app._ensureLegacyLoaded();
+    _arrive();
     widget.app._start.addListener(_onStartChanged);
+  }
+
+  // The navigator hears of every address, in every phase. The parts are loaded
+  // when an address of theirs first shows, so a launch on the Town fetches
+  // nothing of theirs.
+  void _arrive() {
+    widget.app._nav.arrive(_route);
+    if (_onTown) {
+      _townMade = true;
+    } else {
+      _partsMade = true;
+      widget.app._ensureLegacyLoaded();
+    }
   }
 
   @override
@@ -623,6 +635,14 @@ class _ScreensState extends State<_Screens>
       widget.app._start.addListener(_onStartChanged);
       _phase = widget.app._start.value;
     }
+    final before = routeOf(oldWidget.address) ?? homeRoute;
+    if (before == _route) return;
+    // the Town is shown over the parts: what they were saying stops
+    if (_onTown) {
+      final clips = widget.app._loaded?.clips;
+      if (clips != null) unawaited(clips.stop());
+    }
+    _arrive();
   }
 
   @override
@@ -664,11 +684,14 @@ class _ScreensState extends State<_Screens>
     });
   }
 
+  void _goHome() => widget.app._nav.go(homeRoute);
+
   Widget _buildSurface(_Start state, int generation) => switch (state) {
     _Start.loading => ShellLoading(key: _loadingKey),
     _Start.failed => LoadFailed(
       key: _failedKey,
       onRetry: () => unawaited(widget.app._load()),
+      onHome: _goHome,
     ),
     _Start.ready => Builder(
       builder: (context) {
@@ -692,7 +715,8 @@ class _ScreensState extends State<_Screens>
                 services: s,
                 modules: widget.app._modules!,
                 nav: widget.app._nav,
-                route: routeOf(widget.address) ?? const TabRoute(startTab),
+                // home while the Town shows, so no lesson goes on under it
+                route: _route,
                 animateLoadArrival: widget.app._animateInitialLoadArrival,
                 courseTurnOpacity: widget.app._courseTurnController,
               ),
@@ -703,12 +727,10 @@ class _ScreensState extends State<_Screens>
     ),
   };
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildParts() {
     _lastBuiltState = _phase.state;
     final active = _buildSurface(_phase.state, _phase.generation);
-
-    return AnimatedBuilder(
+    final surfaces = AnimatedBuilder(
       animation: _outgoingController,
       child: active,
       builder: (context, activeChild) {
@@ -734,5 +756,56 @@ class _ScreensState extends State<_Screens>
         return Stack(fit: StackFit.expand, children: [activeChild!, ?outgoing]);
       },
     );
+    // While the parts load, or have failed, there is no [AppShell]: the
+    // phone's back goes to the Town from here. Once they are ready the shell
+    // answers it, and this does nothing.
+    final guard = !_onTown && _phase.state != _Start.ready;
+    return PopScope(
+      canPop: !guard,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && guard) _goHome();
+      },
+      child: surfaces,
+    );
   }
+
+  Widget _buildTown() => Material(
+    type: MaterialType.transparency,
+    child: TownHostScreen(
+      platform: widget.app.widget.platform,
+      switches: widget.app.widget.switches,
+      nav: widget.app._nav,
+      rng: widget.app._rng,
+      welcome: widget.app._welcome,
+      ensureStorageAndStores: widget.app._ensureStorageAndStores,
+      active: _onTown,
+      requestedPackCode: _onTown
+          ? widget.address.queryParameters['pack']
+          : null,
+      onPackRequestApplied: widget.app._dropPackQuery,
+      onActiveClipsChanged: widget.app._onActiveTownClipsChanged,
+    ),
+  );
+
+  Widget _layer(Key key, {required bool shown, required Widget child}) =>
+      KeyedSubtree(
+        key: key,
+        child: Offstage(
+          offstage: !shown,
+          child: TickerMode(
+            enabled: shown,
+            child: ExcludeFocus(excluding: !shown, child: child),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      if (_townMade) _layer(_townLayerKey, shown: _onTown, child: _buildTown()),
+      if (_partsMade)
+        _layer(_partsLayerKey, shown: !_onTown, child: _buildParts()),
+    ],
+  );
 }

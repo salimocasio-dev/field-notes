@@ -5,6 +5,7 @@ import 'package:app/src/addresses.dart';
 import 'package:app/src/app.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/shell.dart';
+import 'package:app/src/wording.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -158,23 +159,32 @@ void main() {
       expect(find.byType(NocheTabBar), findsOneWidget);
       expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
       final spanishBar = tester.widget<NocheTabBar>(find.byType(NocheTabBar));
-      expect(spanishBar.tabNames, Language.spanish.tabNames);
+      // the centre disc goes home and carries the Town's name
+      final spanishNames = {
+        ...Language.spanish.tabNames,
+        'map': townName(Language.spanish),
+      };
+      expect(spanishBar.tabNames, spanishNames);
       expect(spanishBar.script, 'Latn');
       expect(spanishBar.languageCode, 'es');
-      for (final label in Language.spanish.tabNames.values) {
+      for (final label in spanishNames.values) {
         expect(find.text(label), findsOneWidget);
       }
 
       await pumpWithLanguage(arabicCatalog);
       expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
       final arabicBar = tester.widget<NocheTabBar>(find.byType(NocheTabBar));
-      expect(arabicBar.tabNames, _arabicTestLanguage.tabNames);
+      final arabicNames = {
+        ..._arabicTestLanguage.tabNames,
+        'map': townName(_arabicTestLanguage),
+      };
+      expect(arabicBar.tabNames, arabicNames);
       expect(arabicBar.script, 'Arab');
       expect(arabicBar.languageCode, 'ar');
-      for (final label in _arabicTestLanguage.tabNames.values) {
+      for (final label in arabicNames.values) {
         expect(find.text(label), findsOneWidget);
       }
-      for (final label in Language.spanish.tabNames.values) {
+      for (final label in spanishNames.values) {
         expect(find.text(label), findsNothing);
       }
     },
@@ -238,6 +248,8 @@ void main() {
         await tester.pump();
       }
 
+      // the sheet keeps the tab it was opened from behind it
+      nav.arrive(const TabRoute('map'));
       await pumpRoute(const LanguagesRoute());
       expect(findShellRoute(const LanguagesRoute()), findsOneWidget);
       expect(findShellTab('map'), findsOneWidget);
@@ -446,7 +458,7 @@ void main() {
       expect(findShellRoute(const PlansRoute()), findsOneWidget);
       expect(find.byKey(const Key('plans-scroll')), findsOneWidget);
       expect(app.tabBarShown, isFalse, reason: 'PlansRoute()');
-      await app.go(const TabRoute('map'));
+      await app.openOldMap();
 
       // ImportRoute() opens under ShellKeys.route(ImportRoute()) (with tab bar
       // hidden) once #115 lands, or stays on map and logs unanswered before #115.
@@ -456,7 +468,7 @@ void main() {
       if (findShellRoute(const ImportRoute()).evaluate().isNotEmpty ||
           !app.tabBarShown) {
         expect(app.tabBarShown, isFalse, reason: 'ImportRoute()');
-        await app.go(const TabRoute('map'));
+        await app.openOldMap();
       } else {
         expect(app.tabBarShown, isTrue, reason: 'ImportRoute()');
         expect(app.selectedTab, 'map', reason: 'ImportRoute()');
@@ -471,7 +483,7 @@ void main() {
       expect(find.byKey(const ValueKey('language-card-es')), findsOneWidget);
       expect(app.tabBarShown, isFalse, reason: 'LanguagesRoute()');
 
-      // Opening unknown PlaceRoute directly falls back to the map and logs.
+      // Opening unknown PlaceRoute directly falls back to the Town and logs.
       logs.clear();
       await tester.pumpWidget(const SizedBox());
       final unknownPlaceDirect = TestApp(tester);
@@ -480,8 +492,7 @@ void main() {
         location: '/lugar/no-existe',
       );
       expect(findShellRoute(const PlaceRoute('no-existe')), findsNothing);
-      expect(unknownPlaceDirect.tabBarShown, isTrue);
-      expect(unknownPlaceDirect.selectedTab, 'map');
+      expect(unknownPlaceDirect.townShown, isTrue);
       expect(
         logs,
         isNotEmpty,
