@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_check/src/logic/exam_controller.dart';
 import 'package:feature_check/src/logic/exam_scoring.dart';
 import 'package:feature_check/src/logic/exam_session.dart';
@@ -9,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/fake_stage_exam.dart';
 import 'exam_support.dart';
+import 'legacy_progress_store.dart';
 
 StageExamResult _result(CheckTest exam, int reading, int listening) =>
     buildStageExamResult(
@@ -242,7 +242,7 @@ void main() {
 
     test('a pass marks A1 done, a store with or without exam results', () {
       for (final progress in <ProgressStore>[
-        FakeProgressStore(),
+        LegacyProgressStore(),
         ExamProgressStore(),
       ]) {
         final rig = examRig(progress: progress);
@@ -260,7 +260,7 @@ void main() {
     });
 
     test('results of a plain store are kept in its storage', () {
-      final rig = examRig();
+      final rig = examRig(progress: LegacyProgressStore());
       rig.store.saveResult(_result(exam, 4, 4));
       final raw = rig.storage.values['stage_exam_results_en']!;
       expect(jsonDecode(raw), hasLength(1));
