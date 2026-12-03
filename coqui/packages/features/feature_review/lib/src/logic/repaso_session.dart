@@ -12,6 +12,8 @@ import 'dart:async';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart' show CoquiLabels, DashMark;
 import 'package:coqui_wiring/coqui_wiring.dart' show PictureRef;
+import 'package:feature_review/src/logic/due_today.dart'
+    show daysUntilDue, effectiveEarDueMs;
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/review_session.dart'
@@ -1191,6 +1193,7 @@ class RepasoSession extends LessonBase {
   void _finish() {
     final ups = <RepasoEndRow>[];
     final soon = <RepasoEndRow>[];
+    final extraClips = <String>[];
     for (final w in words) {
       RepasoAnswer? a;
       for (final x in answers) {
@@ -1207,20 +1210,36 @@ class RepasoSession extends LessonBase {
           break;
         }
       }
+      final example = it is MeaningItem ? planner.exampleSentence(w) : null;
+      if (example != null) extraClips.add(example.clip);
+      final clip = example?.clip ?? it!.clip!;
+      final text = example?.text ?? it!.text!;
       final st = _stages[w.word];
       final fallbackStage = progress.word(w.word)?.ear.etapa ?? 0;
       final row = RepasoEndRow(
         w.word,
-        it!.clip!,
-        it.text!,
+        clip,
+        text,
         ok: a.ok,
         oldStage: st?.before ?? fallbackStage,
         newStage: st?.after ?? fallbackStage,
       );
       (a.ok ? ups : soon).add(row);
     }
+    if (extraClips.isNotEmpty) {
+      unawaited(clips.preload(extraClips));
+    }
     final pr = practice;
     final total = ups.length + soon.length;
+    final nowMs = clock.nowMs();
+    final missedDays = <int>[
+      for (final r in soon)
+        if (progress.word(r.word)?.ear case final ear?)
+          ?daysUntilDue(effectiveEarDueMs(ear, nowMs), nowMs),
+    ];
+    final missedSub = missedDays.isNotEmpty && missedDays.length == soon.length
+        ? RepasoStrings.missedComingBack(missedDays, count: soon.length)
+        : (pr ? '' : ReviewStrings.comingBackSub);
     end = RepasoEnd(
       right: ups.length,
       of: total,
@@ -1232,7 +1251,7 @@ class RepasoSession extends LessonBase {
         if (soon.isNotEmpty)
           RepasoEndGroup(
             pr ? ReviewStrings.missedHeading : ReviewStrings.comingBackHeading,
-            pr ? '' : ReviewStrings.comingBackSub,
+            missedSub,
             soon,
           ),
         if (ups.isNotEmpty)
