@@ -27,6 +27,7 @@ class VideosScreen extends StatefulWidget {
     this.loadTranscript,
     this.playlists,
     this.enablePending = kEnablePendingPermissionPlaylists,
+    this.personalUseTranscripts = kPersonalUseTranscripts,
   });
 
   final Services services;
@@ -39,6 +40,10 @@ class VideosScreen extends StatefulWidget {
 
   /// Tests flip the master switch here; the app uses the constant.
   final bool enablePending;
+
+  /// Build-time switch gating bundled transcripts for
+  /// `personalUsePendingPermission` playlists; tests override here.
+  final bool personalUseTranscripts;
 
   @override
   State<VideosScreen> createState() => _VideosScreenState();
@@ -133,8 +138,15 @@ class _VideosScreenState extends State<VideosScreen> {
       final cached = _transcripts.read(v.videoId);
       if (cached != null) {
         results[i] = cached;
-      } else if (v.transcriptAsset != null && load != null) {
-        pending.add((index: i, asset: v.transcriptAsset!));
+      } else {
+        final asset = bundledTranscriptAssetFor(
+          p,
+          v,
+          personalUseTranscripts: widget.personalUseTranscripts,
+        );
+        if (asset != null && load != null) {
+          pending.add((index: i, asset: asset));
+        }
       }
     }
     if (load == null || pending.isEmpty) return results;

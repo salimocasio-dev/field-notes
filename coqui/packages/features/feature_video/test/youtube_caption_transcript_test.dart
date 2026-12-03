@@ -9,6 +9,7 @@ import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/transcripts/youtube_caption_transcript.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _hasPersonalDefine = bool.hasEnvironment('COQUI_PERSONAL_TRANSCRIPTS');
 const _vid = 'LtCorVH5ukU';
 const _proxy = 'https://captions.example.test/v1/captions';
 const _sampleVtt =
@@ -148,6 +149,7 @@ void main() {
           fetcher: fetcher,
           store: store,
           config: const CaptionProxyConfig(proxyUrl: _proxy),
+          personalUseTranscripts: true,
           wait: (_) async {},
         );
 
@@ -184,6 +186,7 @@ void main() {
         ),
         store: store,
         config: const CaptionProxyConfig(proxyUrl: _proxy),
+        personalUseTranscripts: true,
         wait: (_) async {},
       );
 
@@ -199,6 +202,7 @@ void main() {
         store: store,
         config: const CaptionProxyConfig(proxyUrl: _proxy),
         enabled: false,
+        personalUseTranscripts: true,
       );
       await expectLater(
         provider.generate(_vid),
@@ -212,6 +216,74 @@ void main() {
       );
     });
 
+    test(
+      'personalUseTranscripts: false disables fetching with zero fetcher calls',
+      () async {
+        var calls = 0;
+        final provider = YouTubeCaptionTranscriptProvider(
+          fetcher: FakeWebPageFetcher(
+            handler: (url) async {
+              calls++;
+              return _page(url, _sampleVtt);
+            },
+          ),
+          store: store,
+          config: const CaptionProxyConfig(proxyUrl: _proxy),
+          enabled: true,
+          personalUseTranscripts: false,
+        );
+        await expectLater(
+          provider.generate(_vid, languageCode: 'es'),
+          throwsA(
+            isA<AutoTranscriptException>().having(
+              (e) => e.kind,
+              'kind',
+              AutoTranscriptErrorKind.disabled,
+            ),
+          ),
+        );
+        expect(calls, 0);
+      },
+    );
+
+    test(
+      'default personalUseTranscripts follows kPersonalUseTranscripts',
+      () async {
+        if (!_hasPersonalDefine) {
+          expect(kPersonalUseTranscripts, isFalse);
+        }
+        var calls = 0;
+        final provider = YouTubeCaptionTranscriptProvider(
+          fetcher: FakeWebPageFetcher(
+            handler: (url) async {
+              calls++;
+              return _page(url, _sampleVtt);
+            },
+          ),
+          store: store,
+          config: const CaptionProxyConfig(proxyUrl: _proxy),
+          wait: (_) async {},
+        );
+        if (kPersonalUseTranscripts) {
+          final vtt = await provider.generate(_vid, languageCode: 'es');
+          expect(parseSubtitles(vtt), hasLength(2));
+          expect(calls, 1);
+        } else {
+          await expectLater(
+            provider.generate(_vid, languageCode: 'es'),
+            throwsA(
+              isA<AutoTranscriptException>().having(
+                (e) => e.kind,
+                'kind',
+                AutoTranscriptErrorKind.disabled,
+              ),
+            ),
+          );
+          expect(calls, 0);
+        }
+      },
+    );
+
     test('rejects invalid video ids without calling fetcher', () async {
       var calls = 0;
       final provider = YouTubeCaptionTranscriptProvider(
@@ -223,6 +295,7 @@ void main() {
         ),
         store: store,
         config: const CaptionProxyConfig(proxyUrl: _proxy),
+        personalUseTranscripts: true,
       );
       await expectLater(
         provider.generate('not-a-valid-id!'),
@@ -250,6 +323,7 @@ void main() {
           ),
           store: store,
           config: const CaptionProxyConfig(proxyUrl: _proxy),
+          personalUseTranscripts: true,
           maxRetries: 2,
           wait: (_) async {},
         );
@@ -279,6 +353,7 @@ void main() {
         ),
         store: store,
         config: const CaptionProxyConfig(proxyUrl: _proxy),
+        personalUseTranscripts: true,
         maxRetries: 1,
         wait: (_) async {},
       );
@@ -295,6 +370,7 @@ void main() {
         ),
         store: store,
         config: const CaptionProxyConfig(proxyUrl: _proxy),
+        personalUseTranscripts: true,
         wait: (_) async {},
       );
 
@@ -322,6 +398,7 @@ void main() {
         ),
         store: store,
         config: const CaptionProxyConfig(proxyUrl: _proxy),
+        personalUseTranscripts: true,
         wait: (_) async {},
       );
 

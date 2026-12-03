@@ -7,6 +7,18 @@ library;
 /// creator-bundled and learner-imported `.srt`/`.vtt` tracks working.
 const bool kEnableAutoTranscripts = true;
 
+/// Build-time switch for personal-use transcripts
+/// (`--dart-define=COQUI_PERSONAL_TRANSCRIPTS=true`).
+///
+/// Off by default so public builds never load bundled transcripts for
+/// `personalUsePendingPermission` playlists or run the live YouTube caption
+/// fetcher. `ccBy`, `licensed`, and learner-imported transcripts do not
+/// depend on this switch.
+const bool kPersonalUseTranscripts = bool.fromEnvironment(
+  'COQUI_PERSONAL_TRANSCRIPTS',
+  defaultValue: false,
+);
+
 /// Categorizes why [AutoTranscriptProvider.generate] did not return subtitles.
 enum AutoTranscriptErrorKind {
   /// Kill switch ([kEnableAutoTranscripts] or provider switch) is off.

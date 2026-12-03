@@ -20,6 +20,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_player.dart';
 
+const _hasPersonalDefine = bool.hasEnvironment('COQUI_PERSONAL_TRANSCRIPTS');
 const _id = 'aaaaaaaaaaa';
 const _srt =
     '1\n00:00:01,000 --> 00:00:03,000\nLa casa es grande\n\n'
@@ -119,6 +120,7 @@ void main() {
     String? playlistId,
     List<Playlist>? playlists,
     bool enablePending = true,
+    bool personalUseTranscripts = kPersonalUseTranscripts,
     TranscriptAssetLoader? loadAsset,
     Size size = const Size(390, 844),
   }) async {
@@ -133,6 +135,7 @@ void main() {
           playlistId: playlistId,
           playlists: playlists,
           enablePending: enablePending,
+          personalUseTranscripts: personalUseTranscripts,
           autoTranscriptProvider: provider,
           enableAutoTranscripts: auto,
           autoFetchTranscript: autoFetch,
@@ -1138,7 +1141,12 @@ void main() {
           ],
         );
 
-        await open(t, playlists: [pending], loadAsset: load);
+        await open(
+          t,
+          playlists: [pending],
+          personalUseTranscripts: true,
+          loadAsset: load,
+        );
         await t.pump();
         expect(find.byKey(const Key('transcript-list')), findsOneWidget);
         await close(t);
@@ -1147,10 +1155,164 @@ void main() {
           t,
           playlists: [pending],
           enablePending: false,
+          personalUseTranscripts: true,
           loadAsset: load,
         );
         await t.pump();
         expect(find.byKey(const Key('transcript-list')), findsNothing);
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'personalUsePendingPermission bundled transcript is gated by personalUseTranscripts while ccBy, licensed, and learner tracks stay active',
+      (t) async {
+        Playlist playlistWithStatus(LicenseStatus status) => Playlist(
+          id: 'pl-${status.name}',
+          title: 'Course',
+          creator: 'c',
+          language: 'es',
+          cefrLevel: 'A1',
+          accent: 'x',
+          licenseStatus: status,
+          creatorContact: 'c@example.test',
+          attribution: 'a',
+          enabled: true,
+          items: const [
+            VideoItem(
+              videoId: _id,
+              title: 'One',
+              minutes: 3,
+              transcriptAsset: 'assets/fake.srt',
+            ),
+          ],
+        );
+
+        final pending = playlistWithStatus(
+          LicenseStatus.personalUsePendingPermission,
+        );
+        final ccBy = playlistWithStatus(LicenseStatus.ccBy);
+        final licensed = playlistWithStatus(LicenseStatus.licensed);
+
+        // personalUseTranscripts: false blocks both playlistId and direct open.
+        for (final pid in [pending.id, null]) {
+          final loadedPaths = <String>[];
+          await open(
+            t,
+            playlistId: pid,
+            playlists: [pending],
+            personalUseTranscripts: false,
+            loadAsset: (path) async {
+              loadedPaths.add(path);
+              return load(path);
+            },
+          );
+          await t.pump();
+          expect(loadedPaths, isEmpty);
+          expect(find.byKey(const Key('transcript-list')), findsNothing);
+          expect(find.byKey(const Key('transcript-empty')), findsOneWidget);
+          await close(t);
+        }
+
+        // Learner-imported track still displays when personalUseTranscripts is false.
+        await seed();
+        final learnerLoaded = <String>[];
+        await open(
+          t,
+          playlistId: pending.id,
+          playlists: [pending],
+          personalUseTranscripts: false,
+          loadAsset: (path) async {
+            learnerLoaded.add(path);
+            return load(path);
+          },
+        );
+        await t.pump();
+        expect(learnerLoaded, isEmpty);
+        expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        await close(t);
+        await TranscriptStore(store).remove(_id);
+
+        // personalUseTranscripts: true loads pending (with and without playlistId),
+        // and enablePending: false still blocks it.
+        for (final pid in [pending.id, null]) {
+          final loadedPaths = <String>[];
+          await open(
+            t,
+            playlistId: pid,
+            playlists: [pending],
+            personalUseTranscripts: true,
+            loadAsset: (path) async {
+              loadedPaths.add(path);
+              return load(path);
+            },
+          );
+          await t.pump();
+          expect(loadedPaths, ['assets/fake.srt']);
+          expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+          await close(t);
+        }
+
+        final blockedLoads = <String>[];
+        await open(
+          t,
+          playlistId: pending.id,
+          playlists: [pending],
+          enablePending: false,
+          personalUseTranscripts: true,
+          loadAsset: (path) async {
+            blockedLoads.add(path);
+            return load(path);
+          },
+        );
+        await t.pump();
+        expect(blockedLoads, isEmpty);
+        expect(find.byKey(const Key('transcript-list')), findsNothing);
+        await close(t);
+
+        // ccBy and licensed playlists still load when personalUseTranscripts is false.
+        for (final allowed in [ccBy, licensed]) {
+          final loadedPaths = <String>[];
+          await open(
+            t,
+            playlistId: allowed.id,
+            playlists: [allowed],
+            personalUseTranscripts: false,
+            loadAsset: (path) async {
+              loadedPaths.add(path);
+              return load(path);
+            },
+          );
+          await t.pump();
+          expect(loadedPaths, ['assets/fake.srt']);
+          expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+          await close(t);
+        }
+
+        // Default VideoScreen (without overriding personalUseTranscripts) obeys
+        // kPersonalUseTranscripts.
+        if (!_hasPersonalDefine) {
+          expect(kPersonalUseTranscripts, isFalse);
+        }
+        final defaultLoads = <String>[];
+        await open(
+          t,
+          playlistId: pending.id,
+          playlists: [pending],
+          loadAsset: (path) async {
+            defaultLoads.add(path);
+            return load(path);
+          },
+        );
+        await t.pump();
+        expect(
+          defaultLoads,
+          kPersonalUseTranscripts ? ['assets/fake.srt'] : isEmpty,
+        );
+        expect(
+          find.byKey(const Key('transcript-list')),
+          kPersonalUseTranscripts ? findsOneWidget : findsNothing,
+        );
         await close(t);
       },
     );

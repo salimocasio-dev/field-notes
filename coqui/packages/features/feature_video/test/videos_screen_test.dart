@@ -9,6 +9,7 @@ import 'package:feature_video/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+const _hasPersonalDefine = bool.hasEnvironment('COQUI_PERSONAL_TRANSCRIPTS');
 const _fakeVideo = 'aaaaaaaaaaa';
 const _fakeList = 'PLfakefakefake';
 
@@ -78,6 +79,7 @@ void main() {
     Services? services,
     List<Playlist> playlists = const [],
     bool enablePending = true,
+    bool personalUseTranscripts = kPersonalUseTranscripts,
     TranscriptLoader? load,
   }) async {
     t.view.physicalSize = const Size(390, 1600);
@@ -89,6 +91,7 @@ void main() {
           services: services ?? s,
           playlists: playlists,
           enablePending: enablePending,
+          personalUseTranscripts: personalUseTranscripts,
           loadTranscript: load,
         ),
       ),
@@ -635,5 +638,191 @@ void main() {
     );
     expect(find.text(VideoWording.youTubeTerms), findsOneWidget);
     expect(find.text(VideoWording.googlePrivacy), findsOneWidget);
+  });
+
+  group('personalUseTranscripts scoring gate', () {
+    testWidgets(
+      'personalUseTranscripts: false skips pending bundled assets while ccBy, licensed, and learner-cached tracks still score',
+      (t) async {
+        progress.answer('a', Skill.ear, ok: true);
+        final pendingBundled = _list(
+          'pend-bundled',
+          status: LicenseStatus.personalUsePendingPermission,
+          items: const [
+            VideoItem(
+              videoId: 'pppppppppp1',
+              title: 'Pending Bundled',
+              minutes: 2,
+              transcriptAsset: 'pending.vtt',
+            ),
+          ],
+        );
+        final pendingCached = _list(
+          'pend-cached',
+          status: LicenseStatus.personalUsePendingPermission,
+          items: const [
+            VideoItem(
+              videoId: 'pppppppppp2',
+              title: 'Pending Cached',
+              minutes: 2,
+              transcriptAsset: 'pending-cached.vtt',
+            ),
+          ],
+        );
+        final cc = _list(
+          'cc',
+          status: LicenseStatus.ccBy,
+          items: const [
+            VideoItem(
+              videoId: 'ccccccccccc',
+              title: 'CC',
+              minutes: 2,
+              transcriptAsset: 'cc.vtt',
+            ),
+          ],
+        );
+        final licensed = _list(
+          'lic',
+          status: LicenseStatus.licensed,
+          items: const [
+            VideoItem(
+              videoId: 'lllllllllll',
+              title: 'Licensed',
+              minutes: 2,
+              transcriptAsset: 'licensed.vtt',
+            ),
+          ],
+        );
+
+        await TranscriptStore(store).save(
+          'pppppppppp2',
+          'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\na b c d\n',
+        );
+
+        final loaded = <String>[];
+        await show(
+          t,
+          playlists: [pendingBundled, pendingCached, cc, licensed],
+          personalUseTranscripts: false,
+          load: (asset) async {
+            loaded.add(asset);
+            return switch (asset) {
+              'cc.vtt' => 'a b',
+              'licensed.vtt' => 'a a a b',
+              _ => 'a b c',
+            };
+          },
+        );
+
+        expect(loaded, unorderedEquals(['cc.vtt', 'licensed.vtt']));
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('videos-card-pend-bundled')),
+            matching: find.textContaining('% known'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('videos-card-pend-cached')),
+            matching: find.text('25% known'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('videos-card-cc')),
+            matching: find.text('50% known'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('videos-card-lic')),
+            matching: find.text('75% known'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'personalUseTranscripts: true loads pending bundled assets and shows % known',
+      (t) async {
+        progress.answer('a', Skill.ear, ok: true);
+        final pending = _list(
+          'pend',
+          status: LicenseStatus.personalUsePendingPermission,
+          items: const [
+            VideoItem(
+              videoId: 'pppppppppp1',
+              title: 'Pending',
+              minutes: 2,
+              transcriptAsset: 'pending.vtt',
+            ),
+          ],
+        );
+
+        final loaded = <String>[];
+        await show(
+          t,
+          playlists: [pending],
+          personalUseTranscripts: true,
+          load: (asset) async {
+            loaded.add(asset);
+            return 'a b';
+          },
+        );
+
+        expect(loaded, ['pending.vtt']);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('videos-card-pend')),
+            matching: find.text('50% known'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('default VideosScreen obeys kPersonalUseTranscripts', (
+      t,
+    ) async {
+      if (!_hasPersonalDefine) {
+        expect(kPersonalUseTranscripts, isFalse);
+      }
+      progress.answer('a', Skill.ear, ok: true);
+      final pending = _list(
+        'pend-default',
+        status: LicenseStatus.personalUsePendingPermission,
+        items: const [
+          VideoItem(
+            videoId: 'pppppppppp1',
+            title: 'Pending',
+            minutes: 2,
+            transcriptAsset: 'pending.vtt',
+          ),
+        ],
+      );
+
+      final loaded = <String>[];
+      await show(
+        t,
+        playlists: [pending],
+        load: (asset) async {
+          loaded.add(asset);
+          return 'a b';
+        },
+      );
+
+      expect(loaded, kPersonalUseTranscripts ? ['pending.vtt'] : isEmpty);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('videos-card-pend-default')),
+          matching: find.text('50% known'),
+        ),
+        kPersonalUseTranscripts ? findsOneWidget : findsNothing,
+      );
+    });
   });
 }

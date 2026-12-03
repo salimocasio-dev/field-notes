@@ -7,7 +7,11 @@
 ///   playlists stay, and so do videos a learner pastes in.
 library;
 
+import 'package:feature_video/src/transcripts/auto_transcript.dart';
 import 'package:material_ui/material_ui.dart';
+
+export 'package:feature_video/src/transcripts/auto_transcript.dart'
+    show kPersonalUseTranscripts;
 
 /// Why Coquí may show a playlist.
 enum LicenseStatus {
@@ -632,6 +636,56 @@ VideoItem? videoFor(
   for (final p in enabledPlaylists(all: all, enablePending: enablePending)) {
     for (final v in p.items) {
       if (v.videoId == videoId) return v;
+    }
+  }
+  return null;
+}
+
+/// Whether bundled transcripts for [playlist] may be loaded in this build.
+///
+/// `ccBy` and `licensed` playlists are always allowed;
+/// [LicenseStatus.personalUsePendingPermission] playlists require
+/// [personalUseTranscripts].
+bool allowBundledTranscriptFor(
+  Playlist playlist, {
+  bool personalUseTranscripts = kPersonalUseTranscripts,
+}) =>
+    personalUseTranscripts ||
+    playlist.licenseStatus != LicenseStatus.personalUsePendingPermission;
+
+/// The bundled transcript asset for [item] in [playlist] when allowed by
+/// [personalUseTranscripts], otherwise `null`.
+String? bundledTranscriptAssetFor(
+  Playlist playlist,
+  VideoItem item, {
+  bool personalUseTranscripts = kPersonalUseTranscripts,
+}) =>
+    allowBundledTranscriptFor(
+      playlist,
+      personalUseTranscripts: personalUseTranscripts,
+    )
+    ? item.transcriptAsset
+    : null;
+
+/// The bundled transcript asset for an enabled registry video matching
+/// [videoId], respecting [enablePending] and [personalUseTranscripts].
+/// Returns `null` when missing, disabled, or gated off.
+String? transcriptAssetForVideo(
+  String videoId, {
+  List<Playlist> all = kPlaylists,
+  bool enablePending = kEnablePendingPermissionPlaylists,
+  bool personalUseTranscripts = kPersonalUseTranscripts,
+}) {
+  for (final p in enabledPlaylists(all: all, enablePending: enablePending)) {
+    for (final v in p.items) {
+      if (v.videoId == videoId) {
+        final asset = bundledTranscriptAssetFor(
+          p,
+          v,
+          personalUseTranscripts: personalUseTranscripts,
+        );
+        if (asset != null) return asset;
+      }
     }
   }
   return null;
