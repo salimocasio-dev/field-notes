@@ -45,6 +45,7 @@ const List<String> addressPatterns = [
   '/cuento/:id',
   '/repaso',
   '/nivel',
+  '/examen/:id',
   '/libro/:id',
   '/llamada/:id',
   '/prueba-voz',
@@ -109,7 +110,7 @@ AppRoute? routeOf(Uri address) {
       case 'lugar':
         return _id.hasMatch(id) ? PlaceRoute(id) : null;
       case 'examen':
-        final stage = CheckLevel.tryParseStage(id);
+        final stage = CheckLevel.fromStageSlug(id);
         return stage == null ? null : StageExamRoute(stage);
       case 'video':
         if (!isYouTubeVideoId(id)) return null;

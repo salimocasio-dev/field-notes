@@ -117,6 +117,20 @@ void main() {
       expect(CheckLevel.tryParseStage('a1'), CheckLevel.a1);
       expect(CheckLevel.tryParseStage('B2'), CheckLevel.b2);
       expect(CheckLevel.tryParseStage('c2'), CheckLevel.c2);
+
+      expect(CheckLevel.fromStageSlug('a1'), CheckLevel.a1);
+      expect(CheckLevel.fromStageSlug('a2'), CheckLevel.a2);
+      expect(CheckLevel.fromStageSlug('b1'), CheckLevel.b1);
+      expect(CheckLevel.fromStageSlug('b2'), CheckLevel.b2);
+      expect(CheckLevel.fromStageSlug('c1'), CheckLevel.c1);
+      expect(CheckLevel.fromStageSlug('c2'), CheckLevel.c2);
+      expect(CheckLevel.fromStageSlug('belowA1'), isNull);
+      expect(CheckLevel.fromStageSlug('A1'), isNull);
+      expect(CheckLevel.fromStageSlug('a-1'), isNull);
+      expect(CheckLevel.fromStageSlug('a_1'), isNull);
+      expect(CheckLevel.fromStageSlug(' a1 '), isNull);
+      expect(CheckLevel.fromStageSlug(null), isNull);
+      expect(CheckLevel.fromStageSlug(''), isNull);
     });
   });
 
@@ -769,6 +783,53 @@ void main() {
         throwsRangeError,
       );
     });
+
+    test(
+      'fromJson throws FormatException for unknown or non-string enum names',
+      () {
+        expect(
+          () => SkillCheckResult.fromJson({
+            'skill': 'unknownSkill',
+            'points': 100,
+            'level': 'a1',
+            'completedAtMs': 1,
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => SkillCheckResult.fromJson({
+            'skill': 42,
+            'points': 100,
+            'level': 'a1',
+            'completedAtMs': 1,
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => SkillCheckResult.fromJson({
+            'skill': 'reading',
+            'points': 100,
+            'level': 'c3',
+            'completedAtMs': 1,
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => CheckTask.fromJson({
+            'id': 't1',
+            'number': 1,
+            'kind': 'unknownKind',
+            'title': 't',
+            'instructions': 'i',
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => CheckTest.fromJson({'id': 'test1', 'kind': 'unknownKind'}),
+          throwsFormatException,
+        );
+      },
+    );
 
     test('SkillCheckInProgress deep-freezes answers and round-trips', () {
       final mutable = <String, Object?>{

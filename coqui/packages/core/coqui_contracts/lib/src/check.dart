@@ -36,7 +36,10 @@ T _enumByName<T extends Enum>(List<T> values, Object? raw, {T? orElse}) {
   if (raw is! String) {
     throw FormatException('Expected ${T.toString()} name string, got $raw');
   }
-  return values.byName(raw);
+  for (final value in values) {
+    if (value.name == raw) return value;
+  }
+  throw FormatException('Unknown ${T.toString()} name: $raw', raw);
 }
 
 Map<String, Object?> _freezeMap(Map<String, Object?> source) =>
@@ -147,6 +150,19 @@ enum CheckLevel {
     final parsed = tryParse(raw);
     return parsed == null || parsed == CheckLevel.belowA1 ? null : parsed;
   }
+
+  /// Parses an exact canonical lowercase stage slug (`'a1'`..`'c2'`), returning
+  /// `null` for anything else (including `'belowA1'`, uppercase, separators, or
+  /// whitespace).
+  static CheckLevel? fromStageSlug(String? raw) => switch (raw) {
+    'a1' => CheckLevel.a1,
+    'a2' => CheckLevel.a2,
+    'b1' => CheckLevel.b1,
+    'b2' => CheckLevel.b2,
+    'c1' => CheckLevel.c1,
+    'c2' => CheckLevel.c2,
+    _ => null,
+  };
 }
 
 /// Task interaction shapes across SIELE Global and DELE stage exams.
@@ -868,6 +884,10 @@ final class CheckTest {
 }
 
 /// Completed SIELE-style level-check outcome for one [skill].
+///
+/// [level] is stored explicitly and preserved verbatim on
+/// [SkillCheckResult.fromJson]; use [SkillCheckResult.fromSielePoints] when
+/// deriving [level] from SIELE point bands.
 final class SkillCheckResult {
   SkillCheckResult({
     required this.skill,
@@ -893,6 +913,7 @@ final class SkillCheckResult {
     testId: testId,
   );
 
+  /// Decodes a [SkillCheckResult], preserving the stored [level] verbatim.
   factory SkillCheckResult.fromJson(Map<String, dynamic> j) => SkillCheckResult(
     skill: _enumByName(CheckSkill.values, j['skill']),
     points: jsonNum(j['points']),
