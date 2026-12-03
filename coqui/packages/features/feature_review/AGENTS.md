@@ -111,6 +111,15 @@ Page 15 (docs/proyecto/15-repaso-juegos.md) is the design; where it and page 10 
 - Pictures that change place: the pictures of a ¿Cuál? item are keyed to their item (a picture is its own, never an old
   one handed another pair).
 
+## Added words
+
+Words the learner added (`AddedWordsProgressStore`) are served by Repaso as games.
+
+- A word the course knows plays as a course word. One it does not know is a word of its own held by `RepasoPlanner` (`wordOf`, `isOwn`); it stays out of `data` and `RepasoServing`, so counts match Words and the map, and it is never a wrong choice of another item.
+- Every read or write of progress for an item goes through `RepasoPlanner.recordKey`: the record can be stored under the learner's spelling.
+- The phone's voice comes in as plain functions on `ReviewModule` (`speakText`, `stopSpeaking`, `canSpeakText`); spoken clip ids and the wrapped player are in `lib/src/logic/phone_voice.dart`. No plugin here.
+- Nothing may give an answer away: no speakers on the tiles of an own word's ¿Qué oyes? (a recording beside the phone's voice stands out), and the "You added this" badge only on ¿Qué significa?, never on ¿Qué oyes?, Parejas or Arma la frase.
+
 ## Run and test it alone
 
 ```

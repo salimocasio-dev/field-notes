@@ -10,6 +10,14 @@
 ///   that one. The sentence in turn by that same count, among the sentences of stories he has finished.
 /// - After every third scored item, one play item; the kinds in turn (Arma la frase, Parejas, ¿Dónde?, Dilo),
 ///   skipping a kind that has no material among the session's words; never a sentence of a scored item of the session.
+///
+/// Words the learner added:
+/// - One the course knows plays as any course word does (its picture, meaning and recordings).
+/// - One the course does not know is held here as a word of its own: what it means is what he typed, what says it is
+///   the phone's voice (phone_voice.dart), and its sentence is the one he kept with it. It plays ¿Qué significa?
+///   (it needs a meaning), ¿Qué oyes?, Parejas and Dilo (they need the voice), and Arma la frase (the voice and a
+///   sentence to build); never ¿Cuál? or ¿Dónde?, and it is never a wrong choice of another word's item.
+/// - With no phone voice, a word without a meaning has no fair game and is left out of the session.
 library;
 
 import 'dart:convert';
@@ -17,8 +25,10 @@ import 'dart:convert';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_review/src/logic/due_today.dart';
 import 'package:feature_review/src/logic/js_sort.dart';
+import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/logic/repaso_words.dart';
 import 'package:feature_review/src/logic/word_picture.dart';
+import 'package:feature_review/src/wording.dart';
 
 /// The kinds of item. [cual], [hear] (¿Qué oyes?), and [meaning] (¿Qué significa?) are scored; the others are play
 /// and score nothing for Ear.
@@ -43,6 +53,11 @@ String gameInstruction(GameKind k) => switch (k) {
   GameKind.where => 'Listen. Touch the picture that fits.',
   GameKind.say => 'Listen. Say the sentence back.',
 };
+
+/// The line of [item]: its game's, except for a Dilo of a word with no sentence.
+String itemInstruction(GameItem item) => item is SayItem && item.wordAlone
+    ? RepasoStrings.sayWordInstruction
+    : gameInstruction(item.kind);
 
 /// How many words a session asks at most (cual.js: CAP).
 const int repasoCap = 10;
@@ -291,9 +306,12 @@ class WhereItem extends GameItem {
 
 /// Dilo: he hears and sees the sentence ([line].clip / [line].text) with the tested word highlighted, and says it back.
 class SayItem extends GameItem {
-  SayItem({required String word, required this.line})
+  SayItem({required String word, required this.line, this.wordAlone = false})
     : super(GameKind.say, word);
   final RepasoSay line;
+
+  /// The line is the word by itself (a word he added, with no sentence to say).
+  final bool wordAlone;
   @override
   String get clip => line.clip;
   @override
@@ -389,6 +407,29 @@ class LastAsked {
   }
 }
 
+/// A word the course does not know: what Repaso holds for it.
+class _OwnWord {
+  _OwnWord(this.added, this.word, this.alone, this.kept);
+  final AddedWord added;
+  final RepasoWord word;
+
+  /// The word by itself, as a sentence.
+  final RepasoSentence alone;
+
+  /// The sentence he kept with it, or null.
+  final RepasoSentence? kept;
+}
+
+/// English words that say nothing about a meaning ("the car" is "car").
+const Set<String> _emptyEnglish = {'a', 'an', 'the', 'to'};
+
+final RegExp _notWord = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+
+Set<String> _englishWords(String meaning) => {
+  for (final t in meaning.toLowerCase().split(_notWord))
+    if (t.isNotEmpty && !_emptyEnglish.contains(t)) t,
+};
+
 /// The words of a session, its scored items, and how the play items are chosen.
 class RepasoPlanner {
   RepasoPlanner({
@@ -401,6 +442,7 @@ class RepasoPlanner {
     Map<String, String>? lastAsked,
     this.nextKind = 0,
     this.wordAssets = const {},
+    this.phoneVoice = false,
   }) : language = language ?? Language.spanish,
        lastAsked = lastAsked ?? const {};
 
@@ -429,12 +471,122 @@ class RepasoPlanner {
     for (final p in pairs) p.word: p,
   };
 
+  /// Whether the phone's voice can say the course's language: without it a word the course does not know can only
+  /// be asked for its written meaning.
+  final bool phoneVoice;
+
+  RepasoServing? _serving;
+
   /// Which sentences and words are his to be asked: the one rule, shared with the counts outside Repaso.
-  late final RepasoServing serving = RepasoServing(
-    data: data,
-    progress: progress,
-    pairs: pairs,
-  );
+  RepasoServing get serving {
+    if (_serving == null) refreshAdded();
+    return _serving!;
+  }
+
+  // the words the course does not know: those he has now, and every one ever held (an item can outlive its word)
+  final Map<String, _OwnWord> _ownByKey = {};
+  final Map<RepasoWord, _OwnWord> _ownOf = Map.identity();
+
+  /// Reads the words he added again, as they are now.
+  void refreshAdded() {
+    final serving = _serving = RepasoServing(
+      data: data,
+      progress: progress,
+      pairs: pairs,
+    );
+    final before = Map.of(_ownByKey);
+    _ownByKey.clear();
+    for (final added in serving.addedWords) {
+      if (serving.courseWord(added.word) != null) continue;
+      var own = before[added.key];
+      if (own == null || own.added != added) {
+        own = _makeOwn(added);
+        _ownOf[own.word] = own;
+      }
+      _ownByKey[added.key] = own;
+    }
+  }
+
+  List<String> _tileTokens(String s) => [
+    for (final t in language.tokens(s)) t.text.toLowerCase(),
+  ];
+
+  List<String> _courseWordsFoundIn(String s) => [
+    for (final m in data.words)
+      if (findWord(s, m.word, language: language) != null) m.word,
+  ];
+
+  _OwnWord _makeOwn(AddedWord added) {
+    final word = RepasoWord(
+      word: added.word,
+      place: '',
+      scoring: RepasoScoring.queOyes,
+      solo: phoneVoiceId(added.word),
+      meaning: added.meaning,
+    );
+    final alone = RepasoSentence(
+      clip: word.solo!,
+      story: '',
+      text: added.word,
+      tokens: _tileTokens(added.word),
+      forbidden: _courseWordsFoundIn(added.word),
+      forHearing: true,
+      forBuilding: false,
+    );
+    final text = added.sentence;
+    if (text == null) return _OwnWord(added, word, alone, null);
+    final tokens = _tileTokens(text);
+    // the course's own limits for a sentence (make_repaso.py: usable_flags)
+    final kept = RepasoSentence(
+      clip: phoneVoiceId(text),
+      story: '',
+      text: text,
+      tokens: tokens,
+      forbidden: _courseWordsFoundIn(text),
+      forHearing:
+          tokens.length >= 2 &&
+          tokens.length <= 8 &&
+          findWord(text, added.word, language: language) != null,
+      forBuilding:
+          tokens.length >= 3 &&
+          tokens.length <= 6 &&
+          tokens.toSet().length == tokens.length,
+    );
+    return _OwnWord(added, word, alone, kept);
+  }
+
+  /// The word [text] stands for: the course's, else the one he added that the course does not know.
+  RepasoWord? wordOf(String text) =>
+      serving.courseWord(text) ?? _ownByKey[addedWordKey(text)]?.word;
+
+  /// Whether he added [word] (one the course knows, or not).
+  bool isAdded(String word) => serving.addedWord(word) != null;
+
+  /// Whether [w] is a word the course does not know.
+  bool isOwn(RepasoWord w) => _ownOf.containsKey(w);
+
+  /// Whether [word] was a word of his own that he has since removed.
+  bool isRemoved(String word) {
+    final key = addedWordKey(word);
+    return !_ownByKey.containsKey(key) &&
+        _ownOf.values.any((o) => o.added.key == key);
+  }
+
+  // the stored text each word of the session was found under
+  final Map<String, String> _storedAs = {};
+
+  /// The text [word]'s progress is stored under. It can differ from the course's spelling (he added "Zapato", the
+  /// course has "zapato"): every read and write of progress for an item goes through this.
+  String recordKey(String word) {
+    final key = addedWordKey(word);
+    final stored = _storedAs[key];
+    if (stored != null) return stored;
+    if (progress.word(word) != null) return word;
+    for (final r in progress.words) {
+      if (addedWordKey(r.w) == key) return r.w;
+    }
+    return word;
+  }
 
   final Map<String, List<String>> _foldedCache = {};
   List<String> _tokensOf(String s) =>
@@ -555,7 +707,39 @@ class RepasoPlanner {
     return _firstFairMeaningPair(cands, withPicture: withPicture);
   }
 
+  /// The wrong choices of a written meaning for a word the course does not know: empty when it cannot be asked.
+  /// Meanings that share no word with the one he typed, when two of them can stand together.
+  List<RepasoWord> _ownMeaningPool(RepasoWord w) {
+    final own = _ownOf[w]!;
+    if (_meaningText(w) == null || _sameMeaningAsWord(w)) return const [];
+    final all = serving.meaningWrongChoicesForAdded(own.added);
+    final typed = _englishWords(_meaningText(w)!);
+    final unlike = [
+      for (final m in all)
+        if (_englishWords(_meaningText(m)!).intersection(typed).isEmpty) m,
+    ];
+    return _firstFairMeaningPair(unlike) != null ? unlike : all;
+  }
+
+  /// The wrong choices of a written meaning for a course word: the words he has met; for a word he added whose met
+  /// words give no fair pair, every course word (as `RepasoServing.canServe` counts it).
+  List<RepasoWord> _textMeaningPool(RepasoWord w) {
+    final met = meaningWrongChoices(w, withPicture: false);
+    if (_firstFairMeaningPair(met) != null ||
+        w.solo == null ||
+        w.solo!.isEmpty ||
+        _meaningText(w) == null ||
+        !isAdded(w.word)) {
+      return met;
+    }
+    return [
+      for (final m in data.words)
+        if (_meaningFairPair(w, m)) m,
+    ];
+  }
+
   bool canServeMeaningWithPictures(RepasoWord w) =>
+      !isOwn(w) &&
       w.solo != null &&
       w.solo!.isNotEmpty &&
       _meaningText(w) != null &&
@@ -566,23 +750,21 @@ class RepasoPlanner {
           ) !=
           null;
 
-  bool canServeMeaningWithText(RepasoWord w) =>
-      w.solo != null &&
-      w.solo!.isNotEmpty &&
-      _meaningText(w) != null &&
-      !_sameMeaningAsWord(w) &&
-      _firstFairMeaningPair(
-            meaningWrongChoices(w, withPicture: false),
-            withPicture: false,
-          ) !=
-          null;
+  bool canServeMeaningWithText(RepasoWord w) {
+    if (isOwn(w)) return _firstFairMeaningPair(_ownMeaningPool(w)) != null;
+    return w.solo != null &&
+        w.solo!.isNotEmpty &&
+        _meaningText(w) != null &&
+        !_sameMeaningAsWord(w) &&
+        _firstFairMeaningPair(_textMeaningPool(w)) != null;
+  }
 
   bool canServeMeaning(RepasoWord w) =>
       canServeMeaningWithPictures(w) || canServeMeaningWithText(w);
 
   /// The word's ¿Cuál? sentences he may get: only when a usable dedicated single-word asset exists (`#10`).
   List<RepasoPairLine> cualLines(RepasoWord w) {
-    if (pictureAssetFor(w.word) == null) return const [];
+    if (isOwn(w) || pictureAssetFor(w.word) == null) return const [];
     return serving.cualLines(w);
   }
 
@@ -601,6 +783,10 @@ class RepasoPlanner {
   /// sentences (no pictures). This keeps [servable] 100% aligned with `RepasoServing.canServe` used by Map and
   /// Palabras so due words like `cual`-only entries are always cleared and never stuck as perpetually due.
   List<RepasoSentence> hearSentences(RepasoWord w) {
+    if (_ownOf[w] case final own?) {
+      final s = own.kept?.forHearing == true ? own.kept! : own.alone;
+      return phoneVoice && _hasFairWrongTiles(w, s) ? [s] : const [];
+    }
     final native = language.script == 'Latn'
         ? serving.hearSentences(w)
         : [
@@ -652,6 +838,13 @@ class RepasoPlanner {
     bool isSentence(String text) {
       final trimmed = text.trim();
       return trimmed.isNotEmpty && trimmed != w.word.trim();
+    }
+
+    if (_ownOf[w] case final own?) {
+      final kept = own.kept;
+      return kept != null && isSentence(kept.text)
+          ? (clip: kept.clip, text: kept.text)
+          : null;
     }
 
     // Tier 1: finished-story sentences from w.sentences.
@@ -982,27 +1175,43 @@ class RepasoPlanner {
 
   /// Whether [word] is due today (due now or later on the same local date).
   bool isDueToday(String word) =>
-      isEarWordDueToday(progress, word, clock: clock);
+      isEarWordDueToday(progress, recordKey(word), clock: clock);
 
-  /// The words of the session and whether it is a practice (nothing due). [only], [cap], [all]: the old page's
-  /// switches (`?solo=`, `?n=`, `?todo=`).
-  ({List<RepasoWord> words, bool practice}) sessionWords({
+  // the words of [texts] that some game can score, each once, in their order
+  List<RepasoWord> _resolve(Iterable<String> texts) {
+    final seen = <String>{};
+    final out = <RepasoWord>[];
+    for (final text in texts) {
+      final w = wordOf(text);
+      if (w == null || !servable(w)) continue;
+      final key = addedWordKey(w.word);
+      if (!seen.add(key)) continue;
+      _storedAs[key] = text;
+      out.add(w);
+    }
+    return out;
+  }
+
+  /// The words of the session, whether it is a practice (nothing due), and how many are due before the cap. A word
+  /// he added and has not answered yet comes first among the due ones, so that the cap never leaves it for later.
+  /// [only], [cap], [all]: the old page's switches (`?solo=`, `?n=`, `?todo=`).
+  ({List<RepasoWord> words, bool practice, int due}) sessionWords({
     int cap = repasoCap,
     List<String>? only,
     bool all = false,
   }) {
-    final due = earWordsDueToday(progress, clock: clock);
-    var list = <RepasoWord>[
-      for (final w in due)
-        if (data.word(w) case final r? when servable(r)) r,
-    ];
+    _storedAs.clear();
+    var list = _resolve(earWordsDueToday(progress, clock: clock));
+    final due = list.length;
+    bool unasked(RepasoWord w) =>
+        isAdded(w.word) && (progress.word(recordKey(w.word))?.ear.n ?? 0) == 0;
+    list = [...list.where(unasked), ...list.where((w) => !unasked(w))];
     final practice = list.isEmpty;
     if (practice) {
-      final heard = [
+      final heard = _resolve([
         for (final r in progress.words)
-          if (r.ear.etapa > 0)
-            if (data.word(r.w) case final d? when servable(d)) d,
-      ];
+          if (r.ear.etapa > 0) r.w,
+      ]);
       list = all
           ? [
               for (final d in data.words)
@@ -1015,17 +1224,29 @@ class RepasoPlanner {
       list = [
         for (final d in data.words)
           if (only.contains(d.word) && servable(d)) d,
+        for (final own in _ownByKey.values)
+          if (only.contains(own.word.word) && servable(own.word)) own.word,
       ];
     }
-    return (words: list.take(cap).toList(), practice: practice);
+    return (
+      words: list.take(cap).toList(),
+      practice: practice,
+      due: only == null ? due : 0,
+    );
   }
 
   /// The scored games this word can currently play, in turn order.
-  List<GameKind> scoredKinds(RepasoWord w) => [
-    if (cualLines(w).isNotEmpty) GameKind.cual,
-    if (hearSentences(w).isNotEmpty) GameKind.hear,
-    if (canServeMeaning(w)) GameKind.meaning,
-  ];
+  List<GameKind> scoredKinds(RepasoWord w) => isOwn(w)
+      // what it means is asked first
+      ? [
+          if (canServeMeaning(w)) GameKind.meaning,
+          if (hearSentences(w).isNotEmpty) GameKind.hear,
+        ]
+      : [
+          if (cualLines(w).isNotEmpty) GameKind.cual,
+          if (hearSentences(w).isNotEmpty) GameKind.hear,
+          if (canServeMeaning(w)) GameKind.meaning,
+        ];
 
   /// Which scored game the word gets: `(cual, hear, meaning)` in turn by its count of Ear answers; after a miss,
   /// `¿Cuál?` if available, else `¿Qué significa?`, else `¿Qué oyes?`; the one it has when it has only one.
@@ -1033,7 +1254,7 @@ class RepasoPlanner {
     final games = scoredKinds(w);
     if (games.isEmpty) return GameKind.cual;
     if (games.length == 1) return games.single;
-    final e = progress.word(w.word)?.ear;
+    final e = progress.word(recordKey(w.word))?.ear;
     if (e == null) return games.first;
     if (lastWasMiss(e)) {
       if (games.contains(GameKind.cual)) return GameKind.cual;
@@ -1046,7 +1267,7 @@ class RepasoPlanner {
   /// The place in a list of [length] sentences that the word's count gives: with [gameCount] scored games taking
   /// turns, each game sees every [gameCount]th count.
   int sentenceIndex(RepasoWord w, int length, {int? gameCount, bool? both}) {
-    final n = progress.word(w.word)?.ear.n ?? 0;
+    final n = progress.word(recordKey(w.word))?.ear.n ?? 0;
     final k = gameCount ?? (both == true ? 2 : 1);
     return (k > 1 ? n ~/ k : n) % length;
   }
@@ -1113,7 +1334,7 @@ class RepasoPlanner {
   MeaningItem meaningItem(RepasoWord w) {
     var usePictures = false;
     List<RepasoWord>? wrong;
-    if (singlePictureFor(w.word) != null) {
+    if (!isOwn(w) && singlePictureFor(w.word) != null) {
       wrong = _pickTwoMeaningWrong(
         w,
         meaningWrongChoices(w, withPicture: true),
@@ -1123,8 +1344,7 @@ class RepasoPlanner {
     }
     wrong ??= _pickTwoMeaningWrong(
       w,
-      meaningWrongChoices(w, withPicture: false),
-      withPicture: false,
+      isOwn(w) ? _ownMeaningPool(w) : _textMeaningPool(w),
     )!;
     final at = (rng.next() * 3).floor();
     final chosen = [...wrong]..insert(at, w);
@@ -1151,7 +1371,8 @@ class RepasoPlanner {
       sentence: s,
       tiles: [for (final t in tiles) t.word],
       answer: at,
-      solo: [for (final t in tiles) t.solo],
+      // no speakers beside a word of his own: a recording next to the phone's voice would give the answer away
+      solo: [for (final t in tiles) isOwn(w) ? null : t.solo],
     );
   }
 
@@ -1211,7 +1432,16 @@ class RepasoPlanner {
 
   BuildItem? _build(List<RepasoWord> words) {
     for (final w in words) {
-      final ss = shuffled(_free(w, (s) => s.forBuilding).toList(), rng);
+      final own = _ownOf[w];
+      final ss = own == null
+          ? shuffled(_free(w, (s) => s.forBuilding).toList(), rng)
+          : [
+              if (own.kept case final kept?
+                  when phoneVoice &&
+                      kept.forBuilding &&
+                      !used.contains(kept.clip))
+                kept,
+            ];
       for (final s in ss) {
         final extra = wrongTiles(w, s, singleWords: true);
         if (extra == null) continue;
@@ -1258,7 +1488,19 @@ class RepasoPlanner {
     for (final w in words) {
       if (ws.length == 4) break;
       if (ws.any((x) => x.word == w.word)) continue;
-      for (final s in shuffled(_free(w, (s) => s.forHearing).toList(), rng)) {
+      final own = _ownOf[w];
+      final candidates = own == null
+          ? shuffled(_free(w, (s) => s.forHearing).toList(), rng)
+          : [
+              if (phoneVoice) ...[
+                if (own.kept case final kept?
+                    when kept.forHearing && !used.contains(kept.clip))
+                  kept,
+                // the only sound the word has: used again if it must be
+                own.alone,
+              ],
+            ];
+      for (final s in candidates) {
         var ok = true;
         for (var i = 0; i < ws.length && ok; i++) {
           ok = _apartFrom(w, s, ws[i]) && _apartFrom(ws[i], ss[i], w);
@@ -1283,7 +1525,28 @@ class RepasoPlanner {
 
   SayItem? _say(List<RepasoWord> words) {
     for (final w in words) {
-      if (!progress.openForSpeaking(w.word)) continue;
+      if (!progress.openForSpeaking(recordKey(w.word))) continue;
+      if (_ownOf[w] case final own?) {
+        if (!phoneVoice) continue;
+        final kept = own.kept;
+        final alone =
+            kept == null ||
+            used.contains(kept.clip) ||
+            findWord(kept.text, w.word, language: language) == null;
+        final s = alone ? own.alone : kept;
+        used.add(s.clip);
+        return SayItem(
+          word: w.word,
+          wordAlone: alone,
+          line: RepasoSay(
+            clip: s.clip,
+            story: '',
+            text: s.text,
+            forms: [w.word],
+            before: '',
+          ),
+        );
+      }
       final ls = [
         for (final l in w.say)
           if (finished(l.story) && !used.contains(l.clip)) l,
