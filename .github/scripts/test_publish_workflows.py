@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -1192,6 +1193,147 @@ class StagePagesSiteTests(unittest.TestCase):
                     repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True
                 )
             self.assertIn("symlink", str(ctx_dir.exception).lower())
+
+    def test_stage_stages_content_town_and_excludes_non_runtime_helpers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            app_dir = base / "built_app"
+            out_dir = base / "pages_out"
+            self._populate_fixture(repo, app_dir)
+
+            town = repo / "content" / "town"
+            for lang in ("es", "fr", "ar"):
+                _write_file(town / lang / "manifest.json", f'{{"lang":"{lang}"}}\n')
+                _write_file(town / lang / "rooms" / "home_living.json", "{}\n")
+                _write_file(town / lang / f"test_{lang}_pack.py", "# test\n")
+                _write_file(town / lang / "verify_with_loader.dart", "// dev tool\n")
+            _write_file(town / "es" / "audio" / "hola.mp3", "mp3")
+            _write_file(town / "README.md", "# town\n")
+            _write_file(town / "es" / "README.md", "# es\n")
+            _write_file(town / "es" / "__pycache__" / "x.pyc", "pyc")
+            _write_file(town / ".DS_Store", "junk")
+
+            sha, count = stage.stage_site(
+                repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=False
+            )
+            self.assertEqual(len(sha), 64)
+            self.assertGreaterEqual(count, 14)
+
+            for lang in ("es", "fr", "ar"):
+                self.assertTrue((out_dir / "content" / "town" / lang / "manifest.json").is_file())
+                self.assertTrue((out_dir / "content" / "town" / lang / "rooms" / "home_living.json").is_file())
+                self.assertFalse((out_dir / "content" / "town" / lang / f"test_{lang}_pack.py").exists())
+                self.assertFalse((out_dir / "content" / "town" / lang / "verify_with_loader.dart").exists())
+            self.assertTrue((out_dir / "content" / "town" / "es" / "audio" / "hola.mp3").is_file())
+            self.assertFalse((out_dir / "content" / "town" / "README.md").exists())
+            self.assertFalse((out_dir / "content" / "town" / "es" / "README.md").exists())
+            self.assertFalse((out_dir / "content" / "town" / "es" / "__pycache__").exists())
+            self.assertFalse((out_dir / "content" / "town" / ".DS_Store").exists())
+
+            for bad_out in (
+                repo / "content",
+                town,
+                town / "nested_out",
+            ):
+                with self.subTest(bad_out=str(bad_out)):
+                    with self.assertRaises(ValueError) as ctx_overlap:
+                        stage.stage_site(
+                            repo_root=repo, app_dir=app_dir, out_dir=bad_out, clean=True
+                        )
+                    self.assertIn("overlaps", str(ctx_overlap.exception))
+
+            # Missing required content/town/es/manifest.json fails when content/town/ exists.
+            (town / "es" / "manifest.json").unlink()
+            with self.assertRaises(ValueError) as ctx_missing:
+                stage.stage_site(
+                    repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True
+                )
+            self.assertIn("content/town/es/manifest.json", str(ctx_missing.exception))
+
+    def test_stage_refuses_symlinks_in_content_or_content_town(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            app_dir = base / "built_app"
+            out_dir = base / "pages_out"
+            outside = base / "outside.txt"
+            _write_file(outside, "sensitive")
+            outside_dir = base / "outside_dir"
+            outside_dir.mkdir()
+            self._populate_fixture(repo, app_dir)
+
+            town = repo / "content" / "town"
+            _write_file(town / "es" / "manifest.json", "{}\n")
+
+            # Symlinked JSON file inside content/town/ is refused.
+            json_link = town / "es" / "leak.json"
+            json_link.symlink_to(outside)
+            with self.assertRaises(ValueError) as ctx_file:
+                stage.stage_site(repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True)
+            self.assertIn("symlink", str(ctx_file.exception).lower())
+            json_link.unlink()
+
+            # Symlinked helper file inside content/town/ is also refused.
+            py_link = town / "es" / "leak.py"
+            py_link.symlink_to(outside)
+            with self.assertRaises(ValueError) as ctx_py:
+                stage.stage_site(repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True)
+            self.assertIn("symlink", str(ctx_py.exception).lower())
+            py_link.unlink()
+
+            # Symlinked subdirectory inside content/town/ is refused.
+            dir_link = town / "linked_dir"
+            dir_link.symlink_to(outside_dir)
+            with self.assertRaises(ValueError) as ctx_subdir:
+                stage.stage_site(repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True)
+            self.assertIn("symlink", str(ctx_subdir.exception).lower())
+            dir_link.unlink()
+
+            # Symlinked content/town directory is refused.
+            shutil.rmtree(town)
+            town.symlink_to(outside_dir)
+            with self.assertRaises(ValueError) as ctx_town:
+                stage.stage_site(repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True)
+            self.assertIn("symlink", str(ctx_town.exception).lower())
+            town.unlink()
+
+            # Symlinked content directory is refused.
+            (repo / "content").rmdir()
+            (repo / "content").symlink_to(outside_dir)
+            with self.assertRaises(ValueError) as ctx_content:
+                stage.stage_site(repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=True)
+            self.assertIn("symlink", str(ctx_content.exception).lower())
+
+    def test_stage_real_repo_content_town(self) -> None:
+        real_town = REPO_ROOT / "content" / "town"
+        self.assertTrue(real_town.is_dir(), f"expected {real_town} in repo")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            app_dir = base / "built_app"
+            out_dir = base / "pages_out"
+            self._populate_fixture(repo, app_dir)
+            (repo / "content").mkdir(parents=True, exist_ok=True)
+            shutil.copytree(real_town, repo / "content" / "town", symlinks=True)
+
+            sha, count = stage.stage_site(
+                repo_root=repo, app_dir=app_dir, out_dir=out_dir, clean=False
+            )
+            self.assertEqual(len(sha), 64)
+            self.assertGreater(count, 10)
+
+            staged_town = out_dir / "content" / "town"
+            for lang in ("es", "fr", "ar"):
+                self.assertTrue((staged_town / lang / "manifest.json").is_file())
+            self.assertTrue((staged_town / "es" / "rooms" / "home_living.json").is_file())
+
+            self.assertFalse((staged_town / "es" / "test_es_pack.py").exists())
+            self.assertFalse((staged_town / "es" / "verify_with_loader.dart").exists())
+            self.assertEqual(list(staged_town.rglob("*.py")), [])
+            self.assertEqual(list(staged_town.rglob("*.dart")), [])
+            self.assertEqual(list(staged_town.rglob("README.md")), [])
 
 
 class VozPublishPrTests(unittest.TestCase):
