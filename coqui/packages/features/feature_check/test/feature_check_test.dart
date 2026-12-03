@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_check/feature_check.dart';
@@ -54,6 +56,19 @@ class _TestCheckProgressStore extends FakeProgressStore
 
   @override
   void saveStageExamResult(StageExamResult result) => _stageExams.add(result);
+}
+
+class _PendingPreloadClipPlayer extends FakeClipPlayer {
+  _PendingPreloadClipPlayer({required this.onPreload});
+
+  final Future<List<String>> Function(List<String> clipIds) onPreload;
+
+  @override
+  Future<List<String>> preload(Iterable<String> clipIds) {
+    final ids = clipIds.toList();
+    preloaded.addAll(ids);
+    return onPreload(ids);
+  }
 }
 
 Future<void> _tapCorrectOptionForItem(
@@ -1094,6 +1109,112 @@ void main() {
         expect(clips.played.where((id) => id == 'fake-check-l1').length, 2);
         expect(find.text(CheckWording.audioTryAgain), findsNothing);
         expect(find.textContaining('Replay'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'cancelling listening task while preload is pending never calls play after preload completes',
+      (tester) async {
+        final taskPreloadCompleter = Completer<List<String>>();
+        final clips = _PendingPreloadClipPlayer(
+          onPreload: (ids) {
+            if (ids.contains('sound-test-clip')) {
+              return Future.value(const []);
+            }
+            return taskPreloadCompleter.future;
+          },
+        );
+        final progress = _TestCheckProgressStore();
+        final testModel = buildTestLevelCheck();
+        final services = fakeServices(progress: progress, clips: clips);
+
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(
+              levelCheck: testModel,
+              soundTestClipId: 'sound-test-clip',
+            ),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('skill-card-listening')),
+        );
+        await tester.tap(find.byKey(const Key('skill-card-listening')));
+        await tester.pump();
+        await tester.pump();
+
+        clips.played.clear();
+        clips.preloaded.clear();
+
+        await tester.tap(find.byKey(const Key('check-sound-start')));
+        await tester.pump();
+
+        // Advance past preRead (2s) so _playTaskClips starts preload and awaits it.
+        await tester.pump(const Duration(seconds: 2));
+        expect(clips.preloaded, contains('fake-check-l1'));
+        expect(clips.played, isEmpty);
+        expect(taskPreloadCompleter.isCompleted, isFalse);
+
+        // Leave the listening task while preload() is still pending.
+        await tester.tap(find.byKey(const Key('check-runner-close')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(const Key('check-leave-confirm')));
+        await tester.pumpAndSettle();
+
+        // Resolve preload() after leaving: play() must never be called.
+        taskPreloadCompleter.complete(const []);
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(clips.played, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'leaving sound test while preload is pending never calls play after preload completes',
+      (tester) async {
+        final soundTestPreloadCompleter = Completer<List<String>>();
+        final clips = _PendingPreloadClipPlayer(
+          onPreload: (_) => soundTestPreloadCompleter.future,
+        );
+        final progress = _TestCheckProgressStore();
+        final testModel = buildTestLevelCheck();
+        final services = fakeServices(progress: progress, clips: clips);
+
+        await tester.pumpWidget(
+          FeatureDevApp(
+            module: CheckModule(
+              levelCheck: testModel,
+              soundTestClipId: 'sound-test-clip',
+            ),
+            services: services,
+            route: const LevelCheckRoute(),
+          ),
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('skill-card-listening')),
+        );
+        await tester.tap(find.byKey(const Key('skill-card-listening')));
+        await tester.pump();
+        await tester.pump();
+
+        expect(clips.preloaded, contains('sound-test-clip'));
+        expect(clips.played, isEmpty);
+        expect(soundTestPreloadCompleter.isCompleted, isFalse);
+
+        await tester.tap(find.byKey(const Key('check-sound-leave')));
+        await tester.pumpAndSettle();
+
+        soundTestPreloadCompleter.complete(const []);
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(clips.played, isEmpty);
       },
     );
 

@@ -76,6 +76,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   Timer? _audioWaitTimer;
   Completer<void>? _audioWaitCompleter;
   int _audioSessionToken = 0;
+  int _soundTestToken = 0;
   bool _soundTestLoopActive = false;
 
   _AudioPhase _audioPhase = _AudioPhase.idle;
@@ -214,21 +215,36 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   void _startSoundTestLoop() {
     _stopSoundTestLoop(stopPlayer: false);
     _soundTestLoopActive = true;
-    unawaited(_runSoundTestLoop());
+    final token = _soundTestToken;
+    unawaited(_runSoundTestLoop(token));
   }
 
-  Future<void> _runSoundTestLoop() async {
+  Future<void> _runSoundTestLoop(int token) async {
     await widget.services.clips.unlock();
+    final clipId = widget.soundTestClipId;
     while (mounted &&
         _soundTestLoopActive &&
+        token == _soundTestToken &&
         _phase == _RunnerPhase.soundTest) {
-      if (widget.soundTestClipId != null) {
-        await widget.services.clips.play(widget.soundTestClipId!);
+      if (clipId != null && clipId.isNotEmpty) {
+        final failed = await widget.services.clips.preload([clipId]);
+        if (!mounted ||
+            !_soundTestLoopActive ||
+            token != _soundTestToken ||
+            _phase != _RunnerPhase.soundTest) {
+          return;
+        }
+        if (failed.isEmpty) {
+          await widget.services.clips.play(clipId);
+        } else {
+          widget.services.clips.tone(440, dur: 0.25);
+        }
       } else {
         widget.services.clips.tone(440, dur: 0.25);
       }
       if (!mounted ||
           !_soundTestLoopActive ||
+          token != _soundTestToken ||
           _phase != _RunnerPhase.soundTest) {
         break;
       }
@@ -243,6 +259,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
 
   void _stopSoundTestLoop({bool stopPlayer = true}) {
     _soundTestLoopActive = false;
+    _soundTestToken++;
     _soundTestTimer?.cancel();
     _soundTestTimer = null;
     if (stopPlayer) {
@@ -331,9 +348,14 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
   }
 
   Future<bool> _playTaskClips(List<String> clipIds, int token) async {
+    if (!mounted || token != _audioSessionToken) return false;
+    final failed = await widget.services.clips.preload(clipIds);
+    if (!mounted || token != _audioSessionToken) return false;
+    if (failed.isNotEmpty) return false;
     for (final id in clipIds) {
       if (!mounted || token != _audioSessionToken) return false;
       final ok = await widget.services.clips.play(id);
+      if (!mounted || token != _audioSessionToken) return false;
       if (!ok) return false;
     }
     return mounted && token == _audioSessionToken;
