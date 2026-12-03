@@ -15,17 +15,53 @@ import '../town_baker/world_sprite_packer.dart';
 
 const _dirs = ['front', 'right', 'back', 'left'];
 
-Map<String, Object?> _anchors(double x, double y, double r, [int frames = 1]) =>
-    {
-      for (final d in _dirs)
-        d: [
-          for (var f = 0; f < frames; f++)
-            {
-              'head': {'x': x, 'y': y},
-              'headRadiusPx': r,
-            },
-        ],
-    };
+Map<String, Object?> _anchors(
+  double x,
+  double y,
+  double r, [
+  int frames = 1,
+  bool hands = false,
+  Map<String, int>? bbox,
+]) => {
+  for (final d in _dirs)
+    d: [
+      for (var f = 0; f < frames; f++)
+        {
+          'head': {'x': x, 'y': y},
+          'headRadiusPx': r,
+          // A body's right hand moves with the frame: (30 + f, 40 + f / 2).
+          if (hands) 'handRight': {'x': 30.0 + f, 'y': 40.0 + f / 2},
+          'bbox2d': ?bbox,
+        },
+    ],
+};
+
+/// The ids the first three bundles carried, in order, and the ones added since.
+const _oldBodies = [
+  'body_child',
+  'body_kid_overalls',
+  'body_kid_dress',
+  'body_kid_hoodie',
+  'body_casual_tee',
+  'body_casual_skirt',
+  'body_cardigan',
+  'body_hoodie',
+  'body_work_shirt',
+  'body_apron',
+  'body_toddler',
+];
+const _newIds = {
+  'body_coat_medical',
+  'body_formal_suit',
+  'body_formal_dress',
+  'hair_ponytail',
+  'acc_glasses_rect',
+  'acc_sunglasses',
+  'acc_sunhat',
+  'acc_beanie',
+  'acc_tote_bag',
+  'acc_briefcase',
+};
 
 /// A PNG of [cols] x [rows] cells where [fill] gives the index of a cell.
 void _sheet(
@@ -118,13 +154,13 @@ Directory _baked({
           'fps': 4,
           'frameCount': 2,
           'startColumn': 0,
-          'anchors': _anchors(24.5, 14.25, 9.5, 2),
+          'anchors': _anchors(24.5, 14.25, 9.5, 2, true),
         },
         'walk': {
           'fps': 10,
           'frameCount': 2,
           'startColumn': 2,
-          'anchors': _anchors(24.5, 14.25, 9.5, 2),
+          'anchors': _anchors(24.5, 14.25, 9.5, 2, true),
         },
       },
     });
@@ -176,7 +212,18 @@ Directory _baked({
     add(id, {
       'sheet': 'sprites/$id$suffix.png',
       'poses': {
-        'default': {'anchors': _anchors(24.0, 30.0, 4.5)},
+        'default': {
+          'anchors': _anchors(
+            24.0,
+            30.0,
+            4.5,
+            1,
+            false,
+            handGear.containsKey(id)
+                ? {'x': 10, 'y': 20, 'width': 15, 'height': 10}
+                : null,
+          ),
+        },
       },
     });
   }
@@ -234,8 +281,27 @@ void main() {
     expect((m['hairs'] as Map).keys, creatorHairIds);
     expect((m['gears'] as Map).keys, creatorGearIds);
     expect(m['directions'], _dirs);
-    expect(creatorBodyIds.sublist(9), ['body_apron', 'body_toddler']);
-    expect(creatorGearIds.sublist(3), ['acc_mustache', 'acc_beard_short']);
+    expect(creatorBodyIds.sublist(9), [
+      'body_apron',
+      'body_toddler',
+      'body_coat_medical',
+      'body_formal_suit',
+      'body_formal_dress',
+    ]);
+    expect(creatorHairIds.last, 'hair_ponytail');
+    expect(creatorGearIds.sublist(3), [
+      'acc_mustache',
+      'acc_beard_short',
+      'acc_glasses_rect',
+      'acc_sunglasses',
+      'acc_sunhat',
+      'acc_beanie',
+      'acc_tote_bag',
+      'acc_briefcase',
+    ]);
+    expect(creatorBodyIds, hasLength(14));
+    expect(creatorHairIds, hasLength(10));
+    expect(creatorGearIds, hasLength(11));
 
     // Every cell, in the order of the file: offsets are contiguous.
     var next = 0;
@@ -268,6 +334,160 @@ void main() {
     }
     expect(next, pack.bin.length);
   });
+
+  test(
+    'without the new ids the old catalog is back, and only the hand differs',
+    () {
+      final pack = packCreatorSprites([baked()], exclude: _newIds);
+      final m = _json(pack);
+      expect((m['bodies'] as Map).keys, _oldBodies);
+      expect((m['hairs'] as Map).keys, creatorHairIds.sublist(0, 9));
+      expect((m['gears'] as Map).keys, [
+        'acc_glasses_round',
+        'acc_cap',
+        'acc_backpack',
+        'acc_mustache',
+        'acc_beard_short',
+      ]);
+      // Take the hand fields away: a body cell is what it was before.
+      for (final b in (m['bodies'] as Map).values) {
+        for (final pose in ['idle', 'walk']) {
+          for (final d in _dirs) {
+            for (final c in ((b as Map)['poses'][pose][d] as List)) {
+              final cell = c as Map<String, dynamic>;
+              expect(cell.keys, containsAll(['handX', 'handY']));
+              cell
+                ..remove('handX')
+                ..remove('handY');
+              expect(cell.keys.toSet(), {
+                'offset',
+                'length',
+                'headX',
+                'headY',
+                'headRadiusPx',
+              });
+            }
+          }
+        }
+      }
+      // The cells of the old ids are the same bytes with or without the new.
+      final full = _json(packCreatorSprites([baked()]));
+      final body = (m['bodies'] as Map)['body_cardigan'] as Map;
+      expect(
+        _cell(pack, body['poses']['walk']['right'][1]),
+        _cell(
+          packCreatorSprites([baked()]),
+          (full['bodies'] as Map)['body_cardigan']['poses']['walk']['right'][1],
+        ),
+      );
+    },
+  );
+
+  test('body cells carry the right hand of their frame', () {
+    final m = _json(packCreatorSprites([baked()]));
+    for (final id in ['body_child', 'body_formal_suit']) {
+      final poses = ((m['bodies'] as Map)[id] as Map)['poses'] as Map;
+      for (final pose in ['idle', 'walk']) {
+        for (final d in _dirs) {
+          final cells = poses[pose][d] as List;
+          expect(cells[0]['handX'], 30.0);
+          expect(cells[0]['handY'], 40.0);
+          expect(cells[1]['handX'], 31.0);
+          expect(cells[1]['handY'], 40.5);
+        }
+      }
+    }
+    // Hairs and gear carry no hand.
+    final hair = ((m['hairs'] as Map)['hair_bob'] as Map)['directions'] as Map;
+    expect(hair['front'].containsKey('handX'), isFalse);
+  });
+
+  test('a body with no handRight is an error that names it', () {
+    final dir = baked();
+    final file = File('${dir.path}/manifest.json');
+    final j = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    final poses = (j['assets']['body_child'] as Map)['poses'] as Map;
+    (poses['idle']['anchors']['front'][0] as Map).remove('handRight');
+    file.writeAsStringSync(jsonEncode(j));
+    expect(
+      () => packCreatorSprites([dir]),
+      throwsA(
+        isA<CreatorPackError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('body_child'), contains('handRight')),
+        ),
+      ),
+    );
+  });
+
+  test('hats: mount hat, radius / scale, the source point moves down', () {
+    final g = _json(packCreatorSprites([baked()]))['gears'] as Map;
+    // Baked head (24.0, 30.0), radius 4.5.
+    // Sunhat: 4.5 / 1.45 = 3.10; headY = 30 + 4 / 4.81 * 3.10 = 32.58.
+    // Beanie: 4.5 / 1.05 = 4.29; headY = 30 + 4.5 / 4.81 * 4.29 = 34.01.
+    for (final d in _dirs) {
+      final sun = g['acc_sunhat']['directions'][d] as Map;
+      expect(sun['headRadiusPx'], 3.1);
+      expect(sun['headX'], 24.0);
+      expect(sun['headY'], 32.58);
+      final bean = g['acc_beanie']['directions'][d] as Map;
+      expect(bean['headRadiusPx'], 4.29);
+      expect(bean['headY'], 34.01);
+    }
+    expect((g['acc_sunhat'] as Map)['mount'], 'hat');
+    expect((g['acc_beanie'] as Map)['mount'], 'hat');
+    // Plain head gear is untouched.
+    expect((g['acc_glasses_rect'] as Map)['mount'], 'head');
+    expect((g['acc_sunglasses'] as Map)['mount'], 'head');
+    expect(g['acc_glasses_rect']['directions']['front']['headY'], 30.0);
+    expect(g['acc_sunglasses']['directions']['front']['headRadiusPx'], 4.5);
+  });
+
+  test('hand gear: grip at the box middle top + 2, a fixed radius', () {
+    final g = _json(packCreatorSprites([baked()]))['gears'] as Map;
+    // Box (10, 20, 15 x 10): headX = 10 + 7.5 - 0.5 = 17.0, headY = 20 + 2.
+    for (final d in _dirs) {
+      final tote = g['acc_tote_bag']['directions'][d] as Map;
+      expect(tote['headX'], 17.0);
+      expect(tote['headY'], 22);
+      expect(tote['headRadiusPx'], 19.24); // 4.81 / 0.25
+      final case_ = g['acc_briefcase']['directions'][d] as Map;
+      expect(case_['headX'], 17.0);
+      expect(case_['headRadiusPx'], 21.86); // 4.81 / 0.22
+    }
+    expect((g['acc_tote_bag'] as Map)['mount'], 'hand');
+    expect((g['acc_briefcase'] as Map)['mount'], 'hand');
+  });
+
+  test(
+    'hair_ponytail: empty back layer in front, smaller and higher elsewhere',
+    () {
+      final pack = packCreatorSprites([baked()]);
+      final h =
+          ((_json(pack)['hairs'] as Map)['hair_ponytail'] as Map)['directions']
+              as Map;
+      // Baked head (24.0, 30.5), radius 4.75.
+      expect(_cell(pack, h['front']['back']).toSet(), {0});
+      expect(_cell(pack, h['front']['front']).toSet(), {6});
+      expect(h['front']['headRadiusPx'], 4.75);
+      expect(h['front']['headY'], 30.5);
+      // 4.75 / 0.85 = 5.59; headY = 30.5 + 0.15 * 5.59 = 31.34.
+      for (final d in ['right', 'back', 'left']) {
+        expect(h[d]['headRadiusPx'], 5.59, reason: d);
+        expect(h[d]['headY'], 31.34, reason: d);
+        expect(h[d]['headX'], 24.0, reason: d);
+        // Both layers of these views are cut as baked.
+        expect(_cell(pack, h[d]['back']).toSet(), {2 + _dirs.indexOf(d)});
+        expect(_cell(pack, h[d]['front']).toSet(), {6 + _dirs.indexOf(d)});
+      }
+      // Other hairs are not touched.
+      final bob =
+          ((_json(pack)['hairs'] as Map)['hair_bob'] as Map)['directions'];
+      expect(bob['right']['headRadiusPx'], 4.75);
+      expect(_cell(pack, bob['front']['back']).toSet(), {2});
+    },
+  );
 
   test('RLE round trip: each cell is the cell it should be', () {
     final pack = packCreatorSprites([baked()]);
@@ -338,7 +558,7 @@ void main() {
     final m = _json(pack);
     expect((m['bodies'] as Map).containsKey('body_apron'), isFalse);
     expect((m['gears'] as Map).containsKey('acc_beard_short'), isFalse);
-    expect((m['bodies'] as Map), hasLength(10));
+    expect((m['bodies'] as Map), hasLength(13));
   });
 
   test('a missing asset is an error that names it', () {
@@ -497,6 +717,27 @@ void main() {
     expect(a.manifestJson, b.manifestJson);
     expect(a.bin, b.bin);
     expect(a.manifestJson.endsWith('\n'), isFalse);
+  });
+
+  group('every id in content/town/*/npcs.json is in the catalog', () {
+    test('bodies, hairs and gear, except the animal', () {
+      final catalog = {...creatorBodyIds, ...creatorHairIds, ...creatorGearIds};
+      final used = <String>{};
+      for (final lang in const ['es', 'fr', 'ar']) {
+        final file = File('../content/town/$lang/npcs.json');
+        final json = jsonDecode(file.readAsStringSync()) as Map;
+        for (final n in json['npcs'] as List) {
+          final a = (n as Map)['appearance'] as Map;
+          if (a['bodyId'] == 'ani_coqui' && a['hairId'] == 'none') continue;
+          used
+            ..add(a['bodyId'] as String)
+            ..add(a['hairId'] as String)
+            ..addAll(((a['gearIds'] as List?) ?? const []).cast<String>());
+        }
+      }
+      expect(used, isNotEmpty);
+      expect(used.difference(catalog), isEmpty);
+    });
   });
 
   group('command line', () {
