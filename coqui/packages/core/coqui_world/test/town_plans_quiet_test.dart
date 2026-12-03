@@ -475,5 +475,176 @@ void main() {
         ('pan', TownPromptKind.listening),
       );
     });
+
+    const rafaBubbles = TownInteractionConfig(
+      quietReplyOptionsBySpeaker: {
+        'don_rafa': [
+          TownPromptOption(id: 'q1', label: 'Muy bien', clipId: 'c_q1'),
+          TownPromptOption(id: 'q2', label: 'Más o menos', clipId: 'c_q2'),
+        ],
+      },
+    );
+    const noSpeaking = TownNoOpEvent(reason: 'quiet_mode_no_speaking');
+
+    TownEvent submitPan(TownWorldEngine engine) =>
+        engine.dispatch(SubmitSpeech(SpeechResult(alternatives: ['pan'])));
+
+    test('SetQuietMode turns Quiet on and off, emits on changes and events, and survives a save round-trip', () async {
+      final (:clock, :progress, :engine) = mkEnv(seed: 50);
+      final changes = <bool>[];
+      final events = <TownEvent>[];
+      final changeSub = engine.changes.listen((s) => changes.add(s.quietMode));
+      final eventSub = engine.events.listen(events.add);
+      addTearDown(changeSub.cancel);
+      addTearDown(eventSub.cancel);
+
+      const on = TownNoOpEvent(reason: 'quiet_mode_on');
+      const off = TownNoOpEvent(reason: 'quiet_mode_off');
+      var emitted = <bool>[];
+
+      for (final (enabled, event) in [(true, on), (false, off)]) {
+        expect(engine.dispatch(SetQuietMode(enabled)), event);
+        expect(engine.state.quietMode, enabled);
+        await Future<void>.delayed(Duration.zero);
+        emitted = [...emitted, enabled];
+        expect(changes, emitted);
+        expect(events.last, event);
+
+        expect(engine.dispatch(SetQuietMode(enabled)), event);
+        expect(engine.state.quietMode, enabled);
+        await Future<void>.delayed(Duration.zero);
+        expect(changes, emitted);
+
+        final savedJson = jsonEncode(engine.exportSave().toJson());
+        final restored = mkEngine(
+          clock,
+          progress,
+          seed: 50,
+          quiet: !enabled,
+          save: TownSave.fromJson(
+            jsonDecode(savedJson) as Map<String, dynamic>,
+          ),
+        );
+        expect(restored.state.quietMode, enabled);
+      }
+      expect(events, [on, on, off, off]);
+    });
+
+    test('SetQuietMode on clears an active speaking prompt and records no progress', () {
+      final (:clock, :progress, :engine) = mkEnv(seed: 51);
+      dueMouthOnly(progress, clock, 'pan');
+      engine.dispatch(const TravelTo('colmado'));
+      tapNpc(engine);
+      expect(engine.state.activePrompt?.kind, TownPromptKind.speaking);
+      progress.clearLogs();
+
+      engine.dispatch(const SetQuietMode(true));
+      expect(engine.state.activePrompt, isNull);
+      expect(submitPan(engine), noSpeaking);
+      expectNoProgress(progress);
+    });
+
+    test('SetQuietMode on clears an active wrong-item confirm prompt and records no progress', () {
+      final (:clock, :progress, :engine) = mkEnv(seed: 52);
+      dueMouthOnly(progress, clock, 'pan');
+      engine.dispatch(const TravelTo('colmado'));
+      tapNpc(engine);
+      say(engine, ['sopa']);
+      expect(engine.state.activePrompt?.kind, TownPromptKind.wrongItemConfirm);
+      progress.clearLogs();
+
+      engine.dispatch(const SetQuietMode(true));
+      expect(engine.state.activePrompt, isNull);
+      expect(submitPan(engine), noSpeaking);
+      expectNoProgress(progress);
+    });
+
+    test('SetQuietMode on keeps an active listening prompt answerable', () {
+      final (:clock, :progress, :engine) = mkEnv(seed: 53);
+      dueWord(progress, clock, 'pan');
+      engine.dispatch(const TravelTo('colmado'));
+      tapNpc(engine);
+      final prompt = engine.state.activePrompt;
+      expect(prompt?.kind, TownPromptKind.listening);
+      progress.clearLogs();
+
+      engine.dispatch(const SetQuietMode(true));
+      expect(engine.state.activePrompt, prompt);
+      expect(
+        (tapObj(engine, 'ta_pan') as TownListeningOutcomeEvent).correct,
+        isTrue,
+      );
+      expect(progress.answerCalls, [(word: 'pan', skill: Skill.ear, ok: true)]);
+    });
+
+    test('SetQuietMode opens and closes A2+ reply bubbles with ZERO progress credit', () {
+      final clock = TestClock();
+      final progress = TestProgress(clock)..setCefr('A2', a1Done: true);
+      final engine = mkEngine(
+        clock,
+        progress,
+        seed: 54,
+        interaction: rafaBubbles,
+      )..dispatch(const TravelTo('colmado'));
+      progress.clearLogs();
+      const inactive = TownNoOpEvent(reason: 'quiet_mode_inactive');
+      expect(engine.dispatch(const SubmitQuietBubble('q1')), inactive);
+
+      engine.dispatch(const SetQuietMode(true));
+      tapNpc(engine);
+      expect(engine.state.activePrompt?.kind, TownPromptKind.quietChoice);
+      tapBubble(engine, 'q1');
+      expect(engine.armedQuietBubbleOptionId, 'q1');
+
+      engine.dispatch(const SetQuietMode(false));
+      expect(engine.state.activePrompt, isNull);
+      expect(engine.armedQuietBubbleOptionId, isNull);
+      expect(engine.dispatch(const SubmitQuietBubble('q1')), inactive);
+      expectNoProgress(progress);
+    });
+
+    test('SetQuietMode on never opens reply bubbles at A1', () {
+      final (:clock, :progress, :engine) = mkEnv(
+        seed: 55,
+        interaction: rafaBubbles,
+      );
+      engine.dispatch(const TravelTo('colmado'));
+      engine.dispatch(const SetQuietMode(true));
+      expect(engine.state.quietMode, isTrue);
+
+      tapNpc(engine);
+      expect(engine.state.activePrompt, isNull);
+      expect(
+        engine.dispatch(const SubmitQuietBubble('q1')),
+        const TownNoOpEvent(reason: 'bubbles_forbidden_at_a1'),
+      );
+    });
+
+    test(
+      'SetQuietMode is kept when it is the command that discovers a pass-out',
+      () async {
+        final (:clock, :progress, :engine) = mkEnv(seed: 56);
+        engine.dispatch(const TravelTo('colmado'));
+        engine.recordWordMet('pan');
+        progress.answer('pan', Skill.ear, ok: true, intro: true);
+        // 1 day until due + 6 missed days -> slump level 6 pass-out.
+        clock.advanceDays(7);
+        final changes = <bool>[];
+        final sub = engine.changes.listen((s) => changes.add(s.quietMode));
+        addTearDown(sub.cancel);
+
+        expect(
+          engine.dispatch(const SetQuietMode(true)),
+          const TownDayAdvancedEvent(
+            townDay: 2,
+            timeBlock: TownTimeBlock.morning,
+            passedOut: true,
+          ),
+        );
+        expect(engine.state.quietMode, isTrue);
+        await Future<void>.delayed(Duration.zero);
+        expect(changes.last, isTrue);
+      },
+    );
   });
 }
