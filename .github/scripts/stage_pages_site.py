@@ -4,6 +4,7 @@
 Stdlib-only Python 3.12 script invoked by `.github/workflows/coqui-sitio.yml`.
 Combines the repo root landing page, the freshly built Flutter web app, the
 runtime `historia/` tree (excluding `historia/tools/` and `historia/notas/`),
+the runtime `content/town/` packs (excluding `*.py`, `*.dart`, `README.md`),
 and the lightweight `prueba/index.html` redirect into one clean directory.
 """
 
@@ -26,6 +27,16 @@ REQUIRED_STAGED_FILES = (
 
 HISTORIA_TOP_EXCLUDES = frozenset({"tools", "notas"})
 ANY_DEPTH_EXCLUDES = frozenset({"__pycache__", ".DS_Store"})
+TOWN_HELPER_FILENAMES = frozenset({"README.md"})
+TOWN_HELPER_SUFFIXES = (".py", ".dart")
+
+
+def _is_town_excluded(directory: Path, name: str) -> bool:
+    if name in ANY_DEPTH_EXCLUDES:
+        return True
+    if name in TOWN_HELPER_FILENAMES or name.endswith(TOWN_HELPER_SUFFIXES):
+        return (directory / name).is_file()
+    return False
 
 
 def _sha256_file(path: Path) -> str:
@@ -116,6 +127,9 @@ def stage_site(
     root_index = repo_root / "index.html"
     historia_dir = repo_root / "historia"
     historia_resolved = historia_dir.resolve()
+    content_dir = repo_root / "content"
+    content_town_dir = content_dir / "town"
+    content_town_resolved = content_town_dir.resolve()
     app_index = app_dir / "index.html"
     app_main_js = app_dir / "main.dart.js"
 
@@ -125,9 +139,11 @@ def stage_site(
         or _is_same_or_parent(app_dir, out_dir)
         or _is_same_or_parent(out_dir, historia_resolved)
         or _is_same_or_parent(historia_resolved, out_dir)
+        or _is_same_or_parent(out_dir, content_town_resolved)
+        or _is_same_or_parent(content_town_resolved, out_dir)
     ):
         raise ValueError(
-            f"refusing to use --out {out_dir}: overlaps with --repo-root, --app-dir, or historia/"
+            f"refusing to use --out {out_dir}: overlaps with --repo-root, --app-dir, historia/, or content/town/"
         )
 
     if repo_root_raw.is_symlink():
@@ -142,6 +158,12 @@ def stage_site(
         raise ValueError(f"refusing to stage symlink: {historia_dir}")
     if not historia_dir.is_dir():
         raise ValueError(f"missing required historia directory: {historia_dir}")
+    if content_dir.is_symlink():
+        raise ValueError(f"refusing to stage symlink: {content_dir}")
+    if content_town_dir.is_symlink():
+        raise ValueError(f"refusing to stage symlink: {content_town_dir}")
+    if content_town_dir.exists() and not content_town_dir.is_dir():
+        raise ValueError(f"expected directory for content/town: {content_town_dir}")
     if not app_index.is_file():
         raise ValueError(f"missing required built app file: {app_index}")
     if not app_main_js.is_file():
@@ -153,6 +175,12 @@ def stage_site(
         top_level_excludes=HISTORIA_TOP_EXCLUDES,
         any_depth_excludes=ANY_DEPTH_EXCLUDES,
     )
+    has_town_content = content_town_dir.is_dir()
+    if has_town_content:
+        _reject_symlinks(
+            content_town_dir,
+            any_depth_excludes=ANY_DEPTH_EXCLUDES,
+        )
 
     prueba_dir = repo_root / "prueba"
     prueba_index = prueba_dir / "index.html"
@@ -193,15 +221,28 @@ def stage_site(
 
     shutil.copytree(historia_dir, out_dir / "historia", ignore=_ignore_historia)
 
-    # 4. Lightweight /prueba/ -> ../app/ redirect only (no stale prueba binaries)
+    # 4. Runtime content/town/ pack tree (excluding cache/junk and non-runtime helpers)
+    if has_town_content:
+        def _ignore_town(directory: str, names: list[str]) -> set[str]:
+            dir_path = Path(directory)
+            return {name for name in names if _is_town_excluded(dir_path, name)}
+
+        town_out = out_dir / "content" / "town"
+        town_out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(content_town_dir, town_out, ignore=_ignore_town)
+
+    # 5. Lightweight /prueba/ -> ../app/ redirect only (no stale prueba binaries)
     if prueba_index.is_file():
         prueba_out = out_dir / "prueba"
         prueba_out.mkdir(parents=True, exist_ok=True)
         shutil.copy2(prueba_index, prueba_out / "index.html")
 
-    # 5. Verify required runtime files are present in staged output
+    # 6. Verify required runtime files are present in staged output
+    required_files = list(REQUIRED_STAGED_FILES)
+    if has_town_content:
+        required_files.append("content/town/es/manifest.json")
     missing = [
-        rel for rel in REQUIRED_STAGED_FILES if not (out_dir / rel).is_file()
+        rel for rel in required_files if not (out_dir / rel).is_file()
     ]
     if missing:
         raise ValueError(
