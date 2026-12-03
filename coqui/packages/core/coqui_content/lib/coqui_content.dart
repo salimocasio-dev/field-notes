@@ -5,6 +5,13 @@ library;
 
 export 'package:coqui_content/src/content_catalog.dart'
     show ContentCatalog, FetchText;
+export 'package:coqui_content/src/level_check_loader.dart'
+    show
+        CheckAudioClip,
+        LevelCheckLoader,
+        LevelCheckValidationException,
+        LevelCheckValidationIssue,
+        LoadedLevelCheck;
 export 'package:coqui_content/src/split_story.dart'
     show
         ParsedWordTable,
