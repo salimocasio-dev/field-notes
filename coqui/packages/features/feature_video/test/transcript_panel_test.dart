@@ -616,6 +616,30 @@ void main() {
     String? cardStatus(WidgetTester t) =>
         t.widget<Text>(find.byKey(const Key('transcript-card-status'))).data;
 
+    String? cardMeaning(WidgetTester t) =>
+        t.widget<Text>(find.byKey(const Key('transcript-card-meaning'))).data;
+
+    final field = find.byKey(const Key('transcript-card-meaning-field'));
+    final note = find.byKey(const Key('transcript-card-need-meaning'));
+
+    TextField fieldOf(WidgetTester t) => t.widget<TextField>(field);
+
+    bool focused(WidgetTester t) => fieldOf(t).focusNode!.hasFocus;
+
+    Future<void> tapKeep(WidgetTester t) async {
+      await reveal(t, keep);
+      await t.tap(keep);
+      await t.pumpAndSettle();
+    }
+
+    /// Asks for the field, types [meaning] into it and keeps the word.
+    Future<void> keepWithMeaning(WidgetTester t, String meaning) async {
+      await tapKeep(t);
+      await t.enterText(field, meaning);
+      await t.pump();
+      await tapKeep(t);
+    }
+
     testWidgets('the card keeps the word with its one line', (t) async {
       await seed();
       await open(t);
@@ -627,13 +651,12 @@ void main() {
         findsOneWidget,
       );
       expect(kept, findsNothing);
-      await reveal(t, keep);
-      await t.tap(keep);
-      await t.pumpAndSettle();
+      await keepWithMeaning(t, 'runs');
       expect(keep, findsNothing);
       expect(keptText(t), VideoWording.inRepasoToday);
       final added = progress.addedWords.single;
       expect(added.word, 'corre');
+      expect(added.meaning, 'runs');
       expect(added.sentence, 'El perro corre');
       expect(added.source, AddedWordSource.video);
       final saved = jsonEncode(progress.raw);
@@ -656,20 +679,23 @@ void main() {
       await seed();
       await open(t);
       await tapWord(t, corre);
-      await reveal(t, keep);
-      await t.tap(keep);
-      await t.pumpAndSettle();
+      expect(cardMeaning(t), VideoWording.noMeaning);
+      await keepWithMeaning(t, 'runs');
+      expect(cardMeaning(t), 'runs');
       await reveal(t, find.byKey(const Key('transcript-card-close')));
       await t.tap(find.byKey(const Key('transcript-card-close')));
       await t.pump();
       await tapWord(t, corre);
       expect(keep, findsNothing);
+      expect(field, findsNothing);
+      expect(cardMeaning(t), 'runs');
       expect(keptText(t), VideoWording.inRepasoToday);
       await close(t);
 
       await open(t);
       await tapWord(t, corre);
       expect(keep, findsNothing);
+      expect(cardMeaning(t), 'runs');
       expect(keptText(t), VideoWording.inRepasoToday);
       expect(progress.addedWords, hasLength(1));
       await close(t);
@@ -679,6 +705,9 @@ void main() {
       await seed();
       await open(t);
       await tapWord(t, corre);
+      await tapKeep(t);
+      await t.enterText(field, 'runs');
+      await t.pump();
       await reveal(t, keep);
       final saves = progress.saves;
       await t.tap(keep);
@@ -686,6 +715,8 @@ void main() {
       await t.pumpAndSettle();
       expect(progress.addedWords, hasLength(1));
       expect(progress.saves, saves + 1);
+      expect(field, findsNothing);
+      expect(note, findsNothing);
       await close(t);
     });
 
@@ -699,13 +730,263 @@ void main() {
       );
       await open(t);
       await tapWord(t, 'transcript-word-0-2');
-      await reveal(t, keep);
-      await t.tap(keep);
-      await t.pumpAndSettle();
+      await keepWithMeaning(t, 'runs');
       await tapWord(t, 'transcript-word-1-0');
       expect(keep, findsNothing);
+      expect(cardMeaning(t), 'runs');
       expect(keptText(t), VideoWording.inRepasoToday);
       expect(progress.addedWords.single.sentence, 'El perro corre');
+      await close(t);
+    });
+
+    testWidgets('a word with a meaning is still kept in one tap', (t) async {
+      await seed();
+      await open(t);
+      await tapWord(t, 'transcript-word-0-3');
+      expect(cardMeaning(t), 'big');
+      await tapKeep(t);
+      expect(field, findsNothing);
+      expect(progress.addedWords.single.meaning, 'big');
+      await close(t);
+    });
+
+    testWidgets('the first tap opens the field and saves nothing', (t) async {
+      await seed();
+      await open(t);
+      await tapWord(t, corre);
+      expect(field, findsNothing);
+      final saves = progress.saves;
+      await tapKeep(t);
+      expect(progress.saves, saves);
+      expect(progress.addedWords, isEmpty);
+      expect(note, findsNothing);
+      expect(focused(t), isTrue);
+      expect(t.testTextInput.isVisible, isTrue);
+      final w = fieldOf(t);
+      expect(w.decoration!.labelText, VideoWording.meaningLabel);
+      expect(w.decoration!.hintText, VideoWording.meaningHint);
+      expect(w.textInputAction, TextInputAction.done);
+      expect(w.textCapitalization, TextCapitalization.none);
+      expect(w.maxLines, 1);
+      expect(cardMeaning(t), VideoWording.noMeaning);
+      expect(t.getRect(field).bottom, lessThanOrEqualTo(t.getRect(keep).top));
+      await close(t);
+    });
+
+    testWidgets('a blank meaning saves nothing and says one is needed', (
+      t,
+    ) async {
+      await seed();
+      await open(t);
+      await tapWord(t, corre);
+      await tapKeep(t);
+      final saves = progress.saves;
+
+      Future<void> refused() async {
+        expect(progress.saves, saves);
+        expect(progress.addedWords, isEmpty);
+        expect(
+          find.descendant(
+            of: note,
+            matching: find.text(VideoWording.needMeaning),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          t.getSemantics(note),
+          matchesSemantics(label: VideoWording.needMeaning, isLiveRegion: true),
+        );
+        expect(focused(t), isTrue);
+        expect(
+          t.getRect(note).top,
+          greaterThanOrEqualTo(t.getRect(field).bottom),
+        );
+      }
+
+      await tapKeep(t);
+      await refused();
+      await t.enterText(field, '   ');
+      await t.pump();
+      expect(note, findsNothing, reason: 'typing clears the note');
+      await tapKeep(t);
+      await refused();
+      await t.enterText(field, ' ');
+      await t.pump();
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      await refused();
+      await close(t);
+    });
+
+    testWidgets('a typed meaning is saved trimmed with the one line', (
+      t,
+    ) async {
+      await seed();
+      await open(t);
+      await tapWord(t, corre);
+      await keepWithMeaning(t, '  to run  ');
+      final added = progress.addedWords.single;
+      expect(added.meaning, 'to run');
+      expect(added.sentence, 'El perro corre');
+      final saved = jsonEncode(progress.raw);
+      for (final line in otherLines) {
+        expect(saved, isNot(contains(line)));
+      }
+      expect(field, findsNothing);
+      expect(t.testTextInput.isVisible, isFalse);
+      expect(cardMeaning(t), 'to run');
+      await close(t);
+    });
+
+    testWidgets('Done on the keyboard keeps the word', (t) async {
+      await seed();
+      await open(t);
+      await tapWord(t, corre);
+      await tapKeep(t);
+      await t.enterText(field, 'runs');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(progress.addedWords.single.meaning, 'runs');
+      expect(field, findsNothing);
+      expect(t.testTextInput.isVisible, isFalse);
+      expect(keptText(t), VideoWording.inRepasoToday);
+      await close(t);
+    });
+
+    testWidgets('typing survives playback moving to another line', (t) async {
+      await seed();
+      final p = await open(t);
+      await tapWord(t, corre);
+      await tapKeep(t);
+      await t.enterText(field, 'ru');
+      for (final at in [2.0, 5.0, 8.0]) {
+        p.at = at;
+        p.report(const VideoPlayback(state: VideoPlayState.playing));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 600));
+        await t.pump(const Duration(milliseconds: 600));
+        expect(fieldOf(t).controller!.text, 'ru', reason: 'at $at');
+        expect(focused(t), isTrue, reason: 'at $at');
+      }
+      expect(
+        t.widget<Container>(find.byKey(const Key('transcript-line-2'))).color,
+        NocheColors.litSentence,
+        reason: 'playback did move',
+      );
+      p.report(const VideoPlayback(state: VideoPlayState.paused));
+      await close(t);
+    });
+
+    testWidgets(
+      'another word, closing or removing the track clears the field',
+      (t) async {
+        await seed();
+        await open(t);
+
+        /// Opens the field for "corre", types in it and brings up the note.
+        Future<void> typeAndBlank() async {
+          await tapWord(t, corre);
+          expect(field, findsNothing);
+          await tapKeep(t);
+          expect(fieldOf(t).controller!.text, isEmpty);
+          expect(note, findsNothing);
+          await tapKeep(t);
+          expect(note, findsOneWidget);
+          await t.enterText(field, '  ');
+          await t.pump();
+        }
+
+        await typeAndBlank();
+        await t.enterText(field, 'half typed');
+        await tapWord(t, 'transcript-word-2-0');
+        expect(field, findsNothing);
+        expect(note, findsNothing);
+
+        await typeAndBlank();
+        await tapKeep(t);
+        await reveal(t, find.byKey(const Key('transcript-card-close')));
+        await t.tap(find.byKey(const Key('transcript-card-close')));
+        await t.pumpAndSettle();
+        expect(field, findsNothing);
+
+        await typeAndBlank();
+        await t.enterText(field, 'half typed');
+        await reveal(t, find.byKey(const Key('transcript-remove')));
+        await t.tap(find.byKey(const Key('transcript-remove')));
+        await t.pumpAndSettle();
+        expect(field, findsNothing);
+        expect(find.byKey(const Key('transcript-card')), findsNothing);
+        await pasteAndSave(t, _srt);
+        await t.pumpAndSettle();
+        await typeAndBlank();
+        expect(progress.addedWords, isEmpty);
+        await close(t);
+      },
+    );
+
+    // A real phone reports no bottom padding while the keyboard is up; the
+    // other case checks that a bottom inset reported twice is counted once.
+    for (final stillPadded in [true, false]) {
+      testWidgets('the field and button stay above the keyboard'
+          '${stillPadded ? ' with the bottom padding still reported' : ''}', (
+        t,
+      ) async {
+        t.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+        t.view.viewPadding = const FakeViewPadding(top: 47, bottom: 34);
+        await seed();
+        await open(t);
+        final page = find.byType(CustomScrollView);
+        final player = find.byKey(const Key('video-player'));
+        final playerSize = t.getSize(player);
+        await tapWord(t, corre);
+        await t.tap(keep);
+        await t.pumpAndSettle();
+
+        t.view.viewInsets = const FakeViewPadding(bottom: 336);
+        if (!stillPadded) {
+          t.view.padding = const FakeViewPadding(top: 47);
+        }
+        await t.pumpAndSettle();
+
+        const keyboardTop = 844.0 - 336;
+        expect(t.getRect(page).bottom, keyboardTop);
+        expect(t.getSize(player), playerSize);
+        for (final f in [field, keep]) {
+          final r = t.getRect(f);
+          expect(r.top, greaterThanOrEqualTo(t.getRect(page).top));
+          expect(r.bottom, lessThanOrEqualTo(keyboardTop));
+          expect(f.hitTestable(), findsOneWidget);
+        }
+        expect(focused(t), isTrue);
+
+        // The note appears: the whole card is still above the keyboard.
+        await t.tap(keep);
+        await t.pumpAndSettle();
+        final card = t.getRect(find.byKey(const Key('transcript-card')));
+        expect(card.bottom, lessThanOrEqualTo(keyboardTop));
+        expect(note.hitTestable(), findsOneWidget);
+        expect(keep.hitTestable(), findsOneWidget);
+        await close(t);
+      });
+    }
+
+    testWidgets('large text: the taller button clears the keyboard too', (
+      t,
+    ) async {
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await seed();
+      await open(t, size: const Size(320, 568));
+      await tapWord(t, corre);
+      await t.tap(keep);
+      await t.pumpAndSettle();
+      t.view.viewInsets = const FakeViewPadding(bottom: 260);
+      await t.pumpAndSettle();
+      const keyboardTop = 568.0 - 260;
+      expect(t.getSize(keep).height, greaterThan(48));
+      expect(t.getRect(field).top, greaterThanOrEqualTo(0));
+      expect(t.getRect(keep).bottom, lessThanOrEqualTo(keyboardTop));
+      expect(t.takeException(), isNull);
       await close(t);
     });
 
@@ -759,9 +1040,15 @@ void main() {
       await tapWord(t, corre);
       expect(t.takeException(), isNull);
       expect(t.getSize(keep).height, greaterThanOrEqualTo(48));
-      await reveal(t, keep);
-      await t.tap(keep);
-      await t.pumpAndSettle();
+      await tapKeep(t);
+      expect(field, findsOneWidget);
+      expect(t.takeException(), isNull);
+      await tapKeep(t);
+      expect(note, findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.enterText(field, 'runs');
+      await t.pump();
+      await tapKeep(t);
       expect(t.takeException(), isNull);
       expect(t.getSize(kept).height, greaterThanOrEqualTo(48));
       await close(t);

@@ -70,17 +70,130 @@ void main() {
     final k = keeper();
     expect(k.canKeep, isTrue);
     expect(k.stateOf('corre'), KeepState.notKept);
-    k.keep(info('corre'), line: 'El perro corre', opensSentence: false);
+    expect(k.needsMeaning(info('corre')), isTrue);
+    expect(
+      k.keep(
+        info('corre'),
+        line: 'El perro corre',
+        opensSentence: false,
+        typedMeaning: '  runs  ',
+      ),
+      isTrue,
+    );
     final added = progress.addedWords.single;
     expect(added.word, 'corre');
     expect(added.source, AddedWordSource.video);
     expect(added.sentence, 'El perro corre');
-    expect(added.meaning, isNull);
+    expect(added.meaning, 'runs');
     expect(added.sourceTitle, isNull);
     expect(added.addedAt, clock.nowMs());
     expect(progress.due(Skill.ear, at: clock.nowMs()), contains('corre'));
     expect(k.stateOf('corre'), KeepState.inRepasoToday);
     expect(progress.added, isEmpty);
+    expect(
+      repasoServing(course, progress)!.gamesFor('corre'),
+      contains(RepasoGame.meaning),
+    );
+  });
+
+  test('without a meaning nothing is added', () {
+    final k = keeper();
+    final before = jsonEncode(progress.raw);
+    for (final typed in [null, '', '   ', '\n\t']) {
+      expect(
+        k.keep(
+          info('corre'),
+          line: 'El perro corre',
+          opensSentence: false,
+          typedMeaning: typed,
+        ),
+        isFalse,
+        reason: '$typed',
+      );
+    }
+    expect(
+      k.keep(
+        const WordInfo(word: 'corre', status: WordStatus.unknown, meaning: ' '),
+        line: 'El perro corre',
+        opensSentence: false,
+      ),
+      isFalse,
+    );
+    expect(jsonEncode(progress.raw), before);
+    expect(k.stateOf('corre'), KeepState.notKept);
+  });
+
+  test('which words need a meaning typed', () {
+    final k = keeper();
+    WordInfo card(String word, [String? meaning]) =>
+        WordInfo(word: word, status: WordStatus.unknown, meaning: meaning);
+    expect(
+      k.needsMeaning(card('Grande')),
+      isFalse,
+      reason: 'the course has it',
+    );
+    expect(k.needsMeaning(card('arbol', 'tree')), isFalse, reason: 'the card');
+    expect(k.needsMeaning(card('corre')), isTrue);
+    expect(k.needsMeaning(card('corre', '   ')), isTrue);
+    expect(
+      keeper(catalog: courseOf([_course('grande', '  ')]))
+          .needsMeaning(card('grande')),
+      isTrue,
+    );
+  });
+
+  test(
+    'the meaning is the course\'s, else the card\'s, else the typed one',
+    () {
+      String? saved(WordInfo card) {
+        final store = FakeProgressStore(clock: clock);
+        keeper(
+          store: store,
+        ).keep(card, line: 'una', opensSentence: false, typedMeaning: 'typed');
+        return store.addedWords.single.meaning;
+      }
+
+      expect(
+        saved(
+          const WordInfo(
+            word: 'grande',
+            status: WordStatus.unknown,
+            meaning: 'card',
+          ),
+        ),
+        'big',
+      );
+      expect(
+        saved(
+          const WordInfo(
+            word: 'arbol',
+            status: WordStatus.unknown,
+            meaning: 'card',
+          ),
+        ),
+        'card',
+      );
+      expect(
+        saved(const WordInfo(word: 'corre', status: WordStatus.unknown)),
+        'typed',
+      );
+    },
+  );
+
+  test('a blank word adds nothing and does not throw', () {
+    final before = jsonEncode(progress.raw);
+    for (final word in ['', '   ']) {
+      expect(
+        keeper().keep(
+          WordInfo(word: word, status: WordStatus.unknown),
+          line: 'una línea',
+          opensSentence: true,
+          typedMeaning: 'x',
+        ),
+        isFalse,
+      );
+    }
+    expect(jsonEncode(progress.raw), before);
   });
 
   test('a course word is saved as the course writes it, with its meaning', () {
@@ -144,6 +257,7 @@ void main() {
         ),
         line: line,
         opensSentence: WordKeeper.opensSentence(words, index),
+        typedMeaning: 'x',
       );
       return store.addedWords.single.word;
     }
@@ -156,16 +270,21 @@ void main() {
 
   test('keeping again does nothing', () async {
     final k = keeper();
-    k.keep(info('corre'), line: 'El perro corre', opensSentence: false);
+    bool keepIt(String written, String line, {bool opens = false}) => k.keep(
+      info(written),
+      line: line,
+      opensSentence: opens,
+      typedMeaning: 'runs',
+    );
+    expect(keepIt('corre', 'El perro corre'), isTrue);
     await pumpEventQueue();
     var events = 0;
     final sub = progress.changes.listen((_) => events++);
     final before = jsonEncode(progress.raw);
     clock = FakeClock();
-    k
-      ..keep(info('corre'), line: 'El perro corre', opensSentence: false)
-      ..keep(info('corre'), line: 'Otra línea corre', opensSentence: false)
-      ..keep(info('CORRE'), line: 'CORRE ya', opensSentence: true);
+    expect(keepIt('corre', 'El perro corre'), isFalse);
+    expect(keepIt('corre', 'Otra línea corre'), isFalse);
+    expect(keepIt('CORRE', 'CORRE ya', opens: true), isFalse);
     await pumpEventQueue();
     expect(progress.addedWords.single.sentence, 'El perro corre');
     expect(jsonEncode(progress.raw), before);
@@ -236,7 +355,12 @@ void main() {
 
   test('a word due later is in Repaso, not in today\'s', () {
     final k = keeper();
-    k.keep(info('corre'), line: 'El perro corre', opensSentence: false);
+    k.keep(
+      info('corre'),
+      line: 'El perro corre',
+      opensSentence: false,
+      typedMeaning: 'runs',
+    );
     progress.put(
       WordRecord(
         w: 'corre',
@@ -252,9 +376,14 @@ void main() {
     final k = keeper(catalog: bare);
     expect(repasoServing(bare, progress), isNull);
     expect(k.stateOf('corre'), KeepState.notKept);
-    k.keep(info('Corre', catalog: bare), line: 'Corre ya', opensSentence: true);
+    k.keep(
+      info('Corre', catalog: bare),
+      line: 'Corre ya',
+      opensSentence: true,
+      typedMeaning: 'runs',
+    );
     expect(progress.addedWords.single.word, 'corre');
-    expect(progress.addedWords.single.meaning, isNull);
+    expect(progress.addedWords.single.meaning, 'runs');
     expect(k.stateOf('Corre'), KeepState.inRepasoToday);
     progress.put(
       WordRecord(
@@ -271,7 +400,15 @@ void main() {
     expect(k.canKeep, isFalse);
     expect(k.stateOf('corre'), KeepState.notKept);
     final before = jsonEncode(progress.raw);
-    k.keep(info('corre'), line: 'El perro corre', opensSentence: false);
+    expect(
+      k.keep(
+        info('corre'),
+        line: 'El perro corre',
+        opensSentence: false,
+        typedMeaning: 'runs',
+      ),
+      isFalse,
+    );
     expect(jsonEncode(progress.raw), before);
   });
 
@@ -286,7 +423,12 @@ void main() {
     final minutes = progress.minutes;
     final streak = progress.streak;
     final before = rest();
-    keeper().keep(info('corre'), line: 'El perro corre', opensSentence: false);
+    keeper().keep(
+      info('corre'),
+      line: 'El perro corre',
+      opensSentence: false,
+      typedMeaning: 'runs',
+    );
     expect(progress.addedWords, hasLength(1));
     expect(progress.minutes, minutes);
     expect(progress.streak, streak);

@@ -28,7 +28,7 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 
 - The transcript panel sits under the player, never over it. Lines follow the playback position; tapping a line seeks; tapping a word opens a card with its meaning (from the course's Repaso data, when it has one) and its status.
 - Status comes from `Services.progress`: no record is new, a record never answered right is learning, otherwise known. The comprehension score and the i+1 mark (a line with exactly one new word) use the same unknown set.
-- The word card's "Keep this word" adds the word to Repaso through `AddedWordsProgressStore` with the one line it was tapped in, never more of the transcript. Keeping earns no minutes, points or streak. A word Repaso already has shows that instead of the button.
+- The word card's "Keep this word" adds the word to Repaso through `AddedWordsProgressStore` with the one line it was tapped in, never more of the transcript. A word the course has no meaning for is kept only with one the learner types. Keeping earns no minutes, points or streak. A word Repaso already has shows that instead of the button.
 - A word's key trims its edge punctuation (Spanish `¿` and `¡` too) before the language rule, and one lookup gives both its colour and its card, so they always agree.
 - With overlapping cues, the current line is the one that started last among those showing.
 - A failed playback-position read is ignored; it never breaks the panel. Once the learner has a track, the "no subtitles found" note does not come back for that video.
