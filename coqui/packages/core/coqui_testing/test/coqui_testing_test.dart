@@ -103,7 +103,7 @@ void main() {
     late FakeClock clock;
     late FakeProgressStore p;
     setUp(() {
-      clock = FakeClock(DateTime.utc(2026, 11, 19, 15).millisecondsSinceEpoch);
+      clock = FakeClock(DateTime(2026, 11, 19, 15).millisecondsSinceEpoch);
       p = FakeProgressStore(clock: clock);
     });
 
@@ -1523,8 +1523,8 @@ void main() {
     });
 
     test('exposes language, stageMax, streakFreezes, and minutesOn', () {
-      final day1 = DateTime.utc(2026, 5, 1, 10);
-      final day2 = DateTime.utc(2026, 5, 2, 15);
+      final day1 = DateTime(2026, 5, 1, 10);
+      final day2 = DateTime(2026, 5, 2, 15);
       final clock = FakeClock(day1.millisecondsSinceEpoch);
       final store = FakeProgressStore(
         clock: clock,

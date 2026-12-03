@@ -50,8 +50,9 @@ StageExamResult _stageExam(
   required bool passed,
   int completedAtMs = _t0,
   String? testId,
+  num? points,
 }) {
-  final score = passed ? 18 : 10;
+  final score = points ?? (passed ? 18 : 10);
   return StageExamResult(
     stage: stage,
     reading: StageExamPaperResult(skill: CheckSkill.reading, points: score),
@@ -80,6 +81,160 @@ void _saveAllSkills(
 }
 
 void main() {
+  group('saved progress visibility', () {
+    final result = _skillResult(
+      CheckSkill.reading,
+      CheckLevel.belowA1,
+      points: 0,
+    );
+    final checkpoint = _inProgress(CheckSkill.reading, taskIndex: 0);
+    final exam = _stageExam(CheckLevel.a1, passed: false, points: 0);
+
+    final checkWriters = <String, void Function(FakeProgressStore)>{
+      'a zero-score skill result': (store) =>
+          store.saveSkillCheckResult(result),
+      'a resumable checkpoint at task zero': (store) =>
+          store.saveSkillCheckInProgress(checkpoint),
+      'a completed failed exam with zero scores': (store) =>
+          store.saveStageExamResult(exam),
+    };
+
+    for (final entry in checkWriters.entries) {
+      test('${entry.key} counts on its own and after reimport', () {
+        final store = FakeProgressStore(language: arabicTestLanguage);
+        expect(store.hasProgress, isFalse);
+        entry.value(store);
+        expect(store.hasProgress, isTrue);
+        expect(store.raw['palabras'], isEmpty);
+        expect(store.raw['cuentos'], isEmpty);
+        final json = store.export();
+
+        store.reset();
+        expect(store.hasProgress, isFalse);
+        expect(FakeProgressStore(json: json).hasProgress, isTrue);
+        store.import(json);
+        expect(store.hasProgress, isTrue);
+
+        store.import('{}');
+        expect(store.hasProgress, isFalse);
+      });
+    }
+
+    test('clearing the last checkpoint removes visibility', () {
+      final store = FakeProgressStore()..saveSkillCheckInProgress(checkpoint);
+      expect(store.hasProgress, isTrue);
+      store.clearSkillCheckInProgress(CheckSkill.reading);
+      expect(store.hasProgress, isFalse);
+    });
+
+    test(
+      'truthy word or story values count, while unrelated state does not',
+      () {
+        final store = FakeProgressStore(
+          json: '{"palabras":{"w":false,"x":0},"cuentos":{"s":null,"t":""}}',
+        );
+        store
+          ..addMinutes(1)
+          ..markA1Done();
+        expect(store.hasProgress, isFalse);
+
+        store.import('{"palabras":{"w":{}},"cuentos":[]}');
+        expect(store.hasProgress, isTrue);
+        store.import('{"palabras":[],"cuentos":{"s":{"n":0}}}');
+        expect(store.hasProgress, isTrue);
+      },
+    );
+
+    test('ignores invalid, incomplete, and mismatched check records', () {
+      final resultJson = result.toJson();
+      final checkpointJson = checkpoint.toJson();
+      final examJson = exam.toJson();
+      final readingPaper = exam.reading.toJson();
+      final invalidChecks = <Object?>[
+        'junk',
+        {'skills': [], 'inProgress': false, 'stageExams': {}},
+        for (final field in ['points', 'completedAtMs'])
+          {
+            'skills': {
+              'reading': {...resultJson}..remove(field),
+            },
+          },
+        {
+          'skills': {
+            'reading': {...resultJson, 'points': '0'},
+          },
+        },
+        {
+          'skills': {'writing': resultJson},
+        },
+        for (final field in ['taskIndex', 'startedAtMs', 'updatedAtMs'])
+          {
+            'inProgress': {
+              'reading': {...checkpointJson}..remove(field),
+            },
+          },
+        {
+          'inProgress': {'writing': checkpointJson},
+        },
+        {
+          'inProgress': {
+            'reading': {...checkpointJson, 'testId': '  '},
+          },
+        },
+        {
+          'inProgress': {
+            'reading': {...checkpointJson, 'taskIndex': -1},
+          },
+        },
+        {
+          'stageExams': [
+            {...examJson}..remove('completedAtMs'),
+          ],
+        },
+        {
+          'stageExams': [
+            {...examJson}..remove('speaking'),
+          ],
+        },
+        {
+          'stageExams': [
+            {...examJson, 'reading': readingPaper..remove('points')},
+          ],
+        },
+        {
+          'stageExams': [
+            {...examJson, 'reading': exam.writing.toJson()},
+          ],
+        },
+      ];
+      for (final checks in invalidChecks) {
+        final store = FakeProgressStore(json: jsonEncode({'checks': checks}));
+        expect(store.hasProgress, isFalse, reason: '$checks');
+      }
+    });
+
+    test('check readers still decode missing numeric fields as zero', () {
+      final store = FakeProgressStore(
+        json: jsonEncode({
+          'checks': {
+            'skills': {'reading': result.toJson()..remove('points')},
+            'inProgress': {'reading': checkpoint.toJson()..remove('taskIndex')},
+            'stageExams': [
+              {
+                ...exam.toJson(),
+                'reading': exam.reading.toJson()..remove('points'),
+              },
+            ],
+          },
+        }),
+      );
+      expect(store.skillCheckResult(CheckSkill.reading)?.points, 0);
+      expect(store.skillCheckInProgress(CheckSkill.reading)?.taskIndex, 0);
+      expect(store.stageExamResults.single.reading.points, 0);
+      expect(store.hasProgress, isFalse);
+    });
+  });
+
   group('FakeProgressStore as CheckProgressStore', () {
     test('implements CheckProgressStore and delegates via ProgressStore', () {
       final store = FakeProgressStore(clock: FakeClock(_t0));
