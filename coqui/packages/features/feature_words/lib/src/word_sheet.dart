@@ -437,11 +437,16 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
       ),
       child: Row(
         children: [
-          Text(
-            skill,
-            style: NocheType.bodyLarge.copyWith(
-              color: NocheColors.text,
-              fontWeight: FontWeight.w700,
+          // The dots of Ear and Mouth start at the same place, unless the
+          // label is larger than that.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 64),
+            child: Text(
+              skill,
+              style: NocheType.bodyLarge.copyWith(
+                color: NocheColors.text,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const SizedBox(width: 16),
@@ -472,8 +477,7 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final g in _sheet.games)
-              NocheChip(label: WordsWording.gameName(g)),
+            for (final g in _sheet.games) GameChip(WordsWording.gameName(g)),
           ],
         ),
         const SizedBox(height: 12),

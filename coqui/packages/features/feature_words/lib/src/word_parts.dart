@@ -184,6 +184,28 @@ class WordTag extends StatelessWidget {
   }
 }
 
+/// A game's name as a chip (`.gchip` of the boards): a pill that wraps its
+/// text when it must, so a large text size never overflows.
+class GameChip extends StatelessWidget {
+  const GameChip(this.label, {super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minHeight: NocheSize.chipHeight),
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 6),
+    decoration: BoxDecoration(
+      color: NocheColors.chip,
+      borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+    ),
+    child: Text(
+      label,
+      style: NocheType.button.copyWith(color: NocheColors.text, height: 1.2),
+    ),
+  );
+}
+
 /// The speaker disc of a word's own sound: a touch plays it, a second touch
 /// stops it. Hidden when the clip cannot be made ready.
 class SpeakerButton extends StatelessWidget {

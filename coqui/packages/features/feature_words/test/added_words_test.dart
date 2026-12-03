@@ -1,0 +1,1023 @@
+// Adding a word and seeing it in Repaso right away: the add sheet, the notice,
+// the counts, and the word sheet of an added word.
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_words/src/add_box.dart';
+import 'package:feature_words/src/motion.dart';
+import 'package:feature_words/src/word_sheet.dart';
+import 'package:feature_words/src/wording.dart';
+import 'package:feature_words/src/words_view.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'support.dart';
+
+Finder get _wordField => inSheet(find.byKey(const Key('add-word-field')));
+Finder get _meaningField => inSheet(find.byKey(const Key('add-meaning-field')));
+Finder get _submit => inSheet(find.byKey(const Key('add-submit')));
+
+Future<void> _openAdd(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('words-add-pill')));
+  await tester.pumpAndSettle();
+  expect(sheet, findsOneWidget);
+}
+
+Future<void> _type(WidgetTester tester, Finder field, String text) async {
+  await tester.enterText(field, text);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _addUnknown(
+  WidgetTester tester,
+  String word,
+  String meaning,
+) async {
+  await _type(tester, _wordField, word);
+  await _type(tester, _meaningField, meaning);
+  await tester.tap(_submit);
+  await tester.pumpAndSettle();
+}
+
+bool _enabled(WidgetTester tester, Finder button) =>
+    tester.widget<NochePrimaryButton>(button).onPressed != null;
+
+AddedWord _store(
+  Rig rig,
+  String word, {
+  String? meaning,
+  String? sentence,
+  AddedWordSource source = AddedWordSource.typed,
+  String? title,
+  int? at,
+}) => rig.progress.addAddedWord(
+  AddedWord(
+    word: word,
+    meaning: meaning,
+    sentence: sentence,
+    source: source,
+    sourceTitle: title,
+    addedAt: at ?? rig.now,
+  ),
+);
+
+int _listeningTotal(Rig rig) =>
+    buildWordsViewSync(rig.services).listening.totalWords;
+
+Finder _inRow(String word, String text) =>
+    find.descendant(of: wordRow(word), matching: find.text(text));
+
+void main() {
+  group('adding a word shows it in Repaso at once', () {
+    testWidgets(
+      'an unknown word with a typed meaning: every count goes up by one, the notice shows, Start review is there',
+      (tester) async {
+        final rig = addedRig();
+        await pumpTab(tester, rig, initialSkill: WordsSkill.speaking);
+        final before = _listeningTotal(rig);
+        expect(buildWordsViewSync(rig.services).listening.dueToday, 14);
+
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'zapato');
+        expect(find.text(WordsWording.tagNotInCourse), findsOneWidget);
+        expect(_enabled(tester, _submit), isFalse);
+        expect(find.text(WordsWording.needMeaning), findsOneWidget);
+        await _type(tester, _meaningField, 'shoe');
+        expect(find.text(WordsWording.needMeaning), findsNothing);
+        expect(_enabled(tester, _submit), isTrue);
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+
+        // The Listening tab, with every count one up.
+        expect(
+          tester
+              .widget<NocheSegmented<WordsSkill>>(
+                find.byType(NocheSegmented<WordsSkill>),
+              )
+              .selected,
+          WordsSkill.listening,
+        );
+        expect(dueCardCount(tester), '15');
+        final chart = tester.widget<NocheBarChart>(find.byType(NocheBarChart));
+        expect(chart.items.first.label, WordsWording.bucketToday);
+        expect(chart.items.first.value, 15);
+        expect(
+          find.text(WordsWording.chartHeading(before + 1).toUpperCase()),
+          findsOneWidget,
+        );
+        expect(wordRow('zapato'), findsOneWidget);
+        expect(
+          _inRow('zapato', WordsWording.addedByYouDue(WordsWording.backToday)),
+          findsOneWidget,
+        );
+        expect(
+          find.text('zapato${WordsWording.noticeInReviewTail}'),
+          findsOneWidget,
+        );
+        final button = reviewButton(tester);
+        expect(
+          (button.label, button.enabled),
+          (WordsWording.startReview, true),
+        );
+
+        // Repaso asks it.
+        final due = repasoServing(
+          rig.course,
+          rig.progress,
+        )!.dueToday(atMs: rig.now);
+        expect(due, contains('zapato'));
+        expect(due, hasLength(15));
+        expect(rig.progress.addedWord('zapato')?.meaning, 'shoe');
+        expect(rig.progress.added, isEmpty);
+
+        await tester.tap(find.byKey(const Key('words-review-button')));
+        await tester.pumpAndSettle();
+        expect(rig.nav.routes, [const ReviewRoute()]);
+
+        // The notice goes after its time.
+        await tester.pump(WordsMotion.noticeHold);
+        await tester.pump();
+        expect(find.byKey(const Key('words-notice')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a course word brings its meaning, picture and sound before it is added, and is added by its own spelling',
+      (tester) async {
+        final rig = addedRig(zapatoInCourse: true);
+        await pumpTab(tester, rig);
+        final before = _listeningTotal(rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'ZAPATO');
+
+        expect(inSheet(find.text('zapato')), findsOneWidget);
+        expect(inSheet(find.text('shoe')), findsOneWidget);
+        expect(find.text(WordsWording.tagInCourse), findsOneWidget);
+        expect(rig.pictures.shown, isNotEmpty);
+        expect(
+          find.text(
+            WordsWording.courseBrings(
+              meaning: true,
+              picture: true,
+              sound: true,
+            )!,
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('every game'), findsNothing);
+        expect(_enabled(tester, _submit), isTrue);
+
+        await tester.tap(
+          inSheet(find.byKey(const ValueKey('speaker:solo-zapato'))),
+        );
+        await tester.pumpAndSettle();
+        expect(rig.clips.played, ['solo-zapato']);
+
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        final stored = rig.progress.addedWords.single;
+        expect(stored.word, 'zapato');
+        expect(stored.meaning, isNull);
+        expect(dueCardCount(tester), '15');
+        expect(
+          find.text(WordsWording.chartHeading(before + 1).toUpperCase()),
+          findsOneWidget,
+        );
+        expect(
+          repasoServing(rig.course, rig.progress)!.dueToday(atMs: rig.now),
+          hasLength(15),
+        );
+        expect(
+          find.text('zapato${WordsWording.noticeInReviewTail}'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'with no word due, adding one replaces the done line with Start review',
+      (tester) async {
+        final rig = addedRig(due: 0);
+        await pumpTab(tester, rig);
+        expect(reviewDoneText(tester), isNotNull);
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+        await _openAdd(tester);
+        await _addUnknown(tester, 'zapato', 'shoe');
+        expect(reviewDoneText(tester), isNull);
+        final button = reviewButton(tester);
+        expect(
+          (button.label, button.enabled),
+          (WordsWording.startReview, true),
+        );
+        expect(dueCardCount(tester), '1');
+      },
+    );
+
+    testWidgets('a word Repaso cannot serve does not say it comes back today', (
+      tester,
+    ) async {
+      final rig = addedRig(solInCourse: true);
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      await _type(tester, _wordField, 'sol');
+      expect(find.text(WordsWording.tagInCourse), findsOneWidget);
+      // The course brings none of the three: no note about it.
+      expect(find.textContaining('from the course'), findsNothing);
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'sol${WordsWording.noticeInWordsTail}${WordsWording.noticeStoryTail}',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('comes back today'), findsNothing);
+      expect(dueCardCount(tester), '14');
+      expect(
+        _inRow('sol', WordsWording.addedByYouDue(WordsWording.backInStory)),
+        findsOneWidget,
+      );
+      expect(
+        repasoServing(rig.course, rig.progress)!.dueToday(atMs: rig.now),
+        isNot(contains('sol')),
+      );
+    });
+
+    testWidgets(
+      'an added word the course does not know and Repaso cannot serve is in your words, with no story',
+      (tester) async {
+        // No games data: nothing but picture pairs is served.
+        final rig = Rig();
+        rig.word('casa', ear: 2, due: 3);
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _addUnknown(tester, 'zapato', 'shoe');
+        expect(
+          find.text('zapato${WordsWording.noticeInWordsTail}'),
+          findsOneWidget,
+        );
+        expect(_inRow('zapato', WordsWording.addedByYou), findsOneWidget);
+      },
+    );
+  });
+
+  group('the word field', () {
+    testWidgets('empty: the note and a disabled button', (tester) async {
+      final rig = addedRig();
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      expect(find.text(WordsWording.addEmptyNote), findsOneWidget);
+      final b = inSheet(
+        find.widgetWithText(NochePrimaryButton, WordsWording.addToReview),
+      );
+      expect(_enabled(tester, b), isFalse);
+      await _type(tester, _wordField, '  ?! ');
+      expect(find.text(WordsWording.addEmptyNote), findsOneWidget);
+    });
+
+    testWidgets(
+      'an unknown word needs a meaning; a blank meaning cannot be added',
+      (tester) async {
+        final rig = addedRig();
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'zapato');
+        await _type(tester, _meaningField, '    ');
+        expect(_enabled(tester, _submit), isFalse);
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(sheet, findsOneWidget);
+        expect(rig.progress.addedWords, isEmpty);
+      },
+    );
+
+    testWidgets('the typed meaning survives edits to the word', (tester) async {
+      final rig = addedRig();
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      await _type(tester, _wordField, 'zapato');
+      await _type(tester, _meaningField, 'shoe');
+      await _type(tester, _wordField, 'zapatos');
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: _meaningField,
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        'shoe',
+      );
+      expect(_enabled(tester, _submit), isTrue);
+    });
+
+    testWidgets('a double tap adds once', (tester) async {
+      final rig = addedRig();
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      await _type(tester, _wordField, 'zapato');
+      await _type(tester, _meaningField, 'shoe');
+      final ticks = rig.haptics.ticks;
+      await tester.tap(_submit);
+      await tester.tap(_submit, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(rig.haptics.ticks - ticks, 1);
+      expect(rig.progress.addedWords, hasLength(1));
+      expect(dueCardCount(tester), '15');
+    });
+
+    testWidgets(
+      'Enter in the word field moves to the meaning of an unknown word, then adds',
+      (tester) async {
+        final rig = addedRig();
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await tester.tap(_wordField);
+        await _type(tester, _wordField, 'zapato');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        final meaning = tester.widget<TextField>(
+          find.descendant(of: _meaningField, matching: find.byType(TextField)),
+        );
+        expect(meaning.focusNode!.hasFocus, isTrue);
+        expect(rig.progress.addedWords, isEmpty);
+        await tester.enterText(_meaningField, 'shoe');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(rig.progress.addedWords.single.word, 'zapato');
+      },
+    );
+
+    testWidgets('Enter in the word field adds a course word', (tester) async {
+      final rig = addedRig(zapatoInCourse: true);
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      await tester.tap(_wordField);
+      await tester.enterText(_wordField, 'zapato');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(rig.progress.addedWords.single.word, 'zapato');
+      expect(sheet, findsNothing);
+    });
+  });
+
+  group('a word he already has', () {
+    testWidgets(
+      'a course word: says so and when it comes back, saves nothing, and "See" opens its sheet',
+      (tester) async {
+        final rig = addedRig();
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'CASA');
+        expect(find.text(WordsWording.tagAlready), findsOneWidget);
+        expect(find.text(WordsWording.comesBackInDays(3)), findsOneWidget);
+        expect(find.text(WordsWording.nothingTwice), findsOneWidget);
+        expect(_submit, findsNothing);
+        expect(rig.progress.addedWords, isEmpty);
+
+        await tester.tap(inSheet(find.text(WordsWording.seeWord('casa'))));
+        await tester.pumpAndSettle();
+        expect(rig.progress.addedWords, isEmpty);
+        expect(sheet, findsOneWidget);
+        expect(tester.widget<NocheSheet>(sheet).title, 'casa');
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-heading'))),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('an added word: the same, and nothing is added twice', (
+      tester,
+    ) async {
+      final rig = addedRig();
+      _store(rig, 'zapato', meaning: 'shoe');
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      await _type(tester, _wordField, 'ZAPATO');
+      expect(find.text(WordsWording.tagAlready), findsOneWidget);
+      expect(find.text('shoe'), findsWidgets);
+      expect(find.text(WordsWording.comesBackToday), findsOneWidget);
+      expect(_submit, findsNothing);
+      await tester.tap(inSheet(find.text(WordsWording.seeWord('zapato'))));
+      await tester.pumpAndSettle();
+      expect(rig.progress.addedWords, hasLength(1));
+      expect(tester.widget<NocheSheet>(sheet).title, 'zapato');
+      expect(inSheet(find.text(WordsWording.youAddedThis)), findsOneWidget);
+    });
+  });
+
+  group('suggestions', () {
+    testWidgets(
+      'a word without its accent finds the accented one, and "Use papa instead" adds papa beside papá',
+      (tester) async {
+        final rig = addedRig();
+        _store(rig, 'papá', meaning: 'dad');
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'papa');
+        expect(find.text(WordsWording.tagAlready), findsOneWidget);
+        expect(inSheet(find.text('papá')), findsOneWidget);
+        final use = inSheet(find.text(WordsWording.useTyped('papa')));
+        expect(use, findsOneWidget);
+
+        await tester.tap(use);
+        await tester.pumpAndSettle();
+        expect(find.text(WordsWording.tagNotInCourse), findsOneWidget);
+        expect(use, findsNothing);
+        await _type(tester, _meaningField, 'potato');
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(
+          [for (final a in rig.progress.addedWords) a.word],
+          ['papá', 'papa'],
+        );
+      },
+    );
+
+    testWidgets('any change to the word clears "Use it as typed"', (
+      tester,
+    ) async {
+      final rig = addedRig();
+      _store(rig, 'papá', meaning: 'dad');
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      await _type(tester, _wordField, 'papa');
+      await tester.tap(inSheet(find.text(WordsWording.useTyped('papa'))));
+      await tester.pumpAndSettle();
+      await _type(tester, _wordField, 'papa ');
+      await _type(tester, _wordField, 'papa');
+      expect(find.text(WordsWording.tagAlready), findsOneWidget);
+    });
+
+    testWidgets('a short word in front: "la casa" finds casa', (tester) async {
+      final rig = addedRig();
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      await _type(tester, _wordField, 'la casa');
+      expect(find.text(WordsWording.tagAlready), findsOneWidget);
+      expect(inSheet(find.text(WordsWording.seeWord('casa'))), findsOneWidget);
+      expect(
+        inSheet(find.text(WordsWording.useTyped('la casa'))),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'a course word typed without its accent is added as the course spells it',
+      (tester) async {
+        final rig = addedRig();
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'pajaro');
+        expect(find.text(WordsWording.tagInCourse), findsOneWidget);
+        expect(
+          inSheet(find.text(WordsWording.useTyped('pajaro'))),
+          findsOneWidget,
+        );
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(rig.progress.addedWords.single.word, 'pájaro');
+      },
+    );
+  });
+
+  group('a goal', () {
+    testWidgets(
+      'is kept apart from words: no count changes, no "comes later"',
+      (tester) async {
+        final rig = addedRig();
+        await pumpTab(tester, rig);
+        final heading = WordsWording.chartHeading(_listeningTotal(rig))
+            .toUpperCase();
+        await _openAdd(tester);
+        expect(inSheet(find.text(WordsWording.kindWord)), findsOneWidget);
+        await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
+        await tester.pumpAndSettle();
+        expect(inSheet(find.text(WordsWording.goalExample)), findsOneWidget);
+        expect(inSheet(find.text(WordsWording.goalNote)), findsOneWidget);
+        await _type(
+          tester,
+          inSheet(find.byKey(const Key('add-goal-field'))),
+          'talk to my son',
+        );
+        await tester.tap(inSheet(find.byKey(const Key('add-goal-save'))));
+        await tester.pumpAndSettle();
+        expect(sheet, findsOneWidget);
+        expect(rig.progress.added, ['talk to my son']);
+        expect(rig.progress.addedWords, isEmpty);
+        expect(find.textContaining('comes later'), findsNothing);
+        expect(find.textContaining('Material for it'), findsNothing);
+        await closeSheet(tester);
+        expect(dueCardCount(tester), '14');
+        expect(find.text(heading), findsOneWidget);
+        expect(find.byKey(const Key('words-notice')), findsNothing);
+      },
+    );
+
+    testWidgets('a store that holds no added words offers only the goal', (
+      tester,
+    ) async {
+      final rig = Rig();
+      final plain = fakeServices(
+        course: rig.course,
+        progress: _NoAddedWords(),
+        clock: rig.clock,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: coquiTheme(),
+          home: Scaffold(
+            body: AddBoxSheetBody(
+              services: plain,
+              close: () {},
+              onAdded: (_) {},
+              onSee: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(WordsWording.kindWord), findsNothing);
+      expect(find.text(WordsWording.goalLabel), findsOneWidget);
+      expect(find.byKey(const Key('add-goal-field')), findsOneWidget);
+    });
+  });
+
+  group('the word sheet of an added word', () {
+    testWidgets(
+      'says "You added this" and where from; a word that was not added says neither',
+      (tester) async {
+        final rig = addedRig();
+        _store(rig, 'zapato', meaning: 'shoe');
+        _store(rig, 'chiringa', meaning: 'kite', at: rig.now - 864e5.toInt());
+        _store(rig, 'nube', meaning: 'cloud', at: rig.now - 3 * 864e5.toInt());
+        _store(rig, 'beso', source: AddedWordSource.video, title: 'Dos besos');
+        _store(rig, 'taza', source: AddedWordSource.text);
+        await pumpTab(tester, rig);
+        Future<void> look(String w, String line) async {
+          await tapWordRow(tester, w);
+          expect(inSheet(find.text(WordsWording.youAddedThis)), findsOneWidget);
+          expect(inSheet(find.text(line)), findsOneWidget);
+          expect(
+            inSheet(find.byKey(const Key('word-sheet-remove'))),
+            findsOneWidget,
+          );
+          await closeSheet(tester);
+        }
+
+        await look('zapato', WordsWording.typedToday);
+        await look('chiringa', WordsWording.typedYesterday);
+        await look('nube', WordsWording.typedDaysAgo(3));
+        await look('beso', WordsWording.keptFromVideo('Dos besos'));
+        await look('taza', WordsWording.keptFromText(null));
+
+        await tapWordRow(tester, 'w01');
+        expect(inSheet(find.text(WordsWording.youAddedThis)), findsNothing);
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-remove'))),
+          findsNothing,
+        );
+        expect(
+          inSheet(find.text(WordsWording.appearsIn.toUpperCase())),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'a meaning the course does not have can be changed: saved on close, kept when blank',
+      (tester) async {
+        final rig = addedRig();
+        _store(rig, 'zapato', meaning: 'shoe');
+        await pumpTab(tester, rig);
+        await tapWordRow(tester, 'zapato');
+        final field = inSheet(
+          find.byKey(const Key('word-sheet-meaning-field')),
+        );
+        expect(
+          tester
+              .widget<TextField>(
+                find.descendant(of: field, matching: find.byType(TextField)),
+              )
+              .controller!
+              .text,
+          'shoe',
+        );
+        // Unchanged: nothing is saved.
+        await closeSheet(tester);
+        expect(rig.progress.addedWord('zapato')?.meaning, 'shoe');
+
+        await tapWordRow(tester, 'zapato');
+        await tester.enterText(field, '  sandal ');
+        await closeSheet(tester);
+        expect(rig.progress.addedWord('zapato')?.meaning, 'sandal');
+
+        await tapWordRow(tester, 'zapato');
+        await tester.enterText(field, '   ');
+        await closeSheet(tester);
+        expect(rig.progress.addedWord('zapato')?.meaning, 'sandal');
+        await tapWordRow(tester, 'zapato');
+        expect(
+          tester
+              .widget<TextField>(
+                find.descendant(of: field, matching: find.byType(TextField)),
+              )
+              .controller!
+              .text,
+          'sandal',
+        );
+      },
+    );
+
+    testWidgets('Enter saves the meaning while the sheet stays open', (
+      tester,
+    ) async {
+      final rig = addedRig();
+      _store(rig, 'zapato', meaning: 'shoe');
+      await pumpTab(tester, rig);
+      await tapWordRow(tester, 'zapato');
+      final field = inSheet(find.byKey(const Key('word-sheet-meaning-field')));
+      await tester.tap(field);
+      await tester.enterText(field, 'boot');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
+      expect(rig.progress.addedWord('zapato')?.meaning, 'boot');
+    });
+
+    testWidgets(
+      'a course word shows what the course says: its meaning, not editable',
+      (tester) async {
+        final rig = addedRig(zapatoInCourse: true);
+        _store(rig, 'zapato');
+        await pumpTab(tester, rig);
+        await tapWordRow(tester, 'zapato');
+        expect(inSheet(find.text(WordsWording.means)), findsOneWidget);
+        expect(inSheet(find.text('shoe')), findsOneWidget);
+        expect(inSheet(find.byType(TextField)), findsNothing);
+        expect(inSheet(find.text(WordsWording.yourMeaning)), findsNothing);
+        expect(rig.pictures.shown, isNotEmpty);
+        // One speaker for the word's own sound.
+        await tester.tap(
+          inSheet(find.byKey(const ValueKey('speaker:solo-zapato'))),
+        );
+        await tester.pumpAndSettle();
+        expect(rig.clips.played, ['solo-zapato']);
+        expect(
+          inSheet(find.text(WordsWording.gameName(WordGame.cual))),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('the sentence it was kept with and the games it appears in', (
+      tester,
+    ) async {
+      final rig = addedRig();
+      _store(
+        rig,
+        'zapato',
+        meaning: 'shoe',
+        sentence: 'Mi zapato es azul.',
+        source: AddedWordSource.video,
+      );
+      await pumpTab(tester, rig);
+      await tapWordRow(tester, 'zapato');
+      expect(
+        inSheet(find.text(WordsWording.itsSentence.toUpperCase())),
+        findsOneWidget,
+      );
+      expect(
+        inSheet(find.text('Mi zapato es azul.', findRichText: true)),
+        findsOneWidget,
+      );
+      for (final g in [
+        WordGame.meaning,
+        WordGame.hear,
+        WordGame.match,
+        WordGame.say,
+        WordGame.build,
+      ]) {
+        await tester.scrollUntilVisible(
+          inSheet(find.text(WordsWording.gameName(g))),
+          60,
+          scrollable: inSheet(find.byType(Scrollable)).first,
+        );
+        expect(inSheet(find.text(WordsWording.gameName(g))), findsOneWidget);
+      }
+      expect(inSheet(find.text(WordsWording.gamesNote)), findsOneWidget);
+      expect(
+        inSheet(find.text(WordsWording.gameName(WordGame.cual))),
+        findsNothing,
+      );
+    });
+
+    testWidgets('Ear and Mouth: dots, "Not said yet", and the return line', (
+      tester,
+    ) async {
+      final rig = addedRig();
+      _store(rig, 'zapato', meaning: 'shoe');
+      await pumpTab(tester, rig);
+      await tapWordRow(tester, 'zapato');
+      expect(sheetStages(tester), [1, 0]);
+      expect(
+        tester
+            .widget<Text>(
+              inSheet(find.byKey(const Key('word-sheet-comes-back'))),
+            )
+            .data,
+        WordsWording.comesBackToday,
+      );
+      expect(inSheet(find.text(WordsWording.notSaidYet)), findsOneWidget);
+      expect(
+        inSheet(find.bySemanticsLabel(WordsWording.stageSemantic('Ear', 1, 4))),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'Remove asks first; Keep it keeps it; Remove takes it out and the counts go down',
+      (tester) async {
+        final rig = addedRig();
+        _store(rig, 'zapato', meaning: 'shoe');
+        await pumpTab(tester, rig);
+        expect(dueCardCount(tester), '15');
+
+        await tapWordRow(tester, 'zapato');
+        final remove = inSheet(find.byKey(const Key('word-sheet-remove')));
+        await tester.scrollUntilVisible(
+          remove,
+          60,
+          scrollable: inSheet(find.byType(Scrollable)).first,
+        );
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        expect(
+          inSheet(find.text(WordsWording.removeQuestion('zapato'))),
+          findsOneWidget,
+        );
+        expect(inSheet(find.text(WordsWording.removeBodyOwn)), findsOneWidget);
+
+        await tester.ensureVisible(inSheet(find.text(WordsWording.keepIt)));
+        await tester.pumpAndSettle();
+        await tester.tap(inSheet(find.text(WordsWording.keepIt)));
+        await tester.pumpAndSettle();
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-remove'))),
+          findsOneWidget,
+        );
+        expect(rig.progress.addedWord('zapato'), isNotNull);
+
+        // A meaning typed and then Remove: the edit is not saved afterwards.
+        await tester.enterText(
+          inSheet(find.byKey(const Key('word-sheet-meaning-field'))),
+          'sandal',
+        );
+        await tester.tap(inSheet(find.byKey(const Key('word-sheet-remove'))));
+        await tester.pumpAndSettle();
+        final confirm = inSheet(
+          find.byKey(const Key('word-sheet-remove-confirm')),
+        );
+        await tester.ensureVisible(confirm);
+        await tester.pumpAndSettle();
+        final ticks = rig.haptics.ticks;
+        await tester.tap(confirm);
+        await tester.tap(confirm, warnIfMissed: false);
+        await tester.pumpAndSettle();
+        expect(rig.haptics.ticks - ticks, 1);
+        expect(sheet, findsNothing);
+        expect(rig.progress.addedWord('zapato'), isNull);
+        expect(rig.progress.addedWords, isEmpty);
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+        await tester.pumpAndSettle();
+        expect(dueCardCount(tester), '14');
+        expect(wordRow('zapato'), findsNothing);
+      },
+    );
+
+    testWidgets('removing a course word says what happens to it', (
+      tester,
+    ) async {
+      final rig = addedRig(zapatoInCourse: true);
+      _store(rig, 'zapato');
+      await pumpTab(tester, rig);
+      await tapWordRow(tester, 'zapato');
+      final remove = inSheet(find.byKey(const Key('word-sheet-remove')));
+      await tester.scrollUntilVisible(
+        remove,
+        60,
+        scrollable: inSheet(find.byType(Scrollable)).first,
+      );
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(inSheet(find.text(WordsWording.removeBodyCourse)), findsOneWidget);
+    });
+  });
+
+  group('no overflow', () {
+    // The sheets on their own, in a small phone at twice the text size (the
+    // tab behind them has its own layout).
+    Future<void> openSheet(
+      WidgetTester tester,
+      Widget Function(BuildContext, VoidCallback) builder, {
+      String? title,
+    }) async {
+      tester.view.physicalSize = const Size(320, 640) * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: coquiTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showNocheSheet<void>(
+                  context,
+                  title: title,
+                  builder: builder,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
+    }
+
+    Future<void> addSheetFits(
+      WidgetTester tester,
+      Rig rig, {
+      required List<String> words,
+      required String unknown,
+      required String longMeaning,
+    }) async {
+      await openSheet(
+        tester,
+        (context, close) => AddBoxSheetBody(
+          services: rig.services,
+          close: close,
+          onAdded: (_) {},
+          onSee: (_) {},
+        ),
+        title: WordsWording.addSheetTitle,
+      );
+      expect(tester.takeException(), isNull);
+      for (final t in [...words, unknown, '${unknown}x']) {
+        await _type(tester, _wordField, t);
+        expect(tester.takeException(), isNull, reason: t);
+      }
+      await _type(tester, _meaningField, longMeaning);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(inSheet(find.text(WordsWording.kindGoal)));
+      await tester.pumpAndSettle();
+      await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
+      await tester.pumpAndSettle();
+      await _type(
+        tester,
+        inSheet(find.byKey(const Key('add-goal-field'))),
+        longMeaning,
+      );
+      await tester.ensureVisible(
+        inSheet(find.byKey(const Key('add-goal-save'))),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(inSheet(find.byKey(const Key('add-goal-save'))));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    Future<void> wordSheetFits(WidgetTester tester, Rig rig, String w) async {
+      final sheetOf = WordSheet(
+        services: rig.services,
+        record: rig.progress.word(w)!,
+        pair: pairsByWord(rig.course)[w],
+        lines: await rig.course.linesWith(w, playedStories(rig.services)),
+      );
+      await openSheet(tester, sheetOf.build, title: w);
+      expect(tester.takeException(), isNull, reason: w);
+      final remove = inSheet(find.byKey(const Key('word-sheet-remove')));
+      if (remove.evaluate().isNotEmpty) {
+        await tester.scrollUntilVisible(
+          remove,
+          80,
+          scrollable: inSheet(find.byType(Scrollable)).first,
+        );
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$w, asking');
+      }
+      await closeSheet(tester);
+      sheetOf.closed();
+    }
+
+    testWidgets('the add sheet, 320 wide at text scale 2', (tester) async {
+      final rig = addedRig(zapatoInCourse: true);
+      _store(rig, 'chiringa', meaning: 'a kite');
+      await rig.course.load();
+      await addSheetFits(
+        tester,
+        rig,
+        words: ['', 'zapato', 'casa', 'chiringa', 'la casa', 'pajaro'],
+        unknown: 'extraordinariamente',
+        longMeaning: 'a very long meaning that goes on and on and on',
+      );
+    });
+
+    testWidgets(
+      'the word sheet, 320 wide at text scale 2: a course word and added words',
+      (tester) async {
+        final rig = addedRig(zapatoInCourse: true);
+        _store(rig, 'zapato');
+        _store(
+          rig,
+          'chiringa',
+          meaning: 'a kite that flies a long way over the hills and the sea',
+          sentence: 'La chiringa vuela muy alto sobre las montañas verdes.',
+          source: AddedWordSource.video,
+          title: 'A very long title of a video about kites and the wind',
+        );
+        await rig.course.load();
+        for (final w in ['zapato', 'chiringa', 'casa']) {
+          await wordSheetFits(tester, rig, w);
+        }
+      },
+    );
+
+    testWidgets('Arabic: the add sheet', (tester) async {
+      final rig = Rig(course: FakeCourseCatalog.arabic());
+      await rig.playSampleStories();
+      rig.word('بيت', ear: 4, mouth: 2, mouthN: 2, due: 21, mouthDue: 1);
+      _store(rig, 'قطة', meaning: 'a cat');
+      await addSheetFits(
+        tester,
+        rig,
+        words: ['بيت', 'قطة'],
+        unknown: 'شجرة',
+        longMeaning: 'a tree',
+      );
+    });
+
+    testWidgets('Arabic: the word sheet reads right to left', (tester) async {
+      final rig = Rig(course: FakeCourseCatalog.arabic());
+      await rig.playSampleStories();
+      _store(
+        rig,
+        'قطة',
+        meaning: 'a cat',
+        sentence: 'هذه قطة صغيرة.',
+        source: AddedWordSource.video,
+        title: 'عنوان',
+      );
+      await rig.course.load();
+      final sheetOf = WordSheet(
+        services: rig.services,
+        record: rig.progress.word('قطة')!,
+        pair: null,
+        lines: const [],
+      );
+      await openSheet(tester, sheetOf.build, title: 'قطة');
+      expect(tester.takeException(), isNull);
+      final heading = tester.widget<Text>(
+        inSheet(find.byKey(const Key('word-sheet-heading'))),
+      );
+      expect(heading.textDirection, TextDirection.rtl);
+      expect(heading.locale, const Locale('ar'));
+    });
+
+    testWidgets('Arabic: the notice after adding a word', (tester) async {
+      final rig = Rig(course: FakeCourseCatalog.arabic());
+      await rig.playSampleStories();
+      rig.word('بيت', ear: 4, mouth: 2, mouthN: 2, due: 21, mouthDue: 1);
+      await pumpTab(tester, rig);
+      await _openAdd(tester);
+      await _addUnknown(tester, 'شجرة', 'a tree');
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('words-notice')), findsOneWidget);
+    });
+  });
+}
+
+/// A store with no added words: it implements only the plain progress store.
+class _NoAddedWords implements ProgressStore {
+  @override
+  Stream<void> get changes => const Stream.empty();
+
+  @override
+  List<String> get added => const [];
+
+  @override
+  void add(String wordOrGoal) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
