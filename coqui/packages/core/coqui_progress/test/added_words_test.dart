@@ -621,6 +621,81 @@ void main() {
       expect(rec!.oida, 1);
       expect(rec.ear.n, 1);
     });
+
+    test('removeAddedWord removes added-only spelling variants while preserving lowercase story record', () {
+      final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+      final store = PalabrasStore(kv, SettableClock(_t0));
+
+      store.addAddedWord(AddedWord(word: 'Casa', addedAt: _t0));
+      store.heard('casa', save: true);
+
+      expect(store.due(Skill.ear), contains('Casa'));
+      expect(store.removeAddedWord('casa'), isTrue);
+      expect(store.addedWords, isEmpty);
+      expect(store.word('Casa'), isNull);
+      expect(store.due(Skill.ear), isEmpty);
+
+      final casa = store.word('casa');
+      expect(casa, isNotNull);
+      expect(casa!.oida, greaterThanOrEqualTo(1));
+    });
+
+    test('mouth-only word added and removed cleanly restores untouched ear skill while keeping mouth progress', () {
+      final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+      final store = PalabrasStore(kv, SettableClock(_t0));
+
+      store.answer('sol', Skill.mouth, ok: true, ms: 500);
+      expect(store.due(Skill.ear), isEmpty);
+
+      store.addAddedWord(AddedWord(word: 'sol', addedAt: _t0));
+      expect(store.due(Skill.ear), contains('sol'));
+      final whileAdded = store.word('sol')!;
+      expect(whileAdded.ear.etapa, 1);
+      expect(whileAdded.ear.due, _t0);
+      expect(whileAdded.mouth.n, 1);
+      expect(whileAdded.mouth.bien, 1);
+
+      expect(store.removeAddedWord('sol'), isTrue);
+      expect(store.addedWords, isEmpty);
+      expect(store.due(Skill.ear), isEmpty);
+      final afterRemove = store.word('sol')!;
+      expect(afterRemove.ear.etapa, 0);
+      expect(afterRemove.ear.due, 0);
+      expect(afterRemove.mouth.n, 1);
+      expect(afterRemove.mouth.bien, 1);
+      expect(
+        (store.raw['palabras'] as Map<String, dynamic>)['sol'],
+        isNot(contains('earAgregada')),
+      );
+    });
+
+    test('removeAddedWord preserves records that later gained progress via presume, presumeSpread, or markMet', () {
+      final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+      final store = PalabrasStore(kv, SettableClock(_t0));
+
+      store.addAddedWord(AddedWord(word: 'agua', addedAt: _t0));
+      store.presume(['agua'], ['s1'], const []);
+      expect(store.removeAddedWord('agua'), isTrue);
+      final agua = store.word('agua');
+      expect(agua, isNotNull);
+      expect(agua!.ear.presunta, 1);
+      expect(agua.ear.etapa, 3);
+
+      store.addAddedWord(AddedWord(word: 'pan', addedAt: _t0));
+      store.presumeSpread(['pan'], ['s2'], const [], rng: _FixedRng());
+      expect(store.removeAddedWord('pan'), isTrue);
+      final pan = store.word('pan');
+      expect(pan, isNotNull);
+      expect(pan!.ear.presunta, 1);
+      expect(pan.ear.etapa, 3);
+      expect(store.isMet('pan'), isTrue);
+
+      store.addAddedWord(AddedWord(word: 'flor', addedAt: _t0));
+      store.markMet('flor');
+      expect(store.removeAddedWord('flor'), isTrue);
+      expect(store.word('flor'), isNotNull);
+      expect(store.isMet('flor'), isTrue);
+    });
   });
 
   group('already-known words keep existing progress', () {

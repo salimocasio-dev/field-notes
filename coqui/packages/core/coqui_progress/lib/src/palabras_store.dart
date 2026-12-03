@@ -63,11 +63,11 @@ class PalabrasStore
       shared_store.migrateLegacySpanish(_kv, _shared!);
     }
     _load();
+    _shared?.addListener(_onSharedChanged);
     if (_courseWords != null &&
         _migrateLegacyExtraInPlace(_courseWords).changed) {
       _save();
     }
-    _shared?.addListener(_onSharedChanged);
   }
 
   /// Internal constructor used by `ProgressStores` so multiple languages share one
@@ -90,11 +90,11 @@ class PalabrasStore
        _palabrasJsLevel = false,
        _palabrasJsScheduler = false {
     _load();
+    shared.addListener(_onSharedChanged);
     if (_courseWords != null &&
         _migrateLegacyExtraInPlace(_courseWords).changed) {
       _save();
     }
-    shared.addListener(_onSharedChanged);
   }
 
   /// The legacy key the JSON is kept under when constructed without a [Language].
@@ -397,6 +397,7 @@ class PalabrasStore
   Map<String, dynamic> _oida(String w) {
     final r = _rec(w);
     r.remove('agregada');
+    r.remove('earAgregada');
     _inc(r, 'oida');
     final e = _skillOf(r, 'ear');
     if (jsNumberAt(e, 'etapa') < 1) e['etapa'] = 1;
@@ -721,6 +722,7 @@ class PalabrasStore
     for (final w in words) {
       final r = _rec(w);
       r.remove('agregada');
+      r.remove('earAgregada');
       final e = _skillOf(r, 'ear');
       if (jsNumberAt(e, 'etapa') < 3) {
         e['etapa'] = 3;
@@ -756,6 +758,7 @@ class PalabrasStore
     for (final w in words) {
       final r = _rec(w);
       r.remove('agregada');
+      r.remove('earAgregada');
       r['met'] = true;
       r.remove('recheck');
       final e = _skillOf(r, 'ear');
@@ -1261,6 +1264,7 @@ class PalabrasStore
     }
     if (!_hasEarProgress(existing.record) &&
         jsNumberAt(existing.record, 'oida') == 0) {
+      existing.record['earAgregada'] = 1;
       final ear = _ensureSkill(existing.record, 'ear');
       ear['etapa'] = 1;
       ear['gap'] = 1;
@@ -1333,9 +1337,16 @@ class PalabrasStore
     } else {
       _db['addedWords'] = [for (final e in entries) e.toJson()];
     }
-    final existing = _findWordRecordByKey(key, rawWord: word);
-    if (existing != null && _isAddedOnlyRecord(existing.record)) {
-      _palabras.remove(existing.key);
+    for (final storageKey in [..._palabras.keys]) {
+      if (addedWordKey(storageKey) != key) continue;
+      final rawRecord = _palabras[storageKey];
+      if (!jsTruthy(rawRecord) || rawRecord is! Map<String, dynamic>) continue;
+      if (_isAddedOnlyRecord(rawRecord)) {
+        _palabras.remove(storageKey);
+      } else if (jsTruthy(rawRecord['earAgregada'])) {
+        rawRecord.remove('earAgregada');
+        rawRecord['ear'] = _skill();
+      }
     }
     _save();
     return true;
