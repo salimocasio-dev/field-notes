@@ -20,12 +20,10 @@ import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/repaso_words.dart';
-import 'package:feature_review/src/logic/review_session.dart'
+import 'package:feature_review/src/logic/review_options.dart'
     show OptionRing, ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/motion.dart';
-import 'package:feature_review/src/ui/block_layout.dart'
-    show pictureHeight, pictureWidth;
 import 'package:feature_review/src/ui/book_image.dart';
 import 'package:feature_review/src/ui/host_wait.dart';
 import 'package:feature_review/src/ui/lesson_parts.dart';
@@ -121,11 +119,12 @@ class _ChoiceSnap {
 
 /// Immutable snapshot of the active item in [RepasoSession].
 class _GameSnap {
-  _GameSnap.from(RepasoSession s)
+  _GameSnap.from(RepasoSession s, this.pictureProviders)
     : entry = s.entry!,
       item = s.item!,
       streak = s.streak,
       sentencePlaying = s.sentencePlaying,
+      canReplay = s.canReplay,
       added = s.item is MeaningItem && s.planner.isAdded(s.item!.word),
       replayCount = s.replayCount,
       showText = s.showText,
@@ -139,9 +138,11 @@ class _GameSnap {
       notHeard = s.notHeard;
 
   final QueueEntry entry;
+  final Map<String, ImageProvider> pictureProviders;
   final GameItem item;
   final int streak;
   final bool sentencePlaying;
+  final bool canReplay;
 
   /// ¿Qué significa? of a word he added. Not said in the games where it would point at the answer.
   final bool added;
@@ -160,6 +161,50 @@ class _GameSnap {
 class RepasoScreenState extends State<RepasoScreen> {
   late final RepasoSession session;
   HostWait? _host;
+  QueueEntry? _pictureEntry;
+  final Set<String> _pendingPictures = {};
+  Map<String, ImageProvider> _pictureProviders = const {};
+  Completer<bool>? _pictureResult;
+
+  Future<bool> _resolvePictures(QueueEntry entry, List<String> paths) {
+    _pictureEntry = entry;
+    _pendingPictures
+      ..clear()
+      ..addAll(paths);
+    final result = _pictureResult = Completer<bool>();
+    try {
+      _pictureProviders = {for (final path in paths) path: _book(path)};
+    } catch (_) {
+      _pictureProviders = const {};
+      result.complete(false);
+    }
+    return result.future;
+  }
+
+  void _pictureResolved(QueueEntry entry, String path, bool ok) {
+    final result = _pictureResult;
+    if (!identical(entry, _pictureEntry) ||
+        !identical(entry, session.entry) ||
+        !session.running ||
+        result == null ||
+        result.isCompleted ||
+        !_pendingPictures.remove(path)) {
+      return;
+    }
+    if (!ok || _pendingPictures.isEmpty) result.complete(ok);
+  }
+
+  Widget _scoredPicture(_GameSnap snap, String path, int scale) {
+    final provider = snap.pictureProviders[path];
+    if (provider == null) return const SizedBox.shrink();
+    return BookImage(
+      provider: provider,
+      k: scale,
+      placeholderWidth: _wordPictureSize,
+      placeholderHeight: _wordPictureSize,
+      onResolved: (ok) => _pictureResolved(snap.entry, path, ok),
+    );
+  }
 
   /// The player of the session: the recordings, and the phone's voice for the words that have none.
   late final PhoneVoiceClips _clips;
@@ -230,6 +275,7 @@ class RepasoScreenState extends State<RepasoScreen> {
       storage: space,
       options: widget.options,
       wordAssets: widget.wordAssets,
+      resolvePictures: _resolvePictures,
     );
     session.prepare();
     session.addListener(_changed);
@@ -257,6 +303,11 @@ class RepasoScreenState extends State<RepasoScreen> {
   Future<void> pressStart() async => _start();
 
   void _close() {
+    session.leave();
+    _s.nav.back();
+  }
+
+  void _words() {
     session.leave();
     _s.nav.go(const TabRoute('words'));
   }
@@ -362,7 +413,16 @@ class RepasoScreenState extends State<RepasoScreen> {
           : play
           ? Padding(
               padding: const EdgeInsetsDirectional.only(bottom: _foot),
-              child: _game(context, box, _GameSnap.from(s)),
+              child: _game(
+                context,
+                box,
+                _GameSnap.from(
+                  s,
+                  identical(_pictureEntry, s.entry)
+                      ? _pictureProviders
+                      : const {},
+                ),
+              ),
             )
           : const SizedBox.shrink();
       return NocheLessonFrame(
@@ -406,7 +466,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                   key: const Key('review-empty-back-button'),
                   label: RepasoStrings.addWord,
                   // the add sheet opens from the Words tab
-                  onPressed: _close,
+                  onPressed: _words,
                 ),
                 const SizedBox(height: _gap),
                 Text(
@@ -422,7 +482,7 @@ class RepasoScreenState extends State<RepasoScreen> {
               label: ReviewStrings.backToWords(
                 _lang.tabNames['words'] ?? CoquiLabels.words,
               ),
-              onPressed: _close,
+              onPressed: _words,
             ),
           if (end)
             NocheRiseIn(
@@ -433,10 +493,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                 label: ReviewStrings.backToWords(
                   _lang.tabNames['words'] ?? CoquiLabels.words,
                 ),
-                onPressed: () {
-                  s.leave();
-                  _s.nav.go(const TabRoute('words'));
-                },
+                onPressed: _words,
               ),
             ),
           if (play) _next(),
@@ -718,7 +775,13 @@ class RepasoScreenState extends State<RepasoScreen> {
             maxWidth: room,
             maxHeight: room,
             child: NocheRoundSpeaker(
-              onTap: session.replay,
+              onTap: snap.canReplay
+                  ? () {
+                      if (identical(session.entry, snap.entry)) {
+                        session.replay();
+                      }
+                    }
+                  : null,
               playing: snap.sentencePlaying,
               replayCount: snap.replayCount,
               still: _still,
@@ -822,20 +885,25 @@ class RepasoScreenState extends State<RepasoScreen> {
   }) {
     final c = snap.choices[i];
     return _signed(
-      OptionTouch(
-        index: i,
-        onTouch: session.touch,
-        child: NochePictureChoice(
-          ring: choiceRing(c.ring),
-          dim: c.dim
-              ? ChoiceDim.unchosen
-              : (c.pre ? ChoiceDim.whileSentence : ChoiceDim.none),
-          check: c.check,
-          cross: c.cross,
-          semanticLabel: semanticLabel,
-          // a picture's frame is drawn inside its box: it is the same size marked or not
-          inside: true,
-          child: picture,
+      IgnorePointer(
+        ignoring: c.pre,
+        child: OptionTouch(
+          index: i,
+          onTouch: (k) {
+            if (identical(snap.entry, session.entry)) session.touch(k);
+          },
+          child: NochePictureChoice(
+            ring: choiceRing(c.ring),
+            dim: c.dim
+                ? ChoiceDim.unchosen
+                : (c.pre ? ChoiceDim.whileSentence : ChoiceDim.none),
+            check: c.check,
+            cross: c.cross,
+            semanticLabel: semanticLabel,
+            // a picture's frame is drawn inside its box: it is the same size marked or not
+            inside: true,
+            child: picture,
+          ),
         ),
       ),
       c.sign,
@@ -858,22 +926,16 @@ class RepasoScreenState extends State<RepasoScreen> {
     if (asset == null || !asset.isUsable) {
       return const _Area(SizedBox.shrink(), 0);
     }
-    final kw = (width * dpr / pictureWidth).floor();
-    final kh = ((budget - _gap) / 2 * dpr / pictureHeight).floor();
+    final kw = (width * dpr / _wordPictureSize).floor();
+    final kh = ((budget - _gap) / 2 * dpr / _wordPictureSize).floor();
     final k = math.max(1, math.min(kw, kh));
-    final w = pictureWidth * k / dpr, h = pictureHeight * k / dpr;
+    final side = _wordPictureSize * k / dpr;
     Widget pic(int i) {
       final c = snap.choices[i];
       final path = (c.right ? asset.yesAsset : asset.noAsset).trim();
-      final picture = SizedBox(
-        width: w,
-        height: h,
-        child: BookImage(
-          provider: _book(path),
-          k: k,
-          placeholderWidth: pictureWidth,
-          placeholderHeight: pictureHeight,
-        ),
+      final picture = SizedBox.square(
+        dimension: side,
+        child: _scoredPicture(snap, path, k),
       );
       // each item's pictures are their own (a new picture is never an old one handed another pair)
       return NocheRiseIn(
@@ -898,7 +960,7 @@ class RepasoScreenState extends State<RepasoScreen> {
           ],
         ],
       ),
-      2 * h + _gap,
+      2 * side + _gap,
     );
   }
 
@@ -1086,12 +1148,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                   SizedBox(
                     width: picSide,
                     height: picSide,
-                    child: BookImage(
-                      provider: _book(it.pictures![i]),
-                      k: scale,
-                      placeholderWidth: _wordPictureSize,
-                      placeholderHeight: _wordPictureSize,
-                    ),
+                    child: _scoredPicture(snap, it.pictures![i], scale),
                   ),
                   semanticLabel: snap.choices[i].label,
                 ),

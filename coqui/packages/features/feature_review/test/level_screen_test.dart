@@ -12,7 +12,7 @@ import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
-import 'package:feature_review/src/ui/review_screen.dart';
+import 'package:feature_review/src/ui/repaso_unavailable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -367,11 +367,11 @@ void main() {
         expect(module.tab(l.services), isNull);
         expect(
           module.screenFor(const ReviewRoute(), l.services),
-          isA<ReviewScreen>(),
+          isA<RepasoUnavailable>(),
         );
         expect(
           module.screenFor(const ReviewRoute(practice: true), l.services),
-          isA<ReviewScreen>(),
+          isA<RepasoUnavailable>(),
         );
         expect(
           module.screenFor(const LevelCheckRoute(), l.services),
@@ -379,50 +379,6 @@ void main() {
         );
         expect(module.screenFor(const TabRoute('words'), l.services), isNull);
         expect(module.screenFor(const StoryRoute('x'), l.services), isNull);
-      },
-    );
-
-    testWidgets(
-      'Repaso: the X goes to Palabras (cual.js: SALIDA) and stops the sound; the disc wakes the audio',
-      (t) async {
-        setPhone(t, 412, 915, 2.625);
-        final d = dueRecs(3, kNow);
-        final l = Lab(t, db: dbJson(d.recs));
-        await l.openReview();
-        await l.start();
-        await l.until(() => l.s.speaking > 0);
-        await t.tap(find.byType(NocheLessonCloseButton));
-        await t.pump();
-        expect(l.nav.last, const TabRoute('words'));
-        expect(l.clips.stops, isNotEmpty);
-      },
-    );
-
-    testWidgets('the sound button mutes and unmutes the clip player', (
-      t,
-    ) async {
-      setPhone(t, 412, 915, 2.625);
-      final l = Lab(t, db: dbJson([]));
-      await l.openReview();
-      expect(l.clips.muted, isFalse);
-      await t.tap(find.byType(NocheLessonSoundButton));
-      await t.pump();
-      expect(l.clips.muted, isTrue);
-      await t.tap(find.byType(NocheLessonSoundButton));
-      await t.pump();
-      expect(l.clips.muted, isFalse);
-    });
-
-    testWidgets(
-      'the next ask\'s pictures are made ready while a sentence plays (PictureSource.warm)',
-      (t) async {
-        setPhone(t, 412, 915, 2.625);
-        final d = dueRecs(3, kNow);
-        final l = Lab(t, db: dbJson(d.recs));
-        await l.openReview();
-        await l.start();
-        await l.until(() => l.s.speaking > 0);
-        expect(l.pictures.warmed.length, 2);
       },
     );
   });

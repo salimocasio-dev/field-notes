@@ -1,7 +1,6 @@
 // The rig of the screen tests of Repaso's games: a screen on the fakes (the real data, the mid-course learner, a virtual
 // clock), played by touches. Shared by repaso_screen_test.dart and repaso_fixes_test.dart.
 import 'dart:async';
-import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -12,11 +11,12 @@ import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
-import 'package:feature_review/src/logic/review_session.dart'
+import 'package:feature_review/src/logic/review_options.dart'
     show ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,46 +25,46 @@ import '../../tool/support/virtual_time.dart';
 import 'recording_store.dart';
 import 'repaso_course.dart';
 
-/// A 1 x 1 picture (the book pictures are not read in a widget test).
-final MemoryImage dotPicture = MemoryImage(
-  base64Decode(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-  ),
-);
-
-/// A picture of a book page's size, 196 x 216 picture pixels, drawn in one colour (made in a real async zone: pass it
-/// as `bookPicture` where the size of a book picture matters; [dotPicture] is one pixel).
-Future<MemoryImage> bookPageStandIn(WidgetTester t) async {
-  final bytes = await t.runAsync(() async {
+/// A decoded image stand-in. Deliver its first frame synchronously so virtual
+/// time cannot reach a media timeout while the test engine is still decoding.
+class _StandInPicture extends ImageProvider<_StandInPicture> {
+  _StandInPicture(int width, int height, Color color) {
     final recorder = ui.PictureRecorder();
     Canvas(recorder).drawRect(
-      const Rect.fromLTWH(0, 0, 196, 216),
-      Paint()..color = const Color(0xFF9E9E9E),
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      Paint()..color = color,
     );
-    final image = await recorder.endRecording().toImage(196, 216);
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    return data!.buffer.asUint8List();
-  });
-  return MemoryImage(bytes!);
+    final picture = recorder.endRecording();
+    _image = picture.toImageSync(width, height);
+    picture.dispose();
+  }
+
+  late final ui.Image _image;
+
+  @override
+  Future<_StandInPicture> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _StandInPicture key,
+    ImageDecoderCallback decode,
+  ) => _StandInFrame(_image.clone());
 }
 
+class _StandInFrame extends ImageStreamCompleter {
+  _StandInFrame(ui.Image image) {
+    setImage(ImageInfo(image: image));
+  }
+}
+
+final ImageProvider dotPicture = _StandInPicture(1, 1, NocheColors.right);
+
 /// A dedicated single-word asset stand-in of size 196 x 104 picture pixels.
-Future<MemoryImage> wordAssetStandIn(
+Future<ImageProvider> wordAssetStandIn(
   WidgetTester t, {
   Color color = NocheColors.right,
-}) async {
-  final bytes = await t.runAsync(() async {
-    final recorder = ui.PictureRecorder();
-    Canvas(recorder)
-        .drawRect(const Rect.fromLTWH(0, 0, 196, 104), Paint()..color = color);
-    final image = await recorder.endRecording().toImage(196, 104);
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    return data!.buffer.asUint8List();
-  });
-  return MemoryImage(bytes!);
-}
+}) async => _StandInPicture(196, 104, color);
 
 /// A recogniser that listens until the test says what it heard (so the listening state can be looked at).
 class HeldSpeech implements SpeechListener {
@@ -72,6 +72,7 @@ class HeldSpeech implements SpeechListener {
 
   /// How many turns were started and have not been answered.
   int get waiting => _waiting.length;
+  int cancellations = 0;
 
   @override
   Future<bool> available() async => true;
@@ -82,7 +83,7 @@ class HeldSpeech implements SpeechListener {
     required Duration limit,
     int maxAlternatives = 5,
   }) {
-    final turn = _HeldTurn();
+    final turn = _HeldTurn(() => cancellations++);
     _waiting.add(turn);
     return turn;
   }
@@ -98,6 +99,9 @@ class HeldSpeech implements SpeechListener {
 }
 
 class _HeldTurn implements SpeechTurn {
+  _HeldTurn(this.onCancel);
+
+  final void Function() onCancel;
   final Completer<SpeechResult> _result = Completer();
   final Completer<void> _end = Completer();
 
@@ -108,7 +112,7 @@ class _HeldTurn implements SpeechTurn {
   Future<void> get speechEnd => _end.future;
 
   @override
-  void cancel() {}
+  void cancel() => onCancel();
 }
 
 class Screen {

@@ -1,9 +1,8 @@
-// Every English string of cual.js and nivel.js that coqui/ref/pantallas/strings.json lists (the strings v=39 can show)
+// Every English string of nivel.js that coqui/ref/pantallas/strings.json lists (the strings v=39 can show)
 // is what the screens say, letter for letter; and the ones with numbers in them match the patterns the list gives.
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,21 +16,11 @@ void main() {
           as List;
   final mine = all
       .cast<Map<String, dynamic>>()
-      .where((s) => RegExp(r'cual\.js|nivel\.js').hasMatch(s['from'] as String))
+      .where((s) => (s['from'] as String).contains('nivel.js'))
       .toList();
 
   // what the screens say, without a number in it
   final said = <String>{
-    CoquiLabels.review,
-    ReviewStrings.startHint,
-    ReviewStrings.doneTitle,
-    ReviewStrings.movingUpHeading,
-    ReviewStrings.movingUpSub,
-    ReviewStrings.comingBackHeading,
-    ReviewStrings.comingBackSub,
-    ReviewStrings.rightHeading,
-    ReviewStrings.missedHeading,
-    'Back to ${CoquiLabels.words}',
     ReviewStrings.levelDoneTitle,
     ReviewStrings.levelStart,
     ReviewStrings.toTheMap,
@@ -39,8 +28,8 @@ void main() {
     'Picture 1',
   };
 
-  test('the list has the strings of cual.js and nivel.js', () {
-    expect(mine.length, greaterThan(20));
+  test('the list has the strings of nivel.js', () {
+    expect(mine, isNotEmpty);
   });
 
   test('each string without a number is what the screens say', () {
@@ -57,32 +46,14 @@ void main() {
   ) async {
     setPhone(t, 412, 915, 2.625);
     final lines = <String>[];
-    for (final n in [1, 3, 10]) {
-      final d = dueRecs(n, kNow);
-      final lab = Lab(t, db: dbJson(d.recs));
-      await lab.openReview();
-      lines.addAll(lab.s.screenLines);
-    }
     final lab = Lab(t, db: dbJson([]));
     await lab.openLevel();
     lines.addAll(lab.lv.screenLines);
-    final summary = [
-      '8 moving up · 2 coming back soon',
-      '9 right · 1 missed',
-      'You already understand the first 11 stories.',
-    ];
+    lines.add(ReviewStrings.levelStoriesUnderstood(11));
     for (final s in mine.where((s) => s['regex'] == true)) {
       final re = RegExp(s['string'] as String);
-      final pool = [
-        ...lines,
-        ...summary,
-        '8 moving up',
-        'coming back soon',
-        '9 right',
-        '1 missed',
-      ];
       expect(
-        pool.any(re.hasMatch),
+        lines.any(re.hasMatch),
         isTrue,
         reason: 'nothing matches ${s['string']}',
       );
