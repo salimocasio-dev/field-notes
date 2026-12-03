@@ -228,6 +228,15 @@ void main() {
       },
     );
 
+    test('a 1.2x scale-up keeps its own pixels: the outline is for reductions only', () {
+      final out = TownSpriteScaler.scale(square(10, 0xFF80C0FF), 12, 12);
+      expect(out.w, 12);
+      expect(out.px.toSet(), {0xFF80C0FF}, reason: 'no darkened rim');
+      // a real reduction of the same picture still gets its rim
+      final down = TownSpriteScaler.scale(square(10, 0xFF80C0FF), 8, 8);
+      expect(down.px.toSet().length, greaterThan(1));
+    });
+
     test(
       'a half-covered pixel is clear below the threshold and opaque above',
       () {

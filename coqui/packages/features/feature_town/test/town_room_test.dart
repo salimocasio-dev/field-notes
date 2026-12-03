@@ -6,6 +6,8 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
+
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
@@ -23,6 +25,8 @@ void main() {
   setUpAll(() async {
     CreatorSpritePack.resetCacheForTest();
     spritePack = await CreatorSpritePack.load();
+    TownWorldSpritePack.resetCacheForTest();
+    await TownWorldSpritePack.load();
   });
 
   group('TownRoomScreen — Free tapping & Tap-to-talk', () {
@@ -69,7 +73,7 @@ void main() {
         final beforeTapPixels = Uint32List.fromList(state.currentPixels);
 
         // Tap 'pan' touch area (x: 36, y: 180, w: 32, h: 24 -> center 52, 192).
-        await tapScenePixel(tester, 52, 192);
+        await tapScenePixel(tester, 52, 192, area: 'colmado_pan');
 
         expect(
           engine.commands,
@@ -116,7 +120,7 @@ void main() {
         await tester.pump();
 
         // Pixel tap on Don Rafa's clerk spot (108, 168 -> center 108, 140).
-        await tapScenePixel(tester, 108, 140);
+        await tapScenePixel(tester, 108, 140, npc: 'don_rafa');
         expect(engine.commands.last, const TapPerson('don_rafa'));
         expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
         expect(find.text('¡Buenos días! ¿Qué te pongo hoy?'), findsOneWidget);
@@ -217,7 +221,7 @@ void main() {
         expect(find.text(TownWording.walkAwayButton), findsOneWidget);
 
         // Wrong pixel tap on 'agua' (x: 76, y: 180, w: 32, h: 24 -> center 92, 192).
-        await tapScenePixel(tester, 92, 192);
+        await tapScenePixel(tester, 92, 192, area: 'colmado_agua');
         expect(engine.commands, contains(const SubmitListeningPick('agua')));
         expect(state.heldCorrectionItemId, 'pan');
         expect(clips.played, contains('correct_pan'));
@@ -230,7 +234,7 @@ void main() {
         expect(clips.played, contains('ask_pan'));
 
         // Correct pixel tap on 'pan' (center 52, 192).
-        await tapScenePixel(tester, 52, 192);
+        await tapScenePixel(tester, 52, 192, area: 'colmado_pan');
         expect(engine.commands, contains(const SubmitListeningPick('pan')));
         expect(state.heldCorrectionItemId, isNull);
         expect(clips.played, contains('good_pan'));
@@ -558,7 +562,7 @@ void main() {
           ),
         );
         await tester.pump();
-        await tapScenePixel(tester, 52, 192);
+        await tapScenePixel(tester, 52, 192, area: 'colmado_pan');
         expect(engine.commands, contains(const SubmitListeningPick('pan')));
         expect(clips.muted, isFalse);
       },

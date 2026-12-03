@@ -1,0 +1,235 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/rooms/town_room_baker.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'town_shots_support.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late TownWorldSpritePack world;
+  late CreatorSpritePack creators;
+  late TownShotContent content;
+
+  setUpAll(() {
+    world = TownWorldSpritePack.decode(
+      File('assets/town_world_manifest.json').readAsStringSync(),
+      File('assets/town_world_sprites.bin').readAsBytesSync(),
+    );
+    creators = CreatorSpritePack.decode(
+      File('assets/creator_manifest.json').readAsStringSync(),
+      File('assets/creator_sprites.bin').readAsBytesSync(),
+    );
+    content = TownShotContent.load('es');
+  });
+
+  /// [room] at half size (108 x 192), everything in it halved.
+  TownRoomLayout half(TownRoomLayout room) => TownRoomLayout(
+    id: room.id,
+    buildingId: room.buildingId,
+    level: room.level,
+    sizeW: room.sizeW ~/ 2,
+    sizeH: room.sizeH ~/ 2,
+    spots: {
+      for (final e in room.spots.entries)
+        e.key: (x: e.value.x / 2, y: e.value.y / 2),
+    },
+    touchAreas: [
+      for (final t in room.touchAreas)
+        TownTouchArea(
+          id: t.id,
+          itemId: t.itemId,
+          x: t.x / 2,
+          y: t.y / 2,
+          w: t.w / 2,
+          h: t.h / 2,
+        ),
+    ],
+  );
+
+  Uint32List render(
+    TownRoomVisualBundle b,
+    TownRoomLayout lay, {
+    Set<String> flags = const {},
+    String? held,
+    int tick = 0,
+    TownTimeBlock block = TownTimeBlock.midday,
+  }) {
+    final engine = PpEngine(w: lay.sizeW, h: lay.sizeH, s: 26);
+    final out = Uint32List(lay.sizeW * lay.sizeH);
+    final pack = content.castPack(lay, const []);
+    b.renderFrame(
+      engine: engine,
+      display: out,
+      frame: StoryFrame(lay.sizeW, lay.sizeH, 1),
+      cam: [0, 0, lay.sizeW, lay.sizeH],
+      snapshot: TownSnapshot(
+        currentBuildingId: lay.buildingId,
+        currentRoomId: lay.id,
+        timeBlock: block,
+        townDay: 1,
+        money: 1,
+        appearance: CreatorCatalog.defaultKidAppearance,
+      ),
+      pack: pack,
+      isHomeBuilding: true,
+      activeFlags: flags,
+      activeHomeItemToggles: const {},
+      playerX: lay.sizeW * .5,
+      playerY: lay.sizeH * .9,
+      playerDirection: CreatorDirection.front,
+      playerPose: CreatorPose.idle,
+      animTick: tick,
+      spritePack: creators,
+      heldCorrectionItemId: held,
+    );
+    return out;
+  }
+
+  TownRoomVisualBundle build(TownRoomLayout lay) => TownRoomVisualBundle.build(
+    layout: lay,
+    pack: content.castPack(lay, const []),
+    isHomeBuilding: true,
+    worldSprites: world,
+    initialBlock: TownTimeBlock.midday,
+  );
+
+  test(
+    'at another size cues, life and chevrons are drawn where the room is',
+    () {
+      final lay = half(content.rooms['home_kitchen']!);
+      final b = build(lay);
+      final calm = render(b, lay);
+      final hungry = render(b, lay, flags: {TownVisualFlags.needHungry});
+      var changed = 0;
+      for (var i = 0; i < calm.length; i++) {
+        if (calm[i] != hungry[i]) changed++;
+      }
+      expect(changed, greaterThan(20), reason: 'the fridge opens');
+      // the doorway arrows pulse where the kit puts them, halved: not at a quarter
+      final chevrons = TownRoomBaker.bake(
+        b.plan,
+        TownTimeBlock.midday,
+      ).chevrons;
+      expect(chevrons, isNotEmpty);
+      final t0 = render(b, lay), t2 = render(b, lay, tick: 2);
+      int movedNear(double cx, double cy) {
+        var n = 0;
+        for (var y = (cy - 8).round(); y <= (cy + 8).round(); y++) {
+          for (var x = (cx - 8).round(); x <= (cx + 8).round(); x++) {
+            if (x < 0 || y < 0 || x >= lay.sizeW || y >= lay.sizeH) continue;
+            if (t0[y * lay.sizeW + x] != t2[y * lay.sizeW + x]) n++;
+          }
+        }
+        return n;
+      }
+
+      for (final c in chevrons) {
+        expect(movedNear(c.x / 2, c.y / 2), greaterThan(0), reason: 'at /2');
+        expect(movedNear(c.x / 4, c.y / 4), 0, reason: 'nothing at /4');
+      }
+    },
+  );
+
+  test('at another size the rim of a picked thing is where the thing is', () {
+    final lay = half(content.rooms['home_kitchen']!);
+    final b = build(lay);
+    final ta = lay.touchAreas.firstWhere(
+      (t) =>
+          t.itemId != null &&
+          b.plan.items.any((it) => it.itemIds.contains(t.itemId)),
+    );
+    final target = b.plan.items.firstWhere(
+      (it) => it.itemIds.contains(ta.itemId),
+    );
+    final key = ta.itemId!;
+    final plain = render(b, lay);
+    final rimmed = render(b, lay, held: key);
+    final r = target.rect;
+    final x0 = r.x / 2 - 3, x1 = (r.x + r.w) / 2 + 3;
+    final y0 = r.y / 2 - 3, y1 = (r.y + r.h) / 2 + 3;
+    var inside = 0, outside = 0;
+    for (var i = 0; i < plain.length; i++) {
+      if (plain[i] == rimmed[i]) continue;
+      final x = i % lay.sizeW, y = i ~/ lay.sizeW;
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) {
+        inside++;
+      } else {
+        outside++;
+      }
+    }
+    expect(inside, greaterThan(8));
+    expect(
+      inside,
+      greaterThan(outside ~/ 20),
+      reason: 'the rim is where it is',
+    );
+  });
+
+  test('a lamp lights only when switched on, not when merely placed', () {
+    final room = content.rooms['family_house_living']!;
+    final b = build(room);
+    final none = render(b, room, block: TownTimeBlock.afternoon);
+    final placed = render(
+      b,
+      room,
+      block: TownTimeBlock.afternoon,
+      flags: {TownVisualFlags.homeItemPlacedFlag('item_lamp')},
+    );
+    expect(placed, none, reason: 'a placed lamp is not a lit one');
+    final on = render(
+      b,
+      room,
+      block: TownTimeBlock.afternoon,
+      flags: {TownVisualFlags.homeItemActiveFlag('item_lamp')},
+    );
+    expect(on, isNot(none));
+  });
+
+  test(
+    'a switched fan turns only while on; a switchless fan keeps turning',
+    () {
+      bool turns(String roomId, Set<String> flags) {
+        final room = content.rooms[roomId]!;
+        final b = build(room);
+        final fan = b.plan.items
+            .firstWhere((it) => it.animation == 'spin')
+            .rect;
+        final a = render(b, room, flags: flags, tick: 0);
+        final c = render(b, room, flags: flags, tick: 2);
+        for (var y = fan.y.floor(); y < (fan.y + fan.h).ceil(); y++) {
+          for (var x = fan.x.floor(); x < (fan.x + fan.w).ceil(); x++) {
+            if (a[y * room.sizeW + x] != c[y * room.sizeW + x]) return true;
+          }
+        }
+        return false;
+      }
+
+      expect(turns('home_living', const {}), isFalse, reason: 'off: still');
+      expect(turns('home_living', const {'home_fan_on'}), isTrue, reason: 'on');
+      expect(turns('family_house_living', const {}), isTrue, reason: 'decor');
+    },
+  );
+
+  test('before the pack loads, a touch area is still found by a tap', () {
+    final lay = content.rooms['home_kitchen']!;
+    final b = TownRoomVisualBundle.build(
+      layout: lay,
+      pack: content.castPack(lay, const []),
+      isHomeBuilding: true,
+      worldSprites: null,
+    );
+    expect(b.hasWorldSprites, isFalse);
+    for (final ta in b.layout.touchAreas) {
+      final hit = b.hitTest(ta.x + ta.w / 2, ta.y + ta.h / 2);
+      expect(hit, isNotNull, reason: ta.id);
+    }
+  });
+}
