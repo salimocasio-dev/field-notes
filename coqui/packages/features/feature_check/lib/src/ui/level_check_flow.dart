@@ -4,7 +4,9 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_check/src/logic/check_store.dart';
 import 'package:feature_check/src/ui/result_screen.dart';
 import 'package:feature_check/src/ui/skill_runner_screen.dart';
+import 'package:feature_check/src/ui/speaking_runner_screen.dart';
 import 'package:feature_check/src/ui/start_screen.dart';
+import 'package:feature_check/src/ui/writing_runner_screen.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -123,22 +125,54 @@ class _LevelCheckFlowState extends State<LevelCheckFlow> {
             onOpenResults: _openResults,
           );
         }
-        return SkillRunnerScreen(
-          key: ValueKey('skill-${paper.id}'),
-          services: widget.services,
-          test: test,
-          paper: paper,
-          store: _store,
-          soundTestClipId: widget.soundTestClipId,
-          onLeave: () => _openStart(retake: _retakeMode),
-          onSkillFinished: (outcome) {
-            setState(() {
-              _sessionOutcomes[outcome.kept.skill] = outcome;
-            });
-          },
-          onGoNextSkill: _openSkill,
-          onOpenResults: _openResults,
-        );
+        return switch (paper.skill) {
+          CheckSkill.reading || CheckSkill.listening => SkillRunnerScreen(
+            key: ValueKey('skill-${paper.id}'),
+            services: widget.services,
+            test: test,
+            paper: paper,
+            store: _store,
+            soundTestClipId: widget.soundTestClipId,
+            onLeave: () => _openStart(retake: _retakeMode),
+            onSkillFinished: (outcome) {
+              setState(() {
+                _sessionOutcomes[outcome.kept.skill] = outcome;
+              });
+            },
+            onGoNextSkill: _openSkill,
+            onOpenResults: _openResults,
+          ),
+          CheckSkill.writing => WritingRunnerScreen(
+            key: ValueKey('skill-${paper.id}'),
+            services: widget.services,
+            test: test,
+            paper: paper,
+            store: _store,
+            onLeave: () => _openStart(retake: _retakeMode),
+            onSkillFinished: (outcome) {
+              setState(() {
+                _sessionOutcomes[outcome.kept.skill] = outcome;
+              });
+            },
+            onGoNextSkill: _openSkill,
+            onOpenResults: _openResults,
+          ),
+          CheckSkill.speaking => SpeakingRunnerScreen(
+            key: ValueKey('skill-${paper.id}'),
+            services: widget.services,
+            test: test,
+            paper: paper,
+            store: _store,
+            onLeave: () => _openStart(retake: _retakeMode),
+            onSkillFinished: (outcome) {
+              setState(() {
+                _sessionOutcomes[outcome.kept.skill] = outcome;
+              });
+            },
+            onGoNextSkill: _openSkill,
+            onOpenResults: _openResults,
+          ),
+        };
       }(),
       _ResultView() => LevelCheckResultScreen(
         store: _store,

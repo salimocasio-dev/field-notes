@@ -2,8 +2,23 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 
 import '../tool/fake_level_check.dart';
 
-/// Full fake SIELE Global level check (38 Reading + 38 Listening objective points).
+/// Full fake SIELE Global level check (Reading, Listening, Writing, Speaking).
 CheckTest buildTestLevelCheck() => buildFakeLevelCheckTest();
+
+/// Partial fake SIELE Global level check containing only Reading and Listening
+/// papers, used to verify the `Coming soon` sheet for unavailable skills.
+CheckTest buildReadingAndListeningOnlyCheckTest() {
+  final full = buildFakeLevelCheckTest();
+  return CheckTest(
+    id: '${full.id}-partial',
+    kind: full.kind,
+    languageCode: full.languageCode,
+    papers: [
+      full.paperFor(CheckSkill.reading)!,
+      full.paperFor(CheckSkill.listening)!,
+    ],
+  );
+}
 
 /// Builds a [CheckTest] where every single per-item question has `'o0'` as its
 /// authored correct option, to prove balanced shuffling prevents fixed-spot

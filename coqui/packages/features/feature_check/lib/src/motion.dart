@@ -9,6 +9,11 @@ abstract final class CheckMotion {
   static final Duration betweenPlays = NocheMotion.ms(3000);
   static final Duration soundTestGap = NocheMotion.ms(1500);
   static final Duration audioBarsCycle = NocheMotion.ms(1200);
+  static final Duration defaultPrepWait = NocheMotion.ms(15000);
+  static final Duration defaultSpeakingResponse = NocheMotion.ms(30000);
+  static final Duration micTestLimit = NocheMotion.ms(10000);
+  static final Duration recordingProgressTick = NocheMotion.ms(250);
+  static final Duration speechFinishGrace = NocheMotion.ms(350);
 
   static Duration seconds(int s) => NocheMotion.ms(s * 1000);
 }
