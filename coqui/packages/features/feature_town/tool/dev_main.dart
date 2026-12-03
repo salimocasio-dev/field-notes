@@ -332,6 +332,8 @@ void main() {
             townDay: s.townDay + 1,
             timeBlock: TownTimeBlock.morning,
           );
+        case SetQuietMode():
+          return const TownNoOpEvent(reason: 'quiet_mode_not_wired');
       }
     },
   );

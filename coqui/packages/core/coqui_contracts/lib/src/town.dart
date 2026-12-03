@@ -1299,6 +1299,24 @@ final class UpdateAppearance extends TownCommand {
   String toString() => 'UpdateAppearance($appearance)';
 }
 
+/// Learner toggled Quiet mode (mutes the mic while keeping audio on;
+/// enables Quiet reply bubbles at A2+ only, never A1).
+final class SetQuietMode extends TownCommand {
+  const SetQuietMode(this.enabled);
+
+  final bool enabled;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SetQuietMode && other.enabled == enabled;
+
+  @override
+  int get hashCode => Object.hash(SetQuietMode, enabled);
+
+  @override
+  String toString() => 'SetQuietMode($enabled)';
+}
+
 /// Events emitted synchronously by [TownEngine.dispatch].
 sealed class TownEvent {
   const TownEvent();
