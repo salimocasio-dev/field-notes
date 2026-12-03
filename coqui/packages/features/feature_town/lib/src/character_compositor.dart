@@ -145,11 +145,32 @@ abstract final class CharacterCompositor {
         : swapPalette(hairAsset.palette, hairRamp: hairRamp);
 
     final hasBackpack = appearance.gearIds.contains('acc_backpack');
-    final hasGlasses = appearance.gearIds.contains('acc_glasses_round');
-    final hasCap = appearance.gearIds.contains('acc_cap');
-    final hairMinDstY = hasCap ? capCrownClipY(bodyFrame) : 0;
+    // The worn gear, by mount, in the order the look keeps it.
+    final worn = <CreatorGearAsset>[
+      for (final id in appearance.gearIds)
+        if (pack.gears[id] != null) pack.gears[id]!,
+    ];
+    List<CreatorGearAsset> byMount(
+      CreatorGearMount mount, {
+      bool Function(CreatorGearAsset)? where,
+    }) => [
+      for (final g in worn)
+        if (g.mount == mount && (where?.call(g) ?? true)) g,
+    ];
+    final faceGear = byMount(CreatorGearMount.face);
+    final glasses = byMount(
+      CreatorGearMount.head,
+      where: (g) => g.id != _capId,
+    );
+    final hats = [
+      ...byMount(CreatorGearMount.hat),
+      ...byMount(CreatorGearMount.head, where: (g) => g.id == _capId),
+    ];
+    final handGear = byMount(CreatorGearMount.hand);
+    final hairMinDstY = hats.isNotEmpty ? capCrownClipY(bodyFrame) : 0;
 
-    // 1. Backpack behind body when not facing away.
+    // 1. Backpack and hand gear behind the body: the backpack unless facing
+    // away, hand gear in the left view (the right hand is on the far side).
     if (hasBackpack && direction != CreatorDirection.back) {
       _compositeBackpack(
         dst: dst,
@@ -160,6 +181,9 @@ abstract final class CharacterCompositor {
         viewDirection: direction,
         accentRamp: accentRamp,
       );
+    }
+    if (direction == CreatorDirection.left) {
+      _compositeHandGear(dst, w, h, handGear, bodyFrame, direction, accentRamp);
     }
 
     // 2. Hair back layer behind body.
@@ -217,78 +241,116 @@ abstract final class CharacterCompositor {
       );
     }
 
-    // 6. Face gear (beard, then mustache over it) in the hair colour, hidden
-    // when facing away.
+    // 6. Face gear (beard, then mustache over it) in the hair colour, then
+    // glasses, both hidden when facing away.
     if (direction != CreatorDirection.back) {
-      for (final faceId in CreatorCatalog.npcFaceGearIds) {
-        if (!appearance.gearIds.contains(faceId)) continue;
-        final faceAsset = pack.gears[faceId];
-        final cell = faceAsset?.forDirection(direction);
-        if (faceAsset == null ||
-            cell == null ||
-            faceAsset.mount != CreatorGearMount.face) {
-          continue;
-        }
-        _compositeHeadAligned(
-          dst: dst,
-          w: w,
-          h: h,
-          bodyFrame: bodyFrame,
-          srcIndices: cell.indices,
-          srcPalette: swapPalette(faceAsset.palette, hairRamp: hairRamp),
-          srcHeadX: cell.headX,
-          srcHeadY: cell.headY,
-          srcHeadRadiusPx: cell.headRadiusPx,
-          dyOffset: 0.0,
+      for (final g in faceGear) {
+        _compositeGearOnHead(
+          dst,
+          w,
+          h,
+          g,
+          bodyFrame,
+          direction,
+          palette: swapPalette(g.palette, hairRamp: hairRamp),
+        );
+      }
+      for (final g in glasses) {
+        _compositeGearOnHead(
+          dst,
+          w,
+          h,
+          g,
+          bodyFrame,
+          direction,
+          palette: g.palette,
         );
       }
     }
 
-    // 7. Round glasses (hidden when facing away).
-    if (hasGlasses && direction != CreatorDirection.back) {
-      final glassesAsset = pack.gears['acc_glasses_round'];
-      final cell = glassesAsset?.forDirection(direction);
-      if (glassesAsset != null && cell != null) {
-        _compositeHeadAligned(
-          dst: dst,
-          w: w,
-          h: h,
-          bodyFrame: bodyFrame,
-          srcIndices: cell.indices,
-          srcPalette: glassesAsset.palette,
-          srcHeadX: cell.headX,
-          srcHeadY: cell.headY,
-          srcHeadRadiusPx: cell.headRadiusPx,
-          dyOffset: 0.0,
-        );
-      }
+    // 7. Hats and the cap on top, in the accent colour.
+    for (final g in hats) {
+      _compositeGearOnHead(
+        dst,
+        w,
+        h,
+        g,
+        bodyFrame,
+        direction,
+        palette: swapPalette(g.palette, accentRamp: accentRamp),
+        dyOffset: g.id == _capId ? -2.0 : 0.0,
+      );
     }
 
-    // 8. Cap on top.
-    if (hasCap) {
-      final capAsset = pack.gears['acc_cap'];
-      final cell = capAsset?.forDirection(direction);
-      if (capAsset != null && cell != null) {
-        final capPalette = swapPalette(
-          capAsset.palette,
-          accentRamp: accentRamp,
-        );
-        _compositeHeadAligned(
-          dst: dst,
-          w: w,
-          h: h,
-          bodyFrame: bodyFrame,
-          srcIndices: cell.indices,
-          srcPalette: capPalette,
-          srcHeadX: cell.headX,
-          srcHeadY: cell.headY,
-          srcHeadRadiusPx: cell.headRadiusPx,
-          dyOffset: -2.0,
-        );
-      }
+    // 8. Hand gear in front of the body in every view but the left.
+    if (direction != CreatorDirection.left) {
+      _compositeHandGear(dst, w, h, handGear, bodyFrame, direction, accentRamp);
     }
 
     return dst;
+  }
+
+  static const String _capId = 'acc_cap';
+
+  static void _compositeGearOnHead(
+    Uint32List dst,
+    int w,
+    int h,
+    CreatorGearAsset gear,
+    CreatorSpriteCell bodyFrame,
+    CreatorDirection direction, {
+    required Uint32List palette,
+    double dyOffset = 0.0,
+  }) {
+    final cell = gear.forDirection(direction);
+    if (cell == null) return;
+    _compositeHeadAligned(
+      dst: dst,
+      w: w,
+      h: h,
+      bodyFrame: bodyFrame,
+      srcIndices: cell.indices,
+      srcPalette: palette,
+      srcHeadX: cell.headX,
+      srcHeadY: cell.headY,
+      srcHeadRadiusPx: cell.headRadiusPx,
+      dyOffset: dyOffset,
+    );
+  }
+
+  /// Draws what is held in the right hand: the gear's grip point lands on the
+  /// body frame's hand, scaled like head gear. Nothing is drawn when the body
+  /// frame has no hand (a pack made before hands were packed).
+  static void _compositeHandGear(
+    Uint32List dst,
+    int w,
+    int h,
+    List<CreatorGearAsset> handGear,
+    CreatorSpriteCell bodyFrame,
+    CreatorDirection direction,
+    Uint32List accentRamp,
+  ) {
+    final hx = bodyFrame.handX;
+    final hy = bodyFrame.handY;
+    if (hx == null || hy == null) return;
+    for (final g in handGear) {
+      final cell = g.forDirection(direction);
+      if (cell == null) continue;
+      _compositeScaled(
+        dst: dst,
+        w: w,
+        h: h,
+        srcIndices: cell.indices,
+        srcPalette: swapPalette(g.palette, accentRamp: accentRamp),
+        targetX: hx,
+        targetY: hy,
+        sourceX: cell.headX,
+        sourceY: cell.headY,
+        scale:
+            math.max(1.0, bodyFrame.headRadiusPx) /
+            math.max(1.0, cell.headRadiusPx),
+      );
+    }
   }
 
   static void _compositeBackpack({

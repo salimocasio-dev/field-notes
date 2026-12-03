@@ -154,14 +154,43 @@ abstract final class CreatorCatalog {
   /// All outfits the player can wear (the NPC-only [npcBodyIds] are not here).
   static const List<CharacterPartOption> bodies = allBodies;
 
-  /// Bodies only Town people wear, never the player: the shopkeeper's apron.
-  static const Set<String> npcBodyIds = {'body_apron'};
+  /// Bodies only Town people wear, never the player: the shopkeeper's apron,
+  /// the doctor's coat, the suit and the formal dress.
+  static const Set<String> npcBodyIds = {
+    'body_apron',
+    'body_coat_medical',
+    'body_formal_suit',
+    'body_formal_dress',
+  };
+
+  /// Hairstyles only Town people wear, never the player.
+  static const Set<String> npcHairIds = {'hair_ponytail'};
 
   /// Face gear only Town people wear, never the player, in draw order (the
   /// mustache is drawn over the beard).
   static const List<String> npcFaceGearIds = [
     'acc_beard_short',
     'acc_mustache',
+  ];
+
+  /// Glasses only Town people wear (the player's are `acc_glasses_round`).
+  static const List<String> npcGlassesIds = [
+    'acc_glasses_rect',
+    'acc_sunglasses',
+  ];
+
+  /// Hats only Town people wear (the player's head gear is `acc_cap`).
+  static const List<String> npcHatIds = ['acc_sunhat', 'acc_beanie'];
+
+  /// Things held in the right hand, only by Town people.
+  static const List<String> npcHandGearIds = ['acc_tote_bag', 'acc_briefcase'];
+
+  /// Every gear id only Town people wear, in the order they are kept.
+  static const List<String> npcGearIds = [
+    ...npcFaceGearIds,
+    ...npcGlassesIds,
+    ...npcHatIds,
+    ...npcHandGearIds,
   ];
 
   /// Returns the stage-appropriate outfits for [level].
@@ -255,15 +284,16 @@ abstract final class CreatorCatalog {
     for (final a in TownCharacterSwatches.accentColors) a.id,
   };
   static final List<String> _gearOrder = [for (final g in gear) g.id];
-  static final List<String> _npcGearOrder = [..._gearOrder, ...npcFaceGearIds];
+  static final List<String> _npcGearOrder = [..._gearOrder, ...npcGearIds];
 
   /// Normalizes [raw] into valid catalog IDs, falling back unknown/legacy IDs
   /// to the stage default (or [defaultAppearance] when [learnerLevel] is
   /// omitted) and sorting/filtering [gearIds] in catalog order.
   ///
-  /// The NPC-only ids ([npcBodyIds], [npcFaceGearIds]) are valid only when
+  /// The NPC-only ids ([npcBodyIds], [npcHairIds], [npcGearIds]) are valid only when
   /// [learnerLevel] is null, which is how the compositor draws Town people. With
-  /// a level they fall back or are dropped like any unknown id. For the
+  /// a level they fall back or are dropped like any unknown id (the hair falls
+  /// back to the default hair). For the
   /// player's own look without a level use [normalizePlayerAppearance].
   static CharacterAppearance normalizeAppearance(
     CharacterAppearance raw, {
@@ -290,7 +320,9 @@ abstract final class CreatorCatalog {
       skinToneId: _validSkinToneIds.contains(raw.skinToneId)
           ? raw.skinToneId
           : defaultAppearance.skinToneId,
-      hairId: _validHairIds.contains(raw.hairId)
+      hairId:
+          _validHairIds.contains(raw.hairId) ||
+              (learnerLevel == null && npcHairIds.contains(raw.hairId))
           ? raw.hairId
           : defaultAppearance.hairId,
       hairColorId: _validHairColorIds.contains(raw.hairColorId)
@@ -307,18 +339,21 @@ abstract final class CreatorCatalog {
   }
 
   /// Normalizes the player's own [raw] look when no level is known (a saved
-  /// game, the room): like [normalizeAppearance] without a level, but the
-  /// NPC-only body falls back to the adult default and the NPC-only face gear
-  /// is dropped, so the player never keeps them.
+  /// game, the room): like [normalizeAppearance] without a level, but every
+  /// NPC-only piece goes. The body falls back to the adult default, the hair
+  /// to the default hair, and the NPC-only gear is dropped.
   static CharacterAppearance normalizePlayerAppearance(
     CharacterAppearance raw,
   ) {
     final normalized = normalizeAppearance(raw);
-    final npcGear = npcFaceGearIds.toSet();
+    final npcGear = npcGearIds.toSet();
     return normalized.copyWith(
       bodyId: npcBodyIds.contains(normalized.bodyId)
           ? defaultAdultAppearance.bodyId
           : normalized.bodyId,
+      hairId: npcHairIds.contains(normalized.hairId)
+          ? defaultAppearance.hairId
+          : normalized.hairId,
       gearIds: [
         for (final id in normalized.gearIds)
           if (!npcGear.contains(id)) id,

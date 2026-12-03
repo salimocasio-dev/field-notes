@@ -169,8 +169,8 @@ void main() {
         expect(valid.accentColorId, 'accent_plum');
         expect(valid.gearIds, const ['acc_glasses_round', 'acc_backpack']);
 
-        // Removed legacy hair_ponytail falls back cleanly.
-        final legacyPonytail = CreatorCatalog.normalizeAppearance(
+        // hair_ponytail is NPC-only: the player's look falls back cleanly.
+        final legacyPonytail = CreatorCatalog.normalizePlayerAppearance(
           CreatorCatalog.defaultAppearance.copyWith(hairId: 'hair_ponytail'),
         );
         expect(legacyPonytail.hairId, 'hair_short_messy');
@@ -235,11 +235,11 @@ void main() {
   });
 
   group('CreatorSpritePack', () {
-    test('loads all 11 bodies, 9 hairs, and 5 gear items with pixels', () {
+    test('loads all 14 bodies, 10 hairs, and 11 gear items with pixels', () {
       expect(pack.cellWidth, 48);
       expect(pack.cellHeight, 64);
 
-      expect(pack.bodies.length, 11);
+      expect(pack.bodies.length, 14);
       expect(CreatorCatalog.bodies.length, 10);
       expect(pack.bodies.keys, containsAll(CreatorCatalog.npcBodyIds));
       for (final option in CreatorCatalog.bodies) {
@@ -259,9 +259,9 @@ void main() {
         }
       }
 
-      expect(pack.hairs.length, 9);
+      expect(pack.hairs.length, 10);
       expect(CreatorCatalog.hairStyles.length, 9);
-      expect(pack.hairs.containsKey('hair_ponytail'), isFalse);
+      expect(pack.hairs.containsKey('hair_ponytail'), isTrue);
       expect(
         CreatorCatalog.hairStyles.any((h) => h.id == 'hair_ponytail'),
         isFalse,
@@ -280,7 +280,7 @@ void main() {
         }
       }
 
-      expect(pack.gears.length, 5);
+      expect(pack.gears.length, 11);
       for (final id in CreatorCatalog.npcFaceGearIds) {
         expect(pack.gears[id]!.mount, CreatorGearMount.face, reason: id);
       }
