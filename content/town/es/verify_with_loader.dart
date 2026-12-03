@@ -27,6 +27,9 @@ Directory _findRepoRoot() {
   }
 }
 
+bool _rectsOverlap(TownTouchArea a, TownTouchArea b) =>
+    a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
 Future<void> main() async {
   final repoRoot = _findRepoRoot();
 
@@ -58,8 +61,8 @@ Future<void> main() async {
     'es/es-PR language check',
   );
   _assert(
-    pack.items.length == 594,
-    'expected 594 items, got ${pack.items.length}',
+    pack.items.length == 919,
+    'expected 919 items, got ${pack.items.length}',
   );
   final a1Items = [
     for (final i in pack.items.values)
@@ -70,7 +73,7 @@ Future<void> main() async {
       if (i.level == CefrLevel.a2) i,
   ];
   _assert(
-    a1Items.length == 168 && a2Items.length == 426,
+    a1Items.length == 493 && a2Items.length == 426,
     'a1=${a1Items.length}, a2=${a2Items.length}',
   );
   _assert(
@@ -115,23 +118,114 @@ Future<void> main() async {
     '45 pr_confirm',
   );
   _assert(
-    pack.rooms.length == 5 &&
-        pack.layout.buildings.length == 12 &&
-        pack.npcs.length == 25,
-    'rooms/buildings/npcs counts',
+    pack.rooms.length == 19 &&
+        pack.layout.nodes.length == 15 &&
+        pack.layout.streets.length == 19 &&
+        pack.layout.buildings.length == 15 &&
+        pack.npcs.length == 26,
+    'rooms/nodes/streets/buildings/npcs counts',
   );
   _assert(
-    {for (final n in pack.npcs.values) n.voiceId}.length == 25,
-    '25 unique voiceIds',
+    {for (final n in pack.npcs.values) n.voiceId}.length == 26,
+    '26 unique voiceIds',
   );
   _assert(
-    pack.dialogueRules.length == 260,
+    pack.npcs['coqui_mascota']?.level == CefrLevel.a1 &&
+        pack.npcs['fonda_cook']?.level == CefrLevel.a1,
+    'Wave 1 A1 cast check',
+  );
+
+  const expectedA1Buildings = {
+    'home',
+    'family_house',
+    'bus_stop',
+    'grocery_store',
+    'diner',
+    'town_square',
+    'town_park',
+    'town_beach',
+    'town_fort',
+  };
+  final actualA1Buildings = {
+    for (final b in pack.layout.buildings)
+      if (b.lockedUntilLevel == CefrLevel.a1 && b.unlockWords.isEmpty) b.id,
+  };
+  _assert(
+    actualA1Buildings.length == expectedA1Buildings.length &&
+        actualA1Buildings.containsAll(expectedA1Buildings),
+    'A1 unlocked buildings mismatch: $actualA1Buildings',
+  );
+
+  const newA1Rooms = {
+    'family_house_front',
+    'family_house_living',
+    'family_house_kitchen',
+    'family_house_bedroom',
+    'family_house_bathroom',
+    'family_house_patio',
+    'park_path',
+    'park_grounds',
+    'bus_stop_platform',
+    'beach_shore',
+    'beach_shade',
+    'diner_interior',
+    'fort_approach',
+    'fort_wall',
+  };
+  for (final roomId in {...newA1Rooms, 'colmado_interior', 'plaza_square'}) {
+    final rm = pack.rooms[roomId];
+    _assert(rm != null, 'missing room $roomId');
+    _assert(
+      rm!.spots.containsKey('mama_spot'),
+      'room $roomId missing mama_spot',
+    );
+  }
+  for (final roomId in newA1Rooms) {
+    final rm = pack.rooms[roomId]!;
+    for (var i = 0; i < rm.touchAreas.length; i++) {
+      for (var j = i + 1; j < rm.touchAreas.length; j++) {
+        _assert(
+          !_rectsOverlap(rm.touchAreas[i], rm.touchAreas[j]),
+          'overlapping touchAreas in $roomId: ${rm.touchAreas[i].id} & ${rm.touchAreas[j].id}',
+        );
+      }
+    }
+  }
+
+  _assert(
+    pack.dialogueRules.length == 469,
     'rules=${pack.dialogueRules.length}',
   );
   _assert(
-    pack.audioManifest.length == 369,
+    pack.dialogueRules
+        .where(
+          (r) =>
+              r.criteria['level'] == 'a1' &&
+              r.criteria['promptKind'] == 'quietChoice',
+        )
+        .isEmpty,
+    'zero quietChoice at a1',
+  );
+  _assert(
+    pack.dialogueRules
+        .where(
+          (r) =>
+              r.criteria['level'] == 'a1' &&
+              r.criteria['activeNeed'] == 'bills',
+        )
+        .isEmpty,
+    'zero bills at a1',
+  );
+
+  _assert(
+    pack.audioManifest.length == 589,
     'audio=${pack.audioManifest.length}',
   );
+  var wave1Count = 0;
+  var wave2Count = 0;
+  var cntCount = 0;
+  var tapCount = 0;
+  var signCount = 0;
   for (final e in pack.audioManifest.entries) {
     final c = e.value;
     final sp = c.speakerId;
@@ -142,11 +236,54 @@ Future<void> main() async {
           c.voiceId == pack.npcs[sp]?.voiceId,
       '${e.key} voiceId=${c.voiceId}',
     );
+    if (e.key.startsWith('cnt_')) cntCount++;
+    if (e.key.startsWith('tap_')) tapCount++;
+    if (c.metadata['cat'] == 'a1_sign') signCount++;
+    final wave = c.metadata['wave'] ?? 2;
+    if (wave == 1) {
+      wave1Count++;
+    } else if (wave == 2) {
+      wave2Count++;
+    } else {
+      throw StateError('${e.key} invalid wave metadata: $wave');
+    }
   }
+  _assert(
+    wave1Count == 220 && wave2Count == 369,
+    'wave1=$wave1Count, wave2=$wave2Count',
+  );
+  _assert(
+    cntCount == 150 && tapCount == 57 && signCount == 17,
+    'cnt=$cntCount, tap=$tapCount, sign=$signCount',
+  );
   for (final r in pack.dialogueRules) {
-    if (r.clipId != null)
-      _assert(pack.audioManifest.containsKey(r.clipId), 'missing ${r.clipId}');
+    if (r.clipId != null) {
+      final clip = pack.audioManifest[r.clipId];
+      _assert(clip != null, 'missing ${r.clipId}');
+      final ruleSpeaker = r.criteria['speaker'];
+      if (ruleSpeaker is String) {
+        _assert(
+          clip!.speakerId == ruleSpeaker,
+          '${r.id} speaker mismatch: ${clip.speakerId} != $ruleSpeaker',
+        );
+      }
+      _assert(
+        clip!.voiceId == pack.npcs[clip.speakerId]?.voiceId,
+        '${r.clipId} voiceId mismatch',
+      );
+    }
   }
+  for (final roomId in newA1Rooms) {
+    for (final sa in pack.rooms[roomId]!.signAnchors) {
+      if (sa.textKey != 'sign_bus_stop' && sa.textKey != 'sign_diner') {
+        _assert(
+          pack.audioManifest.containsKey(sa.textKey),
+          'missing sign clip ${sa.textKey}',
+        );
+      }
+    }
+  }
+
   _assert(
     pack.items['item_glasses']?.lemma == 'espejuelos' &&
         (pack.items['item_glasses']?.synonyms.contains('gafas') ?? false) &&
@@ -169,12 +306,38 @@ Future<void> main() async {
     'fiance',
   );
   _assert(pack.items['item_bun']?.isCore == false, 'item_bun isCore');
+  _assert(
+    pack.items['adv_there']?.lemma == 'allá' &&
+        (pack.items['adv_there']?.synonyms.contains('allí') ?? false),
+    'adv_there',
+  );
+  _assert(
+    pack.items['item_ball']?.lemma == 'bola' &&
+        (pack.items['item_ball']?.synonyms.contains('pelota') ?? false),
+    'item_ball',
+  );
+  _assert(
+    pack.items['item_comb']?.lemma == 'peinilla' &&
+        (pack.items['item_comb']?.synonyms.contains('peine') ?? false) &&
+        (pack.items['item_comb']?.tags.contains('regional:pr') ?? false),
+    'item_comb',
+  );
+  _assert(
+    pack.items['item_lemonade']?.forms['measureWord'] == 'vaso de limonada' &&
+        (pack.items['item_lemonade']?.tags.contains('measure_m') ?? false),
+    'item_lemonade',
+  );
+  _assert(
+    (pack.items['item_drink']?.tags.contains('countable') ?? false) &&
+        !(pack.items['item_drink']?.tags.contains('drink') ?? false),
+    'item_drink',
+  );
 
   // Verify thin es-419 dialect overlay extending es loads cleanly through TownPackLoader.
   final clerkApp = jsonEncode(pack.npcs['colmado_clerk']!.appearance.toJson());
   final overlayFiles = <String, String>{
     'content/town/es-419/manifest.json': '{"schemaVersion":1,"packCode":"es-419","extends":"es","language":{"code":"es-419","englishName":"Spanish (Latin America)","nativeName":"Español (LatAm)","recognitionLocale":"es-419"}}',
-    'content/town/es-419/items.json': '{"items":[{"id":"item_orange","lemma":"naranja","kind":"word","level":"a1","area":"hungry","isCore":true,"forms":{"singular":"naranja","plural":"naranjas","gender":"f","article":"la"},"synonyms":["china"],"tags":["colmado","countable"]},{"id":"item_glasses","lemma":"gafas","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"gafa","plural":"gafas","gender":"f","article":"las"},"synonyms":["espejuelos"],"tags":["countable"]},{"id":"item_dress","lemma":"vestido","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"vestido","plural":"vestidos","gender":"m","article":"el"},"synonyms":["traje"],"tags":["countable"]}]}',
+    'content/town/es-419/items.json': '{"items":[{"id":"item_orange","lemma":"naranja","kind":"word","level":"a1","area":"hungry","isCore":true,"forms":{"singular":"naranja","plural":"naranjas","gender":"f","article":"la"},"synonyms":["china"],"tags":["colmado","countable","a1_stage_3"]},{"id":"item_glasses","lemma":"gafas","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"gafa","plural":"gafas","gender":"f","article":"las"},"synonyms":["espejuelos"],"tags":["countable"]},{"id":"item_dress","lemma":"vestido","kind":"word","level":"a2","speakingTier":"active","situationId":"s4","area":"messyHome","isCore":true,"forms":{"singular":"vestido","plural":"vestidos","gender":"m","article":"el"},"synonyms":["traje"],"tags":["countable"]}]}',
     'content/town/es-419/npcs.json':
         '{"npcs":[{"id":"colmado_clerk","name":"Don Luis","role":"grocer","level":"a1","homeBuildingId":"grocery_store","voiceId":"colmado_clerk__es-419","appearance":$clerkApp}]}',
     'content/town/es-419/dialogue_rules.json': '{"rules":[{"id":"rule_quiet_grocery_juice","criteria":{"building":"grocery_store","speaker":"colmado_clerk","promptKind":"quietChoice","level":"a2"},"template":"Me da un jugo de naranja frío, por favor.","cooldownTicks":1}]}',
@@ -195,8 +358,11 @@ Future<void> main() async {
   );
   _assert(
     overlayPack.language.code == 'es-419' &&
-        overlayPack.items.length == 594 &&
-        overlayPack.rooms.length == 5,
+        overlayPack.items.length == 919 &&
+        overlayPack.rooms.length == 19 &&
+        overlayPack.npcs.length == 26 &&
+        overlayPack.dialogueRules.length == 469 &&
+        overlayPack.audioManifest.length == 589,
     'overlay counts',
   );
   _assert(
@@ -218,7 +384,7 @@ Future<void> main() async {
     '(${a1Items.length} A1, ${a2Items.length} A2: $a2Active active / $a2Receptive receptiveFirst), '
     '${pack.rooms.length} rooms, ${pack.layout.buildings.length} buildings, '
     '${pack.npcs.length} NPCs, ${pack.dialogueRules.length} dialogue rules, '
-    '${pack.audioManifest.length} audio entries; '
+    '${pack.audioManifest.length} audio entries ($wave1Count Wave 1, $wave2Count Wave 2); '
     'thin es-419 overlay verified cleanly (${overlayPack.inheritanceChain.join(" -> ")}).',
   );
 }

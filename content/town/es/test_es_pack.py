@@ -23,6 +23,11 @@ FORBIDDEN_CONTENT_PATTERNS = [
   (re.compile(r"\bsalir con alguien\b", re.I), "banned dating phrase"),
   (re.compile(r"\bprometid[oa]\b", re.I), "out-of-list 'prometido/a'"),
   (re.compile(r"\b(dios|iglesia|misa|rezar|oración|biblia|religi[oó]n)\b", re.I), "religious vocabulary"),
+  (re.compile(r"\bentra en\b", re.I), "08-build-log: 'entra en' (use 'entra a')"),
+  (re.compile(r"¡Ya!", re.I), "08-build-log: bare '¡Ya!' (use '¡Ya está!')"),
+  (re.compile(r"\bmantequilla en el pan\b", re.I), "08-build-log: 'mantequilla en el pan'"),
+  (re.compile(r"\bSal para el pollo\b", re.I), "08-build-log: 'Sal para el pollo'"),
+  (re.compile(r"\bhuele a huevo\b", re.I), "08-build-log: 'huele a huevo'"),
 ]
 
 REQUIRED_PR_WORDS = ["marquesina","gaveta","abanico","zafacón","frisa","renta","dueño","rentar","fregar","mapear","botar","prender","se fue la luz","huracán","guineo","bizcocho","colmado","sorbeto","ordenar","hacer compra","mahones","traje","tenis","chancletas","medias","cartera","espejuelos","pantallas","sortija","especial","estar en especial","tapón","luz del semáforo","cuadra","parqueo","goma","licencia","guiar","parquear","coger pon","dar pon","echar gasolina","coger la guagua","menudo","celular","textear","chequear","hacer fila","hacer diligencias","pana","corillo","pelota","janguear","chévere","cogerlo suave","catarro","plan médico","sala de emergencia","sacar cita","resumé","bregar"]
@@ -30,6 +35,29 @@ PCIC_A1_GAP_WORDS = {"ayer","segundo","tercero","cero","mil","alguno","ninguno",
 RECEPTIVE_FIRST_VFORMS = {"fueron","tuvieron","estuvieron","vinieron","supe","supo","quise","quiso","trajo","eran","estaban","iban","veía","sentía"}
 ALLOWED_INLINE_TAGS = {"<short pause>","<laugh>","<sigh>","<gasp>","<cough>"}
 PR_IDIOM_RX = re.compile(r"\b(?:colmado|fonda|guaguas?|chinas?|guineos?|habichuelas?|mantecados?|chavos?|bizcochos?|sorbetos?|piraguas?|zafac[oó]n|frisas?|marquesina|gaveta|abanico|mapear|mape[oa]|botar|bot[oa]|prender|prende|fregar|friega|rentar|renta|dueñ[oa]|se fue la luz|mahones|chancletas|espejuelos|pantallas|sortija|tenis|medias|cartera|en especial|tap[oó]n|goma|guiar|gu[ií]es|parquear|parqueo|(?:coger|dar) pon|diligencias|hacer fila|hacer compra|textear|chequear|chequee|panas?|corillo|janguear|jangueamos|ch[eé]vere|pelota|c[oó]gelo suave|cogerlo suave|pasarla bien|la pasamos (?:muy )?bien|catarro|plan m[eé]dico|sala de emergencia|sacar cita|resum[eé]|bregar|medio tiempo|cuadras?|dobla[r]?|bollo|nevera|carro|celular|ordenar|echar gasolina|luz del sem[aá]foro|cambio o menudo)\b|(?:este|ese|un)\s+traje\b", re.I)
+
+NEW_A1_ROOMS = {
+  "family_house_front",
+  "family_house_living",
+  "family_house_kitchen",
+  "family_house_bedroom",
+  "family_house_bathroom",
+  "family_house_patio",
+  "park_path",
+  "park_grounds",
+  "bus_stop_platform",
+  "beach_shore",
+  "beach_shade",
+  "diner_interior",
+  "fort_approach",
+  "fort_wall",
+}
+
+WAVE1_A1_VOICES = {
+  "mama","papa","abuela","abuelo","hermana","coqui_mascota",
+  "colmado_clerk","guagua_driver","police_civic","vendor_plaza",
+  "fonda_mesera","fonda_cook","doctor",
+}
 
 
 class SpanishTownPackTest(unittest.TestCase):
@@ -54,14 +82,20 @@ class SpanishTownPackTest(unittest.TestCase):
     lang = self.manifest["language"]
     for k, v in [("code","es-PR"),("recognitionLocale","es-PR"),("direction","ltr"),("script","Latn"),("partnerName","Danny"),("callAgentId","agent_3301m795q3xtfpx8c99zc0s870vm")]:
       self.assertEqual(lang[k], v)
-    self.assertEqual(len(self.manifest["rooms"]), 5)
+    self.assertEqual(len(self.manifest["rooms"]), 19)
 
-  def test_exact_426_a2_items_and_tier_split(self) -> None:
+  def test_exact_a1_and_a2_items_and_tier_split(self) -> None:
     a1 = [i for i in self.items if i["level"] == "a1"]
     a2 = [i for i in self.items if i["level"] == "a2"]
-    self.assertEqual((len(a2), len(a1)), (426, 168))
+    self.assertEqual(len(self.items), 919)
+    self.assertEqual((len(a2), len(a1)), (426, 493))
+    stage_rx = re.compile(r"^a1_stage_(?:[1-9]|10)$")
     for i in a1:
       self.assertNotIn("situationId", i)
+    self.assertEqual(len(self.items[594:]), 325)
+    for i in self.items[594:]:
+      self.assertEqual(i["level"], "a1")
+      self.assertTrue(any(stage_rx.match(t) for t in i.get("tags", [])), f"{i['id']} missing a1_stage_* tag")
     for i in a2:
       self.assertIn(i.get("situationId"), {f"s{n}" for n in range(1, 11)})
       self.assertIn(i.get("speakingTier"), {"active", "receptiveFirst"})
@@ -86,7 +120,7 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertTrue(256 <= act_n <= 298, f"active={act_n}")
     self.assertTrue(128 <= rec_n <= 170, f"receptiveFirst={rec_n}")
 
-  def test_zero_a1_lemmas_tagged_a2(self) -> None:
+  def test_zero_a1_lemmas_tagged_a2_and_full_40_scenes_coverage(self) -> None:
     phrases: set[str] = set()
     for line in SCENES_MD.read_text(encoding="utf-8").splitlines():
       if line.startswith("- **"):
@@ -98,6 +132,78 @@ class SpanishTownPackTest(unittest.TestCase):
             phrases.add(pc)
     a2_lemmas = {i["lemma"].lower() for i in self.items if i["level"] == "a2"}
     self.assertEqual(a2_lemmas & phrases, set())
+
+    # Verify 100% of 02-all-40-scenes.md words are covered in A1 (+ shared item_glasses / item_dress)
+    covered: set[str] = set()
+    for i in self.items:
+      if i["level"] == "a1" or i["id"] in {"item_glasses", "item_dress"}:
+        covered.add(re.sub(r"[¿¡?!.]", "", i["lemma"]).strip().lower())
+        for s in i.get("synonyms", []):
+          covered.add(re.sub(r"[¿¡?!.]", "", s).strip().lower())
+        for fv in i.get("forms", {}).values():
+          covered.add(re.sub(r"[¿¡?!.]", "", fv).strip().lower())
+
+    inflected_existing_verbs = {
+      "apaga": "verb_turn_off",
+      "baila": "verb_dance",
+      "canta": "verb_sing",
+      "corre": "verb_run",
+      "cruza": "verb_cross",
+      "descansa": "verb_rest",
+      "dobla": "verb_turn",
+      "invita": "verb_invite",
+      "juega": "verb_play_game",
+      "nada": "verb_swim",
+      "prende": "verb_turn_on",
+      "prueba": "verb_taste",
+      "recibe": "verb_receive",
+      "se acuesta": "verb_go_to_bed",
+      "se baja": "verb_get_off",
+      "se baña": "verb_shower",
+      "se despierta": "verb_wake_up",
+      "se lava": "verb_wash",
+      "se levanta": "verb_get_up",
+      "se pone": "verb_put_on",
+      "se quita": "verb_take_off",
+      "se ríe": "verb_laugh",
+      "se viste": "verb_get_dressed",
+      "sigue": "verb_go_straight",
+      "trae": "verb_bring",
+      "vende": "verb_sell",
+      "vuela": "verb_fly",
+    }
+    missing = []
+    for tok in sorted(phrases):
+      if tok in {"the numbers 11 to 20", "the tens from 30 to 100"}:
+        continue
+      if tok in inflected_existing_verbs:
+        vid = inflected_existing_verbs[tok]
+        if vid not in self.items_by_id or self.items_by_id[vid]["level"] != "a1":
+          missing.append(tok)
+        continue
+      if tok == "soy / eres / es":
+        if not {"soy", "eres", "es"} <= covered:
+          missing.append(tok)
+        continue
+      if tok == "tengo … años":
+        if "tengo … años" not in covered:
+          missing.append(tok)
+        continue
+      if tok == "voy a":
+        if not {"voy a comer", "voy a tomar", "voy a dormir"} <= covered:
+          missing.append(tok)
+        continue
+      if tok == "vamos a":
+        if not {"vamos a jugar", "vamos a bailar"} <= covered:
+          missing.append(tok)
+        continue
+      if tok == "tiene…":
+        if "tiene" not in covered:
+          missing.append(tok)
+        continue
+      if tok not in covered:
+        missing.append(tok)
+    self.assertEqual(missing, [], f"Uncovered 02-all-40-scenes tokens: {missing}")
 
   def test_pr_words_synonyms_false_friends_and_pr_confirm(self) -> None:
     lemmas = {i["lemma"].lower() for i in self.items}
@@ -119,6 +225,17 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual((h["lemma"], h["level"], h["situationId"]), ("cabello", "a2", "s10"))
     self.assertNotIn("synonyms", h)
     self.assertNotIn("pelo", h.get("synonyms", []))
+    self.assertEqual(self.items_by_id["item_hair"]["lemma"], "pelo")
+
+    self.assertEqual(self.items_by_id["adv_there"]["lemma"], "allá")
+    self.assertIn("allí", self.items_by_id["adv_there"]["synonyms"])
+    self.assertEqual(self.items_by_id["item_ball"]["lemma"], "bola")
+    self.assertIn("pelota", self.items_by_id["item_ball"]["synonyms"])
+    self.assertEqual(self.items_by_id["item_comb"]["lemma"], "peinilla")
+    self.assertIn("peine", self.items_by_id["item_comb"]["synonyms"])
+    self.assertIn("regional:pr", self.items_by_id["item_comb"]["tags"])
+    self.assertEqual(self.items_by_id["item_fort"]["lemma"], "fuerte")
+    self.assertEqual(self.items_by_id["item_kitchen"]["lemma"], "cocina")
 
     f = self.items_by_id["item_fiance"]
     self.assertEqual(f["lemma"], "novio")
@@ -150,12 +267,26 @@ class SpanishTownPackTest(unittest.TestCase):
       plural = forms.get("plural", "")
       if plural:
         self.assertNotRegex(plural, r"(?i)[áéíóú][ns]es$", f"{i['id']} plural={plural}")
+    # New A1 items never use bills
+    for i in self.items[594:]:
+      if i.get("isCore"):
+        self.assertIn(i.get("area"), {"hungry", "tired", "messyHome", "lonely"}, i["id"])
     self.assertEqual(self.items_by_id["item_hurricane"]["forms"]["plural"], "huracanes")
     self.assertEqual(self.items_by_id["item_month_april"]["forms"]["plural"], "abriles")
+    self.assertEqual(self.items_by_id["item_television"]["forms"]["plural"], "televisiones")
+    self.assertEqual(self.items_by_id["item_fish_animal"]["forms"]["plural"], "peces")
     self.assertFalse(self.items_by_id["item_bun"].get("isCore", False))
     wf = self.items_by_id["item_water"]["forms"]
     self.assertEqual((wf["measureWord"], wf["measurePlural"], wf["gender"], wf["article"]), ("vaso de agua", "vasos de agua", "f", "el"))
+    lf = self.items_by_id["item_lemonade"]["forms"]
+    self.assertEqual((lf["measureWord"], lf["measurePlural"]), ("vaso de limonada", "vasos de limonada"))
+    self.assertIn("measure_m", self.items_by_id["item_lemonade"]["tags"])
+    self.assertIn("countable", self.items_by_id["item_drink"]["tags"])
+    self.assertNotIn("drink", self.items_by_id["item_drink"]["tags"])
+    self.assertNotIn("measurable", self.items_by_id["item_drink"]["tags"])
     self.assertEqual(self.numbers["countWords"]["1"], {"m": "un", "f": "una"})
+    for d in ("13","14","16","17","18","19","60","70","80","90"):
+      self.assertIn(d, self.numbers["digitWords"])
 
   def test_dialect_neutral_ids_and_forbidden_content(self) -> None:
     self.assertIsInstance(self.audio["clips"], dict)
@@ -175,13 +306,19 @@ class SpanishTownPackTest(unittest.TestCase):
     for cid, clip in self.audio["clips"].items():
       self.assertNotIn("{", clip["text"], cid)
       self.assertNotIn("}", clip["text"], cid)
+      self.assertNotRegex(clip["text"], r"\ballí\b", f"{cid} uses allí instead of allá")
       for t in re.findall(r"<[^>]+>", clip["text"]):
         self.assertIn(t, ALLOWED_INLINE_TAGS, f"{t} in {cid}")
       self.assertNotRegex(clip["text"], r"\([^)]+\)|\[[^\]]+\]|\*[^*]+\*")
 
   def test_layout_rooms_npcs_and_dialogue_rules(self) -> None:
-    self.assertEqual(len(self.layout["buildings"]), 12)
-    self.assertEqual({b["id"] for b in self.layout["buildings"] if b["lockedUntilLevel"] == "a1"}, {"home", "grocery_store", "town_square"})
+    self.assertEqual(len(self.layout["nodes"]), 15)
+    self.assertEqual(len(self.layout["streets"]), 19)
+    self.assertEqual(len(self.layout["buildings"]), 15)
+    self.assertEqual(
+      {b["id"] for b in self.layout["buildings"] if b["lockedUntilLevel"] == "a1" and b["unlockWords"] == []},
+      {"home", "family_house", "bus_stop", "grocery_store", "diner", "town_square", "town_park", "town_beach", "town_fort"},
+    )
     for b in self.layout["buildings"]:
       for w in b["unlockWords"]:
         self.assertIn(w, self.items_by_id)
@@ -198,20 +335,43 @@ class SpanishTownPackTest(unittest.TestCase):
         stk.extend(adj[c] - vis)
     self.assertEqual(len(vis), len(self.layout["nodes"]))
 
+    self.assertEqual(len(self.rooms), 19)
     col = {ta["itemId"] for ta in self.rooms["colmado_interior"]["touchAreas"]}
     self.assertTrue({"item_chicken", "item_bun"} <= col)
     for rm in self.rooms.values():
       w, h = rm["sizeW"], rm["sizeH"]
       self.assertEqual((w, h), (216, 384))
+      self.assertGreaterEqual(len(rm["walkablePolygon"]), 3)
+      for pt in rm["walkablePolygon"]:
+        self.assertTrue(0 <= pt["x"] <= w and 0 <= pt["y"] <= h)
+      for sp_pt in rm["spots"].values():
+        self.assertTrue(0 <= sp_pt["x"] <= w and 0 <= sp_pt["y"] <= h)
       for ta in rm["touchAreas"]:
         self.assertIn(ta["itemId"], self.items_by_id)
         self.assertTrue(0 <= ta["x"] and 0 <= ta["y"] and ta["x"] + ta["w"] <= w and ta["y"] + ta["h"] <= h)
       for sa in rm["signAnchors"]:
         self.assertIn(sa["textKey"], self.signs)
         self.assertTrue(0 <= sa["x"] and 0 <= sa["y"] and sa["x"] + sa["w"] <= w and sa["y"] + sa["h"] <= h)
+      for ov in rm["dynamicOverlays"]:
+        self.assertTrue(0 <= ov["x"] <= w and 0 <= ov["y"] <= h)
 
-    self.assertEqual(len(self.npcs), 25)
-    self.assertNotIn("coqui_mascota", {n["id"] for n in self.npcs})
+    for rid in NEW_A1_ROOMS | {"colmado_interior", "plaza_square"}:
+      self.assertIn("mama_spot", self.rooms[rid]["spots"], rid)
+    for rid in NEW_A1_ROOMS:
+      tas = self.rooms[rid]["touchAreas"]
+      self.assertIn("spawn", self.rooms[rid]["spots"], rid)
+      for idx in range(len(tas)):
+        for jdx in range(idx + 1, len(tas)):
+          a, b = tas[idx], tas[jdx]
+          overlap = a["x"] < b["x"] + b["w"] and a["x"] + a["w"] > b["x"] and a["y"] < b["y"] + b["h"] and a["y"] + a["h"] > b["y"]
+          self.assertFalse(overlap, f"Overlap in {rid}: {a['id']} & {b['id']}")
+
+    self.assertEqual(len(self.npcs), 26)
+    npcs_by_id = {n["id"]: n for n in self.npcs}
+    self.assertIn("coqui_mascota", npcs_by_id)
+    self.assertEqual(npcs_by_id["fonda_cook"]["level"], "a1")
+    self.assertEqual({n["id"] for n in self.npcs if n["level"] == "a1"}, WAVE1_A1_VOICES)
+    self.assertEqual(len([n for n in self.npcs if n["level"] == "a2"]), 13)
     bids = {b["id"] for b in self.layout["buildings"]}
     for npc in self.npcs:
       self.assertEqual(npc["voiceId"], f"{npc['id']}__es-PR")
@@ -225,7 +385,7 @@ class SpanishTownPackTest(unittest.TestCase):
       else:
         self.assertTrue(r.get("clipId"), r["id"])
 
-    self.assertEqual(len(self.rules), 260)
+    self.assertEqual(len(self.rules), 469)
     rids = {r["id"] for r in self.rules}
     self.assertIn("rule_wrong_item_bun", rids)
     self.assertIn("rule_need_hungry_offer", rids)
@@ -234,11 +394,42 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual(len(quiet_rules), 6)
     for qr in quiet_rules:
       self.assertNotIn("clipId", qr, qr["id"])
+      self.assertNotEqual(qr["criteria"].get("level"), "a1")
+
+    a1_rules = [r for r in self.rules if r["criteria"].get("level") == "a1"]
+    self.assertEqual(len(a1_rules), 209)
+    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "poke"), 8)
+    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "greet" and r["criteria"].get("speaker") == "mama"), 12)
+    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "greet" and r["criteria"].get("speaker") != "mama"), 36)
+    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "unrecognized"), 13)
+    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "grow_up_sendoff"), 6)
+    self.assertFalse(any(r["criteria"].get("activeNeed") == "bills" for r in a1_rules))
+    scene_beats = [r for r in a1_rules if r["criteria"].get("event") == "scene_beat"]
+    self.assertEqual(len(scene_beats), 120)
+    self.assertEqual({r["criteria"]["a1Stage"] for r in scene_beats}, {f"a1_{s}" for s in range(1, 11)})
+    self.assertEqual({r["criteria"]["a1Scene"] for r in scene_beats}, {f"{s}_{m}" for s in range(1, 11) for m in range(1, 5)})
+
     rby = {r["id"]: r for r in self.rules}
     self.assertNotIn("clipId", rby["rule_need_hungry_prompt"])
     self.assertNotIn("fresco", rby["rule_need_hungry_prompt"]["template"])
     self.assertEqual(rby["p7_s1_und_10"]["criteria"].get("speaker"), "vecino")
     self.assertEqual(rby["p7_s10_und_07"]["criteria"].get("speaker"), "spouse_m")
+    intro_pl = rby["rule_a1_mama_intro_countable_pl"]
+    listen_pl = rby["rule_a1_mama_listen_countable_pl"]
+    self.assertEqual(intro_pl["criteria"].get("itemTags"), ["countable", "plural_article"])
+    self.assertEqual(listen_pl["criteria"].get("itemTags"), ["countable", "plural_article"])
+    shoes = self.items_by_id["item_shoes"]
+    sandals = self.items_by_id["item_sandals"]
+    self.assertEqual(
+      intro_pl["template"].replace("{item:article}", shoes["forms"]["article"]).replace("{item:plural}", shoes["forms"]["plural"]),
+      "Mira, aquí están los zapatos.",
+    )
+    self.assertEqual(
+      listen_pl["template"].replace("{item:article}", sandals["forms"]["article"]).replace("{item:plural}", sandals["forms"]["plural"]),
+      "¿Dónde están las chancletas?",
+    )
+    for r in self.rules:
+      self.assertNotRegex(r["template"], r"\b(gafas|vestido)\b", f"{r['id']} uses non-PR gafas/vestido")
 
   def test_drink_1_to_5_and_freetap_agreement(self) -> None:
     rby = {r["id"]: r for r in self.rules}
@@ -247,7 +438,7 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertIn(rid, rby)
 
     drinks = [i for i in self.items if "drink" in i.get("tags", []) and "measurable" in i.get("tags", [])]
-    self.assertGreaterEqual(len(drinks), 6)
+    self.assertGreaterEqual(len(drinks), 7)
     cw = self.numbers["countWords"]
     mc = {"vaso", "plato", "galón", "puñado", "ataque"}
     fc = {"taza", "botella", "lata", "copa", "jarra", "bolsa", "libra", "tarrina"}
@@ -304,27 +495,86 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertTrue(self.audio["approvalRequired"])
     clips = self.audio["clips"]
     self.assertIsInstance(clips, dict)
-    self.assertEqual(len(clips), 369)
+    self.assertEqual(len(clips), 589)
     self.assertNotIn("nd_hungry_prompt", clips)
     self.assertFalse(any(cid.startswith("q_") for cid in clips))
+    self.assertFalse(any(cid.startswith("a1_word_") for cid in clips))
     self.assertEqual(clips["p7_s1_u10"]["speakerId"], "vecino")
     self.assertEqual(clips["p7_s10_u07"]["speakerId"], "spouse_m")
     ce = self.audio["costEstimate"]
-    self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 369))
+    self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 589))
+    w1, w2 = ce["waves"]["wave1_a1"], ce["waves"]["wave2_a2"]
+    self.assertEqual(w1["clipCount"] + w2["clipCount"], ce["clipCount"])
+    self.assertEqual((w1["clipCount"], w2["clipCount"]), (220, 369))
+    self.assertLessEqual(w1["clipCount"], 1715)
+    self.assertLessEqual(w1["batchWithRetakeBufferUsd2026"], 0.7047)
+    self.assertEqual(w1["pacingStandard"], "A1 Gentle Slow")
+    self.assertTrue(w1.get("pacingBaselineStyle"))
+    self.assertEqual(w1["amountSpentUsd"], 0.0)
+    self.assertEqual(w2["amountSpentUsd"], 0.0)
+
     npcs = {n["id"]: n for n in self.npcs}
     for cid, c in clips.items():
       self.assertEqual(c["path"], f"audio/es-PR/{cid}.mp3", cid)
       sp = c["speakerId"]
       self.assertEqual(c["voiceId"], f"{sp}__es-PR", cid)
       self.assertEqual(c["voiceId"], npcs[sp]["voiceId"], cid)
+      self.assertIn(c["metadata"].get("wave", 2), (1, 2), cid)
+    w1_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 1]
+    w2_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 2]
+    self.assertEqual((len(w1_clips), len(w2_clips)), (220, 369))
+    w1_cats: dict[str, int] = {}
+    for c in w1_clips:
+      cat = c["metadata"]["cat"]
+      w1_cats[cat] = w1_cats.get(cat, 0) + 1
+    self.assertEqual(
+      w1_cats,
+      {
+        "a1_poke": 8,
+        "a1_greet": 48,
+        "a1_asr": 13,
+        "a1_prompt": 1,
+        "a1_need": 4,
+        "a1_outcome": 3,
+        "a1_scene": 120,
+        "a1_sendoff": 6,
+        "a1_sign": 17,
+      },
+    )
     for r in self.rules:
       if r.get("clipId"):
         self.assertIn(r["clipId"], clips)
         if r["criteria"].get("speaker"):
           self.assertEqual(clips[r["clipId"]]["speakerId"], r["criteria"]["speaker"], r["id"])
-    self.assertEqual(ce["totalDurationSec"], round(sum(c["metadata"]["dur"] for c in clips.values()), 2))
-    self.assertEqual(ce["totalInputTokens"], sum(c["metadata"]["tok"] for c in clips.values()))
-    self.assertEqual(ce["batchWithRetakeBufferUsd2026"], round(((ce["totalInputTokens"] / 1_000_000) * 0.25 + (ce["totalAudioOutputTokens"] / 1_000_000) * 4.50) * 1.25, 4))
+        self.assertEqual(clips[r["clipId"]]["voiceId"], npcs[clips[r["clipId"]]["speakerId"]]["voiceId"])
+    new_sign_clips = [cid for cid, c in clips.items() if c["metadata"].get("cat") == "a1_sign"]
+    self.assertEqual(len(new_sign_clips), 17)
+    for cid in new_sign_clips:
+      self.assertIn(cid, self.signs, cid)
+    for rid in NEW_A1_ROOMS:
+      for sa in self.rooms[rid]["signAnchors"]:
+        if sa["textKey"] not in {"sign_bus_stop", "sign_diner"}:
+          self.assertIn(sa["textKey"], clips, f"Missing sign clip for {rid}:{sa['textKey']}")
+
+    for block, subset in ((ce, list(clips.values())), (w1, w1_clips), (w2, w2_clips)):
+      dur = round(sum(c["metadata"]["dur"] for c in subset), 2)
+      tok = sum(c["metadata"]["tok"] for c in subset)
+      out_tok = round(sum(c["metadata"]["dur"] for c in subset) * 25, 2)
+      b26 = round((tok / 1_000_000) * 0.25 + (out_tok / 1_000_000) * 4.50, 4)
+      br26 = round(((tok / 1_000_000) * 0.25 + (out_tok / 1_000_000) * 4.50) * 1.25, 4)
+      b27 = round((tok / 1_000_000) * 0.50 + (out_tok / 1_000_000) * 9.00, 4)
+      br27 = round(((tok / 1_000_000) * 0.50 + (out_tok / 1_000_000) * 9.00) * 1.25, 4)
+      self.assertEqual(block["totalDurationSec"], dur)
+      self.assertEqual(block["totalDurationMin"], round(dur / 60, 2))
+      self.assertEqual(block["totalInputTokens"], tok)
+      self.assertEqual(block["totalAudioOutputTokens"], out_tok)
+      self.assertEqual(block["batchUsd2026"], b26)
+      self.assertEqual(block["batchWithRetakeBufferUsd2026"], br26)
+      self.assertEqual(block["batchUsd2027"], b27)
+      self.assertEqual(block["batchWithRetakeBufferUsd2027"], br27)
+    aud = w1["auditions"]
+    self.assertEqual(w1["allInWithAuditionsAndBufferUsd2026"], round(w1["batchWithRetakeBufferUsd2026"] + aud["standardUsd2026"], 4))
+    self.assertEqual(w1["allInWithAuditionsAndBufferUsd2027"], round(w1["batchWithRetakeBufferUsd2027"] + aud["standardUsd2027"], 4))
 
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
