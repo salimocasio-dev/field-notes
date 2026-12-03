@@ -545,6 +545,7 @@ class _TextReaderState extends State<TextReader>
       _showingFin = false;
       _selectedWord = null;
       _activeSentenceId = null;
+      _lastSentenceId = null;
       _pageTurnSide = NocheFollowSide.start;
       _pageTurnId++;
       _pageIndex = 0;

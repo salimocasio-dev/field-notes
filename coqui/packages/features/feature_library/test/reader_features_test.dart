@@ -544,4 +544,82 @@ void main() {
       },
     );
   });
+
+  group('Read again audio reset', () {
+    testWidgets(
+      'Listen and Repeat sentence start from the first sentence after tapping Read again on Fin',
+      (tester) async {
+        _view(tester);
+        final clips = _ConfigurableClips();
+        final course = TestCourse(
+          books: {
+            'again': Book(
+              id: 'again',
+              title: 'Otra vez',
+              readable: true,
+              pages: [
+                BookPage(image: 'img/1.png', clips: ['c1', 'c2']),
+              ],
+            ),
+          },
+          stories: {
+            'again': {
+              'title': 'Otra vez',
+              'clips': {
+                'c1': line('narr', 'Casa.'),
+                'c2': line('narr', 'Luna.'),
+              },
+            },
+          },
+          recorded: {'c1', 'c2'},
+        );
+        final services = fakeServices(course: course, clips: clips);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TextReader(services: services, id: 'again'),
+          ),
+        );
+        await settle(tester);
+
+        // Listen through the entire book so _lastSentenceId points to the last sentence (c2).
+        await tester.tap(find.byKey(const Key('reader-play-disc')));
+        await tester.pumpAndSettle();
+        expect(clips.played, ['c1', 'c2']);
+        clips.played.clear();
+
+        // Advance to Fin and tap Read again.
+        await tester.tap(find.byKey(const Key('reader-next-page')));
+        await settle(tester);
+        expect(find.byKey(const Key('reader-fin-title')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('reader-fin-again')));
+        await settle(tester);
+
+        // Repeat sentence should play the first sentence (c1), not the last (c2).
+        await tester.tap(
+          find.bySemanticsLabel(NocheA11y.label(NocheA11y.sentenceAgain)),
+        );
+        await tester.pumpAndSettle();
+        expect(clips.played, ['c1']);
+        clips.played.clear();
+
+        // Listen through again to set _lastSentenceId back to c2, advance to Fin, Read again,
+        // and verify Listen also restarts from the first sentence (c1, c2).
+        await tester.tap(find.byKey(const Key('reader-play-disc')));
+        await tester.pumpAndSettle();
+        expect(clips.played, ['c1', 'c2']);
+        clips.played.clear();
+
+        await tester.tap(find.byKey(const Key('reader-next-page')));
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('reader-fin-again')));
+        await settle(tester);
+
+        await tester.tap(find.byKey(const Key('reader-play-disc')));
+        await tester.pumpAndSettle();
+        expect(clips.played, ['c1', 'c2']);
+      },
+    );
+  });
 }
