@@ -1,5 +1,35 @@
 {
-  "es": { "review": "Repaso", "videos": "Videos", "town": "Pueblo" },
-  "fr": { "review": "Révision", "videos": "Vidéos", "town": "Ville" },
-  "ar": { "review": "المراجعة", "videos": "الفيديو", "town": "المدينة" }
+  "es": {
+    "library": "Biblioteca",
+    "words": "Palabras",
+    "review": "Repaso",
+    "speak": "Hablar",
+    "videos": "Videos",
+    "me": "Yo",
+    "town": "Pueblo",
+    "script": "Latn",
+    "direction": "ltr"
+  },
+  "fr": {
+    "library": "Bibliothèque",
+    "words": "Mots",
+    "review": "Révision",
+    "speak": "Parler",
+    "videos": "Vidéos",
+    "me": "Moi",
+    "town": "Ville",
+    "script": "Latn",
+    "direction": "ltr"
+  },
+  "ar": {
+    "library": "المكتبة",
+    "words": "الكلمات",
+    "review": "المراجعة",
+    "speak": "تكلم",
+    "videos": "الفيديو",
+    "me": "أنا",
+    "town": "المدينة",
+    "script": "Arab",
+    "direction": "rtl"
+  }
 }

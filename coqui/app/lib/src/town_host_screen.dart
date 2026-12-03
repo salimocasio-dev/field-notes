@@ -307,7 +307,6 @@ class _TownHostScreenState extends State<TownHostScreen> {
 
   // The bar over [surface].
   Widget _underBar(Widget surface) {
-    final loaded = _loaded;
     return ColoredBox(
       color: NocheColors.ground,
       child: Column(
@@ -315,9 +314,6 @@ class _TownHostScreenState extends State<TownHostScreen> {
         children: [
           TownBar(
             packCode: _activePackCode,
-            language: loaded == null
-                ? Language.spanish
-                : storeLanguageForPack(loaded.packCode, loaded.pack.language),
             names: _names,
             onLanguage: (code) => _stores?.currentLanguageCode = code,
             onPart: (route) {

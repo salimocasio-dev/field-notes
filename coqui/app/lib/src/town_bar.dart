@@ -39,68 +39,62 @@ const double _iconSize = 22;
 typedef _Part = ({String id, NocheIconData icon, String name, AppRoute route});
 
 // The six parts, in the bar's order.
-List<_Part> _parts(Language language, ShellNames names) {
-  String tab(String id) =>
-      language.tabNames[id] ?? Language.spanish.tabNames[id]!;
+List<_Part> _parts(TownBarNames names) {
   return [
     (
       id: 'library',
       icon: NocheIcons.library,
-      name: tab('library'),
+      name: names.library,
       route: const TabRoute('library'),
     ),
     (
       id: 'words',
       icon: NocheIcons.words,
-      name: tab('words'),
+      name: names.words,
       route: const TabRoute('words'),
     ),
     (
       id: 'review',
       icon: NocheIcons.replay,
-      name: names.review(language),
+      name: names.review,
       route: const ReviewRoute(),
     ),
     (
       id: 'speak',
       icon: NocheIcons.mic,
-      name: tab('speak'),
+      name: names.speak,
       route: const TabRoute('speak'),
     ),
     (
       id: 'videos',
       icon: NocheIcons.video,
-      name: names.videos(language),
+      name: names.videos,
       route: const VideosRoute(),
     ),
     (
       id: 'me',
       icon: NocheIcons.me,
-      name: tab('me'),
+      name: names.me,
       route: const TabRoute('me'),
     ),
   ];
 }
 
-/// One row, always left to right: the language button, then the parts, named in [language]. All seven show side by
+/// One row, always left to right: the language button, then the parts, named in the language [packCode]. All seven show side by
 /// side from 360 logical pixels, each at least a touch target wide; on a narrower screen the row scrolls sideways.
 class TownBar extends StatelessWidget {
   const TownBar({
     super.key,
     required this.packCode,
-    required this.language,
     required this.names,
     required this.onLanguage,
     required this.onPart,
   });
 
-  /// The pack shown (`es`, `fr`, `ar`).
+  /// The language chosen (`es`, `fr`, `ar`), loaded or not.
   final String packCode;
 
-  /// Whose names the parts carry.
-  final Language language;
-
-  /// The names [language]'s tab names do not have.
+  /// The bar's names, which do not wait for a pack.
   final ShellNames names;
 
   /// A language was chosen in the menu.
@@ -123,7 +117,8 @@ class TownBar extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final parts = _parts(language, names);
+          final written = names.bar(packCode);
+          final parts = _parts(written);
           // the language button is one target wide; the parts share the rest
           final width = math.max(
             NocheSize.touch,
@@ -148,7 +143,8 @@ class TownBar extends StatelessWidget {
                     height: _height - _borderWidth,
                     child: _PartItem(
                       part: part,
-                      language: language,
+                      names: written,
+                      languageCode: packCode,
                       onPressed: () => onPart(part.route),
                     ),
                   ),
@@ -164,12 +160,14 @@ class TownBar extends StatelessWidget {
 class _PartItem extends StatelessWidget {
   const _PartItem({
     required this.part,
-    required this.language,
+    required this.names,
+    required this.languageCode,
     required this.onPressed,
   });
 
   final _Part part;
-  final Language language;
+  final TownBarNames names;
+  final String languageCode;
   final VoidCallback onPressed;
 
   @override
@@ -192,11 +190,11 @@ class _PartItem extends StatelessWidget {
                   part.name,
                   maxLines: 1,
                   softWrap: false,
-                  textDirection: language.textDirection,
-                  locale: Locale(language.code),
+                  textDirection: names.direction,
+                  locale: Locale(languageCode),
                   style: NocheType.forScript(
                     NocheType.tabLabel,
-                    language.script,
+                    names.script,
                   ).copyWith(color: color),
                 ),
               ),

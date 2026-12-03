@@ -1,5 +1,6 @@
 // The Town as home: the first run, the six parts and the three ways back from them, the browser's history, the
 // language menu, failures, narrow phones and the Town's clip base.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -852,6 +853,78 @@ void main() {
         findsOneWidget,
       );
       expect(_languageOf(app), 'it');
+    },
+  );
+
+  testWidgets(
+    'the bar is in the chosen language while its pack loads, after it failed, and when it is ready',
+    (tester) async {
+      Future<LoadedTownPack> read(String code) =>
+          TownPackLoader((path) async => _townFile(path)).load(code);
+      // French and Arabic wait for the test
+      final held = <Completer<LoadedTownPack>>[];
+      final app = TestApp(tester)
+        ..loadTownPack = (code) {
+          if (code == 'es') return read(code);
+          held.add(Completer<LoadedTownPack>());
+          return held.last.future;
+        };
+      await _open(app, stored: seed('curso'));
+      await _townReady(app);
+
+      const written = {
+        'fr': ['Bibliothèque', 'Mots', 'Révision', 'Parler', 'Vidéos', 'Moi'],
+        'ar': ['المكتبة', 'الكلمات', 'المراجعة', 'تكلم', 'الفيديو', 'أنا'],
+      };
+      void expectNames(String code, String phase) {
+        for (var i = 0; i < _parts.length; i++) {
+          final name = find.descendant(
+            of: find.byKey(TownHostKeys.part(_parts[i])),
+            matching: find.text(written[code]![i]),
+          );
+          expect(name, findsOneWidget, reason: '$code $phase ${_parts[i]}');
+          expect(
+            tester.widget<Text>(name).textDirection,
+            code == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+            reason: '$code $phase',
+          );
+        }
+        expect(
+          find.descendant(
+            of: find.byKey(TownHostKeys.languageButton),
+            matching: find.text(code.toUpperCase()),
+          ),
+          findsOneWidget,
+          reason: '$code $phase',
+        );
+      }
+
+      for (final code in ['fr', 'ar']) {
+        await app.tap(find.byKey(TownHostKeys.languageButton));
+        await app.settle(rounds: 5);
+        await app.tap(find.byKey(TownHostKeys.languageOption(code)));
+        await app.settle(rounds: 5);
+        expect(find.byKey(TownHostKeys.screen), findsNothing);
+        expect(find.byKey(shellLoadingKey), findsOneWidget);
+        expectNames(code, 'loading');
+
+        held.last.completeError(const SocketException('offline'));
+        await app.until(
+          () => _on(find.byKey(LoadFailed.screenKey)),
+          what: 'the failed $code pack',
+        );
+        await app.settle(rounds: 5);
+        expectNames(code, 'failed');
+
+        await app.tap(find.byKey(LoadFailed.retryKey));
+        await app.settle(rounds: 5);
+        expectNames(code, 'loading again');
+        final pack = await tester.runAsync(() => read(code));
+        held.last.complete(pack);
+        await _townReady(app);
+        expectNames(code, 'ready');
+        expect(tester.takeException(), isNull, reason: code);
+      }
     },
   );
 

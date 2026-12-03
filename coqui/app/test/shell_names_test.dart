@@ -1,9 +1,15 @@
-// The Town bar's names that are data (`assets/shell/names.json`), and what shows without them.
+// The Town bar's names that are data (`assets/shell/names.json`), that they agree with the Town packs, and what shows
+// without them.
+import 'dart:convert';
+
 import 'package:app/src/shell_names.dart';
+import 'package:app/src/town_runtime.dart' show townPackOptions;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/harness.dart' show repoFile;
 
 /// Tab names of a language of its own.
 const _tabNames = {
@@ -37,28 +43,58 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'the bundled file names Repaso, Videos and the Town in es, fr and ar',
+    'the bundled file writes the bar and names the Town in es, fr and ar',
     () async {
       final names = await ShellNames.load(rootBundle);
       final seen = <String>{};
       for (final code in ['es', 'fr', 'ar']) {
-        final language = _language(code);
-        final three = [
-          names.review(language),
-          names.videos(language),
-          names.town(language),
+        final bar = names.bar(code);
+        final words = [
+          bar.library,
+          bar.words,
+          bar.review,
+          bar.speak,
+          bar.videos,
+          bar.me,
+          names.town(_language(code)),
         ];
-        for (final word in three) {
+        for (final word in words) {
           expect(word, isNotEmpty, reason: code);
         }
         // from the file, not the map tab's name
-        expect(names.town(language), isNot(_tabNames['map']), reason: code);
-        seen.add(three.join('|'));
+        expect(words.last, isNot(_tabNames['map']), reason: code);
+        seen.add(words.join('|'));
       }
       expect(seen, hasLength(3));
       expect(names.town(Language.spanish), 'Pueblo');
       // a regional code reads its language's names
       expect(names.town(_language('es-PR')), 'Pueblo');
+      expect(names.bar('ar').direction, TextDirection.rtl);
+      expect(names.bar('ar').script, 'Arab');
+    },
+  );
+
+  test(
+    'the file\'s tab names, script and direction are the Town packs\' own',
+    () {
+      final file = jsonDecode(
+        repoFile('coqui/app/assets/shell/names.json'),
+      ) as Map<String, dynamic>;
+      expect(file.keys.toSet(), {for (final o in townPackOptions) o.code});
+      for (final option in townPackOptions) {
+        final code = option.code;
+        final ours = file[code] as Map<String, dynamic>;
+        final pack =
+            (jsonDecode(repoFile('content/town/$code/manifest.json'))
+                    as Map<String, dynamic>)['language']
+                as Map<String, dynamic>;
+        final tabs = pack['tabNames'] as Map<String, dynamic>;
+        for (final id in ['library', 'words', 'speak', 'me']) {
+          expect(ours[id], tabs[id], reason: '$code $id');
+        }
+        expect(ours['script'], pack['script'], reason: '$code script');
+        expect(ours['direction'], pack['direction'], reason: '$code direction');
+      }
     },
   );
 
@@ -75,8 +111,15 @@ void main() {
         (broken, french),
         (ShellNames.none, french),
       ]) {
-        expect(names.review(language), CoquiLabels.review);
-        expect(names.videos(language), 'Videos');
+        final bar = names.bar(language.code);
+        expect(bar.library, Language.spanish.tabNames['library']);
+        expect(bar.words, Language.spanish.tabNames['words']);
+        expect(bar.speak, Language.spanish.tabNames['speak']);
+        expect(bar.me, Language.spanish.tabNames['me']);
+        expect(bar.review, CoquiLabels.review);
+        expect(bar.videos, 'Videos');
+        expect(bar.script, 'Latn');
+        expect(bar.direction, TextDirection.ltr);
         expect(names.town(language), _tabNames['map']);
       }
     },

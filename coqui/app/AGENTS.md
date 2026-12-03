@@ -51,7 +51,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   `ScenePictures(pairs: course.pairs)` as the picture source; storage spaces by name.
 - `lib/src/town_host_screen.dart`, `town_bar.dart`, `town_runtime.dart`: the Town (below).
   `lib/src/home_speech.dart`: the Town's recogniser. `lib/src/welcome_once.dart`: the welcome is asked once per app.
-  `lib/src/shell_names.dart`: the names a course's tab names do not have (`assets/shell/names.json`).
+  `lib/src/shell_names.dart`: the Town bar's names and the Town's name (`assets/shell/names.json`).
   `lib/src/wording.dart`: the shell's English accessibility label. No course-language word is written in Dart here.
 - `lib/src/shell.dart`: the tabs, each built the first time it is shown and then kept (offstage, tickers off, when not
   shown: the map bakes once; Hablar reads `call.available`, which loads the ElevenLabs library, only once it is shown),
@@ -162,13 +162,16 @@ a "Touch the word you heard" item is asked with a tile that has no speaker (ever
   is finished takes the setting (`welcome_once.dart`). A first start is the welcome over the Town, then the character
   creator, then the room.
 - The Town bar is over the Town in every phase (loading, failed, ready): one row, always left to right, the language
-  button, then Biblioteca, Palabras, Repaso, Hablar, Videos and Yo, named in the shown pack's language. All seven show
+  button, then Biblioteca, Palabras, Repaso, Hablar, Videos and Yo, named in the chosen language. All seven show
   from 360 logical pixels, each at least 48 wide and high; narrower, the row scrolls sideways. It is left out only
   before the storage is open on the first load, so the language label and the names are never wrong.
-- Biblioteca, Palabras, Hablar and Yo are the course's tab names. Repaso, Videos and the Town's name are data,
-  `assets/shell/names.json`, by language code (`review`, `videos`, `town`), read once with the platform's bundle before
-  the storage is handed to either layer. A language not in it, or a file that cannot be read (the start never fails for
-  it): `CoquiLabels.review`, the Videos page's own title, and the course's map tab name.
+- The bar's names are data, `assets/shell/names.json`, by language code (`library`, `words`, `review`, `speak`,
+  `videos`, `me`, `town`, `script`, `direction`), read once with the platform's bundle before the storage is handed to
+  either layer. The bar takes them by the chosen language in every phase, never from a loaded pack, so nothing changes
+  when the pack arrives. The four tab names, `script` and `direction` are the same as in
+  `content/town/<code>/manifest.json`: a test fails if they differ, so change both. What the file does not give, or all
+  of it when it cannot be read (the start never fails for it): the Spanish tab names, `CoquiLabels.review`, the Videos
+  page's own title, and the course's map tab name for the Town.
 - The Town stays alive under a part, so its `Services.speech` is `HomeSpeech`: leaving the Town, or tearing its runtime
   down, cancels the turn under way and ends it as `aborted` at once, whatever the recogniser gives later; a listen asked
   while the Town is away never opens the microphone.
