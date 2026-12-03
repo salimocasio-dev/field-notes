@@ -122,7 +122,11 @@ void main() {
           final keys = rects.keys.toList();
           for (var i = 0; i < keys.length; i++) {
             for (var j = i + 1; j < keys.length; j++) {
-              final o = _overlap(rects[keys[i]]!, rects[keys[j]]!);
+              final p = rects[keys[i]]!, q = rects[keys[j]]!;
+              // a thing may stand on a bigger thing (a paper on a sofa, a cup on a table): three times the area
+              final big = p.w * p.h > q.w * q.h ? p.w * p.h : q.w * q.h;
+              final small = p.w * p.h > q.w * q.h ? q.w * q.h : p.w * p.h;
+              final o = big >= 3 * small ? 0.0 : _overlap(p, q);
               expect(
                 o,
                 lessThanOrEqualTo(.4),

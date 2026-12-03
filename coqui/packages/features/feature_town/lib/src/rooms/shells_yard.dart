@@ -9,7 +9,7 @@ import 'package:feature_town/src/rooms/shell_common.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/rooms/town_shell_parts.dart';
 
-/// Louvred shutters at [a] between [x0] and [x1] (the leaf [w] px wide each side of a window): colour at ([a], [h]).
+/// Louvred shutter slats at height [h]: the colour [c] in light and dark bands.
 int _shutter(TownRoomKit k, double h, int ix, int iy, TownRgb c) {
   final slat = (h / 2.8) - (h / 2.8).floor();
   return k.tone(c, slat < .35 ? 1.5 : 2.7, ix, iy, .3);
@@ -158,8 +158,9 @@ void frontShell(TownRoomKit k) {
           amp: .4,
         );
       }
-      return curbAndRoad(k, ix, iy, 376) != 0
-          ? curbAndRoad(k, ix, iy, 376)
+      final road = curbAndRoad(k, ix, iy, 376);
+      return road != 0
+          ? road
           : k.mottle(const [196, 188, 172], 2.5, ix, iy, cell: 4, amp: .4);
     }
     if (xb < 22 || xb > 194) return grassAt(k, ix, iy);
@@ -301,7 +302,8 @@ void patioShell(TownRoomKit k) {
   k.snapWalls();
   k.floor((xb, d, m, ix, iy) {
     if (xb < 20 || xb > 198) return grassAt(k, ix, iy);
-    if (iy > 360) return curbAndRoad(k, ix, iy, 362);
+    final road = curbAndRoad(k, ix, iy, 362);
+    if (road != 0) return road;
     return pavingAt(
       k,
       xb,
@@ -364,7 +366,7 @@ void doorstepShell(TownRoomKit k) {
       }
       return k.mottle(
         const [96, 130, 110],
-        2.3 + ((a - 108).abs() > 3 && h > 6 ? .3 : -.1),
+        2.3 + ((a - 136).abs() > 3 && h > 6 ? .3 : -.1),
         ix,
         iy,
         cell: 3,

@@ -238,4 +238,83 @@ void main() {
       }
     }
   });
+
+  test('no outdoor shell leaves a hole row: the ground is drawn on every row from the horizon down', () {
+    final specs = [
+      for (final id in const [
+        'family_house_front',
+        'family_house_patio',
+        'home_doorstep',
+        'plaza_square',
+      ])
+        townAuthoredRoomSpecs[id]!,
+      for (final id in const [
+        'beach_shore',
+        'park_path',
+        'fort_wall',
+        'bus_stop_platform',
+        'town_plaza',
+      ])
+        genericOutdoorSpec(
+          TownRoomLayout(
+            id: id,
+            buildingId: 'x',
+            level: CefrLevel.a1,
+            sizeW: 216,
+            sizeH: 384,
+          ),
+        ),
+    ];
+    for (final spec in specs) {
+      for (final block in TownTimeBlock.values) {
+        final k = TownRoomKit(
+          block,
+          y0: spec.y0,
+          xl: spec.xl,
+          xr: spec.xr,
+          vpY: spec.vpY,
+          topY: spec.topY,
+        );
+        spec.shell(k);
+        for (
+          var y = (spec.floorTop ?? spec.y0).ceil();
+          y < TownRoomKit.H;
+          y++
+        ) {
+          expect(
+            k.e.zb[y * TownRoomKit.W + 108] > -1e8,
+            isTrue,
+            reason: '${spec.id} $block: row $y is empty',
+          );
+        }
+      }
+    }
+  });
+
+  test('a generic home room has a bed only where one belongs and a fridge only in a kitchen or an entry room', () {
+    Set<String> objects(TownRoomLayout l) => {
+      for (final p in genericHomeSpec(l).placements) p.spriteId,
+    };
+    TownRoomLayout named(String id) => TownRoomLayout(
+      id: id,
+      buildingId: 'x',
+      level: CefrLevel.a1,
+      sizeW: 216,
+      sizeH: 384,
+    );
+    for (final lang in const ['fr', 'ar']) {
+      final one = TownShotContent.load(lang).rooms['home_living']!;
+      expect(
+        objects(one),
+        containsAll(['prop_bed', 'prop_fridge']),
+        reason: lang,
+      );
+    }
+    expect(objects(named('x_bedroom')), contains('prop_bed'));
+    expect(objects(named('x_bedroom')), isNot(contains('prop_fridge')));
+    expect(objects(named('x_kitchen')), contains('prop_fridge'));
+    expect(objects(named('x_kitchen')), isNot(contains('prop_bed')));
+    expect(objects(named('x_bathroom')), isNot(contains('prop_bed')));
+    expect(objects(named('x_bathroom')), isNot(contains('prop_fridge')));
+  });
 }

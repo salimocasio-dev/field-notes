@@ -47,6 +47,27 @@ final class TownBakeItem {
   final List<String> itemIds;
   final Set<TownTimeBlock>? times;
 
+  /// The same sprite standing for exactly the words and touch areas given.
+  TownBakeItem withWords(List<String> itemIds, List<String> touchIds) =>
+      TownBakeItem(
+        sprite: sprite,
+        x: x,
+        y: y,
+        surface: surface,
+        on: on,
+        cut: cut,
+        glow: glow,
+        depthBias: depthBias,
+        shadow: shadow,
+        onWall: onWall,
+        flag: flag,
+        animation: animation,
+        touchIds: touchIds,
+        itemIds: itemIds,
+        spriteId: spriteId,
+        times: times,
+      );
+
   /// The picture rectangle the sprite covers.
   TownRect get rect => (
     x: x - sprite.w / 2,
@@ -66,6 +87,7 @@ final class TownRoomPlan {
     this.doorHotspots,
     this.hotspotRects, [
     this.overflowCount = 0,
+    this.aliasOnly = const {},
   ]);
 
   final TownRoomSpec spec;
@@ -78,6 +100,21 @@ final class TownRoomPlan {
 
   /// Sprites that show only while their flag is on (dishes, bills, a broom): drawn each frame.
   final List<TownBakeItem> flagged;
+
+  /// Item ids a sprite could stand for (its aliases) that no touch area took: the only way left to find what shows them.
+  final Map<String, TownBakeItem> aliasOnly;
+
+  /// The ONE baked sprite that shows [key], a touch area id or an item id: the one it was assigned, never another
+  /// word's. Null when it is a hotspot or a doorway (see [touchRects]) or nothing shows it.
+  TownBakeItem? itemFor(String key) {
+    for (final it in items) {
+      if (it.touchIds.contains(key)) return it;
+    }
+    for (final it in items) {
+      if (it.itemIds.contains(key)) return it;
+    }
+    return aliasOnly[key];
+  }
 
   /// Touch area id -> the rectangle of what shows it (hotspots on doorways are filled by [withDoorways]).
   final Map<String, TownRect> touchRects;
@@ -108,6 +145,7 @@ final class TownRoomPlan {
       doorHotspots,
       hotspotRects,
       overflowCount,
+      aliasOnly,
     );
   }
 
@@ -154,6 +192,7 @@ final class TownRoomPlan {
     final authored = <TownBakeItem>[];
     final explicitIds = <TownBakeItem, Set<String>>{};
     final claimedBy = <TownBakeItem, String>{};
+    final assignedTouch = <TownBakeItem, List<String>>{};
     for (final p in spec.placements) {
       final s = spriteFor(p.spriteId, p);
       if (s == null) continue;
@@ -189,6 +228,8 @@ final class TownRoomPlan {
       for (final it in authored) {
         if (it.touchIds.contains(ta.id)) {
           r = it.rect;
+          if (ta.itemId != null) claimedBy.putIfAbsent(it, () => ta.itemId!);
+          assignedTouch.putIfAbsent(it, () => []).add(ta.id);
           break;
         }
       }
@@ -204,6 +245,7 @@ final class TownRoomPlan {
             final held = claimedBy[it];
             if (!ok || (held != null && held != want)) continue;
             claimedBy[it] = want;
+            assignedTouch.putIfAbsent(it, () => []).add(ta.id);
             r = it.rect;
             break;
           }
@@ -408,7 +450,24 @@ final class TownRoomPlan {
         touchRects[ta.id] = it.rect;
       }
     }
-    baked.addAll(authored);
+    // an authored sprite keeps only the words and touch areas it was assigned (plus the ones the spec names): its
+    // alias list must not leak into what a highlight, a cue or a standing check finds
+    final aliasOnly = <String, TownBakeItem>{};
+    for (final it in authored) {
+      final words = <String>{...explicitIds[it]!};
+      final held = claimedBy[it];
+      if (held != null) words.add(held);
+      final fin = it.withWords(words.toList(), [
+        ...it.touchIds,
+        ...?assignedTouch[it],
+      ]);
+      baked.add(fin);
+      if (held == null) {
+        for (final w in it.itemIds) {
+          if (!words.contains(w)) aliasOnly.putIfAbsent(w, () => fin);
+        }
+      }
+    }
     baked.addAll(extra);
     for (final h in spec.hotspots) {
       if (h.doorwayId == null) {
@@ -423,6 +482,7 @@ final class TownRoomPlan {
       doorHot,
       hotRects,
       overflowFrames + overflowLoosed,
+      aliasOnly,
     );
   }
 

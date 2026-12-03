@@ -203,6 +203,7 @@ RenderedRoom renderRoom({
   String? heldCorrectionItemId,
   ({double x, double y})? playerAt,
   bool withCreators = true,
+  List<String> listening = const [],
 }) {
   final pack = content.castPack(
     room,
@@ -264,6 +265,7 @@ RenderedRoom renderRoom({
     spritePack: withCreators ? creators : null,
     counterPlacedItemId: counterPlacedItemId,
     heldCorrectionItemId: heldCorrectionItemId,
+    listeningOptionItemIds: listening,
   );
   return (pix: display, bundle: bundle);
 }

@@ -833,12 +833,10 @@ class TownRoomVisualBundle {
         )) {
           continue;
         }
-        final standing = plan.items
-            .where((it) => it.itemIds.contains(entry.key))
-            .toList();
-        if (standing.isNotEmpty) {
+        final standing = plan.itemFor(entry.key);
+        if (standing != null) {
           // already in the room: not a second copy, a warm rim says it is yours now
-          final it = standing.first;
+          final it = standing;
           post.add(() => _rimOf(engine, it, TownRoomArt.amberSoft));
           continue;
         }
@@ -1103,11 +1101,10 @@ class TownRoomVisualBundle {
 
   /// A 1 px rim round what shows [key] (a touch area id or an item id): its sprite's outline, else its rectangle.
   void _rimFor(PpEngine engine, String key, TownPicRect rect, int color) {
-    for (final it in plan.items) {
-      if (it.touchIds.contains(key) || it.itemIds.contains(key)) {
-        _rimOf(engine, it, color);
-        return;
-      }
+    final it = plan.itemFor(key);
+    if (it != null) {
+      _rimOf(engine, it, color);
+      return;
     }
     TownRoomFx.rectRim(engine, rect.x, rect.y, rect.w, rect.h, color);
   }
