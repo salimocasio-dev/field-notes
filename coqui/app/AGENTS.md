@@ -49,13 +49,16 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   Then `WelcomeGate` around the parts. `Services`: `Mulberry32` seeded once from the clock; `reduceMotion` from
   `MediaQuery.disableAnimations` when the app first shows (fixed for the session, as `ScenePictures(still:)` is);
   `ScenePictures(pairs: course.pairs)` as the picture source; storage spaces by name.
-- `lib/src/town_host_screen.dart`, `town_bar.dart`, `town_runtime.dart`: the Town (below). The bar's words are in
-  `lib/src/wording.dart`. `lib/src/welcome_once.dart`: the welcome is asked once per app.
+- `lib/src/town_host_screen.dart`, `town_bar.dart`, `town_runtime.dart`: the Town (below).
+  `lib/src/home_speech.dart`: the Town's recogniser. `lib/src/welcome_once.dart`: the welcome is asked once per app.
+  `lib/src/shell_names.dart`: the names a course's tab names do not have (`assets/shell/names.json`).
+  `lib/src/wording.dart`: the shell's English accessibility label. No course-language word is written in Dart here.
 - `lib/src/shell.dart`: the tabs, each built the first time it is shown and then kept (offstage, tickers off, when not
   shown: the map bakes once; Hablar reads `call.available`, which loads the ElevenLabs library, only once it is shown),
   epoch-keyed so swapping `Services` or `modules` discards stale tab/lesson state; `NocheTabBar` drawn over the tab body
   with labels from `course.language.tabNames` (`FeatureTab.icon` and `FeatureTab.label` are not used), except the
-  centre disc, which goes home and carries the Town's name; a lesson screen
+  centre disc, which goes home and carries the Town's name (`AppShell(homeName:)`; null: the course's map tab name); a
+  lesson screen
   over everything, the tab bar hidden; `Directionality` sets `course.language.textDirection` on lesson routes
   (`isLessonRoute`: story, review, level check, book, call, voice test) while keeping all five tabs, `NocheTabBar`, and
   non-lesson routes (`PlaceRoute`, `LanguagesRoute`, `PlansRoute`, `ImportRoute`) LTR; a `PopScope` that turns the
@@ -161,7 +164,14 @@ a "Touch the word you heard" item is asked with a tile that has no speaker (ever
 - The Town bar is over the Town in every phase (loading, failed, ready): one row, always left to right, the language
   button, then Biblioteca, Palabras, Repaso, Hablar, Videos and Yo, named in the shown pack's language. All seven show
   from 360 logical pixels, each at least 48 wide and high; narrower, the row scrolls sideways. It is left out only
-  before the storage is open on the first load, so the language label is never wrong.
+  before the storage is open on the first load, so the language label and the names are never wrong.
+- Biblioteca, Palabras, Hablar and Yo are the course's tab names. Repaso, Videos and the Town's name are data,
+  `assets/shell/names.json`, by language code (`review`, `videos`, `town`), read once with the platform's bundle before
+  the storage is handed to either layer. A language not in it, or a file that cannot be read (the start never fails for
+  it): `CoquiLabels.review`, the Videos page's own title, and the course's map tab name.
+- The Town stays alive under a part, so its `Services.speech` is `HomeSpeech`: leaving the Town, or tearing its runtime
+  down, cancels the turn under way and ends it as `aborted` at once, whatever the recogniser gives later; a listen asked
+  while the Town is away never opens the microphone.
 - The Town's recordings are under its pack's own folder, `content/town/<pack>/` (`townClipBaseOf` in `content.dart`,
   `AppPlatform.townClipPlayer`), and its player's clip ids are scoped `town-<pack>::`: on the web every player shares
   one cache of sounds by clip id.

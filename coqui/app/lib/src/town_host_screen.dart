@@ -3,10 +3,12 @@ library;
 
 import 'dart:async';
 
+import 'package:app/src/home_speech.dart';
 import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
 import 'package:app/src/platform.dart';
 import 'package:app/src/scoped_clip_player.dart';
+import 'package:app/src/shell_names.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/town_bar.dart';
 import 'package:app/src/town_runtime.dart';
@@ -58,7 +60,8 @@ class TownHostScreen extends StatefulWidget {
   final AppNavigator nav;
   final Rng rng;
   final WelcomeOnce welcome;
-  final Future<({AppStorage storage, ProgressStores stores})> Function()
+  final Future<({AppStorage storage, ProgressStores stores, ShellNames names})>
+  Function()
   ensureStorageAndStores;
 
   /// Whether the Town is what shows. It stays alive when it is not.
@@ -85,6 +88,8 @@ class _TownHostScreenState extends State<TownHostScreen> {
   String _activePackCode = Language.spanish.code;
   String? _request;
   ProgressStores? _stores;
+  ShellNames _names = ShellNames.none;
+  late final HomeSpeech _speech = HomeSpeech(widget.platform.speech);
   StreamSubscription<void>? _storesChanges;
   int _generation = 0;
   int _loadTicket = 0;
@@ -98,6 +103,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
   @override
   void initState() {
     super.initState();
+    _speech.active = widget.active;
     _request = tryNormalizeTownPackCode(widget.requestedPackCode);
     unawaited(_loadPack());
   }
@@ -105,6 +111,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
   @override
   void didUpdateWidget(TownHostScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _speech.active = widget.active;
     if (oldWidget.active && !widget.active) {
       final clips = _loaded?.clips;
       if (clips != null) unawaited(clips.stop());
@@ -133,6 +140,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
     _cachedServices = null;
     _cachedReduceMotion = null;
     widget.onActiveClipsChanged?.call(null);
+    _speech.abort();
     unawaited(active.clips.stop());
     unawaited(active.engine.dispose());
   }
@@ -176,9 +184,10 @@ class _TownHostScreenState extends State<TownHostScreen> {
     }
 
     try {
-      final (:storage, :stores) = await widget.ensureStorageAndStores();
+      final (:storage, :stores, :names) = await widget.ensureStorageAndStores();
       if (!mounted || ticket != _loadTicket) return;
       _stores = stores;
+      _names = names;
       _applyRequest();
       _storesChanges ??= stores.changes.listen(_onStoresChanged);
 
@@ -256,7 +265,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
       progress: loaded.progress,
       course: TownCourseCatalogAdapter(loaded.pack),
       clips: loaded.clips,
-      speech: p.speech,
+      speech: _speech,
       call: const TownNoOpCallSession(),
       nav: widget.nav,
       clock: p.clock,
@@ -309,6 +318,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
             language: loaded == null
                 ? Language.spanish
                 : storeLanguageForPack(loaded.packCode, loaded.pack.language),
+            names: _names,
             onLanguage: (code) => _stores?.currentLanguageCode = code,
             onPart: (route) {
               widget.platform.haptics.tick();

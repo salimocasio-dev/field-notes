@@ -6,7 +6,6 @@ import 'dart:ui' show lerpDouble;
 import 'package:app/src/addresses.dart';
 import 'package:app/src/motion.dart';
 import 'package:app/src/navigator.dart';
-import 'package:app/src/wording.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
@@ -150,7 +149,11 @@ class AppShell extends StatefulWidget {
     required this.route,
     this.animateLoadArrival = false,
     this.courseTurnOpacity,
+    this.homeName,
   });
+
+  /// The Town's name on the bar's centre disc; null: the course's map tab name.
+  final String? homeName;
 
   final Services services;
   final List<FeatureModule> modules;
@@ -906,7 +909,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                                   selectedId: selectedTab,
                                   tabNames: {
                                     ...language.tabNames,
-                                    NocheTabs.map: townName(language),
+                                    NocheTabs.map: ?widget.homeName,
                                   },
                                   script: language.script,
                                   languageCode: language.code,

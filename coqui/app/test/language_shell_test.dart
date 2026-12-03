@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:app/src/app.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/shell.dart';
-import 'package:app/src/wording.dart';
+import 'package:app/src/shell_names.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -17,6 +17,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/harness.dart';
+
+/// The bundled names the app puts on its centre disc.
+ShellNames _names() =>
+    ShellNames.parse(repoFile('coqui/app/assets/shell/names.json'));
 
 String _storeJson({
   Map<String, Object?> words = const {},
@@ -192,7 +196,7 @@ void main() {
         expect(bar.script, 'Arab');
         expect(bar.tabNames, {
           ...arabicTestLanguage.tabNames,
-          'map': townName(arabicTestLanguage),
+          'map': _names().town(arabicTestLanguage),
         });
         expect(findShellTab('map'), findsOneWidget);
         expect(findMapUpNextCard(), findsOneWidget);
@@ -290,7 +294,7 @@ void main() {
         expect(bar.languageCode, 'ar');
         expect(bar.tabNames, {
           ...arabicTestLanguage.tabNames,
-          'map': townName(arabicTestLanguage),
+          'map': _names().town(arabicTestLanguage),
         });
       },
     );

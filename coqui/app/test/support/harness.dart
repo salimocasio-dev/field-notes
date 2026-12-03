@@ -172,6 +172,9 @@ class TestApp {
   ClipPlayer Function(String packCode, ClipInfo? Function(String id) lookup)?
   townClipPlayer;
 
+  /// Optional recogniser in place of [speech] (a test that holds its results back).
+  SpeechListener? speechListener;
+
   /// Optional override for [AppPlatform.call].
   Future<CallSession> Function(AppInfo info)? callFactory;
 
@@ -285,7 +288,7 @@ class TestApp {
     storage: () async => spaces.storage,
     clipPlayer: (lookup) =>
         clipPlayerFactory?.call(lookup) ?? (clips = TimedClips(lookup)),
-    speech: speech,
+    speech: speechListener ?? speech,
     call: callFactory ?? (info) async => call,
     haptics: haptics,
     info: info,

@@ -41,6 +41,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   # The preview content (lib/src/previa.dart), made by coqui/tool/make_previa.py: never edited by hand.
+  # The Town bar's names the course's tab names do not have: lib/src/shell_names.dart.
   assets:
+    - assets/shell/names.json
     - assets/previa/
     - assets/previa/cuentos/

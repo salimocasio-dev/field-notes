@@ -12,6 +12,7 @@ import 'package:app/src/platform.dart';
 import 'package:app/src/previa.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/shell.dart';
+import 'package:app/src/shell_names.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/town_host_screen.dart';
 import 'package:app/src/town_runtime.dart';
@@ -24,7 +25,8 @@ import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/feature_profile.dart';
-import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
+import 'package:flutter/services.dart'
+    show SystemChrome, SystemUiOverlayStyle, rootBundle;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -133,7 +135,13 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   NocheMotionData? _cachedMotion;
   Future<AppStorage>? _storage;
   ProgressStores? _stores;
-  Future<({AppStorage storage, ProgressStores stores})>? _storageAndStores;
+  Future<({AppStorage storage, ProgressStores stores, ShellNames names})>?
+  _storageAndStores;
+  // read once, with the storage, before either layer shows a name
+  late final Future<ShellNames> _namesRead = ShellNames.load(
+    widget.platform.bundle ?? rootBundle,
+  );
+  ShellNames _names = ShellNames.none;
   StreamSubscription<void>? _storesChanges;
   CallSession? _call;
   Future<CallSession>? _callFuture;
@@ -182,13 +190,14 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     _nav.router = _router;
   }
 
-  Future<({AppStorage storage, ProgressStores stores})>
+  Future<({AppStorage storage, ProgressStores stores, ShellNames names})>
   _ensureStorageAndStores() async {
     final existingStorage = _storage;
     final existingStores = _stores;
     if (existingStorage != null && existingStores != null) {
       final storage = await existingStorage;
-      return (storage: storage, stores: existingStores);
+      final names = _names = await _namesRead;
+      return (storage: storage, stores: existingStores, names: names);
     }
     final pending = _storageAndStores;
     if (pending != null) return pending;
@@ -199,7 +208,8 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
         widget.platform.clock,
       );
       _storesChanges ??= stores.changes.listen(_onProgressChanged);
-      return (storage: storage, stores: stores);
+      final names = _names = await _namesRead;
+      return (storage: storage, stores: stores, names: names);
     }();
     _storageAndStores = future;
     try {
@@ -327,7 +337,7 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       _start.value = (state: _Start.loading, generation: _generation);
     }
     try {
-      final (:storage, :stores) = await _ensureStorageAndStores();
+      final (:storage, :stores, names: _) = await _ensureStorageAndStores();
       if (!mounted || ticket != _loadTicket) return;
       final requestedCode = stores.currentLanguageCode;
       _requestedLanguageCode = requestedCode;
@@ -735,6 +745,7 @@ class _ScreensState extends State<_Screens>
                 route: _route,
                 animateLoadArrival: widget.app._animateInitialLoadArrival,
                 courseTurnOpacity: widget.app._courseTurnController,
+                homeName: widget.app._names.town(s.course.language),
               ),
             ),
           ),

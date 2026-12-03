@@ -3,6 +3,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:app/src/shell_names.dart';
 import 'package:app/src/town_runtime.dart';
 import 'package:app/src/wording.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -38,7 +39,7 @@ const double _iconSize = 22;
 typedef _Part = ({String id, NocheIconData icon, String name, AppRoute route});
 
 // The six parts, in the bar's order.
-List<_Part> _parts(Language language) {
+List<_Part> _parts(Language language, ShellNames names) {
   String tab(String id) =>
       language.tabNames[id] ?? Language.spanish.tabNames[id]!;
   return [
@@ -57,7 +58,7 @@ List<_Part> _parts(Language language) {
     (
       id: 'review',
       icon: NocheIcons.replay,
-      name: reviewName(language),
+      name: names.review(language),
       route: const ReviewRoute(),
     ),
     (
@@ -69,7 +70,7 @@ List<_Part> _parts(Language language) {
     (
       id: 'videos',
       icon: NocheIcons.video,
-      name: videosName(language),
+      name: names.videos(language),
       route: const VideosRoute(),
     ),
     (
@@ -88,6 +89,7 @@ class TownBar extends StatelessWidget {
     super.key,
     required this.packCode,
     required this.language,
+    required this.names,
     required this.onLanguage,
     required this.onPart,
   });
@@ -97,6 +99,9 @@ class TownBar extends StatelessWidget {
 
   /// Whose names the parts carry.
   final Language language;
+
+  /// The names [language]'s tab names do not have.
+  final ShellNames names;
 
   /// A language was chosen in the menu.
   final ValueChanged<String> onLanguage;
@@ -118,7 +123,7 @@ class TownBar extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final parts = _parts(language);
+          final parts = _parts(language, names);
           // the language button is one target wide; the parts share the rest
           final width = math.max(
             NocheSize.touch,

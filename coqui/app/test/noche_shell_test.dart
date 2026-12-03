@@ -5,7 +5,6 @@ import 'package:app/src/addresses.dart';
 import 'package:app/src/app.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/shell.dart';
-import 'package:app/src/wording.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -159,32 +158,23 @@ void main() {
       expect(find.byType(NocheTabBar), findsOneWidget);
       expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
       final spanishBar = tester.widget<NocheTabBar>(find.byType(NocheTabBar));
-      // the centre disc goes home and carries the Town's name
-      final spanishNames = {
-        ...Language.spanish.tabNames,
-        'map': townName(Language.spanish),
-      };
-      expect(spanishBar.tabNames, spanishNames);
+      expect(spanishBar.tabNames, Language.spanish.tabNames);
       expect(spanishBar.script, 'Latn');
       expect(spanishBar.languageCode, 'es');
-      for (final label in spanishNames.values) {
+      for (final label in Language.spanish.tabNames.values) {
         expect(find.text(label), findsOneWidget);
       }
 
       await pumpWithLanguage(arabicCatalog);
       expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
       final arabicBar = tester.widget<NocheTabBar>(find.byType(NocheTabBar));
-      final arabicNames = {
-        ..._arabicTestLanguage.tabNames,
-        'map': townName(_arabicTestLanguage),
-      };
-      expect(arabicBar.tabNames, arabicNames);
+      expect(arabicBar.tabNames, _arabicTestLanguage.tabNames);
       expect(arabicBar.script, 'Arab');
       expect(arabicBar.languageCode, 'ar');
-      for (final label in arabicNames.values) {
+      for (final label in _arabicTestLanguage.tabNames.values) {
         expect(find.text(label), findsOneWidget);
       }
-      for (final label in spanishNames.values) {
+      for (final label in Language.spanish.tabNames.values) {
         expect(find.text(label), findsNothing);
       }
     },

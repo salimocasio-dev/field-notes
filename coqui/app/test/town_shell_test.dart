@@ -22,11 +22,52 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support/browser_history.dart';
 import 'support/harness.dart';
+import 'support/held_speech.dart';
 
 const _creator = ValueKey<String>('town_character_creator_screen');
 const _creatorConfirm = ValueKey<String>('town_character_creator_confirm');
 const _creatorBack = ValueKey<String>('town_character_creator_back');
 const _room = ValueKey<String>('town_home_entry_screen');
+const _roomReview = ValueKey<String>('town_a1_due_review_button');
+const _roomMic = ValueKey<String>('town_room_mic_button');
+
+/// A Spanish save whose welcome is done and with one word of the Town (`item_chair`) due to be said.
+Map<String, String> _chairToSay() {
+  // one try on record: the word is open for speaking
+  Map<String, Object?> skill({required int etapa, required int due}) => {
+    'etapa': etapa,
+    'paso': 1,
+    'seguidas': 0,
+    'fallos': 0,
+    'gap': 1,
+    'due': due,
+    'aciertos': <int>[],
+    'ultima': 0,
+    'aparcada': 0,
+    'marca': 0,
+    'n': 1,
+    'bien': 1,
+  };
+  return {
+    PalabrasStore.sharedStorageKey: jsonEncode({'v': 1, 'idioma': 'es'}),
+    PalabrasStore.storageKeyFor('es'): jsonEncode({
+      'palabras': {
+        'item_chair': {
+          'w': 'item_chair',
+          'primera': seedNow - 86400000,
+          'oida': 3,
+          'ear': skill(etapa: 3, due: seedNow + 86400000),
+          'mouth': skill(etapa: 1, due: seedNow - 2000),
+        },
+      },
+      'dias': <String, Object?>{},
+      'cuentos': <String, Object?>{},
+      'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 1, 'habla': 1},
+      'minutos': 0,
+      'v': 1,
+    }),
+  };
+}
 
 const _tabParts = ['library', 'words', 'speak', 'me'];
 const _parts = ['library', 'words', 'review', 'speak', 'videos', 'me'];
@@ -327,6 +368,126 @@ void main() {
       await _openPart(app, 'words');
       expect(field, findsNothing);
       expect(find.text('+ Add a word or goal').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  // the room's own microphone, on its own review button: only the recogniser is
+  // the test's, and it answers after he has left, cancelled or not
+  testWidgets(
+    'a listening started in a room ends when a part opens: nothing graded, nothing played, the mic ready again',
+    (tester) async {
+      final speech = HeldSpeech();
+      final players = <FakeClipPlayer>[];
+      final app = TestApp(tester)
+        ..speechListener = speech
+        ..townClipPlayer = (packCode, lookup) {
+          players.add(FakeClipPlayer());
+          return players.last;
+        };
+      await _open(app, initialStorage: _chairToSay());
+      await _townReady(app);
+      await _makeCharacter(app);
+
+      NocheMicState micState() =>
+          tester.widget<NocheMic>(find.byKey(_roomMic)).state;
+      await _tapShown(app, find.byKey(_roomReview));
+      await tester.ensureVisible(find.byKey(_roomMic));
+      await app.tap(find.byKey(_roomMic));
+      expect(speech.turns, hasLength(1));
+      expect(micState(), NocheMicState.listening);
+
+      final saved = app.storedFor('es');
+      final played = players.single.played.length;
+      await _openPart(app, 'words');
+      expect(speech.turns.single.cancelled, 1);
+
+      // the word he said arrives now, under Palabras
+      speech.turns.single.heard(['silla']);
+      await app.advance(2000);
+      await app.settle(rounds: 5);
+      expect(app.storedFor('es'), saved);
+      expect(players.single.played, hasLength(played));
+
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await _land(app);
+      await tester.ensureVisible(find.byKey(_roomMic));
+      await app.settle(rounds: 5);
+      expect(micState(), NocheMicState.ready);
+      expect(app.storedFor('es'), saved);
+
+      // and it listens again, graded as before
+      await app.tap(find.byKey(_roomMic));
+      expect(speech.turns, hasLength(2));
+      speech.turns.last.heard(['silla']);
+      await app.advance(1000);
+      await app.settle(rounds: 5);
+      expect(app.storedFor('es'), isNot(saved));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'the phone\'s back at the Town leaves the app with a part, or a failed one, kept behind it',
+    (tester) async {
+      final app = TestApp(tester);
+      await _open(app, stored: seed('curso'));
+      await _townReady(app);
+      await _makeCharacter(app);
+      await _openPart(app, 'words');
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await _land(app);
+      expect(find.byType(AppShell, skipOffstage: false), findsOneWidget);
+      expect(await tester.binding.handlePopRoute(), isFalse);
+      await _drop(app);
+
+      final offline = TestApp(tester)..offline = true;
+      offline.townFetch = (path) async => _townFile(path);
+      await _open(offline, stored: seed('curso'));
+      await _townReady(offline);
+      await _makeCharacter(offline);
+      await offline.tap(find.byKey(TownHostKeys.part('library')));
+      await offline.until(
+        () => _on(find.byKey(LoadFailed.screenKey)),
+        what: 'the failed course',
+      );
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await _land(offline);
+      expect(
+        find.byKey(LoadFailed.screenKey, skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(await tester.binding.handlePopRoute(), isFalse);
+    },
+  );
+
+  testWidgets(
+    'a language changed on the Town after the parts failed to load: a part then opens in the new language',
+    (tester) async {
+      // only historia/ is unreachable: the Spanish parts fail, a Town pack loads
+      final app = TestApp(tester)..offline = true;
+      app.townFetch = (path) async => _townFile(path);
+      await _open(app, stored: seed('curso'));
+      await _townReady(app);
+
+      await app.tap(find.byKey(TownHostKeys.part('library')));
+      await app.until(
+        () => _on(find.byKey(LoadFailed.screenKey)),
+        what: 'the failed Spanish course',
+      );
+      await app.tap(find.byKey(LoadFailed.homeKey));
+      await _land(app);
+
+      await _chooseLanguage(app, 'fr');
+      await _land(app);
+      await _openPart(app, 'library');
+      expect(find.byKey(LoadFailed.screenKey), findsNothing);
+      expect(
+        tester.widget<NocheTabBar>(find.byType(NocheTabBar)).languageCode,
+        'fr',
+      );
+      expect(app.services.course.language.code, 'fr');
+      expect(_languageOf(app), 'fr');
       expect(tester.takeException(), isNull);
     },
   );
