@@ -190,8 +190,7 @@ void main() {
       expect(await tester.binding.handlePopRoute(), isTrue);
       await direct.advance(10000);
       expect(findShellRoute(const BookRoute('la-familia')), findsNothing);
-      expect(direct.tabBarShown, isTrue);
-      expect(direct.selectedTab, 'map');
+      expect(direct.townShown, isTrue);
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
@@ -237,13 +236,12 @@ void main() {
       expect(await tester.binding.handlePopRoute(), isTrue);
       await direct.settle(rounds: 10);
       expect(findShellRoute(const CallRoute('casa')), findsNothing);
-      expect(direct.tabBarShown, isTrue);
-      expect(direct.selectedTab, 'map');
+      expect(direct.townShown, isTrue);
     },
   );
 
   testWidgets(
-    'CallRoute with callId reaches the specific CallScreen from Speak tab and direct URL, and falls back to Map when unknown',
+    'CallRoute with callId reaches the specific CallScreen from Speak tab and direct URL, and falls back to the Town when unknown',
     (tester) async {
       final multiCallLlamadas = jsonEncode({
         'casa': [
@@ -333,10 +331,9 @@ void main() {
         findShellRoute(const CallRoute('casa', callId: 'casa_agua')),
         findsNothing,
       );
-      expect(direct.tabBarShown, isTrue);
-      expect(direct.selectedTab, 'map');
+      expect(direct.townShown, isTrue);
 
-      // (c) Direct location open with unknown callId falls back to Map tab.
+      // (c) Direct location open with unknown callId falls back to the Town.
       await tester.pumpWidget(const SizedBox());
       final unknown = TestApp(tester)..editContent = editCalls;
       await unknown.open(
@@ -344,15 +341,14 @@ void main() {
         location: '/llamada/casa?call=no_existe',
         switches: AppSwitches.fromQuery(const {'callstub': '1'}),
       );
-      expect(unknown.tabBarShown, isTrue);
-      expect(unknown.selectedTab, 'map');
+      expect(unknown.townShown, isTrue);
       expect(
         findShellRoute(const CallRoute('casa', callId: 'no_existe')),
         findsNothing,
       );
       expect(tester.takeException(), isNull);
 
-      // (d) Direct location open with Feature.calls denied falls back to Map tab.
+      // (d) Direct location open with Feature.calls denied falls back to the Town.
       await tester.pumpWidget(const SizedBox());
       final unentitled = TestApp(tester)
         ..editContent = editCalls
@@ -367,14 +363,13 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('call-casa-casa_agua')), findsNothing);
-      expect(unentitled.tabBarShown, isTrue);
-      expect(unentitled.selectedTab, 'map');
+      expect(unentitled.townShown, isTrue);
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'VoiceTestRoute (/prueba-voz) reaches its screen under ShellKeys.route and returns to map on back',
+    'VoiceTestRoute (/prueba-voz) reaches its screen under ShellKeys.route and returns to the Town on back',
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'), location: '/prueba-voz');
@@ -387,8 +382,7 @@ void main() {
       expect(await tester.binding.handlePopRoute(), isTrue);
       await app.settle(rounds: 5);
       expect(findShellRoute(const VoiceTestRoute()), findsNothing);
-      expect(app.tabBarShown, isTrue);
-      expect(app.selectedTab, 'map');
+      expect(app.townShown, isTrue);
     },
   );
 

@@ -42,11 +42,9 @@ String? tryNormalizeTownPackCode(String? raw) {
   return null;
 }
 
-/// Storage space name for Town-wide preferences (such as active pack).
+/// The storage space feature_town asks for by name; the host gives it the active pack's own space
+/// ([townPackStorageSpace]).
 const String townPrefsStorageSpace = 'town';
-
-/// Key inside [townPrefsStorageSpace] holding the selected Town pack code.
-const String townActivePackKey = 'active_pack';
 
 /// Valid `CoquiStorage` space name (`^[A-Za-z0-9_-]+$`) for [packCode]'s
 /// isolated Town save (`town_es`, `town_fr`, `town_ar`).
@@ -248,6 +246,10 @@ class AppTownEngine implements TownEngine {
   }
 
   String get homeBuildingId => _inner.homeBuildingId;
+
+  /// Whether the saved Town says the character has been made.
+  bool get characterCreated =>
+      _readSaved()?.worldFlags['characterCreated'] == true;
 
   @override
   TownSnapshot get state => _inner.state;

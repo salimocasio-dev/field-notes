@@ -1,16 +1,15 @@
-// The dev entry: feature_review alone, on the fakes.
+// The dev entry for the level check, on the fakes.
 //
 //   flutter run -d chrome -t tool/dev_main.dart
-//   flutter run -d chrome -t tool/dev_main.dart --web-launch-url "/?screen=review&seed=curso"
+//   flutter run -d chrome -t tool/dev_main.dart --web-launch-url "/?seed=vacio&state=explicacion"
 //
 // Address parameters:
-//   screen=review|level   which lesson (default review)
 //   seed=<name>           the progress state, from coqui/ref/pantallas/seeds (curso, uno, todo, vacio, nivel,
-//                         nivel1, casi, segunda); default curso (review), vacio (level)
-//   state=<name>          a reference state (tool/dev_states.dart: reviewStates, levelStates): the lesson is played on
+//                         nivel1, casi, segunda); default vacio
+//   state=<name>          a level-check reference state (tool/dev_states.dart: levelStates): the lesson is played on
 //                         a virtual clock to the instant that reference picture was taken, and held there. Without
 //                         it the lesson runs on real time and you play it.
-//   n=<count>  solo=<w,w>  todo=1   the old page's own switches (cual.js: ?n= ?solo= ?todo=; nivel.js: ?todo=)
+//   todo=1                ask every question (nivel.js: ?todo=)
 //   rng=<seed>            the random source's seed (default 1, as the reference pictures were taken)
 //   clip=<ms>             how long a recorded line lasts, on real time (default 1200)
 //   txt=con|tras|no       when the words show (juego.js: ?txt=; default con)
@@ -26,9 +25,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/level_check.dart';
-import 'package:feature_review/src/logic/review_session.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
-import 'package:feature_review/src/ui/review_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'dev_data.g.dart';
@@ -93,13 +90,10 @@ class DevApp extends StatefulWidget {
 class _DevAppState extends State<DevApp> {
   Services? _services;
   VirtualTime? _vt;
-  final GlobalKey<ReviewScreenState> _review = GlobalKey();
   final GlobalKey<LevelCheckScreenState> _level = GlobalKey();
-  final ScrollController _endScroll = ScrollController();
   Object? _error;
 
   Map<String, String> get q => widget.query;
-  bool get _isLevel => q['screen'] == 'level';
 
   @override
   void initState() {
@@ -110,11 +104,7 @@ class _DevAppState extends State<DevApp> {
   Future<void> _load() async {
     try {
       final vt = q['state'] == null ? null : VirtualTime();
-      final s = await devServices(
-        q,
-        vt: vt,
-        defaultSeed: _isLevel ? 'vacio' : 'curso',
-      );
+      final s = await devServices(q, vt: vt, defaultSeed: 'vacio');
       setState(() {
         _vt = vt;
         _services = s;
@@ -132,25 +122,8 @@ class _DevAppState extends State<DevApp> {
   }
 
   Future<void> _playState(VirtualTime vt) async {
-    final state = q['state']!;
-    if (_isLevel) {
-      final st = _level.currentState!;
-      await playLevelState(st.session, vt, state, () async {
-        await st.pressStart();
-      });
-    } else {
-      final st = _review.currentState!;
-      await playReviewState(st.session, vt, state, () async {
-        await st.pressStart();
-      });
-      if (state.endsWith('-al-final')) {
-        // "scroll the list of words to its end"
-        await Future<void>.delayed(const Duration(milliseconds: 600));
-        if (_endScroll.hasClients) {
-          _endScroll.jumpTo(_endScroll.position.maxScrollExtent);
-        }
-      }
-    }
+    final st = _level.currentState!;
+    await playLevelState(st.session, vt, q['state']!, st.pressStart);
   }
 
   @override
@@ -166,25 +139,12 @@ class _DevAppState extends State<DevApp> {
             ? Center(child: Text('$_error'))
             : s == null
             ? const SizedBox.shrink()
-            : _isLevel
-            ? LevelCheckScreen(
+            : LevelCheckScreen(
                 key: _level,
                 services: s,
                 options: LevelOptions(all: q['todo'] != null),
                 captions: captionsOf(q['txt']),
                 wait: _vt?.wait,
-              )
-            : ReviewScreen(
-                key: _review,
-                services: s,
-                options: ReviewOptions(
-                  cap: int.tryParse(q['n'] ?? '') ?? reviewCap,
-                  only: q['solo']?.split(','),
-                  all: q['todo'] != null,
-                ),
-                captions: captionsOf(q['txt']),
-                wait: _vt?.wait,
-                endScroll: _endScroll,
               ),
       ),
     );

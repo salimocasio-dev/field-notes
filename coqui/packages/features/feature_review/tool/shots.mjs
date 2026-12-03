@@ -7,7 +7,7 @@
 // Builds the dev entry for the web (`flutter build web -t tool/dev_main.dart --no-web-resources-cdn`), serves it on a
 // free local port and, with Playwright, opens it once for each picture of coqui/ref/pantallas/index.json that lists
 // order 23 (screens "repaso" and "nivel"), at the address that plays the lesson to that state
-// (`?screen=review|level&state=<state>&seed=<seed>`, see tool/dev_main.dart). The phones are 412 x 915 at 2.625 and
+// (`?screen=level&state=<state>&seed=<seed>`, see tool/dev_main.dart). The phones are 412 x 915 at 2.625 and
 // 390 x 844 at 3 (the reference folders android-412x915 and iphone-390x844).
 //
 // Writes into <out> (default: build/shots next to the build):
@@ -69,7 +69,7 @@ if (!existsSync(join(buildDir, 'index.html'))) {
 
 // the pictures of order 23, from the reference index
 const index = JSON.parse(readFileSync(join(refDir, 'index.json'), 'utf8'));
-const screens = { repaso: 'review', nivel: 'level' };
+const screens = { nivel: 'level' };
 const pictures = index.pictures
   .filter((p) => (p.orders || []).includes(23) && screens[p.screen] && p.device === 'android-412x915')
   .map((p) => ({

@@ -58,7 +58,11 @@ class _ShellNavigatorHost extends StatefulWidget {
     super.key,
     required this.pages,
     required this.onDidRemovePage,
+    this.atOnce = false,
   });
+
+  /// Pages come and go with no transition.
+  final bool atOnce;
 
   final List<Page<Object?>> pages;
   final void Function(Page<Object?> page) onDidRemovePage;
@@ -79,14 +83,59 @@ class _ShellNavigatorHostState extends State<_ShellNavigatorHost> {
   @override
   Widget build(BuildContext context) => Navigator(
     pages: widget.pages,
+    transitionDelegate: widget.atOnce
+        ? const _AtOnceTransitionDelegate()
+        : const DefaultTransitionDelegate<Object?>(),
     observers: [_heroController],
     onDidRemovePage: widget.onDidRemovePage,
   );
 }
 
+/// Adds and removes pages with no transition.
+class _AtOnceTransitionDelegate extends TransitionDelegate<Object?> {
+  const _AtOnceTransitionDelegate();
+
+  @override
+  Iterable<RouteTransitionRecord> resolve({
+    required List<RouteTransitionRecord> newPageRouteHistory,
+    required Map<RouteTransitionRecord?, RouteTransitionRecord>
+    locationToExitingPageRoute,
+    required Map<RouteTransitionRecord?, List<RouteTransitionRecord>>
+    pageRouteToPagelessRoutes,
+  }) {
+    final results = <RouteTransitionRecord>[];
+    void exitingAbove(RouteTransitionRecord? location) {
+      final exiting = locationToExitingPageRoute[location];
+      if (exiting == null) return;
+      if (exiting.isWaitingForExitingDecision) {
+        exiting.markForComplete();
+        for (final pageless
+            in pageRouteToPagelessRoutes[exiting] ??
+                const <RouteTransitionRecord>[]) {
+          if (pageless.isWaitingForExitingDecision) pageless.markForComplete();
+        }
+      }
+      results.add(exiting);
+      exitingAbove(exiting);
+    }
+
+    exitingAbove(null);
+    for (final page in newPageRouteHistory) {
+      if (page.isWaitingForEnteringDecision) page.markForAdd();
+      results.add(page);
+      exitingAbove(page);
+    }
+    return results;
+  }
+}
+
 /// The app's screens for the address [route]: the five tabs, each kept alive once it has been shown (the map bakes
 /// once), with the tab bar drawn over the tab (each tab lays itself out under the bar and draws its own fade); or a
 /// lesson (story, Repaso, level check, book, call, voice test) over everything, full screen, the tab bar hidden.
+///
+/// The bar's centre disc goes home, to the Town, and carries the Town's name. With [route] home the shell is not what
+/// shows: it keeps its tabs, drops any lesson at once (a call or a video must not go on under the Town) and leaves the
+/// phone's back to the Town.
 ///
 /// A tab is built the first time it is shown, so that nothing a tab does at its start happens before it is opened
 /// (Hablar's open call card loads the call's voice library, as the old page's `precarga` does when Hablar shows it).
@@ -100,7 +149,11 @@ class AppShell extends StatefulWidget {
     required this.route,
     this.animateLoadArrival = false,
     this.courseTurnOpacity,
+    this.homeName,
   });
+
+  /// The Town's name on the bar's centre disc; null: the course's map tab name.
+  final String? homeName;
 
   final Services services;
   final List<FeatureModule> modules;
@@ -313,7 +366,12 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       return;
     }
 
-    if (!oldHasScreen && !newHasScreen && newTab != oldTab) {
+    // a slide is between two tabs of the bar: home is not one
+    if (!oldHasScreen &&
+        !newHasScreen &&
+        newTab != oldTab &&
+        tabIds.contains(oldTab) &&
+        tabIds.contains(newTab)) {
       final oldIdx = tabIds.indexOf(oldTab);
       final newIdx = tabIds.indexOf(newTab);
       _outgoingTab = oldTab;
@@ -589,7 +647,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final selectedTab = route is PlaceRoute && overlayRoute == null
         ? NocheTabs.map
         : tab;
-    _tab(tab);
+    // home has no tab here: the Town's module is never built with the parts'
+    // services
+    if (tabIds.contains(tab)) _tab(tab);
+    final isHome = route == homeRoute;
     final language = widget.services.course.language;
     final isRtl = language.textDirection == TextDirection.rtl;
     final baseSign = _tabFollowSide == NocheFollowSide.end ? 1.0 : -1.0;
@@ -766,6 +827,8 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
 
     final navigatorHost = _ShellNavigatorHost(
       key: ValueKey('shell-nav:$_epoch'),
+      // under the Town no ticker runs, so a page that slid out would stay
+      atOnce: isHome,
       pages: pages,
       onDidRemovePage: _handleDidRemovePage,
     );
@@ -790,10 +853,11 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
             ),
           );
 
+    // back from every part and lesson is the app's; at home it is the Town's
     return PopScope(
-      canPop: !hasScreen,
+      canPop: isHome,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) widget.nav.back();
+        if (!didPop && _resolvedRoute != homeRoute) widget.nav.back();
       },
       child: AnimatedBuilder(
         animation: _groundController,
@@ -843,7 +907,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                                 textDirection: TextDirection.ltr,
                                 child: NocheTabBar(
                                   selectedId: selectedTab,
-                                  tabNames: language.tabNames,
+                                  tabNames: {
+                                    ...language.tabNames,
+                                    NocheTabs.map: ?widget.homeName,
+                                  },
                                   script: language.script,
                                   languageCode: language.code,
                                   onTap: _onTab,

@@ -3,7 +3,7 @@
 library;
 
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_review/src/logic/review_session.dart' show OptionRing;
+import 'package:feature_review/src/logic/review_options.dart' show OptionRing;
 import 'package:feature_review/src/ui/block_layout.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter/rendering.dart' show ColorFilterLayer, RenderProxyBox;

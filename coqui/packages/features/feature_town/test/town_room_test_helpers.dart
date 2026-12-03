@@ -126,12 +126,26 @@ bool buffersEqual(Uint32List a, Uint32List b) {
 Future<void> tapScenePixel(
   WidgetTester tester,
   double picX,
-  double picY,
-) async {
+  double picY, {
+  String? area,
+  String? npc,
+}) async {
   final finder = find.byKey(TownRoomScreen.stagePixelViewKey);
   await tester.ensureVisible(finder);
   await tester.pump();
   final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));
+  // [area] names a touch area and [npc] a person: the tap goes to the centre of where they are drawn now.
+  final bundle = state.currentVisualBundle;
+  if (area != null && bundle != null) {
+    final a = bundle.layout.touchAreas.firstWhere((t) => t.id == area);
+    picX = a.x + a.w / 2;
+    picY = a.y + a.h / 2;
+  }
+  if (npc != null) {
+    final r = state.npcHitRects[npc]!;
+    picX = r.x + r.w / 2;
+    picY = r.y + r.h / 2;
+  }
   final cam = state.currentCamera;
   final boxTopLeft = tester.getTopLeft(finder);
   final boxSize = tester.getSize(finder);

@@ -154,21 +154,37 @@ void main() {
       );
     });
 
-    test(
-      'a course word he met that Repaso cannot serve comes back in a story',
-      () async {
-        final rig = await _rig();
-        rig.course.repaso = RepasoData(
-          sentences: [],
-          words: [
-            RepasoWord(word: 'sol', place: 'casa', scoring: RepasoScoring.none),
-          ],
-        );
-        rig.word('sol', ear: 2, due: 4);
-        final a = lookUpWord(rig.services, 'sol') as LookupAlready;
-        expect(a.back, WordsWording.comesBackInStory);
-      },
-    );
+    test('a course word he met that Repaso cannot serve comes back in a story only when an unfinished story brings it', () async {
+      final rig = await _rig();
+      rig.course.repaso = RepasoData(
+        sentences: [
+          RepasoSentence(
+            clip: 'c-sol',
+            story: 's2',
+            text: 'El sol.',
+            tokens: const ['el', 'sol'],
+            forbidden: const ['sol'],
+            forHearing: true,
+            forBuilding: false,
+          ),
+        ],
+        words: [
+          RepasoWord(
+            word: 'sol',
+            place: 'casa',
+            scoring: RepasoScoring.none,
+            sentences: const [0],
+          ),
+          RepasoWord(word: 'luna', place: 'casa', scoring: RepasoScoring.none),
+        ],
+      );
+      rig.word('sol', ear: 2, due: 4);
+      rig.word('luna', ear: 2, due: 4);
+      final a = lookUpWord(rig.services, 'sol') as LookupAlready;
+      expect(a.back, WordsWording.comesBackInStory);
+      final b = lookUpWord(rig.services, 'luna') as LookupAlready;
+      expect(b.back, '');
+    });
   });
 
   group('suggestions', () {

@@ -10,18 +10,42 @@ List<String> licenceParagraphs([String text = pixelPlaysLicence]) => [
     p.split('\n').map((l) => l.trim()).join(' '),
 ];
 
-/// The About sheet body in Noche tokens: the credit line and the MIT licence
-/// paragraphs under it, opened inside [showNocheSheet].
+/// The About sheet body in Noche tokens: Contact, Privacy, and Licences
+/// sections, opened inside [showNocheSheet].
 Widget aboutSheetBody() => Column(
   key: const ValueKey('about'),
   mainAxisSize: MainAxisSize.min,
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
     Text(
-      aboutCredit,
+      aboutContactHeading,
       style: NocheType.rowTitle.copyWith(color: NocheColors.text),
     ),
+    const SizedBox(height: 4),
+    Text(
+      aboutContactBody,
+      key: const Key('about-contact'),
+      style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+    ),
     const SizedBox(height: 16),
+    Text(
+      aboutPrivacyHeading,
+      style: NocheType.rowTitle.copyWith(color: NocheColors.text),
+    ),
+    const SizedBox(height: 4),
+    Text(
+      aboutPrivacyBody,
+      key: const Key('about-privacy'),
+      style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+    ),
+    const SizedBox(height: 16),
+    Text(
+      aboutLicencesHeading,
+      style: NocheType.rowTitle.copyWith(color: NocheColors.text),
+    ),
+    const SizedBox(height: 8),
+    Text(aboutCredit, style: NocheType.body.copyWith(color: NocheColors.text)),
+    const SizedBox(height: 12),
     for (final p in licenceParagraphs()) ...[
       Text(p, style: NocheType.bodySmall.copyWith(color: NocheColors.label)),
       const SizedBox(height: 12),

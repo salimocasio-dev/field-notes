@@ -23,7 +23,6 @@ library;
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:feature_review/src/logic/due_today.dart';
 import 'package:feature_review/src/logic/js_sort.dart';
 import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/logic/repaso_words.dart';
@@ -614,6 +613,39 @@ class RepasoPlanner {
     return asset != null && asset.word == word && asset.isUsable ? asset : null;
   }
 
+  Iterable<WordPictureAsset> _picturePairs(
+    RepasoWord word,
+    RepasoPairLine line,
+  ) sync* {
+    final provided = pictureAssetFor(word.word);
+    if (provided != null) {
+      yield provided;
+      return;
+    }
+    final yes = singlePictureFor(word.word);
+    if (yes == null) return;
+    final cue = _pairLineAsHearingSentence(line);
+    final meaning = _meaningKey(word);
+    for (final other in _fallbackPool(word, cue)) {
+      final no = singlePictureFor(other.word);
+      if (no == null || no == yes) continue;
+      if (other.apart.any(cue.forbidden.contains) ||
+          word.meaningApart.contains(other.word) ||
+          other.meaningApart.contains(word.word) ||
+          (meaning != null && _meaningKey(other) == meaning)) {
+        continue;
+      }
+      yield WordPictureAsset(word: word.word, yesAsset: yes, noAsset: no);
+    }
+  }
+
+  WordPictureAsset _choosePicturePair(RepasoWord word, RepasoPairLine line) {
+    final pairs = _picturePairs(word, line).toList();
+    return pairs.length == 1
+        ? pairs.single
+        : pairs[(rng.next() * pairs.length).floor()];
+  }
+
   /// Dedicated single-word picture path (`word_assets/...`) for [word] when present and valid.
   String? singlePictureFor(String word) {
     final asset = wordAssets[word];
@@ -764,8 +796,11 @@ class RepasoPlanner {
 
   /// The word's ¿Cuál? sentences he may get: only when a usable dedicated single-word asset exists (`#10`).
   List<RepasoPairLine> cualLines(RepasoWord w) {
-    if (isOwn(w) || pictureAssetFor(w.word) == null) return const [];
-    return serving.cualLines(w);
+    if (isOwn(w) || singlePictureFor(w.word) == null) return const [];
+    return [
+      for (final line in serving.cualLines(w))
+        if (_picturePairs(w, line).isNotEmpty) line,
+    ];
   }
 
   /// The word's ¿Qué oyes? sentences he may get, in the fixed order: from finished stories, with two fair wrong
@@ -1139,7 +1174,7 @@ class RepasoPlanner {
             pair: _pairOf[w.word]!,
             line: l,
             rightPanel: rng.next() < .5 ? 0 : 1,
-            asset: pictureAssetFor(w.word),
+            asset: _choosePicturePair(w, l),
           );
         }
         return it.rearranged(rng.next());
@@ -1154,7 +1189,7 @@ class RepasoPlanner {
             pair: it.pair,
             line: l,
             rightPanel: 1 - it.rightPanel,
-            asset: it.asset,
+            asset: _choosePicturePair(w!, l),
           );
         }
         if (w != null && alt?.hear != null) {
@@ -1180,7 +1215,7 @@ class RepasoPlanner {
 
   /// Whether [word] is due today (due now or later on the same local date).
   bool isDueToday(String word) =>
-      isEarWordDueToday(progress, recordKey(word), clock: clock);
+      serving.isDueToday(recordKey(word), atMs: clock?.nowMs());
 
   // the words of [texts] that some game can score, each once, in their order
   List<RepasoWord> _resolve(Iterable<String> texts) {
@@ -1206,8 +1241,9 @@ class RepasoPlanner {
     bool all = false,
   }) {
     _storedAs.clear();
-    var list = _resolve(earWordsDueToday(progress, clock: clock));
-    final due = list.length;
+    final now = clock?.nowMs();
+    var list = _resolve(serving.dueToday(atMs: now));
+    final due = serving.dueTodayCount(atMs: now);
     bool unasked(RepasoWord w) =>
         isAdded(w.word) && (progress.word(recordKey(w.word))?.ear.n ?? 0) == 0;
     list = [...list.where(unasked), ...list.where((w) => !unasked(w))];
@@ -1318,7 +1354,7 @@ class RepasoPlanner {
         pair: _pairOf[w.word]!,
         line: lines[k],
         rightPanel: rng.next() < .5 ? 0 : 1,
-        asset: pictureAssetFor(w.word),
+        asset: _choosePicturePair(w, lines[k]),
       );
     }
     final ss = hearSentences(w);

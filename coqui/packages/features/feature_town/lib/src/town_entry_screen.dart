@@ -13,6 +13,7 @@ import 'package:feature_town/src/town_map_screen.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_save_store.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -33,6 +34,7 @@ class TownEntryScreen extends StatefulWidget {
     super.key,
     required this.services,
     this.spritePack,
+    this.worldSprites,
     this.roomCache,
     this.onFrameRendered,
   });
@@ -50,6 +52,7 @@ class TownEntryScreen extends StatefulWidget {
 
   final Services services;
   final CreatorSpritePack? spritePack;
+  final TownWorldSpritePack? worldSprites;
   final TownRoomVisualCache? roomCache;
   final ValueChanged<Uint32List>? onFrameRendered;
 
@@ -68,6 +71,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   StreamSubscription<TownSnapshot>? _engineSub;
   StreamSubscription<void>? _progressSub;
   CreatorSpritePack? _spritePack;
+  TownWorldSpritePack? _worldSprites;
   bool? _quietModeOverride;
   late final TownRoomVisualCache _ownedRoomCache = TownRoomVisualCache();
   TownPlan? _pendingArrivalPlan;
@@ -132,6 +136,15 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
         if (!mounted || _spritePack != null) return;
         setState(() => _spritePack = pack);
       });
+    }
+    _worldSprites = widget.worldSprites ?? TownWorldSpritePack.loadedOrNull;
+    if (_worldSprites == null) {
+      TownWorldSpritePack.load()
+          .then((pack) {
+            if (!mounted || _worldSprites != null) return;
+            setState(() => _worldSprites = pack);
+          })
+          .catchError((Object _) {});
     }
   }
 
@@ -260,6 +273,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           layout: homeLayout,
           pack: pack!,
           isHomeBuilding: true,
+          worldSprites: _worldSprites,
         );
       }
       engine.dispatch(const TravelTo('home'));
@@ -493,6 +507,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
         return TownMapScreen(
           services: widget.services,
           spritePack: _spritePack,
+          worldSprites: _worldSprites,
           roomCache: _effectiveRoomCache,
           lifeStage: _lifeStage,
           onBackToRoom: () => setState(() => _mode = _TownEntryMode.room),
@@ -508,6 +523,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
             key: TownEntryScreen.homeScreenKey,
             services: widget.services,
             spritePack: _spritePack,
+            worldSprites: _worldSprites,
             roomCache: _effectiveRoomCache,
             lifeStage: _lifeStage,
             initialQuietMode: _quietModeOverride,

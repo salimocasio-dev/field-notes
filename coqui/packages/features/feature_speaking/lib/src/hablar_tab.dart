@@ -13,6 +13,8 @@ import 'dart:ui' as ui;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_speaking/src/call_controller.dart'
+    show loadPlaceCallWords;
 import 'package:feature_speaking/src/call_text.dart';
 import 'package:feature_speaking/src/hablar_model.dart';
 import 'package:feature_speaking/src/motion.dart';
@@ -70,6 +72,9 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
   NocheMotionData _lockHintMotion = NocheMotion.normal;
   NocheFollowSide _placeFollowSide = NocheFollowSide.end;
   int _followEpoch = 0;
+  final Map<String, List<String>> _placeWords = {};
+  final Set<String> _placeWordsRequested = {};
+  int _wordsEpoch = 0;
 
   void _handleLockHintStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed &&
@@ -138,6 +143,11 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
       _clearLockHint();
       _selectedPlaceId = null;
       _followEpoch++;
+      if (courseChanged) {
+        _placeWords.clear();
+        _placeWordsRequested.clear();
+        _wordsEpoch++;
+      }
       _callsFailed = false;
       _note = null;
       unawaited(_loadNote());
@@ -159,6 +169,20 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
       clock: s.clock,
     );
     if (mounted && note != _note) setState(() => _note = note);
+  }
+
+  void _ensurePlaceWords(Place place) {
+    if (_placeWordsRequested.contains(place.id)) return;
+    _placeWordsRequested.add(place.id);
+    final epoch = _wordsEpoch;
+    final course = widget.services.course;
+    unawaited(
+      loadPlaceCallWords(course, place).then((res) {
+        if (!mounted || epoch != _wordsEpoch) return;
+        _placeWords[place.id] = res.words;
+        setState(() {});
+      }, onError: (Object _) {}),
+    );
   }
 
   @override
@@ -1178,6 +1202,9 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     );
     final selectedStop =
         snap.stopById(_selectedPlaceId) ?? snap.defaultSelectedStop;
+    if (selectedStop != null) {
+      _ensurePlaceWords(selectedStop.place);
+    }
     final featured = selectedStop?.featuredCall;
     final others = selectedStop?.otherCalls ?? const <HablarCallItem>[];
     final voiceTest = widget.voiceTestLabel;
@@ -1270,7 +1297,12 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
                                               _nextCallCard(
                                                 context,
                                                 featured,
-                                                snap.previewWords,
+                                                snap.previewWordsFor(
+                                                  _placeWords[selectedStop
+                                                      ?.place
+                                                      .id],
+                                                  language: lang,
+                                                ),
                                                 lang,
                                                 courseLocale,
                                                 callsEntitled:

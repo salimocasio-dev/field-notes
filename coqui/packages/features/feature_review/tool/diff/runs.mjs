@@ -8,22 +8,6 @@
 
 import { newOldPage } from './old_harness.mjs';
 
-const SNAP_REVIEW = `
-(() => {
-  const last = (key) => { for (let i = __log.steps.length - 1; i >= 0; i--) if (__log.steps[i][key] !== undefined) return __log.steps[i][key]; return null; };
-  const ask = (CQ.cola && CQ.cola[CQ.i]) ? CQ.cola[CQ.i].it.w + (CQ.cola[CQ.i].re ? "*" : "") : null;
-  return {
-    scr: __estado && __estado[0],
-    i: CQ.run ? CQ.i : null,
-    ask: CQ.run ? ask : null,
-    pan: PAN ? PAN.map(p => ({right: p.right, sign: p.sign, dim: !!(p.dim || p.pre), pre: !!p.pre})) : null,
-    ring: OPT.map(d => [...d.classes].sort()),
-    cap: capEl.classList.contains("on") ? capEl.textContent : "",
-    bar: last("n"),
-  };
-})()
-`;
-
 const SNAP_LEVEL = `
 (() => {
   const last = (key) => { for (let i = __log.steps.length - 1; i >= 0; i--) if (__log.steps[i][key] !== undefined) return __log.steps[i][key]; return null; };
@@ -83,83 +67,6 @@ function installDriver(page, touches) {
 /**
  * sc: { seed, now, store, query, clips, script: [{pick:'r'|'w'|'none', d, early, d2, other}] }
  * Per ask of the queue (the second asks too), the script says what the learner does.
- */
-export async function runReview(sc) {
-  const page = await newOldPage({ seed: sc.seed, now: sc.now, store: sc.store, query: sc.query, clips: sc.clips });
-  const { vt, log } = page;
-  page.run(
-    'cualGrupo = function(f, titulo, sub, its) { if (!its.length) return; __log.groups.push({titulo, sub, words: its.map(x => x.w)}); }; cualGrid = function() {};',
-    'groups',
-  );
-  await page.run('cualArranca()', 'arranca');
-  await vt.settle();
-  const start = page.get(`({
-    lista: Cual.lista, practica: !!CQ.practica, pantalla: __pantalla, estado: __estado,
-    dots: __log.steps.filter(s => s.dots !== undefined).map(s => s.dots)
-  })`);
-  const touches = [];
-  const touch = installDriver(page, touches);
-  const acts = new Map();
-  const trace = [];
-  const drive = () => {
-    const st = page.get('({listo: Cual.listo, pan: Cual.pan, i: Cual.i, run: Cual.running})');
-    if (!st.run || !st.pan) return;
-    const i = st.i;
-    const a = acts.get(i) || {};
-    acts.set(i, a);
-    const sc1 = (sc.script && sc.script[i]) || {};
-    const rightIdx = st.pan.findIndex((p) => p.right);
-    if (!st.listo && sc1.early && !a.early) {
-      a.early = true;
-      touch('Cual.toca', 0, 100);
-      touch('Cual.toca', 1, 260);
-      touch('Cual.toca', rightIdx, 410);
-    }
-    if (st.listo && !a.main) {
-      a.main = true;
-      const pick = sc1.pick || 'r';
-      if (pick !== 'none') touch('Cual.toca', pick === 'r' ? rightIdx : 1 - rightIdx, sc1.d ?? 1013);
-    }
-    const sign = st.pan.findIndex((p) => p.sign);
-    if (sign >= 0 && !a.signed) {
-      a.signed = true;
-      if (sc1.other) touch('Cual.toca', 1 - sign, 307);
-      touch('Cual.toca', sign, sc1.d2 ?? 811);
-    }
-  };
-  page.get('$("#go")').onclick();
-  await pump(page, drive, SNAP_REVIEW, trace);
-  const result = JSON.parse(
-    JSON.stringify(
-      page.get(`({
-        hecho: Cual.hecho, rehecho: Cual.rehecho, tt: Cual.tt, fin: Cual.fin, cola: Cual.cola,
-        pantalla: __pantalla, foot: __foot, estado: __estado,
-        next: {text: $("#next").textContent, cls: [...$("#next").classes]}
-      })`),
-    ),
-  );
-  page.get('$("#next").onclick()');
-  return {
-    start,
-    trace: tracePlain(trace),
-    touches,
-    calls: log.calls,
-    plays: log.plays,
-    stops: log.stops,
-    tones: log.tones,
-    steps: log.steps,
-    groups: log.groups,
-    exits: log.exits,
-    result,
-    draws: log.draws,
-    nextDraw: page.nextDraw(),
-    end: vt.now,
-  };
-}
-
-/**
- * sc: { seed, now, store, query, clips, script: {plan: 'rrwr...' | undefined, storyUpTo: N | undefined, d, early} }
- * plan[i]: 'r' right or 'w' wrong on the i-th item asked (missing: right). storyUpTo: right on items of stories <= N.
  */
 export async function runLevel(sc) {
   const page = await newOldPage({ seed: sc.seed, now: sc.now, store: sc.store, query: sc.query, clips: sc.clips, nivel: true });

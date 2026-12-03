@@ -280,7 +280,7 @@ abstract final class TownMapArt {
         final sx = (i * 37 + 11) % maxX;
         final sy = 4 + (i * 19 + 5) % maxY;
         if ((i + phase) % 3 != 0) {
-          TownRoomArt.fillRect(engine, sx, sy, 1, 1, _starWhite);
+          _fillRect(engine, sx, sy, 1, 1, _starWhite);
         }
       }
       final moonX = w - 28;
@@ -477,13 +477,13 @@ abstract final class TownMapArt {
         projection.skyHeight + 4,
         engine.H - 4,
       );
-      TownRoomArt.fillRect(engine, lx, ly - 8, 2, 8, _curbDay);
+      _fillRect(engine, lx, ly - 8, 2, 8, _curbDay);
       if (isDark) {
         final haloR = (animTick % 6 < 3) ? 4 : 3;
         _paintDisc(engine, lx + 1, ly - 9, haloR, _amber);
-        TownRoomArt.fillRect(engine, lx, ly - 10, 2, 2, _windowLit);
+        _fillRect(engine, lx, ly - 10, 2, 2, _windowLit);
       } else {
-        TownRoomArt.fillRect(engine, lx, ly - 10, 2, 2, _cream);
+        _fillRect(engine, lx, ly - 10, 2, 2, _cream);
       }
     }
   }
@@ -713,35 +713,28 @@ abstract final class TownMapArt {
           final sx1 = TownRoomArt.clampInt(x + 10, 1, engine.W - 4);
           final sx2 = TownRoomArt.clampInt(x + 18, 1, engine.W - 4);
           final sy = TownRoomArt.clampInt(y - 2 - rise, 1, engine.H - 4);
-          TownRoomArt.fillRect(engine, sx1, sy, 2, 3, _steamWhite);
-          TownRoomArt.fillRect(engine, sx2, math.max(1, sy - 2), 2, 3, _cream);
+          _fillRect(engine, sx1, sy, 2, 3, _steamWhite);
+          _fillRect(engine, sx2, math.max(1, sy - 2), 2, 3, _cream);
         case NeedArea.lonely:
           // Waving neighbour beside building.
           final nx = TownRoomArt.clampInt(x + w + 2, 2, engine.W - 9);
           final ny = TownRoomArt.clampInt(y + h - 12, 6, engine.H - 12);
           final waveUp = (animTick ~/ 3) % 2 == 0;
-          TownRoomArt.fillRect(engine, nx + 2, ny, 3, 3, _skin);
-          TownRoomArt.fillRect(engine, nx + 1, ny + 3, 5, 5, _roofShopStripe);
-          TownRoomArt.fillRect(
-            engine,
-            nx + 6,
-            waveUp ? ny + 1 : ny + 4,
-            2,
-            2,
-            _skin,
-          );
+          _fillRect(engine, nx + 2, ny, 3, 3, _skin);
+          _fillRect(engine, nx + 1, ny + 3, 5, 5, _roofShopStripe);
+          _fillRect(engine, nx + 6, waveUp ? ny + 1 : ny + 4, 2, 2, _skin);
         case NeedArea.bills:
           // Street-side mailbox with raised animated amber flag.
           final mx = TownRoomArt.clampInt(x - 7, 1, engine.W - 7);
           final my = TownRoomArt.clampInt(y + h - 9, 4, engine.H - 9);
-          TownRoomArt.fillRect(engine, mx, my + 2, 5, 4, _curbDay);
-          TownRoomArt.fillRect(engine, mx + 2, my + 6, 1, 3, _shutterWood);
+          _fillRect(engine, mx, my + 2, 5, 4, _curbDay);
+          _fillRect(engine, mx + 2, my + 6, 1, 3, _shutterWood);
           final flagColor = (animTick % 4) < 2 ? TownRoomArt.amberSoft : _amber;
-          TownRoomArt.fillRect(engine, mx + 4, my - 2, 2, 4, flagColor);
+          _fillRect(engine, mx + 4, my - 2, 2, 4, flagColor);
         case NeedArea.tired:
           // Pulsing rest shimmer over the roof.
           final shimmer = (animTick % 4) < 2 ? _routeGlow : _routeEdge;
-          TownRoomArt.fillRect(
+          _fillRect(
             engine,
             TownRoomArt.clampInt(x + w ~/ 2 - 2, 1, engine.W - 4),
             TownRoomArt.clampInt(y - 3, 1, engine.H - 3),
@@ -752,7 +745,7 @@ abstract final class TownMapArt {
         case NeedArea.messyHome:
           // Fluttering dust puffs near doorway.
           final dx = (animTick % 4 < 2) ? 0 : 2;
-          TownRoomArt.fillRect(
+          _fillRect(
             engine,
             TownRoomArt.clampInt(x + w ~/ 2 + 4 + dx, 1, engine.W - 4),
             TownRoomArt.clampInt(y + h - 4, 1, engine.H - 4),
@@ -863,5 +856,19 @@ abstract final class TownMapArt {
       TownRoomArt.clampInt(cx - sw ~/ 2, 0, engine.W - sw),
       TownRoomArt.clampInt(cy - sh + 4, 0, engine.H - sh),
     );
+  }
+}
+
+/// Fills a clamped rectangle in [engine.pix] (the map's own helper until its story replaces it).
+void _fillRect(PpEngine engine, int x, int y, int w, int h, int color) {
+  final x0 = math.max(0, x);
+  final y0 = math.max(0, y);
+  final x1 = math.min(engine.W, x + w);
+  final y1 = math.min(engine.H, y + h);
+  for (var py = y0; py < y1; py++) {
+    final row = py * engine.W;
+    for (var px = x0; px < x1; px++) {
+      engine.pix[row + px] = color;
+    }
   }
 }

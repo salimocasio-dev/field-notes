@@ -14,6 +14,11 @@ Uri contentBaseOf(Uri appBase) => appBase.resolve('../historia/');
 /// The Town packs' base: `../content/town/` from the app's base address ([appBase]).
 Uri townContentBaseOf(Uri appBase) => appBase.resolve('../content/town/');
 
+/// Where the pack [packCode]'s recordings are: its own folder under the Town packs' base ([townBase]). A Town clip's
+/// path (`audio/<voice>/<id>.mp3`) is relative to it.
+Uri townClipBaseOf(Uri townBase, String packCode) =>
+    townBase.resolve('$packCode/');
+
 /// Fetches one Town pack file under [townBase] without browser caching.
 FetchText townContentFetch(Uri townBase, HttpText get) =>
     (path) => get(townBase.resolve(path), noStore: true);

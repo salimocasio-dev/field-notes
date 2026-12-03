@@ -1,4 +1,5 @@
 // The tabs under shell-owned keys, place -> story navigation, and system back.
+import 'package:app/src/app.dart';
 import 'package:app/src/shell.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -58,8 +59,19 @@ void main() {
       expect(find.byKey(const Key('yo-level-check')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Back on map: all five tabs remain mounted (four offstage, map visible)
+      // The centre disc goes home to the Town; the tabs stay alive under it
       await app.openTab('map');
+      expect(app.townShown, isTrue);
+      for (final id in NocheTabs.order) {
+        expect(
+          findShellTab(id, skipOffstage: false),
+          findsOneWidget,
+          reason: 'tab $id stays alive under the Town',
+        );
+      }
+
+      // Back on the old map: all five tabs remain mounted (four offstage)
+      await app.openOldMap();
       expect(app.selectedTab, 'map');
       expect(findShellTab('map').hitTestable(), findsOneWidget);
       for (final id in NocheTabs.order) {
@@ -128,7 +140,7 @@ void main() {
   );
 
   testWidgets(
-    '(j) system back from a lesson returns to the tab that opened it, direct reload returns to map, and switching tabs leaves a lesson',
+    '(j) system back from a lesson returns to the tab that opened it, direct reload returns to the Town, and switching tabs leaves a lesson',
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'));
@@ -167,7 +179,7 @@ void main() {
       expect(findShellRoute(const ReviewRoute()), findsNothing);
       expect(findShellTab('words').hitTestable(), findsOneWidget);
 
-      // a lesson's address opened directly (a reload): system back returns to the map
+      // a lesson's address opened directly (a reload): system back returns to the Town
       await tester.pumpWidget(const SizedBox());
       final again = TestApp(tester);
       await again.open(stored: seed('curso'), location: '/nivel');
@@ -176,12 +188,16 @@ void main() {
       expect(await tester.binding.handlePopRoute(), isTrue);
       await again.settle(rounds: 5);
       expect(findShellRoute(const LevelCheckRoute()), findsNothing);
-      expect(again.tabBarShown, isTrue);
-      expect(again.selectedTab, 'map');
-      expect(findShellTab('map').hitTestable(), findsOneWidget);
+      expect(again.townShown, isTrue);
 
-      // on a tab, the system back is not the app's: it leaves
-      expect(await tester.binding.handlePopRoute(), isFalse);
+      // on a tab, the system back is the app's: the Town (leaving from the Town
+      // is town_shell_test's)
+      await again.tap(find.byKey(TownHostKeys.part('words')));
+      await again.settle(rounds: 5);
+      expect(again.selectedTab, 'words');
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await again.settle(rounds: 5);
+      expect(again.townShown, isTrue);
     },
   );
 }

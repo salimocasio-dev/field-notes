@@ -2,7 +2,7 @@
 
 ## What I need
 
-Implementations of the seams in `117-feature-library-needs-coqui-contracts-scanned-web-share-seams.md`. All cost nothing and run on the device.
+Implementations of the seams in `coqui/packages/core/coqui_contracts/lib/src/import_sources.dart` (their request was fulfilled and pruned in `#799`). All cost nothing and run on the device.
 
 1. `ScannedPageReader`:
    - iOS: render each page with PDFKit and read it with Vision `VNRecognizeTextRequest` (accurate recognition, language from the course).

@@ -1,42 +1,29 @@
-/// Primary A1-first Town host screen (`/town`, with optional `?pack=es|fr|ar`)
-/// and language pack switcher chrome (`ES` / `FR` / `AR`, `Classic`, `Bench`).
+/// The Town host (`#/town`, home): the Town bar over the Town of the app's language.
 library;
 
 import 'dart:async';
 
+import 'package:app/src/home_speech.dart';
 import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
 import 'package:app/src/platform.dart';
+import 'package:app/src/scoped_clip_player.dart';
+import 'package:app/src/shell_names.dart';
 import 'package:app/src/switches.dart';
+import 'package:app/src/town_bar.dart';
 import 'package:app/src/town_runtime.dart';
+import 'package:app/src/welcome_once.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_profile/feature_profile.dart' show WelcomeGate;
 import 'package:feature_town/feature_town.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Stable widget keys for [TownHostScreen] and its pack switcher bar.
-abstract final class TownHostKeys {
-  static const ValueKey<String> screen = ValueKey<String>('town-host-screen');
-  static const ValueKey<String> switcherBar = ValueKey<String>(
-    'town-pack-switcher',
-  );
-  static const ValueKey<String> legacyButton = ValueKey<String>(
-    'town-open-legacy',
-  );
-  static const ValueKey<String> benchButton = ValueKey<String>(
-    'town-open-bench',
-  );
-
-  static ValueKey<String> packButton(String code) =>
-      ValueKey<String>('town-pack-$code');
-
-  static ValueKey<String> entryKey(String packCode, int generation) =>
-      ValueKey<String>('town-entry:$packCode:$generation');
-}
+export 'package:app/src/town_bar.dart' show TownHostKeys;
 
 enum _TownHostPhase { loading, failed, ready }
 
@@ -50,8 +37,9 @@ typedef _TownLoaded = ({
   ClipPlayer clips,
 });
 
-/// Primary host surface for Town, loading the active pack (`es`, `fr`, `ar`)
-/// directly without fetching legacy `historia/` files.
+/// Home. The Town of the app's language (`stores.currentLanguageCode`, the only record of it; Spanish for a language
+/// with no pack), loaded without fetching anything under `historia/`, with the Town bar over it in every phase and the
+/// welcome over both on a first start.
 class TownHostScreen extends StatefulWidget {
   const TownHostScreen({
     super.key,
@@ -59,10 +47,11 @@ class TownHostScreen extends StatefulWidget {
     required this.switches,
     required this.nav,
     required this.rng,
+    required this.welcome,
     required this.ensureStorageAndStores,
+    this.active = true,
     this.requestedPackCode,
-    this.onOpenLegacyApp,
-    this.onOpenBench,
+    this.onPackRequestApplied,
     this.onActiveClipsChanged,
   });
 
@@ -70,11 +59,19 @@ class TownHostScreen extends StatefulWidget {
   final AppSwitches switches;
   final AppNavigator nav;
   final Rng rng;
-  final Future<({AppStorage storage, ProgressStores stores})> Function()
+  final WelcomeOnce welcome;
+  final Future<({AppStorage storage, ProgressStores stores, ShellNames names})>
+  Function()
   ensureStorageAndStores;
+
+  /// Whether the Town is what shows. It stays alive when it is not.
+  final bool active;
+
+  /// The address's `?pack=`: written as the app's language, once.
   final String? requestedPackCode;
-  final VoidCallback? onOpenLegacyApp;
-  final VoidCallback? onOpenBench;
+
+  /// [requestedPackCode] has been written: the address can be the Town's again.
+  final VoidCallback? onPackRequestApplied;
   final ValueChanged<ClipPlayer?>? onActiveClipsChanged;
 
   /// Active [Services] wired into the mounted Town host, or `null` while loading/failed.
@@ -88,11 +85,15 @@ class TownHostScreen extends StatefulWidget {
 
 class _TownHostScreenState extends State<TownHostScreen> {
   _TownHostPhase _phase = _TownHostPhase.loading;
-  String _activePackCode = 'es';
-  String? _lastRequestedPackCode;
-  bool _lastPersistChoice = false;
+  String _activePackCode = Language.spanish.code;
+  String? _request;
+  ProgressStores? _stores;
+  ShellNames _names = ShellNames.none;
+  late final HomeSpeech _speech = HomeSpeech(widget.platform.speech);
+  StreamSubscription<void>? _storesChanges;
   int _generation = 0;
   int _loadTicket = 0;
+  bool _createdShown = false;
 
   _TownLoaded? _loaded;
   Services? _cachedServices;
@@ -102,28 +103,32 @@ class _TownHostScreenState extends State<TownHostScreen> {
   @override
   void initState() {
     super.initState();
-    final initialExplicit = tryNormalizeTownPackCode(widget.requestedPackCode);
-    unawaited(
-      _loadPack(
-        explicitPackCode: initialExplicit,
-        persistChoice: initialExplicit != null,
-      ),
-    );
+    _speech.active = widget.active;
+    _request = tryNormalizeTownPackCode(widget.requestedPackCode);
+    unawaited(_loadPack());
   }
 
   @override
   void didUpdateWidget(TownHostScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _speech.active = widget.active;
+    if (oldWidget.active && !widget.active) {
+      final clips = _loaded?.clips;
+      if (clips != null) unawaited(clips.stop());
+    }
     if (widget.requestedPackCode != oldWidget.requestedPackCode) {
       final requested = tryNormalizeTownPackCode(widget.requestedPackCode);
-      if (requested != null && requested != _activePackCode) {
-        unawaited(_switchToPack(requested));
+      if (requested != null) {
+        _request = requested;
+        // after this build: writing it reloads the Town
+        scheduleMicrotask(_applyRequest);
       }
     }
   }
 
   @override
   void dispose() {
+    unawaited(_storesChanges?.cancel());
     _teardownActiveRuntime();
     super.dispose();
   }
@@ -135,66 +140,65 @@ class _TownHostScreenState extends State<TownHostScreen> {
     _cachedServices = null;
     _cachedReduceMotion = null;
     widget.onActiveClipsChanged?.call(null);
+    _speech.abort();
     unawaited(active.clips.stop());
     unawaited(active.engine.dispose());
   }
 
-  Future<void> _switchToPack(String packCode) async {
-    if (_phase == _TownHostPhase.ready && _loaded?.packCode == packCode) {
-      return;
+  // The app's language as a pack: Spanish for one with no pack, and nothing is
+  // written for it.
+  String _packOf(ProgressStores stores) =>
+      tryNormalizeTownPackCode(stores.currentLanguageCode) ??
+      Language.spanish.code;
+
+  void _applyRequest() {
+    final stores = _stores;
+    final request = _request;
+    if (!mounted || stores == null || request == null) return;
+    _request = null;
+    // the Spanish it replaces was the language before: its finished welcome
+    // goes with it, even when `?pack=` is what the app started on
+    if (_packOf(stores) == Language.spanish.code) {
+      widget.welcome.loaded(stores.forLanguage(Language.spanish));
     }
-    _activePackCode = packCode;
-    _teardownActiveRuntime();
-    _generation++;
-    await _loadPack(explicitPackCode: packCode, persistChoice: true);
+    stores.currentLanguageCode = request;
+    widget.onPackRequestApplied?.call();
   }
 
-  Future<void> _loadPack({
-    String? explicitPackCode,
-    bool persistChoice = false,
-  }) async {
+  void _onStoresChanged(void _) {
+    final stores = _stores;
+    if (!mounted || stores == null) return;
+    if (_packOf(stores) == _activePackCode) return;
+    _activePackCode = _packOf(stores);
+    _teardownActiveRuntime();
+    _generation++;
+    unawaited(_loadPack());
+  }
+
+  Future<void> _loadPack() async {
     final ticket = ++_loadTicket;
-    _lastRequestedPackCode = explicitPackCode;
-    _lastPersistChoice = persistChoice;
-    if (_phase != _TownHostPhase.loading && mounted) {
-      setState(() {
-        _phase = _TownHostPhase.loading;
-      });
+    if (_stores != null && mounted) {
+      setState(() => _phase = _TownHostPhase.loading);
+    } else {
+      _phase = _TownHostPhase.loading;
     }
 
     try {
-      final (:storage, :stores) = await widget.ensureStorageAndStores();
+      final (:storage, :stores, :names) = await widget.ensureStorageAndStores();
       if (!mounted || ticket != _loadTicket) return;
+      _stores = stores;
+      _names = names;
+      _applyRequest();
+      _storesChanges ??= stores.changes.listen(_onStoresChanged);
 
-      final explicitNormalized = tryNormalizeTownPackCode(explicitPackCode);
-      final prefsStore = storage.space(townPrefsStorageSpace);
-      final storedPack = tryNormalizeTownPackCode(
-        prefsStore.read(townActivePackKey),
-      );
-      final storeHint = tryNormalizeTownPackCode(stores.currentLanguageCode);
-      final packCode = explicitNormalized ?? storedPack ?? storeHint ?? 'es';
-      _activePackCode = packCode;
+      final packCode = _packOf(stores);
+      // the bar shows, with its language, while the pack loads
+      setState(() {
+        _activePackCode = packCode;
+        _phase = _TownHostPhase.loading;
+      });
 
-      if (persistChoice && explicitNormalized != null) {
-        try {
-          await prefsStore.write(townActivePackKey, packCode);
-        } on Object {
-          // Best-effort persistence; active pack remains authoritative in memory.
-        }
-        if (!mounted || ticket != _loadTicket) return;
-      }
-
-      final LoadedTownPack pack;
-      final customLoader = widget.platform.loadTownPack;
-      if (customLoader != null) {
-        pack = await customLoader(packCode);
-      } else {
-        final fetch = widget.platform.townFetch;
-        if (fetch == null) {
-          throw StateError('No townFetch configured on AppPlatform.');
-        }
-        pack = await TownPackLoader(fetch).load(packCode);
-      }
+      final pack = await widget.platform.loadPack(packCode);
       if (!mounted || ticket != _loadTicket) return;
 
       final storeLang = storeLanguageForPack(packCode, pack.language);
@@ -207,14 +211,19 @@ class _TownHostScreenState extends State<TownHostScreen> {
         rng: widget.rng,
         townStore: townStore,
       );
-      final clips = widget.platform.clipPlayer(townClipLookup(pack));
-      if (!mounted || ticket != _loadTicket) {
-        unawaited(clips.stop());
-        unawaited(engine.dispose());
-        return;
-      }
+      final playerOf = widget.platform.townClipPlayer;
+      // scoped: on the web every player shares one cache of sounds by clip id
+      final clips = ScopedClipPlayer(
+        scope: 'town-$packCode',
+        clipInfo: townClipLookup(pack),
+        create: (lookup) => playerOf == null
+            ? widget.platform.clipPlayer(lookup)
+            : playerOf(packCode, lookup),
+      );
 
       _teardownActiveRuntime();
+      // before the welcome looks at this language's store
+      widget.welcome.loaded(progress);
       _loaded = (
         packCode: packCode,
         pack: pack,
@@ -228,14 +237,21 @@ class _TownHostScreenState extends State<TownHostScreen> {
       _cachedReduceMotion = null;
       widget.onActiveClipsChanged?.call(clips);
 
-      setState(() {
-        _phase = _TownHostPhase.ready;
-      });
+      setState(() => _phase = _TownHostPhase.ready);
     } on Object {
       if (!mounted || ticket != _loadTicket) return;
-      setState(() {
-        _phase = _TownHostPhase.failed;
-      });
+      setState(() => _phase = _TownHostPhase.failed);
+    }
+  }
+
+  // The creator saves the character through the Town's space: from then on the
+  // phone's back may leave the app.
+  void _onTownSaved() {
+    final loaded = _loaded;
+    if (mounted &&
+        loaded != null &&
+        loaded.engine.characterCreated != _createdShown) {
+      setState(() {});
     }
   }
 
@@ -249,7 +265,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
       progress: loaded.progress,
       course: TownCourseCatalogAdapter(loaded.pack),
       clips: loaded.clips,
-      speech: p.speech,
+      speech: _speech,
       call: const TownNoOpCallSession(),
       nav: widget.nav,
       clock: p.clock,
@@ -262,7 +278,10 @@ class _TownHostScreenState extends State<TownHostScreen> {
         still: reduceMotion,
       ),
       storage: (space) => space == townPrefsStorageSpace
-          ? loaded.storage.space(townPackStorageSpace(loaded.packCode))
+          ? _NotifyingStore(
+              loaded.storage.space(townPackStorageSpace(loaded.packCode)),
+              _onTownSaved,
+            )
           : loaded.storage.space(space),
       reduceMotion: reduceMotion,
       entitlements: p.entitlements,
@@ -286,106 +305,86 @@ class _TownHostScreenState extends State<TownHostScreen> {
     return _cachedTownModule = modules.whereType<TownModule>().single;
   }
 
-  Widget _buildSwitcherBar(_TownLoaded loaded) => DecoratedBox(
-    key: TownHostKeys.switcherBar,
-    decoration: const BoxDecoration(
+  // The bar over [surface].
+  Widget _underBar(Widget surface) {
+    return ColoredBox(
       color: NocheColors.ground,
-      border: Border(bottom: BorderSide(color: NocheColors.line, width: 1)),
-    ),
-    child: Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: NocheSize.grid * 1.5,
-        vertical: NocheSize.grid,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TownBar(
+            packCode: _activePackCode,
+            names: _names,
+            onLanguage: (code) => _stores?.currentLanguageCode = code,
+            onPart: (route) {
+              widget.platform.haptics.tick();
+              widget.nav.go(route);
+            },
+          ),
+          Expanded(child: surface),
+        ],
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (var i = 0; i < townPackOptions.length; i++) ...[
-              if (i > 0) const SizedBox(width: NocheSize.grid),
-              () {
-                final opt = townPackOptions[i];
-                final selected = opt.code == loaded.packCode;
-                final semantic = 'Switch Town pack to ${opt.englishName}';
-                void onTap() {
-                  if (selected) return;
-                  unawaited(_switchToPack(opt.code));
-                }
+    );
+  }
 
-                return selected
-                    ? NochePill.selected(
-                        key: TownHostKeys.packButton(opt.code),
-                        label: opt.shortLabel,
-                        semanticLabel: semantic,
-                        onPressed: onTap,
-                      )
-                    : NochePill.outline(
-                        key: TownHostKeys.packButton(opt.code),
-                        label: opt.shortLabel,
-                        semanticLabel: semantic,
-                        onPressed: onTap,
-                      );
-              }(),
-            ],
-            if (widget.onOpenLegacyApp != null) ...[
-              const SizedBox(width: NocheSize.grid),
-              NochePill.outline(
-                key: TownHostKeys.legacyButton,
-                label: 'Classic',
-                semanticLabel: 'Open Classic app',
-                onPressed: widget.onOpenLegacyApp,
-              ),
-            ],
-            if (widget.onOpenBench != null) ...[
-              const SizedBox(width: NocheSize.grid),
-              NochePill.outline(
-                key: TownHostKeys.benchButton,
-                label: 'Bench',
-                semanticLabel: 'Open Town speed bench',
-                onPressed: widget.onOpenBench,
-              ),
-            ],
-          ],
-        ),
-      ),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) => switch (_phase) {
-    _TownHostPhase.loading => const ShellLoading(),
-    _TownHostPhase.failed => LoadFailed(
-      onRetry: () => unawaited(
-        _loadPack(
-          explicitPackCode: _lastRequestedPackCode,
-          persistChoice: _lastPersistChoice,
-        ),
-      ),
-    ),
-    _TownHostPhase.ready => () {
-      final loaded = _loaded!;
-      final reduce = MediaQuery.disableAnimationsOf(context);
-      final services = _servicesFor(loaded, reduce);
-      final townTab = _townModule().tab(services)!;
-      return ColoredBox(
-        key: TownHostKeys.screen,
-        color: NocheColors.ground,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: _buildSwitcherBar(loaded),
-            ),
-            Expanded(
-              child: KeyedSubtree(
+  Widget _buildPhase(BuildContext context) {
+    switch (_phase) {
+      case _TownHostPhase.loading:
+        // until the storage is open the app's language is not known
+        if (_stores == null) return const ShellLoading();
+        return _underBar(const ShellLoading());
+      case _TownHostPhase.failed:
+        return _underBar(LoadFailed(onRetry: () => unawaited(_loadPack())));
+      case _TownHostPhase.ready:
+        final loaded = _loaded!;
+        final reduce = MediaQuery.disableAnimationsOf(context);
+        final services = _servicesFor(loaded, reduce);
+        final townTab = _townModule().tab(services)!;
+        return KeyedSubtree(
+          key: TownHostKeys.screen,
+          child: WelcomeGate(
+            key: ValueKey('town-welcome:${loaded.packCode}:$_generation'),
+            services: services,
+            child: _underBar(
+              KeyedSubtree(
                 key: TownHostKeys.entryKey(loaded.packCode, _generation),
                 child: Builder(builder: townTab.builder),
               ),
             ),
-          ],
-        ),
-      );
-    }(),
-  };
+          ),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loaded = _loaded;
+    _createdShown =
+        _phase != _TownHostPhase.ready ||
+        loaded == null ||
+        loaded.engine.characterCreated;
+    // On the first run the phone's back does not quit the app. No callback:
+    // the Town answers its own steps back.
+    return PopScope(
+      canPop: !widget.active || _createdShown,
+      child: _buildPhase(context),
+    );
+  }
+}
+
+/// A [KeyValueStore] that says when it has been written.
+class _NotifyingStore implements KeyValueStore {
+  const _NotifyingStore(this._inner, this._written);
+
+  final KeyValueStore _inner;
+  final VoidCallback _written;
+
+  @override
+  String? read(String key) => _inner.read(key);
+
+  @override
+  Future<void> write(String key, String value) async {
+    await _inner.write(key, value);
+    _written();
+  }
 }

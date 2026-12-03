@@ -14,11 +14,6 @@ const bool _coquiTestSwitches = bool.fromEnvironment(
   defaultValue: false,
 );
 
-const bool _coquiTownBench = bool.fromEnvironment(
-  'COQUI_TOWN_BENCH',
-  defaultValue: false,
-);
-
 /// Whether test-only query switches (`callstub`, `stub`, `clock`, `mic`) are
 /// enabled in this build: active when `COQUI_BUILD == 'dev'` or when
 /// `--dart-define=COQUI_TEST_SWITCHES=true` is passed.
@@ -27,27 +22,10 @@ bool testSwitchesAllowed({
   bool forceEnabled = _coquiTestSwitches,
 }) => build == 'dev' || forceEnabled;
 
-/// Whether the hidden `/dev/town-bench` route is accessible.
-///
-/// Never linked in normal learner UI; redirects to `/tab/map` on published
-/// builds unless explicitly opened with `?bench=1` (for on-phone Gate #2
-/// testing) or compiled with `COQUI_BUILD=dev`, `COQUI_TEST_SWITCHES=true`,
-/// or `COQUI_TOWN_BENCH=true`.
-bool townBenchAllowed({
-  required AppSwitches switches,
-  String build = _coquiBuild,
-  bool forceTestSwitches = _coquiTestSwitches,
-  bool forceTownBench = _coquiTownBench,
-}) =>
-    testSwitchesAllowed(build: build, forceEnabled: forceTestSwitches) ||
-    forceTownBench ||
-    switches.townBench;
-
 /// What the address asked for at the start.
 class AppSwitches {
   const AppSwitches({
     this.perf = false,
-    this.townBench = false,
     this.callStub = false,
     this.stubOptions = const {},
     this.stubClock = 1,
@@ -61,8 +39,8 @@ class AppSwitches {
   /// Test-only stub switches (`callStub`, `stubOptions`, `stubClock`, `micStub`,
   /// `micOff`) are ignored when `COQUI_BUILD != 'dev'` unless
   /// `--dart-define=COQUI_TEST_SWITCHES=true` is set (or [allowTestSwitches] is
-  /// passed explicitly in tests). `?perf=1`, `?bench=1`, and `?txt=` remain
-  /// active in every build.
+  /// passed explicitly in tests). `?perf=1` and `?txt=` remain active in every
+  /// build.
   factory AppSwitches.fromQuery(
     Map<String, String> q, {
     bool? allowTestSwitches,
@@ -71,7 +49,6 @@ class AppSwitches {
     final mic = allow ? (q['mic'] ?? '') : '';
     return AppSwitches(
       perf: q['perf'] == '1',
-      townBench: q['bench'] == '1',
       // llamada.js: STUB=Q.get("callstub")==="1",STUBOPT=new Set((Q.get("stub")||"").split(",")),
       // CLK=STUB?Math.max(1,+(Q.get("clock")||1)||1):1
       callStub: allow && q['callstub'] == '1',
@@ -98,9 +75,6 @@ class AppSwitches {
 
   /// `?perf=1`: the map's and a story's timings in a corner chip.
   final bool perf;
-
-  /// `?bench=1`: enables the hidden Town phone speed bench route.
-  final bool townBench;
 
   /// `?callstub=1`: the call is the old page's scripted stub (no network, no microphone).
   final bool callStub;

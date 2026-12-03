@@ -1,4 +1,4 @@
-// Captures 28 Noche screenshots of every screen of feature_review across 390x844 and 412x915 at dpr 2,
+// Captures 24 Noche screenshots of every screen of feature_review across 390x844 and 412x915 at dpr 2,
 // including Arabic RTL Repaso, with real Roboto and Noche fonts loaded from coqui_ui.
 //
 //   flutter test tool/noche_shots_test.dart --dart-define=OUT=/tmp/coqui_108_after
@@ -13,7 +13,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
-import 'package:feature_review/src/logic/review_session.dart';
+import 'package:feature_review/src/logic/review_options.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:flutter/rendering.dart';
@@ -299,36 +299,6 @@ void main() {
           await t.pump(const Duration(milliseconds: 1600));
           expect(sc.s.screen, LessonScreen.end);
           await _saveShot(t, dir, 'repaso_end_$tag.png', w, h);
-        }
-
-        // 9. Fallback ReviewScreen during play right after touching the WRONG picture
-        {
-          setPhone(t, w, h, 2);
-          final d = dueRecs(9, kNow);
-          final lab = Lab(t, db: dbJson(d.recs));
-          await lab.openReview();
-          await lab.start();
-          await lab.until(() => lab.s.ready);
-          final wrongIdx = 1 - lab.right;
-          await lab.touchPicture(wrongIdx);
-          await t.pump(const Duration(milliseconds: 500));
-          expect(lab.s.rings[wrongIdx], OptionRing.bad);
-          await _saveShot(t, dir, 'review_cual_wrong_$tag.png', w, h);
-        }
-
-        // 10. Fallback ReviewScreen end screen with Moving up & Coming back soon
-        {
-          setPhone(t, w, h, 2);
-          final d = dueRecs(9, kNow);
-          final lab = Lab(t, db: dbJson(d.recs));
-          await lab.openReview();
-          await lab.start();
-          await lab.drive('wrrrw');
-          await t.pump(const Duration(milliseconds: 1600));
-          expect(lab.s.screen, LessonScreen.end);
-          expect(find.text('Moving up'), findsOneWidget);
-          expect(find.text('Coming back soon'), findsOneWidget);
-          await _saveShot(t, dir, 'review_end_$tag.png', w, h);
         }
 
         // 11, 12. LevelCheckScreen start screen & during play with 1 selected

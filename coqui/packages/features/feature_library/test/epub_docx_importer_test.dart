@@ -877,17 +877,22 @@ void main() {
       );
 
       final chaptersKey = ReadingStore.chaptersKeyFor(added.id);
+      final bodyKey = ReadingStore.bodyKeyFor(added.id);
       expect(kv.read(chaptersKey), isNotNull);
+      expect(kv.read(bodyKey), isNull);
       final rawIndex = jsonDecode(kv.read('texts')!) as List;
       final addedEntry = rawIndex.first as Map;
       expect(addedEntry['chaptersKey'], chaptersKey);
+      expect(addedEntry.containsKey('body'), isFalse);
+      expect(addedEntry.containsKey('bodyKey'), isFalse);
       expect(addedEntry.containsKey('chapters'), isFalse);
       expect(addedEntry['author'], 'Sofía Méndez');
 
       final fresh = ReadingStore(kv);
       final hydrated = fresh.text(added.id);
       expect(hydrated, isNotNull);
-      expect(hydrated!.author, 'Sofía Méndez');
+      expect(hydrated!.body, 'Párrafo A.\n\nPárrafo B.');
+      expect(hydrated.author, 'Sofía Méndez');
       expect(hydrated.chapters, isNotNull);
       expect(hydrated.chapters!.length, 2);
       expect(hydrated.chapters![0].title, 'Uno');
@@ -899,8 +904,8 @@ void main() {
       expect(legacy?.chapters?.first.title, 'Primero');
     });
 
-    test('rolls back BOTH body:<id> and chapters:<id> when chapters write or index write fails', () async {
-      // 1. Silent drop on chapters:<id> cleans up body:<id> and chapters:<id>.
+    test('rolls back chapters:<id> (and body:<id> when distinct) on chapters or index write failure', () async {
+      // 1. Single-copy KV when body matches joined chapters: only chapters:<id> is written and cleaned up.
       final dropChaptersKv = _QuotaDropStore(dropPrefix: 'chapters:');
       final dropChaptersStore = ReadingStore(dropChaptersKv);
       await expectLater(
@@ -916,22 +921,18 @@ void main() {
         throwsA(isA<ReadingStorageFullException>()),
       );
       expect(dropChaptersKv.data, isEmpty);
-      expect(
-        dropChaptersKv.deletedKeys,
-        containsAll([
-          ReadingStore.bodyKeyFor('biblioteca-10-0'),
-          ReadingStore.chaptersKeyFor('biblioteca-10-0'),
-        ]),
-      );
+      expect(dropChaptersKv.deletedKeys, [
+        ReadingStore.chaptersKeyFor('biblioteca-10-0'),
+      ]);
 
-      // 2. Silent drop on texts index cleans up BOTH body:<id> and chapters:<id>.
+      // 2. When body differs from joined chapters, silent drop on texts cleans up BOTH body:<id> and chapters:<id>.
       final dropTextsKv = _QuotaDropStore(dropKey: 'texts');
       final dropTextsStore = ReadingStore(dropTextsKv);
       await expectLater(
         dropTextsStore.add(
           now: 20,
           title: 'Con capítulos 2',
-          body: 'Hola.',
+          body: 'Prefacio.\n\nHola.',
           chapters: const [
             ReadingChapter(title: 'Cap 1', paragraphs: ['Hola.']),
           ],
@@ -948,14 +949,14 @@ void main() {
         ]),
       );
 
-      // 3. Non-deletable store shrinks both body:<id> and chapters:<id> to ''.
+      // 3. Non-deletable store shrinks both body:<id> and chapters:<id> to '' when body differs.
       final nonDeletable = _NonDeletableFailTextsStore();
       final nonDelStore = ReadingStore(nonDeletable);
       await expectLater(
         nonDelStore.add(
           now: 30,
           title: 'Sin delete',
-          body: 'Contenido largo.',
+          body: 'Prefacio.\n\nContenido largo.',
           chapters: const [
             ReadingChapter(title: 'Cap 1', paragraphs: ['Contenido largo.']),
           ],

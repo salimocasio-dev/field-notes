@@ -1,7 +1,7 @@
 // N8.9 review motion tests and Request #261 key/addMinutes checks:
 // Rule 1 press, choice miss/right & replay, dash fill delay, item transitions,
 // end-screen arrival choreography + full-width NocheStageBar (RepasoScreen &
-// ReviewScreen), reduced motion, Arabic RTL, and stable widget keys.
+// RepasoScreen), reduced motion, Arabic RTL, and stable widget keys.
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -331,8 +331,8 @@ void main() {
         await rig.vt.settle();
         await t.pump();
 
-        // Line replays immediately and replayCount increments
-        expect(rig.s.replayCount, replayBefore + 1);
+        // The line starts immediately. The replay arrow waits for success.
+        expect(rig.s.replayCount, replayBefore);
         expect(rig.clips.plays.length, playsBefore + 1);
         expect(rig.clips.plays.last['id'], hear.clip);
         expect(rig.s.sentencePlaying, isTrue);
@@ -369,8 +369,7 @@ void main() {
         expect(_tileBorderWidth(t, wrongTile), closeTo(3.0, 0.01));
         expect(_tileBorderColor(t, wrongTile), NocheColors.text);
         expect(_tileBorderColor(t, wrongTile), isNot(CoquiColors.lessonBad));
-        final midAngle = _rotationAngleOf(t, arrowFinder);
-        expect(midAngle.abs(), greaterThan(0.1));
+        expect(_rotationAngleOf(t, arrowFinder), closeTo(0.0, 0.01));
 
         final bar0A = _scaleYOf(
           t,
@@ -383,8 +382,14 @@ void main() {
         );
         expect(bar0B, isNot(closeTo(bar0A, 0.001)));
 
-        // End of settle (480 ms+): arrow completes 1 full turn (back to 0 mod 2pi)
-        await t.pump(const Duration(milliseconds: 200));
+        await rig.vt.runUntil(() => rig.s.replayCount == replayBefore + 1);
+        expect(rig.s.sentencePlaying, isFalse);
+        await t.pump();
+        await t.pump(NocheMotion.settle ~/ 2);
+        final midAngle = _rotationAngleOf(t, arrowFinder);
+        expect(midAngle.abs(), greaterThan(0.1));
+        // The arrow completes one full turn after a successful replay.
+        await t.pump(NocheMotion.settle);
         final endAngle = _rotationAngleOf(t, arrowFinder);
         expect(endAngle.abs(), lessThan(0.05));
 
@@ -757,53 +762,6 @@ void main() {
         expect(barRect.width, closeTo(rowRect.width, 0.5));
       },
     );
-
-    testWidgets(
-      'ReviewScreen end screen: full-width NocheStageBar grows on Moving up and stands still on Coming back soon, with arrival choreography',
-      (t) async {
-        setPhone(t, 412, 915, 2.625);
-        final d = dueRecs(4, kNow);
-        // Set seguidas = 1 so a right answer advances stage 1 -> 2
-        final recs = [
-          for (final r in d.recs)
-            {
-              ...r,
-              'ear': {...(r['ear'] as Map<String, dynamic>), 'seguidas': 1},
-            },
-        ];
-        final lab = Lab(t, db: dbJson(recs));
-        await lab.openReview();
-        await lab.start();
-        await lab.drive('wrrr', settleEnd: false);
-
-        expect(lab.s.screen, LessonScreen.end);
-        final end = lab.s.end!;
-        expect(end.stageMax, lab.store.stageMax);
-        expect(end.up, isNotEmpty);
-        expect(end.soon, hasLength(1));
-
-        final upWord = end.up.first;
-        final soonWord = end.soon.first;
-        final upBarFinder = find.byKey(ValueKey('end_stage_bar_$upWord'));
-        final soonBarFinder = find.byKey(ValueKey('end_stage_bar_$soonWord'));
-        expect(upBarFinder, findsOneWidget);
-        expect(soonBarFinder, findsOneWidget);
-
-        final upBar = t.widget<NocheStageBar>(upBarFinder);
-        final soonBar = t.widget<NocheStageBar>(soonBarFinder);
-        expect(upBar.animateFrom, isNotNull);
-        expect(soonBar.animateFrom, isNull);
-        expect(upBar.max, lab.store.stageMax);
-
-        // Settle and verify full-width matches cell width
-        await t.pump(const Duration(milliseconds: 1500));
-        final upCellWidth = t
-            .getSize(find.byKey(ValueKey('end_word_$upWord')))
-            .width;
-        expect(t.getSize(upBarFinder).width, closeTo(upCellWidth, 0.5));
-        expect(find.byKey(const Key('review-end-action')), findsOneWidget);
-      },
-    );
   });
 
   group('Reduced motion', () {
@@ -1080,29 +1038,18 @@ void main() {
       },
     );
 
-    testWidgets(
-      'ReviewScreen and LevelCheckScreen expose review-start-disc, review-close-button, review-end-action, and level-check-end-action',
-      (t) async {
-        setPhone(t, 412, 915, 2.625);
-        final d = dueRecs(2, kNow);
-        final reviewLab = Lab(t, db: dbJson(d.recs));
-        await reviewLab.openReview();
-        expect(find.byKey(const Key('review-start-disc')), findsOneWidget);
-        expect(find.byKey(const Key('review-close-button')), findsOneWidget);
-        await t.tap(find.byKey(const Key('review-start-disc')));
-        await reviewLab.settle();
-        await reviewLab.drive('rr');
-        expect(find.byKey(const Key('review-end-action')), findsOneWidget);
-
-        final levelLab = Lab(t, db: dbJson([]));
-        await levelLab.openLevel();
-        expect(find.byKey(const Key('review-start-disc')), findsOneWidget);
-        expect(find.byKey(const Key('review-close-button')), findsOneWidget);
-        await t.tap(find.byKey(const Key('review-start-disc')));
-        await levelLab.settle();
-        await levelLab.driveLevel((s, k) => s <= 1);
-        expect(find.byKey(const Key('level-check-end-action')), findsOneWidget);
-      },
-    );
+    testWidgets('LevelCheckScreen exposes its start, close, and end keys', (
+      t,
+    ) async {
+      setPhone(t, 412, 915, 2.625);
+      final levelLab = Lab(t, db: dbJson([]));
+      await levelLab.openLevel();
+      expect(find.byKey(const Key('review-start-disc')), findsOneWidget);
+      expect(find.byKey(const Key('review-close-button')), findsOneWidget);
+      await t.tap(find.byKey(const Key('review-start-disc')));
+      await levelLab.settle();
+      await levelLab.driveLevel((s, k) => s <= 1);
+      expect(find.byKey(const Key('level-check-end-action')), findsOneWidget);
+    });
   });
 }

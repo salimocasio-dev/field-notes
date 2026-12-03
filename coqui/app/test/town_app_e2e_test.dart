@@ -375,6 +375,20 @@ void main() {
     await app.settle(rounds: 5);
   }
 
+  /// The first start's welcome, over the Town: finished with "I'm new".
+  Future<void> finishWelcome(TestApp app) async {
+    await app.settle(rounds: 5);
+    expect(
+      find.byKey(const ValueKey('welcome-step-0')),
+      findsOneWidget,
+      reason: 'a first start shows the welcome over the Town',
+    );
+    await app.tap(find.byKey(const Key('welcome-next-button')));
+    await app.tap(find.byKey(const Key('welcome-next-button')));
+    await app.tap(find.byKey(const Key('welcome-new-button')));
+    await app.advance(1000);
+  }
+
   Future<void> openTown(
     TestApp app, {
     String? location,
@@ -385,7 +399,19 @@ void main() {
       () => find.byKey(TownHostKeys.screen).evaluate().isNotEmpty,
       what: 'TownHostScreen ready',
     );
+    await finishWelcome(app);
   }
+
+  Future<void> chooseLanguage(TestApp app, String code) async {
+    await app.tap(find.byKey(TownHostKeys.languageButton));
+    await app.settle(rounds: 5);
+    await app.tap(find.byKey(TownHostKeys.languageOption(code)));
+    await app.settle(rounds: 5);
+  }
+
+  String sharedLanguage(TestApp app) =>
+      (jsonDecode(app.sharedStored!) as Map<String, dynamic>)['idioma']
+          as String;
 
   Future<void> travelToBuilding(TestApp app, Key cardKey) async {
     await tapVisible(app, find.byKey(roomMapButtonKey));
@@ -420,7 +446,7 @@ void main() {
 
       expect(app.fetched, isEmpty);
       expect(app.townFetched, contains('es/manifest.json'));
-      expect(find.byKey(TownHostKeys.switcherBar), findsOneWidget);
+      expect(find.byKey(TownHostKeys.bar), findsOneWidget);
       expect(find.byKey(creatorScreenKey), findsOneWidget);
 
       final initialServices = activeServices(tester);
@@ -548,7 +574,7 @@ void main() {
   );
 
   testWidgets(
-    'pack switcher switches es -> fr -> ar -> es with isolated per-pack saves and RTL room direction',
+    'the language menu switches es -> fr -> ar -> es with isolated per-pack saves and RTL room direction',
     (tester) async {
       final app = TestApp(tester);
       await openTown(app);
@@ -563,7 +589,7 @@ void main() {
       expect(esSaveBefore.townDay, 1);
 
       // Switch to French (FR).
-      await tapVisible(app, find.byKey(TownHostKeys.packButton('fr')));
+      await chooseLanguage(app, 'fr');
       await app.until(
         () => find.byKey(creatorScreenKey).evaluate().isNotEmpty,
         what: 'French Character Creator',
@@ -589,8 +615,8 @@ void main() {
       expect(readTownSave(app, 'fr').townDay, 2);
       expect(readTownSave(app, 'es').townDay, 1);
 
-      // Switch to Arabic (AR) and verify RTL room + LTR outer switcher bar.
-      await tapVisible(app, find.byKey(TownHostKeys.packButton('ar')));
+      // Switch to Arabic (AR) and verify RTL room + LTR outer Town bar.
+      await chooseLanguage(app, 'ar');
       await app.until(
         () => find.byKey(creatorScreenKey).evaluate().isNotEmpty,
         what: 'Arabic Character Creator',
@@ -603,10 +629,10 @@ void main() {
         what: 'Arabic home room',
       );
 
-      final switcherDir = Directionality.of(
-        tester.element(find.byKey(TownHostKeys.switcherBar)),
+      final barDir = Directionality.of(
+        tester.element(find.byKey(TownHostKeys.bar)),
       );
-      expect(switcherDir, TextDirection.ltr);
+      expect(barDir, TextDirection.ltr);
       final arServices = activeServices(tester);
       expect(arServices.townPack!.language.direction, LanguageDirection.rtl);
       final rtlTexts = tester
@@ -631,7 +657,7 @@ void main() {
       expect(readTownSave(app, 'ar').townDay, 2);
 
       // Switch back to Spanish (ES): skips Character Creator, restores saved ES room.
-      await tapVisible(app, find.byKey(TownHostKeys.packButton('es')));
+      await chooseLanguage(app, 'es');
       await app.until(
         () => find.byKey(homeEntryScreenKey).evaluate().isNotEmpty,
         what: 'Restored Spanish room',
@@ -661,11 +687,12 @@ void main() {
       what: 'TownHostScreen after retry',
     );
     expect(find.byKey(LoadFailed.screenKey), findsNothing);
+    await finishWelcome(app);
     expect(find.byKey(creatorScreenKey), findsOneWidget);
   });
 
   testWidgets(
-    'deep-link /town?pack=fr starts on French pack, Classic button opens /tab/map, and 320px width has zero overflow',
+    'deep-link /town?pack=fr starts on French pack, a part opens, and 320px width has zero overflow',
     (tester) async {
       final app = TestApp(tester);
       await openTown(
@@ -675,23 +702,24 @@ void main() {
       );
 
       expect(activePackCode(tester), 'fr');
+      expect(sharedLanguage(app), 'fr');
       expect(find.byKey(creatorScreenKey), findsOneWidget);
       expect(app.fetched, isEmpty);
       expect(tester.takeException(), isNull);
 
-      await tapVisible(app, find.byKey(TownHostKeys.legacyButton));
+      await tapVisible(app, find.byKey(TownHostKeys.part('library')));
       await app.until(
-        () => app.tabBarShown && findShellTab('map').evaluate().isNotEmpty,
-        what: 'Legacy map shell after tapping Classic',
+        () => app.tabBarShown && findShellTab('library').evaluate().isNotEmpty,
+        what: 'Biblioteca after tapping its Town bar item',
       );
-      expect(app.selectedTab, 'map');
-      expect(app.fetched, isNotEmpty);
+      expect(app.selectedTab, 'library');
+      expect(app.services.course.language.code, 'fr');
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'Town preserves stores.currentLanguageCode and persists coqui.town.active_pack across reloads',
+    'the language chosen in the Town is stores.currentLanguageCode, kept across reloads, with no other record',
     (tester) async {
       final seededStorage = <String, String>{
         PalabrasStore.sharedStorageKey: jsonEncode({'idioma': 'it'}),
@@ -700,31 +728,30 @@ void main() {
       await app.open(legacyShell: false, initialStorage: seededStorage);
       await app.until(
         () => find.byKey(TownHostKeys.screen).evaluate().isNotEmpty,
-        what: 'TownHostScreen ready with unsupported store hint',
+        what: 'TownHostScreen ready with a language that has no pack',
       );
+      await finishWelcome(app);
 
+      // no pack for it: the Spanish Town, and nothing written
       expect(activePackCode(tester), 'es');
       expect(activeServices(tester).progressStores?.currentLanguageCode, 'it');
-      expect(app.spaces.kv.read('coqui.town.active_pack'), isNull);
 
-      // Switch to French -> persists coqui.town.active_pack = 'fr' without
-      // overwriting stores.currentLanguageCode ('it').
-      await tapVisible(app, find.byKey(TownHostKeys.packButton('fr')));
+      await chooseLanguage(app, 'fr');
       await app.until(
         () =>
             find.byKey(creatorScreenKey).evaluate().isNotEmpty &&
             activePackCode(tester) == 'fr',
         what: 'French Town ready',
       );
-      expect(app.spaces.kv.read('coqui.town.active_pack'), 'fr');
-      expect(activeServices(tester).progressStores?.currentLanguageCode, 'it');
+      expect(activeServices(tester).progressStores?.currentLanguageCode, 'fr');
+      expect(sharedLanguage(app), 'fr');
+      expect(app.spaces.kv.read('coqui.town.active_pack'), isNull);
 
       final persisted = Map<String, String>.from(app.spaces.kv.values);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
 
-      // Reload /town -> restores 'fr' from coqui.town.active_pack while still
-      // leaving stores.currentLanguageCode untouched ('it').
+      // Reload /town -> the same language, from the one record of it.
       final reloaded = TestApp(tester);
       await reloaded.open(legacyShell: false, initialStorage: persisted);
       await reloaded.until(
@@ -732,7 +759,8 @@ void main() {
         what: 'Reloaded TownHostScreen ready',
       );
       expect(activePackCode(tester), 'fr');
-      expect(activeServices(tester).progressStores?.currentLanguageCode, 'it');
+      expect(activeServices(tester).progressStores?.currentLanguageCode, 'fr');
+      expect(find.byKey(const ValueKey('welcome-step-0')), findsNothing);
     },
   );
 

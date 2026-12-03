@@ -30,21 +30,20 @@ Repaso (¿Cuál?) and the level check.
 
 The following keys are standing contracts relied on by cross-package and shell tests; keep them intact:
 
-- `Key('review-start-disc')` — start `NochePlayDisc` on `RepasoScreen`, `ReviewScreen`, and `LevelCheckScreen`.
+- `Key('review-start-disc')` — start `NochePlayDisc` on `RepasoScreen` and `LevelCheckScreen`.
 - `Key('review-close-button')` — close `NocheLessonCloseButton` in `NocheLessonFrame`.
 - `Key('review-next-button')` — Next `NochePrimaryButton` in `RepasoScreen`.
-- `Key('review-end-action')` — end-screen `NochePrimaryButton` in `RepasoScreen` and `ReviewScreen`.
+- `Key('review-end-action')` — end-screen `NochePrimaryButton` in `RepasoScreen`.
 - `Key('level-check-end-action')` — end-screen `NochePrimaryButton` in `LevelCheckScreen`.
 - `Key('level-check-replay-button')` — replay `NocheRoundSpeaker` in `LevelCheckScreen`.
 
 ## What is where (order 23)
 
-- `lib/src/logic/`: the lessons as plain Dart taking `Rng`, `Clock`, the catalog, the store, a clip player and the host's `wait`: `review_session.dart` (cual.js), `level_check.dart` (nivel.js), `lesson_base.dart` (the voice, captions and sounds of juego.js), `js_sort.dart` (V8's `Array.prototype.sort`, so that `list.sort(() => Math.random() - .5)` draws as the old page does).
-- Where the review differs from cual.js, by Salim's word: no praise line (`bien`) after an answer, and no wait in its place. `ReviewSession(praise: true)` turns cual.js's praise back on for `review_differential_test.dart` only, so the rest of the port is still compared line for line with the recorded runs; `review_no_praise_test.dart` checks the app's side. Nothing under `lib/` sets it.
-- `lib/src/ui/`: the screens from coqui_ui (`review_screen.dart`, `level_check_screen.dart`), the page's layout arithmetic (`block_layout.dart`), local stand-ins that stay local (`lesson_parts.dart`: the lesson's text screen, the choice that takes the touch when the finger goes down; the Repaso end list): the answer to order 23's requests. The level check's cells are `PictureRef.ofLevel` pictures, asked for 96 x 106 (`test/level_picture_ref_test.dart` checks that ref against the crop this package made itself, over every item of `historia/datos/nivel.json`).
-- `test/`: the differential tests (`*_differential_test.dart`, `js_sort_test.dart`, `layout_test.dart`) against the old code run in Node, and the widget tests (`review_screen_test.dart`, `review_end_test.dart`, `level_screen_test.dart`, `strings_test.dart`), one for each check of `repaso_check.py`, `cual_check.py` and `nivel_check.py`.
-- `tool/diff/`: the Node scripts that run cual.js and nivel.js (`old_harness.mjs`, `runs.mjs`) and write `test/fixtures/` (`make_fixture.mjs`, `sort_probe.mjs`). Re-run: `node tool/diff/make_fixture.mjs`; the files come out byte for byte the same.
-- `tool/dev_main.dart`, `dev_states.dart`, `dev_data.g.dart` (made by `node tool/embed_dev_data.mjs` from `historia/` and `ref/pantallas/seeds/`), `support/`: the dev entry. Its address parameters are in the file's header (`?screen=review|level&seed=curso&state=tu-turno`).
+- `lib/src/logic/`: the lessons as plain Dart taking `Rng`, `Clock`, the catalog, the store, a clip player and the host's `wait`: `repaso_session.dart`, `level_check.dart` (nivel.js), `lesson_base.dart` (the voice, captions and sounds of juego.js), `js_sort.dart` (V8's `Array.prototype.sort`, so that `list.sort(() => Math.random() - .5)` draws as the old page does).
+- `lib/src/ui/`: the screens from coqui_ui (`repaso_screen.dart`, `level_check_screen.dart`), the page's layout arithmetic (`block_layout.dart`), local stand-ins that stay local (`lesson_parts.dart`: the lesson's text screen, the choice that takes the touch when the finger goes down; the Repaso end list): the answer to order 23's requests. The level check's cells are `PictureRef.ofLevel` pictures, asked for 96 x 106 (`test/level_picture_ref_test.dart` checks that ref against the crop this package made itself, over every item of `historia/datos/nivel.json`).
+- `test/`: the differential tests (`*_differential_test.dart`, `js_sort_test.dart`, `layout_test.dart`) against the old code run in Node, and the widget tests (`repaso_screen_test.dart`, `repaso_done_screen_test.dart`, `level_screen_test.dart`, `strings_test.dart`), one for each check of `repaso_check.py`, `cual_check.py` and `nivel_check.py`.
+- `tool/diff/`: the Node scripts that run nivel.js (`old_harness.mjs`, `runs.mjs`) and write `test/fixtures/` (`make_fixture.mjs`, `sort_probe.mjs`). Re-run: `node tool/diff/make_fixture.mjs`; the files come out byte for byte the same.
+- Level check dev entry: `tool/dev_main.dart`, `dev_states.dart`, `dev_data.g.dart` (made by `node tool/embed_dev_data.mjs` from `historia/` and `ref/pantallas/seeds/`), `support/`: the dev entry. Its address parameters are in the file's header (`?screen=level&seed=vacio&state=explicacion`).
 - `tool/shots.mjs` (screenshots of every reference state on both phones, side by side with the old pictures, `pairs.json`) and `tool/compare.mjs` (the same numbers measured from both pictures).
 
 ## Repaso as games (order 27)
@@ -52,9 +51,10 @@ The following keys are standing contracts relied on by cross-package and shell t
 Page 15 (docs/proyecto/15-repaso-juegos.md) is the design; where it and page 10 differ about Repaso, page 15 wins.
 
 - `ReviewModule({imageUrl, imageProvider})` answers `ReviewRoute` with `RepasoScreen` (the games) when the course is a
-  `RepasoCatalog` whose `repaso` is not null (`datos/repaso.json` was read); otherwise with today's `ReviewScreen`
-  (cual.js), unchanged. `imageUrl` / `imageProvider` turn a book page's `img` into its picture, as `LibraryModule`'s do;
-  the shell passes the site's address.
+  `RepasoCatalog` whose `repaso` is not null. A missing or unreadable file shows an unavailable screen with an
+  X that returns to the caller. `imageUrl` / `imageProvider` load dedicated drawings from the course word picture
+  index. Every scored picture must decode before the answer clock begins. A failed or timed-out picture skips
+  the item without recording an answer.
 - `lib/src/logic/repaso_plan.dart`: the words, the scored item of each word (¿Cuál? / ¿Qué oyes? in turn by the Ear
   count `n`; ¿Cuál? after a miss), the sentence in turn by that count, the wrong tiles, the play items (Arma la frase,
   Parejas, ¿Dónde?, Dilo in turn after every third scored item). Only sentences of stories he has finished (played to the

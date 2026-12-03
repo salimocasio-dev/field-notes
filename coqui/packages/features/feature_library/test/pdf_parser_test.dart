@@ -851,7 +851,7 @@ end
       );
     });
 
-    test('without a reader, a scanned cover is skipped', () async {
+    test('without a reader, a scanned cover is skipped and counted', () async {
       for (final isWeb in [true, false]) {
         final result = await _importer(isWeb: isWeb).importFile(
           PickedImportFile(
@@ -861,7 +861,23 @@ end
           jobId: 'j',
         );
         expect(result.book.body, 'Solo el texto.');
+        expect(result.skippedScannedPages, 1);
+        expect(result.book.skippedScannedPages, 1);
       }
+
+      final twoSkipped = await _importer().importFile(
+        PickedImportFile(
+          name: 'varias.pdf',
+          bytes: scannedPdf([
+            drawPicture,
+            textAt(72, 720, 'Texto digital.'),
+            drawPicture,
+          ]),
+        ),
+        jobId: 'j2',
+      );
+      expect(twoSkipped.skippedScannedPages, 2);
+      expect(twoSkipped.book.skippedScannedPages, 2);
     });
 
     test('scanned pages with no reader say so, by platform', () async {

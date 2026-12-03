@@ -934,14 +934,18 @@ void main() {
           findsOneWidget,
         );
 
-        // Ringing: NocheMicState.thinking with "Calling Danny".
+        // Ringing: NocheMicState.thinking with Spanish micWord 'Un momento'.
         await tester.tap(find.byKey(const Key('call-mic-stage')));
         await tester.pump();
         expect(
           tester.widget<NocheMic>(find.byType(NocheMic)).state,
           NocheMicState.thinking,
         );
-        expect(find.text(SpeakWording.callingPartner('Danny')), findsOneWidget);
+        expect(
+          find.text(Language.spanish.micWords['thinking']!),
+          findsOneWidget,
+        );
+        expect(find.text(SpeakWording.callingPartner('Danny')), findsNothing);
 
         // Partner speaks: partner line rises by row in move (220 ms).
         w.call.go('connect');
@@ -1432,11 +1436,11 @@ void main() {
 
   group('N8.15 Arabic RTL CallScreen checks', () {
     testWidgets(
-      'CallScreen shows Calling Karim / Calling Tariq, Arabic micWords, and RTL Call done with NocheLtr summary line',
+      'CallScreen shows Arabic micWords (not English Calling Karim / Calling Tariq), and RTL Call done with NocheLtr summary line',
       (tester) async {
         Phone.iphone.use(tester);
 
-        // Verify custom Arabic partner Karim -> "Calling Karim".
+        // Verify custom Arabic partner Karim uses micWords['thinking'] instead of English "Calling Karim".
         final karimWorld = await _ArabicCallWorld.create(
           overrideLanguage: _karimArabicLanguage,
         );
@@ -1452,7 +1456,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 450));
         await tester.tap(find.byKey(const Key('call-mic-stage')));
         await tester.pump();
-        expect(find.text(SpeakWording.callingPartner('Karim')), findsOneWidget);
+        expect(
+          find.text(_karimArabicLanguage.micWords['thinking']!),
+          findsOneWidget,
+        );
+        expect(find.text(SpeakWording.callingPartner('Karim')), findsNothing);
         await karimWorld.close(tester);
 
         // Verify FakeCourseCatalog.arabic() (Tariq): ringing, Arabic micWords, RTL Call done.
@@ -1471,8 +1479,12 @@ void main() {
         await tester.tap(find.byKey(const Key('call-mic-stage')));
         await tester.pump();
         expect(
-          find.text(SpeakWording.callingPartner(w.course.language.partnerName)),
+          find.text(w.course.language.micWords['thinking']!),
           findsOneWidget,
+        );
+        expect(
+          find.text(SpeakWording.callingPartner(w.course.language.partnerName)),
+          findsNothing,
         );
 
         w.call.go('connect');

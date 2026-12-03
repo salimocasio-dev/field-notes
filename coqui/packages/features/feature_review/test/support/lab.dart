@@ -8,10 +8,8 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/level_check.dart';
-import 'package:feature_review/src/logic/review_session.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
-import 'package:feature_review/src/ui/review_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -158,30 +156,9 @@ class Lab {
   late final RecordingPictures pictures;
   final FakeNavigator nav = FakeNavigator();
   late final Services services;
-  final GlobalKey<ReviewScreenState> reviewKey = GlobalKey();
   final GlobalKey<LevelCheckScreenState> levelKey = GlobalKey();
 
-  ReviewSession get s => reviewKey.currentState!.session;
   LevelCheckSession get lv => levelKey.currentState!.session;
-
-  Future<void> openReview({
-    ReviewOptions options = const ReviewOptions(),
-    CaptionMode captions = CaptionMode.during,
-  }) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        home: ReviewScreen(
-          key: reviewKey,
-          services: services,
-          options: options,
-          captions: captions,
-          wait: vt.wait,
-        ),
-      ),
-    );
-    await settle();
-  }
 
   Future<void> openLevel({
     LevelOptions options = const LevelOptions(),
@@ -235,50 +212,6 @@ class Lab {
   List<NochePictureChoice> get choices => tester
       .widgetList<NochePictureChoice>(find.byType(NochePictureChoice))
       .toList();
-
-  int get right => s.panels!.indexWhere((p) => p.right);
-
-  /// Plays the session on: plan[k] = 'r' right, 'w' wrong, 'n' no touch for the k-th ask of the queue (the second
-  /// asks too; a shown picture is touched right after); the rest right. [every] is called when ask k is ready.
-  Future<List<String>> drive(
-    String plan, {
-    Future<void> Function(int k)? every,
-    int limit = 200000,
-    bool settleEnd = true,
-  }) async {
-    final seen = <String>[];
-    var acted = -1;
-    var shown = -1;
-    {
-      for (var i = 0; i < limit && s.screen != LessonScreen.end; i++) {
-        final ps = s.panels;
-        if (ps != null && s.ready && acted != s.index) {
-          acted = s.index;
-          final q = s.queue[s.index];
-          seen.add('${q.pair.word}${q.again ? '*' : ''}');
-          final want = s.index < plan.length ? plan[s.index] : 'r';
-          final r = ps.indexWhere((p) => p.right);
-          if (every != null) {
-            await every(s.index);
-          }
-          if (want == 'r') s.touch(r);
-          if (want == 'w') s.touch(1 - r);
-        }
-        if (ps != null && shown != s.index && ps.any((p) => p.sign)) {
-          shown = s.index;
-          s.touch(ps.indexWhere((p) => p.sign));
-        }
-        if (!vt.fireNext()) break;
-        await vt.settle();
-      }
-    }
-    if (settleEnd) {
-      await tester.pump(const Duration(milliseconds: 1500));
-    } else {
-      await tester.pump();
-    }
-    return seen;
-  }
 
   Future<void> driveLevel(
     bool Function(int story, int k) right, {

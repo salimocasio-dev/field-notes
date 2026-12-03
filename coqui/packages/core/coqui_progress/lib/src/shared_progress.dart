@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_progress/src/check_records.dart';
 import 'package:coqui_progress/src/js.dart';
+import 'package:coqui_progress/src/study_calendar.dart';
 
 /// Legacy single-language storage key (`historia/palabras.js`).
 const String legacyStorageKey = 'coqui.palabras.v1';
@@ -34,23 +36,13 @@ String languageStorageKey(String languageCode) {
   return 'coqui.$languageCode.palabras.v1';
 }
 
-/// UTC calendar day key (`YYYY-MM-DD`), matching `new Date(t).toISOString().slice(0, 10)`.
-String isoDayFromMs(int t) {
-  final d = DateTime.fromMillisecondsSinceEpoch(t, isUtc: true);
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${d.year.toString().padLeft(4, '0')}-${two(d.month)}-${two(d.day)}';
-}
-
-/// UTC calendar day key for [day]'s instant.
-String isoDayFromDate(DateTime day) => isoDayFromMs(day.millisecondsSinceEpoch);
-
-/// True when [db] has at least one truthy word in `palabras` or story in `cuentos`.
+/// True when [db] has a saved word, story, or level check record.
 bool dbHasProgress(Map<String, dynamic> db) {
   final palabras = db['palabras'];
   if (palabras is Map && palabras.values.any(jsTruthy)) return true;
   final cuentos = db['cuentos'];
   if (cuentos is Map && cuentos.values.any(jsTruthy)) return true;
-  return false;
+  return hasSavedChecks(db['checks']);
 }
 
 /// Safely parses [raw] JSON and returns whether it represents saved progress.
@@ -93,16 +85,9 @@ void safeWrite(KeyValueStore kv, String key, String value) {
   }
 }
 
-/// Drops `YYYY-MM-DD` entries from [minutesByDay] older than the inclusive
-/// [minutesHistoryDays]-day window ending on the UTC day of [nowMs].
-void pruneMinutesByDay(Map<String, dynamic> minutesByDay, int nowMs) {
-  final todayUtc = DateTime.fromMillisecondsSinceEpoch(nowMs, isUtc: true);
-  final cutoffUtc = DateTime.utc(
-    todayUtc.year,
-    todayUtc.month,
-    todayUtc.day - (minutesHistoryDays - 1),
-  );
-  final cutoffKey = isoDayFromMs(cutoffUtc.millisecondsSinceEpoch);
+/// Drops date labels older than the inclusive 35-day window ending on [today].
+void pruneMinutesByDay(Map<String, dynamic> minutesByDay, DateTime today) {
+  final cutoffKey = civilDayKey(shiftCivilDay(today, 1 - minutesHistoryDays));
   minutesByDay.removeWhere(
     (key, _) => _isoDayPattern.hasMatch(key) && key.compareTo(cutoffKey) < 0,
   );
@@ -213,39 +198,27 @@ class SharedProgress {
   double get minutes =>
       jsTruthy(_db['minutos']) ? jsToNumber(_db['minutos']) : 0;
 
-  int streak(int nowMs) {
-    var n = 0;
-    var d = DateTime.fromMillisecondsSinceEpoch(nowMs, isUtc: true);
-    for (;;) {
-      final k = isoDayFromMs(d.millisecondsSinceEpoch);
-      if (jsTruthy(_dias[k])) {
-        n++;
-        d = DateTime.utc(d.year, d.month, d.day - 1);
-      } else {
-        break;
-      }
-    }
-    return n;
-  }
+  int streak(DateTime today, {bool includeYesterday = true}) =>
+      countStreak(_dias, today, includeYesterday: includeYesterday);
 
-  double minutesOn(DateTime day) {
-    final v = _minutosDia[isoDayFromDate(day)];
+  double minutesOn(String dayKey) {
+    final v = _minutosDia[dayKey];
     return jsTruthy(v) ? jsToNumber(v) : 0;
   }
 
   void addMinutes(
     double m,
-    int nowMs, {
+    DateTime today, {
     String? languageCode,
     bool? hasProgress,
     Object? source,
   }) {
     _db['minutos'] = jsNumberOut(minutes + m);
-    final d = isoDayFromMs(nowMs);
+    final d = civilDayKey(today);
     _dias[d] = jsTruthy(_dias[d]) ? _dias[d] : 1;
     final prev = jsTruthy(_minutosDia[d]) ? jsToNumber(_minutosDia[d]) : 0.0;
     _minutosDia[d] = jsNumberOut(prev + m);
-    pruneMinutesByDay(_minutosDia, nowMs);
+    pruneMinutesByDay(_minutosDia, today);
     if (languageCode != null && hasProgress != null) {
       _updateRecordedLanguage(languageCode, hasProgress);
     }
@@ -253,19 +226,18 @@ class SharedProgress {
   }
 
   void recordDayActivity(
-    int nowMs, {
+    String dayKey, {
     bool increment = false,
     String? languageCode,
     bool? hasProgress,
     Object? source,
   }) {
-    final d = isoDayFromMs(nowMs);
     if (increment) {
-      _dias[d] = jsNumberOut(
-        (jsTruthy(_dias[d]) ? jsToNumber(_dias[d]) : 0) + 1,
+      _dias[dayKey] = jsNumberOut(
+        (jsTruthy(_dias[dayKey]) ? jsToNumber(_dias[dayKey]) : 0) + 1,
       );
     } else {
-      _dias[d] = jsTruthy(_dias[d]) ? _dias[d] : 1;
+      _dias[dayKey] = jsTruthy(_dias[dayKey]) ? _dias[dayKey] : 1;
     }
     if (languageCode != null && hasProgress != null) {
       _updateRecordedLanguage(languageCode, hasProgress);

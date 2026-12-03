@@ -10,8 +10,13 @@ import 'package:material_ui/material_ui.dart';
 /// The minutes the pills offer (app.html: `[15,30,60,120]`).
 const List<int> minutePills = [15, 30, 60, 120];
 
-/// The number of steps of the welcome.
+/// The number of steps of the first-time welcome.
 const int welcomeSteps = 3;
+
+/// The number of steps when opening "How Coquí works" from Me.
+const int howItWorksSteps = 2;
+
+int _stepCount(bool seen) => seen ? howItWorksSteps : welcomeSteps;
 
 /// The pill of [minutes] that is on: `AJ().min===m`.
 int minutePillIndex(Object? min) {
@@ -79,19 +84,29 @@ NocheSheet welcomeSheet({
 }) {
   final progress = services.progress;
   final seen = jsTruthy(progress.setting('bienvenida')); // AJ().bienvenida
+  final totalSteps = _stepCount(seen);
+  final currentStep = step.clamp(0, totalSteps - 1);
   return NocheSheet(
-    key: ValueKey('welcome-step-$step'),
+    key: ValueKey('welcome-step-$currentStep'),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        switch (step) {
+        if (currentStep > 0) _backRow(() => onStep(currentStep - 1)),
+        switch (currentStep) {
           0 => _stepOne(seen),
           1 => _stepTwo(progress),
           _ => _stepThree(),
         },
         const SizedBox(height: 16),
-        _footer(services, step, onStep, onNew, null),
+        _footer(
+          services,
+          step: currentStep,
+          seen: seen,
+          totalSteps: totalSteps,
+          onStep: onStep,
+          onNew: onNew,
+        ),
       ],
     ),
   );
@@ -104,7 +119,7 @@ NocheSheet welcomeSheet({
 /// The step is driven by [step] so the body starts at the top of its page for
 /// each step and redraws whenever the store saves (the minutes pill just
 /// touched highlights immediately). [onNew] is `listo()`; [onLeave] closes the
-/// sheet after navigating to the level check.
+/// sheet.
 Widget welcomeRouteBody({
   required Services services,
   required ValueNotifier<int> step,
@@ -174,11 +189,15 @@ class _WelcomeRouteBodyState extends State<_WelcomeRouteBody> {
   @override
   Widget build(BuildContext context) {
     final seen = jsTruthy(_progress.setting('bienvenida'));
+    final totalSteps = _stepCount(seen);
+    final currentStep = _k.clamp(0, totalSteps - 1);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        switch (_k) {
+        if (currentStep > 0)
+          _backRow(() => widget.step.value = currentStep - 1),
+        switch (currentStep) {
           0 => _stepOne(seen),
           1 => _stepTwo(_progress),
           _ => _stepThree(),
@@ -186,15 +205,34 @@ class _WelcomeRouteBodyState extends State<_WelcomeRouteBody> {
         const SizedBox(height: 16),
         _footer(
           widget.services,
-          _k,
-          (n) => widget.step.value = n,
-          widget.onNew,
-          widget.onLeave,
+          step: currentStep,
+          seen: seen,
+          totalSteps: totalSteps,
+          onStep: (n) => widget.step.value = n,
+          onNew: widget.onNew,
+          onLeave: widget.onLeave,
         ),
       ],
     );
   }
 }
+
+Widget _backRow(VoidCallback onBack) => Padding(
+  padding: const EdgeInsetsDirectional.only(bottom: 12),
+  child: Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: NochePill.outline(
+      key: const Key('welcome-back-button'),
+      leading: const NocheIcon(
+        NocheIcons.back,
+        size: 18,
+        color: NocheColors.text,
+      ),
+      label: welcomeBack,
+      onPressed: onBack,
+    ),
+  ),
+);
 
 Widget _title(String text) => Padding(
   padding: const EdgeInsetsDirectional.only(bottom: 16),
@@ -255,7 +293,7 @@ Widget _stepTwo(ProgressStore progress) => Column(
       role: NocheSegmentedRole.radioGroup,
       options: [
         for (final m in minutePills)
-          NocheSegmentOption<int>(value: m, label: '$m min'),
+          NocheSegmentOption<int>(value: m, label: minutePillLabel(m)),
       ],
       selected: _selectedMinuteValue(progress.setting('min')),
       // AJ().min=m; PAL.save(); bienvenida(1)   (no tick here)
@@ -271,14 +309,16 @@ Widget _stepThree() => Column(
 );
 
 Widget _footer(
-  Services services,
-  int step,
-  ValueChanged<int> onStep,
-  VoidCallback onNew,
+  Services services, {
+  required int step,
+  required bool seen,
+  required int totalSteps,
+  required ValueChanged<int> onStep,
+  required VoidCallback onNew,
   VoidCallback? onLeave,
-) {
-  final dots = WelcomePageDots(count: welcomeSteps, index: step);
-  if (step < 2) {
+}) {
+  final dots = WelcomePageDots(count: totalSteps, index: step);
+  if (step < totalSteps - 1) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -288,6 +328,20 @@ Widget _footer(
           key: const Key('welcome-next-button'),
           label: welcomeNext,
           onPressed: () => onStep(step + 1),
+        ),
+      ],
+    );
+  }
+  if (seen) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        dots,
+        NochePrimaryButton(
+          key: const Key('welcome-done-button'),
+          label: welcomeDone,
+          onPressed: () => onLeave?.call(),
         ),
       ],
     );
