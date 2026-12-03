@@ -30,18 +30,19 @@ class ChooseAgent(unittest.TestCase):
             self.assertEqual(launch.choose_agent(story(2, ["docs"], agent="claude"), mode), mode)
 
     def test_optimal_routes_claude_lanes_to_claude(self):
+        self.assertTrue({"app", "docs"} <= launch.OPTIMAL_CLAUDE_LANES)
         for lane in sorted(launch.OPTIMAL_CLAUDE_LANES):
             self.assertEqual(launch.choose_agent(story(1, [lane], agent="any"), "optimal"), "claude")
             self.assertEqual(launch.choose_agent(story(2, [lane], agent=None), "optimal"), "claude")
 
     def test_optimal_routes_codex_lanes_to_codex(self):
+        self.assertTrue({"coqui_progress", "tool", "feature_check", "feature_review"} <= launch.OPTIMAL_CODEX_LANES)
         for lane in sorted(launch.OPTIMAL_CODEX_LANES):
             self.assertEqual(launch.choose_agent(story(1, [lane], agent="any"), "optimal"), "codex")
             self.assertEqual(launch.choose_agent(story(2, [lane], agent=None), "optimal"), "codex")
 
     def test_optimal_routes_other_lanes_to_gemini(self):
         gemini_lanes = (
-            "app",
             "feature_town",
             "feature_words",
             "feature_library",
@@ -51,7 +52,6 @@ class ChooseAgent(unittest.TestCase):
             "feature_map",
             "feature_story",
             "content",
-            "docs",
             "scene.entrada",
         )
         for lane in gemini_lanes:
@@ -60,13 +60,16 @@ class ChooseAgent(unittest.TestCase):
 
     def test_optimal_tie_breaks_claude_over_codex_and_gemini(self):
         self.assertEqual(launch.choose_agent(story(1, ["coqui_platform", "coqui_progress"], agent="any"), "optimal"), "claude")
-        self.assertEqual(launch.choose_agent(story(2, ["coqui_progress", "feature_words"], agent="any"), "optimal"), "codex")
+        self.assertEqual(launch.choose_agent(story(2, ["app", "feature_words"], agent="any"), "optimal"), "claude")
+        self.assertEqual(launch.choose_agent(story(3, ["docs", "tool"], agent="any"), "optimal"), "claude")
+        self.assertEqual(launch.choose_agent(story(4, ["coqui_progress", "feature_words"], agent="any"), "optimal"), "codex")
 
     def test_optimal_respects_explicit_agent_labels(self):
         cases = (
             (story(1, ["coqui_platform"], agent="gemini"), "agent:gemini", "gemini"),
-            (story(2, ["docs"], agent="claude"), "agent:claude", "claude"),
-            (story(3, ["coqui_ui"], agent="codex"), "agent:codex", "codex"),
+            (story(2, ["docs"], agent="gemini"), "agent:gemini", "gemini"),
+            (story(3, ["feature_words"], agent="claude"), "agent:claude", "claude"),
+            (story(4, ["coqui_ui"], agent="codex"), "agent:codex", "codex"),
         )
         for item, expected_label, expected_agent in cases:
             self.assertEqual(board.pick(item, "agent:"), expected_label)
@@ -325,7 +328,7 @@ class RunWave(unittest.TestCase):
 
     def test_optimal_uses_resolved_story_agent(self):
         wave = [
-            (story(1, ["docs"], agent="any"), "lane/docs/1"),
+            (story(1, ["feature_words"], agent="any"), "lane/feature_words/1"),
             (story(2, ["coqui_platform"], agent="any"), "lane/coqui_platform/2"),
             (story(3, ["tool"], agent="any"), "lane/tool/3"),
         ]
@@ -357,7 +360,7 @@ class RunWave(unittest.TestCase):
 
     def test_optimal_release_uses_resolved_story_agent(self):
         wave = [
-            (story(1, ["docs"], agent="any"), "lane/docs/1"),
+            (story(1, ["feature_words"], agent="any"), "lane/feature_words/1"),
             (story(2, ["tool"], agent="any"), "lane/tool/2"),
         ]
         r = launch.run_wave("optimal", wave, "/repo", start=self.starter(fail={2}))
@@ -378,7 +381,7 @@ class OptimalMainDisplay(unittest.TestCase):
     def test_dry_run_and_prompts_display_per_story_runners(self):
         board.held_issues_from_github = lambda: []
         board.open_issues = lambda q: [
-            story(10, ["docs"], agent="any"),
+            story(10, ["feature_words"], agent="any"),
             story(20, ["coqui_platform"], agent="any"),
             story(30, ["tool"], agent="any"),
         ]
@@ -396,7 +399,7 @@ class OptimalMainDisplay(unittest.TestCase):
 
     def test_starting_models_summary(self):
         wave = [
-            (story(1, ["docs"], agent="any"), "lane/docs/1"),
+            (story(1, ["feature_town"], agent="any"), "lane/feature_town/1"),
             (story(2, ["feature_words"], agent="any"), "lane/feature_words/2"),
             (story(3, ["coqui_platform"], agent="any"), "lane/coqui_platform/3"),
             (story(4, ["tool"], agent="any"), "lane/tool/4"),
