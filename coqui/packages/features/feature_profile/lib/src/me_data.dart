@@ -58,13 +58,10 @@ String weekdayInitial(int weekday) {
   return meWeekdayInitials[weekday - DateTime.monday];
 }
 
-/// Resolves the learner's CEFR level label (`override`, `levelResult['cefr']`,
-/// or [defaultLanguageLevel]).
+/// Resolves the learner's CEFR level label (`override` or `progress.cefrLevel`).
 String resolveLevel(ProgressStore progress, [String? override]) {
   if (override != null && override.isNotEmpty) return override;
-  final cefr = progress.levelResult?['cefr'];
-  if (cefr is String && cefr.isNotEmpty) return cefr;
-  return defaultLanguageLevel;
+  return progress.cefrLevel;
 }
 
 /// Whether reading counts toward word mastery at [level] (A2 and above).
@@ -77,13 +74,6 @@ int resolveGoalMinutes(Object? rawMin) {
   }
   return defaultGoalMinutes;
 }
-
-/// Human-readable plan name matching `Noche-Yo.dc.html` and `Noche-Planes.dc.html`.
-String planDisplayName(Plan plan) => switch (plan) {
-  Plan.free => mePlanFree,
-  Plan.course => mePlanCourse,
-  Plan.courseAndCalls => mePlanCourseAndCalls,
-};
 
 /// One column in the 7-day minutes bar chart.
 class MeDayBar {
@@ -107,7 +97,6 @@ class MeViewData {
   const MeViewData({
     required this.totalMinutes,
     required this.streak,
-    required this.streakFreezes,
     required this.goalMinutes,
     required this.selectedMinutePill,
     required this.weekBars,
@@ -123,13 +112,10 @@ class MeViewData {
     required this.listeningGood,
     required this.speakingGood,
     required this.stageMax,
-    required this.plan,
-    required this.planName,
   });
 
   final int totalMinutes;
   final int streak;
-  final int? streakFreezes;
   final int goalMinutes;
 
   /// The selected option in [minutePills], or `null` when the stored setting is
@@ -148,8 +134,6 @@ class MeViewData {
   final int listeningGood;
   final int speakingGood;
   final int stageMax;
-  final Plan plan;
-  final String planName;
 
   double get listeningFraction =>
       totalWords <= 0 ? 0 : (listeningGood / totalWords).clamp(0.0, 1.0);
@@ -158,12 +142,6 @@ class MeViewData {
       totalWords <= 0 ? 0 : (speakingGood / totalWords).clamp(0.0, 1.0);
 
   String get streakLabel => meStreakLabel(streak, plural(streak, 'day'));
-
-  String? get streakFreezesLabel {
-    final freezes = streakFreezes;
-    if (freezes == null) return null;
-    return meStreakFreezesLabel(freezes, plural(freezes, 'freeze'));
-  }
 }
 
 bool _isPlaceDone(ProgressStore progress, Place place) =>
@@ -171,18 +149,16 @@ bool _isPlaceDone(ProgressStore progress, Place place) =>
 
 /// Computes [MeViewData] from [services] and optional overrides.
 ///
-/// Reads daily minutes, `stageMax`, and `streakFreezes` from
-/// `services.progress` (via `LanguageProgress` / `LanguageProgressStore`)
-/// unless overridden by the optional parameters.
+/// Reads daily minutes and `stageMax` from `services.progress` (via
+/// `LanguageProgress` / `LanguageProgressStore`) unless overridden by the
+/// optional parameters.
 ///
 /// The 7-day rolling window uses UTC calendar days from `services.clock.nowMs()`,
 /// matching `coqui_progress`'s UTC day keys for `streak` and `minutesOn`.
 MeViewData buildMeViewData({
   required Services services,
   double Function(DateTime day)? minutesOn,
-  int? streakFreezes,
   int? stageMax,
-  Entitlements? entitlements,
   String? level,
 }) {
   final progress = services.progress;
@@ -277,13 +253,10 @@ MeViewData buildMeViewData({
       .length;
 
   final resolvedLevel = resolveLevel(progress, level);
-  final resolvedStreakFreezes = streakFreezes ?? progress.streakFreezes;
-  final plan = (entitlements ?? services.entitlements).plan;
 
   return MeViewData(
     totalMinutes: totalMinutes,
     streak: streak,
-    streakFreezes: resolvedStreakFreezes,
     goalMinutes: goalMinutes,
     selectedMinutePill: selectedMinutePill,
     weekBars: weekBars,
@@ -299,7 +272,5 @@ MeViewData buildMeViewData({
     listeningGood: listeningGood,
     speakingGood: speakingGood,
     stageMax: resolvedStageMax,
-    plan: plan,
-    planName: planDisplayName(plan),
   );
 }
