@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_check/src/logic/check_engine.dart';
 
 /// Result of scoring one Speaking [CheckTask].
 typedef SpeakingTaskScore = ({double score, bool shouldStopEarly});
@@ -166,7 +167,16 @@ bool checkIsCopyPastedFromPrompt(
   if (promptNorm.isEmpty || respNorm.isEmpty) return false;
   if (promptNorm.contains(respNorm)) return true;
 
-  final promptTokens = checkNormalizedWordList(promptText, language);
+  return _matchesPromptTrigrams(
+    checkNormalizedWordList(promptText, language),
+    responseTokens,
+  );
+}
+
+bool _matchesPromptTrigrams(
+  List<String> promptTokens,
+  List<String> responseTokens,
+) {
   if (promptTokens.length < 3 || responseTokens.length < 3) return false;
 
   final promptTrigrams = <String>{};
@@ -218,10 +228,13 @@ double scoreWritingTask(
     passagesToCheck = task.passages.isEmpty ? const [] : [task.passages.first];
   }
 
-  for (final passage in passagesToCheck) {
+  for (final source in [
+    task.instructions,
+    for (final passage in passagesToCheck) passage.text,
+  ]) {
     if (checkIsCopyPastedFromPrompt(
       text,
-      passage.text,
+      source,
       wordCount: wordCount,
       responseTokens: words.normalizedWords,
       language: language,
@@ -366,6 +379,22 @@ int _defaultSpeakingMinWords(CheckTask task) => switch (task.targetLevel) {
   _ => 12,
 };
 
+bool _isSpeakingEcho(
+  String source,
+  List<String> responseTokens, {
+  required int wordCount,
+  required Language language,
+}) {
+  if (responseTokens.isEmpty) return false;
+  final promptTokens = checkNormalizedWordList(source, language);
+  final prompt = promptTokens.join(' ');
+  final response = responseTokens.join(' ');
+  if (prompt == response) return true;
+  if (wordCount < 6 || responseTokens.length < 6) return false;
+  return ' $prompt '.contains(' $response ') ||
+      _matchesPromptTrigrams(promptTokens, responseTokens);
+}
+
 /// Scores a single Speaking [item] transcript on `0.0..1.0`.
 double scoreSpeakingItem(
   CheckTask task,
@@ -374,11 +403,42 @@ double scoreSpeakingItem(
   required Language language,
   double? confidence,
   CheckPassage? selectedPassage,
+  CheckOption? selectedOption,
 }) {
   final wordCount = countCheckWords(transcript);
   if (wordCount == 0) return 0.0;
 
   final words = _analyzeWords(transcript, wordCount, language);
+
+  final passage =
+      selectedPassage ??
+      (item.passageId != null
+          ? task.passages.where((p) => p.id == item.passageId).firstOrNull
+          : (task.passages.isEmpty ? null : task.passages.first));
+
+  final options = selectedOption == null ? item.options : [selectedOption];
+  final passageTitle = passage?.title;
+  final passageText = passage?.text;
+  final isPassageChoice = (task.choosePromptCount ?? 0) > 0;
+  final copySources = [
+    item.prompt,
+    task.instructions,
+    ?passageText,
+    if (isPassageChoice && passageTitle != null) passageTitle,
+    if (isPassageChoice && passageTitle != null && passageText != null)
+      '$passageTitle $passageText',
+    for (final option in options) option.text ?? option.label ?? '',
+  ];
+  for (final source in copySources) {
+    if (_isSpeakingEcho(
+      source,
+      words.normalizedWords,
+      wordCount: wordCount,
+      language: language,
+    )) {
+      return 0.05;
+    }
+  }
 
   final minWords = item.answerKey.minWords ?? _defaultSpeakingMinWords(task);
   final lengthScore = (wordCount / math.max(1, minWords)).clamp(0.0, 1.0);
@@ -388,12 +448,6 @@ double scoreSpeakingItem(
   final vocabScore =
       0.70 * (words.uniqueCount / targetUnique).clamp(0.0, 1.0) +
       0.30 * (words.longWords / longTarget).clamp(0.0, 1.0);
-
-  final passage =
-      selectedPassage ??
-      (item.passageId != null
-          ? task.passages.where((p) => p.id == item.passageId).firstOrNull
-          : (task.passages.isEmpty ? null : task.passages.first));
 
   final refKeywords = _referenceKeywords(
     language,
@@ -416,9 +470,6 @@ double scoreSpeakingItem(
       0.0,
       1.0,
     );
-    if (words.uniqueCount >= 4 && relevanceScore < 0.5) {
-      relevanceScore = 0.5;
-    }
   }
 
   final effectiveConfidence = (confidence != null && confidence.isFinite)
@@ -449,6 +500,7 @@ SpeakingTaskScore scoreSpeakingTask(
     return (score: 0.0, shouldStopEarly: false);
   }
 
+  final choices = answers[checkSpeakingChoicesKey];
   var total = 0.0;
   for (final item in items) {
     final raw = answers[item.id];
@@ -457,6 +509,10 @@ SpeakingTaskScore scoreSpeakingTask(
         ? (task.passages.where((p) => p.id == item.passageId).firstOrNull ??
               selectedPassage)
         : selectedPassage;
+    final optionId = choices is Map ? choices[item.id] : null;
+    final selectedOption = optionId is String
+        ? item.options.where((option) => option.id == optionId).firstOrNull
+        : null;
     total += scoreSpeakingItem(
       task,
       item,
@@ -464,6 +520,7 @@ SpeakingTaskScore scoreSpeakingTask(
       language: language,
       confidence: confidences[item.id],
       selectedPassage: itemPassage,
+      selectedOption: selectedOption,
     );
   }
   final score = total / items.length;

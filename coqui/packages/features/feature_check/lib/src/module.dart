@@ -1,13 +1,13 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:feature_check/src/ui/exam_common.dart';
+import 'package:feature_check/src/ui/check_runner_chrome.dart';
 import 'package:feature_check/src/ui/level_check_flow.dart';
 import 'package:feature_check/src/ui/stage_exam_flow.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Feature module for the SIELE Global level check and DELE stage exams.
 ///
-/// A stage exam's pictures (`word_assets/…`) are files of the site. Nothing in
+/// Dedicated word pictures (`word_assets/…`) are files of the site. Nothing in
 /// `Services` says where from, so [imageUrl] turns a picture path into an
 /// address (default: the old site's relative path with its `?v=39`) and
 /// [imageProvider] loads it (default: over the network), as `ReviewModule` has
@@ -39,10 +39,14 @@ class CheckModule implements FeatureModule {
 
   @override
   Widget? screenFor(AppRoute route, Services s) => switch (route) {
-    LevelCheckRoute() => LevelCheckFlow(
-      services: s,
-      test: levelCheck,
-      soundTestClipId: soundTestClipId,
+    LevelCheckRoute() => CheckPictureImages(
+      imageUrl: imageUrl,
+      imageProvider: imageProvider,
+      child: LevelCheckFlow(
+        services: s,
+        test: levelCheck,
+        soundTestClipId: soundTestClipId,
+      ),
     ),
     StageExamRoute(:final stage) => StageExamFlow(
       services: s,

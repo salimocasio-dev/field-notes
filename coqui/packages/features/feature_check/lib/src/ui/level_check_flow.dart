@@ -19,8 +19,9 @@ final class _StartView extends _FlowView {
 }
 
 final class _SkillView extends _FlowView {
-  const _SkillView(this.skill);
+  const _SkillView(this.skill, {this.soundTestUnlock});
   final CheckSkill skill;
+  final Future<bool>? soundTestUnlock;
 }
 
 final class _ResultView extends _FlowView {
@@ -75,8 +76,23 @@ class _LevelCheckFlowState extends State<LevelCheckFlow> {
   }
 
   void _openSkill(CheckSkill skill) {
+    final test = widget.test;
+    final clipId = widget.soundTestClipId;
+    Future<bool>? soundTestUnlock;
+    if (skill == CheckSkill.speaking &&
+        clipId != null &&
+        clipId.isNotEmpty &&
+        test != null) {
+      final paper = test.paperFor(skill);
+      if (paper != null &&
+          paper.tasks.isNotEmpty &&
+          !canResumeSpeaking(_store.inProgressFor(skill), test, paper)) {
+        // Web audio needs to be unlocked within the tap that opens Speaking.
+        soundTestUnlock = unlockSpeakingSoundTest(widget.services.clips);
+      }
+    }
     setState(() {
-      _view = _SkillView(skill);
+      _view = _SkillView(skill, soundTestUnlock: soundTestUnlock);
     });
   }
 
@@ -112,7 +128,7 @@ class _LevelCheckFlowState extends State<LevelCheckFlow> {
         onStartSkill: _openSkill,
         onOpenResults: _openResults,
       ),
-      _SkillView(:final skill) => () {
+      _SkillView(:final skill, :final soundTestUnlock) => () {
         final paper = test.paperFor(skill);
         if (paper == null) {
           return LevelCheckStartScreen(
@@ -163,6 +179,8 @@ class _LevelCheckFlowState extends State<LevelCheckFlow> {
             test: test,
             paper: paper,
             store: _store,
+            soundTestClipId: widget.soundTestClipId,
+            soundTestUnlock: soundTestUnlock,
             onLeave: () => _openStart(retake: _retakeMode),
             onSkillFinished: (outcome) {
               setState(() {
