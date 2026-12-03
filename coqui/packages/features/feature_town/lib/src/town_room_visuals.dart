@@ -1133,12 +1133,42 @@ class TownRoomVisualBundle {
     required int animTick,
     required ShadowCast Function(double, double, double) shadowAt,
   }) {
-    // a lamp lights its pool when it is switched on (an active flag), not merely because one stands in the room
-    bool lampOn() => activeFlags.any(
-      (f) =>
-          f.startsWith('home_item_active_') &&
-          (f.contains('lamp') || f.contains('light')),
-    );
+    // What the learner can switch shows its state; what has no switch in this layout is decor and keeps going.
+    // A switch is the layout's overlay for it (`fan`, or a `light` named for a lamp): on by that overlay's flag or by
+    // the item's own active toggle.
+    bool toggledOn(bool Function(String) looks) =>
+        activeFlags.any((f) => f.startsWith('home_item_active_') && looks(f));
+    TownOverlaySpec? switchOf(bool Function(TownOverlaySpec) is_) {
+      for (final o in layout.dynamicOverlays) {
+        if (is_(o)) return o;
+      }
+      return null;
+    }
+
+    bool fanOn() {
+      final sw = switchOf((o) => o.kind == 'fan');
+      if (sw == null) return true;
+      return activeFlags.contains(sw.stateFlag) ||
+          toggledOn((f) => f.contains('fan') || f.contains('cool'));
+    }
+
+    bool lampOn() {
+      final sw = switchOf(
+        (o) => o.kind == 'light' && o.stateFlag.contains('lamp'),
+      );
+      if (sw == null) {
+        // no switch: a lamp that is lit at dusk and in the night, or when the learner's item toggle says so
+        return activeFlags.contains(
+              TownVisualFlags.timeBlockFlag(TownTimeBlock.evening),
+            ) ||
+            activeFlags.contains(
+              TownVisualFlags.timeBlockFlag(TownTimeBlock.night),
+            ) ||
+            toggledOn((f) => f.contains('lamp') || f.contains('light'));
+      }
+      return activeFlags.contains(sw.stateFlag) ||
+          toggledOn((f) => f.contains('lamp') || f.contains('light'));
+    }
 
     bool radioOn() => activeFlags.any(
       (f) =>
@@ -1181,13 +1211,14 @@ class TownRoomVisualBundle {
             );
           }
         case 'spin':
+          // the blades turn while the fan is on; a fan with no switch in this room is decor and always turns
           post.add(
             () => TownRoomFx.fanBlades(
               engine,
               ix,
               r.y + r.h * .34,
               r.w * .3,
-              animTick,
+              fanOn() ? animTick : 0,
             ),
           );
         case 'steam':

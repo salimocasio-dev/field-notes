@@ -162,18 +162,18 @@ void main() {
   test('a lamp throws its light only when it is switched on, not when it is merely placed', () {
     final room = content.rooms['family_house_living']!;
     final b = build(room);
-    final none = render(b, room, block: TownTimeBlock.evening);
+    final none = render(b, room, block: TownTimeBlock.afternoon);
     final placed = render(
       b,
       room,
-      block: TownTimeBlock.evening,
+      block: TownTimeBlock.afternoon,
       flags: {TownVisualFlags.homeItemPlacedFlag('item_lamp')},
     );
     expect(placed, none, reason: 'a placed lamp is not a lit one');
     final on = render(
       b,
       room,
-      block: TownTimeBlock.evening,
+      block: TownTimeBlock.afternoon,
       flags: {TownVisualFlags.homeItemActiveFlag('item_lamp')},
     );
     expect(on, isNot(none));
@@ -316,5 +316,25 @@ void main() {
     expect(objects(named('x_kitchen')), isNot(contains('prop_bed')));
     expect(objects(named('x_bathroom')), isNot(contains('prop_bed')));
     expect(objects(named('x_bathroom')), isNot(contains('prop_fridge')));
+  });
+
+  test('a fan with a switch turns only while it is on; a fan with no switch in its room keeps turning', () {
+    bool turns(String roomId, Set<String> flags) {
+      final room = content.rooms[roomId]!;
+      final b = build(room);
+      final fan = b.plan.items.firstWhere((it) => it.animation == 'spin').rect;
+      final a = render(b, room, flags: flags, tick: 0);
+      final c = render(b, room, flags: flags, tick: 2);
+      for (var y = fan.y.floor(); y < (fan.y + fan.h).ceil(); y++) {
+        for (var x = fan.x.floor(); x < (fan.x + fan.w).ceil(); x++) {
+          if (a[y * room.sizeW + x] != c[y * room.sizeW + x]) return true;
+        }
+      }
+      return false;
+    }
+
+    expect(turns('home_living', const {}), isFalse, reason: 'off: still');
+    expect(turns('home_living', const {'home_fan_on'}), isTrue, reason: 'on');
+    expect(turns('family_house_living', const {}), isTrue, reason: 'decor');
   });
 }

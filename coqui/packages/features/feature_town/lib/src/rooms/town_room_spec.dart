@@ -18,7 +18,6 @@ final class TownPlacement {
     this.on,
     this.flag,
     this.animation,
-    this.flip = false,
     this.shadow = true,
     this.cut = true,
     this.glow = false,
@@ -49,7 +48,6 @@ final class TownPlacement {
   /// A dynamic flag that changes it, and a named animation (for later stories).
   final String? flag;
   final String? animation;
-  final bool flip;
 
   /// A contact shadow under it.
   final bool shadow;
