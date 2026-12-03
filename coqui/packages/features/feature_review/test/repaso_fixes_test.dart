@@ -970,7 +970,10 @@ void main() {
       expect(find.text('Got it the first time'), findsOneWidget);
       expect(find.text("You'll see these less often"), findsOneWidget);
       expect(find.text('Coming back soon'), findsOneWidget);
-      expect(find.text("You'll see these again soon"), findsOneWidget);
+      expect(
+        find.text(RepasoStrings.missedComingBack([0], count: 1)),
+        findsOneWidget,
+      );
       // the headline, then the words he missed, then the ones he got
       final headline = t.getRect(
         find.text('9 of 10 words right the first time'),

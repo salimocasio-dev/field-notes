@@ -71,13 +71,10 @@ class Bench {
     ReviewOptions options = const ReviewOptions(),
     FakeKeyValueStore? space,
     Map<String, WordPictureAsset> wordAssets = const {},
-  }) : vt = VirtualTime(),
+  }) : vt = VirtualTime()..now = now,
+       _startNow = now,
        kv = space ?? FakeKeyValueStore() {
-    store = RecordingStore(
-      vt,
-      clock: FakeClock(now),
-      json: json ?? seedJson('curso'),
-    );
+    store = RecordingStore(vt, clock: vt, json: json ?? seedJson('curso'));
     clips = ScriptedClips(vt);
     listener = FakeSpeechListener(
       results: heard,
@@ -110,6 +107,7 @@ class Bench {
   };
 
   final VirtualTime vt;
+  final int _startNow;
   late final RecordingStore store;
   late final ScriptedClips clips;
   late final FakeSpeechListener listener;
@@ -159,7 +157,7 @@ class Bench {
       await vt.settle();
     }
     if (until != null && until()) return;
-    endedAt = vt.now;
+    endedAt = vt.now - _startNow;
     await vt.runUntil(() => false, limit: 50);
     await _run;
   }
@@ -242,7 +240,18 @@ void main() {
       final it = b.s.played
           .firstWhere((q) => q.item!.scored && q.item!.word == r.word)
           .item!;
-      expect((r.clip, r.text), (it.clip, it.text));
+      if (it is MeaningItem) {
+        final w = b.s.data.word(r.word)!;
+        final ex = b.s.planner.exampleSentence(w);
+        if (ex != null) {
+          expect((r.clip, r.text), (ex.clip, ex.text));
+          expect(r.text, isNot(r.word));
+        } else {
+          expect((r.clip, r.text), (it.clip, it.text));
+        }
+      } else {
+        expect((r.clip, r.text), (it.clip, it.text));
+      }
     }
     // ten right: the count in a row
     expect(b.s.streak, greaterThanOrEqualTo(10));
@@ -815,8 +824,9 @@ void main() {
     () async {
       final b = Bench(seed: 3);
       final m0 = b.store.minutes;
+      final t0 = b.vt.now;
       await b.reach(2);
-      final t = b.vt.now;
+      final t = b.vt.now - t0;
       b.s.leave();
       await b.leave();
       expect(b.store.minutes - m0, closeTo(t / 6e4, 1e-9));
@@ -853,7 +863,10 @@ void main() {
     expect(
       [for (final g in end.groups) (g.title, g.sub)],
       [
-        ('Coming back soon', "You'll see these again soon"),
+        (
+          'Coming back soon',
+          RepasoStrings.missedComingBack([0, 0, 0], count: 3),
+        ),
         ('Got it the first time', "You'll see these less often"),
       ],
     );
@@ -866,7 +879,18 @@ void main() {
               (q) => q.item!.scored && !q.again && q.item!.word == r.word,
             )
             .item!;
-        expect((r.clip, r.text), (it.clip, it.text));
+        if (it is MeaningItem) {
+          final w = b.s.data.word(r.word)!;
+          final ex = b.s.planner.exampleSentence(w);
+          if (ex != null) {
+            expect((r.clip, r.text), (ex.clip, ex.text));
+            expect(r.text, isNot(r.word));
+          } else {
+            expect((r.clip, r.text), (it.clip, it.text));
+          }
+        } else {
+          expect((r.clip, r.text), (it.clip, it.text));
+        }
         expect(r.text, isNotEmpty);
       }
     }
