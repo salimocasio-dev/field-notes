@@ -26,7 +26,7 @@
 > - **`historia/cuentos/` untouched:** Never modify or push under `historia/cuentos/`.
 > - **Zero pet names:** `mi amor`, `nene`, `nena`, and `cariño` are strictly forbidden across all cast lines and prompts.
 > - **Zero honor-system buttons:** No self-report buttons ("I said it", swipe-to-rate).
-> - **Zero machine-translated lesson pages:** No English translation walls on Town screens (max **1 due word per graded line**; single-word tap audio/meaning only).
+> - **Zero machine-translated lesson pages:** No machine-translated lesson pages or English translation walls on Town screens (max **1 due word per graded line**; on-demand single-word tap audio/meaning preserved per root `AGENTS.md` / `#434`).
 > - **Zero numeric need meters/counters on Town HUD:** Show wordless cues only (`TownNeedBadge` + in-world visual cues).
 > - **French (`content/town/fr/`) & Arabic (`content/town/ar/`) proof packs untouched:** All new `TownNpc` schedule/sprite fields and `TownRoomDoorway` fields are optional and backwards-compatible when omitted.
 > - **Zero `coqui_scenes` runtime dependency:** `feature_town` renders directly with `coqui_pixel` (`PpEngine`, `PpBuild`, `BakedSet`, `DynamicOverlaySet`) + baked Meshy sprite packs (`town_world_sprites.bin` + `creator_sprites.bin`) and never imports `coqui_scenes` or `SceneSheet`.
@@ -112,11 +112,11 @@ Every Town v1 element exists to deliver a calm, legible, rewarding Spanish immer
 1. **Clear Visual Affordances:** Active interactive Meshy props show a subtle `1px` warm gold (`#FFD166`) or sky (`#56B4E9`) rim pulse + gentle `14 fps` idle glint/breath when highlighted or due. Never draw flat debug rectangles or sterile grid overlays.
 2. **One Clear Moment at a Time:** Mamá uses `mama_kneeling` beside the kid during prompts. At most **1 active dialogue bubble or prompt** (`<= 2` short lines) and **max 1 due word per graded line**. Never stack banners, tooltips, or modals.
 3. **Rewarding Tap & Speech Feedback:**
-   - **Tap:** `180 ms` scale-bounce micro-pulse + warm gold sparkle ring + soft chime + native `es-PR` audio + crisp Spanish echo chip (`freeTapEchoKey`). Zero wrong-tap penalty during free exploration.
+   - **Tap:** `180 ms` scale-bounce micro-pulse + warm gold sparkle ring + soft chime + native `es-PR` audio + crisp Spanish echo chip (`freeTapEchoKey`). Tapping a Spanish word in the echo chip or dialogue bubble preserves on-demand single-word meaning (per Salim's Nov 30 / `#434` rule in root `AGENTS.md`), while never showing machine-translated lesson pages or full-screen English translation walls. Zero wrong-tap penalty during free exploration.
    - **Speech:** Mic pill shows live wave animation. On match: green/gold sparkle + NPC happy nod + chime. On miss/low-confidence: gentle in-character `"¿Perdón?"` / `"¿Cómo?"` repeat with zero harsh red error banners or score loss.
    - **A1 Quiet Mode:** `TownQuietReplyBubbles` are strictly disabled at `CefrLevel.a1`; muted-mic learners tap the physical 3D prop or NPC directly (`SubmitListeningPick`).
 4. **Physical Spatial Navigation:** Every interior room has rendered 3D doorways/arches with pulsing `PpEngine.drawArrow` / floor chevrons to move room-to-room and exit to the street/Town Map. No mystery dead ends.
-5. **Zero Clutter & Zero Dead-End Screens:** Zero numeric counters, zero English translations on-screen, zero honor-system buttons. Sleep, exit, and unlock transitions always lead smoothly to the next playable room or time block.
+5. **Zero Clutter & Zero Dead-End Screens:** Zero numeric counters, zero machine-translated lesson pages or English translation walls (while preserving on-demand single-word meaning when a learner taps a Spanish word, per root `AGENTS.md` / `#434`), zero honor-system buttons. Sleep, exit, and unlock transitions always lead smoothly to the next playable room or time block.
 
 ---
 
@@ -124,12 +124,18 @@ Every Town v1 element exists to deliver a calm, legible, rewarding Spanish immer
 
 ### 2.1 Contract Additions (`coqui_contracts` / `coqui_world` / `feature_town`)
 
-Per [`coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.md`](../../coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.md), `TownNpc` in `town.dart` gains optional backwards-compatible fields (safe defaults when omitted by FR/AR proof packs):
-- `homeRoomId` (`String?`) — default room inside `homeBuildingId`.
-- `roomSchedule` (`Map<TownTimeBlock, String?>`) — target `roomId` per time block (`null` / `'off_stage'` = absent from stage).
-- `minLifeStage` (`String?`) — `'a1_kid'` or `'a2_adult'` (`null` = allowed in both).
-- `spriteId` (`String?`) — non-human world sprite key (e.g., `'ani_coqui'`). When non-null, `feature_town` blits from `town_world_sprites.bin` and **never** calls human `CharacterCompositor`.
-- `requiresFlag` (`String?`) — flag predicate (e.g., `'chosenSpouseId=spouse_f'`) ensuring only the chosen B2 spouse ever spawns.
+Per [`coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.md`](../../coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.md), `TownNpc` and `TownRoomLayout` in `town.dart` gain optional backwards-compatible fields. **Scope of fallback:** the backwards-compatible fallback (omitted `roomSchedule` falling back to `homeBuildingId` + `spots`) is **only** for minimal proof packs (`content/town/fr/`, `content/town/ar/` with 1–2 NPCs) and **MUST NOT** be treated as resolving the `content/town/es/` clown-car bug — `content/town/es/npcs.json` MUST migrate all 26 NPCs onto explicit schedules before Town v1 ships.
+
+1. **`TownNpc` additions:**
+   - `homeRoomId` (`String?`) — default room inside `homeBuildingId`.
+   - `roomSchedule` (`Map<TownTimeBlock, String?>`) — target `roomId` per time block; JSON `null` (or an omitted time-block key) **exclusively** represents absence from stage — never a magic `'off_stage'` string in JSON or Dart.
+   - `minLifeStage` (`TownLifeStage?`) — `enum TownLifeStage { a1Kid, a2Adult }` (JSON values `'a1_kid'`, `'a2_adult'`; strict deserialization throwing on unknown values; `null` = allowed in both).
+   - `spriteId` (`String?`) — non-human world sprite key (e.g., `'ani_coqui'`). When non-null, `feature_town` blits from `town_world_sprites.bin` and **never** calls human `CharacterCompositor`.
+   - `requiresFlag` (`TownFlagCondition?`) — structured immutable `TownFlagCondition` value class (`final String key; final Object? equals;`), serialized as `{"key": "chosenSpouseId", "equals": "spouse_f"}` (when `equals == null`, checks `worldFlags[key] == true`; when `equals != null`, checks `worldFlags[key] == equals`), ensuring only the chosen B2 spouse ever spawns.
+2. **`TownRoomLayout` & `TownRoomDoorway` additions:**
+   - `TownRoomLayout.doorways` (`List<TownRoomDoorway>`, defaulting to `const []` when omitted in FR/AR proof packs).
+   - `TownRoomDoorway` immutable value class with `id` (`String`), `targetKind` (`enum TownDoorwayTargetKind { room, townMap }`), `targetRoomId` (`String?`), `x, y, w, h` (`double`), `direction` (`enum TownDoorwayDirection { north, south, east, west, exit }`, JSON values `'north'`, `'south'`, `'east'`, `'west'`, `'exit'`; strict deserialization throwing on unknown values), and `labelKey` (`String?`).
+   - **Mutually exclusive doorway target invariant:** when `targetKind == TownDoorwayTargetKind.room`, `targetRoomId` is required and non-empty (and no `targetBuildingId` field exists); when `targetKind == TownDoorwayTargetKind.townMap`, `targetRoomId` MUST be `null` (exiting directly to the Town Map).
 
 ### 2.2 Six Hard Placement Invariants
 
@@ -144,6 +150,8 @@ Per [`coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.m
 6. **Minimum Spatial Separation:** Every pair of actors (player + NPCs) in the same room maintains foot-anchor separation **`>= 34 px` horizontally** (on the same depth band) and **`>= 28 px` Euclidean distance**, strictly inside `walkablePolygon` (except counter-behind clerks such as `colmado_clerk` at their counter strip).
 
 ### 2.3 Complete 26-NPC Master Schedule Table
+
+*Table legend:* `off_stage` (or `—`) in the human-readable `roomSchedule` column below is shorthand for absence from stage and **always serializes to JSON `null`** (or an omitted time-block key) — never a magic `'off_stage'` string in JSON or Dart.
 
 | # | `id` | Name | `homeBuildingId` | `homeRoomId` | `roomSchedule` (`morning` / `midday` / `afternoon` / `evening` / `night`) | `level` | `minLifeStage` | Verified Appearance / `spriteId` | `voiceId` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -171,8 +179,8 @@ Per [`coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.m
 | 22 | `friend_f` | Gabriela | `town_square` | `park_grounds` | `morning=off_stage`, `midday=park_grounds`, `afternoon=beach_shore`, `evening=off_stage`, `night=off_stage` | `a2` | `a2_adult` | `body_casual_tee` + `hair_bob` + `acc_tote_bag` | `friend_f__es-AR` |
 | 23 | `boss` | Sr. Navarro | `workplace` | `workplace_office` | `morning=workplace_office`, `midday=workplace_office`, `afternoon=workplace_office`, `evening=off_stage`, `night=off_stage` | `b1` | `a2_adult` | `body_formal_suit` + `hair_side_part` + `acc_briefcase`, `acc_glasses_rect` | `boss__es-PR` |
 | 24 | `coworker` | Daniela | `workplace` | `workplace_office` | `morning=workplace_office`, `midday=workplace_office`, `afternoon=workplace_office`, `evening=off_stage`, `night=off_stage` | `b1` | `a2_adult` | `body_work_shirt` + `hair_ponytail` + `acc_tote_bag` | `coworker__es-MX` |
-| 25 | `spouse_f` | Lucía | `family_house` *(S10/B2 only)* | `family_house_patio` *(S10/B2 only)* | `morning=off_stage`, `midday=off_stage`, `afternoon=off_stage`, `evening=family_house_patio` *(ONLY if `level==b2`, `a2_adult`, and `chosenSpouseId=="spouse_f"`)*, `night=off_stage` | `b2` | `a2_adult` | `body_casual_skirt` *(`body_formal_dress` + `acc_bouquet` wedding)* + `hair_long_straight` | `spouse_f__es-PR` |
-| 26 | `spouse_m` | Andrés | `family_house` *(S10/B2 only)* | `family_house_patio` *(S10/B2 only)* | `morning=off_stage`, `midday=off_stage`, `afternoon=off_stage`, `evening=family_house_patio` *(ONLY if `level==b2`, `a2_adult`, and `chosenSpouseId=="spouse_m"`)*, `night=off_stage` | `b2` | `a2_adult` | `body_work_shirt` *(`body_formal_suit` + `acc_bouquet` wedding)* + `hair_wavy_mid` | `spouse_m__es-CO` |
+| 25 | `spouse_f` | Lucía | `family_house` *(S10/B2 only)* | `family_house_patio` *(S10/B2 only)* | `morning=off_stage`, `midday=off_stage`, `afternoon=off_stage`, `evening=family_house_patio` *(ONLY if `level==b2`, `a2_adult`, and `requiresFlag: {"key": "chosenSpouseId", "equals": "spouse_f"}`)*, `night=off_stage` | `b2` | `a2_adult` | `body_casual_skirt` *(`body_formal_dress` + `acc_bouquet` wedding)* + `hair_long_straight` | `spouse_f__es-PR` |
+| 26 | `spouse_m` | Andrés | `family_house` *(S10/B2 only)* | `family_house_patio` *(S10/B2 only)* | `morning=off_stage`, `midday=off_stage`, `afternoon=off_stage`, `evening=family_house_patio` *(ONLY if `level==b2`, `a2_adult`, and `requiresFlag: {"key": "chosenSpouseId", "equals": "spouse_m"}`)*, `night=off_stage` | `b2` | `a2_adult` | `body_work_shirt` *(`body_formal_suit` + `acc_bouquet` wedding)* + `hair_wavy_mid` | `spouse_m__es-CO` |
 
 ### 2.4 Per-Room Occupancy Verification Matrix (All 11 v1 Rooms × 5 Time Blocks)
 
@@ -559,7 +567,8 @@ Every Town implementation PR (`#757`, `#758`, `content/town/es/`, `coqui_world`,
 | 6 | **Actor Separation & Bounds** | All active actor foot anchors inside `walkablePolygon` (or clerk counter strip) with `>= 28 px` Euclidean and `>= 34 px` same-band horizontal separation. |
 | 7 | **Zero Grid `touchAreas` Slop** | Zero 4-column grid `touchAreas` in v1 `content/town/es/rooms/*.json`; every `touchArea` overlaps its rendered Meshy prop sprite and every room includes physical `doorways`. |
 | 8 | **Engine & Repo Checks** | `14 fps` (`frame: 2`) `BakedSet` budget respected; `dart run tool/check_boundaries.dart`, `check_noche_tokens.py`, `dart format --output=none --set-exit-if-changed .`, `flutter analyze`, and `bash coqui/tool/test_all.sh` all pass. |
-| 9 | **Pedagogical & UX Guardrails** | Zero numeric need meters/counts, zero pet names, zero honor-system buttons, zero English translation walls, max 1 due word per graded line, FR/AR proof packs intact. |
+| 9 | **Pedagogical & UX Guardrails** | Zero numeric need meters/counts, zero pet names, zero honor-system buttons, zero machine-translated lesson pages or English translation walls (while preserving on-demand single-word tap meaning per root `AGENTS.md` / `#434`), max 1 due word per graded line, FR/AR proof packs intact. |
+| 10 | **ES Cast & Schedule Migration** | `content/town/es/npcs.json` MUST be migrated to populate `homeRoomId`, `roomSchedule`, `minLifeStage`, `spriteId`, and `requiresFlag` before Town v1 ships (enforced by a CI/unit test rejecting any unscheduled `es` NPC; fallback to `homeBuildingId` + `spots` is strictly limited to minimal `content/town/fr/` and `content/town/ar/` proof packs). |
 
 ### Part B — Mandatory Visual PNG Screenshot Review Gate (Salim Sign-Off)
 
@@ -572,7 +581,7 @@ Before merging `#757` or `#758`, the PR must attach real rendered `216×384` (an
    - `family_house_patio` (`morning` with `hermana` + `48×48` `ani_coqui` frog sprite perched by `prop_houseplant`, zero 3rd actor).
    - `family_house_bedroom` (`night` quiet empty room — `0` NPCs, `prop_bed` + warm lamp).
    - `colmado_interior` (`midday` with Don Luis alone behind the 3D wooden counter, Meshy shelf/produce goods, Mamá at entrance spot `>= 96 px` away).
-   - `plaza_square` (`afternoon` with `ext_plaza_fountain`, `veh_food_cart`, `ext_park_bench`, `abuelo`, `vendor_plaza`; `night` with `ext_street_lamp` glow + `police_civic`).
+   - `plaza_square` (`morning` with `ext_plaza_fountain`, `veh_food_cart`, `ext_park_bench`, `abuelo`, `vendor_plaza`; `night` with `ext_street_lamp` glow + `police_civic`).
 2. **Required Town Map PNGs (`#758`):**
    - `town_map` (`morning` full 3D street grid with `ext_*` exteriors, golden path highlight, shuttered/padlocked locked A2+ buildings, and wordless need cues).
    - `town_map` (`evening`/`night` with street-lamp halos and lit interior windows).
