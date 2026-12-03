@@ -69,7 +69,8 @@ abstract final class TownMapArt {
 
   static final LinkedHashMap<_BakeCacheKey, BakedMapEntry> _bakeCache =
       LinkedHashMap<_BakeCacheKey, BakedMapEntry>();
-  static final Map<String, Sprite> _miniNpcCache = <String, Sprite>{};
+  static final LinkedHashMap<String, Sprite> _miniNpcCache =
+      LinkedHashMap<String, Sprite>();
   static int _bakeCount = 0;
 
   /// Clears cached [BakedSet] entries (for unit tests).
@@ -251,9 +252,11 @@ abstract final class TownMapArt {
     }
     buf.write('|');
     for (final s in layout.streets) {
-      buf.write(
-        '${s.id}:${s.fromNodeId}->${s.toNodeId}:${s.waypoints.length};',
-      );
+      buf.write('${s.id}:${s.fromNodeId}->${s.toNodeId}:');
+      for (final wp in s.waypoints) {
+        buf.write('${wp.x},${wp.y},');
+      }
+      buf.write(';');
     }
     buf.write('|');
     for (final b in layout.buildings) {
@@ -262,7 +265,7 @@ abstract final class TownMapArt {
       );
     }
     if (pack != null) {
-      buf.write('|${pack.rooms.keys.length}');
+      buf.write('|${identityHashCode(pack)}:${pack.rooms.keys.length}');
     }
     return buf.toString();
   }
@@ -505,22 +508,31 @@ abstract final class TownMapArt {
     CreatorSpritePack? spritePack,
     int waveFrame,
   ) {
-    final key = '${spritePack != null}|$waveFrame';
-    return _miniNpcCache.putIfAbsent(key, () {
-      final full = TownRoomArt.composeNpcSprite(
-        spritePack: spritePack,
-        appearance: CreatorCatalog.defaultAppearance,
-        frameIndex: waveFrame,
-        direction: CreatorDirection.front,
-        pose: TownNpcPose.waving,
-      );
-      final scaled = TownSpriteScaler.scale(
-        TownPixels(full.w, full.h, full.px),
-        14,
-        19,
-      );
-      return Sprite(scaled.w, scaled.h, scaled.px);
-    });
+    final packId = spritePack == null ? 0 : identityHashCode(spritePack);
+    final key = '$packId|$waveFrame';
+    final hit = _miniNpcCache.remove(key);
+    if (hit != null) {
+      _miniNpcCache[key] = hit;
+      return hit;
+    }
+    final full = TownRoomArt.composeNpcSprite(
+      spritePack: spritePack,
+      appearance: CreatorCatalog.defaultAppearance,
+      frameIndex: waveFrame,
+      direction: CreatorDirection.front,
+      pose: TownNpcPose.waving,
+    );
+    final scaled = TownSpriteScaler.scale(
+      TownPixels(full.w, full.h, full.px),
+      14,
+      19,
+    );
+    final sprite = Sprite(scaled.w, scaled.h, scaled.px);
+    if (_miniNpcCache.length >= 8) {
+      _miniNpcCache.remove(_miniNpcCache.keys.first);
+    }
+    _miniNpcCache[key] = sprite;
+    return sprite;
   }
 
   static void _paintTraveller({
@@ -565,13 +577,13 @@ abstract final class TownMapArt {
       vehicleId = null;
     }
 
-    if (vehicleId != null && worldSprites != null) {
+    if (vehicleId != null) {
       final targetH = switch (vehicleId) {
         'veh_bus' => 17,
         'veh_car_sedan' || 'veh_delivery_van' => 15,
         _ => 14,
       };
-      final raw = worldSprites.sprite(
+      final raw = worldSprites?.sprite(
         vehicleId,
         facing: vehFacing,
         height: targetH,
@@ -596,6 +608,20 @@ abstract final class TownMapArt {
         );
         return;
       }
+
+      // 3D PpBuild vehicle fallback when worldSprites == null or sprite missing.
+      _paintGroundShadow(engine, cx, cy + 2, rx: 8, ry: 3);
+      if (isDark) {
+        _paintHeadlights(engine, cx: cx, cy: cy + 1 - bob, dir: dir);
+      }
+      _paint3dFallbackVehicle(
+        engine: engine,
+        cx: cx,
+        cy: cy + 2 - bob,
+        dir: dir,
+        isRide: route.mode == TownTravelMode.ride,
+      );
+      return;
     }
 
     // Walk (or vehicle pack unavailable): 18x24 TownSpriteScaler character sprite.
@@ -627,6 +653,48 @@ abstract final class TownMapArt {
         engine.H - walkSprite.h,
       ),
     );
+  }
+
+  static void _paint3dFallbackVehicle({
+    required PpEngine engine,
+    required int cx,
+    required int cy,
+    required CreatorDirection dir,
+    required bool isRide,
+  }) {
+    final build = PpBuild(engine);
+    final wp = engine.unproject(cx.toDouble(), cy.toDouble());
+    final horizontal =
+        dir == CreatorDirection.left || dir == CreatorDirection.right;
+    final rx = isRide ? 0.14 : (horizontal ? 0.26 : 0.18);
+    final ry = isRide ? 0.14 : (horizontal ? 0.18 : 0.26);
+    final bodyColor = isRide ? build.C.orange : build.C.teal;
+
+    build.block(
+      wp.x - rx,
+      wp.y - ry,
+      0.06,
+      wp.x + rx,
+      wp.y + ry,
+      isRide ? 0.20 : 0.26,
+      bodyColor,
+    );
+    if (isRide) {
+      engine.sphere(wp.x, wp.y, 0.30, 0.11, build.C.peach);
+    } else {
+      build.block(
+        wp.x - rx * 0.58,
+        wp.y - ry * 0.58,
+        0.26,
+        wp.x + rx * 0.58,
+        wp.y + ry * 0.58,
+        0.44,
+        build.C.glass,
+        build.C.white,
+      );
+    }
+    engine.sphere(wp.x - rx * 0.65, wp.y + ry * 0.75, 0.08, 0.08, build.C.dark);
+    engine.sphere(wp.x + rx * 0.65, wp.y + ry * 0.75, 0.08, 0.08, build.C.dark);
   }
 
   static void _paintGroundShadow(

@@ -1765,5 +1765,164 @@ void main() {
       final src = File('lib/src/town_map_art.dart').readAsStringSync();
       expect(src.contains('fillRect'), isFalse);
     });
+
+    test('14. changing street waypoint coordinates invalidates bake cache and updates pixels', () async {
+      final world = await TownWorldSpritePack.load();
+      TownMapArt.clearCacheForTest();
+
+      TownLayout makeBentLayout(double midY) => TownLayout(
+        nodes: const [
+          TownNode(id: 'node_home', x: 60, y: 140),
+          TownNode(id: 'node_grocery_store', x: 260, y: 140),
+        ],
+        streets: [
+          TownStreet(
+            id: 'street_main',
+            fromNodeId: 'node_home',
+            toNodeId: 'node_grocery_store',
+            waypoints: [(x: 160.0, y: midY)],
+          ),
+        ],
+        buildings: [
+          TownBuilding(
+            id: 'home',
+            nodeId: 'node_home',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'home_room',
+            primaryArea: NeedArea.tired,
+          ),
+          TownBuilding(
+            id: 'grocery_store',
+            nodeId: 'node_grocery_store',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'colmado_interior',
+            primaryArea: NeedArea.hungry,
+          ),
+        ],
+      );
+
+      final snap = TownSnapshot(
+        currentBuildingId: 'home',
+        currentRoomId: 'home_room',
+        timeBlock: TownTimeBlock.morning,
+        townDay: 1,
+        money: 25,
+        appearance: CreatorCatalog.defaultAppearance,
+        unlockedBuildingIds: const {'home', 'grocery_store'},
+      );
+      final engine = PpEngine(w: 216, h: 384, s: 26);
+
+      final pixA = Uint32List(216 * 384);
+      TownMapArt.renderTownFrame(
+        engine: engine,
+        display: pixA,
+        layout: makeBentLayout(140.0),
+        snapshot: snap,
+        animTick: 0,
+        spritePack: spritePack,
+        worldSprites: world,
+      );
+      expect(TownMapArt.bakeCountForTest, 1);
+
+      // Same node count and waypoint count (1), different waypoint y-coordinate.
+      final pixB = Uint32List(216 * 384);
+      TownMapArt.renderTownFrame(
+        engine: engine,
+        display: pixB,
+        layout: makeBentLayout(240.0),
+        snapshot: snap,
+        animTick: 0,
+        spritePack: spritePack,
+        worldSprites: world,
+      );
+      expect(TownMapArt.bakeCountForTest, 2);
+      expect(buffersEqual(pixA, pixB), isFalse);
+    });
+
+    test('15. TownTravelMode.drive with worldSprites == null uses 3D vehicle fallback distinct from walk', () async {
+      TownWorldSpritePack.resetCacheForTest();
+      TownMapArt.clearCacheForTest();
+
+      final layout = TownLayout(
+        nodes: const [
+          TownNode(id: 'node_a', x: 60, y: 160),
+          TownNode(id: 'node_b', x: 160, y: 160),
+          TownNode(id: 'node_c', x: 260, y: 160),
+        ],
+        streets: [
+          TownStreet(id: 's1', fromNodeId: 'node_a', toNodeId: 'node_b'),
+          TownStreet(id: 's2', fromNodeId: 'node_b', toNodeId: 'node_c'),
+        ],
+        buildings: [
+          TownBuilding(
+            id: 'home',
+            nodeId: 'node_a',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'home_room',
+            primaryArea: NeedArea.tired,
+          ),
+          TownBuilding(
+            id: 'grocery_store',
+            nodeId: 'node_c',
+            lockedUntilLevel: CefrLevel.a1,
+            entryRoomId: 'colmado_interior',
+            primaryArea: NeedArea.hungry,
+          ),
+        ],
+      );
+      final snap = TownSnapshot(
+        currentBuildingId: 'home',
+        currentRoomId: 'home_room',
+        timeBlock: TownTimeBlock.morning,
+        townDay: 1,
+        money: 25,
+        appearance: CreatorCatalog.defaultAppearance,
+        unlockedBuildingIds: const {'home', 'grocery_store'},
+      );
+      final baseRoute = TownStreetRouter.shortestPath(
+        layout,
+        'node_a',
+        'node_c',
+      );
+      expect(baseRoute.mode, TownTravelMode.drive);
+      final walkRoute = TownRoutePath(
+        streetIds: baseRoute.streetIds,
+        nodeIds: baseRoute.nodeIds,
+        waypoints: baseRoute.waypoints,
+        totalLength: baseRoute.totalLength,
+        mode: TownTravelMode.walk,
+      );
+
+      final drivePix = Uint32List(216 * 384);
+      TownMapArt.renderTownFrame(
+        engine: PpEngine(w: 216, h: 384, s: 26),
+        display: drivePix,
+        layout: layout,
+        snapshot: snap,
+        animTick: 0,
+        spritePack: spritePack,
+        worldSprites: null,
+        activeRoute: baseRoute,
+        travelProgress: 0.5,
+      );
+
+      final walkPix = Uint32List(216 * 384);
+      TownMapArt.renderTownFrame(
+        engine: PpEngine(w: 216, h: 384, s: 26),
+        display: walkPix,
+        layout: layout,
+        snapshot: snap,
+        animTick: 0,
+        spritePack: spritePack,
+        worldSprites: null,
+        activeRoute: walkRoute,
+        travelProgress: 0.5,
+      );
+
+      expect(buffersEqual(drivePix, walkPix), isFalse);
+
+      // Re-prime root cache for any subsequent tests.
+      await TownWorldSpritePack.load();
+    });
   });
 }
