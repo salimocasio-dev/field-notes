@@ -29,7 +29,8 @@ coqui/
   packages/core/      coqui_contracts, coqui_progress, coqui_content, coqui_platform,
                       coqui_pixel, coqui_scenes, coqui_ui, coqui_testing, coqui_world
   packages/features/  feature_map, feature_story, feature_review, feature_words,
-                      feature_library, feature_speaking, feature_profile, feature_town
+                      feature_library, feature_speaking, feature_profile, feature_town,
+                      feature_check
   packages/coqui_story_checks/  every scene's play-every-path and sheet-rules checks
 ```
 
@@ -65,6 +66,7 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 | feature_speaking | Flutter | contracts, ui | coqui_testing |
 | feature_profile | Flutter | contracts, ui | coqui_testing |
 | feature_town | Flutter | contracts, wiring, ui, pixel | coqui_testing |
+| feature_check | Flutter | contracts, wiring, ui | coqui_testing |
 | coqui_story_checks | Flutter | contracts, pixel, scenes, feature_story | - |
 | app | Flutter | everything (except coqui_story_checks) | coqui_testing |
 
@@ -129,7 +131,7 @@ When you need something from a package you may not touch, or a package that is n
 | shared_preferences | ^2.5.6 | coqui_platform only |
 | web | ^1.1.2 | coqui_platform only |
 | go_router | ^18.1.4 | app only |
-| material_ui | ^1.11.1 | every Flutter package that draws widgets: coqui_ui, coqui_testing, coqui_scenes, the features (including feature_town), app. Not the pure Dart packages, not coqui_platform |
+| material_ui | ^1.11.1 | every Flutter package that draws widgets: coqui_ui, coqui_testing, coqui_scenes, the features (including feature_town, feature_check), app. Not the pure Dart packages, not coqui_platform |
 | collection | ^1.19.1 | any package |
 | flutter_lints | ^6.0.0 | Flutter packages, dev only |
 | lints | ^6.0.0 | pure Dart packages, dev only |

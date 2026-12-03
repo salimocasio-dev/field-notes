@@ -81,6 +81,7 @@ const _everything = {
   'feature_profile',
   'feature_video',
   'feature_town',
+  'feature_check',
 };
 
 /// The plan's package table. "plugins" in coqui_platform's row is the
@@ -205,6 +206,12 @@ const packageRules = <String, PackageRule>{
     workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui', 'coqui_pixel'},
     devWorkspace: _testingDev,
   ),
+  'feature_check': PackageRule(
+    'packages/features/feature_check',
+    flutter: true,
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
+    devWorkspace: _testingDev,
+  ),
   // Scene play-every-path and sheet-rules checks (#65). Depends on coqui_scenes
   // and feature_story; never depended on by app or any other package.
   'coqui_story_checks': PackageRule(
@@ -253,6 +260,7 @@ const thirdPartyOnly = <String, Set<String>>{
     'feature_profile',
     'feature_video',
     'feature_town',
+    'feature_check',
     'app',
   },
 };

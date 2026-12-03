@@ -26,6 +26,7 @@ workspace:
   - packages/features/feature_profile
   - packages/features/feature_video
   - packages/features/feature_town
+  - packages/features/feature_check
   - packages/coqui_story_checks
 
 dev_dependencies:

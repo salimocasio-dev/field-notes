@@ -88,14 +88,17 @@ class LaneMapCoreTests(unittest.TestCase):
         self.assertEqual(lanes.validate_lane_map(self.lane_map), [])
         pkgs = [l for l in self.lane_map.lanes.values() if l.kind == "package"]
         scenes = [l for l in self.lane_map.lanes.values() if l.kind == "scene"]
-        self.assertEqual(len(pkgs), 21)
+        self.assertEqual(len(pkgs), 22)
         self.assertEqual(len(scenes), 40)
         self.assertIn("coqui_wiring", self.lane_map.lanes)
         self.assertIn("wiring_move", self.lane_map.lanes)
         self.assertIn("coqui_world", self.lane_map.lanes)
         self.assertIn("feature_town", self.lane_map.lanes)
+        self.assertIn("feature_check", self.lane_map.lanes)
         self.assertIn("town_scaffold", self.lane_map.lanes)
         self.assertFalse(lanes.lanes_conflict(self.lane_map, "coqui_world", "feature_town"))
+        self.assertFalse(lanes.lanes_conflict(self.lane_map, "feature_check", "feature_review"))
+        self.assertFalse(lanes.lanes_conflict(self.lane_map, "feature_check", "feature_town"))
         self.assertIn("scene.sala", self.lane_map.lanes)
         self.assertIn("scene.sala_dia", self.lane_map.lanes)
         self.assertFalse(lanes.lanes_conflict(self.lane_map, "scene.sala", "scene.sala_dia"))
@@ -902,6 +905,31 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
             for path in disallowed:
                 self.assertIn(f"::error file={path}::", res_fail.stdout)
             self.assertNotIn("coqui/requests/270-note.md", res_fail.stdout)
+
+    def test_feature_check_lane_allows_own_package_and_requests_and_rejects_stray(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = TempGitRepo(Path(tmp))
+            repo.branch("lane/feature_check/694")
+            repo.write("coqui/packages/features/feature_check/lib/src/screen.dart", "// check\n")
+            repo.write("coqui/requests/694-check.md", "# req\n")
+            repo.commit("valid feature_check work")
+
+            res_cl = self._run_check_lanes(repo, "lane/feature_check/694")
+            self.assertEqual(res_cl.returncode, 0, res_cl.stdout + res_cl.stderr)
+            res_pg = self._run_pr_guardrails(repo, "lane/feature_check/694")
+            self.assertEqual(res_pg.returncode, 0, res_pg.stdout + res_pg.stderr)
+
+            repo.write("coqui/packages/features/feature_review/lib/src/review.dart", "// stray\n")
+            repo.commit("stray into feature_review")
+
+            for runner in (self._run_check_lanes, self._run_pr_guardrails):
+                res_fail = runner(repo, "lane/feature_check/694")
+                self.assertNotEqual(res_fail.returncode, 0)
+                self.assertIn(
+                    "::error file=coqui/packages/features/feature_review/lib/src/review.dart::",
+                    res_fail.stdout,
+                )
+                self.assertNotIn("coqui/requests/694-check.md", res_fail.stdout)
 
 
 if __name__ == "__main__":

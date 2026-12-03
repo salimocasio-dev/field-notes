@@ -310,6 +310,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "app",
             },
         )
+        self.assertNotIn("feature_check", {p.name for p in plan.packages_to_test})
 
     def test_coqui_ui_dependents(self) -> None:
         plan = plan_tests.plan_from_paths(
@@ -330,6 +331,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "feature_profile",
                 "feature_video",
                 "feature_town",
+                "feature_check",
                 "coqui_story_checks",
                 "app",
             },
@@ -357,6 +359,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "feature_profile",
                 "feature_video",
                 "feature_town",
+                "feature_check",
                 "coqui_story_checks",
                 "app",
             },
@@ -374,6 +377,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
         self.assertIn("feature_words", selected)
         self.assertIn("feature_story", selected)
         self.assertIn("feature_town", selected)
+        self.assertIn("feature_check", selected)
         self.assertIn("coqui_story_checks", selected)
         self.assertIn("app", selected)
         self.assertNotIn("coqui_pixel", selected)
