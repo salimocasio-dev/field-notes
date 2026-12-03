@@ -252,6 +252,12 @@
         "coqui/packages/features/feature_town/**"
       ]
     },
+    "feature_check": {
+      "kind": "package",
+      "paths": [
+        "coqui/packages/features/feature_check/**"
+      ]
+    },
     "coqui_story_checks": {
       "kind": "package",
       "paths": [

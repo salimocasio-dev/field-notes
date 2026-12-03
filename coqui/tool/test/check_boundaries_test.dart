@@ -2383,6 +2383,139 @@ import 'package:material_ui/material_ui.dart';
     });
   });
 
+  group('feature_check boundaries', () {
+    test(
+      'feature_check passes with allowed deps and dev coqui_testing',
+      () async {
+        package(
+          'feature_check',
+          deps: ['coqui_contracts', 'coqui_ui', 'coqui_wiring', 'material_ui'],
+          devDeps: ['coqui_testing'],
+        );
+        src('feature_check', 'lib/src/module.dart', '''
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:material_ui/material_ui.dart';
+''');
+        src(
+          'feature_check',
+          'test/feature_check_test.dart',
+          "import 'package:coqui_testing/coqui_testing.dart';\n",
+        );
+        src(
+          'feature_check',
+          'tool/dev_main.dart',
+          "import 'package:coqui_testing/coqui_testing.dart';\n",
+        );
+        expect(await check(), isEmpty);
+      },
+    );
+
+    test('feature_check fails [a] and [b] when depending on or importing disallowed core packages', () async {
+      package(
+        'feature_check',
+        deps: ['coqui_contracts', 'coqui_pixel', 'coqui_world'],
+      );
+      src('feature_check', 'lib/src/module.dart', '''
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_world/coqui_world.dart';
+''');
+      final problems = await check();
+      expect(problems, hasLength(2));
+      expect(problems.where((p) => p.contains('[a]')), hasLength(2));
+      expect(problems.join('\n'), contains('feature_check lists coqui_pixel'));
+      expect(problems.join('\n'), contains('feature_check lists coqui_world'));
+
+      package('feature_check', deps: ['coqui_contracts']);
+      final importProblems = await check();
+      expect(importProblems, hasLength(2));
+      expect(importProblems.where((p) => p.contains('[b]')), hasLength(2));
+      expect(
+        importProblems.join('\n'),
+        contains('feature_check imports package:coqui_pixel'),
+      );
+      expect(
+        importProblems.join('\n'),
+        contains('feature_check imports package:coqui_world'),
+      );
+    });
+
+    test(
+      'feature_check fails [e] when listing or importing another feature',
+      () async {
+        package('feature_check', deps: ['coqui_contracts', 'feature_review']);
+        src(
+          'feature_check',
+          'lib/src/module.dart',
+          "import 'package:feature_review/feature_review.dart';\n",
+        );
+        final problems = await check();
+        expect(problems, hasLength(2));
+        expect(problems.where((p) => p.contains('[e]')), hasLength(2));
+        expect(
+          problems.join('\n'),
+          contains('feature_check lists feature_review'),
+        );
+        expect(
+          problems.join('\n'),
+          contains('feature_check imports feature_review'),
+        );
+      },
+    );
+
+    test('feature_check fails [g] when lib/ imports coqui_testing', () async {
+      package(
+        'feature_check',
+        deps: ['coqui_contracts'],
+        devDeps: ['coqui_testing'],
+      );
+      src(
+        'feature_check',
+        'lib/src/module.dart',
+        "import 'package:coqui_testing/coqui_testing.dart';\n",
+      );
+      final problems = await check();
+      expect(problems, hasLength(1));
+      expect(problems.single, contains('[g]'));
+      expect(
+        problems.single,
+        contains('feature_check imports package:coqui_testing in lib/'),
+      );
+    });
+
+    test('app passes when depending on feature_check', () async {
+      package(
+        'app',
+        deps: ['coqui_contracts', 'feature_check'],
+        devDeps: ['coqui_testing'],
+      );
+      expect(await check(), isEmpty);
+    });
+
+    test('lane boundaries pass for lane/feature_check/694 and reject straying into feature_review', () async {
+      installRealLaneMap();
+      final git = Git(repo)..init();
+
+      git.branch('lane/feature_check/694');
+      package('feature_check', deps: ['coqui_contracts']);
+      src('feature_check', 'lib/feature_check.dart', '// check\n');
+      write('requests/694-note.md', '# req\n');
+      git.commit('valid feature_check');
+      expect(await check(branch: null), isEmpty);
+
+      src('feature_review', 'lib/feature_review.dart', '// stray\n');
+      git.commit('stray into feature_review');
+      final strayProblems = await check(branch: null);
+      expect(strayProblems, hasLength(1));
+      expect(strayProblems.single, contains('[d]'));
+      expect(
+        strayProblems.single,
+        contains('feature_review/lib/feature_review.dart'),
+      );
+    });
+  });
+
   group('as a command', () {
     Future<ProcessResult> run() => Process.run(
       Platform.resolvedExecutable,
