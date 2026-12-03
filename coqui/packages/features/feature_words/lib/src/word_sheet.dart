@@ -142,8 +142,9 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
 
   @override
   void dispose() {
+    // The meaning is saved by `closed`, called after the sheet's route
+    // completes, not from here.
     _sheet.meaningFocus.removeListener(_focusChanged);
-    _sheet.closed();
     _sheet._bodyGone = true;
     _sheet.loop.dispose();
     _sheet.meaningController.dispose();
