@@ -8,7 +8,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
-import 'package:feature_review/src/logic/review_session.dart' show OptionRing;
+import 'package:feature_review/src/logic/review_options.dart' show OptionRing;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/book_image.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';

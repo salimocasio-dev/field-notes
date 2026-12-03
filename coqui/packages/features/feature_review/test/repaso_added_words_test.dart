@@ -9,7 +9,7 @@ import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
-import 'package:feature_review/src/logic/review_session.dart'
+import 'package:feature_review/src/logic/review_options.dart'
     show ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
@@ -959,7 +959,13 @@ void main() {
       expect(find.text(ReviewStrings.nothingToReview), findsOneWidget);
       expect(find.text(ReviewStrings.nothingToReviewSub), findsOneWidget);
       expect(find.text(RepasoStrings.addWord), findsNothing);
-      expect(find.text('Back to Palabras'), findsOneWidget);
+      expect(
+        find.text(ReviewStrings.backToWords(CoquiLabels.words)),
+        findsOneWidget,
+      );
+      await t.tap(find.byKey(const Key('review-empty-back-button')));
+      expect(nav.backs, 0);
+      expect(nav.routes, [const TabRoute('words')]);
     });
   });
 }

@@ -1,17 +1,17 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/phone_voice.dart';
+import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/book_image.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
-import 'package:feature_review/src/ui/review_screen.dart';
+import 'package:feature_review/src/ui/repaso_unavailable.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// feature_review's module: Repaso and the level check. Both are full-screen lessons: no tab.
 ///
 /// Repaso is the games of page 15 (docs/proyecto/15-repaso-juegos.md) when the course has read
-/// `datos/repaso.json` (a catalog that is a `RepasoCatalog` with its data); without that file, or with one it
-/// could not read, it is today's ¿Cuál? (cual.js).
+/// `datos/repaso.json` (a catalog that is a `RepasoCatalog` with its data).
 ///
 /// `ReviewRoute.practice` is not read: like the old page (cual.js: cualLista), the screen decides by itself,
 /// from the store, whether anything is due and so whether this is a practice session.
@@ -51,13 +51,18 @@ class ReviewModule implements FeatureModule {
       final RepasoData data => RepasoScreen(
         services: s,
         data: data,
+        wordAssets: {
+          for (final entry in s.course.wordPictureIndex.entries)
+            if (entry.picturePath case final path?)
+              entry.word: WordPictureAsset(word: entry.word, yesAsset: path),
+        },
         imageUrl: imageUrl,
         imageProvider: imageProvider,
         speakText: speakText,
         stopSpeaking: stopSpeaking,
         canSpeakText: canSpeakText,
       ),
-      null => ReviewScreen(services: s),
+      null => RepasoUnavailable(services: s),
     },
     LevelCheckRoute() => LevelCheckScreen(services: s),
     _ => null,

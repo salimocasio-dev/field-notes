@@ -90,6 +90,161 @@ class _SpyPalabrasStore extends PalabrasStore {
 void main() {
   final arabic = _arabicLanguage();
 
+  group('check-only language visibility', () {
+    final checkpoint = SkillCheckInProgress(
+      skill: CheckSkill.reading,
+      testId: 'reading-check',
+      taskIndex: 0,
+      startedAtMs: _t0,
+      updatedAtMs: _t0,
+    );
+    final result = _skillResult(
+      CheckSkill.reading,
+      CheckLevel.belowA1,
+      points: 0,
+    );
+    final exam = _stageExam(CheckLevel.a1, passed: false);
+
+    test(
+      'a completed skill check or failed stage exam appears after restart',
+      () {
+        final kv = MemoryKeyValueStore();
+        final clock = SettableClock(_t0);
+        final stores = ProgressStores(kv, clock);
+        final es = stores.forLanguage(Language.spanish);
+        final ar = stores.forLanguage(arabic);
+        es.saveSkillCheckResult(result);
+        ar.saveStageExamResult(exam);
+        expect(stores.languagesWithProgress, ['es', 'ar']);
+        expect(es.words, isEmpty);
+        expect(ar.words, isEmpty);
+
+        stores.dispose();
+        final restarted = ProgressStores(kv, clock);
+        addTearDown(restarted.dispose);
+        expect(restarted.hasProgress('es'), isTrue);
+        expect(restarted.hasProgress('ar'), isTrue);
+        expect(restarted.languagesWithProgress, ['es', 'ar']);
+        final reloadedEs = restarted.forLanguage(Language.spanish);
+        final reloadedAr = restarted.forLanguage(arabic);
+        expect(reloadedEs.skillCheckResult(CheckSkill.reading), result);
+        expect(reloadedAr.stageExamResults.single.passed, isFalse);
+        expect(restarted.languagesWithProgress, ['es', 'ar']);
+        reloadedAr.reset();
+        expect(restarted.languagesWithProgress, ['es']);
+        expect(restarted.streak, 0);
+        expect(restarted.minutes, 0);
+      },
+    );
+
+    test('a checkpoint is visible only while it exists', () {
+      final kv = MemoryKeyValueStore();
+      final clock = SettableClock(_t0);
+      final stores = ProgressStores(kv, clock);
+      final ar = stores.forLanguage(arabic);
+      expect(stores.languagesWithProgress, isEmpty);
+      ar.saveSkillCheckInProgress(checkpoint);
+      expect(ar.hasProgress, isTrue);
+      expect(stores.languagesWithProgress, ['ar']);
+
+      stores.dispose();
+      final restarted = ProgressStores(kv, clock);
+      addTearDown(restarted.dispose);
+      expect(restarted.languagesWithProgress, ['ar']);
+      final reloaded = restarted.forLanguage(arabic);
+      expect(reloaded.skillCheckInProgress(CheckSkill.reading), checkpoint);
+      reloaded.clearSkillCheckInProgress(CheckSkill.reading);
+      expect(reloaded.hasProgress, isFalse);
+      expect(restarted.languagesWithProgress, isEmpty);
+      expect(
+        jsonDecode(kv.data[PalabrasStore.sharedStorageKey]!)['idiomas'],
+        isEmpty,
+      );
+    });
+
+    test('older checks are read from known languages, legacy Spanish and deduplicated recorded codes', () {
+      final legacy = jsonEncode({
+        'checks': {
+          'skills': {'reading': result.toJson()},
+        },
+      });
+      final kv =
+          MemoryKeyValueStore(stored: legacy, key: PalabrasStore.storageKey)
+            ..data['coqui.ar.palabras.v1'] = jsonEncode({
+              'checks': {
+                'inProgress': {'reading': checkpoint.toJson()},
+              },
+            })
+            ..data['coqui.fr.palabras.v1'] = jsonEncode({
+              'checks': {
+                'stageExams': [exam.toJson()],
+              },
+            });
+      final clock = SettableClock(_t0);
+      final migrated = ProgressStores(kv, clock, languages: [arabic]);
+      expect(migrated.languagesWithProgress, ['es', 'ar']);
+      expect(kv.data['coqui.es.palabras.v1'], legacy);
+      expect(kv.data[PalabrasStore.storageKey], legacy);
+      migrated.dispose();
+
+      kv.data[PalabrasStore.sharedStorageKey] =
+          '{"idiomas":["ar","ar","es","es"]}';
+      final restarted = ProgressStores(kv, clock, languages: [arabic]);
+      addTearDown(restarted.dispose);
+      expect(restarted.languagesWithProgress, ['ar', 'es']);
+    });
+
+    test('empty buckets and incomplete or malformed entries do not create summaries', () {
+      final kv = MemoryKeyValueStore();
+      final clock = SettableClock(_t0);
+      final stores = ProgressStores(kv, clock);
+      addTearDown(stores.dispose);
+      final ar = stores.forLanguage(arabic);
+      final incompleteExam = exam.toJson()..remove('completedAtMs');
+      final missingPaperPoints = exam.toJson()
+        ..['reading'] = {'skill': 'reading'};
+      final checks = [
+        {'skills': {}, 'inProgress': {}, 'stageExams': []},
+        {
+          'skills': {
+            'reading': {'skill': 'reading', 'level': 'a1'},
+            'listening': result.toJson(),
+            'writing': {
+              'skill': 'writing',
+              'level': 'a1',
+              'points': -1,
+              'completedAtMs': _t0,
+            },
+            'speaking': {},
+          },
+          'inProgress': {
+            'reading': {'skill': 'reading', 'testId': 'placeholder'},
+            'listening': checkpoint.toJson(),
+            'writing': {
+              'skill': 'writing',
+              'testId': '',
+              'taskIndex': 0,
+              'startedAtMs': 0,
+              'updatedAtMs': 0,
+            },
+          },
+          'stageExams': [null, {}, incompleteExam, missingPaperPoints],
+          'unrelated': result.toJson(),
+        },
+      ];
+      for (final value in checks) {
+        ar.import(jsonEncode({'checks': value}));
+        expect(ar.hasProgress, isFalse);
+        expect(stores.hasProgress('ar'), isFalse);
+        expect(stores.languagesWithProgress, isEmpty);
+      }
+      final restarted = ProgressStores(kv, clock, languages: [arabic]);
+      addTearDown(restarted.dispose);
+      expect(restarted.hasProgress('ar'), isFalse);
+      expect(restarted.languagesWithProgress, isEmpty);
+    });
+  });
+
   group('contract implementation and existing save compatibility', () {
     test('PalabrasStore implements CheckProgressStore in legacy and multi-language modes and delegates via ProgressStore', () {
       final legacyKv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
@@ -1002,7 +1157,7 @@ void main() {
       expect(restarted.cefrLevel, 'A1');
     });
 
-    test('multi-language isolation in ProgressStores keeps Spanish and Arabic check state separate and fires changes on acting store and ProgressStores only', () async {
+    test('check state stays per-language and the first saved check notifies shared visibility', () async {
       final kv = MemoryKeyValueStore();
       final clock = SettableClock(_t0);
       final stores = ProgressStores(kv, clock, languages: [arabic]);
@@ -1037,7 +1192,7 @@ void main() {
 
       expect(esEvents, 3);
       expect(storesEvents, 3);
-      expect(arEvents, 0);
+      expect(arEvents, 1); // Only the shared saved-language list changed.
 
       expect(es.skillCheckResults, {CheckSkill.reading: esSkill});
       expect(es.skillCheckInProgress(CheckSkill.writing), esProgress);

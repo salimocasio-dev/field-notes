@@ -14,7 +14,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart' show PictureRef;
 import 'package:feature_review/src/logic/js_sort.dart';
 import 'package:feature_review/src/logic/lesson_base.dart' hide ReviewStrings;
-import 'package:feature_review/src/logic/review_session.dart' show OptionRing;
+import 'package:feature_review/src/logic/review_options.dart' show OptionRing;
 import 'package:feature_review/src/wording.dart';
 
 /// nivel.js: CW, CH: four cells, two by two, each 96 x 106 art pixels. The picture source is asked for pictures

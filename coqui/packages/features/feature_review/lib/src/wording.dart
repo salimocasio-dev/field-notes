@@ -51,6 +51,7 @@ abstract final class ReviewStrings {
 
 /// The page's own English lines (menus and labels; nothing in a game is English but these).
 abstract final class RepasoStrings {
+  static const unavailable = 'Review is unavailable right now.';
   static const startHint =
       'Listen, then answer. Each word comes back in a new sentence.';
   static const startHintPlain = 'Listen, then answer.';

@@ -2,19 +2,16 @@
 // words scheduled later on the same local calendar date), never invents 10
 // unseen course words when a learner has met 0 servable words, and labels
 // non-due sessions as extra practice.
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_review/src/logic/due_today.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
-import 'package:feature_review/src/logic/review_session.dart';
+import 'package:feature_review/src/logic/review_options.dart';
 import 'package:feature_review/src/wording.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
-import 'package:feature_review/src/ui/review_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -121,52 +118,6 @@ _openRepaso(
   return (key: key, vt: vt, store: store, nav: nav);
 }
 
-Future<
-  ({
-    GlobalKey<ReviewScreenState> key,
-    VirtualTime vt,
-    RecordingStore store,
-    FakeNavigator nav,
-  })
->
-_openLegacyReview(
-  WidgetTester t, {
-  required String json,
-  required int now,
-  ReviewOptions options = const ReviewOptions(),
-}) async {
-  setPhone(t, 390, 844, 3);
-  final vt = VirtualTime(settler: t.idle)..now = now;
-  final store = RecordingStore(vt, clock: FakeClock(now), json: json);
-  final clips = ScriptedClips(vt);
-  final nav = FakeNavigator();
-  final services = fakeServices(
-    progress: store,
-    course: course,
-    clips: clips,
-    clock: vt,
-    rng: FakeRng(1),
-    nav: nav,
-    reduceMotion: true,
-  );
-  final key = GlobalKey<ReviewScreenState>();
-  await t.pumpWidget(
-    MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: coquiTheme(),
-      home: ReviewScreen(
-        key: key,
-        services: services,
-        options: options,
-        wait: vt.wait,
-      ),
-    ),
-  );
-  await vt.settle();
-  await t.pump(const Duration(milliseconds: 50));
-  return (key: key, vt: vt, store: store, nav: nav);
-}
-
 void main() {
   final testCourse = RepasoTestCourse();
 
@@ -223,38 +174,6 @@ void main() {
         expect(session.screen, LessonScreen.start);
         expect(session.running, isFalse);
         expect(t.takeException(), isNull);
-
-        await t.tap(find.byKey(const Key('review-empty-back-button')));
-        await host.vt.settle();
-        expect(host.nav.routes.last, const TabRoute('words'));
-      },
-    );
-
-    testWidgets(
-      'ReviewScreen shows nothing-to-review copy, hides start disc, and Back to Palabras navigates',
-      (t) async {
-        final host = await _openLegacyReview(
-          t,
-          json: _wordsJson([]),
-          now: _middayNow,
-        );
-        final session = host.key.currentState!.session;
-
-        expect(session.list, isEmpty);
-        expect(session.practice, isTrue);
-        expect(find.text(ReviewStrings.nothingToReview), findsOneWidget);
-        expect(find.text(ReviewStrings.nothingToReviewSub), findsOneWidget);
-        expect(find.textContaining('10 words'), findsNothing);
-        expect(find.byKey(const Key('review-start-disc')), findsNothing);
-        expect(
-          find.byKey(const Key('review-empty-back-button')),
-          findsOneWidget,
-        );
-        expect(find.byKey(const Key('review-end-action')), findsNothing);
-        expect(
-          find.text(ReviewStrings.backToWords(CoquiLabels.words)),
-          findsOneWidget,
-        );
 
         await t.tap(find.byKey(const Key('review-empty-back-button')));
         await host.vt.settle();
@@ -326,28 +245,15 @@ void main() {
           clock: clock,
         );
 
-        expect(earWordsDueToday(store, clock: clock), isEmpty);
+        expect(planner.serving.dueToday(atMs: clock.nowMs()), isEmpty);
         expect(
-          isEarWordDueToday(store, servablePairWord, clock: clock),
+          planner.serving.isDueToday(servablePairWord, atMs: clock.nowMs()),
           isFalse,
         );
         expect(planner.isDueToday(servablePairWord), isFalse);
         final planned = planner.sessionWords();
         expect(planned.words, isEmpty);
         expect(planned.practice, isTrue);
-
-        final vt = VirtualTime()..now = _middayNow;
-        final session = ReviewSession(
-          rng: FakeRng(1),
-          clock: vt,
-          course: course,
-          progress: store,
-          clips: ScriptedClips(vt),
-          wait: vt.wait,
-        );
-        session.prepare();
-        expect(session.list, isEmpty);
-        expect(session.practice, isTrue);
       }
     });
   });
@@ -495,25 +401,6 @@ void main() {
         }
       },
     );
-
-    testWidgets(
-      'ReviewScreen shows extraPracticeNotice and Extra practice metadata',
-      (t) async {
-        final pws = pairWords().take(3).toList();
-        final json = _wordsJson([
-          for (final w in pws)
-            _earWord(w, etapa: 1, due: _middayNow + 2 * kDay),
-        ]);
-        final host = await _openLegacyReview(t, json: json, now: _middayNow);
-        final session = host.key.currentState!.session;
-
-        expect(session.practice, isTrue);
-        expect(session.list, hasLength(3));
-        expect(find.text(ReviewStrings.extraPracticeNotice), findsOneWidget);
-        expect(find.textContaining('Extra practice · 3 words'), findsOneWidget);
-        expect(find.byKey(const Key('review-start-disc')), findsOneWidget);
-      },
-    );
   });
 
   group('4. Learner with words due later today (same local calendar date)', () {
@@ -537,7 +424,7 @@ void main() {
       expect(servableWords, hasLength(5));
     });
 
-    test('due_today helpers and RepasoPlanner include due-later-today words, order due-now before due-later-today, and exclude parked words', () {
+    test('RepasoServing and RepasoPlanner include due-later-today words, order due-now before due-later-today, and exclude parked words', () {
       final stories = {for (final s in realRepaso.sentences) s.story};
       final w0 = servableWords[0]; // due now (more overdue)
       final w1 = servableWords[1]; // due now (less overdue)
@@ -570,12 +457,13 @@ void main() {
         clock: clock,
       );
 
-      expect(earWordsDueToday(store, clock: clock), [w0, w1, w3, w2]);
+      expect(planner.serving.dueToday(atMs: clock.nowMs()), [w0, w1, w3, w2]);
       expect(planner.isDueToday(w3), isTrue);
       expect(planner.isDueToday(w4), isFalse);
 
       final ws = planner.sessionWords();
       expect(ws.practice, isFalse);
+      expect(ws.due, planner.serving.dueTodayCount(atMs: clock.nowMs()));
       expect([for (final w in ws.words) w.word], [w0, w1, w3, w2]);
     });
 
@@ -626,55 +514,5 @@ void main() {
         expect((earCalls.single['args'] as List)[4], isFalse);
       },
     );
-
-    test('ReviewSession (non-cualJsCompat) treats due-later-today pair words as due (practice: false, intro: false)', () async {
-      final w = pairWords().first;
-      final json = _wordsJson([
-        _earWord(
-          w,
-          etapa: 1,
-          due: _middayNow + 10 * _minute,
-          fallos: 1,
-          ultima: _middayNow,
-        ),
-      ]);
-      final vt = VirtualTime()..now = _middayNow;
-      final store = RecordingStore(
-        vt,
-        clock: FakeClock(_middayNow),
-        json: json,
-      );
-      final clips = ScriptedClips(vt);
-      final session = ReviewSession(
-        rng: FakeRng(1),
-        clock: vt,
-        course: course,
-        progress: store,
-        clips: clips,
-        wait: vt.wait,
-      );
-
-      session.prepare();
-      expect(session.practice, isFalse);
-      expect([for (final p in session.list) p.word], [w]);
-      expect(
-        session.screenLines,
-        isNot(contains(ReviewStrings.extraPracticeNotice)),
-      );
-
-      unawaited(session.run());
-      await vt.runUntil(() => session.ready);
-      final rightIdx = session.panels!.indexWhere((p) => p.right);
-      session.touch(rightIdx);
-      await vt.runUntil(() => session.screen == LessonScreen.end);
-
-      final earCalls = store.calls
-          .where(
-            (c) => c['op'] == 'responde' && (c['args'] as List)[1] == 'ear',
-          )
-          .toList();
-      expect(earCalls, hasLength(1));
-      expect((earCalls.single['args'] as List)[4], isFalse);
-    });
   });
 }

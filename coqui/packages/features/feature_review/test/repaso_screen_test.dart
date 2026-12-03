@@ -8,11 +8,11 @@ import 'package:feature_review/feature_review.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
-import 'package:feature_review/src/logic/review_session.dart'
+import 'package:feature_review/src/logic/review_options.dart'
     show ReviewOptions;
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
-import 'package:feature_review/src/ui/review_screen.dart';
+import 'package:feature_review/src/ui/repaso_unavailable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,17 +21,20 @@ import 'support/repaso_screen_rig.dart';
 
 void main() {
   testWidgets(
-    'the module: the games when the course has read datos/repaso.json, today\'s ¿Cuál? when it has not',
+    'the module: the games when the course has read datos/repaso.json, an unavailable state when it has not',
     (t) async {
       final withData = fakeServices(course: RepasoTestCourse());
       final without = fakeServices(course: RepasoTestCourse(none: true));
       const m = ReviewModule();
       expect(m.screenFor(const ReviewRoute(), withData), isA<RepasoScreen>());
-      expect(m.screenFor(const ReviewRoute(), without), isA<ReviewScreen>());
-      // the fake course with no repaso.json in its sample: today's game
+      expect(
+        m.screenFor(const ReviewRoute(), without),
+        isA<RepasoUnavailable>(),
+      );
+      // the fake course with no repaso.json in its sample
       expect(
         m.screenFor(const ReviewRoute(), fakeServices()),
-        isA<ReviewScreen>(),
+        isA<RepasoUnavailable>(),
       );
       expect(
         m.screenFor(const LevelCheckRoute(), withData).runtimeType.toString(),
