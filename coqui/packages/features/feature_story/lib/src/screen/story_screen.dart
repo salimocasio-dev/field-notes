@@ -700,6 +700,7 @@ class StoryScreen extends StatefulWidget {
     this.options,
     this.onOpen,
     this.showPerf = false,
+    this.utcOffset,
   });
 
   static const double sceneHeight = 400;
@@ -728,6 +729,11 @@ class StoryScreen extends StatefulWidget {
   /// Shows, in a small chip in a corner, how long the bake of the scene's state now on screen took (the app's
   /// `?perf=1`). Off by default.
   final bool showPerf;
+
+  /// Optional fixed UTC offset for resolving "today" when querying daily
+  /// minutes (`null` uses the device's local calendar, matching
+  /// `coqui_progress` and `feature_profile`).
+  final Duration? utcOffset;
 
   @override
   State<StoryScreen> createState() => _StoryScreenState();
@@ -850,10 +856,7 @@ class _StoryScreenState extends State<StoryScreen>
       for (final w in focus)
         if ((_s.progress.word(w)?.ear.etapa ?? 0) > 0) w,
     };
-    final today = DateTime.fromMillisecondsSinceEpoch(
-      _s.clock.nowMs(),
-      isUtc: true,
-    );
+    final today = localDayAt(_s.clock.nowMs(), utcOffset: widget.utcOffset);
     _beforeMinutes = _s.progress.minutesOn(today);
     _endSummary = null;
     _endSummaryFoot = null;
@@ -1334,6 +1337,7 @@ class _StoryScreenState extends State<StoryScreen>
         clock: _s.clock,
         knownBefore: _knownBefore,
         beforeMinutes: _beforeMinutes,
+        utcOffset: widget.utcOffset,
       );
     }
     return _endSummary!;

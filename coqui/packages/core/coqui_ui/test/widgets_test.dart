@@ -1,3 +1,4 @@
+import 'package:coqui_contracts/coqui_contracts.dart' show RepasoGame;
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -101,6 +102,22 @@ void main() {
         'speak',
         'me',
       ]);
+    });
+
+    test('every Repaso game has its Spanish name from the Noche boards', () {
+      const names = <RepasoGame, String>{
+        RepasoGame.cual: '¿Cuál?',
+        RepasoGame.meaning: '¿Qué significa?',
+        RepasoGame.hear: '¿Qué oyes?',
+        RepasoGame.match: 'Parejas',
+        RepasoGame.say: 'Dilo',
+        RepasoGame.build: 'Arma la frase',
+      };
+      expect(names.keys.toSet(), RepasoGame.values.toSet());
+      expect({
+        for (final g in RepasoGame.values) g: CoquiLabels.repasoGame(g),
+      }, names);
+      expect(CoquiLabels.repasoGame(RepasoGame.cual), CoquiLabels.reviewTitle);
     });
   });
 
