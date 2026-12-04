@@ -8,6 +8,7 @@ import 'package:coqui_contracts/coqui_contracts.dart'
         ClipPlayer,
         Haptics,
         ImportFilePicker,
+        PhoneVoice,
         SpeechListener,
         WebPageFetcher;
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
@@ -117,3 +118,6 @@ BookFileStore createBookFileStore() =>
 /// The [WebPageFetcher] of a phone or desktop build: `dart:io` [HttpClient] with a 20 MiB streaming
 /// body cap, 20 s deadline, and up to 5 redirects.
 WebPageFetcher createWebPageFetcher() => IoWebPageFetcher();
+
+/// Null in a phone build: there is no approved text-to-speech plugin yet, so screens hide the speaker.
+PhoneVoice? createPhoneVoice() => null;

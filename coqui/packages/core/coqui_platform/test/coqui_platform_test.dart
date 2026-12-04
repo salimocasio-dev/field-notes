@@ -22,6 +22,7 @@ void main() {
       expect(createHaptics(), isA<Haptics>());
       expect(createSpeechListener(), isA<SpeechListener>());
       expect(createWebPageFetcher(), isA<WebPageFetcher>());
+      expect(createPhoneVoice(), isNull);
     },
   );
 }

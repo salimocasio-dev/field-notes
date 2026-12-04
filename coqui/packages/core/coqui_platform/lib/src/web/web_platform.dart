@@ -10,6 +10,7 @@ import 'package:coqui_contracts/coqui_contracts.dart'
         ClipPlayer,
         Haptics,
         ImportFilePicker,
+        PhoneVoice,
         SpeechListener,
         WebPageFetcher;
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
@@ -24,6 +25,7 @@ import 'package:coqui_platform/src/storage/spaces.dart';
 import 'package:coqui_platform/src/web/web_audio_graph.dart';
 import 'package:coqui_platform/src/web/web_book_file_store.dart';
 import 'package:coqui_platform/src/web/web_import_file_picker.dart';
+import 'package:coqui_platform/src/web/web_phone_voice.dart';
 import 'package:coqui_platform/src/web/web_recognizer.dart';
 import 'package:coqui_platform/src/web/web_web_page_fetcher.dart';
 import 'package:web/web.dart' as web;
@@ -212,3 +214,7 @@ BookFileStore createBookFileStore() => WebBookFileStore();
 /// and 20 s abort deadline, mapping CORS/network `TypeError` and opaque responses to
 /// `WebPageBlockedException`.
 WebPageFetcher createWebPageFetcher() => WebWebPageFetcher();
+
+/// The browser's `speechSynthesis`, with offline voices only (`localService`), or null when the browser
+/// has no speech synthesis.
+PhoneVoice? createPhoneVoice() => WebPhoneVoice.create();

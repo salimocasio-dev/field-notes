@@ -29,6 +29,8 @@ Audio, speech recognition, the call connection, storage, haptics. The only packa
 - In a phone build `createAppInfo().callsAllowed` is always false, as `createCallSession` has no calls there until there is a token server.
 - `createWebPageFetcher()` is the contract's `WebPageFetcher`: `dart:io` `HttpClient` in a phone build (manual redirect handling up to 5 hops, 20 s deadline, 20 MiB streaming cap, generic `Coqui/1.0` User-Agent) and browser `fetch` in CORS mode on the web (uses the browser's own redirect limit via `redirect: 'follow'`, 20 s `AbortController` deadline, 20 MiB streaming cap via `ReadableStreamDefaultReader`, mapping CORS/network `TypeError` and opaque responses to `WebPageBlockedException`).
 
+- `createPhoneVoice()` is the contract's `PhoneVoice`: on the web the browser's `speechSynthesis` through `package:web`, offline voices only (`localService` exactly true, never a network voice); null on Android and iOS until a text-to-speech plugin or native bridge is approved. The voice choice and the turn rules are plain Dart (`src/speech/phone_voice.dart`) so they run on the VM; `speak` calls the browser's speak before it returns, inside the learner's tap.
+
 ## Order 18's own tools
 
 - `node tool/juego_sonido.mjs`: juego.js's sound code run in node on a recording AudioContext; writes `test/fixtures/juego_sonido.json` (byte-identical on a re-run).
