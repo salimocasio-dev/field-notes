@@ -126,7 +126,16 @@ void main() {
         await tapScenePixel(tester, 108, 140, npc: 'don_rafa');
         expect(engine.commands.last, const TapPerson('don_rafa'));
         expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
-        expect(find.text('¡Buenos días! ¿Qué te pongo hoy?'), findsOneWidget);
+        for (final w in const [
+          '¡Buenos',
+          'días!',
+          '¿Qué',
+          'te',
+          'pongo',
+          'hoy?',
+        ]) {
+          expect(find.text(w), findsOneWidget);
+        }
         expect(clips.played, contains('fake_colmado_greet'));
 
         // Accessible NPC pill tap also dispatches TapPerson.
@@ -208,20 +217,21 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        // Real rooms with in-world touchAreas have zero listening-pill clutter.
         expect(
           find.byKey(TownRoomScreen.listeningOptionKey('pan')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(TownRoomScreen.listeningOptionKey('agua')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(TownRoomScreen.listeningOptionKey('pollo')),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.text(TownWording.repeatButton), findsOneWidget);
-        expect(find.text(TownWording.walkAwayButton), findsOneWidget);
+        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
 
         // Wrong pixel tap on 'agua' (x: 76, y: 180, w: 32, h: 24 -> center 92, 192).
         await tapScenePixel(tester, 92, 192, area: 'colmado_agua');
@@ -380,7 +390,8 @@ void main() {
         expect(speech.listens.single.maxAlternatives, 1);
         expect(speech.listens.single.locale, 'es-US');
         expect(state.counterPlacedItemId, 'bollo');
-        expect(find.text('¿Un bollo?'), findsOneWidget);
+        expect(find.text('¿Un'), findsOneWidget);
+        expect(find.text('bollo?'), findsOneWidget);
         expect(
           find.byKey(TownRoomScreen.wrongItemOptionKey('retry')),
           findsOneWidget,
@@ -430,7 +441,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(state.micState, NocheMicState.notYet);
-        expect(find.text('¿Perdón? ¿Me lo repites?'), findsOneWidget);
+        for (final w in const ['¿Perdón?', '¿Me', 'lo', 'repites?']) {
+          expect(find.text(w), findsOneWidget);
+        }
         expect(clips.noises, isEmpty);
 
         // 3. Speak 'pan' -> accepted sets NocheMicState.right.
@@ -718,7 +731,51 @@ void main() {
             return const TownNoOpEvent();
           },
         );
-        final services = makeRoomServices(engine: engine, townStore: store);
+        final basePack = FakeTownPack();
+        final homeRoom = basePack.rooms['home_room']!;
+        final mirrorPack = FakeTownPack(
+          rooms: {
+            ...basePack.rooms,
+            'home_room': TownRoomLayout(
+              id: homeRoom.id,
+              buildingId: homeRoom.buildingId,
+              level: homeRoom.level,
+              sizeW: homeRoom.sizeW,
+              sizeH: homeRoom.sizeH,
+              spots: homeRoom.spots,
+              touchAreas: [
+                ...homeRoom.touchAreas,
+                const TownTouchArea(
+                  id: 'ta_home_mirror',
+                  itemId: 'item_mirror',
+                  x: 60,
+                  y: 170,
+                  w: 30,
+                  h: 40,
+                ),
+              ],
+              signAnchors: homeRoom.signAnchors,
+              walkablePolygon: homeRoom.walkablePolygon,
+              dynamicOverlays: homeRoom.dynamicOverlays,
+              doorways: homeRoom.doorways,
+            ),
+          },
+          items: {
+            ...basePack.items,
+            'item_mirror': TownItem(
+              id: 'item_mirror',
+              lemma: 'espejo',
+              kind: ItemKind.word,
+              level: CefrLevel.a1,
+              tags: const {'mirror'},
+            ),
+          },
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: mirrorPack,
+          townStore: store,
+        );
         await TownSaveStore.persistAppearance(
           store: store,
           appearance: CreatorCatalog.defaultAppearance,
@@ -742,7 +799,8 @@ void main() {
         expect(engine.commands, contains(const SetQuietMode(true)));
         expect(engine.state.quietMode, isTrue);
 
-        // Open Mirror & closet, then tap Back.
+        // Tap in-world mirror prop to open Mirror & closet, then tap Back.
+        await tapScenePixel(tester, 0, 0, area: 'ta_home_mirror');
         await tapWidget(tester, find.byKey(TownEntryScreen.closetButtonKey));
         expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
 
@@ -838,8 +896,14 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
-        expect(find.text('Épicerie'), findsWidgets);
-        expect(find.text('Bonjour ! Vous désirez ?'), findsOneWidget);
+        expect(
+          find.byKey(TownRoomScreen.buildingTabKey('colmado')),
+          findsNothing,
+        );
+        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
+        for (final w in const ['Bonjour', '!', 'Vous', 'désirez', '?']) {
+          expect(find.text(w), findsOneWidget);
+        }
         expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
 
         // Arabic RTL pack on the exact same TownRoomScreen.
@@ -912,8 +976,14 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
-        expect(find.text('البقالة'), findsWidgets);
-        expect(find.text('أهلاً بك! ماذا تريد اليوم؟'), findsOneWidget);
+        expect(
+          find.byKey(TownRoomScreen.buildingTabKey('colmado')),
+          findsNothing,
+        );
+        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
+        for (final w in const ['أهلاً', 'بك!', 'ماذا', 'تريد', 'اليوم؟']) {
+          expect(find.text(w), findsOneWidget);
+        }
         expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
 
         // Short landscape 844x360 renders TownRoomScreen cleanly without overflow.
@@ -1137,15 +1207,23 @@ void main() {
         );
         await tester.pump();
 
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_bedroom');
+        expect(
+          TownRoomArt.isSleepInteractionProp(
+            id: 'ta_fh_bedroom_bedroom',
+            itemId: 'item_bedroom',
+            item: pack.items['item_bedroom'],
+          ),
+          isFalse,
+        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_clothes');
         expect(
           bedroomEngine.commands,
           contains(
-            const TapObject('ta_fh_bedroom_bedroom', itemId: 'item_bedroom'),
+            const TapObject('ta_fh_bedroom_clothes', itemId: 'item_clothes'),
           ),
         );
         expect(bedroomEngine.commands.whereType<SleepAtHome>(), isEmpty);
-        expect(find.text(pack.items['item_bedroom']!.lemma), findsOneWidget);
+        expect(find.text(pack.items['item_clothes']!.lemma), findsOneWidget);
 
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_pillow');
         expect(

@@ -972,15 +972,20 @@ void main() {
         expect(engine.commands, contains(const TapPerson('abuelo')));
         expect(find.byKey(TownRoomKeys.planEncounterBannerKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
-        expect(find.text('¡Qué bueno verte a tiempo!'), findsOneWidget);
+        for (final word in const ['¡Qué', 'bueno', 'verte', 'a', 'tiempo!']) {
+          expect(find.text(word), findsOneWidget);
+        }
         expect(clips.played, contains('clip_plan_greet'));
 
-        // Travel to grocery_store (no due plan) does NOT auto-trigger TapPerson.
+        // Travel to grocery_store via TownMapScreen (no due plan) does NOT auto-trigger TapPerson.
         final tapCountBefore = engine.commands.whereType<TapPerson>().length;
+        await tapWidget(tester, find.byKey(TownRoomKeys.mapButtonKey));
         await tapWidget(
           tester,
-          find.byKey(TownRoomKeys.buildingTabKey('grocery_store')),
+          find.byKey(TownMapKeys.buildingCardKey('grocery_store')),
         );
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump();
         expect(engine.commands.whereType<TapPerson>().length, tapCountBefore);
       },
     );

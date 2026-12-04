@@ -76,7 +76,7 @@ void main() {
         expect(buffersEqual(frame0, state.currentPixels), isFalse);
 
         // Travel to El colmado and verify sign + pixels change.
-        await tester.tap(find.byKey(TownRoomScreen.buildingTabKey('colmado')));
+        engine.dispatch(const TravelTo('colmado'));
         await tester.pump();
         expect(engine.commands.last, const TravelTo('colmado'));
         expect(find.text('El colmado'), findsWidgets);
@@ -266,7 +266,7 @@ void main() {
         }
 
         // Travel Home and place all three items.
-        await tester.tap(find.byKey(TownRoomScreen.buildingTabKey('home')));
+        engine.dispatch(const TravelTo('home'));
         await tester.pump();
 
         final state = tester.state<TownRoomScreenState>(
@@ -275,10 +275,7 @@ void main() {
         var prevPixels = Uint32List.fromList(state.currentPixels);
 
         for (final id in ['mesa', 'radio', 'fan']) {
-          final placeFinder = find.byKey(TownRoomScreen.placeItemKey(id));
-          await tester.ensureVisible(placeFinder);
-          await tester.pump();
-          await tester.tap(placeFinder);
+          engine.dispatch(PlaceHomeItem(id));
           await tester.pump();
           expect(
             state.activeVisualFlags,
@@ -288,13 +285,10 @@ void main() {
           prevPixels = Uint32List.fromList(state.currentPixels);
         }
 
-        // Use/toggle placed radio & fan -> live state updates + pixels mutate.
+        // Tap placed radio & fan in-world -> live state updates + pixels mutate.
         for (final id in ['radio', 'fan']) {
-          final useFinder = find.byKey(TownRoomScreen.useHomeItemKey(id));
-          await tester.ensureVisible(useFinder);
-          await tester.pump();
-          await tester.tap(useFinder);
-          await tester.pump();
+          final rect = state.currentVisualBundle!.placedItemRects[id]!;
+          await tapScenePixel(tester, rect.x + rect.w / 2, rect.y + rect.h / 2);
           expect(state.activeHomeItemToggles, contains(id));
           expect(
             state.activeVisualFlags,
@@ -713,16 +707,10 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        // Activate radio & fan in Home via the Home items drawer.
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.itemsDrawerToggleKey),
-        );
+        // Activate placed radio & fan in Home by tapping them in-world.
         for (final id in ['radio', 'fan']) {
-          await tapWidget(
-            tester,
-            find.byKey(TownRoomScreen.useHomeItemKey(id)),
-          );
+          final rect = state.currentVisualBundle!.placedItemRects[id]!;
+          await tapScenePixel(tester, rect.x + rect.w / 2, rect.y + rect.h / 2);
         }
         expect(
           state.activeVisualFlags,
@@ -735,10 +723,8 @@ void main() {
         );
 
         // Travel to El colmado: NO home_item_placed_* or home_item_active_* flags.
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.buildingTabKey('colmado')),
-        );
+        engine.dispatch(const TravelTo('colmado'));
+        await tester.pump();
         expect(
           state.activeVisualFlags.any(
             (f) =>
