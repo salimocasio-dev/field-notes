@@ -37,7 +37,9 @@ CheckItem _choice(
         id: _letters[i].toLowerCase(),
         label: _letters[i],
         text: pictures ? null : 'Answer $id ${_letters[i]}',
-        picture: pictures ? 'word_assets/fake-$id-${_letters[i]}.png' : null,
+        picture: pictures
+            ? 'word_assets/fake-$id-${_letters[i].toLowerCase()}.png'
+            : null,
       ),
   ],
   answerKey: CheckAnswerKey(correctOptionId: _letters[right].toLowerCase()),
@@ -146,7 +148,9 @@ List<CheckOption> _letterOptions(
       id: _letters[i],
       label: _letters[i],
       text: picture ? null : text(i, _letters[i]),
-      picture: picture ? 'word_assets/fake-l2-${_letters[i]}.png' : null,
+      picture: picture
+          ? 'word_assets/fake-l2-${_letters[i].toLowerCase()}.png'
+          : null,
     ),
 ];
 

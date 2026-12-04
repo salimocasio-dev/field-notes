@@ -14,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 enum _SpeakingPhase { checkingMic, micUnavailable, micTest, run, end }
 
-enum _MicTestState { listening, heard, nothingHeard }
+enum _MicTestState { playing, listening, heard, nothingHeard }
 
 enum _StepKind { choosePassage, chooseOption, prep, listen, record }
 
@@ -36,6 +36,24 @@ final class _SpeakingStep {
 
 typedef _ChoiceItem = ({String id, String? picture, String text});
 
+bool canResumeSpeaking(
+  SkillCheckInProgress? existing,
+  CheckTest test,
+  CheckPaper paper,
+) =>
+    existing != null &&
+    existing.testId == test.id &&
+    existing.taskIndex < paper.tasks.length;
+
+Future<bool> unlockSpeakingSoundTest(ClipPlayer clips) async {
+  try {
+    await clips.unlock();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Runs a Speaking [CheckPaper] through microphone gating, sound/recording
 /// test, task-by-task prompt choices, prep, audio questions, live speech
 /// recognition via [Services.speech], and adaptive early stopping
@@ -47,6 +65,8 @@ class SpeakingRunnerScreen extends StatefulWidget {
     required this.test,
     required this.paper,
     required this.store,
+    required this.soundTestClipId,
+    this.soundTestUnlock,
     required this.onLeave,
     required this.onSkillFinished,
     required this.onGoNextSkill,
@@ -57,6 +77,8 @@ class SpeakingRunnerScreen extends StatefulWidget {
   final CheckTest test;
   final CheckPaper paper;
   final CheckStateStore store;
+  final String? soundTestClipId;
+  final Future<bool>? soundTestUnlock;
   final VoidCallback onLeave;
   final ValueChanged<SkillAttemptOutcome> onSkillFinished;
   final ValueChanged<CheckSkill> onGoNextSkill;
@@ -114,18 +136,15 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
   @override
   void initState() {
     super.initState();
-    _initSession();
+    _initSession(soundTestUnlock: widget.soundTestUnlock);
   }
 
-  void _initSession() {
+  void _initSession({Future<bool>? soundTestUnlock}) {
     _sessionToken++;
     _finishingRecord = false;
     _finishingMicTest = false;
     final existing = widget.store.inProgressFor(CheckSkill.speaking);
-    _hasValidResume =
-        existing != null &&
-        existing.testId == widget.test.id &&
-        existing.taskIndex < widget.paper.tasks.length;
+    _hasValidResume = canResumeSpeaking(existing, widget.test, widget.paper);
 
     if (_hasValidResume) {
       _taskIndex = existing!.taskIndex;
@@ -154,7 +173,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
     final steps = _stepsForTask(widget.paper.tasks[_taskIndex]);
     _stepIndex = steps.isEmpty ? 0 : _stepIndex.clamp(0, steps.length - 1);
     _phase = _SpeakingPhase.checkingMic;
-    unawaited(_checkMicAvailability());
+    unawaited(_checkMicAvailability(soundTestUnlock: soundTestUnlock));
   }
 
   Map<String, double> _readDoubleMap(Object? raw) {
@@ -249,6 +268,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
       _phase == p;
 
   void _stopAllActivity({bool fromDispose = false}) {
+    _micCheckToken++;
     _skillTimer?.cancel();
     _skillTimer = null;
     _cancelStepActivity(stopClipPlayer: !fromDispose);
@@ -272,7 +292,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
     if (stopClipPlayer) unawaited(widget.services.clips.stop());
   }
 
-  Future<void> _checkMicAvailability() async {
+  Future<void> _checkMicAvailability({Future<bool>? soundTestUnlock}) async {
     final session = _sessionToken;
     final token = ++_micCheckToken;
     if (mounted) setState(() => _phase = _SpeakingPhase.checkingMic);
@@ -288,8 +308,16 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
       _enterCurrentStep();
     } else {
       setState(() => _phase = _SpeakingPhase.micTest);
-      _startMicTestListen();
+      unawaited(_runMicTest(soundTestUnlock: soundTestUnlock));
     }
+  }
+
+  void _retryMicAvailability() {
+    final clipId = widget.soundTestClipId;
+    final unlock = !_hasValidResume && clipId != null && clipId.isNotEmpty
+        ? unlockSpeakingSoundTest(widget.services.clips)
+        : null;
+    unawaited(_checkMicAvailability(soundTestUnlock: unlock));
   }
 
   Timer? _startCountdown(
@@ -325,10 +353,32 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
     return turn;
   }
 
-  void _startMicTestListen() {
+  Future<void> _runMicTest({Future<bool>? soundTestUnlock}) async {
     _cancelStepActivity(stopClipPlayer: false);
     final token = ++_micTestToken;
     final session = _sessionToken;
+    bool isLive() =>
+        _isLivePhase(session, token, _micTestToken, _SpeakingPhase.micTest);
+
+    final clipId = widget.soundTestClipId;
+    if (clipId != null && clipId.isNotEmpty) {
+      setState(() => _micTestState = _MicTestState.playing);
+      final clips = widget.services.clips;
+      try {
+        final unlocked =
+            await (soundTestUnlock ?? unlockSpeakingSoundTest(clips));
+        if (!isLive()) return;
+        if (unlocked) {
+          final failed = await clips.preload([clipId]);
+          if (!isLive()) return;
+          if (failed.isEmpty) await clips.play(clipId);
+        }
+      } catch (_) {
+        // A speaker test failure should still allow a microphone check.
+      }
+      if (!isLive()) return;
+    }
+
     setState(() => _micTestState = _MicTestState.listening);
     final turn = _beginSpeechTurn(CheckMotion.micTestLimit);
     unawaited(_handleMicTestTurn(turn, token, session));
@@ -368,16 +418,17 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
   }
 
   Future<void> _finishMicTestEarly() async {
-    if (_finishingMicTest || !mounted || _phase != _SpeakingPhase.micTest) {
+    if (_finishingMicTest ||
+        !mounted ||
+        _phase != _SpeakingPhase.micTest ||
+        _micTestState != _MicTestState.listening) {
       return;
     }
     final turn = _activeTurn;
     _activeTurn = null;
-    if (turn == null || _micTestState != _MicTestState.listening) {
+    if (turn == null) {
       _micTestToken++;
-      if (_micTestState == _MicTestState.listening) {
-        setState(() => _micTestState = _MicTestState.nothingHeard);
-      }
+      setState(() => _micTestState = _MicTestState.nothingHeard);
       return;
     }
 
@@ -400,6 +451,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
     _cancelStepActivity(stopClipPlayer: true);
     setState(() {
       _phase = _SpeakingPhase.run;
+      _hasValidResume = true;
       _taskIndex = 0;
       _stepIndex = 0;
       _answers[checkSpeakingStepKey] = 0;
@@ -806,7 +858,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
       footer: CheckPinnedLinkFooter(
         primaryLabel: CheckWording.checkMicAgain,
         primaryKey: const Key('speaking-mic-retry'),
-        onPrimaryPressed: _checkMicAvailability,
+        onPrimaryPressed: _retryMicAvailability,
         quietLabel: CheckWording.backToLevelCheck,
         quietKey: const Key('speaking-mic-back'),
         onQuietPressed: () {
@@ -856,6 +908,10 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
 
   Widget _buildMicTestView() {
     final (bodyText, statusText) = switch (_micTestState) {
+      _MicTestState.playing => (
+        CheckWording.speakingMicTestBodyPlaying,
+        CheckWording.speakingTestStatusPlaying,
+      ),
       _MicTestState.listening => (
         CheckWording.speakingMicTestBodyListening,
         CheckWording.speakingTestStatusListening,
@@ -874,6 +930,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
       padding: const EdgeInsetsDirectional.fromSTEB(16, 24, 16, 16),
       crossAxisAlignment: CrossAxisAlignment.start,
       footer: switch (_micTestState) {
+        _MicTestState.playing => const SizedBox.shrink(),
         _MicTestState.listening => CheckPinnedPrimaryFooter(
           buttonKey: const Key('speaking-test-finish-rec'),
           label: CheckWording.finishRecording,
@@ -887,12 +944,12 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
           onPrimaryPressed: _startFromMicTest,
           quietLabel: CheckWording.recordTestAgain,
           quietKey: const Key('speaking-test-redo'),
-          onQuietPressed: _startMicTestListen,
+          onQuietPressed: () => unawaited(_runMicTest()),
         ),
         _MicTestState.nothingHeard => CheckPinnedLinkFooter(
           primaryLabel: CheckWording.recordTestAgain,
           primaryKey: const Key('speaking-test-redo'),
-          onPrimaryPressed: _startMicTestListen,
+          onPrimaryPressed: () => unawaited(_runMicTest()),
           quietLabel: CheckWording.backToLevelCheck,
           quietKey: const Key('speaking-mic-back'),
           onQuietPressed: () {
@@ -915,7 +972,11 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
         NocheCard(
           child: Row(
             children: [
-              CheckAudioBars(active: _micTestState == _MicTestState.listening),
+              CheckAudioBars(
+                active:
+                    _micTestState == _MicTestState.playing ||
+                    _micTestState == _MicTestState.listening,
+              ),
               const SizedBox(width: 14),
               _liveStatusColumn(
                 statusText,

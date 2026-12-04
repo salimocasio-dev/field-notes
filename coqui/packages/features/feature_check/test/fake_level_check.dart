@@ -1,9 +1,25 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 
 import '../tool/fake_level_check.dart';
 
 /// Full fake SIELE Global level check (Reading, Listening, Writing, Speaking).
 CheckTest buildTestLevelCheck() => buildFakeLevelCheckTest();
+
+/// Reads the published Spanish level-check form from the repository.
+CheckTest loadRealSpanishLevelCheck() {
+  const path = 'content/check/es/level_check_form1.json';
+  var dir = Directory.current;
+  while (!File('${dir.path}/$path').existsSync()) {
+    final parent = dir.parent;
+    if (parent.path == dir.path) throw StateError('repo root not found');
+    dir = parent;
+  }
+  final json = File('${dir.path}/$path').readAsStringSync();
+  return CheckTest.fromJson(jsonDecode(json) as Map<String, dynamic>);
+}
 
 /// Partial fake SIELE Global level check containing only Reading and Listening
 /// papers, used to verify the `Coming soon` sheet for unavailable skills.

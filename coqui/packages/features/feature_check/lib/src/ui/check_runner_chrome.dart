@@ -889,7 +889,37 @@ class CheckChoiceCard extends StatelessWidget {
   }
 }
 
-/// Renders a [picture] scene slug via [PictureSource] and [CourseCatalog.pairFor].
+/// Turns a picture path into the address of the file.
+typedef CheckImageUrl = String Function(String path);
+
+/// Turns an address into the picture to load.
+typedef CheckImageProvider = ImageProvider Function(String url);
+
+/// `libros/` + the path + `?v=39`, the old site's relative address.
+String defaultCheckImageUrl(String path) => 'libros/$path?v=39';
+
+/// The picture at [url], over the network.
+ImageProvider networkCheckImage(String url) => NetworkImage(url);
+
+/// Provides the module's image loaders to nested level-check pictures.
+class CheckPictureImages extends InheritedWidget {
+  const CheckPictureImages({
+    super.key,
+    required this.imageUrl,
+    required this.imageProvider,
+    required super.child,
+  });
+
+  final CheckImageUrl imageUrl;
+  final CheckImageProvider imageProvider;
+
+  @override
+  bool updateShouldNotify(CheckPictureImages oldWidget) =>
+      imageUrl != oldWidget.imageUrl ||
+      imageProvider != oldWidget.imageProvider;
+}
+
+/// Renders dedicated word pictures or ordinary pair and scene references.
 class CheckPictureBox extends StatelessWidget {
   const CheckPictureBox({
     super.key,
@@ -899,6 +929,8 @@ class CheckPictureBox extends StatelessWidget {
     this.height = 64,
     this.borderRadius = 10,
     this.semanticLabel,
+    this.imageUrl,
+    this.imageProvider,
   });
 
   final String picture;
@@ -907,9 +939,30 @@ class CheckPictureBox extends StatelessWidget {
   final double height;
   final double borderRadius;
   final String? semanticLabel;
+  final CheckImageUrl? imageUrl;
+  final CheckImageProvider? imageProvider;
+
+  static const _picturePixels = 128;
+  static final _assetLike = RegExp(
+    r'[/\\]|^word_assets(?:$|[%?#])|\.(?:png|jpe?g|gif|webp|svg|avif|bmp)(?:$|[?#])',
+    caseSensitive: false,
+  );
 
   @override
   Widget build(BuildContext context) {
+    final path = picture.trim();
+    if (WordPictureEntry.isValidAssetPath(path)) {
+      final inherited = context
+          .dependOnInheritedWidgetOfExactType<CheckPictureImages>();
+      final url = (imageUrl ?? inherited?.imageUrl ?? defaultCheckImageUrl)(
+        path,
+      );
+      final provider =
+          imageProvider ?? inherited?.imageProvider ?? networkCheckImage;
+      return _wordPicture(context, provider(url));
+    }
+    if (_assetLike.hasMatch(path)) return _wordPicture(context, null);
+
     final pair = course.pairFor(picture);
     final ref = pair != null
         ? PictureRef.of(pair, pair.yes)
@@ -931,4 +984,48 @@ class CheckPictureBox extends StatelessWidget {
     if (semanticLabel == null || semanticLabel!.isEmpty) return box;
     return Semantics(image: true, label: semanticLabel, child: box);
   }
+
+  Widget _wordPicture(BuildContext context, ImageProvider? image) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = math.min(
+          constraints.hasBoundedWidth ? constraints.maxWidth : height,
+          height,
+        );
+        final scale = (room * dpr / _picturePixels).floor();
+        final side = scale >= 1 ? _picturePixels * scale / dpr : room;
+        return Semantics(
+          image: true,
+          label: semanticLabel,
+          child: ExcludeSemantics(
+            child: SizedBox(
+              width: side,
+              height: side,
+              child: image == null
+                  ? _pictureNotLoaded()
+                  : Image(
+                      image: image,
+                      width: side,
+                      height: side,
+                      fit: BoxFit.contain,
+                      filterQuality: FilterQuality.none,
+                      gaplessPlayback: true,
+                      errorBuilder: (context, error, stack) =>
+                          _pictureNotLoaded(),
+                    ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _pictureNotLoaded() => Center(
+    child: Text(
+      ExamWording.pictureNotLoaded,
+      textAlign: TextAlign.center,
+      style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+    ),
+  );
 }
