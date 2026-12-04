@@ -88,6 +88,10 @@ void main() {
         ];
         expect(areas, isNotEmpty);
         for (final a in areas) {
+          final distractor = areas.firstWhere(
+            (b) => b.itemId != a.itemId,
+            orElse: () => a,
+          );
           final prompt = TownActivePrompt(
             kind: TownPromptKind.listening,
             speakerId: 'x',
@@ -96,7 +100,12 @@ void main() {
             dueWordId: a.itemId,
             options: [
               TownPromptOption(id: a.itemId!, label: 'a', itemId: a.itemId),
-              const TownPromptOption(id: 'zz', label: 'z', itemId: 'zz'),
+              if (distractor.itemId != a.itemId)
+                TownPromptOption(
+                  id: distractor.itemId!,
+                  label: 'z',
+                  itemId: distractor.itemId,
+                ),
             ],
           );
           engine.emitSnapshot(

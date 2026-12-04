@@ -154,6 +154,7 @@ abstract final class TownA1Layer {
     final sorted = pack.npcs.values.toList()
       ..sort((a, b) => a.id.compareTo(b.id));
 
+    final anyRoomPlaced = pack.npcs.values.any((n) => n.hasRoomPlacement);
     final scheduled = <TownNpc>[];
     for (final npc in sorted) {
       if (!npc.isVisibleFor(
@@ -167,7 +168,7 @@ abstract final class TownA1Layer {
         if (npc.roomForBlock(snapshot.timeBlock) == layout.id) {
           scheduled.add(npc);
         }
-      } else {
+      } else if (!anyRoomPlaced) {
         if (npc.homeBuildingId == snapshot.currentBuildingId) {
           scheduled.add(npc);
         }

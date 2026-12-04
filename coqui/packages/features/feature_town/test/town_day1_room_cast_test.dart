@@ -973,6 +973,288 @@ void main() {
         isFalse,
       );
     });
+
+    testWidgets(
+      '10. listening prompt with out-of-room target shows all options in subtitle bar and completes on pill tap',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final unmodifiedEsPack = TownShotContent.load('es').pack;
+        final listeningPrompt = TownActivePrompt(
+          kind: TownPromptKind.listening,
+          speakerId: 'mama',
+          text: '¿Dónde está el bebé?',
+          clipId: 'ask_baby',
+          dueWordId: 'item_baby',
+          options: const [
+            TownPromptOption(
+              id: 'item_baby',
+              label: 'bebé',
+              itemId: 'item_baby',
+            ),
+            TownPromptOption(
+              id: 'item_window',
+              label: 'ventana',
+              itemId: 'item_window',
+            ),
+            TownPromptOption(
+              id: 'item_chair',
+              label: 'silla',
+              itemId: 'item_chair',
+            ),
+            TownPromptOption(
+              id: 'item_water',
+              label: 'agua',
+              itemId: 'item_water',
+            ),
+          ],
+        );
+
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_front',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {'family_house', 'town_square'},
+            activePrompt: listeningPrompt,
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd is SubmitListeningPick && cmd.itemId == 'item_baby') {
+              eng.emitSnapshot(copyTownSnapshot(eng.state, clearPrompt: true));
+              return const TownListeningOutcomeEvent(
+                targetWordId: 'item_baby',
+                pickedItemId: 'item_baby',
+                correct: true,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: MediaQuery(
+              data: const MediaQueryData(size: Size(390, 844)),
+              child: Scaffold(
+                body: TownRoomScreen(
+                  services: makeRoomServices(
+                    engine: engine,
+                    pack: unmodifiedEsPack,
+                    reduceMotion: true,
+                  ),
+                  spritePack: creators,
+                  worldSprites: world,
+                  lifeStage: TownSaveStore.lifeStageKid,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('item_baby')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('item_window')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('item_chair')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('item_water')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(TownRoomScreen.listeningOptionKey('item_baby')),
+        );
+        await tester.pump();
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(
+          engine.commands,
+          contains(const SubmitListeningPick('item_baby')),
+        );
+        expect(roomState.effectiveActivePrompt, isNull);
+      },
+    );
+
+    testWidgets(
+      '11. listening prompt with all options and target in-room keeps fallback pills empty and completes on world tap',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final unmodifiedEsPack = TownShotContent.load('es').pack;
+        final listeningPrompt = TownActivePrompt(
+          kind: TownPromptKind.listening,
+          speakerId: 'mama',
+          text: '¿Dónde está el agua?',
+          clipId: 'ask_water',
+          dueWordId: 'item_water',
+          options: const [
+            TownPromptOption(
+              id: 'item_water',
+              label: 'agua',
+              itemId: 'item_water',
+            ),
+            TownPromptOption(
+              id: 'item_juice',
+              label: 'jugo',
+              itemId: 'item_juice',
+            ),
+            TownPromptOption(
+              id: 'item_chair',
+              label: 'silla',
+              itemId: 'item_chair',
+            ),
+          ],
+        );
+
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_front',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {'family_house', 'town_square'},
+            activePrompt: listeningPrompt,
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd is SubmitListeningPick && cmd.itemId == 'item_water') {
+              eng.emitSnapshot(copyTownSnapshot(eng.state, clearPrompt: true));
+              return const TownListeningOutcomeEvent(
+                targetWordId: 'item_water',
+                pickedItemId: 'item_water',
+                correct: true,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: MediaQuery(
+              data: const MediaQueryData(size: Size(390, 844)),
+              child: Scaffold(
+                body: TownRoomScreen(
+                  services: makeRoomServices(
+                    engine: engine,
+                    pack: unmodifiedEsPack,
+                    reduceMotion: true,
+                  ),
+                  spritePack: creators,
+                  worldSprites: world,
+                  lifeStage: TownSaveStore.lifeStageKid,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('item_water')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('item_juice')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(TownRoomScreen.listeningOptionKey('item_chair')),
+          findsNothing,
+        );
+
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_water');
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(
+          engine.commands,
+          contains(const SubmitListeningPick('item_water')),
+        );
+        expect(roomState.effectiveActivePrompt, isNull);
+      },
+    );
+
+    test('12. scheduledNpcsForRoom uses homeBuildingId fallback only when pack has no room placement', () {
+      final room = esPack.rooms['family_house_bedroom']!;
+      final snapshot = TownSnapshot(
+        currentBuildingId: 'family_house',
+        currentRoomId: 'family_house_bedroom',
+        timeBlock: TownTimeBlock.morning,
+        townDay: 1,
+        learnerLevel: CefrLevel.a1,
+        money: 20,
+        appearance: CreatorCatalog.defaultKidAppearance,
+        unlockedBuildingIds: const {'family_house'},
+      );
+      final unplacedNpc = TownNpc(
+        id: 'guest_unplaced',
+        name: 'Tía',
+        role: 'family',
+        level: CefrLevel.a1,
+        homeBuildingId: 'family_house',
+        appearance: CreatorCatalog.defaultAdultAppearance,
+      );
+
+      final roomPlacedPack = FakeTownPack(
+        language: Language.spanish,
+        layout: esPack.layout,
+        items: esPack.items,
+        rooms: esPack.rooms,
+        npcs: {'mama': esPack.npcs['mama']!, 'guest_unplaced': unplacedNpc},
+      );
+      expect(
+        TownA1Layer.scheduledNpcsForRoom(
+          pack: roomPlacedPack,
+          snapshot: snapshot,
+          layout: room,
+          effectiveLifeStage: TownLifeStage.a1Kid,
+        ),
+        isEmpty,
+      );
+
+      final legacyPack = FakeTownPack(
+        language: Language.spanish,
+        layout: esPack.layout,
+        items: esPack.items,
+        rooms: esPack.rooms,
+        npcs: {'guest_unplaced': unplacedNpc},
+      );
+      expect(
+        TownA1Layer.scheduledNpcsForRoom(
+          pack: legacyPack,
+          snapshot: snapshot,
+          layout: room,
+          effectiveLifeStage: TownLifeStage.a1Kid,
+        ).map((n) => n.id).toList(),
+        ['guest_unplaced'],
+      );
+    });
   });
 
   group('Real 390x844 phone-width TownRoomScreen screenshots', () {

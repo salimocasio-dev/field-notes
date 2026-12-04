@@ -2327,21 +2327,26 @@ class TownRoomScreenState extends State<TownRoomScreen>
               ? pack.npcs[speakerId]?.name
               : null;
 
-          final hasInWorldListeningTarget =
+          bool hasInWorldTouchArea(String? id) {
+            if (id == null || id.isEmpty) return false;
+            return bundle.layout.touchAreas.any(
+              (ta) => ta.itemId == id || ta.id == id,
+            );
+          }
+
+          final allListeningOptionsInWorld =
               prompt != null &&
               prompt.kind == TownPromptKind.listening &&
-              prompt.options.any(
-                (opt) => bundle.layout.touchAreas.any(
-                  (ta) =>
-                      (ta.itemId != null &&
-                          ta.itemId == (opt.itemId ?? opt.id)) ||
-                      ta.id == opt.id,
-                ),
+              prompt.options.isNotEmpty &&
+              (prompt.dueWordId == null ||
+                  hasInWorldTouchArea(prompt.dueWordId)) &&
+              prompt.options.every(
+                (opt) => hasInWorldTouchArea(opt.itemId ?? opt.id),
               );
           final fallbackListeningOptions = <TownPromptOption>[
             if (prompt != null &&
                 prompt.kind == TownPromptKind.listening &&
-                !hasInWorldListeningTarget)
+                !allListeningOptionsInWorld)
               ...prompt.options,
           ];
 
