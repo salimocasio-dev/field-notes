@@ -929,7 +929,7 @@ abstract final class TownMapBake {
           cy + hy + 0.18,
           hz,
           0.95,
-          toneWall(build.C.red),
+          toneWall(const [204, 134, 72]),
           toneWall(build.C.peach),
         );
         // Covered front wooden porch with 2 posts & railing.
@@ -949,7 +949,7 @@ abstract final class TownMapBake {
           cx + 1.15,
           cy + hy + 0.68,
           1.38,
-          toneWall(build.C.red),
+          toneWall(const [204, 134, 72]),
         );
         for (final px in [cx - 0.95, cx + 0.95]) {
           build.fastBlock(
@@ -965,7 +965,7 @@ abstract final class TownMapBake {
         drawDoor('y', cy + hy, cx + 0.25, 0.62, 1.15);
         drawWindow('y', cy + hy, cx - 0.65, 1.05, 0.55, 0.55);
         drawWindow('x', cx + hx, cy - 0.2, 1.05, 0.55, 0.55);
-        build.bush(cx - hx - 0.45, cy + 0.5, 0.34, const [226, 98, 128]);
+        build.bush(cx - hx - 0.45, cy + 0.5, 0.34, const [242, 194, 78]);
         build.shadowBox(cx - hx, cy - hy, cx + hx, cy + hy, hz + 0.8);
         recordDoorGlow(cx + 0.25, cy + hy + 0.75);
         addPadlock(cx + 0.25, cy + hy + 0.85, 0.2);
@@ -1033,7 +1033,7 @@ abstract final class TownMapBake {
           cx + 1.25,
           1.62,
           1.92,
-          iso.rampOf(toneWall(build.C.red))[3],
+          iso.rampOf(toneWall(build.C.orange))[3],
         );
         drawDoor('y', cy + hy, cx, 0.68, 1.22);
         drawWindow('y', cy + hy, cx - 0.92, 1.02, 0.62, 0.58);
@@ -1044,7 +1044,7 @@ abstract final class TownMapBake {
           cy + hy,
           0.62,
           1.52,
-          build.C.red,
+          build.C.orange,
           build.C.white,
         );
         // Fruit crates outside.
@@ -1089,7 +1089,7 @@ abstract final class TownMapBake {
           cx + hx,
           cy + hy,
           hz,
-          toneWall(const [232, 128, 96]),
+          toneWall(const [232, 178, 118]),
         );
         build.flatRoof(
           cx - hx,
@@ -1223,7 +1223,7 @@ abstract final class TownMapBake {
           cy - 1.5,
           1.75,
           0.72,
-          toneWall(const [226, 86, 48]),
+          toneWall(const [240, 172, 62]),
           'rough',
         );
         build.fastBlock(
@@ -1235,7 +1235,7 @@ abstract final class TownMapBake {
           0.32,
           toneWall(build.C.wood),
         );
-        build.bush(cx - 1.35, cy + 0.85, 0.34, const [240, 124, 146]);
+        build.bush(cx - 1.35, cy + 0.85, 0.34, const [188, 148, 224]);
         build.bush(cx + 1.25, cy + 0.75, 0.30, build.C.leaf);
         iso.castShadow(cx + 0.1, cy - 1.5, 1.5, 0.75);
         addPadlock(cx, cy + 1.2, 0.15);
@@ -1306,7 +1306,7 @@ abstract final class TownMapBake {
         build.palm(cx + 1.35, cy - 0.5, 2.1, -0.45, 7);
         build.palm(cx + 0.1, cy - 1.35, 2.3, 0.35, 11);
         for (final umb in [
-          (ux: cx - 0.45, uy: cy + 0.45, col: build.C.red),
+          (ux: cx - 0.45, uy: cy + 0.45, col: build.C.orange),
           (ux: cx + 0.85, uy: cy + 0.65, col: build.C.teal),
         ]) {
           iso.capsule(
@@ -1505,8 +1505,8 @@ abstract final class TownMapBake {
         drawDoor('y', cy + hy, cx, 0.62, 1.15);
         drawWindow('y', cy + hy, cx - 0.95, 1.82, 0.48, 0.48);
         drawWindow('y', cy + hy, cx + 0.95, 1.82, 0.48, 0.48);
-        // Coral-red cross emblem.
-        final medCol = iso.rampOf(toneWall(build.C.red))[3];
+        // Teal medical cross emblem.
+        final medCol = iso.rampOf(toneWall(build.C.teal))[3];
         build.onWall('y', cy + hy, cx - 0.16, cx + 0.16, 1.82, 1.98, medCol);
         build.onWall('y', cy + hy, cx - 0.07, cx + 0.07, 1.68, 2.12, medCol);
         build.shadowBox(cx - hx, cy - hy, cx + hx, cy + hy, hz + 0.35);
@@ -1687,7 +1687,7 @@ abstract final class TownMapBake {
             cy + hy + 0.16,
             hz,
             0.88,
-            toneWall(build.C.red),
+            toneWall(const [204, 134, 72]),
             toneWall(build.C.peach),
           );
           drawDoor('y', cy + hy, cx + 0.25, 0.56, 1.12);
