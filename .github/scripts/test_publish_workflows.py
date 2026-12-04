@@ -5,8 +5,10 @@ Covers:
   - .github/scripts/sitio_publish_gate.py
   - .github/scripts/stage_pages_site.py
   - .github/scripts/voz_publish_pr.py
+  - .github/scripts/town_audio_publish_pr.py
   - .github/workflows/coqui-sitio.yml
   - .github/workflows/voz.yml
+  - .github/workflows/town-audio.yml
 
 Stdlib-only Python 3.12 (`unittest`). Makes zero live network calls.
 """
@@ -32,6 +34,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import sitio_publish_gate as gate  # noqa: E402
 import stage_pages_site as stage  # noqa: E402
+import town_audio_publish_pr as town_pr  # noqa: E402
 import voz_publish_pr as voz_pr  # noqa: E402
 
 
@@ -2240,6 +2243,395 @@ class WorkflowStaticValidationTests(unittest.TestCase):
                     re.M,
                 )
                 self.assertIsNotNone(matched, f"dry_voz.py expects {key} in voz.yml")
+
+
+class TownAudioPublishPrTests(unittest.TestCase):
+    BRANCH = town_pr.BRANCH
+    JOURNAL_REF = town_pr.JOURNAL_REF
+    MANIFEST = town_pr.MANIFEST
+    AUDIO = town_pr.AUDIO_DIR
+    JOURNAL = town_pr.JOURNAL_DIR
+    MANIFEST_TEXT = (
+        '{\n  "costEstimate": {\n    "waves": {\n      "wave1_a1": {\n'
+        '        "amountSpentUsd": %s\n      }\n    }\n  }\n}\n'
+    )
+
+    def _manifest(self, spent: str) -> str:
+        return self.MANIFEST_TEXT % spent
+
+    def _setup(self, base: Path) -> tuple[Path, Path, Path]:
+        """Bare origin, a working clone with main pushed, and a fake gh bin dir."""
+        origin = base / "origin.git"
+        origin.mkdir()
+        _git(origin, "init", "-q", "--bare", "-b", "main")
+        work = base / "work"
+        work.mkdir()
+        _init_repo(work)
+        _write_file(work / self.MANIFEST, self._manifest("0.0"))
+        _write_file(work / "README.md", "one\n")
+        _commit_all(work, "initial")
+        _git(work, "remote", "add", "origin", str(origin))
+        _git(work, "push", "-q", "-u", "origin", "main")
+        bin_dir = base / "bin"
+        self._fake_gh(base, "gh list empty")
+        return origin, work, bin_dir
+
+    def _fake_gh(self, base: Path, mode: str) -> None:
+        bin_dir = base / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        log = base / "gh_log.txt"
+        body = f'printf "%s\\n" "$*" >> "{log}"\nprintf "%s\\n" "$@" >> "{log}.argv"\n'
+        if mode == "open":
+            body += (
+                'if [ "$1 $2" = "pr list" ]; then\n'
+                '  echo \'[{"url":"https://github.com/o/r/pull/7"}]\'; exit 0\nfi\n'
+            )
+        else:
+            body += 'if [ "$1 $2" = "pr list" ]; then echo "[]"; exit 0; fi\n'
+        if mode == "forbidden":
+            body += (
+                'echo "GraphQL: GitHub Actions is not permitted to create or approve '
+                'pull requests. (createPullRequest)" >&2\nexit 1\n'
+            )
+        else:
+            body += 'echo "https://github.com/o/r/pull/9"\n'
+        gh = bin_dir / "gh"
+        gh.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+        gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
+
+    def _clone(self, origin: Path, base: Path, name: str) -> Path:
+        dest = base / name
+        _git(base, "clone", "-q", str(origin), str(dest))
+        _git(dest, "config", "user.name", "Test Bot")
+        _git(dest, "config", "user.email", "test@example.com")
+        return dest
+
+    def _town(
+        self,
+        base: Path,
+        work: Path,
+        cmd: str,
+        *,
+        summary: Path | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        env["PATH"] = f"{base / 'bin'}:{env['PATH']}"
+        args = [sys.executable, str(SCRIPT_DIR / "town_audio_publish_pr.py"), cmd,
+                "--repo-root", str(work), "--repository", "o/r"]
+        if summary is not None:
+            args += ["--step-summary", str(summary)]
+        return subprocess.run(args, capture_output=True, text=True, env=env, check=False)
+
+    def _record(self, work: Path, clips: list[str], spent: str, journal: str = "j1") -> None:
+        for clip in clips:
+            _write_file(work / self.AUDIO / f"{clip}.mp3", f"mp3 {clip}")
+        _write_file(work / self.MANIFEST, self._manifest(spent))
+        _write_file(work / self.JOURNAL / "es.json", f'{{"v":"{journal}"}}\n')
+
+    def _ref(self, repo: Path, ref: str) -> str:
+        res = subprocess.run(["git", "-C", str(repo), "rev-parse", "-q", "--verify", ref],
+                             capture_output=True, text=True, check=False)
+        return res.stdout.strip()
+
+    def _first_run(self, base: Path) -> tuple[Path, Path]:
+        origin, work, _ = self._setup(base)
+        self.assertEqual(self._town(base, work, "prepare").returncode, 0)
+        self._record(work, ["a", "b", "c"], "0.05")
+        res = self._town(base, work, "publish", summary=base / "summary.md")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return origin, work
+
+    def test_first_publish_pushes_branch_and_journal_and_opens_pr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work, _ = self._setup(base)
+            main_before = self._ref(origin, "refs/heads/main")
+            self.assertEqual(self._town(base, work, "prepare").returncode, 0)
+            self._record(work, ["a", "b", "c"], "0.05")
+            res = self._town(base, work, "publish", summary=base / "summary.md")
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            self.assertEqual(self._ref(origin, "refs/heads/main"), main_before)
+            self.assertEqual(_git(work, "rev-parse", "--abbrev-ref", "HEAD"), self.BRANCH)
+            self.assertEqual(_git(origin, "log", "-1", "--pretty=%s", self.BRANCH),
+                             "Audio: Town Wave 1 A1")
+            tree = _git(origin, "ls-tree", "-r", "--name-only", self.BRANCH).splitlines()
+            self.assertIn(f"{self.AUDIO}/a.mp3", tree)
+            self.assertFalse([p for p in tree if ".town-audio" in p], tree)
+            self.assertEqual(_git(origin, "rev-list", "--count", f"main..{self.BRANCH}"), "1")
+
+            journal = _git(origin, "ls-tree", "-r", "--name-only", self.JOURNAL_REF)
+            self.assertEqual(journal, f"{self.JOURNAL}/es.json")
+            self.assertEqual(_git(origin, "rev-list", "--count", self.JOURNAL_REF), "1")
+            self.assertEqual(_git(origin, "log", "-1", "--pretty=%P", self.JOURNAL_REF), "")
+
+            argv = (base / "gh_log.txt.argv").read_text(encoding="utf-8")
+            self.assertIn("pr\ncreate\n", argv)
+            self.assertIn("--title\nAudio: Town Wave 1 A1 (es-PR)\n", argv)
+            self.assertIn("Part of #785", argv)
+            self.assertIn("**mp3 files in this PR:** 3", argv)
+            self.assertIn("$0.0500 of the $0.29 cap", argv)
+            self.assertNotRegex(argv, r"(?i)\b(closes|fixes|resolves)\b")
+            self.assertIn("pull/9", (base / "summary.md").read_text(encoding="utf-8"))
+
+    def test_rerun_from_fresh_clone_resumes_on_newest_main_without_second_pr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work = self._first_run(base)
+            first_tip = self._ref(origin, f"refs/heads/{self.BRANCH}")
+            first_journal = self._ref(origin, self.JOURNAL_REF)
+            # main moves on while the audio PR is unmerged.
+            _git(work, "checkout", "-q", "main")
+            _write_file(work / "README.md", "two\n")
+            new_main = _commit_all(work, "main moved")
+            _git(work, "push", "-q", "origin", "main")
+
+            fresh = self._clone(origin, base, "fresh")
+            self.assertEqual(self._town(base, fresh, "prepare").returncode, 0)
+            self.assertTrue((fresh / self.AUDIO / "a.mp3").exists())
+            self.assertTrue((fresh / self.JOURNAL / "es.json").exists())
+            self.assertIn("0.05", (fresh / self.MANIFEST).read_text(encoding="utf-8"))
+
+            self._record(fresh, ["d", "e"], "0.08", journal="j2")
+            self._fake_gh(base, "open")
+            summary = base / "summary2.md"
+            res = self._town(base, fresh, "publish", summary=summary)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            tip = self._ref(origin, f"refs/heads/{self.BRANCH}")
+            self.assertNotEqual(tip, first_tip)
+            self.assertEqual(self._ref(origin, f"{tip}^"), new_main)
+            self.assertEqual(_git(origin, "rev-list", "--count", f"main..{self.BRANCH}"), "1")
+            files = _git(origin, "ls-tree", "-r", "--name-only", self.BRANCH)
+            for clip in "abcde":
+                self.assertIn(f"{self.AUDIO}/{clip}.mp3", files)
+            self.assertNotEqual(self._ref(origin, self.JOURNAL_REF), first_journal)
+            self.assertEqual((base / "gh_log.txt.argv").read_text(encoding="utf-8").count("pr\ncreate\n"), 1)
+            self.assertIn("Close and reopen", summary.read_text(encoding="utf-8"))
+            self.assertEqual(_git(origin, "log", "-1", "--pretty=%s", "main"), "main moved")
+
+    def test_branch_left_behind_after_squash_merge_adds_only_new_clips(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work = self._first_run(base)
+            _git(work, "checkout", "-q", "main")
+            _git(work, "merge", "-q", "--squash", f"origin/{self.BRANCH}")
+            _git(work, "commit", "-q", "-m", "squash merge of the audio PR")
+            _git(work, "push", "-q", "origin", "main")
+
+            fresh = self._clone(origin, base, "fresh")
+            res = self._town(base, fresh, "prepare")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(_git(fresh, "status", "--porcelain", "--untracked-files=no"), "")
+            self._record(fresh, ["z"], "0.06", journal="j2")
+            res = self._town(base, fresh, "publish")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            changed = _git(origin, "diff", "--name-only", "main", self.BRANCH).splitlines()
+            self.assertEqual(sorted(changed), sorted([self.MANIFEST, f"{self.AUDIO}/z.mp3"]))
+
+    def test_prepare_refuses_branch_with_paths_outside_the_audio_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work, _ = self._setup(base)
+            _git(work, "checkout", "-q", "-b", self.BRANCH)
+            _write_file(work / "historia" / "cuentos" / "x.json", "{}\n")
+            _write_file(work / self.AUDIO / "ok.mp3", "mp3")
+            _commit_all(work, "sneaky")
+            _git(work, "push", "-q", "origin", self.BRANCH)
+            fresh = self._clone(origin, base, "fresh")
+            res = self._town(base, fresh, "prepare")
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("historia/cuentos/x.json", res.stderr)
+            self.assertNotIn("ok.mp3", res.stderr)
+
+    def test_publish_refuses_stray_staged_path_and_pushes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work, _ = self._setup(base)
+            self.assertEqual(self._town(base, work, "prepare").returncode, 0)
+            self._record(work, ["a"], "0.01")
+            _write_file(work / "historia" / "cuentos" / "x.json", "{}\n")
+            _git(work, "add", "historia/cuentos/x.json")
+            res = self._town(base, work, "publish")
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("historia/cuentos/x.json", res.stderr)
+            self.assertEqual(_git(origin, "for-each-ref", "--format=%(refname)"), "refs/heads/main")
+
+    def test_prepare_fails_when_main_changed_the_same_manifest_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work = self._first_run(base)
+            _git(work, "checkout", "-q", "main")
+            _write_file(work / self.MANIFEST, self._manifest("0.2"))
+            _commit_all(work, "main edits the manifest too")
+            _git(work, "push", "-q", "origin", "main")
+            fresh = self._clone(origin, base, "fresh")
+            res = self._town(base, fresh, "prepare")
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("same manifest lines", res.stderr)
+
+    def test_journal_only_publish_pushes_journal_without_branch_or_pr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work, _ = self._setup(base)
+            self.assertEqual(self._town(base, work, "prepare").returncode, 0)
+            _write_file(work / self.JOURNAL / "es.json", '{"batch":"submitted"}\n')
+            res = self._town(base, work, "publish")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            refs = _git(origin, "for-each-ref", "--format=%(refname)").splitlines()
+            self.assertEqual(sorted(refs), sorted(["refs/heads/main", self.JOURNAL_REF]))
+            self.assertFalse((base / "gh_log.txt").exists())
+            self.assertEqual(_git(work, "rev-parse", "--abbrev-ref", "HEAD"), "main")
+
+    def test_nothing_new_pushes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work = self._first_run(base)
+            fresh = self._clone(origin, base, "fresh")
+            self.assertEqual(self._town(base, fresh, "prepare").returncode, 0)
+            before = _git(origin, "for-each-ref", "--format=%(refname) %(objectname)")
+            res = self._town(base, fresh, "publish")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("nothing new", res.stdout)
+            self.assertEqual(_git(origin, "for-each-ref", "--format=%(refname) %(objectname)"), before)
+
+    def test_lease_fails_when_origin_branch_moved_after_prepare(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work = self._first_run(base)
+            fresh = self._clone(origin, base, "fresh")
+            self.assertEqual(self._town(base, fresh, "prepare").returncode, 0)
+            # Someone adds a commit to the audio branch while the recorder runs.
+            _git(work, "checkout", "-q", self.BRANCH)
+            _write_file(work / self.AUDIO / "other.mp3", "mp3")
+            _commit_all(work, "someone else")
+            _git(work, "push", "-q", "origin", self.BRANCH)
+            moved = self._ref(origin, f"refs/heads/{self.BRANCH}")
+            journal = self._ref(origin, self.JOURNAL_REF)
+
+            self._record(fresh, ["d"], "0.07", journal="j9")
+            res = self._town(base, fresh, "publish")
+            self.assertEqual(res.returncode, 1)
+            self.assertEqual(self._ref(origin, f"refs/heads/{self.BRANCH}"), moved)
+            self.assertEqual(self._ref(origin, self.JOURNAL_REF), journal)
+
+    def test_prepare_fails_when_ls_remote_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            _, work, _ = self._setup(base)
+            _git(work, "remote", "set-url", "origin", str(base / "does-not-exist.git"))
+            res = self._town(base, work, "prepare")
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("could not list origin refs", res.stderr)
+
+    def test_actions_forbidden_exits_zero_with_compare_url(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work, _ = self._setup(base)
+            self._fake_gh(base, "forbidden")
+            self.assertEqual(self._town(base, work, "prepare").returncode, 0)
+            self._record(work, ["a"], "0.01")
+            summary = base / "summary.md"
+            res = self._town(base, work, "publish", summary=summary)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            url = f"https://github.com/o/r/compare/main...{self.BRANCH}?expand=1"
+            self.assertIn(url, res.stdout)
+            self.assertIn(url, summary.read_text(encoding="utf-8"))
+            self.assertTrue(self._ref(origin, f"refs/heads/{self.BRANCH}"))
+
+
+class TownAudioWorkflowTests(unittest.TestCase):
+    WF = REPO_ROOT / ".github" / "workflows" / "town-audio.yml"
+    FIXED_ARGV = ["coqui/tool/town_audio/record_town_audio.py", "--pack", "es"]
+
+    def _text(self) -> str:
+        return self.WF.read_text(encoding="utf-8")
+
+    def _code(self) -> str:
+        return "\n".join(
+            line for line in self._text().splitlines() if not line.lstrip().startswith("#")
+        )
+
+    def test_workflow_contract(self) -> None:
+        text, code = self._text(), self._code()
+        self.assertEqual(re.findall(r"^name:\s*(.+)$", code, re.M), ["Town audio"])
+        on_block = re.search(r"^on:\n((?:[ ]+.*\n|\n)+)", code, re.M)
+        self.assertIsNotNone(on_block)
+        self.assertEqual(re.findall(r"^  (\w+):", on_block.group(1), re.M), ["workflow_dispatch"])
+
+        uses = WorkflowStaticValidationTests.USES_RE.findall(text)
+        self.assertGreaterEqual(len(uses), 2)
+        for ref in uses:
+            with self.subTest(uses=ref):
+                self.assertRegex(ref, WorkflowStaticValidationTests.PINNED_SHA_RE)
+
+        self.assertNotIn("git push", code)
+        for word in ("azure", "eleven", "historia"):
+            self.assertNotIn(word, code.lower())
+        self.assertNotRegex(code, re.compile(r"^\s*environment:", re.M))
+
+        self.assertEqual(code.count("secrets.GEMINI_API_KEY"), 1)
+        self.assertIn("GEMINI_API_KEY: ${{ !inputs.dry_run && secrets.GEMINI_API_KEY || '' }}", code)
+
+        self.assertIn("if: inputs.dry_run || github.ref == 'refs/heads/main'", code)
+        self.assertIn("if: always() && !inputs.dry_run && steps.record.outcome != 'skipped'", code)
+        self.assertRegex(code, r"dry_run:\n(?:\s+\w+:.*\n)*?\s+default: true")
+        self.assertRegex(code, r"(?m)^concurrency:\n  group: town-audio\n  cancel-in-progress: false")
+        self.assertRegex(code, r"(?m)^\s+contents: write\n\s+pull-requests: write")
+        self.assertIn("python3 .github/scripts/town_audio_publish_pr.py prepare", code)
+        self.assertIn("python3 .github/scripts/town_audio_publish_pr.py publish", code)
+        self.assertNotIn("${{", self._recorder_script())
+
+    def test_branch_is_the_content_lane(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "tools"))
+        try:
+            import lanes
+        finally:
+            sys.path.pop(0)
+        res = lanes.resolve_branch(lanes.load_lane_map(), town_pr.BRANCH)
+        self.assertIsNone(res.error)
+        self.assertEqual(res.lane_ids, ("content",))
+        self.assertTrue(res.restricted)
+
+    def _recorder_script(self) -> str:
+        m = re.search(
+            r"- name: Record the clips\n(?:.*\n)*?        run: \|\n((?:          .*\n)+)",
+            self._text(),
+        )
+        self.assertIsNotNone(m, "recorder step run script not found")
+        return "".join(line[10:] + "\n" for line in m.group(1).splitlines())
+
+    def _argv(self, **env: str) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp) / "bin"
+            bin_dir.mkdir()
+            fake = bin_dir / "python3"
+            fake.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+            fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+            script = Path(tmp) / "step.sh"
+            script.write_text(self._recorder_script(), encoding="utf-8")
+            full_env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", **env}
+            res = subprocess.run(["bash", "-e", str(script)], capture_output=True, text=True,
+                                 env=full_env, check=False)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return res.stdout.splitlines()
+
+    def test_recorder_step_arguments(self) -> None:
+        defaults = {"DRY_RUN": "true", "WAVE": "wave1_a1", "SPEAKERS": "", "LIMIT": "500",
+                    "BATCH": "true"}
+        self.assertEqual(
+            self._argv(**defaults),
+            [*self.FIXED_ARGV, "--wave", "wave1_a1", "--limit=500", "--batch", "--dry-run"],
+        )
+        self.assertEqual(
+            self._argv(**{**defaults, "SPEAKERS": "mama,abuela", "LIMIT": "20", "WAVE": "all"}),
+            [*self.FIXED_ARGV, "--wave", "all", "--speakers=mama,abuela", "--limit=20",
+             "--batch", "--dry-run"],
+        )
+        self.assertEqual(
+            self._argv(**{**defaults, "DRY_RUN": "false", "BATCH": "false", "LIMIT": ""}),
+            [*self.FIXED_ARGV, "--wave", "wave1_a1"],
+        )
 
 
 if __name__ == "__main__":
