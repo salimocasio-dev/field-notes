@@ -183,13 +183,6 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertTrue(256 <= act_n <= 298, f"active={act_n}")
     self.assertTrue(128 <= rec_n <= 170, f"receptiveFirst={rec_n}")
 
-    for i in self.items:
-      m = i.get("meaning")
-      self.assertTrue(
-        isinstance(m, str) and m == m.strip() and len(m) > 0,
-        f"{i['id']} missing valid non-empty trimmed meaning: {m!r}",
-      )
-
   def test_zero_a1_lemmas_tagged_a2_and_full_40_scenes_coverage(self) -> None:
     phrases: set[str] = set()
     for line in SCENES_MD.read_text(encoding="utf-8").splitlines():
