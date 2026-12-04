@@ -1,10 +1,12 @@
-/// The app: the shared look, the routes, the start (storage, the course), and the welcome around everything.
+/// The app: the shared look, the routes, the start (storage and names, then the one shell), the parts' course, and
+/// the welcome over everything.
 library;
 
 import 'dart:async';
 
 import 'package:app/src/addresses.dart';
 import 'package:app/src/content.dart';
+import 'package:app/src/home_chips.dart';
 import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
 import 'package:app/src/navigator.dart';
@@ -41,7 +43,6 @@ export 'package:app/src/loading.dart'
         shellLoadingKey,
         shellLoadingLineKey,
         tryAgainLabel;
-export 'package:app/src/shell.dart' show shellCourseTurnKey;
 export 'package:app/src/town_host_screen.dart'
     show TownHostKeys, TownHostScreen;
 
@@ -55,10 +56,6 @@ const SystemUiOverlayStyle nocheSystemUiStyle = SystemUiOverlayStyle(
   systemNavigationBarIconBrightness: Brightness.light,
   systemNavigationBarContrastEnforced: false,
 );
-
-// The app's two layers: the Town, and the parts.
-const ValueKey<String> _townLayerKey = ValueKey('town-layer');
-const ValueKey<String> _partsLayerKey = ValueKey('parts-layer');
 
 /// Setting key used by language pickers to store the active language code.
 const String _languageSettingKey = 'idioma';
@@ -75,7 +72,7 @@ List<String> _courseWords(CourseCatalog course) => [
 bool _isValidLanguageCode(String code) =>
     code.isNotEmpty && !code.contains('.') && !_whitespace.hasMatch(code);
 
-/// Where the start stands.
+/// Where a start stands: the shell's (storage and names), or the parts'.
 enum _Start { loading, failed, ready }
 
 /// What the start made, once the course is loaded.
@@ -115,29 +112,23 @@ class CoquiApp extends StatefulWidget {
   State<CoquiApp> createState() => _CoquiAppState();
 }
 
-class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
+class _CoquiAppState extends State<CoquiApp> {
   /// Mulberry32, seeded once from the clock at the start.
   late final Rng _rng = Mulberry32(widget.platform.clock.nowMs());
   late final ShellNavigator _nav = ShellNavigator(
     historyBack: widget.platform.historyBack,
   );
   late final GoRouter _router;
-  final ValueNotifier<({_Start state, int generation})> _start = ValueNotifier((
-    state: _Start.loading,
-    generation: 0,
-  ));
-  late final AnimationController _courseTurnController = AnimationController(
-    vsync: this,
-    value: 1.0,
-    animationBehavior: AnimationBehavior.preserve,
-  );
-  final ValueNotifier<bool> _courseTurnBlocking = ValueNotifier<bool>(false);
-  NocheMotionData? _cachedMotion;
+  // the shell's own start, then the parts'
+  final ValueNotifier<_Start> _boot = ValueNotifier(_Start.loading);
+  final ValueNotifier<_Start> _start = ValueNotifier(_Start.loading);
+  // counts the changes of the shell's own language
+  final ValueNotifier<int> _languageChanges = ValueNotifier(0);
   Future<AppStorage>? _storage;
+  AppStorage? _openStorage;
   ProgressStores? _stores;
-  Future<({AppStorage storage, ProgressStores stores, ShellNames names})>?
-  _storageAndStores;
-  // read once, with the storage, before either layer shows a name
+  Future<({AppStorage storage, ProgressStores stores})>? _storageAndStores;
+  // read once, with the storage, before the shell shows a name
   late final Future<ShellNames> _namesRead = ShellNames.load(
     widget.platform.bundle ?? rootBundle,
   );
@@ -149,10 +140,11 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   _Loaded? _loaded;
   Services? _services;
   List<FeatureModule>? _modules;
+  Services? _chrome;
+  ({Language language, CourseCatalog? course, bool still})? _chromeOf;
+  Language? _shownLanguage;
   bool _unlocked = false;
   bool _legacyStarted = false;
-  bool _animateInitialLoadArrival = false;
-  int _generation = 0;
   int _loadTicket = 0;
   String? _requestedLanguageCode;
   Object? _activeStoreLanguageSetting;
@@ -160,7 +152,6 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
   // new one, every other save keeps it.
   Object? _migratedProfile;
   bool _syncingLanguageSetting = false;
-  bool _pendingGoHome = false;
   // the welcome is asked once per app, whatever language is shown
   final WelcomeOnce _welcome = WelcomeOnce();
 
@@ -172,11 +163,17 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     SystemChrome.setSystemUIOverlayStyle(nocheSystemUiStyle);
     _router = GoRouter(
       initialLocation: widget.initialLocation ?? townPath,
-      redirect: (context, state) =>
-          routeOf(state.uri) == null ? townPath : null,
+      // what names no screen, and the centre tab's other name, are the Town's
+      redirect: (context, state) {
+        final route = routeOf(state.uri);
+        return route == null ||
+                (route == homeRoute && state.uri.path != townPath)
+            ? townPath
+            : null;
+      },
       routes: [
         // Every address, the Town's too, is one page with one key: one
-        // `_Screens` for the whole app, so the Town and the parts both stay.
+        // `_Screens` for the whole app, so one shell for it.
         for (final path in addressPatterns)
           GoRoute(
             path: path,
@@ -188,16 +185,15 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       ],
     );
     _nav.router = _router;
+    unawaited(_bootShell());
   }
 
-  Future<({AppStorage storage, ProgressStores stores, ShellNames names})>
+  Future<({AppStorage storage, ProgressStores stores})>
   _ensureStorageAndStores() async {
-    final existingStorage = _storage;
+    final existingStorage = _openStorage;
     final existingStores = _stores;
     if (existingStorage != null && existingStores != null) {
-      final storage = await existingStorage;
-      final names = _names = await _namesRead;
-      return (storage: storage, stores: existingStores, names: names);
+      return (storage: existingStorage, stores: existingStores);
     }
     final pending = _storageAndStores;
     if (pending != null) return pending;
@@ -208,8 +204,9 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
         widget.platform.clock,
       );
       _storesChanges ??= stores.changes.listen(_onProgressChanged);
-      final names = _names = await _namesRead;
-      return (storage: storage, stores: stores, names: names);
+      _names = await _namesRead;
+      _openStorage = storage;
+      return (storage: storage, stores: stores);
     }();
     _storageAndStores = future;
     try {
@@ -219,6 +216,85 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       _storage = null;
       rethrow;
     }
+  }
+
+  // What the shell needs before it can show: the storage and the names.
+  Future<void> _bootShell() async {
+    _boot.value = _Start.loading;
+    try {
+      await _ensureStorageAndStores();
+      if (!mounted) return;
+      _showLanguage();
+      _boot.value = _Start.ready;
+    } catch (_) {
+      if (mounted) _boot.value = _Start.failed;
+    }
+  }
+
+  // The loaded course, once the parts are ready.
+  CourseCatalog? get _course =>
+      _start.value == _Start.ready ? _loaded?.course : null;
+
+  // The language of the bar, the chips, the languages sheet and the welcome:
+  // the loaded course's own when it is the chosen one, else the shell's for
+  // the chosen code. So a choice shows before anything of it has loaded.
+  Language get _language {
+    final code = _stores!.currentLanguageCode;
+    final course = _course;
+    if (course != null && course.language.code == code) return course.language;
+    return _names.language(code);
+  }
+
+  // Never in a build: the welcome is told of the language's store before it
+  // looks at it, and may write to it.
+  void _showLanguage() {
+    final language = _language;
+    _welcome.loaded(_stores!.forLanguage(language));
+    if (language == _shownLanguage) return;
+    _shownLanguage = language;
+    _languageChanges.value++;
+  }
+
+  // One catalog for each language the app offers: the loaded course for its
+  // own, the language alone for the others.
+  List<CourseCatalog> _courses(CourseCatalog? loaded) => [
+    for (final language in _names.languages)
+      loaded != null && loaded.language.code == language.code
+          ? loaded
+          : LanguageOnlyCatalog(language),
+  ];
+
+  // The services of the shell's own screens (the languages sheet, the welcome,
+  // the home chips): from storage alone, so they work before a course is
+  // loaded, with no network, and after a failed load.
+  Services _chromeServices({required bool still}) {
+    final of = (language: _language, course: _course, still: still);
+    final had = _chrome;
+    if (had != null && of == _chromeOf) return had;
+    _chromeOf = of;
+    final p = widget.platform;
+    final stores = _stores!;
+    final loaded = of.course;
+    return _chrome = Services(
+      progress: stores.forLanguage(of.language),
+      progressStores: stores,
+      course: loaded != null && loaded.language == of.language
+          ? loaded
+          : LanguageOnlyCatalog(of.language),
+      availableCourses: _courses(loaded),
+      clips: NoOpClipPlayer(),
+      speech: p.speech,
+      call: const TownNoOpCallSession(),
+      nav: _nav,
+      clock: p.clock,
+      rng: _rng,
+      haptics: p.haptics,
+      info: p.info,
+      pictures: ScenePictures(bundle: p.bundle, still: still),
+      storage: _openStorage!.space,
+      reduceMotion: still,
+      entitlements: p.entitlements,
+    );
   }
 
   Future<CallSession> _ensureCallSession() async {
@@ -276,23 +352,13 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     _stores?.dispose();
     final clips = _loaded?.clips;
     if (clips != null) unawaited(clips.stop());
-    _courseTurnController.dispose();
-    _courseTurnBlocking.dispose();
     _nav.dispose();
     _router.dispose();
+    _boot.dispose();
     _start.dispose();
+    _languageChanges.dispose();
     super.dispose();
   }
-
-  NocheMotionData _currentMotion() =>
-      _cachedMotion ??
-      (WidgetsBinding
-              .instance
-              .platformDispatcher
-              .accessibilityFeatures
-              .disableAnimations
-          ? NocheMotion.reduced
-          : NocheMotion.normal);
 
   Future<CourseCatalog> _loadCourse(String languageCode) async {
     final loader = widget.platform.loadCourse;
@@ -315,29 +381,24 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
     return course;
   }
 
-  // The start (and language switch): the storage, ProgressStores on it, the chosen course (before the first screen,
-  // which needs it), the voice test's lines, the call, and the language's own progress store and clip player.
-  Future<void> _load({bool goHome = false}) async {
+  // The parts are not there until a load has made them again.
+  void _dropParts() {
+    final clips = _loaded?.clips;
+    if (clips != null) unawaited(clips.stop());
+    _services = null;
+    _modules = null;
+    _nav.answers = (_) => true;
+  }
+
+  // The parts' start (and language switch): the storage, ProgressStores on it, the chosen course (before their first
+  // screen, which needs it), the voice test's lines, the call, and the language's own progress store and clip player.
+  Future<void> _load() async {
     _legacyStarted = true;
     final ticket = ++_loadTicket;
-    _pendingGoHome = _pendingGoHome || goHome;
-    final isCourseTurn =
-        goHome && _loaded != null && _start.value.state == _Start.ready;
-    Future<void>? fadeOutFuture;
-    if (isCourseTurn) {
-      _courseTurnBlocking.value = true;
-      final motion = _currentMotion();
-      fadeOutFuture = _courseTurnController
-          .animateTo(0.0, duration: motion.quick, curve: motion.exit)
-          .orCancel
-          .catchError((_) {});
-    } else {
-      _courseTurnBlocking.value = false;
-      _courseTurnController.value = 1.0;
-      _start.value = (state: _Start.loading, generation: _generation);
-    }
+    _dropParts();
+    _start.value = _Start.loading;
     try {
-      final (:storage, :stores, names: _) = await _ensureStorageAndStores();
+      final (:storage, :stores) = await _ensureStorageAndStores();
       if (!mounted || ticket != _loadTicket) return;
       final requestedCode = stores.currentLanguageCode;
       _requestedLanguageCode = requestedCode;
@@ -365,10 +426,6 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       // CallSession is language-agnostic: each start(CallBrief) takes its agentId from the course.
       final call = await _ensureCallSession();
       if (!mounted || ticket != _loadTicket) return;
-      if (fadeOutFuture != null) {
-        await fadeOutFuture;
-        if (!mounted || ticket != _loadTicket) return;
-      }
       if (course.language.code != requestedCode) {
         _requestedLanguageCode = course.language.code;
         _syncingLanguageSetting = true;
@@ -392,46 +449,17 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       _activeStoreLanguageSetting = progress.setting(_languageSettingKey);
       _welcome.loaded(progress);
       _migrateLegacyExtra(course, progress);
-      final prevClips = _loaded?.clips;
-      if (prevClips != null) unawaited(prevClips.stop());
       final clips = ScopedClipPlayer(
         scope: course.language.code,
         clipInfo: course.clip,
         create: widget.platform.clipPlayer,
       );
       if (_unlocked) unawaited(clips.unlock());
-      _animateInitialLoadArrival = _loaded == null;
       _loaded = _Loaded(course, progress, clips, storage, call, voiceTest);
-      _services = null;
-      _modules = null;
-      _generation++;
-      final shouldGoHome = _pendingGoHome;
-      _pendingGoHome = false;
-      final shown = routeOf(_router.routeInformationProvider.value.uri);
-      // the old map, opened by its address, stays where it is
-      if (shouldGoHome &&
-          !_nav.isLeavingLesson &&
-          shown != homeRoute &&
-          shown != const TabRoute(NocheTabs.map)) {
-        _nav.go(homeRoute);
-      }
-      _courseTurnBlocking.value = false;
-      _start.value = (state: _Start.ready, generation: _generation);
-      if (isCourseTurn) {
-        final motion = _currentMotion();
-        unawaited(
-          _courseTurnController
-              .animateTo(1.0, duration: motion.move, curve: motion.enter)
-              .orCancel
-              .catchError((_) {}),
-        );
-      }
+      _start.value = _Start.ready;
+      _showLanguage();
     } catch (_) {
-      if (mounted && ticket == _loadTicket) {
-        _courseTurnBlocking.value = false;
-        _courseTurnController.value = 1.0;
-        _start.value = (state: _Start.failed, generation: _generation);
-      }
+      if (mounted && ticket == _loadTicket) _start.value = _Start.failed;
     }
   }
 
@@ -443,10 +471,12 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
 
   void _onProgressChanged(void _) {
     if (!mounted || _syncingLanguageSetting) return;
-    // parts never started have nothing to reload
-    if (!_legacyStarted) return;
     final stores = _stores;
     if (stores == null) return;
+    // the shell's own language changes at once, whatever the parts do
+    if (_boot.value == _Start.ready) _showLanguage();
+    // parts never started have nothing to reload
+    if (!_legacyStarted) return;
     final loaded = _loaded;
     // Only a replaced profile (an import) is migrated again, not every save: a goal he saves goes through
     // `progress.add` into the same list and must stay there while he looks at it.
@@ -454,12 +484,13 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
         !identical(loaded.progress.raw['palabras'], _migratedProfile)) {
       _migrateLegacyExtra(loaded.course, loaded.progress);
     }
-    // On the Town the parts change behind it; elsewhere the app goes home.
-    final onTown = _router.routeInformationProvider.value.uri.path == townPath;
+    // The parts load again behind whatever shows; a screen of theirs was in
+    // the old language, so the app goes home at once.
     void reload(String code) {
       _requestedLanguageCode = code;
-      if (onTown) _pendingGoHome = false;
-      unawaited(_load(goHome: !onTown));
+      final shown = routeOf(_router.routeInformationProvider.value.uri);
+      if (shown != homeRoute && !_nav.isLeavingLesson) _nav.go(homeRoute);
+      unawaited(_load());
     }
 
     final sharedCode = stores.currentLanguageCode;
@@ -516,14 +547,14 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       filePicker: p.filePicker,
       bookFiles: p.bookFiles,
       webPages: p.webPages,
+      progressStores: _stores,
+      availableCourses: _courses(l.course),
     );
     final modules = coquiModules(
       switches: widget.switches,
       bookImageUrl: (path) => bookImageUrl(p.contentBase, path),
       entitlements: p.entitlements,
       voiceTest: l.voiceTest,
-      mapOverlayOpacity: _courseTurnController,
-      animateMapColdLoad: _animateInitialLoadArrival,
     );
     _modules = modules;
     _nav.answers = (route) {
@@ -556,29 +587,26 @@ class _CoquiAppState extends State<CoquiApp> with TickerProviderStateMixin {
       canvasColor: NocheColors.ground,
     ),
     routerConfig: _router,
-    builder: (context, child) {
-      _cachedMotion = NocheMotion.of(context);
-      return AnnotatedRegion<SystemUiOverlayStyle>(
-        value: nocheSystemUiStyle,
-        // Android 16 enforces transparent system bars. Paint their background
-        // ourselves and keep legacy screens inside the system insets.
-        child: ColoredBox(
-          color: NocheColors.ground,
-          child: SafeArea(
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _firstTap,
-              child: child,
-            ),
+    builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+      value: nocheSystemUiStyle,
+      // Android 16 enforces transparent system bars. Paint their background
+      // ourselves and keep legacy screens inside the system insets.
+      child: ColoredBox(
+        color: NocheColors.ground,
+        child: SafeArea(
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _firstTap,
+            child: child,
           ),
         ),
-      );
-    },
+      ),
+    ),
   );
 }
 
-/// The app's one page: the Town, and the parts in its place. Each of the two is made the first time its address shows,
-/// then kept: the Town stays alive while a part is open, and a part while the Town shows.
+/// The app's one page: the loading surface until the storage and the names are read, then the one [AppShell], with
+/// the Town as its centre tab, and the welcome over all of it.
 class _Screens extends StatefulWidget {
   const _Screens({required this.app, required this.address});
 
@@ -594,13 +622,11 @@ class _ScreensState extends State<_Screens>
   final GlobalKey _loadingKey = GlobalKey();
   final GlobalKey _failedKey = GlobalKey();
 
-  late ({_Start state, int generation}) _phase = widget.app._start.value;
-  _Start? _lastBuiltState;
+  late _Start _phase = widget.app._start.value;
+  // the parts' surface that is fading out, over what replaced it
   _Start? _outgoingState;
   NocheMotionData _motion = NocheMotion.normal;
   NocheMotionData _outgoingMotion = NocheMotion.normal;
-  bool _townMade = false;
-  bool _partsMade = false;
 
   late final AnimationController _outgoingController = AnimationController(
     vsync: this,
@@ -615,20 +641,43 @@ class _ScreensState extends State<_Screens>
   void initState() {
     super.initState();
     _arrive();
-    widget.app._start.addListener(_onStartChanged);
+    _listen(widget.app);
   }
 
-  // The navigator hears of every address, in every phase. The parts are loaded
-  // when an address of theirs first shows, so a launch on the Town fetches
-  // nothing of theirs.
+  void _listen(_CoquiAppState app) {
+    app._boot.addListener(_onBootChanged);
+    app._start.addListener(_onStartChanged);
+    app._languageChanges.addListener(_redraw);
+  }
+
+  void _unlisten(_CoquiAppState app) {
+    app._boot.removeListener(_onBootChanged);
+    app._start.removeListener(_onStartChanged);
+    app._languageChanges.removeListener(_redraw);
+  }
+
+  // The navigator hears of every address, in every phase.
   void _arrive() {
     widget.app._nav.arrive(_route);
-    if (_onTown) {
-      _townMade = true;
-    } else {
-      _partsMade = true;
-      widget.app._ensureLegacyLoaded();
-    }
+    _startParts();
+  }
+
+  // The parts are loaded when an address of theirs first shows, so a launch on
+  // the Town fetches nothing of theirs; the languages sheet needs none of them.
+  void _startParts() {
+    if (widget.app._boot.value != _Start.ready) return;
+    if (_onTown || _route is LanguagesRoute) return;
+    widget.app._ensureLegacyLoaded();
+  }
+
+  void _onBootChanged() {
+    if (!mounted) return;
+    _startParts();
+    _redraw();
+  }
+
+  void _redraw() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -641,8 +690,8 @@ class _ScreensState extends State<_Screens>
   void didUpdateWidget(_Screens oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.app != widget.app) {
-      oldWidget.app._start.removeListener(_onStartChanged);
-      widget.app._start.addListener(_onStartChanged);
+      _unlisten(oldWidget.app);
+      _listen(widget.app);
       _phase = widget.app._start.value;
     }
     final before = routeOf(oldWidget.address) ?? homeRoute;
@@ -673,7 +722,7 @@ class _ScreensState extends State<_Screens>
 
   @override
   void dispose() {
-    widget.app._start.removeListener(_onStartChanged);
+    _unlisten(widget.app);
     _outgoingController
       ..removeStatusListener(_handleOutgoingStatus)
       ..dispose();
@@ -695,14 +744,13 @@ class _ScreensState extends State<_Screens>
     final next = widget.app._start.value;
     if (next == _phase) return;
     setState(() {
-      final fromState = _lastBuiltState ?? _phase.state;
-      if (next.state != fromState &&
-          (fromState == _Start.loading || fromState == _Start.failed)) {
-        _outgoingState = fromState;
+      if (_phase == _Start.loading || _phase == _Start.failed) {
+        _outgoingState = _phase;
         _outgoingMotion = _motion;
         _outgoingController.duration = _outgoingMotion.quick;
         _outgoingController.forward(from: 0.0);
-      } else if (next.state == _outgoingState) {
+      }
+      if (next == _outgoingState) {
         _outgoingState = null;
         _outgoingController.value = 1.0;
       }
@@ -712,127 +760,114 @@ class _ScreensState extends State<_Screens>
 
   void _goHome() => widget.app._nav.go(homeRoute);
 
-  Widget _buildSurface(_Start state, int generation) => switch (state) {
+  Widget? _surface(_Start state) => switch (state) {
     _Start.loading => ShellLoading(key: _loadingKey),
     _Start.failed => LoadFailed(
       key: _failedKey,
       onRetry: () => unawaited(widget.app._load()),
       onHome: _goHome,
     ),
-    _Start.ready => Builder(
-      builder: (context) {
-        final s = widget.app._servicesFor(context);
-        return AnimatedBuilder(
-          animation: widget.app._courseTurnBlocking,
-          builder: (context, child) {
-            final blocking = widget.app._courseTurnBlocking.value;
-            return IgnorePointer(
-              ignoring: blocking,
-              child: ExcludeSemantics(excluding: blocking, child: child),
-            );
-          },
-          child: Material(
-            type: MaterialType.transparency,
-            child: WelcomeGate(
-              key: ValueKey('course:$generation'),
-              services: s,
-              child: AppShell(
-                key: ValueKey('shell:$generation'),
-                services: s,
-                modules: widget.app._modules!,
-                nav: widget.app._nav,
-                // home while the Town shows, so no lesson goes on under it
-                route: _route,
-                animateLoadArrival: widget.app._animateInitialLoadArrival,
-                courseTurnOpacity: widget.app._courseTurnController,
-                homeName: widget.app._names.town(s.course.language),
-              ),
-            ),
-          ),
-        );
-      },
-    ),
+    _Start.ready => null,
   };
 
-  Widget _buildParts() {
-    _lastBuiltState = _phase.state;
-    final active = _buildSurface(_phase.state, _phase.generation);
-    final surfaces = AnimatedBuilder(
+  // What the parts' tabs and screens show while they are not there, and the
+  // fade of what showed before.
+  Widget? _cover() {
+    final surface = _surface(_phase);
+    final fading = _outgoingState;
+    if (surface == null && fading == null) return null;
+    return AnimatedBuilder(
       animation: _outgoingController,
-      child: active,
-      builder: (context, activeChild) {
-        final outgoingState = _outgoingState;
-        final Widget? outgoing =
-            outgoingState != null && _outgoingController.value < 1.0
-            ? Positioned.fill(
-                child: IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: Opacity(
-                      opacity:
-                          (1.0 -
-                                  _outgoingMotion.exit.transform(
-                                    _outgoingController.value,
-                                  ))
-                              .clamp(0.0, 1.0),
-                      child: _buildSurface(outgoingState, _phase.generation),
-                    ),
+      child: surface,
+      builder: (context, child) => Stack(
+        fit: StackFit.expand,
+        children: [
+          ?child,
+          if (fading != null && _outgoingController.value < 1.0)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: Opacity(
+                    opacity:
+                        (1.0 -
+                                _outgoingMotion.exit.transform(
+                                  _outgoingController.value,
+                                ))
+                            .clamp(0.0, 1.0),
+                    child: _surface(fading),
                   ),
                 ),
-              )
-            : null;
-        return Stack(fit: StackFit.expand, children: [activeChild!, ?outgoing]);
-      },
-    );
-    // While the parts load, or have failed, there is no [AppShell]: the
-    // phone's back goes to the Town from here. Once they are ready the shell
-    // answers it, and this does nothing.
-    final guard = !_onTown && _phase.state != _Start.ready;
-    return PopScope(
-      canPop: !guard,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && guard) _goHome();
-      },
-      child: surfaces,
+              ),
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _buildTown() => Material(
-    type: MaterialType.transparency,
-    child: TownHostScreen(
-      platform: widget.app.widget.platform,
-      switches: widget.app.widget.switches,
-      nav: widget.app._nav,
-      rng: widget.app._rng,
-      welcome: widget.app._welcome,
-      ensureStorageAndStores: widget.app._ensureStorageAndStores,
+  Widget _home(Services chrome) {
+    final app = widget.app;
+    return TownHostScreen(
+      platform: app.widget.platform,
+      switches: app.widget.switches,
+      nav: app._nav,
+      rng: app._rng,
+      welcome: app._welcome,
+      ensureStorageAndStores: app._ensureStorageAndStores,
+      chips: HomeChips(services: chrome),
       active: _onTown,
       requestedPackCode: _onTown
           ? widget.address.queryParameters['pack']
           : null,
-      onPackRequestApplied: widget.app._dropPackQuery,
-      onActiveClipsChanged: widget.app._onActiveTownClipsChanged,
-    ),
-  );
+      onPackRequestApplied: app._dropPackQuery,
+      onActiveClipsChanged: app._onActiveTownClipsChanged,
+    );
+  }
 
-  Widget _layer(Key key, {required bool shown, required Widget child}) =>
-      KeyedSubtree(
-        key: key,
-        child: Offstage(
-          offstage: !shown,
-          child: TickerMode(
-            enabled: shown,
-            child: ExcludeFocus(excluding: !shown, child: child),
+  Widget _buildShell(BuildContext context) {
+    final app = widget.app;
+    final still = MediaQuery.disableAnimationsOf(context);
+    final chrome = app._chromeServices(still: still);
+    final language = chrome.course.language;
+    final parts = _phase == _Start.ready ? app._servicesFor(context) : null;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AppShell(
+          nav: app._nav,
+          // home while the Town shows, so no lesson goes on under it
+          route: _route,
+          home: _home(chrome),
+          tabs: shellTabsOf(language, app._names.town(language)),
+          haptics: chrome.haptics,
+          reduceMotion: still,
+          services: parts,
+          modules: parts == null ? const [] : app._modules!,
+          languages: const ProfileModule().screenFor(
+            const LanguagesRoute(),
+            chrome,
           ),
+          cover: _cover(),
+          animateLoadArrival: true,
         ),
-      );
+        // over the whole app, the tab bar too; closed, it lets every tap by
+        WelcomeGate(
+          key: const ValueKey('welcome'),
+          services: chrome,
+          child: const SizedBox.expand(),
+        ),
+      ],
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      if (_townMade) _layer(_townLayerKey, shown: _onTown, child: _buildTown()),
-      if (_partsMade)
-        _layer(_partsLayerKey, shown: !_onTown, child: _buildParts()),
-    ],
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: switch (widget.app._boot.value) {
+      _Start.loading => const ShellLoading(),
+      _Start.failed => LoadFailed(
+        onRetry: () => unawaited(widget.app._bootShell()),
+      ),
+      _Start.ready => _buildShell(context),
+    },
   );
 }

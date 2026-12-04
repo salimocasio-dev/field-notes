@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:app/src/app.dart';
 import 'package:app/src/content.dart';
 import 'package:app/src/entitlements.dart';
+import 'package:app/src/home_chips.dart';
+import 'package:app/src/navigator.dart';
 import 'package:app/src/platform.dart';
 import 'package:app/src/previa.dart';
 import 'package:app/src/scoped_clip_player.dart';
@@ -18,10 +20,8 @@ import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:feature_profile/feature_profile.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The repository's root (the tests run in coqui/app).
@@ -153,6 +153,10 @@ class TestApp {
   /// Changes a content file as it is fetched (its path under historia/, its text): a test's own content.
   String Function(String path, String text)? editContent;
 
+  /// Optional replacement for the opening of [AppPlatform.storage] (a test that holds it back or fails it); null:
+  /// [spaces]'s storage, at once.
+  Future<AppStorage> Function()? openStorage;
+
   /// The preview content the app is built with (`previa.dart`); null: none, as the tests of the site's own files want.
   PreviaRead? previa;
 
@@ -200,9 +204,10 @@ class TestApp {
   /// The stored progress for the active language, read back (falling back to
   /// the legacy key when no per-language record has been written yet).
   String? get stored {
-    final code = find.byType(WelcomeGate).evaluate().isNotEmpty
-        ? services.course.language.code
-        : _sharedLanguageCode();
+    final shell = find.byType(AppShell).evaluate().isNotEmpty
+        ? tester.widget<AppShell>(find.byType(AppShell)).services
+        : null;
+    final code = shell?.course.language.code ?? _sharedLanguageCode();
     try {
       return storedFor(code) ?? spaces.kv.read(progressKey);
     } on ArgumentError {
@@ -285,7 +290,7 @@ class TestApp {
     },
     bundle: rootBundle,
     contentBase: contentBaseOf(Uri.parse('http://127.0.0.1/field-notes/app/')),
-    storage: () async => spaces.storage,
+    storage: openStorage ?? () async => spaces.storage,
     clipPlayer: (lookup) =>
         clipPlayerFactory?.call(lookup) ?? (clips = TimedClips(lookup)),
     speech: speechListener ?? speech,
@@ -318,12 +323,13 @@ class TestApp {
   );
 
   /// Opens the app at [location] with the stored progress [stored] (a seed's text, or nothing) and optional extra
-  /// [initialStorage] entries (e.g. `coqui.shared.v1` and per-language stores).
+  /// [initialStorage] entries (e.g. `coqui.shared.v1` and per-language stores). With no [location]: on a part (Yo), so
+  /// that the course is loaded; with [parts] false, on the Town.
   Future<void> open({
     String? stored,
     Map<String, String>? initialStorage,
     String? location,
-    bool legacyShell = true,
+    bool parts = true,
     AppSwitches switches = const AppSwitches(),
     bool welcomeDone = false,
     Size size = const Size(412, 915),
@@ -346,7 +352,7 @@ class TestApp {
       CoquiApp(
         platform: platform(),
         switches: switches,
-        initialLocation: location ?? (legacyShell ? '/tab/map' : null),
+        initialLocation: location ?? (parts ? '/tab/me' : null),
       ),
     );
     await settle(rounds: 10);
@@ -365,16 +371,26 @@ class TestApp {
     await settle(rounds: 5);
   }
 
-  /// Opens the old map by its address, the only way to it now (`go(TabRoute('map'))` means home).
-  Future<void> openOldMap() async {
-    GoRouter.of(tester.element(find.byType(WelcomeGate))).go('/tab/map');
+  /// The services the app gave its parts, else (the course not loaded) the Town's.
+  Services get services =>
+      tester.widget<AppShell>(find.byType(AppShell)).services ??
+      TownHostScreen.debugServicesOf(
+        tester.element(find.byKey(TownHostKeys.screen, skipOffstage: false)),
+      )!;
+
+  /// Chooses the language [code] in "Your languages", opened from the Town's language chip.
+  Future<void> chooseLanguage(String code) async {
+    await tap(find.byKey(HomeChipKeys.language));
+    await settle(rounds: 10);
+    final started = find.byKey(ValueKey('language-card-$code'));
+    final add = find.byKey(ValueKey('add-language-$code'));
+    final option = started.evaluate().isNotEmpty ? started : add;
+    await tester.ensureVisible(option);
     await tester.pump();
+    await tap(option);
+    await advance(600);
     await settle(rounds: 10);
   }
-
-  /// The services the app gave its features.
-  Services get services =>
-      tester.widget<WelcomeGate>(find.byType(WelcomeGate)).services;
 
   /// Goes where a feature would send him ([AppNavigator.go]), and lets the screen come.
   Future<void> go(AppRoute route) async {
@@ -383,13 +399,40 @@ class TestApp {
     await settle(rounds: 10);
   }
 
-  /// The Town shows: its bar is on screen and the parts' tab bar is not.
+  /// The Town shows: the home tab is on stage, with the tab bar under it and its centre selected.
   bool get townShown =>
-      find.byKey(TownHostKeys.bar).evaluate().isNotEmpty && !tabBarShown;
+      find.byType(TownHostScreen).evaluate().isNotEmpty &&
+      tabBarShown &&
+      selectedTab == NocheTabs.map;
 
   /// A lesson screen is on (the tab bar is hidden).
   bool get lessonShown => !tabBarShown;
 }
+
+/// An [AppShell] on [services] and [modules] as a test drives it by itself: home is a plain text ('home'), the bar is
+/// the course language's own, and its centre goes by the map tab's name unless [homeName] says otherwise.
+AppShell testShell({
+  required Services services,
+  required List<FeatureModule> modules,
+  required ShellNavigator nav,
+  required AppRoute route,
+  Widget home = const Center(child: Text('home')),
+  String? homeName,
+  Widget? languages,
+}) => AppShell(
+  nav: nav,
+  route: route,
+  home: home,
+  tabs: shellTabsOf(
+    services.course.language,
+    homeName ?? services.course.language.tabNames[NocheTabs.map]!,
+  ),
+  haptics: services.haptics,
+  reduceMotion: services.reduceMotion,
+  services: services,
+  modules: modules,
+  languages: languages,
+);
 
 /// The shell's mounted wrapper for tab [id] (visible when active; pass
 /// `skipOffstage: false` to check offstage kept-alive tabs).
@@ -399,25 +442,17 @@ Finder findShellTab(String id, {bool skipOffstage = true}) =>
 /// The shell's mounted wrapper for a non-tab [route] screen.
 Finder findShellRoute(AppRoute route) => find.byKey(ShellKeys.route(route));
 
-/// The map's top chips bar (N4.1's `language-chip`).
-Finder findMapTopChips() => find.byKey(const Key('language-chip'));
-
-/// The map's Up next card (N4.1's `up-next-card`).
-Finder findMapUpNextCard() => find.byKey(const Key('up-next-card'));
-
-/// The tap target that starts the map's Up next entry (N4.1's `up-next-play` disc).
-Finder findMapUpNextAction() => find.byKey(const Key('up-next-play'));
-
 /// The story lesson's start disc (N4.3's `story-start-disc`).
 Finder findStoryStartButton() => find.byKey(const Key('story-start-disc'));
 
-/// Opens the Up Next story from the map (`Key('up-next-play')`) and plays it to
+/// Opens the story [storyId] by its route and plays it to
 /// completion using scattered grid taps over `PixelView` (driven strictly by
 /// keys and progress state — zero feature wording, zero type-name probes).
 /// Returns the virtual ms elapsed.
 Future<int> playUpNextStoryToEnd(TestApp app, String storyId) async {
   final tester = app.tester;
-  await app.tap(findMapUpNextAction());
+  app.services.nav.go(StoryRoute(storyId));
+  await tester.pump();
   await app.until(
     () =>
         findShellRoute(StoryRoute(storyId)).evaluate().isNotEmpty &&

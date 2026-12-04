@@ -1,16 +1,15 @@
 // N8.3 Shell motion checks (strictly shell-only — stub modules, ShellKeys,
 // TestApp, and harness.dart helpers only).
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:app/src/app.dart';
 import 'package:app/src/motion.dart';
 import 'package:app/src/navigator.dart';
+import 'package:app/src/platform.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/switches.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
@@ -90,24 +89,6 @@ GoRouter _shellRouter() => GoRouter(
   ],
 );
 
-String _sharedJson(String code) => jsonEncode({
-  'v': 1,
-  'dias': <String, Object?>{},
-  'minutos': 0,
-  'minutosDia': <String, Object?>{},
-  'idiomas': ['es', 'ar'],
-  'idioma': code,
-});
-
-String _storeJson() => jsonEncode({
-  'palabras': <String, Object?>{},
-  'dias': <String, Object?>{},
-  'cuentos': <String, Object?>{},
-  'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 1, 'habla': 1},
-  'minutos': 0,
-  'v': 1,
-});
-
 double _tabDx(WidgetTester tester, String id) => tester
     .widget<Transform>(find.byKey(ShellKeys.tabMotion(id), skipOffstage: false))
     .transform
@@ -132,21 +113,6 @@ double _tabBarOpacity(WidgetTester tester) {
 
 Color _groundColor(WidgetTester tester) =>
     tester.widget<ColoredBox>(find.byKey(ShellKeys.ground)).color;
-
-void _expectMapPictureUnfaded(WidgetTester tester) {
-  final mapPixel = find.descendant(
-    of: findShellTab('map'),
-    matching: find.byWidgetPredicate(
-      (w) => w is PixelView && w.onTapPixel != null,
-    ),
-  );
-  expect(mapPixel, findsOneWidget);
-  for (final op in tester.widgetList<Opacity>(
-    find.ancestor(of: mapPixel, matching: find.byType(Opacity)),
-  )) {
-    expect(op.opacity, 1.0);
-  }
-}
 
 double _slotOpacity(WidgetTester tester, Key key) {
   final finder = find.byKey(key);
@@ -202,11 +168,17 @@ void main() {
               home: Material(
                 child: ValueListenableBuilder<AppRoute>(
                   valueListenable: currentRoute,
-                  builder: (_, route, _) => AppShell(
+                  builder: (_, route, _) => testShell(
                     services: services,
                     modules: modules,
                     nav: nav,
                     route: route,
+                    // the centre tab is home, not a module's
+                    home: _TabProbe(
+                      id: 'map',
+                      onInit: (id) =>
+                          initCounts[id] = (initCounts[id] ?? 0) + 1,
+                    ),
                   ),
                 ),
               ),
@@ -298,7 +270,7 @@ void main() {
             TextDirection.ltr,
           );
 
-          // Map tab was never rebuilt/disposed when switching away and back.
+          // Home was never rebuilt/disposed when switching away and back.
           currentRoute.value = const TabRoute('map');
           await tester.pump(const Duration(milliseconds: 280));
           expect(initCounts['map'], 1);
@@ -335,7 +307,7 @@ void main() {
             home: Material(
               child: ValueListenableBuilder<AppRoute>(
                 valueListenable: currentRoute,
-                builder: (_, route, _) => AppShell(
+                builder: (_, route, _) => testShell(
                   services: services,
                   modules: modules,
                   nav: nav,
@@ -408,7 +380,7 @@ void main() {
               home: Material(
                 child: ValueListenableBuilder<AppRoute>(
                   valueListenable: currentRoute,
-                  builder: (_, route, _) => AppShell(
+                  builder: (_, route, _) => testShell(
                     services: services,
                     modules: modules,
                     nav: nav,
@@ -534,7 +506,7 @@ void main() {
             home: Material(
               child: ValueListenableBuilder<AppRoute>(
                 valueListenable: currentRoute,
-                builder: (_, route, _) => AppShell(
+                builder: (_, route, _) => testShell(
                   services: services,
                   modules: modules,
                   nav: nav,
@@ -578,200 +550,48 @@ void main() {
     );
   });
 
-  group('CoquiApp course change (N2.11)', () {
-    for (final reduceMotion in [false, true]) {
-      testWidgets(
-        'fades out in quick, swaps course, and fades back in move (reduceMotion: $reduceMotion)',
-        (tester) async {
-          final app = TestApp(tester)
-            ..loadCourse = (code) async =>
-                code == 'ar' ? FakeCourseCatalog.arabic() : FakeCourseCatalog();
-
-          await app.open(
-            reduceMotion: reduceMotion,
-            initialStorage: {
-              PalabrasStore.sharedStorageKey: _sharedJson('es'),
-              PalabrasStore.storageKeyFor('es'): _storeJson(),
-              PalabrasStore.storageKeyFor('ar'): _storeJson(),
-            },
-          );
-          // Settle any initial load arrival so course-turn starts from opacity 1.
-          await app.advance(600);
-          expect(
-            tester.widget<Opacity>(find.byKey(shellCourseTurnKey)).opacity,
-            1.0,
-          );
-          _expectMapPictureUnfaded(tester);
-          expect(_slotOpacity(tester, const Key('map-load-chips')), 1.0);
-          expect(_slotOpacity(tester, const Key('map-here-motion')), 1.0);
-          expect(_slotOpacity(tester, const Key('map-load-card')), 1.0);
-          expect(app.services.course.language.code, 'es');
-
-          // Trigger course change es -> ar.
-          app.services.progress.setSetting('idioma', 'ar');
-          await tester.pump();
-          await tester.pump();
-
-          // Mid fade-out (quick ~/ 2 = 70ms): fading out on exit, still Spanish,
-          // PixelView unfaded while MapScreen overlays fade with course turn.
-          await tester.pump(const Duration(milliseconds: 70));
-          final expectedMidOut = 1.0 - NocheMotion.exit.transform(0.5);
-          expect(
-            tester.widget<Opacity>(find.byKey(shellCourseTurnKey)).opacity,
-            closeTo(expectedMidOut, 1e-2),
-          );
-          _expectMapPictureUnfaded(tester);
-          expect(
-            _slotOpacity(tester, const Key('map-load-chips')),
-            closeTo(expectedMidOut, 1e-2),
-          );
-          expect(
-            _slotOpacity(tester, const Key('map-here-motion')),
-            closeTo(expectedMidOut, 1e-2),
-          );
-          expect(
-            _slotOpacity(tester, const Key('map-load-card')),
-            closeTo(expectedMidOut, 1e-2),
-          );
-          expect(app.services.course.language.code, 'es');
-
-          // End of fade-out (140ms -> +70ms), then +1ms so Simulation.isDone (>) fires
-          // and fadeOutFuture completes and swaps course.
-          await tester.pump(const Duration(milliseconds: 70));
-          expect(
-            tester.widget<Opacity>(find.byKey(shellCourseTurnKey)).opacity,
-            0.0,
-          );
-          _expectMapPictureUnfaded(tester);
-          expect(_slotOpacity(tester, const Key('map-load-chips')), 0.0);
-          expect(_slotOpacity(tester, const Key('map-here-motion')), 0.0);
-          expect(_slotOpacity(tester, const Key('map-load-card')), 0.0);
-          await tester.pump(const Duration(milliseconds: 1));
-          await tester.pump();
-          expect(app.services.course.language.code, 'ar');
-          _expectMapPictureUnfaded(tester);
-
-          // Mid fade-in: move ~/ 2 (110ms normal, 70ms reduced).
-          final halfInMs = reduceMotion ? 70 : 110;
-          await tester.pump(Duration(milliseconds: halfInMs));
-          final expectedMidIn = NocheMotion.enter.transform(0.5);
-          expect(
-            tester.widget<Opacity>(find.byKey(shellCourseTurnKey)).opacity,
-            closeTo(expectedMidIn, 2e-2),
-          );
-          _expectMapPictureUnfaded(tester);
-          expect(
-            _slotOpacity(tester, const Key('map-load-chips')),
-            closeTo(expectedMidIn, 2e-2),
-          );
-          expect(
-            _slotOpacity(tester, const Key('map-here-motion')),
-            closeTo(expectedMidIn, 2e-2),
-          );
-          expect(
-            _slotOpacity(tester, const Key('map-load-card')),
-            closeTo(expectedMidIn, 2e-2),
-          );
-
-          // End of fade-in (+1ms for Simulation.isDone).
-          await tester.pump(Duration(milliseconds: halfInMs + 1));
-          expect(
-            tester.widget<Opacity>(find.byKey(shellCourseTurnKey)).opacity,
-            1.0,
-          );
-          _expectMapPictureUnfaded(tester);
-          expect(_slotOpacity(tester, const Key('map-load-chips')), 1.0);
-          expect(_slotOpacity(tester, const Key('map-here-motion')), 1.0);
-          expect(_slotOpacity(tester, const Key('map-load-card')), 1.0);
-        },
+  group('CoquiApp boot loading, load arrival, and load failure', () {
+    TestApp phoneApp(WidgetTester tester, {required bool reduceMotion}) {
+      tester.view.physicalSize = const Size(412 * 2.625, 915 * 2.625);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduceMotion);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
+      final app = TestApp(tester)
+        ..spaces = Spaces({progressKey: seed('curso')})
+        ..speech = FakeSpeechListener()
+        ..call = FakeCallSession();
+      addTearDown(app.call.dispose);
+      return app;
     }
 
+    Future<void> deliver(WidgetTester tester) async {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    List<double> dotOpacities(WidgetTester tester) => [
+      for (final op in tester.widgetList<Opacity>(
+        find.descendant(
+          of: find.byKey(shellLoadingDotsKey),
+          matching: find.byType(Opacity),
+        ),
+      ))
+        op.opacity,
+    ];
+
     testWidgets(
-      'blocks pointer events and semantics while outgoing course is at opacity 0.0 awaiting slow async fetch, then restores interactivity',
+      'loading stays silent for 300ms, fades in pulsing dots + line, then the shell arrives with the tab bar rising from 96',
       (tester) async {
-        final arabicCompleter = Completer<CourseCatalog>();
-        final app = TestApp(tester)
-          ..loadCourse = (code) async =>
-              code == 'ar' ? arabicCompleter.future : FakeCourseCatalog();
+        final storage = Completer<AppStorage>();
+        final app = phoneApp(tester, reduceMotion: false)
+          ..openStorage = () => storage.future;
 
-        await app.open(
-          reduceMotion: false,
-          initialStorage: {
-            PalabrasStore.sharedStorageKey: _sharedJson('es'),
-            PalabrasStore.storageKeyFor('es'): _storeJson(),
-            PalabrasStore.storageKeyFor('ar'): _storeJson(),
-          },
-        );
-        await app.advance(600);
-        expect(app.services.course.language.code, 'es');
-        expect(app.selectedTab, 'map');
-        final ticksBeforeSwitch = app.haptics.ticks;
-
-        // Trigger slow course switch es -> ar.
-        app.services.progress.setSetting('idioma', 'ar');
-        await tester.pump();
-        await tester.pump();
-
-        // Advance past quick (140ms) while Arabic fetch is still pending.
-        await tester.pump(const Duration(milliseconds: 141));
-        await tester.pump();
-        expect(
-          tester.widget<Opacity>(find.byKey(shellCourseTurnKey)).opacity,
-          0.0,
-        );
-        expect(app.services.course.language.code, 'es');
-
-        // Tapping a tab on the invisible old NocheTabBar must be blocked.
-        final spanishMeTab = find.descendant(
-          of: find.byType(NocheTabBar),
-          matching: find.text(Language.spanish.tabNames['me']!),
-        );
-        await tester.tap(spanishMeTab, warnIfMissed: false);
-        await tester.pump();
-        expect(app.haptics.ticks, ticksBeforeSwitch);
-        expect(app.selectedTab, 'map');
-
-        // Complete the Arabic course load, settle fade-in, and verify interactivity returns.
-        arabicCompleter.complete(FakeCourseCatalog.arabic());
-        await app.settle(rounds: 15);
-        await app.advance(300);
-        expect(app.services.course.language.code, 'ar');
-        expect(
-          tester.widget<Opacity>(find.byKey(shellCourseTurnKey)).opacity,
-          1.0,
-        );
-
-        await app.openTab('me');
-        expect(app.selectedTab, 'me');
-        expect(app.haptics.ticks, greaterThan(ticksBeforeSwitch));
-      },
-    );
-  });
-
-  group('CoquiApp boot loading, load arrival, and load failure', () {
-    testWidgets(
-      'loading stays silent for 300ms, fades in pulsing dots + line, then arrives with tab bar rising from 96',
-      (tester) async {
-        final courseCompleter = Completer<CourseCatalog>();
-        final app = TestApp(tester)..loadCourse = (_) => courseCompleter.future;
-
-        tester.view.physicalSize = const Size(412 * 2.625, 915 * 2.625);
-        tester.view.devicePixelRatio = 2.625;
-        addTearDown(tester.view.reset);
-        tester.platformDispatcher.accessibilityFeaturesTestValue =
-            const FakeAccessibilityFeatures(disableAnimations: false);
-        addTearDown(
-          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-        );
-        app.spaces = Spaces({progressKey: seed('curso')});
-        app.speech = FakeSpeechListener();
-        app.call = FakeCallSession();
-        addTearDown(app.call.dispose);
-
-        await tester.pumpWidget(
-          CoquiApp(platform: app.platform(), initialLocation: '/tab/map'),
-        );
+        await tester.pumpWidget(CoquiApp(platform: app.platform()));
         await tester.pump();
 
         final loadingBox = tester.widget<ColoredBox>(
@@ -780,6 +600,7 @@ void main() {
         expect(loadingBox.color, NocheColors.ground);
         expect(find.byKey(shellLoadingDotsKey), findsOneWidget);
         expect(find.text(loadingCourseLine), findsOneWidget);
+        expect(find.byType(AppShell), findsNothing);
 
         double loadingOpacity() => tester
             .widget<Opacity>(
@@ -792,16 +613,6 @@ void main() {
             )
             .opacity;
 
-        List<double> dotOpacities() => [
-          for (final op in tester.widgetList<Opacity>(
-            find.descendant(
-              of: find.byKey(shellLoadingDotsKey),
-              matching: find.byType(Opacity),
-            ),
-          ))
-            op.opacity,
-        ];
-
         // Silent for first 300ms.
         expect(loadingOpacity(), 0.0);
         await tester.pump(const Duration(milliseconds: 280));
@@ -813,38 +624,29 @@ void main() {
 
         // Dots pulse with stagger over 900ms (opacities are not all identical).
         await tester.pump(const Duration(milliseconds: 120));
-        final dots = dotOpacities();
+        final dots = dotOpacities(tester);
         expect(dots, hasLength(3));
         expect(dots.toSet().length, greaterThan(1));
 
-        // Complete course load -> loading fades out in 140ms, map fades in 320ms,
-        // tab bar waits 160ms then rises from 96 in 320ms and fades in 220ms.
-        courseCompleter.complete(FakeCourseCatalog());
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-        await tester.pump();
-        await tester.pump();
+        // Storage opens -> the shell shows, home under it, and the tab bar
+        // waits 160ms then rises from 96 in 320ms and fades in 220ms.
+        storage.complete(app.spaces.storage);
+        await deliver(tester);
 
+        expect(find.byKey(shellLoadingKey), findsNothing);
+        expect(findShellTab('map'), findsOneWidget);
         expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
         expect(_tabBarDy(tester), ShellMotion.tabBarSinkDistance);
         expect(_tabBarOpacity(tester), 0.0);
 
-        // At 140ms: outgoing loading unmounted, tab bar still waiting (< 160ms),
-        // and MapScreen cold-load chips still waiting (< 180ms) at opacity 0 / dy == row.
-        await tester.pump(const Duration(milliseconds: 140));
-        expect(find.byKey(shellLoadingKey), findsNothing);
-        expect(_tabBarDy(tester), ShellMotion.tabBarSinkDistance);
-        expect(_tabBarOpacity(tester), 0.0);
-        expect(_slotOpacity(tester, const Key('map-load-chips')), 0.0);
-        expect(_slotDy(tester, const Key('map-load-chips')), NocheMotion.row);
-
-        // At 160ms (+20ms): tab bar about to start rising.
-        await tester.pump(const Duration(milliseconds: 20));
+        // At 160ms: tab bar about to start rising.
+        await tester.pump(const Duration(milliseconds: 160));
         expect(
           _tabBarDy(tester),
           closeTo(ShellMotion.tabBarSinkDistance, 1e-2),
         );
 
-        // At 160 + 160 = 320ms (+160ms): tab bar midway up, map fade finished.
+        // At 160 + 160 = 320ms (+160ms): tab bar midway up.
         await tester.pump(const Duration(milliseconds: 160));
         expect(
           _tabBarDy(tester),
@@ -859,59 +661,32 @@ void main() {
           closeTo(NocheMotion.enter.transform(160 / 220), 1e-2),
         );
 
-        // At 160 + 320 = 480ms (+160ms): tab bar at rest and map-load-chips
-        // has completed its 180ms + 220ms = 400ms arrival.
+        // At 160 + 320 = 480ms (+160ms): tab bar at rest.
         await tester.pump(const Duration(milliseconds: 160));
         expect(_tabBarDy(tester), 0.0);
         expect(_tabBarOpacity(tester), 1.0);
-        expect(_slotOpacity(tester, const Key('map-load-chips')), 1.0);
-        expect(_slotDy(tester, const Key('map-load-chips')), 0.0);
+        expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
       'reduced motion keeps loading dots stationary at 1.0 and tab bar at dy == 0 on arrival',
       (tester) async {
-        final courseCompleter = Completer<CourseCatalog>();
-        final app = TestApp(tester)..loadCourse = (_) => courseCompleter.future;
+        final storage = Completer<AppStorage>();
+        final app = phoneApp(tester, reduceMotion: true)
+          ..openStorage = () => storage.future;
 
-        tester.view.physicalSize = const Size(412 * 2.625, 915 * 2.625);
-        tester.view.devicePixelRatio = 2.625;
-        addTearDown(tester.view.reset);
-        tester.platformDispatcher.accessibilityFeaturesTestValue =
-            const FakeAccessibilityFeatures(disableAnimations: true);
-        addTearDown(
-          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-        );
-        app.spaces = Spaces({progressKey: seed('curso')});
-        app.speech = FakeSpeechListener();
-        app.call = FakeCallSession();
-        addTearDown(app.call.dispose);
-
-        await tester.pumpWidget(
-          CoquiApp(platform: app.platform(), initialLocation: '/tab/map'),
-        );
+        await tester.pumpWidget(CoquiApp(platform: app.platform()));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
 
         for (final sample in [0, 150, 300, 450]) {
           if (sample > 0) await tester.pump(const Duration(milliseconds: 150));
-          final dots = [
-            for (final op in tester.widgetList<Opacity>(
-              find.descendant(
-                of: find.byKey(shellLoadingDotsKey),
-                matching: find.byType(Opacity),
-              ),
-            ))
-              op.opacity,
-          ];
-          expect(dots, [1.0, 1.0, 1.0]);
+          expect(dotOpacities(tester), [1.0, 1.0, 1.0]);
         }
 
-        courseCompleter.complete(FakeCourseCatalog());
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-        await tester.pump();
-        await tester.pump();
+        storage.complete(app.spaces.storage);
+        await deliver(tester);
 
         expect(_tabBarDy(tester), 0.0);
         await tester.pump(const Duration(milliseconds: 160));
@@ -919,6 +694,63 @@ void main() {
         await tester.pump(const Duration(milliseconds: 140));
         expect(_tabBarDy(tester), 0.0);
         expect(_tabBarOpacity(tester), 1.0);
+      },
+    );
+
+    testWidgets(
+      'storage that cannot open shows the failed screen, and Try again opens the shell',
+      (tester) async {
+        var tries = 0;
+        final app = phoneApp(tester, reduceMotion: false);
+        app.openStorage = () async {
+          if (++tries == 1) throw StateError('no storage');
+          return app.spaces.storage;
+        };
+
+        await tester.pumpWidget(CoquiApp(platform: app.platform()));
+        await deliver(tester);
+
+        expect(find.byKey(LoadFailed.screenKey), findsOneWidget);
+        expect(find.byType(AppShell), findsNothing);
+
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.tap(find.byKey(LoadFailed.retryKey));
+        await deliver(tester);
+
+        expect(find.byKey(LoadFailed.screenKey), findsNothing);
+        expect(find.byType(AppShell), findsOneWidget);
+        expect(find.byType(NocheTabBar), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'a part that is still loading keeps the bar, and its loading surface fades out when it is ready',
+      (tester) async {
+        final course = Completer<CourseCatalog>();
+        final app = phoneApp(tester, reduceMotion: false)
+          ..loadCourse = (_) => course.future;
+
+        await tester.pumpWidget(
+          CoquiApp(platform: app.platform(), initialLocation: '/tab/me'),
+        );
+        await deliver(tester);
+        await tester.pump(const Duration(milliseconds: 600));
+
+        expect(find.byKey(shellLoadingKey), findsOneWidget);
+        expect(find.byType(NocheTabBar), findsOneWidget);
+        expect(_tabBarDy(tester), 0.0);
+
+        course.complete(FakeCourseCatalog());
+        await deliver(tester);
+        expect(find.byKey(shellLoadingKey), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 141));
+        await tester.pump();
+        expect(find.byKey(shellLoadingKey), findsNothing);
+        expect(findShellTab('me'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(tester.takeException(), isNull);
       },
     );
 
@@ -942,8 +774,9 @@ void main() {
         addTearDown(app.call.dispose);
 
         await tester.pumpWidget(
-          CoquiApp(platform: app.platform(), initialLocation: '/tab/map'),
+          CoquiApp(platform: app.platform(), initialLocation: '/tab/me'),
         );
+        await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 520));
         expect(find.byKey(shellLoadingKey), findsOneWidget);
@@ -1052,7 +885,7 @@ void main() {
 
   group('CoquiApp Noche PageRoute & HeroController transitions', () {
     testWidgets(
-      'Map <-> Place(casa) <-> Story(la-lluvia) runs NocheWindow Hero flights, secondaryAnimation fades, and preserves MapScreen and PlaceScreen state',
+      'Place(casa) <-> Story(la-lluvia) runs NocheWindow Hero flights, secondaryAnimation fades, and preserves PlaceScreen state',
       (tester) async {
         final app = TestApp(tester);
         await app.open(
@@ -1062,52 +895,21 @@ void main() {
         );
         await app.advance(700);
         await app.settle(rounds: 5);
+        final tabElement = tester.element(findShellTab('me'));
 
-        final mapElement = tester.element(find.byKey(const Key('map-screen')));
-        final windowSurface = find.byKey(NocheWindow.surfaceKey('la-lluvia'));
-        expect(windowSurface, findsOneWidget);
-        final cardRect = tester.getRect(windowSurface);
-        expect(cardRect.width, closeTo(72, 1.0));
-        expect(cardRect.height, closeTo(72, 1.0));
-        expect(_slotOpacity(tester, const Key('map-motion-content')), 1.0);
-        expect(_tabBarDy(tester), 0.0);
-
-        // 1. Push Map -> Place('casa'): NocheWindow flies 72x72 -> 412x296,
-        // MapScreen fades via secondaryAnimation, NocheTabBar stays at dy == 0.
+        // 1. Push Place('casa') from a tab: the bar stays at dy == 0.
         app.services.nav.go(const PlaceRoute('casa'));
         await tester.pump();
         await tester.pump();
-
-        // At 70ms (quick ~/ 2): MapScreen content is fading out, tab bar stays at 0.
-        await tester.pump(const Duration(milliseconds: 70));
-        final mapOutMid = _slotOpacity(tester, const Key('map-motion-content'));
-        expect(mapOutMid, greaterThan(0.0));
-        expect(mapOutMid, lessThan(1.0));
-        expect(_tabBarDy(tester), 0.0);
-
-        // At 160ms (pageIn ~/ 2, +90ms): NocheWindow Hero flight is mid-flight
-        // interpolating between 72x72 card thumbnail and full-width 296 hero.
-        await tester.pump(const Duration(milliseconds: 90));
-        final midForwardRect = tester.getRect(windowSurface);
-        expect(midForwardRect.width, greaterThan(cardRect.width + 10));
-        expect(midForwardRect.width, lessThan(412 - 10));
-        expect(midForwardRect.height, greaterThan(cardRect.height + 10));
-        expect(midForwardRect.height, lessThan(296 - 10));
-        expect(
-          _slotOpacity(tester, const Key('map-motion-content')),
-          closeTo(0.0, 0.01),
-        );
-        expect(_tabBarDy(tester), 0.0);
-
-        // Finish pageIn (+161ms) + PlaceScreen entrance.
-        await tester.pump(const Duration(milliseconds: 161));
+        await tester.pump(const Duration(milliseconds: 321));
         await app.advance(400);
-        final placeHeroRect = tester.getRect(windowSurface);
-        expect(placeHeroRect.width, closeTo(412, 1.0));
-        expect(placeHeroRect.height, closeTo(296, 1.0));
+        await app.settle(rounds: 5);
+
+        final windowSurface = find.byKey(NocheWindow.surfaceKey('la-lluvia'));
         expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
         expect(_tabBarDy(tester), 0.0);
         expect(_groundColor(tester), NocheColors.ground);
+        final placeWindow = tester.getRect(windowSurface);
         final placeElement = tester.element(
           find.byKey(const Key('place-screen')),
         );
@@ -1130,10 +932,8 @@ void main() {
         await app.advance(200);
         expect(find.byKey(ShellKeys.tabBar), findsNothing);
         expect(_groundColor(tester), NocheColors.lessonGround);
-        expect(
-          find.byKey(const Key('place-screen'), skipOffstage: false),
-          findsOneWidget,
-        );
+        final storyWindow = tester.getRect(windowSurface);
+        expect(storyWindow.height, greaterThan(placeWindow.height + 20));
         expect(
           identical(
             tester.element(
@@ -1144,9 +944,9 @@ void main() {
           isTrue,
         );
 
-        // 3. Pop Story -> Place: PlaceScreen Element is identical (not recreated),
-        // returns via secondaryAnimation after 40ms with zero rise, tab bar rises,
-        // StoryRoute unmounts at pageOut (200ms).
+        // 3. Pop Story -> Place: the window flies back, PlaceScreen Element is
+        // identical (not recreated), returns via secondaryAnimation after 40ms
+        // with zero rise, tab bar rises, StoryRoute unmounts at pageOut (200ms).
         expect(await tester.binding.handlePopRoute(), isTrue);
         await tester.pump();
         await tester.pump();
@@ -1170,6 +970,9 @@ void main() {
         expect(_slotDy(tester, const Key('place-motion-title')), 0.0);
         expect(placeReturnMid, greaterThan(0.0));
         expect(placeReturnMid, lessThan(1.0));
+        final midBack = tester.getRect(windowSurface);
+        expect(midBack.height, greaterThan(placeWindow.height + 1));
+        expect(midBack.height, lessThan(storyWindow.height - 1));
         expect(_tabBarDy(tester), greaterThan(0.0));
         expect(_tabBarDy(tester), lessThan(ShellMotion.tabBarSinkDistance));
         expect(findShellRoute(const StoryRoute('la-lluvia')), findsOneWidget);
@@ -1185,132 +988,29 @@ void main() {
         );
         expect(_slotOpacity(tester, const Key('place-motion-title')), 1.0);
         expect(_slotDy(tester, const Key('place-motion-title')), 0.0);
+        expect(
+          tester.getRect(windowSurface).height,
+          closeTo(placeWindow.height, 1.0),
+        );
 
         await tester.pump(const Duration(milliseconds: 80));
         expect(_tabBarDy(tester), 0.0);
         expect(_tabBarOpacity(tester), 1.0);
         expect(_groundColor(tester), NocheColors.ground);
 
-        // 4. Pop Place -> Map: NocheWindow Hero flies back (296 -> 72), MapScreen
-        // Element is identical (not recreated), returns via secondaryAnimation,
-        // PlaceRoute unmounts at pageOut (200ms), tab bar stays at dy == 0.
+        // 4. Pop Place -> the tab it was opened from, as it was.
         expect(await tester.binding.handlePopRoute(), isTrue);
         await tester.pump();
         await tester.pump();
-
         await tester.pump(const Duration(milliseconds: 100));
-        final midBackRect = tester.getRect(windowSurface);
-        expect(midBackRect.height, greaterThan(cardRect.height + 10));
-        expect(midBackRect.height, lessThan(placeHeroRect.height - 10));
-        expect(
-          identical(
-            tester.element(find.byKey(const Key('map-screen'))),
-            mapElement,
-          ),
-          isTrue,
-        );
-        final mapReturnMid = _slotOpacity(
-          tester,
-          const Key('map-motion-content'),
-        );
-        expect(mapReturnMid, greaterThan(0.0));
-        expect(mapReturnMid, lessThan(1.0));
-        expect(_tabBarDy(tester), 0.0);
         expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-
+        expect(_tabBarDy(tester), 0.0);
         await tester.pump(const Duration(milliseconds: 101));
         expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
         expect(
-          identical(
-            tester.element(find.byKey(const Key('map-screen'))),
-            mapElement,
-          ),
+          identical(tester.element(findShellTab('me')), tabElement),
           isTrue,
         );
-        expect(_slotOpacity(tester, const Key('map-motion-content')), 1.0);
-        final finalCardRect = tester.getRect(windowSurface);
-        expect(finalCardRect.width, closeTo(72, 1.0));
-        expect(finalCardRect.height, closeTo(72, 1.0));
-        expect(tester.takeException(), isNull);
-
-        await app.advance(500);
-      },
-    );
-
-    testWidgets(
-      'direct Map -> Story -> Map preserves MapScreen state and runs NocheWindow Hero flight',
-      (tester) async {
-        final app = TestApp(tester);
-        await app.open(
-          stored: seed('vacio'),
-          reduceMotion: false,
-          speechAvailable: false,
-        );
-        await app.advance(700);
-        await app.settle(rounds: 5);
-
-        final mapElement = tester.element(find.byKey(const Key('map-screen')));
-        final windowSurface = find.byKey(NocheWindow.surfaceKey('la-lluvia'));
-        final cardRect = tester.getRect(windowSurface);
-        expect(cardRect.width, closeTo(72, 1.0));
-        expect(cardRect.height, closeTo(72, 1.0));
-
-        await app.tap(findMapUpNextAction());
-        await app.until(
-          () =>
-              findStoryStartButton().evaluate().isNotEmpty && !app.tabBarShown,
-          what: 'story start disc and tab bar sink',
-        );
-        await app.advance(200);
-
-        final storyRect = tester.getRect(windowSurface);
-        expect(storyRect.height, greaterThan(296));
-        expect(
-          identical(
-            tester.element(
-              find.byKey(const Key('map-screen'), skipOffstage: false),
-            ),
-            mapElement,
-          ),
-          isTrue,
-        );
-
-        // Pop Story -> Map: NocheWindow flies back from Story window to 72x72 card.
-        expect(await tester.binding.handlePopRoute(), isTrue);
-        await tester.pump();
-        await tester.pump();
-
-        await tester.pump(const Duration(milliseconds: 100));
-        final midBackRect = tester.getRect(windowSurface);
-        expect(midBackRect.height, greaterThan(cardRect.height + 10));
-        expect(midBackRect.height, lessThan(storyRect.height - 10));
-        expect(
-          identical(
-            tester.element(find.byKey(const Key('map-screen'))),
-            mapElement,
-          ),
-          isTrue,
-        );
-        final mapReturnMid = _slotOpacity(
-          tester,
-          const Key('map-motion-content'),
-        );
-        expect(mapReturnMid, greaterThan(0.0));
-        expect(mapReturnMid, lessThan(1.0));
-
-        await tester.pump(const Duration(milliseconds: 101));
-        expect(findShellRoute(const StoryRoute('la-lluvia')), findsNothing);
-        expect(
-          identical(
-            tester.element(find.byKey(const Key('map-screen'))),
-            mapElement,
-          ),
-          isTrue,
-        );
-        expect(_slotOpacity(tester, const Key('map-motion-content')), 1.0);
-        final endCardRect = tester.getRect(windowSurface);
-        expect(endCardRect.width, closeTo(72, 1.0));
-        expect(endCardRect.height, closeTo(72, 1.0));
         expect(tester.takeException(), isNull);
 
         await app.advance(500);
@@ -1458,7 +1158,7 @@ void main() {
         );
         await app.advance(300);
 
-        final mapElement = tester.element(find.byKey(const Key('map-screen')));
+        final tabElement = tester.element(findShellTab('me'));
 
         // 1. PlaceRoute push + pop completes in quick (140ms), not 320ms / 200ms.
         app.services.nav.go(const PlaceRoute('casa'));
@@ -1466,13 +1166,11 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 141));
         expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-        expect(find.byKey(const Key('map-screen')), findsNothing);
+        expect(findShellTab('me'), findsNothing);
         expect(
           identical(
-            tester.element(
-              find.byKey(const Key('map-screen'), skipOffstage: false),
-            ),
-            mapElement,
+            tester.element(findShellTab('me', skipOffstage: false)),
+            tabElement,
           ),
           isTrue,
         );
@@ -1504,17 +1202,14 @@ void main() {
           isTrue,
         );
 
-        // Pop Place -> Map in quick (140ms).
+        // Pop Place -> the tab under it in quick (140ms).
         expect(await tester.binding.handlePopRoute(), isTrue);
         await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 141));
         expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
         expect(
-          identical(
-            tester.element(find.byKey(const Key('map-screen'))),
-            mapElement,
-          ),
+          identical(tester.element(findShellTab('me')), tabElement),
           isTrue,
         );
 

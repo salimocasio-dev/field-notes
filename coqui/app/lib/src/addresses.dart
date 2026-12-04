@@ -24,7 +24,9 @@
 /// | a video, from a playlist       | `#/video/<videoId>?list=<listId>`   | `VideoRoute(videoId, playlistId: listId)` |
 ///
 /// The Town is home: anything that names no route opens it. `#/town?pack=es|fr|ar` is the Town too (the host applies
-/// the language once). Tab ids are `library`, `words`, `map`, `speak`, `me`; `#/tab/town` names nothing. Story, book and place ids are the course's (lower-case
+/// the language once). The tab bar's ids are `library`, `words`, `map`, `speak`, `me`; `map` is its centre, which is
+/// home, so `#/tab/map` is not a screen of its own: it is the Town's address by another name. `#/tab/town` names
+/// nothing. Story, book and place ids are the course's (lower-case
 /// letters, digits and hyphens). Call ids also allow underscores (`[a-z0-9][a-z0-9_-]*`). Video ids are YouTube's 11-character ids
 /// (`isYouTubeVideoId`); playlist ids pass `isYouTubePlaylistId`, and only one `list=` is allowed. Anything else is
 /// not an address of the app.
@@ -36,8 +38,8 @@ import 'package:coqui_ui/coqui_ui.dart' show NocheTabs;
 /// The five tab ids, in the tab bar's order.
 const List<String> tabIds = NocheTabs.order;
 
-/// The Town's tab id: where the app starts, and where an unknown address goes. It is not one of [tabIds]: the Town is
-/// not a tab of the parts' bar.
+/// The Town's tab id: where the app starts, and where an unknown address goes. The tab bar shows it as its centre
+/// ([NocheTabs.map]).
 const String homeTab = 'town';
 
 /// Home.
@@ -71,7 +73,7 @@ final RegExp _callId = RegExp(r'^[a-z0-9][a-z0-9_-]*$');
 
 /// The address of [route] (the part after `#`).
 String addressOf(AppRoute route) => switch (route) {
-  TabRoute(tab: homeTab) => townPath,
+  TabRoute(tab: homeTab || NocheTabs.map) => townPath,
   TabRoute(:final tab) => '/tab/$tab',
   StoryRoute(:final id, :final listen) =>
     '/cuento/$id${listen ? '?oir=1' : ''}',
@@ -104,6 +106,7 @@ AppRoute? routeOf(Uri address) {
     final id = s[1];
     switch (s[0]) {
       case 'tab':
+        if (id == NocheTabs.map) return homeRoute;
         return tabIds.contains(id) ? TabRoute(id) : null;
       case 'cuento':
         return _id.hasMatch(id)

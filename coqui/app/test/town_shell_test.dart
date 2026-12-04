@@ -1,11 +1,12 @@
-// The Town as home: the first run, the six parts and the three ways back from them, the browser's history, the
-// language menu, failures, narrow phones and the Town's clip base.
+// The Town as home, on the one shell: the first run, the tabs and the ways back from them, the browser's history, the
+// languages sheet, failures, narrow phones and the Town's clip base.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:app/src/app.dart';
 import 'package:app/src/content.dart';
+import 'package:app/src/home_chips.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/town_runtime.dart';
@@ -70,8 +71,11 @@ Map<String, String> _chairToSay() {
   };
 }
 
-const _tabParts = ['library', 'words', 'speak', 'me'];
-const _parts = ['library', 'words', 'review', 'speak', 'videos', 'me'];
+const _closet = ValueKey<String>('town_mirror_closet_button');
+const _roomMap = ValueKey<String>('town_room_map_button');
+
+// the four tabs the bar has beside the Town
+const _tabs = ['library', 'words', 'speak', 'me'];
 
 /// The app's address now.
 String _address(WidgetTester tester) =>
@@ -102,7 +106,7 @@ Future<void> _open(
     stored: stored,
     initialStorage: initialStorage,
     location: location,
-    legacyShell: false,
+    parts: false,
     size: size,
   );
   await app.settle(rounds: 5);
@@ -120,16 +124,17 @@ Future<void> _makeCharacter(TestApp app) async {
   await app.until(() => _on(find.byKey(_room)), what: 'the room');
 }
 
-/// Whether the part [id] shows.
-Finder _partShown(String id) => switch (id) {
-  'review' => findShellRoute(const ReviewRoute()),
-  'videos' => findShellRoute(const VideosRoute()),
-  _ => findShellTab(id),
-};
+Future<void> _finishWelcome(TestApp app) async {
+  await app.tap(find.byKey(const Key('welcome-next-button')));
+  await app.tap(find.byKey(const Key('welcome-next-button')));
+  await app.tap(find.byKey(const Key('welcome-new-button')));
+  await app.advance(1000);
+}
 
-Future<void> _openPart(TestApp app, String id) async {
-  await app.tap(find.byKey(TownHostKeys.part(id)));
-  await app.until(() => _on(_partShown(id)), what: 'the part $id');
+/// Opens the tab [id] from the bar.
+Future<void> _openTab(TestApp app, String id) async {
+  await app.openTab(id);
+  await app.until(() => _on(findShellTab(id)), what: 'the tab $id');
   await app.settle(rounds: 5);
 }
 
@@ -139,17 +144,60 @@ Future<void> _land(TestApp app) async {
   await app.settle(rounds: 5);
 }
 
+/// Chooses [code] from the Town's language chip, and waits for the Town in it.
 Future<void> _chooseLanguage(TestApp app, String code) async {
-  await app.tap(find.byKey(TownHostKeys.languageButton));
-  await app.settle(rounds: 5);
-  await app.tap(find.byKey(TownHostKeys.languageOption(code)));
-  await app.settle(rounds: 5);
+  await app.chooseLanguage(code);
   await _townReady(app);
 }
 
 Future<void> _drop(TestApp app) async {
   await app.tester.pumpWidget(const SizedBox.shrink());
   await app.tester.pump();
+}
+
+NocheTabBar _bar(WidgetTester tester) =>
+    tester.widget<NocheTabBar>(find.byType(NocheTabBar));
+
+/// The Town is on the stage: the one bar under it, its centre lit.
+void _expectTownShown(TestApp app, String reason) {
+  expect(find.byType(NocheTabBar), findsOneWidget, reason: reason);
+  expect(app.selectedTab, NocheTabs.map, reason: reason);
+  expect(find.byKey(HomeChipKeys.language), findsOneWidget, reason: reason);
+}
+
+/// The names [code]'s bar writes, left to right: its pack's tab names, the centre by the shell's name for the Town.
+List<String> _barNames(String code) {
+  final centre = {'es': 'Pueblo', 'fr': 'Ville', 'ar': 'المدينة'}[code]!;
+  final names = code == 'es'
+      ? Language.spanish.tabNames
+      : ((jsonDecode(_townFile('$code/manifest.json'))
+                    as Map<String, dynamic>)['language']
+                as Map<String, dynamic>)['tabNames']
+            as Map<String, dynamic>;
+  return [
+    for (final id in NocheTabs.order)
+      id == NocheTabs.map ? centre : names[id] as String,
+  ];
+}
+
+/// The bar is [code]'s: five items in their fixed order, written in its script.
+void _expectBarOf(WidgetTester tester, String code, {String? reason}) {
+  final bar = _bar(tester);
+  expect(bar.languageCode, code, reason: reason);
+  expect(bar.script, code == 'ar' ? 'Arab' : 'Latn', reason: reason);
+  final names = _barNames(code);
+  var left = -1.0;
+  for (var i = 0; i < NocheTabs.order.length; i++) {
+    final item = find.byKey(NocheTabBar.itemKey(NocheTabs.order[i]));
+    expect(
+      find.descendant(of: item, matching: find.text(names[i])),
+      findsOneWidget,
+      reason: '$reason ${names[i]}',
+    );
+    final x = tester.getRect(item).left;
+    expect(x, greaterThan(left), reason: '$reason ${names[i]}');
+    left = x;
+  }
 }
 
 /// Records the platform channel's `SystemNavigator.pop` calls.
@@ -185,7 +233,7 @@ String _townFile(String path) => repoFile('content/town/$path');
 
 void main() {
   testWidgets(
-    'a first launch is the welcome over the Town, then the creator, then the room, with nothing of historia/ fetched',
+    'a first launch is the welcome over the Town and the bar, then the creator, then the room, with nothing of historia/ fetched',
     (tester) async {
       final app = TestApp(tester);
       await _open(app);
@@ -193,29 +241,59 @@ void main() {
 
       expect(find.byKey(const ValueKey('welcome-step-0')), findsOneWidget);
       expect(find.byKey(_creator), findsOneWidget);
-      expect(find.byKey(TownHostKeys.bar), findsOneWidget);
+      expect(find.byType(NocheTabBar), findsOneWidget);
+      // the welcome is over the bar: a tap on an item does not reach it
+      expect(
+        find.byKey(NocheTabBar.itemKey(NocheTabs.words)).hitTestable(),
+        findsNothing,
+      );
       _expectNoOldPills();
 
-      await app.tap(find.byKey(const Key('welcome-next-button')));
-      await app.tap(find.byKey(const Key('welcome-next-button')));
-      await app.tap(find.byKey(const Key('welcome-new-button')));
-      await app.advance(1000);
+      await _finishWelcome(app);
       expect(
         find.byKey(const Key('welcome-new-button')).hitTestable(),
         findsNothing,
       );
+      expect(find.byKey(_creator), findsOneWidget);
 
       await _makeCharacter(app);
       expect(find.byKey(_room), findsOneWidget);
       expect(app.fetched, isEmpty);
-      expect(find.byType(NocheTabBar), findsNothing);
+      expect(find.byType(AppShell, skipOffstage: false), findsOneWidget);
+      _expectTownShown(app, 'the room');
+      _expectBarOf(tester, 'es', reason: 'es');
+      expect(_barNames('es'), [
+        'Biblioteca',
+        'Palabras',
+        'Pueblo',
+        'Hablar',
+        'Yo',
+      ]);
+      // five items and no more: Repaso and Videos are reached from their tabs
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('tab-item:'),
+        ),
+        findsNWidgets(5),
+      );
+      for (final word in ['Repaso', 'Videos']) {
+        expect(
+          find.descendant(
+            of: find.byType(NocheTabBar),
+            matching: find.text(word),
+          ),
+          findsNothing,
+        );
+      }
       _expectNoOldPills();
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'each part opens from the Town bar and comes back by the phone, the browser and the centre disc, the Town unchanged',
+    'each tab opens from the bar and comes back by the phone, the browser and the centre tab, the Town unchanged',
     (tester) async {
       final app = TestApp(tester);
       final history = FakeBrowserHistory(tester);
@@ -232,17 +310,18 @@ void main() {
           .length;
 
       void expectTown(String reason) {
-        expect(find.byKey(TownHostKeys.bar), findsOneWidget, reason: reason);
+        _expectTownShown(app, reason);
         expect(history.stack, ['/town'], reason: reason);
         expect(tester.element(find.byKey(_room)), same(room), reason: reason);
-        expect(find.byType(NocheTabBar), findsNothing, reason: reason);
         expect(tester.takeException(), isNull, reason: reason);
       }
 
-      for (final id in _parts) {
-        await _openPart(app, id);
-        expect(history.stack, hasLength(2), reason: id);
-        expect(find.byKey(TownHostKeys.bar), findsNothing, reason: id);
+      for (final id in _tabs) {
+        // the first one here also loads the parts for the first time
+        await _openTab(app, id);
+        expect(history.stack, ['/town', '/tab/$id'], reason: id);
+        expect(app.selectedTab, id);
+        expect(find.byKey(HomeChipKeys.language), findsNothing, reason: id);
 
         // the phone's back
         expect(await tester.binding.handlePopRoute(), isTrue, reason: id);
@@ -250,31 +329,65 @@ void main() {
         expectTown('$id, the phone\'s back');
 
         // the browser's back
-        await _openPart(app, id);
+        await _openTab(app, id);
         history.back();
         await _land(app);
         expectTown('$id, the browser\'s back');
 
-        // the centre disc, which the tabs show
-        if (_tabParts.contains(id)) {
-          await _openPart(app, id);
-          final disc = find.byKey(NocheTabBar.itemKey(NocheTabs.map));
-          expect(
-            tester
-                .widget<NocheTabBar>(find.byType(NocheTabBar))
-                .tabNames[NocheTabs.map],
-            'Pueblo',
-          );
-          await app.tap(disc);
-          await _land(app);
-          expectTown('$id, the centre disc');
-        }
+        // the centre tab
+        await _openTab(app, id);
+        await app.openTab(NocheTabs.map);
+        await _land(app);
+        expectTown('$id, the centre tab');
       }
-      expect(app.haptics.ticks, greaterThanOrEqualTo(_parts.length));
+      expect(app.fetched, isNotEmpty);
+      expect(app.haptics.ticks, greaterThanOrEqualTo(_tabs.length));
       expect(
         app.townFetched.where((p) => p == 'es/manifest.json').length,
         packFetches,
       );
+    },
+  );
+
+  testWidgets(
+    'Repaso opens from Palabras and Videos from Biblioteca, and each comes back to its tab, then the Town',
+    (tester) async {
+      final app = TestApp(tester);
+      final history = FakeBrowserHistory(tester);
+      app.historyBack = history.back;
+      await _open(app, stored: seed('curso'));
+      await _townReady(app);
+      await _makeCharacter(app);
+      final room = tester.element(find.byKey(_room));
+
+      for (final (tab, entry, route, address) in [
+        ('words', const Key('words-due-card'), const ReviewRoute(), '/repaso'),
+        (
+          'library',
+          const Key('library-videos-entry'),
+          const VideosRoute(),
+          '/videos',
+        ),
+      ]) {
+        await _openTab(app, tab);
+        await app.until(() => _on(find.byKey(entry)), what: '$address entry');
+        await _tapShown(app, find.byKey(entry));
+        await app.until(() => _on(findShellRoute(route)), what: address);
+        expect(history.stack, ['/town', '/tab/$tab', address]);
+
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await _land(app);
+        expect(history.stack, ['/town', '/tab/$tab']);
+        expect(findShellTab(tab), findsOneWidget);
+        expect(findShellRoute(route), findsNothing);
+
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await _land(app);
+        expect(history.stack, ['/town']);
+        _expectTownShown(app, address);
+        expect(tester.element(find.byKey(_room)), same(room));
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 
@@ -288,7 +401,7 @@ void main() {
       await _townReady(app);
       await _makeCharacter(app);
 
-      await _openPart(app, 'words');
+      await _openTab(app, 'words');
       await app.openTab('me');
       await app.openTab('library');
       expect(history.stack, ['/town', '/tab/library']);
@@ -309,8 +422,8 @@ void main() {
       await _townReady(app);
       await _makeCharacter(app);
 
-      // a lesson from a part opened from the Town, then home
-      await _openPart(app, 'words');
+      // a lesson from a tab opened from the Town, then home
+      await _openTab(app, 'words');
       await app.go(const ReviewRoute());
       expect(history.stack, ['/town', '/tab/words', '/repaso']);
       app.services.nav.go(const TabRoute('map'));
@@ -319,7 +432,8 @@ void main() {
       expect(find.byKey(_room), findsOneWidget);
 
       // a lesson from the Town, left for Palabras
-      await _openPart(app, 'review');
+      await app.go(const ReviewRoute());
+      await _land(app);
       expect(history.stack, ['/town', '/repaso']);
       app.services.nav.go(const TabRoute('words'));
       await _land(app);
@@ -346,7 +460,7 @@ void main() {
       final field = find.byType(TextField, skipOffstage: false);
       expect(field, findsNothing);
 
-      await _openPart(app, 'words');
+      await _openTab(app, 'words');
       await app.tap(find.text('+ Add a word or goal'));
       await app.advance(1000);
       await app.settle(rounds: 5);
@@ -359,14 +473,14 @@ void main() {
       expect(field, findsNothing);
       expect(find.byKey(_room), findsOneWidget);
       expect(
-        find.byKey(TownHostKeys.part('words')).hitTestable(),
+        find.byKey(NocheTabBar.itemKey('words')).hitTestable(),
         findsOneWidget,
       );
       // the app's own page is still there
-      expect(find.byKey(TownHostKeys.bar), findsOneWidget);
+      _expectTownShown(app, 'after the sheet');
       expect(tester.takeException(), isNull);
 
-      await _openPart(app, 'words');
+      await _openTab(app, 'words');
       expect(field, findsNothing);
       expect(find.text('+ Add a word or goal').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -376,7 +490,7 @@ void main() {
   // the room's own microphone, on its own review button: only the recogniser is
   // the test's, and it answers after he has left, cancelled or not
   testWidgets(
-    'a listening started in a room ends when a part opens: nothing graded, nothing played, the mic ready again',
+    'a listening started in a room ends when a tab opens: nothing graded, nothing played, the mic ready again',
     (tester) async {
       final speech = HeldSpeech();
       final players = <FakeClipPlayer>[];
@@ -400,7 +514,7 @@ void main() {
 
       final saved = app.storedFor('es');
       final played = players.single.played.length;
-      await _openPart(app, 'words');
+      await _openTab(app, 'words');
       expect(speech.turns.single.cancelled, 1);
 
       // the word he said arrives now, under Palabras
@@ -435,10 +549,12 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
-      await _openPart(app, 'words');
+      await _openTab(app, 'words');
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _land(app);
       expect(find.byType(AppShell, skipOffstage: false), findsOneWidget);
+      // the part is kept
+      expect(findShellTab('words', skipOffstage: false), findsOneWidget);
       expect(await tester.binding.handlePopRoute(), isFalse);
       await _drop(app);
 
@@ -447,17 +563,14 @@ void main() {
       await _open(offline, stored: seed('curso'));
       await _townReady(offline);
       await _makeCharacter(offline);
-      await offline.tap(find.byKey(TownHostKeys.part('library')));
+      await offline.openTab('library');
       await offline.until(
         () => _on(find.byKey(LoadFailed.screenKey)),
         what: 'the failed course',
       );
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _land(offline);
-      expect(
-        find.byKey(LoadFailed.screenKey, skipOffstage: false),
-        findsOneWidget,
-      );
+      expect(find.byKey(LoadFailed.screenKey), findsNothing);
       expect(await tester.binding.handlePopRoute(), isFalse);
     },
   );
@@ -471,7 +584,7 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
 
-      await app.tap(find.byKey(TownHostKeys.part('library')));
+      await app.openTab('library');
       await app.until(
         () => _on(find.byKey(LoadFailed.screenKey)),
         what: 'the failed Spanish course',
@@ -481,14 +594,79 @@ void main() {
 
       await _chooseLanguage(app, 'fr');
       await _land(app);
-      await _openPart(app, 'library');
+      await _openTab(app, 'library');
+      await _land(app);
       expect(find.byKey(LoadFailed.screenKey), findsNothing);
-      expect(
-        tester.widget<NocheTabBar>(find.byType(NocheTabBar)).languageCode,
-        'fr',
-      );
+      _expectBarOf(tester, 'fr');
       expect(app.services.course.language.code, 'fr');
       expect(_languageOf(app), 'fr');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a language that changes while a part is on screen goes home at once; the bar changes before anything has loaded',
+    (tester) async {
+      final arabic = Completer<CourseCatalog>();
+      final app = TestApp(tester)
+        ..loadCourse = (code) async =>
+            code == 'ar' ? arabic.future : FakeCourseCatalog();
+      final history = FakeBrowserHistory(tester);
+      app.historyBack = history.back;
+      await _open(app, stored: seed('curso'));
+      await _townReady(app);
+      await _makeCharacter(app);
+      await _openTab(app, 'words');
+      await _land(app);
+
+      app.services.progressStores!.currentLanguageCode = 'ar';
+      await _land(app);
+      expect(history.stack, ['/town']);
+      _expectTownShown(app, 'while Arabic loads');
+      _expectBarOf(tester, 'ar', reason: 'while Arabic loads');
+
+      // a tab opened meanwhile waits under the bar, none of it in Spanish
+      await app.openTab('words');
+      await _land(app);
+      expect(history.stack, ['/town', '/tab/words']);
+      expect(find.byKey(shellLoadingKey), findsOneWidget);
+      expect(findShellTab('words'), findsNothing);
+      expect(find.byType(NocheTabBar), findsOneWidget);
+
+      arabic.complete(FakeCourseCatalog.arabic());
+      await app.until(
+        () => !_on(find.byKey(shellLoadingKey)),
+        what: 'the Arabic parts',
+      );
+      await _land(app);
+      expect(findShellTab('words'), findsOneWidget);
+      expect(app.services.course.language.code, 'ar');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a lesson\'s address with the parts not there yet takes the whole screen, the bar hidden',
+    (tester) async {
+      final course = Completer<CourseCatalog>();
+      final app = TestApp(tester)..loadCourse = (_) => course.future;
+      await _open(app, stored: seed('curso'), location: '/cuento/la-lluvia');
+      await _land(app);
+      expect(find.byKey(shellLoadingKey), findsOneWidget);
+      expect(find.byType(NocheTabBar), findsNothing);
+      expect(find.byKey(HomeChipKeys.language), findsNothing);
+
+      course.complete(FakeCourseCatalog());
+      await app.until(
+        () => _on(findShellRoute(const StoryRoute('la-lluvia'))),
+        what: 'the story',
+      );
+      await _land(app);
+      expect(find.byType(NocheTabBar), findsNothing);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await _townReady(app);
+      await _land(app);
+      _expectTownShown(app, 'back from the story');
       expect(tester.takeException(), isNull);
     },
   );
@@ -505,7 +683,7 @@ void main() {
 
       // a story is a page of the shell's own navigator: with the motion on it
       // would slide out, under a layer whose tickers are stopped
-      await _openPart(app, 'words');
+      await _openTab(app, 'words');
       await app.go(const StoryRoute('la-familia'));
       expect(findShellRoute(const StoryRoute('la-familia')), findsOneWidget);
       app.services.nav.go(const TabRoute('town'));
@@ -523,7 +701,7 @@ void main() {
   );
 
   testWidgets(
-    'on the first run nothing leaves the app by back; after the character is made the phone\'s back at the Town does',
+    'on the first run nothing leaves the app by back; the creator opened from the room goes back to it, and the room\'s back leaves the app',
     (tester) async {
       final app = TestApp(tester);
       await _open(app);
@@ -532,10 +710,7 @@ void main() {
 
       // under the welcome
       expect(await tester.binding.handlePopRoute(), isTrue);
-      await app.tap(find.byKey(const Key('welcome-next-button')));
-      await app.tap(find.byKey(const Key('welcome-next-button')));
-      await app.tap(find.byKey(const Key('welcome-new-button')));
-      await app.advance(1000);
+      await _finishWelcome(app);
 
       // on the creator, and by the creator's own back button if it shows one
       expect(await tester.binding.handlePopRoute(), isTrue);
@@ -546,6 +721,14 @@ void main() {
       expect(pops, isEmpty);
 
       await _makeCharacter(app);
+      await _tapShown(app, find.byKey(_closet));
+      await app.until(() => _on(find.byKey(_creator)), what: 'the creator');
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await _land(app);
+      expect(find.byKey(_room), findsOneWidget);
+      expect(find.byKey(_creator), findsNothing);
+      expect(pops, isEmpty);
+
       expect(await tester.binding.handlePopRoute(), isFalse);
     },
   );
@@ -577,16 +760,18 @@ void main() {
       await _land(app);
       expect(history.stack, ['/town']);
       expect(find.byKey(_creator), findsOneWidget);
+      _expectTownShown(app, 'after the level check');
       expect(find.byKey(const Key('welcome-some-button')), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'an address that names nothing, or a lesson no module answers, opens the Town',
+    'an address that names nothing, a lesson no module answers, or the old map opens the Town',
     (tester) async {
       for (final at in [
         '/x',
+        '/tab/map',
         '/tab/nope',
         '/tab/town',
         '/dev/town-bench',
@@ -600,8 +785,7 @@ void main() {
         await _townReady(app);
         await _land(app);
         expect(_address(tester), '/town', reason: at);
-        expect(find.byKey(TownHostKeys.bar), findsOneWidget, reason: at);
-        expect(find.byType(NocheTabBar), findsNothing, reason: at);
+        _expectTownShown(app, at);
         expect(tester.takeException(), isNull, reason: at);
         await _drop(app);
       }
@@ -620,11 +804,11 @@ void main() {
     expect(await tester.binding.handlePopRoute(), isTrue);
     await _townReady(app);
     expect(_address(tester), '/town');
-    expect(find.byKey(TownHostKeys.bar), findsOneWidget);
+    _expectTownShown(app, '/nivel');
   });
 
   testWidgets(
-    'the Town\'s content fails: the bar stays, a part opens, and Try again recovers',
+    'the Town\'s content fails: the bar and the language pill stay, a tab opens, and Try again recovers',
     (tester) async {
       var broken = true;
       final app = TestApp(tester)
@@ -637,16 +821,20 @@ void main() {
         () => _on(find.byKey(LoadFailed.screenKey)),
         what: 'the failed Town',
       );
-      expect(find.byKey(TownHostKeys.bar), findsOneWidget);
-      expect(find.byKey(TownHostKeys.languageButton), findsOneWidget);
+      _expectTownShown(app, 'the failed Town');
       expect(find.byKey(LoadFailed.retryKey), findsOneWidget);
       expect(find.byKey(LoadFailed.homeKey), findsNothing);
+      // its button is above the bar
+      expect(
+        tester.getRect(find.byKey(LoadFailed.retryKey)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(NocheTabBar)).top),
+      );
 
-      await _openPart(app, 'me');
+      await _openTab(app, 'me');
       expect(find.byKey(const Key('yo-level-check')), findsOneWidget);
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _land(app);
-      expect(find.byKey(TownHostKeys.bar), findsOneWidget);
+      _expectTownShown(app, 'back from Yo');
 
       broken = false;
       await app.tap(find.byKey(LoadFailed.retryKey));
@@ -657,7 +845,7 @@ void main() {
   );
 
   testWidgets(
-    'a part\'s course fails: "Back to Town" and the phone\'s back return to the Town',
+    'the parts fail: the bar stays on the tab\'s address, and "Back to Town", back and the centre tab all go home',
     (tester) async {
       final app = TestApp(tester)..offline = true;
       // the Town's files are read though the network is down
@@ -666,59 +854,93 @@ void main() {
       app.historyBack = history.back;
       await _open(app, stored: seed('curso'));
       await _townReady(app);
+      await _makeCharacter(app);
 
       Future<void> openFailed() async {
-        await app.tap(find.byKey(TownHostKeys.part('library')));
+        await app.openTab('library');
         await app.until(
           () => _on(find.byKey(LoadFailed.screenKey)),
           what: 'the failed course',
         );
-        await app.settle(rounds: 5);
+        await _land(app);
+        expect(history.stack, ['/town', '/tab/library']);
+        expect(_address(tester), '/tab/library');
+        expect(find.byType(NocheTabBar), findsOneWidget);
+        expect(app.selectedTab, 'library');
+        expect(find.text(backToTownLabel), findsOneWidget);
+        expect(
+          tester.getRect(find.byKey(LoadFailed.homeKey)).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byType(NocheTabBar)).top),
+        );
+      }
+
+      Future<void> expectHome(String reason) async {
+        await _land(app);
+        expect(history.stack, ['/town'], reason: reason);
+        _expectTownShown(app, reason);
+        expect(find.byKey(_room), findsOneWidget, reason: reason);
+        expect(find.byKey(LoadFailed.screenKey), findsNothing, reason: reason);
       }
 
       await openFailed();
-      expect(find.text(backToTownLabel), findsOneWidget);
       await app.tap(find.byKey(LoadFailed.homeKey));
-      await _land(app);
-      expect(history.stack, ['/town']);
-      expect(find.byKey(TownHostKeys.bar), findsOneWidget);
+      await expectHome('Back to Town');
 
-      await app.tap(find.byKey(TownHostKeys.part('library')));
-      await _land(app);
-      expect(find.byKey(LoadFailed.screenKey), findsOneWidget);
+      await openFailed();
       expect(await tester.binding.handlePopRoute(), isTrue);
-      await _land(app);
-      expect(history.stack, ['/town']);
-      expect(find.byKey(TownHostKeys.bar), findsOneWidget);
+      await expectHome('the phone\'s back');
+
+      await openFailed();
+      await app.openTab(NocheTabs.map);
+      await expectHome('the centre tab');
 
       // the network back: Try again opens the part
+      await openFailed();
       app.offline = false;
-      await app.tap(find.byKey(TownHostKeys.part('library')));
-      await _land(app);
       await app.tap(find.byKey(LoadFailed.retryKey));
-      await app.until(() => _on(findShellTab('library')), what: 'Biblioteca');
+      await app.until(
+        () => !_on(find.byKey(LoadFailed.screenKey)),
+        what: 'Biblioteca',
+      );
+      await _land(app);
+      expect(findShellTab('library'), findsOneWidget);
+      expect(app.services.course.language.code, 'es');
+      expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'the language menu changes the whole app, the choice survives a restart and the welcome is not asked again',
+    'the languages: the pill on the Town offers es, fr and ar, each changes the whole app, and the choice survives a restart',
     (tester) async {
       final app = TestApp(tester);
       await _open(app);
       await _townReady(app);
-      await app.tap(find.byKey(const Key('welcome-next-button')));
-      await app.tap(find.byKey(const Key('welcome-next-button')));
-      await app.tap(find.byKey(const Key('welcome-new-button')));
-      await app.advance(1000);
+      await _finishWelcome(app);
       await _makeCharacter(app);
+      expect(
+        find.bySemanticsLabel(languagePillLabel('Spanish', 'A1')),
+        findsOneWidget,
+      );
 
-      // parts already open before the change
-      await _openPart(app, 'words');
+      // opening the sheet starts no part
+      await app.tap(find.byKey(HomeChipKeys.language));
+      await app.settle(rounds: 5);
+      expect(find.text('Your languages'), findsOneWidget);
+      expect(find.byKey(const ValueKey('language-card-es')), findsOneWidget);
+      for (final code in ['fr', 'ar']) {
+        expect(
+          find.byKey(ValueKey('add-language-$code')),
+          findsOneWidget,
+          reason: code,
+        );
+      }
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _land(app);
+      expect(app.fetched, isEmpty);
+      _expectTownShown(app, 'the sheet closed');
 
-      for (final code in ['fr', 'ar', 'es']) {
-        await _chooseLanguage(app, code);
+      const english = {'es': 'Spanish', 'fr': 'French', 'ar': 'Arabic'};
+      Future<void> expectLanguage(String code) async {
         await _land(app);
         expect(_languageOf(app), code);
         expect(
@@ -726,36 +948,70 @@ void main() {
           findsNothing,
           reason: code,
         );
+        _expectTownShown(app, code);
+        _expectBarOf(tester, code, reason: code);
         expect(
           find.descendant(
-            of: find.byKey(TownHostKeys.languageButton),
-            matching: find.text(code.toUpperCase()),
+            of: find.byKey(HomeChipKeys.language),
+            matching: find.text(english[code]!),
           ),
           findsOneWidget,
+          reason: code,
         );
+        final town = TownHostScreen.debugServicesOf(
+          tester.element(find.byKey(TownHostKeys.screen)),
+        )!;
+        expect((town.townPack! as LoadedTownPack).packCode, code);
         expect(tester.takeException(), isNull, reason: code);
+      }
 
-        for (final id in _parts) {
-          await _openPart(app, id);
-          if (_tabParts.contains(id)) {
-            final bar = tester.widget<NocheTabBar>(find.byType(NocheTabBar));
-            expect(bar.languageCode, code, reason: '$code $id');
-          }
+      // before any part has been opened
+      await _chooseLanguage(app, 'fr');
+      await expectLanguage('fr');
+      expect(app.fetched, isEmpty);
+
+      // with parts already open
+      for (final code in ['ar', 'es', 'fr']) {
+        await _chooseLanguage(app, code);
+        await expectLanguage(code);
+        for (final id in _tabs) {
+          await _openTab(app, id);
+          await _land(app);
+          expect(app.services.course.language.code, code, reason: '$code $id');
+          _expectBarOf(tester, code, reason: '$code $id');
           expect(tester.takeException(), isNull, reason: '$code $id');
           expect(await tester.binding.handlePopRoute(), isTrue);
           await _land(app);
-          expect(
-            find.byKey(TownHostKeys.bar),
-            findsOneWidget,
-            reason: '$code $id',
-          );
         }
         // opening the parts did not change the language back
         expect(_languageOf(app), code);
       }
 
-      await _chooseLanguage(app, 'fr');
+      // from Yo's own language pill too
+      await _openTab(app, 'me');
       await _land(app);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('me-language-chip')),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('me-scroll')),
+              matching: find.byType(Scrollable),
+              matchRoot: true,
+            )
+            .first,
+      );
+      await _tapShown(app, find.byKey(const Key('me-language-chip')));
+      expect(find.text('Your languages'), findsOneWidget);
+      final started = find.byKey(const ValueKey('language-card-ar'));
+      await _tapShown(
+        app,
+        _on(started) ? started : find.byKey(const ValueKey('add-language-ar')),
+      );
+      await app.advance(1000);
+      await _townReady(app);
+      await expectLanguage('ar');
+
       expect(app.spaces.kv.read('coqui.town.active_pack'), isNull);
       final persisted = Map<String, String>.from(app.spaces.kv.values);
       await _drop(app);
@@ -763,11 +1019,13 @@ void main() {
       final again = TestApp(tester);
       await _open(again, initialStorage: persisted);
       await _townReady(again);
-      expect(_languageOf(again), 'fr');
+      await _land(again);
+      expect(_languageOf(again), 'ar');
+      _expectBarOf(tester, 'ar', reason: 'after a restart');
       expect(
         find.descendant(
-          of: find.byKey(TownHostKeys.languageButton),
-          matching: find.text('FR'),
+          of: find.byKey(HomeChipKeys.language),
+          matching: find.text('Arabic'),
         ),
         findsOneWidget,
       );
@@ -775,36 +1033,70 @@ void main() {
     },
   );
 
-  testWidgets('the menu marks the language shown', (tester) async {
+  testWidgets(
+    'the languages sheet works after the Town\'s content failed, and marks the language shown',
+    (tester) async {
+      final app = TestApp(tester)
+        ..townFetch = (path) async => throw const SocketException('offline');
+      await _open(app, stored: seed('curso'));
+      await app.until(
+        () => _on(find.byKey(LoadFailed.screenKey)),
+        what: 'the failed Town',
+      );
+
+      await app.chooseLanguage('ar');
+      await _land(app);
+      expect(_languageOf(app), 'ar');
+      _expectBarOf(tester, 'ar');
+      expect(app.fetched, isEmpty);
+      expect(tester.takeException(), isNull);
+
+      await app.tap(find.byKey(HomeChipKeys.language));
+      await app.settle(rounds: 5);
+      final check = find.byWidgetPredicate(
+        (w) => w is NocheIcon && w.data == NocheIcons.check,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('language-card-ar')),
+          matching: check,
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('language-card-es')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('language-card-es')),
+          matching: check,
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('the streak pill shows only with a streak', (tester) async {
     final app = TestApp(tester);
-    await _open(app, stored: seed('curso'));
+    await _open(app);
     await _townReady(app);
-    expect(
-      find.bySemanticsLabel(languageButtonLabel('Spanish')),
-      findsOneWidget,
-    );
-    await app.tap(find.byKey(TownHostKeys.languageButton));
-    await app.settle(rounds: 5);
-    for (final name in ['Spanish', 'French', 'Arabic']) {
-      expect(find.text(name), findsOneWidget);
-    }
-    final check = find.byWidgetPredicate(
-      (w) => w is NocheIcon && w.data == NocheIcons.check,
-    );
+    expect(find.byKey(HomeChipKeys.streak), findsNothing);
+    await _drop(app);
+
+    final kept = TestApp(tester);
+    await _open(kept, stored: seed('curso'));
+    await _townReady(kept);
+    final days = TownHostScreen.debugServicesOf(
+      tester.element(find.byKey(TownHostKeys.screen)),
+    )!.progress.streak;
+    expect(days, greaterThan(0));
     expect(
       find.descendant(
-        of: find.byKey(TownHostKeys.languageOption('es')),
-        matching: check,
+        of: find.byKey(HomeChipKeys.streak),
+        matching: find.text(streakLabel(days)),
       ),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: find.byKey(TownHostKeys.languageOption('fr')),
-        matching: check,
-      ),
-      findsNothing,
-    );
+    expect(streakLabel(1), '1 day');
+    expect(streakLabel(6), '6 days');
   });
 
   testWidgets(
@@ -826,7 +1118,7 @@ void main() {
       expect(_languageOf(app), 'es');
 
       // typed again while the app runs: applied again, once
-      GoRouter.of(tester.element(find.byKey(TownHostKeys.bar)))
+      GoRouter.of(tester.element(find.byKey(HomeChipKeys.language)))
           .go('/town?pack=ar');
       await _land(app);
       await _townReady(app);
@@ -849,17 +1141,21 @@ void main() {
       await _townReady(app);
       expect(
         find.descendant(
-          of: find.byKey(TownHostKeys.languageButton),
-          matching: find.text('ES'),
+          of: find.byKey(HomeChipKeys.language),
+          matching: find.text('Spanish'),
         ),
         findsOneWidget,
       );
+      final town = TownHostScreen.debugServicesOf(
+        tester.element(find.byKey(TownHostKeys.screen)),
+      )!;
+      expect((town.townPack! as LoadedTownPack).packCode, 'es');
       expect(_languageOf(app), 'it');
     },
   );
 
   testWidgets(
-    'the bar is in the chosen language while its pack loads, after it failed, and when it is ready',
+    'the bar and the pill are in the chosen language while its pack loads, after it failed, and when it is ready',
     (tester) async {
       Future<LoadedTownPack> read(String code) =>
           TownPackLoader((path) async => _townFile(path)).load(code);
@@ -874,27 +1170,12 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
 
-      const written = {
-        'fr': ['Bibliothèque', 'Mots', 'Révision', 'Parler', 'Vidéos', 'Moi'],
-        'ar': ['المكتبة', 'الكلمات', 'المراجعة', 'تكلم', 'الفيديو', 'أنا'],
-      };
       void expectNames(String code, String phase) {
-        for (var i = 0; i < _parts.length; i++) {
-          final name = find.descendant(
-            of: find.byKey(TownHostKeys.part(_parts[i])),
-            matching: find.text(written[code]![i]),
-          );
-          expect(name, findsOneWidget, reason: '$code $phase ${_parts[i]}');
-          expect(
-            tester.widget<Text>(name).textDirection,
-            code == 'ar' ? TextDirection.rtl : TextDirection.ltr,
-            reason: '$code $phase',
-          );
-        }
+        _expectBarOf(tester, code, reason: '$code $phase');
         expect(
           find.descendant(
-            of: find.byKey(TownHostKeys.languageButton),
-            matching: find.text(code.toUpperCase()),
+            of: find.byKey(HomeChipKeys.language),
+            matching: find.text(code == 'fr' ? 'French' : 'Arabic'),
           ),
           findsOneWidget,
           reason: '$code $phase',
@@ -902,10 +1183,7 @@ void main() {
       }
 
       for (final code in ['fr', 'ar']) {
-        await app.tap(find.byKey(TownHostKeys.languageButton));
-        await app.settle(rounds: 5);
-        await app.tap(find.byKey(TownHostKeys.languageOption(code)));
-        await app.settle(rounds: 5);
+        await app.chooseLanguage(code);
         expect(find.byKey(TownHostKeys.screen), findsNothing);
         expect(find.byKey(shellLoadingKey), findsOneWidget);
         expectNames(code, 'loading');
@@ -948,37 +1226,79 @@ void main() {
             await _land(app);
             expect(tester.takeException(), isNull, reason: code);
 
-            final bar = tester.getRect(find.byKey(TownHostKeys.bar));
-            expect(bar.height, 56);
-            final targets = [
-              find.byKey(TownHostKeys.languageButton),
-              for (final id in _parts) find.byKey(TownHostKeys.part(id)),
-            ];
-            var left = -1.0;
-            for (final target in targets) {
-              final rect = tester.getRect(target);
-              expect(rect.width, greaterThanOrEqualTo(48), reason: '$target');
-              expect(rect.height, greaterThanOrEqualTo(48), reason: '$target');
-              expect(rect.left, greaterThan(left), reason: '$target');
-              left = rect.left;
-              if (width >= 360) {
-                expect(rect.left, greaterThanOrEqualTo(0), reason: '$target');
-                expect(
-                  rect.right,
-                  lessThanOrEqualTo(width + 0.01),
-                  reason: '$target',
-                );
-              }
+            for (final id in NocheTabs.order) {
+              final rect = tester.getRect(find.byKey(NocheTabBar.itemKey(id)));
+              expect(rect.width, greaterThanOrEqualTo(48), reason: id);
+              expect(rect.height, greaterThanOrEqualTo(48), reason: id);
+              expect(rect.left, greaterThanOrEqualTo(0), reason: id);
+              expect(rect.right, lessThanOrEqualTo(width + 0.01), reason: id);
             }
-            if (width < 360) {
-              // the last part is reached by scrolling the row sideways
-              await tester.ensureVisible(find.byKey(TownHostKeys.part('me')));
-              await app.settle(rounds: 5);
+            final barTop = tester.getRect(find.byType(NocheTabBar)).top;
+
+            var chipsBottom = 0.0;
+            for (final key in [HomeChipKeys.language, HomeChipKeys.streak]) {
+              final rect = tester.getRect(find.byKey(key));
+              expect(rect.left, greaterThanOrEqualTo(0), reason: '$code $key');
               expect(
-                tester.getRect(find.byKey(TownHostKeys.part('me'))).right,
+                rect.right,
                 lessThanOrEqualTo(width + 0.01),
+                reason: '$code $key',
               );
+              expect(rect.top, greaterThanOrEqualTo(0), reason: '$code $key');
+              chipsBottom = rect.bottom;
             }
+
+            // the creator's own writing starts under the chips
+            expect(
+              tester
+                  .getRect(
+                    find
+                        .descendant(
+                          of: find.byKey(_creator),
+                          matching: find.byType(Text),
+                        )
+                        .first,
+                  )
+                  .top,
+              greaterThanOrEqualTo(chipsBottom),
+              reason: code,
+            );
+
+            // the creator's confirm button is all above the bar
+            await tester.ensureVisible(find.byKey(_creatorConfirm));
+            await app.settle(rounds: 5);
+            final confirm = tester.getRect(find.byKey(_creatorConfirm));
+            expect(confirm.bottom, lessThanOrEqualTo(barTop), reason: code);
+            expect(
+              find.byKey(_creatorConfirm).hitTestable(),
+              findsOneWidget,
+              reason: code,
+            );
+            // At twice the text size the room's own pills are wider than
+            // their row, whatever is around the room (feature_town's): only
+            // that overflow is let by there.
+            final others = <FlutterErrorDetails>[];
+            final report = FlutterError.onError!;
+            if (scale > 1) {
+              FlutterError.onError = (details) {
+                final text = details.toString();
+                if (!text.contains('overflowed') ||
+                    !text.contains('noche_controls.dart')) {
+                  others.add(details);
+                }
+              };
+            }
+            await _makeCharacter(app);
+            await _land(app);
+            FlutterError.onError = report;
+            expect(others, isEmpty, reason: '$code room');
+            expect(tester.takeException(), isNull, reason: '$code room');
+            // the room's highest control, the way to the town map
+            expect(
+              tester.getRect(find.byKey(_roomMap)).top,
+              greaterThanOrEqualTo(chipsBottom),
+              reason: code,
+            );
             await _drop(app);
           }
         });

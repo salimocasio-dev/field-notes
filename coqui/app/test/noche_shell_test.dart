@@ -141,7 +141,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Material(
-              child: AppShell(
+              child: testShell(
                 services: s,
                 modules: _stubModules(),
                 nav: nav,
@@ -181,7 +181,7 @@ void main() {
   );
 
   testWidgets(
-    'LanguagesRoute, PlansRoute, ImportRoute, and PlaceRoute go to the module that answers them',
+    'LanguagesRoute shows the sheet the shell is given; PlansRoute, ImportRoute, and PlaceRoute go to the module that answers them',
     (tester) async {
       final course = FakeCourseCatalog();
       await course.load();
@@ -206,7 +206,7 @@ void main() {
       nav.router = router;
 
       Widget? screenFor(AppRoute route, Services s) => switch (route) {
-        LanguagesRoute() => const Center(child: Text('screen:languages')),
+        LanguagesRoute() => const Center(child: Text('module:languages')),
         PlansRoute() => const Center(child: Text('screen:plans')),
         ImportRoute() => const Center(child: Text('screen:import')),
         PlaceRoute(:final placeId) => Center(
@@ -225,11 +225,12 @@ void main() {
             home: Material(
               child: ValueListenableBuilder<AppRoute>(
                 valueListenable: currentRoute,
-                builder: (_, r, _) => AppShell(
+                builder: (_, r, _) => testShell(
                   services: services,
                   modules: modules,
                   nav: nav,
                   route: r,
+                  languages: const Center(child: Text('screen:languages')),
                 ),
               ),
             ),
@@ -243,8 +244,11 @@ void main() {
       await pumpRoute(const LanguagesRoute());
       expect(findShellRoute(const LanguagesRoute()), findsOneWidget);
       expect(findShellTab('map'), findsOneWidget);
+      // the sheet is the shell's own, over home
       expect(find.text('screen:languages'), findsOneWidget);
-      expect(find.text('tab:map'), findsOneWidget);
+      expect(find.text('module:languages'), findsNothing);
+      expect(find.text('home'), findsOneWidget);
+      expect(find.text('tab:map'), findsNothing);
       expect(find.byType(NocheTabBar), findsNothing);
 
       await pumpRoute(const PlansRoute());
@@ -284,7 +288,7 @@ void main() {
             GoRoute(
               path: path,
               builder: (_, state) => Material(
-                child: AppShell(
+                child: testShell(
                   services: services,
                   modules: modules,
                   nav: nav,
@@ -347,7 +351,7 @@ void main() {
             GoRoute(
               path: path,
               builder: (_, state) => Material(
-                child: AppShell(
+                child: testShell(
                   services: services,
                   modules: modules,
                   nav: nav,
@@ -429,10 +433,11 @@ void main() {
 
       final app = TestApp(tester);
       await app.open(stored: seed('curso'));
+      await app.openTab('map');
       expect(app.selectedTab, 'map');
       expect(findShellTab('map'), findsOneWidget);
 
-      // Unknown PlaceRoute always falls back to map and logs.
+      // Unknown PlaceRoute always falls back to home and logs.
       logs.clear();
       await app.go(const PlaceRoute('no-existe'));
       expect(findShellRoute(const PlaceRoute('no-existe')), findsNothing);
@@ -448,7 +453,7 @@ void main() {
       expect(findShellRoute(const PlansRoute()), findsOneWidget);
       expect(find.byKey(const Key('plans-scroll')), findsOneWidget);
       expect(app.tabBarShown, isFalse, reason: 'PlansRoute()');
-      await app.openOldMap();
+      await app.go(const TabRoute('map'));
 
       // ImportRoute() opens under ShellKeys.route(ImportRoute()) (with tab bar
       // hidden) once #115 lands, or stays on map and logs unanswered before #115.
@@ -458,7 +463,7 @@ void main() {
       if (findShellRoute(const ImportRoute()).evaluate().isNotEmpty ||
           !app.tabBarShown) {
         expect(app.tabBarShown, isFalse, reason: 'ImportRoute()');
-        await app.openOldMap();
+        await app.go(const TabRoute('map'));
       } else {
         expect(app.tabBarShown, isTrue, reason: 'ImportRoute()');
         expect(app.selectedTab, 'map', reason: 'ImportRoute()');
@@ -526,7 +531,7 @@ void main() {
       expect(find.byKey(const ValueKey('language-card-es')), findsOneWidget);
       expect(languagesDirect.tabBarShown, isFalse, reason: '/idiomas');
 
-      // /lugar/casa opens under ShellKeys.route(PlaceRoute('casa')) with Map tab bar.
+      // /lugar/casa opens under ShellKeys.route(PlaceRoute('casa')) with the tab bar, its centre selected.
       logs.clear();
       await tester.pumpWidget(const SizedBox());
       final placeDirect = TestApp(tester);
