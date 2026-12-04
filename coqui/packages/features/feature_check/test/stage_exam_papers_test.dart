@@ -512,12 +512,33 @@ void main() {
       final handle = tester.ensureSemantics();
       final rig = Rig();
       seed(rig, finished: reading);
-      await mount(tester, rig);
+      final paths = <String>[];
+      final urls = <String>[];
+      await mount(tester, rig, dpr: 2, imagePaths: paths, imageUrls: urls);
       await start(tester);
       await tap(tester, 'check-sound-start', wait: Duration.zero);
       expect(find.bySemanticsLabel('Picture A'), findsOneWidget);
       expect(find.bySemanticsLabel('Picture C'), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('word_assets|png')), findsNothing);
+      final options = rig.test
+          .paperFor(CheckSkill.listening)!
+          .tasks
+          .first
+          .items
+          .first
+          .options;
+      final expectedPaths = options.map((option) => option.picture!).toSet();
+      expect(paths.toSet(), expectedPaths);
+      expect(urls.toSet(), {
+        for (final p in expectedPaths) 'example.test/check/$p',
+      });
+      final images = tester.widgetList<Image>(find.byType(Image));
+      expect(images, hasLength(3));
+      for (final image in images) {
+        expect(image.filterQuality, FilterQuality.none);
+        expect(image.width, 64);
+        expect(image.height, 64);
+      }
       handle.dispose();
     });
   });
