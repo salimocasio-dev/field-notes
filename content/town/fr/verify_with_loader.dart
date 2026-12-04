@@ -101,6 +101,14 @@ Future<void> main() async {
     pack.items.length == 18,
     'expected 18 items, got ${pack.items.length}',
   );
+  for (final item in pack.items.values) {
+    _assert(
+      item.meaning != null &&
+          item.meaning!.trim().isNotEmpty &&
+          item.meaning == item.meaning!.trim(),
+      '${item.id} missing non-empty trimmed meaning',
+    );
+  }
   _assert(pack.rooms.length == 2, 'expected 2 rooms, got ${pack.rooms.length}');
   _assert(
     pack.layout.buildings.length == 2 && pack.layout.streets.length == 1,

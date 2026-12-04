@@ -3,6 +3,7 @@
     {
       "id": "item_apple",
       "lemma": "تفاحة",
+      "meaning": "apple",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -23,6 +24,7 @@
     {
       "id": "item_orange",
       "lemma": "برتقالة",
+      "meaning": "orange",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -43,6 +45,7 @@
     {
       "id": "item_egg",
       "lemma": "بيضة",
+      "meaning": "egg",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -63,6 +66,7 @@
     {
       "id": "item_banana",
       "lemma": "موزة",
+      "meaning": "banana",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -83,6 +87,7 @@
     {
       "id": "item_loaf",
       "lemma": "رغيف",
+      "meaning": "loaf",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -103,6 +108,7 @@
     {
       "id": "item_cup",
       "lemma": "كوب",
+      "meaning": "cup",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -123,6 +129,7 @@
     {
       "id": "item_bread",
       "lemma": "خبز",
+      "meaning": "bread",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -145,6 +152,7 @@
     {
       "id": "item_water",
       "lemma": "ماء",
+      "meaning": "water",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -167,6 +175,7 @@
     {
       "id": "item_milk",
       "lemma": "حليب",
+      "meaning": "milk",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -189,6 +198,7 @@
     {
       "id": "item_tea",
       "lemma": "شاي",
+      "meaning": "tea",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -211,6 +221,7 @@
     {
       "id": "item_coffee",
       "lemma": "قهوة",
+      "meaning": "coffee",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -233,6 +244,7 @@
     {
       "id": "item_rice",
       "lemma": "أرز",
+      "meaning": "rice",
       "kind": "word",
       "level": "a2",
       "speakingTier": "active",
@@ -257,6 +269,7 @@
     {
       "id": "item_cheese",
       "lemma": "جبن",
+      "meaning": "cheese",
       "kind": "word",
       "level": "a2",
       "speakingTier": "active",
@@ -281,6 +294,7 @@
     {
       "id": "item_oil",
       "lemma": "زيت",
+      "meaning": "oil",
       "kind": "word",
       "level": "a2",
       "speakingTier": "active",
@@ -305,6 +319,7 @@
     {
       "id": "item_bed",
       "lemma": "سرير",
+      "meaning": "bed",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -325,6 +340,7 @@
     {
       "id": "item_window",
       "lemma": "نافذة",
+      "meaning": "window",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -345,6 +361,7 @@
     {
       "id": "item_table",
       "lemma": "طاولة",
+      "meaning": "table",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -365,6 +382,7 @@
     {
       "id": "item_key",
       "lemma": "مفتاح",
+      "meaning": "key",
       "kind": "word",
       "level": "a2",
       "speakingTier": "active",

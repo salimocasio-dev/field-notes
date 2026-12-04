@@ -135,6 +135,13 @@ class ArabicTownPackTest(unittest.TestCase):
         self.assertEqual(len(shop_measurable), 8)
         self.assertEqual(len(home_countable), 4)
 
+        for item in self.items:
+            m = item.get("meaning")
+            self.assertTrue(
+                isinstance(m, str) and m == m.strip() and len(m) > 0,
+                f"{item['id']} missing valid non-empty trimmed meaning: {m!r}",
+            )
+
     def test_numbers_and_counts(self) -> None:
         cw = self.numbers["countWords"]
         self.assertEqual(cw["1"], {"m": "واحد", "f": "واحدة", "default": "واحد"})
