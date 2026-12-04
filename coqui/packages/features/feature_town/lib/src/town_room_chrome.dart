@@ -1,6 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -58,6 +57,9 @@ abstract final class TownRoomKeys {
   );
   static const Key wordMeaningChipKey = ValueKey<String>(
     'town_room_word_meaning_chip',
+  );
+  static const Key closetActionButtonKey = ValueKey<String>(
+    'town_room_closet_action_button',
   );
 
   static Key buildingTabKey(String id) => ValueKey<String>('town_building_$id');
@@ -218,11 +220,13 @@ class TownRoomHudOverlay extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!isHome) ...[
+            if (!isHome || snapshot.ownedHomeItems.isNotEmpty) ...[
               _HudIconButton(
                 buttonKey: TownRoomKeys.itemsDrawerToggleKey,
                 icon: TownIcons.gear,
-                semanticLabel: TownWording.shopItemsButton,
+                semanticLabel: isHome
+                    ? TownWording.homeItemsButton
+                    : TownWording.shopItemsButton,
                 active: itemsDrawerOpen,
                 onPressed: onToggleItemsDrawer,
               ),
@@ -683,7 +687,7 @@ class TownSubtitleBar extends StatelessWidget {
                     child: Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: NochePill.outline(
-                        key: TownEntryScreen.closetButtonKey,
+                        key: TownRoomKeys.closetActionButtonKey,
                         label: TownWording.closetButton,
                         leading: const NocheIcon(
                           TownIcons.body,

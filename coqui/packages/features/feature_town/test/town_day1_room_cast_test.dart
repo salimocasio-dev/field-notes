@@ -1385,4 +1385,157 @@ void main() {
       );
     });
   });
+
+  group('Home items drawer HUD visibility & animated NPC overlay sync', () {
+    testWidgets(
+      'itemsDrawerToggleKey is hidden at home when ownedHomeItems is empty and appears once an item is owned',
+      (tester) async {
+        final room = esPack.rooms['family_house_front']!;
+        final initial = TownSnapshot(
+          currentBuildingId: room.buildingId,
+          currentRoomId: room.id,
+          timeBlock: TownTimeBlock.morning,
+          townDay: 1,
+          learnerLevel: CefrLevel.a1,
+          money: 20,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          unlockedBuildingIds: const {'family_house', 'town_square'},
+        );
+        final engine = FakeTownEngine(
+          initialState: initial,
+          onDispatch: (_, _) => const TownNoOpEvent(),
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.itemsDrawerToggleKey), findsNothing);
+
+        engine.emitSnapshot(
+          copyTownSnapshot(initial, ownedHomeItems: const ['radio']),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.itemsDrawerToggleKey), findsOneWidget);
+        await tester.tap(find.byKey(TownRoomScreen.itemsDrawerToggleKey));
+        await tester.pump();
+        expect(
+          find.byKey(TownRoomScreen.placeItemKey('radio')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'with reduceMotion: false, animated walking updates NPC overlay Rect to match _npcHitRects',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final room = esPack.rooms['family_house_front']!;
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: room.buildingId,
+            currentRoomId: room.id,
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {'family_house', 'town_square'},
+          ),
+          onDispatch: (_, _) => const TownNoOpEvent(),
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                reduceMotion: false,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final stageFinder = find.byKey(TownRoomScreen.stagePixelViewKey);
+        final mamaFinder = find.byKey(TownRoomScreen.npcKey('mama'));
+        final initialHitRect = state.npcHitRects['mama']!;
+        final initialOverlayRect = tester.getRect(mamaFinder);
+
+        // Tap empty floor in picture coordinates to trigger animated walking.
+        final topLeft = tester.getTopLeft(stageFinder);
+        final size = tester.getSize(stageFinder);
+        final cam = state.currentCamera;
+        const targetPicX = 170.0;
+        const targetPicY = 270.0;
+        await tester.tapAt(
+          topLeft +
+              Offset(
+                (targetPicX - cam[0]) * size.width / cam[2],
+                (targetPicY - cam[1]) * size.height / cam[3],
+              ),
+        );
+        await tester.pump();
+
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 80));
+        }
+
+        final movedHitRect = state.npcHitRects['mama']!;
+        final movedCam = state.currentCamera;
+        final movedOverlayRect = tester.getRect(mamaFinder);
+        final movedTopLeft = tester.getTopLeft(stageFinder);
+        final movedSize = tester.getSize(stageFinder);
+        final expectedOverlayRect = Rect.fromLTWH(
+          movedTopLeft.dx +
+              (movedHitRect.x - movedCam[0]) * movedSize.width / movedCam[2],
+          movedTopLeft.dy +
+              (movedHitRect.y - movedCam[1]) * movedSize.height / movedCam[3],
+          movedHitRect.w * movedSize.width / movedCam[2],
+          movedHitRect.h * movedSize.height / movedCam[3],
+        );
+
+        expect(movedHitRect.x, isNot(closeTo(initialHitRect.x, 0.5)));
+        expect(
+          movedOverlayRect.left,
+          isNot(closeTo(initialOverlayRect.left, 0.5)),
+        );
+        expect(movedOverlayRect.left, closeTo(expectedOverlayRect.left, 0.5));
+        expect(movedOverlayRect.top, closeTo(expectedOverlayRect.top, 0.5));
+        expect(movedOverlayRect.width, closeTo(expectedOverlayRect.width, 0.5));
+        expect(
+          movedOverlayRect.height,
+          closeTo(expectedOverlayRect.height, 0.5),
+        );
+      },
+    );
+  });
 }

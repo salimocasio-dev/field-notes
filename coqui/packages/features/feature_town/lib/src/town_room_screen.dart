@@ -10,6 +10,7 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
+import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
@@ -68,6 +69,7 @@ class TownRoomScreen extends StatefulWidget {
       TownRoomKeys.lockedInteractionHintKey;
   static const Key shopFeedbackKey = TownRoomKeys.shopFeedbackKey;
   static const Key wordMeaningChipKey = TownRoomKeys.wordMeaningChipKey;
+  static const Key closetActionButtonKey = TownRoomKeys.closetActionButtonKey;
 
   static Key buildingTabKey(String id) => TownRoomKeys.buildingTabKey(id);
   static Key npcKey(String id) => TownRoomKeys.npcKey(id);
@@ -2267,6 +2269,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
             displayW: displayW,
             displayH: displayH,
             locale: locale,
+            isHome: isHome,
             isListeningPrompt: prompt?.kind == TownPromptKind.listening,
           );
 
@@ -2550,6 +2553,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     required double displayW,
     required double displayH,
     required Locale locale,
+    required bool isHome,
     required bool isListeningPrompt,
   }) {
     final visibleSigns = bundle.runtime.signRects(
@@ -2614,34 +2618,91 @@ class TownRoomScreenState extends State<TownRoomScreen>
                     semanticLabel: TownWording.roomSceneSemantic(buildingLabel),
                   ),
                 ),
-                for (final entry in _npcHitRects.entries)
-                  if (pack.npcs[entry.key] != null)
-                    PositionedDirectional(
-                      start: (entry.value.x - _cam[0]) * displayW / _cam[2],
-                      top: (entry.value.y - _cam[1]) * displayH / _cam[3],
-                      width: entry.value.w * displayW / _cam[2],
-                      height: entry.value.h * displayH / _cam[3],
-                      child: IgnorePointer(
-                        ignoring: isListeningPrompt,
-                        child: Semantics(
-                          button: true,
-                          label: TownWording.tapNpcSemantic(
-                            pack.npcs[entry.key]!.name,
+                AnimatedBuilder(
+                  animation: _repaint,
+                  builder: (context, _) {
+                    final clampedPlayer = bundle.runtime.clampToWalkable(
+                      _playerX,
+                      _playerY,
+                    );
+                    final playerHitW = math.min(
+                      36.0,
+                      bundle.layout.sizeW.toDouble(),
+                    );
+                    final playerHitH = math.min(
+                      58.0,
+                      bundle.layout.sizeH.toDouble(),
+                    );
+                    final playerRectX = TownRoomArt.clampDouble(
+                      clampedPlayer.x - playerHitW / 2,
+                      0.0,
+                      bundle.layout.sizeW - playerHitW,
+                    );
+                    final playerRectY = TownRoomArt.clampDouble(
+                      clampedPlayer.y - (playerHitH - 2),
+                      0.0,
+                      bundle.layout.sizeH - playerHitH,
+                    );
+
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        for (final entry in _npcHitRects.entries)
+                          if (pack.npcs[entry.key] != null)
+                            PositionedDirectional(
+                              start:
+                                  (entry.value.x - _cam[0]) *
+                                  displayW /
+                                  _cam[2],
+                              top:
+                                  (entry.value.y - _cam[1]) *
+                                  displayH /
+                                  _cam[3],
+                              width: entry.value.w * displayW / _cam[2],
+                              height: entry.value.h * displayH / _cam[3],
+                              child: IgnorePointer(
+                                ignoring: isListeningPrompt,
+                                child: Semantics(
+                                  button: true,
+                                  label: TownWording.tapNpcSemantic(
+                                    pack.npcs[entry.key]!.name,
+                                  ),
+                                  child: GestureDetector(
+                                    key: TownRoomKeys.npcKey(entry.key),
+                                    behavior: HitTestBehavior.translucent,
+                                    onTap: () {
+                                      _movePlayerTo((
+                                        x: entry.value.x + entry.value.w / 2,
+                                        y: entry.value.y + entry.value.h + 10,
+                                      ), bundle);
+                                      _handleTapNpc(entry.key);
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ),
+                        if (isHome &&
+                            widget.onOpenCloset != null &&
+                            !isListeningPrompt)
+                          PositionedDirectional(
+                            start: (playerRectX - _cam[0]) * displayW / _cam[2],
+                            top: (playerRectY - _cam[1]) * displayH / _cam[3],
+                            width: playerHitW * displayW / _cam[2],
+                            height: playerHitH * displayH / _cam[3],
+                            child: Semantics(
+                              button: true,
+                              label: TownWording.closetButton,
+                              child: GestureDetector(
+                                key: TownEntryScreen.closetButtonKey,
+                                behavior: HitTestBehavior.translucent,
+                                onTap: widget.onOpenCloset,
+                              ),
+                            ),
                           ),
-                          child: GestureDetector(
-                            key: TownRoomKeys.npcKey(entry.key),
-                            behavior: HitTestBehavior.translucent,
-                            onTap: () {
-                              _movePlayerTo((
-                                x: entry.value.x + entry.value.w / 2,
-                                y: entry.value.y + entry.value.h + 10,
-                              ), bundle);
-                              _handleTapNpc(entry.key);
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
+                      ],
+                    );
+                  },
+                ),
                 if (_sleepTransitionActive)
                   PositionedDirectional(
                     start: 0,
