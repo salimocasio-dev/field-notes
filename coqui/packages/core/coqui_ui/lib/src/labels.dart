@@ -1,7 +1,10 @@
 /// The names v=39 hard-codes for its screens and activities, in Spanish. They are the only
 /// Spanish a widget may carry (with nothing else: no sentence, no course content). Each says the
-/// file and line of the old page it is copied from.
+/// file and line of the old page it is copied from. The exception is the names of Repaso's games,
+/// which come from the Noche boards (`Noche-Palabra-Hoja`).
 library;
+
+import 'package:coqui_contracts/coqui_contracts.dart' show RepasoGame;
 
 abstract final class CoquiLabels {
   /// The app's name, the page title of every page (`<title>Coquí</title>`). It is also the speaker
@@ -27,6 +30,18 @@ abstract final class CoquiLabels {
   /// The review activity's title: the entry the Today card shows (`t:"¿Cuál?"`) and the title
   /// the review lesson is made with (`title:"¿Cuál?"`). app.html:278, 283; cual.js:18
   static const reviewTitle = '¿Cuál?';
+
+  /// The Spanish name of each of Repaso's games, as the Noche boards write it, for any screen that
+  /// names a game (e.g. the word sheet's "Appears in" chips). The switch has no default, so a new
+  /// game cannot be added without a name.
+  static String repasoGame(RepasoGame game) => switch (game) {
+    RepasoGame.cual => reviewTitle,
+    RepasoGame.meaning => '¿Qué significa?',
+    RepasoGame.hear => '¿Qué oyes?',
+    RepasoGame.match => 'Parejas',
+    RepasoGame.say => 'Dilo',
+    RepasoGame.build => 'Arma la frase',
+  };
 
   /// "Repaso": the review card's title in Palabras (`<b>Repaso</b>`) and the title of the review
   /// lesson's start screen (`pantalla("Repaso", ...)`). app.html:430; cual.js:101
