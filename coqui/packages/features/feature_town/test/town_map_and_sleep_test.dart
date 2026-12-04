@@ -2564,6 +2564,206 @@ void main() {
           expect(overflowErrors, isEmpty, reason: overflowErrors.join('\n'));
         },
       );
+
+      test('19. Pooled PpEngine reuses buffer between travel and idle frames with zero stale z-buffer/pixel bleed', () async {
+        TownWorldSpritePack.resetCacheForTest();
+        TownMapArt.clearCacheForTest();
+
+        final esPack = loadRealPack('es', Language.spanish);
+        final world = await TownWorldSpritePack.load();
+        final spritePack = await CreatorSpritePack.load();
+
+        final route = TownStreetRouter.shortestPath(
+          esPack.layout,
+          'node_family_house',
+          'node_grocery_store',
+          learnerLevel: CefrLevel.a1,
+        );
+        expect(route.waypoints.length, greaterThanOrEqualTo(2));
+
+        final snap = TownSnapshot(
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_house_front',
+          timeBlock: TownTimeBlock.morning,
+          townDay: 1,
+          learnerLevel: CefrLevel.a1,
+          money: 25,
+          appearance: CreatorCatalog.defaultAppearance,
+          unlockedBuildingIds: const {
+            'family_house',
+            'town_park',
+            'town_square',
+            'grocery_store',
+          },
+        );
+
+        final pooled = PpEngine(w: 216, h: 384, s: 26);
+        final travelPix = Uint32List(216 * 384);
+        TownMapArt.renderTownFrame(
+          engine: pooled,
+          display: travelPix,
+          layout: esPack.layout,
+          snapshot: snap,
+          animTick: 3,
+          spritePack: spritePack,
+          worldSprites: world,
+          activeRoute: route,
+          travelProgress: 0.55,
+          pack: esPack,
+        );
+
+        final idleAfterTravel = Uint32List(216 * 384);
+        TownMapArt.renderTownFrame(
+          engine: pooled,
+          display: idleAfterTravel,
+          layout: esPack.layout,
+          snapshot: snap,
+          animTick: 0,
+          spritePack: spritePack,
+          worldSprites: world,
+          activeRoute: null,
+          pack: esPack,
+        );
+
+        final freshIdle = Uint32List(216 * 384);
+        TownMapArt.renderTownFrame(
+          engine: PpEngine(w: 216, h: 384, s: 26),
+          display: freshIdle,
+          layout: esPack.layout,
+          snapshot: snap,
+          animTick: 0,
+          spritePack: spritePack,
+          worldSprites: world,
+          activeRoute: null,
+          pack: esPack,
+        );
+
+        expect(buffersEqual(travelPix, idleAfterTravel), isFalse);
+        expect(buffersEqual(idleAfterTravel, freshIdle), isTrue);
+      });
+
+      testWidgets(
+        '20. family_house_living on 320x844 pans to reach edge doorways (kitchen x=9..30, bathroom x=196..216)',
+        (tester) async {
+          final loaded = await tester.runAsync(() async {
+            TownWorldSpritePack.resetCacheForTest();
+            TownMapArt.clearCacheForTest();
+            final esPack = loadRealPack('es', Language.spanish);
+            final world = await TownWorldSpritePack.load();
+            final spritePack = await CreatorSpritePack.load();
+            return (esPack, world, spritePack);
+          });
+          final esPack = loaded!.$1;
+          final world = loaded.$2;
+          final spritePack = loaded.$3;
+
+          tester.view.physicalSize = const Size(320, 844);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          final snap = TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_living',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 25,
+            appearance: CreatorCatalog.defaultAppearance,
+            unlockedBuildingIds: const {'family_house', 'home'},
+          );
+          final engine = FakeTownEngine(initialState: snap);
+          final services = makeRoomServices(
+            engine: engine,
+            pack: esPack,
+            reduceMotion: true,
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(320, 844),
+                  padding: EdgeInsets.only(top: 64, bottom: 96),
+                ),
+                child: Scaffold(
+                  body: TownRoomScreen(
+                    services: services,
+                    spritePack: spritePack,
+                    worldSprites: world,
+                    onOpenMap: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          final stageFinder = find.byKey(TownRoomKeys.stagePixelViewKey);
+          final scale = tester.getSize(stageFinder).width / 216.0;
+
+          // Pan right (+deltaX) to bring left kitchen doorway (x=9..30) into [0..320].
+          await tester.drag(stageFinder, const Offset(200, 0));
+          await tester.pump();
+          final leftEdgeRect = tester.getRect(stageFinder);
+          expect(leftEdgeRect.left, closeTo(0.0, 0.5));
+          final kitchenCenterX = leftEdgeRect.left + 19.5 * scale;
+          final kitchenCenterY = leftEdgeRect.top + 201.0 * scale;
+          expect(kitchenCenterX, inInclusiveRange(0.0, 320.0));
+
+          engine.commands.clear();
+          await tester.tapAt(Offset(kitchenCenterX, kitchenCenterY));
+          await tester.pump();
+          expect(
+            engine.commands.whereType<TravelTo>().map((c) => c.roomId),
+            contains('family_house_kitchen'),
+          );
+
+          // Pan left (-deltaX) to bring right bathroom doorway (x=196..216) into [0..320].
+          await tester.drag(stageFinder, const Offset(-400, 0));
+          await tester.pump();
+          final rightEdgeRect = tester.getRect(stageFinder);
+          expect(rightEdgeRect.right, closeTo(320.0, 0.5));
+          final bathCenterX = rightEdgeRect.left + 206.0 * scale;
+          final bathCenterY = rightEdgeRect.top + 223.5 * scale;
+          expect(bathCenterX, inInclusiveRange(0.0, 320.0));
+
+          engine.commands.clear();
+          await tester.tapAt(Offset(bathCenterX, bathCenterY));
+          await tester.pump();
+          expect(
+            engine.commands.whereType<TravelTo>().map((c) => c.roomId),
+            contains('family_house_bathroom'),
+          );
+
+          // Walking toward the left walkable floor also auto-pans camera toward left edge.
+          await tester.tapAt(
+            Offset(
+              rightEdgeRect.left + 120.0 * scale,
+              rightEdgeRect.top + 320.0 * scale,
+            ),
+          );
+          await tester.pump();
+          await tester.tapAt(
+            Offset(
+              tester.getRect(stageFinder).left + 45.0 * scale,
+              tester.getRect(stageFinder).top + 320.0 * scale,
+            ),
+          );
+          await tester.pump();
+          await tester.tapAt(
+            Offset(
+              tester.getRect(stageFinder).left + 22.0 * scale,
+              tester.getRect(stageFinder).top + 320.0 * scale,
+            ),
+          );
+          await tester.pump();
+          expect(tester.getRect(stageFinder).left, greaterThan(-5.0));
+
+          expect(tester.takeException(), isNull);
+        },
+      );
     },
   );
 }

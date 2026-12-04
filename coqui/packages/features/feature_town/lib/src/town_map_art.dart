@@ -360,7 +360,7 @@ abstract final class TownMapArt {
     double t,
     TownLight light,
   ) {
-    final flagColors = const [206, 56, 44];
+    const flagColors = [244, 206, 96];
     final ramp = iso.rampOf(flagColors);
     for (var a = 0.0; a <= 0.85; a += 0.045) {
       final wave = math.sin(a * 6.0 - t * 6.0) * 0.10 * a;
@@ -758,7 +758,6 @@ abstract final class TownMapArt {
         bob: bob,
         targetW: 17,
         targetH: 23,
-        isNpc: true,
       );
     }
 
@@ -775,7 +774,6 @@ abstract final class TownMapArt {
       bob: bob,
       targetW: snapshot.learnerLevel == CefrLevel.a1 ? 15 : 18,
       targetH: snapshot.learnerLevel == CefrLevel.a1 ? 20 : 24,
-      isNpc: false,
     );
   }
 
@@ -823,7 +821,6 @@ abstract final class TownMapArt {
         bob: 0,
         targetW: 16,
         targetH: 22,
-        isNpc: true,
         pose: CreatorPose.idle,
       );
     }
@@ -841,7 +838,6 @@ abstract final class TownMapArt {
       bob: 0,
       targetW: snapshot.learnerLevel == CefrLevel.a1 ? 14 : 17,
       targetH: snapshot.learnerLevel == CefrLevel.a1 ? 19 : 23,
-      isNpc: false,
       pose: CreatorPose.idle,
     );
 
@@ -861,28 +857,17 @@ abstract final class TownMapArt {
     required int bob,
     required int targetW,
     required int targetH,
-    required bool isNpc,
     CreatorPose pose = CreatorPose.walk,
   }) {
     iso.castShadow(wx, wy, 0.35, 0.32);
     final frameIdx = pose == CreatorPose.walk ? (animTick ~/ 2) % 6 : 0;
-    final Uint32List fullPx;
-    if (isNpc && spritePack != null && spritePack.bodies.isNotEmpty) {
-      fullPx = CharacterCompositorStub.composeNpc(
-        spritePack: spritePack,
-        appearance: appearance,
-        frameIndex: frameIdx,
-        direction: dir,
-      );
-    } else {
-      fullPx = TownRoomArt.composeCharacter(
-        spritePack: spritePack,
-        appearance: appearance,
-        direction: dir,
-        pose: pose,
-        frameIndex: frameIdx,
-      );
-    }
+    final fullPx = TownRoomArt.composeCharacter(
+      spritePack: spritePack,
+      appearance: appearance,
+      direction: dir,
+      pose: pose,
+      frameIndex: frameIdx,
+    );
     assert(fullPx.length == _charSpriteW * _charSpriteH);
     final scaled = TownSpriteScaler.scale(
       TownPixels(_charSpriteW, _charSpriteH, fullPx),
@@ -953,7 +938,19 @@ abstract final class TownMapArt {
     final ry = isRide ? 0.35 : (horizontal ? 0.46 : 0.72);
     final bodyColor = isRide ? build.C.orange : build.C.teal;
 
-    final zSnap = Float32List.fromList(iso.zb);
+    final centerProj = iso.project(wx, wy, 0.45);
+    final x0 = (centerProj.sx - 24).floor().clamp(0, iso.W - 1);
+    final x1 = (centerProj.sx + 24).ceil().clamp(0, iso.W - 1);
+    final y0 = (centerProj.sy - 24).floor().clamp(0, iso.H - 1);
+    final y1 = (centerProj.sy + 18).ceil().clamp(0, iso.H - 1);
+    final bw = x1 - x0 + 1;
+    final bh = y1 - y0 + 1;
+    final localZb = Float32List(bw * bh);
+    for (var row = 0; row < bh; row++) {
+      final srcOff = (y0 + row) * iso.W + x0;
+      localZb.setRange(row * bw, row * bw + bw, iso.zb, srcOff);
+    }
+
     build.fastBlock(
       wx - rx,
       wy - ry,
@@ -994,9 +991,14 @@ abstract final class TownMapArt {
       'solid',
     );
 
-    for (var i = 0; i < iso.zb.length; i++) {
-      if (iso.zb[i] != zSnap[i]) {
-        iso.pix[i] = light.apply(iso.pix[i]);
+    for (var row = 0; row < bh; row++) {
+      final rowOff = (y0 + row) * iso.W + x0;
+      final locOff = row * bw;
+      for (var col = 0; col < bw; col++) {
+        final i = rowOff + col;
+        if (iso.zb[i] != localZb[locOff + col]) {
+          iso.pix[i] = light.apply(iso.pix[i]);
+        }
       }
     }
   }
@@ -1033,22 +1035,5 @@ abstract final class TownMapArt {
         );
       }
     }
-  }
-}
-
-abstract final class CharacterCompositorStub {
-  static Uint32List composeNpc({
-    required CreatorSpritePack spritePack,
-    required CharacterAppearance appearance,
-    required int frameIndex,
-    required CreatorDirection direction,
-  }) {
-    final s = TownRoomArt.composeNpcSprite(
-      spritePack: spritePack,
-      appearance: appearance,
-      frameIndex: frameIndex,
-      direction: direction,
-    );
-    return s.px;
   }
 }

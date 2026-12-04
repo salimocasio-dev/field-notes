@@ -104,6 +104,7 @@ class TownMapScreenState extends State<TownMapScreen>
   TownRoutePath? _activeRoute;
   String? _travellingToBuildingId;
   double _travelProgress = 0.0;
+  double _panX = 0.0;
   bool _targetRoomPrebaked = false;
   String? _mapHint;
 
@@ -644,6 +645,8 @@ class TownMapScreenState extends State<TownMapScreen>
           final stageH = _frame.h * stageScale;
           final stageOffsetX = (maxW - stageW) * 0.5;
           final stageOffsetY = (maxH - stageH) * 0.5;
+          final maxPanX = math.max(0.0, (stageW - maxW) * 0.5);
+          final panX = _panX.clamp(-maxPanX, maxPanX);
 
           final stageWidget = _buildMapStage(
             snapshot: snapshot,
@@ -653,6 +656,7 @@ class TownMapScreenState extends State<TownMapScreen>
             stageScale: stageScale,
             stageOffsetX: stageOffsetX,
             stageOffsetY: stageOffsetY,
+            panX: panX,
             viewW: maxW,
             viewH: maxH,
             pad: pad,
@@ -664,14 +668,32 @@ class TownMapScreenState extends State<TownMapScreen>
             fit: StackFit.expand,
             children: [
               Positioned.fill(
-                child: ClipRect(
-                  child: OverflowBox(
-                    alignment: AlignmentDirectional.center,
-                    minWidth: stageW,
-                    maxWidth: stageW,
-                    minHeight: stageH,
-                    maxHeight: stageH,
-                    child: stageWidget,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragUpdate: maxPanX > 0.5
+                      ? (details) {
+                          setState(() {
+                            _panX = (panX + details.delta.dx).clamp(
+                              -maxPanX,
+                              maxPanX,
+                            );
+                          });
+                        }
+                      : null,
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Stack(
+                      clipBehavior: Clip.hardEdge,
+                      children: [
+                        PositionedDirectional(
+                          start: stageOffsetX + panX,
+                          top: stageOffsetY,
+                          width: stageW,
+                          height: stageH,
+                          child: stageWidget,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -862,6 +884,7 @@ class TownMapScreenState extends State<TownMapScreen>
     required double stageScale,
     required double stageOffsetX,
     required double stageOffsetY,
+    required double panX,
     required double viewW,
     required double viewH,
     required EdgeInsets pad,
@@ -911,6 +934,7 @@ class TownMapScreenState extends State<TownMapScreen>
                 stageH: stageH,
                 stageOffsetX: stageOffsetX,
                 stageOffsetY: stageOffsetY,
+                panX: panX,
                 viewW: viewW,
                 viewH: viewH,
                 pad: pad,
@@ -947,6 +971,7 @@ class TownMapScreenState extends State<TownMapScreen>
     required double stageH,
     required double stageOffsetX,
     required double stageOffsetY,
+    required double panX,
     required double viewW,
     required double viewH,
     required EdgeInsets pad,
@@ -962,8 +987,11 @@ class TownMapScreenState extends State<TownMapScreen>
     final hasPlan =
         isOpen && snapshot.activePlans.any((p) => p.buildingId == building.id);
 
-    final minStageX = math.max(2.0, -stageOffsetX + 4.0);
-    final maxStageX = math.min(stageW - 4.0, -stageOffsetX + viewW - 4.0);
+    final minStageX = math.max(4.0, -stageOffsetX - panX + 4.0);
+    final maxStageX = math.min(
+      stageW - 4.0,
+      -stageOffsetX - panX + viewW - 4.0,
+    );
     final minStageY = math.max(2.0, -stageOffsetY + pad.top + 48.0);
     final maxStageY = math.min(
       stageH - 4.0,
