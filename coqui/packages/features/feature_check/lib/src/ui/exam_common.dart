@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -10,24 +9,6 @@ import 'package:feature_check/src/ui/check_icons.dart';
 import 'package:feature_check/src/ui/check_runner_chrome.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// Turns a picture path into the address of the file.
-typedef CheckImageUrl = String Function(String path);
-
-/// Turns an address into the picture to load.
-typedef CheckImageProvider = ImageProvider Function(String url);
-
-/// `libros/` + the path + `?v=39`, the old site's relative address.
-String defaultCheckImageUrl(String path) => 'libros/$path?v=39';
-
-/// The picture at [url], over the network.
-ImageProvider networkCheckImage(String url) => NetworkImage(url);
-
-/// A word picture of the course's own pictures starts with this.
-const String examWordAssetPrefix = 'word_assets/';
-
-/// The size, in picture pixels, of a word picture (they are all square).
-const int examPictureSize = 128;
 
 /// [text] without its own [label] in front (`A. Colmado` with label `A`).
 String stripOwnLabel(String text, String? label) {
@@ -85,56 +66,15 @@ class ExamPicture extends StatelessWidget {
   final double maxHeight;
 
   @override
-  Widget build(BuildContext context) {
-    final label = ExamWording.pictureLabel(letter);
-    if (!picture.startsWith(examWordAssetPrefix)) {
-      return CheckPictureBox(
-        picture: picture,
-        pictureSource: services.pictures,
-        course: services.course,
-        height: maxHeight,
-        semanticLabel: label,
-      );
-    }
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final room = math.min(
-          constraints.hasBoundedWidth ? constraints.maxWidth : maxHeight,
-          maxHeight,
-        );
-        final k = (room * dpr / examPictureSize).floor();
-        final side = k >= 1 ? examPictureSize * k / dpr : room;
-        return Semantics(
-          image: true,
-          label: label,
-          child: ExcludeSemantics(
-            child: SizedBox(
-              width: side,
-              height: side,
-              child: Image(
-                image: imageProvider(imageUrl(picture)),
-                width: side,
-                height: side,
-                fit: BoxFit.contain,
-                filterQuality: FilterQuality.none,
-                gaplessPlayback: true,
-                errorBuilder: (context, error, stack) => Center(
-                  child: Text(
-                    ExamWording.pictureNotLoaded,
-                    textAlign: TextAlign.center,
-                    style: NocheType.bodySmall.copyWith(
-                      color: NocheColors.label,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => CheckPictureBox(
+    picture: picture,
+    pictureSource: services.pictures,
+    course: services.course,
+    height: maxHeight,
+    semanticLabel: ExamWording.pictureLabel(letter),
+    imageUrl: imageUrl,
+    imageProvider: imageProvider,
+  );
 }
 
 /// A pill button of the exam footers (Back, Next, Finish paper).

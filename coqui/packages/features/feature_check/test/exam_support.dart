@@ -246,6 +246,8 @@ Future<void> mount(
   double keyboard = 0,
   CheckTest? exam,
   bool brokenPictures = false,
+  List<String>? imagePaths,
+  List<String>? imageUrls,
 }) async {
   tester.view.physicalSize = size * dpr;
   tester.view.devicePixelRatio = dpr;
@@ -260,8 +262,16 @@ Future<void> mount(
     FeatureDevApp(
       module: CheckModule(
         stageExams: {CheckLevel.a1: t},
-        imageProvider: (_) =>
-            brokenPictures ? NetworkImage('nowhere') : MemoryImage(examPng),
+        imageUrl: (path) {
+          imagePaths?.add(path);
+          return 'example.test/check/$path';
+        },
+        imageProvider: (url) {
+          imageUrls?.add(url);
+          return brokenPictures
+              ? NetworkImage('nowhere')
+              : MemoryImage(examPng);
+        },
       ),
       services: rig.services,
       route: const StageExamRoute(CheckLevel.a1),

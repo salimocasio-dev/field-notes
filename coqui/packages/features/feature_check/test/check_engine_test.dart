@@ -770,6 +770,205 @@ void main() {
       expect(partialWithIgnoredTask1.level, CheckLevel.a2);
     });
 
+    test(
+      'real A1 question echoes stop Speaking while a related answer scores',
+      () {
+        final paper = loadRealSpanishLevelCheck().paperFor(
+          CheckSkill.speaking,
+        )!;
+        final task = paper.tasks.first;
+        final answers = <String, Object?>{
+          for (final item in task.scoredItems) item.id: item.prompt,
+        };
+        final scored = scoreSpeakingTask(
+          task,
+          answers: answers,
+          confidences: const {},
+          language: Language.spanish,
+        );
+        expect(scored.score, 0.05);
+        expect(scored.shouldStopEarly, isTrue);
+        expect(
+          scoreSpeakingPaper(
+            paper,
+            answers: answers,
+            confidences: const {},
+            selectedPassageByTaskId: const {},
+            completedUpToTaskIndex: 0,
+            language: Language.spanish,
+            completedAtMs: 2000,
+          ).level,
+          CheckLevel.belowA1,
+        );
+        expect(
+          scoreSpeakingItem(
+            task,
+            task.scoredItems[1],
+            'Los fines de semana visito a mi abuela y cocino con ella.',
+            language: Language.spanish,
+          ),
+          greaterThan(0.6),
+        );
+      },
+    );
+
+    test('Speaking guards the recorded scenario in task and paper scoring', () {
+      final real = loadRealSpanishLevelCheck().paperFor(CheckSkill.speaking)!;
+      final scenarioTask = real.tasks[2];
+      final task = CheckTask(
+        id: scenarioTask.id,
+        number: scenarioTask.number,
+        kind: scenarioTask.kind,
+        targetLevel: scenarioTask.targetLevel,
+        title: scenarioTask.title,
+        instructions: scenarioTask.instructions,
+        items: [scenarioTask.scoredItems.first],
+      );
+      final item = task.scoredItems.single;
+      final readBack = item.options.first.text!;
+      final paper = CheckPaper(
+        id: real.id,
+        skill: real.skill,
+        timeLimitSeconds: real.timeLimitSeconds,
+        maxPoints: real.maxPoints,
+        tasks: [task],
+      );
+
+      Map<String, Object?> answersFor(String choice) => {
+        item.id: readBack,
+        checkSpeakingChoicesKey: {item.id: choice},
+      };
+
+      final selected = answersFor(item.options.first.id);
+      expect(
+        scoreSpeakingTask(
+          task,
+          answers: selected,
+          confidences: const {},
+          language: Language.spanish,
+        ),
+        (score: 0.05, shouldStopEarly: true),
+      );
+      expect(
+        scoreSpeakingPaper(
+          paper,
+          answers: selected,
+          confidences: const {},
+          selectedPassageByTaskId: const {},
+          completedUpToTaskIndex: 0,
+          language: Language.spanish,
+          completedAtMs: 2000,
+        ).points,
+        13,
+      );
+      expect(
+        scoreSpeakingTask(
+          task,
+          answers: answersFor(item.options.last.id),
+          confidences: const {},
+          language: Language.spanish,
+        ).score,
+        greaterThan(0.4),
+      );
+      expect(
+        scoreSpeakingItem(task, item, readBack, language: Language.spanish),
+        0.05,
+      );
+    });
+
+    test(
+      'Speaking checks the resolved passage and instructions for echoes',
+      () {
+        final task = loadRealSpanishLevelCheck()
+            .paperFor(CheckSkill.speaking)!
+            .tasks[1];
+        final item = task.scoredItems.single;
+        final selected = task.passages.last;
+        for (final source in [
+          selected.title!,
+          selected.text!,
+          task.instructions,
+        ]) {
+          expect(
+            scoreSpeakingItem(
+              task,
+              item,
+              source,
+              selectedPassage: selected,
+              language: Language.spanish,
+            ),
+            0.05,
+          );
+        }
+        expect(
+          scoreSpeakingItem(
+            task,
+            item,
+            'Bueno, ${task.instructions}',
+            selectedPassage: selected,
+            language: Language.spanish,
+          ),
+          0.05,
+        );
+      },
+    );
+
+    test(
+      'Speaking matches normalized short prompts and respects word boundaries',
+      () {
+        final task = buildTestLevelCheck()
+            .paperFor(CheckSkill.speaking)!
+            .tasks
+            .first;
+        final short = CheckItem(
+          id: 'short',
+          prompt: '¿Y tú, cómo estás?',
+          answerKey: CheckAnswerKey(minWords: 5),
+        );
+        expect(
+          scoreSpeakingItem(
+            task,
+            short,
+            '  Y TU  COMO ESTAS! ',
+            language: Language.spanish,
+          ),
+          0.05,
+        );
+        final bounded = CheckItem(
+          id: 'bounded',
+          prompt: 'Prefirst alpha bravo charlie delta lasting',
+          answerKey: CheckAnswerKey(
+            minWords: 6,
+            sampleAnswers: const ['First alpha bravo charlie delta last'],
+          ),
+        );
+        expect(
+          scoreSpeakingItem(
+            task,
+            bounded,
+            bounded.answerKey.sampleAnswers.single,
+            language: en,
+          ),
+          greaterThan(0.6),
+        );
+      },
+    );
+
+    test('Writing applies its copy rule to the real task instructions', () {
+      final paper = loadRealSpanishLevelCheck().paperFor(CheckSkill.writing)!;
+      for (final task in paper.tasks) {
+        expect(
+          scoreWritingTask(
+            task,
+            task.instructions,
+            language: Language.spanish,
+            selectedPassage: task.passages.firstOrNull,
+          ),
+          0.05,
+        );
+      }
+    });
+
     test('scoreWritingPaper rejects keyboard-mash gibberish as belowA1', () {
       final paper = buildTestLevelCheck().paperFor(CheckSkill.writing)!;
       const c = 'bcdfghjklmnpqrstvwxz';

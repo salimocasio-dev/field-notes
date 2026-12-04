@@ -4,10 +4,12 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_check/feature_check.dart';
+import 'package:feature_check/src/ui/check_runner_chrome.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'exam_support.dart' show examPng;
 import 'fake_level_check.dart';
 
 class _TestCheckProgressStore extends FakeProgressStore
@@ -69,6 +71,32 @@ class _PendingPreloadClipPlayer extends FakeClipPlayer {
     final ids = clipIds.toList();
     preloaded.addAll(ids);
     return onPreload(ids);
+  }
+}
+
+class _PendingSoundTestClipPlayer extends FakeClipPlayer {
+  final calls = <String>[];
+  final playback = <Completer<bool>>[];
+
+  @override
+  Future<void> unlock() async {
+    calls.add('unlock');
+    await super.unlock();
+  }
+
+  @override
+  Future<List<String>> preload(Iterable<String> clipIds) {
+    calls.add('preload');
+    return super.preload(clipIds);
+  }
+
+  @override
+  Future<bool> play(String clipId, {Duration? limit}) {
+    calls.add('play');
+    played.add(clipId);
+    final pending = Completer<bool>();
+    playback.add(pending);
+    return pending.future;
   }
 }
 
@@ -168,12 +196,16 @@ Future<void> _pumpLevelCheck(
   Services services,
   CheckTest testModel, {
   String? soundTestClipId,
+  CheckImageUrl imageUrl = defaultCheckImageUrl,
+  CheckImageProvider imageProvider = networkCheckImage,
 }) {
   return tester.pumpWidget(
     FeatureDevApp(
       module: CheckModule(
         levelCheck: testModel,
         soundTestClipId: soundTestClipId,
+        imageUrl: imageUrl,
+        imageProvider: imageProvider,
       ),
       services: services,
       route: const LevelCheckRoute(),
@@ -1627,6 +1659,281 @@ void main() {
         await _tapKey(tester, 'speaking-finish-answer');
       }
     }
+
+    testWidgets('plays the sound-test clip once before each microphone test', (
+      tester,
+    ) async {
+      final clips = _PendingSoundTestClipPlayer();
+      final speech = FakeSpeechListener(
+        results: ['none', 'hello'],
+        instant: true,
+      );
+      final progress = _TestCheckProgressStore();
+      await _pumpLevelCheck(
+        tester,
+        fakeServices(clips: clips, speech: speech, progress: progress),
+        _buildSingleRecordSpeakingTest(),
+        soundTestClipId: 'mic-check',
+      );
+      await _openSkillCard(tester, CheckSkill.speaking, settle: false);
+      await tester.pump();
+      expect(clips.calls, ['unlock', 'preload', 'play']);
+      expect(find.text(CheckWording.speakingTestStatusPlaying), findsOneWidget);
+      expect(find.byKey(const Key('speaking-test-finish-rec')), findsNothing);
+      expect(find.byKey(const Key('speaking-test-start')), findsNothing);
+      expect(speech.listens, isEmpty);
+      expect(progress.saveResultCalls, 0);
+
+      clips.playback.single.complete(true);
+      await tester.pumpAndSettle();
+      expect(speech.listens, hasLength(1));
+      await _tapKey(tester, 'speaking-test-redo');
+      expect(clips.calls, [
+        'unlock',
+        'preload',
+        'play',
+        'unlock',
+        'preload',
+        'play',
+      ]);
+      expect(speech.listens, hasLength(1));
+      expect(find.text(CheckWording.speakingTestStatusPlaying), findsOneWidget);
+      clips.playback.last.complete(true);
+      await tester.pumpAndSettle();
+      expect(clips.played, ['mic-check', 'mic-check']);
+      expect(speech.listens, hasLength(2));
+      expect(find.byKey(const Key('speaking-test-start')), findsOneWidget);
+      expect(progress.saveResultCalls, 0);
+    });
+
+    testWidgets(
+      'leaving during sound-test preload prevents playback and listening',
+      (tester) async {
+        final preload = Completer<List<String>>();
+        final clips = _PendingPreloadClipPlayer(
+          onPreload: (_) => preload.future,
+        );
+        final speech = FakeSpeechListener(instant: true);
+        await _pumpLevelCheck(
+          tester,
+          fakeServices(clips: clips, speech: speech),
+          _buildSingleRecordSpeakingTest(),
+          soundTestClipId: 'mic-check',
+        );
+        await _openSkillCard(tester, CheckSkill.speaking, settle: false);
+        await tester.pump();
+        expect(clips.preloaded, ['mic-check']);
+        await _tapKey(tester, 'check-runner-close', settle: true);
+        preload.complete([]);
+        await tester.pumpAndSettle();
+        expect(clips.played, isEmpty);
+        expect(speech.listens, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'disposing during sound-test playback stops it without listening',
+      (tester) async {
+        final clips = _PendingSoundTestClipPlayer();
+        final speech = FakeSpeechListener(instant: true);
+        await _pumpLevelCheck(
+          tester,
+          fakeServices(clips: clips, speech: speech),
+          _buildSingleRecordSpeakingTest(),
+          soundTestClipId: 'mic-check',
+        );
+        await _openSkillCard(tester, CheckSkill.speaking, settle: false);
+        await tester.pump();
+        expect(clips.played, ['mic-check']);
+        final stops = clips.stops;
+        await tester.pumpWidget(const SizedBox());
+        expect(clips.stops, greaterThan(stops));
+        clips.playback.single.complete(false);
+        await tester.pumpAndSettle();
+        expect(speech.listens, isEmpty);
+      },
+    );
+
+    testWidgets('unavailable sound-test audio still allows a mic test', (
+      tester,
+    ) async {
+      final clips = FakeClipPlayer()..failing = {'mic-check'};
+      final speech = FakeSpeechListener(results: ['hello'], instant: true);
+      await _pumpLevelCheck(
+        tester,
+        fakeServices(clips: clips, speech: speech),
+        _buildSingleRecordSpeakingTest(),
+        soundTestClipId: 'mic-check',
+      );
+      await _openSkillCard(tester, CheckSkill.speaking);
+      expect(clips.preloaded, ['mic-check']);
+      expect(clips.played, isEmpty);
+      expect(speech.listens, hasLength(1));
+      expect(find.byKey(const Key('speaking-test-start')), findsOneWidget);
+    });
+
+    testWidgets(
+      'level-check choice and context cards render only valid dedicated pictures',
+      (tester) async {
+        final real = loadRealSpanishLevelCheck()
+            .paperFor(CheckSkill.speaking)!
+            .tasks[1];
+        final option = real.passages.first;
+        final test = CheckTest(
+          id: 'picture-check',
+          kind: CheckKind.levelCheck,
+          languageCode: 'es',
+          papers: [
+            CheckPaper(
+              id: 'pictures',
+              skill: CheckSkill.speaking,
+              timeLimitSeconds: 600,
+              maxPoints: sieleMaxSkillPoints,
+              tasks: [
+                CheckTask(
+                  id: real.id,
+                  number: 1,
+                  kind: real.kind,
+                  targetLevel: real.targetLevel,
+                  title: real.title,
+                  instructions: real.instructions,
+                  prepSeconds: real.prepSeconds,
+                  choosePromptCount: 1,
+                  passages: [
+                    CheckPassage(
+                      id: option.id,
+                      title: option.title,
+                      text: option.text,
+                      picture: '  ${option.picture}  ',
+                    ),
+                    CheckPassage(
+                      id: 'invalid',
+                      title: 'Invalid picture',
+                      picture: 'word_assets/../book.png',
+                    ),
+                  ],
+                  items: real.scoredItems,
+                ),
+              ],
+            ),
+          ],
+        );
+        tester.view.physicalSize = const Size(800, 1600);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final paths = <String>[];
+        final urls = <String>[];
+        final pictures = FakePictureSource();
+        final clips = FakeClipPlayer();
+        final progress = _TestCheckProgressStore()
+          ..saveSkillCheckInProgress(
+            SkillCheckInProgress(
+              skill: CheckSkill.speaking,
+              testId: test.id,
+              taskIndex: 0,
+              itemIndex: 0,
+              answers: const {},
+              elapsedSeconds: 0,
+              startedAtMs: 0,
+              updatedAtMs: 0,
+            ),
+          );
+        await _pumpLevelCheck(
+          tester,
+          fakeServices(progress: progress, pictures: pictures, clips: clips),
+          test,
+          soundTestClipId: 'mic-check',
+          imageUrl: (path) {
+            paths.add(path);
+            return 'example.test/level/$path';
+          },
+          imageProvider: (url) {
+            urls.add(url);
+            return MemoryImage(examPng);
+          },
+        );
+        await _openSkillCard(tester, CheckSkill.speaking);
+        expect(clips.unlocked, isFalse);
+        expect(clips.preloaded, isEmpty);
+        expect(find.text(ExamWording.pictureNotLoaded), findsOneWidget);
+        final choiceImage = tester.widget<Image>(find.byType(Image));
+        expect(choiceImage.filterQuality, FilterQuality.none);
+        expect(choiceImage.width, 128);
+        expect(choiceImage.height, 128);
+        expect(paths.toSet(), {option.picture});
+        expect(urls.toSet(), {'example.test/level/${option.picture}'});
+        expect(pictures.shown, isEmpty);
+
+        paths.clear();
+        urls.clear();
+        await _tapKey(tester, 'speaking-choice-0');
+        await _tapKey(tester, 'speaking-choice-continue');
+        final contextImage = tester.widget<Image>(find.byType(Image));
+        expect(contextImage.width, 128);
+        expect(paths.toSet(), {option.picture});
+        expect(urls.toSet(), {'example.test/level/${option.picture}'});
+        expect(pictures.shown, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'echoing chosen scenarios stops Speaking and saves a low score',
+      (tester) async {
+        final test = loadRealSpanishLevelCheck();
+        final paper = test.paperFor(CheckSkill.speaking)!;
+        final task = paper.tasks[2];
+        final transcripts = [
+          task.scoredItems.first.options.first.text!,
+          task.scoredItems.last.options.last.text!,
+        ];
+        final speech = FakeSpeechListener(results: transcripts);
+        final progress = _TestCheckProgressStore()
+          ..saveSkillCheckInProgress(
+            SkillCheckInProgress(
+              skill: CheckSkill.speaking,
+              testId: test.id,
+              taskIndex: 2,
+              itemIndex: 0,
+              answers: const {},
+              elapsedSeconds: 0,
+              startedAtMs: 0,
+              updatedAtMs: 0,
+            ),
+          );
+        await _pumpLevelCheck(
+          tester,
+          fakeServices(progress: progress, speech: speech),
+          test,
+        );
+        await _openSkillCard(tester, CheckSkill.speaking);
+        for (final choice in [0, 1]) {
+          await _tapKey(tester, 'speaking-choice-$choice');
+          await _tapKey(tester, 'speaking-choice-continue');
+          await tester.pump(const Duration(milliseconds: 500));
+          await _tapKey(tester, 'speaking-finish-answer');
+        }
+        await tester.pumpAndSettle();
+        expect(
+          find.text(CheckWording.enoughSkillTitle('speaking')),
+          findsOneWidget,
+        );
+        expect(speech.listens, hasLength(2));
+        expect(progress.saveResultCalls, 1);
+        final result = progress.skillCheckResult(CheckSkill.speaking)!;
+        expect(result.level, CheckLevel.belowA1);
+        final echoWeight = task.scoredItems.fold<num>(
+          0,
+          (sum, item) => sum + item.points,
+        );
+        final paperWeight = paper.tasks
+            .expand((task) => task.scoredItems)
+            .fold<num>(0, (sum, item) => sum + item.points);
+        expect(
+          result.points,
+          (0.05 * echoWeight / paperWeight * paper.maxPoints).round(),
+        );
+      },
+    );
 
     testWidgets(
       'unavailable mic shows clear gate without bypass, retries when available, and other 3 skills still work',

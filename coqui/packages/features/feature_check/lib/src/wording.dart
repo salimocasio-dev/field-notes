@@ -229,6 +229,9 @@ abstract final class CheckWording {
   static const String checkMicAgain = 'Check microphone again';
   static const String speakingTestSubtitle = 'Sound and recording test';
   static const String speakingMicTestTitle = 'Sound and recording test';
+  static const String speakingMicTestBodyPlaying =
+      'Listen to the test clip, then say a few words to check your microphone.';
+  static const String speakingTestStatusPlaying = 'Playing test audio…';
   static const String speakingMicTestBodyListening =
       'Say a few words in any language. The app checks that your microphone '
       'hears you.';
@@ -290,7 +293,7 @@ abstract final class CheckWording {
   static const String yourFourSkills = 'Your four skills';
   static const String fourSkillsSubtitle =
       'Each skill has its own level on the European scale (CEFR), '
-      'from 250 points.';
+      'out of 250 points.';
   static const String notFinishedYet = 'Not finished yet';
 
   static String pointsOfMax(num points) => '${points.round()} of 250 points';
