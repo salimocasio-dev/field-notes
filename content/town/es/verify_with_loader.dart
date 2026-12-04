@@ -30,6 +30,31 @@ Directory _findRepoRoot() {
 bool _rectsOverlap(TownTouchArea a, TownTouchArea b) =>
     a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
+bool _pointInPolygon(double x, double y, List<TownPoint> poly) {
+  var inside = false;
+  for (var i = 0; i < poly.length; i++) {
+    final a = poly[i];
+    final b = poly[(i + 1) % poly.length];
+    final cross = (x - a.x) * (b.y - a.y) - (y - a.y) * (b.x - a.x);
+    final minX = a.x < b.x ? a.x : b.x;
+    final maxX = a.x > b.x ? a.x : b.x;
+    final minY = a.y < b.y ? a.y : b.y;
+    final maxY = a.y > b.y ? a.y : b.y;
+    if (cross.abs() <= 1e-9 &&
+        x >= minX - 1e-9 &&
+        x <= maxX + 1e-9 &&
+        y >= minY - 1e-9 &&
+        y <= maxY + 1e-9) {
+      return true;
+    }
+    if (((a.y > y) != (b.y > y)) &&
+        (x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 Future<void> main() async {
   final repoRoot = _findRepoRoot();
 
@@ -124,7 +149,7 @@ Future<void> main() async {
     '45 pr_confirm',
   );
   _assert(
-    pack.rooms.length == 19 &&
+    pack.rooms.length == 25 &&
         pack.layout.nodes.length == 15 &&
         pack.layout.streets.length == 19 &&
         pack.layout.buildings.length == 15 &&
@@ -137,8 +162,12 @@ Future<void> main() async {
   );
   _assert(
     pack.npcs['coqui_mascota']?.level == CefrLevel.a1 &&
-        pack.npcs['fonda_cook']?.level == CefrLevel.a1,
-    'Wave 1 A1 cast check',
+        pack.npcs['fonda_cook']?.level == CefrLevel.a1 &&
+        pack.npcs.values.where((n) => n.level == CefrLevel.a1).length == 13 &&
+        pack.npcs.values.where((n) => n.level == CefrLevel.a2).length == 9 &&
+        pack.npcs.values.where((n) => n.level == CefrLevel.b1).length == 2 &&
+        pack.npcs.values.where((n) => n.level == CefrLevel.b2).length == 2,
+    'NPC level counts check',
   );
 
   const expectedA1Buildings = {
@@ -178,6 +207,25 @@ Future<void> main() async {
     'fort_approach',
     'fort_wall',
   };
+  const v1Rooms = {
+    'family_house_front',
+    'family_house_living',
+    'family_house_kitchen',
+    'family_house_bedroom',
+    'family_house_bathroom',
+    'family_house_patio',
+    'home_living',
+    'home_kitchen',
+    'home_doorstep',
+    'colmado_interior',
+    'plaza_square',
+  };
+  const quietRooms = {
+    'family_house_bedroom',
+    'family_house_bathroom',
+    'home_living',
+    'home_kitchen',
+  };
   for (final roomId in {...newA1Rooms, 'colmado_interior', 'plaza_square'}) {
     final rm = pack.rooms[roomId];
     _assert(rm != null, 'missing room $roomId');
@@ -186,13 +234,46 @@ Future<void> main() async {
       'room $roomId missing mama_spot',
     );
   }
-  for (final roomId in {...newA1Rooms, 'colmado_interior', 'plaza_square'}) {
+  for (final roomId in newA1Rooms.difference(v1Rooms)) {
     final rm = pack.rooms[roomId]!;
     for (var i = 0; i < rm.touchAreas.length; i++) {
       for (var j = i + 1; j < rm.touchAreas.length; j++) {
         _assert(
           !_rectsOverlap(rm.touchAreas[i], rm.touchAreas[j]),
           'overlapping touchAreas in $roomId: ${rm.touchAreas[i].id} & ${rm.touchAreas[j].id}',
+        );
+      }
+    }
+  }
+  for (final roomId in v1Rooms) {
+    final rm = pack.rooms[roomId]!;
+    _assert(rm.doorways.isNotEmpty, '$roomId missing doorways');
+    for (final ta in rm.touchAreas) {
+      _assert(
+        ta.w >= 24 &&
+            ta.h >= 24 &&
+            ta.x >= 0 &&
+            ta.y >= 0 &&
+            ta.x + ta.w <= rm.sizeW &&
+            ta.y + ta.h <= rm.sizeH,
+        '$roomId ${ta.id} out of bounds or <24x24',
+      );
+      final isGrid =
+          (ta.x == 14 || ta.x == 62 || ta.x == 110 || ta.x == 158) &&
+          ta.w == 42 &&
+          ta.h == 24;
+      _assert(!isGrid, '$roomId ${ta.id} uses 4-column grid');
+    }
+    for (var i = 0; i < rm.touchAreas.length; i++) {
+      for (var j = i + 1; j < rm.touchAreas.length; j++) {
+        final a = rm.touchAreas[i];
+        final b = rm.touchAreas[j];
+        if (a.itemId == b.itemId) continue;
+        final dx = (a.x + a.w / 2) - (b.x + b.w / 2);
+        final dy = (a.y + a.h / 2) - (b.y + b.h / 2);
+        _assert(
+          dx * dx + dy * dy >= 64,
+          'distinct-item touchAreas <8px apart in $roomId: ${a.id} & ${b.id}',
         );
       }
     }
@@ -483,7 +564,7 @@ Future<void> main() async {
   _assert(
     overlayPack.language.code == 'es-419' &&
         overlayPack.items.length == 918 &&
-        overlayPack.rooms.length == 19 &&
+        overlayPack.rooms.length == 25 &&
         overlayPack.npcs.length == 26 &&
         overlayPack.dialogueRules.length == 493 &&
         overlayPack.audioManifest.length == 1230,
@@ -502,6 +583,270 @@ Future<void> main() async {
         overlayPack.audioManifest['tap_orange']?.text == 'la naranja',
     'overlay voiceId and clip override',
   );
+
+  // Hard CI checks for NPC schedules, life-stage/CEFR gates, props, and spot geometry.
+  final rawNpcsJson = jsonDecode(
+    await diskFetch('content/town/es/npcs.json'),
+  ) as Map<String, dynamic>;
+  for (final rawNpc in rawNpcsJson['npcs'] as List<dynamic>) {
+    final npcMap = rawNpc as Map<String, dynamic>;
+    final nid = npcMap['id'] as String;
+    final sched = npcMap['roomSchedule'] as Map<String, dynamic>?;
+    _assert(sched != null, '$nid missing raw roomSchedule');
+    for (final tb in TownTimeBlock.values) {
+      _assert(sched!.containsKey(tb.name), '$nid missing ${tb.name}');
+      _assert(sched[tb.name] != 'off_stage', '$nid uses string off_stage');
+    }
+  }
+
+  for (final npc in pack.npcs.values) {
+    _assert(
+      npc.homeRoomId != null && pack.rooms.containsKey(npc.homeRoomId),
+      '${npc.id} missing valid homeRoomId',
+    );
+    _assert(npc.minLifeStage != null, '${npc.id} missing minLifeStage');
+    _assert(
+      npc.roomSchedule.keys.toSet().containsAll(TownTimeBlock.values) &&
+          npc.roomSchedule.length == TownTimeBlock.values.length,
+      '${npc.id} missing one or more roomSchedule blocks',
+    );
+  }
+
+  final coquiNpc = pack.npcs['coqui_mascota']!;
+  _assert(
+    coquiNpc.spriteId == 'ani_coqui' && coquiNpc.tags.contains('animal'),
+    'coqui_mascota must have spriteId ani_coqui and animal tag',
+  );
+
+  for (final spouseId in const ['spouse_f', 'spouse_m']) {
+    final sp = pack.npcs[spouseId]!;
+    _assert(
+      sp.level == CefrLevel.b2 &&
+          sp.minLifeStage == TownLifeStage.a2Adult &&
+          sp.requiresFlag?.key == 'chosenSpouseId' &&
+          sp.requiresFlag?.equals == spouseId,
+      '$spouseId gating mismatch',
+    );
+  }
+
+  final worldManifest = jsonDecode(
+    await diskFetch(
+      'coqui/packages/features/feature_town/assets/town_world_manifest.json',
+    ),
+  ) as Map<String, dynamic>;
+  final worldSprites = (worldManifest['sprites'] as Map<String, dynamic>).keys
+      .toSet();
+  final manifestJson = jsonDecode(
+    await diskFetch('content/town/es/manifest.json'),
+  ) as Map<String, dynamic>;
+  for (final rel in manifestJson['rooms'] as List<dynamic>) {
+    final rmJson = jsonDecode(
+      await diskFetch('content/town/es/$rel'),
+    ) as Map<String, dynamic>;
+    final rid = rmJson['id'] as String;
+    var propCount = 0;
+    for (final rawTa in rmJson['touchAreas'] as List<dynamic>) {
+      final ta = rawTa as Map<String, dynamic>;
+      final pid = ta['propId'];
+      if (pid != null) {
+        _assert(
+          pid is String && worldSprites.contains(pid),
+          '$rid ${ta['id']} unknown propId=$pid',
+        );
+        propCount++;
+      }
+    }
+    if (v1Rooms.contains(rid)) {
+      _assert(propCount > 0, '$rid has zero propIds');
+    }
+  }
+
+  const forbiddenInA1 = {
+    'spouse_f',
+    'spouse_m',
+    'duena',
+    'vecino',
+    'vecina',
+    'friend_m',
+    'friend_f',
+    'tienda_clerk',
+    'mechanic',
+    'bank_clerk',
+    'pharmacist',
+    'boss',
+    'coworker',
+  };
+  for (final npc in pack.npcs.values) {
+    final visA1 = npc.isVisibleFor(
+      learnerLevel: CefrLevel.a1,
+      lifeStage: TownLifeStage.a1Kid,
+    );
+    if (npc.level.index >= CefrLevel.a2.index ||
+        npc.minLifeStage == TownLifeStage.a2Adult ||
+        forbiddenInA1.contains(npc.id)) {
+      _assert(!visA1, '${npc.id} must not be visible in (a1, a1_kid)');
+    }
+  }
+
+  for (final nid in const ['duena', 'vecino', 'vecina']) {
+    final npc = pack.npcs[nid]!;
+    final roomsUsed = {
+      npc.homeRoomId,
+      for (final r in npc.roomSchedule.values)
+        if (r != null) r,
+    };
+    _assert(
+      roomsUsed.every((r) => r == 'home_doorstep' || r == 'plaza_square'),
+      '$nid scheduled outside home_doorstep/plaza_square: $roomsUsed',
+    );
+  }
+
+  for (final rm in pack.rooms.values) {
+    for (final entry in rm.spots.entries) {
+      final k = entry.key;
+      if (k == 'spawn' || k == 'mama_spot' || pack.npcs.containsKey(k)) {
+        if (rm.id == 'colmado_interior' &&
+            (k == 'clerk' || k == 'colmado_clerk')) {
+          continue;
+        }
+        _assert(
+          _pointInPolygon(entry.value.x, entry.value.y, rm.walkablePolygon),
+          '${rm.id}.spots.$k (${entry.value.x}, ${entry.value.y}) outside walkablePolygon',
+        );
+      }
+    }
+  }
+
+  final testedStates =
+      <({CefrLevel level, TownLifeStage stage, Map<String, Object?> flags})>[
+        (level: CefrLevel.a1, stage: TownLifeStage.a1Kid, flags: const {}),
+        (level: CefrLevel.a2, stage: TownLifeStage.a2Adult, flags: const {}),
+        (level: CefrLevel.b1, stage: TownLifeStage.a2Adult, flags: const {}),
+        (level: CefrLevel.b2, stage: TownLifeStage.a2Adult, flags: const {}),
+        (
+          level: CefrLevel.b2,
+          stage: TownLifeStage.a2Adult,
+          flags: const {'chosenSpouseId': 'spouse_f'},
+        ),
+        (
+          level: CefrLevel.b2,
+          stage: TownLifeStage.a2Adult,
+          flags: const {'chosenSpouseId': 'spouse_m'},
+        ),
+      ];
+
+  for (final tb in TownTimeBlock.values) {
+    for (final qrid in quietRooms) {
+      final schedHere = [
+        for (final npc in pack.npcs.values)
+          if (npc.roomForBlock(tb) == qrid) npc.id,
+      ];
+      _assert(
+        schedHere.isEmpty,
+        'Quiet room $qrid at ${tb.name} has $schedHere',
+      );
+    }
+
+    for (final st in testedStates) {
+      final mama = pack.npcs['mama']!;
+      final mamaAwake =
+          st.level == CefrLevel.a1 &&
+          st.stage == TownLifeStage.a1Kid &&
+          mama.isVisibleFor(
+            learnerLevel: st.level,
+            lifeStage: st.stage,
+            worldFlags: st.flags,
+          ) &&
+          mama.roomForBlock(tb) != null;
+
+      for (final rm in pack.rooms.values) {
+        final scheduled = [
+          for (final npc in pack.npcs.values)
+            if (npc.roomForBlock(tb) == rm.id &&
+                npc.isVisibleFor(
+                  learnerLevel: st.level,
+                  lifeStage: st.stage,
+                  worldFlags: st.flags,
+                ))
+              npc.id,
+        ];
+        _assert(
+          !(scheduled.contains('spouse_f') && scheduled.contains('spouse_m')),
+          'Both spouses visible in ${rm.id} at ${tb.name}',
+        );
+        final active = [...scheduled];
+        if (mamaAwake &&
+            rm.level == CefrLevel.a1 &&
+            !quietRooms.contains(rm.id) &&
+            scheduled.length < 2 &&
+            !scheduled.contains('mama')) {
+          active.add('mama');
+        }
+        _assert(
+          active.length <= 2,
+          '${rm.id} at ${tb.name} (${st.level.name}, ${st.stage.id}): $active',
+        );
+        if (rm.id == 'family_house_front' &&
+            st.level == CefrLevel.a1 &&
+            st.stage == TownLifeStage.a1Kid &&
+            tb == TownTimeBlock.morning) {
+          _assert(
+            scheduled.length == 1 &&
+                scheduled.first == 'mama' &&
+                active.length == 1 &&
+                active.first == 'mama',
+            'family_house_front morning must have only [mama], got $active',
+          );
+        }
+        if (rm.id == 'colmado_interior' && tb != TownTimeBlock.night) {
+          if (st.stage == TownLifeStage.a2Adult) {
+            _assert(
+              active.length == 1 && active.first == 'colmado_clerk',
+              'colmado_interior ${tb.name} a2_adult expected [colmado_clerk], got $active',
+            );
+          } else {
+            _assert(
+              active.contains('colmado_clerk') && active.length <= 2,
+              'colmado_interior ${tb.name} a1_kid got $active',
+            );
+          }
+        }
+
+        final actors = <({String id, double x, double y})>[];
+        final spawn = rm.spots['spawn'];
+        if (spawn != null) {
+          actors.add((id: 'spawn', x: spawn.x, y: spawn.y));
+        }
+        for (final nid in active) {
+          final spotKey = nid == 'mama' ? 'mama_spot' : nid;
+          final pt = rm.spots[spotKey];
+          _assert(
+            pt != null,
+            '${rm.id} missing spot $spotKey for $nid at ${tb.name}',
+          );
+          actors.add((id: nid, x: pt!.x, y: pt.y));
+        }
+        for (var i = 0; i < actors.length; i++) {
+          for (var j = i + 1; j < actors.length; j++) {
+            final a = actors[i];
+            final b = actors[j];
+            final dx = a.x - b.x;
+            final dy = a.y - b.y;
+            _assert(
+              dx * dx + dy * dy >= 28 * 28,
+              'Separation < 28px in ${rm.id} at ${tb.name}: ${a.id} & ${b.id}',
+            );
+            if (dy.abs() < 20) {
+              _assert(
+                dx.abs() >= 34,
+                'Same-band horizontal separation < 34px in ${rm.id} at ${tb.name}: ${a.id} & ${b.id}',
+              );
+            }
+          }
+        }
+      }
+    }
+  }
 
   stdout.writeln(
     'VERIFIED TownPackLoader(es): ${pack.items.length} items '
