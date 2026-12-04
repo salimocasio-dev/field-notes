@@ -3,6 +3,7 @@
     {
       "id": "item_bread",
       "lemma": "pain",
+      "meaning": "bread",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -24,6 +25,7 @@
     {
       "id": "item_baguette",
       "lemma": "baguette",
+      "meaning": "baguette",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -43,6 +45,7 @@
     {
       "id": "item_croissant",
       "lemma": "croissant",
+      "meaning": "croissant",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -62,6 +65,7 @@
     {
       "id": "item_apple",
       "lemma": "pomme",
+      "meaning": "apple",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -81,6 +85,7 @@
     {
       "id": "item_orange",
       "lemma": "orange",
+      "meaning": "orange",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -100,6 +105,7 @@
     {
       "id": "item_egg",
       "lemma": "œuf",
+      "meaning": "egg",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -119,6 +125,7 @@
     {
       "id": "item_water",
       "lemma": "eau",
+      "meaning": "water",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -140,6 +147,7 @@
     {
       "id": "item_milk",
       "lemma": "lait",
+      "meaning": "milk",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -161,6 +169,7 @@
     {
       "id": "item_coffee",
       "lemma": "café",
+      "meaning": "coffee",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -182,6 +191,7 @@
     {
       "id": "item_cheese",
       "lemma": "fromage",
+      "meaning": "cheese",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -203,6 +213,7 @@
     {
       "id": "item_jam",
       "lemma": "confiture",
+      "meaning": "jam",
       "kind": "word",
       "level": "a2",
       "speakingTier": "active",
@@ -226,6 +237,7 @@
     {
       "id": "item_oil",
       "lemma": "huile",
+      "meaning": "oil",
       "kind": "word",
       "level": "a2",
       "speakingTier": "receptiveFirst",
@@ -249,6 +261,7 @@
     {
       "id": "item_cake",
       "lemma": "gâteau",
+      "meaning": "cake",
       "kind": "word",
       "level": "a1",
       "isCore": false,
@@ -267,6 +280,7 @@
     {
       "id": "item_bed",
       "lemma": "lit",
+      "meaning": "bed",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -285,6 +299,7 @@
     {
       "id": "item_table",
       "lemma": "table",
+      "meaning": "table",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -303,6 +318,7 @@
     {
       "id": "item_window",
       "lemma": "fenêtre",
+      "meaning": "window",
       "kind": "word",
       "level": "a1",
       "isCore": true,
@@ -321,6 +337,7 @@
     {
       "id": "item_key",
       "lemma": "clé",
+      "meaning": "key",
       "kind": "word",
       "level": "a2",
       "speakingTier": "active",
@@ -342,6 +359,7 @@
     {
       "id": "item_clock",
       "lemma": "horloge",
+      "meaning": "clock",
       "kind": "word",
       "level": "a2",
       "speakingTier": "receptiveFirst",

@@ -97,6 +97,14 @@ Future<void> main() async {
     pack.items.length == 18,
     'expected 18 items, got ${pack.items.length}',
   );
+  for (final item in pack.items.values) {
+    _assert(
+      item.meaning != null &&
+          item.meaning!.trim().isNotEmpty &&
+          item.meaning == item.meaning!.trim(),
+      '${item.id} missing non-empty trimmed meaning',
+    );
+  }
   final a1Count = pack.items.values
       .where((i) => i.level == CefrLevel.a1)
       .length;
