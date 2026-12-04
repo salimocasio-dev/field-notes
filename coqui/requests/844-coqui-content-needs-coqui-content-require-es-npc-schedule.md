@@ -14,5 +14,5 @@ The original request `coqui/requests/760-coqui-contracts-needs-coqui-content-npc
 
 ## Order and branch
 
-- Order: `#844` (follow-up after `#761`)
-- Branch: `lane/coqui_content/844`
+- Filed by: `#844` (`lane/coqui_content/844`)
+- Follow-up story: `#853` (`lane:coqui_content`, branch `lane/coqui_content/853`, blocked until `#761` merges)
