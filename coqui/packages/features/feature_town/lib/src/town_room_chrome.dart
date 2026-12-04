@@ -673,11 +673,15 @@ class TownSubtitleBar extends StatelessWidget {
                     padding: const EdgeInsetsDirectional.only(top: 8),
                     child: Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: NochePill.outline(
-                        key: TownRoomKeys.a1ExtraIntroButtonKey,
-                        label: TownWording.a1ExtraIntroButton,
-                        semanticLabel: TownWording.a1ExtraIntroSemantic(),
-                        onPressed: onStartExtraIntro,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: NochePill.outline(
+                          key: TownRoomKeys.a1ExtraIntroButtonKey,
+                          label: TownWording.a1ExtraIntroButton,
+                          semanticLabel: TownWording.a1ExtraIntroSemantic(),
+                          onPressed: onStartExtraIntro,
+                        ),
                       ),
                     ),
                   ),
@@ -686,15 +690,19 @@ class TownSubtitleBar extends StatelessWidget {
                     padding: const EdgeInsetsDirectional.only(top: 8),
                     child: Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: NochePill.outline(
-                        key: TownRoomKeys.closetActionButtonKey,
-                        label: TownWording.closetButton,
-                        leading: const NocheIcon(
-                          TownIcons.body,
-                          size: 16,
-                          color: NocheColors.text,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: NochePill.outline(
+                          key: TownRoomKeys.closetActionButtonKey,
+                          label: TownWording.closetButton,
+                          leading: const NocheIcon(
+                            TownIcons.body,
+                            size: 16,
+                            color: NocheColors.text,
+                          ),
+                          onPressed: onOpenCloset,
                         ),
-                        onPressed: onOpenCloset,
                       ),
                     ),
                   ),
@@ -706,12 +714,15 @@ class TownSubtitleBar extends StatelessWidget {
                       runSpacing: 6,
                       children: [
                         for (final opt in prompt!.options)
-                          NochePill.outline(
-                            key: TownRoomKeys.wrongItemOptionKey(opt.id),
-                            label: opt.label,
+                          _fitPill(
                             script: pack.language.script,
-                            locale: locale,
-                            onPressed: () => onListeningPick(opt.id),
+                            child: NochePill.outline(
+                              key: TownRoomKeys.wrongItemOptionKey(opt.id),
+                              label: opt.label,
+                              script: pack.language.script,
+                              locale: locale,
+                              onPressed: () => onListeningPick(opt.id),
+                            ),
                           ),
                       ],
                     ),
@@ -724,15 +735,18 @@ class TownSubtitleBar extends StatelessWidget {
                       runSpacing: 6,
                       children: [
                         for (final opt in fallbackListeningOptions)
-                          NochePill.outline(
-                            key: TownRoomKeys.listeningOptionKey(
-                              opt.itemId ?? opt.id,
-                            ),
-                            label: opt.label,
+                          _fitPill(
                             script: pack.language.script,
-                            locale: locale,
-                            onPressed: () =>
-                                onListeningPick(opt.itemId ?? opt.id),
+                            child: NochePill.outline(
+                              key: TownRoomKeys.listeningOptionKey(
+                                opt.itemId ?? opt.id,
+                              ),
+                              label: opt.label,
+                              script: pack.language.script,
+                              locale: locale,
+                              onPressed: () =>
+                                  onListeningPick(opt.itemId ?? opt.id),
+                            ),
                           ),
                       ],
                     ),
@@ -887,10 +901,17 @@ class TownRoomItemsDrawer extends StatelessWidget {
                           ).copyWith(color: NocheColors.text),
                         ),
                       ),
-                      NochePill.outline(
-                        key: TownRoomKeys.buyItemKey(item.id),
-                        label: TownWording.buyAction,
-                        onPressed: () => onBuyItem(item.id),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: NochePill.outline(
+                            key: TownRoomKeys.buyItemKey(item.id),
+                            label: TownWording.buyAction,
+                            onPressed: () => onBuyItem(item.id),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -932,32 +953,38 @@ class TownRoomItemsDrawer extends StatelessWidget {
                         ).copyWith(color: NocheColors.text),
                       ),
                     ),
-                    if (snapshot.homeItemStates[id] == true)
-                      activeHomeItemToggles.contains(id)
-                          ? NochePill.selected(
-                              key: TownRoomKeys.useHomeItemKey(id),
-                              label: TownWording.useAction,
-                              semanticLabel:
-                                  TownWording.itemInteractionSemantic(
-                                    pack.items[id]?.lemma ?? id,
-                                  ),
-                              onPressed: () => onUseHomeItem(id),
-                            )
-                          : NochePill.outline(
-                              key: TownRoomKeys.useHomeItemKey(id),
-                              label: TownWording.useAction,
-                              semanticLabel:
-                                  TownWording.itemInteractionSemantic(
-                                    pack.items[id]?.lemma ?? id,
-                                  ),
-                              onPressed: () => onUseHomeItem(id),
-                            )
-                    else
-                      NochePill.outline(
-                        key: TownRoomKeys.placeItemKey(id),
-                        label: TownWording.placeAction,
-                        onPressed: () => onPlaceHomeItem(id),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: snapshot.homeItemStates[id] == true
+                            ? (activeHomeItemToggles.contains(id)
+                                  ? NochePill.selected(
+                                      key: TownRoomKeys.useHomeItemKey(id),
+                                      label: TownWording.useAction,
+                                      semanticLabel:
+                                          TownWording.itemInteractionSemantic(
+                                            pack.items[id]?.lemma ?? id,
+                                          ),
+                                      onPressed: () => onUseHomeItem(id),
+                                    )
+                                  : NochePill.outline(
+                                      key: TownRoomKeys.useHomeItemKey(id),
+                                      label: TownWording.useAction,
+                                      semanticLabel:
+                                          TownWording.itemInteractionSemantic(
+                                            pack.items[id]?.lemma ?? id,
+                                          ),
+                                      onPressed: () => onUseHomeItem(id),
+                                    ))
+                            : NochePill.outline(
+                                key: TownRoomKeys.placeItemKey(id),
+                                label: TownWording.placeAction,
+                                onPressed: () => onPlaceHomeItem(id),
+                              ),
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -965,4 +992,19 @@ class TownRoomItemsDrawer extends StatelessWidget {
       ),
     );
   }
+}
+
+Widget _fitPill({
+  String script = 'Latn',
+  AlignmentDirectional alignment = AlignmentDirectional.centerStart,
+  required Widget child,
+}) {
+  Widget bounded = child;
+  if (script == 'Arab') {
+    bounded = MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.5,
+      child: bounded,
+    );
+  }
+  return FittedBox(fit: BoxFit.scaleDown, alignment: alignment, child: bounded);
 }

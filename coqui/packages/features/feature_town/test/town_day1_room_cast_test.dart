@@ -575,7 +575,10 @@ void main() {
           MaterialApp(
             theme: coquiTheme(),
             home: MediaQuery(
-              data: const MediaQueryData(size: Size(390, 844)),
+              data: const MediaQueryData(
+                size: Size(390, 844),
+                padding: EdgeInsets.only(top: 64, bottom: 96),
+              ),
               child: Scaffold(
                 body: TownRoomScreen(
                   services: makeRoomServices(
@@ -730,7 +733,10 @@ void main() {
           MaterialApp(
             theme: coquiTheme(),
             home: MediaQuery(
-              data: const MediaQueryData(size: Size(390, 844)),
+              data: const MediaQueryData(
+                size: Size(390, 844),
+                padding: EdgeInsets.only(top: 64, bottom: 96),
+              ),
               child: Scaffold(
                 body: TownRoomScreen(
                   services: makeRoomServices(
@@ -833,7 +839,10 @@ void main() {
           MaterialApp(
             theme: coquiTheme(),
             home: MediaQuery(
-              data: const MediaQueryData(size: Size(390, 844)),
+              data: const MediaQueryData(
+                size: Size(390, 844),
+                padding: EdgeInsets.only(top: 64, bottom: 96),
+              ),
               child: Scaffold(
                 body: TownRoomScreen(
                   services: makeRoomServices(
@@ -1042,7 +1051,10 @@ void main() {
           MaterialApp(
             theme: coquiTheme(),
             home: MediaQuery(
-              data: const MediaQueryData(size: Size(390, 844)),
+              data: const MediaQueryData(
+                size: Size(390, 844),
+                padding: EdgeInsets.only(top: 64, bottom: 96),
+              ),
               child: Scaffold(
                 body: TownRoomScreen(
                   services: makeRoomServices(
@@ -1156,7 +1168,10 @@ void main() {
           MaterialApp(
             theme: coquiTheme(),
             home: MediaQuery(
-              data: const MediaQueryData(size: Size(390, 844)),
+              data: const MediaQueryData(
+                size: Size(390, 844),
+                padding: EdgeInsets.only(top: 64, bottom: 96),
+              ),
               child: Scaffold(
                 body: TownRoomScreen(
                   services: makeRoomServices(
@@ -1293,7 +1308,10 @@ void main() {
             debugShowCheckedModeBanner: false,
             theme: coquiTheme(),
             home: MediaQuery(
-              data: const MediaQueryData(size: Size(390, 844)),
+              data: const MediaQueryData(
+                size: Size(390, 844),
+                padding: EdgeInsets.only(top: 64, bottom: 96),
+              ),
               child: Scaffold(
                 backgroundColor: NocheColors.ground,
                 body: TownRoomScreen(
@@ -1339,7 +1357,9 @@ void main() {
       expect(bytes!.length, greaterThan(1000));
       expect(bytes.sublist(0, 4), [137, 80, 78, 71]);
 
-      final shotsDir = Platform.environment['TOWN_PHONE_SHOTS_DIR'];
+      final shotsDir =
+          Platform.environment['TOWN_PHONE_SHOTS_DIR'] ??
+          Platform.environment['TOWN_REVIEW_DIR'];
       if (shotsDir != null && shotsDir.isNotEmpty) {
         Directory(shotsDir).createSync(recursive: true);
         File('$shotsDir/$filename').writeAsBytesSync(bytes);

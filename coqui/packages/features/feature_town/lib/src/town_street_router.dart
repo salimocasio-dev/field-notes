@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/town_room_art.dart';
 
@@ -264,8 +265,8 @@ abstract final class TownStreetRouter {
   }
 }
 
-/// Projects arbitrary [TownLayout] world coordinates into a pixel-art canvas
-/// with a sky band and clean perimeter margins.
+/// Projects arbitrary [TownLayout] world coordinates into a true 3D isometric
+/// `PpEngine` world space with coastal tilt and pixel-canvas camera projection.
 final class TownLayoutProjection {
   factory TownLayoutProjection.fromLayout(
     TownLayout layout, {
@@ -276,7 +277,7 @@ final class TownLayoutProjection {
     double padTop = 34.0,
     double padBottom = 24.0,
   }) {
-    final resolvedSkyH = skyHeight ?? (canvasH * 0.20).round();
+    final resolvedSkyH = skyHeight ?? (canvasH * 0.14).round();
     var minX = double.infinity;
     var maxX = double.negativeInfinity;
     var minY = double.infinity;
@@ -307,42 +308,21 @@ final class TownLayoutProjection {
 
     final spanX = maxX - minX;
     final spanY = maxY - minY;
-    final groundTop = resolvedSkyH + padTop;
-    final availW = math.max(16.0, canvasW - padX * 2);
-    final availH = math.max(16.0, canvasH - groundTop - padBottom);
-
-    final double scaleX;
-    final double scaleY;
-    if (spanX > 1e-6 && spanY > 1e-6) {
-      final baseX = availW / spanX;
-      final baseY = availH / spanY;
-      scaleX = math.min(baseX, baseY * 1.35);
-      scaleY = math.min(baseY, scaleX * 1.65);
-    } else if (spanX > 1e-6) {
-      scaleX = scaleY = availW / spanX;
-    } else if (spanY > 1e-6) {
-      scaleX = scaleY = availH / spanY;
-    } else {
-      scaleX = scaleY = 1.0;
-    }
-    final scale = math.min(scaleX, scaleY);
-
-    final projW = spanX * scaleX;
-    final projH = spanY * scaleY;
-    final offsetX = padX + (availW - projW) * 0.5;
-    final offsetY = groundTop + (availH - projH) * 0.5;
+    final centerX = (minX + maxX) * 0.5;
+    final centerY = (minY + maxY) * 0.5;
 
     return TownLayoutProjection._(
       canvasW: canvasW,
       canvasH: canvasH,
       skyHeight: resolvedSkyH,
       minX: minX,
+      maxX: maxX,
       minY: minY,
-      scale: scale,
-      scaleX: scaleX,
-      scaleY: scaleY,
-      offsetX: offsetX,
-      offsetY: offsetY,
+      maxY: maxY,
+      centerX: centerX,
+      centerY: centerY,
+      spanX: spanX,
+      spanY: spanY,
     );
   }
 
@@ -351,49 +331,149 @@ final class TownLayoutProjection {
     required this.canvasH,
     required this.skyHeight,
     required this.minX,
+    required this.maxX,
     required this.minY,
-    required this.scale,
-    required this.scaleX,
-    required this.scaleY,
-    required this.offsetX,
-    required this.offsetY,
+    required this.maxY,
+    required this.centerX,
+    required this.centerY,
+    required this.spanX,
+    required this.spanY,
   });
+
+  static final double _cos30 = math.sqrt(3.0) / 2.0;
 
   final int canvasW;
   final int canvasH;
   final int skyHeight;
   final double minX;
+  final double maxX;
   final double minY;
-  final double scale;
-  final double scaleX;
-  final double scaleY;
-  final double offsetX;
-  final double offsetY;
+  final double maxY;
+  final double centerX;
+  final double centerY;
+  final double spanX;
+  final double spanY;
 
-  /// Projects a layout-space point [pt] into pixel-canvas coordinates.
-  TownPoint layoutToCanvas(TownPoint pt) => (
-    x: offsetX + (pt.x - minX) * scaleX,
-    y: offsetY + (pt.y - minY) * scaleY,
+  /// Isometric `PpEngine` world-to-pixel scale.
+  double get mapScale =>
+      math.min(canvasW / 28.0, canvasH / 50.0).clamp(4.0, 12.0);
+
+  /// Alias preserved for callers reading `projection.scale`.
+  double get scale => mapScale;
+
+  /// Horizontal origin offset passed to `PpEngine`.
+  double get originX => 0.0;
+
+  /// Vertical origin offset passed to `PpEngine` (`OY = canvasH * 0.54`).
+  double get originY => canvasH * 0.04;
+
+  /// Creates a `PpEngine` configured with this projection's isometric camera.
+  PpEngine createIsoEngine({bool still = false}) => PpEngine(
+    w: canvasW,
+    h: canvasH,
+    s: mapScale,
+    originX: originX,
+    originY: originY,
+    shadowX: 0.9,
+    shadowY: -0.1,
+    still: still,
   );
 
-  /// Clamped pixel-canvas footprint rectangle for building [b] in [layout].
-  TownPicRect buildingRect(TownBuilding b, TownLayout layout) {
-    final node = layout.nodeById(b.nodeId);
-    final center = layoutToCanvas(
-      node != null ? (x: node.x, y: node.y) : const (x: 0.0, y: 0.0),
+  /// Converts isometric `(u, v)` coordinates to `PpEngine` world `(x, y)`.
+  static ({double x, double y}) uvToWorld(double u, double v) =>
+      (x: (v + u) / math.sqrt2, y: (v - u) / math.sqrt2);
+
+  /// Converts `PpEngine` world `(x, y)` coordinates to isometric `(u, v)`.
+  static ({double u, double v}) worldToUv(double x, double y) =>
+      (u: (x - y) / math.sqrt2, v: (x + y) / math.sqrt2);
+
+  /// Maps layout coordinates [pt] into true 3D isometric `(u, v)` and world `(x, y)`.
+  ({double x, double y, double u, double v}) layoutToWorld(TownPoint pt) {
+    final double u;
+    final double v;
+    if (spanX > 1e-6 && spanY > 1e-6) {
+      final nx = (pt.x - centerX) / spanX;
+      final ny = (pt.y - centerY) / spanY;
+      u = ny * 18.8 + nx * 3.2 + 1.2;
+      v = -nx * 52.0 + ny * 10.0 - 2.0;
+    } else if (spanX > 1e-6) {
+      final nx = (pt.x - centerX) / spanX;
+      u = nx * 13.0;
+      v = -nx * 14.0;
+    } else if (spanY > 1e-6) {
+      final ny = (pt.y - centerY) / spanY;
+      u = ny * 11.0;
+      v = ny * 16.0;
+    } else {
+      u = 0.0;
+      v = 0.0;
+    }
+    final world = uvToWorld(u, v);
+    return (x: world.x, y: world.y, u: u, v: v);
+  }
+
+  /// Projects world `(wx, wy, wz)` into pixel-canvas `(x, y)` matching `PpEngine.project`.
+  TownPoint projectWorld(double wx, double wy, [double wz = 0.0]) {
+    final uv = worldToUv(wx, wy);
+    final ox = canvasW * 0.5 + originX;
+    final oy = canvasH * 0.5 + originY;
+    return (
+      x: ox + uv.u * mapScale,
+      y: oy + (uv.v * 0.5 - wz * _cos30) * mapScale,
     );
+  }
+
+  /// Projects a layout-space point [pt] into pixel-canvas coordinates.
+  TownPoint layoutToCanvas(TownPoint pt) {
+    final w = layoutToWorld(pt);
+    return projectWorld(w.x, w.y, 0.0);
+  }
+
+  static const Set<String> _openLandmarks = {
+    'town_square',
+    'town_park',
+    'town_beach',
+    'town_fort',
+    'bus_stop',
+  };
+
+  /// Returns the 3D lot center `(x, y, u, v)` for building [b], offset north-west
+  /// from its street node so streets run cleanly in front of every door.
+  ({double x, double y, double u, double v}) buildingLotWorld(
+    TownBuilding b,
+    TownLayout layout,
+  ) {
+    final node = layout.nodeById(b.nodeId);
+    final nodePt = node != null
+        ? (x: node.x, y: node.y)
+        : const (x: 0.0, y: 0.0);
+    final nw = layoutToWorld(nodePt);
+    final isOpenLandmark = _openLandmarks.contains(b.id);
+    final du = isOpenLandmark ? 0.0 : -0.35;
+    final dv = isOpenLandmark ? -0.6 : -2.2;
+    final u = nw.u + du;
+    final v = nw.v + dv;
+    final xy = uvToWorld(u, v);
+    return (x: xy.x, y: xy.y, u: u, v: v);
+  }
+
+  /// Clamped pixel-canvas footprint rectangle for building [b] in [layout]
+  /// (fallback used before bake).
+  TownPicRect buildingRect(TownBuilding b, TownLayout layout) {
+    final lot = buildingLotWorld(b, layout);
+    final center = projectWorld(lot.x, lot.y, 0.0);
     final maxW = math.max(1.0, canvasW - 8.0);
     final maxH = math.max(1.0, canvasH - 8.0);
-    final w = TownRoomArt.clampDouble(36.0, math.min(24.0, maxW), maxW);
-    final h = TownRoomArt.clampDouble(34.0, math.min(22.0, maxH), maxH);
+    final w = TownRoomArt.clampDouble(30.0, math.min(24.0, maxW), maxW);
+    final h = TownRoomArt.clampDouble(28.0, math.min(24.0, maxH), maxH);
     final x = TownRoomArt.clampDouble(
       center.x - w * 0.5,
       4.0,
       canvasW - w - 4.0,
     );
     final y = TownRoomArt.clampDouble(
-      center.y - h + 6.0,
-      math.max(4.0, skyHeight - 10.0),
+      center.y - h * 0.65,
+      4.0,
       canvasH - h - 4.0,
     );
     return (x: x, y: y, w: w, h: h);

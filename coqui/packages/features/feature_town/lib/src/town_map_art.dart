@@ -53,10 +53,11 @@ final class _BakeCacheKey {
   );
 }
 
-/// 3D pixel-art exterior Town Map renderer backed by `coqui_pixel` and Meshy
-/// exterior/vehicle sprites with LRU `BakedSet` caching.
+/// True-3D isometric Town Map renderer backed by `coqui_pixel` (`PpEngine` +
+/// `PpBuild`) with z-buffer depth occlusion and LRU `BakedSet` caching.
 abstract final class TownMapArt {
   static const int _maxCachedBakes = 8;
+  static const int _maxCachedIsoEngines = 4;
   static const int _charSpriteW = 48;
   static const int _charSpriteH = 64;
 
@@ -69,14 +70,17 @@ abstract final class TownMapArt {
 
   static final LinkedHashMap<_BakeCacheKey, BakedMapEntry> _bakeCache =
       LinkedHashMap<_BakeCacheKey, BakedMapEntry>();
+  static final LinkedHashMap<String, PpEngine> _isoPool =
+      LinkedHashMap<String, PpEngine>();
   static final LinkedHashMap<String, Sprite> _miniNpcCache =
       LinkedHashMap<String, Sprite>();
   static int _bakeCount = 0;
 
-  /// Clears cached [BakedSet] entries (for unit tests).
+  /// Clears cached [BakedSet] entries and pooled isometric engines (for tests).
   @visibleForTesting
   static void clearCacheForTest() {
     _bakeCache.clear();
+    _isoPool.clear();
     _miniNpcCache.clear();
     _bakeCount = 0;
   }
@@ -85,8 +89,27 @@ abstract final class TownMapArt {
   @visibleForTesting
   static int get bakeCountForTest => _bakeCount;
 
-  /// Renders a coherent Town Map frame for [layout] and [snapshot] into
-  /// [display] and returns building hit rectangles in picture coordinates.
+  static PpEngine _acquireIsoEngine(
+    TownLayoutProjection projection, {
+    required bool still,
+  }) {
+    final key =
+        '${projection.canvasW}x${projection.canvasH}|${projection.mapScale}|${projection.originX},${projection.originY}|$still';
+    final hit = _isoPool.remove(key);
+    if (hit != null) {
+      _isoPool[key] = hit;
+      return hit;
+    }
+    final created = projection.createIsoEngine(still: still);
+    if (_isoPool.length >= _maxCachedIsoEngines) {
+      _isoPool.remove(_isoPool.keys.first);
+    }
+    _isoPool[key] = created;
+    return created;
+  }
+
+  /// Renders a coherent 3D isometric Town Map frame for [layout] and [snapshot]
+  /// into [display] and returns building hit rectangles in picture coordinates.
   static Map<String, TownPicRect> renderTownFrame({
     required PpEngine engine,
     required Uint32List display,
@@ -145,40 +168,54 @@ abstract final class TownMapArt {
       _bakeCache[cacheKey] = baked;
     }
 
-    // 1. Fast BakedSet restore.
-    baked.set.restoreInto(engine);
+    final iso = _acquireIsoEngine(baked.projection, still: engine.STILL);
 
-    // 2. Swaying grass tufts & shimmering coastal water glints.
-    final windT = engine.STILL
+    // 1. Fast BakedSet restore into pooled isometric PpEngine.
+    baked.set.restoreInto(iso);
+    iso.pendingShadows.clear();
+
+    // 2. Animated water, surf foam, grass tufts, tree leaves, flag & fountain.
+    final windT = iso.STILL ? 0.0 : animTick / 14.0;
+    final steppedWindT = iso.STILL
         ? 0.0
-        : (animTick / 14.0 * engine.WIND_FPS).floor() / engine.WIND_FPS;
-    engine.drawTufts(windT);
-    if (engine.glints.isNotEmpty) {
+        : (windT * iso.WIND_FPS).floor() / iso.WIND_FPS;
+
+    _drawSea(iso, baked.waterPix, windT, baked.light);
+    if (iso.glints.isNotEmpty) {
       drawGlints(
-        engine,
-        engine.glints,
-        windT,
-        engine.bakedZ,
-        engine.glintColour,
+        iso,
+        iso.glints,
+        steppedWindT,
+        iso.bakedZ,
+        baked.light.apply(iso.glintColour),
       );
     }
+    iso.drawTufts(steppedWindT);
+    iso.drawLeaves(steppedWindT);
 
-    // 3. Subtle sky/ambient animation (stars, lamp-halo shimmer, cloud shimmer).
+    for (final pole in baked.fortFlagPoles) {
+      _drawWavingFlag(iso, pole.x, pole.y, pole.z, windT, baked.light);
+    }
+    for (final fount in baked.fountainTops) {
+      _drawFountainJet(iso, fount.x, fount.y, fount.z, windT, baked.light);
+    }
+
+    // 3. Sky stars & evening/night street-lamp halo shimmer.
     final block = snapshot.timeBlock;
     final isDark =
         block == TownTimeBlock.evening || block == TownTimeBlock.night;
     _paintAmbientSkyAndLamps(
-      engine: engine,
-      skyH: baked.projection.skyHeight,
+      iso: iso,
+      horizonY: baked.horizonY,
       block: block,
       lampHeads: baked.lampHeads,
       animTick: animTick,
     );
 
-    // 4. Active route golden-amber highlight or current-building brackets.
+    // 4. Active 3D street route highlight or current-building selection brackets.
     if (activeRoute != null && activeRoute.waypoints.length >= 2) {
       _paintActiveRoute(
-        engine: engine,
+        iso: iso,
         route: activeRoute,
         projection: baked.projection,
         animTick: animTick,
@@ -194,10 +231,10 @@ abstract final class TownMapArt {
           color: (animTick % 4) < 2 ? _routeGlow : _routeEdge,
         );
         TownRoomArt.blitSprite(
-          engine,
+          iso,
           ring,
-          TownRoomArt.clampInt(curRect.x.round() - 2, 0, engine.W - ring.w),
-          TownRoomArt.clampInt(curRect.y.round() - 2, 0, engine.H - ring.h),
+          TownRoomArt.clampInt(curRect.x.round() - 2, 0, iso.W - ring.w),
+          TownRoomArt.clampInt(curRect.y.round() - 2, 0, iso.H - ring.h),
         );
       }
     }
@@ -210,7 +247,7 @@ abstract final class TownMapArt {
       final rect = baked.hitRects[b.id];
       if (rect == null) continue;
       _paintBuildingNeedCues(
-        engine: engine,
+        iso: iso,
         rect: rect,
         needs: needs,
         animTick: animTick,
@@ -220,28 +257,45 @@ abstract final class TownMapArt {
       );
     }
 
-    // 6. Active traveller (vehicle / rider / scaled walker) along street route.
+    // 6. Traveller in motion OR idle player (+ Mamá for A1) with 3D z-buffer occlusion.
     if (activeRoute != null && activeRoute.waypoints.isNotEmpty) {
-      final layoutPos = activeRoute.sampleAt(travelProgress);
-      final canvasPos = baked.projection.layoutToCanvas(layoutPos);
-      final dir = activeRoute.directionAt(travelProgress);
       _paintTraveller(
-        engine: engine,
-        pos: canvasPos,
-        dir: dir,
+        iso: iso,
+        projection: baked.projection,
         route: activeRoute,
+        travelProgress: travelProgress,
         snapshot: snapshot,
         spritePack: spritePack,
         worldSprites: resolvedWorld,
+        pack: pack,
         light: baked.light,
         animTick: animTick,
         isDark: isDark,
         travelVehicleOverride: travelVehicleOverride,
       );
+    } else {
+      _paintIdleCharacters(
+        iso: iso,
+        layout: layout,
+        projection: baked.projection,
+        snapshot: snapshot,
+        spritePack: spritePack,
+        pack: pack,
+        light: baked.light,
+        animTick: animTick,
+        windT: windT,
+      );
     }
 
-    final count = math.min(display.length, engine.pix.length);
-    display.setRange(0, count, engine.pix, 0);
+    // 7. Flush dynamic shadows onto the ground plane.
+    iso.flushShadows();
+    iso.applyShadows(iso.groundZ);
+
+    final count = math.min(display.length, iso.pix.length);
+    display.setRange(0, count, iso.pix, 0);
+    if (engine.pix.length == iso.pix.length) {
+      engine.pix.setAll(0, iso.pix);
+    }
     return baked.hitRects;
   }
 
@@ -270,38 +324,97 @@ abstract final class TownMapArt {
     return buf.toString();
   }
 
+  static void _drawSea(
+    PpEngine iso,
+    List<num> waterPix,
+    double t,
+    TownLight light,
+  ) {
+    if (waterPix.isEmpty) return;
+    final lit = light.apply(iso.rgb(176, 226, 218));
+    final soft = light.apply(iso.rgb(120, 190, 186));
+    final foam = light.apply(iso.rgb(242, 248, 244));
+    final w = iso.W;
+    for (var n = 0; n < waterPix.length; n += 4) {
+      final i = waterPix[n].toInt();
+      if (iso.zb[i] != iso.groundZ[i]) continue;
+      final u = waterPix[n + 1].toDouble();
+      final v = waterPix[n + 2].toDouble();
+      final sd = waterPix[n + 3].toDouble();
+      if (sd > 0 && sd < 0.55 && math.sin(u * 1.4 + v * 0.9 + t * 2.6) > -0.1) {
+        iso.pix[i] = foam;
+        continue;
+      }
+      final ph = (v * 0.75 + math.sin(u * 0.55) * 1.3 + t * 0.9).remainder(3.0);
+      if (ph > 0 && ph < 0.24 && iso.hash(i.remainder(w) >> 1, i ~/ w) > 0.38) {
+        iso.pix[i] = iso.staticShadow[i] != 0 ? soft : lit;
+      }
+    }
+  }
+
+  static void _drawWavingFlag(
+    PpEngine iso,
+    double x,
+    double y,
+    double z,
+    double t,
+    TownLight light,
+  ) {
+    final flagColors = const [206, 56, 44];
+    final ramp = iso.rampOf(flagColors);
+    for (var a = 0.0; a <= 0.85; a += 0.045) {
+      final wave = math.sin(a * 6.0 - t * 6.0) * 0.10 * a;
+      final shadeIdx = (3 + math.sin(a * 6.0 - t * 6.0)).round().clamp(1, 4);
+      final col = light.apply(ramp[shadeIdx]);
+      for (var b = 0.0; b <= 0.44; b += 0.045) {
+        iso.plot(x + a * 0.7, y - a * 0.7 + wave, z - b, col);
+      }
+    }
+  }
+
+  static void _drawFountainJet(
+    PpEngine iso,
+    double x,
+    double y,
+    double z,
+    double t,
+    TownLight light,
+  ) {
+    final spout = light.apply(iso.rgb(228, 248, 255));
+    final drop = light.apply(iso.rgb(138, 214, 240));
+    for (var k = 0; k < 5; k++) {
+      final phase = (t * 2.2 + k * 0.2) % 1.0;
+      final angle = k * 1.256 + t * 0.7;
+      final r = phase * 0.42;
+      final dz = phase * (1.0 - phase) * 1.4;
+      iso.plot(
+        x + math.cos(angle) * r,
+        y + math.sin(angle) * r,
+        z + dz,
+        phase < 0.45 ? spout : drop,
+      );
+    }
+  }
+
   static void _paintAmbientSkyAndLamps({
-    required PpEngine engine,
-    required int skyH,
+    required PpEngine iso,
+    required int horizonY,
     required TownTimeBlock block,
     required List<({int x, int y})> lampHeads,
     required int animTick,
   }) {
-    final w = engine.W;
+    final w = iso.W;
     if (block == TownTimeBlock.night) {
       final phase = (animTick ~/ 3) % 3;
       final maxX = math.max(8, w - 8);
-      final maxY = math.max(8, skyH - 12);
+      final maxY = math.max(8, horizonY - 10);
       for (var i = 0; i < 14; i++) {
         final sx = (i * 37 + 11) % maxX;
         final sy = 4 + (i * 19 + 5) % maxY;
         final idx = sy * w + sx;
-        if (engine.zb[idx] > -1e8) continue;
+        if (iso.zb[idx] > -1e8) continue;
         if ((i + phase) % 3 != 0) {
-          engine.pix[idx] = _starWhite;
-        }
-      }
-    } else if (block != TownTimeBlock.evening) {
-      // Gentle daytime sky cloud shimmer.
-      final phase = (animTick ~/ 4) % 4;
-      final cloudW = math.max<int>(12, w - 12);
-      final cloudH = math.max<int>(6, skyH - 18);
-      for (var i = 0; i < 8; i++) {
-        final sx = (i * 29 + 14 + phase * 2) % cloudW;
-        final sy = 6 + (i * 7) % cloudH;
-        final idx = sy * w + sx;
-        if (engine.zb[idx] <= -1e8) {
-          engine.pix[idx] = _cream;
+          iso.pix[idx] = _starWhite;
         }
       }
     }
@@ -312,19 +425,19 @@ abstract final class TownMapArt {
       for (final head in lampHeads) {
         for (var dy = -2; dy <= 2; dy++) {
           final iy = head.y + dy;
-          if (iy < 0 || iy >= engine.H) continue;
+          if (iy < 0 || iy >= iso.H) continue;
           for (var dx = -2; dx <= 2; dx++) {
             final ix = head.x + dx;
-            if (ix < 0 || ix >= engine.W) continue;
+            if (ix < 0 || ix >= iso.W) continue;
             final dist2 = dx * dx + dy * dy;
             if (dist2 > 4) continue;
-            final idx = iy * engine.W + ix;
+            final idx = iy * iso.W + ix;
             if (dist2 <= 1) {
-              engine.pix[idx] = (animTick % 8 < 4) ? _routeGlow : _amber;
+              iso.pix[idx] = (animTick % 8 < 4) ? _routeGlow : _amber;
             } else {
-              final c = engine.pix[idx];
+              final c = iso.pix[idx];
               final k = pulse * (1.0 - dist2 / 5.0);
-              engine.pix[idx] = engine.rgb(
+              iso.pix[idx] = iso.rgb(
                 (c & 255) * (1.0 - k) + 255 * k,
                 ((c >> 8) & 255) * (1.0 - k) + 206 * k,
                 ((c >> 16) & 255) * (1.0 - k) + 102 * k,
@@ -337,72 +450,48 @@ abstract final class TownMapArt {
   }
 
   static void _paintActiveRoute({
-    required PpEngine engine,
+    required PpEngine iso,
     required TownRoutePath route,
     required TownLayoutProjection projection,
     required int animTick,
   }) {
-    final pts = [
-      for (final wp in route.waypoints) projection.layoutToCanvas(wp),
+    final pts = <({double x, double y, double u, double v})>[
+      for (final wp in route.waypoints) projection.layoutToWorld(wp),
     ];
-    for (var i = 0; i < pts.length - 1; i++) {
-      _drawRouteSegment(
-        engine,
-        pts[i],
-        pts[i + 1],
-        radius: 2,
-        color: _routeEdge,
-      );
-    }
-    final shift = (animTick ~/ 2) % 4;
+
     for (var i = 0; i < pts.length - 1; i++) {
       final a = pts[i];
       final b = pts[i + 1];
-      final dx = b.x - a.x;
-      final dy = b.y - a.y;
-      final steps = math.max(1, math.sqrt(dx * dx + dy * dy).ceil());
-      for (var s = 1; s < steps; s++) {
-        if (((s - shift) % 4).abs() > 1) continue;
+      final pa = iso.project(a.x, a.y, 0.08);
+      final pb = iso.project(b.x, b.y, 0.08);
+      final steps = math.max(
+        1,
+        math
+            .sqrt(
+              (pb.sx - pa.sx) * (pb.sx - pa.sx) +
+                  (pb.sy - pa.sy) * (pb.sy - pa.sy),
+            )
+            .ceil(),
+      );
+      for (var s = 0; s <= steps; s++) {
         final t = s / steps;
-        final px = (a.x + dx * t).round();
-        final py = (a.y + dy * t).round();
-        if (px >= 0 && px < engine.W && py >= 0 && py < engine.H) {
-          final idx = py * engine.W + px;
-          if (engine.ground[idx] != 0 &&
-              engine.zb[idx] == engine.groundZ[idx]) {
-            engine.pix[idx] = _routeGlow;
-          }
-        }
-      }
-    }
-  }
-
-  static void _drawRouteSegment(
-    PpEngine engine,
-    TownPoint a,
-    TownPoint b, {
-    required int radius,
-    required int color,
-  }) {
-    final dx = b.x - a.x;
-    final dy = b.y - a.y;
-    final steps = math.max(1, math.sqrt(dx * dx + dy * dy).ceil());
-    final r2 = radius * radius;
-    for (var i = 0; i <= steps; i++) {
-      final t = i / steps;
-      final cx = (a.x + dx * t).round();
-      final cy = (a.y + dy * t).round();
-      for (var oy = -radius; oy <= radius; oy++) {
-        final py = cy + oy;
-        if (py < 0 || py >= engine.H) continue;
-        for (var ox = -radius; ox <= radius; ox++) {
-          final px = cx + ox;
-          if (px < 0 || px >= engine.W) continue;
-          if (ox * ox + oy * oy <= r2) {
-            final idx = py * engine.W + px;
-            if (engine.ground[idx] != 0 &&
-                engine.zb[idx] == engine.groundZ[idx]) {
-              engine.pix[idx] = color;
+        final wx = a.x + (b.x - a.x) * t;
+        final wy = a.y + (b.y - a.y) * t;
+        final p = iso.project(wx, wy, 0.08);
+        final cx = p.sx.round();
+        final cy = p.sy.round();
+        final isPulse = (((s - (animTick ~/ 2)) % 4).abs() <= 1);
+        final col = isPulse ? _routeGlow : _routeEdge;
+        for (var oy = -1; oy <= 1; oy++) {
+          final py = cy + oy;
+          if (py < 0 || py >= iso.H) continue;
+          for (var ox = -1; ox <= 1; ox++) {
+            final px = cx + ox;
+            if (px < 0 || px >= iso.W) continue;
+            if (!isPulse && (ox.abs() + oy.abs() > 1)) continue;
+            final idx = py * iso.W + px;
+            if (p.d >= iso.zb[idx] - 0.35) {
+              iso.pix[idx] = col;
             }
           }
         }
@@ -411,7 +500,7 @@ abstract final class TownMapArt {
   }
 
   static void _paintBuildingNeedCues({
-    required PpEngine engine,
+    required PpEngine iso,
     required TownPicRect rect,
     required Set<NeedArea> needs,
     required int animTick,
@@ -428,14 +517,14 @@ abstract final class TownMapArt {
       if (!needs.contains(area)) continue;
       switch (area) {
         case NeedArea.hungry:
-          TownRoomFx.steam(engine, x + w * 0.5, y + 4.0, animTick);
+          TownRoomFx.steam(iso, x + w * 0.5, y + 4.0, animTick);
         case NeedArea.bills:
-          final mx = TownRoomArt.clampInt(x - 2, 2, engine.W - 8);
-          final my = TownRoomArt.clampInt(y + h - 2, 14, engine.H - 1);
-          final mailbox = worldSprites?.sprite('prop_mailbox', height: 13);
+          final mx = TownRoomArt.clampInt(x - 2, 2, iso.W - 8);
+          final my = TownRoomArt.clampInt(y + h - 2, 14, iso.H - 1);
+          final mailbox = worldSprites?.sprite('prop_mailbox', height: 12);
           if (mailbox != null) {
             TownRoomArt.blitSprite(
-              engine,
+              iso,
               TownRoomFx.lit(mailbox, light),
               mx - mailbox.w ~/ 2,
               my - mailbox.h,
@@ -443,7 +532,7 @@ abstract final class TownMapArt {
           } else {
             final fallback = TownRoomArt.buildNeedIconSprite(NeedArea.bills);
             TownRoomArt.blitSprite(
-              engine,
+              iso,
               fallback,
               mx - fallback.w ~/ 2,
               my - fallback.h,
@@ -451,39 +540,35 @@ abstract final class TownMapArt {
           }
           final flagCol = (animTick % 4) < 2 ? _routeGlow : _amber;
           for (var dy = 0; dy < 3; dy++) {
-            final fx = TownRoomArt.clampInt(mx + 2, 0, engine.W - 1);
-            final fy = TownRoomArt.clampInt(my - 11 + dy, 0, engine.H - 1);
-            engine.pix[fy * engine.W + fx] = flagCol;
+            final fx = TownRoomArt.clampInt(mx + 2, 0, iso.W - 1);
+            final fy = TownRoomArt.clampInt(my - 10 + dy, 0, iso.H - 1);
+            iso.pix[fy * iso.W + fx] = flagCol;
           }
         case NeedArea.lonely:
           final waveFrame = (animTick ~/ 4) % 2;
           final npc = _getMiniWavingNeighbor(spritePack, waveFrame);
-          final nx = TownRoomArt.clampInt(x + w - 4, 1, engine.W - npc.w - 1);
-          final ny = TownRoomArt.clampInt(
-            y + h - npc.h,
-            1,
-            engine.H - npc.h - 1,
-          );
-          TownRoomArt.blitSprite(engine, TownRoomFx.lit(npc, light), nx, ny);
+          final nx = TownRoomArt.clampInt(x + w - 4, 1, iso.W - npc.w - 1);
+          final ny = TownRoomArt.clampInt(y + h - npc.h, 1, iso.H - npc.h - 1);
+          TownRoomArt.blitSprite(iso, TownRoomFx.lit(npc, light), nx, ny);
         case NeedArea.tired:
           final moon = TownRoomFx.moonGlint();
           final pulseOffset = (animTick % 6) < 3 ? 0 : -1;
           final mx = TownRoomArt.clampInt(
             x + w ~/ 2 - moon.w ~/ 2,
             1,
-            engine.W - moon.w - 1,
+            iso.W - moon.w - 1,
           );
           final my = TownRoomArt.clampInt(
             y - 5 + pulseOffset,
             1,
-            engine.H - moon.h - 1,
+            iso.H - moon.h - 1,
           );
           if ((animTick % 6) < 5) {
-            TownRoomArt.blitSprite(engine, moon, mx, my);
+            TownRoomArt.blitSprite(iso, moon, mx, my);
           }
         case NeedArea.messyHome:
-          final baseX = TownRoomArt.clampInt(x + w ~/ 2 + 5, 2, engine.W - 6);
-          final baseY = TownRoomArt.clampInt(y + h - 4, 2, engine.H - 3);
+          final baseX = TownRoomArt.clampInt(x + w ~/ 2 + 5, 2, iso.W - 6);
+          final baseY = TownRoomArt.clampInt(y + h - 4, 2, iso.H - 3);
           for (var m = 0; m < 4; m++) {
             final phase = (animTick + m * 3) % 8;
             final dx = (phase < 4 ? phase : 8 - phase) - 1;
@@ -491,14 +576,10 @@ abstract final class TownMapArt {
             final px = TownRoomArt.clampInt(
               baseX + dx + m * 2 - 3,
               0,
-              engine.W - 1,
+              iso.W - 1,
             );
-            final py = TownRoomArt.clampInt(
-              baseY + dy - (m % 2),
-              0,
-              engine.H - 1,
-            );
-            engine.pix[py * engine.W + px] = (m % 2 == 0) ? _cream : _dustWarm;
+            final py = TownRoomArt.clampInt(baseY + dy - (m % 2), 0, iso.H - 1);
+            iso.pix[py * iso.W + px] = (m % 2 == 0) ? _cream : _dustWarm;
           }
       }
     }
@@ -517,42 +598,77 @@ abstract final class TownMapArt {
     }
     final full = TownRoomArt.composeNpcSprite(
       spritePack: spritePack,
-      appearance: CreatorCatalog.defaultAppearance,
+      appearance: CreatorCatalog.defaultAdultAppearance,
       frameIndex: waveFrame,
       direction: CreatorDirection.front,
       pose: TownNpcPose.waving,
     );
     final scaled = TownSpriteScaler.scale(
       TownPixels(full.w, full.h, full.px),
-      14,
-      19,
+      13,
+      18,
     );
     final sprite = Sprite(scaled.w, scaled.h, scaled.px);
-    if (_miniNpcCache.length >= 8) {
+    if (_miniNpcCache.length >= 12) {
       _miniNpcCache.remove(_miniNpcCache.keys.first);
     }
     _miniNpcCache[key] = sprite;
     return sprite;
   }
 
+  static CreatorDirection _screenDirectionAt(
+    TownLayoutProjection projection,
+    PpEngine iso,
+    TownRoutePath route,
+    double t,
+  ) {
+    final clamped = t.clamp(0.0, 1.0);
+    final double t0;
+    final double t1;
+    if (clamped < 0.98) {
+      t0 = clamped;
+      t1 = (clamped + 0.02).clamp(0.0, 1.0);
+    } else {
+      t0 = (clamped - 0.02).clamp(0.0, 1.0);
+      t1 = clamped;
+    }
+    final w0 = projection.layoutToWorld(route.sampleAt(t0));
+    final w1 = projection.layoutToWorld(route.sampleAt(t1));
+    final p0 = iso.project(w0.x, w0.y, 0.0);
+    final p1 = iso.project(w1.x, w1.y, 0.0);
+    final dsx = p1.sx - p0.sx;
+    final dsy = p1.sy - p0.sy;
+    if (dsx.abs() < 1e-4 && dsy.abs() < 1e-4) {
+      return route.directionAt(t);
+    }
+    if (dsx.abs() >= dsy.abs()) {
+      return dsx >= 0 ? CreatorDirection.right : CreatorDirection.left;
+    }
+    return dsy >= 0 ? CreatorDirection.front : CreatorDirection.back;
+  }
+
   static void _paintTraveller({
-    required PpEngine engine,
-    required TownPoint pos,
-    required CreatorDirection dir,
+    required PpEngine iso,
+    required TownLayoutProjection projection,
     required TownRoutePath route,
+    required double travelProgress,
     required TownSnapshot snapshot,
     required CreatorSpritePack? spritePack,
     required TownWorldSpritePack? worldSprites,
+    required TownPack? pack,
     required TownLight light,
     required int animTick,
     required bool isDark,
     String? travelVehicleOverride,
   }) {
     final bob = (animTick ~/ 2) % 2;
-    final cx = pos.x.round();
-    final cy = pos.y.round();
+    final posLayout = route.sampleAt(travelProgress);
+    final world = projection.layoutToWorld(posLayout);
+    final proj = iso.project(world.x, world.y, 0.0);
+    final cx = proj.sx.round();
+    final cy = proj.sy.round();
+    final dir = _screenDirectionAt(projection, iso, route, travelProgress);
 
-    // Critical 90-degree vehicle facing mapping verified on town_world_sprites.bin.
     final vehFacing = switch (dir) {
       CreatorDirection.left => TownSpriteFacing.front,
       CreatorDirection.right => TownSpriteFacing.back,
@@ -589,143 +705,304 @@ abstract final class TownMapArt {
         height: targetH,
       );
       if (raw != null) {
-        _paintGroundShadow(
-          engine,
-          cx,
-          cy + 2,
-          rx: (raw.w * 0.45).round(),
-          ry: 3,
-        );
+        iso.castShadow(world.x, world.y, 0.45, 0.55);
         if (isDark) {
-          _paintHeadlights(engine, cx: cx, cy: cy + 1 - bob, dir: dir);
+          _paintHeadlights(iso, cx: cx, cy: cy + 1 - bob, dir: dir);
         }
         final lit = TownRoomFx.lit(raw, light);
-        TownRoomArt.blitSprite(
-          engine,
-          lit,
-          TownRoomArt.clampInt(cx - lit.w ~/ 2, 0, engine.W - lit.w),
-          TownRoomArt.clampInt(cy + 2 - lit.h - bob, 0, engine.H - lit.h),
+        _blitSpriteWithDepth(
+          iso: iso,
+          sprite: lit,
+          left: TownRoomArt.clampInt(cx - lit.w ~/ 2, 0, iso.W - lit.w),
+          top: TownRoomArt.clampInt(cy + 2 - lit.h - bob, 0, iso.H - lit.h),
+          dFoot: proj.d + 0.14,
         );
         return;
       }
 
-      // 3D PpBuild vehicle fallback when worldSprites == null or sprite missing.
-      _paintGroundShadow(engine, cx, cy + 2, rx: 8, ry: 3);
+      // True 3D PpBuild vehicle fallback when worldSprites == null or missing.
+      iso.castShadow(world.x, world.y, 0.45, 0.55);
       if (isDark) {
-        _paintHeadlights(engine, cx: cx, cy: cy + 1 - bob, dir: dir);
+        _paintHeadlights(iso, cx: cx, cy: cy + 1 - bob, dir: dir);
       }
       _paint3dFallbackVehicle(
-        engine: engine,
-        cx: cx,
-        cy: cy + 2 - bob,
+        iso: iso,
+        wx: world.x,
+        wy: world.y,
         dir: dir,
         isRide: route.mode == TownTravelMode.ride,
+        light: light,
       );
       return;
     }
 
-    // Walk (or vehicle pack unavailable): 18x24 TownSpriteScaler character sprite.
-    _paintGroundShadow(engine, cx, cy + 2, rx: 6, ry: 2);
-    final fullPx = TownRoomArt.composeCharacter(
-      spritePack: spritePack,
+    // Walk: trailing Mamá for A1, then player walker with z-buffer depth test.
+    if (snapshot.learnerLevel == CefrLevel.a1) {
+      final mamaT = math.max(0.0, travelProgress - 0.06);
+      final mamaLayout = route.sampleAt(mamaT);
+      final mamaWorld = projection.layoutToWorld(mamaLayout);
+      final mamaProj = iso.project(mamaWorld.x, mamaWorld.y, 0.0);
+      final mamaAppearance =
+          pack?.npcs['mama']?.appearance ??
+          CreatorCatalog.defaultAdultAppearance;
+      _paintWalkerSprite(
+        iso: iso,
+        wx: mamaWorld.x,
+        wy: mamaWorld.y,
+        proj: mamaProj,
+        dir: _screenDirectionAt(projection, iso, route, mamaT),
+        appearance: mamaAppearance,
+        spritePack: spritePack,
+        light: light,
+        animTick: animTick + 2,
+        bob: bob,
+        targetW: 17,
+        targetH: 23,
+        isNpc: true,
+      );
+    }
+
+    _paintWalkerSprite(
+      iso: iso,
+      wx: world.x,
+      wy: world.y,
+      proj: proj,
+      dir: dir,
       appearance: snapshot.appearance,
-      direction: dir,
-      pose: CreatorPose.walk,
-      frameIndex: (animTick ~/ 2) % 6,
+      spritePack: spritePack,
+      light: light,
+      animTick: animTick,
+      bob: bob,
+      targetW: snapshot.learnerLevel == CefrLevel.a1 ? 15 : 18,
+      targetH: snapshot.learnerLevel == CefrLevel.a1 ? 20 : 24,
+      isNpc: false,
     );
+  }
+
+  static void _paintIdleCharacters({
+    required PpEngine iso,
+    required TownLayout layout,
+    required TownLayoutProjection projection,
+    required TownSnapshot snapshot,
+    required CreatorSpritePack? spritePack,
+    required TownPack? pack,
+    required TownLight light,
+    required int animTick,
+    required double windT,
+  }) {
+    final curBuilding = layout.buildingById(snapshot.currentBuildingId);
+    final node = curBuilding != null
+        ? layout.nodeById(curBuilding.nodeId)
+        : null;
+    if (node == null) return;
+
+    final nw = projection.layoutToWorld((x: node.x, y: node.y));
+    final sidewalkUv = (u: nw.u + 0.35, v: nw.v - 0.95);
+    final sw = TownLayoutProjection.uvToWorld(sidewalkUv.u, sidewalkUv.v);
+    final proj = iso.project(sw.x, sw.y, 0.0);
+
+    if (snapshot.learnerLevel == CefrLevel.a1) {
+      final mamaWorld = TownLayoutProjection.uvToWorld(
+        sidewalkUv.u - 1.1,
+        sidewalkUv.v - 0.15,
+      );
+      final mamaProj = iso.project(mamaWorld.x, mamaWorld.y, 0.0);
+      final mamaAppearance =
+          pack?.npcs['mama']?.appearance ??
+          CreatorCatalog.defaultAdultAppearance;
+      _paintWalkerSprite(
+        iso: iso,
+        wx: mamaWorld.x,
+        wy: mamaWorld.y,
+        proj: mamaProj,
+        dir: CreatorDirection.front,
+        appearance: mamaAppearance,
+        spritePack: spritePack,
+        light: light,
+        animTick: 0,
+        bob: 0,
+        targetW: 16,
+        targetH: 22,
+        isNpc: true,
+        pose: CreatorPose.idle,
+      );
+    }
+
+    _paintWalkerSprite(
+      iso: iso,
+      wx: sw.x,
+      wy: sw.y,
+      proj: proj,
+      dir: CreatorDirection.front,
+      appearance: snapshot.appearance,
+      spritePack: spritePack,
+      light: light,
+      animTick: 0,
+      bob: 0,
+      targetW: snapshot.learnerLevel == CefrLevel.a1 ? 14 : 17,
+      targetH: snapshot.learnerLevel == CefrLevel.a1 ? 19 : 23,
+      isNpc: false,
+      pose: CreatorPose.idle,
+    );
+
+    iso.drawArrow(proj.sx, proj.sy - 21.0, windT);
+  }
+
+  static void _paintWalkerSprite({
+    required PpEngine iso,
+    required double wx,
+    required double wy,
+    required Projected proj,
+    required CreatorDirection dir,
+    required CharacterAppearance appearance,
+    required CreatorSpritePack? spritePack,
+    required TownLight light,
+    required int animTick,
+    required int bob,
+    required int targetW,
+    required int targetH,
+    required bool isNpc,
+    CreatorPose pose = CreatorPose.walk,
+  }) {
+    iso.castShadow(wx, wy, 0.35, 0.32);
+    final frameIdx = pose == CreatorPose.walk ? (animTick ~/ 2) % 6 : 0;
+    final Uint32List fullPx;
+    if (isNpc && spritePack != null && spritePack.bodies.isNotEmpty) {
+      fullPx = CharacterCompositorStub.composeNpc(
+        spritePack: spritePack,
+        appearance: appearance,
+        frameIndex: frameIdx,
+        direction: dir,
+      );
+    } else {
+      fullPx = TownRoomArt.composeCharacter(
+        spritePack: spritePack,
+        appearance: appearance,
+        direction: dir,
+        pose: pose,
+        frameIndex: frameIdx,
+      );
+    }
     assert(fullPx.length == _charSpriteW * _charSpriteH);
     final scaled = TownSpriteScaler.scale(
       TownPixels(_charSpriteW, _charSpriteH, fullPx),
-      18,
-      24,
+      targetW,
+      targetH,
     );
     final walkSprite = TownRoomFx.lit(
       Sprite(scaled.w, scaled.h, scaled.px),
       light,
     );
-    TownRoomArt.blitSprite(
-      engine,
-      walkSprite,
-      TownRoomArt.clampInt(cx - walkSprite.w ~/ 2, 0, engine.W - walkSprite.w),
-      TownRoomArt.clampInt(
+    final cx = proj.sx.round();
+    final cy = proj.sy.round();
+    _blitSpriteWithDepth(
+      iso: iso,
+      sprite: walkSprite,
+      left: TownRoomArt.clampInt(
+        cx - walkSprite.w ~/ 2,
+        0,
+        iso.W - walkSprite.w,
+      ),
+      top: TownRoomArt.clampInt(
         cy + 2 - walkSprite.h - bob,
         0,
-        engine.H - walkSprite.h,
+        iso.H - walkSprite.h,
       ),
+      dFoot: proj.d + 0.14,
     );
+  }
+
+  static void _blitSpriteWithDepth({
+    required PpEngine iso,
+    required Sprite sprite,
+    required int left,
+    required int top,
+    required double dFoot,
+  }) {
+    final zSlope = iso.SIN / (iso.COS * iso.S);
+    for (var sy = 0; sy < sprite.h; sy++) {
+      final iy = top + sy;
+      if (iy < 0 || iy >= iso.H) continue;
+      final entityD = dFoot + (sprite.h - sy) * zSlope;
+      for (var sx = 0; sx < sprite.w; sx++) {
+        final ix = left + sx;
+        if (ix < 0 || ix >= iso.W) continue;
+        final c = sprite.px[sy * sprite.w + sx];
+        if (((c >> 24) & 0xFF) < 128) continue;
+        final i = iy * iso.W + ix;
+        if (entityD >= iso.zb[i]) {
+          iso.zb[i] = entityD;
+          iso.pix[i] = 0xFF000000 | (c & 0x00FFFFFF);
+        }
+      }
+    }
   }
 
   static void _paint3dFallbackVehicle({
-    required PpEngine engine,
-    required int cx,
-    required int cy,
+    required PpEngine iso,
+    required double wx,
+    required double wy,
     required CreatorDirection dir,
     required bool isRide,
+    required TownLight light,
   }) {
-    final build = PpBuild(engine);
-    final wp = engine.unproject(cx.toDouble(), cy.toDouble());
+    final build = PpBuild(iso);
     final horizontal =
         dir == CreatorDirection.left || dir == CreatorDirection.right;
-    final rx = isRide ? 0.14 : (horizontal ? 0.26 : 0.18);
-    final ry = isRide ? 0.14 : (horizontal ? 0.18 : 0.26);
+    final rx = isRide ? 0.35 : (horizontal ? 0.72 : 0.46);
+    final ry = isRide ? 0.35 : (horizontal ? 0.46 : 0.72);
     final bodyColor = isRide ? build.C.orange : build.C.teal;
 
-    build.block(
-      wp.x - rx,
-      wp.y - ry,
-      0.06,
-      wp.x + rx,
-      wp.y + ry,
-      isRide ? 0.20 : 0.26,
+    final zSnap = Float32List.fromList(iso.zb);
+    build.fastBlock(
+      wx - rx,
+      wy - ry,
+      0.12,
+      wx + rx,
+      wy + ry,
+      isRide ? 0.44 : 0.54,
       bodyColor,
     );
     if (isRide) {
-      engine.sphere(wp.x, wp.y, 0.30, 0.11, build.C.peach);
+      iso.sphere(wx, wy, 0.72, 0.24, build.C.peach, 'solid');
     } else {
-      build.block(
-        wp.x - rx * 0.58,
-        wp.y - ry * 0.58,
-        0.26,
-        wp.x + rx * 0.58,
-        wp.y + ry * 0.58,
-        0.44,
+      build.fastBlock(
+        wx - rx * 0.56,
+        wy - ry * 0.56,
+        0.54,
+        wx + rx * 0.56,
+        wy + ry * 0.56,
+        0.92,
         build.C.glass,
-        build.C.white,
+        bodyColor,
       );
     }
-    engine.sphere(wp.x - rx * 0.65, wp.y + ry * 0.75, 0.08, 0.08, build.C.dark);
-    engine.sphere(wp.x + rx * 0.65, wp.y + ry * 0.75, 0.08, 0.08, build.C.dark);
-  }
+    iso.sphere(
+      wx - rx * 0.65,
+      wy + ry * 0.75,
+      0.16,
+      0.16,
+      build.C.dark,
+      'solid',
+    );
+    iso.sphere(
+      wx + rx * 0.65,
+      wy + ry * 0.75,
+      0.16,
+      0.16,
+      build.C.dark,
+      'solid',
+    );
 
-  static void _paintGroundShadow(
-    PpEngine engine,
-    int cx,
-    int cy, {
-    required int rx,
-    required int ry,
-  }) {
-    final safeRx = math.max(2, rx);
-    final safeRy = math.max(1, ry);
-    for (var dy = -safeRy; dy <= safeRy; dy++) {
-      final iy = cy + dy;
-      if (iy < 0 || iy >= engine.H) continue;
-      for (var dx = -safeRx; dx <= safeRx; dx++) {
-        final ix = cx + dx;
-        if (ix < 0 || ix >= engine.W) continue;
-        final nx = dx / safeRx;
-        final ny = dy / safeRy;
-        final q = nx * nx + ny * ny;
-        if (q > 1.0) continue;
-        if (q > 0.45 && engine.bayerAt(ix, iy) < (q - 0.45) * 1.2) continue;
-        final i = iy * engine.W + ix;
-        if (engine.ground[i] == 0) continue;
-        engine.tint(i, 0.60, 0.58, 0.74);
+    for (var i = 0; i < iso.zb.length; i++) {
+      if (iso.zb[i] != zSnap[i]) {
+        iso.pix[i] = light.apply(iso.pix[i]);
       }
     }
   }
 
   static void _paintHeadlights(
-    PpEngine engine, {
+    PpEngine iso, {
     required int cx,
     required int cy,
     required CreatorDirection dir,
@@ -743,18 +1020,35 @@ abstract final class TownMapArt {
       for (var w = -spread; w <= spread; w++) {
         final ix = bx + (dx == 0 ? w : 0);
         final iy = by + (dy == 0 ? w : 0);
-        if (ix < 0 || iy < 0 || ix >= engine.W || iy >= engine.H) continue;
-        final i = iy * engine.W + ix;
-        if (engine.ground[i] == 0) continue;
+        if (ix < 0 || iy < 0 || ix >= iso.W || iy >= iso.H) continue;
+        final i = iy * iso.W + ix;
+        if (iso.ground[i] == 0 || iso.zb[i] != iso.groundZ[i]) continue;
         final fade = 1.0 - (step - 5) / 15.0;
-        if (fade < engine.bayerAt(ix, iy) * 0.85) continue;
-        final c = engine.pix[i];
-        engine.pix[i] = engine.rgb(
+        if (fade < iso.bayerAt(ix, iy) * 0.85) continue;
+        final c = iso.pix[i];
+        iso.pix[i] = iso.rgb(
           (c & 255) * (1.0 + 0.7 * fade) + 28 * fade,
           ((c >> 8) & 255) * (1.0 + 0.55 * fade) + 22 * fade,
           ((c >> 16) & 255) * (1.0 + 0.2 * fade) + 6 * fade,
         );
       }
     }
+  }
+}
+
+abstract final class CharacterCompositorStub {
+  static Uint32List composeNpc({
+    required CreatorSpritePack spritePack,
+    required CharacterAppearance appearance,
+    required int frameIndex,
+    required CreatorDirection direction,
+  }) {
+    final s = TownRoomArt.composeNpcSprite(
+      spritePack: spritePack,
+      appearance: appearance,
+      frameIndex: frameIndex,
+      direction: direction,
+    );
+    return s.px;
   }
 }

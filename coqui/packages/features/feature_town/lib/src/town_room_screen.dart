@@ -672,8 +672,18 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _playerX = clamped.x;
       _playerY = clamped.y;
 
-      final initW = math.min(_frame.w, layout.sizeW);
-      final initH = math.min(_frame.h, layout.sizeH);
+      final maxLayW = layout.sizeW >= 6
+          ? layout.sizeW - (layout.sizeW % 6)
+          : layout.sizeW;
+      final maxLayH = layout.sizeH >= 6
+          ? layout.sizeH - (layout.sizeH % 6)
+          : layout.sizeH;
+      final initW = (layout.sizeW <= frameMaxW && layout.sizeH <= frameMaxH)
+          ? maxLayW
+          : math.min(_frame.w, maxLayW);
+      final initH = (layout.sizeH <= frameMaxH && layout.sizeW <= frameMaxW)
+          ? maxLayH
+          : math.min(_frame.h, maxLayH);
       if (initW > 0 && initH > 0 && (initW != _frame.w || initH != _frame.h)) {
         _frame = StoryFrame(initW, initH, 1);
         _displayPixels = Uint32List(initW * initH);
@@ -2250,16 +2260,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
             isHome: isHome,
           );
 
-          var pxScale = pixelViewScale(
-            availableWidth: availW,
-            devicePixelRatio: dpr,
-            width: _frame.w,
-          );
-          while (pxScale > 1 && (_frame.h * pxScale / dpr) > availH) {
-            pxScale--;
-          }
-          final displayW = (_frame.w * pxScale / dpr).clamp(1.0, availW);
-          final displayH = (_frame.h * pxScale / dpr).clamp(1.0, availH);
+          final isPortrait = maxH >= maxW;
+          final stageScale = isPortrait
+              ? math.max(maxW / _frame.w, maxH / _frame.h)
+              : math.min(maxW / _frame.w, maxH / _frame.h);
+          final displayW = _frame.w * stageScale;
+          final displayH = _frame.h * stageScale;
 
           final prompt = effectiveActivePrompt;
           final stageWidget = _buildStage(
@@ -2353,10 +2359,47 @@ class TownRoomScreenState extends State<TownRoomScreen>
               ...prompt.options,
           ];
 
+          var subtitleBottom = pad.bottom + 12;
+          if (prompt != null && prompt.kind == TownPromptKind.listening) {
+            final targetIds = <String>{
+              if (prompt.dueWordId != null && prompt.dueWordId!.isNotEmpty)
+                prompt.dueWordId!,
+              for (final o in prompt.options)
+                if ((o.itemId ?? o.id).isNotEmpty) (o.itemId ?? o.id),
+            };
+            final camY = _cam[1];
+            final camH = _cam[3] > 0 ? _cam[3] : _frame.h.toDouble();
+            final clipTop = (displayH - availH) / 2;
+            for (final ta in bundle.layout.touchAreas) {
+              final matchesTarget =
+                  (ta.itemId != null && targetIds.contains(ta.itemId)) ||
+                  targetIds.contains(ta.id);
+              if (!matchesTarget || camH <= 0) continue;
+              final screenTop = (ta.y - camY) / camH * displayH - clipTop;
+              final clearBottom = (maxH - screenTop) + 8;
+              if (screenTop > maxH * 0.6 &&
+                  clearBottom > subtitleBottom &&
+                  clearBottom < maxH * 0.5) {
+                subtitleBottom = clearBottom;
+              }
+            }
+          }
+
           return Stack(
             fit: StackFit.expand,
             children: [
-              Center(child: stageWidget),
+              Positioned.fill(
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: AlignmentDirectional.center,
+                    minWidth: displayW,
+                    maxWidth: displayW,
+                    minHeight: displayH,
+                    maxHeight: displayH,
+                    child: stageWidget,
+                  ),
+                ),
+              ),
               PositionedDirectional(
                 start: 12,
                 end: 12,
@@ -2375,65 +2418,102 @@ class TownRoomScreenState extends State<TownRoomScreen>
                   onSleep: isHome ? _handleSleepAtHome : null,
                 ),
               ),
-              if (_activeArrivalPlan != null)
+              if (_activeArrivalPlan != null || showDueCue || showGrowUpCue)
                 PositionedDirectional(
                   start: 12,
+                  end: 12,
                   top: pad.top + 56,
-                  child: Container(
-                    key: TownRoomKeys.planEncounterBannerKey,
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: NocheColors.panel.withValues(alpha: 0.90),
-                      borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-                      border: Border.all(color: NocheColors.next, width: 1),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        NocheIcon(
-                          NocheIcons.clock,
-                          size: 14,
-                          color: NocheColors.next,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          TownWording.planEncounterLabel,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: NocheType.labelStrong.copyWith(
-                            color: NocheColors.next,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: _activeArrivalPlan != null
+                        ? MainAxisAlignment.spaceBetween
+                        : MainAxisAlignment.end,
+                    children: [
+                      if (_activeArrivalPlan != null)
+                        Flexible(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Container(
+                                key: TownRoomKeys.planEncounterBannerKey,
+                                padding: const EdgeInsetsDirectional.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: NocheColors.panel.withValues(
+                                    alpha: 0.90,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    NocheSize.chipRadius,
+                                  ),
+                                  border: Border.all(
+                                    color: NocheColors.next,
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    NocheIcon(
+                                      NocheIcons.clock,
+                                      size: 14,
+                                      color: NocheColors.next,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      TownWording.planEncounterLabel,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: NocheType.labelStrong.copyWith(
+                                        color: NocheColors.next,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (showDueCue || showGrowUpCue)
-                PositionedDirectional(
-                  end: 12,
-                  top: pad.top + 60,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      if (showDueCue)
-                        NochePill.outline(
-                          key: TownRoomKeys.a1DueReviewButtonKey,
-                          label: TownWording.a1DueReviewButton,
-                          semanticLabel: TownWording.a1DueReviewSemantic(),
-                          onPressed: _handleStartA1DueReview,
-                        ),
-                      if (showDueCue && showGrowUpCue)
-                        const SizedBox(height: 8),
-                      if (showGrowUpCue)
-                        NochePill.selected(
-                          key: TownRoomKeys.a1GrowUpButtonKey,
-                          label: TownWording.a1GrowUpButton,
-                          semanticLabel: TownWording.a1GrowUpSemantic(),
-                          onPressed: widget.onRequestGrowUp,
+                      if (_activeArrivalPlan != null &&
+                          (showDueCue || showGrowUpCue))
+                        const SizedBox(width: 8),
+                      if (showDueCue || showGrowUpCue)
+                        Flexible(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (showDueCue)
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: NochePill.outline(
+                                    key: TownRoomKeys.a1DueReviewButtonKey,
+                                    label: TownWording.a1DueReviewButton,
+                                    semanticLabel:
+                                        TownWording.a1DueReviewSemantic(),
+                                    onPressed: _handleStartA1DueReview,
+                                  ),
+                                ),
+                              if (showDueCue && showGrowUpCue)
+                                const SizedBox(height: 8),
+                              if (showGrowUpCue)
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: NochePill.selected(
+                                    key: TownRoomKeys.a1GrowUpButtonKey,
+                                    label: TownWording.a1GrowUpButton,
+                                    semanticLabel:
+                                        TownWording.a1GrowUpSemantic(),
+                                    onPressed: widget.onRequestGrowUp,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                     ],
                   ),
@@ -2469,7 +2549,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                 PositionedDirectional(
                   start: 12,
                   end: 12,
-                  bottom: pad.bottom + 12,
+                  bottom: subtitleBottom,
                   child: TownSubtitleBar(
                     pack: pack,
                     dir: dir,
@@ -2536,8 +2616,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final maxLayH = layout.sizeH >= 6
         ? layout.sizeH - (layout.sizeH % 6)
         : layout.sizeH;
-    final targetW = math.min(fitted.w, maxLayW);
-    final targetH = math.min(fitted.h, maxLayH);
+    final useFullRoom = layout.sizeW <= frameMaxW && layout.sizeH <= frameMaxH;
+    final targetW = useFullRoom ? maxLayW : math.min(fitted.w, maxLayW);
+    final targetH = useFullRoom ? maxLayH : math.min(fitted.h, maxLayH);
     if (targetW <= 0 || targetH <= 0) return;
     if (targetW != _frame.w || targetH != _frame.h) {
       _frame = StoryFrame(targetW, targetH, fitted.scale);
@@ -2593,182 +2674,183 @@ class TownRoomScreenState extends State<TownRoomScreen>
       child: SizedBox(
         width: displayW,
         height: displayH,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                TownSignOverlay(
-                  key: TownRoomKeys.signOverlayKey,
-                  sceneWidth: _frame.w,
-                  sceneHeight: _frame.h,
-                  signs: signPlacements,
-                  languageDirection: pack.language.direction,
-                  script: pack.language.script,
-                  locale: locale,
-                  child: PixelView(
-                    key: TownRoomKeys.stagePixelViewKey,
-                    pixels: _displayPixels,
-                    width: _frame.w,
-                    height: _frame.h,
-                    repaint: _repaint,
-                    onTapPixel: _handleTapPixel,
-                    semanticLabel: TownWording.roomSceneSemantic(buildingLabel),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              TownSignOverlay(
+                key: TownRoomKeys.signOverlayKey,
+                sceneWidth: _frame.w,
+                sceneHeight: _frame.h,
+                signs: signPlacements,
+                languageDirection: pack.language.direction,
+                script: pack.language.script,
+                locale: locale,
+                child: SizedBox(
+                  key: TownRoomKeys.stagePixelViewKey,
+                  width: displayW,
+                  height: displayH,
+                  child: FittedBox(
+                    fit: BoxFit.fill,
+                    child: PixelView(
+                      pixels: _displayPixels,
+                      width: _frame.w,
+                      height: _frame.h,
+                      repaint: _repaint,
+                      onTapPixel: _handleTapPixel,
+                      semanticLabel: TownWording.roomSceneSemantic(
+                        buildingLabel,
+                      ),
+                    ),
                   ),
                 ),
-                AnimatedBuilder(
-                  animation: _repaint,
-                  builder: (context, _) {
-                    final clampedPlayer = bundle.runtime.clampToWalkable(
-                      _playerX,
-                      _playerY,
-                    );
-                    final playerHitW = math.min(
-                      36.0,
-                      bundle.layout.sizeW.toDouble(),
-                    );
-                    final playerHitH = math.min(
-                      58.0,
-                      bundle.layout.sizeH.toDouble(),
-                    );
-                    final playerRectX = TownRoomArt.clampDouble(
-                      clampedPlayer.x - playerHitW / 2,
-                      0.0,
-                      bundle.layout.sizeW - playerHitW,
-                    );
-                    final playerRectY = TownRoomArt.clampDouble(
-                      clampedPlayer.y - (playerHitH - 2),
-                      0.0,
-                      bundle.layout.sizeH - playerHitH,
-                    );
+              ),
+              AnimatedBuilder(
+                animation: _repaint,
+                builder: (context, _) {
+                  final clampedPlayer = bundle.runtime.clampToWalkable(
+                    _playerX,
+                    _playerY,
+                  );
+                  final playerHitW = math.min(
+                    36.0,
+                    bundle.layout.sizeW.toDouble(),
+                  );
+                  final playerHitH = math.min(
+                    58.0,
+                    bundle.layout.sizeH.toDouble(),
+                  );
+                  final playerRectX = TownRoomArt.clampDouble(
+                    clampedPlayer.x - playerHitW / 2,
+                    0.0,
+                    bundle.layout.sizeW - playerHitW,
+                  );
+                  final playerRectY = TownRoomArt.clampDouble(
+                    clampedPlayer.y - (playerHitH - 2),
+                    0.0,
+                    bundle.layout.sizeH - playerHitH,
+                  );
 
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        for (final entry in _npcHitRects.entries)
-                          if (pack.npcs[entry.key] != null)
-                            PositionedDirectional(
-                              start:
-                                  (entry.value.x - _cam[0]) *
-                                  displayW /
-                                  _cam[2],
-                              top:
-                                  (entry.value.y - _cam[1]) *
-                                  displayH /
-                                  _cam[3],
-                              width: entry.value.w * displayW / _cam[2],
-                              height: entry.value.h * displayH / _cam[3],
-                              child: IgnorePointer(
-                                ignoring: isListeningPrompt,
-                                child: Semantics(
-                                  button: true,
-                                  label: TownWording.tapNpcSemantic(
-                                    pack.npcs[entry.key]!.name,
-                                  ),
-                                  child: GestureDetector(
-                                    key: TownRoomKeys.npcKey(entry.key),
-                                    behavior: HitTestBehavior.translucent,
-                                    onTap: () {
-                                      _movePlayerTo((
-                                        x: entry.value.x + entry.value.w / 2,
-                                        y: entry.value.y + entry.value.h + 10,
-                                      ), bundle);
-                                      _handleTapNpc(entry.key);
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                        if (isHome &&
-                            widget.onOpenCloset != null &&
-                            !isListeningPrompt)
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      for (final entry in _npcHitRects.entries)
+                        if (pack.npcs[entry.key] != null)
                           PositionedDirectional(
-                            start: (playerRectX - _cam[0]) * displayW / _cam[2],
-                            top: (playerRectY - _cam[1]) * displayH / _cam[3],
-                            width: playerHitW * displayW / _cam[2],
-                            height: playerHitH * displayH / _cam[3],
-                            child: Semantics(
-                              button: true,
-                              label: TownWording.closetButton,
-                              child: GestureDetector(
-                                key: TownEntryScreen.closetButtonKey,
-                                behavior: HitTestBehavior.translucent,
-                                onTap: widget.onOpenCloset,
+                            start:
+                                (entry.value.x - _cam[0]) * displayW / _cam[2],
+                            top: (entry.value.y - _cam[1]) * displayH / _cam[3],
+                            width: entry.value.w * displayW / _cam[2],
+                            height: entry.value.h * displayH / _cam[3],
+                            child: IgnorePointer(
+                              ignoring: isListeningPrompt,
+                              child: Semantics(
+                                button: true,
+                                label: TownWording.tapNpcSemantic(
+                                  pack.npcs[entry.key]!.name,
+                                ),
+                                child: GestureDetector(
+                                  key: TownRoomKeys.npcKey(entry.key),
+                                  behavior: HitTestBehavior.translucent,
+                                  onTap: () {
+                                    _movePlayerTo((
+                                      x: entry.value.x + entry.value.w / 2,
+                                      y: entry.value.y + entry.value.h + 10,
+                                    ), bundle);
+                                    _handleTapNpc(entry.key);
+                                  },
+                                ),
                               ),
                             ),
                           ),
-                      ],
-                    );
-                  },
-                ),
-                if (_sleepTransitionActive)
-                  PositionedDirectional(
-                    start: 0,
-                    end: 0,
-                    top: 0,
-                    bottom: 0,
-                    child: Semantics(
-                      liveRegion: true,
-                      label: TownWording.sleepTransitionSemantic(
-                        snapshot.townDay,
-                      ),
-                      child: ColoredBox(
-                        key: TownRoomKeys.sleepTransitionKey,
-                        color: NocheColors.scrim,
-                        child: Center(
-                          child: Container(
-                            margin: const EdgeInsetsDirectional.symmetric(
-                              horizontal: 16,
+                      if (isHome &&
+                          widget.onOpenCloset != null &&
+                          !isListeningPrompt)
+                        PositionedDirectional(
+                          start: (playerRectX - _cam[0]) * displayW / _cam[2],
+                          top: (playerRectY - _cam[1]) * displayH / _cam[3],
+                          width: playerHitW * displayW / _cam[2],
+                          height: playerHitH * displayH / _cam[3],
+                          child: Semantics(
+                            button: true,
+                            label: TownWording.closetButton,
+                            child: GestureDetector(
+                              key: TownEntryScreen.closetButtonKey,
+                              behavior: HitTestBehavior.translucent,
+                              onTap: widget.onOpenCloset,
                             ),
-                            padding: const EdgeInsetsDirectional.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              if (_sleepTransitionActive)
+                PositionedDirectional(
+                  start: 0,
+                  end: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Semantics(
+                    liveRegion: true,
+                    label: TownWording.sleepTransitionSemantic(
+                      snapshot.townDay,
+                    ),
+                    child: ColoredBox(
+                      key: TownRoomKeys.sleepTransitionKey,
+                      color: NocheColors.scrim,
+                      child: Center(
+                        child: Container(
+                          margin: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 16,
+                          ),
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NocheColors.panel,
+                            borderRadius: BorderRadius.circular(
+                              NocheSize.tileRadius,
                             ),
-                            decoration: BoxDecoration(
-                              color: NocheColors.panel,
-                              borderRadius: BorderRadius.circular(
-                                NocheSize.tileRadius,
+                            border: Border.all(
+                              color: NocheColors.line,
+                              width: 1,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const NocheIcon(
+                                TownIcons.tired,
+                                size: 24,
+                                color: NocheColors.next,
                               ),
-                              border: Border.all(
-                                color: NocheColors.line,
-                                width: 1,
+                              const SizedBox(height: 8),
+                              Text(
+                                TownWording.dayLabel(snapshot.townDay),
+                                textAlign: TextAlign.center,
+                                style: NocheType.rowTitle.copyWith(
+                                  color: NocheColors.text,
+                                ),
                               ),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const NocheIcon(
-                                  TownIcons.tired,
-                                  size: 24,
-                                  color: NocheColors.next,
+                              const SizedBox(height: 4),
+                              Text(
+                                TownWording.sleepingMessage,
+                                textAlign: TextAlign.center,
+                                style: NocheType.bodySmall.copyWith(
+                                  color: NocheColors.label,
                                 ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  TownWording.dayLabel(snapshot.townDay),
-                                  textAlign: TextAlign.center,
-                                  style: NocheType.rowTitle.copyWith(
-                                    color: NocheColors.text,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  TownWording.sleepingMessage,
-                                  textAlign: TextAlign.center,
-                                  style: NocheType.bodySmall.copyWith(
-                                    color: NocheColors.label,
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),

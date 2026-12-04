@@ -1,22 +1,71 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_map_art.dart';
+import 'package:feature_town/src/town_map_screen.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_street_router.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
+import 'repo_root.dart';
+import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
 
+Future<void> _loadNocheFonts() async {
+  final dir = '${repoRoot().path}/coqui/packages/core/coqui_ui';
+  for (final entry in nocheFontFiles.entries) {
+    for (final prefix in const ['', 'packages/coqui_ui/']) {
+      final loader = FontLoader('$prefix${entry.key}');
+      for (final path in entry.value.values) {
+        loader.addFont(
+          Future.value(
+            ByteData.sublistView(File('$dir/$path').readAsBytesSync()),
+          ),
+        );
+      }
+      await loader.load();
+    }
+  }
+}
+
+FakeTownPack _loadSignedEsPack(TownShotContent content) {
+  final dir = '${repoRoot().path}/content/town/es';
+  final rawSigns = jsonDecode(
+    File('$dir/signs.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  final signs = <String, String>{
+    for (final e in rawSigns.entries)
+      if (e.value is String) e.key: e.value as String,
+  };
+  return FakeTownPack(
+    language: Language.spanish,
+    layout: content.pack.layout,
+    items: content.pack.items,
+    rooms: content.pack.rooms,
+    npcs: content.npcs,
+    signs: signs,
+  );
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late TownWorldSpritePack world;
   late CreatorSpritePack creators;
   late TownShotContent content;
+  late FakeTownPack signedEsPack;
   final outDir = Platform.environment['TOWN_SHOTS_DIR'];
   final reviewDir = Platform.environment['TOWN_REVIEW_DIR'];
 
@@ -32,7 +81,8 @@ void main() {
     'town_fort',
   };
 
-  setUpAll(() {
+  setUpAll(() async {
+    await _loadNocheFonts();
     world = TownWorldSpritePack.decode(
       File('assets/town_world_manifest.json').readAsStringSync(),
       File('assets/town_world_sprites.bin').readAsBytesSync(),
@@ -42,6 +92,7 @@ void main() {
       File('assets/creator_sprites.bin').readAsBytesSync(),
     );
     content = TownShotContent.load('es');
+    signedEsPack = _loadSignedEsPack(content);
     if (outDir != null) Directory(outDir).createSync(recursive: true);
     if (reviewDir != null) Directory(reviewDir).createSync(recursive: true);
   });
@@ -251,5 +302,127 @@ void main() {
       File('$reviewDir/town_map_travel_bicycle.png')
           .writeAsBytesSync(encodePng(bikeDisplay, 216, 384, scale: 2));
     }
+  });
+
+  group('Real 390x844 phone-width TownMapScreen screenshots', () {
+    Future<void> capturePhoneMapShot(
+      WidgetTester tester, {
+      required String filename,
+      required TownTimeBlock block,
+      bool triggerTravel = false,
+    }) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final boundaryKey = UniqueKey();
+      final engine = FakeTownEngine(
+        initialState: TownSnapshot(
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_house_front',
+          timeBlock: block,
+          townDay: 1,
+          learnerLevel: CefrLevel.a1,
+          money: 25,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          unlockedBuildingIds: a1OpenBuildings,
+          buildingNeeds: block == TownTimeBlock.morning
+              ? const {
+                  'grocery_store': {NeedArea.hungry},
+                  'town_square': {NeedArea.lonely},
+                }
+              : const {},
+        ),
+        onDispatch: (_, _) => const TownNoOpEvent(),
+      );
+
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundaryKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: coquiTheme(),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(390, 844),
+                padding: EdgeInsets.only(top: 64, bottom: 96),
+              ),
+              child: Scaffold(
+                backgroundColor: NocheColors.ground,
+                body: TownMapScreen(
+                  services: makeRoomServices(
+                    engine: engine,
+                    pack: signedEsPack,
+                    reduceMotion: !triggerTravel,
+                  ),
+                  spritePack: creators,
+                  worldSprites: world,
+                  onBackToRoom: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      if (triggerTravel) {
+        await tester.tap(
+          find.byKey(TownMapKeys.buildingCardKey('town_square')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 260));
+      }
+
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(boundaryKey),
+      );
+      final bytes = await tester.runAsync(() async {
+        final img = await boundary.toImage(pixelRatio: 2.0);
+        final data = await img.toByteData(format: ui.ImageByteFormat.png);
+        img.dispose();
+        return data!.buffer.asUint8List();
+      });
+
+      expect(bytes, isNotNull);
+      expect(bytes!.length, greaterThan(1000));
+      expect(bytes.sublist(0, 4), [137, 80, 78, 71]);
+
+      if (reviewDir != null && reviewDir.isNotEmpty) {
+        File('$reviewDir/$filename').writeAsBytesSync(bytes);
+      }
+    }
+
+    testWidgets('renders phone_town_map_morning.png', (tester) async {
+      await capturePhoneMapShot(
+        tester,
+        filename: 'phone_town_map_morning.png',
+        block: TownTimeBlock.morning,
+      );
+    });
+
+    testWidgets('renders phone_town_map_night.png', (tester) async {
+      await capturePhoneMapShot(
+        tester,
+        filename: 'phone_town_map_night.png',
+        block: TownTimeBlock.night,
+      );
+    });
+
+    testWidgets('renders phone_town_map_travel.png', (tester) async {
+      await capturePhoneMapShot(
+        tester,
+        filename: 'phone_town_map_travel.png',
+        block: TownTimeBlock.afternoon,
+        triggerTravel: true,
+      );
+    });
   });
 }
