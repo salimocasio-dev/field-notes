@@ -1,6 +1,9 @@
 // Shared browser assertions for the Town home checks.
 const TOWN_HASH = '#/town';
-const TOWN_BUTTONS = ['Language: Spanish', 'Biblioteca', 'Palabras', 'Repaso', 'Hablar', 'Videos', 'Yo'];
+const TOWN_TABS = ['Biblioteca', 'Palabras', 'Pueblo', 'Hablar', 'Yo'];
+const TOWN_SELECTED_TAB = 'Pueblo';
+const LANGUAGE_PILL = 'Spanish, level A1. Change language.';
+const REMOVED_TOP_BAR_BUTTONS = new Set(['Biblioteca', 'Palabras', 'Repaso', 'Hablar', 'Videos', 'Yo']);
 const FIRST_PART_MARKER = '[check_town] first part pointer down';
 const welcome = /^Welcome to Coquí$|^How much time a day\?$|^I'm new to Spanish$/;
 
@@ -26,7 +29,15 @@ export function nodes(page) {
           own += c.textContent;
         }
       }
-      return { text: (label || own).trim(), role: e.getAttribute('role') || '', x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+      return {
+        text: (label || own).trim(),
+        role: e.getAttribute('role') || '',
+        selected: e.getAttribute('aria-selected') || e.getAttribute('aria-current') || '',
+        x: r.x + r.width / 2,
+        y: r.y + r.height / 2,
+        w: r.width,
+        h: r.height,
+      };
     }).filter((n) => n.text && n.w > 0 && n.h > 0);
   });
 }
@@ -53,19 +64,75 @@ export async function tapText(page, re) {
   await page.mouse.click(node.x, node.y);
 }
 
-export function townBar(hash, semantics, width) {
-  if (hash !== TOWN_HASH) throw new Error(`expected ${TOWN_HASH}, got ${hash || '(bare address)'}`);
-  // At the tested phone sizes the whole Town bar fits in the top 56 CSS pixels.
-  // Sort its visible buttons by horizontal position, independent of semantics traversal order.
-  const buttons = semantics.filter((n) => n.role === 'button' &&
-    n.w > 0 && n.h > 0 && n.x > 0 && n.x < width && n.y > 0 && n.y < 56)
-    .sort((a, b) => a.x - b.x);
-  const labels = buttons.map((n) => n.text);
-  if (labels.length !== TOWN_BUTTONS.length ||
-      buttons.some((n, i) => n.text !== TOWN_BUTTONS[i] || (i > 0 && n.x === buttons[i - 1].x))) {
-    throw new Error(`Town bar, left to right: expected ${TOWN_BUTTONS.join(', ')}; saw ${labels.join(', ') || '(no buttons)'}`);
+const isVisible = (n, width, height) => n.w > 0 && n.h > 0 && n.x > 0 && n.x < width && n.y > 0 && n.y < height;
+
+export function nocheTabBar(semantics, width, height, expectedSelected = TOWN_SELECTED_TAB) {
+  const tabLists = semantics.filter(
+    (n) => isVisible(n, width, height) && n.role === 'tablist' && n.text === 'Tabs' && n.y > height / 2,
+  );
+  if (tabLists.length !== 1) {
+    throw new Error(`Noche tab bar: expected 1 bottom tablist "Tabs", saw ${tabLists.length}`);
   }
-  return buttons;
+  const tabList = tabLists[0];
+  const tabs = semantics
+    .filter(
+      (n) =>
+        isVisible(n, width, height) &&
+        n.role === 'tab' &&
+        n.x >= tabList.x - tabList.w / 2 - 2 &&
+        n.x <= tabList.x + tabList.w / 2 + 2 &&
+        n.y >= tabList.y - tabList.h / 2 - 2 &&
+        n.y <= tabList.y + tabList.h / 2 + 2,
+    )
+    .sort((a, b) => a.x - b.x);
+  const labels = tabs.map((n) => n.text);
+  if (
+    tabs.length !== TOWN_TABS.length ||
+    tabs.some((n, i) => n.text !== TOWN_TABS[i] || (i > 0 && n.x <= tabs[i - 1].x))
+  ) {
+    throw new Error(`Noche tab bar, left to right: expected ${TOWN_TABS.join(', ')}; saw ${labels.join(', ') || '(no tabs)'}`);
+  }
+  if (tabs.some((n) => n.y <= height / 2)) {
+    throw new Error(`Noche tab bar: expected all tabs in the bottom half (y > ${height / 2})`);
+  }
+  if (Math.abs(tabs[2].x - tabList.x) > 2) {
+    throw new Error(`Noche tab bar: expected Pueblo at centre x=${tabList.x}, saw x=${tabs[2].x}`);
+  }
+  const selected = tabs.filter((n) => n.selected === 'true').map((n) => n.text);
+  if (selected.length !== 1 || selected[0] !== expectedSelected) {
+    throw new Error(
+      `Noche tab bar: expected selected tab "${expectedSelected}", saw ${selected.length ? selected.join(', ') : '(none)'}`,
+    );
+  }
+  return tabs;
+}
+
+export function townBar(hash, semantics, width, height) {
+  if (hash !== TOWN_HASH) throw new Error(`expected ${TOWN_HASH}, got ${hash || '(bare address)'}`);
+  const tabs = nocheTabBar(semantics, width, height, TOWN_SELECTED_TAB);
+  const allVisibleTabs = semantics.filter((n) => isVisible(n, width, height) && n.role === 'tab');
+  if (allVisibleTabs.length !== TOWN_TABS.length) {
+    throw new Error(
+      `Town bar: expected ${TOWN_TABS.length} visible tabs, saw ${allVisibleTabs.length} (${allVisibleTabs.map((n) => n.text).join(', ')})`,
+    );
+  }
+  const oldLangButtons = semantics.filter((n) => isVisible(n, width, height) && n.role === 'button' && /^Language:\s*/.test(n.text));
+  if (oldLangButtons.length) {
+    throw new Error(`Town bar: removed language button still visible: ${oldLangButtons.map((n) => n.text).join(', ')}`);
+  }
+  const oldTopButtons = semantics.filter(
+    (n) => isVisible(n, width, height) && n.role === 'button' && n.y < 100 && REMOVED_TOP_BAR_BUTTONS.has(n.text),
+  );
+  if (oldTopButtons.length) {
+    throw new Error(`Town bar: removed top bar buttons still visible: ${oldTopButtons.map((n) => n.text).join(', ')}`);
+  }
+  const langPills = semantics.filter(
+    (n) => isVisible(n, width, height) && n.role === 'button' && n.text === LANGUAGE_PILL && n.y < 100,
+  );
+  if (langPills.length !== 1) {
+    throw new Error(`Town bar: expected 1 "${LANGUAGE_PILL}" pill at top, saw ${langPills.length}`);
+  }
+  return tabs;
 }
 
 export async function waitForTown(page, timeout = 15000) {
@@ -73,7 +140,8 @@ export async function waitForTown(page, timeout = 15000) {
   for (;;) {
     const semantics = await nodes(page);
     try {
-      return townBar(new URL(page.url()).hash, semantics, page.viewportSize().width);
+      const { width, height } = page.viewportSize();
+      return townBar(new URL(page.url()).hash, semantics, width, height);
     } catch (e) {
       if (Date.now() >= deadline) throw e;
     }
