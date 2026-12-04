@@ -13,10 +13,10 @@
 // Serves <build dir> on a free port of 127.0.0.1 at /field-notes/app/, and every other /field-notes/... path from the
 // repository this script is in (so the content the app reads is the real historia/). Playwright is installed globally
 // on this machine; it is not a dependency of the repo. Checks, and exits 1 if any fails:
-//   - the app starts: with the welcome done (the seed of coqui/ref/pantallas/seeds/vacio.json in localStorage, as
-//     check_app.mjs does) it opens on the map: the address is #/tab/map, the tab bar's five names are there, and the
-//     map's first place ("UP NEXT · LA CASA" / "La lluvia") is, all read from Flutter's accessibility tree; the screenshot is not blank
-//   - it reads its content from /field-notes/historia/ (datos/curso.json, audio/ready.json, audio/marcas.json,
+//   - a bare address opens #/town with the Spanish Town bar in order, read from Flutter's accessibility tree;
+//     the Chromium pass completes the welcome, and the full variant checks that the saved progress skips it;
+//     no historia/ request starts before opening Yo, and the Town screenshot is not blank
+//   - opening Yo reads the course from /field-notes/historia/ (datos/curso.json, audio/ready.json, audio/marcas.json,
 //     datos/prueba-voz.json: each asked for there and answered 200), and nothing from inside /field-notes/app/ but the
 //     preview content bundled in the app (assets/assets/previa/: its overlay curso.json is asked for and answered 200)
 //   - it shows the build number: the Yo tab (the only place the app shows it) says "build <n>"
@@ -38,7 +38,7 @@
 //   - both CanvasKit variants a dart2js + CanvasKit build loads work: the Chromium one
 //     (canvaskit/chromium/, what Chrome loads) and the full one (canvaskit/, what Safari and Firefox
 //     load). Only Chromium is installed here, so the second pass hides Intl.v8BreakIterator, which is
-//     what makes the loader choose the full variant. Each pass must open the map and show the build number,
+//     what makes the loader choose the full variant. Each pass must open the Town and show the build number,
 //     answer 200 to every request, send none outside 127.0.0.1, print no error, and request the variant it should.
 // The screenshot is phone size (390 x 844), deviceScaleFactor 1.
 import fs from 'node:fs';
@@ -46,6 +46,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import {
+  blockExternalRequests, enableSemantics, finishWelcome, isExternal, nodes, says,
+  townReady, waitForWelcome, watchTownStartup,
+} from './check_town.mjs';
 
 // ---- static built-JS external host allowlist ------------------------------------------------------------
 
@@ -710,82 +714,56 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 
 // ---- the page ---------------------------------------------------------------------------------------------
-const browser = await chromium.launch();
+// Deny off-server traffic even when a service worker owns the request.
+const browser = await chromium.launch({ proxy: { server: 'http://127.0.0.1:9', bypass: '127.0.0.1' } });
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
 const gpuNote = /GL Driver Message/; // Chrome's software GPU in headless mode, not the app
 // What a page did: its console problems, uncaught errors, requests and failed requests.
 const watch = (pg) => {
-  const w = { consoleProblems: [], pageErrors: [], requests: [], failedRequests: [] };
+  const w = { consoleProblems: [], pageErrors: [], requests: [], failedRequests: [], blocked: [] };
   pg.on('console', (m) => {
     if (m.type() === 'error' || (m.type() === 'warning' && !gpuNote.test(m.text()))) w.consoleProblems.push(`${m.type()}: ${m.text()}`);
   });
   pg.on('pageerror', (e) => w.pageErrors.push(String(e)));
-  pg.on('request', (r) => w.requests.push(r.url()));
+  pg.context().on('request', (r) => w.requests.push(r.url()));
   pg.on('requestfailed', (r) => w.failedRequests.push(`${r.url()} ${r.failure()?.errorText}`));
   return w;
 };
-// The app draws on a canvas. What is on screen is read from Flutter's accessibility tree, which the page builds when the
-// (invisible) "Enable accessibility" button is activated: on a phone it fills the view, and a click at its exact middle
-// turns the tree on (as TalkBack's tap does; check_app.mjs does the same).
-const enableSemantics = async (pg) => {
-  await pg.waitForSelector('flt-semantics-placeholder', { state: 'attached', timeout: 60000 });
-  await pg.evaluate(() => {
-    const p = document.querySelector('flt-semantics-placeholder');
-    const r = p.getBoundingClientRect();
-    p.dispatchEvent(new MouseEvent('click', { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true }));
-  });
-  await pg.waitForFunction(() => document.querySelectorAll('flt-semantics').length > 0, null, { timeout: 30000 });
-};
-const nodesOf = (pg) => pg.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((e) => {
-  const r = e.getBoundingClientRect();
-  const label = (e.getAttribute('aria-label') || '').trim();
-  let own = '';
-  for (const c of e.childNodes) if (c.nodeType === 3 || (c.nodeType === 1 && c.tagName !== 'FLT-SEMANTICS' && c.tagName !== 'FLT-SEMANTICS-CONTAINER')) own += c.textContent;
-  return { text: (label || own).trim(), x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
-}).filter((n) => n.text && n.w > 0 && n.h > 0));
-// a node's label can hold several lines (a card's title and its line under it): each line is matched alone too
-const says = (n, re) => re.test(n.text) || n.text.split('\n').some((l) => re.test(l.trim()));
-const wordsOf = async (pg) => (await nodesOf(pg)).map((n) => n.text);
-// Waits for the page to say something that matches [re]; the words on screen when it never does.
-const waitSays = async (pg, re, what, timeout = 30000) => {
-  const t0 = Date.now();
-  for (;;) {
-    const ns = await nodesOf(pg);
-    if (ns.some((n) => says(n, re))) return ns;
-    if (Date.now() - t0 > timeout) throw new Error(`${what} never came; on screen: ${JSON.stringify(ns.map((n) => n.text)).slice(0, 600)}`);
-    await pg.waitForTimeout(250);
-  }
-};
-// One pass over the app, for either variant: opens it with the welcome done, finds the map, opens Yo, reads the build.
-// Returns what it saw, for the checks.
-const openApp = async (pg, label) => {
+const openTown = async (pg, label, seed) => {
   await pg.goto(`${ORIGIN}${PREFIX}`, { waitUntil: 'load' });
   await pg.waitForSelector('flt-glass-pane', { state: 'attached', timeout: 60000 });
   await enableSemantics(pg);
-  const seen = { label, mapAddress: new URL(pg.url()).hash, mapWords: [] };
   try {
-    const onMap = await waitSays(pg, /^UP NEXT · LA CASA$/, 'the map\'s first place ("UP NEXT · LA CASA")', 60000);
-    seen.tabBar = ['Biblioteca', 'Palabras', 'Mapa', 'Hablar', 'Yo'].filter((t) => !onMap.some((n) => n.text === t));
-    seen.mapAddress = new URL(pg.url()).hash;
-    seen.mapWords = onMap.map((n) => n.text);
+    let buttons;
+    if (seed) {
+      buttons = await townReady(pg);
+      check(true, `${label}: the welcome is absent with saved progress`);
+    } else {
+      await waitForWelcome(pg);
+      buttons = await finishWelcome(pg);
+      check(true, `${label}: the first-run welcome appears over Town and completes there`);
+    }
+    check(true, `${label}: a bare address opens #/town with the Spanish Town bar in order`, buttons.map((n) => n.text).join(', '));
+    return buttons.find((n) => n.text === 'Yo');
   } catch (e) {
-    seen.mapWords = await wordsOf(pg);
-    seen.mapError = String(e.message || e);
+    check(false, `${label}: #/town with the Spanish Town bar in order`, e.message);
   }
-  return seen;
 };
 // Yo is the one place the app shows the build number: its tab, then the line "build <n>" at the foot of Me.
-const readBuild = async (pg, seen) => {
+const openYo = async (pg, label, yo, openFirstPart) => {
   try {
-    const ns = await nodesOf(pg);
-    const yo = ns.filter((n) => n.text === 'Yo').pop(); // the tab bar's
-    if (!yo) throw new Error('no Yo in the tab bar');
-    await pg.mouse.click(yo.x, yo.y);
+    if (!yo) throw new Error('no Yo in the Town bar');
+    await openFirstPart(pg, yo);
+    check(true, `${label}: zero historia requests before opening Yo`);
+  } catch (e) {
+    check(false, `${label}: zero historia requests before opening Yo`, e.message);
+  }
+  try {
     await pg.waitForFunction(() => location.hash === '#/tab/me', null, { timeout: 15000 });
     const t0 = Date.now();
     let onYo = [];
     for (let drags = 0; ; drags++) {
-      onYo = await nodesOf(pg);
+      onYo = await nodes(pg);
       if (onYo.some((n) => says(n, /^build \S+$/))) break;
       if (Date.now() - t0 > 30000) {
         throw new Error(`Yo's build line never came; on screen: ${JSON.stringify(onYo.map((n) => n.text)).slice(0, 600)}`);
@@ -798,15 +776,16 @@ const readBuild = async (pg, seen) => {
       }
       await pg.waitForTimeout(250);
     }
-    seen.build = onYo.map((n) => n.text).filter((t) => /^build \S+$/.test(t));
+    const builds = onYo.map((n) => n.text).filter((t) => /^build \S+$/.test(t));
+    check(builds.length === 1 && builds[0] === `build ${BUILD}`, `${label}: Yo shows "build ${BUILD}"`, builds.join(', '));
   } catch (e) {
-    seen.buildError = String(e.message || e);
+    check(false, `${label}: Yo shows "build ${BUILD}"`, e.message);
   }
 };
 // The same checks of what a page did, for either pass.
 const checkTraffic = (label, w, servedFrom) => {
   const seen = served.slice(servedFrom);
-  const outside = w.requests.filter((u) => !u.startsWith(ORIGIN) && !u.startsWith('data:') && !u.startsWith('blob:'));
+  const outside = [...new Set([...w.blocked, ...w.requests.filter((u) => isExternal(new URL(u), ORIGIN))])];
   check(outside.length === 0, `${label}: no request leaves 127.0.0.1 (${w.requests.length} requests)`, outside.join(', '));
   const notFound = seen.filter((s) => s.status !== 200);
   check(notFound.length === 0, `${label}: every request to the server answered 200 (${seen.length})`, notFound.map((s) => `${s.status} ${s.url}`).join(', '));
@@ -815,46 +794,47 @@ const checkTraffic = (label, w, servedFrom) => {
     [...w.consoleProblems, ...w.pageErrors].join(' | '));
 };
 
-// An empty browser, with the progress of a learner who has done the welcome and played nothing (the first screen is then the map).
-const newContext = async (extra) => {
-  const c = await browser.newContext(phone);
-  await c.addInitScript((seed) => {
-    if (!localStorage.getItem('coqui.palabras.v1')) localStorage.setItem('coqui.palabras.v1', seed);
-  }, SEED);
-  if (extra) await c.addInitScript(extra);
-  return c;
+const newPass = async ({ seed = false, full = false } = {}) => {
+  const context = await browser.newContext(phone);
+  if (seed) {
+    await context.addInitScript(({ origin, progress }) => {
+      if (window === window.top && location.origin === origin && !localStorage.getItem('coqui.palabras.v1')) {
+        localStorage.setItem('coqui.palabras.v1', progress);
+      }
+    }, { origin: ORIGIN, progress: SEED });
+  }
+  if (full) await context.addInitScript(() => { delete Intl.v8BreakIterator; });
+  const page = await context.newPage();
+  const watched = watch(page);
+  await blockExternalRequests(context, ORIGIN, (url) => watched.blocked.push(url));
+  const openFirstPart = watchTownStartup(context);
+  return { context, page, watched, openFirstPart };
 };
-// What the checks of one pass say about [seen] (the app's start and its build line).
-const checkApp = (label, seen) => {
-  check(!seen.mapError, `${label}: the app starts on the map ("UP NEXT · LA CASA")`, seen.mapError || '');
-  check(seen.mapAddress === '#/tab/map', `${label}: the address is #/tab/map`, seen.mapAddress);
-  check(seen.tabBar && seen.tabBar.length === 0, `${label}: the tab bar names Biblioteca, Palabras, Mapa, Hablar and Yo`,
-    `missing: ${JSON.stringify(seen.tabBar)}; on screen: ${JSON.stringify(seen.mapWords || []).slice(0, 400)}`);
-  check(!seen.buildError && JSON.stringify(seen.build) === JSON.stringify([`build ${BUILD}`]),
-    `${label}: Yo shows "build ${BUILD}"`, seen.buildError || JSON.stringify(seen.build));
+// The course must load from the sibling historia tree. Only the preview overlay and
+// preview stories may be served from the app's own bundle.
+const checkContent = (label, servedFrom, partFrom) => {
+  const responses = served.slice(partFrom);
+  const answered = (url) => responses.some((r) => r.url === url && r.status === 200);
+  const required = ['datos/curso.json', 'audio/ready.json', 'audio/marcas.json', 'datos/prueba-voz.json'];
+  const missing = required.filter((file) => !answered(`${HISTORIA}${file}`));
+  check(missing.length === 0, `${label}: historia content answers 200 (${required.join(', ')})`, missing.join(', '));
+  const preview = `${PREFIX}assets/assets/previa/`;
+  const unexpected = served.slice(servedFrom).filter((r) => r.url.startsWith(PREFIX) && !r.url.startsWith(preview) &&
+    /\.json$/.test(r.url) && /curso|ready|marcas|prueba-voz|cuentos|libros/.test(r.url));
+  check(unexpected.length === 0, `${label}: no course content is asked for inside the app except the bundled preview`,
+    unexpected.map((r) => r.url).join(', '));
+  check(answered(`${preview}curso.json`), `${label}: the preview overlay answers 200 from the build`);
 };
 
-const context = await newContext();
-const page = await context.newPage();
-const watched = watch(page);
-
-const first = await openApp(page, 'chromium variant');
-// the screenshot is of the map, before the tab is changed
+const { context, page, watched, openFirstPart } = await newPass();
+const firstLabel = 'chromium variant';
+const firstYo = await openTown(page, firstLabel, false);
+// Capture the Town while the lazy-load boundary is still being watched.
 await page.waitForTimeout(600);
 const png = await page.screenshot({ path: SHOT || undefined });
-await readBuild(page, first);
-checkApp('chromium variant', first);
-// the content comes from /field-notes/historia/ (the base the app takes from its own address: ../historia/)
-const answered = (u) => served.some((x) => x.url === u && x.status === 200);
-const content = ['datos/curso.json', 'audio/ready.json', 'audio/marcas.json', 'datos/prueba-voz.json'];
-check(content.every((f) => answered(`${HISTORIA}${f}`)), 'the content is read from /field-notes/historia/ (' + content.join(', ') + ')',
-  content.filter((f) => !answered(`${HISTORIA}${f}`)).map((f) => `not answered: ${f}`).join(', '));
-// the one exception: the preview content bundled in the app (lib/src/previa.dart), its overlay and its story files, under
-// assets/assets/previa/ of the build
-const PREVIA = `${PREFIX}assets/assets/previa/`;
-check(!served.some((x) => x.url.startsWith(PREFIX) && !x.url.startsWith(PREVIA) && /\.json$/.test(x.url) && /curso|ready|marcas|prueba-voz|cuentos|libros/.test(x.url)),
-  'none of the content is asked for inside /field-notes/app/, but the bundled preview');
-check(answered(`${PREVIA}curso.json`), 'the preview overlay is read from the build (assets/assets/previa/curso.json, 200)');
+const firstPartFrom = served.length;
+await openYo(page, firstLabel, firstYo, openFirstPart);
+checkContent(firstLabel, 0, firstPartFrom);
 
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 check(/<html lang="en" translate="no">/.test(html) && /<meta name="google" content="notranslate">/.test(html),
@@ -942,11 +922,11 @@ await cdp.detach();
 check(installabilityErrors.length === 0, 'PWA installability: Chrome reports zero installability errors', JSON.stringify(installabilityErrors));
 
 // requests (the whole first pass; the server's list started empty)
-checkTraffic('chromium variant', watched, 0);
+checkTraffic(firstLabel, watched, 0);
 check(served.some((x) => x.url === `${PREFIX}canvaskit/chromium/canvaskit.wasm`) && !served.some((x) => x.url === `${PREFIX}canvaskit/canvaskit.wasm`),
   'chromium variant: canvaskit/chromium/canvaskit.wasm was loaded, and not the full variant');
 
-// the screenshot (of the map, taken above): phone size, and not blank
+// the screenshot (of the Town, taken above): phone size, and not blank
 const colours = await page.evaluate(async (b64) => {
   const img = new Image();
   img.src = `data:image/png;base64,${b64}`;
@@ -962,18 +942,19 @@ const colours = await page.evaluate(async (b64) => {
 check(colours.w === 390 && colours.h === 844 && colours.colours > 2, 'the screenshot is 390 x 844 and not blank', `${colours.w}x${colours.h}, ${colours.colours} colours${SHOT ? `, saved to ${SHOT}` : ''}`);
 
 // ---- second pass: the full CanvasKit variant (Safari, Firefox) -----------------------------------------
+await context.close();
 const mark = served.length;
-const context2 = await newContext(() => { delete Intl.v8BreakIterator; });
-const page2 = await context2.newPage();
-const watched2 = watch(page2);
-const second = await openApp(page2, 'full variant');
-await readBuild(page2, second);
-checkApp('full variant', second);
-checkTraffic('full variant', watched2, mark);
+const { page: page2, watched: watched2, openFirstPart: openFullPart } = await newPass({ seed: true, full: true });
+const secondLabel = 'full variant';
+const secondYo = await openTown(page2, secondLabel, true);
+const secondPartFrom = served.length;
+await openYo(page2, secondLabel, secondYo, openFullPart);
+checkContent(secondLabel, mark, secondPartFrom);
+checkTraffic(secondLabel, watched2, mark);
 const seen2 = served.slice(mark).map((x) => x.url);
 check(seen2.includes(`${PREFIX}canvaskit/canvaskit.wasm`) && seen2.includes(`${PREFIX}canvaskit/canvaskit.js`) && !seen2.some((u) => u.includes('/canvaskit/chromium/')),
   'full variant: canvaskit/canvaskit.js and .wasm were loaded, and nothing from canvaskit/chromium/');
-check(seen2.every((u) => !/skwasm|wimp|webparagraph/.test(u)), 'neither pass asked for a skwasm, wimp or webparagraph file');
+check(served.every(({ url }) => !/skwasm|wimp|webparagraph/.test(url)), 'neither pass asked for a skwasm, wimp or webparagraph file');
 
 await browser.close();
 server.close();

@@ -12,8 +12,10 @@
 // For each phone, with an empty store and with the mid-course seed (coqui/ref/pantallas/seeds/curso.json put into
 // localStorage under coqui.palabras.v1 before the app starts), it checks, and exits 1 if any fails:
 //   - the app starts with no console error and no page error;
-//   - each tab opens (its name is the selected tab, and words only that tab shows are there);
-//   - empty store: the welcome shows, and is finished; story 1 opens from the map's Today card and reaches its first
+//   - a bare address opens the Spanish Town, with the welcome only for an empty store;
+//   - no historia/ request starts before the first Town part opens, including through welcome dismissal;
+//   - each Town bar part opens at its own address and renders, and Pueblo and browser Back return to the Town;
+//   - empty store: story 1 opens from the direct map's Today card and reaches its first
 //     spoken line (the caption is in the page and the picture is drawn), and its clips are asked for from
 //     /field-notes/historia/audio/; the browser's back from it returns to the map, and so does its X;
 //   - the book reader, Repaso's start, the level check's start, Hablar and Yo render;
@@ -22,11 +24,10 @@
 //     clips of its three words said alone (w_*.mp3, and the clip each of its three words has in historia/datos/repaso.json)
 //     have been asked for from /field-notes/historia/audio/, and each of its tiles has a speaker;
 //   - reloading on a lesson's address (#/nivel) opens that lesson again;
-//   - every request stays on the local server, except the ElevenLabs library's (cdn.jsdelivr.net/npm/@elevenlabs/...),
-//     which is allowed only once Hablar shows an open call card (the seed: La casa is done); every request that
-//     leaves is listed.
+//   - external requests are blocked and listed. Only the ElevenLabs library's URL is expected on seeded Hablar,
+//     where La casa is already done.
 // It saves a screenshot of each screen into <out>/<phone>-<state>-<screen>.png, and <out>/report.json.
-// Then, on the Android size with ?perf=1 (--perf-runs times, default 3): the time from navigation to the map's first
+// Then, at ?perf=1#/tab/map on the Android size (--perf-runs times, default 3): the time to the map's first
 // frame, the map's bake and frame times as its corner chip shows them, and El frente's first bake from the story's chip.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -34,6 +35,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import {
+  blockExternalRequests, enableSemantics, finishWelcome, has, nodes, says, tapText, townReady,
+  waitFor, waitForTown, waitForWelcome, watchTownStartup,
+} from './check_town.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -97,7 +102,7 @@ const check = (ok, what, detail = '') => {
   results.push({ ok, what, detail });
   if (!ok) failed++;
 };
-const left = []; // every request that was meant to leave the site: { phone, state, url, when }
+const left = []; // every attempt to leave the site: { phone, state, url, hablarOpenCard }
 const EL = /^https:\/\/cdn\.jsdelivr\.net\/npm\/@elevenlabs\//;
 
 const PHONES = {
@@ -111,24 +116,28 @@ const PHONES = {
   },
 };
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({
+  args: ['--autoplay-policy=no-user-gesture-required'],
+  proxy: { server: 'http://127.0.0.1:9', bypass: '127.0.0.1' },
+});
 
 // A page, watched: console problems, page errors, the requests that leave (aborted and listed).
 async function openPage(phone, state, { seed = false } = {}) {
   const context = await browser.newContext(PHONES[phone]);
   if (seed) {
-    await context.addInitScript((s) => {
-      if (!localStorage.getItem('coqui.palabras.v1')) localStorage.setItem('coqui.palabras.v1', s);
-    }, SEED);
+    await context.addInitScript(({ origin, progress }) => {
+      if (window === window.top && location.origin === origin && !localStorage.getItem('coqui.palabras.v1')) {
+        localStorage.setItem('coqui.palabras.v1', progress);
+      }
+    }, { origin: ORIGIN, progress: SEED });
   }
-  const w = { console: [], errors: [], outside: [], hablarOpenCard: false };
-  await context.route((u) => !u.href.startsWith(ORIGIN) && !u.href.startsWith('data:') && !u.href.startsWith('blob:'), (route) => {
-    const url = route.request().url();
-    w.outside.push(url);
-    left.push({ phone, state, url, hablarOpenCard: w.hablarOpenCard });
-    return route.abort();
-  });
   const page = await context.newPage();
+  const w = { console: [], errors: [], outside: [] };
+  await blockExternalRequests(context, ORIGIN, (url) => {
+    const request = { phone, state, url, hablarOpenCard: state === 'seed' && tabOf(page) === '/tab/speak' };
+    w.outside.push(request);
+    left.push(request);
+  });
   page.on('console', (m) => {
     if (m.type() === 'error' || (m.type() === 'warning' && !/GL Driver Message/.test(m.text()))) w.console.push(`${m.type()}: ${m.text()}`);
   });
@@ -136,50 +145,9 @@ async function openPage(phone, state, { seed = false } = {}) {
   return { context, page, w };
 }
 
-// Flutter draws on a canvas; what is on screen is read from its accessibility tree, turned on once per page load.
-// On a phone the placeholder fills the view, and a click at its exact middle turns the tree on (as TalkBack's tap does).
-async function enableSemantics(page) {
-  await page.waitForSelector('flt-semantics-placeholder', { state: 'attached', timeout: 60000 });
-  await page.evaluate(() => {
-    const p = document.querySelector('flt-semantics-placeholder');
-    const r = p.getBoundingClientRect();
-    p.dispatchEvent(new MouseEvent('click', { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true }));
-  });
-  await page.waitForFunction(() => document.querySelectorAll('flt-semantics').length > 0, null, { timeout: 30000 });
-}
-async function nodes(page) {
-  return page.evaluate(() => {
-    return [...document.querySelectorAll('flt-semantics')].map((e) => {
-      const r = e.getBoundingClientRect();
-      const label = (e.getAttribute('aria-label') || '').trim();
-      let own = '';
-      for (const c of e.childNodes) if (c.nodeType === 3 || (c.nodeType === 1 && c.tagName !== 'FLT-SEMANTICS' && c.tagName !== 'FLT-SEMANTICS-CONTAINER')) own += c.textContent;
-      return { text: (label || own).trim(), role: e.getAttribute('role') || '', selected: e.getAttribute('aria-selected') || e.getAttribute('aria-current') || '', x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
-    }).filter((n) => n.text && n.w > 0 && n.h > 0);
-  });
-}
 const words = async (page) => (await nodes(page)).map((n) => n.text);
-async function waitFor(page, test, what, timeout = 30000) {
-  const t0 = Date.now();
-  for (;;) {
-    const ns = await nodes(page);
-    if (test(ns)) return ns;
-    if (Date.now() - t0 > timeout) throw new Error(`${what} never came; on screen: ${JSON.stringify(ns.map((n) => n.text)).slice(0, 600)}`);
-    await page.waitForTimeout(250);
-  }
-}
-// a node's label can hold several lines (a card's title and its line under it): each line is matched alone too
-const says = (n, re) => re.test(n.text) || n.text.split('\n').some((l) => re.test(l.trim()));
-const has = (re) => (ns) => ns.some((n) => says(n, re));
-async function tapText(page, re, { last = false } = {}) {
-  const ns = (await nodes(page)).filter((n) => says(n, re));
-  if (!ns.length) throw new Error(`nothing on screen says ${re}`);
-  const n = last ? ns[ns.length - 1] : ns[0];
-  await page.mouse.click(n.x, n.y);
-  await page.waitForTimeout(400);
-}
-async function startApp(page, hash = '', query = '') {
-  await page.goto(`${APP}${query}${hash ? '#' + hash : ''}`, { waitUntil: 'load' });
+async function startApp(page, address = APP) {
+  await page.goto(address, { waitUntil: 'load' });
   await page.waitForSelector('flt-glass-pane', { state: 'attached', timeout: 60000 });
   await enableSemantics(page);
 }
@@ -187,13 +155,10 @@ async function shot(page, name) {
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
 }
-// The tab bar's five names are always there on a tab; the selected one is read from the URL.
 const tabOf = (page) => new URL(page.url()).hash.replace(/^#/, '');
-async function openTab(page, label, id) {
-  await tapText(page, new RegExp(`^${label}$`), { last: true });
-  await page.waitForFunction((h) => location.hash === h, `#/tab/${id}`, { timeout: 15000 });
-  await page.waitForTimeout(800);
-}
+const waitForRoute = (page, route) =>
+  page.waitForFunction((hash) => location.hash === hash, `#${route}`, { timeout: 15000 });
+const partTabs = (ns) => ns.some((n) => n.role === 'tablist' && n.text === 'Tabs');
 // Whether the picture area is drawn (not one flat colour): from a screenshot of a region.
 async function drawn(page, clip) {
   const png = await page.screenshot({ clip });
@@ -203,76 +168,110 @@ async function drawn(page, clip) {
 async function run(phone, state) {
   const seed = state === 'seed';
   const { context, page, w } = await openPage(phone, state, { seed });
+  const openFirstPart = watchTownStartup(context);
   const tag = `${phone}-${state}`;
   const step = async (what, f) => {
     try { await f(); check(true, `${tag}: ${what}`); } catch (e) { check(false, `${tag}: ${what}`, String(e.message || e).slice(0, 900)); }
   };
-  await step('the app starts on the map', async () => {
+  await step(`a bare address opens the Town ${seed ? 'without the welcome' : 'with the welcome over it'}`, async () => {
     await startApp(page);
-    await waitFor(page, has(/^Mapa$/), 'the tab bar', 60000);
-    await waitFor(page, has(seed ? /^2 · El parque$/ : /^1 · La casa$/), 'the map\'s place chip', 30000);
-    if (tabOf(page) !== '/tab/map') throw new Error(`the address is ${page.url()}`);
+    if (seed) await townReady(page);
+    else await waitForWelcome(page);
   });
   if (!seed) {
-    await step('the welcome shows, and is finished', async () => {
-      await waitFor(page, has(/^Next$/), 'the welcome');
+    await step('completing the welcome reveals the Town', async () => {
       await shot(page, `${tag}-01-welcome`);
-      await tapText(page, /^Next$/);
-      await tapText(page, /^Next$/);
-      await waitFor(page, has(/^I'm new to Spanish$/), 'the welcome\'s last step');
-      await shot(page, `${tag}-02-welcome-3`);
-      await tapText(page, /^I'm new to Spanish$/);
-      await page.waitForTimeout(1200);
-      if ((await words(page)).includes("I'm new to Spanish")) throw new Error('the welcome is still there');
+      await finishWelcome(page, () => shot(page, `${tag}-02-welcome-3`));
     });
   }
-  await shot(page, `${tag}-03-map`);
-  for (const [label, id, sure] of [
-    ['Biblioteca', 'library', /^Biblioteca$|^feature_library$/],
-    ['Palabras', 'words', /^Palabras$|^feature_words$/],
-    // The seed has an unlocked hero call; its locked-place message is absent.
-    ['Hablar', 'speak', seed ? /^By place$/ : /^Opens when you finish /],
-    ['Yo', 'me', /day streak/],
-    ['Mapa', 'map', seed ? /^2 · El parque$/ : /^1 · La casa$/],
+
+  await shot(page, `${tag}-03-town`);
+  for (const [label, route, name, sure] of [
+    ['Biblioteca', '/tab/library', 'library', /^\+ Add your own$/],
+    ['Palabras', '/tab/words', 'words', /^\+ Add a word or goal$/],
+    ['Repaso', '/repaso', 'review', seed ? /^Start$/ : /^Nothing to review yet$/],
+    ['Hablar', '/tab/speak', 'speak', seed ? /^Place$/ : /opens when you finish La casa\./],
+    ['Videos', '/videos', 'videos', /^Suggested for your level$/],
+    ['Yo', '/tab/me', 'me', /^How Coquí works$/],
   ]) {
-    await step(`the ${label} tab opens`, async () => {
-      if (id === 'speak' && seed) w.hablarOpenCard = true; // La casa is done in the seed: its card is open
-      await openTab(page, label, id);
-      await waitFor(page, has(sure), `${label}'s own words`, 15000);
-      await shot(page, `${tag}-04-tab-${id}`);
+    const openPart = async () => {
+      const button = (await waitForTown(page)).find((n) => n.text === label);
+      await page.mouse.click(button.x, button.y);
+    };
+    if (name === 'library') {
+      await step('zero historia requests before opening the first Town part', async () => {
+        const button = (await waitForTown(page)).find((n) => n.text === label);
+        await openFirstPart(page, button);
+      });
+    }
+    await step(`the Town’s ${label} button opens #${route}`, async () => {
+      if (name !== 'library') await openPart();
+      await waitForRoute(page, route);
+      await waitFor(page, has(sure), `${label}’s own words`, 15000);
+      await shot(page, `${tag}-04-tab-${name}`);
+    });
+    if (name === 'library') {
+      await step('the centre Pueblo tab returns from Biblioteca to the Town', async () => {
+        const isTabList = (n) => n.role === 'tablist' && n.text === 'Tabs';
+        const isPueblo = (n) => n.role === 'tab' && n.text === 'Pueblo';
+        const ns = await waitFor(page, (ns) => ns.some(isTabList) && ns.some(isPueblo), 'the Pueblo tab');
+        const pueblo = ns.find(isPueblo);
+        if (Math.abs(pueblo.x - ns.find(isTabList).x) > 1) throw new Error('Pueblo is not the centre tab');
+        await page.mouse.click(pueblo.x, pueblo.y);
+        await townReady(page);
+      });
+    }
+    await step(`browser Back from ${label} returns to the Town`, async () => {
+      if (name === 'library') {
+        await openPart();
+        await waitForRoute(page, route);
+      }
+      await page.goBack();
+      await townReady(page);
     });
   }
+
+  const mapAction = seed ? /^Start review$/ : /^Play the story La lluvia$/;
+  const mapReady = async () => {
+    await waitForRoute(page, '/tab/map');
+    await waitFor(page, (ns) => has(/^Course map$/)(ns) && has(mapAction)(ns), 'the map and its Up next action');
+  };
+  await step('the old map opens at its direct address', async () => {
+    // Use a new app document so Town Repaso's preloads don't warm the map lesson's clip player.
+    await page.goto('about:blank');
+    await startApp(page, `${APP}#/tab/map`);
+    await mapReady();
+    await shot(page, `${tag}-03-map`);
+  });
   if (!seed) {
     await step('story 1 opens from the map\'s Today card and reaches its first spoken line', async () => {
       const before = served.length;
-      await tapText(page, /^La lluvia$/);
-      await page.waitForFunction(() => location.hash === '#/cuento/la-lluvia', null, { timeout: 15000 });
-      await waitFor(page, has(/^Start$/), 'the start disc', 30000);
+      await tapText(page, mapAction);
+      await waitForRoute(page, '/cuento/la-lluvia');
+      await waitFor(page, has(/^Start story$/), 'the start disc', 30000);
       const ns = await nodes(page);
-      if (ns.some((n) => /^Mapa$/.test(n.text))) throw new Error('the tab bar is there on the story');
+      if (partTabs(ns)) throw new Error('the tab bar is there on the story');
       await shot(page, `${tag}-05-story-start`);
-      await tapText(page, /^Start$/);
+      await tapText(page, /^Start story$/);
       await waitFor(page, has(new RegExp(FIRST_LINE.replace(/[.?]/g, '\\$&'))), 'the first line\'s caption', 30000);
       await shot(page, `${tag}-06-story-first-line`);
       const vp = PHONES[phone].viewport;
       if (!(await drawn(page, { x: 0, y: 80, width: vp.width, height: Math.round(vp.width * 216 / 196) - 40 }))) throw new Error('the picture is not drawn');
-      const audio = served.slice(before).filter((s) => s.url.startsWith('/field-notes/historia/audio/') && /\.mp3\?v=/.test(s.url));
+      const audio = served.slice(before).filter((s) => s.status === 200 && s.url.startsWith('/field-notes/historia/audio/') && /\.mp3\?v=/.test(s.url));
       if (!audio.length) throw new Error('no clip was asked for from /field-notes/historia/audio/');
       check(true, `${tag}: clips asked for from /field-notes/historia/audio/ (${audio.length}, e.g. ${audio[0].url})`);
     });
     await step('the browser\'s back from the story returns to the map', async () => {
       await page.goBack();
-      await page.waitForFunction(() => location.hash === '#/tab/map', null, { timeout: 15000 });
-      await waitFor(page, has(/^1 · La casa$/), 'the map', 15000);
+      await mapReady();
     });
     await step('the story\'s X returns to the map, by the browser\'s own back', async () => {
       const len = await page.evaluate(() => history.length);
-      await tapText(page, /^La lluvia$/);
-      await page.waitForFunction(() => location.hash === '#/cuento/la-lluvia', null, { timeout: 15000 });
-      await waitFor(page, has(/^Close$/), 'the X', 30000);
-      await tapText(page, /^Close$/);
-      await page.waitForFunction(() => location.hash === '#/tab/map', null, { timeout: 15000 });
-      await waitFor(page, has(/^Mapa$/), 'the tab bar back', 15000);
+      await tapText(page, mapAction);
+      await waitForRoute(page, '/cuento/la-lluvia');
+      await waitFor(page, has(/^Close story$/), 'the X', 30000);
+      await tapText(page, /^Close story$/);
+      await mapReady();
       const after = await page.evaluate(() => history.length);
       if (after !== len) throw new Error(`history.length was ${len}, is ${after}`);
     });
@@ -280,14 +279,14 @@ async function run(phone, state) {
     let repasoFrom = 0; // the requests from the moment Repaso is opened
     await step('Repaso opens from the map\'s Today card, at its start', async () => {
       repasoFrom = served.length;
-      await tapText(page, /^¿Cuál\?$/);
-      await page.waitForFunction(() => location.hash === '#/repaso', null, { timeout: 15000 });
+      await tapText(page, mapAction);
+      await waitForRoute(page, '/repaso');
       await waitFor(page, has(/^Start$/), 'Repaso\'s start disc', 30000);
       await shot(page, `${tag}-05-repaso-start`);
     });
     await step('Repaso: Start, and one item of the games (page 15) is played: an Ear answer is written; a "Touch the word you heard" item has asked for its words\' clips', async () => {
       const earAnswers = () => page.evaluate(() => {
-        const db = JSON.parse(localStorage.getItem('coqui.palabras.v1') || '{}');
+        const db = JSON.parse(localStorage.getItem('coqui.es.palabras.v1') || '{}');
         return Object.values(db.palabras || {}).reduce((n, r) => n + ((r.ear && r.ear.n) || 0), 0);
       });
       const vp = PHONES[phone].viewport;
@@ -363,20 +362,21 @@ async function run(phone, state) {
       if (!hearChecked) throw new Error('no "Touch the word you heard" item among the first six items of the session');
       if (ear <= first) throw new Error('no Ear answer was written');
       await page.goBack();
-      await page.waitForFunction(() => location.hash === '#/tab/map', null, { timeout: 15000 });
+      await mapReady();
     });
   }
   for (const [hash, name, sure] of [
-    ['/libro/la-lluvia', 'book', seed ? /^feature_library$|^Close$/ : /^feature_library$|^Close$/],
-    ['/repaso', 'repaso', /^Start$/],
+    ['/libro/hasta-manana', 'book', /^Hasta mañana$/i],
+    ['/repaso', 'repaso', seed ? /^Start$/ : /^Nothing to review yet$/],
     ['/nivel', 'level-check', /^Start$/],
   ]) {
     await step(`#${hash} renders (${name})`, async () => {
       await page.evaluate((h) => { location.hash = h; }, hash);
+      await waitForRoute(page, hash);
       await waitFor(page, has(sure), name, 30000);
       await page.waitForTimeout(1000);
       const ns = await nodes(page);
-      if (ns.some((n) => /^Mapa$/.test(n.text)) && name !== 'book') throw new Error('the tab bar is there on a lesson');
+      if (partTabs(ns) && name !== 'book') throw new Error('the tab bar is there on a lesson');
       await shot(page, `${tag}-07-${name}`);
     });
   }
@@ -386,26 +386,24 @@ async function run(phone, state) {
     await enableSemantics(page);
     await waitFor(page, has(/^Start$/), 'the level check after the reload', 60000);
     if (tabOf(page) !== '/nivel') throw new Error(`the address is ${page.url()}`);
-    if ((await words(page)).includes('Mapa')) throw new Error('the tab bar is there');
+    if (partTabs(await nodes(page))) throw new Error('the tab bar is there');
   });
-  await step('an unknown address opens the map', async () => {
+  await step('an unknown address opens the Town', async () => {
     await page.evaluate(() => { location.hash = '/no-es-nada'; });
-    await page.waitForFunction(() => location.hash === '#/tab/map', null, { timeout: 15000 });
-    await waitFor(page, has(/^Mapa$/), 'the map', 15000);
+    await townReady(page);
   });
-  await step('the voice test\'s address (#/prueba-voz)', async () => {
+  await step('the voice test’s address (#/prueba-voz) renders the voice test', async () => {
     await page.evaluate(() => { location.hash = '/prueba-voz'; });
-    await page.waitForTimeout(2000);
-    const at = tabOf(page);
-    check(true, `${tag}: #/prueba-voz shows ${at === '/prueba-voz' ? 'the voice test' : `the map (${at}): the voice test is not wired (see the report)`}`);
+    await waitForRoute(page, '/prueba-voz');
+    await waitFor(page, has(/^Tap the mic and say each Spanish line\.$/), 'the voice test');
     await shot(page, `${tag}-08-prueba-voz`);
   });
   // the ElevenLabs library's address is not let out from this machine: each aborted load prints one "Failed to load resource"
-  const aborted = w.outside.filter((u) => EL.test(u)).length;
+  const aborted = w.outside.filter(({ url, hablarOpenCard }) => hablarOpenCard && EL.test(url)).length;
   const own = w.console.filter((m, i) => !(m === 'error: Failed to load resource: net::ERR_FAILED' && w.console.slice(0, i + 1).filter((x) => x === m).length <= aborted));
   check(own.length === 0 && w.errors.length === 0, `${tag}: no console error and no page error${aborted ? ` (but the ${aborted} "Failed to load resource" of the aborted library loads)` : ''}`, [...own, ...w.errors].join(' | ').slice(0, 1500));
-  const bad = w.outside.filter((u) => !(EL.test(u) && seed));
-  check(bad.length === 0, `${tag}: every request stays on the local server, but the ElevenLabs library's on an open call card`, [...new Set(w.outside)].join(', '));
+  const bad = w.outside.filter(({ url, hablarOpenCard }) => !(hablarOpenCard && EL.test(url)));
+  check(bad.length === 0, `${tag}: every request stays local except the blocked ElevenLabs library on seeded Hablar`, [...new Set(w.outside.map(({ url }) => url))].join(', '));
   await context.close();
 }
 
@@ -417,9 +415,9 @@ for (const phone of Object.keys(PHONES)) {
 // ---- timing, on the Android size, with ?perf=1 ----------------------------------------------------------------------
 const perf = [];
 for (let i = 0; i < PERF_RUNS; i++) {
-  const { context, page } = await openPage('android', 'perf', { seed: true });
+  const { context, page, w } = await openPage('android', 'perf', { seed: true });
   const t0 = Date.now();
-  await page.goto(`${APP}?perf=1`, { waitUntil: 'commit' });
+  await page.goto(`${APP}?perf=1#/tab/map`, { waitUntil: 'commit' });
   let firstMap = null;
   await enableSemantics(page).catch(() => null);
   for (let k = 0; k < 1200 && firstMap === null; k++) {
@@ -442,13 +440,15 @@ for (let i = 0; i < PERF_RUNS; i++) {
   await page.screenshot({ path: path.join(OUT, `perf-${i + 1}-story.png`) });
   perf.push({ run: i + 1, navToMapMs: firstMap === null ? null : Math.round(firstMap), wallMs: Date.now() - t0, mapChip: chip, sceneChip: scene, load: os.loadavg().map((x) => x.toFixed(2)).join(' ') });
   console.log(`PERF  run ${i + 1}: navigation to the map's first frame ${firstMap === null ? '?' : Math.round(firstMap)} ms; map: ${chip}; El frente: ${scene}; load ${os.loadavg().map((x) => x.toFixed(2)).join(' ')}`);
+  check(firstMap !== null && chip !== '' && /^scene bake \d+ ms$/.test(scene), `perf run ${i + 1}: map and story timings recorded`);
+  check(w.outside.length === 0, `perf run ${i + 1}: every request stays local`, w.outside.map(({ url }) => url).join(', '));
   await context.close();
 }
 
 await browser.close();
 server.close();
 console.log('\nrequests that left the site (aborted):');
-for (const l of left) console.log(`  ${l.phone}-${l.state}: ${l.url}${l.hablarOpenCard ? ' (Hablar had shown an open call card)' : ''}`);
+for (const l of left) console.log(`  ${l.phone}-${l.state}: ${l.url}${l.hablarOpenCard ? ' (seeded Hablar)' : ''}`);
 if (!left.length) console.log('  none');
 fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify({ results, left, perf, notFound: served.filter((s) => s.status !== 200) }, null, 2));
 console.log(`\n${failed ? `${failed} check(s) FAILED` : 'all checks passed'}; screenshots and report.json in ${OUT}`);
