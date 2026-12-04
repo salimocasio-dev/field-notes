@@ -184,14 +184,7 @@ abstract final class WordsWording {
   static const String gamesNote =
       'After its first review it behaves like any word: get it and it comes '
       'back later, miss it and it comes back soon.';
-  static String gameName(RepasoGame game) => switch (game) {
-    RepasoGame.cual => 'Pick the picture',
-    RepasoGame.meaning => 'What it means',
-    RepasoGame.hear => 'What you hear',
-    RepasoGame.match => 'Match pairs',
-    RepasoGame.say => 'Say it',
-    RepasoGame.build => 'Build the sentence',
-  };
+  static String gameName(RepasoGame game) => CoquiLabels.repasoGame(game);
   static const String removeFromReview = 'Remove from ${CoquiLabels.review}';
   static String removeQuestion(String word) => 'Remove $word?';
   static const String removeBodyOwn =
