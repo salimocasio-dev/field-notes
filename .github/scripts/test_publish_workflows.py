@@ -2444,6 +2444,23 @@ class TownAudioPublishPrTests(unittest.TestCase):
             self.assertIn("historia/cuentos/x.json", res.stderr)
             self.assertNotIn("ok.mp3", res.stderr)
 
+    def test_prepare_refuses_branch_that_renames_a_forbidden_file_into_audio(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin, work, _ = self._setup(base)
+            _write_file(work / "historia" / "cuentos" / "x.json", '{"story":"x"}\n' * 20)
+            _commit_all(work, "main has a story")
+            _git(work, "push", "-q", "origin", "main")
+            _git(work, "checkout", "-q", "-b", self.BRANCH)
+            (work / self.AUDIO).mkdir(parents=True)
+            _git(work, "mv", "historia/cuentos/x.json", f"{self.AUDIO}/x.mp3")
+            _commit_all(work, "rename a story into audio")
+            _git(work, "push", "-q", "origin", self.BRANCH)
+            fresh = self._clone(origin, base, "fresh")
+            res = self._town(base, fresh, "prepare")
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("historia/cuentos/x.json", res.stderr)
+
     def test_publish_refuses_stray_staged_path_and_pushes_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

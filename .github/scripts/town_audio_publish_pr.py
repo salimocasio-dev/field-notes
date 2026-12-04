@@ -77,7 +77,7 @@ def _git(repo: Path, *args: str, env: dict[str, str] | None = None) -> str:
 
 
 def _names(repo: Path, *args: str) -> list[str]:
-    out = _git(repo, "diff", "--name-only", "-z", *args)
+    out = _git(repo, "diff", "--name-only", "--no-renames", "-z", *args)
     return [p for p in out.split("\0") if p]
 
 
