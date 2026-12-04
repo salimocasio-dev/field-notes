@@ -1269,5 +1269,82 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'first-run creator hides Back button and blocks handlePopRoute without calling nav.back(), while edit and grow-up modes show Back and invoke onBack',
+      (tester) async {
+        final nav = FakeNavigator();
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine, nav: nav);
+
+        // 1. First-run CharacterCreatorScreen: no Back button, handlePopRoute blocked.
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(services: services, spritePack: pack),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+        expect(find.byKey(CharacterCreatorScreen.backButtonKey), findsNothing);
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await tester.pump();
+        expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
+        expect(nav.backs, 0);
+
+        // 2. Edit-mode creator: shows Back button, invokes onBack on tap and handlePopRoute.
+        var editBackCalls = 0;
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(
+              services: services,
+              spritePack: pack,
+              isEditMode: true,
+              onBack: () => editBackCalls++,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(CharacterCreatorScreen.backButtonKey),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(CharacterCreatorScreen.backButtonKey));
+        await tester.pump();
+        expect(editBackCalls, 1);
+
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await tester.pump();
+        expect(editBackCalls, 2);
+
+        // 3. Grow-up creator: shows Back button, invokes onBack on tap and handlePopRoute.
+        var growUpBackCalls = 0;
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(
+              services: services,
+              spritePack: pack,
+              learnerLevel: CefrLevel.a2,
+              isGrowUpTransition: true,
+              onBack: () => growUpBackCalls++,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(CharacterCreatorScreen.backButtonKey),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(CharacterCreatorScreen.backButtonKey));
+        await tester.pump();
+        expect(growUpBackCalls, 1);
+
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await tester.pump();
+        expect(growUpBackCalls, 2);
+      },
+    );
   });
 }

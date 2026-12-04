@@ -266,6 +266,48 @@ abstract final class TownRoomArt {
     return TownPropKind.generic;
   }
 
+  static final RegExp _tokenSplitRe = RegExp(r'[^a-z0-9]+');
+
+  static bool _hasWordToken(String value, String token) {
+    for (final part in value.split(_tokenSplitRe)) {
+      if (part == token) return true;
+    }
+    return false;
+  }
+
+  /// Whether tapping this touch area/item is an explicit bed/sleep
+  /// interaction that should trigger [SleepAtHome].
+  ///
+  /// Unlike [classifyProp] (which falls back to [TownPropKind.bed] for visual
+  /// art when `item.area == NeedArea.tired`), this never triggers Sleep from
+  /// a `NeedArea.tired` fallback or a `'bedroom'` room-prefix substring.
+  static bool isSleepInteractionProp({
+    required String id,
+    String? itemId,
+    TownItem? item,
+  }) {
+    final tags = item?.tags ?? const <String>{};
+    if (tags.contains('bed') ||
+        tags.contains('enables:rest') ||
+        tags.contains('enables:sleep')) {
+      return true;
+    }
+    if (item != null && item.kind != ItemKind.word) {
+      return false;
+    }
+    if (itemId != null) {
+      final normalizedItemId = itemId.toLowerCase();
+      if (normalizedItemId.startsWith('verb_') ||
+          normalizedItemId.startsWith('phrase_')) {
+        return false;
+      }
+      if (_hasWordToken(normalizedItemId, 'bed')) {
+        return true;
+      }
+    }
+    return _hasWordToken(id.toLowerCase(), 'bed');
+  }
+
   /// Alpha-blends [sprite] onto [engine.pix] at `(x, y)`.
   static void blitSprite(PpEngine engine, Sprite sprite, int x, int y) {
     final xStart = math.max(0, x);

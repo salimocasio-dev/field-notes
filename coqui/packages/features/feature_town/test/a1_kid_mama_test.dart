@@ -820,7 +820,7 @@ void main() {
     );
 
     testWidgets(
-      'reaching >= 80% A1 core word mastery shows Grow Up pill and launches Send-Off flow',
+      'reaching >= 80% A1 core word mastery without a1Done hides Grow Up pill until progress.markA1Done() triggers Send-Off',
       (tester) async {
         setPhoneViewport(tester);
         final pack = _makeUnifiedA1Pack();
@@ -862,8 +862,12 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.a1GrowUpButtonKey), findsOneWidget);
-        await tapWidget(tester, find.byKey(TownRoomScreen.a1GrowUpButtonKey));
+        expect(find.byKey(TownRoomScreen.a1GrowUpButtonKey), findsNothing);
+        expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsNothing);
+
+        progress.markA1Done();
+        await tester.pump();
+        await tester.pump();
         expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
       },
     );
@@ -1796,8 +1800,10 @@ void main() {
         );
         await tester.pump();
 
-        // Trigger Grow-Up via graduation CTA while engine.state.learnerLevel is still A1.
-        await tapWidget(tester, find.byKey(TownRoomScreen.a1GrowUpButtonKey));
+        // Trigger Grow-Up via progress.markA1Done() while engine.state.learnerLevel is still A1.
+        progress.markA1Done();
+        await tester.pump();
+        await tester.pump();
         expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
         await tapWidget(tester, find.byKey(TownEntryScreen.growUpContinueKey));
         expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
