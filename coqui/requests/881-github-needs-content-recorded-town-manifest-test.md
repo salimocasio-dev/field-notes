@@ -15,8 +15,8 @@ Change it so that:
 
 ## What I am using meanwhile
 
-Nothing runs that test in CI (`bash coqui/tool/test_all.sh` and `pr_guardrails.sh` do not call it), so the audio PR is not blocked. Whoever merges the first audio PR should run `python3 content/town/es/test_es_pack.py` and update it in the same change.
+Nothing runs that test in CI (`bash coqui/tool/test_all.sh` and `pr_guardrails.sh` do not call it), so the audio PR is not blocked. Make this change in its own content-lane PR, merged before the first audio PR. Do not push it to `lane/content/town-audio-wave1-a1`: the workflow refuses that branch if it holds anything except the manifest and the mp3 files.
 
 ## Order and branch
 
-- #881 (`lane/github/881`), blocks nothing; content lane follow-up for #785.
+- #881 (`lane/github/881`), blocks nothing; the change is a separate content-lane PR for #785, merged before the first audio PR.
