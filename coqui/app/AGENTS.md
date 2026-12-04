@@ -168,8 +168,8 @@ a "Touch the word you heard" item is asked with a tile that has no speaker (ever
   is finished takes the setting (`welcome_once.dart`). A first start is the welcome over the Town, then the character
   creator, then the room.
 - The bar is Biblioteca, Palabras, the Town, Hablar and Yo, in that order, always left to right, named in the chosen
-  language. It shows on every tab and on a place, and is hidden on a lesson. Arabic names grow no further than 1.3 times
-  the text size: past that they are taller than the bar.
+  language. It shows on every tab and on a place, and is hidden on a lesson. `NocheTabBar` caps its own names' text size
+  to fit the bar, in every language; the shell adds no cap.
 - Over the Town, in every phase (loading, failed, ready): the language pill (its English name and the level; it opens
   the languages sheet) and, with a streak, the streak pill. The Town is told what the chips and the bar cover through its
   `MediaQuery` padding.

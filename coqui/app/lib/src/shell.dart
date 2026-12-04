@@ -47,9 +47,6 @@ abstract final class ShellKeys {
 
 enum _TabBarPhase { hidden, loadArrival, shown, sinking, rising }
 
-// Arabic names stand taller than the bar's row holds at more than this times the text size.
-const double _arabicBarMaxTextScale = 1.3;
-
 bool _isNochePageRoute(AppRoute route) =>
     route is PlaceRoute || route is StoryRoute || route is CallRoute;
 
@@ -916,17 +913,12 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                             opacity: _currentTabBarOpacity(),
                             child: Directionality(
                               textDirection: TextDirection.ltr,
-                              child: MediaQuery.withClampedTextScaling(
-                                maxScaleFactor: tabs.script == 'Arab'
-                                    ? _arabicBarMaxTextScale
-                                    : double.infinity,
-                                child: NocheTabBar(
-                                  selectedId: selectedTab,
-                                  tabNames: tabs.names,
-                                  script: tabs.script,
-                                  languageCode: tabs.languageCode,
-                                  onTap: _onTab,
-                                ),
+                              child: NocheTabBar(
+                                selectedId: selectedTab,
+                                tabNames: tabs.names,
+                                script: tabs.script,
+                                languageCode: tabs.languageCode,
+                                onTap: _onTab,
                               ),
                             ),
                           ),
