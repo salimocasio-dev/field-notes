@@ -92,8 +92,8 @@ class TownMapScreenState extends State<TownMapScreen>
   TownWorldSpritePack? _worldSprites;
   PpEngine? _ppEngine;
 
-  StoryFrame _frame = const StoryFrame(frameMaxW, safeH, 1);
-  Uint32List _displayPixels = Uint32List(frameMaxW * safeH);
+  final StoryFrame _frame = const StoryFrame(frameMaxW, frameMaxH, 1);
+  Uint32List _displayPixels = Uint32List(frameMaxW * frameMaxH);
   Map<String, TownPicRect> _buildingHitRects = const {};
 
   int _animTick = 0;
@@ -104,6 +104,7 @@ class TownMapScreenState extends State<TownMapScreen>
   TownRoutePath? _activeRoute;
   String? _travellingToBuildingId;
   double _travelProgress = 0.0;
+  double _panX = 0.0;
   bool _targetRoomPrebaked = false;
   String? _mapHint;
 
@@ -439,19 +440,6 @@ class TownMapScreenState extends State<TownMapScreen>
     }
   }
 
-  void _ensureFrameForStage({
-    required double availW,
-    required double availH,
-    required double dpr,
-  }) {
-    final fitted = StoryFrame.fit(availW * dpr, availH * dpr);
-    if (fitted.w != _frame.w || fitted.h != _frame.h) {
-      _frame = fitted;
-      _rebuildEngineForFrame();
-      _renderCurrentFrame(notifyPaint: false, deferFrameCallback: true);
-    }
-  }
-
   bool _isA1KidMode(TownSnapshot snapshot, TownPack pack) {
     if (snapshot.learnerLevel.index >= CefrLevel.a2.index) return false;
     if (widget.lifeStage == TownSaveStore.lifeStageAdult) return false;
@@ -636,219 +624,341 @@ class TownMapScreenState extends State<TownMapScreen>
 
     final locale = Locale(pack.language.code);
     final dir = pack.language.direction.textDirection;
-    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final pad = MediaQuery.paddingOf(context);
 
     return ColoredBox(
       key: TownMapKeys.screenKey,
       color: NocheColors.ground,
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final maxW = constraints.maxWidth.isFinite
-                ? constraints.maxWidth
-                : 390.0;
-            final maxH = constraints.maxHeight.isFinite
-                ? constraints.maxHeight
-                : 844.0;
-            final isShortLandscape = maxW >= 600 && maxH <= 480;
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxW = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : 390.0;
+          final maxH = constraints.maxHeight.isFinite
+              ? constraints.maxHeight
+              : 844.0;
+          final isPortrait = maxH >= maxW;
+          final stageScale = isPortrait
+              ? math.max(maxW / _frame.w, maxH / _frame.h)
+              : math.min(maxW / _frame.w, maxH / _frame.h);
+          final stageW = _frame.w * stageScale;
+          final stageH = _frame.h * stageScale;
+          final stageOffsetX = (maxW - stageW) * 0.5;
+          final stageOffsetY = (maxH - stageH) * 0.5;
+          final maxPanX = math.max(0.0, (stageW - maxW) * 0.5);
+          final panX = _panX.clamp(-maxPanX, maxPanX);
 
-            final stageAvailW = isShortLandscape
-                ? (maxW * 0.44).clamp(180.0, 420.0)
-                : (maxW - 32).clamp(180.0, 432.0);
-            final stageAvailH = isShortLandscape
-                ? (maxH - 70).clamp(180.0, 384.0)
-                : (maxH * 0.50).clamp(200.0, 460.0);
+          final stageWidget = _buildMapStage(
+            snapshot: snapshot,
+            pack: pack,
+            stageW: stageW,
+            stageH: stageH,
+            stageScale: stageScale,
+            stageOffsetX: stageOffsetX,
+            stageOffsetY: stageOffsetY,
+            panX: panX,
+            viewW: maxW,
+            viewH: maxH,
+            pad: pad,
+            locale: locale,
+            dir: dir,
+          );
 
-            _ensureFrameForStage(
-              availW: stageAvailW,
-              availH: stageAvailH,
-              dpr: dpr,
-            );
-
-            var pxScale = pixelViewScale(
-              availableWidth: stageAvailW,
-              devicePixelRatio: dpr,
-              width: _frame.w,
-            );
-            while (pxScale > 1 && (_frame.h * pxScale / dpr) > stageAvailH) {
-              pxScale--;
-            }
-            final displayW = (_frame.w * pxScale / dpr).clamp(1.0, stageAvailW);
-            final displayH = (_frame.h * pxScale / dpr).clamp(1.0, stageAvailH);
-
-            final topBar = _buildTopBar(snapshot);
-            final stageWidget = _buildMapStage(
-              snapshot: snapshot,
-              pack: pack,
-              displayW: displayW,
-              displayH: displayH,
-            );
-            final detailsPanel = _buildDetailsPanel(
-              snapshot: snapshot,
-              pack: pack,
-              locale: locale,
-              dir: dir,
-            );
-
-            if (isShortLandscape) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  topBar,
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        16,
-                        0,
-                        16,
-                        8,
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          stageWidget,
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: SingleChildScrollView(child: detailsPanel),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                topBar,
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      16,
-                      0,
-                      16,
-                      16,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragUpdate: maxPanX > 0.5
+                      ? (details) {
+                          setState(() {
+                            _panX = (panX + details.delta.dx).clamp(
+                              -maxPanX,
+                              maxPanX,
+                            );
+                          });
+                        }
+                      : null,
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Stack(
+                      clipBehavior: Clip.hardEdge,
                       children: [
-                        Center(child: stageWidget),
-                        const SizedBox(height: 12),
-                        detailsPanel,
+                        PositionedDirectional(
+                          start: stageOffsetX + panX,
+                          top: stageOffsetY,
+                          width: stageW,
+                          height: stageH,
+                          child: stageWidget,
+                        ),
                       ],
                     ),
                   ),
                 ),
-              ],
-            );
-          },
-        ),
+              ),
+              PositionedDirectional(
+                top: pad.top + 8,
+                start: 12,
+                end: 12,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _buildTopBar(snapshot),
+                  ),
+                ),
+              ),
+              if (_mapHint != null || _isTravelling)
+                PositionedDirectional(
+                  bottom: pad.bottom + 12,
+                  start: 12,
+                  end: 12,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_mapHint != null)
+                        Container(
+                          key: TownMapKeys.lockedHintKey,
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NocheColors.panel.withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(
+                              NocheSize.tileRadius,
+                            ),
+                            border: Border.all(
+                              color: NocheColors.line,
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              NocheIcon(
+                                NocheIcons.lock,
+                                size: 16,
+                                color: NocheColors.label,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _mapHint!,
+                                  style: NocheType.bodySmall.copyWith(
+                                    color: NocheColors.text,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_mapHint != null && _isTravelling)
+                        const SizedBox(height: 8),
+                      if (_isTravelling)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Container(
+                            key: TownMapKeys.travelBannerKey,
+                            padding: const EdgeInsetsDirectional.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: NocheColors.listeningSoft.withValues(
+                                alpha: 0.94,
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                NocheSize.chipRadius,
+                              ),
+                              border: Border.all(
+                                color: NocheColors.listening,
+                                width: 1,
+                              ),
+                            ),
+                            child: Text(
+                              TownWording.travellingMessage,
+                              style: NocheType.button.copyWith(
+                                color: NocheColors.text,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildTopBar(TownSnapshot snapshot) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 6),
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          if (widget.onBackToRoom != null) ...[
-            NochePill.outline(
+  Widget _buildTopBar(TownSnapshot snapshot) {
+    final chipBg = NocheColors.panel.withValues(alpha: 0.88);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.onBackToRoom != null) ...[
+          Semantics(
+            button: true,
+            label: TownWording.backToRoomButton,
+            excludeSemantics: true,
+            onTap: _isTravelling ? null : widget.onBackToRoom,
+            child: GestureDetector(
               key: TownMapKeys.backToRoomKey,
-              label: TownWording.backToRoomButton,
-              leading: const NocheIcon(
-                NocheIcons.back,
-                size: 16,
-                color: NocheColors.text,
-              ),
-              onPressed: _isTravelling ? null : widget.onBackToRoom,
-            ),
-            const SizedBox(width: 8),
-          ],
-          Container(
-            key: TownMapKeys.timeBlockKey,
-            height: NocheSize.chipHeight,
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: NocheColors.chip,
-              borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-              border: Border.all(color: NocheColors.line, width: 1),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                NocheIcon(NocheIcons.clock, size: 14, color: NocheColors.text),
-                const SizedBox(width: 6),
-                Text(
-                  TownWording.timeBlockLabel(snapshot.timeBlock),
-                  maxLines: 1,
-                  softWrap: false,
-                  style: NocheType.labelStrong.copyWith(
-                    color: NocheColors.text,
-                  ),
+              behavior: HitTestBehavior.opaque,
+              onTap: _isTravelling ? null : widget.onBackToRoom,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 40),
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
                 ),
-              ],
+                decoration: BoxDecoration(
+                  color: chipBg,
+                  borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                  border: Border.all(color: NocheColors.line, width: 1),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const NocheIcon(
+                      NocheIcons.back,
+                      size: 16,
+                      color: NocheColors.text,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      TownWording.backToRoomButton,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: NocheType.labelStrong.copyWith(
+                        color: NocheColors.text,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
+          const SizedBox(width: 8),
         ],
-      ),
-    ),
-  );
+        Container(
+          key: TownMapKeys.timeBlockKey,
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 10,
+            vertical: 8,
+          ),
+          decoration: BoxDecoration(
+            color: chipBg,
+            borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+            border: Border.all(color: NocheColors.line, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              NocheIcon(NocheIcons.clock, size: 14, color: NocheColors.text),
+              const SizedBox(width: 6),
+              Text(
+                TownWording.timeBlockLabel(snapshot.timeBlock),
+                maxLines: 1,
+                softWrap: false,
+                style: NocheType.labelStrong.copyWith(color: NocheColors.text),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _buildMapStage({
     required TownSnapshot snapshot,
     required TownPack pack,
-    required double displayW,
-    required double displayH,
+    required double stageW,
+    required double stageH,
+    required double stageScale,
+    required double stageOffsetX,
+    required double stageOffsetY,
+    required double panX,
+    required double viewW,
+    required double viewH,
+    required EdgeInsets pad,
+    required Locale locale,
+    required TextDirection dir,
   }) {
     final projection = TownLayoutProjection.fromLayout(
       pack.layout,
       canvasW: _frame.w,
       canvasH: _frame.h,
     );
-    final sx = displayW / _frame.w;
-    final sy = displayH / _frame.h;
 
     return SizedBox(
-      width: displayW,
-      height: displayH,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              PixelView(
-                key: TownMapKeys.pixelViewKey,
-                pixels: _displayPixels,
-                width: _frame.w,
-                height: _frame.h,
-                repaint: _repaint,
-                onTapPixel: _handleTapPixel,
-                semanticLabel: TownWording.townMapButton,
-              ),
-              for (final b in pack.layout.buildings)
-                ..._buildBuildingOverlays(
-                  building: b,
-                  rect:
-                      _buildingHitRects[b.id] ??
-                      projection.buildingRect(b, pack.layout),
-                  snapshot: snapshot,
-                  pack: pack,
-                  sx: sx,
-                  sy: sy,
-                  displayW: displayW,
-                  displayH: displayH,
+      width: stageW,
+      height: stageH,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            SizedBox(
+              key: TownMapKeys.pixelViewKey,
+              width: stageW,
+              height: stageH,
+              child: FittedBox(
+                fit: BoxFit.fill,
+                child: PixelView(
+                  pixels: _displayPixels,
+                  width: _frame.w,
+                  height: _frame.h,
+                  repaint: _repaint,
+                  onTapPixel: _handleTapPixel,
+                  semanticLabel: TownWording.townMapButton,
                 ),
-            ],
-          ),
+              ),
+            ),
+            for (final b in pack.layout.buildings)
+              ..._buildBuildingOverlays(
+                building: b,
+                rect:
+                    _buildingHitRects[b.id] ??
+                    projection.buildingRect(b, pack.layout),
+                snapshot: snapshot,
+                pack: pack,
+                stageScale: stageScale,
+                stageW: stageW,
+                stageH: stageH,
+                stageOffsetX: stageOffsetX,
+                stageOffsetY: stageOffsetY,
+                panX: panX,
+                viewW: viewW,
+                viewH: viewH,
+                pad: pad,
+                locale: locale,
+                dir: dir,
+              ),
+          ],
         ),
       ),
     );
+  }
+
+  static String _mapPinLabel(String fullLabel) {
+    final idx = fullLabel.indexOf(' — ');
+    if (idx < 0) return fullLabel;
+    final head = fullLabel.substring(0, idx).trim();
+    final tail = fullLabel.substring(idx + 3).trim();
+    if (head.isEmpty) return tail;
+    if (tail.isEmpty) return head;
+    final hasDigit = RegExp(r'\d');
+    if (hasDigit.hasMatch(head) && !hasDigit.hasMatch(tail)) {
+      return tail;
+    }
+    return head;
   }
 
   List<Widget> _buildBuildingOverlays({
@@ -856,208 +966,104 @@ class TownMapScreenState extends State<TownMapScreen>
     required TownPicRect rect,
     required TownSnapshot snapshot,
     required TownPack pack,
-    required double sx,
-    required double sy,
-    required double displayW,
-    required double displayH,
+    required double stageScale,
+    required double stageW,
+    required double stageH,
+    required double stageOffsetX,
+    required double stageOffsetY,
+    required double panX,
+    required double viewW,
+    required double viewH,
+    required EdgeInsets pad,
+    required Locale locale,
+    required TextDirection dir,
   }) {
     final overlays = <Widget>[];
     final isOpen = _isBuildingOpen(building, snapshot);
-    final label = TownRoomTopBar.buildingLabel(building, pack);
-
-    if (!isOpen) {
-      const lockBadgeSize = 24.0;
-      final maxStart = math.max(0.0, displayW - lockBadgeSize);
-      final maxTop = math.max(0.0, displayH - lockBadgeSize);
-      final start = ((rect.x + rect.w * 0.5) * sx - lockBadgeSize * 0.5)
-          .clamp(0.0, maxStart)
-          .toDouble();
-      final top = ((rect.y + rect.h * 0.5) * sy - lockBadgeSize * 0.5)
-          .clamp(0.0, maxTop)
-          .toDouble();
-      overlays.add(
-        PositionedDirectional(
-          start: start,
-          top: top,
-          child: IgnorePointer(
-            child: Container(
-              key: TownMapKeys.buildingLockKey(building.id),
-              width: lockBadgeSize,
-              height: lockBadgeSize,
-              alignment: AlignmentDirectional.center,
-              decoration: BoxDecoration(
-                color: NocheColors.panel,
-                shape: BoxShape.circle,
-                border: Border.all(color: NocheColors.line, width: 1.5),
-              ),
-              child: NocheIcon(
-                NocheIcons.lock,
-                size: 13,
-                color: NocheColors.label,
-                semanticLabel: TownWording.buildingLockedSemantic(label),
-              ),
-            ),
-          ),
-        ),
-      );
-      return overlays;
-    }
-
-    final topNeed = _topBuildingNeed(building.id, snapshot);
-    if (topNeed != null) {
-      final maxStart = math.max(0.0, displayW - NocheSize.touch);
-      final maxTop = math.max(0.0, displayH - NocheSize.touch);
-      final badgeStart = ((rect.x + rect.w) * sx - 28.0)
-          .clamp(0.0, maxStart)
-          .toDouble();
-      final badgeTop = (rect.y * sy - 14.0).clamp(0.0, maxTop).toDouble();
-      overlays.add(
-        PositionedDirectional(
-          start: badgeStart,
-          top: badgeTop,
-          child: TownNeedBadge(
-            key: TownMapKeys.needBadgeKey(building.id),
-            area: topNeed.area,
-            severity: topNeed.severity,
-            selected: building.id == snapshot.currentBuildingId,
-            semanticLabel: TownWording.needVisualSemantic(topNeed.area),
-            onPressed: () => _selectBuilding(building.id),
-          ),
-        ),
-      );
-    }
-
-    final hasPlan = snapshot.activePlans.any(
-      (p) => p.buildingId == building.id,
-    );
-    if (hasPlan) {
-      const planSize = 22.0;
-      final maxStart = math.max(0.0, displayW - planSize);
-      final maxTop = math.max(0.0, displayH - planSize);
-      final planStart = (rect.x * sx - 4.0).clamp(0.0, maxStart).toDouble();
-      final planTop = (rect.y * sy - 6.0).clamp(0.0, maxTop).toDouble();
-      overlays.add(
-        PositionedDirectional(
-          start: planStart,
-          top: planTop,
-          child: IgnorePointer(
-            child: Container(
-              key: TownMapKeys.planIndicatorKey(building.id),
-              width: planSize,
-              height: planSize,
-              alignment: AlignmentDirectional.center,
-              decoration: BoxDecoration(
-                color: NocheColors.panel,
-                shape: BoxShape.circle,
-                border: Border.all(color: NocheColors.next, width: 1.5),
-              ),
-              child: NocheIcon(
-                NocheIcons.clock,
-                size: 12,
-                color: NocheColors.next,
-                semanticLabel: TownWording.planEncounterLabel,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return overlays;
-  }
-
-  Widget _buildDetailsPanel({
-    required TownSnapshot snapshot,
-    required TownPack pack,
-    required Locale locale,
-    required TextDirection dir,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_mapHint != null) ...[
-          Container(
-            key: TownMapKeys.lockedHintKey,
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 14,
-              vertical: 10,
-            ),
-            decoration: BoxDecoration(
-              color: NocheColors.panel,
-              borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-              border: Border.all(color: NocheColors.line, width: 1),
-            ),
-            child: Row(
-              children: [
-                NocheIcon(NocheIcons.lock, size: 16, color: NocheColors.label),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _mapHint!,
-                    style: NocheType.bodySmall.copyWith(
-                      color: NocheColors.text,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        if (_isTravelling) ...[
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Container(
-              key: TownMapKeys.travelBannerKey,
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 14,
-                vertical: 8,
-              ),
-              decoration: BoxDecoration(
-                color: NocheColors.listeningSoft,
-                borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-                border: Border.all(color: NocheColors.listening, width: 1),
-              ),
-              child: Text(
-                TownWording.travellingMessage,
-                style: NocheType.button.copyWith(color: NocheColors.text),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final b in pack.layout.buildings)
-              _buildBuildingStripItem(
-                building: b,
-                snapshot: snapshot,
-                pack: pack,
-                locale: locale,
-                dir: dir,
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBuildingStripItem({
-    required TownBuilding building,
-    required TownSnapshot snapshot,
-    required TownPack pack,
-    required Locale locale,
-    required TextDirection dir,
-  }) {
-    final isOpen = _isBuildingOpen(building, snapshot);
     final isCurrent = building.id == snapshot.currentBuildingId;
     final label = TownRoomTopBar.buildingLabel(building, pack);
+    final pinLabel = _mapPinLabel(label);
     final topNeed = isOpen ? _topBuildingNeed(building.id, snapshot) : null;
     final hasPlan =
         isOpen && snapshot.activePlans.any((p) => p.buildingId == building.id);
 
+    final minStageX = math.max(4.0, -stageOffsetX - panX + 4.0);
+    final maxStageX = math.min(
+      stageW - 4.0,
+      -stageOffsetX - panX + viewW - 4.0,
+    );
+    final minStageY = math.max(2.0, -stageOffsetY + pad.top + 48.0);
+    final maxStageY = math.min(
+      stageH - 4.0,
+      -stageOffsetY + viewH - pad.bottom - 8.0,
+    );
+
+    double clampX(double x, double w) {
+      final hi = math.max(minStageX, maxStageX - w);
+      return x.clamp(minStageX, hi).toDouble();
+    }
+
+    double clampY(double y, double h) {
+      final hi = math.max(minStageY, maxStageY - h);
+      return y.clamp(minStageY, hi).toDouble();
+    }
+
+    if (isOpen) {
+      if (topNeed != null) {
+        final badgeStart = clampX(
+          (rect.x + rect.w) * stageScale - 24.0,
+          NocheSize.touch,
+        );
+        final badgeTop = clampY(rect.y * stageScale - 16.0, NocheSize.touch);
+        overlays.add(
+          PositionedDirectional(
+            start: badgeStart,
+            top: badgeTop,
+            child: TownNeedBadge(
+              key: TownMapKeys.needBadgeKey(building.id),
+              area: topNeed.area,
+              severity: topNeed.severity,
+              selected: isCurrent,
+              semanticLabel: TownWording.needVisualSemantic(topNeed.area),
+              onPressed: () => _selectBuilding(building.id),
+            ),
+          ),
+        );
+      }
+
+      if (hasPlan) {
+        const planSize = 20.0;
+        final planStart = clampX(rect.x * stageScale - 4.0, planSize);
+        final planTop = clampY(rect.y * stageScale - 4.0, planSize);
+        overlays.add(
+          PositionedDirectional(
+            start: planStart,
+            top: planTop,
+            child: IgnorePointer(
+              child: Container(
+                key: TownMapKeys.planIndicatorKey(building.id),
+                width: planSize,
+                height: planSize,
+                alignment: AlignmentDirectional.center,
+                decoration: BoxDecoration(
+                  color: NocheColors.panel.withValues(alpha: 0.92),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: NocheColors.next, width: 1.5),
+                ),
+                child: NocheIcon(
+                  NocheIcons.clock,
+                  size: 11,
+                  color: NocheColors.next,
+                  semanticLabel: TownWording.planEncounterLabel,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    // Compact floating map pin anchored right beneath the 3D building footprint.
     final semantic = isOpen
         ? TownWording.buildingOpenSemantic(
             label,
@@ -1067,72 +1073,113 @@ class TownMapScreenState extends State<TownMapScreen>
           )
         : TownWording.buildingLockedSemantic(label);
 
-    final leadingIcon = !isOpen
-        ? NocheIcon(NocheIcons.lock, size: 14, color: NocheColors.label)
-        : (topNeed != null
-              ? NocheIcon(
-                  TownNeedBadge.iconFor(topNeed.area),
-                  size: 16,
-                  color: isCurrent ? NocheColors.ground : NocheColors.listening,
-                )
-              : (hasPlan
-                    ? NocheIcon(
-                        NocheIcons.clock,
-                        size: 14,
-                        color: isCurrent
-                            ? NocheColors.ground
-                            : NocheColors.next,
-                      )
-                    : null));
+    const maxPinW = 92.0;
+    const pinH = 24.0;
+    final estPinW = (pinLabel.length * 6.4 + (isOpen ? 16.0 : 30.0)).clamp(
+      38.0,
+      maxPinW,
+    );
+    final hitW = math.max(estPinW, NocheSize.touch);
+    const hitH = NocheSize.touch;
+    final pinStart = clampX(
+      (rect.x + rect.w * 0.5) * stageScale - hitW * 0.5,
+      hitW,
+    );
+    final pinTop = clampY(
+      (rect.y + rect.h) * stageScale - 4.0 - (hitH - pinH) * 0.5,
+      hitH,
+    );
 
-    if (isCurrent && isOpen) {
-      return NochePill.selected(
-        key: TownMapKeys.buildingCardKey(building.id),
-        label: label,
-        leading: leadingIcon,
-        script: pack.language.script,
-        locale: locale,
-        semanticLabel: semantic,
-        onPressed: () => _selectBuilding(building.id),
-      );
-    }
+    final pinBg = isCurrent && isOpen
+        ? NocheColors.chip.withValues(alpha: 0.92)
+        : (isOpen
+              ? NocheColors.panel.withValues(alpha: 0.86)
+              : NocheColors.ground.withValues(alpha: 0.82));
+    final pinBorder = isCurrent && isOpen
+        ? NocheColors.next
+        : (isOpen ? NocheColors.line : NocheColors.dimLine);
 
-    return Pressable(
-      key: TownMapKeys.buildingCardKey(building.id),
-      semanticLabel: semantic,
-      onPressed: () => _selectBuilding(building.id),
-      builder: (context, _) => Container(
-        constraints: const BoxConstraints(minHeight: NocheSize.touch),
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 14,
-          vertical: 10,
-        ),
-        decoration: BoxDecoration(
-          color: isOpen ? NocheColors.panel : NocheColors.ground,
-          borderRadius: BorderRadius.circular(NocheSize.pillRadius),
-          border: Border.all(
-            color: isOpen ? NocheColors.line : NocheColors.dimLine,
-            width: 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (leadingIcon != null) ...[leadingIcon, const SizedBox(width: 6)],
-            Text(
-              label,
-              maxLines: 1,
-              softWrap: false,
-              textDirection: dir,
-              locale: locale,
-              style: NocheType.forScript(
-                NocheType.button,
-                pack.language.script,
-              ).copyWith(color: isOpen ? NocheColors.text : NocheColors.label),
+    overlays.add(
+      PositionedDirectional(
+        start: pinStart,
+        top: pinTop,
+        child: Semantics(
+          button: true,
+          label: semantic,
+          excludeSemantics: true,
+          onTap: () => _selectBuilding(building.id),
+          child: GestureDetector(
+            key: TownMapKeys.buildingCardKey(building.id),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _selectBuilding(building.id),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: NocheSize.touch,
+                minHeight: NocheSize.touch,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.center,
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    maxWidth: maxPinW,
+                    minHeight: 20,
+                    maxHeight: pinH,
+                  ),
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: pinBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: pinBorder,
+                      width: isCurrent && isOpen ? 1.5 : 1.0,
+                    ),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.center,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!isOpen) ...[
+                          NocheIcon(
+                            NocheIcons.lock,
+                            key: TownMapKeys.buildingLockKey(building.id),
+                            size: 11,
+                            color: NocheColors.label,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          pinLabel,
+                          maxLines: 1,
+                          softWrap: false,
+                          textDirection: dir,
+                          locale: locale,
+                          style:
+                              NocheType.forScript(
+                                NocheType.labelStrong,
+                                pack.language.script,
+                              ).copyWith(
+                                color: isOpen
+                                    ? NocheColors.text
+                                    : NocheColors.label,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ],
+          ),
         ),
       ),
     );
+
+    return overlays;
   }
 }

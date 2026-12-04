@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -12,6 +13,7 @@ import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_map_art.dart';
+import 'package:feature_town/src/town_map_bake.dart';
 import 'package:feature_town/src/town_map_screen.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -20,10 +22,13 @@ import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_street_router.dart';
 import 'package:feature_town/src/wording.dart';
+import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'repo_root.dart';
 import 'town_room_test_helpers.dart';
+import 'town_shots_support.dart';
 
 FakeTownPack _makeCoherentTownPack({
   Language? language,
@@ -1930,4 +1935,893 @@ void main() {
       await TownWorldSpritePack.load();
     });
   });
+
+  group(
+    '3D Isometric Bake, Full-Bleed Chrome, and textScaler=2.0 Overflow Guards',
+    () {
+      Future<void> loadNocheFontsForTest() async {
+        final dir = '${repoRoot().path}/coqui/packages/core/coqui_ui';
+        for (final entry in nocheFontFiles.entries) {
+          for (final prefix in const ['', 'packages/coqui_ui/']) {
+            final loader = FontLoader('$prefix${entry.key}');
+            for (final path in entry.value.values) {
+              loader.addFont(
+                Future.value(
+                  ByteData.sublistView(File('$dir/$path').readAsBytesSync()),
+                ),
+              );
+            }
+            await loader.load();
+          }
+        }
+      }
+
+      FakeTownPack loadRealPack(String langCode, Language language) {
+        final content = TownShotContent.load(langCode);
+        final dir = '${repoRoot().path}/content/town/$langCode';
+        final signsFile = File('$dir/signs.json');
+        final signs = <String, String>{};
+        if (signsFile.existsSync()) {
+          final raw =
+              jsonDecode(signsFile.readAsStringSync()) as Map<String, dynamic>;
+          for (final e in raw.entries) {
+            if (e.value is String) {
+              signs[e.key] = e.value as String;
+            }
+          }
+        }
+        return FakeTownPack(
+          language: language,
+          layout: content.pack.layout,
+          items: content.pack.items,
+          rooms: content.pack.rooms,
+          npcs: content.npcs,
+          signs: signs,
+        );
+      }
+
+      final Language frenchTestLanguage = Language(
+        code: 'fr',
+        englishName: 'French',
+        nativeName: 'Français',
+        recognitionLocale: 'fr-FR',
+        direction: LanguageDirection.ltr,
+        script: 'Latn',
+        partnerName: 'Camille',
+        callAgentId: 'agent_french_test',
+        micWords: Language.spanish.micWords,
+        tabNames: Language.spanish.tabNames,
+      );
+
+      test('16. 15-building / 19-street es 3D bake + fr/ar 1D fallback layouts project cleanly', () async {
+        TownWorldSpritePack.resetCacheForTest();
+        TownMapArt.clearCacheForTest();
+
+        final esPack = loadRealPack('es', Language.spanish);
+        final world = await TownWorldSpritePack.load();
+        final spritePack = await CreatorSpritePack.load();
+
+        expect(esPack.layout.nodes.length, 15);
+        expect(esPack.layout.streets.length, 19);
+        expect(esPack.layout.buildings.length, 15);
+
+        final proj = TownLayoutProjection.fromLayout(
+          esPack.layout,
+          canvasW: 216,
+          canvasH: 384,
+        );
+        for (final node in esPack.layout.nodes) {
+          final c = proj.layoutToCanvas((x: node.x, y: node.y));
+          expect(c.x.isFinite, isTrue);
+          expect(c.y.isFinite, isTrue);
+          expect(c.x, inInclusiveRange(0.0, 216.0));
+          expect(c.y, inInclusiveRange(0.0, 384.0));
+        }
+
+        final openIds = <String>{
+          'home',
+          'town_square',
+          'town_beach',
+          'town_fort',
+        };
+        final blockPix = <TownTimeBlock, Uint32List>{};
+
+        for (final block in TownTimeBlock.values) {
+          final baked = TownMapBake.bake(
+            engine: PpEngine(w: 216, h: 384, s: 26, still: true),
+            layout: esPack.layout,
+            projection: proj,
+            block: block,
+            openBuildingIds: openIds,
+            worldSprites: world,
+            pack: esPack,
+          );
+          expect(baked.waterPix, isNotEmpty);
+          expect(baked.fortFlagPoles, isNotEmpty);
+          expect(baked.fountainTops, isNotEmpty);
+          expect(baked.lampWorlds, isNotEmpty);
+          expect(baked.hitRects.length, 15);
+          for (final entry in baked.hitRects.entries) {
+            final r = entry.value;
+            expect(r.x, greaterThanOrEqualTo(0), reason: '${entry.key} x');
+            expect(r.y, greaterThanOrEqualTo(0), reason: '${entry.key} y');
+            expect(
+              r.x + r.w,
+              lessThanOrEqualTo(216),
+              reason: '${entry.key} right',
+            );
+            expect(
+              r.y + r.h,
+              lessThanOrEqualTo(384),
+              reason: '${entry.key} bottom',
+            );
+            expect(r.w, greaterThanOrEqualTo(26), reason: '${entry.key} w');
+            expect(r.h, greaterThanOrEqualTo(26), reason: '${entry.key} h');
+          }
+
+          final snap = TownSnapshot(
+            currentBuildingId: 'home',
+            currentRoomId: 'family_house_front',
+            timeBlock: block,
+            townDay: 1,
+            money: 25,
+            appearance: CreatorCatalog.defaultAppearance,
+            unlockedBuildingIds: openIds,
+          );
+          final pix = Uint32List(216 * 384);
+          TownMapArt.renderTownFrame(
+            engine: PpEngine(w: 216, h: 384, s: 26),
+            display: pix,
+            layout: esPack.layout,
+            snapshot: snap,
+            animTick: 0,
+            spritePack: spritePack,
+            worldSprites: world,
+          );
+          blockPix[block] = pix;
+        }
+
+        // All 5 times of day produce distinct atmospheric renders.
+        final blocks = TownTimeBlock.values;
+        for (var i = 0; i < blocks.length; i++) {
+          for (var j = i + 1; j < blocks.length; j++) {
+            expect(
+              buffersEqual(blockPix[blocks[i]]!, blockPix[blocks[j]]!),
+              isFalse,
+              reason: '${blocks[i]} vs ${blocks[j]}',
+            );
+          }
+        }
+
+        // FR and AR 2-node 1D horizontal fallback layouts project cleanly.
+        for (final pair in [
+          ('fr', frenchTestLanguage),
+          ('ar', arabicTestLanguage),
+        ]) {
+          final p = loadRealPack(pair.$1, pair.$2);
+          expect(p.layout.nodes.length, 2);
+          final fProj = TownLayoutProjection.fromLayout(
+            p.layout,
+            canvasW: 216,
+            canvasH: 384,
+          );
+          for (final node in p.layout.nodes) {
+            final c = fProj.layoutToCanvas((x: node.x, y: node.y));
+            expect(c.x.isFinite, isTrue);
+            expect(c.y.isFinite, isTrue);
+          }
+          final baked = TownMapBake.bake(
+            engine: PpEngine(w: 216, h: 384, s: 26, still: true),
+            layout: p.layout,
+            projection: fProj,
+            block: TownTimeBlock.morning,
+            openBuildingIds: {for (final b in p.layout.buildings) b.id},
+            worldSprites: world,
+            pack: p,
+          );
+          expect(baked.hitRects.length, p.layout.buildings.length);
+          final rects = baked.hitRects.values.toList();
+          for (var i = 0; i < rects.length; i++) {
+            expect(rects[i].w, greaterThanOrEqualTo(26));
+            expect(rects[i].h, greaterThanOrEqualTo(26));
+            for (var j = i + 1; j < rects.length; j++) {
+              final overlapX =
+                  rects[i].x < rects[j].x + rects[j].w &&
+                  rects[i].x + rects[i].w > rects[j].x;
+              final overlapY =
+                  rects[i].y < rects[j].y + rects[j].h &&
+                  rects[i].y + rects[i].h > rects[j].y;
+              expect(
+                overlapX && overlapY,
+                isFalse,
+                reason: '${pair.$1} hitRects $i and $j overlapped',
+              );
+            }
+          }
+        }
+      });
+
+      testWidgets(
+        '17. TownRoomScreen and TownMapScreen render full-bleed edge-to-edge while HUD controls stay inside MediaQuery.padding',
+        (tester) async {
+          final loaded = await tester.runAsync(() async {
+            TownWorldSpritePack.resetCacheForTest();
+            TownMapArt.clearCacheForTest();
+            final esPack = loadRealPack('es', Language.spanish);
+            final world = await TownWorldSpritePack.load();
+            final spritePack = await CreatorSpritePack.load();
+            return (esPack, world, spritePack);
+          });
+          final esPack = loaded!.$1;
+          final world = loaded.$2;
+          final spritePack = loaded.$3;
+
+          tester.view.physicalSize = const Size(390, 844);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          const pad = EdgeInsets.only(top: 64, bottom: 96);
+          final progress = FakeProgressStore();
+          final openIds = <String>{
+            'family_house',
+            'home',
+            'town_square',
+            'town_beach',
+            'town_fort',
+          };
+          final frontRoom = esPack.rooms['family_house_front']!;
+          final dueItemId = frontRoom.touchAreas
+              .map((ta) => ta.itemId)
+              .whereType<String>()
+              .firstWhere((id) => esPack.items.containsKey(id));
+          final snap = TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_front',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 25,
+            appearance: CreatorCatalog.defaultAppearance,
+            unlockedBuildingIds: openIds,
+            activePlans: [
+              TownPlan(
+                id: 'plan_square',
+                wordId: dueItemId,
+                buildingId: 'town_square',
+                townDay: 1,
+                timeBlock: TownTimeBlock.morning,
+              ),
+            ],
+          );
+          final engine = FakeTownEngine(initialState: snap);
+          final services = makeRoomServices(
+            engine: engine,
+            pack: esPack,
+            progress: progress,
+          );
+          final now = services.clock.nowMs();
+          progress.put(
+            WordRecord(
+              w: dueItemId,
+              primera: now - 100000,
+              ear: SkillRecord(etapa: 1, due: now - 1000),
+            ),
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: MediaQuery(
+                data: const MediaQueryData(size: Size(390, 844), padding: pad),
+                child: Scaffold(
+                  body: TownRoomScreen(
+                    services: services,
+                    spritePack: spritePack,
+                    worldSprites: world,
+                    onOpenMap: () {},
+                    initialArrivalPlan: TownPlan(
+                      id: 'plan_home',
+                      wordId: dueItemId,
+                      buildingId: 'family_house',
+                      townDay: 1,
+                      timeBlock: TownTimeBlock.morning,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          final roomStageRect = tester.getRect(
+            find.byKey(TownRoomKeys.stagePixelViewKey),
+          );
+          expect(roomStageRect.left, lessThanOrEqualTo(0.0));
+          expect(roomStageRect.top, lessThanOrEqualTo(0.0));
+          expect(roomStageRect.right, greaterThanOrEqualTo(390.0));
+          expect(roomStageRect.bottom, greaterThanOrEqualTo(844.0));
+
+          for (final key in const [
+            TownRoomKeys.mapButtonKey,
+            TownRoomKeys.quietToggleKey,
+            TownRoomKeys.planEncounterBannerKey,
+            TownRoomKeys.a1DueReviewButtonKey,
+          ]) {
+            final finder = find.byKey(key);
+            expect(finder, findsOneWidget, reason: '$key should be visible');
+            final r = tester.getRect(finder);
+            expect(r.top, greaterThanOrEqualTo(64.0), reason: '$key top');
+            expect(
+              r.bottom,
+              lessThanOrEqualTo(844.0 - 96.0),
+              reason: '$key bottom',
+            );
+            expect(r.left, greaterThanOrEqualTo(0.0), reason: '$key left');
+            expect(r.right, lessThanOrEqualTo(390.0), reason: '$key right');
+          }
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: MediaQuery(
+                data: const MediaQueryData(size: Size(390, 844), padding: pad),
+                child: Scaffold(
+                  body: TownMapScreen(
+                    services: services,
+                    spritePack: spritePack,
+                    worldSprites: world,
+                    onBackToRoom: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          final mapStageRect = tester.getRect(
+            find.byKey(TownMapKeys.pixelViewKey),
+          );
+          expect(mapStageRect.left, lessThanOrEqualTo(0.0));
+          expect(mapStageRect.top, lessThanOrEqualTo(0.0));
+          expect(mapStageRect.right, greaterThanOrEqualTo(390.0));
+          expect(mapStageRect.bottom, greaterThanOrEqualTo(844.0));
+
+          for (final key in [
+            TownMapKeys.backToRoomKey,
+            TownMapKeys.timeBlockKey,
+            for (final b in esPack.layout.buildings)
+              TownMapKeys.buildingCardKey(b.id),
+          ]) {
+            final finder = find.byKey(key);
+            expect(finder, findsOneWidget, reason: '$key should be visible');
+            final r = tester.getRect(finder);
+            expect(r.top, greaterThanOrEqualTo(64.0), reason: '$key top');
+            expect(
+              r.bottom,
+              lessThanOrEqualTo(844.0 - 96.0),
+              reason: '$key bottom',
+            );
+            expect(r.left, greaterThanOrEqualTo(0.0), reason: '$key left');
+            expect(r.right, lessThanOrEqualTo(390.0), reason: '$key right');
+          }
+          for (final b in esPack.layout.buildings) {
+            final pinSize = tester.getSize(
+              find.byKey(TownMapKeys.buildingCardKey(b.id)),
+            );
+            expect(
+              pinSize.width,
+              greaterThanOrEqualTo(NocheSize.touch),
+              reason: '${b.id} touch width',
+            );
+            expect(
+              pinSize.height,
+              greaterThanOrEqualTo(NocheSize.touch),
+              reason: '${b.id} touch height',
+            );
+          }
+        },
+      );
+
+      testWidgets(
+        '18. Zero RenderFlex overflow at textScaler = 2.0 across es, fr, ar at 320px and 412px widths',
+        (tester) async {
+          final loaded = await tester.runAsync(() async {
+            TownWorldSpritePack.resetCacheForTest();
+            TownMapArt.clearCacheForTest();
+            await loadNocheFontsForTest();
+            final world = await TownWorldSpritePack.load();
+            final spritePack = await CreatorSpritePack.load();
+            return (world, spritePack);
+          });
+          final world = loaded!.$1;
+          final spritePack = loaded.$2;
+
+          final specs = <(String, Language, TextDirection, Locale)>[
+            ('es', Language.spanish, TextDirection.ltr, const Locale('es')),
+            ('fr', frenchTestLanguage, TextDirection.ltr, const Locale('fr')),
+            ('ar', arabicTestLanguage, TextDirection.rtl, const Locale('ar')),
+          ];
+
+          final overflowErrors = <String>[];
+          final prevOnError = FlutterError.onError;
+          FlutterError.onError = (details) {
+            final msg = details.exceptionAsString();
+            if (msg.contains('overflowed') || msg.contains('RenderFlex')) {
+              overflowErrors.add(msg);
+            } else {
+              prevOnError?.call(details);
+            }
+          };
+
+          try {
+            for (final spec in specs) {
+              final pack = loadRealPack(spec.$1, spec.$2);
+              final homeRoomId = pack.rooms.keys.first;
+              final firstBuildingId = pack.layout.buildings.first.id;
+              final allIds = {for (final b in pack.layout.buildings) b.id};
+              final itemIds = pack.items.keys.take(2).toList();
+              final ownedItem = itemIds.isNotEmpty ? itemIds.first : 'bed';
+
+              for (final width in const [320.0, 412.0]) {
+                tester.view.physicalSize = Size(width, 844);
+                tester.view.devicePixelRatio = 1.0;
+
+                final progress = FakeProgressStore();
+                final now = DateTime.now().millisecondsSinceEpoch;
+                if (itemIds.isNotEmpty) {
+                  progress.put(
+                    WordRecord(
+                      w: itemIds.first,
+                      primera: now - 100000,
+                      ear: SkillRecord(etapa: 1, due: now - 1000),
+                    ),
+                  );
+                }
+
+                final snap = TownSnapshot(
+                  currentBuildingId: firstBuildingId,
+                  currentRoomId: homeRoomId,
+                  timeBlock: TownTimeBlock.morning,
+                  townDay: 1,
+                  learnerLevel: CefrLevel.a1,
+                  money: 40,
+                  appearance: CreatorCatalog.defaultAppearance,
+                  unlockedBuildingIds: allIds,
+                  ownedHomeItems: [ownedItem],
+                );
+                final engine = FakeTownEngine(initialState: snap);
+                final services = makeRoomServices(
+                  engine: engine,
+                  pack: pack,
+                  progress: progress,
+                );
+
+                final media = MediaQueryData(
+                  size: Size(width, 844),
+                  padding: const EdgeInsets.only(top: 64, bottom: 96),
+                  textScaler: const TextScaler.linear(2.0),
+                );
+
+                // A) TownRoomScreen with banners + items drawer open
+                await tester.pumpWidget(
+                  MaterialApp(
+                    home: MediaQuery(
+                      data: media,
+                      child: Directionality(
+                        textDirection: spec.$3,
+                        child: Scaffold(
+                          body: TownRoomScreen(
+                            services: services,
+                            spritePack: spritePack,
+                            worldSprites: world,
+                            onOpenMap: () {},
+                            onRequestGrowUp: () {},
+                            initialArrivalPlan: TownPlan(
+                              id: 'plan_${spec.$1}',
+                              wordId: ownedItem,
+                              buildingId: firstBuildingId,
+                              townDay: 1,
+                              timeBlock: TownTimeBlock.morning,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+                await tester.pump();
+                await tester.pump();
+
+                final drawerToggle = find.byKey(
+                  TownRoomKeys.itemsDrawerToggleKey,
+                );
+                if (drawerToggle.evaluate().isNotEmpty) {
+                  await tester.tap(drawerToggle);
+                  await tester.pump();
+                }
+
+                // B) TownSubtitleBar with action pills + listening options + badges
+                final promptOptions = [
+                  for (final id in itemIds)
+                    TownPromptOption(
+                      id: id,
+                      label: pack.items[id]?.lemma ?? id,
+                      itemId: id,
+                    ),
+                ];
+                await tester.pumpWidget(
+                  MaterialApp(
+                    home: MediaQuery(
+                      data: media,
+                      child: Directionality(
+                        textDirection: spec.$3,
+                        child: Scaffold(
+                          body: Align(
+                            alignment: AlignmentDirectional.bottomCenter,
+                            child: TownSubtitleBar(
+                              pack: pack,
+                              dir: spec.$3,
+                              locale: spec.$4,
+                              learnerLevel: CefrLevel.a1,
+                              quietMode: false,
+                              micState: NocheMicState.ready,
+                              previewedQuietOptionId: null,
+                              onTapWord: (_, {fullSubtitle, wordIndex}) {},
+                              onRepeat: () {},
+                              onWalkAway: () {},
+                              onListeningPick: (_) {},
+                              onPreviewQuietOption: (_) {},
+                              onConfirmQuietOption: (_) {},
+                              showClosetAction: true,
+                              showExtraIntroAction: true,
+                              canReplay: true,
+                              speakerName: pack.npcs.values.first.name,
+                              prompt: TownActivePrompt(
+                                kind: TownPromptKind.listening,
+                                speakerId: pack.npcs.keys.first,
+                                text: TownWording.a1DueReviewSemantic(),
+                                options: promptOptions,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+                await tester.pump();
+
+                // C) TownRoomItemsDrawer with buy/use/place controls
+                await tester.pumpWidget(
+                  MaterialApp(
+                    home: MediaQuery(
+                      data: media,
+                      child: Directionality(
+                        textDirection: spec.$3,
+                        child: Scaffold(
+                          body: Align(
+                            alignment: AlignmentDirectional.bottomCenter,
+                            child: TownRoomItemsDrawer(
+                              snapshot: snap,
+                              pack: pack,
+                              isHome: true,
+                              dir: spec.$3,
+                              locale: spec.$4,
+                              activeHomeItemToggles: {ownedItem},
+                              onBuyItem: (_) {},
+                              onPlaceHomeItem: (_) {},
+                              onUseHomeItem: (_) {},
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+                await tester.pump();
+
+                // D) TownMapScreen with all building pins + locked hint
+                final lockedSnap = copyTownSnapshot(
+                  snap,
+                  unlockedBuildingIds: {firstBuildingId},
+                );
+                final lockedEngine = FakeTownEngine(initialState: lockedSnap);
+                final mapServices = makeRoomServices(
+                  engine: lockedEngine,
+                  pack: pack,
+                );
+                await tester.pumpWidget(
+                  MaterialApp(
+                    home: MediaQuery(
+                      data: media,
+                      child: Directionality(
+                        textDirection: spec.$3,
+                        child: Scaffold(
+                          body: TownMapScreen(
+                            services: mapServices,
+                            spritePack: spritePack,
+                            worldSprites: world,
+                            onBackToRoom: () {},
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+                await tester.pump();
+                await tester.pump();
+
+                if (pack.layout.buildings.length > 1) {
+                  final secondId = pack.layout.buildings[1].id;
+                  final lockedCard = find.byKey(
+                    TownMapKeys.buildingCardKey(secondId),
+                  );
+                  if (lockedCard.evaluate().isNotEmpty) {
+                    await tester.tap(lockedCard);
+                    await tester.pump();
+                  }
+                }
+
+                expect(
+                  tester.takeException(),
+                  isNull,
+                  reason: '${spec.$1} width=$width',
+                );
+              }
+            }
+          } finally {
+            FlutterError.onError = prevOnError;
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          }
+
+          expect(overflowErrors, isEmpty, reason: overflowErrors.join('\n'));
+        },
+      );
+
+      test('19. Pooled PpEngine reuses buffer between travel and idle frames with zero stale z-buffer/pixel bleed', () async {
+        TownWorldSpritePack.resetCacheForTest();
+        TownMapArt.clearCacheForTest();
+
+        final esPack = loadRealPack('es', Language.spanish);
+        final world = await TownWorldSpritePack.load();
+        final spritePack = await CreatorSpritePack.load();
+
+        final route = TownStreetRouter.shortestPath(
+          esPack.layout,
+          'node_family_house',
+          'node_grocery_store',
+          learnerLevel: CefrLevel.a1,
+        );
+        expect(route.waypoints.length, greaterThanOrEqualTo(2));
+
+        final snap = TownSnapshot(
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_house_front',
+          timeBlock: TownTimeBlock.morning,
+          townDay: 1,
+          learnerLevel: CefrLevel.a1,
+          money: 25,
+          appearance: CreatorCatalog.defaultAppearance,
+          unlockedBuildingIds: const {
+            'family_house',
+            'town_park',
+            'town_square',
+            'grocery_store',
+          },
+        );
+
+        final pooled = PpEngine(w: 216, h: 384, s: 26);
+        final travelPix = Uint32List(216 * 384);
+        TownMapArt.renderTownFrame(
+          engine: pooled,
+          display: travelPix,
+          layout: esPack.layout,
+          snapshot: snap,
+          animTick: 3,
+          spritePack: spritePack,
+          worldSprites: world,
+          activeRoute: route,
+          travelProgress: 0.55,
+          pack: esPack,
+        );
+
+        final idleAfterTravel = Uint32List(216 * 384);
+        TownMapArt.renderTownFrame(
+          engine: pooled,
+          display: idleAfterTravel,
+          layout: esPack.layout,
+          snapshot: snap,
+          animTick: 0,
+          spritePack: spritePack,
+          worldSprites: world,
+          activeRoute: null,
+          pack: esPack,
+        );
+
+        final freshIdle = Uint32List(216 * 384);
+        TownMapArt.renderTownFrame(
+          engine: PpEngine(w: 216, h: 384, s: 26),
+          display: freshIdle,
+          layout: esPack.layout,
+          snapshot: snap,
+          animTick: 0,
+          spritePack: spritePack,
+          worldSprites: world,
+          activeRoute: null,
+          pack: esPack,
+        );
+
+        expect(buffersEqual(travelPix, idleAfterTravel), isFalse);
+        expect(buffersEqual(idleAfterTravel, freshIdle), isTrue);
+      });
+
+      testWidgets(
+        '20. family_house_living on 320x844 pans to reach edge doorways (kitchen x=9..30, bathroom x=196..216)',
+        (tester) async {
+          final loaded = await tester.runAsync(() async {
+            TownWorldSpritePack.resetCacheForTest();
+            TownMapArt.clearCacheForTest();
+            final esPack = loadRealPack('es', Language.spanish);
+            final world = await TownWorldSpritePack.load();
+            final spritePack = await CreatorSpritePack.load();
+            return (esPack, world, spritePack);
+          });
+          final esPack = loaded!.$1;
+          final world = loaded.$2;
+          final spritePack = loaded.$3;
+
+          tester.view.physicalSize = const Size(320, 844);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          final snap = TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_living',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 25,
+            appearance: CreatorCatalog.defaultAppearance,
+            unlockedBuildingIds: const {'family_house', 'home'},
+          );
+          final engine = FakeTownEngine(initialState: snap);
+          final services = makeRoomServices(
+            engine: engine,
+            pack: esPack,
+            reduceMotion: true,
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(320, 844),
+                  padding: EdgeInsets.only(top: 64, bottom: 96),
+                ),
+                child: Scaffold(
+                  body: TownRoomScreen(
+                    services: services,
+                    spritePack: spritePack,
+                    worldSprites: world,
+                    onOpenMap: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          final stageFinder = find.byKey(TownRoomKeys.stagePixelViewKey);
+          final scale = tester.getSize(stageFinder).width / 216.0;
+
+          // Pan right (+deltaX) to bring left kitchen doorway (x=9..30) into [0..320].
+          await tester.drag(stageFinder, const Offset(200, 0));
+          await tester.pump();
+          final leftEdgeRect = tester.getRect(stageFinder);
+          expect(leftEdgeRect.left, closeTo(0.0, 0.5));
+          final kitchenCenterX = leftEdgeRect.left + 19.5 * scale;
+          final kitchenCenterY = leftEdgeRect.top + 201.0 * scale;
+          expect(kitchenCenterX, inInclusiveRange(0.0, 320.0));
+
+          engine.commands.clear();
+          await tester.tapAt(Offset(kitchenCenterX, kitchenCenterY));
+          await tester.pump();
+          expect(
+            engine.commands.whereType<TravelTo>().map((c) => c.roomId),
+            contains('family_house_kitchen'),
+          );
+
+          // Pan left (-deltaX) to bring right bathroom doorway (x=196..216) into [0..320].
+          await tester.drag(stageFinder, const Offset(-400, 0));
+          await tester.pump();
+          final rightEdgeRect = tester.getRect(stageFinder);
+          expect(rightEdgeRect.right, closeTo(320.0, 0.5));
+          final bathCenterX = rightEdgeRect.left + 206.0 * scale;
+          final bathCenterY = rightEdgeRect.top + 223.5 * scale;
+          expect(bathCenterX, inInclusiveRange(0.0, 320.0));
+
+          engine.commands.clear();
+          await tester.tapAt(Offset(bathCenterX, bathCenterY));
+          await tester.pump();
+          expect(
+            engine.commands.whereType<TravelTo>().map((c) => c.roomId),
+            contains('family_house_bathroom'),
+          );
+
+          // Walking toward the left walkable floor also auto-pans camera toward left edge.
+          await tester.tapAt(
+            Offset(
+              rightEdgeRect.left + 120.0 * scale,
+              rightEdgeRect.top + 320.0 * scale,
+            ),
+          );
+          await tester.pump();
+          await tester.tapAt(
+            Offset(
+              tester.getRect(stageFinder).left + 45.0 * scale,
+              tester.getRect(stageFinder).top + 320.0 * scale,
+            ),
+          );
+          await tester.pump();
+          await tester.tapAt(
+            Offset(
+              tester.getRect(stageFinder).left + 22.0 * scale,
+              tester.getRect(stageFinder).top + 320.0 * scale,
+            ),
+          );
+          await tester.pump();
+          expect(tester.getRect(stageFinder).left, greaterThan(-5.0));
+
+          // With reduceMotion: false, animated walking pans camera smoothly during _onTick.
+          final animEngine = FakeTownEngine(initialState: snap);
+          final animServices = makeRoomServices(
+            engine: animEngine,
+            pack: esPack,
+            reduceMotion: false,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(320, 844),
+                  padding: EdgeInsets.only(top: 64, bottom: 96),
+                ),
+                child: Scaffold(
+                  body: TownRoomScreen(
+                    services: animServices,
+                    spritePack: spritePack,
+                    worldSprites: world,
+                    onOpenMap: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          final initialLeft = tester.getRect(stageFinder).left;
+          await tester.tapAt(
+            Offset(
+              initialLeft + 45.0 * scale,
+              tester.getRect(stageFinder).top + 320.0 * scale,
+            ),
+          );
+          for (var i = 0; i < 8; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(
+            tester.getRect(stageFinder).left,
+            greaterThan(initialLeft + 30.0),
+          );
+
+          expect(tester.takeException(), isNull);
+        },
+      );
+    },
+  );
 }
