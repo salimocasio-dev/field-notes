@@ -300,6 +300,9 @@ void main() {
           engine.emitSnapshot(copyWithState(s, clearPrompt: true));
           return const TownNoOpEvent(reason: 'walked_away');
 
+        case CompleteStop() || PayExpense() || SchedulePlan():
+          return const TownNoOpEvent(reason: 'town_command_not_wired');
+
         case BuyItem(:final itemId):
           final nextOwned = [...s.ownedHomeItems];
           if (!nextOwned.contains(itemId)) nextOwned.add(itemId);

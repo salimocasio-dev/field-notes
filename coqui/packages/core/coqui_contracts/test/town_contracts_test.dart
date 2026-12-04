@@ -353,6 +353,42 @@ void main() {
       expect(minimal.tags, isEmpty);
     });
 
+    test('TownItem meaning round-trips, is omitted when null, and counts', () {
+      TownItem make(String? meaning) => TownItem(
+        id: 'pan',
+        lemma: 'pan',
+        kind: ItemKind.word,
+        level: CefrLevel.a1,
+        meaning: meaning,
+      );
+      final withMeaning = make('bread');
+      final json = withMeaning.toJson();
+      expect(json['meaning'], 'bread');
+      final decoded = TownItem.fromJson(
+        jsonDecode(jsonEncode(json)) as Map<String, dynamic>,
+      );
+      expect(decoded.meaning, 'bread');
+      expect(decoded, withMeaning);
+
+      final none = make(null);
+      expect(none.toJson().containsKey('meaning'), isFalse);
+
+      final old = TownItem.fromJson({
+        'id': 'pan',
+        'lemma': 'pan',
+        'kind': 'word',
+        'level': 'a1',
+      });
+      expect(old.meaning, isNull);
+      expect(old.toJson().containsKey('meaning'), isFalse);
+      expect(TownItem.fromJson(old.toJson()).toJson(), old.toJson());
+
+      expect(withMeaning, isNot(none));
+      expect(withMeaning.hashCode, isNot(none.hashCode));
+      expect(withMeaning, isNot(make('loaf')));
+      expect(withMeaning.hashCode, isNot(make('loaf').hashCode));
+    });
+
     test(
       'TownDialogueRule round-trips with nested criteria and optional fields',
       () {
@@ -1229,7 +1265,7 @@ void main() {
   });
 
   group('TownCommand and TownEvent exhaustive switches & equality', () {
-    test('exhaustive switch over all 13 TownCommand variants', () {
+    test('exhaustive switch over all 16 TownCommand variants', () {
       final appearance = CharacterAppearance(
         bodyId: 'b',
         skinToneId: 's',
@@ -1251,6 +1287,9 @@ void main() {
         const PlaceHomeItem('lamp', spotId: 'desk'),
         UpdateAppearance(appearance),
         const SetQuietMode(true),
+        const CompleteStop(rewardMoney: 5),
+        const PayExpense('rent', amount: 30),
+        const SchedulePlan(wordId: 'pan', buildingId: 'bakery'),
       ];
 
       String describe(TownCommand c) => switch (c) {
@@ -1267,6 +1306,9 @@ void main() {
         PlaceHomeItem(:final itemId) => 'place:$itemId',
         UpdateAppearance() => 'appearance',
         SetQuietMode(:final enabled) => 'quietMode:$enabled',
+        CompleteStop(:final rewardMoney) => 'stop:$rewardMoney',
+        PayExpense(:final expenseId) => 'pay:$expenseId',
+        SchedulePlan(:final wordId) => 'schedule:$wordId',
       };
 
       expect(commands.map(describe).toList(), [
@@ -1283,6 +1325,9 @@ void main() {
         'place:lamp',
         'appearance',
         'quietMode:true',
+        'stop:5',
+        'pay:rent',
+        'schedule:pan',
       ]);
 
       expect(
@@ -1319,7 +1364,137 @@ void main() {
       expect(aFalse.toString(), 'SetQuietMode(false)');
     });
 
-    test('exhaustive switch over all 11 TownEvent variants', () {
+    test('CompleteStop defaults, equality, hashCode, and toString', () {
+      const d = CompleteStop();
+      expect(d.clearedNeedArea, isNull);
+      expect(d.rewardMoney, 0);
+      expect(d.countsAsNeed, isTrue);
+
+      CompleteStop make({
+        NeedArea? a = NeedArea.hungry,
+        int m = 5,
+        bool c = true,
+      }) => CompleteStop(clearedNeedArea: a, rewardMoney: m, countsAsNeed: c);
+
+      expect(make(), make());
+      expect(make().hashCode, make().hashCode);
+      for (final other in [
+        make(a: NeedArea.tired),
+        make(a: null),
+        make(m: 6),
+        make(c: false),
+      ]) {
+        expect(make(), isNot(other));
+        expect(make().hashCode, isNot(other.hashCode));
+      }
+      expect(
+        make().toString(),
+        'CompleteStop(clearedNeedArea: NeedArea.hungry, rewardMoney: 5, countsAsNeed: true)',
+      );
+    });
+
+    test('PayExpense defaults, equality, hashCode, and toString', () {
+      const d = PayExpense('rent', amount: 30);
+      expect(d.expenseId, 'rent');
+      expect(d.amount, 30);
+      expect(d.clearedNeedArea, isNull);
+      expect(d.advanceTownClock, isTrue);
+
+      PayExpense make({
+        String id = 'rent',
+        int amount = 30,
+        NeedArea? a = NeedArea.bills,
+        bool adv = true,
+      }) => PayExpense(
+        id,
+        amount: amount,
+        clearedNeedArea: a,
+        advanceTownClock: adv,
+      );
+
+      expect(make(), make());
+      expect(make().hashCode, make().hashCode);
+      for (final other in [
+        make(id: 'water'),
+        make(amount: 31),
+        make(a: null),
+        make(adv: false),
+      ]) {
+        expect(make(), isNot(other));
+        expect(make().hashCode, isNot(other.hashCode));
+      }
+      expect(
+        make().toString(),
+        'PayExpense(rent, amount: 30, clearedNeedArea: NeedArea.bills, advanceTownClock: true)',
+      );
+    });
+
+    test('SchedulePlan defaults, equality, hashCode, and toString', () {
+      const d = SchedulePlan(wordId: 'pan', buildingId: 'bakery');
+      expect(d.kind, isNull);
+      expect(d.townDay, isNull);
+      expect(d.timeBlock, isNull);
+      expect(d.id, isNull);
+
+      SchedulePlan make({
+        String word = 'pan',
+        String building = 'bakery',
+        TownPlanKind? kind = TownPlanKind.tomorrow,
+        int? day = 3,
+        TownTimeBlock? block = TownTimeBlock.evening,
+        String? id = 'p1',
+      }) => SchedulePlan(
+        wordId: word,
+        buildingId: building,
+        kind: kind,
+        townDay: day,
+        timeBlock: block,
+        id: id,
+      );
+
+      expect(make(), make());
+      expect(make().hashCode, make().hashCode);
+      for (final other in [
+        make(word: 'leche'),
+        make(building: 'home'),
+        make(kind: TownPlanKind.recurring),
+        make(kind: null),
+        make(day: 4),
+        make(day: null),
+        make(block: TownTimeBlock.morning),
+        make(block: null),
+        make(id: 'p2'),
+        make(id: null),
+      ]) {
+        expect(make(), isNot(other));
+        expect(make().hashCode, isNot(other.hashCode));
+      }
+      expect(
+        make().toString(),
+        'SchedulePlan(pan, bakery, kind: TownPlanKind.tomorrow, townDay: 3, timeBlock: TownTimeBlock.evening, id: p1)',
+      );
+    });
+
+    test('TownPlanScheduledEvent equality, hashCode, and toString', () {
+      TownPlan plan(String id, int day) => TownPlan(
+        id: id,
+        wordId: 'pan',
+        buildingId: 'bakery',
+        townDay: day,
+        timeBlock: TownTimeBlock.morning,
+      );
+      final a = TownPlanScheduledEvent(plan: plan('p1', 2));
+      final b = TownPlanScheduledEvent(plan: plan('p1', 2));
+      final c = TownPlanScheduledEvent(plan: plan('p1', 3));
+      expect(a.plan.townDay, 2);
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      expect(a, isNot(c));
+      expect(a.hashCode, isNot(c.hashCode));
+      expect(a.toString(), 'TownPlanScheduledEvent(p1)');
+    });
+
+    test('exhaustive switch over all 12 TownEvent variants', () {
       final appearance = CharacterAppearance(
         bodyId: 'b',
         skinToneId: 's',
@@ -1366,6 +1541,7 @@ void main() {
           spotId: 'desk',
         ),
         TownAppearanceUpdatedEvent(appearance: appearance),
+        const TownPlanScheduledEvent(plan: plan),
         const TownPlanResolvedEvent(
           plan: plan,
           remembered: true,
@@ -1384,6 +1560,7 @@ void main() {
         TownDayAdvancedEvent() => 'day',
         TownInventoryChangedEvent() => 'inventory',
         TownAppearanceUpdatedEvent() => 'appearance',
+        TownPlanScheduledEvent() => 'scheduled',
         TownPlanResolvedEvent() => 'plan',
       };
 
@@ -1398,6 +1575,7 @@ void main() {
         'day',
         'inventory',
         'appearance',
+        'scheduled',
         'plan',
       ]);
       expect(

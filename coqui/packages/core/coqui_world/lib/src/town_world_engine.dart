@@ -1083,6 +1083,9 @@ class TownWorldEngine implements TownEngine {
       SubmitSpeech() => _handleSubmitSpeech(cmd),
       SubmitQuietBubble() => _handleSubmitQuietBubble(cmd),
       SetQuietMode() => _handleSetQuietMode(cmd),
+      CompleteStop() ||
+      PayExpense() ||
+      SchedulePlan() => const TownNoOpEvent(reason: 'town_command_not_wired'),
     };
     _emitEvent(event);
     return event;
