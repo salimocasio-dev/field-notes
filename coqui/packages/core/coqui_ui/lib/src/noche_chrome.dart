@@ -1,6 +1,7 @@
 /// Noche chrome: floating tab bar, bottom sheet, and screen frame.
 library;
 
+import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole, lerpDouble;
 
 import 'package:coqui_ui/src/noche_a11y.dart';
@@ -33,6 +34,10 @@ abstract final class NocheTabs {
 /// `NocheType.forScript`. The Map disc is a 56 circle in `next` with a 26
 /// `onAccent` map icon (stroke 2.2), raised 24 above the bar with a 4 px ring
 /// of `ground`, on every screen.
+///
+/// The bar keeps its size at any text size. It caps its own label scale (one
+/// scale for all five labels) so the label stays under the icon pill inside the
+/// bar, and Arabic names also stay within their column.
 class NocheTabBar extends StatefulWidget {
   const NocheTabBar({
     super.key,
@@ -72,6 +77,10 @@ class NocheTabBar extends StatefulWidget {
   @override
   State<NocheTabBar> createState() => _NocheTabBarState();
 }
+
+const double _tabPillHeight = 28;
+const double _tabPillGap = 4;
+const double _tabBorderWidth = 1;
 
 class _NocheTabBarState extends State<NocheTabBar>
     with TickerProviderStateMixin {
@@ -166,6 +175,43 @@ class _NocheTabBarState extends State<NocheTabBar>
     super.dispose();
   }
 
+  /// The text scaler for all five labels. The bar's size is fixed, so a label
+  /// may only grow to the room under the icon pill; Arabic names are also kept
+  /// within their column (never below 1.0 for width).
+  TextScaler _labelScaler(BuildContext context, double barWidth) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final style = NocheType.forScript(NocheType.tabLabel, widget.script);
+    final fontSize = style.fontSize ?? 12;
+    if (scaler.scale(fontSize) <= fontSize) return scaler;
+
+    final lineHeight = fontSize * (style.height ?? 1);
+    var cap =
+        (NocheSize.tabBarHeight -
+            2 * _tabBorderWidth -
+            _tabPillHeight -
+            _tabPillGap) /
+        lineHeight;
+    if (widget.script == 'Arab') {
+      final column = (barWidth - 2 * _tabBorderWidth) / NocheTabs.order.length;
+      final nameStyle = NocheType.forScript(NocheType.tabLabelOn, 'Arab');
+      var widest = 0.0;
+      for (final id in NocheTabs.order) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.tabNames[id] ?? '', style: nameStyle),
+          textDirection: TextDirection.ltr,
+          locale: widget.languageCode == null
+              ? null
+              : Locale(widget.languageCode!),
+          maxLines: 1,
+        )..layout();
+        widest = math.max(widest, painter.width);
+        painter.dispose();
+      }
+      if (widest > 0) cap = math.min(cap, math.max(1.0, (column - 4) / widest));
+    }
+    return scaler.clamp(maxScaleFactor: cap);
+  }
+
   @override
   Widget build(BuildContext context) {
     assert(
@@ -195,148 +241,163 @@ class _NocheTabBarState extends State<NocheTabBar>
           NocheSize.tabBarInset,
           NocheSize.tabBarInset + safeBottom,
         ),
-        child: SizedBox(
-          height: totalBoxHeight,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              PositionedDirectional(
-                start: 0,
-                end: 0,
-                top: NocheTabBar.mapRise,
-                height: NocheSize.tabBarHeight,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: NocheColors.panel,
-                    border: Border.all(color: NocheColors.line, width: 1),
-                    borderRadius: BorderRadius.circular(NocheSize.tabBarRadius),
-                  ),
-                  child: NocheLtr(
-                    child: IgnorePointer(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          SizedBox(
-                            height: 28,
-                            child: LayoutBuilder(
-                              builder: (context, constraints) {
-                                final slotWidth =
-                                    constraints.maxWidth /
-                                    NocheTabs.order.length;
-                                return AnimatedBuilder(
-                                  animation: Listenable.merge([
-                                    _posController,
-                                    _visController,
-                                  ]),
-                                  builder: (context, _) {
-                                    final pos = motion.reduced
-                                        ? _toIndex
-                                        : (lerpDouble(
-                                                _fromIndex,
-                                                _toIndex,
-                                                motion.travel.transform(
-                                                  _posController.value,
-                                                ),
-                                              ) ??
-                                              _toIndex);
-                                    final pillOpacity = _visController.value
-                                        .clamp(0.0, 1.0);
-                                    final pillScale = motion.reduced
-                                        ? 1.0
-                                        : 0.5 + 0.5 * pillOpacity;
-                                    final pillStart =
-                                        pos * slotWidth + (slotWidth - 48) / 2;
-                                    return Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        PositionedDirectional(
-                                          start: pillStart,
-                                          top: 0,
-                                          width: 48,
-                                          height: 28,
-                                          child: Opacity(
-                                            opacity: pillOpacity,
-                                            child: Transform.scale(
-                                              scale: pillScale,
-                                              child: DecoratedBox(
-                                                key: const ValueKey(
-                                                  'noche_tab_pill',
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: NocheColors.line,
-                                                  borderRadius:
-                                                      BorderRadius.circular(14),
+        child: LayoutBuilder(
+          builder: (context, constraints) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: _labelScaler(context, constraints.maxWidth)),
+            child: SizedBox(
+              height: totalBoxHeight,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  PositionedDirectional(
+                    start: 0,
+                    end: 0,
+                    top: NocheTabBar.mapRise,
+                    height: NocheSize.tabBarHeight,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: NocheColors.panel,
+                        border: Border.all(
+                          color: NocheColors.line,
+                          width: _tabBorderWidth,
+                        ),
+                        borderRadius: BorderRadius.circular(
+                          NocheSize.tabBarRadius,
+                        ),
+                      ),
+                      child: NocheLtr(
+                        child: IgnorePointer(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                height: _tabPillHeight,
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final slotWidth =
+                                        constraints.maxWidth /
+                                        NocheTabs.order.length;
+                                    return AnimatedBuilder(
+                                      animation: Listenable.merge([
+                                        _posController,
+                                        _visController,
+                                      ]),
+                                      builder: (context, _) {
+                                        final pos = motion.reduced
+                                            ? _toIndex
+                                            : (lerpDouble(
+                                                    _fromIndex,
+                                                    _toIndex,
+                                                    motion.travel.transform(
+                                                      _posController.value,
+                                                    ),
+                                                  ) ??
+                                                  _toIndex);
+                                        final pillOpacity = _visController.value
+                                            .clamp(0.0, 1.0);
+                                        final pillScale = motion.reduced
+                                            ? 1.0
+                                            : 0.5 + 0.5 * pillOpacity;
+                                        final pillStart =
+                                            pos * slotWidth +
+                                            (slotWidth - 48) / 2;
+                                        return Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            PositionedDirectional(
+                                              start: pillStart,
+                                              top: 0,
+                                              width: 48,
+                                              height: _tabPillHeight,
+                                              child: Opacity(
+                                                opacity: pillOpacity,
+                                                child: Transform.scale(
+                                                  scale: pillScale,
+                                                  child: DecoratedBox(
+                                                    key: const ValueKey(
+                                                      'noche_tab_pill',
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: NocheColors.line,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            14,
+                                                          ),
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                        ),
-                                      ],
+                                          ],
+                                        );
+                                      },
                                     );
                                   },
-                                );
-                              },
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Opacity(
-                            opacity: 0,
-                            child: ExcludeSemantics(
-                              child: Text(
-                                metricGlyph,
-                                maxLines: 1,
-                                softWrap: false,
-                                locale: locale,
-                                style: NocheType.forScript(
-                                  NocheType.tabLabel,
-                                  widget.script,
                                 ),
                               ),
-                            ),
+                              const SizedBox(height: _tabPillGap),
+                              Opacity(
+                                opacity: 0,
+                                child: ExcludeSemantics(
+                                  child: Text(
+                                    metricGlyph,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    locale: locale,
+                                    style: NocheType.forScript(
+                                      NocheType.tabLabel,
+                                      widget.script,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Fixed visual order: library, words, map, speak, me never mirrors.
+                  Positioned.fill(
+                    child: NocheLtr(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final id in NocheTabs.order)
+                            Expanded(
+                              child: id == NocheTabs.map
+                                  ? _MapTab(
+                                      key: NocheTabBar.itemKey(id),
+                                      label: widget.tabNames[id] ?? '',
+                                      selected: widget.selectedId == id,
+                                      script: widget.script,
+                                      locale: locale,
+                                      onTap: () => widget.onTap(id),
+                                    )
+                                  : Padding(
+                                      padding: const EdgeInsetsDirectional.only(
+                                        top: NocheTabBar.mapRise,
+                                      ),
+                                      child: _RegularTab(
+                                        key: NocheTabBar.itemKey(id),
+                                        icon: NocheTabBar._iconFor(id),
+                                        label: widget.tabNames[id] ?? '',
+                                        selected: widget.selectedId == id,
+                                        script: widget.script,
+                                        locale: locale,
+                                        onTap: () => widget.onTap(id),
+                                      ),
+                                    ),
+                            ),
                         ],
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
-              // Fixed visual order: library, words, map, speak, me never mirrors.
-              Positioned.fill(
-                child: NocheLtr(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final id in NocheTabs.order)
-                        Expanded(
-                          child: id == NocheTabs.map
-                              ? _MapTab(
-                                  key: NocheTabBar.itemKey(id),
-                                  label: widget.tabNames[id] ?? '',
-                                  selected: widget.selectedId == id,
-                                  script: widget.script,
-                                  locale: locale,
-                                  onTap: () => widget.onTap(id),
-                                )
-                              : Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    top: NocheTabBar.mapRise,
-                                  ),
-                                  child: _RegularTab(
-                                    key: NocheTabBar.itemKey(id),
-                                    icon: NocheTabBar._iconFor(id),
-                                    label: widget.tabNames[id] ?? '',
-                                    selected: widget.selectedId == id,
-                                    script: widget.script,
-                                    locale: locale,
-                                    onTap: () => widget.onTap(id),
-                                  ),
-                                ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -389,7 +450,7 @@ class _RegularTab extends StatelessWidget {
               children: [
                 Container(
                   width: 48,
-                  height: 28,
+                  height: _tabPillHeight,
                   alignment: AlignmentDirectional.center,
                   decoration: BoxDecoration(
                     color: Colors.transparent,
@@ -397,7 +458,7 @@ class _RegularTab extends StatelessWidget {
                   ),
                   child: NocheIcon(icon, size: 22, color: color),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: _tabPillGap),
                 Text(
                   label,
                   maxLines: 1,
