@@ -2305,6 +2305,21 @@ void main() {
             expect(r.left, greaterThanOrEqualTo(0.0), reason: '$key left');
             expect(r.right, lessThanOrEqualTo(390.0), reason: '$key right');
           }
+          for (final b in esPack.layout.buildings) {
+            final pinSize = tester.getSize(
+              find.byKey(TownMapKeys.buildingCardKey(b.id)),
+            );
+            expect(
+              pinSize.width,
+              greaterThanOrEqualTo(NocheSize.touch),
+              reason: '${b.id} touch width',
+            );
+            expect(
+              pinSize.height,
+              greaterThanOrEqualTo(NocheSize.touch),
+              reason: '${b.id} touch height',
+            );
+          }
         },
       );
 

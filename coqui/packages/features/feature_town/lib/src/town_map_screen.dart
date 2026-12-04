@@ -1079,11 +1079,16 @@ class TownMapScreenState extends State<TownMapScreen>
       38.0,
       maxPinW,
     );
+    final hitW = math.max(estPinW, NocheSize.touch);
+    const hitH = NocheSize.touch;
     final pinStart = clampX(
-      (rect.x + rect.w * 0.5) * stageScale - estPinW * 0.5,
-      estPinW,
+      (rect.x + rect.w * 0.5) * stageScale - hitW * 0.5,
+      hitW,
     );
-    final pinTop = clampY((rect.y + rect.h) * stageScale - 4.0, pinH);
+    final pinTop = clampY(
+      (rect.y + rect.h) * stageScale - 4.0 - (hitH - pinH) * 0.5,
+      hitH,
+    );
 
     final pinBg = isCurrent && isOpen
         ? NocheColors.chip.withValues(alpha: 0.92)
@@ -1107,57 +1112,66 @@ class TownMapScreenState extends State<TownMapScreen>
             key: TownMapKeys.buildingCardKey(building.id),
             behavior: HitTestBehavior.opaque,
             onTap: () => _selectBuilding(building.id),
-            child: Container(
+            child: ConstrainedBox(
               constraints: const BoxConstraints(
-                minWidth: 36,
-                maxWidth: maxPinW,
-                minHeight: 20,
-                maxHeight: pinH,
+                minWidth: NocheSize.touch,
+                minHeight: NocheSize.touch,
               ),
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 7,
-                vertical: 3,
-              ),
-              decoration: BoxDecoration(
-                color: pinBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: pinBorder,
-                  width: isCurrent && isOpen ? 1.5 : 1.0,
-                ),
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
+              child: Align(
                 alignment: AlignmentDirectional.center,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (!isOpen) ...[
-                      NocheIcon(
-                        NocheIcons.lock,
-                        key: TownMapKeys.buildingLockKey(building.id),
-                        size: 11,
-                        color: NocheColors.label,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      pinLabel,
-                      maxLines: 1,
-                      softWrap: false,
-                      textDirection: dir,
-                      locale: locale,
-                      style:
-                          NocheType.forScript(
-                            NocheType.labelStrong,
-                            pack.language.script,
-                          ).copyWith(
-                            color: isOpen
-                                ? NocheColors.text
-                                : NocheColors.label,
-                          ),
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    maxWidth: maxPinW,
+                    minHeight: 20,
+                    maxHeight: pinH,
+                  ),
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: pinBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: pinBorder,
+                      width: isCurrent && isOpen ? 1.5 : 1.0,
                     ),
-                  ],
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.center,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!isOpen) ...[
+                          NocheIcon(
+                            NocheIcons.lock,
+                            key: TownMapKeys.buildingLockKey(building.id),
+                            size: 11,
+                            color: NocheColors.label,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          pinLabel,
+                          maxLines: 1,
+                          softWrap: false,
+                          textDirection: dir,
+                          locale: locale,
+                          style:
+                              NocheType.forScript(
+                                NocheType.labelStrong,
+                                pack.language.script,
+                              ).copyWith(
+                                color: isOpen
+                                    ? NocheColors.text
+                                    : NocheColors.label,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),

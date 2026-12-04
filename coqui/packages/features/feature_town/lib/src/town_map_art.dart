@@ -293,9 +293,8 @@ abstract final class TownMapArt {
 
     final count = math.min(display.length, iso.pix.length);
     display.setRange(0, count, iso.pix, 0);
-    if (engine.pix.length == iso.pix.length) {
-      engine.pix.setAll(0, iso.pix);
-    }
+    assert(iso.pix.length == engine.pix.length);
+    engine.pix.setAll(0, iso.pix);
     return baked.hitRects;
   }
 
@@ -738,9 +737,29 @@ abstract final class TownMapArt {
 
     // Walk: trailing Mamá for A1, then player walker with z-buffer depth test.
     if (snapshot.learnerLevel == CefrLevel.a1) {
-      final mamaT = math.max(0.0, travelProgress - 0.06);
-      final mamaLayout = route.sampleAt(mamaT);
-      final mamaWorld = projection.layoutToWorld(mamaLayout);
+      final ({double x, double y, double u, double v}) mamaWorld;
+      final CreatorDirection mamaDir;
+      if (travelProgress >= 0.06) {
+        final mamaT = travelProgress - 0.06;
+        final mamaLayout = route.sampleAt(mamaT);
+        mamaWorld = projection.layoutToWorld(mamaLayout);
+        mamaDir = _screenDirectionAt(projection, iso, route, mamaT);
+      } else {
+        final aheadLayout = route.sampleAt(
+          math.min(1.0, travelProgress + 0.04),
+        );
+        final aheadWorld = projection.layoutToWorld(aheadLayout);
+        final dx = aheadWorld.x - world.x;
+        final dy = aheadWorld.y - world.y;
+        final len = math.sqrt(dx * dx + dy * dy);
+        final nx = len > 1e-6 ? dx / len : 1.0;
+        final ny = len > 1e-6 ? dy / len : 0.0;
+        final bx = world.x - nx * 0.6;
+        final by = world.y - ny * 0.6;
+        final buv = TownLayoutProjection.worldToUv(bx, by);
+        mamaWorld = (x: bx, y: by, u: buv.u, v: buv.v);
+        mamaDir = dir;
+      }
       final mamaProj = iso.project(mamaWorld.x, mamaWorld.y, 0.0);
       final mamaAppearance =
           pack?.npcs['mama']?.appearance ??
@@ -750,7 +769,7 @@ abstract final class TownMapArt {
         wx: mamaWorld.x,
         wy: mamaWorld.y,
         proj: mamaProj,
-        dir: _screenDirectionAt(projection, iso, route, mamaT),
+        dir: mamaDir,
         appearance: mamaAppearance,
         spritePack: spritePack,
         light: light,
