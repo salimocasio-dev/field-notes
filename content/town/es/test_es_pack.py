@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import math
 import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -58,6 +61,7 @@ WAVE1_A1_VOICES = {
   "colmado_clerk","guagua_driver","police_civic","vendor_plaza",
   "fonda_mesera","fonda_cook","doctor",
 }
+WAVE1_SPEND_CAP_USD = 0.29
 
 DAY1_ROOMS = ("family_house_front", "family_house_living")
 DAY1_MAMA_CONCEPTS = (
@@ -632,9 +636,52 @@ class SpanishTownPackTest(unittest.TestCase):
       if PR_IDIOM_RX.search(r["template"]):
         self.assertEqual(r.get("tags"), ["regional:pr"], r["id"])
 
+  def _assert_audio_manifest_spend_and_recordings(self, audio: dict, pack_dir: Path) -> None:
+    calls = audio["ttsCallsExecuted"]
+    self.assertIs(type(calls), int, f"ttsCallsExecuted must be int, got {type(calls).__name__}")
+    self.assertGreaterEqual(calls, 0)
+
+    ce = audio["costEstimate"]
+    w1 = ce["waves"]["wave1_a1"]
+    w2 = ce["waves"]["wave2_a2"]
+    for label, val in (
+      ("costEstimate.amountSpentUsd", ce["amountSpentUsd"]),
+      ("waves.wave1_a1.amountSpentUsd", w1["amountSpentUsd"]),
+      ("waves.wave2_a2.amountSpentUsd", w2["amountSpentUsd"]),
+    ):
+      self.assertTrue(
+        isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val),
+        f"{label} must be finite number, got {val!r}",
+      )
+
+    self.assertGreaterEqual(ce["amountSpentUsd"], 0.0)
+    self.assertLessEqual(ce["amountSpentUsd"], WAVE1_SPEND_CAP_USD)
+    self.assertGreaterEqual(w1["amountSpentUsd"], 0.0)
+    self.assertLessEqual(w1["amountSpentUsd"], WAVE1_SPEND_CAP_USD)
+    self.assertEqual(w2["amountSpentUsd"], 0.0)
+
+    pack_root = pack_dir.resolve()
+    recorded_count = 0
+    for cid, clip in audio["clips"].items():
+      if "recordedVoice" in clip:
+        recorded_count += 1
+        voice = clip["recordedVoice"]
+        self.assertTrue(isinstance(voice, str) and bool(voice.strip()), f"{cid} invalid recordedVoice={voice!r}")
+        self.assertEqual(clip["metadata"].get("wave", 2), 1, f"{cid} non-wave1 clip has recordedVoice")
+        rel = clip.get("path")
+        self.assertIsInstance(rel, str, cid)
+        self.assertEqual(rel, f"audio/es-PR/{cid}.mp3", cid)
+        mp3_path = pack_dir / rel
+        self.assertFalse(mp3_path.is_symlink(), f"{cid} mp3 is a symlink: {mp3_path}")
+        self.assertTrue(mp3_path.resolve().is_relative_to(pack_root), f"{cid} mp3 escapes pack_dir: {mp3_path}")
+        self.assertTrue(mp3_path.is_file(), f"{cid} missing recorded mp3: {mp3_path}")
+        self.assertGreater(mp3_path.stat().st_size, 0, f"{cid} empty recorded mp3: {mp3_path}")
+
+    if recorded_count > 0:
+      self.assertGreater(calls, 0)
+
   def test_audio_manifest_cost_and_zero_spend(self) -> None:
     self.assertEqual(self.audio["languageCode"], "es-PR")
-    self.assertEqual(self.audio["ttsCallsExecuted"], 0)
     self.assertTrue(self.audio["approvalRequired"])
     clips = self.audio["clips"]
     self.assertIsInstance(clips, dict)
@@ -644,7 +691,8 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual(clips["p7_s1_u10"]["speakerId"], "vecino")
     self.assertEqual(clips["p7_s10_u07"]["speakerId"], "spouse_m")
     ce = self.audio["costEstimate"]
-    self.assertEqual((ce["amountSpentUsd"], ce["clipCount"]), (0.0, 1230))
+    self.assertEqual(ce["clipCount"], 1230)
+    self._assert_audio_manifest_spend_and_recordings(self.audio, PACK_DIR)
     w1, w2 = ce["waves"]["wave1_a1"], ce["waves"]["wave2_a2"]
     self.assertEqual(w1["clipCount"] + w2["clipCount"], ce["clipCount"])
     self.assertEqual((w1["clipCount"], w2["clipCount"]), (860, 370))
@@ -652,8 +700,6 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertLessEqual(w1["allInWithAuditionsAndBufferUsd2026"], 0.7047)
     self.assertEqual(w1["pacingStandard"], "A1 Gentle Slow")
     self.assertTrue(w1.get("pacingBaselineStyle"))
-    self.assertEqual(w1["amountSpentUsd"], 0.0)
-    self.assertEqual(w2["amountSpentUsd"], 0.0)
     self.assertIn("la doctora", clips["a1_sc_6_3_01"]["text"])
     self.assertNotIn("el doctor", clips["a1_sc_6_3_01"]["text"])
 
@@ -738,6 +784,77 @@ class SpanishTownPackTest(unittest.TestCase):
     aud = w1["auditions"]
     self.assertEqual(w1["allInWithAuditionsAndBufferUsd2026"], round(w1["batchWithRetakeBufferUsd2026"] + aud["standardUsd2026"], 4))
     self.assertEqual(w1["allInWithAuditionsAndBufferUsd2027"], round(w1["batchWithRetakeBufferUsd2027"] + aud["standardUsd2027"], 4))
+
+  def test_audio_manifest_recorded_wave1_state(self) -> None:
+    wave1_cid = next(cid for cid, c in self.audio["clips"].items() if c["metadata"].get("wave", 2) == 1)
+    wave2_cid = next(cid for cid, c in self.audio["clips"].items() if c["metadata"].get("wave", 2) == 2)
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      tmp_path = Path(tmp_dir)
+      valid = copy.deepcopy(self.audio)
+      valid["ttsCallsExecuted"] = 3
+      valid["costEstimate"]["amountSpentUsd"] = WAVE1_SPEND_CAP_USD
+      valid["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = WAVE1_SPEND_CAP_USD
+      valid["costEstimate"]["waves"]["wave2_a2"]["amountSpentUsd"] = 0.0
+      valid["clips"][wave1_cid]["recordedVoice"] = "Aoede"
+
+      w1_mp3 = tmp_path / valid["clips"][wave1_cid]["path"]
+      w1_mp3.parent.mkdir(parents=True, exist_ok=True)
+      w1_mp3.write_bytes(b"ID3dummy")
+      self._assert_audio_manifest_spend_and_recordings(valid, tmp_path)
+
+      # a. Missing .mp3 file for clip with recordedVoice
+      w1_mp3.unlink()
+      with self.assertRaises(AssertionError):
+        self._assert_audio_manifest_spend_and_recordings(valid, tmp_path)
+
+      # b. Empty (0-byte) .mp3 file for clip with recordedVoice
+      w1_mp3.write_bytes(b"")
+      with self.assertRaises(AssertionError):
+        self._assert_audio_manifest_spend_and_recordings(valid, tmp_path)
+
+      # Restore valid non-empty file for subsequent cases
+      w1_mp3.write_bytes(b"ID3dummy")
+
+      # c. Total amountSpentUsd > 0.29
+      bad_total = copy.deepcopy(valid)
+      bad_total["costEstimate"]["amountSpentUsd"] = 0.2901
+      with self.assertRaises(AssertionError):
+        self._assert_audio_manifest_spend_and_recordings(bad_total, tmp_path)
+
+      # d. waves.wave1_a1.amountSpentUsd > 0.29
+      bad_w1 = copy.deepcopy(valid)
+      bad_w1["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = 0.2901
+      with self.assertRaises(AssertionError):
+        self._assert_audio_manifest_spend_and_recordings(bad_w1, tmp_path)
+
+      # e. waves.wave2_a2.amountSpentUsd != 0.0
+      bad_w2 = copy.deepcopy(valid)
+      bad_w2["costEstimate"]["waves"]["wave2_a2"]["amountSpentUsd"] = 0.01
+      with self.assertRaises(AssertionError):
+        self._assert_audio_manifest_spend_and_recordings(bad_w2, tmp_path)
+
+      # f. Negative ttsCallsExecuted (-1) and boolean ttsCallsExecuted (True)
+      for bad_calls in (-1, True):
+        bad_calls_manifest = copy.deepcopy(valid)
+        bad_calls_manifest["ttsCallsExecuted"] = bad_calls
+        with self.assertRaises(AssertionError):
+          self._assert_audio_manifest_spend_and_recordings(bad_calls_manifest, tmp_path)
+
+      # g. Clip has recordedVoice while ttsCallsExecuted == 0
+      zero_calls = copy.deepcopy(valid)
+      zero_calls["ttsCallsExecuted"] = 0
+      with self.assertRaises(AssertionError):
+        self._assert_audio_manifest_spend_and_recordings(zero_calls, tmp_path)
+
+      # h. Wave 2 clip has recordedVoice (even when its dummy .mp3 file exists)
+      wave2_recorded = copy.deepcopy(valid)
+      wave2_recorded["clips"][wave2_cid]["recordedVoice"] = "Aoede"
+      w2_mp3 = tmp_path / wave2_recorded["clips"][wave2_cid]["path"]
+      w2_mp3.parent.mkdir(parents=True, exist_ok=True)
+      w2_mp3.write_bytes(b"ID3dummy")
+      with self.assertRaises(AssertionError):
+        self._assert_audio_manifest_spend_and_recordings(wave2_recorded, tmp_path)
 
   def test_every_person_has_a_valid_shirt_colour(self) -> None:
     for n in self.npcs:
