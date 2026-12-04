@@ -24,6 +24,7 @@ import 'package:coqui_progress/src/study_calendar.dart';
 class PalabrasStore
     implements
         ProgressStore,
+        StreakDayProgressStore,
         CallProgressStore,
         LanguageProgressStore,
         FlushableProgressStore,
@@ -906,12 +907,18 @@ class PalabrasStore
 
   // palabras.js: minutos
   @override
-  void addMinutes(double m) {
+  void addMinutes(double m) => _addMinutes(m, markStreakDay: true);
+
+  @override
+  void addLearningMinutes(double m) => _addMinutes(m, markStreakDay: false);
+
+  void _addMinutes(double m, {required bool markStreakDay}) {
     final today = _activityCalendar.dateAt(_now());
     if (_shared != null) {
       _shared.addMinutes(
         m,
         today,
+        markStreakDay: markStreakDay,
         languageCode: _language.code,
         hasProgress: hasProgress,
         source: this,
@@ -923,12 +930,24 @@ class PalabrasStore
       (jsTruthy(_db['minutos']) ? jsToNumber(_db['minutos']) : 0) + m,
     );
     final d = civilDayKey(today);
-    _dias[d] = jsTruthy(_dias[d]) ? _dias[d] : 1;
+    if (markStreakDay && !jsTruthy(_dias[d])) _dias[d] = 1;
     final prev = jsTruthy(_legacyMinutesByDay[d])
         ? jsToNumber(_legacyMinutesByDay[d])
         : 0.0;
     _legacyMinutesByDay[d] = jsNumberOut(prev + m);
     shared_store.pruneMinutesByDay(_legacyMinutesByDay, today);
+    _save();
+  }
+
+  @override
+  void recordStreakDay() {
+    final dayKey = _activityCalendar.dayKey(_now());
+    if (_shared != null) {
+      _shared.recordStreakDay(dayKey);
+      return;
+    }
+    if (jsTruthy(_dias[dayKey])) return;
+    _dias[dayKey] = 1;
     _save();
   }
 
