@@ -318,7 +318,10 @@ class FakeProgressStore
     final dias = _sub('dias');
     final k = _dayKey(DateTime.fromMillisecondsSinceEpoch(t));
     final activity = dias[k];
-    dias[k] = (_isTruthy(activity) ? activity as num : 0) + 1;
+    final prior = activity is num && _isTruthy(activity)
+        ? activity
+        : (_isTruthy(activity) ? 1 : 0);
+    dias[k] = prior + 1;
     final cuentos = _sub('cuentos');
     final c =
         (cuentos[r.id] ??= <String, dynamic>{'n': 0, 'primera': t})

@@ -78,4 +78,24 @@ void main() {
     store.addMinutes(1);
     expect(store.streak, 1);
   });
+
+  test(
+    'storyFinished handles non-numeric truthy dias values without throwing',
+    () {
+      final day1 = DateTime(2026, 6, 1, 12, 0);
+      final day2 = DateTime(2026, 6, 2, 12, 0);
+      final clock = FakeClock(day1.millisecondsSinceEpoch);
+      final store = FakeProgressStore(
+        clock: clock,
+        json: '{"dias":{"2026-06-01":true,"2026-06-02":"yes"}}',
+      );
+
+      store.storyFinished(StoryResult(id: 's1'));
+      expect(store.raw['dias']?['2026-06-01'], 2);
+
+      clock.now = day2.millisecondsSinceEpoch;
+      store.storyFinished(StoryResult(id: 's2'));
+      expect(store.raw['dias']?['2026-06-02'], 2);
+    },
+  );
 }
