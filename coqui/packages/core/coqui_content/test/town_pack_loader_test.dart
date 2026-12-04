@@ -335,6 +335,56 @@ Future<TownPackValidationException> _expectValidationFailure(
 
 void main() {
   group('TownPackLoader NPC room placement and doorways', () {
+    const missingSchedules = <String, Map<String, Object?>>{
+      'omitted': {},
+      'null': {'roomSchedule': null},
+      'empty': {'roomSchedule': <String, Object?>{}},
+    };
+    for (final entry in missingSchedules.entries) {
+      test('rejects the es pack when roomSchedule is ${entry.key}', () async {
+        final files = Files(
+          _basePackFiles(
+            packCode: 'es',
+            npcsOverride: [
+              {..._validNpcJson(), ...entry.value},
+            ],
+          ),
+        );
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          'es',
+        );
+        expect(error.issues.map((i) => (i.code, i.path)), [
+          ('invalid_npc', 'npcs.rosa.roomSchedule'),
+        ]);
+        expect(error.issues.single.message, contains('non-empty'));
+      });
+    }
+
+    test('accepts a null-valued schedule block in the es pack', () async {
+      final files = Files(
+        _basePackFiles(
+          packCode: 'es',
+          npcsOverride: [
+            {
+              ..._validNpcJson(),
+              'roomSchedule': {'morning': null},
+            },
+          ],
+        ),
+      );
+      final pack = await TownPackLoader(files.call).load('es');
+      expect(pack.npcs['rosa']!.roomSchedule, {TownTimeBlock.morning: null});
+    });
+
+    for (final packCode in ['fr', 'ar']) {
+      test('allows an omitted roomSchedule in the $packCode pack', () async {
+        final files = Files(_basePackFiles(packCode: packCode));
+        final pack = await TownPackLoader(files.call).load(packCode);
+        expect(pack.npcs['rosa']!.roomSchedule, isEmpty);
+      });
+    }
+
     test('loads cross-building schedules and cyclic doorway links', () async {
       final unlockValue = {
         'levels': ['a1', 'a2'],
@@ -443,7 +493,7 @@ void main() {
     });
 
     test(
-      'merges doorways by id and keeps NPC fields across overlays',
+      'merges doorways by id and inherits NPC fields in an es overlay',
       () async {
         final base = _basePackFiles(
           packCode: 'base',
@@ -469,24 +519,24 @@ void main() {
             ..._validRoomJson(),
             'doorways': [toBakery, out],
           }),
-          'leaf/manifest.json': jsonEncode({
+          'es/manifest.json': jsonEncode({
             'schemaVersion': 1,
-            'packCode': 'leaf',
+            'packCode': 'es',
             'extends': 'base',
             'rooms': ['home_living'],
           }),
-          'leaf/rooms/home_living.json': jsonEncode({
+          'es/rooms/home_living.json': jsonEncode({
             'id': 'home_living',
             'doorways': [
               {'id': 'to_bakery', 'direction': 'north', 'x': 250},
               _doorwayJson('side_exit'),
             ],
           }),
-          'leaf/npcs.json': jsonEncode([
+          'es/npcs.json': jsonEncode([
             {'id': 'rosa', 'spriteId': 'dog'},
           ]),
         });
-        final pack = await TownPackLoader(files.call).load('leaf');
+        final pack = await TownPackLoader(files.call).load('es');
         expect(pack.rooms['home_living']!.doorways.map((d) => d.toJson()), [
           {...toBakery, 'direction': 'north', 'x': 250},
           out,
