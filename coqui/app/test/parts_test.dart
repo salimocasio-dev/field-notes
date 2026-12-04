@@ -13,7 +13,6 @@ import 'package:coqui_scenes/coqui_scenes.dart' show sceneRegistry;
 import 'package:feature_map/feature_map.dart';
 import 'package:feature_speaking/feature_speaking.dart';
 import 'package:feature_story/feature_story.dart' show StoryModule, TxtMode;
-import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/harness.dart';
@@ -23,7 +22,6 @@ void main() {
     const routes = <AppRoute>[
       TabRoute('library'),
       TabRoute('words'),
-      TabRoute('map'),
       TabRoute('speak'),
       TabRoute('me'),
       StoryRoute('la-lluvia'),
@@ -93,6 +91,12 @@ void main() {
         );
       },
     );
+    test('the centre tab is home, by either name', () {
+      expect(addressOf(const TabRoute('map')), '/town');
+      expect(addressOf(homeRoute), '/town');
+      expect(routeOf(Uri.parse('/tab/map')), homeRoute);
+      expect(routeOf(Uri.parse('/town')), homeRoute);
+    });
     test('unrelated query parameters on /llamada/<placeId> are ignored', () {
       expect(
         routeOf(Uri.parse('/llamada/casa?other=1')),
@@ -409,21 +413,6 @@ void main() {
         expect(story.showPerf, expectedPerf, reason: '$query');
         expect(story.txt, expectedTxt, reason: '$query');
       }
-    });
-
-    test('coquiModules forwards mapOverlayOpacity and animateMapColdLoad into MapModule', () {
-      final overlayOpacity = ValueNotifier<double>(0.5);
-      addTearDown(overlayOpacity.dispose);
-      final modules = coquiModules(
-        switches: const AppSwitches(),
-        bookImageUrl: (path) => 'https://example.com/$path',
-        entitlements: ReleaseEntitlements.preBilling(callsAllowed: true),
-        mapOverlayOpacity: overlayOpacity,
-        animateMapColdLoad: true,
-      );
-      final map = modules.whereType<MapModule>().single;
-      expect(map.overlayOpacity, same(overlayOpacity));
-      expect(map.animateColdLoad, isTrue);
     });
 
     test('storyScenes throws UnimplementedError for an unknown scene id not in sceneRegistry', () async {

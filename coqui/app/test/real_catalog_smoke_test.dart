@@ -1,13 +1,14 @@
 // Real-catalog end-to-end smoke test: boots the real CoquiApp against historia/,
-// exercises all five tabs, launches the first story from the Up next card, plays
-// through it using scattered grid taps, confirms progress persistence, and
-// returns to the map via system back. Driven strictly by keys (zero feature
+// exercises all five tabs, opens the first story by its route, plays through it
+// using scattered grid taps, confirms progress persistence, and returns to the
+// Town via system back. Driven strictly by keys (zero feature
 // wording, zero type-name probes).
 //
 // Pass --dart-define=COQUI_SKIP_SMOKE=true to skip on fast feature-lane runs
 // while keeping it active on main and release checks.
 import 'dart:convert';
 
+import 'package:app/src/home_chips.dart';
 import 'package:app/src/shell.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,21 +18,27 @@ const bool _skipSmoke = bool.fromEnvironment('COQUI_SKIP_SMOKE');
 
 void main() {
   testWidgets(
-    'real-catalog smoke: boots against historia/, visits all five tabs, plays la-lluvia to completion, and returns to map',
+    'real-catalog smoke: boots against historia/, visits all five tabs, plays la-lluvia to completion, and returns to the Town',
     (tester) async {
       final app = TestApp(tester);
-      await app.open(stored: seed('vacio'), speechAvailable: false);
+      await app.open(
+        stored: seed('vacio'),
+        speechAvailable: false,
+        parts: false,
+      );
 
       expect(findShellTab('map').hitTestable(), findsOneWidget);
       expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
-      expect(findMapTopChips().hitTestable(), findsOneWidget);
-      expect(findMapUpNextCard().hitTestable(), findsOneWidget);
-      expect(findMapUpNextAction().hitTestable(), findsOneWidget);
+      expect(find.byKey(HomeChipKeys.language).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       for (final id in const ['library', 'words', 'speak', 'me', 'map']) {
-        // the centre disc goes to the Town: the old map is its address
-        id == 'map' ? await app.openOldMap() : await app.openTab(id);
+        await app.openTab(id);
+        await app.until(
+          () => findShellTab(id).evaluate().isNotEmpty,
+          what: 'tab $id',
+        );
+        await app.settle(rounds: 5);
         expect(app.selectedTab, id);
         expect(findShellTab(id).hitTestable(), findsOneWidget, reason: id);
         expect(tester.takeException(), isNull, reason: id);
@@ -53,7 +60,7 @@ void main() {
       expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
       expect(app.selectedTab, 'map');
       expect(findShellTab('map').hitTestable(), findsOneWidget);
-      expect(findMapUpNextCard().hitTestable(), findsOneWidget);
+      expect(app.townShown, isTrue);
       expect(tester.takeException(), isNull);
     },
     skip: _skipSmoke,

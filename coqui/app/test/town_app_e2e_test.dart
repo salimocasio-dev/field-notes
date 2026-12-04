@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:app/src/app.dart';
+import 'package:app/src/home_chips.dart';
 import 'package:app/src/town_runtime.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -393,19 +394,12 @@ void main() {
     String? location,
     Size size = const Size(412, 915),
   }) async {
-    await app.open(legacyShell: false, location: location, size: size);
+    await app.open(parts: false, location: location, size: size);
     await app.until(
       () => find.byKey(TownHostKeys.screen).evaluate().isNotEmpty,
       what: 'TownHostScreen ready',
     );
     await finishWelcome(app);
-  }
-
-  Future<void> chooseLanguage(TestApp app, String code) async {
-    await app.tap(find.byKey(TownHostKeys.languageButton));
-    await app.settle(rounds: 5);
-    await app.tap(find.byKey(TownHostKeys.languageOption(code)));
-    await app.settle(rounds: 5);
   }
 
   String sharedLanguage(TestApp app) =>
@@ -445,7 +439,8 @@ void main() {
 
       expect(app.fetched, isEmpty);
       expect(app.townFetched, contains('es/manifest.json'));
-      expect(find.byKey(TownHostKeys.bar), findsOneWidget);
+      expect(find.byType(NocheTabBar), findsOneWidget);
+      expect(find.byKey(HomeChipKeys.language), findsOneWidget);
       expect(find.byKey(creatorScreenKey), findsOneWidget);
 
       final initialServices = activeServices(tester);
@@ -573,7 +568,7 @@ void main() {
   );
 
   testWidgets(
-    'the language menu switches es -> fr -> ar -> es with isolated per-pack saves and RTL room direction',
+    'the languages sheet switches es -> fr -> ar -> es with isolated per-pack saves and RTL room direction',
     (tester) async {
       final app = TestApp(tester);
       await openTown(app);
@@ -588,7 +583,7 @@ void main() {
       expect(esSaveBefore.townDay, 1);
 
       // Switch to French (FR).
-      await chooseLanguage(app, 'fr');
+      await app.chooseLanguage('fr');
       await app.until(
         () => find.byKey(creatorScreenKey).evaluate().isNotEmpty,
         what: 'French Character Creator',
@@ -614,8 +609,8 @@ void main() {
       expect(readTownSave(app, 'fr').townDay, 2);
       expect(readTownSave(app, 'es').townDay, 1);
 
-      // Switch to Arabic (AR) and verify RTL room + LTR outer Town bar.
-      await chooseLanguage(app, 'ar');
+      // Switch to Arabic (AR) and verify RTL room + LTR outer tab bar.
+      await app.chooseLanguage('ar');
       await app.until(
         () => find.byKey(creatorScreenKey).evaluate().isNotEmpty,
         what: 'Arabic Character Creator',
@@ -629,20 +624,19 @@ void main() {
       );
 
       final barDir = Directionality.of(
-        tester.element(find.byKey(TownHostKeys.bar)),
+        tester.element(find.byType(NocheTabBar)),
       );
       expect(barDir, TextDirection.ltr);
       final arServices = activeServices(tester);
       expect(arServices.townPack!.language.direction, LanguageDirection.rtl);
-      final rtlTexts = tester
-          .widgetList<Text>(
-            find.descendant(
-              of: find.byKey(homeEntryScreenKey),
-              matching: find.byType(Text),
-            ),
-          )
-          .where((t) => t.textDirection == TextDirection.rtl);
-      expect(rtlTexts, isNotEmpty);
+      // the room's own writing goes right to left
+      final signs = tester.widget<TownSignOverlay>(
+        find.descendant(
+          of: find.byKey(homeEntryScreenKey),
+          matching: find.byType(TownSignOverlay),
+        ),
+      );
+      expect(signs.languageDirection, LanguageDirection.rtl);
 
       await travelToBuilding(app, cornerShopCardKey);
       expect(
@@ -656,7 +650,7 @@ void main() {
       expect(readTownSave(app, 'ar').townDay, 2);
 
       // Switch back to Spanish (ES): skips Character Creator, restores saved ES room.
-      await chooseLanguage(app, 'es');
+      await app.chooseLanguage('es');
       await app.until(
         () => find.byKey(homeEntryScreenKey).evaluate().isNotEmpty,
         what: 'Restored Spanish room',
@@ -672,12 +666,14 @@ void main() {
     tester,
   ) async {
     final app = TestApp(tester)..offline = true;
-    await app.open(legacyShell: false);
+    await app.open(parts: false);
     await app.until(
       () => find.byKey(LoadFailed.screenKey).evaluate().isNotEmpty,
       what: 'LoadFailed on offline /town',
     );
     expect(find.byKey(LoadFailed.retryKey), findsOneWidget);
+    // the welcome is over everything, a failed Town too
+    await finishWelcome(app);
 
     app.offline = false;
     await app.tap(find.byKey(LoadFailed.retryKey));
@@ -686,7 +682,7 @@ void main() {
       what: 'TownHostScreen after retry',
     );
     expect(find.byKey(LoadFailed.screenKey), findsNothing);
-    await finishWelcome(app);
+    expect(find.byKey(const ValueKey('welcome-step-0')), findsNothing);
     expect(find.byKey(creatorScreenKey), findsOneWidget);
   });
 
@@ -706,10 +702,10 @@ void main() {
       expect(app.fetched, isEmpty);
       expect(tester.takeException(), isNull);
 
-      await tapVisible(app, find.byKey(TownHostKeys.part('library')));
+      await app.openTab('library');
       await app.until(
         () => app.tabBarShown && findShellTab('library').evaluate().isNotEmpty,
-        what: 'Biblioteca after tapping its Town bar item',
+        what: 'Biblioteca after tapping its bar item',
       );
       expect(app.selectedTab, 'library');
       expect(app.services.course.language.code, 'fr');
@@ -724,7 +720,7 @@ void main() {
         PalabrasStore.sharedStorageKey: jsonEncode({'idioma': 'it'}),
       };
       final app = TestApp(tester);
-      await app.open(legacyShell: false, initialStorage: seededStorage);
+      await app.open(parts: false, initialStorage: seededStorage);
       await app.until(
         () => find.byKey(TownHostKeys.screen).evaluate().isNotEmpty,
         what: 'TownHostScreen ready with a language that has no pack',
@@ -735,7 +731,7 @@ void main() {
       expect(activePackCode(tester), 'es');
       expect(activeServices(tester).progressStores?.currentLanguageCode, 'it');
 
-      await chooseLanguage(app, 'fr');
+      await app.chooseLanguage('fr');
       await app.until(
         () =>
             find.byKey(creatorScreenKey).evaluate().isNotEmpty &&
@@ -752,7 +748,7 @@ void main() {
 
       // Reload /town -> the same language, from the one record of it.
       final reloaded = TestApp(tester);
-      await reloaded.open(legacyShell: false, initialStorage: persisted);
+      await reloaded.open(parts: false, initialStorage: persisted);
       await reloaded.until(
         () => find.byKey(TownHostKeys.screen).evaluate().isNotEmpty,
         what: 'Reloaded TownHostScreen ready',

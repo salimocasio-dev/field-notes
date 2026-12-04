@@ -1,5 +1,6 @@
 /// Concrete Town runtime wiring for the shell: supported packs, audio lookup,
-/// read-only [CourseCatalog] adapter, and [AppTownEngine] persistence wrapper.
+/// read-only [CourseCatalog]s with no course content, the players that do
+/// nothing, and the [AppTownEngine] persistence wrapper.
 library;
 
 import 'dart:async';
@@ -82,6 +83,44 @@ class TownNoOpCallSession implements CallSession {
   Future<void> end() => Future<void>.value();
 }
 
+/// A [ClipPlayer] that plays nothing, for services whose screens have no sound.
+/// No platform player is made for them.
+class NoOpClipPlayer implements ClipPlayer {
+  NoOpClipPlayer();
+
+  @override
+  bool muted = false;
+
+  @override
+  Future<void> unlock() => Future<void>.value();
+
+  @override
+  Future<List<String>> preload(Iterable<String> clipIds) async =>
+      clipIds.toSet().toList();
+
+  @override
+  Future<bool> play(String clipId, {Duration? limit}) async => false;
+
+  @override
+  void tone(
+    double hz, {
+    double at = 0,
+    double dur = .1,
+    String wave = 'square',
+    double vol = .05,
+    double? toHz,
+  }) {}
+
+  @override
+  void noiseBurst({double vol = 1}) {}
+
+  @override
+  void loop(String name, bool on) {}
+
+  @override
+  Future<void> stop() => Future<void>.value();
+}
+
 /// Normalizes [raw] to a supported Town pack code, defaulting to `'es'`.
 String normalizeTownPackCode(String? raw) =>
     tryNormalizeTownPackCode(raw) ?? 'es';
@@ -121,13 +160,10 @@ ClipLookup townClipLookup(LoadedTownPack pack) => (clipId) {
   );
 };
 
-/// Lightweight read-only [CourseCatalog] + [LanguageCatalog] adapter backed by
-/// a [LoadedTownPack] so `/town` boots independently of `historia/`.
-class TownCourseCatalogAdapter implements CourseCatalog, LanguageCatalog {
-  TownCourseCatalogAdapter(this.pack)
-    : language = storeLanguageForPack(pack.packCode, pack.language);
-
-  final LoadedTownPack pack;
+/// A [CourseCatalog] with a [Language] and nothing else: what the screens that
+/// only need to know the language are given, before or without a course.
+class LanguageOnlyCatalog implements CourseCatalog, LanguageCatalog {
+  const LanguageOnlyCatalog(this.language);
 
   @override
   final Language language;
@@ -174,6 +210,15 @@ class TownCourseCatalogAdapter implements CourseCatalog, LanguageCatalog {
     Iterable<String> storyIds, {
     int max = 5,
   }) async => const [];
+}
+
+/// The [LanguageOnlyCatalog] of a [LoadedTownPack], so `/town` boots
+/// independently of `historia/`.
+class TownCourseCatalogAdapter extends LanguageOnlyCatalog {
+  TownCourseCatalogAdapter(this.pack)
+    : super(storeLanguageForPack(pack.packCode, pack.language));
+
+  final LoadedTownPack pack;
 }
 
 /// Shell [TownEngine] wrapper over [TownWorldEngine] that resolves the A1

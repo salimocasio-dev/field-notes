@@ -25,6 +25,8 @@ void main() {
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'), speechAvailable: false);
+      // home: the centre tab of the bar
+      await app.openTab('map');
 
       for (final route in const [
         StoryRoute('la-lluvia'),
@@ -58,6 +60,8 @@ void main() {
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'), speechAvailable: false);
+      // home: the centre tab of the bar
+      await app.openTab('map');
 
       // Direct navigation via ReviewRoute() and ReviewRoute(practice: true).
       for (final route in const [ReviewRoute(), ReviewRoute(practice: true)]) {
@@ -117,6 +121,8 @@ void main() {
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'));
+      // home: the centre tab of the bar
+      await app.openTab('map');
 
       // Direct navigation.
       await app.go(const LevelCheckRoute());
@@ -157,6 +163,8 @@ void main() {
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'));
+      // home: the centre tab of the bar
+      await app.openTab('map');
 
       await app.go(const BookRoute('la-familia'));
       expect(findShellRoute(const BookRoute('la-familia')), findsOneWidget);
@@ -391,6 +399,8 @@ void main() {
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'));
+      // home: the centre tab of the bar
+      await app.openTab('map');
 
       // PlaceRoute('casa'): keeps tab bar visible with map selected.
       await app.go(const PlaceRoute('casa'));

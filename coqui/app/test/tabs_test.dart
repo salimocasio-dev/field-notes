@@ -1,5 +1,5 @@
 // The tabs under shell-owned keys, place -> story navigation, and system back.
-import 'package:app/src/app.dart';
+import 'package:app/src/home_chips.dart';
 import 'package:app/src/shell.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -13,19 +13,23 @@ void main() {
     '(b) each of the five tabs mounts under ShellKeys.tab, stays alive offstage, and ticks haptics',
     (tester) async {
       final app = TestApp(tester);
-      await app.open(stored: seed('curso'));
+      await app.open(stored: seed('curso'), parts: false);
 
-      // Map tab at start
+      // The centre tab, the Town, at start
       expect(app.tabBarShown, isTrue);
       expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
       expect(app.selectedTab, 'map');
       expect(findShellTab('map').hitTestable(), findsOneWidget);
-      expect(findMapTopChips().hitTestable(), findsOneWidget);
-      expect(findMapUpNextCard().hitTestable(), findsOneWidget);
+      expect(find.byKey(HomeChipKeys.language).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Library tab
       await app.openTab('library');
+      await app.until(
+        () => findShellTab('library').evaluate().isNotEmpty,
+        what: 'Biblioteca',
+      );
+      await app.settle(rounds: 5);
       expect(app.selectedTab, 'library');
       expect(findShellTab('library').hitTestable(), findsOneWidget);
       expect(findShellTab('map').hitTestable(), findsNothing);
@@ -59,20 +63,9 @@ void main() {
       expect(find.byKey(const Key('yo-level-check')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // The centre disc goes home to the Town; the tabs stay alive under it
+      // The centre disc goes home to the Town; the other four stay alive offstage
       await app.openTab('map');
       expect(app.townShown, isTrue);
-      for (final id in NocheTabs.order) {
-        expect(
-          findShellTab(id, skipOffstage: false),
-          findsOneWidget,
-          reason: 'tab $id stays alive under the Town',
-        );
-      }
-
-      // Back on the old map: all five tabs remain mounted (four offstage)
-      await app.openOldMap();
-      expect(app.selectedTab, 'map');
       expect(findShellTab('map').hitTestable(), findsOneWidget);
       for (final id in NocheTabs.order) {
         expect(
@@ -88,10 +81,11 @@ void main() {
   );
 
   testWidgets(
-    '(c) place -> story hides the tab bar and mounts under ShellKeys.route; system back pops story -> place -> map with the bar back',
+    '(c) place -> story hides the tab bar and mounts under ShellKeys.route; system back pops story -> place -> Town with the bar back',
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'));
+      await app.openTab('map');
 
       await app.go(const PlaceRoute('casa'));
       expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
@@ -134,7 +128,7 @@ void main() {
       expect(app.selectedTab, 'map');
       expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
       expect(findShellTab('map').hitTestable(), findsOneWidget);
-      expect(findMapUpNextCard().hitTestable(), findsOneWidget);
+      expect(app.townShown, isTrue);
       expect(tester.takeException(), isNull);
     },
   );
@@ -192,8 +186,7 @@ void main() {
 
       // on a tab, the system back is the app's: the Town (leaving from the Town
       // is town_shell_test's)
-      await again.tap(find.byKey(TownHostKeys.part('words')));
-      await again.settle(rounds: 5);
+      await again.openTab('words');
       expect(again.selectedTab, 'words');
       expect(await tester.binding.handlePopRoute(), isTrue);
       await again.settle(rounds: 5);

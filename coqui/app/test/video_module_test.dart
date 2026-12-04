@@ -81,7 +81,7 @@ void main() {
     ];
     for (final route in routes) {
       final router = GoRouter(
-        initialLocation: '/tab/map',
+        initialLocation: '/tab/me',
         routes: [
           for (final p in addressPatterns)
             GoRoute(path: p, builder: (_, state) => Text('at:${state.uri}')),
@@ -96,7 +96,12 @@ void main() {
           .single
           .data!
           .substring(3);
-      expect(routeOf(Uri.parse(shown)), route, reason: addressOf(route));
+      // the bar's centre tab is home, by either name
+      expect(
+        routeOf(Uri.parse(shown)),
+        route == const TabRoute('map') ? homeRoute : route,
+        reason: addressOf(route),
+      );
     }
   });
 }

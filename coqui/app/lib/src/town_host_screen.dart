@@ -1,16 +1,16 @@
-/// The Town host (`#/town`, home): the Town bar over the Town of the app's language.
+/// The Town host (`#/town`, home): the Town of the app's language, what the centre tab shows, with the home chips
+/// over its top.
 library;
 
 import 'dart:async';
 
+import 'package:app/src/home_chips.dart';
 import 'package:app/src/home_speech.dart';
 import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
 import 'package:app/src/platform.dart';
 import 'package:app/src/scoped_clip_player.dart';
-import 'package:app/src/shell_names.dart';
 import 'package:app/src/switches.dart';
-import 'package:app/src/town_bar.dart';
 import 'package:app/src/town_runtime.dart';
 import 'package:app/src/welcome_once.dart';
 import 'package:coqui_content/coqui_content.dart';
@@ -19,11 +19,17 @@ import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:feature_profile/feature_profile.dart' show WelcomeGate;
 import 'package:feature_town/feature_town.dart';
 import 'package:material_ui/material_ui.dart';
 
-export 'package:app/src/town_bar.dart' show TownHostKeys;
+/// Stable widget keys for the Town host.
+abstract final class TownHostKeys {
+  /// What the host shows once the Town is ready.
+  static const ValueKey<String> screen = ValueKey<String>('town-host-screen');
+
+  static ValueKey<String> entryKey(String packCode, int generation) =>
+      ValueKey<String>('town-entry:$packCode:$generation');
+}
 
 enum _TownHostPhase { loading, failed, ready }
 
@@ -38,8 +44,8 @@ typedef _TownLoaded = ({
 });
 
 /// Home. The Town of the app's language (`stores.currentLanguageCode`, the only record of it; Spanish for a language
-/// with no pack), loaded without fetching anything under `historia/`, with the Town bar over it in every phase and the
-/// welcome over both on a first start.
+/// with no pack), loaded without fetching anything under `historia/`. In every phase it fills the tab, behind the
+/// floating bar, with [chips] over its top.
 class TownHostScreen extends StatefulWidget {
   const TownHostScreen({
     super.key,
@@ -49,6 +55,7 @@ class TownHostScreen extends StatefulWidget {
     required this.rng,
     required this.welcome,
     required this.ensureStorageAndStores,
+    required this.chips,
     this.active = true,
     this.requestedPackCode,
     this.onPackRequestApplied,
@@ -60,9 +67,11 @@ class TownHostScreen extends StatefulWidget {
   final AppNavigator nav;
   final Rng rng;
   final WelcomeOnce welcome;
-  final Future<({AppStorage storage, ProgressStores stores, ShellNames names})>
-  Function()
+  final Future<({AppStorage storage, ProgressStores stores})> Function()
   ensureStorageAndStores;
+
+  /// Drawn over the top of the Town, in every phase.
+  final Widget chips;
 
   /// Whether the Town is what shows. It stays alive when it is not.
   final bool active;
@@ -88,7 +97,6 @@ class _TownHostScreenState extends State<TownHostScreen> {
   String _activePackCode = Language.spanish.code;
   String? _request;
   ProgressStores? _stores;
-  ShellNames _names = ShellNames.none;
   late final HomeSpeech _speech = HomeSpeech(widget.platform.speech);
   StreamSubscription<void>? _storesChanges;
   int _generation = 0;
@@ -184,15 +192,13 @@ class _TownHostScreenState extends State<TownHostScreen> {
     }
 
     try {
-      final (:storage, :stores, :names) = await widget.ensureStorageAndStores();
+      final (:storage, :stores) = await widget.ensureStorageAndStores();
       if (!mounted || ticket != _loadTicket) return;
       _stores = stores;
-      _names = names;
       _applyRequest();
       _storesChanges ??= stores.changes.listen(_onStoresChanged);
 
       final packCode = _packOf(stores);
-      // the bar shows, with its language, while the pack loads
       setState(() {
         _activePackCode = packCode;
         _phase = _TownHostPhase.loading;
@@ -305,36 +311,12 @@ class _TownHostScreenState extends State<TownHostScreen> {
     return _cachedTownModule = modules.whereType<TownModule>().single;
   }
 
-  // The bar over [surface].
-  Widget _underBar(Widget surface) {
-    return ColoredBox(
-      color: NocheColors.ground,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TownBar(
-            packCode: _activePackCode,
-            names: _names,
-            onLanguage: (code) => _stores?.currentLanguageCode = code,
-            onPart: (route) {
-              widget.platform.haptics.tick();
-              widget.nav.go(route);
-            },
-          ),
-          Expanded(child: surface),
-        ],
-      ),
-    );
-  }
-
   Widget _buildPhase(BuildContext context) {
     switch (_phase) {
       case _TownHostPhase.loading:
-        // until the storage is open the app's language is not known
-        if (_stores == null) return const ShellLoading();
-        return _underBar(const ShellLoading());
+        return const ShellLoading();
       case _TownHostPhase.failed:
-        return _underBar(LoadFailed(onRetry: () => unawaited(_loadPack())));
+        return LoadFailed(onRetry: () => unawaited(_loadPack()));
       case _TownHostPhase.ready:
         final loaded = _loaded!;
         final reduce = MediaQuery.disableAnimationsOf(context);
@@ -342,18 +324,40 @@ class _TownHostScreenState extends State<TownHostScreen> {
         final townTab = _townModule().tab(services)!;
         return KeyedSubtree(
           key: TownHostKeys.screen,
-          child: WelcomeGate(
-            key: ValueKey('town-welcome:${loaded.packCode}:$_generation'),
-            services: services,
-            child: _underBar(
-              KeyedSubtree(
-                key: TownHostKeys.entryKey(loaded.packCode, _generation),
-                child: Builder(builder: townTab.builder),
-              ),
-            ),
+          child: KeyedSubtree(
+            key: TownHostKeys.entryKey(loaded.packCode, _generation),
+            child: Builder(builder: townTab.builder),
           ),
         );
     }
+  }
+
+  // [surface] fills the tab and paints to its edges; the padding it is told of
+  // keeps its controls clear of the chips over it and of the bar under it.
+  Widget _frame(BuildContext context, Widget surface) {
+    final media = MediaQuery.of(context);
+    final padding = media.padding.copyWith(
+      top: media.padding.top + homeChipsClearance,
+      bottom: media.padding.bottom + NocheSize.aboveTabBar,
+    );
+    return ColoredBox(
+      color: NocheColors.ground,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          MediaQuery(
+            data: media.copyWith(padding: padding),
+            child: surface,
+          ),
+          PositionedDirectional(
+            top: 0,
+            start: 0,
+            end: 0,
+            child: SafeArea(bottom: false, child: widget.chips),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -367,7 +371,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
     // the Town answers its own steps back.
     return PopScope(
       canPop: !widget.active || _createdShown,
-      child: _buildPhase(context),
+      child: _frame(context, _buildPhase(context)),
     );
   }
 }

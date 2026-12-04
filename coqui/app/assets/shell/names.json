@@ -1,35 +1,73 @@
 {
   "es": {
-    "library": "Biblioteca",
-    "words": "Palabras",
-    "review": "Repaso",
-    "speak": "Hablar",
-    "videos": "Videos",
-    "me": "Yo",
-    "town": "Pueblo",
-    "script": "Latn",
-    "direction": "ltr"
+    "town": "Pueblo"
   },
   "fr": {
-    "library": "Bibliothèque",
-    "words": "Mots",
-    "review": "Révision",
-    "speak": "Parler",
-    "videos": "Vidéos",
-    "me": "Moi",
     "town": "Ville",
-    "script": "Latn",
-    "direction": "ltr"
+    "language": {
+      "code": "fr-FR",
+      "englishName": "French",
+      "nativeName": "Français",
+      "recognitionLocale": "fr-FR",
+      "direction": "ltr",
+      "script": "Latn",
+      "partnerName": "Henri",
+      "callAgentId": "town_fr_proof_pack_unassigned",
+      "micWords": {
+        "ready": "Touche et parle",
+        "listening": "Je t'écoute",
+        "thinking": "Un instant",
+        "theySpeak": "Écoute",
+        "right": "Très bien !",
+        "notYet": "Encore une fois"
+      },
+      "tabNames": {
+        "library": "Bibliothèque",
+        "words": "Mots",
+        "map": "Carte",
+        "speak": "Parler",
+        "me": "Moi"
+      },
+      "a11yWords": {
+        "close": "Fermer",
+        "repeat": "Répéter",
+        "quietMode": "Mode silencieux",
+        "map": "Carte de la ville"
+      }
+    }
   },
   "ar": {
-    "library": "المكتبة",
-    "words": "الكلمات",
-    "review": "المراجعة",
-    "speak": "تكلم",
-    "videos": "الفيديو",
-    "me": "أنا",
     "town": "المدينة",
-    "script": "Arab",
-    "direction": "rtl"
+    "language": {
+      "code": "ar-XA",
+      "englishName": "Arabic",
+      "nativeName": "العربية",
+      "recognitionLocale": "ar-SA",
+      "direction": "rtl",
+      "script": "Arab",
+      "partnerName": "أبو كريم",
+      "callAgentId": "town_ar_proof_pack_unassigned",
+      "micWords": {
+        "ready": "اضغط وتكلم",
+        "listening": "أستمع إليك",
+        "thinking": "لحظة واحدة",
+        "theySpeak": "استمع",
+        "right": "ممتاز!",
+        "notYet": "مرة أخرى"
+      },
+      "tabNames": {
+        "library": "المكتبة",
+        "words": "الكلمات",
+        "map": "الخريطة",
+        "speak": "تكلم",
+        "me": "أنا"
+      },
+      "a11yWords": {
+        "close": "إغلاق",
+        "repeat": "إعادة",
+        "quietMode": "الوضع الهادئ",
+        "map": "خريطة المدينة"
+      }
+    }
   }
 }

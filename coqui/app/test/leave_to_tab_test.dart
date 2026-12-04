@@ -58,7 +58,7 @@ void main() {
       expect(findShellRoute(const LevelCheckRoute()), findsOneWidget);
       expect(history.shown, '/nivel');
 
-      history.rewriteBehind(['/tab/map', '/planes']);
+      history.rewriteBehind(['/town', '/planes']);
       // the level check's "To the map" (`_toMap`)
       app.services.nav.go(const TabRoute('map'));
       await land(app);
@@ -122,7 +122,7 @@ void main() {
 
       await app.go(const PlaceRoute('casa'));
       expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-      history.rewriteBehind(['/tab/map', '/cuento/la-familia']);
+      history.rewriteBehind(['/town', '/cuento/la-familia']);
       final backsBefore = history.backs;
 
       final back = find.byKey(const Key('place-back'));
@@ -155,7 +155,7 @@ void main() {
       ) async {
         final (app, history) = await openWeb(tester, stored: seed('curso'));
         await app.go(const StoryRoute('la-familia'));
-        history.rewriteBehind(['/tab/map', behind]);
+        history.rewriteBehind(['/town', behind]);
         app.services.nav.go(const TabRoute('words'));
         await land(app);
         expectOnTab(app, history, 'words');
@@ -168,11 +168,7 @@ void main() {
         final (app, history) = await openWeb(tester, stored: seed('curso'));
         await app.go(const PlaceRoute('casa'));
         await app.go(const StoryRoute('la-familia'));
-        expect(history.stack, [
-          '/tab/map',
-          '/lugar/casa',
-          '/cuento/la-familia',
-        ]);
+        expect(history.stack, ['/tab/me', '/lugar/casa', '/cuento/la-familia']);
         app.services.nav.go(const TabRoute('map'));
         await land(app);
         expect(history.backs, 2);
@@ -207,7 +203,7 @@ void main() {
       await land(app);
       expect(navOf(app).current, const PlaceRoute('casa'));
       expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-      expect(history.stack, ['/tab/map', '/lugar/casa']);
+      expect(history.stack, ['/tab/me', '/lugar/casa']);
     });
 
     testWidgets('switching tabs adds no history step', (tester) async {

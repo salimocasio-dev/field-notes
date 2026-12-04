@@ -1,55 +1,44 @@
-/// The Town bar's names, script and direction for each language, and the Town's name, read from
-/// `assets/shell/names.json`: course-language words are data, not code. They do not come from a pack, so the bar is in
-/// the chosen language while its pack loads and when it fails. The four tab names, the script and the direction are
-/// the Town packs' own (`content/town/<code>/manifest.json`; a test keeps them the same).
+/// The bar's course-language words, read from `assets/shell/names.json`: the Town's name, and the French and Arabic
+/// [Language]s. Words of a course language are data, not code. They do not come from a pack, so the bar and the
+/// languages sheet are in the chosen language before any pack or course loads, and when one fails. Spanish is
+/// [Language.spanish]. Each `language` in the file is a copy of the Town pack's (`content/town/<code>/manifest.json`;
+/// a test keeps them the same).
 library;
 
 import 'dart:convert';
-import 'dart:ui' show TextDirection;
 
-import 'package:coqui_contracts/coqui_contracts.dart' show Language;
-import 'package:coqui_ui/coqui_ui.dart' show CoquiLabels;
+import 'package:app/src/town_runtime.dart' show townPackOptions;
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:flutter/services.dart' show AssetBundle;
 
-/// The Videos page's own title (feature_video's, which it does not export), for a language with no word of its own.
-const String _videosPageTitle = 'Videos';
-
-/// What the Town bar writes for one language: the six parts' names, and how they are written.
-typedef TownBarNames = ({
-  String library,
-  String words,
-  String review,
-  String speak,
-  String videos,
-  String me,
-  String script,
-  TextDirection direction,
-});
+typedef _Names = ({String? town, Language? language});
 
 /// The names by language code. Immutable.
 class ShellNames {
   const ShellNames._(this._byCode);
 
-  /// No names: every language gets the fallbacks.
+  /// No names: Spanish only, and the Town goes by the map tab's name.
   static const ShellNames none = ShellNames._({});
 
   /// The bundled file.
   static const String asset = 'assets/shell/names.json';
 
-  final Map<String, Map<String, String>> _byCode;
+  final Map<String, _Names> _byCode;
 
-  /// The file [source]: each language code to its `library`, `words`, `review`, `speak`, `videos`, `me`, `town`,
-  /// `script` and `direction`. A value that is not a text, or is empty, is left out.
+  /// The file [source]: each language code to its `town` and, for a language that is not Spanish, its `language` (the
+  /// shape of a Town manifest's). What cannot be read is left out.
   factory ShellNames.parse(String source) {
     final json = jsonDecode(source) as Map<String, dynamic>;
     return ShellNames._({
-      for (final entry in json.entries)
-        if (entry.value case final Map<String, dynamic> names)
-          entry.key: {
-            for (final name in names.entries)
-              if (name.value case final String word when word.isNotEmpty)
-                name.key: word,
-          },
+      for (final MapEntry(key: code, :value) in json.entries)
+        if (value is Map<String, dynamic>)
+          code: (
+            town: switch (value['town']) {
+              final String word when word.isNotEmpty => word,
+              _ => null,
+            },
+            language: _languageOf(code, value['language']),
+          ),
     });
   }
 
@@ -62,27 +51,50 @@ class ShellNames {
     }
   }
 
-  /// The bar's names for the language [code]. What the file does not give is Spanish: the course's tab names, Repaso's
-  /// title and the Videos page's, written left to right in Latin script.
-  TownBarNames bar(String code) {
-    final names = _byCode[code] ?? const <String, String>{};
-    String tab(String id) => names[id] ?? Language.spanish.tabNames[id]!;
-    return (
-      library: tab('library'),
-      words: tab('words'),
-      review: names['review'] ?? CoquiLabels.review,
-      speak: tab('speak'),
-      videos: names['videos'] ?? _videosPageTitle,
-      me: tab('me'),
-      script: names['script'] ?? Language.spanish.script,
-      direction: names['direction'] == 'rtl'
-          ? TextDirection.rtl
-          : TextDirection.ltr,
-    );
+  // The app's code (`fr`), not the pack's (`fr-FR`): progress is stored by it.
+  static Language? _languageOf(String code, Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    Map<String, String> words(String key) =>
+        Map<String, String>.from(raw[key] as Map);
+    try {
+      return Language(
+        code: code,
+        englishName: raw['englishName'] as String,
+        nativeName: raw['nativeName'] as String,
+        recognitionLocale: raw['recognitionLocale'] as String,
+        direction: switch (raw['direction']) {
+          'ltr' => LanguageDirection.ltr,
+          'rtl' => LanguageDirection.rtl,
+          _ => throw const FormatException('direction'),
+        },
+        script: raw['script'] as String,
+        partnerName: raw['partnerName'] as String,
+        callAgentId: raw['callAgentId'] as String,
+        micWords: words('micWords'),
+        tabNames: words('tabNames'),
+        a11yWords: raw['a11yWords'] == null ? const {} : words('a11yWords'),
+      );
+    } catch (_) {
+      return null;
+    }
   }
+
+  static String _base(String code) => code.split('-').first;
+
+  /// The language [code] names; Spanish for one the file does not have.
+  Language language(String code) =>
+      _byCode[_base(code)]?.language ?? Language.spanish;
 
   /// The Town's name in [language] (else its map tab's name, which every [Language] has).
   String town(Language language) =>
-      _byCode[language.code.split('-').first]?['town'] ??
-      language.tabNames['map']!;
+      _byCode[_base(language.code)]?.town ?? language.tabNames['map']!;
+
+  /// The languages the app offers, in the order of the Town's packs.
+  List<Language> get languages => [
+    for (final option in townPackOptions)
+      if (option.code == Language.spanish.code)
+        Language.spanish
+      else
+        ?_byCode[option.code]?.language,
+  ];
 }
