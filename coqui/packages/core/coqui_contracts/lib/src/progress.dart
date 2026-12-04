@@ -248,7 +248,9 @@ abstract interface class ProgressStore {
   void listened(String id); // PAL.oido
   bool hasRead(String id); // db.leidos
   void markRead(String id); // db.leidos
-  void addMinutes(double m); // PAL.minutos
+  // PAL.minutos. Adds [m] minutes and also marks today as a streak day. Use
+  // `addLearningMinutes` (see [StreakDayProgressStore]) to add minutes alone.
+  void addMinutes(double m);
   double get minutes; // db.minutos
   int get streak; // PAL.racha
   bool openForSpeaking(String w); // PAL.abiertaHabla
@@ -307,9 +309,10 @@ abstract interface class LanguageProgressStore {
   /// The language this progress store tracks.
   Language get language;
 
-  /// Minutes logged on the UTC calendar day of [day]'s instant (matching
-  /// [ProgressStore.streak] and [ProgressStore.addMinutes]). Callers should
-  /// pass `DateTime.utc(y, m, d)` or a [DateTime] built from `clock.nowMs()`.
+  /// Minutes logged on the civil day that [day]'s year, month and day name.
+  /// Its time and UTC flag are ignored. Callers pick the date in the learner's
+  /// study calendar first, then pass `DateTime.utc(y, m, d)` or a local
+  /// [DateTime] with those fields.
   double minutesOn(DateTime day);
 
   /// Maximum mastery stage (`etapa`) for words in this store (e.g. `4`).
@@ -331,8 +334,10 @@ extension LanguageProgress on ProgressStore {
         : Language.spanish;
   }
 
-  /// Minutes logged on the UTC calendar day of [day]'s instant, defaulting to
-  /// `0`.
+  /// Minutes logged on the civil day that [day]'s year, month and day name,
+  /// defaulting to `0`. Its time and UTC flag are ignored. Callers pick the
+  /// date in the learner's study calendar first, then pass
+  /// `DateTime.utc(y, m, d)` or a local [DateTime] with those fields.
   double minutesOn(DateTime day) {
     final p = this;
     return p is LanguageProgressStore
@@ -385,6 +390,56 @@ extension ProgressFlush on ProgressStore {
   }
 }
 
+/// Optional interface for a [ProgressStore] that adds study minutes and marks
+/// streak days as two separate acts.
+///
+/// Kept separate from [ProgressStore] (same pattern as [FlushableProgressStore]
+/// and [LanguageProgressStore]): adding abstract members directly to
+/// [ProgressStore] would break every store implemented in other packages.
+abstract interface class StreakDayProgressStore {
+  /// Adds [m] minutes of any learning (Town, silent reading, Repaso, calls,
+  /// videos) to the total and to today's minutes. Never marks a streak day.
+  void addLearningMinutes(double m);
+
+  /// Marks today, in the store's study calendar, as a streak day. Called when
+  /// the learner has met the day's Town needs. Adds no minutes. Calling it
+  /// again the same day changes nothing. In multi-language stores the streak is
+  /// shared across languages.
+  void recordStreakDay();
+}
+
+/// Minutes and streak-day helpers on [ProgressStore], delegating to
+/// [StreakDayProgressStore] when implemented.
+extension StreakDayProgress on ProgressStore {
+  /// Adds [m] learning minutes without marking a streak day when the store
+  /// implements [StreakDayProgressStore].
+  ///
+  /// Falls back to [ProgressStore.addMinutes] otherwise, so no minutes are
+  /// lost. Such a store still marks the day, as it does today.
+  void addLearningMinutes(double m) {
+    final p = this;
+    if (p is StreakDayProgressStore) {
+      (p as StreakDayProgressStore).addLearningMinutes(m);
+    } else {
+      addMinutes(m);
+    }
+  }
+
+  /// Marks today as a streak day when the store implements
+  /// [StreakDayProgressStore].
+  ///
+  /// Falls back to `addMinutes(0)` otherwise: on such a store adding minutes is
+  /// what marks the day, so adding zero marks it without changing the minutes.
+  void recordStreakDay() {
+    final p = this;
+    if (p is StreakDayProgressStore) {
+      (p as StreakDayProgressStore).recordStreakDay();
+    } else {
+      addMinutes(0);
+    }
+  }
+}
+
 /// Multi-language collection of [ProgressStore] instances sharing streak,
 /// study minutes, and the active language code across languages.
 abstract interface class ProgressStoreCollection {
@@ -409,8 +464,10 @@ abstract interface class ProgressStoreCollection {
   /// Shared total minutes across all languages.
   double get minutes;
 
-  /// Shared minutes logged on the UTC calendar day of [day]'s instant across
-  /// all languages.
+  /// Shared minutes logged on the civil day that [day]'s year, month and day
+  /// name, across all languages. Its time and UTC flag are ignored. Callers
+  /// pick the date in the learner's study calendar first, then pass
+  /// `DateTime.utc(y, m, d)` or a local [DateTime] with those fields.
   double minutesOn(DateTime day);
 
   /// Fires after any store save or shared-state change.

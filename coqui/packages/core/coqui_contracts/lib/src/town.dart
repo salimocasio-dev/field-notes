@@ -59,6 +59,13 @@ enum SpeakingTier { active, receptiveFirst }
 /// The five personal/household need areas tracked in Town.
 enum NeedArea { hungry, tired, messyHome, bills, lonely }
 
+/// Scheduling cadence for a Town plan.
+///
+/// [laterToday] is the next time block today, or the morning of the next day
+/// when it is already night. [tomorrow] is the morning of the next day.
+/// [recurring] is the same time block on the next day.
+enum TownPlanKind { laterToday, tomorrow, recurring }
+
 /// Time-of-day blocks in the Town simulation clock.
 enum TownTimeBlock { morning, midday, afternoon, evening, night }
 
@@ -98,6 +105,7 @@ final class TownItem {
     List<String> synonyms = const [],
     Set<String> tags = const {},
     this.isCore = false,
+    this.meaning,
   }) : forms = Map.unmodifiable(forms),
        synonyms = List.unmodifiable(synonyms),
        tags = Set.unmodifiable(tags);
@@ -121,6 +129,7 @@ final class TownItem {
     synonyms: jsonStrings(j['synonyms']),
     tags: jsonStrings(j['tags']).toSet(),
     isCore: j['isCore'] == true,
+    meaning: j['meaning'] as String?,
   );
 
   final String id;
@@ -136,6 +145,12 @@ final class TownItem {
   final Set<String> tags;
   final bool isCore;
 
+  /// The item's meaning in the learner's own language (English today), shown
+  /// when the learner taps the word. One word or a short phrase, never a
+  /// translated sentence. Null when the pack has none (the French and Arabic
+  /// proof packs); it is then left out of the JSON.
+  final String? meaning;
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'lemma': lemma,
@@ -149,6 +164,7 @@ final class TownItem {
     'synonyms': [...synonyms],
     'tags': [...tags],
     'isCore': isCore,
+    if (meaning != null) 'meaning': meaning,
   };
 
   @override
@@ -165,7 +181,8 @@ final class TownItem {
       _stringMapEq.equals(other.forms, forms) &&
       _stringListEq.equals(other.synonyms, synonyms) &&
       _stringSetEq.equals(other.tags, tags) &&
-      other.isCore == isCore;
+      other.isCore == isCore &&
+      other.meaning == meaning;
 
   @override
   int get hashCode => Object.hash(
@@ -182,6 +199,7 @@ final class TownItem {
     _stringListEq.hash(synonyms),
     _stringSetEq.hash(tags),
     isCore,
+    meaning,
   );
 
   @override
@@ -1594,6 +1612,126 @@ final class SetQuietMode extends TownCommand {
   String toString() => 'SetQuietMode($enabled)';
 }
 
+/// Learner finished a stop or errand. Moves the Town clock one time block on
+/// (it stays at night).
+///
+/// [rewardMoney] is money handed over for it, for example by a parent for a
+/// kid's errand in A1; 0 means none. When [countsAsNeed] is false the stop
+/// moves the clock but clears no need.
+final class CompleteStop extends TownCommand {
+  const CompleteStop({
+    this.clearedNeedArea,
+    this.rewardMoney = 0,
+    this.countsAsNeed = true,
+  });
+
+  final NeedArea? clearedNeedArea;
+  final int rewardMoney;
+  final bool countsAsNeed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CompleteStop &&
+      other.clearedNeedArea == clearedNeedArea &&
+      other.rewardMoney == rewardMoney &&
+      other.countsAsNeed == countsAsNeed;
+
+  @override
+  int get hashCode =>
+      Object.hash(CompleteStop, clearedNeedArea, rewardMoney, countsAsNeed);
+
+  @override
+  String toString() =>
+      'CompleteStop(clearedNeedArea: $clearedNeedArea, rewardMoney: $rewardMoney, countsAsNeed: $countsAsNeed)';
+}
+
+/// Learner paid an expense such as rent or a bill. An expense is paid once per
+/// [expenseId].
+final class PayExpense extends TownCommand {
+  const PayExpense(
+    this.expenseId, {
+    required this.amount,
+    this.clearedNeedArea,
+    this.advanceTownClock = true,
+  });
+
+  final String expenseId;
+  final int amount;
+  final NeedArea? clearedNeedArea;
+  final bool advanceTownClock;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PayExpense &&
+      other.expenseId == expenseId &&
+      other.amount == amount &&
+      other.clearedNeedArea == clearedNeedArea &&
+      other.advanceTownClock == advanceTownClock;
+
+  @override
+  int get hashCode => Object.hash(
+    PayExpense,
+    expenseId,
+    amount,
+    clearedNeedArea,
+    advanceTownClock,
+  );
+
+  @override
+  String toString() =>
+      'PayExpense($expenseId, amount: $amount, clearedNeedArea: $clearedNeedArea, advanceTownClock: $advanceTownClock)';
+}
+
+/// Learner scheduled a visit to a place.
+///
+/// An explicit [townDay] or [timeBlock] wins over the slot that [kind]
+/// implies. With none of the three, the plan is for now. A null [id] lets the
+/// engine name the plan. The answer is [TownPlanScheduledEvent], or
+/// [TownNoOpEvent] when the engine cannot schedule it: an engine must not throw
+/// out of `dispatch` for bad input.
+final class SchedulePlan extends TownCommand {
+  const SchedulePlan({
+    required this.wordId,
+    required this.buildingId,
+    this.kind,
+    this.townDay,
+    this.timeBlock,
+    this.id,
+  });
+
+  final String wordId;
+  final String buildingId;
+  final TownPlanKind? kind;
+  final int? townDay;
+  final TownTimeBlock? timeBlock;
+  final String? id;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SchedulePlan &&
+      other.wordId == wordId &&
+      other.buildingId == buildingId &&
+      other.kind == kind &&
+      other.townDay == townDay &&
+      other.timeBlock == timeBlock &&
+      other.id == id;
+
+  @override
+  int get hashCode => Object.hash(
+    SchedulePlan,
+    wordId,
+    buildingId,
+    kind,
+    townDay,
+    timeBlock,
+    id,
+  );
+
+  @override
+  String toString() =>
+      'SchedulePlan($wordId, $buildingId, kind: $kind, townDay: $townDay, timeBlock: $timeBlock, id: $id)';
+}
+
 /// Events emitted synchronously by [TownEngine.dispatch].
 sealed class TownEvent {
   const TownEvent();
@@ -1901,6 +2039,24 @@ final class TownAppearanceUpdatedEvent extends TownEvent {
 
   @override
   String toString() => 'TownAppearanceUpdatedEvent($appearance)';
+}
+
+/// A [SchedulePlan] was accepted. [plan] carries the resolved day and time
+/// block.
+final class TownPlanScheduledEvent extends TownEvent {
+  const TownPlanScheduledEvent({required this.plan});
+
+  final TownPlan plan;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TownPlanScheduledEvent && other.plan == plan;
+
+  @override
+  int get hashCode => Object.hash(TownPlanScheduledEvent, plan);
+
+  @override
+  String toString() => 'TownPlanScheduledEvent(${plan.id})';
 }
 
 /// An active [TownPlan] resolved upon arrival or expiration.

@@ -56,8 +56,7 @@ class _LanguageAwareProgressStore extends _LegacyProgressStore
 
   @override
   double minutesOn(DateTime day) {
-    final utc = day.toUtc();
-    final key = '${utc.year}-${utc.month}-${utc.day}';
+    final key = '${day.year}-${day.month}-${day.day}';
     return byDay[key] ?? 0;
   }
 }
@@ -94,7 +93,7 @@ class _FakeCollection implements ProgressStoreCollection {
 
   @override
   double minutesOn(DateTime day) =>
-      day.toUtc() == DateTime.utc(2026, 11, 25) ? 12.5 : 0;
+      day.year == 2026 && day.month == 11 && day.day == 25 ? 12.5 : 0;
 
   @override
   Stream<void> get changes => _changes.stream;
@@ -159,6 +158,29 @@ class _FlushableStore extends _LegacyProgressStore
   void flush() => flushes++;
 }
 
+class _StreakDayStore extends _LegacyProgressStore
+    implements StreakDayProgressStore {
+  final List<double> learning = [];
+  int streakDays = 0;
+  int addMinutesCalls = 0;
+
+  @override
+  void addLearningMinutes(double m) => learning.add(m);
+
+  @override
+  void recordStreakDay() => streakDays++;
+
+  @override
+  void addMinutes(double m) => addMinutesCalls++;
+}
+
+class _MinutesRecordingStore extends _LegacyProgressStore {
+  final List<double> calls = [];
+
+  @override
+  void addMinutes(double m) => calls.add(m);
+}
+
 class _PlainLevelResultStore extends _LegacyProgressStore {
   _PlainLevelResultStore(this.levelResult);
 
@@ -214,6 +236,33 @@ void main() {
     });
   });
 
+  group('StreakDayProgressStore and StreakDayProgress', () {
+    test('delegates to the capability and never calls addMinutes', () {
+      final streakStore = _StreakDayStore();
+      final ProgressStore store = streakStore;
+      store.addLearningMinutes(2.5);
+      store.addLearningMinutes(1);
+      store.recordStreakDay();
+      expect(streakStore.learning, [2.5, 1]);
+      expect(streakStore.streakDays, 1);
+      expect(streakStore.addMinutesCalls, 0);
+    });
+
+    test('addLearningMinutes falls back to addMinutes on a legacy store', () {
+      final legacy = _MinutesRecordingStore();
+      final ProgressStore store = legacy;
+      store.addLearningMinutes(3.5);
+      expect(legacy.calls, [3.5]);
+    });
+
+    test('recordStreakDay falls back to exactly one addMinutes(0)', () {
+      final legacy = _MinutesRecordingStore();
+      final ProgressStore store = legacy;
+      store.recordStreakDay();
+      expect(legacy.calls, [0]);
+    });
+  });
+
   group('LanguageProgressStore and LanguageProgress', () {
     test('returns backward-compatible defaults on legacy ProgressStore', () {
       final ProgressStore store = _LegacyProgressStore();
@@ -233,6 +282,11 @@ void main() {
       expect(store.language, _arabic);
       expect(store.minutesOn(DateTime.utc(2026, 11, 25, 18, 30)), 14.5);
       expect(store.minutesOn(DateTime.utc(2026, 11, 24)), 0);
+      expect(
+        store.minutesOn(DateTime(2026, 11, 25, 23, 30)),
+        store.minutesOn(DateTime.utc(2026, 11, 25)),
+      );
+      expect(store.minutesOn(DateTime(2026, 11, 25, 23, 30)), 14.5);
       expect(store.stageMax, 5);
       expect(store.streakFreezes, 2);
     });
@@ -266,6 +320,10 @@ void main() {
       expect(collection.minutes, 42.5);
       expect(collection.minutesOn(DateTime.utc(2026, 11, 25)), 12.5);
       expect(collection.minutesOn(DateTime.utc(2026, 11, 24)), 0);
+      expect(
+        collection.minutesOn(DateTime(2026, 11, 25, 23, 30)),
+        collection.minutesOn(DateTime.utc(2026, 11, 25)),
+      );
     });
   });
 

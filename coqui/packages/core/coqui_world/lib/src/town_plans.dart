@@ -3,9 +3,6 @@ import 'package:coqui_world/src/town_interactions.dart';
 import 'package:coqui_world/src/town_unlocks.dart';
 import 'package:coqui_world/src/utc_day.dart';
 
-/// Scheduling cadence for a Town intention/plan.
-enum TownPlanKind { laterToday, tomorrow, recurring }
-
 /// Compares two Town schedule points `(day, timeBlock)`.
 int compareTownSchedule(
   int dayA,
