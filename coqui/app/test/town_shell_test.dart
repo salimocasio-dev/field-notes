@@ -1053,8 +1053,24 @@ void main() {
 
       await app.tap(find.byKey(HomeChipKeys.language));
       await app.settle(rounds: 5);
-      expect(find.byKey(const ValueKey('language-card-ar')), findsOneWidget);
+      final check = find.byWidgetPredicate(
+        (w) => w is NocheIcon && w.data == NocheIcons.check,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('language-card-ar')),
+          matching: check,
+        ),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('language-card-es')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('language-card-es')),
+          matching: check,
+        ),
+        findsNothing,
+      );
     },
   );
 
