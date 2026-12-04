@@ -6,7 +6,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_words/src/add_box.dart';
 import 'package:feature_words/src/motion.dart';
 import 'package:feature_words/src/word_sheet.dart';
-import 'package:feature_words/src/word_parts.dart' show WordPicture;
+import 'package:feature_words/src/word_parts.dart' show GameChip, WordPicture;
 import 'package:feature_words/src/wording.dart';
 import 'package:feature_words/src/words_view.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -999,6 +999,89 @@ void main() {
       await tester.pumpAndSettle();
       expect(inSheet(find.text(WordsWording.removeBodyCourse)), findsOneWidget);
     });
+
+    testWidgets(
+      'word sheet "Appears in" chips show Repaso game names in Spanish and fit at phone width',
+      (tester) async {
+        const expectedNames = <RepasoGame, String>{
+          RepasoGame.cual: '¿Cuál?',
+          RepasoGame.meaning: '¿Qué significa?',
+          RepasoGame.hear: '¿Qué oyes?',
+          RepasoGame.match: 'Parejas',
+          RepasoGame.say: 'Dilo',
+          RepasoGame.build: 'Arma la frase',
+        };
+        for (final g in RepasoGame.values) {
+          expect(WordsWording.gameName(g), CoquiLabels.repasoGame(g));
+          expect(WordsWording.gameName(g), expectedNames[g]);
+        }
+
+        // Course word: only "¿Cuál?" chip.
+        final courseRig = addedRig(zapatoInCourse: true);
+        _store(courseRig, 'zapato');
+        await pumpTab(tester, courseRig);
+        await tapWordRow(tester, 'zapato');
+        final courseScrollable = inSheet(find.byType(Scrollable)).first;
+        final cualChip = inSheet(find.widgetWithText(GameChip, '¿Cuál?'));
+        await tester.scrollUntilVisible(
+          cualChip,
+          60,
+          scrollable: courseScrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(cualChip, findsOneWidget);
+        expect(inSheet(find.text('Pick the picture')), findsNothing);
+        expect(tester.takeException(), isNull);
+        final courseSheetRect = tester.getRect(sheet);
+        for (final element in inSheet(find.byType(GameChip)).evaluate()) {
+          final chipRect = tester.getRect(find.byWidget(element.widget));
+          expect(chipRect.left, greaterThanOrEqualTo(courseSheetRect.left));
+          expect(chipRect.right, lessThanOrEqualTo(courseSheetRect.right));
+        }
+        await closeSheet(tester);
+
+        // Non-course word with a sentence: the five non-cual Spanish chips.
+        final ownRig = addedRig();
+        _store(
+          ownRig,
+          'zapato',
+          meaning: 'shoe',
+          sentence: 'Mi zapato es azul.',
+          source: AddedWordSource.video,
+        );
+        await pumpTab(tester, ownRig);
+        await tapWordRow(tester, 'zapato');
+        final ownScrollable = inSheet(find.byType(Scrollable)).first;
+        for (final label in const [
+          '¿Qué significa?',
+          '¿Qué oyes?',
+          'Parejas',
+          'Dilo',
+          'Arma la frase',
+        ]) {
+          final chip = inSheet(find.widgetWithText(GameChip, label));
+          await tester.scrollUntilVisible(chip, 60, scrollable: ownScrollable);
+          await tester.pumpAndSettle();
+          expect(chip, findsOneWidget);
+        }
+        for (final english in const [
+          'What it means',
+          'What you hear',
+          'Match pairs',
+          'Say it',
+          'Build the sentence',
+        ]) {
+          expect(inSheet(find.text(english)), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+        final ownSheetRect = tester.getRect(sheet);
+        for (final element in inSheet(find.byType(GameChip)).evaluate()) {
+          final chipRect = tester.getRect(find.byWidget(element.widget));
+          expect(chipRect.left, greaterThanOrEqualTo(ownSheetRect.left));
+          expect(chipRect.right, lessThanOrEqualTo(ownSheetRect.right));
+        }
+      },
+    );
   });
 
   group('no overflow', () {
