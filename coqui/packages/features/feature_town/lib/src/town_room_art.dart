@@ -308,6 +308,35 @@ abstract final class TownRoomArt {
     return _hasWordToken(id.toLowerCase(), 'bed');
   }
 
+  static const Set<String> _closetPropAndItemIds = {
+    'prop_mirror_stand',
+    'prop_clothes_rack',
+    'item_mirror',
+    'item_clothes',
+    'ta_fh_bedroom_clothes',
+    'ta_fh_bathroom_mirror',
+    'closet',
+  };
+
+  static const Set<String> _closetItemTags = {'mirror', 'closet', 'wardrobe'};
+
+  /// Whether tapping this touch area/item is a mirror, closet, or wardrobe
+  /// prop that should offer the Mirror & closet appearance editor action.
+  static bool isClosetInteractionProp({
+    required String id,
+    String? itemId,
+    TownItem? item,
+  }) {
+    final tags = item?.tags ?? const <String>{};
+    if (tags.any(_closetItemTags.contains)) {
+      return true;
+    }
+    final lowerId = id.toLowerCase();
+    final lowerItemId = (itemId ?? '').toLowerCase();
+    return _closetPropAndItemIds.contains(lowerId) ||
+        _closetPropAndItemIds.contains(lowerItemId);
+  }
+
   /// Alpha-blends [sprite] onto [engine.pix] at `(x, y)`.
   static void blitSprite(PpEngine engine, Sprite sprite, int x, int y) {
     final xStart = math.max(0, x);

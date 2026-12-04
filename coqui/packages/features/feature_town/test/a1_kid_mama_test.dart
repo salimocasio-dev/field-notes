@@ -488,6 +488,14 @@ FakeTownPack _makeUnifiedA1Pack({
           w: 44,
           h: 34,
         ),
+        TownTouchArea(
+          id: 'ta_home_mirror',
+          itemId: 'item_mirror',
+          x: 56,
+          y: 176,
+          w: 32,
+          h: 42,
+        ),
       ],
       signAnchors: const [
         TownSignAnchor(
@@ -957,7 +965,7 @@ void main() {
         expect(buffersEqual(standingSprite.px, kneelingSprite.px), isFalse);
 
         // Warm poke outside graded round -> safe warm line, zero pet names, zero progress writes.
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('guide_fr')));
+        await tapScenePixel(tester, 0, 0, npc: 'guide_fr');
         expect(state.companionPose, TownNpcPose.kneeling);
         expect(state.isCompanionWarmReactionActive, isTrue);
         expect(state.companionPokeText, isNotNull);
@@ -1002,7 +1010,7 @@ void main() {
         );
         await tester.pump();
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('guide_fr')));
+        await tapScenePixel(tester, 0, 0, npc: 'guide_fr');
         expect(state.companionPose, TownNpcPose.kneeling);
         expect(state.effectiveActivePrompt, gradedPrompt);
         if (state.companionPokeText != null) {
@@ -1104,8 +1112,13 @@ void main() {
           isNot(contains(TownVisualFlags.needBills)),
         );
         expect(
-          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
-          findsNothing,
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('town_park')!,
+            snapshot: engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isFalse,
         );
         expect(roomState.lockedTouchAreaIds, contains('ta_family_a2_bills'));
 
@@ -1117,7 +1130,13 @@ void main() {
         );
         expect(progress.saves, 0);
 
-        // Start Extra new-word intro -> introduces stage a1_1 words in order (cama, mesa, agua).
+        // Fresh Day-1 has zero Extra intro pill clutter; tapping Mamá surfaces it inline.
+        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(
+          find.byKey(TownRoomScreen.companionWarmBannerKey),
+          findsOneWidget,
+        );
         expect(
           find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
           findsOneWidget,
@@ -1130,10 +1149,7 @@ void main() {
         expect(roomState.companionPose, TownNpcPose.kneeling);
 
         // Wrong pick -> companion holds correction item with zero buzzer and records miss.
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
         expect(roomState.heldCorrectionItemId, 'item_bed');
         expect(clips.noises, isEmpty);
         expect(progress.word('item_bed')?.ear.n, 1);
@@ -1141,53 +1157,62 @@ void main() {
 
         // Confirmation tap clears correction WITHOUT marking item_bed met;
         // item_table and item_water clean picks yield 2/4 (50% < 75%).
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_bed')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
         expect(progress.word('item_bed')?.ear.bien, 0);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_water');
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_water')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_water');
 
         // Still only 2/4 met (50%), so town_park remains locked.
         expect(
-          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
-          findsNothing,
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('town_park')!,
+            snapshot: engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isFalse,
         );
 
         // Clean Extra intro pick on item_bed reaches 3/4 (75%) and unlocks town_park.
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
         await tapWidget(
           tester,
           find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
         );
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_bed')),
-        );
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_lamp')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
 
         // Stage a1_2 (town_park) unlocked automatically at 75%+ while grocery_store & bank stay locked.
         expect(
-          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
-          findsOneWidget,
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('town_park')!,
+            snapshot: engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isTrue,
         );
         expect(
-          find.byKey(TownRoomScreen.buildingTabKey('grocery_store')),
-          findsNothing,
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('grocery_store')!,
+            snapshot: engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isFalse,
         );
-        expect(find.byKey(TownRoomScreen.buildingTabKey('bank')), findsNothing);
+        expect(
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('bank')!,
+            snapshot: engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isFalse,
+        );
 
         // Same-session re-check is queued under Review (Minimum).
         expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsOneWidget);
@@ -1197,10 +1222,7 @@ void main() {
         );
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_bed')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
 
         // Seed a due mouth word and verify Skill.ear takes priority over Skill.mouth,
         // and Skill.mouth only prompts once openForSpeaking is true.
@@ -1480,7 +1502,8 @@ void main() {
         );
         expect(roomState.isA1KidMode, isFalse);
 
-        // Open Mirror & closet, change hair, and save.
+        // Open Mirror & closet via in-world mirror prop, change hair, and save.
+        await tapScenePixel(tester, 0, 0, area: 'ta_home_mirror');
         await tapWidget(tester, find.byKey(TownEntryScreen.closetButtonKey));
         expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
         await tapWidget(
@@ -1820,7 +1843,8 @@ void main() {
         );
         expect(roomState.isA1KidMode, isFalse);
 
-        // Open Mirror & closet while engine.state.learnerLevel is STILL A1!
+        // Open Mirror & closet via in-world mirror prop while engine.state.learnerLevel is STILL A1!
+        await tapScenePixel(tester, 0, 0, area: 'ta_home_mirror');
         await tapWidget(tester, find.byKey(TownEntryScreen.closetButtonKey));
         expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
         expect(find.text(TownWording.sexMale), findsOneWidget);
@@ -1898,7 +1922,8 @@ void main() {
           find.byType(TownRoomScreen),
         );
 
-        // Start Extra intro -> prompts unmet item_bed.
+        // Tap Mamá then Extra intro pill -> prompts unmet item_bed.
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
         await tapWidget(
           tester,
           find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
@@ -1906,28 +1931,19 @@ void main() {
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
 
         // First wrong pick -> records miss once (n == 1, bien == 0) and holds correction.
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
         expect(roomState.heldCorrectionItemId, 'item_bed');
         expect(clips.noises, isEmpty);
         expect(progress.word('item_bed')?.ear.n, 1);
         expect(progress.word('item_bed')?.ear.bien, 0);
 
         // Repeat wrong pick -> does NOT double-penalize (n stays 1).
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
         expect(progress.word('item_bed')?.ear.n, 1);
         expect(progress.word('item_bed')?.ear.bien, 0);
 
         // Tapping highlighted right answer clears prompt WITHOUT marking met or recording ok: true.
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_bed')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
         expect(progress.word('item_bed')?.ear.n, 1);
         expect(progress.word('item_bed')?.ear.bien, 0);
         expect(
@@ -1936,23 +1952,30 @@ void main() {
         );
         // Must NOT unlock stage a1_2 (town_park)!
         expect(
-          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
-          findsNothing,
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('town_park')!,
+            snapshot: engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isFalse,
         );
 
         // Next item in Extra intro queue (item_lamp): clean first-pick hit DOES mark met and unlock town_park!
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_lamp');
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_lamp')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
         expect(
           TownA1Layer.isItemMetInProgress(progress, pack.items['item_lamp']!),
           isTrue,
         );
         expect(
-          find.byKey(TownRoomScreen.buildingTabKey('town_park')),
-          findsOneWidget,
+          TownA1Layer.isBuildingUnlockedForA1(
+            building: pack.layout.buildingById('town_park')!,
+            snapshot: engine.state,
+            pack: pack,
+            progress: progress,
+          ),
+          isTrue,
         );
       },
     );
@@ -2602,10 +2625,7 @@ void main() {
         );
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.listeningOptionKey('item_table')),
-        );
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
         expect(progress.word('mesa')?.ear.bien, 2);
         expect(progress.word('item_table'), isNull);
 

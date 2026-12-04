@@ -14,6 +14,7 @@ import 'package:feature_town/src/town_item_art.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_item_sprites.dart';
 import 'package:feature_town/src/town_prop_catalog.dart';
+import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_walkable.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -350,6 +351,7 @@ class TownRoomVisualBundle {
       signAnchors: layout.signAnchors,
       walkablePolygon: walk,
       dynamicOverlays: layout.dynamicOverlays,
+      doorways: layout.doorways,
     );
 
     final placedItemRects = _computePlacedItemRects(
@@ -590,6 +592,9 @@ class TownRoomVisualBundle {
     bool suppressBillsNeed = false,
     Set<String> lockedTouchAreaIds = const {},
     Map<String, TownDrawnFigure>? npcDrawnOut,
+    bool? isA1KidMode,
+    TownLifeStage? lifeStage,
+    Map<String, Object?> worldFlags = const {},
   }) {
     final actors = <TownSpriteActor>[];
     // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing
@@ -668,26 +673,26 @@ class TownRoomVisualBundle {
       }
     }
 
-    // 2. NPCs present in this building (plus travelling A1 companion if set).
-    final buildingNpcs =
-        pack.npcs.values
-            .where((n) => n.homeBuildingId == snapshot.currentBuildingId)
-            .toList()
-          ..sort((a, b) => a.id.compareTo(b.id));
-    final companionNpc = companionNpcId != null
-        ? pack.npcs[companionNpcId]
+    // 2. NPCs strictly present in this room (filtered by room, time block, level, lifeStage, flags).
+    final resolvedKidMode = isA1KidMode ?? (companionNpcId != null);
+    final npcs = TownA1Layer.npcsForRoom(
+      pack: pack,
+      snapshot: snapshot,
+      layout: layout,
+      isA1KidMode: resolvedKidMode,
+      lifeStage: lifeStage,
+      worldFlags: worldFlags,
+    );
+    final effectiveCompanionId =
+        (companionNpcId != null && npcs.any((n) => n.id == companionNpcId))
+        ? companionNpcId
         : null;
-    final npcs = companionNpc != null
-        ? <TownNpc>[
-            companionNpc,
-            for (final n in buildingNpcs)
-              if (n.id != companionNpc.id) n,
-          ]
-        : buildingNpcs;
 
     ({double x, double y})? explicitSpotFor(TownNpc npc) =>
         layout.spots['${npc.id}_spot'] ??
-        (npc.id == companionNpcId ? layout.spots['companion_spot'] : null) ??
+        (npc.id == effectiveCompanionId
+            ? layout.spots['companion_spot']
+            : null) ??
         layout.spots[npc.id] ??
         layout.spots['npc_${npc.id}'] ??
         layout.spots[npc.role] ??
@@ -695,7 +700,7 @@ class TownRoomVisualBundle {
 
     var fallbackCount = 0;
     for (final npc in npcs) {
-      if (npc.id == companionNpcId && companionPosition != null) continue;
+      if (npc.id == effectiveCompanionId && companionPosition != null) continue;
       if (explicitSpotFor(npc) == null) fallbackCount++;
     }
 
@@ -710,17 +715,72 @@ class TownRoomVisualBundle {
       layout.sizeH - 12.0,
     );
 
+    final placedActors = <({double x, double y})>[
+      (x: clampedPlayer.x, y: clampedPlayer.y),
+    ];
+    final placedHitRects = <TownPicRect>[];
+
+    TownPicRect hitRectFor(double cx, double cy, double w, double h) => (
+      x: TownRoomArt.clampDouble(cx - w / 2, 0.0, layout.sizeW - w),
+      y: TownRoomArt.clampDouble(cy - (h - 2), 0.0, layout.sizeH - h),
+      w: w,
+      h: h,
+    );
+
+    bool rectsOverlap(TownPicRect a, TownPicRect b) =>
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y;
+
+    bool isSpotSeparated(double cx, double cy, double w, double h) {
+      for (final other in placedActors) {
+        final dx = cx - other.x;
+        final dy = cy - other.y;
+        if (dx * dx + dy * dy < 28.0 * 28.0) return false;
+        if (dy.abs() < 18.0 && dx.abs() < 34.0) return false;
+      }
+      final candRect = hitRectFor(cx, cy, w, h);
+      for (final r in placedHitRects) {
+        if (rectsOverlap(candRect, r)) return false;
+      }
+      return true;
+    }
+
+    const candidateOffsets = <(double, double)>[
+      (38, 0),
+      (-38, 0),
+      (46, 0),
+      (-46, 0),
+      (38, 22),
+      (-38, 22),
+      (38, -22),
+      (-38, -22),
+      (0, 30),
+      (0, -30),
+      (56, 0),
+      (-56, 0),
+      (44, 32),
+      (-44, 32),
+      (44, -32),
+      (-44, -32),
+      (70, 0),
+      (-70, 0),
+      (0, 44),
+      (0, -44),
+    ];
+
     for (final npc in npcs) {
-      final isCompanion = npc.id == companionNpcId;
+      final isCompanion = npc.id == effectiveCompanionId;
       final explicitSpot = explicitSpotFor(npc);
-      final ({double x, double y}) spot;
+      final ({double x, double y}) initialSpot;
       if (isCompanion && companionPosition != null) {
-        spot = runtime.clampToWalkable(
+        initialSpot = runtime.clampToWalkable(
           companionPosition.x,
           companionPosition.y,
         );
       } else if (explicitSpot != null) {
-        spot = explicitSpot;
+        initialSpot = explicitSpot;
       } else {
         final double fx;
         if (fallbackCount <= 1) {
@@ -739,24 +799,29 @@ class TownRoomVisualBundle {
           );
         }
         fallbackIdx++;
-        spot = (x: fx, y: fallbackY);
+        initialSpot = (x: fx, y: fallbackY);
       }
 
       final npcFrameIdx = isCompanion && companionPose == TownNpcPose.walk
           ? (animTick ~/ 2) % 6
           : (animTick ~/ 5) % 2;
       final bodyId = npc.appearance.bodyId;
-      final animal =
-          bodyId.startsWith('ani_') && (world?.contains(bodyId) ?? false);
+      final animalSpriteId = (npc.spriteId != null && npc.spriteId!.isNotEmpty)
+          ? npc.spriteId!
+          : (bodyId.startsWith('ani_') ? bodyId : null);
       Sprite npcSprite;
       var hop = 0.0;
-      if (animal) {
-        final size = TownPropCatalog.sizeOf(bodyId);
-        npcSprite = world!.sprite(
-          bodyId,
-          height: size.height,
-          width: size.width,
-        )!;
+      if (animalSpriteId != null) {
+        if (world != null && world!.contains(animalSpriteId)) {
+          final size = TownPropCatalog.sizeOf(animalSpriteId);
+          npcSprite = world!.sprite(
+            animalSpriteId,
+            height: size.height,
+            width: size.width,
+          )!;
+        } else {
+          npcSprite = _buildAnimalPlaceholderSprite();
+        }
         hop = (animTick % 12) < 2 ? -1.0 : 0.0;
       } else {
         npcSprite = TownRoomArt.composeNpcSprite(
@@ -774,6 +839,50 @@ class TownRoomVisualBundle {
           );
         }
       }
+
+      final double hitW;
+      final double hitH;
+      if (animalSpriteId != null) {
+        hitW = math.min(
+          layout.sizeW.toDouble(),
+          math.max(24.0, npcSprite.w.toDouble()),
+        );
+        hitH = math.min(
+          layout.sizeH.toDouble(),
+          math.max(24.0, npcSprite.h.toDouble()),
+        );
+      } else {
+        hitW = math.min(36.0, layout.sizeW.toDouble());
+        hitH = math.min(58.0, layout.sizeH.toDouble());
+      }
+
+      final isCounterClerk =
+          npc.role == 'grocer' ||
+          npc.role == 'clerk' ||
+          npc.id == 'colmado_clerk';
+      var spot = initialSpot;
+      if (!isCounterClerk && !isSpotSeparated(spot.x, spot.y, hitW, hitH)) {
+        ({double x, double y})? bestSpot;
+        var bestDistSq = double.infinity;
+        for (final offset in candidateOffsets) {
+          final cand = runtime.clampToWalkable(
+            initialSpot.x + offset.$1,
+            initialSpot.y + offset.$2,
+          );
+          if (!isSpotSeparated(cand.x, cand.y, hitW, hitH)) continue;
+          final dx = cand.x - initialSpot.x;
+          final dy = cand.y - initialSpot.y;
+          final distSq = dx * dx + dy * dy;
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestSpot = cand;
+          }
+        }
+        if (bestSpot != null) {
+          spot = bestSpot;
+        }
+      }
+
       npcSprite = TownRoomFx.lit(npcSprite, light);
       npcDrawnOut?[npc.id] = (sprite: npcSprite, x: spot.x, y: spot.y + hop);
       actors.add(
@@ -782,21 +891,12 @@ class TownRoomVisualBundle {
           sprite: npcSprite,
           x: spot.x,
           y: spot.y + hop,
-          shadow: shadowAt(spot.x, spot.y, animal ? 0.3 : 0.42),
+          shadow: shadowAt(spot.x, spot.y, animalSpriteId != null ? 0.3 : 0.42),
         ),
       );
-      final hitW = math.min(36.0, layout.sizeW.toDouble());
-      final hitH = math.min(58.0, layout.sizeH.toDouble());
-      final hitRect = (
-        x: TownRoomArt.clampDouble(spot.x - hitW / 2, 0.0, layout.sizeW - hitW),
-        y: TownRoomArt.clampDouble(
-          spot.y - (hitH - 2),
-          0.0,
-          layout.sizeH - hitH,
-        ),
-        w: hitW,
-        h: hitH,
-      );
+      final hitRect = hitRectFor(spot.x, spot.y, hitW, hitH);
+      placedActors.add(spot);
+      placedHitRects.add(hitRect);
       npcHitRects[npc.id] = hitRect;
       primaryNpcRect ??= hitRect;
     }
@@ -1139,5 +1239,15 @@ class TownRoomVisualBundle {
       }
     }
     return placedItemRects[itemId];
+  }
+
+  static Sprite _buildAnimalPlaceholderSprite() {
+    final b = Buf(16, 16);
+    b.ell(8, 10, 5.5, 4, [TownRoomArt.mint, TownRoomArt.tealLight]);
+    b.ell(6, 6, 2, 2, [TownRoomArt.cream]);
+    b.ell(10, 6, 2, 2, [TownRoomArt.cream]);
+    b.px(6, 6, TownRoomArt.outline);
+    b.px(10, 6, TownRoomArt.outline);
+    return b.outline(TownRoomArt.outline).done();
   }
 }

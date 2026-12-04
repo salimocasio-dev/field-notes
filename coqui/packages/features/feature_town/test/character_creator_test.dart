@@ -18,6 +18,66 @@ import 'package:feature_town/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+FakeTownPack _packWithMirror() {
+  final base = FakeTownPack();
+  final rooms = Map<String, TownRoomLayout>.of(base.rooms);
+  final home = rooms['home_room'];
+  if (home != null) {
+    rooms['home_room'] = TownRoomLayout(
+      id: home.id,
+      buildingId: home.buildingId,
+      level: home.level,
+      sizeW: home.sizeW,
+      sizeH: home.sizeH,
+      spots: home.spots,
+      touchAreas: [
+        ...home.touchAreas,
+        const TownTouchArea(
+          id: 'ta_home_mirror',
+          itemId: 'item_mirror',
+          x: 60,
+          y: 170,
+          w: 30,
+          h: 40,
+        ),
+      ],
+      signAnchors: home.signAnchors,
+      walkablePolygon: home.walkablePolygon,
+      dynamicOverlays: home.dynamicOverlays,
+      doorways: home.doorways,
+    );
+  }
+  final items = Map<String, TownItem>.of(base.items)
+    ..['item_mirror'] = TownItem(
+      id: 'item_mirror',
+      lemma: 'espejo',
+      kind: ItemKind.word,
+      level: CefrLevel.a1,
+      tags: const {'mirror'},
+    );
+  return FakeTownPack(rooms: rooms, items: items);
+}
+
+Future<void> _tapMirrorProp(WidgetTester tester) async {
+  final finder = find.byKey(TownRoomScreen.stagePixelViewKey);
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));
+  final bundle = state.currentVisualBundle!;
+  final area = bundle.layout.touchAreas.firstWhere(
+    (t) => t.id == 'ta_home_mirror',
+  );
+  final picX = area.x + area.w / 2;
+  final picY = area.y + area.h / 2;
+  final cam = state.currentCamera;
+  final topLeft = tester.getTopLeft(finder);
+  final size = tester.getSize(finder);
+  final dx = (picX - cam[0]) * size.width / cam[2];
+  final dy = (picY - cam[1]) * size.height / cam[3];
+  await tester.tapAt(topLeft + Offset(dx, dy));
+  await tester.pump();
+}
+
 Services _makeTownServices({
   required FakeTownEngine engine,
   FakeKeyValueStore? townStore,
@@ -33,7 +93,7 @@ Services _makeTownServices({
         ? store
         : otherStores.putIfAbsent(space, FakeKeyValueStore.new),
     townEngine: engine,
-    townPack: FakeTownPack(),
+    townPack: _packWithMirror(),
   );
 }
 
@@ -998,16 +1058,25 @@ void main() {
         expect(decoded.appearance, expectedAppearance);
         expect(decoded.worldFlags[TownSaveStore.characterCreatedFlag], isTrue);
 
-        // Transitioned to Home with Mirror & closet button
+        // Transitioned to Home cleanly with no top-bar Mirror & closet clutter;
+        // in-world player avatar hit target holds closetButtonKey while visible
+        // Mirror & closet pill stays hidden until the mirror prop is tapped.
         expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
         expect(find.byKey(TownEntryScreen.closetButtonKey), findsOneWidget);
-        expect(find.text(TownWording.closetButton), findsOneWidget);
-
+        expect(find.byKey(TownRoomScreen.closetActionButtonKey), findsNothing);
+        expect(find.text(TownWording.closetButton), findsNothing);
         final homePixels = Uint32List.fromList(
           tester
               .state<TownRoomScreenState>(find.byType(TownRoomScreen))
               .currentPlayerPixels,
         );
+        await _tapMirrorProp(tester);
+        expect(find.byKey(TownEntryScreen.closetButtonKey), findsOneWidget);
+        expect(
+          find.byKey(TownRoomScreen.closetActionButtonKey),
+          findsOneWidget,
+        );
+        expect(find.text(TownWording.closetButton), findsOneWidget);
 
         // Reload with fresh TownEntryScreen + fresh FakeTownEngine on same store.
         final reloadedEngine = _makeUpdatingEngine();
@@ -1042,8 +1111,9 @@ void main() {
           isTrue,
         );
 
-        // Open Mirror & closet in edit mode.
-        await tester.tap(find.byKey(TownEntryScreen.closetButtonKey));
+        // Open Mirror & closet in edit mode via in-world mirror prop.
+        await _tapMirrorProp(tester);
+        await tester.tap(find.byKey(TownRoomScreen.closetActionButtonKey));
         await tester.pump();
 
         expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
@@ -1094,7 +1164,7 @@ void main() {
         await tester.pump();
 
         expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
-        expect(reloadedEngine.commands, isEmpty);
+        expect(reloadedEngine.commands.whereType<UpdateAppearance>(), isEmpty);
         expect(store.writes.length, writeCountBeforeBack);
         expect(TownSaveStore.read(store)?.appearance, expectedAppearance);
       },
@@ -1262,8 +1332,11 @@ void main() {
           ),
         );
 
-        // Home entry view also stays overflow-free and closet button is reachable.
-        final closetButton = find.byKey(TownEntryScreen.closetButtonKey);
+        // Home entry view also stays overflow-free and mirror prop reveals closet button cleanly.
+        expect(find.byKey(TownEntryScreen.closetButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomScreen.closetActionButtonKey), findsNothing);
+        await _tapMirrorProp(tester);
+        final closetButton = find.byKey(TownRoomScreen.closetActionButtonKey);
         await tester.ensureVisible(closetButton);
         await tester.pump();
         expect(tester.takeException(), isNull);

@@ -164,5 +164,32 @@ extension _TownRoomLife on TownRoomVisualBundle {
         () => TownRoomFx.chevronPulse(engine, c.x, c.y, c.dir, animTick),
       );
     }
+    for (final d in layout.doorways) {
+      final dcx = d.x + d.w / 2;
+      final dcy = switch (d.direction) {
+        TownDoorwayDirection.north => d.y + d.h + 10,
+        TownDoorwayDirection.south || TownDoorwayDirection.exit => math.min(
+          layout.sizeH - 12.0,
+          d.y + d.h * 0.5,
+        ),
+        TownDoorwayDirection.east || TownDoorwayDirection.west => d.y + d.h / 2,
+      };
+      final covered = chevrons.any((c) {
+        final dx = c.x - dcx;
+        final dy = c.y - dcy;
+        return dx * dx + dy * dy < 36.0 * 36.0;
+      });
+      if (!covered) {
+        final dir = switch (d.direction) {
+          TownDoorwayDirection.north => 0,
+          TownDoorwayDirection.east => 1,
+          TownDoorwayDirection.south || TownDoorwayDirection.exit => 2,
+          TownDoorwayDirection.west => 3,
+        };
+        post.add(
+          () => TownRoomFx.chevronPulse(engine, dcx, dcy, dir, animTick),
+        );
+      }
+    }
   }
 }

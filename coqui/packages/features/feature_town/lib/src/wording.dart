@@ -39,6 +39,7 @@ abstract final class TownWording {
   static const String quietModeOffSemantic = 'Quiet mode off';
   static const String repeatButton = 'Repeat';
   static const String walkAwayButton = 'Walk away';
+  static const String closeLabel = 'Close';
   static const String homeItemsButton = 'Home items';
   static const String shopItemsButton = 'Shop items';
   static const String shopEmpty = 'Nothing on the shelf right now.';
