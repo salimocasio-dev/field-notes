@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'plan.dart';
@@ -165,9 +166,10 @@ class LedgerError implements Exception {
 
 /// `<out>/audio/<dialect>/recordings.json`: what was spent, per clip.
 class Ledger {
-  Ledger._(this.file, this.clips);
+  Ledger._(this.file, this.clips, [this.carriedUsd = 0]);
   final File file;
   final Map<String, Map<String, Object?>> clips;
+  final double carriedUsd;
 
   /// A missing file is a new ledger; a file that does not parse is an error
   /// (never silently a zero).
@@ -178,7 +180,12 @@ class Ledger {
       if (data is! Map || data['totalUsd'] is! num || data['clips'] is! Map) {
         throw const FormatException('wrong shape');
       }
+      final total = (data['totalUsd'] as num).toDouble();
+      if (!total.isFinite || total < 0) {
+        throw const FormatException('invalid totalUsd');
+      }
       final clips = <String, Map<String, Object?>>{};
+      var itemized = 0.0;
       for (final e in (data['clips'] as Map).entries) {
         final c = e.value;
         if (c is! Map ||
@@ -189,9 +196,14 @@ class Ledger {
             c['style'] is! String) {
           throw FormatException('bad entry ${e.key}');
         }
+        final usd = (c['usd'] as num).toDouble();
+        if (!usd.isFinite || usd < 0) {
+          throw FormatException('bad charge ${e.key}');
+        }
+        itemized += usd;
         clips['${e.key}'] = c.cast<String, Object?>();
       }
-      return Ledger._(file, clips);
+      return Ledger._(file, clips, max(0.0, _round(total - itemized)));
     } on FormatException catch (e) {
       throw LedgerError(
         'the ledger ${file.path} is corrupt (${e.message}); fix or restore it '
@@ -201,7 +213,7 @@ class Ledger {
   }
 
   double get totalUsd =>
-      _round(clips.values.fold(0.0, (a, c) => a + (c['usd'] as num)));
+      _round(clips.values.fold(carriedUsd, (a, c) => a + (c['usd'] as num)));
 
   /// Done: finished with the same voice (logical and stored), text and style,
   /// and the mp3 is there.
@@ -338,10 +350,90 @@ File ledgerFile(String outDir, Plan plan) =>
 /// Records the clips still to do, one at a time. Returns the exit code: 0 when
 /// every clip is done, 1 when it stopped (the ledger is always up to date).
 Future<int> record(RecordJob job) async {
+  final pack = Directory(job.outDir).resolveSymbolicLinksSync();
+  final town = File(pack).parent.path;
+  final name = pack.split(Platform.pathSeparator).last;
+  const dialects = {'es': 'es-PR', 'fr': 'fr-FR', 'ar': 'ar-XA'};
+  if (town.split(Platform.pathSeparator).last != 'town' ||
+      dialects[name] != job.plan.dialect) {
+    return _record(job, 0);
+  }
+
+  // Same POSIX record lock as Python. Keep the inode after releasing it.
+  final path = '$town/.town-audio.lock';
+  final type = FileSystemEntity.typeSync(path, followLinks: false);
+  if (type != FileSystemEntityType.notFound &&
+      type != FileSystemEntityType.file) {
+    throw LedgerError('Unsafe Town audio lock: $path');
+  }
+  try {
+    final lock = File(path).openSync(mode: FileMode.append);
+    try {
+      lock.lockSync(FileLock.exclusive);
+      var otherSpent = 0.0;
+      for (final entry in dialects.entries) {
+        final dir = '$town/${entry.key}';
+        final manifest = _readBudgetFile('$dir/audio_manifest.json');
+        if (manifest != null) {
+          final estimate = manifest['costEstimate'];
+          if (estimate is! Map) {
+            throw LedgerError('Invalid cost estimate in $dir');
+          }
+          otherSpent += _budgetNumber(estimate['amountSpentUsd'], dir);
+        }
+        final journal = _readBudgetFile('$town/.town-audio/${entry.key}.json');
+        if (journal != null) {
+          otherSpent += _budgetNumber(journal['heldUsd'], dir);
+        }
+        final legacy = '$dir/audio/${entry.value}/recordings.json';
+        if (File('$legacy.tmp').existsSync() ||
+            File('$legacy.pending').existsSync()) {
+          throw LedgerError('Unsettled Dart Day-1 ledger at $legacy');
+        }
+        if (entry.key != name) {
+          otherSpent += Ledger.load(File(legacy)).totalUsd;
+        }
+      }
+      return await _record(
+        job,
+        otherSpent,
+        hold: File('${ledgerFile(job.outDir, job.plan).path}.pending'),
+      );
+    } finally {
+      lock.closeSync();
+    }
+  } on FileSystemException catch (e) {
+    throw LedgerError(
+      'Could not lock or update the Town audio budget: ${e.message}',
+    );
+  }
+}
+
+Map<String, Object?>? _readBudgetFile(String path) {
+  final file = File(path);
+  if (!file.existsSync()) return null;
+  try {
+    final value = jsonDecode(file.readAsStringSync());
+    if (value is Map<String, Object?>) return value;
+  } on FormatException {
+    // Report the path without dumping a possibly corrupt file.
+  }
+  throw LedgerError('Invalid Town audio budget file: $path');
+}
+
+double _budgetNumber(Object? value, String path) {
+  if (value is! num || !value.isFinite || value < 0) {
+    throw LedgerError('Invalid Town audio budget value in $path');
+  }
+  return value.toDouble();
+}
+
+Future<int> _record(RecordJob job, double otherSpent, {File? hold}) async {
   final plan = job.plan;
   final price = standardPriceOn(job.now);
   final buffer = plan.retakeBuffer;
   final ledger = Ledger.load(ledgerFile(job.outDir, plan));
+  double spent() => ledger.totalUsd + otherSpent;
   File mp3Of(ClipSpec c) => File('${job.outDir}/${c.path}');
 
   final todo = [
@@ -350,9 +442,9 @@ Future<int> record(RecordJob job) async {
   ];
   final need = todo.fold(0.0, (a, c) => a + c.usd(price)) * buffer;
   String usd(double v) => '\$${v.toStringAsFixed(4)}';
-  if (ledger.totalUsd + need > approvedCapUsd) {
+  if (spent() + need > approvedCapUsd) {
     job.out.writeln(
-      'Refused: already spent ${usd(ledger.totalUsd)} + ${usd(need)} still to '
+      'Refused: already spent ${usd(spent())} + ${usd(need)} still to '
       'record (with the retake buffer) is over the ${usd(approvedCapUsd)} cap. '
       'No call was made.',
     );
@@ -393,11 +485,18 @@ Future<int> record(RecordJob job) async {
     HttpReply? reply;
     for (var attempt = 0; attempt < 3; attempt++) {
       // Before every call, retries included: could it pass the cap?
-      if (ledger.totalUsd + worst > approvedCapUsd) {
+      if (spent() + worst > approvedCapUsd) {
         return stop(
           clip,
-          'spent ${usd(ledger.totalUsd)} + ${usd(worst)} (the most one call '
+          'spent ${usd(spent())} + ${usd(worst)} (the most one call '
           'can cost) would pass the ${usd(approvedCapUsd)} cap',
+        );
+      }
+      if (hold != null) {
+        hold.parent.createSync(recursive: true);
+        hold.writeAsStringSync(
+          jsonEncode({'clipId': clip.id, 'maxUsd': worst}),
+          flush: true,
         );
       }
       try {
@@ -411,6 +510,7 @@ Future<int> record(RecordJob job) async {
         // It may have been billed anyway: count the worst case, not finished.
         ledger.add(clip, stored, usd: worst, finished: false);
         ledger.save();
+        hold?.deleteSync();
         final why = e is TimeoutException
             ? 'no answer in ${_timeout.inSeconds} seconds'
             : 'the call failed ($e)';
@@ -418,10 +518,15 @@ Future<int> record(RecordJob job) async {
       }
       final retry = reply.status == 429 || reply.status == 503;
       if (!retry || attempt == 2) break;
+      hold?.deleteSync();
       job.out.writeln('  ${clip.id}: HTTP ${reply.status}, waiting to retry');
       await job.sleep(_waits[attempt]);
     }
     if (reply!.status != 200) {
+      final status = reply.status;
+      if ((status >= 400 && status < 500 && status != 408) || status == 503) {
+        hold?.deleteSync();
+      }
       return stop(clip, 'HTTP ${reply.status}: ${reply.body}');
     }
 
@@ -448,6 +553,7 @@ Future<int> record(RecordJob job) async {
         : worst; // no usable usage: count the worst case
     ledger.add(clip, stored, usd: paid, finished: false);
     ledger.save();
+    hold?.deleteSync();
 
     _Audio? audio;
     try {
@@ -499,9 +605,9 @@ Future<int> record(RecordJob job) async {
     ledger.finish(clip);
     ledger.save();
     job.out.writeln(
-      '  recorded ${clip.id}  ${usd(paid)}  (spent ${usd(ledger.totalUsd)})',
+      '  recorded ${clip.id}  ${usd(paid)}  (spent ${usd(spent())})',
     );
   }
-  job.out.writeln('Done. Spent in total: ${usd(ledger.totalUsd)}.');
+  job.out.writeln('Done. Spent in total: ${usd(spent())}.');
   return 0;
 }

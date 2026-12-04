@@ -1,0 +1,547 @@
+#!/usr/bin/env python3
+"""Offline end-to-end and recovery checks for the Town audio recorder."""
+
+import base64
+from collections import deque
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+import wave
+
+import record_town_audio as cli
+import town_audio_gemini as rest
+from town_audio_journal import Journal, manifest_bytes, recording_lock
+from town_audio_plan import PACK_DIALECTS, PRICES, RecorderError, load_pack
+
+
+NOW = datetime(2026, 12, 4, tzinfo=timezone.utc)
+PCM = bytes(range(8))
+MP3 = b"mock encoded audio"
+API_KEY = "test-key-never-sent"
+MODEL_PATH = "/v1beta/models/gemini-3.8-flash-tts"
+
+
+def wav_bytes():
+    stream = io.BytesIO()
+    with wave.open(stream, "wb") as audio:
+        audio.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+        audio.writeframes(PCM)
+    return stream.getvalue()
+
+
+def reply(data=PCM, mime="audio/L16;codec=pcm;rate=24000", finish="STOP"):
+    return {
+        "candidates": [{
+            "finishReason": finish,
+            "content": {"parts": [{"inlineData": {
+                "mimeType": mime, "data": base64.b64encode(data).decode(),
+            }}]},
+        }],
+        "usageMetadata": {
+            "promptTokenCount": 25, "candidatesTokenCount": 50, "thoughtsTokenCount": 5,
+        },
+    }
+
+
+def batch_result(*pairs, name="batches/alpha"):
+    return {
+        "name": name, "done": True,
+        "metadata": {
+            "state": "BATCH_STATE_SUCCEEDED", "endTime": "2026-12-04T18:00:00Z",
+            "output": {"inlinedResponses": {"inlinedResponses": [
+                {"metadata": {"key": clip_id}, **value} for clip_id, value in pairs
+            ]}},
+        },
+    }
+
+
+def fixture_clip(clip_id, speaker, dialect, wave_no):
+    metadata = {"dur": 2, "tok": 10}
+    if wave_no is not None:
+        metadata["wave"] = wave_no
+    return {
+        "path": f"audio/{dialect}/{clip_id}.mp3",
+        "speakerId": speaker,
+        "voiceId": f"{speaker}__{'ar-EG' if speaker == 'jara' else dialect}",
+        "text": "¿Perdón? <short pause> ¡Sí!",
+        "style": "A1 Gentle Slow." if dialect == "es-PR" else "Warm proof-pack delivery.",
+        "metadata": metadata,
+    }
+
+
+class FakeHttp:
+    def __init__(self, responses):
+        self.responses = deque(responses)
+        self.requests = []
+
+    def connection(self, host, timeout):
+        tester = self
+
+        class Connection:
+            def request(self, method, path, body, headers):
+                tester.requests.append((host, method, path, body, headers, timeout))
+
+            def getresponse(self):
+                next_response = tester.responses.popleft()
+                if isinstance(next_response, Exception):
+                    raise next_response
+                status, value = next_response
+                response = Mock(status=status, length=0)
+                response.getheader.return_value = None
+                response.read.return_value = (
+                    value if isinstance(value, bytes) else json.dumps(value).encode()
+                )
+                return response
+
+            def close(self):
+                pass
+
+        return Connection()
+
+
+class TownAudioTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        self.town = self.root / "content" / "town"
+        self.manifest = self.make_pack("es")
+        self.pack_dir = self.manifest.parent
+        self.state = self.town / ".town-audio" / "es.json"
+        # Every test fails if a paid request or real encode escapes mocks.
+        for module, name in ((rest.http.client, "HTTPSConnection"), (rest.subprocess, "run")):
+            stub = patch.object(module, name, side_effect=AssertionError(f"Unexpected {name}"))
+            stub.start()
+            self.addCleanup(stub.stop)
+
+    def make_pack(self, pack, *, amount=0, count=0, clips=None):
+        dialect = PACK_DIALECTS[pack]
+        estimate = {"amountSpentUsd": amount, "retakeBufferMultiplier": 1.25}
+        if pack == "es":
+            estimate["waves"] = {
+                "wave1_a1": {
+                    "amountSpentUsd": amount,
+                    "pacingStandard": "A1 Gentle Slow",
+                    "pacingBaselineStyle": "Patient and slow with clear consonants.",
+                },
+                "wave2_a2": {"amountSpentUsd": 0},
+            }
+            if clips is None:
+                clips = {
+                    "third": fixture_clip("third", "mama", dialect, 1),
+                    "first": fixture_clip("first", "papa", dialect, 1),
+                    "second": fixture_clip("second", "mama", dialect, 1),
+                    "later": fixture_clip("later", "mama", dialect, None),
+                }
+        if clips is None:
+            speaker = "jara" if pack == "ar" else "epicier"
+            clips = {"proof": fixture_clip("proof", speaker, dialect, None)}
+        path = self.town / pack / "audio_manifest.json"
+        manifest = {
+            "model": "gemini-3.8-flash-tts", "dialect": dialect, "ttsCallsExecuted": count,
+            "costEstimate": estimate, "clips": clips,
+        }
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        return path
+
+    def edit_manifest(self, edit):
+        data = self.data()
+        edit(data)
+        self.manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    def data(self):
+        return json.loads(self.manifest.read_text(encoding="utf-8"))
+
+    def output(self, name):
+        return self.pack_dir / "audio" / "es-PR" / f"{name}.mp3"
+
+    def run_cli(self, *args, root=None):
+        out, err = io.StringIO(), io.StringIO()
+        exit_code = cli.run(list(args), root=root or self.root, out=out, err=err, now=lambda: NOW)
+        return exit_code, out.getvalue(), err.getvalue()
+
+    @contextmanager
+    def offline(self, *responses, ffmpeg_error=False):
+        http = FakeHttp(responses)
+
+        def ffmpeg(command, **kwargs):
+            if "-version" in command:
+                return subprocess.CompletedProcess(command, 0, b"ffmpeg", b"")
+            if ffmpeg_error:
+                raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 0, MP3, b"")
+
+        def gemini(key):
+            return rest.Gemini(key, throttle=rest.Throttle(interval=0), sleep=lambda _: None)
+
+        with (
+            patch.dict("os.environ", {"GEMINI_API_KEY": API_KEY}),
+            patch.object(rest.http.client, "HTTPSConnection", side_effect=http.connection),
+            patch.object(rest.shutil, "which", return_value="/mock/ffmpeg"),
+            patch.object(rest.subprocess, "run", side_effect=ffmpeg) as encode,
+            patch.object(cli, "Gemini", side_effect=gemini),
+        ):
+            yield http, encode
+            self.assertFalse(http.responses, f"Responses left unused: {len(http.responses)}")
+
+    def test_real_manifests_wave_filter_order_and_voice_uniqueness(self):
+        pack = load_pack(cli.REPO, "es")
+        wave1, skipped = pack.selection("wave1_a1", set(), None, False)
+        all_clips, _ = pack.selection("all", set(), None, False)
+        self.assertEqual((len(wave1), len(all_clips), skipped), (860, 1230, 0))
+        self.assertEqual([c.id for c in all_clips], list(pack.data["clips"]))
+        self.assertEqual([c.id for c in wave1], [
+            k for k, c in pack.data["clips"].items() if c["metadata"].get("wave") == 1
+        ])
+        self.assertEqual(len({c.voice for c in wave1}), 13)
+        self.assertEqual(len({c.voice for c in all_clips}), len({c.speaker for c in all_clips}))
+        for code in ("fr", "ar"):
+            with self.subTest(pack=code):
+                proof = load_pack(cli.REPO, code)
+                self.assertEqual(len(proof.selection("wave1_a1", set(), None, False)[0]), 56)
+
+    def test_manifest_serialization_preserves_real_pack_layout(self):
+        for code in PACK_DIALECTS:
+            with self.subTest(pack=code):
+                pack = load_pack(cli.REPO, code)
+                self.assertEqual(manifest_bytes(pack), pack.manifest.read_bytes())
+
+    def test_python_pricing_matches_dart_plan(self):
+        source = (Path(cli.__file__).parent / "plan.dart").read_text()
+        for (route, year), (inp, out) in PRICES.items():
+            self.assertIn(f"const {route}{year} = Price({inp}, {out});", source)
+        self.assertIn("approvedCapUsd = 0.29;", source)
+        self.assertIn("audioTokensPerSecond = 25;", source)
+
+    def test_dry_run_is_read_only_and_applies_resume_before_limit(self):
+        recorded = self.output("third")
+        recorded.parent.mkdir(parents=True)
+        recorded.write_bytes(b"old")
+        self.output("second").touch()
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        with patch.object(cli, "os", wraps=cli.os) as mock_os:
+            mock_os.environ.get.side_effect = AssertionError("dry run read the API key")
+            code, out, err = self.run_cli("--speakers", "mama", "--limit", "1", "--dry-run", "--batch")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("1 pending clips, 1 skipped", out)
+        self.assertIn("Duration: 2.00 seconds. Distinct voices: 1", out)
+        self.assertIn("2026 batch: $0.000228", out)
+        self.assertIn("content/town/es/audio/es-PR/second.mp3", out)
+        self.assertNotIn("third.mp3", out)
+        self.assertNotIn("later.mp3", out)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+        _, out, _ = self.run_cli("--wave", "all", "--no-resume", "--dry-run")
+        self.assertLess(out.index("third.mp3"), out.index("first.mp3"))
+        self.assertIn("later.mp3", out)
+
+    def test_wave2_is_rejected_before_dependencies(self):
+        with patch.object(cli, "find_ffmpeg") as ffmpeg:
+            status, _, err = self.run_cli("--wave", "all")
+        self.assertEqual(status, 1)
+        self.assertIn("approved for Wave 1", err)
+        ffmpeg.assert_not_called()
+
+    def test_missing_key_and_ffmpeg_fail_before_writes_or_calls(self):
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertIn("GEMINI_API_KEY", self.run_cli()[2])
+        with patch.dict("os.environ", {"GEMINI_API_KEY": API_KEY}), patch.object(
+            rest.shutil, "which", return_value=None,
+        ):
+            self.assertIn("ffmpeg", self.run_cli()[2])
+        self.assertFalse((self.town / ".town-audio.lock").exists())
+        self.assertEqual(self.data()["ttsCallsExecuted"], 0)
+
+    def test_unsafe_output_paths_and_duplicates_fail_even_outside_filter(self):
+        invalid = (
+            "../outside.mp3", "/outside.mp3", "audio/es-PR/../outside.mp3",
+            "audio/es-PR/clip.wav", "audio/es-PR/./clip.mp3", "audio/es-PR/x\\clip.mp3",
+            "audio/es-PR/third.mp3", "audio/es-PR/THIRD.mp3",
+        )
+        for path in invalid:
+            with self.subTest(path=path):
+                self.edit_manifest(lambda d: d["clips"]["later"].update(path=path))
+                self.assertEqual(self.run_cli("--dry-run", "--speakers", "papa")[0], 1)
+        self.assertFalse((self.town / ".town-audio.lock").exists())
+
+    def test_symlinks_are_refused_in_pack_manifest_audio_and_target(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        audio = self.pack_dir / "audio"
+        audio.symlink_to(outside, target_is_directory=True)
+        self.assertIn("Unsafe path", self.run_cli("--dry-run")[2])
+        audio.unlink()
+        target = self.output("third")
+        target.parent.mkdir(parents=True)
+        target.symlink_to(outside / "nonexistent.mp3")
+        self.assertIn("Unsafe path", self.run_cli("--dry-run")[2])
+        target.unlink()
+        self.manifest.rename(outside / "linked.json")
+        self.manifest.symlink_to(outside / "linked.json")
+        self.assertIn("Unsafe path", self.run_cli("--dry-run")[2])
+        self.pack_dir.rename(outside / "pack")
+        self.pack_dir.symlink_to(outside / "pack", target_is_directory=True)
+        self.assertIn("Unsafe path", self.run_cli("--dry-run")[2])
+        self.assertFalse((outside / "nonexistent.mp3").exists())
+
+    def test_rejects_pack_traversal_voice_alias_and_duplicate_json_key(self):
+        with self.assertRaisesRegex(RecorderError, "Unknown Town pack"):
+            load_pack(self.root, "../es")
+        self.edit_manifest(lambda d: d["clips"]["later"].update(voiceId="papa__es-PR"))
+        self.assertIn("aliased voice", self.run_cli("--dry-run")[2])
+        self.make_pack("es")
+        with patch.dict("town_audio_plan.VOICES", {"papa": ("sulafat", "Calm baritone.")}):
+            self.assertIn("Duplicate Gemini voice", self.run_cli("--dry-run")[2])
+        text = self.manifest.read_text(encoding="utf-8")
+        self.manifest.write_text(text.replace('"clips":', '"ttsCallsExecuted": 0, "clips":'))
+        self.assertIn("Duplicate JSON key", self.run_cli("--dry-run")[2])
+
+    def test_standard_retry_audio_pipeline_and_usage_counters(self):
+        self.make_pack("es", amount=0.009, count=4)
+        with self.offline((429, {}), (503, {}), (200, reply())) as (http, encode):
+            code, _, err = self.run_cli("--limit", "1")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(len(http.requests), 3)
+        for host, method, path, body, headers, timeout in http.requests:
+            self.assertEqual((host, method, path, timeout), (
+                "generativelanguage.googleapis.com", "POST", f"{MODEL_PATH}:generateContent", 60,
+            ))
+            self.assertEqual(headers["x-goog-api-key"], API_KEY)
+            self.assertNotIn(API_KEY, path)
+            request = json.loads(body)
+            part = request["contents"][0]["parts"][0]
+            self.assertEqual(part["text"], self.data()["clips"]["third"]["text"])
+            self.assertIn("Patient and slow", part["speechMetadata"]["style"])
+            self.assertIn("Puerto Rican Spanish", part["speechMetadata"]["style"])
+            self.assertNotIn("A1 Gentle Slow", part["speechMetadata"]["style"])
+            self.assertEqual(request["generationConfig"]["speechConfig"]["voiceConfig"], {
+                "prebuiltVoiceConfig": {"voiceName": "Sulafat"},
+            })
+        args, kwargs = encode.call_args
+        self.assertEqual(kwargs["input"], PCM)
+        self.assertIn("libmp3lame", args[0])
+        self.assertIn("24000", args[0])
+        self.assertIn("48k", args[0])
+        self.assertEqual(self.output("third").read_bytes(), MP3)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 5)
+        self.assertAlmostEqual(self.data()["costEstimate"]["amountSpentUsd"], 0.0095075)
+        self.assertAlmostEqual(
+            self.data()["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"], 0.0095075,
+        )
+        self.assertEqual(self.data()["costEstimate"]["waves"]["wave2_a2"]["amountSpentUsd"], 0)
+        with self.offline() as (http, _):
+            self.assertEqual(self.run_cli("--limit", "1", "--speakers", "mama", "--dry-run")[0], 0)
+            self.assertFalse(http.requests)
+
+    def test_bounded_retry_and_shared_start_spacing(self):
+        with self.offline((503, {}), (503, {}), (503, {})) as (http, _):
+            self.assertIn("503", self.run_cli("--limit", "1")[2])
+            self.assertEqual(len(http.requests), 3)
+        self.assertEqual(json.loads(self.state.read_text())["heldUsd"], 0)
+        ticks = [10.0]
+
+        def sleep(value):
+            ticks[0] += value
+
+        clock = lambda: ticks[0]
+        throttle = rest.Throttle(interval=0.5, clock=clock, sleep=sleep)
+        starts = []
+        for _ in range(4):
+            throttle.wait()
+            starts.append(clock())
+        self.assertEqual(starts, [10.0, 10.5, 11.0, 11.5])
+
+    def test_ambiguous_standard_timeout_is_not_resent(self):
+        with self.offline(TimeoutError()):
+            self.assertEqual(self.run_cli("--limit", "1")[0], 1)
+        with self.offline() as (http, _):
+            self.assertIn("Unknown result", self.run_cli("--limit", "1")[2])
+            self.assertFalse(http.requests)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 0)
+        self.assertGreater(json.loads(self.state.read_text())["heldUsd"], 0)
+
+    def test_wav_validation_truncation_empty_and_invalid_usage(self):
+        self.assertEqual(rest.decode_audio(reply(wav_bytes(), "audio/wav"))[1], ["-f", "wav"])
+        for response in (
+            reply(wav_bytes()[:-2], "audio/wav"),
+            reply(b"", finish="STOP"), reply(b"odd"),
+            reply(finish="MAX_TOKENS"), reply(mime="image/png"),
+        ):
+            with self.subTest(response=response):
+                with self.assertRaises(RecorderError):
+                    rest.decode_audio(response)
+        invalid = reply()
+        del invalid["usageMetadata"]
+        with self.offline((200, invalid)):
+            self.assertIn("usage metadata", self.run_cli("--limit", "1")[2])
+        self.assertFalse(self.output("third").exists())
+        self.assertEqual(self.data()["ttsCallsExecuted"], 0)
+        self.assertGreater(json.loads(self.state.read_text())["heldUsd"], 0)
+
+    def test_corrupt_audio_spend_held_but_manifest_updates_only_on_generation(self):
+        with self.offline((200, reply(finish="MAX_TOKENS"))):
+            self.assertIn("did not finish", self.run_cli("--limit", "1")[2])
+        self.assertEqual(self.data()["ttsCallsExecuted"], 0)
+        self.assertAlmostEqual(json.loads(self.state.read_text())["heldUsd"], 0.0005075)
+
+    def test_local_ffmpeg_failure_resumes_without_regenerating(self):
+        with self.offline((200, reply()), ffmpeg_error=True):
+            self.assertIn("failed to encode", self.run_cli("--limit", "1")[2])
+        self.assertEqual(self.data()["ttsCallsExecuted"], 0)
+        self.output("second").parent.mkdir(parents=True)
+        self.output("second").write_bytes(MP3)
+        with self.offline() as (http, _):
+            self.assertEqual(self.run_cli("--speakers", "mama", "--limit", "1")[0], 0)
+            self.assertFalse(http.requests)
+        self.assertEqual(self.output("third").read_bytes(), MP3)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+
+    def test_interrupt_between_output_and_manifest_is_recovered_once(self):
+        with self.offline((200, reply())):
+            from town_audio_journal import atomic_bytes
+
+            def fail_manifest(path, data, *args, **kwargs):
+                if path == self.manifest:
+                    raise OSError("interrupted manifest publication")
+                return atomic_bytes(path, data, *args, **kwargs)
+
+            with patch("town_audio_journal.atomic_bytes", side_effect=fail_manifest):
+                self.assertIn("interrupted manifest", self.run_cli("--limit", "1")[2])
+        self.assertEqual(self.output("third").read_bytes(), MP3)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 0)
+        with self.offline() as (http, _):
+            # Both clips for this filter have an MP3 after recovery.
+            self.output("second").write_bytes(MP3)
+            self.assertEqual(self.run_cli("--speakers", "mama")[0], 0)
+            self.assertFalse(http.requests)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+
+    def test_interrupt_after_manifest_replace_does_not_double_count(self):
+        with self.offline((200, reply())), patch.object(
+            Journal, "finish", side_effect=OSError("interrupted cleanup"),
+        ):
+            self.assertIn("interrupted cleanup", self.run_cli("--limit", "1")[2])
+        self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+        self.output("second").write_bytes(MP3)
+        with self.offline() as (http, _):
+            self.assertEqual(self.run_cli("--speakers", "mama")[0], 0)
+            self.assertFalse(http.requests)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+        self.assertEqual(json.loads(self.state.read_text())["heldUsd"], 0)
+
+    def test_batch_real_rest_shape_and_out_of_order_metadata(self):
+        batch = batch_result(("first", {"response": reply()}), ("third", {"response": reply()}))
+        with self.offline((200, {"name": "batches/alpha"}), (200, {"done": False}), (200, batch)) as (
+            http, _,
+        ):
+            code, _, err = self.run_cli("--batch", "--limit", "2")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([r[1:3] for r in http.requests], [
+            ("POST", f"{MODEL_PATH}:batchGenerateContent"),
+            ("GET", "/v1beta/batches/alpha"), ("GET", "/v1beta/batches/alpha"),
+        ])
+        request = json.loads(http.requests[0][3])
+        items = request["batch"]["inputConfig"]["requests"]["requests"]
+        self.assertEqual([r["metadata"]["key"] for r in items], ["third", "first"])
+        self.assertIn("contents", items[0]["request"])
+        self.assertTrue(self.output("third").exists() and self.output("first").exists())
+        self.assertEqual(self.data()["ttsCallsExecuted"], 2)
+        self.assertAlmostEqual(self.data()["costEstimate"]["amountSpentUsd"], 0.0005075)
+
+    def test_batch_poll_resume_partial_progress_and_zero_duplicate_counts(self):
+        with self.offline(
+            (200, {"name": "batches/alpha"}), TimeoutError(), TimeoutError(), TimeoutError(),
+        ):
+            self.assertEqual(self.run_cli("--batch", "--limit", "2")[0], 1)
+        self.assertEqual(json.loads(self.state.read_text())["batch"]["name"], "batches/alpha")
+        partial = batch_result(("third", {"response": reply()}))
+        with self.offline((200, partial)) as (http, _):
+            self.assertIn("Unknown result for first", self.run_cli("--batch")[2])
+            self.assertEqual([r[1] for r in http.requests], ["GET"])
+        self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+        complete = batch_result(("first", {"response": reply()}), ("third", {"response": reply()}))
+        with self.offline((200, complete)) as (http, _):
+            self.assertEqual(self.run_cli("--batch", "--speakers", "papa")[0], 0)
+            self.assertEqual([r[1] for r in http.requests], ["GET"])
+        self.assertEqual(self.data()["ttsCallsExecuted"], 2)
+        self.assertIsNone(json.loads(self.state.read_text())["batch"])
+
+    def test_batch_item_rejection_keeps_successes(self):
+        batch = batch_result(("first", {"error": {"code": 8}}), ("third", {"response": reply()}))
+        with self.offline((200, {"name": "batches/alpha"}), (200, batch)):
+            self.assertIn("rejected first", self.run_cli("--batch", "--limit", "2")[2])
+        self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+        self.assertTrue(self.output("third").exists())
+        self.assertFalse(self.output("first").exists())
+        self.assertEqual(json.loads(self.state.read_text())["heldUsd"], 0)
+
+    def test_ambiguous_batch_post_is_never_retried(self):
+        with self.offline((503, {})) as (http, _):
+            self.assertIn("503", self.run_cli("--batch", "--limit", "1")[2])
+            self.assertEqual(len(http.requests), 1)
+        with self.offline() as (http, _):
+            self.assertIn("unknown outcome", self.run_cli("--batch", "--limit", "1")[2])
+            self.assertFalse(http.requests)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 0)
+
+    def test_budget_counts_prior_dart_and_other_packs_and_refuses_unsettled_dart(self):
+        self.make_pack("fr", amount=0.1)
+        ledger = self.output("third").with_name("recordings.json")
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text(json.dumps({"totalUsd": 0.187, "clips": {"old": {"usd": 0.187}}}))
+        with self.offline():
+            self.assertIn("$0.29 cap", self.run_cli("--batch", "--limit", "1")[2])
+        ledger.with_suffix(".json.pending").write_text("unfinished")
+        with self.offline():
+            self.assertIn("Unsettled Dart", self.run_cli("--batch", "--limit", "1")[2])
+
+    def test_batch_adapts_chunk_to_cap_then_releases_unused_reservations(self):
+        self.make_pack("es", amount=0.28)
+        first = batch_result(("third", {"response": reply()}), ("first", {"response": reply()}))
+        second = batch_result(("second", {"response": reply()}), name="batches/beta")
+        with self.offline(
+            (200, {"name": "batches/alpha"}), (200, first),
+            (200, {"name": "batches/beta"}), (200, second),
+        ) as (http, _):
+            self.assertEqual(self.run_cli("--batch")[0], 0)
+        posts = [json.loads(r[3]) for r in http.requests if r[1] == "POST"]
+        self.assertEqual([len(p["batch"]["inputConfig"]["requests"]["requests"]) for p in posts], [2, 1])
+        self.assertEqual(self.data()["ttsCallsExecuted"], 3)
+
+    def test_proof_pack_uses_locked_nadia_voice(self):
+        manifest = self.make_pack("ar")
+        with self.offline((200, reply(wav_bytes(), "audio/wav"))) as (http, _):
+            self.assertEqual(self.run_cli("--pack", "ar")[0], 0)
+        request = json.loads(http.requests[0][3])
+        self.assertEqual(request["generationConfig"]["speechConfig"]["voiceConfig"], {
+            "voice": "voice_8sux89qs7ga5",
+        })
+        self.assertIn("Egyptian Arabic", request["contents"][0]["parts"][0]["speechMetadata"]["style"])
+        self.assertEqual(json.loads(manifest.read_text())["ttsCallsExecuted"], 1)
+
+    def test_lock_excludes_a_parallel_process(self):
+        module_path = str(Path(cli.__file__).parent)
+        script = (
+            "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+            "from town_audio_journal import Journal, manifest_bytes, recording_lock; "
+            "with_lock = recording_lock(Path(sys.argv[2])); with_lock.__enter__()"
+        )
+        with recording_lock(self.town):
+            result = subprocess.check_output  # subprocess.run is mocked for ffmpeg.
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                with patch.object(subprocess, "run", new=REAL_RUN):
+                    result([sys.executable, "-B", "-c", script, module_path, self.town], stderr=subprocess.STDOUT)
+            self.assertIn(b"Another Town audio recorder", caught.exception.output)
+
+
+REAL_RUN = subprocess.run
+
+if __name__ == "__main__":
+    unittest.main()

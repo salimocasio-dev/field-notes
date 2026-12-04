@@ -1,8 +1,51 @@
 # town_audio
 
-Records the Town voices of one slice of the town with Gemini TTS. The CLI is `tool/make_town_audio.dart`; this folder holds the plan (`plan.dart`) and the recorder (`recorder.dart`).
+The Town recorder reads the pack manifest and writes 24 kHz mono MP3s at
+48 kbps. The Python CLI runs from the repository root with no third-party
+Python packages. It takes named packs (`es`, `fr`, `ar`), defaults to
+`wave1_a1`, and selects clips in manifest order.
 
-## What `day1` is
+```sh
+coqui/tool/town_audio/record_town_audio.py --pack es --dry-run --batch
+coqui/tool/town_audio/record_town_audio.py --pack es --wave all --dry-run
+coqui/tool/town_audio/record_town_audio.py --speakers mama,abuela --limit 4 --dry-run
+```
+
+A dry run prints the pending paths, distinct voices, duration and route prices
+for 2026 and 2027. Existing nonempty MP3s are skipped before applying
+`--limit`. Use `--no-resume` to include existing files in a retake.
+
+A recording run requires `GEMINI_API_KEY` in the environment and `ffmpeg` on
+the PATH. Omit `--dry-run` to record the selected Wave 1 clips. Use `--batch`
+for Gemini Batch pricing. Standard is the default for immediate requests and
+its estimate for all 860 Spanish Wave 1 clips exceeds the $0.29 cap. Wave 2
+is available in dry runs. The recorder uses character assignments from
+[the cast registry](../../../docs/proyecto/31-town-cast-voices.md) and the
+[Gemini voice catalog](https://ai.google.dev/gemini-api/docs/speech-generation#prebuilt-voices).
+
+Both recorders share the $0.29 Wave 1 cap in a checkout. The Python recorder
+counts prior Dart ledger spend and reserves budget for one concurrent group
+or one batch at a time. After publishing each clip, it updates
+`ttsCallsExecuted` and `costEstimate.amountSpentUsd` using Gemini's token
+counts. Spanish Wave 1 also gets its own running total.
+
+Keep `content/town/.town-audio/` and `content/town/.town-audio.lock` in the
+checkout between runs. The journal holds batch names, unfinished writes and
+budget for requests with unsettled charges. A restart settles previous work
+before making new requests. If a batch submission has an unknown outcome,
+use its logged display name to identify the job in Gemini before reconciling
+the journal. Keep the local journal and lock out of content commits.
+
+The API contract is documented in the
+[Gemini Batch guide](https://ai.google.dev/gemini-api/docs/batch-api) and the
+[v1beta discovery document](https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta).
+
+## Dart Day 1 recorder
+
+The Day 1 CLI is `coqui/tool/make_town_audio.dart`. Its selection and
+custom voice map are described below.
+
+### What `day1` is
 
 The first couple of playable minutes: Mamá in `family_house_front`, then `family_house_living`, Day-1 morning (page 34, section 1.1, beats 1 and 2).
 
@@ -15,7 +58,7 @@ Only Wave 1 clips are picked. Mamá's template lines (the ones with `{item:...}`
 
 The word taps are not all Mamá's voice. The slice needs four voices, and the `--voices` map must have all four: `mama__es-PR`, `hermana__es-PR`, `colmado_clerk__es-PR` and `papa__es-PR`.
 
-## Dry run (the default)
+### Dry run (the default)
 
 At `coqui/`:
 
@@ -25,7 +68,7 @@ dart run tool/make_town_audio.dart --slice day1
 
 It prints every clip, the seconds, the voices, the cost for 2026 and 2027, and whether it fits the cap. No network, no files, no key. The same text every run.
 
-## A real run
+### A real run
 
 Only `--record` makes calls. It needs:
 
@@ -39,25 +82,25 @@ GEMINI_API_KEY=... dart run tool/make_town_audio.dart --slice day1 --record --vo
 
 It writes the mp3 files to `<pack>/audio/<dialect>/`, one clip at a time. There is one output place, the pack folder, so there is one ledger.
 
-## The cap
+### The cap
 
 `approvedCapUsd` is 0.29 dollars: Salim's approval of Dec 3, 2026 for the whole of Wave 1. The recorder bills at the Standard price (it uses the synchronous endpoint), with the 1.25 retake buffer. It refuses before the first call if what is already spent plus what is still to record would pass the cap, and it checks again before every call. There is no flag to raise it.
 
 Every request has a hard limit, `maxOutputTokens` 1024 (about 41 seconds of audio; the longest day1 clip is under 4 seconds). Before every call, retries included, the run stops if the ledger total plus the most that one call can cost (its request at the input price plus 1024 output tokens at the output price) would pass the cap. A call that times out, or whose answer has no usage numbers, counts that worst case. If an answer stops at the limit (`MAX_TOKENS`) or is billed above it, the audio is saved raw, the spend is kept, and the run stops.
 
-## The ledger
+### The ledger
 
-`<pack>/audio/<dialect>/recordings.json` is written after every paid call: the total spent and, per clip, the manifest voice id, the stored Gemini voice, text, style, seconds, dollars and whether it finished. The money is written the moment the answer arrives, before the audio is read or encoded. A clip that is finished with the same voice ids, text and style, and whose mp3 exists, is skipped; a different stored voice in `--voices` records the clip again. A corrupt ledger stops the run; it is never reset. Commit `recordings.json` together with the mp3 files: the cap counts only what that file holds.
+`<pack>/audio/<dialect>/recordings.json` is written after every paid call: the total spent and, per clip, the manifest voice id, the stored Gemini voice, text, style, seconds, dollars and whether it finished. The money is written the moment the answer arrives, before the audio is read or encoded. A clip that is finished with the same voice ids, text and style, and whose mp3 exists, is skipped; a different stored voice in `--voices` records the clip again. A corrupt ledger stops the run; it is never reset. Commit `recordings.json` together with the mp3 files so later runs can account for the Day 1 spend.
 
 A call that times out or breaks may still have been billed. The most that call could cost is counted as spent (not finished), and the run stops.
 
 If a paid answer cannot be used (an unknown audio type, no audio, a failed encode), the raw bytes are saved next to the target as `<clip id>.raw`, the spend stays in the ledger as not finished, and the run stops. The `.raw` files are leftovers: they are never committed.
 
-## Retakes
+### Retakes
 
 Delete the clip's mp3 and run again. Its earlier spend stays in the total.
 
-## What must come first (#785)
+### Day 1 rollout (#785)
 
 The app side is done: the app plays Town clips from `content/town/<pack>/` (`townClipPlayer` with `townClipBaseOf` in `real_platform.dart`, #791). What is left, in this order:
 
