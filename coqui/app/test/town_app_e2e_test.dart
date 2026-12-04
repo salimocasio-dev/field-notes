@@ -335,7 +335,6 @@ void main() {
   const quietBubblesKey = ValueKey<String>('town_room_quiet_bubbles');
   const roomMapButtonKey = ValueKey<String>('town_room_map_button');
   const sleepButtonKey = ValueKey<String>('town_room_sleep_button');
-  const a1GrowUpButtonKey = ValueKey<String>('town_a1_grow_up_button');
   const growUpSendOffKey = ValueKey<String>('town_grow_up_send_off');
   const growUpContinueKey = ValueKey<String>('town_grow_up_continue');
 
@@ -527,7 +526,7 @@ void main() {
       expect(services.townEngine!.state.townDay, 2);
       expect(readTownSave(app, 'es').townDay, 2);
 
-      // Mark >= 80% A1 core items met -> Grow-Up button appears.
+      // Every A1 core word met is not enough to grow up.
       final a1Core = [
         for (final item in pack.items.values)
           if (item.level == CefrLevel.a1 && item.isCore) item,
@@ -536,10 +535,10 @@ void main() {
         progress.markMet(item.id);
       }
       await app.settle(rounds: 5);
-      expect(find.byKey(a1GrowUpButtonKey), findsOneWidget);
+      expect(find.byKey(growUpSendOffKey), findsNothing);
 
-      // Tap Grow-Up -> Send-Off -> Adult Creator -> Confirm -> Adult at home.
-      await tapVisible(app, find.byKey(a1GrowUpButtonKey));
+      // A1 done -> Send-Off -> Adult Creator -> Confirm -> Adult at home.
+      progress.markA1Done();
       await app.until(
         () => find.byKey(growUpSendOffKey).evaluate().isNotEmpty,
         what: 'Grow-Up Send-Off',

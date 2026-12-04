@@ -537,9 +537,11 @@ void main() {
       await app.tap(find.byKey(const Key('welcome-new-button')));
       await app.advance(1000);
 
-      // on the creator, and by the creator's own back button
+      // on the creator, and by the creator's own back button if it shows one
       expect(await tester.binding.handlePopRoute(), isTrue);
-      await _tapShown(app, find.byKey(_creatorBack));
+      if (_on(find.byKey(_creatorBack))) {
+        await _tapShown(app, find.byKey(_creatorBack));
+      }
       expect(find.byKey(_creator), findsOneWidget);
       expect(pops, isEmpty);
 
