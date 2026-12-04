@@ -2396,38 +2396,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
           }
 
           final maxPanX = math.max(0.0, (displayW - availW) * 0.5);
-          double autoPanX = 0.0;
-          if (maxPanX > 0.5 && prompt?.kind != TownPromptKind.listening) {
-            final roomW = bundle.layout.sizeW.toDouble();
-            double walkMinX = 24.0;
-            double walkMaxX = math.max(walkMinX + 1.0, roomW - 24.0);
-            if (bundle.layout.walkablePolygon.isNotEmpty) {
-              var minX = bundle.layout.walkablePolygon.first.x;
-              var maxX = minX;
-              for (final pt in bundle.layout.walkablePolygon) {
-                if (pt.x < minX) minX = pt.x;
-                if (pt.x > maxX) maxX = pt.x;
-              }
-              if (maxX - minX > 1e-3) {
-                walkMinX = minX;
-                walkMaxX = maxX;
-              }
-            }
-            final centerX = roomW * 0.5;
-            if (_playerX <= centerX) {
-              final leftSpan = math.max(1.0, centerX - walkMinX);
-              final frac = ((centerX - _playerX) / leftSpan).clamp(0.0, 1.0);
-              autoPanX = frac * maxPanX;
-            } else {
-              final rightSpan = math.max(1.0, walkMaxX - centerX);
-              final frac = ((_playerX - centerX) / rightSpan).clamp(0.0, 1.0);
-              autoPanX = -frac * maxPanX;
-            }
-          }
-          final panX = (_hasManualPan ? _manualPanX : autoPanX).clamp(
-            -maxPanX,
-            maxPanX,
-          );
+          final isListeningPrompt = prompt?.kind == TownPromptKind.listening;
 
           return Stack(
             fit: StackFit.expand,
@@ -2437,28 +2406,42 @@ class TownRoomScreenState extends State<TownRoomScreen>
                   behavior: HitTestBehavior.translucent,
                   onHorizontalDragUpdate: maxPanX > 0.5
                       ? (details) {
+                          final currentPanX = _computeRoomPanX(
+                            bundle: bundle,
+                            maxPanX: maxPanX,
+                            isListeningPrompt: isListeningPrompt,
+                          );
                           setState(() {
-                            _manualPanX = (panX + details.delta.dx).clamp(
-                              -maxPanX,
-                              maxPanX,
-                            );
+                            _manualPanX = (currentPanX + details.delta.dx)
+                                .clamp(-maxPanX, maxPanX);
                             _hasManualPan = true;
                           });
                         }
                       : null,
                   child: Directionality(
                     textDirection: TextDirection.ltr,
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        PositionedDirectional(
-                          start: (availW - displayW) * 0.5 + panX,
-                          top: (availH - displayH) * 0.5,
-                          width: displayW,
-                          height: displayH,
-                          child: stageWidget,
-                        ),
-                      ],
+                    child: AnimatedBuilder(
+                      animation: _repaint,
+                      child: stageWidget,
+                      builder: (context, child) {
+                        final panX = _computeRoomPanX(
+                          bundle: bundle,
+                          maxPanX: maxPanX,
+                          isListeningPrompt: isListeningPrompt,
+                        );
+                        return Stack(
+                          clipBehavior: Clip.hardEdge,
+                          children: [
+                            PositionedDirectional(
+                              start: (availW - displayW) * 0.5 + panX,
+                              top: (availH - displayH) * 0.5,
+                              width: displayW,
+                              height: displayH,
+                              child: child!,
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -2660,6 +2643,42 @@ class TownRoomScreenState extends State<TownRoomScreen>
         },
       ),
     );
+  }
+
+  double _computeRoomPanX({
+    required TownRoomVisualBundle bundle,
+    required double maxPanX,
+    required bool isListeningPrompt,
+  }) {
+    double autoPanX = 0.0;
+    if (maxPanX > 0.5 && !isListeningPrompt) {
+      final roomW = bundle.layout.sizeW.toDouble();
+      double walkMinX = 24.0;
+      double walkMaxX = math.max(walkMinX + 1.0, roomW - 24.0);
+      if (bundle.layout.walkablePolygon.isNotEmpty) {
+        var minX = bundle.layout.walkablePolygon.first.x;
+        var maxX = minX;
+        for (final pt in bundle.layout.walkablePolygon) {
+          if (pt.x < minX) minX = pt.x;
+          if (pt.x > maxX) maxX = pt.x;
+        }
+        if (maxX - minX > 1e-3) {
+          walkMinX = minX;
+          walkMaxX = maxX;
+        }
+      }
+      final centerX = roomW * 0.5;
+      if (_playerX <= centerX) {
+        final leftSpan = math.max(1.0, centerX - walkMinX);
+        final frac = ((centerX - _playerX) / leftSpan).clamp(0.0, 1.0);
+        autoPanX = frac * maxPanX;
+      } else {
+        final rightSpan = math.max(1.0, walkMaxX - centerX);
+        final frac = ((_playerX - centerX) / rightSpan).clamp(0.0, 1.0);
+        autoPanX = -frac * maxPanX;
+      }
+    }
+    return (_hasManualPan ? _manualPanX : autoPanX).clamp(-maxPanX, maxPanX);
   }
 
   void _ensureFrameForStage({

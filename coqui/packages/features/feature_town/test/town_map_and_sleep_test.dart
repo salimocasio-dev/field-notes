@@ -2776,6 +2776,49 @@ void main() {
           await tester.pump();
           expect(tester.getRect(stageFinder).left, greaterThan(-5.0));
 
+          // With reduceMotion: false, animated walking pans camera smoothly during _onTick.
+          final animEngine = FakeTownEngine(initialState: snap);
+          final animServices = makeRoomServices(
+            engine: animEngine,
+            pack: esPack,
+            reduceMotion: false,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(320, 844),
+                  padding: EdgeInsets.only(top: 64, bottom: 96),
+                ),
+                child: Scaffold(
+                  body: TownRoomScreen(
+                    services: animServices,
+                    spritePack: spritePack,
+                    worldSprites: world,
+                    onOpenMap: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          final initialLeft = tester.getRect(stageFinder).left;
+          await tester.tapAt(
+            Offset(
+              initialLeft + 45.0 * scale,
+              tester.getRect(stageFinder).top + 320.0 * scale,
+            ),
+          );
+          for (var i = 0; i < 8; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(
+            tester.getRect(stageFinder).left,
+            greaterThan(initialLeft + 30.0),
+          );
+
           expect(tester.takeException(), isNull);
         },
       );
