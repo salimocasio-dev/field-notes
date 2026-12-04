@@ -1,0 +1,83 @@
+# Records the Town voice clips with Gemini TTS and saves them into a PR branch (never directly to main).
+# Manual only (Actions tab, "Run workflow"). Only recording runs started from main are allowed; dry runs work anywhere.
+# Needs one repository secret:
+#   GEMINI_API_KEY     the Gemini API key (only the recorder step sees it, and only when dry_run is off)
+# Optional secret:
+#   VOZ_PR_TOKEN       fine-grained PAT/token if you want the workflow to auto-open PRs that trigger CI
+# Re-runs resume: the clips and manifest wait on the open audio branch, the recorder's journal
+# (batches in flight, held budget) waits on its own ref. Both are restored before recording and
+# saved after it, even if the recorder fails, so clips already paid for are never paid for twice.
+# The hard $0.29 cap lives in the recorder (coqui/tool/town_audio), not here.
+# No `environment:` gate on purpose: Salim already approved this wave and asked not to be asked again.
+name: Town audio
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only print the plan and the cost. Nothing is recorded or pushed."
+        type: boolean
+        default: true
+      wave:
+        description: "wave1_a1 or all. Recording is refused for anything but wave1_a1; all is for dry runs."
+        type: choice
+        options: [wave1_a1, all]
+        default: wave1_a1
+      speakers:
+        description: "Comma-separated manifest speaker ids (empty = every speaker)"
+        type: string
+        default: ""
+      limit:
+        description: "Most new clips in this run, blank = no limit. 500 keeps the manifest diff within what the PR reviewers read: merge the PR, then run again for the rest."
+        type: string
+        default: "500"
+      batch:
+        description: "Use Gemini Batch prices. Standard prices for the whole wave pass the $0.29 cap."
+        type: boolean
+        default: true
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: town-audio
+  cancel-in-progress: false
+jobs:
+  town-audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    if: inputs.dry_run || github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.VOZ_PR_TOKEN || github.token }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: ffmpeg, to encode the clips
+        run: command -v ffmpeg ffprobe >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+      - name: Restore the unmerged audio and the recorder journal
+        run: python3 .github/scripts/town_audio_publish_pr.py prepare
+      - name: Record the clips
+        id: record
+        timeout-minutes: 300
+        env:
+          GEMINI_API_KEY: ${{ !inputs.dry_run && secrets.GEMINI_API_KEY || '' }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          WAVE: ${{ inputs.wave }}
+          SPEAKERS: ${{ inputs.speakers }}
+          LIMIT: ${{ inputs.limit }}
+          BATCH: ${{ inputs.batch }}
+        run: |
+          args=(--pack es --wave "$WAVE")
+          if [ -n "$SPEAKERS" ]; then args+=("--speakers=$SPEAKERS"); fi
+          if [ -n "$LIMIT" ]; then args+=("--limit=$LIMIT"); fi
+          if [ "$BATCH" = "true" ]; then args+=(--batch); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python3 coqui/tool/town_audio/record_town_audio.py "${args[@]}"
+      # always(): clips already paid for are saved even when the recorder fails, times out or is cancelled.
+      - name: Save the audio into a PR branch
+        if: always() && !inputs.dry_run && steps.record.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ secrets.VOZ_PR_TOKEN || github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 .github/scripts/town_audio_publish_pr.py publish
