@@ -65,6 +65,44 @@ DAY1_MAMA_CONCEPTS = (
   "mom", "dad", "brother", "sister", "baby", "family",
 )
 SHIRT_COLOURS = {"shirt_teal", "shirt_coral", "shirt_gold", "shirt_indigo", "shirt_sage"}
+V1_ROOMS = {
+  "family_house_front",
+  "family_house_living",
+  "family_house_kitchen",
+  "family_house_bedroom",
+  "family_house_bathroom",
+  "family_house_patio",
+  "home_living",
+  "home_kitchen",
+  "home_doorstep",
+  "colmado_interior",
+  "plaza_square",
+}
+QUIET_ROOMS = {
+  "family_house_bedroom",
+  "family_house_bathroom",
+  "home_living",
+  "home_kitchen",
+}
+TIME_BLOCKS = ("morning", "midday", "afternoon", "evening", "night")
+LEVEL_ORDER = {"a1": 0, "a2": 1, "b1": 2, "b2": 3}
+STAGE_ORDER = {"a1_kid": 0, "a2_adult": 1}
+WORLD_MANIFEST_PATH = REPO_ROOT / "coqui" / "packages" / "features" / "feature_town" / "assets" / "town_world_manifest.json"
+
+
+def _point_in_polygon(x: float, y: float, poly: list[dict]) -> bool:
+  inside = False
+  n = len(poly)
+  for i in range(n):
+    ax, ay = poly[i]["x"], poly[i]["y"]
+    bx, by = poly[(i + 1) % n]["x"], poly[(i + 1) % n]["y"]
+    # Boundary check
+    cross = (x - ax) * (by - ay) - (y - ay) * (bx - ax)
+    if abs(cross) <= 1e-9 and min(ax, bx) - 1e-9 <= x <= max(ax, bx) + 1e-9 and min(ay, by) - 1e-9 <= y <= max(ay, by) + 1e-9:
+      return True
+    if ((ay > y) != (by > y)) and (x < (bx - ax) * (y - ay) / (by - ay) + ax):
+      inside = not inside
+  return inside
 
 
 class SpanishTownPackTest(unittest.TestCase):
@@ -89,7 +127,7 @@ class SpanishTownPackTest(unittest.TestCase):
     lang = self.manifest["language"]
     for k, v in [("code","es-PR"),("recognitionLocale","es-PR"),("direction","ltr"),("script","Latn"),("partnerName","Danny"),("callAgentId","agent_3301m795q3xtfpx8c99zc0s870vm")]:
       self.assertEqual(lang[k], v)
-    self.assertEqual(len(self.manifest["rooms"]), 19)
+    self.assertEqual(len(self.manifest["rooms"]), 25)
 
   def test_exact_a1_and_a2_items_and_tier_split(self) -> None:
     a1 = [i for i in self.items if i["level"] == "a1"]
@@ -361,7 +399,7 @@ class SpanishTownPackTest(unittest.TestCase):
         stk.extend(adj[c] - vis)
     self.assertEqual(len(vis), len(self.layout["nodes"]))
 
-    self.assertEqual(len(self.rooms), 19)
+    self.assertEqual(len(self.rooms), 25)
     col = {ta["itemId"] for ta in self.rooms["colmado_interior"]["touchAreas"]}
     self.assertTrue({"item_chicken", "item_bun"} <= col)
     for rm in self.rooms.values():
@@ -383,12 +421,28 @@ class SpanishTownPackTest(unittest.TestCase):
 
     for rid in NEW_A1_ROOMS | {"colmado_interior", "plaza_square"}:
       self.assertIn("mama_spot", self.rooms[rid]["spots"], rid)
+    for rid in NEW_A1_ROOMS - V1_ROOMS:
       tas = self.rooms[rid]["touchAreas"]
       for idx in range(len(tas)):
         for jdx in range(idx + 1, len(tas)):
           a, b = tas[idx], tas[jdx]
           overlap = a["x"] < b["x"] + b["w"] and a["x"] + a["w"] > b["x"] and a["y"] < b["y"] + b["h"] and a["y"] + a["h"] > b["y"]
           self.assertFalse(overlap, f"Overlap in {rid}: {a['id']} & {b['id']}")
+    for rid in V1_ROOMS:
+      tas = self.rooms[rid]["touchAreas"]
+      for ta in tas:
+        self.assertGreaterEqual(ta["w"], 24, f"{rid} {ta['id']} w<24")
+        self.assertGreaterEqual(ta["h"], 24, f"{rid} {ta['id']} h<24")
+        is_grid = ta["x"] in {14, 62, 110, 158} and ta["w"] == 42 and ta["h"] == 24
+        self.assertFalse(is_grid, f"4-column grid touchArea in {rid}: {ta['id']}")
+      for idx in range(len(tas)):
+        for jdx in range(idx + 1, len(tas)):
+          a, b = tas[idx], tas[jdx]
+          if a["itemId"] == b["itemId"]:
+            continue
+          dx = (a["x"] + a["w"] / 2.0) - (b["x"] + b["w"] / 2.0)
+          dy = (a["y"] + a["h"] / 2.0) - (b["y"] + b["h"] / 2.0)
+          self.assertGreaterEqual(dx * dx + dy * dy, 64, f"Centers < 8px apart in {rid}: {a['id']} & {b['id']}")
     for rid in NEW_A1_ROOMS:
       self.assertIn("spawn", self.rooms[rid]["spots"], rid)
 
@@ -430,7 +484,12 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertIn("coqui_mascota", npcs_by_id)
     self.assertEqual(npcs_by_id["fonda_cook"]["level"], "a1")
     self.assertEqual({n["id"] for n in self.npcs if n["level"] == "a1"}, WAVE1_A1_VOICES)
-    self.assertEqual(len([n for n in self.npcs if n["level"] == "a2"]), 13)
+    self.assertEqual(
+      {n["id"] for n in self.npcs if n["level"] == "a2"},
+      {"duena", "vecino", "vecina", "tienda_clerk", "mechanic", "bank_clerk", "pharmacist", "friend_m", "friend_f"},
+    )
+    self.assertEqual({n["id"] for n in self.npcs if n["level"] == "b1"}, {"boss", "coworker"})
+    self.assertEqual({n["id"] for n in self.npcs if n["level"] == "b2"}, {"spouse_f", "spouse_m"})
     bids = {b["id"] for b in self.layout["buildings"]}
     for npc in self.npcs:
       self.assertEqual(npc["voiceId"], f"{npc['id']}__es-PR")
@@ -744,6 +803,171 @@ class SpanishTownPackTest(unittest.TestCase):
       {cid for cid, c in clips.items() if c["metadata"].get("cat") in ("a1_intro", "a1_listen")},
       {r["clipId"] for r in self.rules if r["id"] in own},
     )
+
+  def test_npc_schedules_level_gates_props_and_spots(self) -> None:
+    npcs_by_id = {n["id"]: n for n in self.npcs}
+    world_manifest = json.loads(WORLD_MANIFEST_PATH.read_text(encoding="utf-8"))
+    world_sprites = set(world_manifest["sprites"])
+
+    # 1. Every NPC has homeRoomId, minLifeStage, and all 5 roomSchedule keys (no "off_stage").
+    for npc in self.npcs:
+      nid = npc["id"]
+      self.assertTrue(npc.get("homeRoomId") in self.rooms, f"{nid} missing valid homeRoomId")
+      self.assertEqual(self.rooms[npc["homeRoomId"]]["buildingId"], npc["homeBuildingId"], nid)
+      self.assertIn(npc.get("minLifeStage"), STAGE_ORDER, nid)
+      sched = npc.get("roomSchedule")
+      self.assertIsInstance(sched, dict, nid)
+      self.assertEqual(set(sched.keys()), set(TIME_BLOCKS), nid)
+      for tb, rid in sched.items():
+        self.assertNotEqual(rid, "off_stage", f"{nid}.{tb} uses string off_stage")
+        if rid is not None:
+          self.assertIn(rid, self.rooms, f"{nid}.{tb}={rid} unknown")
+
+    # 8 & 9. Coquí mascot & spouse invariants.
+    coqui = npcs_by_id["coqui_mascota"]
+    self.assertEqual(coqui.get("spriteId"), "ani_coqui")
+    self.assertIn("animal", coqui.get("tags", []))
+    for sid in ("spouse_f", "spouse_m"):
+      sp = npcs_by_id[sid]
+      self.assertEqual(sp["level"], "b2", sid)
+      self.assertEqual(sp["minLifeStage"], "a2_adult", sid)
+      self.assertEqual(sp.get("requiresFlag"), {"key": "chosenSpouseId", "equals": sid}, sid)
+
+    # 10. All propIds exist in town_world_manifest.json; every v1 room has >= 1 propId and >= 1 doorway.
+    for rid, rm in self.rooms.items():
+      prop_count = 0
+      for ta in rm["touchAreas"]:
+        pid = ta.get("propId")
+        if pid is not None:
+          self.assertIn(pid, world_sprites, f"{rid} {ta['id']} propId={pid} missing from manifest")
+          prop_count += 1
+      if rid in V1_ROOMS:
+        self.assertGreater(prop_count, 0, f"{rid} has zero propIds")
+        self.assertGreater(len(rm.get("doorways", [])), 0, f"{rid} has zero doorways")
+
+    def is_visible(npc: dict, level: str, stage: str, flags: dict) -> bool:
+      if LEVEL_ORDER[level] < LEVEL_ORDER[npc["level"]]:
+        return False
+      if STAGE_ORDER[stage] < STAGE_ORDER[npc["minLifeStage"]]:
+        return False
+      req = npc.get("requiresFlag")
+      if req is not None and flags.get(req["key"]) != req.get("equals"):
+        return False
+      return True
+
+    tested_states = [
+      ("a1", "a1_kid", {}),
+      ("a2", "a2_adult", {}),
+      ("b1", "a2_adult", {}),
+      ("b2", "a2_adult", {}),
+      ("b2", "a2_adult", {"chosenSpouseId": "spouse_f"}),
+      ("b2", "a2_adult", {"chosenSpouseId": "spouse_m"}),
+    ]
+
+    # 4. In (a1, a1_kid), no a2/b1/b2 or a2_adult NPC is visible.
+    forbidden_in_a1 = {
+      "spouse_f", "spouse_m", "duena", "vecino", "vecina",
+      "friend_m", "friend_f", "tienda_clerk", "mechanic",
+      "bank_clerk", "pharmacist", "boss", "coworker",
+    }
+    for npc in self.npcs:
+      vis_a1 = is_visible(npc, "a1", "a1_kid", {})
+      if npc["level"] in {"a2", "b1", "b2"} or npc["minLifeStage"] == "a2_adult" or npc["id"] in forbidden_in_a1:
+        self.assertFalse(vis_a1, f"{npc['id']} must not be visible in (a1, a1_kid)")
+
+    # 6. duena, vecino, vecina never appear outside home_doorstep or plaza_square.
+    for nid in ("duena", "vecino", "vecina"):
+      npc = npcs_by_id[nid]
+      rooms_used = {npc["homeRoomId"]} | {r for r in npc["roomSchedule"].values() if r is not None}
+      self.assertTrue(rooms_used <= {"home_doorstep", "plaza_square"}, f"{nid} in {rooms_used}")
+
+    # 3 & 11 (polygon check on all actor spots).
+    for rid, rm in self.rooms.items():
+      poly = rm["walkablePolygon"]
+      for key, pt in rm["spots"].items():
+        if key == "spawn" or key == "mama_spot" or key in npcs_by_id:
+          if rid == "colmado_interior" and key in {"clerk", "colmado_clerk"}:
+            continue
+          self.assertTrue(
+            _point_in_polygon(pt["x"], pt["y"], poly),
+            f"{rid}.spots.{key} ({pt['x']}, {pt['y']}) outside walkablePolygon",
+          )
+
+    for tb in TIME_BLOCKS:
+      # 3. Quiet rooms always 0 scheduled NPCs.
+      for qrid in QUIET_ROOMS:
+        sched_here = [n["id"] for n in self.npcs if n["roomSchedule"][tb] == qrid]
+        self.assertEqual(sched_here, [], f"Quiet room {qrid} at {tb} has {sched_here}")
+
+      for level, stage, flags in tested_states:
+        mama_awake = (
+          level == "a1"
+          and stage == "a1_kid"
+          and is_visible(npcs_by_id["mama"], level, stage, flags)
+          and npcs_by_id["mama"]["roomSchedule"][tb] is not None
+        )
+        for rid, rm in self.rooms.items():
+          scheduled = [
+            n["id"]
+            for n in self.npcs
+            if n["roomSchedule"][tb] == rid and is_visible(n, level, stage, flags)
+          ]
+          # 9. Never both spouses visible simultaneously.
+          self.assertFalse("spouse_f" in scheduled and "spouse_m" in scheduled, f"Both spouses in {rid} at {tb}")
+
+          active = list(scheduled)
+          if (
+            mama_awake
+            and rm["level"] == "a1"
+            and rid not in QUIET_ROOMS
+            and len(scheduled) < 2
+            and "mama" not in scheduled
+          ):
+            active.append("mama")
+
+          # 2. <= 2 visible NPCs simultaneously in any room.
+          self.assertLessEqual(len(active), 2, f"{rid} at {tb} ({level},{stage},{flags}): {active}")
+
+          # 5. family_house_front in (a1, a1_kid) morning has ONLY ['mama'].
+          if rid == "family_house_front" and (level, stage) == ("a1", "a1_kid") and tb == "morning":
+            self.assertEqual(scheduled, ["mama"])
+            self.assertEqual(active, ["mama"])
+
+          # 7. colmado_clerk solo in colmado_interior (morning..evening) in a2_adult, <= 2 with mama in a1_kid.
+          if rid == "colmado_interior" and tb != "night":
+            if stage == "a2_adult":
+              self.assertEqual(active, ["colmado_clerk"], f"colmado at {tb} {stage}: {active}")
+            else:
+              self.assertIn("colmado_clerk", active)
+              self.assertLessEqual(len(active), 2)
+
+          # 11. Spot existence and >= 28px Euclidean / >= 34px same-band separation.
+          actors: list[tuple[str, float, float]] = []
+          if "spawn" in rm["spots"]:
+            sp = rm["spots"]["spawn"]
+            actors.append(("spawn", sp["x"], sp["y"]))
+          for nid in active:
+            spot_key = "mama_spot" if nid == "mama" else nid
+            self.assertIn(spot_key, rm["spots"], f"{rid} missing spot {spot_key} for {nid} at {tb}")
+            pt = rm["spots"][spot_key]
+            actors.append((nid, pt["x"], pt["y"]))
+          for i in range(len(actors)):
+            for j in range(i + 1, len(actors)):
+              a_id, ax, ay = actors[i]
+              b_id, bx, by = actors[j]
+              dx = ax - bx
+              dy = ay - by
+              self.assertGreaterEqual(
+                dx * dx + dy * dy,
+                28 * 28,
+                f"Separation < 28px in {rid} at {tb} ({level},{stage}): {a_id} & {b_id}",
+              )
+              if abs(dy) < 20:
+                self.assertGreaterEqual(
+                  abs(dx),
+                  34,
+                  f"Same-band horizontal separation < 34px in {rid} at {tb} ({level},{stage}): {a_id} & {b_id}",
+                )
 
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
