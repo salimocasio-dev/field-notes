@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 import urllib.error
@@ -27,150 +26,13 @@ DEFAULT_MODEL = "gemini-4-neon"
 DEFAULT_THINKING_LEVEL = "medium"
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 GEMINI_API_REVISION = "2026-05-20"
-KNOWN_AGENTS = ("claude", "codex", "gemini")
-
-_CLOSING_ISSUE_RE = re.compile(
-    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:\s*|\s+)#(\d+)\b",
-    re.IGNORECASE,
-)
-_TITLE_ISSUE_RE = re.compile(r"^\s*#(\d+)\b")
-_BRANCH_ISSUE_RE = re.compile(r"^(?:lane/[^/]+|story|contracts)/(\d+)$")
-_IN_REVIEW_RE = re.compile(r"^IN REVIEW (claude|codex|gemini)\b")
-_CLAIM_RE = re.compile(r"^CLAIM (claude|codex|gemini)\b")
-_CLEAR_CLAIM_RE = re.compile(
-    r"^(?:RELEASE (claude|codex|gemini)\b|NEEDS SALIM \((claude|codex|gemini)\))"
-)
-
-
-def extract_linked_issue_numbers(
-    pr_title: str,
-    pr_body: str,
-    head_ref: str = "",
-    repo: str = "",
-) -> list[int]:
-    """Extract linked board issue numbers in priority order (closing keywords, title, branch)."""
-    found: list[int] = []
-
-    def _add(raw_num: str) -> None:
-        num = int(raw_num)
-        if num > 0 and num not in found:
-            found.append(num)
-
-    for match in _CLOSING_ISSUE_RE.finditer(pr_body or ""):
-        _add(match.group(1))
-
-    if repo:
-        repo_closing_re = re.compile(
-            rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:\s*|\s+){re.escape(repo)}#(\d+)\b",
-            re.IGNORECASE,
-        )
-        for match in repo_closing_re.finditer(pr_body or ""):
-            _add(match.group(1))
-
-    title_match = _TITLE_ISSUE_RE.match(pr_title or "")
-    if title_match:
-        _add(title_match.group(1))
-
-    branch_match = _BRANCH_ISSUE_RE.match((head_ref or "").strip())
-    if branch_match:
-        _add(branch_match.group(1))
-
-    return found
-
-
-def detect_agent_from_labels(labels: list[str]) -> str | None:
-    """Return the single specific agent:<name> label if unambiguous (ignoring agent:any)."""
-    matched: set[str] = set()
-    for raw in labels:
-        name = (raw or "").strip().lower()
-        if name.startswith("agent:"):
-            agent = name[len("agent:") :]
-            if agent in KNOWN_AGENTS:
-                matched.add(agent)
-    if len(matched) == 1:
-        return next(iter(matched))
-    return None
-
-
-def detect_issue_agent(
-    labels: list[str],
-    comments: list[dict],
-    trusted_logins: set[str],
-    pr_number: str = "",
-) -> tuple[str | None, str]:
-    """Determine which agent owns a board issue from trusted board comments, then labels."""
-    sorted_comments = sorted(
-        comments,
-        key=lambda c: (str(c.get("created_at") or ""), int(c.get("id") or 0)),
-    )
-    pr_marker = f"PR #{pr_number}" if pr_number else ""
-    pr_matched_agent: str | None = None
-    active_agent: str | None = None
-    active_reason = ""
-
-    for comment in sorted_comments:
-        login = ((comment.get("user") or {}).get("login") or "").strip()
-        if login not in trusted_logins:
-            continue
-        body = (comment.get("body") or "").strip()
-        if not body:
-            continue
-        first_line = body.splitlines()[0].strip()
-
-        m = _IN_REVIEW_RE.match(first_line)
-        if m:
-            agent = m.group(1)
-            active_agent = agent
-            active_reason = f"IN REVIEW {agent}"
-            if pr_marker and re.search(rf"\b{re.escape(pr_marker)}\b", body):
-                pr_matched_agent = agent
-            continue
-
-        m = _CLAIM_RE.match(first_line)
-        if m:
-            agent = m.group(1)
-            active_agent = agent
-            active_reason = f"CLAIM {agent}"
-            continue
-
-        clear_match = _CLEAR_CLAIM_RE.match(first_line)
-        if clear_match:
-            cleared_agent = clear_match.group(1) or clear_match.group(2)
-            if active_agent is None or active_agent == cleared_agent:
-                active_agent = None
-                active_reason = ""
-            if pr_matched_agent == cleared_agent:
-                pr_matched_agent = None
-
-    if pr_matched_agent:
-        return pr_matched_agent, f"IN REVIEW {pr_matched_agent} for {pr_marker}"
-    if active_agent:
-        return active_agent, active_reason
-
-    label_agent = detect_agent_from_labels(labels)
-    if label_agent:
-        return label_agent, f"label agent:{label_agent}"
-
-    return None, "no agent signal"
-
-
-def fetch_issue_comments(repo: str, issue_number: int, token: str) -> list[dict]:
-    """Fetch all comments on a GitHub issue with pagination."""
-    all_comments: list[dict] = []
-    page = 1
-    while True:
-        url = (
-            f"https://api.github.com/repos/{repo}/issues/{issue_number}/comments"
-            f"?per_page=100&page={page}"
-        )
-        batch = cpr.gh_request(url, token)
-        if not batch:
-            break
-        all_comments.extend(batch)
-        if len(batch) < 100:
-            break
-        page += 1
-    return all_comments
+KNOWN_AGENTS = cpr.KNOWN_AGENTS
+extract_linked_issue_numbers = cpr.extract_linked_issue_numbers
+detect_agent_from_labels = cpr.detect_agent_from_labels
+detect_issue_agent = cpr.detect_issue_agent
+fetch_issue_comments = cpr.fetch_issue_comments
+_write_step_summary = cpr._write_step_summary
+_parse_pr_labels_env = cpr._parse_pr_labels_env
 
 
 def should_skip_for_self_review(
@@ -190,105 +52,20 @@ def should_skip_for_self_review(
     if event_name == "workflow_dispatch":
         return False, "manual workflow_dispatch always runs"
 
-    pr_agent = detect_agent_from_labels(pr_labels)
-    if pr_agent == "gemini":
-        return True, "PR label agent:gemini"
-    if pr_agent in ("claude", "codex"):
-        return False, f"PR label agent:{pr_agent}"
-
-    issue_nums = extract_linked_issue_numbers(
+    agent, reason = cpr.detect_pr_author_agent(
+        repo=repo,
+        pr_number=pr_number,
         pr_title=pr_title,
         pr_body=pr_body,
         head_ref=head_ref,
-        repo=repo,
+        pr_labels=pr_labels,
+        gh_token=gh_token,
+        issue_fetcher=issue_fetcher,
+        comments_fetcher=comments_fetcher,
     )
-    if not issue_nums:
-        return False, "no linked issue or agent:* PR label (fail-open)"
-
-    repo_owner = repo.split("/", 1)[0]
-    trusted_logins = {repo_owner}
-    get_issue = issue_fetcher or (
-        lambda num: cpr.gh_request(f"https://api.github.com/repos/{repo}/issues/{num}", gh_token)
-    )
-    get_comments = comments_fetcher or (
-        lambda num: fetch_issue_comments(repo, num, gh_token)
-    )
-
-    resolved: list[tuple[int, str | None, str]] = []
-    for num in issue_nums:
-        try:
-            issue_data = get_issue(num)
-        except urllib.error.HTTPError as e:
-            code = e.code
-            e.close()
-            if code == 404:
-                continue
-            print(
-                f"Warning: failed to read linked issue #{num} (HTTP {code}); failing open.",
-                file=sys.stderr,
-            )
-            return False, f"failed to inspect linked issue #{num} (HTTP {code})"
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
-            print(
-                f"Warning: failed to read linked issue #{num} ({e}); failing open.",
-                file=sys.stderr,
-            )
-            return False, f"failed to inspect linked issue #{num}"
-
-        if not isinstance(issue_data, dict) or "pull_request" in issue_data:
-            continue
-
-        issue_labels = [
-            lbl.get("name", "")
-            for lbl in (issue_data.get("labels") or [])
-            if isinstance(lbl, dict)
-        ]
-        try:
-            comments = get_comments(num)
-        except (
-            urllib.error.HTTPError,
-            urllib.error.URLError,
-            TimeoutError,
-            json.JSONDecodeError,
-        ) as e:
-            if isinstance(e, urllib.error.HTTPError):
-                e.close()
-            print(
-                f"Warning: failed to read comments for linked issue #{num} ({e}); failing open.",
-                file=sys.stderr,
-            )
-            return False, f"failed to read comments for linked issue #{num}"
-
-        agent, reason = detect_issue_agent(
-            labels=issue_labels,
-            comments=comments,
-            trusted_logins=trusted_logins,
-            pr_number=pr_number,
-        )
-        resolved.append((num, agent, reason))
-
-    if not resolved:
-        return False, "no valid linked board issues found (fail-open)"
-
-    if all(agent == "gemini" for _, agent, _ in resolved):
-        details = ", ".join(f"issue #{num} ({reason})" for num, _, reason in resolved)
-        return True, details
-
-    summary = ", ".join(
-        f"issue #{num} ({agent or 'unknown'}: {reason})" for num, agent, reason in resolved
-    )
-    return False, summary
-
-
-def _write_step_summary(markdown: str) -> None:
-    summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
-    if not summary_path:
-        return
-    try:
-        with open(summary_path, "a", encoding="utf-8") as fh:
-            fh.write(markdown.rstrip() + "\n")
-    except OSError:
-        pass
+    if agent == "gemini":
+        return True, reason
+    return False, reason
 
 
 def extract_interaction_text(data: dict) -> str:
@@ -399,18 +176,6 @@ def upsert_comment(
     else:
         post_url = f"https://api.github.com/repos/{repo}/issues/{pr_number}/comments"
         cpr.gh_request(post_url, token, method="POST", body={"body": full_body})
-
-
-def _parse_pr_labels_env(raw: str) -> list[str]:
-    if not raw or not raw.strip():
-        return []
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        return []
-    if not isinstance(parsed, list):
-        return []
-    return [str(item) for item in parsed if isinstance(item, str)]
 
 
 def main() -> int:

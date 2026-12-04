@@ -417,5 +417,486 @@ class DiffExcludesTests(unittest.TestCase):
             self.assertNotIn(blanket, cpr.DIFF_EXCLUDES)
 
 
+class AuthorAndBuildBumpSkipTests(unittest.TestCase):
+    def test_workflow_dispatch_never_skips(self) -> None:
+        skip, cat, _ = cpr.should_skip_claude_review(
+            event_name="workflow_dispatch",
+            repo="salimocasio-dev/field-notes",
+            pr_number="900",
+            pr_title="Publish Build 27",
+            pr_body="",
+            head_ref="publish/build-27",
+            pr_labels=["agent:claude"],
+            changed_files=["coqui/BUILD"],
+            gh_token="tok",
+        )
+        self.assertFalse(skip)
+        self.assertEqual(cat, "run")
+
+    def test_build_bump_only_skips_narrowly(self) -> None:
+        skip, cat, _ = cpr.should_skip_claude_review(
+            event_name="pull_request",
+            repo="salimocasio-dev/field-notes",
+            pr_number="897",
+            pr_title="Publish Build 26 (bump coqui/BUILD 25 -> 26)",
+            pr_body="",
+            head_ref="publish/build-26",
+            pr_labels=[],
+            changed_files=["coqui/BUILD"],
+            gh_token="tok",
+        )
+        self.assertTrue(skip)
+        self.assertEqual(cat, "build-bump")
+
+        # Extra file on publish/build-* branch must NOT skip
+        skip_extra, _, _ = cpr.should_skip_claude_review(
+            event_name="pull_request",
+            repo="salimocasio-dev/field-notes",
+            pr_number="898",
+            pr_title="Publish Build 26",
+            pr_body="",
+            head_ref="publish/build-26",
+            pr_labels=[],
+            changed_files=["coqui/BUILD", "coqui/app/lib/main.dart"],
+            gh_token="tok",
+        )
+        self.assertFalse(skip_extra)
+
+        # Non-publish branch touching coqui/BUILD must NOT skip
+        skip_other_branch, _, _ = cpr.should_skip_claude_review(
+            event_name="pull_request",
+            repo="salimocasio-dev/field-notes",
+            pr_number="899",
+            pr_title="Edit build",
+            pr_body="",
+            head_ref="lane/app/899",
+            pr_labels=[],
+            changed_files=["coqui/BUILD"],
+            gh_token="tok",
+            issue_fetcher=lambda _n: {"number": 899, "labels": [{"name": "agent:gemini"}]},
+            comments_fetcher=lambda _n: [],
+        )
+        self.assertFalse(skip_other_branch)
+
+    def test_claude_authored_pr_skips_self_review(self) -> None:
+        skip, cat, reason = cpr.should_skip_claude_review(
+            event_name="pull_request",
+            repo="salimocasio-dev/field-notes",
+            pr_number="901",
+            pr_title="#888 coqui_ui: fix tab bar",
+            pr_body="Closes #888",
+            head_ref="lane/coqui_ui/888",
+            pr_labels=[],
+            changed_files=["coqui/packages/core/coqui_ui/lib/tab.dart"],
+            gh_token="tok",
+            issue_fetcher=lambda _n: {"number": 888, "labels": [{"name": "agent:any"}]},
+            comments_fetcher=lambda _n: [
+                {
+                    "id": 1,
+                    "created_at": "2026-12-04T10:00:00Z",
+                    "user": {"login": "salimocasio-dev"},
+                    "body": "IN REVIEW claude\nPR #901",
+                }
+            ],
+        )
+        self.assertTrue(skip)
+        self.assertEqual(cat, "self-review")
+        self.assertIn("issue #888", reason)
+
+    def test_codex_authored_pr_skips_unless_contracts_or_disabled(self) -> None:
+        kwargs = dict(
+            event_name="pull_request",
+            repo="salimocasio-dev/field-notes",
+            pr_number="902",
+            pr_title="#858 coqui_testing: streak day",
+            pr_body="Closes #858",
+            head_ref="lane/coqui_testing/858",
+            pr_labels=[],
+            changed_files=["coqui/packages/core/coqui_testing/lib/fake.dart"],
+            gh_token="tok",
+            issue_fetcher=lambda _n: {"number": 858, "labels": [{"name": "agent:codex"}]},
+            comments_fetcher=lambda _n: [],
+        )
+        skip_default, cat, _ = cpr.should_skip_claude_review(**kwargs)
+        self.assertTrue(skip_default)
+        self.assertEqual(cat, "codex-covered-by-gemini")
+
+        skip_disabled, _, _ = cpr.should_skip_claude_review(skip_codex_prs=False, **kwargs)
+        self.assertFalse(skip_disabled)
+
+        skip_contracts, _, _ = cpr.should_skip_claude_review(
+            **{
+                **kwargs,
+                "changed_files": ["coqui/packages/core/coqui_contracts/lib/voice.dart"],
+            }
+        )
+        self.assertFalse(skip_contracts)
+
+    def test_gemini_and_unattributed_prs_always_run(self) -> None:
+        skip_gem, _, _ = cpr.should_skip_claude_review(
+            event_name="pull_request",
+            repo="salimocasio-dev/field-notes",
+            pr_number="903",
+            pr_title="#884 feature_town: map",
+            pr_body="Closes #884",
+            head_ref="lane/feature_town/884",
+            pr_labels=[],
+            changed_files=["coqui/packages/features/feature_town/lib/map.dart"],
+            gh_token="tok",
+            issue_fetcher=lambda _n: {"number": 884, "labels": [{"name": "agent:gemini"}]},
+            comments_fetcher=lambda _n: [],
+        )
+        self.assertFalse(skip_gem)
+
+        skip_unlinked, _, _ = cpr.should_skip_claude_review(
+            event_name="pull_request",
+            repo="salimocasio-dev/field-notes",
+            pr_number="904",
+            pr_title="Ad-hoc PR",
+            pr_body="No linked issue",
+            head_ref="ci/some-fix",
+            pr_labels=[],
+            changed_files=[".github/workflows/coqui.yml"],
+            gh_token="tok",
+        )
+        self.assertFalse(skip_unlinked)
+
+
+class DiffHashCacheTests(unittest.TestCase):
+    def test_fingerprint_changes_on_diff_files_model_or_prompt(self) -> None:
+        base = cpr.compute_review_fingerprint(
+            model="claude-opus-5-5",
+            system_prompt=cpr.SYSTEM_PROMPT,
+            changed_files=["a.dart"],
+            chunks=[(["a.dart"], "+hello\n")],
+        )
+        same = cpr.compute_review_fingerprint(
+            model="claude-opus-5-5",
+            system_prompt=cpr.SYSTEM_PROMPT,
+            changed_files=["a.dart"],
+            chunks=[(["a.dart"], "+hello\n")],
+        )
+        self.assertEqual(base, same)
+        self.assertEqual(len(base), 64)
+
+        self.assertNotEqual(
+            base,
+            cpr.compute_review_fingerprint(
+                model="claude-sonnet-4-6",
+                system_prompt=cpr.SYSTEM_PROMPT,
+                changed_files=["a.dart"],
+                chunks=[(["a.dart"], "+hello\n")],
+            ),
+        )
+        self.assertNotEqual(
+            base,
+            cpr.compute_review_fingerprint(
+                model="claude-opus-5-5",
+                system_prompt=cpr.SYSTEM_PROMPT + " extra",
+                changed_files=["a.dart"],
+                chunks=[(["a.dart"], "+hello\n")],
+            ),
+        )
+        self.assertNotEqual(
+            base,
+            cpr.compute_review_fingerprint(
+                model="claude-opus-5-5",
+                system_prompt=cpr.SYSTEM_PROMPT,
+                changed_files=["a.dart", "img.png"],
+                chunks=[(["a.dart"], "+hello\n")],
+            ),
+        )
+        self.assertNotEqual(
+            base,
+            cpr.compute_review_fingerprint(
+                model="claude-opus-5-5",
+                system_prompt=cpr.SYSTEM_PROMPT,
+                changed_files=["a.dart"],
+                chunks=[(["a.dart"], "+hello world\n")],
+            ),
+        )
+
+    def test_match_cached_passing_review_reuses_and_does_not_stack_banner(self) -> None:
+        h = "a" * 64
+        review_body = "- **Verdict:** APPROVE\n- **Blockers:** None\n- **Warnings / Notes:** None"
+        initial = cpr.format_comment_body(
+            review_body,
+            model_name="claude-opus-5-5",
+            head_sha="1111111111111111111111111111111111111111",
+            diff_sha256=h,
+            origin_sha="1111111111111111111111111111111111111111",
+            cached=False,
+        )
+        hit1 = cpr.match_cached_passing_review(initial, h)
+        self.assertIsNotNone(hit1)
+        body1, origin1, prev1 = hit1
+        self.assertEqual(body1, review_body)
+        self.assertEqual(origin1, "1111111111111111111111111111111111111111")
+        self.assertEqual(prev1, "1111111111111111111111111111111111111111")
+
+        # Simulate second merge-main hit on an already-cached comment
+        cached_comment = cpr.format_comment_body(
+            body1,
+            model_name="claude-opus-5-5",
+            head_sha="2222222222222222222222222222222222222222",
+            diff_sha256=h,
+            origin_sha=origin1,
+            cached=True,
+        )
+        self.assertEqual(cached_comment.count("> _Cached:"), 1)
+        hit2 = cpr.match_cached_passing_review(cached_comment, h)
+        self.assertIsNotNone(hit2)
+        body2, origin2, prev2 = hit2
+        self.assertEqual(body2, review_body)
+        self.assertEqual(origin2, "1111111111111111111111111111111111111111")
+        self.assertEqual(prev2, "2222222222222222222222222222222222222222")
+
+    def test_match_cached_rejects_blockers_mismatched_hash_and_legacy_comments(self) -> None:
+        h = "b" * 64
+        failing = cpr.format_comment_body(
+            "- **Verdict:** CHANGES REQUESTED\n- **Blockers:**\n  - Bug\n- **Warnings / Notes:** None",
+            model_name="claude-opus-5-5",
+            head_sha="1111111111111111111111111111111111111111",
+            diff_sha256=h,
+            origin_sha="1111111111111111111111111111111111111111",
+        )
+        self.assertIsNone(cpr.match_cached_passing_review(failing, h))
+
+        passing = cpr.format_comment_body(
+            "- **Verdict:** APPROVE\n- **Blockers:** None\n- **Warnings / Notes:** None",
+            model_name="claude-opus-5-5",
+            head_sha="1111111111111111111111111111111111111111",
+            diff_sha256=h,
+            origin_sha="1111111111111111111111111111111111111111",
+        )
+        self.assertIsNone(cpr.match_cached_passing_review(passing, "c" * 64))
+
+        legacy = (
+            f"{cpr.MARKER}\n### Claude API Independent Review (`claude-opus-5-5`)\n"
+            "**Reviewed commit:** `1111111`\n\n"
+            "- **Verdict:** APPROVE\n- **Blockers:** None\n- **Warnings / Notes:** None"
+        )
+        self.assertIsNone(cpr.match_cached_passing_review(legacy, h))
+
+
+class MainEndToEndCacheAndSkipTests(unittest.TestCase):
+    def test_merge_main_hits_diff_cache_without_calling_claude_and_code_edit_invalidates(self) -> None:
+        import os
+        import subprocess
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env_git = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(
+                    ["git", *args], cwd=repo, env=env_git, text=True
+                ).strip()
+
+            git("init", "-q", "-b", "main")
+            (repo / "README.md").write_text("init\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            main1 = git("rev-parse", "HEAD")
+
+            # Feature branch makes 1 code commit
+            git("checkout", "-q", "-b", "lane/feature_town/500")
+            (repo / "town.dart").write_text("void main() {}\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-q", "-m", "feat: town")
+            pr_head1 = git("rev-parse", "HEAD")
+
+            # Unrelated commit lands on main
+            git("checkout", "-q", "main")
+            (repo / "other.dart").write_text("// unrelated lane\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-q", "-m", "other lane")
+            main2 = git("rev-parse", "HEAD")
+
+            # Feature branch merges main cleanly (PR diff unchanged!)
+            git("checkout", "-q", "lane/feature_town/500")
+            git("merge", "-q", "--no-ff", "main", "-m", "Merge branch 'main'")
+            pr_head2 = git("rev-parse", "HEAD")
+
+            # Feature branch pushes an actual code change (PR diff changes!)
+            (repo / "town.dart").write_text("void main() { print(1); }\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-q", "-m", "fix: print")
+            pr_head3 = git("rev-parse", "HEAD")
+
+            stored_comments: list[dict] = []
+            claude_calls: list[str] = []
+
+            def fake_gh(url: str, _token: str, method: str = "GET", body: dict | None = None):
+                if url.endswith("/pulls/700"):
+                    return {
+                        "number": 700,
+                        "title": "#500 feature_town: test",
+                        "body": "Closes #500",
+                        "labels": [],
+                        "base": {"ref": "main", "sha": main2},
+                        "head": {
+                            "ref": "lane/feature_town/500",
+                            "sha": pr_head2,
+                            "repo": {"full_name": "salimocasio-dev/field-notes"},
+                        },
+                    }
+                if "/issues/500/comments" in url:
+                    return []
+                if url.endswith("/issues/500"):
+                    return {"number": 500, "labels": [{"name": "agent:gemini"}]}
+                if "/issues/700/comments" in url and method == "GET":
+                    return list(stored_comments)
+                if "/issues/700/comments" in url and method == "POST":
+                    c = {"id": 42, "user": {"login": cpr.BOT_LOGIN}, "body": body["body"]}
+                    stored_comments.append(c)
+                    return c
+                if "/issues/comments/42" in url and method == "PATCH":
+                    stored_comments[0]["body"] = body["body"]
+                    return stored_comments[0]
+                raise AssertionError(f"Unexpected gh_request: {method} {url}")
+
+            def fake_claude(_api_key: str, _model: str, prompt: str) -> str:
+                claude_calls.append(prompt)
+                return "- **Verdict:** APPROVE\n- **Blockers:** None\n- **Warnings / Notes:** None"
+
+            def run_review(base_sha: str, head_sha: str, event_name: str = "pull_request") -> int:
+                git("branch", "-f", "pr_head", head_sha)
+                run_env = {
+                    "ANTHROPIC_API_KEY": "sk-test",
+                    "GITHUB_TOKEN": "gh-test",
+                    "GITHUB_REPOSITORY": "salimocasio-dev/field-notes",
+                    "GITHUB_EVENT_NAME": event_name,
+                    "PR_NUMBER": "700",
+                    "PR_BASE_REF": "main",
+                    "PR_BASE_SHA": base_sha,
+                    "PR_HEAD_SHA": head_sha,
+                    "PR_HEAD_REF": "lane/feature_town/500",
+                    "PR_TITLE": "#500 feature_town: test",
+                    "PR_BODY": "Closes #500",
+                    "PR_LABELS": "[]",
+                    "CLAUDE_MODEL": "claude-opus-5-5",
+                }
+                old_cwd = os.getcwd()
+                try:
+                    os.chdir(repo)
+                    with (
+                        mock.patch.dict(os.environ, run_env, clear=True),
+                        mock.patch.object(cpr, "gh_request", side_effect=fake_gh),
+                        mock.patch.object(cpr, "call_claude", side_effect=fake_claude),
+                    ):
+                        return cpr.main()
+                finally:
+                    os.chdir(old_cwd)
+
+            # Run 1: initial commit -> calls Claude once
+            self.assertEqual(run_review(main1, pr_head1), 0)
+            self.assertEqual(len(claude_calls), 1)
+            self.assertIn(f"**Reviewed commit:** `{pr_head1}`", stored_comments[0]["body"])
+
+            # Run 2: clean merge from main -> CACHE HIT, 0 new Claude calls, commit SHA updated!
+            self.assertEqual(run_review(main2, pr_head2), 0)
+            self.assertEqual(len(claude_calls), 1)
+            self.assertIn(f"**Reviewed commit:** `{pr_head2}`", stored_comments[0]["body"])
+            self.assertIn("> _Cached:", stored_comments[0]["body"])
+
+            # Run 3: manual workflow_dispatch on same unchanged diff -> forces fresh Claude call!
+            self.assertEqual(run_review(main2, pr_head2, event_name="workflow_dispatch"), 0)
+            self.assertEqual(len(claude_calls), 2)
+            self.assertNotIn("> _Cached:", stored_comments[0]["body"])
+
+            # Run 4: real code change -> cache miss, calls Claude again!
+            self.assertEqual(run_review(main2, pr_head3), 0)
+            self.assertEqual(len(claude_calls), 3)
+            self.assertIn(f"**Reviewed commit:** `{pr_head3}`", stored_comments[0]["body"])
+
+    def test_main_skips_claude_authored_pr_without_calling_claude(self) -> None:
+        import os
+        import subprocess
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            summary_file = repo / "summary.md"
+            env_git = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(
+                    ["git", *args], cwd=repo, env=env_git, text=True
+                ).strip()
+
+            git("init", "-q", "-b", "main")
+            (repo / "README.md").write_text("init\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            base_sha = git("rev-parse", "HEAD")
+
+            git("checkout", "-q", "-b", "lane/coqui_ui/888")
+            (repo / "tab.dart").write_text("// claude edit\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-q", "-m", "feat: tab")
+            head_sha = git("rev-parse", "HEAD")
+            git("branch", "-f", "pr_head", head_sha)
+
+            run_env = {
+                "ANTHROPIC_API_KEY": "sk-test",
+                "GITHUB_TOKEN": "gh-test",
+                "GITHUB_REPOSITORY": "salimocasio-dev/field-notes",
+                "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_STEP_SUMMARY": str(summary_file),
+                "PR_NUMBER": "889",
+                "PR_BASE_REF": "main",
+                "PR_BASE_SHA": base_sha,
+                "PR_HEAD_SHA": head_sha,
+                "PR_HEAD_REF": "lane/coqui_ui/888",
+                "PR_TITLE": "#888 coqui_ui: fix tab",
+                "PR_BODY": "Closes #888",
+                "PR_LABELS": '["agent:claude"]',
+            }
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(repo)
+                with (
+                    mock.patch.dict(os.environ, run_env, clear=True),
+                    mock.patch.object(
+                        cpr, "call_claude", side_effect=AssertionError("should not bill Claude")
+                    ),
+                ):
+                    rc = cpr.main()
+            finally:
+                os.chdir(old_cwd)
+
+            self.assertEqual(rc, 0)
+            self.assertIn("Not a review pass", summary_file.read_text(encoding="utf-8"))
+
+    def test_workflow_keeps_opus_default_and_passes_filter_env(self) -> None:
+        wf = (
+            Path(__file__).resolve().parents[1] / "workflows" / "claude-pr-review.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("vars.CLAUDE_MODEL || 'claude-opus-5-5'", wf)
+        self.assertIn("ready_for_review", wf)
+        self.assertIn("!github.event.pull_request.draft", wf)
+        self.assertIn("issues: read", wf)
+        self.assertIn("GITHUB_EVENT_NAME:", wf)
+        self.assertIn("PR_HEAD_REF:", wf)
+        self.assertIn("PR_LABELS:", wf)
+        self.assertIn("CLAUDE_SKIP_CODEX_PRS:", wf)
+
+
 if __name__ == "__main__":
     unittest.main()
