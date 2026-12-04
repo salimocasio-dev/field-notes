@@ -44,6 +44,15 @@ abstract final class TownWording {
   static const String shopEmpty = 'Nothing on the shelf right now.';
   static const String homeItemsEmpty = 'No home items yet.';
   static const String buyAction = 'Buy';
+
+  /// Calm English feedback shown in the shop drawer when a [BuyItem] fails.
+  static String buyFailedMessage(String? reason) => switch (reason) {
+    'insufficient_funds' => 'Not enough coins right now.',
+    'out_of_stock' => 'Not on the shelf today.',
+    'item_locked' => lockedInteractionHint,
+    'already_owned' => 'Already in your home.',
+    _ => 'Not available right now.',
+  };
   static const String placeAction = 'Place';
   static const String placedLabel = 'Placed';
   static const String useAction = 'Use';

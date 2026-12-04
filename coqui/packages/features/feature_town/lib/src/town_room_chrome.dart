@@ -53,6 +53,9 @@ abstract final class TownRoomKeys {
   static const Key lockedInteractionHintKey = ValueKey<String>(
     'town_locked_interaction_hint',
   );
+  static const Key shopFeedbackKey = ValueKey<String>(
+    'town_room_shop_feedback',
+  );
 
   static Key buildingTabKey(String id) => ValueKey<String>('town_building_$id');
   static Key npcKey(String id) => ValueKey<String>('town_npc_$id');
@@ -292,6 +295,7 @@ class TownRoomInteractionPanel extends StatelessWidget {
     this.companionWarmReaction = false,
     this.companionWarmText,
     this.lockedInteractionHint,
+    this.shopFeedbackText,
     this.onStartDueReview,
     this.onStartExtraIntro,
     this.onRequestGrowUp,
@@ -331,6 +335,7 @@ class TownRoomInteractionPanel extends StatelessWidget {
   final bool companionWarmReaction;
   final String? companionWarmText;
   final String? lockedInteractionHint;
+  final String? shopFeedbackText;
   final VoidCallback? onStartDueReview;
   final VoidCallback? onStartExtraIntro;
   final VoidCallback? onRequestGrowUp;
@@ -675,6 +680,7 @@ class TownRoomInteractionPanel extends StatelessWidget {
             dir: dir,
             locale: locale,
             activeHomeItemToggles: activeHomeItemToggles,
+            shopFeedbackText: shopFeedbackText,
             onBuyItem: onBuyItem,
             onPlaceHomeItem: onPlaceHomeItem,
             onUseHomeItem: onUseHomeItem,
@@ -695,6 +701,7 @@ class TownRoomItemsDrawer extends StatelessWidget {
     required this.dir,
     required this.locale,
     required this.activeHomeItemToggles,
+    this.shopFeedbackText,
     required this.onBuyItem,
     required this.onPlaceHomeItem,
     required this.onUseHomeItem,
@@ -706,21 +713,49 @@ class TownRoomItemsDrawer extends StatelessWidget {
   final TextDirection dir;
   final Locale locale;
   final Set<String> activeHomeItemToggles;
+  final String? shopFeedbackText;
   final ValueChanged<String> onBuyItem;
   final ValueChanged<String> onPlaceHomeItem;
   final ValueChanged<String> onUseHomeItem;
+
+  static bool _isShopTaggedItem(TownItem item) =>
+      item.tags.contains('colmado') || item.tags.contains('shop');
 
   static List<TownItem> shoppableHomeItems(
     TownPack pack,
     TownSnapshot snapshot,
   ) {
     final owned = snapshot.ownedHomeItems.toSet();
-    return [
-      for (final item in pack.items.values)
-        if (TownVisualFlags.isFunctionalHomeItem(item) &&
-            !owned.contains(item.id))
-          item,
-    ];
+    final seen = <String>{};
+    final roomItems = <TownItem>[];
+    for (final room in pack.rooms.values) {
+      if (room.buildingId != snapshot.currentBuildingId) continue;
+      for (final ta in room.touchAreas) {
+        final itemId = ta.itemId;
+        if (itemId == null || owned.contains(itemId) || seen.contains(itemId)) {
+          continue;
+        }
+        final item = pack.items[itemId];
+        if (item == null) continue;
+        if (item.level.index <= snapshot.learnerLevel.index &&
+            (_isShopTaggedItem(item) ||
+                TownVisualFlags.isFunctionalHomeItem(item))) {
+          seen.add(item.id);
+          roomItems.add(item);
+        }
+      }
+    }
+    roomItems.sort((a, b) => a.id.compareTo(b.id));
+
+    final remainingFunctional = <TownItem>[];
+    for (final item in pack.items.values) {
+      if (owned.contains(item.id) || seen.contains(item.id)) continue;
+      if (TownVisualFlags.isFunctionalHomeItem(item)) {
+        seen.add(item.id);
+        remainingFunctional.add(item);
+      }
+    }
+    return [...roomItems, ...remainingFunctional];
   }
 
   @override
@@ -736,6 +771,15 @@ class TownRoomItemsDrawer extends StatelessWidget {
               style: NocheType.rowTitle.copyWith(color: NocheColors.text),
             ),
             const SizedBox(height: 8),
+            if (shopFeedbackText != null && shopFeedbackText!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 8),
+                child: Text(
+                  shopFeedbackText!,
+                  key: TownRoomKeys.shopFeedbackKey,
+                  style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+                ),
+              ),
             if (shopItems.isEmpty)
               Text(
                 TownWording.shopEmpty,

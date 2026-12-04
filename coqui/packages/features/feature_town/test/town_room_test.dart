@@ -6,9 +6,11 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
 import 'package:feature_town/src/town_entry_screen.dart';
+import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/wording.dart';
@@ -16,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'town_room_test_helpers.dart';
+import 'town_shots_support.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -451,7 +454,6 @@ void main() {
           instant: false,
         );
         final progress = FakeProgressStore();
-        final quietValues = <bool>[];
 
         final promptWithBubbles = TownActivePrompt(
           kind: TownPromptKind.speaking,
@@ -482,10 +484,19 @@ void main() {
             activePrompt: promptWithBubbles,
           ),
           onDispatch: (cmd, eng) {
-            if (cmd case SubmitQuietBubble(:final optionId)) {
-              return TownQuietReplyEvent(optionId: optionId, text: optionId);
+            switch (cmd) {
+              case SetQuietMode(:final enabled):
+                eng.emitSnapshot(
+                  copyTownSnapshot(eng.state, quietMode: enabled),
+                );
+                return TownNoOpEvent(
+                  reason: enabled ? 'quiet_mode_on' : 'quiet_mode_off',
+                );
+              case SubmitQuietBubble(:final optionId):
+                return TownQuietReplyEvent(optionId: optionId, text: optionId);
+              default:
+                return const TownNoOpEvent();
             }
-            return const TownNoOpEvent();
           },
         );
         final services = makeRoomServices(
@@ -496,13 +507,7 @@ void main() {
         );
 
         await tester.pumpWidget(
-          wrapRoom(
-            TownRoomScreen(
-              services: services,
-              spritePack: spritePack,
-              onQuietModeChanged: quietValues.add,
-            ),
-          ),
+          wrapRoom(TownRoomScreen(services: services, spritePack: spritePack)),
         );
         await tester.pump();
 
@@ -513,7 +518,8 @@ void main() {
         await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
         await tester.pump(const Duration(milliseconds: 600));
 
-        expect(quietValues, [true]);
+        expect(engine.commands, contains(const SetQuietMode(true)));
+        expect(engine.state.quietMode, isTrue);
         expect(clips.muted, isFalse);
         expect(find.byKey(TownRoomScreen.micButtonKey), findsNothing);
         // At A1, Quiet reply bubbles MUST NOT appear even with allowQuietBubbles: true!
@@ -701,7 +707,17 @@ void main() {
       (tester) async {
         setPhoneViewport(tester);
         final store = FakeKeyValueStore();
-        final engine = FakeTownEngine();
+        final engine = FakeTownEngine(
+          onDispatch: (cmd, eng) {
+            if (cmd case SetQuietMode(:final enabled)) {
+              eng.emitSnapshot(copyTownSnapshot(eng.state, quietMode: enabled));
+              return TownNoOpEvent(
+                reason: enabled ? 'quiet_mode_on' : 'quiet_mode_off',
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
         final services = makeRoomServices(engine: engine, townStore: store);
         await TownSaveStore.persistAppearance(
           store: store,
@@ -723,6 +739,8 @@ void main() {
         // Toggle Quiet mode on.
         await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
         expect(roomState.isQuietMode, isTrue);
+        expect(engine.commands, contains(const SetQuietMode(true)));
+        expect(engine.state.quietMode, isTrue);
 
         // Open Mirror & closet, then tap Back.
         await tapWidget(tester, find.byKey(TownEntryScreen.closetButtonKey));
@@ -738,6 +756,12 @@ void main() {
           find.byType(TownRoomScreen),
         );
         expect(roomState.isQuietMode, isTrue);
+
+        // Toggle Quiet mode back off.
+        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        expect(roomState.isQuietMode, isFalse);
+        expect(engine.commands, contains(const SetQuietMode(false)));
+        expect(engine.state.quietMode, isFalse);
       },
     );
   });
@@ -909,6 +933,377 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('TownRoomScreen — Day-1 playability regressions', () {
+    test('isSleepInteractionProp ignores NeedArea.tired and bedroom prefix while keeping explicit beds', () {
+      final content = TownShotContent.load('es');
+      final items = content.pack.items;
+
+      expect(
+        TownRoomArt.isSleepInteractionProp(
+          id: 'ta_fh_front_chair',
+          itemId: 'item_chair',
+          item: items['item_chair'],
+        ),
+        isFalse,
+      );
+      expect(
+        TownRoomArt.isSleepInteractionProp(
+          id: 'ta_fh_bedroom_bedroom',
+          itemId: 'item_bedroom',
+          item: items['item_bedroom'],
+        ),
+        isFalse,
+      );
+      expect(
+        TownRoomArt.isSleepInteractionProp(
+          id: 'ta_fh_bedroom_pillow',
+          itemId: 'item_pillow',
+          item: items['item_pillow'],
+        ),
+        isFalse,
+      );
+      expect(
+        TownRoomArt.isSleepInteractionProp(
+          id: 'ta_fh_bedroom_sleep',
+          itemId: 'verb_sleep',
+          item: TownItem(
+            id: 'verb_sleep',
+            lemma: 'sleep',
+            kind: ItemKind.verbForm,
+            level: CefrLevel.a1,
+            area: NeedArea.tired,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        TownRoomArt.isSleepInteractionProp(
+          id: 'ta_phrase_bed',
+          itemId: 'phrase_bed',
+          item: TownItem(
+            id: 'phrase_bed',
+            lemma: 'go to bed',
+            kind: ItemKind.word,
+            level: CefrLevel.a1,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        TownRoomArt.isSleepInteractionProp(
+          id: 'ta_fh_bedroom_bed',
+          itemId: 'item_bed',
+          item: items['item_bed'],
+        ),
+        isTrue,
+      );
+      expect(
+        TownRoomArt.isSleepInteractionProp(
+          id: 'home_bed',
+          itemId: 'cama',
+          item: FakeTownPack().items['cama'],
+        ),
+        isTrue,
+      );
+      expect(
+        TownRoomArt.isSleepInteractionProp(
+          id: 'custom_rest_mat',
+          itemId: 'mat',
+          item: TownItem(
+            id: 'mat',
+            lemma: 'mat',
+            kind: ItemKind.word,
+            level: CefrLevel.a1,
+            tags: const {'enables:rest'},
+          ),
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets(
+      'porch chair and bedroom non-beds dispatch TapObject (never SleepAtHome) while explicit beds still sleep',
+      (tester) async {
+        setPhoneViewport(tester);
+        final content = TownShotContent.load('es');
+        final pack = content.pack;
+        final clips = FakeClipPlayer();
+
+        final frontEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_front',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 10,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {'family_house', 'grocery_store'},
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case TapObject(:final touchAreaId, :final itemId)) {
+              return TownObjectReactedEvent(
+                touchAreaId: touchAreaId,
+                itemId: itemId,
+                label: itemId != null ? pack.items[itemId]?.lemma : null,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: frontEngine,
+                pack: pack,
+                clips: clips,
+                reduceMotion: true,
+              ),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');
+        expect(
+          frontEngine.commands,
+          contains(const TapObject('ta_fh_front_chair', itemId: 'item_chair')),
+        );
+        expect(frontEngine.commands.whereType<SleepAtHome>(), isEmpty);
+        expect(find.byKey(TownRoomScreen.freeTapEchoKey), findsOneWidget);
+        expect(find.text(pack.items['item_chair']!.lemma), findsOneWidget);
+
+        // Now test family_house_bedroom with stages up to a1_9 unlocked.
+        final bedroomProgress = FakeProgressStore();
+        for (final entry in pack.items.values) {
+          if (entry.level != CefrLevel.a1) continue;
+          final hasStage9 = entry.tags.contains('stage:a1_9');
+          if (!hasStage9 && entry.tags.any((t) => t.startsWith('stage:a1_'))) {
+            bedroomProgress.answer(entry.id, Skill.ear, ok: true, intro: true);
+          }
+        }
+        final bedroomEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_bedroom',
+            timeBlock: TownTimeBlock.night,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 10,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {'family_house', 'grocery_store'},
+          ),
+          onDispatch: (cmd, eng) {
+            switch (cmd) {
+              case TapObject(:final touchAreaId, :final itemId):
+                return TownObjectReactedEvent(
+                  touchAreaId: touchAreaId,
+                  itemId: itemId,
+                  label: itemId != null ? pack.items[itemId]?.lemma : null,
+                );
+              case SleepAtHome():
+                final next = copyTownSnapshot(eng.state);
+                eng.emitSnapshot(next);
+                return const TownDayAdvancedEvent(
+                  townDay: 2,
+                  timeBlock: TownTimeBlock.morning,
+                );
+              default:
+                return const TownNoOpEvent();
+            }
+          },
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: bedroomEngine,
+                pack: pack,
+                clips: clips,
+                progress: bedroomProgress,
+                reduceMotion: true,
+              ),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_bedroom');
+        expect(
+          bedroomEngine.commands,
+          contains(
+            const TapObject('ta_fh_bedroom_bedroom', itemId: 'item_bedroom'),
+          ),
+        );
+        expect(bedroomEngine.commands.whereType<SleepAtHome>(), isEmpty);
+        expect(find.text(pack.items['item_bedroom']!.lemma), findsOneWidget);
+
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_pillow');
+        expect(
+          bedroomEngine.commands,
+          contains(
+            const TapObject('ta_fh_bedroom_pillow', itemId: 'item_pillow'),
+          ),
+        );
+        expect(bedroomEngine.commands.whereType<SleepAtHome>(), isEmpty);
+        expect(find.text(pack.items['item_pillow']!.lemma), findsOneWidget);
+
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_bed');
+        expect(bedroomEngine.commands, contains(const SleepAtHome()));
+        await tester.pump(TownMotion.sleepTransitionReduced);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        // Verify FakeTownPack home_bed still dispatches SleepAtHome.
+        final homeEngine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'home',
+            currentRoomId: 'home_room',
+          ),
+        );
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: homeEngine,
+                pack: FakeTownPack(),
+                clips: clips,
+                reduceMotion: true,
+              ),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tapScenePixel(tester, 0, 0, area: 'home_bed');
+        expect(homeEngine.commands, contains(const SleepAtHome()));
+        await tester.pump(TownMotion.sleepTransitionReduced);
+      },
+    );
+
+    testWidgets(
+      'Spanish colmado_interior lists A1 buyables without overflow and shows calm shop feedback on BuyItem failure',
+      (tester) async {
+        setPhoneViewport(tester);
+        final content = TownShotContent.load('es');
+        final pack = content.pack;
+        final clips = FakeClipPlayer();
+        var nextNoOpReason = 'insufficient_funds';
+        var shouldFailBuy = true;
+
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'grocery_store',
+            currentRoomId: 'colmado_interior',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 0,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {'family_house', 'grocery_store'},
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd case BuyItem(:final itemId)) {
+              if (shouldFailBuy) {
+                return TownNoOpEvent(reason: nextNoOpReason);
+              }
+              eng.emitSnapshot(
+                copyTownSnapshot(
+                  eng.state,
+                  ownedHomeItems: [...eng.state.ownedHomeItems, itemId],
+                ),
+              );
+              return TownInventoryChangedEvent(
+                itemId: itemId,
+                money: eng.state.money,
+                placed: false,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: pack,
+                clips: clips,
+                reduceMotion: true,
+              ),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.itemsDrawerToggleKey),
+        );
+        expect(tester.takeException(), isNull);
+
+        expect(
+          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.buyItemKey('item_water')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.buyItemKey('item_beer')),
+          findsNothing,
+        );
+        expect(find.text(TownWording.shopEmpty), findsNothing);
+
+        // Failed BuyItem (insufficient_funds): zero chime tones + feedback banner.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
+        );
+        expect(clips.tones, isEmpty);
+        expect(find.byKey(TownRoomScreen.shopFeedbackKey), findsOneWidget);
+        expect(
+          find.text(TownWording.buyFailedMessage('insufficient_funds')),
+          findsOneWidget,
+        );
+
+        // Failed BuyItem (out_of_stock): zero chime tones + updated feedback banner.
+        nextNoOpReason = 'out_of_stock';
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
+        );
+        expect(clips.tones, isEmpty);
+        expect(
+          find.text(TownWording.buyFailedMessage('out_of_stock')),
+          findsOneWidget,
+        );
+
+        // Successful BuyItem: chime plays and shop feedback clears.
+        shouldFailBuy = false;
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
+        );
+        expect(clips.tones, isNotEmpty);
+        expect(find.byKey(TownRoomScreen.shopFeedbackKey), findsNothing);
+        expect(
+          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
+          findsNothing,
+        );
       },
     );
   });
