@@ -30,11 +30,12 @@ import 'package:coqui_testing/src/fake_platform.dart';
 /// - [due] is PAL.vence over the records as they stand; [openForSpeaking] is PAL.abiertaHabla.
 /// - [listened] (`oidos`), [markRead] (`leidos`: the time, once), [addMinutes] (`minutos`), [add] (`extra`),
 ///   settings (`ajustes`), [export], [import], [reset], as palabras.js and app.html keep them.
-/// - Day keys are the UTC date of [Clock.nowMs] (palabras.js's toISOString); [streak] counts UTC days back from
-///   today that have an entry in `dias`.
+/// - Day keys use the local calendar date of [Clock.nowMs]. [minutesOn] uses the supplied date fields
+///   directly. [streak] counts consecutive active dates ending today or, before today's activity, yesterday.
+/// - [hasProgress] checks for stored words, stories, or valid check attempts.
 ///
 /// What it does NOT do: no gaps, no `due` dates, no steps (`paso` on answers), no runs (`seguidas`, `fallos`),
-/// no `aciertos`, no parking or flag, no "next morning at 4 am" and none of the old local-time mix. A test that
+/// no `aciertos`, no parking or flag, and no "next morning at 4 am" scheduling. A test that
 /// needs a word due seeds it with [put] or adds it via [addAddedWord]. Nothing is written to a [KeyValueStore].
 class FakeProgressStore
     implements
@@ -162,10 +163,20 @@ class FakeProgressStore
 
   int get _now => clock.nowMs();
 
-  String _day(int t) => DateTime.fromMillisecondsSinceEpoch(
-    t,
-    isUtc: true,
-  ).toIso8601String().substring(0, 10);
+  static String _dayKey(DateTime day) {
+    final year = day.year.toString().padLeft(4, '0');
+    final month = day.month.toString().padLeft(2, '0');
+    final date = day.day.toString().padLeft(2, '0');
+    return '$year-$month-$date';
+  }
+
+  static DateTime _previousDay(DateTime day) =>
+      DateTime.utc(day.year, day.month, day.day - 1);
+
+  void _markDayActive(String key) {
+    final days = _sub('dias');
+    if (!_isTruthy(days[key])) days[key] = 1;
+  }
 
   Map<String, dynamic> _sub(String key) =>
       (_db[key] ??= <String, dynamic>{}) as Map<String, dynamic>;
@@ -207,6 +218,15 @@ class FakeProgressStore
 
   @override
   Map<String, dynamic> get raw => UnmodifiableMapView(_db);
+
+  /// Whether the store contains saved progress for [language].
+  bool get hasProgress {
+    final words = _db['palabras'];
+    if (words is Map && words.values.any(_isTruthy)) return true;
+    final stories = _db['cuentos'];
+    if (stories is Map && stories.values.any(_isTruthy)) return true;
+    return _hasSavedChecks();
+  }
 
   @override
   Iterable<WordRecord> get words => [
@@ -296,8 +316,12 @@ class FakeProgressStore
       if (w != null) answer(w, Skill.ear, ok: d.ok, ms: d.ms, intro: true);
     }
     final dias = _sub('dias');
-    final k = _day(t);
-    dias[k] = ((dias[k] as num?) ?? 0) + 1;
+    final k = _dayKey(DateTime.fromMillisecondsSinceEpoch(t));
+    final activity = dias[k];
+    final prior = activity is num && _isTruthy(activity)
+        ? activity
+        : (_isTruthy(activity) ? 1 : 0);
+    dias[k] = prior + 1;
     final cuentos = _sub('cuentos');
     final c =
         (cuentos[r.id] ??= <String, dynamic>{'n': 0, 'primera': t})
@@ -360,7 +384,7 @@ class FakeProgressStore
       }
     }
     _db['nivel'] = nextNivel;
-    _sub('dias').putIfAbsent(_day(t), () => 1);
+    _markDayActive(_dayKey(DateTime.fromMillisecondsSinceEpoch(t)));
     _save();
   }
 
@@ -420,10 +444,10 @@ class FakeProgressStore
 
   @override
   void addMinutes(double m) {
-    final dayKey = _day(_now);
+    final dayKey = _dayKey(DateTime.fromMillisecondsSinceEpoch(_now));
     _db['minutos'] = ((_db['minutos'] as num?) ?? 0) + m;
     _minutesByDay[dayKey] = (_minutesByDay[dayKey] ?? 0) + m;
-    _sub('dias').putIfAbsent(dayKey, () => 1);
+    _markDayActive(dayKey);
     _save();
   }
 
@@ -431,23 +455,19 @@ class FakeProgressStore
   double get minutes => ((_db['minutos'] as num?) ?? 0).toDouble();
 
   @override
-  double minutesOn(DateTime day) {
-    final dayKey = day.toUtc().toIso8601String().substring(0, 10);
-    return _minutesByDay[dayKey] ?? 0;
-  }
+  double minutesOn(DateTime day) => _minutesByDay[_dayKey(day)] ?? 0;
 
   @override
   int get streak {
     final dias = _sub('dias');
-    var n = 0;
-    var d = DateTime.fromMillisecondsSinceEpoch(_now, isUtc: true);
-    while (true) {
-      final v = dias[d.toIso8601String().substring(0, 10)];
-      if (v == null || v == 0) break;
-      n++;
-      d = DateTime.utc(d.year, d.month, d.day - 1);
+    var day = DateTime.fromMillisecondsSinceEpoch(_now);
+    if (!_isTruthy(dias[_dayKey(day)])) day = _previousDay(day);
+    var count = 0;
+    while (_isTruthy(dias[_dayKey(day)])) {
+      count++;
+      day = _previousDay(day);
     }
-    return n;
+    return count;
   }
 
   // palabras.js: abiertaHabla
@@ -683,19 +703,26 @@ class FakeProgressStore
     return sub is Map ? sub : null;
   }
 
+  static T? _decodeCheck<T>(
+    Object? raw,
+    T Function(Map<String, dynamic>) fromJson,
+  ) {
+    if (raw is! Map) return null;
+    try {
+      return fromJson(Map<String, dynamic>.from(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
   static T? _decodeForSkill<T>(
     CheckSkill skill,
     Object? raw,
     T Function(Map<String, dynamic>) fromJson,
     CheckSkill Function(T) skillOf,
   ) {
-    if (raw is! Map) return null;
-    try {
-      final decoded = fromJson(Map<String, dynamic>.from(raw));
-      return skillOf(decoded) == skill ? decoded : null;
-    } catch (_) {
-      return null;
-    }
+    final decoded = _decodeCheck(raw, fromJson);
+    return decoded != null && skillOf(decoded) == skill ? decoded : null;
   }
 
   static Map<CheckSkill, SkillCheckResult> _skillResultsOn(
@@ -716,21 +743,66 @@ class FakeProgressStore
     return results;
   }
 
-  static List<StageExamResult> _stageExamsOn(Map<String, dynamic> db) {
+  static Iterable<Object?> _stageExamEntriesOn(Map<String, dynamic> db) {
     final checks = db['checks'];
-    if (checks is! Map) return const [];
-    final rawList = checks['stageExams'];
-    if (rawList is! List) return const [];
+    final entries = checks is Map ? checks['stageExams'] : null;
+    return entries is List ? entries : const [];
+  }
+
+  static List<StageExamResult> _stageExamsOn(Map<String, dynamic> db) {
     final results = <StageExamResult>[];
-    for (final item in rawList) {
-      if (item is! Map) continue;
-      try {
-        results.add(StageExamResult.fromJson(Map<String, dynamic>.from(item)));
-      } catch (_) {
-        // Skip malformed stage exam entries gracefully.
-      }
+    for (final entry in _stageExamEntriesOn(db)) {
+      final decoded = _decodeCheck(entry, StageExamResult.fromJson);
+      if (decoded != null) results.add(decoded);
     }
     return results;
+  }
+
+  // The decoders can fill in absent fields. Require explicit evidence of an
+  // attempt for visibility, including an explicitly stored zero score.
+  bool _hasSavedChecks() {
+    final skills = _checksSubMapOn(_db, 'skills');
+    final inProgress = _checksSubMapOn(_db, 'inProgress');
+    for (final skill in CheckSkill.values) {
+      final result = skills?[skill.name];
+      if (result is Map &&
+          result['points'] is num &&
+          result['completedAtMs'] is num &&
+          _decodeForSkill(
+                skill,
+                result,
+                SkillCheckResult.fromJson,
+                (r) => r.skill,
+              ) !=
+              null) {
+        return true;
+      }
+
+      final checkpoint = inProgress?[skill.name];
+      if (checkpoint is Map &&
+          checkpoint['taskIndex'] is num &&
+          checkpoint['startedAtMs'] is num &&
+          checkpoint['updatedAtMs'] is num) {
+        final decoded = _decodeForSkill(
+          skill,
+          checkpoint,
+          SkillCheckInProgress.fromJson,
+          (p) => p.skill,
+        );
+        if (decoded != null && decoded.testId.trim().isNotEmpty) return true;
+      }
+    }
+
+    return _stageExamEntriesOn(_db).any(
+      (entry) =>
+          entry is Map &&
+          entry['completedAtMs'] is num &&
+          CheckSkill.values.every((skill) {
+            final paper = entry[skill.name];
+            return paper is Map && paper['points'] is num;
+          }) &&
+          _decodeCheck(entry, StageExamResult.fromJson) != null,
+    );
   }
 
   static CheckLevel? _placementOn(Map<String, dynamic> db) {
