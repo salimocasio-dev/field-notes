@@ -13,7 +13,8 @@
 // Serves <build dir> on a free port of 127.0.0.1 at /field-notes/app/, and every other /field-notes/... path from the
 // repository this script is in (so the content the app reads is the real historia/). Playwright is installed globally
 // on this machine; it is not a dependency of the repo. Checks, and exits 1 if any fails:
-//   - a bare address opens #/town with the Spanish Town bar in order, read from Flutter's accessibility tree;
+//   - a bare address opens #/town with the Noche bottom tab bar (Biblioteca, Palabras, Pueblo, Hablar, Yo,
+//     with Pueblo selected) and Noche language pill ("Spanish, level A1. Change language."), read from Flutter's accessibility tree;
 //     the Chromium pass completes the welcome, and the full variant checks that the saved progress skips it;
 //     no historia/ request starts before opening Yo, and the Town screenshot is not blank
 //   - opening Yo reads the course from /field-notes/historia/ (datos/curso.json, audio/ready.json, audio/marcas.json,
@@ -734,25 +735,29 @@ const openTown = async (pg, label, seed) => {
   await pg.waitForSelector('flt-glass-pane', { state: 'attached', timeout: 60000 });
   await enableSemantics(pg);
   try {
-    let buttons;
+    let tabs;
     if (seed) {
-      buttons = await townReady(pg);
+      tabs = await townReady(pg);
       check(true, `${label}: the welcome is absent with saved progress`);
     } else {
       await waitForWelcome(pg);
-      buttons = await finishWelcome(pg);
+      tabs = await finishWelcome(pg);
       check(true, `${label}: the first-run welcome appears over Town and completes there`);
     }
-    check(true, `${label}: a bare address opens #/town with the Spanish Town bar in order`, buttons.map((n) => n.text).join(', '));
-    return buttons.find((n) => n.text === 'Yo');
+    check(
+      true,
+      `${label}: a bare address opens #/town with the Noche bottom tab bar (Biblioteca, Palabras, Pueblo, Hablar, Yo; Pueblo selected) and language pill ("Spanish, level A1. Change language.")`,
+      tabs.map((n) => n.text).join(', '),
+    );
+    return tabs.find((n) => n.text === 'Yo');
   } catch (e) {
-    check(false, `${label}: #/town with the Spanish Town bar in order`, e.message);
+    check(false, `${label}: #/town with the Noche bottom tab bar and language pill`, e.message);
   }
 };
 // Yo is the one place the app shows the build number: its tab, then the line "build <n>" at the foot of Me.
 const openYo = async (pg, label, yo, openFirstPart) => {
   try {
-    if (!yo) throw new Error('no Yo in the Town bar');
+    if (!yo) throw new Error('no Yo in the Noche bottom tab bar');
     await openFirstPart(pg, yo);
     check(true, `${label}: zero historia requests before opening Yo`);
   } catch (e) {
