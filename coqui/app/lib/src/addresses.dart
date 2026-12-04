@@ -17,6 +17,7 @@
 /// | the language picker            | `#/idiomas`                         | `LanguagesRoute()`                   |
 /// | the subscription plans         | `#/planes`                          | `PlansRoute()`                       |
 /// | adding own books/texts         | `#/importar`                        | `ImportRoute()`                      |
+/// | adding a word or a goal        | `#/agregar`                         | `AddWordRoute()`                     |
 /// | one place on the map           | `#/lugar/<placeId>`                 | `PlaceRoute(placeId)`                |
 /// | the videos hub                 | `#/videos`                          | `VideosRoute()`                      |
 /// | a YouTube video                | `#/video/<videoId>`                 | `VideoRoute(videoId)`                |
@@ -59,6 +60,7 @@ const List<String> addressPatterns = [
   '/idiomas',
   '/planes',
   '/importar',
+  '/agregar',
   '/lugar/:id',
   '/video/:id',
   '/videos',
@@ -85,6 +87,7 @@ String addressOf(AppRoute route) => switch (route) {
   LanguagesRoute() => '/idiomas',
   PlansRoute() => '/planes',
   ImportRoute() => '/importar',
+  AddWordRoute() => '/agregar',
   PlaceRoute(:final placeId) => '/lugar/$placeId',
   VideosRoute() => '/videos',
   VideoRoute(:final videoId, :final playlistId) =>
@@ -146,6 +149,8 @@ AppRoute? routeOf(Uri address) {
         return const PlansRoute();
       case 'importar':
         return const ImportRoute();
+      case 'agregar':
+        return const AddWordRoute();
       case 'videos':
         return const VideosRoute();
       case 'town':

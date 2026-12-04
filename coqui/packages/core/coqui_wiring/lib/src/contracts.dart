@@ -210,6 +210,7 @@ class Services {
     this.scannedPages,
     this.webPages,
     this.shareInbox,
+    this.phoneVoice,
     this.townEngine,
     this.townPack,
   });
@@ -249,6 +250,10 @@ class Services {
   /// The OS Share sheet's inbox for content shared into Coquí. Null when the
   /// shell provides none.
   final ShareInbox? shareInbox;
+
+  /// The phone's own offline voice, for words the course has no recording of.
+  /// Null when the shell provides none.
+  final PhoneVoice? phoneVoice;
 
   /// The Town world state machine. Null when the shell provides none.
   final TownEngine? townEngine;

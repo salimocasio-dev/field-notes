@@ -40,6 +40,7 @@ void main() {
       LanguagesRoute(),
       PlansRoute(),
       ImportRoute(),
+      AddWordRoute(),
       PlaceRoute('casa'),
       VideoRoute('dQw4w9WgXcQ'),
       VideoRoute(
@@ -74,6 +75,7 @@ void main() {
         expect(addressOf(const LanguagesRoute()), '/idiomas');
         expect(addressOf(const PlansRoute()), '/planes');
         expect(addressOf(const ImportRoute()), '/importar');
+        expect(addressOf(const AddWordRoute()), '/agregar');
         expect(addressOf(const PlaceRoute('casa')), '/lugar/casa');
         expect(addressOf(const VideosRoute()), '/videos');
         expect(

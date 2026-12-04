@@ -556,6 +556,7 @@ void main() {
         LanguagesRoute(),
         PlansRoute(),
         ImportRoute(),
+        AddWordRoute(),
         VideosRoute(),
       ];
 

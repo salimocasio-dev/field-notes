@@ -378,6 +378,17 @@ void main() {
     });
   });
 
+  group('AddWordRoute', () {
+    test('compares by value and belongs to AppRoute', () {
+      const AppRoute route = AddWordRoute();
+      expect(route, const AddWordRoute());
+      expect(route.hashCode, const AddWordRoute().hashCode);
+      expect('$route', 'AddWordRoute()');
+      expect(route, isNot(const ImportRoute()));
+      expect(route, isNot(const TabRoute('words')));
+    });
+  });
+
   group('VideosRoute', () {
     test('compares by value and belongs to AppRoute', () {
       const AppRoute route = VideosRoute();

@@ -157,6 +157,18 @@ final class ImportRoute extends AppRoute {
   String toString() => 'ImportRoute()';
 }
 
+/// The sheet that adds a word or a goal, opened directly.
+final class AddWordRoute extends AppRoute {
+  const AddWordRoute();
+
+  @override
+  bool operator ==(Object other) => other is AddWordRoute;
+  @override
+  int get hashCode => (AddWordRoute).hashCode;
+  @override
+  String toString() => 'AddWordRoute()';
+}
+
 /// One place's screen on the map.
 final class PlaceRoute extends AppRoute {
   const PlaceRoute(this.placeId);
