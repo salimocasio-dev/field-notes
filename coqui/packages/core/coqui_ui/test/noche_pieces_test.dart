@@ -17,6 +17,22 @@ const _spanishTabs = {
   NocheTabs.me: CoquiLabels.me,
 };
 
+const _frenchTabs = {
+  NocheTabs.library: 'Bibliothèque',
+  NocheTabs.words: 'Mots',
+  NocheTabs.map: 'Ville',
+  NocheTabs.speak: 'Parler',
+  NocheTabs.me: 'Moi',
+};
+
+const _arabicAppTabs = {
+  NocheTabs.library: 'المكتبة',
+  NocheTabs.words: 'الكلمات',
+  NocheTabs.map: 'المدينة',
+  NocheTabs.speak: 'تكلم',
+  NocheTabs.me: 'أنا',
+};
+
 const _arabicTabs = {
   NocheTabs.library: 'المكتبة',
   NocheTabs.words: 'الكلمات',
@@ -30,6 +46,7 @@ Widget _wrap(
   TextDirection textDirection = TextDirection.ltr,
   EdgeInsets padding = EdgeInsets.zero,
   Size size = const Size(390, 844),
+  TextScaler textScaler = TextScaler.noScaling,
 }) => Directionality(
   textDirection: textDirection,
   child: Align(
@@ -38,7 +55,12 @@ Widget _wrap(
       width: size.width,
       height: size.height,
       child: MediaQuery(
-        data: MediaQueryData(size: size, padding: padding, devicePixelRatio: 1),
+        data: MediaQueryData(
+          size: size,
+          padding: padding,
+          devicePixelRatio: 1,
+          textScaler: textScaler,
+        ),
         child: Material(color: NocheColors.ground, child: child),
       ),
     ),
@@ -233,6 +255,206 @@ void main() {
         await tester.tap(find.byKey(key));
       }
       expect(tapped, equals(NocheTabs.order));
+    });
+
+    group('large text', () {
+      const widths = [320.0, 360.0, 390.0, 412.0];
+      const scales = [1.0, 1.3, 2.0, 3.0];
+      const cases = <(String, Map<String, String>, String, String?)>[
+        ('es', _spanishTabs, 'Latn', 'es'),
+        ('fr', _frenchTabs, 'Latn', 'fr'),
+        ('ar app', _arabicAppTabs, 'Arab', 'ar'),
+        ('ar', _arabicTabs, 'Arab', null),
+      ];
+
+      Future<void> pumpBar(
+        WidgetTester tester, {
+        required double width,
+        required double scale,
+        required Map<String, String> tabs,
+        required String script,
+        required String? lang,
+        required String selected,
+      }) async {
+        final size = Size(width, 800);
+        await tester.pumpWidget(
+          _wrap(
+            Align(
+              alignment: AlignmentDirectional.bottomCenter,
+              child: NocheTabBar(
+                selectedId: selected,
+                tabNames: tabs,
+                script: script,
+                languageCode: lang,
+                onTap: (_) {},
+              ),
+            ),
+            size: size,
+            textScaler: TextScaler.linear(scale),
+          ),
+        );
+      }
+
+      RenderParagraph paragraphOf(WidgetTester tester, String id, String name) {
+        final text = find.descendant(
+          of: find.byKey(NocheTabBar.itemKey(id)),
+          matching: find.text(name),
+        );
+        return tester.renderObject<RenderParagraph>(text);
+      }
+
+      double scaleOf(RenderParagraph p) => p.textScaler.scale(14) / 14;
+
+      for (final (name, tabs, script, lang) in cases) {
+        for (final width in widths) {
+          for (final scale in scales) {
+            for (final selected in [NocheTabs.words, NocheTabs.map]) {
+              testWidgets('fits: $name w$width x$scale $selected', (
+                tester,
+              ) async {
+                await pumpBar(
+                  tester,
+                  width: width,
+                  scale: scale,
+                  tabs: tabs,
+                  script: script,
+                  lang: lang,
+                  selected: selected,
+                );
+                expect(tester.takeException(), isNull);
+                // The bar body is the decorated box that has a border.
+                final bar = tester.getRect(
+                  find.byWidgetPredicate(
+                    (w) =>
+                        w is DecoratedBox &&
+                        w.decoration is BoxDecoration &&
+                        (w.decoration as BoxDecoration).border != null,
+                  ),
+                );
+                expect(bar.height, NocheSize.tabBarHeight);
+                expect(bar.left, NocheSize.tabBarInset);
+                expect(width - bar.right, NocheSize.tabBarInset);
+                for (final id in NocheTabs.order) {
+                  final item = tester.getRect(
+                    find.byKey(NocheTabBar.itemKey(id)),
+                  );
+                  expect(item.width, greaterThanOrEqualTo(48));
+                  expect(item.height, greaterThanOrEqualTo(48));
+                  final label = tester.getRect(
+                    find.descendant(
+                      of: find.byKey(NocheTabBar.itemKey(id)),
+                      matching: find.text(tabs[id]!),
+                    ),
+                  );
+                  expect(label.top, greaterThanOrEqualTo(bar.top));
+                  expect(label.bottom, lessThanOrEqualTo(bar.bottom));
+                }
+              });
+            }
+          }
+        }
+      }
+
+      for (final (name, tabs, script, lang) in cases.where(
+        (c) => c.$3 == 'Arab',
+      )) {
+        for (final width in widths) {
+          for (final scale in scales) {
+            for (final selected in [NocheTabs.words, NocheTabs.map]) {
+              testWidgets('arabic not cut: $name w$width x$scale $selected', (
+                tester,
+              ) async {
+                await pumpBar(
+                  tester,
+                  width: width,
+                  scale: scale,
+                  tabs: tabs,
+                  script: script,
+                  lang: lang,
+                  selected: selected,
+                );
+                final column = (width - 2 * NocheSize.tabBarInset - 2) / 5;
+                final scalesSeen = <double>{};
+                for (final id in NocheTabs.order) {
+                  final p = paragraphOf(tester, id, tabs[id]!);
+                  expect(p.didExceedMaxLines, isFalse);
+                  expect(
+                    p.getMaxIntrinsicWidth(double.infinity),
+                    lessThanOrEqualTo(column),
+                  );
+                  scalesSeen.add(scaleOf(p));
+                }
+                expect(scalesSeen.length, 1);
+                final used = scalesSeen.single;
+                if (scale == 2.0) {
+                  expect(used, greaterThan(1.0));
+                  expect(used, lessThanOrEqualTo(1.25 + 1e-9));
+                  if (width == 412) expect(used, closeTo(1.25, 1e-6));
+                }
+                if (scale == 1.0) expect(used, closeTo(1.0, 1e-9));
+              });
+            }
+          }
+        }
+      }
+
+      testWidgets('latin at 2.0 still scales exactly 2.0', (tester) async {
+        await pumpBar(
+          tester,
+          width: 390,
+          scale: 2.0,
+          tabs: _spanishTabs,
+          script: 'Latn',
+          lang: 'es',
+          selected: NocheTabs.words,
+        );
+        for (final id in NocheTabs.order) {
+          expect(
+            scaleOf(paragraphOf(tester, id, _spanishTabs[id]!)),
+            closeTo(2.0, 1e-9),
+          );
+        }
+      });
+
+      testWidgets('every script at 1.0 is exactly 1.0', (tester) async {
+        for (final (_, tabs, script, lang) in cases) {
+          await pumpBar(
+            tester,
+            width: 320,
+            scale: 1.0,
+            tabs: tabs,
+            script: script,
+            lang: lang,
+            selected: NocheTabs.map,
+          );
+          for (final id in NocheTabs.order) {
+            expect(
+              scaleOf(paragraphOf(tester, id, tabs[id]!)),
+              closeTo(1.0, 1e-9),
+            );
+          }
+        }
+      });
+
+      testWidgets('a scale of 0.85 is passed through', (tester) async {
+        for (final (_, tabs, script, lang) in cases) {
+          await pumpBar(
+            tester,
+            width: 360,
+            scale: 0.85,
+            tabs: tabs,
+            script: script,
+            lang: lang,
+            selected: NocheTabs.words,
+          );
+          for (final id in NocheTabs.order) {
+            expect(
+              scaleOf(paragraphOf(tester, id, tabs[id]!)),
+              closeTo(0.85, 1e-9),
+            );
+          }
+        }
+      });
     });
   });
 
