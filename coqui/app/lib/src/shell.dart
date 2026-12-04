@@ -1,6 +1,7 @@
 /// The tabs, the tab bar and the lesson screens.
 library;
 
+import 'dart:async';
 import 'dart:ui' show lerpDouble;
 
 import 'package:app/src/addresses.dart';
@@ -9,15 +10,11 @@ import 'package:app/src/navigator.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
-
-/// Stable shell-owned key for the course-turn opacity wrapper on shell chrome.
-const ValueKey<String> shellCourseTurnKey = ValueKey('shell-course-turn');
 
 /// Stable shell-owned keys for mounted tabs, route screens, and shell chrome.
 abstract final class ShellKeys {
-  /// Mounted tab wrapper for [tabId] (inside `Offstage` and the epoch
+  /// Mounted tab wrapper for [tabId] (inside `Offstage` and the tab's own
   /// `KeyedSubtree`, so `find.byKey(ShellKeys.tab(id))` matches the visible
   /// tab across language switches without affecting epoch-based state reset).
   static ValueKey<String> tab(String tabId) => ValueKey('shell-tab:$tabId');
@@ -50,20 +47,21 @@ abstract final class ShellKeys {
 
 enum _TabBarPhase { hidden, loadArrival, shown, sinking, rising }
 
+// Arabic names stand taller than the bar's row holds at more than this times the text size.
+const double _arabicBarMaxTextScale = 1.3;
+
 bool _isNochePageRoute(AppRoute route) =>
     route is PlaceRoute || route is StoryRoute || route is CallRoute;
 
 class _ShellNavigatorHost extends StatefulWidget {
   const _ShellNavigatorHost({
     super.key,
+    required this.navigatorKey,
     required this.pages,
     required this.onDidRemovePage,
-    this.atOnce = false,
   });
 
-  /// Pages come and go with no transition.
-  final bool atOnce;
-
+  final GlobalKey<NavigatorState> navigatorKey;
   final List<Page<Object?>> pages;
   final void Function(Page<Object?> page) onDidRemovePage;
 
@@ -82,93 +80,90 @@ class _ShellNavigatorHostState extends State<_ShellNavigatorHost> {
 
   @override
   Widget build(BuildContext context) => Navigator(
+    key: widget.navigatorKey,
     pages: widget.pages,
-    transitionDelegate: widget.atOnce
-        ? const _AtOnceTransitionDelegate()
-        : const DefaultTransitionDelegate<Object?>(),
     observers: [_heroController],
     onDidRemovePage: widget.onDidRemovePage,
   );
 }
 
-/// Adds and removes pages with no transition.
-class _AtOnceTransitionDelegate extends TransitionDelegate<Object?> {
-  const _AtOnceTransitionDelegate();
+/// What the tab bar writes, and how it is written: the tabs' names by [NocheTabs.order] (the centre is home's), their
+/// script and language, and the direction the language is read in.
+typedef ShellTabs = ({
+  Map<String, String> names,
+  String script,
+  String languageCode,
+  TextDirection direction,
+});
 
-  @override
-  Iterable<RouteTransitionRecord> resolve({
-    required List<RouteTransitionRecord> newPageRouteHistory,
-    required Map<RouteTransitionRecord?, RouteTransitionRecord>
-    locationToExitingPageRoute,
-    required Map<RouteTransitionRecord?, List<RouteTransitionRecord>>
-    pageRouteToPagelessRoutes,
-  }) {
-    final results = <RouteTransitionRecord>[];
-    void exitingAbove(RouteTransitionRecord? location) {
-      final exiting = locationToExitingPageRoute[location];
-      if (exiting == null) return;
-      if (exiting.isWaitingForExitingDecision) {
-        exiting.markForComplete();
-        for (final pageless
-            in pageRouteToPagelessRoutes[exiting] ??
-                const <RouteTransitionRecord>[]) {
-          if (pageless.isWaitingForExitingDecision) pageless.markForComplete();
-        }
-      }
-      results.add(exiting);
-      exitingAbove(exiting);
-    }
+/// The bar of [language], whose centre goes by [homeName].
+ShellTabs shellTabsOf(Language language, String homeName) => (
+  names: {...language.tabNames, NocheTabs.map: homeName},
+  script: language.script,
+  languageCode: language.code,
+  direction: language.textDirection,
+);
 
-    exitingAbove(null);
-    for (final page in newPageRouteHistory) {
-      if (page.isWaitingForEnteringDecision) page.markForAdd();
-      results.add(page);
-      exitingAbove(page);
-    }
-    return results;
-  }
-}
+// The tab of the bar that shows [tabId]: home is the centre one.
+String _slotOf(String tabId) => tabId == homeTab ? NocheTabs.map : tabId;
 
-/// The app's screens for the address [route]: the five tabs, each kept alive once it has been shown (the map bakes
-/// once), with the tab bar drawn over the tab (each tab lays itself out under the bar and draws its own fade); or a
-/// lesson (story, Repaso, level check, book, call, voice test) over everything, full screen, the tab bar hidden.
+/// The app's screens for the address [route]: the five tabs over one floating tab bar, each kept alive once it has been
+/// shown; or a lesson (story, Repaso, level check, book, call, voice test) over everything, full screen, the tab bar
+/// hidden. There is one for the app's whole life.
 ///
-/// The bar's centre disc goes home, to the Town, and carries the Town's name. With [route] home the shell is not what
-/// shows: it keeps its tabs, drops any lesson at once (a call or a video must not go on under the Town) and leaves the
-/// phone's back to the Town.
+/// The centre tab is [home]; the other four, and every screen, are the parts' ([modules], on [services]). The parts may
+/// not be there: before they are loaded, after they failed, and while a language changes, none of their tabs or screens
+/// is made and [cover] shows in their place. Home and the languages sheet ([languages]) need no part.
 ///
 /// A tab is built the first time it is shown, so that nothing a tab does at its start happens before it is opened
 /// (Hablar's open call card loads the call's voice library, as the old page's `precarga` does when Hablar shows it).
-/// The tabs that are not shown are offstage, their tickers stopped.
+/// The tabs that are not shown are offstage, their tickers stopped. New [services] or [modules] drop the parts' tabs
+/// and screens; home stays as it is.
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
-    required this.services,
-    required this.modules,
     required this.nav,
     required this.route,
+    required this.home,
+    required this.tabs,
+    required this.haptics,
+    this.reduceMotion = false,
+    this.services,
+    this.modules = const [],
+    this.languages,
+    this.cover,
     this.animateLoadArrival = false,
-    this.courseTurnOpacity,
-    this.homeName,
   });
 
-  /// The Town's name on the bar's centre disc; null: the course's map tab name.
-  final String? homeName;
-
-  final Services services;
-  final List<FeatureModule> modules;
   final ShellNavigator nav;
 
   /// What the address says to show.
   final AppRoute route;
 
-  /// Whether the initial mount animates load arrival (map fade + tab bar rise).
-  final bool animateLoadArrival;
+  /// The centre tab. No module's tab fills its place.
+  final Widget home;
 
-  /// Optional shell-driven opacity (`0.0` to `1.0`) for course language turns.
-  /// Applied to non-map tabs, floating chrome, and pushed routes while keeping
-  /// the Map tab's `PixelView` unfaded (`MapScreen` fades its own overlays).
-  final ValueListenable<double>? courseTurnOpacity;
+  /// What the tab bar writes.
+  final ShellTabs tabs;
+
+  final Haptics haptics;
+  final bool reduceMotion;
+
+  /// What the parts run on: null until their course is loaded.
+  final Services? services;
+
+  /// The parts.
+  final List<FeatureModule> modules;
+
+  /// The languages sheet, for [LanguagesRoute].
+  final Widget? languages;
+
+  /// What the parts show while they load or after they failed: over the tabs and any screen of theirs, under the tab
+  /// bar. Never over home.
+  final Widget? cover;
+
+  /// Whether the initial mount animates load arrival (tab fade + tab bar rise).
+  final bool animateLoadArrival;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -205,6 +200,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   AppRoute? _overlayRoute;
   late String _activeTab;
   String? _outgoingTab;
+  bool _homeMade = false;
+  // whether a screen in the navigator below answers the phone's back itself
+  bool _innerHandlesPop = false;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   NocheFollowSide _tabFollowSide = NocheFollowSide.end;
   NocheMotionData _tabFollowMotion = NocheMotion.normal;
 
@@ -253,10 +252,34 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _resolvedRoute = widget.nav.arrive(widget.route);
-    _activeTab = _resolvedRoute is TabRoute
-        ? (_resolvedRoute as TabRoute).tab
-        : widget.nav.origin;
+    _activeTab = _slot;
   }
+
+  // The tab shown, or the one under the screen shown.
+  String get _slot {
+    final route = _resolvedRoute;
+    return _slotOf(route is TabRoute ? route.tab : widget.nav.origin);
+  }
+
+  // Whether home is what is seen, by itself or under the languages sheet.
+  bool get _homeSeen =>
+      (_resolvedRoute is TabRoute || _resolvedRoute is LanguagesRoute) &&
+      _slot == NocheTabs.map;
+
+  bool get _hasScreen => _navStack.isNotEmpty || _overlayRoute != null;
+
+  bool get _showsTabBar {
+    final route = _resolvedRoute;
+    // without the parts no screen of theirs is made: a tab or a place keeps
+    // the bar over the cover, a lesson takes the whole screen
+    if (widget.services == null) {
+      return route is TabRoute || route is PlaceRoute;
+    }
+    return !_hasScreen || (route is PlaceRoute && _overlayRoute == null);
+  }
+
+  NocheMotionData _motionOf(BuildContext context) =>
+      resolveShellMotion(context, serviceReduceMotion: widget.reduceMotion);
 
   @override
   void didChangeDependencies() {
@@ -264,15 +287,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     if (_initialized) return;
     _initialized = true;
 
-    final motion = resolveShellMotion(
-      context,
-      serviceReduceMotion: widget.services.reduceMotion,
-    );
+    final motion = _motionOf(context);
     _syncRouteLayout();
-    final hasScreen = _navStack.isNotEmpty || _overlayRoute != null;
-    final showsTabBar =
-        !hasScreen || (_resolvedRoute is PlaceRoute && _overlayRoute == null);
-    _lastHasScreen = hasScreen;
+    final showsTabBar = _showsTabBar;
+    _lastHasScreen = _hasScreen;
     _lastShowsTabBar = showsTabBar;
 
     _fromGround = _toGround = isLessonRoute(_resolvedRoute)
@@ -309,16 +327,16 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final servicesOrModulesChanged =
+    final partsChanged =
         !identical(oldWidget.services, widget.services) ||
         oldWidget.modules != widget.modules;
-    if (servicesOrModulesChanged) {
+    if (partsChanged) {
       _tabs.clear();
       _pageWidgets.clear();
       _epoch++;
     }
 
-    if (widget.route != oldWidget.route || servicesOrModulesChanged) {
+    if (widget.route != oldWidget.route || partsChanged) {
       _resolvedRoute = widget.nav.arrive(widget.route);
     }
     _syncRouteLayout();
@@ -327,52 +345,19 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final oldShowsTabBar = _lastShowsTabBar;
     final oldTab = _activeTab;
 
-    final newHasScreen = _navStack.isNotEmpty || _overlayRoute != null;
-    final newShowsTabBar =
-        !newHasScreen ||
-        (_resolvedRoute is PlaceRoute && _overlayRoute == null);
-    final newTab = _resolvedRoute is TabRoute
-        ? (_resolvedRoute as TabRoute).tab
-        : widget.nav.origin;
+    final newHasScreen = _hasScreen;
+    final newShowsTabBar = _showsTabBar;
+    final newTab = _slot;
 
     _lastHasScreen = newHasScreen;
     _lastShowsTabBar = newShowsTabBar;
 
-    final motion = resolveShellMotion(
-      context,
-      serviceReduceMotion: widget.services.reduceMotion,
-    );
+    final motion = _motionOf(context);
     final nextGround = isLessonRoute(_resolvedRoute)
         ? NocheColors.lessonGround
         : NocheColors.ground;
 
-    if (servicesOrModulesChanged) {
-      _outgoingTab = null;
-      _tabFollowController.value = 1.0;
-      _activeTab = newTab;
-
-      _fromGround = _toGround = nextGround;
-      _groundMotion = motion;
-      _groundController.value = 1.0;
-
-      if (newShowsTabBar) {
-        _tabBarPhase = _TabBarPhase.shown;
-        _tabBarMotion = motion;
-        _tabBarController.value = 1.0;
-      } else {
-        _tabBarPhase = _TabBarPhase.hidden;
-        _tabBarMotion = motion;
-        _tabBarController.value = 1.0;
-      }
-      return;
-    }
-
-    // a slide is between two tabs of the bar: home is not one
-    if (!oldHasScreen &&
-        !newHasScreen &&
-        newTab != oldTab &&
-        tabIds.contains(oldTab) &&
-        tabIds.contains(newTab)) {
+    if (!oldHasScreen && !newHasScreen && newTab != oldTab) {
       final oldIdx = tabIds.indexOf(oldTab);
       final newIdx = tabIds.indexOf(newTab);
       _outgoingTab = oldTab;
@@ -552,19 +537,24 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     }
   }
 
-  WidgetBuilder? _tab(String id) {
-    final had = _tabs[id];
+  // The parts' tab [slot]; the centre is home's, whatever the modules have.
+  WidgetBuilder? _tab(String slot) {
+    final services = widget.services;
+    if (services == null || slot == NocheTabs.map) return null;
+    final had = _tabs[slot];
     if (had != null) return had;
     for (final m in widget.modules) {
-      final t = m.tab(widget.services);
-      if (t != null && t.id == id) return _tabs[id] = t.builder;
+      final t = m.tab(services);
+      if (t != null && t.id == slot) return _tabs[slot] = t.builder;
     }
     return null;
   }
 
   Widget? _screenFor(AppRoute route) {
+    final services = widget.services;
+    if (services == null) return null;
     for (final m in widget.modules) {
-      final w = m.screenFor(route, widget.services);
+      final w = m.screenFor(route, services);
       if (w != null) return w;
     }
     return null;
@@ -577,42 +567,33 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     return built;
   }
 
+  // The place a screen was opened from, when it can be made.
+  PlaceRoute? _parentPlace() {
+    final place = widget.nav.originPlace;
+    return place != null && _pageWidget(place) != null ? place : null;
+  }
+
   void _syncRouteLayout() {
     final route = _resolvedRoute;
+    if (_homeSeen) _homeMade = true;
     if (route is TabRoute) {
       _navStack = const [];
       _overlayRoute = null;
+    } else if (route is LanguagesRoute) {
+      _navStack = [?_parentPlace()];
+      _overlayRoute = widget.languages == null ? null : route;
     } else if (_isNochePageRoute(route) && _pageWidget(route) != null) {
-      final parentPlace = route is PlaceRoute ? null : widget.nav.originPlace;
-      final hasParentPlace =
-          parentPlace != null && _pageWidget(parentPlace) != null;
-      _navStack = [if (hasParentPlace) parentPlace, route];
+      final parent = route is PlaceRoute ? null : _parentPlace();
+      _navStack = [?parent, route];
       _overlayRoute = null;
     } else if (_screenFor(route) != null) {
-      final parentPlace = widget.nav.originPlace;
-      final hasParentPlace =
-          parentPlace != null && _pageWidget(parentPlace) != null;
-      _navStack = [if (hasParentPlace) parentPlace];
+      _navStack = [?_parentPlace()];
       _overlayRoute = route;
     } else {
       _navStack = const [];
       _overlayRoute = null;
     }
     _pageWidgets.removeWhere((r, _) => !_navStack.contains(r));
-  }
-
-  double _courseTurnOpacityValue() =>
-      (widget.courseTurnOpacity?.value ?? 1.0).clamp(0.0, 1.0);
-
-  Widget _wrapCourseTurn(Widget child) {
-    final turn = widget.courseTurnOpacity;
-    if (turn == null) return child;
-    return AnimatedBuilder(
-      animation: turn,
-      builder: (context, inner) =>
-          Opacity(opacity: _courseTurnOpacityValue(), child: inner),
-      child: child,
-    );
   }
 
   void _handleDidRemovePage(Page<Object?> page) {
@@ -633,8 +614,30 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   }
 
   void _onTab(String id) {
-    widget.services.haptics.tick(); // app.html, ver: tick()
+    widget.haptics.tick(); // app.html, ver: tick()
     widget.nav.go(TabRoute(id));
+  }
+
+  bool _onNavigation(NavigationNotification notification) {
+    if (notification.canHandlePop != _innerHandlesPop) {
+      setState(() => _innerHandlesPop = notification.canHandlePop);
+    }
+    return false;
+  }
+
+  // [cover] over the tab area, told of the bar so that its buttons stay above it.
+  Widget _covering(BuildContext context, Widget cover) {
+    final media = MediaQuery.of(context);
+    final under = _showsTabBar ? NocheSize.aboveTabBar : 0.0;
+    return KeyedSubtree(
+      key: const ValueKey('shell-cover'),
+      child: MediaQuery(
+        data: media.copyWith(
+          padding: media.padding.copyWith(bottom: media.padding.bottom + under),
+        ),
+        child: cover,
+      ),
+    );
   }
 
   @override
@@ -642,21 +645,23 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final route = _resolvedRoute;
     final navStack = _navStack;
     final overlayRoute = _overlayRoute;
-    final hasScreen = navStack.isNotEmpty || overlayRoute != null;
-    final tab = route is TabRoute ? route.tab : widget.nav.origin;
-    final keepsTabBehind = overlayRoute is LanguagesRoute;
+    final hasScreen = _hasScreen;
+    final tab = _slot;
+    final isSheet = overlayRoute is LanguagesRoute;
     final selectedTab = route is PlaceRoute && overlayRoute == null
         ? NocheTabs.map
         : tab;
-    // home has no tab here: the Town's module is never built with the parts'
-    // services
-    if (tabIds.contains(tab)) _tab(tab);
+    _tab(tab);
     final isHome = route == homeRoute;
-    final language = widget.services.course.language;
-    final isRtl = language.textDirection == TextDirection.rtl;
+    final tabs = widget.tabs;
+    final lessonDirection =
+        widget.services?.course.language.textDirection ?? tabs.direction;
     final baseSign = _tabFollowSide == NocheFollowSide.end ? 1.0 : -1.0;
-    final sign = isRtl ? -baseSign : baseSign;
+    final sign = tabs.direction == TextDirection.rtl ? -baseSign : baseSign;
     final isSinkingTabBar = _tabBarPhase == _TabBarPhase.sinking;
+    final cover = _homeSeen ? null : widget.cover;
+    // home has nothing to show under a screen whose parts are not there
+    final waiting = widget.services == null && !_homeSeen;
 
     final tabsLayer = AnimatedBuilder(
       animation: _loadArrivalController,
@@ -669,12 +674,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
         child: child,
       ),
       child: AnimatedBuilder(
-        animation: widget.courseTurnOpacity == null
-            ? _tabFollowController
-            : Listenable.merge([
-                _tabFollowController,
-                widget.courseTurnOpacity!,
-              ]),
+        animation: _tabFollowController,
         builder: (context, _) {
           final totalUs = (_tabFollowMotion.followAfter + _tabFollowMotion.move)
               .inMicroseconds
@@ -684,13 +684,12 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
               _outgoingTab != null &&
               _tabFollowController.value < 1.0 &&
               !hasScreen;
-          final turnOpacity = _courseTurnOpacityValue();
 
           return Stack(
             fit: StackFit.expand,
             children: [
               for (final id in tabIds)
-                if (_tabs[id] != null)
+                if (id == NocheTabs.map ? _homeMade : _tabs[id] != null)
                   () {
                     final bool isOffstage;
                     final bool isPassive;
@@ -719,9 +718,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                         opacity = 0.0;
                       }
                     } else if (id == tab) {
-                      isOffstage = overlayRoute != null && !keepsTabBehind;
+                      isOffstage =
+                          waiting || (overlayRoute != null && !isSheet);
                       isPassive = false;
-                      isTicking = overlayRoute == null;
+                      isTicking = !waiting && overlayRoute == null;
                       if (!isFollowing) {
                         dx = 0.0;
                         opacity = 1.0;
@@ -756,12 +756,11 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                       opacity = 1.0;
                     }
 
-                    final effectiveOpacity = id == NocheTabs.map
-                        ? opacity
-                        : (opacity * turnOpacity).clamp(0.0, 1.0);
-
                     return KeyedSubtree(
-                      key: ValueKey('tab:$_epoch:$id'),
+                      // home's key keeps no epoch: new parts do not remount it
+                      key: ValueKey(
+                        id == NocheTabs.map ? 'tab:home' : 'tab:$_epoch:$id',
+                      ),
                       child: Directionality(
                         textDirection: TextDirection.ltr,
                         child: Offstage(
@@ -770,17 +769,22 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                             ignoring: isPassive,
                             child: ExcludeSemantics(
                               excluding: isPassive,
-                              child: TickerMode(
-                                enabled: isTicking,
-                                child: Transform.translate(
-                                  key: ShellKeys.tabMotion(id),
-                                  offset: Offset(dx, 0),
-                                  child: Opacity(
-                                    key: ShellKeys.tabOpacity(id),
-                                    opacity: effectiveOpacity,
-                                    child: KeyedSubtree(
-                                      key: ShellKeys.tab(id),
-                                      child: Builder(builder: _tabs[id]!),
+                              child: ExcludeFocus(
+                                excluding: isPassive || isOffstage,
+                                child: TickerMode(
+                                  enabled: isTicking,
+                                  child: Transform.translate(
+                                    key: ShellKeys.tabMotion(id),
+                                    offset: Offset(dx, 0),
+                                    child: Opacity(
+                                      key: ShellKeys.tabOpacity(id),
+                                      opacity: opacity,
+                                      child: KeyedSubtree(
+                                        key: ShellKeys.tab(id),
+                                        child: id == NocheTabs.map
+                                            ? widget.home
+                                            : Builder(builder: _tabs[id]!),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -797,13 +801,11 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       ),
     );
 
-    final routeMotion = resolveShellMotion(
-      context,
-      serviceReduceMotion: widget.services.reduceMotion,
-    );
+    final routeMotion = _motionOf(context);
     final pages = <Page<Object?>>[
+      // one page for the app's life: its key keeps no epoch, so home stays
       NocheShellPage<void>(
-        key: ValueKey('shell-tabs:$_epoch'),
+        key: const ValueKey('shell-tabs'),
         name: 'tabs',
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
@@ -817,48 +819,63 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
           reverseTransitionDuration: routeMotion.pageOut,
           child: Directionality(
             textDirection: isLessonRoute(r)
-                ? language.textDirection
+                ? lessonDirection
                 : TextDirection.ltr,
-            child: _wrapCourseTurn(
-              KeyedSubtree(key: ShellKeys.route(r), child: _pageWidget(r)!),
+            child: KeyedSubtree(
+              key: ShellKeys.route(r),
+              child: _pageWidget(r)!,
             ),
           ),
         ),
     ];
 
-    final navigatorHost = _ShellNavigatorHost(
-      key: ValueKey('shell-nav:$_epoch'),
-      // under the Town no ticker runs, so a page that slid out would stay
-      atOnce: isHome,
-      pages: pages,
-      onDidRemovePage: _handleDidRemovePage,
+    final navigatorHost = NotificationListener<NavigationNotification>(
+      onNotification: _onNavigation,
+      child: _ShellNavigatorHost(
+        key: const ValueKey('shell-nav'),
+        navigatorKey: _navigatorKey,
+        pages: pages,
+        onDidRemovePage: _handleDidRemovePage,
+      ),
     );
 
     final overlayWidget = overlayRoute == null
         ? null
+        : isSheet
+        ? widget.languages
         : _screenFor(overlayRoute);
     final Widget? screenOverlay = overlayRoute == null || overlayWidget == null
         ? null
         : KeyedSubtree(
-            key: ValueKey('lesson:$_epoch:${addressOf(overlayRoute)}'),
+            // the sheet stays as it is when the parts change under it
+            key: ValueKey(
+              isSheet
+                  ? 'lesson:languages'
+                  : 'lesson:$_epoch:${addressOf(overlayRoute)}',
+            ),
             child: Directionality(
               textDirection: isLessonRoute(overlayRoute)
-                  ? language.textDirection
+                  ? lessonDirection
                   : TextDirection.ltr,
-              child: _wrapCourseTurn(
-                KeyedSubtree(
-                  key: ShellKeys.route(overlayRoute),
-                  child: overlayWidget,
-                ),
+              child: KeyedSubtree(
+                key: ShellKeys.route(overlayRoute),
+                child: overlayWidget,
               ),
             ),
           );
 
-    // back from every part and lesson is the app's; at home it is the Town's
+    // The one place that answers the phone's back. Home's own screens (the
+    // character creator) register with the navigator below, as in Flutter's
+    // NavigatorPopHandler; when none of them takes it, home lets it leave.
     return PopScope(
-      canPop: isHome,
+      canPop: isHome && !_innerHandlesPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _resolvedRoute != homeRoute) widget.nav.back();
+        if (didPop) return;
+        if (_resolvedRoute == homeRoute) {
+          unawaited(_navigatorKey.currentState?.maybePop());
+        } else {
+          widget.nav.back();
+        }
       },
       child: AnimatedBuilder(
         animation: _groundController,
@@ -879,7 +896,9 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
               fit: StackFit.expand,
               children: [
                 navHost!,
-                ?screenOverlay,
+                if (!isSheet) ?screenOverlay,
+                if (cover != null) _covering(context, cover),
+                if (isSheet) ?screenOverlay,
                 if (mountTabBar)
                   PositionedDirectional(
                     key: ShellKeys.tabBar,
@@ -895,25 +914,17 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                           offset: Offset(0, _currentTabBarDy()),
                           child: Opacity(
                             opacity: _currentTabBarOpacity(),
-                            child: AnimatedBuilder(
-                              animation:
-                                  widget.courseTurnOpacity ??
-                                  kAlwaysCompleteAnimation,
-                              builder: (context, child) => Opacity(
-                                key: shellCourseTurnKey,
-                                opacity: _courseTurnOpacityValue(),
-                                child: child,
-                              ),
-                              child: Directionality(
-                                textDirection: TextDirection.ltr,
+                            child: Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: MediaQuery.withClampedTextScaling(
+                                maxScaleFactor: tabs.script == 'Arab'
+                                    ? _arabicBarMaxTextScale
+                                    : double.infinity,
                                 child: NocheTabBar(
                                   selectedId: selectedTab,
-                                  tabNames: {
-                                    ...language.tabNames,
-                                    NocheTabs.map: ?widget.homeName,
-                                  },
-                                  script: language.script,
-                                  languageCode: language.code,
+                                  tabNames: tabs.names,
+                                  script: tabs.script,
+                                  languageCode: tabs.languageCode,
                                   onTap: _onTab,
                                 ),
                               ),

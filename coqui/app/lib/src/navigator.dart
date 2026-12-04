@@ -17,14 +17,14 @@ bool isHub(AppRoute route) => route is PlaceRoute || route is VideosRoute;
 /// (`#/tab/<id>`) or a lesson's (story, Repaso, level check, book, call, voice test; see `addresses.dart`).
 ///
 /// How the app moves:
-/// - The Town is home. A part opened from the Town is a new step in the history above it, so the browser's back and
+/// - The Town is home, the tab bar's centre tab. A part opened from the Town is a new step in the history above it, so the browser's back and
 ///   Android's back from a part show the Town.
 /// - From a part to another part, the part is switched in place (`history.replaceState`): it adds no step, so back from
 ///   any part is the Town.
 /// - Going home from a part is the browser's own back when the Town is the step behind, and takes the part's place when
 ///   it is not (the part's address was opened as it is).
-/// - `TabRoute('map')` means home: the old map is not a destination any more (features, the level check, the languages
-///   sheet and a story's end send it). Its address, typed, still opens it.
+/// - `TabRoute('map')` means home (features, the level check, the languages sheet and a story's end send it): it is the
+///   name of the bar's centre tab.
 /// - A lesson opened from home or a part is a new step. A lesson opened from a lesson (Next story) takes the place of
 ///   the first, and keeps where the first began (juego.js, origen: kept "while he moves from story to story").
 /// - [back] from a lesson returns to what opened it ([origin]): home or a part. On the web it is the browser's own
@@ -36,8 +36,8 @@ bool isHub(AppRoute route) => route is PlaceRoute || route is VideosRoute;
 ///   for a part puts the part on top of the Town.
 /// - A place or the Videos page ([isHub]) is a step above its part, and a screen opened from it (a story, a call, a
 ///   video) a step above it: [back] from that screen returns to it, and [back] again to the part.
-/// - [back] at home does nothing: an in-app back button has nowhere to go there. The phone's own back leaves the app by
-///   itself, because the Town's `PopScope` lets it.
+/// - [back] at home does nothing: an in-app back button has nowhere to go there. The phone's own back is the shell's:
+///   a screen of the Town's own takes it, else it leaves the app.
 ///
 /// Android's system back and the browser's back do what [back] does: the shell wraps the screens in a `PopScope`
 /// that calls [back], and the browser's back comes in as the address behind.
@@ -93,7 +93,7 @@ class ShellNavigator implements AppNavigator {
   void go(AppRoute route) {
     final cur = _current;
     if (route is TabRoute) {
-      // the old map is not a destination: asking for it means home
+      // the bar's centre tab is home
       final target = route.tab == NocheTabs.map ? homeRoute : route;
       if (target is! TabRoute) return;
       if (target.tab != homeTab && !tabIds.contains(target.tab)) return;

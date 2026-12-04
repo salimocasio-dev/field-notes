@@ -293,8 +293,7 @@ void main() {
 
   group('in the app', () {
     // Progress of a learner who has played every story of the site twice and
-    // has no word due: the map's Up Next card picks the first unplayed story,
-    // which is the bundled preview story.
+    // has no word due: the first unplayed story is the bundled preview story.
     String allPlayed() {
       final db = obj(seed('todo'));
       db['palabras'] = <String, dynamic>{};
@@ -310,7 +309,7 @@ void main() {
     }
 
     testWidgets(
-      'a preview story with a converted scene reaches Up Next, plays silently to completion, persists played, and keeps all tabs and lesson routes clean',
+      'a preview story with a converted scene plays silently to completion, persists played, and keeps all tabs and lesson routes clean',
       (tester) async {
         final app = TestApp(tester);
         final story = previewStory('la-lluvia', 'previa-uno');
@@ -328,10 +327,9 @@ void main() {
         await app.open(stored: allPlayed(), speechAvailable: false);
 
         expect(app.services.course.meta('previa-uno'), isNotNull);
-        expect(findShellTab('map').hitTestable(), findsOneWidget);
-        expect(findMapUpNextAction().hitTestable(), findsOneWidget);
+        await app.openTab('map');
 
-        // Tapping Up Next launches the bundled preview story and plays it to completion.
+        // The bundled preview story opens by its route and plays to completion.
         await playUpNextStoryToEnd(app, 'previa-uno');
 
         // Silent: no clip of the preview story was played (it has an unrecorded line).
@@ -349,8 +347,7 @@ void main() {
 
         // All five tabs mount cleanly with the preview overlay active.
         for (final id in NocheTabs.order) {
-          // the centre disc goes to the Town: the old map is its address
-          id == NocheTabs.map ? await app.openOldMap() : await app.openTab(id);
+          await app.openTab(id);
           expect(app.selectedTab, id);
           expect(findShellTab(id).hitTestable(), findsOneWidget, reason: id);
           expect(tester.takeException(), isNull, reason: id);
@@ -362,7 +359,9 @@ void main() {
         expect(app.lessonShown, isTrue);
         expect(tester.takeException(), isNull);
 
-        await app.openOldMap();
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await app.settle(rounds: 5);
+        await app.openTab('map');
         await app.go(const LevelCheckRoute());
         expect(findShellRoute(const LevelCheckRoute()), findsOneWidget);
         expect(app.lessonShown, isTrue);

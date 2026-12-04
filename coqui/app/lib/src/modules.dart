@@ -1,9 +1,12 @@
 /// The one list of feature modules. The shell holds the only such list.
 ///
-/// The five tabs first, in the tab bar's order (Biblioteca, Palabras, Mapa, Hablar, Yo), then the two features that
+/// The modules of the tab bar's order first (Biblioteca, Palabras, the map, Hablar, Yo), then the two features that
 /// are not tabs (the story, opened by `StoryRoute` behind the place gate: on the web its place's scenes download first,
 /// `PlaceCodeGate`; Repaso and the level check, opened by `ReviewRoute` and `LevelCheckRoute`; a YouTube video, opened
 /// by `VideoRoute`). A route opens the screen of the first module whose `screenFor` answers it.
+///
+/// The bar's centre tab is the Town, which the shell is given as it is: no tab of `MapModule` is ever shown, and the
+/// module answers only a place (`PlaceRoute`). The Town's host makes the Town from `TownModule`.
 library;
 
 import 'package:app/src/place_gate.dart';
@@ -21,7 +24,6 @@ import 'package:feature_story/feature_story.dart';
 import 'package:feature_town/feature_town.dart';
 import 'package:feature_video/feature_video.dart';
 import 'package:feature_words/feature_words.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
 
 /// The modules, for the address switches [switches]. [bookImageUrl] turns a book page's picture (`img/<file>`) into its
 /// address (the moments of Repaso's games; Biblioteca shows no pictures since its rewrite of Nov 23, 2026); [voiceTest] is the voice test's content (null when its file could not be read).
@@ -30,17 +32,10 @@ List<FeatureModule> coquiModules({
   required String Function(String path) bookImageUrl,
   required Entitlements entitlements,
   VoiceTestData? voiceTest,
-  ValueListenable<double>? mapOverlayOpacity,
-  bool animateMapColdLoad = false,
 }) => [
   const LibraryModule(),
   const WordsModule(),
-  MapModule(
-    showPerf: switches.perf,
-    entitlements: entitlements,
-    overlayOpacity: mapOverlayOpacity,
-    animateColdLoad: animateMapColdLoad,
-  ),
+  MapModule(showPerf: switches.perf, entitlements: entitlements),
   speakingModule(voiceTest: voiceTest),
   const ProfileModule(),
   PlaceCodeGate(

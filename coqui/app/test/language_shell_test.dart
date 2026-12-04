@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app/src/app.dart';
+import 'package:app/src/home_chips.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/shell_names.dart';
@@ -198,8 +199,7 @@ void main() {
           ...arabicTestLanguage.tabNames,
           'map': _names().town(arabicTestLanguage),
         });
-        expect(findShellTab('map'), findsOneWidget);
-        expect(findMapUpNextCard(), findsOneWidget);
+        expect(findShellTab('me'), findsOneWidget);
 
         await app.openTab('words');
         expect(findShellTab('words'), findsOneWidget);
@@ -221,8 +221,10 @@ void main() {
         expect(shared['idioma'], 'es');
         expect(app.services.progress.words, isNotEmpty);
         expect(app.services.progress.streak, 5);
+        await app.openTab('map');
+        await app.settle(rounds: 5);
         expect(findShellTab('map'), findsOneWidget);
-        expect(find.byKey(const Key('streak-chip')), findsOneWidget);
+        expect(find.byKey(HomeChipKeys.streak), findsOneWidget);
       },
     );
   });
@@ -275,9 +277,6 @@ void main() {
 
         expect(loadedCodes, ['es', 'ar']);
         expect(app.townShown, isTrue);
-        await app.openOldMap();
-        expect(app.tabBarShown, isTrue);
-        expect(app.selectedTab, 'map');
         expect(app.services.course.language.code, 'ar');
         expect(app.services.progress.words.map((w) => w.w), contains('بيت'));
         expect(
@@ -329,20 +328,13 @@ void main() {
         );
 
         final esTitle = app.services.course.meta('la-lluvia')!.title;
-        final esMapCardEl = tester.element(findMapUpNextCard());
-        expect(
-          find.descendant(
-            of: findShellTab('map'),
-            matching: find.text(esTitle),
-          ),
-          findsWidgets,
-        );
 
         // Open Words tab so Spanish tab state is alive before switching.
         await app.openTab('words');
         expect(app.selectedTab, 'words');
         expect(findShellTab('words'), findsOneWidget);
         expect(find.byKey(const ValueKey('word-row:casa')), findsOneWidget);
+        final esWordsEl = tester.element(findShellTab('words'));
 
         // Switch es -> ar through the progress setting (as LanguagesSheet does).
         app.services.progress.setSetting('idioma', 'ar');
@@ -350,9 +342,6 @@ void main() {
 
         expect(loadedCodes, ['es', 'ar']);
         expect(app.townShown, isTrue);
-        await app.openOldMap();
-        expect(app.selectedTab, 'map');
-        expect(findShellTab('map'), findsOneWidget);
         expect(app.services.course.language.code, 'ar');
         expect(
           tester.widget<NocheTabBar>(find.byType(NocheTabBar)).languageCode,
@@ -364,22 +353,6 @@ void main() {
         );
         final arTitle = app.services.course.meta('la-lluvia')!.title;
         expect(arTitle, isNot(esTitle));
-        final arMapCardEl = tester.element(findMapUpNextCard());
-        expect(identical(esMapCardEl, arMapCardEl), isFalse);
-        expect(
-          find.descendant(
-            of: findShellTab('map'),
-            matching: find.text(arTitle),
-          ),
-          findsWidgets,
-        );
-        expect(
-          find.descendant(
-            of: findShellTab('map'),
-            matching: find.text(esTitle),
-          ),
-          findsNothing,
-        );
         expect(app.services.progress.words.map((w) => w.w), contains('بيت'));
         expect(
           app.services.progress.words.map((w) => w.w),
@@ -390,6 +363,8 @@ void main() {
         expect(findShellTab('words'), findsOneWidget);
         expect(find.byKey(const ValueKey('word-row:بيت')), findsOneWidget);
         expect(find.byKey(const ValueKey('word-row:casa')), findsNothing);
+        final arWordsEl = tester.element(findShellTab('words'));
+        expect(identical(esWordsEl, arWordsEl), isFalse);
 
         // Switch ar -> es; Spanish store's stale 'idioma' must be synced so it
         // does not bounce back to Arabic on subsequent saves.
@@ -398,9 +373,6 @@ void main() {
 
         expect(loadedCodes, ['es', 'ar', 'es']);
         expect(app.townShown, isTrue);
-        await app.openOldMap();
-        expect(app.selectedTab, 'map');
-        expect(findShellTab('map'), findsOneWidget);
         expect(app.services.course.language.code, 'es');
         expect(
           tester.widget<NocheTabBar>(find.byType(NocheTabBar)).languageCode,
@@ -410,24 +382,7 @@ void main() {
           (jsonDecode(app.sharedStored!) as Map<String, dynamic>)['idioma'],
           'es',
         );
-        final backToEsTitle = app.services.course.meta('la-lluvia')!.title;
-        expect(backToEsTitle, esTitle);
-        final backToEsMapCardEl = tester.element(findMapUpNextCard());
-        expect(identical(arMapCardEl, backToEsMapCardEl), isFalse);
-        expect(
-          find.descendant(
-            of: findShellTab('map'),
-            matching: find.text(backToEsTitle),
-          ),
-          findsWidgets,
-        );
-        expect(
-          find.descendant(
-            of: findShellTab('map'),
-            matching: find.text(arTitle),
-          ),
-          findsNothing,
-        );
+        expect(app.services.course.meta('la-lluvia')!.title, esTitle);
         expect(app.services.progress.words.map((w) => w.w), contains('casa'));
         expect(
           app.services.progress.words.map((w) => w.w),
@@ -444,13 +399,17 @@ void main() {
 
         await app.openTab('words');
         expect(findShellTab('words'), findsOneWidget);
+        expect(
+          identical(arWordsEl, tester.element(findShellTab('words'))),
+          isFalse,
+        );
         expect(find.byKey(const ValueKey('word-row:casa')), findsOneWidget);
         expect(find.byKey(const ValueKey('word-row:بيت')), findsNothing);
       },
     );
 
     testWidgets(
-      'AppShell discards stale stateful tab subtrees when Services change',
+      'AppShell discards the parts\' stale stateful tabs when Services change, and keeps home',
       (tester) async {
         final spanish = FakeCourseCatalog();
         await spanish.load();
@@ -459,7 +418,7 @@ void main() {
 
         final nav = ShellNavigator();
         final router = GoRouter(
-          initialLocation: '/tab/map',
+          initialLocation: '/tab/me',
           routes: [
             GoRoute(
               path: '/tab/:id',
@@ -473,42 +432,51 @@ void main() {
 
         final created = <String, List<int>>{};
         final disposed = <String, List<int>>{};
+        _StatefulProbe probe(String label, String id) => _StatefulProbe(
+          label: label,
+          onInit: (n) => created.putIfAbsent(id, () => []).add(n),
+          onDispose: (n) => disposed.putIfAbsent(id, () => []).add(n),
+        );
         List<FeatureModule> makeModules() => [
           for (final id in NocheTabs.order)
             _ProbeModule(
               id,
-              tabBuilder: (_, s) => _StatefulProbe(
-                label: '${s.course.language.code}:$id',
-                onInit: (n) => created.putIfAbsent(id, () => []).add(n),
-                onDispose: (n) => disposed.putIfAbsent(id, () => []).add(n),
-              ),
+              tabBuilder: (_, s) => probe('${s.course.language.code}:$id', id),
             ),
         ];
 
         final modules = makeModules();
+        final home = probe('home', 'home');
         Future<void> pumpShell(Services s, AppRoute route) async {
           await tester.pumpWidget(
             MaterialApp(
               home: Material(
-                child: AppShell(
+                child: testShell(
                   services: s,
                   modules: modules,
                   nav: nav,
                   route: route,
+                  home: home,
                 ),
               ),
             ),
           );
-          await tester.pump();
+          await tester.pumpAndSettle();
         }
 
         final esServices = fakeServices(course: spanish, nav: nav);
         await pumpShell(esServices, const TabRoute('map'));
-        final firstMapId = created['map']!.single;
-        expect(find.text('es:map:$firstMapId:0'), findsOneWidget);
-        await tester.tap(find.text('es:map:$firstMapId:0'));
+        final homeId = created['home']!.single;
+        // no module's tab fills the centre
+        expect(created['map'], isNull);
+        await tester.tap(find.text('home:$homeId:0'));
         await tester.pump();
-        expect(find.text('es:map:$firstMapId:1'), findsOneWidget);
+
+        await pumpShell(esServices, const TabRoute('words'));
+        final firstWordsId = created['words']!.single;
+        await tester.tap(find.text('es:words:$firstWordsId:0'));
+        await tester.pump();
+        expect(find.text('es:words:$firstWordsId:1'), findsOneWidget);
 
         await pumpShell(esServices, const TabRoute('me'));
         final firstMeId = created['me']!.single;
@@ -516,15 +484,20 @@ void main() {
 
         // Swap to a new Services instance (new language).
         final arServices = fakeServices(course: arabic, nav: nav);
-        await pumpShell(arServices, const TabRoute('map'));
+        await pumpShell(arServices, const TabRoute('words'));
 
-        expect(disposed['map'], contains(firstMapId));
+        expect(disposed['words'], contains(firstWordsId));
         expect(disposed['me'], contains(firstMeId));
-        expect(created['map']!.length, 2);
-        final secondMapId = created['map']!.last;
-        expect(secondMapId, isNot(firstMapId));
-        expect(find.text('ar:map:$secondMapId:0'), findsOneWidget);
-        expect(find.text('es:map:$firstMapId:1'), findsNothing);
+        expect(created['words']!.length, 2);
+        final secondWordsId = created['words']!.last;
+        expect(secondWordsId, isNot(firstWordsId));
+        expect(find.text('ar:words:$secondWordsId:0'), findsOneWidget);
+        expect(find.text('es:words:$firstWordsId:1'), findsNothing);
+
+        await pumpShell(arServices, const TabRoute('map'));
+        expect(created['home'], [homeId]);
+        expect(disposed['home'], isNull);
+        expect(find.text('home:$homeId:1'), findsOneWidget);
       },
     );
   });
@@ -636,11 +609,19 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               home: Material(
-                child: AppShell(
+                child: testShell(
                   services: services,
                   modules: modules,
                   nav: nav,
                   route: route,
+                  home: directionCapture(
+                    'tab:map',
+                    (d) => tabDirections[NocheTabs.map] = d,
+                  ),
+                  languages: directionCapture(
+                    'route:LanguagesRoute',
+                    (d) => routeDirections[const LanguagesRoute()] = d,
+                  ),
                 ),
               ),
             ),
@@ -754,11 +735,17 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               home: Material(
-                child: AppShell(
+                child: testShell(
                   services: services,
                   modules: modules,
                   nav: nav,
                   route: route,
+                  home: Builder(
+                    builder: (context) {
+                      tabDirections[NocheTabs.map] = Directionality.of(context);
+                      return const Center(child: Text('tab:map'));
+                    },
+                  ),
                 ),
               ),
             ),
@@ -785,7 +772,7 @@ void main() {
     );
 
     testWidgets(
-      'end-to-end CoquiApp with Arabic course keeps Map and Me tabs LTR while StoryRoute is RTL',
+      'end-to-end CoquiApp with Arabic course keeps home and Me LTR while StoryRoute is RTL',
       (tester) async {
         final app = TestApp(tester)
           ..loadCourse = (_) async => FakeCourseCatalog.arabic();
@@ -801,13 +788,15 @@ void main() {
           speechAvailable: false,
         );
 
-        expect(app.selectedTab, 'map');
+        expect(app.selectedTab, 'me');
         expect(
           Directionality.of(tester.element(find.byType(NocheTabBar))),
           TextDirection.ltr,
         );
+        await app.openTab('map');
+        await app.settle(rounds: 5);
         expect(
-          Directionality.of(tester.element(findMapTopChips())),
+          Directionality.of(tester.element(find.byKey(HomeChipKeys.language))),
           TextDirection.ltr,
         );
 
@@ -934,7 +923,7 @@ void main() {
         expect(app.services.course.language.code, 'es');
         expect(find.byKey(LoadFailed.retryKey), findsNothing);
         expect(app.tabBarShown, isTrue);
-        expect(app.selectedTab, 'map');
+        expect(app.selectedTab, 'me');
         expect(
           (jsonDecode(app.sharedStored!) as Map<String, dynamic>)['idioma'],
           'es',
