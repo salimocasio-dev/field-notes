@@ -3,6 +3,70 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('learning minutes update both totals without marking the day', () {
+    final day = DateTime(2026, 5, 1, 12);
+    final fake = FakeProgressStore(
+      clock: FakeClock(day.millisecondsSinceEpoch),
+    );
+    final ProgressStore store = fake;
+
+    store.addLearningMinutes(1.25);
+    store.addLearningMinutes(0.5);
+
+    expect(store.minutes, 1.75);
+    expect(store.minutesOn(day), 1.75);
+    expect(store.streak, 0);
+    expect(fake.raw['dias'], isEmpty);
+    expect(fake.saves, 2);
+  });
+
+  test('recording a streak day saves once and preserves minutes', () {
+    final day = DateTime(2026, 5, 1, 12);
+    final fake = FakeProgressStore(
+      clock: FakeClock(day.millisecondsSinceEpoch),
+    );
+    final ProgressStore store = fake;
+    store.addLearningMinutes(2.5);
+
+    store.recordStreakDay();
+    expect(store.streak, 1);
+    expect(fake.saves, 2);
+
+    store.recordStreakDay();
+    expect(fake.raw['dias'], {'2026-05-01': 1});
+    expect(fake.saves, 2);
+    expect(store.minutes, 2.5);
+    expect(store.minutesOn(day), 2.5);
+  });
+
+  test('split and legacy writes coexist across local midnight', () {
+    final beforeMidnight = DateTime(2026, 5, 1, 23, 59);
+    final afterMidnight = DateTime(2026, 5, 2, 0, 1);
+    final clock = FakeClock(beforeMidnight.millisecondsSinceEpoch);
+    final fake = FakeProgressStore(
+      clock: clock,
+      json: '{"dias":{"2026-05-01":3}}',
+    );
+    final ProgressStore store = fake;
+
+    store.recordStreakDay();
+    expect(fake.saves, 0);
+    store.addMinutes(1.5);
+    expect(fake.saves, 1);
+    expect(fake.raw['dias'], {'2026-05-01': 3});
+
+    clock.now = afterMidnight.millisecondsSinceEpoch;
+    store.addLearningMinutes(0.25);
+    expect(fake.raw['dias'], {'2026-05-01': 3});
+    store.recordStreakDay();
+    expect(fake.raw['dias'], {'2026-05-01': 3, '2026-05-02': 1});
+    expect(store.streak, 2);
+    expect(store.minutesOn(beforeMidnight), 1.5);
+    expect(store.minutesOn(afterMidnight), 0.25);
+    expect(store.minutes, 1.75);
+    expect(fake.saves, 3);
+  });
+
   test('all activity writers use local dates across midnight', () {
     final beforeMidnight = DateTime(2026, 5, 1, 23, 59);
     final afterMidnight = DateTime(2026, 5, 2, 0, 1);

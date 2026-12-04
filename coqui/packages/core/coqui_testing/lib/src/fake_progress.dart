@@ -28,8 +28,10 @@ import 'package:coqui_testing/src/fake_platform.dart';
 ///   written; the level ([cefrLevel]) also counts the placement from four skills and passed stage exams, on
 ///   load and import as well as on save, and never goes down.
 /// - [due] is PAL.vence over the records as they stand; [openForSpeaking] is PAL.abiertaHabla.
-/// - [listened] (`oidos`), [markRead] (`leidos`: the time, once), [addMinutes] (`minutos`), [add] (`extra`),
+/// - [listened] (`oidos`), [markRead] (`leidos`: the time, once), [add] (`extra`),
 ///   settings (`ajustes`), [export], [import], [reset], as palabras.js and app.html keep them.
+/// - [StreakDayProgressStore]: [addLearningMinutes] adds total and daily minutes, and [recordStreakDay]
+///   marks today as active once. The legacy [addMinutes] does both.
 /// - Day keys use the local calendar date of [Clock.nowMs]. [minutesOn] uses the supplied date fields
 ///   directly. [streak] counts consecutive active dates ending today or, before today's activity, yesterday.
 /// - [hasProgress] checks for stored words, stories, or valid check attempts.
@@ -44,7 +46,8 @@ class FakeProgressStore
         LanguageProgressStore,
         LevelProgressStore,
         AddedWordsProgressStore,
-        CheckProgressStore {
+        CheckProgressStore,
+        StreakDayProgressStore {
   FakeProgressStore({
     Clock? clock,
     String? json,
@@ -173,9 +176,11 @@ class FakeProgressStore
   static DateTime _previousDay(DateTime day) =>
       DateTime.utc(day.year, day.month, day.day - 1);
 
-  void _markDayActive(String key) {
+  bool _markDayActive(String key) {
     final days = _sub('dias');
-    if (!_isTruthy(days[key])) days[key] = 1;
+    if (_isTruthy(days[key])) return false;
+    days[key] = 1;
+    return true;
   }
 
   Map<String, dynamic> _sub(String key) =>
@@ -444,11 +449,28 @@ class FakeProgressStore
 
   @override
   void addMinutes(double m) {
-    final dayKey = _dayKey(DateTime.fromMillisecondsSinceEpoch(_now));
-    _db['minutos'] = ((_db['minutos'] as num?) ?? 0) + m;
-    _minutesByDay[dayKey] = (_minutesByDay[dayKey] ?? 0) + m;
+    final dayKey = _todayKey;
+    _addMinutesOn(dayKey, m);
     _markDayActive(dayKey);
     _save();
+  }
+
+  @override
+  void addLearningMinutes(double m) {
+    _addMinutesOn(_todayKey, m);
+    _save();
+  }
+
+  @override
+  void recordStreakDay() {
+    if (_markDayActive(_todayKey)) _save();
+  }
+
+  String get _todayKey => _dayKey(DateTime.fromMillisecondsSinceEpoch(_now));
+
+  void _addMinutesOn(String dayKey, double minutes) {
+    _db['minutos'] = ((_db['minutos'] as num?) ?? 0) + minutes;
+    _minutesByDay[dayKey] = (_minutesByDay[dayKey] ?? 0) + minutes;
   }
 
   @override
