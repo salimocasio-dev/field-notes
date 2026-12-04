@@ -969,6 +969,14 @@ class SpanishTownPackTest(unittest.TestCase):
                   f"Same-band horizontal separation < 34px in {rid} at {tb} ({level},{stage}): {a_id} & {b_id}",
                 )
 
+  def test_items_have_meanings(self) -> None:
+    for item in self.items:
+      m = item.get("meaning")
+      self.assertTrue(
+        isinstance(m, str) and m == m.strip() and len(m) > 0,
+        f"{item['id']} missing valid non-empty trimmed meaning: {m!r}",
+      )
+
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
     self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
