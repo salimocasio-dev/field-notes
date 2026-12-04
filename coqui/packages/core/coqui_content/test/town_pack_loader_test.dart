@@ -179,6 +179,17 @@ Map<String, Object?> _validNpcJson({
   },
 };
 
+Map<String, Object?> _doorwayJson(String id, {String? targetRoomId}) => {
+  'id': id,
+  'targetKind': targetRoomId == null ? 'townMap' : 'room',
+  'targetRoomId': ?targetRoomId,
+  'direction': targetRoomId == null ? 'exit' : 'east',
+  'x': 304,
+  'y': 155.5,
+  'w': 16,
+  'h': 24.5,
+};
+
 Map<String, Object?> _validNumbersJson({bool withGenderOne = true}) => {
   'countWords': {
     '1': withGenderOne ? {'m': 'un', 'f': 'una'} : {'default': 'uno'},
@@ -323,6 +334,397 @@ Future<TownPackValidationException> _expectValidationFailure(
 }
 
 void main() {
+  group('TownPackLoader NPC room placement and doorways', () {
+    test('loads cross-building schedules and cyclic doorway links', () async {
+      final unlockValue = {
+        'levels': ['a1', 'a2'],
+        'ready': true,
+      };
+      final files = Files(
+        _basePackFiles(
+          npcsOverride: [
+            {
+              ..._validNpcJson(),
+              'homeRoomId': 'bakery_front',
+              'roomSchedule': {'morning': 'home_living', 'evening': null},
+              'minLifeStage': 'a2_adult',
+              'spriteId': 'cat',
+              'requiresFlag': {'key': 'unlock', 'equals': unlockValue},
+            },
+            {
+              ..._validNpcJson(id: 'legacy'),
+              'requiresFlag': {'key': 'closed', 'equals': false},
+            },
+            {
+              ..._validNpcJson(id: 'at_home'),
+              'homeRoomId': 'bakery_front',
+              'roomSchedule': <String, Object?>{},
+              'minLifeStage': 'a1_kid',
+              'requiresFlag': {'key': 'awake', 'equals': null},
+            },
+            {
+              ..._validNpcJson(id: 'nullable'),
+              'homeRoomId': null,
+              'roomSchedule': null,
+              'minLifeStage': null,
+              'spriteId': null,
+              'requiresFlag': null,
+            },
+          ],
+          roomsOverride: {
+            'home_living': {
+              ..._validRoomJson(),
+              'doorways': [
+                {
+                  ..._doorwayJson('to_bakery', targetRoomId: 'bakery_front'),
+                  'labelKey': 'welcome_sign',
+                },
+                _doorwayJson('out'),
+              ],
+            },
+            'bakery_front': {
+              ..._validRoomJson(id: 'bakery_front', buildingId: 'b_bakery'),
+              'doorways': [
+                _doorwayJson('to_home', targetRoomId: 'home_living'),
+                {..._doorwayJson('out'), 'targetRoomId': null},
+              ],
+            },
+          },
+        ),
+      );
+      final pack = await TownPackLoader(files.call).load('es-PR');
+
+      final rosa = pack.npcs['rosa']!;
+      expect(rosa.homeRoomId, 'bakery_front');
+      expect(rosa.roomSchedule, {
+        TownTimeBlock.morning: 'home_living',
+        TownTimeBlock.evening: null,
+      });
+      expect(rosa.roomForBlock(TownTimeBlock.morning), 'home_living');
+      expect(rosa.roomForBlock(TownTimeBlock.evening), isNull);
+      expect(rosa.roomForBlock(TownTimeBlock.night), isNull);
+      expect(rosa.minLifeStage, TownLifeStage.a2Adult);
+      expect(rosa.spriteId, 'cat');
+      expect(rosa.requiresFlag!.key, 'unlock');
+      expect(rosa.requiresFlag!.equals, unlockValue);
+      expect(rosa.requiresFlag!.isMetBy({'unlock': unlockValue}), isTrue);
+
+      final legacy = pack.npcs['legacy']!;
+      expect(legacy.roomSchedule, isEmpty);
+      expect(legacy.hasRoomPlacement, isFalse);
+      expect(legacy.requiresFlag!.equals, isFalse);
+
+      final atHome = pack.npcs['at_home']!;
+      expect(atHome.roomSchedule, isEmpty);
+      expect(atHome.roomForBlock(TownTimeBlock.midday), 'bakery_front');
+      expect(atHome.minLifeStage, TownLifeStage.a1Kid);
+      expect(atHome.requiresFlag!.isMetBy({'awake': true}), isTrue);
+      expect(atHome.requiresFlag!.isMetBy({'awake': false}), isFalse);
+
+      final nullable = pack.npcs['nullable']!;
+      expect(nullable.homeRoomId, isNull);
+      expect(nullable.roomSchedule, isEmpty);
+      expect(nullable.minLifeStage, isNull);
+      expect(nullable.spriteId, isNull);
+      expect(nullable.requiresFlag, isNull);
+
+      final home = pack.rooms['home_living']!;
+      expect(home.doorways.map((doorway) => doorway.toJson()), [
+        {
+          ..._doorwayJson('to_bakery', targetRoomId: 'bakery_front'),
+          'labelKey': 'welcome_sign',
+        },
+        _doorwayJson('out'),
+      ]);
+      final bakery = pack.rooms['bakery_front']!;
+      expect(bakery.doorways.first.targetRoomId, 'home_living');
+      expect(bakery.doorways.last.targetKind, TownDoorwayTargetKind.townMap);
+      expect(bakery.doorways.last.targetRoomId, isNull);
+    });
+
+    test(
+      'merges doorways by id and keeps NPC fields across overlays',
+      () async {
+        final base = _basePackFiles(
+          packCode: 'base',
+          npcsOverride: [
+            {
+              ..._validNpcJson(),
+              'homeRoomId': 'bakery_front',
+              'roomSchedule': {'morning': 'home_living'},
+              'minLifeStage': 'a2_adult',
+              'spriteId': 'cat',
+              'requiresFlag': {'key': 'awake'},
+            },
+          ],
+        );
+        final toBakery = _doorwayJson(
+          'to_bakery',
+          targetRoomId: 'bakery_front',
+        );
+        final out = _doorwayJson('out');
+        final files = Files({
+          ...base,
+          'base/rooms/home_living.json': jsonEncode({
+            ..._validRoomJson(),
+            'doorways': [toBakery, out],
+          }),
+          'leaf/manifest.json': jsonEncode({
+            'schemaVersion': 1,
+            'packCode': 'leaf',
+            'extends': 'base',
+            'rooms': ['home_living'],
+          }),
+          'leaf/rooms/home_living.json': jsonEncode({
+            'id': 'home_living',
+            'doorways': [
+              {'id': 'to_bakery', 'direction': 'north', 'x': 250},
+              _doorwayJson('side_exit'),
+            ],
+          }),
+          'leaf/npcs.json': jsonEncode([
+            {'id': 'rosa', 'spriteId': 'dog'},
+          ]),
+        });
+        final pack = await TownPackLoader(files.call).load('leaf');
+        expect(pack.rooms['home_living']!.doorways.map((d) => d.toJson()), [
+          {...toBakery, 'direction': 'north', 'x': 250},
+          out,
+          _doorwayJson('side_exit'),
+        ]);
+        final rosa = pack.npcs['rosa']!;
+        expect(rosa.homeRoomId, 'bakery_front');
+        expect(rosa.roomSchedule, {TownTimeBlock.morning: 'home_living'});
+        expect(rosa.minLifeStage, TownLifeStage.a2Adult);
+        expect(rosa.spriteId, 'dog');
+        expect(rosa.requiresFlag!.isMetBy({'awake': true}), isTrue);
+      },
+    );
+
+    const npcCases = <String, (Map<String, Object?>, String)>{
+      'unknown home room': ({'homeRoomId': 'missing'}, 'homeRoomId'),
+      'blank home room': ({'homeRoomId': ' '}, 'homeRoomId'),
+      'wrong home room type': ({'homeRoomId': []}, 'homeRoomId'),
+      'room in another home building': (
+        {'homeRoomId': 'home_living'},
+        'homeRoomId',
+      ),
+      'home room without home building': (
+        {'homeBuildingId': null, 'homeRoomId': 'bakery_front'},
+        'homeRoomId',
+      ),
+      'wrong schedule type': ({'roomSchedule': []}, 'roomSchedule'),
+      'unknown block': (
+        {
+          'roomSchedule': {'sunrise': null},
+        },
+        'roomSchedule.sunrise',
+      ),
+      'unknown scheduled room': (
+        {
+          'roomSchedule': {'midday': 'missing'},
+        },
+        'roomSchedule.midday',
+      ),
+      'blank scheduled room': (
+        {
+          'roomSchedule': {'midday': ' '},
+        },
+        'roomSchedule.midday',
+      ),
+      'wrong scheduled room type': (
+        {
+          'roomSchedule': {'midday': true},
+        },
+        'roomSchedule.midday',
+      ),
+      'unknown serialized stage': ({'minLifeStage': 'a2Adult'}, 'minLifeStage'),
+      'wrong stage type': ({'minLifeStage': 2}, 'minLifeStage'),
+      'blank sprite id': ({'spriteId': ' '}, 'spriteId'),
+      'wrong sprite id type': ({'spriteId': 2}, 'spriteId'),
+      'wrong flag type': ({'requiresFlag': true}, 'requiresFlag'),
+      'missing flag key': ({'requiresFlag': {}}, 'requiresFlag.key'),
+      'blank flag key': (
+        {
+          'requiresFlag': {'key': ' '},
+        },
+        'requiresFlag.key',
+      ),
+      'wrong flag key type': (
+        {
+          'requiresFlag': {'key': []},
+        },
+        'requiresFlag.key',
+      ),
+    };
+    for (final entry in npcCases.entries) {
+      test('rejects ${entry.key}', () async {
+        final (fields, path) = entry.value;
+        final files = Files(
+          _basePackFiles(
+            npcsOverride: [
+              {..._validNpcJson(), ...fields},
+            ],
+          ),
+        );
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          'es-PR',
+        );
+        expect(error.issues.map((i) => (i.code, i.path)), [
+          ('invalid_npc', 'npcs.rosa.$path'),
+        ]);
+      });
+    }
+
+    const doorwayCases = <String, (Map<String, Object?>, String)>{
+      'incorrect direction case': ({'direction': 'East'}, 'direction'),
+      'wrong direction type': ({'direction': false}, 'direction'),
+      'unknown target kind': ({'targetKind': 'town_map'}, 'targetKind'),
+      'wrong target kind type': ({'targetKind': []}, 'targetKind'),
+      'missing room target': ({'targetKind': 'room'}, 'targetRoomId'),
+      'unknown room target': (
+        {'targetKind': 'room', 'targetRoomId': 'missing'},
+        'targetRoomId',
+      ),
+      'blank room target': (
+        {'targetKind': 'room', 'targetRoomId': ' '},
+        'targetRoomId',
+      ),
+      'wrong room target type': (
+        {'targetKind': 'room', 'targetRoomId': 3},
+        'targetRoomId',
+      ),
+      'room target on a map exit': (
+        {'targetRoomId': 'bakery_front'},
+        'targetRoomId',
+      ),
+      'wrong target type on a map exit': (
+        {'targetRoomId': false},
+        'targetRoomId',
+      ),
+      'unknown label': ({'labelKey': 'missing'}, 'labelKey'),
+      'wrong label type': ({'labelKey': 3}, 'labelKey'),
+    };
+    const doorwayPath = 'rooms.home_living.doorways[0]';
+    for (final entry in doorwayCases.entries) {
+      test('rejects doorway with ${entry.key}', () async {
+        final (fields, path) = entry.value;
+        final files = Files({
+          ..._basePackFiles(),
+          'es-PR/rooms/home_living.json': jsonEncode({
+            ..._validRoomJson(),
+            'doorways': [
+              {..._doorwayJson('out'), ...fields},
+            ],
+          }),
+        });
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          'es-PR',
+        );
+        expect(error.issues.map((i) => (i.code, i.path)), [
+          ('invalid_room_layout', '$doorwayPath.$path'),
+        ]);
+      });
+    }
+
+    const badBounds = <String, Map<String, Object?>>{
+      'negative origin': {'y': -1},
+      'zero width': {'w': 0},
+      'negative height': {'h': -1},
+      'right edge outside the room': {'x': 305},
+      'bottom edge outside the room': {'y': 156},
+      'wrong coordinate type': {'x': '302'},
+      'non-finite coordinate': {'x': 31337},
+    };
+    for (final entry in badBounds.entries) {
+      test('rejects doorway with ${entry.key}', () async {
+        final files = Files({
+          ..._basePackFiles(),
+          'es-PR/rooms/home_living.json': jsonEncode({
+            ..._validRoomJson(),
+            'doorways': [
+              {..._doorwayJson('out'), ...entry.value},
+            ],
+          }).replaceFirst('"x":31337', '"x":1e309'),
+        });
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          'es-PR',
+        );
+        expect(error.issues.map((i) => (i.code, i.path)), [
+          ('doorway_out_of_bounds', doorwayPath),
+        ]);
+      });
+    }
+
+    test('reports malformed doorway lists, entries, and ids', () async {
+      final files = Files({
+        ..._basePackFiles(),
+        'es-PR/rooms/home_living.json': jsonEncode({
+          ..._validRoomJson(),
+          'doorways': [
+            true,
+            {..._doorwayJson('out'), 'id': null},
+            _doorwayJson(' '),
+            {..._doorwayJson('out'), 'id': 3},
+          ],
+        }),
+        'es-PR/rooms/bakery_front.json': jsonEncode({
+          ..._validRoomJson(id: 'bakery_front', buildingId: 'b_bakery'),
+          'doorways': <String, Object?>{},
+        }),
+      });
+      final error = await _expectValidationFailure(
+        TownPackLoader(files.call),
+        'es-PR',
+      );
+      expect(
+        error.issues.map((i) => (i.code, i.path)),
+        unorderedEquals([
+          ('invalid_room_layout', 'es-PR/rooms/home_living.json.doorways[0]'),
+          (
+            'invalid_room_layout',
+            'es-PR/rooms/home_living.json.doorways[1].id',
+          ),
+          (
+            'invalid_room_layout',
+            'es-PR/rooms/home_living.json.doorways[2].id',
+          ),
+          (
+            'invalid_room_layout',
+            'es-PR/rooms/home_living.json.doorways[3].id',
+          ),
+          ('invalid_room_layout', 'es-PR/rooms/bakery_front.json.doorways'),
+        ]),
+      );
+    });
+
+    test('rejects duplicate doorway ids within an overlay layer', () async {
+      final files = Files({
+        ..._basePackFiles(),
+        'leaf/manifest.json': jsonEncode({
+          'schemaVersion': 1,
+          'packCode': 'leaf',
+          'extends': 'es-PR',
+          'rooms': ['home_living'],
+        }),
+        'leaf/rooms/home_living.json': jsonEncode({
+          'id': 'home_living',
+          'doorways': [_doorwayJson('out'), _doorwayJson('out')],
+        }),
+      });
+      final error = await _expectValidationFailure(
+        TownPackLoader(files.call),
+        'leaf',
+      );
+      expect(error.issues.map((i) => (i.code, i.path)), [
+        ('duplicate_id', 'leaf/rooms/home_living.json.doorways[1].id'),
+      ]);
+    });
+  });
+
   group('TownPackLoader valid packs', () {
     test(
       'loads valid base pack with all files and deeply immutable collections',

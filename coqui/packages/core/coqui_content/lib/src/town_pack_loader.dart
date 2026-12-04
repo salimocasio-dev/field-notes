@@ -8,6 +8,13 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 const _deepEq = DeepCollectionEquality();
 const _maxInheritanceDepth = 8;
 
+const _roomSublistFields = {
+  'touchAreas',
+  'signAnchors',
+  'dynamicOverlays',
+  'doorways',
+};
+
 const Set<String> _supportedFileKeys = {
   'items',
   'places',
@@ -872,11 +879,7 @@ final class TownPackLoader {
     String roomPath,
     List<TownPackValidationIssue> issues,
   ) {
-    for (final field in const [
-      'touchAreas',
-      'signAnchors',
-      'dynamicOverlays',
-    ]) {
+    for (final field in _roomSublistFields) {
       final rawList = roomMap[field];
       if (rawList == null) continue;
       if (rawList is! List) {
@@ -1584,11 +1587,7 @@ final class TownPackLoader {
     if (copy['spots'] is Map) {
       copy['spots'] = _stringKeyMap(copy['spots'] as Map);
     }
-    for (final listKey in const [
-      'touchAreas',
-      'signAnchors',
-      'dynamicOverlays',
-    ]) {
+    for (final listKey in _roomSublistFields) {
       final rawList = copy[listKey];
       if (rawList is List) {
         copy[listKey] = [
@@ -1616,10 +1615,7 @@ final class TownPackLoader {
           nextSpots[spotEntry.key.toString()] = spotEntry.value;
         }
         merged['spots'] = nextSpots;
-      } else if ((key == 'touchAreas' ||
-              key == 'signAnchors' ||
-              key == 'dynamicOverlays') &&
-          value is List) {
+      } else if (_roomSublistFields.contains(key) && value is List) {
         merged[key] = _mergeRoomSublist(merged[key], value);
       } else {
         merged[key] = value;
@@ -1708,6 +1704,7 @@ final class TownPackLoader {
     final npcs = _validateNpcs(
       merged.npcs,
       buildingIds: merged.buildings.keys.toSet(),
+      rooms: rooms,
       issues: issues,
     );
     final dialogueRules = _validateDialogueRules(
@@ -2449,6 +2446,7 @@ final class TownPackLoader {
   Map<String, TownNpc> _validateNpcs(
     Map<String, Map<String, Object?>> rawNpcs, {
     required Set<String> buildingIds,
+    required Map<String, TownRoomLayout> rooms,
     required List<TownPackValidationIssue> issues,
   }) {
     final result = <String, TownNpc>{};
@@ -2540,6 +2538,67 @@ final class TownPackLoader {
         }
       }
 
+      final homeRoomId = raw['homeRoomId'];
+      if (homeRoomId != null) {
+        final room = homeRoomId is String ? rooms[homeRoomId] : null;
+        if (room == null) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_npc',
+              path: '$path.homeRoomId',
+              message: 'NPC homeRoomId must identify a known room.',
+            ),
+          );
+        } else if (room.buildingId != homeBuildingId) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_npc',
+              path: '$path.homeRoomId',
+              message: 'NPC homeRoomId must be in its homeBuildingId.',
+            ),
+          );
+        }
+      }
+
+      final roomSchedule = _validateRoomSchedule(
+        raw['roomSchedule'],
+        path: '$path.roomSchedule',
+        rooms: rooms,
+        issues: issues,
+      );
+
+      final rawLifeStage = raw['minLifeStage'];
+      final minLifeStage = TownLifeStage.values.firstWhereOrNull(
+        (stage) => stage.id == rawLifeStage,
+      );
+      if (rawLifeStage != null && minLifeStage == null) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_npc',
+            path: '$path.minLifeStage',
+            message: 'Unknown NPC life stage "$rawLifeStage".',
+          ),
+        );
+      }
+
+      final spriteId = raw['spriteId'];
+      if (spriteId != null &&
+          (spriteId is! String || spriteId.trim().isEmpty)) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_npc',
+            path: '$path.spriteId',
+            message: 'NPC spriteId must be a non-empty string.',
+          ),
+        );
+      }
+
+      final requiresFlag = _validateNpcFlagCondition(
+        raw['requiresFlag'],
+        path: '$path.requiresFlag',
+        issues: issues,
+      );
+
       final tags = _validateNonEmptyStringList(
         raw['tags'],
         path: '$path.tags',
@@ -2566,11 +2625,94 @@ final class TownPackLoader {
           appearance: appearance,
           voiceId: voiceId,
           tags: tags.toSet(),
+          homeRoomId: homeRoomId is String ? homeRoomId : null,
+          roomSchedule: roomSchedule,
+          minLifeStage: minLifeStage,
+          spriteId: spriteId is String ? spriteId : null,
+          requiresFlag: requiresFlag,
         );
       }
     }
 
     return result;
+  }
+
+  Map<TownTimeBlock, String?> _validateRoomSchedule(
+    Object? raw, {
+    required String path,
+    required Map<String, TownRoomLayout> rooms,
+    required List<TownPackValidationIssue> issues,
+  }) {
+    if (raw == null) return const {};
+    if (raw is! Map) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_npc',
+          path: path,
+          message: 'NPC roomSchedule must be a JSON object.',
+        ),
+      );
+      return const {};
+    }
+
+    final schedule = <TownTimeBlock, String?>{};
+    for (final entry in raw.entries) {
+      final block = _parseEnum(TownTimeBlock.values, entry.key);
+      final roomId = entry.value;
+      final entryPath = '$path.${entry.key}';
+      if (block == null) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_npc',
+            path: entryPath,
+            message: 'Unknown time block "${entry.key}".',
+          ),
+        );
+      } else if (roomId == null) {
+        schedule[block] = null;
+      } else if (roomId is String && rooms.containsKey(roomId)) {
+        schedule[block] = roomId;
+      } else {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_npc',
+            path: entryPath,
+            message: 'Scheduled room must identify a known room or be null.',
+          ),
+        );
+      }
+    }
+    return schedule;
+  }
+
+  TownFlagCondition? _validateNpcFlagCondition(
+    Object? raw, {
+    required String path,
+    required List<TownPackValidationIssue> issues,
+  }) {
+    if (raw == null) return null;
+    if (raw is! Map) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_npc',
+          path: path,
+          message: 'NPC requiresFlag must be a JSON object.',
+        ),
+      );
+      return null;
+    }
+    final key = raw['key'];
+    if (key is! String || key.trim().isEmpty) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_npc',
+          path: '$path.key',
+          message: 'NPC requiresFlag key must be a non-empty string.',
+        ),
+      );
+      return null;
+    }
+    return TownFlagCondition(key: key, equals: raw['equals']);
   }
 
   CharacterAppearance? _validateAppearance(
@@ -2763,6 +2905,7 @@ final class TownPackLoader {
       return result;
     }
 
+    final roomIds = rawRooms.keys.toSet();
     for (final entry in rawRooms.entries) {
       final id = entry.key;
       final raw = entry.value;
@@ -2866,6 +3009,16 @@ final class TownPackLoader {
         issues: issues,
       );
 
+      final doorways = _validateDoorways(
+        raw['doorways'],
+        path: '$path.doorways',
+        sizeW: sizeW,
+        sizeH: sizeH,
+        roomIds: roomIds,
+        signs: signs,
+        issues: issues,
+      );
+
       if (issues.length == issueCountBefore &&
           buildingId is String &&
           level != null &&
@@ -2882,11 +3035,128 @@ final class TownPackLoader {
           signAnchors: signAnchors,
           walkablePolygon: polygon,
           dynamicOverlays: dynamicOverlays,
+          doorways: doorways,
         );
       }
     }
 
     return result;
+  }
+
+  List<TownRoomDoorway> _validateDoorways(
+    Object? rawList, {
+    required String path,
+    required int? sizeW,
+    required int? sizeH,
+    required Set<String> roomIds,
+    required Map<String, String> signs,
+    required List<TownPackValidationIssue> issues,
+  }) {
+    // Each layer already checks the list shape, entry shape and ids.
+    if (rawList is! List) return const [];
+    final doorways = <TownRoomDoorway>[];
+    for (var i = 0; i < rawList.length; i++) {
+      final raw = rawList[i];
+      if (raw is! Map) continue;
+      final doorway = _stringKeyMap(raw);
+      final doorwayPath = '$path[$i]';
+      final issueCountBefore = issues.length;
+
+      final direction = _parseEnum(
+        TownDoorwayDirection.values,
+        doorway['direction'],
+      );
+      if (direction == null) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_room_layout',
+            path: '$doorwayPath.direction',
+            message: 'Doorway must have a valid direction.',
+          ),
+        );
+      }
+
+      final targetKind = _parseEnum(
+        TownDoorwayTargetKind.values,
+        doorway['targetKind'],
+      );
+      final targetRoomId = doorway['targetRoomId'];
+      switch (targetKind) {
+        case TownDoorwayTargetKind.room:
+          if (targetRoomId is! String || !roomIds.contains(targetRoomId)) {
+            issues.add(
+              TownPackValidationIssue(
+                code: 'invalid_room_layout',
+                path: '$doorwayPath.targetRoomId',
+                message:
+                    'Room doorway targetRoomId must identify a known room.',
+              ),
+            );
+          }
+        case TownDoorwayTargetKind.townMap:
+          if (targetRoomId != null) {
+            issues.add(
+              TownPackValidationIssue(
+                code: 'invalid_room_layout',
+                path: '$doorwayPath.targetRoomId',
+                message: 'Town map doorway must omit targetRoomId or set it to null.',
+              ),
+            );
+          }
+        case null:
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_room_layout',
+              path: '$doorwayPath.targetKind',
+              message: 'Doorway must have a valid targetKind.',
+            ),
+          );
+      }
+
+      final labelKey = doorway['labelKey'];
+      if (labelKey != null &&
+          (labelKey is! String || !signs.containsKey(labelKey))) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_room_layout',
+            path: '$doorwayPath.labelKey',
+            message: 'Doorway labelKey must identify a known sign.',
+          ),
+        );
+      }
+
+      final rect = _validateRect(
+        doorway,
+        path: doorwayPath,
+        outOfBoundsCode: 'doorway_out_of_bounds',
+        sizeW: sizeW,
+        sizeH: sizeH,
+        issues: issues,
+      );
+
+      final id = doorway['id'];
+      if (issues.length == issueCountBefore &&
+          id is String &&
+          id.trim().isNotEmpty &&
+          direction != null &&
+          targetKind != null &&
+          rect != null) {
+        doorways.add(
+          TownRoomDoorway(
+            id: id,
+            targetKind: targetKind,
+            targetRoomId: targetRoomId is String ? targetRoomId : null,
+            x: rect.x,
+            y: rect.y,
+            w: rect.w,
+            h: rect.h,
+            direction: direction,
+            labelKey: labelKey is String ? labelKey : null,
+          ),
+        );
+      }
+    }
+    return doorways;
   }
 
   List<TownPoint> _validateWalkablePolygon(
