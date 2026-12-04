@@ -84,6 +84,20 @@ class StoryEndSummary {
   final StoryEndNextAction nextAction;
 }
 
+/// Returns the learner's local calendar date label (`DateTime.utc(y, m, d)`)
+/// for [instantMs], or the calendar date at [utcOffset] when explicitly
+/// supplied (matching `coqui_progress` and `feature_profile`).
+DateTime localDayAt(int instantMs, {Duration? utcOffset}) {
+  final local = switch (utcOffset) {
+    final offset? => DateTime.fromMillisecondsSinceEpoch(
+      instantMs + offset.inMilliseconds,
+      isUtc: true,
+    ),
+    null => DateTime.fromMillisecondsSinceEpoch(instantMs),
+  };
+  return DateTime.utc(local.year, local.month, local.day);
+}
+
 /// Computes the [StoryEndSummary] from the course, progress, and story state.
 StoryEndSummary buildStoryEndSummary({
   required String storyId,
@@ -95,6 +109,7 @@ StoryEndSummary buildStoryEndSummary({
   required Clock clock,
   required Set<String> knownBefore,
   required double beforeMinutes,
+  Duration? utcOffset,
 }) {
   int? storyNumber;
   int? storyTotal;
@@ -137,7 +152,7 @@ StoryEndSummary buildStoryEndSummary({
       minSetting is num && minSetting.isFinite && minSetting >= 1
       ? minSetting.round()
       : 30;
-  final today = DateTime.fromMillisecondsSinceEpoch(clock.nowMs(), isUtc: true);
+  final today = localDayAt(clock.nowMs(), utcOffset: utcOffset);
   final afterMinutes = progress.minutesOn(today);
 
   final StoryEndNextAction nextAction;

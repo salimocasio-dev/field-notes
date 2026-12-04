@@ -158,6 +158,9 @@ Future<Screen> openScreen(
   Object habla = 1,
   SceneFactory? scenes,
   bool showPerf = false,
+  FakeClock? clock,
+  FakeProgressStore? progress,
+  Duration? utcOffset,
 
   /// When given, the screen is wrapped in a [RepaintBoundary] with this key and the app theme, to take its picture.
   GlobalKey? boundaryKey,
@@ -165,7 +168,7 @@ Future<Screen> openScreen(
   tester.view.physicalSize = Size(size.width * ratio, size.height * ratio);
   tester.view.devicePixelRatio = ratio;
   addTearDown(tester.view.reset);
-  final clock = FakeClock();
+  final resolvedClock = clock ?? FakeClock();
   final nav = FakeNavigator();
   final c = course ?? EditedCourse((id, f) {});
   await tester.runAsync(c.load);
@@ -175,18 +178,18 @@ Future<Screen> openScreen(
       await tester.runAsync(() => c.story(s)) as Map<String, dynamic>,
     );
   }
-  final progress = FakeProgressStore(clock: clock);
-  progress.setSetting('habla', habla);
+  final resolvedProgress = progress ?? FakeProgressStore(clock: resolvedClock);
+  resolvedProgress.setSetting('habla', habla);
   final services = fakeServices(
     course: c,
-    clock: clock,
+    clock: resolvedClock,
     nav: nav,
-    progress: progress,
+    progress: resolvedProgress,
     clips: TimedClips(c),
     info: info,
     reduceMotion: reduceMotion,
   );
-  final screen = Screen(tester, clock, nav, c, services);
+  final screen = Screen(tester, resolvedClock, nav, c, services);
   final app = MaterialApp(
     debugShowCheckedModeBanner: boundaryKey == null,
     theme: boundaryKey == null ? null : coquiTheme(),
@@ -198,6 +201,7 @@ Future<Screen> openScreen(
       session: SpeechSession(),
       options: options,
       showPerf: showPerf,
+      utcOffset: utcOffset,
       onOpen: (r, f) {
         screen.runner = r;
         screen.frame = f;
