@@ -695,7 +695,7 @@ class TownWorldEngine implements TownEngine {
       townDay: townDay,
       timeBlock: timeBlock,
     );
-    final planId = id ?? 'plan_${++_nextPlanSeq}';
+    final planId = id ?? _allocatePlanId();
     final plan = TownPlan(
       id: planId,
       wordId: wordId,
@@ -1083,12 +1083,63 @@ class TownWorldEngine implements TownEngine {
       SubmitSpeech() => _handleSubmitSpeech(cmd),
       SubmitQuietBubble() => _handleSubmitQuietBubble(cmd),
       SetQuietMode() => _handleSetQuietMode(cmd),
-      CompleteStop() ||
-      PayExpense() ||
-      SchedulePlan() => const TownNoOpEvent(reason: 'town_command_not_wired'),
+      CompleteStop() => completeStop(
+        clearedNeedArea: cmd.clearedNeedArea,
+        rewardMoney: cmd.rewardMoney,
+        countsAsNeed: cmd.countsAsNeed,
+      ),
+      PayExpense() => _handlePayExpense(cmd),
+      SchedulePlan() => _handleSchedulePlan(cmd),
     };
     _emitEvent(event);
     return event;
+  }
+
+  TownEvent _handlePayExpense(PayExpense cmd) {
+    if (cmd.expenseId.trim().isEmpty) {
+      return const TownNoOpEvent(reason: 'blank_expense_id');
+    }
+    return payExpense(
+      expenseId: cmd.expenseId,
+      amount: cmd.amount,
+      clearedNeedArea: cmd.clearedNeedArea,
+      advanceTownClock: cmd.advanceTownClock,
+    );
+  }
+
+  TownEvent _handleSchedulePlan(SchedulePlan cmd) {
+    if (cmd.wordId.trim().isEmpty) {
+      return const TownNoOpEvent(reason: 'blank_word_id');
+    }
+    if (cmd.buildingId.trim().isEmpty) {
+      return const TownNoOpEvent(reason: 'blank_building_id');
+    }
+    if (_pack.layout.buildingById(cmd.buildingId) == null) {
+      return const TownNoOpEvent(reason: 'unknown_building');
+    }
+    final townDay = cmd.townDay;
+    if (townDay != null && townDay < 1) {
+      return const TownNoOpEvent(reason: 'invalid_town_day');
+    }
+    final id = cmd.id;
+    if (id != null) {
+      if (id.trim().isEmpty) {
+        return const TownNoOpEvent(reason: 'blank_plan_id');
+      }
+      if (_hasActivePlanId(id)) {
+        return const TownNoOpEvent(reason: 'duplicate_plan_id');
+      }
+    }
+    return TownPlanScheduledEvent(
+      plan: schedulePlan(
+        wordId: cmd.wordId,
+        buildingId: cmd.buildingId,
+        kind: cmd.kind,
+        townDay: townDay,
+        timeBlock: cmd.timeBlock,
+        id: id,
+      ),
+    );
   }
 
   TownEvent _handleTravelTo(TravelTo cmd) {
@@ -1565,6 +1616,16 @@ class TownWorldEngine implements TownEngine {
     }
   }
 
+  bool _hasActivePlanId(String id) => _activePlans.any((plan) => plan.id == id);
+
+  String _allocatePlanId() {
+    String id;
+    do {
+      id = 'plan_${++_nextPlanSeq}';
+    } while (_hasActivePlanId(id));
+    return id;
+  }
+
   List<TownPlanResolvedEvent> _resolvePlansInternal({
     bool clearIfEmpty = true,
   }) {
@@ -1630,7 +1691,7 @@ class TownWorldEngine implements TownEngine {
                   ? _townDay
                   : _townDay + 1);
         final nextPlan = TownPlan(
-          id: 'plan_${++_nextPlanSeq}',
+          id: _allocatePlanId(),
           wordId: plan.wordId,
           buildingId: plan.buildingId,
           townDay: nextTownDay,
