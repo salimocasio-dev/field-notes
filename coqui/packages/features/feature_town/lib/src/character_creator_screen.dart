@@ -144,6 +144,9 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
     _updateAppearance(_appearance.copyWith(gearIds: current.toList()));
   }
 
+  bool get _showBack =>
+      widget.isEditMode || widget.isGrowUpTransition || widget.onBack != null;
+
   void _handleBack() {
     if (widget.onBack != null) {
       widget.onBack!();
@@ -182,25 +185,27 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   Widget _buildHeader() => SizedBox(
     height: 64,
     child: Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 16, 0),
+      padding: EdgeInsetsDirectional.fromSTEB(_showBack ? 8 : 16, 0, 16, 0),
       child: Row(
         children: [
-          Pressable(
-            key: CharacterCreatorScreen.backButtonKey,
-            semanticLabel: TownWording.back,
-            onPressed: _handleBack,
-            builder: (context, _) => const SizedBox.square(
-              dimension: NocheSize.touch,
-              child: Center(
-                child: NocheIcon(
-                  NocheIcons.back,
-                  size: 24,
-                  color: NocheColors.text,
+          if (_showBack) ...[
+            Pressable(
+              key: CharacterCreatorScreen.backButtonKey,
+              semanticLabel: TownWording.back,
+              onPressed: _handleBack,
+              builder: (context, _) => const SizedBox.square(
+                dimension: NocheSize.touch,
+                child: Center(
+                  child: NocheIcon(
+                    NocheIcons.back,
+                    size: 24,
+                    color: NocheColors.text,
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: Text(
               TownWording.creatorTitle,
@@ -358,25 +363,59 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
         (widget.isEditMode ? TownWording.saveButton : TownWording.startButton);
     final hasError = widget.errorText != null && widget.errorText!.isNotEmpty;
 
-    return ColoredBox(
-      key: CharacterCreatorScreen.screenKey,
-      color: NocheColors.ground,
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            if (constraints.maxHeight < 520) {
-              return SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildHeader(),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 16,
+    return PopScope(
+      canPop: _showBack && widget.onBack == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_showBack) {
+          _handleBack();
+        }
+      },
+      child: ColoredBox(
+        key: CharacterCreatorScreen.screenKey,
+        color: NocheColors.ground,
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxHeight < 520) {
+                return SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildHeader(),
+                      Padding(
+                        padding: const EdgeInsetsDirectional.symmetric(
+                          horizontal: 16,
+                        ),
+                        child: _buildPreviewStage(),
                       ),
-                      child: _buildPreviewStage(),
+                      Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          16,
+                          16,
+                          16,
+                          16,
+                        ),
+                        child: _buildPickersContent(),
+                      ),
+                      if (hasError) _buildErrorBanner(),
+                      _buildConfirmBar(confirmLabel),
+                    ],
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeader(),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 16,
                     ),
-                    Padding(
+                    child: _buildPreviewStage(),
+                  ),
+                  Expanded(
+                    child: SingleChildScrollView(
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         16,
                         16,
@@ -385,38 +424,13 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
                       ),
                       child: _buildPickersContent(),
                     ),
-                    if (hasError) _buildErrorBanner(),
-                    _buildConfirmBar(confirmLabel),
-                  ],
-                ),
+                  ),
+                  if (hasError) _buildErrorBanner(),
+                  _buildConfirmBar(confirmLabel),
+                ],
               );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(),
-                Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 16,
-                  ),
-                  child: _buildPreviewStage(),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      16,
-                      16,
-                      16,
-                      16,
-                    ),
-                    child: _buildPickersContent(),
-                  ),
-                ),
-                if (hasError) _buildErrorBanner(),
-                _buildConfirmBar(confirmLabel),
-              ],
-            );
-          },
+            },
+          ),
         ),
       ),
     );

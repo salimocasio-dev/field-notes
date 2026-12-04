@@ -35,12 +35,10 @@ class TownRoomScreen extends StatefulWidget {
     this.spritePack,
     this.worldSprites,
     this.roomCache,
-    this.initialQuietMode,
     this.onOpenCloset,
     this.onOpenMap,
     this.initialArrivalPlan,
     this.onArrivalPlanHandled,
-    this.onQuietModeChanged,
     this.onFrameRendered,
     this.speechTimeout = _defaultSpeechTimeout,
     this.lifeStage,
@@ -68,6 +66,7 @@ class TownRoomScreen extends StatefulWidget {
   static const Key companionWarmBannerKey = TownRoomKeys.companionWarmBannerKey;
   static const Key lockedInteractionHintKey =
       TownRoomKeys.lockedInteractionHintKey;
+  static const Key shopFeedbackKey = TownRoomKeys.shopFeedbackKey;
 
   static Key buildingTabKey(String id) => TownRoomKeys.buildingTabKey(id);
   static Key npcKey(String id) => TownRoomKeys.npcKey(id);
@@ -85,12 +84,10 @@ class TownRoomScreen extends StatefulWidget {
   /// The Meshy world sprites; loaded by the screen when null. Until they are there the room shows its 3D shell only.
   final TownWorldSpritePack? worldSprites;
   final TownRoomVisualCache? roomCache;
-  final bool? initialQuietMode;
   final VoidCallback? onOpenCloset;
   final VoidCallback? onOpenMap;
   final TownPlan? initialArrivalPlan;
   final VoidCallback? onArrivalPlanHandled;
-  final ValueChanged<bool>? onQuietModeChanged;
   final ValueChanged<Uint32List>? onFrameRendered;
   final Duration speechTimeout;
   final String? lifeStage;
@@ -162,6 +159,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   String? _counterPlacedItemId;
   String? _previewedQuietOptionId;
   String? _lockedInteractionHint;
+  String? _shopFeedbackText;
 
   TownActivePrompt? _localA1Prompt;
   TownActivePrompt? _localA1SpeakingPrompt;
@@ -328,7 +326,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     _refreshCachedSave();
     _bindEngine(widget.services.townEngine);
     _bindProgress(widget.services.progress);
-    _quietMode = widget.initialQuietMode ?? _snapshot?.quietMode ?? false;
+    _quietMode = _snapshot?.quietMode ?? false;
     _syncRoomAndRender(notifyPaint: false, deferFrameCallback: true);
     if (widget.initialArrivalPlan != null &&
         widget.initialArrivalPlan!.id != _handledArrivalPlanId) {
@@ -521,6 +519,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _companionWarmActive = false;
       _companionPokeText = null;
       _lockedInteractionHint = null;
+      _shopFeedbackText = null;
       _clearLocalA1PromptState(clearQueue: true);
       _freeTapLabel = null;
       _speechFeedbackText = null;
@@ -1035,8 +1034,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
     final item = itemId != null ? pack.items[itemId] : null;
     if (_isHomeBuilding(snapshot, pack) &&
-        TownRoomArt.classifyProp(id: touchAreaId, itemId: itemId, item: item) ==
-            TownPropKind.bed) {
+        TownRoomArt.isSleepInteractionProp(
+          id: touchAreaId,
+          itemId: itemId,
+          item: item,
+        )) {
       _handleSleepAtHome();
       return;
     }
@@ -1501,13 +1503,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (next) {
       _cancelSpeechTurn();
     }
+    widget.services.townEngine?.dispatch(SetQuietMode(next));
     setState(() {
       _quietMode = next;
       if (next) {
         _micState = NocheMicState.ready;
       }
     });
-    widget.onQuietModeChanged?.call(next);
   }
 
   void _cancelSpeechTurn() {
@@ -1789,8 +1791,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
   void _handleBuyItem(String itemId) {
     final engine = widget.services.townEngine;
     if (engine == null) return;
-    engine.dispatch(BuyItem(itemId));
-    widget.services.clips.tone(659.25, dur: 0.08, wave: 'sine', vol: 0.04);
+    final event = engine.dispatch(BuyItem(itemId));
+    if (event is TownInventoryChangedEvent) {
+      _shopFeedbackText = null;
+      widget.services.clips.tone(659.25, dur: 0.08, wave: 'sine', vol: 0.04);
+    } else if (event is TownNoOpEvent) {
+      _shopFeedbackText = TownWording.buyFailedMessage(event.reason);
+    } else {
+      _shopFeedbackText = null;
+    }
     setState(() {
       _renderCurrentFrame(notifyPaint: true);
     });
@@ -1844,6 +1853,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _freeTapLabel = null;
       _dialogueText = null;
       _speechFeedbackText = null;
+      _shopFeedbackText = null;
       _heldCorrectionItemId = null;
       _counterPlacedItemId = null;
       _previewedQuietOptionId = null;
@@ -1965,8 +1975,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
               itemsDrawerOpen: _itemsDrawerOpen,
               onTravel: _handleTravel,
               onToggleQuietMode: _toggleQuietMode,
-              onToggleItemsDrawer: () =>
-                  setState(() => _itemsDrawerOpen = !_itemsDrawerOpen),
+              onToggleItemsDrawer: () => setState(() {
+                _itemsDrawerOpen = !_itemsDrawerOpen;
+                _shopFeedbackText = null;
+              }),
               onOpenCloset: widget.onOpenCloset,
               onOpenMap: widget.onOpenMap,
               onSleep: isHome ? _handleSleepAtHome : null,
@@ -2025,6 +2037,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                 ).isNotEmpty;
             final isA1GraduationReady =
                 kidMode &&
+                widget.services.progress.a1Done &&
                 TownA1Layer.isA1GraduationReady(
                   pack: pack,
                   progress: widget.services.progress,
@@ -2068,6 +2081,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
               companionWarmReaction: isCompanionWarmReactionActive,
               companionWarmText: _companionPokeText,
               lockedInteractionHint: _lockedInteractionHint,
+              shopFeedbackText: _shopFeedbackText,
               onStartDueReview: _handleStartA1DueReview,
               onStartExtraIntro: _handleStartA1ExtraIntro,
               onRequestGrowUp: widget.onRequestGrowUp,
