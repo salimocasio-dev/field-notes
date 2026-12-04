@@ -13,7 +13,7 @@
   - [`coqui/packages/core/coqui_pixel/`](../../coqui/packages/core/coqui_pixel/) (`PpEngine`, `PpBuild`, `PpPalette`, `BakedSet`, `DynamicOverlaySet`)
   - [`coqui/packages/core/coqui_scenes/`](../../coqui/packages/core/coqui_scenes/) (`ColmadoDentro`, `CasaBase`, `CocinaK` visual quality bar — zero runtime import of `coqui_scenes`)
   - `/Users/salimocasio/coqui-qwen/town-assets/baked/manifest.json` (`137` baked assets: `14` bodies, `10` hair, `14` accessories, `79` props, `8` exteriors, `7` vehicles, `5` animals)
-  - Contract request filed: [`coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.md`](../../coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.md)
+  - Contract fields from section 2.1 (added in #760): [`coqui/packages/core/coqui_contracts/lib/src/town.dart`](../../coqui/packages/core/coqui_contracts/lib/src/town.dart)
 
 > **Salim's Words (`#759`, Verbatim):**
 > - `"wtf is this town. is this even built on the engine? wtf is this"`
@@ -124,7 +124,7 @@ Every Town v1 element exists to deliver a calm, legible, rewarding Spanish immer
 
 ### 2.1 Contract Additions (`coqui_contracts` / `coqui_world` / `feature_town`)
 
-Per [`coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.md`](../../coqui/requests/759-docs-needs-coqui-contracts-npc-schedule-and-sprite-id.md), `TownNpc` and `TownRoomLayout` in `town.dart` gain optional backwards-compatible fields. **Scope of fallback:** the backwards-compatible fallback (omitted `roomSchedule` falling back to `homeBuildingId` + `spots`) is **only** for minimal proof packs (`content/town/fr/`, `content/town/ar/` with 1–2 NPCs) and **MUST NOT** be treated as resolving the `content/town/es/` clown-car bug — `content/town/es/npcs.json` MUST migrate all 26 NPCs onto explicit schedules before Town v1 ships.
+In [`coqui/packages/core/coqui_contracts/lib/src/town.dart`](../../coqui/packages/core/coqui_contracts/lib/src/town.dart), `TownNpc` and `TownRoomLayout` have optional backwards-compatible fields (added in #760). **Scope of fallback:** the backwards-compatible fallback (omitted `roomSchedule` falling back to `homeBuildingId` + `spots`) is **only** for minimal proof packs (`content/town/fr/`, `content/town/ar/` with 1–2 NPCs) and **MUST NOT** be treated as resolving the `content/town/es/` clown-car bug — `content/town/es/npcs.json` MUST migrate all 26 NPCs onto explicit schedules before Town v1 ships.
 
 1. **`TownNpc` additions:**
    - `homeRoomId` (`String?`) — default room inside `homeBuildingId`.
