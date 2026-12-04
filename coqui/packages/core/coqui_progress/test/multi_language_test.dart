@@ -493,6 +493,52 @@ void main() {
       expect(arCount, 1);
       expect(storesCount, 1);
     });
+
+    test(
+      'learning minutes and streak marks are independent across languages',
+      () async {
+        final kv = MemoryKeyValueStore();
+        final stores = ProgressStores(kv, SettableClock(_t0));
+        addTearDown(stores.dispose);
+        final ProgressStore es = stores.forLanguage(Language.spanish);
+        final ProgressStore ar = stores.forLanguage(arabic);
+        final events = [0, 0, 0];
+        for (final (index, stream) in [
+          es.changes,
+          ar.changes,
+          stores.changes,
+        ].indexed) {
+          final subscription = stream.listen((_) => events[index]++);
+          addTearDown(subscription.cancel);
+        }
+
+        es.addLearningMinutes(2.5);
+        await pumpEventQueue();
+        expect(events, [1, 1, 1]);
+        expect(ar.minutesOn(_day1Utc), 2.5);
+        expect(stores.minutes, 2.5);
+        expect(stores.streak, 0);
+        expect(stores.languagesWithProgress, isEmpty);
+
+        final writesBeforeMark = kv.writes;
+        ar.recordStreakDay();
+        ar.recordStreakDay();
+        es.recordStreakDay();
+        await pumpEventQueue();
+        expect(events, [2, 2, 2]);
+        expect(kv.writes, writesBeforeMark + 1);
+        expect(es.streak, 1);
+        expect(ar.streak, 1);
+        expect(stores.streak, 1);
+        expect(stores.minutes, 2.5);
+        expect(stores.minutesOn(_day1Utc), 2.5);
+        expect(stores.languagesWithProgress, isEmpty);
+        expect(
+          kv.data,
+          isNot(contains(PalabrasStore.storageKeyFor(arabic.code))),
+        );
+      },
+    );
   });
 
   group('ProgressStores discovery and currentLanguageCode', () {
