@@ -1460,6 +1460,55 @@ void main() {
     });
   });
 
+  group('TownPackLoader item meaning', () {
+    test('preserves text and accepts omitted and null meanings', () async {
+      const meaning = '  bread  ';
+      final files = Files(
+        _basePackFiles(
+          itemsOverride: [
+            {..._validItemJson(id: 'pan'), 'meaning': meaning},
+            _validItemJson(id: 'omitted'),
+            {..._validItemJson(id: 'explicit_null'), 'meaning': null},
+          ],
+          rulesOverride: const [],
+        ),
+      );
+
+      final pack = await TownPackLoader(files.call).load('es-PR');
+
+      expect(pack.items['pan']!.meaning, meaning);
+      expect(pack.items['omitted']!.meaning, isNull);
+      expect(pack.items['explicit_null']!.meaning, isNull);
+    });
+
+    for (final (description, value) in [
+      ('non-string', 42),
+      ('empty', ''),
+      ('whitespace-only', ' \t\n'),
+    ]) {
+      test('reports an invalid item field for $description meaning', () async {
+        final files = Files(
+          _basePackFiles(
+            itemsOverride: [
+              _validItemJson(id: 'pan'),
+              {..._validItemJson(id: 'invalid'), 'meaning': value},
+            ],
+            rulesOverride: const [],
+          ),
+        );
+
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          'es-PR',
+        );
+
+        final issue = error.issues.single;
+        expect(issue.code, 'invalid_item_field');
+        expect(issue.path, 'items.invalid.meaning');
+      });
+    }
+  });
+
   group('TownPackLoader strict schema validation', () {
     test('validates item level, kind, speakingTier, situationId, and core NeedArea', () async {
       Future<void> checkItem(

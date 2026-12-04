@@ -1957,6 +1957,23 @@ final class TownPackLoader {
         );
       }
 
+      String? meaning;
+      final rawMeaning = raw['meaning'];
+      if (rawMeaning != null) {
+        if (rawMeaning is! String || rawMeaning.trim().isEmpty) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_item_field',
+              path: '$itemPath.meaning',
+              message:
+                  'Item "$id" field "meaning" must be a non-empty string when provided.',
+            ),
+          );
+        } else {
+          meaning = rawMeaning;
+        }
+      }
+
       CefrLevel? level;
       final rawLevel = raw['level'];
       if (rawLevel == null) {
@@ -2190,6 +2207,7 @@ final class TownPackLoader {
           synonyms: synonyms,
           tags: tags.toSet(),
           isCore: isCore,
+          meaning: meaning,
         );
       }
     }
