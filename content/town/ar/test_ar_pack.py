@@ -135,6 +135,7 @@ class ArabicTownPackTest(unittest.TestCase):
         self.assertEqual(len(shop_measurable), 8)
         self.assertEqual(len(home_countable), 4)
 
+    def test_items_have_meanings(self) -> None:
         for item in self.items:
             m = item.get("meaning")
             self.assertTrue(

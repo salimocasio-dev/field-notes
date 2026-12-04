@@ -99,6 +99,7 @@ class FrenchTownPackTest(unittest.TestCase):
         self.assertEqual(self.items_by_id["item_egg"]["forms"]["singular"], "œuf")
         self.assertNotIn("synonyms", self.items_by_id["item_egg"])
 
+    def test_items_have_meanings(self) -> None:
         for item in self.items:
             m = item.get("meaning")
             self.assertTrue(
