@@ -1130,10 +1130,21 @@ void main() {
         );
         expect(progress.saves, 0);
 
-        // Fresh Day-1 has zero Extra intro pill clutter; trigger intro cleanly.
+        // Fresh Day-1 has zero Extra intro pill clutter; tapping Mamá surfaces it inline.
         expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
-        roomState.startA1ExtraIntroForTest();
-        await tester.pump();
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(
+          find.byKey(TownRoomScreen.companionWarmBannerKey),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+          findsOneWidget,
+        );
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+        );
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
         expect(roomState.companionPose, TownNpcPose.kneeling);
 
@@ -1165,8 +1176,11 @@ void main() {
         );
 
         // Clean Extra intro pick on item_bed reaches 3/4 (75%) and unlocks town_park.
-        roomState.startA1ExtraIntroForTest();
-        await tester.pump();
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+        );
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
         await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
         await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
@@ -1908,9 +1922,12 @@ void main() {
           find.byType(TownRoomScreen),
         );
 
-        // Start Extra intro -> prompts unmet item_bed.
-        roomState.startA1ExtraIntroForTest();
-        await tester.pump();
+        // Tap Mamá then Extra intro pill -> prompts unmet item_bed.
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+        );
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
 
         // First wrong pick -> records miss once (n == 1, bien == 0) and holds correction.

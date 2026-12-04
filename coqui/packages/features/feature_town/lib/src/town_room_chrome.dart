@@ -339,9 +339,11 @@ class TownSubtitleBar extends StatelessWidget {
     this.selectedWordMeaning,
     this.canReplay = false,
     this.showClosetAction = false,
+    this.showExtraIntroAction = false,
     this.fallbackListeningOptions = const [],
     this.onMicPressed,
     this.onOpenCloset,
+    this.onStartExtraIntro,
   });
 
   final TownPack pack;
@@ -351,7 +353,8 @@ class TownSubtitleBar extends StatelessWidget {
   final bool quietMode;
   final NocheMicState micState;
   final String? previewedQuietOptionId;
-  final ValueChanged<String> onTapWord;
+  final void Function(String word, {String? fullSubtitle, int? wordIndex})
+  onTapWord;
   final VoidCallback onRepeat;
   final VoidCallback onWalkAway;
   final ValueChanged<String> onListeningPick;
@@ -368,9 +371,11 @@ class TownSubtitleBar extends StatelessWidget {
   final String? selectedWordMeaning;
   final bool canReplay;
   final bool showClosetAction;
+  final bool showExtraIntroAction;
   final List<TownPromptOption> fallbackListeningOptions;
   final VoidCallback? onMicPressed;
   final VoidCallback? onOpenCloset;
+  final VoidCallback? onStartExtraIntro;
 
   @override
   Widget build(BuildContext context) {
@@ -410,12 +415,19 @@ class TownSubtitleBar extends StatelessWidget {
         prompt!.kind == TownPromptKind.listening &&
         fallbackListeningOptions.isNotEmpty;
 
+    final showExtraIntroInline =
+        showExtraIntroAction &&
+        companionWarmReaction &&
+        prompt == null &&
+        onStartExtraIntro != null;
+
     final hasBarContent =
         hasBubble ||
         hasWarm ||
         hasEcho ||
         hasLocked ||
         showClosetAction ||
+        showExtraIntroInline ||
         showWrongItemOptions ||
         showFallbackListening;
 
@@ -554,29 +566,37 @@ class TownSubtitleBar extends StatelessWidget {
                               ),
                             ),
                           if (displayText != null && displayText.isNotEmpty)
-                            hasLocked && !hasBubble && !hasWarm && !hasEcho
-                                ? Text(
-                                    displayText,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: NocheType.bodySmall.copyWith(
-                                      color: NocheColors.text,
-                                    ),
-                                  )
-                                : Wrap(
+                            if (hasLocked && !hasBubble && !hasWarm && !hasEcho)
+                              Text(
+                                displayText,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: NocheType.bodySmall.copyWith(
+                                  color: NocheColors.text,
+                                ),
+                              )
+                            else
+                              Builder(
+                                builder: (context) {
+                                  final words = displayText!
+                                      .split(RegExp(r'\s+'))
+                                      .where((w) => w.isNotEmpty)
+                                      .toList();
+                                  return Wrap(
                                     textDirection: dir,
                                     spacing: 4,
                                     runSpacing: 2,
                                     children: [
-                                      for (final word
-                                          in displayText
-                                              .split(RegExp(r'\s+'))
-                                              .where((w) => w.isNotEmpty))
+                                      for (var i = 0; i < words.length; i++)
                                         GestureDetector(
                                           behavior: HitTestBehavior.opaque,
-                                          onTap: () => onTapWord(word),
+                                          onTap: () => onTapWord(
+                                            words[i],
+                                            fullSubtitle: displayText,
+                                            wordIndex: i,
+                                          ),
                                           child: Text(
-                                            word,
+                                            words[i],
                                             textDirection: dir,
                                             locale: locale,
                                             style: NocheType.forScript(
@@ -586,7 +606,9 @@ class TownSubtitleBar extends StatelessWidget {
                                           ),
                                         ),
                                     ],
-                                  ),
+                                  );
+                                },
+                              ),
                         ],
                       ),
                     ),
@@ -642,6 +664,19 @@ class TownSubtitleBar extends StatelessWidget {
                     ],
                   ],
                 ),
+                if (showExtraIntroInline)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 8),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: NochePill.outline(
+                        key: TownRoomKeys.a1ExtraIntroButtonKey,
+                        label: TownWording.a1ExtraIntroButton,
+                        semanticLabel: TownWording.a1ExtraIntroSemantic(),
+                        onPressed: onStartExtraIntro,
+                      ),
+                    ),
+                  ),
                 if (showClosetAction && onOpenCloset != null)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(top: 8),

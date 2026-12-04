@@ -11,6 +11,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
+import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
@@ -304,6 +305,21 @@ void main() {
                   : CreatorCatalog.defaultAdultAppearance,
               unlockedBuildingIds: {room.buildingId},
             );
+            final preCapScheduled = TownA1Layer.scheduledNpcsForRoom(
+              pack: esPack,
+              snapshot: snapshot,
+              layout: bundle.layout,
+              effectiveLifeStage: profile.stage,
+              worldFlags: profile.flags,
+            );
+            final label = '$roomId ${block.name} ${profile.name}';
+            expect(
+              preCapScheduled.length,
+              lessThanOrEqualTo(2),
+              reason:
+                  '$label pre-cap scheduled exceeds 2: ${[for (final n in preCapScheduled) n.id]}',
+            );
+
             final npcs = TownA1Layer.npcsForRoom(
               pack: esPack,
               snapshot: snapshot,
@@ -313,7 +329,6 @@ void main() {
               worldFlags: profile.flags,
             );
             final ids = [for (final n in npcs) n.id];
-            final label = '$roomId ${block.name} ${profile.name}';
 
             expect(
               npcs.length,
@@ -499,9 +514,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        final pack = _loadFullEsPack(
-          itemMeanings: const {'item_house': 'house', 'item_water': 'water'},
-        );
+        final pack = esPack;
         final clips = FakeClipPlayer();
         var mapOpened = 0;
 
@@ -599,7 +612,8 @@ void main() {
         expect(find.byKey(TownRoomScreen.npcKey('papa')), findsNothing);
         expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
 
-        // Tap Mamá -> plays real Spanish clip & shows compact subtitle bar.
+        // Tap Mamá -> plays real Spanish clip & shows compact subtitle bar
+        // with inline extra intro pill (`a1ExtraIntroButtonKey`).
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
         expect(clips.played, isNotEmpty);
@@ -607,10 +621,31 @@ void main() {
           find.byKey(TownRoomScreen.companionWarmBannerKey),
           findsOneWidget,
         );
+        expect(
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+          findsOneWidget,
+        );
 
-        // Tap a known Spanish word in a dialogue subtitle -> concise English
-        // gloss on demand, plays item's clipId, and tapping again clears it.
+        // Tap a real Spanish word in Mamá's unmodified production subtitle
+        // (`¡Aquí estoy!`) -> shows real English gloss via ID fallback.
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
+        final aquiFinder = find.text('¡Aquí');
+        expect(aquiFinder, findsOneWidget);
+        await tester.tap(aquiFinder);
+        await tester.pump();
+        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+        expect(find.text('aquí — here'), findsOneWidget);
+        final aquiClip = pack.items['adv_here']?.forms['clipId'];
+        if (aquiClip != null && aquiClip.isNotEmpty) {
+          expect(clips.played, contains(aquiClip));
+        }
+        await tester.tap(aquiFinder);
+        await tester.pump();
+        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
+
+        // Tap a room object on the unmodified production pack -> tap word in
+        // echo -> concise English gloss on demand, plays item's clipId, and
+        // tapping again clears it.
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_house');
         await tester.pump();
         final casaFinder = find.text('casa');
@@ -666,6 +701,278 @@ void main() {
         expect(engine.state.currentRoomId, 'family_house_living');
       },
     );
+
+    testWidgets(
+      '7. fresh empty A1 save taps Mama -> Learn more -> completes in-world word intro and records word-met progress',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_front',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {'family_house', 'town_square'},
+          ),
+          onDispatch: (_, _) => const TownNoOpEvent(),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: MediaQuery(
+              data: const MediaQueryData(size: Size(390, 844)),
+              child: Scaffold(
+                body: TownRoomScreen(
+                  services: makeRoomServices(
+                    engine: engine,
+                    pack: esPack,
+                    progress: progress,
+                    clips: clips,
+                    reduceMotion: true,
+                  ),
+                  spritePack: creators,
+                  worldSprites: world,
+                  lifeStage: TownSaveStore.lifeStageKid,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
+        expect(progress.saves, 0);
+
+        // Tap Mamá in-world -> shows warm subtitle bar + inline Learn more pill.
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        expect(
+          find.byKey(TownRoomScreen.companionWarmBannerKey),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
+          findsOneWidget,
+        );
+        expect(progress.saves, 0);
+
+        // Tap Learn more -> starts A1 extra intro listening prompt for a room item.
+        await tester.tap(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey));
+        await tester.pump();
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final prompt = roomState.effectiveActivePrompt;
+        expect(prompt, isNotNull);
+        expect(prompt!.kind, TownPromptKind.listening);
+        final targetId = prompt.dueWordId!;
+        final targetArea = roomState.currentVisualBundle!.layout.touchAreas
+            .firstWhere((ta) => ta.itemId == targetId);
+
+        await tapScenePixel(
+          tester,
+          targetArea.x + targetArea.w / 2,
+          targetArea.y + targetArea.h / 2,
+        );
+        await tester.pump();
+
+        expect(progress.word(targetId)?.ear.bien, greaterThanOrEqualTo(1));
+        expect(
+          TownA1Layer.isItemMetInProgress(progress, esPack.items[targetId]!),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      '8. two-word phrase lookup in subtitle resolves phrase_good_morning and explicit meaning overrides ID fallback',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final customPack = _loadFullEsPack(
+          itemMeanings: const {'item_house': 'family home'},
+        );
+        final clips = FakeClipPlayer();
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_front',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {'family_house'},
+          ),
+          onDispatch: (cmd, _) {
+            if (cmd is TapPerson) {
+              return const TownDialogueEvent(
+                speakerId: 'mama',
+                text: '¡Buenos días!',
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: MediaQuery(
+              data: const MediaQueryData(size: Size(390, 844)),
+              child: Scaffold(
+                body: TownRoomScreen(
+                  services: makeRoomServices(
+                    engine: engine,
+                    pack: customPack,
+                    clips: clips,
+                    reduceMotion: true,
+                  ),
+                  spritePack: creators,
+                  worldSprites: world,
+                  lifeStage: TownSaveStore.lifeStageKid,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Tap Mamá -> shows "¡Buenos días!" -> tapping "¡Buenos" resolves phrase_good_morning.
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        await tester.tap(find.text('¡Buenos'));
+        await tester.pump();
+        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+        expect(find.text('buenos días — good morning'), findsOneWidget);
+
+        // Explicit TownItem.meaning takes precedence over ID fallback.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_house');
+        await tester.pump();
+        await tester.tap(find.text('casa'));
+        await tester.pump();
+        expect(find.text('casa — family home'), findsOneWidget);
+      },
+    );
+
+    test('9. meaningForItem, selectGreetingRule(buildingId: null), and isClosetInteractionProp guardrails', () {
+      expect(
+        TownA1Layer.meaningForItem(
+          TownItem(
+            id: 'item_house',
+            lemma: 'casa',
+            kind: ItemKind.word,
+            level: CefrLevel.a1,
+            meaning: 'custom home',
+          ),
+        ),
+        'custom home',
+      );
+      expect(TownA1Layer.meaningForItem(esPack.items['adv_here']!), 'here');
+      expect(TownA1Layer.meaningForItem(esPack.items['item_water']!), 'water');
+      expect(TownA1Layer.meaningForItem(esPack.items['item_house']!), 'house');
+      expect(
+        TownA1Layer.meaningForItem(esPack.items['item_living_room']!),
+        'living room',
+      );
+      expect(
+        TownA1Layer.meaningForItem(esPack.items['verb_wake_up']!),
+        'to wake up',
+      );
+      expect(
+        TownA1Layer.meaningForItem(esPack.items['phrase_good_morning']!),
+        'good morning',
+      );
+      expect(
+        TownA1Layer.meaningForItem(esPack.items['item_money_pr']!),
+        'money',
+      );
+      expect(
+        TownA1Layer.meaningForItem(esPack.items['item_month_january']!),
+        'january',
+      );
+      expect(TownA1Layer.meaningForItem(esPack.items['item_month']!), 'month');
+
+      // selectGreetingRule with buildingId: null skips building-specific rules.
+      final miniPack = FakeTownPack(
+        language: Language.spanish,
+        layout: TownLayout(),
+        items: const {},
+        rooms: const {},
+        npcs: {'mama': esPack.npcs['mama']!},
+        dialogueRules: [
+          TownDialogueRule(
+            id: 'greet_other_building',
+            criteria: const {
+              'event': 'greet',
+              'speaker': 'mama',
+              'building': 'town_square',
+            },
+            template: 'Other building only',
+          ),
+          TownDialogueRule(
+            id: 'greet_global',
+            criteria: const {'event': 'greet', 'speaker': 'mama'},
+            template: 'Global greet',
+          ),
+        ],
+        signs: const {},
+      );
+      final selected = TownA1Layer.selectGreetingRule(
+        pack: miniPack,
+        npc: miniPack.npcs['mama']!,
+        timeBlock: TownTimeBlock.morning,
+        buildingId: null,
+      );
+      expect(selected?.id, 'greet_global');
+
+      // isClosetInteractionProp uses exact allowlist + tags, not broad substrings.
+      expect(
+        TownRoomArt.isClosetInteractionProp(id: 'ta_fh_bathroom_mirror'),
+        isTrue,
+      );
+      expect(
+        TownRoomArt.isClosetInteractionProp(
+          id: 'ta_fh_bedroom_clothes',
+          itemId: 'item_clothes',
+        ),
+        isTrue,
+      );
+      expect(
+        TownRoomArt.isClosetInteractionProp(
+          id: 'ta_custom',
+          item: TownItem(
+            id: 'item_custom',
+            lemma: 'espejo',
+            kind: ItemKind.word,
+            level: CefrLevel.a1,
+            tags: const {'mirror'},
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        TownRoomArt.isClosetInteractionProp(
+          id: 'ta_pond_mirror_lake',
+          itemId: 'item_mirror_lake',
+        ),
+        isFalse,
+      );
+    });
   });
 
   group('Real 390x844 phone-width TownRoomScreen screenshots', () {

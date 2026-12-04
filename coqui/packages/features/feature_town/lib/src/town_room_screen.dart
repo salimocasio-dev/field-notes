@@ -231,10 +231,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
     return TownLifeStage.a1Kid;
   }
 
-  /// Triggers the A1 extra new-word introduction flow in widget tests.
-  @visibleForTesting
-  void startA1ExtraIntroForTest() => _handleStartA1ExtraIntro();
-
   /// Current picture-space position of the active A1 companion, if present.
   TownPoint? get companionPosition =>
       (_companionX != null && _companionY != null)
@@ -1331,6 +1327,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _companionWarmActive = true;
       _companionWarmTicks = widget.services.reduceMotion ? 0 : 18;
       _companionPokeText = warmLine;
+      _dialogueText = null;
       _speechFeedbackText = null;
       _heldCorrectionItemId = null;
       _lockedInteractionHint = null;
@@ -2100,10 +2097,20 @@ class TownRoomScreenState extends State<TownRoomScreen>
       final norm = _normalizeWord(pack.language, rawKey);
       if (norm.isEmpty) return;
       final existing = map[norm];
-      if (existing == null ||
-          ((existing.meaning == null || existing.meaning!.trim().isEmpty) &&
-              item.meaning != null &&
-              item.meaning!.trim().isNotEmpty)) {
+      if (existing == null) {
+        map[norm] = item;
+        return;
+      }
+      final existingExplicit = existing.meaning?.trim();
+      final itemExplicit = item.meaning?.trim();
+      if ((existingExplicit == null || existingExplicit.isEmpty) &&
+          itemExplicit != null &&
+          itemExplicit.isNotEmpty) {
+        map[norm] = item;
+        return;
+      }
+      if (TownA1Layer.meaningForItem(existing) == null &&
+          TownA1Layer.meaningForItem(item) != null) {
         map[norm] = item;
       }
     }
@@ -2126,15 +2133,52 @@ class TownRoomScreenState extends State<TownRoomScreen>
     return map;
   }
 
-  void _handleTapSubtitleWord(String word) {
+  void _handleTapSubtitleWord(
+    String rawWord, {
+    String? fullSubtitle,
+    int? wordIndex,
+  }) {
     final pack = widget.services.townPack;
     if (pack == null) return;
-    final norm = _normalizeWord(pack.language, word);
+    final lookup = _wordIndexForPack(pack);
+    final norm = _normalizeWord(pack.language, rawWord);
     if (norm.isEmpty) {
       setState(() => _selectedWordMeaning = null);
       return;
     }
-    final item = _wordIndexForPack(pack)[norm];
+
+    var item = lookup[norm];
+    var meaning = item != null ? TownA1Layer.meaningForItem(item) : null;
+
+    if ((item == null || meaning == null) &&
+        fullSubtitle != null &&
+        wordIndex != null) {
+      final words = fullSubtitle
+          .split(RegExp(r'\s+'))
+          .where((w) => w.isNotEmpty)
+          .toList();
+      if (wordIndex >= 0 && wordIndex < words.length) {
+        final candidates = <String>[
+          if (wordIndex + 1 < words.length)
+            '${words[wordIndex]} ${words[wordIndex + 1]}',
+          if (wordIndex > 0) '${words[wordIndex - 1]} ${words[wordIndex]}',
+        ];
+        for (final pair in candidates) {
+          final pairNorm = _normalizeWord(pack.language, pair);
+          if (pairNorm.isEmpty) continue;
+          final pairItem = lookup[pairNorm];
+          final pairMeaning = pairItem != null
+              ? TownA1Layer.meaningForItem(pairItem)
+              : null;
+          if (pairItem != null && pairMeaning != null) {
+            item = pairItem;
+            meaning = pairMeaning;
+            break;
+          }
+        }
+      }
+    }
+
     if (item == null) {
       setState(() => _selectedWordMeaning = null);
       return;
@@ -2144,7 +2188,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _lastSpokenClipId = clipId;
       unawaited(widget.services.clips.play(clipId));
     }
-    final meaning = item.meaning?.trim();
     if (meaning == null || meaning.isEmpty) {
       setState(() => _selectedWordMeaning = null);
       return;
@@ -2258,6 +2301,17 @@ class TownRoomScreenState extends State<TownRoomScreen>
               );
           final showDueCue =
               kidMode && prompt == null && (hasDueReview || hasRecheckDue);
+          final hasExtraIntro =
+              kidMode &&
+              prompt == null &&
+              TownA1Layer.nextExtraIntroBatch(
+                pack: pack,
+                progress: widget.services.progress,
+                snapshot: snapshot,
+                currentRoomId: snapshot.currentRoomId,
+              ).isNotEmpty;
+          final showExtraIntroAction =
+              hasExtraIntro && isCompanionWarmReactionActive;
           final showGrowUpCue =
               kidMode &&
               prompt == null &&
@@ -2433,6 +2487,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                         isHome &&
                         _lastTappedClosetProp &&
                         widget.onOpenCloset != null,
+                    showExtraIntroAction: showExtraIntroAction,
                     fallbackListeningOptions: fallbackListeningOptions,
                     onTapWord: _handleTapSubtitleWord,
                     onRepeat: _handleRepeat,
@@ -2446,6 +2501,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                     onPreviewQuietOption: _handlePreviewQuietOption,
                     onConfirmQuietOption: _handleConfirmQuietOption,
                     onOpenCloset: widget.onOpenCloset,
+                    onStartExtraIntro: _handleStartA1ExtraIntro,
                   ),
                 ),
             ],

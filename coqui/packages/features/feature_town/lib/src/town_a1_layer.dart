@@ -142,6 +142,40 @@ abstract final class TownA1Layer {
     return null;
   }
 
+  /// Returns the pre-cap scheduled NPCs visible in [layout] for [snapshot],
+  /// [effectiveLifeStage], and [worldFlags], sorted by ID.
+  static List<TownNpc> scheduledNpcsForRoom({
+    required TownPack pack,
+    required TownSnapshot snapshot,
+    required TownRoomLayout layout,
+    required TownLifeStage effectiveLifeStage,
+    Map<String, Object?> worldFlags = const {},
+  }) {
+    final sorted = pack.npcs.values.toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+
+    final scheduled = <TownNpc>[];
+    for (final npc in sorted) {
+      if (!npc.isVisibleFor(
+        learnerLevel: snapshot.learnerLevel,
+        lifeStage: effectiveLifeStage,
+        worldFlags: worldFlags,
+      )) {
+        continue;
+      }
+      if (npc.hasRoomPlacement) {
+        if (npc.roomForBlock(snapshot.timeBlock) == layout.id) {
+          scheduled.add(npc);
+        }
+      } else {
+        if (npc.homeBuildingId == snapshot.currentBuildingId) {
+          scheduled.add(npc);
+        }
+      }
+    }
+    return scheduled;
+  }
+
   /// Returns NPCs present in [layout], filtered by room placement, time block,
   /// learner level, life stage, and world flags, plus the trailing A1 companion
   /// when appropriate (capped at 2 actors for room-placed packs).
@@ -167,28 +201,13 @@ abstract final class TownA1Layer {
     }
 
     final anyRoomPlaced = pack.npcs.values.any((n) => n.hasRoomPlacement);
-    final sorted = pack.npcs.values.toList()
-      ..sort((a, b) => a.id.compareTo(b.id));
-
-    final scheduled = <TownNpc>[];
-    for (final npc in sorted) {
-      if (!npc.isVisibleFor(
-        learnerLevel: snapshot.learnerLevel,
-        lifeStage: effectiveLifeStage,
-        worldFlags: worldFlags,
-      )) {
-        continue;
-      }
-      if (npc.hasRoomPlacement) {
-        if (npc.roomForBlock(snapshot.timeBlock) == layout.id) {
-          scheduled.add(npc);
-        }
-      } else {
-        if (npc.homeBuildingId == snapshot.currentBuildingId) {
-          scheduled.add(npc);
-        }
-      }
-    }
+    final scheduled = scheduledNpcsForRoom(
+      pack: pack,
+      snapshot: snapshot,
+      layout: layout,
+      effectiveLifeStage: effectiveLifeStage,
+      worldFlags: worldFlags,
+    );
 
     var result = scheduled;
     if (isA1KidMode) {
@@ -402,7 +421,11 @@ abstract final class TownA1Layer {
       if (ruleBlock != null && ruleBlock != timeBlock.name) continue;
 
       final ruleBuilding = rule.criteria['building'];
-      if (ruleBuilding != null &&
+      if (ruleBuilding is String && ruleBuilding.isNotEmpty) {
+        if (buildingId == null || ruleBuilding != buildingId) {
+          continue;
+        }
+      } else if (ruleBuilding != null &&
           buildingId != null &&
           ruleBuilding != buildingId) {
         continue;
@@ -420,6 +443,72 @@ abstract final class TownA1Layer {
     }
 
     return best;
+  }
+
+  static const List<String> _meaningIdPrefixes = [
+    'item_',
+    'verb_',
+    'adj_',
+    'adv_',
+    'phrase_',
+    'vform_',
+    'num_',
+    'pron_',
+    'prep_',
+    'conj_',
+    'interj_',
+  ];
+
+  static const Set<String> _leadingCategoryTags = {'month', 'day'};
+
+  static const Set<String> _trailingMeaningQualifiers = {
+    'pr',
+    '1s',
+    '2s',
+    '3s',
+    '1p',
+    '3p',
+    'sg',
+    'pl',
+    'pret',
+    'imp',
+    'subj',
+    'fut',
+    'm',
+    'f',
+  };
+
+  /// Returns the concise English gloss for [item]: explicit [TownItem.meaning]
+  /// when present, otherwise derived from canonical semantic ID prefixes on
+  /// unmodified production packs.
+  static String? meaningForItem(TownItem item) {
+    final explicit = item.meaning?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+
+    String? matchedPrefix;
+    for (final prefix in _meaningIdPrefixes) {
+      if (item.id.startsWith(prefix)) {
+        matchedPrefix = prefix;
+        break;
+      }
+    }
+    if (matchedPrefix == null) return null;
+
+    final body = item.id.substring(matchedPrefix.length);
+    final tokens = body.split('_').where((t) => t.isNotEmpty).toList();
+    if (tokens.isEmpty) return null;
+
+    if (tokens.length > 1 && _leadingCategoryTags.contains(tokens.first)) {
+      tokens.removeAt(0);
+    }
+    while (tokens.length > 1 &&
+        _trailingMeaningQualifiers.contains(tokens.last)) {
+      tokens.removeLast();
+    }
+    if (tokens.isEmpty) return null;
+
+    final phrase = tokens.join(' ');
+    return matchedPrefix == 'verb_' ? 'to $phrase' : phrase;
   }
 
   /// Extracts ordered A1 curriculum stages from [pack.items] using
