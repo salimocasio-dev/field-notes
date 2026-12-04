@@ -923,6 +923,20 @@ class TownMapScreenState extends State<TownMapScreen>
     );
   }
 
+  static String _mapPinLabel(String fullLabel) {
+    final idx = fullLabel.indexOf(' — ');
+    if (idx < 0) return fullLabel;
+    final head = fullLabel.substring(0, idx).trim();
+    final tail = fullLabel.substring(idx + 3).trim();
+    if (head.isEmpty) return tail;
+    if (tail.isEmpty) return head;
+    final hasDigit = RegExp(r'\d');
+    if (hasDigit.hasMatch(head) && !hasDigit.hasMatch(tail)) {
+      return tail;
+    }
+    return head;
+  }
+
   List<Widget> _buildBuildingOverlays({
     required TownBuilding building,
     required TownPicRect rect,
@@ -943,6 +957,7 @@ class TownMapScreenState extends State<TownMapScreen>
     final isOpen = _isBuildingOpen(building, snapshot);
     final isCurrent = building.id == snapshot.currentBuildingId;
     final label = TownRoomTopBar.buildingLabel(building, pack);
+    final pinLabel = _mapPinLabel(label);
     final topNeed = isOpen ? _topBuildingNeed(building.id, snapshot) : null;
     final hasPlan =
         isOpen && snapshot.activePlans.any((p) => p.buildingId == building.id);
@@ -965,39 +980,7 @@ class TownMapScreenState extends State<TownMapScreen>
       return y.clamp(minStageY, hi).toDouble();
     }
 
-    if (!isOpen) {
-      const lockBadgeSize = 20.0;
-      final start = clampX(
-        (rect.x + rect.w) * stageScale - lockBadgeSize * 0.75,
-        lockBadgeSize,
-      );
-      final top = clampY(rect.y * stageScale - 4.0, lockBadgeSize);
-      overlays.add(
-        PositionedDirectional(
-          start: start,
-          top: top,
-          child: IgnorePointer(
-            child: Container(
-              key: TownMapKeys.buildingLockKey(building.id),
-              width: lockBadgeSize,
-              height: lockBadgeSize,
-              alignment: AlignmentDirectional.center,
-              decoration: BoxDecoration(
-                color: NocheColors.panel.withValues(alpha: 0.92),
-                shape: BoxShape.circle,
-                border: Border.all(color: NocheColors.dimLine, width: 1),
-              ),
-              child: NocheIcon(
-                NocheIcons.lock,
-                size: 11,
-                color: NocheColors.label,
-                semanticLabel: TownWording.buildingLockedSemantic(label),
-              ),
-            ),
-          ),
-        ),
-      );
-    } else {
+    if (isOpen) {
       if (topNeed != null) {
         final badgeStart = clampX(
           (rect.x + rect.w) * stageScale - 24.0,
@@ -1064,7 +1047,10 @@ class TownMapScreenState extends State<TownMapScreen>
 
     const maxPinW = 92.0;
     const pinH = 24.0;
-    final estPinW = (label.length * 6.4 + 16.0).clamp(38.0, maxPinW);
+    final estPinW = (pinLabel.length * 6.4 + (isOpen ? 16.0 : 30.0)).clamp(
+      38.0,
+      maxPinW,
+    );
     final pinStart = clampX(
       (rect.x + rect.w * 0.5) * stageScale - estPinW * 0.5,
       estPinW,
@@ -1115,19 +1101,35 @@ class TownMapScreenState extends State<TownMapScreen>
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.center,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  softWrap: false,
-                  textDirection: dir,
-                  locale: locale,
-                  style:
-                      NocheType.forScript(
-                        NocheType.labelStrong,
-                        pack.language.script,
-                      ).copyWith(
-                        color: isOpen ? NocheColors.text : NocheColors.label,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!isOpen) ...[
+                      NocheIcon(
+                        NocheIcons.lock,
+                        key: TownMapKeys.buildingLockKey(building.id),
+                        size: 11,
+                        color: NocheColors.label,
                       ),
+                      const SizedBox(width: 4),
+                    ],
+                    Text(
+                      pinLabel,
+                      maxLines: 1,
+                      softWrap: false,
+                      textDirection: dir,
+                      locale: locale,
+                      style:
+                          NocheType.forScript(
+                            NocheType.labelStrong,
+                            pack.language.script,
+                          ).copyWith(
+                            color: isOpen
+                                ? NocheColors.text
+                                : NocheColors.label,
+                          ),
+                    ),
+                  ],
                 ),
               ),
             ),

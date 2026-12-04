@@ -878,14 +878,14 @@ abstract final class TownMapBake {
     void addPadlock(double px, double py, double pz) {
       if (isOpen) return;
       if (worldSprites != null) {
-        final lock = worldSprites.sprite('prop_padlock', height: 10);
+        final lock = worldSprites.sprite('prop_padlock', height: 7);
         if (lock != null) {
           final p = iso.project(px, py, pz);
           _blitWorldSprite(
             iso: iso,
             sprite: lock,
             cx: p.sx.round(),
-            baseY: p.sy.round() + 4,
+            baseY: p.sy.round() + 2,
             depth: p.d + 0.6,
           );
           return;

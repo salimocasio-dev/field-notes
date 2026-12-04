@@ -9,6 +9,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_map_art.dart';
 import 'package:feature_town/src/town_map_screen.dart';
 import 'package:feature_town/src/town_room_art.dart';
@@ -337,6 +338,13 @@ void main() {
         onDispatch: (_, _) => const TownNoOpEvent(),
       );
 
+      final progress = FakeProgressStore();
+      for (final stage in TownA1Layer.extractStages(signedEsPack)) {
+        for (final item in stage.items) {
+          TownA1Layer.recordWordMetInProgress(progress, item.id);
+        }
+      }
+
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundaryKey,
@@ -354,6 +362,7 @@ void main() {
                   services: makeRoomServices(
                     engine: engine,
                     pack: signedEsPack,
+                    progress: progress,
                     reduceMotion: !triggerTravel,
                   ),
                   spritePack: creators,
@@ -368,18 +377,26 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      if (triggerTravel) {
-        await tester.tap(
-          find.byKey(TownMapKeys.buildingCardKey('town_square')),
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 260));
+      Future<void> drainPixelDecode() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump();
+        }
       }
 
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pump();
+      if (triggerTravel) {
+        await drainPixelDecode();
+        await tester.tap(
+          find.byKey(TownMapKeys.buildingCardKey('grocery_store')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byKey(TownMapKeys.travelBannerKey), findsOneWidget);
+      }
+
+      await drainPixelDecode();
 
       final boundary = tester.renderObject<RenderRepaintBoundary>(
         find.byKey(boundaryKey),

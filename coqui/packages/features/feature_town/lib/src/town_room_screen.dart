@@ -2266,6 +2266,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
               : math.min(maxW / _frame.w, maxH / _frame.h);
           final displayW = _frame.w * stageScale;
           final displayH = _frame.h * stageScale;
+          final topHudClearPicY = pad.top > 0
+              ? (pad.top + 8 + 44 + 4 + (displayH - availH) * 0.5) / stageScale
+              : 0.0;
 
           final prompt = effectiveActivePrompt;
           final stageWidget = _buildStage(
@@ -2274,6 +2277,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
             bundle: bundle,
             displayW: displayW,
             displayH: displayH,
+            topHudClearPicY: topHudClearPicY,
             locale: locale,
             isHome: isHome,
             isListeningPrompt: prompt?.kind == TownPromptKind.listening,
@@ -2633,6 +2637,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     required TownRoomVisualBundle bundle,
     required double displayW,
     required double displayH,
+    required double topHudClearPicY,
     required Locale locale,
     required bool isHome,
     required bool isListeningPrompt,
@@ -2643,7 +2648,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       frameH: _frame.h,
       onlyVisible: true,
     );
-    final signPlacements = <TownSignPlacement>[
+    final rawSigns = <TownSignPlacement>[
       for (final rect in visibleSigns)
         if ((pack.signs[rect.textKey] ?? '').isNotEmpty)
           TownSignPlacement(
@@ -2655,6 +2660,40 @@ class TownRoomScreenState extends State<TownRoomScreen>
             h: rect.h,
           ),
     ];
+    final signPlacements = <TownSignPlacement>[];
+    if (topHudClearPicY > 0.0 && rawSigns.isNotEmpty) {
+      rawSigns.sort((a, b) => a.y.compareTo(b.y));
+      final maxBottomPicY = _frame.h * 0.42;
+      double prevBottom = topHudClearPicY;
+      for (final sign in rawSigns) {
+        var nextY = sign.y;
+        var nextH = sign.h;
+        if (nextY < topHudClearPicY) {
+          nextH = math.min(sign.h, 16.0);
+          nextY = topHudClearPicY;
+        }
+        if (nextY < prevBottom && signPlacements.isNotEmpty) {
+          nextH = math.min(nextH, 16.0);
+          nextY = math.min(
+            prevBottom + 2.0,
+            math.max(topHudClearPicY, maxBottomPicY - nextH),
+          );
+        }
+        prevBottom = math.max(prevBottom, nextY + nextH);
+        signPlacements.add(
+          TownSignPlacement(
+            id: sign.id,
+            text: sign.text,
+            x: sign.x,
+            y: nextY,
+            w: sign.w,
+            h: nextH,
+          ),
+        );
+      }
+    } else {
+      signPlacements.addAll(rawSigns);
+    }
 
     final building = pack.layout.buildingById(snapshot.currentBuildingId);
     final buildingLabel = building != null
