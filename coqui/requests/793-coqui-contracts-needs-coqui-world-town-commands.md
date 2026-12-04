@@ -12,6 +12,12 @@ In `coqui/packages/core/coqui_world/`, replace the no-op arm in `TownWorldEngine
 
 A repeated plan id should not add a second plan.
 
+A negative `rewardMoney` on `CompleteStop` must never take money away. `completeStop` ignores it today; keep that, with a test.
+
+`payExpense` already answers `invalid_amount` for an amount of 0 or less.
+
+A blank `expenseId`, `wordId` or `buildingId` must get a `TownNoOpEvent` with a reason.
+
 Add tests for each command, including the case where the command discovers a pass-out (the clock sync inside `dispatch` already returns the pass-out event first).
 
 ## Why
