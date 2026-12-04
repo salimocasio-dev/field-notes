@@ -209,13 +209,14 @@ class SharedProgress {
   void addMinutes(
     double m,
     DateTime today, {
+    required bool markStreakDay,
     String? languageCode,
     bool? hasProgress,
     Object? source,
   }) {
     _db['minutos'] = jsNumberOut(minutes + m);
     final d = civilDayKey(today);
-    _dias[d] = jsTruthy(_dias[d]) ? _dias[d] : 1;
+    if (markStreakDay && !jsTruthy(_dias[d])) _dias[d] = 1;
     final prev = jsTruthy(_minutosDia[d]) ? jsToNumber(_minutosDia[d]) : 0.0;
     _minutosDia[d] = jsNumberOut(prev + m);
     pruneMinutesByDay(_minutosDia, today);
@@ -223,6 +224,13 @@ class SharedProgress {
       _updateRecordedLanguage(languageCode, hasProgress);
     }
     save(source: source);
+  }
+
+  void recordStreakDay(String dayKey) {
+    if (jsTruthy(_dias[dayKey])) return;
+    _dias[dayKey] = 1;
+    // This is a shared-only save, so every listener receives the update.
+    save();
   }
 
   void recordDayActivity(
