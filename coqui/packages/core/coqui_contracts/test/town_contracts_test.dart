@@ -723,6 +723,511 @@ void main() {
     );
   });
 
+  group('TownNpc room placement, life stage and doorways', () {
+    final appearance = CharacterAppearance(
+      bodyId: 'body_b',
+      skinToneId: 'tone_4',
+      hairId: 'hair_bun',
+      hairColorId: 'brown',
+      accentColorId: 'amber',
+      gearIds: ['apron'],
+    );
+
+    TownNpc npc({
+      CefrLevel level = CefrLevel.a1,
+      String? homeRoomId,
+      Map<TownTimeBlock, String?> roomSchedule = const {},
+      TownLifeStage? minLifeStage,
+      String? spriteId,
+      TownFlagCondition? requiresFlag,
+    }) => TownNpc(
+      id: 'rosa',
+      name: 'Rosa',
+      role: 'baker',
+      level: level,
+      homeBuildingId: 'family_house',
+      appearance: appearance,
+      homeRoomId: homeRoomId,
+      roomSchedule: roomSchedule,
+      minLifeStage: minLifeStage,
+      spriteId: spriteId,
+      requiresFlag: requiresFlag,
+    );
+
+    Map<String, dynamic> legacyJson() => {
+      'id': 'luis',
+      'name': 'Luis',
+      'role': 'neighbor',
+      'appearance': appearance.toJson(),
+    };
+
+    const newKeys = [
+      'homeRoomId',
+      'roomSchedule',
+      'minLifeStage',
+      'spriteId',
+      'requiresFlag',
+    ];
+
+    final full = npc(
+      level: CefrLevel.a2,
+      homeRoomId: 'family_house_kitchen',
+      roomSchedule: {
+        TownTimeBlock.morning: 'family_house_kitchen',
+        TownTimeBlock.midday: null,
+        TownTimeBlock.evening: 'family_house_front',
+      },
+      minLifeStage: TownLifeStage.a1Kid,
+      spriteId: 'ani_coqui',
+      requiresFlag: TownFlagCondition(
+        key: 'chosenSpouseId',
+        equals: 'spouse_f',
+      ),
+    );
+
+    test('full NPC round-trips through jsonEncode and jsonDecode', () {
+      final decoded = TownNpc.fromJson(
+        jsonDecode(jsonEncode(full.toJson())) as Map<String, dynamic>,
+      );
+      expect(decoded, full);
+      expect(decoded.hashCode, full.hashCode);
+      expect(decoded.roomSchedule.containsKey(TownTimeBlock.midday), isTrue);
+      expect(decoded.roomSchedule[TownTimeBlock.midday], isNull);
+      expect(decoded.roomSchedule.length, 3);
+    });
+
+    test('JSON shape is exact', () {
+      final json = full.toJson();
+      expect(json['homeRoomId'], 'family_house_kitchen');
+      expect(json['roomSchedule'], {
+        'morning': 'family_house_kitchen',
+        'midday': null,
+        'evening': 'family_house_front',
+      });
+      expect(json['minLifeStage'], 'a1_kid');
+      expect(json['spriteId'], 'ani_coqui');
+      expect(json['requiresFlag'], {
+        'key': 'chosenSpouseId',
+        'equals': 'spouse_f',
+      });
+      expect(
+        npc(minLifeStage: TownLifeStage.a2Adult).toJson()['minLifeStage'],
+        'a2_adult',
+      );
+    });
+
+    test('legacy JSON gives defaults and writes none of the new keys', () {
+      final legacy = TownNpc.fromJson(legacyJson());
+      expect(legacy.homeRoomId, isNull);
+      expect(legacy.roomSchedule, isEmpty);
+      expect(legacy.minLifeStage, isNull);
+      expect(legacy.spriteId, isNull);
+      expect(legacy.requiresFlag, isNull);
+      final out = legacy.toJson();
+      for (final k in newKeys) {
+        expect(out.containsKey(k), isFalse, reason: k);
+      }
+      expect(out, TownNpc.fromJson(legacyJson()).toJson());
+    });
+
+    test('explicit JSON nulls give defaults', () {
+      final j = legacyJson();
+      for (final k in newKeys) {
+        j[k] = null;
+      }
+      final parsed = TownNpc.fromJson(j);
+      expect(parsed, TownNpc.fromJson(legacyJson()));
+      expect(parsed.roomSchedule, isEmpty);
+      expect(parsed.hasRoomPlacement, isFalse);
+    });
+
+    test('equality and hashCode see every new field', () {
+      final base = npc(
+        homeRoomId: 'a',
+        roomSchedule: {TownTimeBlock.morning: 'a'},
+        minLifeStage: TownLifeStage.a1Kid,
+        spriteId: 's',
+        requiresFlag: TownFlagCondition(key: 'k'),
+      );
+      final same = npc(
+        homeRoomId: 'a',
+        roomSchedule: {TownTimeBlock.morning: 'a'},
+        minLifeStage: TownLifeStage.a1Kid,
+        spriteId: 's',
+        requiresFlag: TownFlagCondition(key: 'k'),
+      );
+      expect(same, base);
+      expect(same.hashCode, base.hashCode);
+      final others = [
+        npc(
+          homeRoomId: 'b',
+          roomSchedule: {TownTimeBlock.morning: 'a'},
+          minLifeStage: TownLifeStage.a1Kid,
+          spriteId: 's',
+          requiresFlag: TownFlagCondition(key: 'k'),
+        ),
+        npc(
+          homeRoomId: 'a',
+          roomSchedule: {TownTimeBlock.morning: 'b'},
+          minLifeStage: TownLifeStage.a1Kid,
+          spriteId: 's',
+          requiresFlag: TownFlagCondition(key: 'k'),
+        ),
+        npc(
+          homeRoomId: 'a',
+          roomSchedule: {TownTimeBlock.midday: 'a'},
+          minLifeStage: TownLifeStage.a1Kid,
+          spriteId: 's',
+          requiresFlag: TownFlagCondition(key: 'k'),
+        ),
+        npc(
+          homeRoomId: 'a',
+          roomSchedule: {TownTimeBlock.morning: 'a'},
+          minLifeStage: TownLifeStage.a2Adult,
+          spriteId: 's',
+          requiresFlag: TownFlagCondition(key: 'k'),
+        ),
+        npc(
+          homeRoomId: 'a',
+          roomSchedule: {TownTimeBlock.morning: 'a'},
+          minLifeStage: TownLifeStage.a1Kid,
+          spriteId: 't',
+          requiresFlag: TownFlagCondition(key: 'k'),
+        ),
+        npc(
+          homeRoomId: 'a',
+          roomSchedule: {TownTimeBlock.morning: 'a'},
+          minLifeStage: TownLifeStage.a1Kid,
+          spriteId: 's',
+          requiresFlag: TownFlagCondition(key: 'k', equals: 1),
+        ),
+        npc(
+          homeRoomId: 'a',
+          roomSchedule: {TownTimeBlock.morning: 'a'},
+          minLifeStage: TownLifeStage.a1Kid,
+          spriteId: 's',
+        ),
+      ];
+      for (final o in others) {
+        expect(o, isNot(base));
+        expect(o.hashCode, isNot(base.hashCode));
+      }
+      expect(npc(roomSchedule: {TownTimeBlock.morning: null}), isNot(npc()));
+    });
+
+    test('schedule is unmodifiable and not aliased to the caller map', () {
+      final source = <TownTimeBlock, String?>{TownTimeBlock.morning: 'a'};
+      final n = npc(roomSchedule: source);
+      source[TownTimeBlock.night] = 'b';
+      expect(n.roomSchedule.length, 1);
+      expect(
+        () => n.roomSchedule[TownTimeBlock.night] = 'b',
+        throwsUnsupportedError,
+      );
+    });
+
+    test('roomForBlock', () {
+      final none = npc();
+      for (final b in TownTimeBlock.values) {
+        expect(none.roomForBlock(b), isNull);
+      }
+      final homeOnly = npc(homeRoomId: 'home');
+      for (final b in TownTimeBlock.values) {
+        expect(homeOnly.roomForBlock(b), 'home');
+      }
+      final scheduled = npc(
+        homeRoomId: 'home',
+        roomSchedule: {
+          TownTimeBlock.morning: 'kitchen',
+          TownTimeBlock.midday: null,
+        },
+      );
+      expect(scheduled.roomForBlock(TownTimeBlock.morning), 'kitchen');
+      expect(scheduled.roomForBlock(TownTimeBlock.midday), isNull);
+      expect(scheduled.roomForBlock(TownTimeBlock.night), isNull);
+    });
+
+    test('hasRoomPlacement', () {
+      expect(npc().hasRoomPlacement, isFalse);
+      expect(npc(homeRoomId: 'a').hasRoomPlacement, isTrue);
+      expect(
+        npc(roomSchedule: {TownTimeBlock.night: 'a'}).hasRoomPlacement,
+        isTrue,
+      );
+      final allNull = npc(
+        roomSchedule: {for (final b in TownTimeBlock.values) b: null},
+      );
+      expect(allNull.hasRoomPlacement, isTrue);
+      expect(allNull.roomForBlock(TownTimeBlock.morning), isNull);
+    });
+
+    test('isVisibleFor level gate for all level pairs', () {
+      for (final npcLevel in CefrLevel.values) {
+        for (final learner in CefrLevel.values) {
+          expect(
+            npc(level: npcLevel).isVisibleFor(
+              learnerLevel: learner,
+              lifeStage: TownLifeStage.a1Kid,
+            ),
+            learner.index >= npcLevel.index,
+            reason: '${npcLevel.name} for ${learner.name}',
+          );
+        }
+      }
+    });
+
+    test('isVisibleFor life stage gate', () {
+      final kidMin = npc(minLifeStage: TownLifeStage.a1Kid);
+      final adultMin = npc(minLifeStage: TownLifeStage.a2Adult);
+      for (final stage in TownLifeStage.values) {
+        expect(
+          kidMin.isVisibleFor(learnerLevel: CefrLevel.b2, lifeStage: stage),
+          isTrue,
+        );
+      }
+      expect(
+        adultMin.isVisibleFor(
+          learnerLevel: CefrLevel.b2,
+          lifeStage: TownLifeStage.a1Kid,
+        ),
+        isFalse,
+      );
+      expect(
+        adultMin.isVisibleFor(
+          learnerLevel: CefrLevel.b2,
+          lifeStage: TownLifeStage.a2Adult,
+        ),
+        isTrue,
+      );
+    });
+
+    test('isVisibleFor keeps the two spouses apart', () {
+      final f = npc(
+        requiresFlag: TownFlagCondition(
+          key: 'chosenSpouseId',
+          equals: 'spouse_f',
+        ),
+      );
+      final m = npc(
+        requiresFlag: TownFlagCondition(
+          key: 'chosenSpouseId',
+          equals: 'spouse_m',
+        ),
+      );
+      bool vis(TownNpc n, [Map<String, Object?> flags = const {}]) =>
+          n.isVisibleFor(
+            learnerLevel: CefrLevel.b2,
+            lifeStage: TownLifeStage.a2Adult,
+            worldFlags: flags,
+          );
+      expect(vis(f), isFalse);
+      expect(vis(m), isFalse);
+      expect(vis(f, {'chosenSpouseId': 'spouse_f'}), isTrue);
+      expect(vis(m, {'chosenSpouseId': 'spouse_f'}), isFalse);
+      expect(vis(m, {'chosenSpouseId': 'spouse_m'}), isTrue);
+      expect(vis(f, {'chosenSpouseId': 'spouse_m'}), isFalse);
+    });
+
+    test('TownFlagCondition rules', () {
+      final isTrue_ = TownFlagCondition(key: 'k');
+      expect(isTrue_.isMetBy({'k': true}), isTrue);
+      expect(isTrue_.isMetBy({'k': 'true'}), isFalse);
+      expect(isTrue_.isMetBy({'k': 1}), isFalse);
+      expect(isTrue_.isMetBy({'k': false}), isFalse);
+      expect(isTrue_.isMetBy({}), isFalse);
+      expect(
+        TownFlagCondition(key: 'k', equals: false).isMetBy({'k': false}),
+        isTrue,
+      );
+      expect(TownFlagCondition(key: 'k', equals: false).isMetBy({}), isFalse);
+      expect(TownFlagCondition(key: 'k', equals: 3).isMetBy({'k': 3}), isTrue);
+      expect(TownFlagCondition(key: 'k', equals: 3).isMetBy({'k': 4}), isFalse);
+      expect(
+        TownFlagCondition(key: 'k', equals: 'a').isMetBy({'k': 'a'}),
+        isTrue,
+      );
+      expect(
+        TownFlagCondition(key: 'k', equals: [1, 2]).isMetBy({
+          'k': [1, 2],
+        }),
+        isTrue,
+      );
+      final round = TownFlagCondition.fromJson(
+        jsonDecode(jsonEncode(TownFlagCondition(key: 'k', equals: 3).toJson()))
+            as Map<String, dynamic>,
+      );
+      expect(round, TownFlagCondition(key: 'k', equals: 3));
+      expect(round.hashCode, TownFlagCondition(key: 'k', equals: 3).hashCode);
+      expect(isTrue_.toJson().containsKey('equals'), isFalse);
+    });
+
+    test('bad values throw ArgumentError', () {
+      expect(() => TownLifeStage.fromJson('a3_senior'), throwsArgumentError);
+      expect(() => TownLifeStage.fromJson(null), throwsArgumentError);
+      expect(() => TownLifeStage.fromJson('a1Kid'), throwsArgumentError);
+      expect(TownLifeStage.fromJson('a2_adult'), TownLifeStage.a2Adult);
+      expect(
+        () => TownNpc.fromJson(legacyJson()..['minLifeStage'] = 'old'),
+        throwsArgumentError,
+      );
+      expect(
+        () => TownNpc.fromJson(legacyJson()..['roomSchedule'] = {'dawn': 'a'}),
+        throwsArgumentError,
+      );
+      for (final blank in ['', '  ']) {
+        expect(
+          () => npc(roomSchedule: {TownTimeBlock.morning: blank}),
+          throwsArgumentError,
+        );
+        expect(
+          () => TownNpc.fromJson(
+            legacyJson()..['roomSchedule'] = {'morning': blank},
+          ),
+          throwsArgumentError,
+        );
+      }
+    });
+
+    TownRoomDoorway doorway({
+      TownDoorwayTargetKind kind = TownDoorwayTargetKind.room,
+      String? target = 'kitchen',
+      String? labelKey,
+    }) => TownRoomDoorway(
+      id: 'd1',
+      targetKind: kind,
+      targetRoomId: target,
+      x: 10,
+      y: 20.5,
+      w: 30,
+      h: 40,
+      direction: TownDoorwayDirection.north,
+      labelKey: labelKey,
+    );
+
+    test('doorway round-trips for both kinds', () {
+      for (final d in [
+        doorway(labelKey: 'sign_kitchen'),
+        doorway(kind: TownDoorwayTargetKind.townMap, target: null),
+      ]) {
+        final decoded = TownRoomDoorway.fromJson(
+          jsonDecode(jsonEncode(d.toJson())) as Map<String, dynamic>,
+        );
+        expect(decoded, d);
+        expect(decoded.hashCode, d.hashCode);
+      }
+      final json = doorway().toJson();
+      expect(json['targetKind'], 'room');
+      expect(json['direction'], 'north');
+      expect(json['x'], 10);
+      expect(json['y'], 20.5);
+      expect(json.containsKey('labelKey'), isFalse);
+      final exit = doorway(
+        kind: TownDoorwayTargetKind.townMap,
+        target: null,
+      ).toJson();
+      expect(exit.containsKey('targetRoomId'), isFalse);
+      expect(doorway(), isNot(doorway(target: 'other')));
+      expect(doorway(), isNot(doorway(labelKey: 'x')));
+    });
+
+    test('invalid doorway targets throw from constructor and fromJson', () {
+      final bad = <(TownDoorwayTargetKind, String?)>[
+        (TownDoorwayTargetKind.room, null),
+        (TownDoorwayTargetKind.room, ''),
+        (TownDoorwayTargetKind.room, '  '),
+        (TownDoorwayTargetKind.townMap, 'kitchen'),
+        (TownDoorwayTargetKind.townMap, ''),
+      ];
+      for (final (kind, target) in bad) {
+        expect(
+          () => doorway(kind: kind, target: target),
+          throwsArgumentError,
+          reason: '${kind.name} $target',
+        );
+        expect(
+          () => TownRoomDoorway.fromJson({
+            'id': 'd1',
+            'targetKind': kind.name,
+            'targetRoomId': target,
+            'x': 1,
+            'y': 1,
+            'w': 1,
+            'h': 1,
+            'direction': 'north',
+          }),
+          throwsArgumentError,
+          reason: '${kind.name} $target',
+        );
+      }
+    });
+
+    test('unknown doorway direction and target kind throw', () {
+      Map<String, dynamic> raw({String kind = 'room', String dir = 'north'}) =>
+          {
+            'id': 'd1',
+            'targetKind': kind,
+            'targetRoomId': kind == 'room' ? 'kitchen' : null,
+            'x': 1,
+            'y': 1,
+            'w': 1,
+            'h': 1,
+            'direction': dir,
+          };
+      expect(
+        () => TownRoomDoorway.fromJson(raw(dir: 'up')),
+        throwsArgumentError,
+      );
+      expect(
+        () => TownRoomDoorway.fromJson(raw(kind: 'outside')),
+        throwsArgumentError,
+      );
+      for (final dir in TownDoorwayDirection.values) {
+        expect(TownRoomDoorway.fromJson(raw(dir: dir.name)).direction, dir);
+      }
+    });
+
+    TownRoomLayout room({List<TownRoomDoorway> doorways = const []}) =>
+        TownRoomLayout(
+          id: 'front',
+          buildingId: 'family_house',
+          level: CefrLevel.a1,
+          sizeW: 100,
+          sizeH: 80,
+          doorways: doorways,
+        );
+
+    test('TownRoomLayout doorways', () {
+      final withDoors = room(
+        doorways: [
+          doorway(),
+          doorway(kind: TownDoorwayTargetKind.townMap, target: null),
+        ],
+      );
+      final decoded = TownRoomLayout.fromJson(
+        jsonDecode(jsonEncode(withDoors.toJson())) as Map<String, dynamic>,
+      );
+      expect(decoded, withDoors);
+      expect(decoded.hashCode, withDoors.hashCode);
+      expect(decoded.doorways.length, 2);
+
+      final plain = room();
+      expect(plain.doorways, isEmpty);
+      expect(plain.toJson().containsKey('doorways'), isFalse);
+      final legacy = plain.toJson();
+      expect(TownRoomLayout.fromJson(legacy).doorways, isEmpty);
+
+      expect(withDoors, isNot(plain));
+      expect(withDoors.hashCode, isNot(plain.hashCode));
+      expect(withDoors, isNot(room(doorways: [doorway()])));
+
+      final source = [doorway()];
+      final r = room(doorways: source);
+      source.add(doorway(target: 'other'));
+      expect(r.doorways.length, 1);
+      expect(() => r.doorways.add(doorway()), throwsUnsupportedError);
+    });
+  });
+
   group('TownCommand and TownEvent exhaustive switches & equality', () {
     test('exhaustive switch over all 13 TownCommand variants', () {
       final appearance = CharacterAppearance(
