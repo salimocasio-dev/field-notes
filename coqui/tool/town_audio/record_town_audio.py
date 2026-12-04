@@ -42,6 +42,7 @@ def parse_args(argv):
     parser.add_argument("--pack", choices=PACK_DIALECTS, default="es")
     parser.add_argument("--wave", choices=(WAVE1, "all"), default=WAVE1)
     parser.add_argument("--speakers", help="comma-separated manifest speaker IDs")
+    parser.add_argument("--voices", type=Path, help="Dart-compatible JSON map of stored cast voices")
     parser.add_argument("--limit", type=positive, help="maximum newly requested clips")
     parser.add_argument("--dry-run", action="store_true", help="show the plan without recording")
     parser.add_argument("--batch", action="store_true", help="use the Gemini Batch API")
@@ -58,7 +59,12 @@ def select(pack, args, recovered=()):
     unknown = args.speakers - {clip.speaker for clip in pack.clips.values()}
     if unknown:
         raise RecorderError(f"Unknown speakers in {pack.name}: {', '.join(sorted(unknown))}")
-    return pack.selection(args.wave, args.speakers, args.limit, args.resume, recovered)
+    clips, skipped = pack.selection(args.wave, args.speakers, args.limit, args.resume, recovered)
+    if args.voices is not None:
+        missing = sorted({c.voice_id for c in clips if not c.voice.startswith("voice_")})
+        if missing:
+            raise RecorderError(f"Missing stored voices for {', '.join(missing)}")
+    return clips, skipped
 
 
 def report(root, pack, args, clips, skipped, out):
@@ -272,7 +278,7 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
     root = root.resolve()
     key = ""
     try:
-        pack = load_pack(root, args.pack)
+        pack = load_pack(root, args.pack, args.voices)
         clips, skipped = select(pack, args)
         if args.dry_run:
             report(root, pack, args, clips, skipped, out)
@@ -287,7 +293,7 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
         town = checked_path(root, "content", "town", directory=True)
         with recording_lock(town):
             # Recheck manifest and outputs after acquiring the shared lock.
-            pack = load_pack(root, args.pack)
+            pack = load_pack(root, args.pack, args.voices)
             clips, _ = select(pack, args)
             if any(not clip.wave1 for clip in clips):
                 raise RecorderError("Recording is approved for Wave 1 A1 clips only")
@@ -302,6 +308,14 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
             recovered.update(recover_standard(journal, ffmpeg, out))
             clips, skipped = select(pack, args, recovered)
             print(f"{len(clips)} pending clips, {skipped} skipped", file=out)
+            route = "batch" if args.batch else "standard"
+            retakes = number(pack.data["costEstimate"]["retakeBufferMultiplier"], "retake buffer")
+            projected = estimate(route, year_at(now()), clips) * retakes
+            if projected > remaining():
+                raise RecorderError(
+                    f"Wave 1 ${CAP} cap: estimated {route} cost with retakes is ${projected:.6f}, "
+                    f"with ${remaining():.6f} available. Choose a smaller selection or batch pricing."
+                )
             if args.batch:
                 run_batch(gemini, journal, ffmpeg, clips, remaining, now, out)
             else:

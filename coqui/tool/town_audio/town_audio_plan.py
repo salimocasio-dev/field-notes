@@ -25,7 +25,7 @@ PRICES = {
 # Page 31 cast personas paired with Gemini's named prebuilt voices.
 # https://ai.google.dev/gemini-api/docs/speech-generation#prebuilt-voices
 VOICES = {
-    "mama": ("Sulafat", "Warm, patient motherly mezzo with steady encouragement."),
+    "mama": ("voice_thlgpp3y3u7y", "Warm, patient motherly mezzo with steady encouragement."),
     "papa": ("Algieba", "Grounded baritone with calm, practical warmth."),
     "abuela": ("Gacrux", "Comforting elder alto with gentle melodic phrasing."),
     "abuelo": ("Algenib", "Slightly gravelly elder bass-baritone with warm storyteller cadence."),
@@ -203,7 +203,41 @@ def clip_path(directory, dialect, value):
     return checked_path(directory, *parts)
 
 
-def load_pack(root, name):
+def stored_assignments(directory, dialect, manifest_clips, voices_file):
+    """Keep the voice of published Day 1 clips and honor the Dart voice map."""
+    assigned = {}
+
+    def remember(slot, voice):
+        if not isinstance(slot, str) or not isinstance(voice, str):
+            raise RecorderError("Invalid recorded voice assignment")
+        if assigned.setdefault(slot, voice) != voice:
+            raise RecorderError(f"Cast assignment conflicts with the recorded voice for {slot}")
+
+    for raw in manifest_clips.values():
+        clip = require_object(raw, "manifest clip")
+        if "recordedVoice" in clip:
+            remember(clip["voiceId"], clip["recordedVoice"])
+
+    ledger = checked_path(directory, "audio", dialect, "recordings.json")
+    if ledger.exists():
+        entries = require_object(read_json(ledger)["clips"], "Dart ledger clips")
+        for entry in entries.values():
+            entry = require_object(entry, "Dart ledger entry")
+            if entry.get("finished") is True:
+                remember(entry["voiceId"], entry["storedVoice"])
+    if voices_file is not None:
+        for slot, voice in require_object(read_json(voices_file), "voice map").items():
+            if not isinstance(voice, str) or not re.fullmatch(r"voice_[a-z0-9]+", voice):
+                raise RecorderError(f"Invalid stored Gemini voice for {slot}")
+            remember(slot, voice)
+    for slot, voice in assigned.items():
+        default = VOICES.get(slot.split("__")[0])
+        if not (default and voice == default[0]) and not re.fullmatch(r"voice_[a-z0-9]+", voice):
+            raise RecorderError(f"Invalid recorded Gemini voice for {slot}")
+    return assigned
+
+
+def load_pack(root, name, voices_file=None):
     if name not in PACK_DIALECTS:
         raise RecorderError(f"Unknown Town pack {name!r}")
     directory = checked_path(root, "content", "town", name, directory=True)
@@ -225,11 +259,13 @@ def load_pack(root, name):
             if not isinstance(wave1.get(field), str) or not wave1[field].strip():
                 raise RecorderError(f"Missing {WAVE1}.{field}")
 
+    manifest_clips = require_object(data.get("clips"), "clips")
+    stored = stored_assignments(directory, dialect, manifest_clips, voices_file)
     clips = {}
     paths = set()
     assigned = {}
-    for clip_id, raw in require_object(data.get("clips"), "clips").items():
-        clip = parse_clip(clip_id, raw, directory, name, dialect, wave1)
+    for clip_id, raw in manifest_clips.items():
+        clip = parse_clip(clip_id, raw, directory, name, dialect, wave1, stored)
         path_key = str(clip.path).casefold()
         if path_key in paths:
             raise RecorderError(f"Duplicate output path {clip.path}")
@@ -241,7 +277,7 @@ def load_pack(root, name):
     return Pack(name, directory, manifest, data, clips)
 
 
-def parse_clip(clip_id, raw, directory, name, dialect, wave1):
+def parse_clip(clip_id, raw, directory, name, dialect, wave1, stored):
     raw = require_object(raw, f"clip {clip_id}")
     for field in ("speakerId", "voiceId", "text", "style"):
         if not isinstance(raw.get(field), str) or not raw[field].strip():
@@ -252,6 +288,7 @@ def parse_clip(clip_id, raw, directory, name, dialect, wave1):
     if speaker not in allowed or raw["voiceId"] != f"{speaker}__{expected_dialect}":
         raise RecorderError(f"Unknown or aliased voice for {clip_id}: {raw['voiceId']}")
     voice, persona = VOICES[speaker]
+    voice = stored.get(raw["voiceId"], voice)
     meta = require_object(raw.get("metadata"), f"metadata of {clip_id}")
     wave = meta.get("wave")
     if wave is not None and (type(wave) is not int or wave not in (1, 2)):

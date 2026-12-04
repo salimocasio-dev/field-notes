@@ -217,6 +217,7 @@ class Journal:
             fsync_directory(stage.parent)
         if counters == commit["before"]:
             after = commit["after"]
+            self.pack.data["clips"][clip_id]["recordedVoice"] = clip.voice
             self.pack.data["ttsCallsExecuted"] = after["calls"]
             self.pack.data["costEstimate"]["amountSpentUsd"] = after["usd"]
             if self.pack.wave1 is not None:

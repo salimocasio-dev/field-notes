@@ -23,6 +23,15 @@ is available in dry runs. The recorder uses character assignments from
 [the cast registry](../../../docs/proyecto/31-town-cast-voices.md) and the
 [Gemini voice catalog](https://ai.google.dev/gemini-api/docs/speech-generation#prebuilt-voices).
 
+Mamá defaults to the stored voice used to audition A1 pacing, and Nadia to her
+approved Arabic voice. Existing Day 1 recordings supply their characters’
+stored voices automatically. For the remaining slots the CLI uses the distinct
+prebuilt assignments allowed by #880. Pass the same `--voices <file.json>` as
+the Dart recorder to use a custom cast. With that option, every selected voice
+must resolve to a stored ID and any conflict with recorded Day 1 clips stops
+the run before it contacts Gemini. Each published clip stores its assignment
+in the manifest so later Python runs keep that voice without the map.
+
 Both recorders share the $0.29 Wave 1 cap in a checkout. The Python recorder
 counts prior Dart ledger spend and reserves budget for one concurrent group
 or one batch at a time. After publishing each clip, it updates

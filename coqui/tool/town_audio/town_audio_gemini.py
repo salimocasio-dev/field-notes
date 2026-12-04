@@ -149,13 +149,13 @@ class Gemini:
         operation = self.request("POST", f"models/{MODEL}:batchGenerateContent", payload)
         return batch_name(operation.get("name"))
 
-    def poll_batch(self, name, polls=120):
-        for _ in range(polls):
+    def poll_batch(self, name):
+        # Batch jobs can take 24 hours. Keep polling the same paid operation.
+        while True:
             operation = self.with_retries("GET", batch_name(name))
             if operation.get("done") is True:
                 return operation
-            self.sleep(5)
-        raise RecorderError(f"{name} is still running. Run again to resume polling.")
+            self.sleep(30)
 
 
 def batch_name(value):

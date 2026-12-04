@@ -214,6 +214,49 @@ class TownAudioTest(unittest.TestCase):
                 pack = load_pack(cli.REPO, code)
                 self.assertEqual(manifest_bytes(pack), pack.manifest.read_bytes())
 
+    def test_day1_ledger_and_explicit_map_keep_character_voices_across_modes(self):
+        ledger = self.output("third").with_name("recordings.json")
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text(json.dumps({"totalUsd": 0, "clips": {"earlier": {
+            "finished": True, "voiceId": "papa__es-PR", "storedVoice": "voice_papa1", "usd": 0,
+        }}}))
+        _, out, _ = self.run_cli("--dry-run")
+        self.assertIn("papa (papa__es-PR): voice_papa1", out)
+        voices = self.root / "voices.json"
+        voices.write_text(json.dumps({"mama__es-PR": "voice_mama2"}))
+        result = batch_result(("third", {"response": reply()}))
+        with self.offline((200, {"name": "batches/test"}), (200, result)) as (http, _):
+            self.assertEqual(self.run_cli("--voices", str(voices), "--batch", "--limit", "1")[0], 0)
+        requests = json.loads(http.requests[0][3])["batch"]["inputConfig"]["requests"]["requests"]
+        self.assertEqual(requests[0]["request"]["generationConfig"]["speechConfig"]["voiceConfig"],
+                         {"voice": "voice_mama2"})
+        self.assertEqual(self.data()["clips"]["third"]["recordedVoice"], "voice_mama2")
+        _, out, _ = self.run_cli("--dry-run")
+        self.assertIn("mama (mama__es-PR): voice_mama2", out)
+        voices.write_text(json.dumps({"papa__es-PR": "voice_different"}))
+        with self.offline():
+            self.assertIn("conflicts with the recorded voice", self.run_cli("--voices", str(voices))[2])
+
+    def test_unaffordable_full_wave_makes_zero_calls(self):
+        self.edit_manifest(lambda d: d["clips"]["third"]["metadata"].update(dur=1600))
+        with self.offline():
+            self.assertIn("estimated standard cost", self.run_cli()[2])
+        self.assertEqual(self.data()["ttsCallsExecuted"], 0)
+
+    def test_explicit_cast_does_not_fill_missing_slots_with_prebuilt_voices(self):
+        voices = self.root / "voices.json"
+        voices.write_text(json.dumps({"mama__es-PR": "voice_mama1"}))
+        with self.offline():
+            self.assertIn("Missing stored voices for papa__es-PR", self.run_cli("--voices", str(voices))[2])
+
+    def test_long_batch_waits_for_completion_in_one_invocation(self):
+        client = rest.Gemini(API_KEY, sleep=lambda _: None)
+        replies = [{"done": False}] * 121 + [{"done": True}]
+        with patch.object(client, "with_retries", side_effect=replies) as get:
+            self.assertTrue(client.poll_batch("batches/test")["done"])
+        self.assertEqual(get.call_count, 122)
+        self.assertTrue(all(call.args == ("GET", "batches/test") for call in get.call_args_list))
+
     def test_python_pricing_matches_dart_plan(self):
         source = (Path(cli.__file__).parent / "plan.dart").read_text()
         for (route, year), (inp, out) in PRICES.items():
@@ -297,7 +340,7 @@ class TownAudioTest(unittest.TestCase):
         self.edit_manifest(lambda d: d["clips"]["later"].update(voiceId="papa__es-PR"))
         self.assertIn("aliased voice", self.run_cli("--dry-run")[2])
         self.make_pack("es")
-        with patch.dict("town_audio_plan.VOICES", {"papa": ("sulafat", "Calm baritone.")}):
+        with patch.dict("town_audio_plan.VOICES", {"papa": ("voice_thlgpp3y3u7y", "Calm baritone.")}):
             self.assertIn("Duplicate Gemini voice", self.run_cli("--dry-run")[2])
         text = self.manifest.read_text(encoding="utf-8")
         self.manifest.write_text(text.replace('"clips":', '"ttsCallsExecuted": 0, "clips":'))
@@ -322,7 +365,7 @@ class TownAudioTest(unittest.TestCase):
             self.assertIn("Puerto Rican Spanish", part["speechMetadata"]["style"])
             self.assertNotIn("A1 Gentle Slow", part["speechMetadata"]["style"])
             self.assertEqual(request["generationConfig"]["speechConfig"]["voiceConfig"], {
-                "prebuiltVoiceConfig": {"voiceName": "Sulafat"},
+                "voice": "voice_thlgpp3y3u7y",
             })
         args, kwargs = encode.call_args
         self.assertEqual(kwargs["input"], PCM)
