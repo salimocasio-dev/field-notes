@@ -56,6 +56,8 @@ Models, interfaces, routes. Pure Dart.
 - `lib/src/video_link.dart`: `isYouTubeVideoId`, `isYouTubePlaylistId`, `youTubeVideoId` and `youTubePlaylistId`. They never throw.
 - `lib/src/word_pictures.dart`: `WordPictureEntry`, `WordPictureIndex`, and `WordPictureCatalog` with `CourseWordPictures`.
 - `lib/src/town.dart`: the Town contracts. `TownItem` (with an optional `meaning`), the layout (`TownLayout`, `TownBuilding`, `TownStreet`), rooms and doorways (`TownRoomLayout`, `TownRoomDoorway`), `TownNpc`, `TownSave`, `TownSnapshot`, the sealed `TownCommand` and `TownEvent`, `TownPack` and `TownEngine`. A new `TownCommand` breaks exhaustive switches in other packages: add it on a `contracts/<n>` branch with a no-op arm in each of them, and a request for the real wiring.
+- `lib/src/phone_voice.dart`: `PhoneVoice` (`canSpeak`, `speak`, `stop`), the phone's own offline voice for a text the course has no recording for, reached as the optional `Services.phoneVoice`.
+- `lib/src/routes.dart`: the sealed `AppRoute`. A new route breaks the shell's exhaustive switches (`addressOf`, `isLessonRoute`): add it on a `contracts/<n>` branch with one arm in each and its address both ways, and a request for the screen.
 - Progress capabilities, each its own interface with an extension on `ProgressStore`: `FlushableProgressStore` (`flush`), `TownProgressStore`, `LevelProgressStore`, and `StreakDayProgressStore` (`addLearningMinutes` adds minutes and never marks a streak day; `recordStreakDay` marks today; `ProgressStore.addMinutes` does both).
 - `minutesOn(day)` reads the year, month and day of its argument as a civil day and ignores the time and the UTC flag. Callers pick the date in the learner's study calendar first.
 

@@ -2,9 +2,9 @@
 
 ## What I need
 
-The phone's voice is asked for in `707-feature-words-needs-coqui-contracts-phone-voice.md`: a contracts capability, implemented by `coqui_platform` and reached from `Services`. This request builds on that one.
+The phone's voice is the `PhoneVoice` contract in `coqui_contracts`, reached as `Services.phoneVoice`. What still has to land is `coqui_platform`'s implementation (`860-coqui-contracts-needs-coqui-platform-phone-voice.md`). This request builds on that one.
 
-When it has landed, `coqui/app/lib/src/modules.dart` passes that capability's three functions to `ReviewModule`:
+When it has landed, `coqui/app/lib/src/modules.dart` passes that voice's three functions to `ReviewModule`. The shell also passes that same one voice to `Services.phoneVoice` in `coqui/app/lib/src/app.dart`, so Repaso and Words share it and one text is said at a time. When the platform has no voice, both get `null` parameters.
 
 ```dart
 ReviewModule(
@@ -27,7 +27,7 @@ Story #706: a word the course does not know is said by the phone's voice. A feat
 
 ## What I am using meanwhile
 
-The three parameters default to null: no voice. Until the #707 request and this one have both landed, a word the course does not know plays only in ¿Qué significa?, and one with no meaning is not served in Repaso although Words counts it.
+The three parameters default to null: no voice. Until the platform's voice and this request have both landed, a word the course does not know plays only in ¿Qué significa?, and one with no meaning is not served in Repaso although Words counts it.
 
 ## Order and branch
 

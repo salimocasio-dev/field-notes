@@ -287,15 +287,18 @@ void main() {
         pictures: _RecordingSource(),
         storage: (_) => _StubKeyValueStore(),
         entitlements: _StubEntitlements(),
+        phoneVoice: _StubPhoneVoice(),
       );
       expect(direct.scannedPages, isNull);
       expect(direct.webPages, isNull);
       expect(direct.shareInbox, isNull);
+      expect(direct.phoneVoice, isA<_StubPhoneVoice>());
 
       final s = _stubServices(entitlements: _StubEntitlements());
       expect(s.scannedPages, isNull);
       expect(s.webPages, isNull);
       expect(s.shareInbox, isNull);
+      expect(s.phoneVoice, isNull);
     });
 
     test('scannedPages, webPages, and shareInbox pass through when given', () {
@@ -534,6 +537,8 @@ class _StubShareInbox implements ShareInbox {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+class _StubPhoneVoice extends Fake implements PhoneVoice {}
 
 class _StubTownEngine implements TownEngine {
   @override

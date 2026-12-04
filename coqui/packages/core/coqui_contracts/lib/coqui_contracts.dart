@@ -21,6 +21,7 @@ export 'package:coqui_contracts/src/import_sources.dart';
 export 'package:coqui_contracts/src/language.dart';
 export 'package:coqui_contracts/src/mulberry32.dart';
 export 'package:coqui_contracts/src/normalize.dart';
+export 'package:coqui_contracts/src/phone_voice.dart';
 export 'package:coqui_contracts/src/platform.dart';
 export 'package:coqui_contracts/src/progress.dart';
 export 'package:coqui_contracts/src/repaso.dart';
