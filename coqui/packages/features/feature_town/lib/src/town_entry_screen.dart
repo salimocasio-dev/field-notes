@@ -72,7 +72,6 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   StreamSubscription<void>? _progressSub;
   CreatorSpritePack? _spritePack;
   TownWorldSpritePack? _worldSprites;
-  bool? _quietModeOverride;
   late final TownRoomVisualCache _ownedRoomCache = TownRoomVisualCache();
   TownPlan? _pendingArrivalPlan;
 
@@ -219,10 +218,15 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   Future<void> _handleGrowUpSaved(
     CharacterAppearance savedAdultAppearance,
   ) async {
+    final engine = widget.services.townEngine;
+    final hasGraduatedA1 =
+        widget.services.progress.a1Done ||
+        (engine != null &&
+            engine.state.learnerLevel.index >= CefrLevel.a2.index);
+    if (!hasGraduatedA1) return;
     if (_growUpErrorText != null) {
       setState(() => _growUpErrorText = null);
     }
-    final engine = widget.services.townEngine;
     final pack = widget.services.townPack;
     final store = widget.services.storage(TownSaveStore.storageSpace);
 
@@ -526,15 +530,9 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
             worldSprites: _worldSprites,
             roomCache: _effectiveRoomCache,
             lifeStage: _lifeStage,
-            initialQuietMode: _quietModeOverride,
-            onQuietModeChanged: (enabled) => _quietModeOverride = enabled,
             onOpenCloset: () =>
                 setState(() => _mode = _TownEntryMode.editCreator),
             onOpenMap: () => setState(() => _mode = _TownEntryMode.map),
-            onRequestGrowUp: () => setState(() {
-              _growUpErrorText = null;
-              _mode = _TownEntryMode.growUpSendOff;
-            }),
             initialArrivalPlan: _pendingArrivalPlan,
             onArrivalPlanHandled: () => _pendingArrivalPlan = null,
             onFrameRendered: widget.onFrameRendered,

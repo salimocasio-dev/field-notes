@@ -335,8 +335,11 @@ void main() {
             townDay: s.townDay + 1,
             timeBlock: TownTimeBlock.morning,
           );
-        case SetQuietMode():
-          return const TownNoOpEvent(reason: 'quiet_mode_not_wired');
+        case SetQuietMode(:final enabled):
+          engine.emitSnapshot(copyWithState(s, quietMode: enabled));
+          return TownNoOpEvent(
+            reason: enabled ? 'quiet_mode_on' : 'quiet_mode_off',
+          );
       }
     },
   );
