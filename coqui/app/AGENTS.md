@@ -29,7 +29,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   dependency.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
   player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, the Town's
-  fetch, its optional pack loader and clip player, file picker, book file store, web page fetcher).
+  fetch, its optional pack loader and clip player, file picker, book file store, web page fetcher, the phone's voice).
   `coquiTheme()` with `NocheColors.ground` background and `SystemUiOverlayStyle` status bars; a ground `ColoredBox`
   around a root `SafeArea` paints behind transparent system bars, including Android 16; `MaterialApp.router` on
   go_router; the first tap anywhere calls `clips.unlock()`. The start is the loading surface until the storage
@@ -131,7 +131,7 @@ How the app moves:
   leaves it for that tab, or for the Town. Leaving for the Town steps back past the tab under the lesson; leaving a
   lesson the Town opened for a tab puts the tab on top of the Town.
 
-Repaso (order 27): `ReviewModule(imageUrl: bookImageUrl)` gets the book pictures' address, as Biblioteca does. The pictures
+Repaso (order 27): `ReviewModule(imageUrl: bookImageUrl)` gets the book pictures' address, as Biblioteca does. The phone's own voice (`AppPlatform.phoneVoice`, `createPhoneVoice()` in the real app) is made once and is both `Services.phoneVoice` and `ReviewModule`'s `speakText`, `stopSpeaking` and `canSpeakText`, so Words and Repaso share one voice and one text is said at a time; with no voice all are null. The pictures
 of a whole session for readers:
 
 ```

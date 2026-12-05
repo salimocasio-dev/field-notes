@@ -1,5 +1,5 @@
 /// The real platform: coqui_platform's audio, speech, call, storage, haptics, build facts, import picker, book file
-/// store and web page fetcher, and the course read from the old site by address, with the preview content bundled in
+/// store, web page fetcher and phone voice, and the course read from the old site by address, with the preview content bundled in
 /// the app (`previa.dart`).
 library;
 
@@ -57,5 +57,6 @@ AppPlatform realPlatform(AppSwitches sw) {
     filePicker: createImportFilePicker(),
     bookFiles: createBookFileStore(),
     webPages: createWebPageFetcher(),
+    phoneVoice: createPhoneVoice(),
   );
 }
