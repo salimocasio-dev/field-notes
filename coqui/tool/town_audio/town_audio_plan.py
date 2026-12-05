@@ -9,7 +9,7 @@ import stat
 
 MODEL = "gemini-3.8-flash-tts"
 WAVE1 = "wave1_a1"
-CAP = Decimal("0.60")  # Salim's Dec 5, 2026 approval for all of Wave 1.
+CAP = Decimal("1.00")  # Salim's Dec 5, 2026 approval for all of Wave 1.
 MAX_OUTPUT_TOKENS = 1024
 AUDIO_TOKENS_PER_SECOND = 25
 PACK_DIALECTS = {"es": "es-PR", "fr": "fr-FR", "ar": "ar-XA"}

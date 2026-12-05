@@ -437,9 +437,9 @@ void main() {
       final run = await drive(dry());
       expect(run.out, contains('2026: \$0.0022  with retake buffer \$0.0028'));
       expect(run.out, contains('2027: \$0.0044  with retake buffer \$0.0055'));
-      expect(run.out, contains('Cap: \$0.6000'));
-      expect(run.out, contains('2026: \$0.0028 of \$0.6000, fits'));
-      expect(run.out, contains('2027: \$0.0055 of \$0.6000, fits'));
+      expect(run.out, contains('Cap: \$1.0000'));
+      expect(run.out, contains('2026: \$0.0028 of \$1.0000, fits'));
+      expect(run.out, contains('2027: \$0.0055 of \$1.0000, fits'));
       expect(
         run.out,
         contains('2 of Doña Zeta\'s matching lines have no clip yet'),
@@ -541,14 +541,14 @@ void main() {
           ..parent.createSync(recursive: true)
           ..writeAsStringSync(
             jsonEncode({
-              'totalUsd': 0.599,
+              'totalUsd': 0.999,
               'clips': {
                 'old': {
                   'voiceId': 'v',
                   'text': 't',
                   'style': 's',
                   'seconds': 1,
-                  'usd': 0.599,
+                  'usd': 0.999,
                   'finished': true,
                 },
               },
@@ -557,7 +557,7 @@ void main() {
         final run = await drive(rec());
         expect(run.code, 1);
         expect(run.out, contains('Refused'));
-        expect(run.out, contains('cap'));
+        expect(run.out, contains(r'over the $1.0000 cap'));
         expect(run.calls, isEmpty);
       },
     );
@@ -739,7 +739,7 @@ void main() {
       await drive(rec(), reply: (n, c) => throw TimeoutException('t'));
       // Make the counted spend large: the next run must refuse up front.
       final data = ledger();
-      ((data['clips'] as Map)['tap_a'] as Map)['usd'] = 0.5999;
+      ((data['clips'] as Map)['tap_a'] as Map)['usd'] = 0.9999;
       ledgerFile().writeAsStringSync(jsonEncode(data));
       final run = await drive(rec());
       expect(run.code, 1);
@@ -826,10 +826,21 @@ void main() {
       expect(seen, closeTo(0.00905, 1e-9));
     });
 
+    test('a run can finish with cumulative spend above the old cap', () async {
+      seed(0.599);
+      final run = await drive(rec());
+      expect(run.code, 0, reason: run.all);
+      expect(run.calls, hasLength(5));
+      expect(
+        ledger()['totalUsd'],
+        allOf(greaterThan(0.60), lessThanOrEqualTo(1)),
+      );
+    });
+
     test(
       'the ledger never passes the cap when every answer bills the limit',
       () async {
-        seed(0.58);
+        seed(0.98);
         final run = await drive(
           rec(),
           reply: (n, c) => audioReply(prompt: 100, candidates: maxOutputTokens),
@@ -855,12 +866,12 @@ void main() {
       });
       final manifest = File('${pack.path}/audio_manifest.json');
       final data = jsonDecode(manifest.readAsStringSync()) as Map;
-      (data['costEstimate'] as Map)['amountSpentUsd'] = 0.58;
+      (data['costEstimate'] as Map)['amountSpentUsd'] = 0.2962;
       manifest.writeAsStringSync(jsonEncode(data));
       File('${town.path}/.town-audio/es.json')
         ..parent.createSync()
         ..writeAsStringSync(jsonEncode({'heldUsd': 0.006}));
-      seed(0.004);
+      seed(0.6878);
 
       final run = await drive(
         rec(),
@@ -868,9 +879,9 @@ void main() {
       );
 
       expect(run.code, 1);
-      expect(run.out, contains(r'would pass the $0.6000 cap'));
+      expect(run.out, contains(r'would pass the $1.0000 cap'));
       expect(run.calls, hasLength(1));
-      expect(ledger()['totalUsd'], closeTo(0.004 + 0.009266, 1e-9));
+      expect(ledger()['totalUsd'], closeTo(0.6878 + 0.009266, 1e-9));
     });
 
     test(
@@ -888,7 +899,8 @@ void main() {
           rec(),
           reply: (n, c) => audioReply(prompt: 100, candidates: 1000),
         );
-        expect(run.calls, isNotEmpty);
+        expect(run.calls, hasLength(1));
+        expect(ledger()['totalUsd'], lessThanOrEqualTo(1.00));
       },
     );
 
