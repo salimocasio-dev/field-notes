@@ -13,6 +13,7 @@ import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_room_audio_preload.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -122,6 +123,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   TownRoomVisualBundle? _bundle;
   PpEngine? _ppEngine;
   String? _loadedRoomKey;
+  String? _lastPreloadedAudioKey;
 
   StoryFrame _frame = const StoryFrame(frameMaxW, frameMaxH, 1);
   Uint32List _displayPixels = Uint32List(frameMaxW * frameMaxH);
@@ -430,6 +432,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (!identical(oldWidget.services.townPack, widget.services.townPack) ||
         !identical(oldWidget.services.townEngine, widget.services.townEngine)) {
       _loadedRoomKey = null;
+      _lastPreloadedAudioKey = null;
       _lastAutoGreetedRoomKey = null;
       _activeGuidanceBeat = null;
       _lastTappedClosetProp = false;
@@ -666,6 +669,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _bundle = null;
       _ppEngine = null;
       _loadedRoomKey = null;
+      _lastPreloadedAudioKey = null;
       _unlockedStages = const <String>{};
       _lockedTouchAreaIds = const <String>{};
       return;
@@ -720,9 +724,30 @@ class TownRoomScreenState extends State<TownRoomScreen>
         _displayPixels = Uint32List(initW * initH);
       }
       _syncCompanionInRoom(preserveExisting: keepScene);
-      _preloadRoomA1Clips(pack, layout);
     } else {
       _syncCompanionInRoom(preserveExisting: true);
+    }
+
+    final presentNpcs = TownA1Layer.npcsForRoom(
+      pack: pack,
+      snapshot: snapshot,
+      layout: layout,
+      isA1KidMode: isA1KidMode,
+      lifeStage: _resolvedLifeStage(),
+      worldFlags: _cachedSave?.worldFlags ?? const {},
+    );
+    final activeCompanion = _activeCompanionNpc(pack);
+    final preloadKey =
+        '${snapshot.currentBuildingId}:${layout.id}:${snapshot.timeBlock.name}:${snapshot.learnerLevel.name}:${presentNpcs.map((n) => n.id).join(',')}';
+    if (_lastPreloadedAudioKey != preloadKey) {
+      _lastPreloadedAudioKey = preloadKey;
+      _preloadRoomClips(
+        pack: pack,
+        layout: layout,
+        snapshot: snapshot,
+        presentNpcs: presentNpcs,
+        activeCompanion: activeCompanion,
+      );
     }
 
     _refreshA1UnlockCache();
@@ -1427,32 +1452,21 @@ class TownRoomScreenState extends State<TownRoomScreen>
     });
   }
 
-  void _preloadRoomA1Clips(TownPack pack, TownRoomLayout layout) {
-    final ids = <String>{};
-    for (final ta in layout.touchAreas) {
-      final itemId = ta.itemId;
-      if (itemId == null) continue;
-      final clipId = pack.items[itemId]?.forms['clipId']?.trim();
-      if (clipId != null && clipId.isNotEmpty) ids.add(clipId);
-    }
-    for (final rule in pack.dialogueRules) {
-      final clipId = rule.clipId?.trim();
-      if (clipId == null || clipId.isEmpty) continue;
-      final event = rule.criteria['event'];
-      if (rule.criteria['level'] == CefrLevel.a1.name ||
-          event == 'greet' ||
-          event == 'need_cue' ||
-          event == 'intro' ||
-          event == 'prompt' ||
-          event == 'listen_prompt' ||
-          event == 'speak_prompt' ||
-          event == 'speech_accepted' ||
-          event == 'wrong_item' ||
-          event == 'speech_missed' ||
-          event == 'unrecognized') {
-        ids.add(clipId);
-      }
-    }
+  void _preloadRoomClips({
+    required TownPack pack,
+    required TownRoomLayout layout,
+    required TownSnapshot snapshot,
+    required List<TownNpc> presentNpcs,
+    required TownNpc? activeCompanion,
+  }) {
+    final ids = TownRoomAudioPreload.selectRoomClipIds(
+      pack: pack,
+      layout: layout,
+      snapshot: snapshot,
+      presentNpcs: presentNpcs,
+      activeCompanion: activeCompanion,
+      unrecordedClipIds: _unrecordedClipIds,
+    );
     if (ids.isEmpty) return;
     unawaited(
       widget.services.clips.preload(ids).then((failed) {

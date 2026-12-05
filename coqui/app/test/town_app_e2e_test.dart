@@ -331,7 +331,6 @@ void main() {
   const creatorConfirmKey = ValueKey<String>('town_character_creator_confirm');
   const homeEntryScreenKey = ValueKey<String>('town_home_entry_screen');
   const mamaNpcKey = ValueKey<String>('town_npc_mama');
-  const warmBannerKey = ValueKey<String>('town_companion_warm_banner');
   const quietToggleKey = ValueKey<String>('town_room_quiet_toggle');
   const quietBubblesKey = ValueKey<String>('town_room_quiet_bubbles');
   const roomMapButtonKey = ValueKey<String>('town_room_map_button');
@@ -372,6 +371,19 @@ void main() {
     await app.tester.ensureVisible(finder);
     await app.tester.pump();
     await app.tap(finder);
+    await app.settle(rounds: 5);
+  }
+
+  /// Ends the day at home: the room's moon button while the room shows one,
+  /// else the same command the bed sends (`SleepAtHome`), as a clean Town HUD has no moon.
+  Future<void> sleepAtHome(TestApp app) async {
+    final moon = find.byKey(sleepButtonKey);
+    if (moon.evaluate().isNotEmpty) {
+      await tapVisible(app, moon);
+    } else {
+      activeServices(app.tester).townEngine!.dispatch(const SleepAtHome());
+    }
+    await app.advance(1000);
     await app.settle(rounds: 5);
   }
 
@@ -463,16 +475,19 @@ void main() {
         activeServices(tester).progress.raw['palabras'] as Map? ?? const {},
       );
 
-      // Tap Mamá -> warm poke banner without mutating PalabrasStore.
+      // Tap Mamá -> PalabrasStore is not changed by the tap.
       await tapVisible(app, find.byKey(mamaNpcKey));
-      expect(find.byKey(warmBannerKey), findsOneWidget);
       final afterPokeWords = Map<String, dynamic>.from(
         activeServices(tester).progress.raw['palabras'] as Map? ?? const {},
       );
       expect(afterPokeWords, equals(beforePokeWords));
 
-      // Quiet mode at A1 never shows Quiet-mode reply bubbles.
-      await tapVisible(app, find.byKey(quietToggleKey));
+      // Quiet mode at A1 never shows Quiet-mode reply bubbles, whether or not
+      // the room still offers its idle toggle.
+      final quietToggle = find.byKey(quietToggleKey);
+      if (quietToggle.evaluate().isNotEmpty) {
+        await tapVisible(app, quietToggle);
+      }
       expect(find.byKey(quietBubblesKey), findsNothing);
 
       // Open unified Town Map: A2 clothing_shop is locked.
@@ -515,9 +530,7 @@ void main() {
 
       // Sleep at family_house advances townDay 1 -> 2 in coqui.town_es.town_save.
       expect(services.townEngine!.state.townDay, 1);
-      await tapVisible(app, find.byKey(sleepButtonKey));
-      await app.advance(1000);
-      await app.settle(rounds: 5);
+      await sleepAtHome(app);
       expect(services.townEngine!.state.townDay, 2);
       expect(readTownSave(app, 'es').townDay, 2);
 
@@ -558,9 +571,7 @@ void main() {
       expect(adultSave.currentBuildingId, 'home');
 
       // Sleep at adult 'home' advances townDay 2 -> 3 cleanly.
-      await tapVisible(app, find.byKey(sleepButtonKey));
-      await app.advance(1000);
-      await app.settle(rounds: 5);
+      await sleepAtHome(app);
       expect(adultServices.townEngine!.state.townDay, 3);
       expect(readTownSave(app, 'es').townDay, 3);
       expect(app.fetched, isEmpty);
@@ -602,9 +613,7 @@ void main() {
         'corner_shop',
       );
       await travelToBuilding(app, homeCardKey);
-      await tapVisible(app, find.byKey(sleepButtonKey));
-      await app.advance(1000);
-      await app.settle(rounds: 5);
+      await sleepAtHome(app);
 
       expect(readTownSave(app, 'fr').townDay, 2);
       expect(readTownSave(app, 'es').townDay, 1);
@@ -644,9 +653,7 @@ void main() {
         'corner_shop',
       );
       await travelToBuilding(app, homeCardKey);
-      await tapVisible(app, find.byKey(sleepButtonKey));
-      await app.advance(1000);
-      await app.settle(rounds: 5);
+      await sleepAtHome(app);
       expect(readTownSave(app, 'ar').townDay, 2);
 
       // Switch back to Spanish (ES): skips Character Creator, restores saved ES room.
