@@ -9,6 +9,7 @@ import math
 import re
 import subprocess
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -1595,8 +1596,28 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertRegex(joined, rf"\b{re.escape(phrase)}\b", f"Missing natural phrase {phrase!r} in Batch 2 context/greet pools")
 
     # No duplicate normalized text within the same (speaker, event, itemId) pool among Batch 2 rules
+    # and every Batch 2 item-specific intro/ask/cheer rule mentions the target item's lemma.
+    def fold_accents(t: str) -> str:
+      return "".join(
+        ch for ch in unicodedata.normalize("NFD", t.lower())
+        if unicodedata.category(ch) != "Mn"
+      )
+
     batch2_rules = self.rules[748:]
     batch2_ids = {r["id"] for r in batch2_rules}
+    for r in batch2_rules:
+      c = r["criteria"]
+      iid = c.get("itemId")
+      ev = c.get("event")
+      pk = c.get("promptKind")
+      if iid and (ev in ("intro", "speech_accepted") or (ev == "prompt" and pk == "listening")):
+        lemma = self.items_by_id[iid]["lemma"]
+        self.assertIn(
+          fold_accents(lemma),
+          fold_accents(r["template"]),
+          f"{r['id']} template {r['template']!r} missing target lemma {lemma!r} ({iid})",
+        )
+
     pool_seen: dict[tuple, set[str]] = {}
     for r in a1_rules:
       c = r["criteria"]
