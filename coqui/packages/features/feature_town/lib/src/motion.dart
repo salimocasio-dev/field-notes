@@ -10,4 +10,5 @@ abstract final class TownMotion {
   static const Duration roomTitleFade = NocheMotion.quick;
   static final Duration captionAutoFadeDelay = NocheMotion.ms(2500);
   static const Duration captionFade = NocheMotion.quick;
+  static const Duration idleNudgeDelay = Duration(seconds: 10);
 }

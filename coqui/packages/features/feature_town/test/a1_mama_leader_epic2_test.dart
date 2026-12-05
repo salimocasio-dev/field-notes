@@ -369,6 +369,19 @@ void main() {
         expect(state.activeGuidanceBeat?.text, 'la puerta');
         expect(find.text('puerta'), findsOneWidget);
 
+        // Walking near Mamá after tapping the front door MUST NOT credit
+        // verb_come_imp because only the door label was spoken.
+        final mamaAfterDoor = state.companionPosition!;
+        await tapScenePixel(tester, mamaAfterDoor.x, mamaAfterDoor.y + 20);
+        await tester.pump();
+        expect(
+          TownA1Layer.isItemMetInProgress(
+            progress,
+            esPack.items['verb_come_imp']!,
+          ),
+          isFalse,
+        );
+
         // Second tap enters family_house_living.
         await tapScenePixel(tester, door.x + door.w / 2, door.y + door.h / 2);
         await tester.pump();
@@ -377,7 +390,7 @@ void main() {
     );
 
     testWidgets(
-      'Idle ~10s nudge glows next target, walking near beckoning Mamá credits verb_come_imp, and family greeting credits phrase_hello cleanly',
+      'Idle ~10s nudge falling back to generic poke or silence does NOT credit verb_come_imp, and family greeting credits phrase_hello cleanly',
       (tester) async {
         _setPhoneView(tester);
         final progress = FakeProgressStore();
@@ -425,14 +438,16 @@ void main() {
           find.byType(TownRoomScreen),
         );
 
-        // Wait 10 seconds of idle time -> idle nudge triggers & sets target.
+        // Wait 10 seconds of idle time -> idle nudge triggers & sets target,
+        // falling back to a generic poke line (no come cue).
         clips.played.clear();
         await tester.pump(const Duration(seconds: 10));
         expect(state.activeGuidanceBeat?.targetItemId, isNotNull);
         expect(state.activeGuidanceBeat?.isRoomGreeting, isFalse);
+        expect(state.activeGuidanceBeat?.introducesComeVerb, isFalse);
 
-        // Walk near Mamá (floor beside her feet, <= 36px) while beckoning
-        // -> credits verb_come_imp cleanly!
+        // Walk near Mamá (floor beside her feet, <= 36px): generic poke MUST
+        // NOT credit verb_come_imp!
         final mamaPos = state.companionPosition!;
         await tapScenePixel(tester, mamaPos.x + 26, mamaPos.y + 8);
         await tester.pump();
@@ -445,7 +460,7 @@ void main() {
             progress,
             esPack.items['verb_come_imp']!,
           ),
-          isTrue,
+          isFalse,
         );
         expect(state.effectiveActivePrompt, isNull);
 
@@ -471,6 +486,136 @@ void main() {
           TownA1Layer.isItemMetInProgress(
             progress,
             esPack.items['item_grandparent']!,
+          ),
+          isTrue,
+        );
+        expect(state.effectiveActivePrompt, isNull);
+      },
+    );
+
+    testWidgets(
+      'Idle ~10s nudge with silence (no beckon/poke rules) does NOT credit verb_come_imp on walk-over',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final silentPack = FakeTownPack(
+          language: esPack.language,
+          layout: esPack.layout,
+          items: esPack.items,
+          rooms: esPack.rooms,
+          npcs: esPack.npcs,
+          dialogueRules: esPack.dialogueRules
+              .where(
+                (r) =>
+                    r.criteria['event'] != 'poke' &&
+                    r.criteria['event'] != 'warm_poke' &&
+                    r.criteria['event'] != 'come' &&
+                    r.criteria['event'] != 'beckon' &&
+                    r.criteria['event'] != 'room_move',
+              )
+              .toList(),
+          signs: esPack.signs,
+        );
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: silentPack,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        await tester.pump(const Duration(seconds: 10));
+        expect(state.activeGuidanceBeat?.targetItemId, isNotNull);
+        expect(state.activeGuidanceBeat?.text, isEmpty);
+        expect(state.activeGuidanceBeat?.introducesComeVerb, isFalse);
+
+        final mamaPos = state.companionPosition!;
+        await tapScenePixel(tester, mamaPos.x + 26, mamaPos.y + 8);
+        await tester.pump();
+        expect(
+          TownA1Layer.isItemMetInProgress(
+            progress,
+            silentPack.items['verb_come_imp']!,
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'Idle ~10s nudge with an actual come/beckon cue followed by walking near Mamá credits verb_come_imp cleanly',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final comePack = _loadFullEsPack(
+          extraRules: [
+            TownDialogueRule(
+              id: 'rule_a1_mama_come_01',
+              criteria: const {
+                'event': 'come',
+                'speaker': 'mama',
+                'level': 'a1',
+              },
+              template: '¡Ven aquí!',
+              clipId: 'a1_mama_come_01',
+            ),
+          ],
+        );
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: comePack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        clips.played.clear();
+        await tester.pump(const Duration(seconds: 10));
+        expect(state.activeGuidanceBeat?.text, '¡Ven aquí!');
+        expect(state.activeGuidanceBeat?.introducesComeVerb, isTrue);
+
+        final mamaPos = state.companionPosition!;
+        await tapScenePixel(tester, mamaPos.x + 26, mamaPos.y + 8);
+        await tester.pump();
+        expect(
+          TownA1Layer.isItemMetInProgress(
+            progress,
+            comePack.items['verb_come_imp']!,
           ),
           isTrue,
         );
@@ -955,6 +1100,138 @@ void main() {
         progress: FakeProgressStore(),
       );
       expect(nonProp?.id, 'item_afternoon');
+    });
+
+    test('cueIntroducesComeVerb, warm-poke placeholder skipping, and fallback recency recording', () {
+      final mama = esPack.npcs['mama']!;
+      final room = esPack.rooms['family_house_front']!;
+      final windowItem = esPack.items['item_window']!;
+
+      expect(
+        TownA1Teacher.cueIntroducesComeVerb(
+          pack: esPack,
+          rule: TownDialogueRule(
+            id: 'come_rule',
+            criteria: const {'event': 'come', 'speaker': 'mama'},
+            template: 'Acércate',
+          ),
+          spokenText: '',
+        ),
+        isFalse,
+      );
+      expect(
+        TownA1Teacher.cueIntroducesComeVerb(
+          pack: esPack,
+          rule: TownDialogueRule(
+            id: 'come_rule',
+            criteria: const {'event': 'come', 'speaker': 'mama'},
+            template: 'Acércate',
+          ),
+          spokenText: 'Acércate',
+        ),
+        isTrue,
+      );
+      expect(
+        TownA1Teacher.cueIntroducesComeVerb(
+          pack: esPack,
+          rule: TownDialogueRule(
+            id: 'poke_rule',
+            criteria: const {'event': 'poke', 'speaker': 'mama'},
+            template: '¡Aquí estoy!',
+          ),
+          spokenText: '¡Aquí estoy!',
+        ),
+        isFalse,
+      );
+      expect(
+        TownA1Teacher.cueIntroducesComeVerb(
+          pack: esPack,
+          spokenText: '¡Ven aquí!',
+        ),
+        isTrue,
+      );
+
+      final packWithTemplatedPoke = _ManifestTownPack(
+        language: esPack.language,
+        layout: esPack.layout,
+        items: esPack.items,
+        rooms: esPack.rooms,
+        npcs: esPack.npcs,
+        dialogueRules: [
+          TownDialogueRule(
+            id: 'poke_slot',
+            criteria: const {'event': 'poke', 'speaker': 'mama'},
+            template: 'Mira {item}',
+            clipId: 'c_slot',
+          ),
+          TownDialogueRule(
+            id: 'poke_plain',
+            criteria: const {'event': 'poke', 'speaker': 'mama'},
+            template: '¡Aquí estoy!',
+            clipId: 'c_plain',
+          ),
+          TownDialogueRule(
+            id: 'listen_unrecorded_a',
+            criteria: const {
+              'event': 'listen_prompt',
+              'speaker': 'mama',
+              'skill': 'ear',
+            },
+            template: 'Busca {item} primero.',
+            clipId: 'clip_listen_unrecorded_a',
+            dueWordSlot: 'item',
+          ),
+          TownDialogueRule(
+            id: 'listen_unrecorded_b',
+            criteria: const {
+              'event': 'listen_prompt',
+              'speaker': 'mama',
+              'skill': 'ear',
+            },
+            template: 'Señala {item} ahora.',
+            clipId: 'clip_listen_unrecorded_b',
+            dueWordSlot: 'item',
+          ),
+        ],
+        signs: esPack.signs,
+        audioManifest: {
+          'c_slot': {
+            'metadata': {'recorded': true},
+          },
+          'c_plain': {
+            'metadata': {'recorded': true},
+          },
+          'clip_listen_unrecorded_a': {
+            'metadata': {'recorded': false},
+          },
+          'clip_listen_unrecorded_b': {
+            'metadata': {'recorded': false},
+          },
+          'a1_tap_window': {
+            'metadata': {'recorded': true},
+          },
+        },
+      );
+
+      final warm = TownA1Layer.selectWarmPokeRule(
+        pack: packWithTemplatedPoke,
+        companion: mama,
+      );
+      expect(warm?.id, 'poke_plain');
+
+      final deck = TownA1LineDeck(rng: Mulberry32(9));
+      final prompt = TownA1Layer.buildA1InteractionPrompt(
+        pack: packWithTemplatedPoke,
+        targetItem: windowItem,
+        skill: Skill.ear,
+        quietMode: false,
+        speaker: mama,
+        room: room,
+        lineDeck: deck,
+      );
+      expect(prompt.text, 'la ventana');
+      expect(prompt.clipId, 'a1_tap_window');
+      expect(deck.lastSpokenNormalized, 'la ventana');
     });
   });
 }

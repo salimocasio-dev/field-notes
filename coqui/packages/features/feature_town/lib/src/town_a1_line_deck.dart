@@ -6,7 +6,10 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 /// Guarantees:
 /// - Never emits the exact same normalized sentence twice in a row.
 /// - Never repeats a non-teaching line within the last 3 spoken lines when
-///   eligible alternatives exist.
+///   eligible alternatives exist; non-teaching chatter stays silent (`null`)
+///   rather than repeating back-to-back, whereas teaching prompts
+///   (`isTeachingLine: true`) may still fall back to the single target-item
+///   prompt when no alternate template exists.
 /// - Cycles through every eligible variant in a pool before reshuffling via
 ///   the injected [Rng].
 /// - Respects [TownDialogueRule.cooldownTicks] and tracks per-episode

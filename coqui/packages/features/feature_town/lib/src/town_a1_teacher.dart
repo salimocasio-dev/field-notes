@@ -18,6 +18,7 @@ final class TownA1GuidanceBeat {
     this.targetDoorwayId,
     this.activeNeed,
     this.isRoomGreeting = false,
+    this.introducesComeVerb = false,
   });
 
   final TownA1TeachingMode mode;
@@ -27,6 +28,7 @@ final class TownA1GuidanceBeat {
   final String? targetDoorwayId;
   final NeedArea? activeNeed;
   final bool isRoomGreeting;
+  final bool introducesComeVerb;
 }
 
 /// Pure-Dart, language-agnostic A1 teacher orchestrating room curriculum
@@ -973,6 +975,7 @@ abstract final class TownA1Teacher {
           candidates: [for (final c in topMatches) c.rule],
           isTeachingLine: true,
           renderText: (rule) => renderedById[rule.id] ?? rule.template,
+          recordSelection: false,
         );
         if (picked != null) {
           bestRule = picked;
@@ -982,9 +985,9 @@ abstract final class TownA1Teacher {
       if (bestRule == null) {
         bestRule = topMatches.first.rule;
         bestText = topMatches.first.rendered;
-        if (lineDeck != null) {
-          lineDeck.recordSpoken(bestText, ruleId: bestRule.id);
-        }
+      }
+      if (lineDeck != null && bestText != null && bestText.isNotEmpty) {
+        lineDeck.recordSpoken(bestText, ruleId: bestRule.id);
       }
       return (text: bestText!, clipId: bestRule.clipId!.trim());
     }
@@ -1081,6 +1084,31 @@ abstract final class TownA1Teacher {
       if (m.score > best.score) best = m;
     }
     return best.rule;
+  }
+
+  /// Returns `true` when [rule] or [spokenText] actually introduces the
+  /// pack's `verb_come_imp` item (either via an explicit `come`/`beckon`
+  /// dialogue event with spoken text, or by containing `verb_come_imp`'s
+  /// lemma/forms/synonyms).
+  static bool cueIntroducesComeVerb({
+    required TownPack pack,
+    TownDialogueRule? rule,
+    String? spokenText,
+  }) {
+    final trimmedText = spokenText?.trim() ?? '';
+    if (trimmedText.isEmpty) return false;
+    final comeItem = pack.items['verb_come_imp'];
+    if (comeItem == null) return false;
+    if (rule != null &&
+        (rule.criteria['event'] == 'come' ||
+            rule.criteria['event'] == 'beckon')) {
+      return true;
+    }
+    return TownA1Layer.lineSpoilsTargetWord(
+      trimmedText,
+      comeItem,
+      language: pack.language,
+    );
   }
 
   /// Selects a recorded beckoning or room-move cue (`come`, `beckon`,
@@ -1583,13 +1611,19 @@ abstract final class TownA1Teacher {
           lineDeck: lineDeck,
           activeStageOrder: stageOrder,
         );
+        final beckonText = _nonEmpty(beckonRule?.template) ?? '';
         return TownA1GuidanceBeat(
           mode: TownA1TeachingMode.needGuidance,
-          text: _nonEmpty(beckonRule?.template) ?? '',
+          text: beckonText,
           clipId: _nonEmpty(beckonRule?.clipId),
           targetDoorwayId: targetDoorwayId,
           activeNeed: topNeed,
           isRoomGreeting: true,
+          introducesComeVerb: cueIntroducesComeVerb(
+            pack: pack,
+            rule: beckonRule,
+            spokenText: beckonText,
+          ),
         );
       }
     }
@@ -1667,6 +1701,11 @@ abstract final class TownA1Teacher {
       clipId: clipId,
       targetDoorwayId: nextDoorway,
       isRoomGreeting: true,
+      introducesComeVerb: cueIntroducesComeVerb(
+        pack: pack,
+        rule: greetRule,
+        spokenText: text,
+      ),
     );
   }
 
@@ -1811,6 +1850,11 @@ abstract final class TownA1Teacher {
         targetDoorwayId: doorwayId,
         activeNeed: topNeed,
         isRoomGreeting: false,
+        introducesComeVerb: cueIntroducesComeVerb(
+          pack: pack,
+          rule: rule,
+          spokenText: text,
+        ),
       );
     }
 
@@ -1854,6 +1898,11 @@ abstract final class TownA1Teacher {
       clipId: _nonEmpty(rule?.clipId),
       targetDoorwayId: doorwayId,
       isRoomGreeting: false,
+      introducesComeVerb: cueIntroducesComeVerb(
+        pack: pack,
+        rule: rule,
+        spokenText: text,
+      ),
     );
   }
 

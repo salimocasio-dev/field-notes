@@ -45,7 +45,7 @@ class TownRoomScreen extends StatefulWidget {
     this.onArrivalPlanHandled,
     this.onFrameRendered,
     this.speechTimeout = _defaultSpeechTimeout,
-    this.idleNudgeDelay = const Duration(seconds: 10),
+    this.idleNudgeDelay = TownMotion.idleNudgeDelay,
     this.lifeStage,
     this.onRequestGrowUp,
   });
@@ -200,6 +200,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   late final TownA1LineDeck _lineDeck;
   bool _frontDoorOpened = false;
   bool _beckoningActive = false;
+  bool _comeCueIntroduced = false;
   int _metPropsSinceLastAsk = 0;
   String? _guidedFaceItemId;
   Timer? _idleNudgeTimer;
@@ -486,6 +487,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       }
       _frontDoorOpened = false;
       _beckoningActive = false;
+      _comeCueIntroduced = false;
       _metPropsSinceLastAsk = 0;
       _guidedFaceItemId = null;
       _syncRoomAndRender(notifyPaint: true);
@@ -645,6 +647,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _sparkleTicks = 0;
       _frontDoorOpened = false;
       _beckoningActive = false;
+      _comeCueIntroduced = false;
       _metPropsSinceLastAsk = 0;
       _guidedFaceItemId = null;
       _idleNudgeTimer?.cancel();
@@ -656,6 +659,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
     if (next.activePrompt != null) {
       _activeGuidanceBeat = null;
+      _comeCueIntroduced = false;
       _clearLocalA1PromptState();
     }
 
@@ -1281,6 +1285,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final text = beckonRule?.template.trim() ?? '';
     final clipId = beckonRule?.clipId;
     _beckoningActive = true;
+    _comeCueIntroduced = TownA1Teacher.cueIntroducesComeVerb(
+      pack: pack,
+      rule: beckonRule,
+      spokenText: text,
+    );
     _activeGuidanceBeat = TownA1GuidanceBeat(
       mode: nextItem != null
           ? TownA1TeachingMode.introduce
@@ -1290,6 +1299,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       targetItemId: nextItem?.id,
       targetDoorwayId: doorwayId,
       isRoomGreeting: false,
+      introducesComeVerb: _comeCueIntroduced,
     );
     if (text.isNotEmpty) {
       _companionWarmActive = true;
@@ -1335,6 +1345,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
     if (isA1KidMode &&
         _beckoningActive &&
+        _comeCueIntroduced &&
         _companionX != null &&
         _companionY != null) {
       final cdx = dest.x - _companionX!;
@@ -1354,6 +1365,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
           _sessionRecheckIds.add('verb_come_imp');
         }
         _beckoningActive = false;
+        _comeCueIntroduced = false;
       }
     }
 
@@ -1500,6 +1512,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     ), bundle);
     _leadCompanionToTarget(bundle: bundle, targetDoorwayId: doorway.id);
     _beckoningActive = true;
+    _comeCueIntroduced = false;
     widget.services.clips.tone(587.33, dur: 0.09, wave: 'sine', vol: 0.04);
 
     final doorItem = pack.items['item_door'];
@@ -1903,10 +1916,36 @@ class TownRoomScreenState extends State<TownRoomScreen>
             )
           : null;
       final endText = cheerRule?.template ?? beckonRule?.template ?? '';
+      final hasBeckonClip =
+          beckonRule?.clipId != null && beckonRule!.clipId!.isNotEmpty;
+      final bool introducesCome;
+      if (nextDoorway == null || bundle == null) {
+        introducesCome = false;
+      } else if (cheerRule == null) {
+        introducesCome = TownA1Teacher.cueIntroducesComeVerb(
+          pack: pack,
+          rule: beckonRule,
+          spokenText: beckonRule?.template,
+        );
+      } else {
+        introducesCome =
+            TownA1Teacher.cueIntroducesComeVerb(
+              pack: pack,
+              rule: cheerRule,
+              spokenText: cheerRule.template,
+            ) ||
+            (hasBeckonClip &&
+                TownA1Teacher.cueIntroducesComeVerb(
+                  pack: pack,
+                  rule: beckonRule,
+                  spokenText: beckonRule.template,
+                ));
+      }
+      _comeCueIntroduced = introducesCome;
       if (cheerClipId != null && cheerClipId.isNotEmpty) {
         final cheerFuture = _playClipWithFallback(cheerClipId);
         final gen = _clipChainGeneration;
-        if (beckonRule?.clipId != null && beckonRule!.clipId!.isNotEmpty) {
+        if (hasBeckonClip) {
           unawaited(
             cheerFuture.whenComplete(() {
               if (!mounted ||
@@ -1918,7 +1957,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
             }),
           );
         }
-      } else if (beckonRule?.clipId != null && beckonRule!.clipId!.isNotEmpty) {
+      } else if (hasBeckonClip) {
         unawaited(_playClipWithFallback(beckonRule.clipId));
       }
       setState(() {
@@ -1928,6 +1967,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
           clipId: cheerClipId ?? beckonRule?.clipId,
           targetDoorwayId: nextDoorway,
           isRoomGreeting: false,
+          introducesComeVerb: introducesCome,
         );
         _companionWarmActive = endText.isNotEmpty;
         _companionPokeText = endText.isNotEmpty ? endText : null;
@@ -2160,6 +2200,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
           targetDoorwayId: _activeGuidanceBeat!.targetDoorwayId,
           activeNeed: _activeGuidanceBeat!.activeNeed,
           isRoomGreeting: _activeGuidanceBeat!.isRoomGreeting,
+          introducesComeVerb: _activeGuidanceBeat!.introducesComeVerb,
         );
       }
       if (_companionPokeText != null) {
@@ -2253,13 +2294,24 @@ class TownRoomScreenState extends State<TownRoomScreen>
       if (beat.mode == TownA1TeachingMode.introduce &&
           beat.targetItemId != null) {
         _leadCompanionToTarget(bundle: bundle, targetItemId: beat.targetItemId);
+        _comeCueIntroduced = false;
       } else if (beat.targetDoorwayId != null) {
         _leadCompanionToTarget(
           bundle: bundle,
           targetDoorwayId: beat.targetDoorwayId,
         );
         _beckoningActive = true;
+        _comeCueIntroduced =
+            beat.introducesComeVerb ||
+            TownA1Teacher.cueIntroducesComeVerb(
+              pack: pack,
+              spokenText: beat.text,
+            );
+      } else {
+        _comeCueIntroduced = false;
       }
+    } else {
+      _comeCueIntroduced = false;
     }
     final targetItem = beat.targetItemId != null
         ? pack.items[beat.targetItemId!]
@@ -2646,21 +2698,33 @@ class TownRoomScreenState extends State<TownRoomScreen>
       );
     }
 
+    final resolvedText = line ?? '';
     final bundle = _bundle;
     if (moveToTarget && bundle != null && beat != null) {
       if (beat.mode != TownA1TeachingMode.pointAndFind &&
           beat.targetItemId != null) {
         _leadCompanionToTarget(bundle: bundle, targetItemId: beat.targetItemId);
+        _comeCueIntroduced = false;
       } else if (beat.targetDoorwayId != null) {
         _leadCompanionToTarget(
           bundle: bundle,
           targetDoorwayId: beat.targetDoorwayId,
         );
         _beckoningActive = true;
+        _comeCueIntroduced =
+            resolvedText.isNotEmpty &&
+            (beat.introducesComeVerb ||
+                TownA1Teacher.cueIntroducesComeVerb(
+                  pack: pack,
+                  spokenText: resolvedText,
+                ));
+      } else {
+        _comeCueIntroduced = false;
       }
+    } else {
+      _comeCueIntroduced = false;
     }
 
-    final resolvedText = line ?? '';
     _activeGuidanceBeat =
         beat ??
         TownA1GuidanceBeat(
@@ -2720,6 +2784,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _a1LocalProgressKey = progressKey ?? targetItem.id;
       _localPromptIsIntro = isIntro;
       _activeGuidanceBeat = null;
+      _comeCueIntroduced = false;
       _companionWarmActive = false;
       _companionPokeText = null;
       _freeTapLabel = null;
@@ -2771,6 +2836,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _a1LocalProgressKey = progressKey;
       _localPromptIsIntro = false;
       _activeGuidanceBeat = null;
+      _comeCueIntroduced = false;
       _companionWarmActive = false;
       _companionPokeText = null;
       _freeTapLabel = null;
@@ -2902,12 +2968,18 @@ class TownRoomScreenState extends State<TownRoomScreen>
             unrecordedClipIds: _unrecordedClipIds,
           ) ??
           TownA1Layer.selectWarmPokeRule(pack: pack, companion: companion);
+      final beatText = rule?.template ?? TownWording.companionWarmFallback;
       final beat = TownA1GuidanceBeat(
         mode: TownA1TeachingMode.needGuidance,
-        text: rule?.template ?? TownWording.companionWarmFallback,
+        text: beatText,
         clipId: rule?.clipId,
         targetDoorwayId: doorwayId,
         activeNeed: area,
+        introducesComeVerb: TownA1Teacher.cueIntroducesComeVerb(
+          pack: pack,
+          rule: rule,
+          spokenText: beatText,
+        ),
       );
       _applyTeacherGuidanceBeat(beat, companion, pack: pack, canSetState: true);
       return;
@@ -3426,6 +3498,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     );
     if (nextItem != null) {
       _leadCompanionToTarget(bundle: bundle, targetItemId: nextItem.id);
+      _comeCueIntroduced = false;
       final text = (celebrationText != null && celebrationText.isNotEmpty)
           ? celebrationText
           : TownA1Teacher.spokenItemLabel(nextItem);
@@ -3456,23 +3529,37 @@ class TownRoomScreenState extends State<TownRoomScreen>
       activeStageOrder: stageOrder,
     );
     if (nextDoorBeat != null) {
+      final hasCelebration =
+          celebrationText != null && celebrationText.isNotEmpty;
+      final spokenText = hasCelebration ? celebrationText : nextDoorBeat.text;
       if (nextDoorBeat.targetDoorwayId != null) {
         _leadCompanionToTarget(
           bundle: bundle,
           targetDoorwayId: nextDoorBeat.targetDoorwayId,
         );
         _beckoningActive = true;
+        _comeCueIntroduced = hasCelebration
+            ? TownA1Teacher.cueIntroducesComeVerb(
+                pack: pack,
+                spokenText: celebrationText,
+              )
+            : (nextDoorBeat.introducesComeVerb ||
+                  TownA1Teacher.cueIntroducesComeVerb(
+                    pack: pack,
+                    spokenText: nextDoorBeat.text,
+                  ));
+      } else {
+        _comeCueIntroduced = false;
       }
       return TownA1GuidanceBeat(
         mode: nextDoorBeat.mode,
-        text: (celebrationText != null && celebrationText.isNotEmpty)
-            ? celebrationText
-            : nextDoorBeat.text,
+        text: spokenText,
         clipId: celebrationClipId ?? nextDoorBeat.clipId,
         targetItemId: nextDoorBeat.targetItemId,
         targetDoorwayId: nextDoorBeat.targetDoorwayId,
         activeNeed: nextDoorBeat.activeNeed,
         isRoomGreeting: false,
+        introducesComeVerb: _comeCueIntroduced,
       );
     }
     if (nextNonProp != null) {
@@ -3482,20 +3569,29 @@ class TownRoomScreenState extends State<TownRoomScreen>
         progress: widget.services.progress,
         activeNeed: null,
       );
+      final spokenText = (celebrationText != null && celebrationText.isNotEmpty)
+          ? celebrationText
+          : nextNonProp.lemma;
       if (doorwayId != null) {
         _leadCompanionToTarget(bundle: bundle, targetDoorwayId: doorwayId);
         _beckoningActive = true;
+        _comeCueIntroduced = TownA1Teacher.cueIntroducesComeVerb(
+          pack: pack,
+          spokenText: spokenText,
+        );
+      } else {
+        _comeCueIntroduced = false;
       }
       return TownA1GuidanceBeat(
         mode: TownA1TeachingMode.needGuidance,
-        text: (celebrationText != null && celebrationText.isNotEmpty)
-            ? celebrationText
-            : nextNonProp.lemma,
+        text: spokenText,
         clipId: celebrationClipId,
         targetDoorwayId: doorwayId,
         isRoomGreeting: false,
+        introducesComeVerb: _comeCueIntroduced,
       );
     }
+    _comeCueIntroduced = false;
     if (celebrationText != null && celebrationText.isNotEmpty) {
       return TownA1GuidanceBeat(
         mode: TownA1TeachingMode.needGuidance,
@@ -3791,6 +3887,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _localA1Prompt = prompt;
       _a1LocalProgressKey = review.progressKey;
       _activeGuidanceBeat = null;
+      _comeCueIntroduced = false;
       _companionWarmActive = false;
       _companionPokeText = null;
       _lockedInteractionHint = null;
@@ -3856,6 +3953,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _activeArrivalPlan = null;
       _activeGuidanceBeat = null;
       _beckoningActive = false;
+      _comeCueIntroduced = false;
       _guidedFaceItemId = null;
       _clearLocalA1PromptState();
       _companionWarmActive = false;
@@ -4331,6 +4429,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _lastAutoGreetedRoomKey = null;
       _frontDoorOpened = false;
       _beckoningActive = false;
+      _comeCueIntroduced = false;
       _metPropsSinceLastAsk = 0;
       _guidedFaceItemId = null;
       _clearLocalA1PromptState();

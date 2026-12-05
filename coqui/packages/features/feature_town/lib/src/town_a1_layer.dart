@@ -366,7 +366,7 @@ abstract final class TownA1Layer {
   }) {
     final matches = <TownDialogueRule>[];
     for (final rule in pack.dialogueRules) {
-      if (rule.dueWordSlot != null) continue;
+      if (rule.dueWordSlot != null || rule.template.contains('{')) continue;
       final speaker = rule.criteria['speaker'];
       final role = rule.criteria['role'];
       final matchesSpeaker =
@@ -1939,6 +1939,7 @@ abstract final class TownA1Layer {
           candidates: [for (final c in topMatches) c.rule],
           isTeachingLine: true,
           renderText: (rule) => renderedById[rule.id] ?? rule.template,
+          recordSelection: false,
         );
         if (picked != null) {
           bestRule = picked;
@@ -1948,55 +1949,64 @@ abstract final class TownA1Layer {
       if (bestRule == null) {
         bestRule = topMatches.first.rule;
         bestRendered = topMatches.first.rendered;
-        if (lineDeck != null && bestRendered.isNotEmpty) {
-          lineDeck.recordSpoken(bestRendered, ruleId: bestRule.id);
-        }
       }
     }
 
+    late final String finalText;
+    late final String? finalClipId;
+    var usedRule = false;
+
     if (promptKind == TownPromptKind.speaking) {
-      final clipId = TownA1Teacher.preferredClipId(
+      finalClipId = TownA1Teacher.preferredClipId(
         pack,
         ruleClipId: bestRule?.clipId,
         item: null,
         unrecordedClipIds: unrecordedClipIds,
       );
       if (bestRule == null || bestRendered == null) {
-        return (text: _usableTargetWordPrompt(targetItem), clipId: clipId);
+        finalText = _usableTargetWordPrompt(targetItem);
+      } else {
+        finalText = bestRendered;
+        usedRule = true;
       }
-      return (text: bestRendered, clipId: clipId);
+    } else {
+      final ruleClipRecorded =
+          bestRule != null &&
+          TownA1Teacher.isClipRecorded(
+            pack,
+            bestRule.clipId,
+            unrecordedClipIds: unrecordedClipIds,
+          );
+      if (ruleClipRecorded && bestRendered != null) {
+        finalText = bestRendered;
+        finalClipId = bestRule.clipId!.trim();
+        usedRule = true;
+      } else {
+        final itemClipId = _nonEmpty(targetItem.forms['clipId']);
+        if (itemClipId != null &&
+            TownA1Teacher.isClipRecorded(
+              pack,
+              itemClipId,
+              unrecordedClipIds: unrecordedClipIds,
+            )) {
+          finalText = TownA1Teacher.spokenItemLabel(targetItem);
+          finalClipId = itemClipId.trim();
+        } else if (bestRule != null &&
+            _nonEmpty(bestRule.clipId) == null &&
+            bestRendered != null) {
+          finalText = bestRendered;
+          finalClipId = null;
+          usedRule = true;
+        } else {
+          finalText = TownA1Teacher.spokenItemLabel(targetItem);
+          finalClipId = null;
+        }
+      }
     }
 
-    final ruleClipRecorded =
-        bestRule != null &&
-        TownA1Teacher.isClipRecorded(
-          pack,
-          bestRule.clipId,
-          unrecordedClipIds: unrecordedClipIds,
-        );
-    if (ruleClipRecorded && bestRendered != null) {
-      return (text: bestRendered, clipId: bestRule.clipId!.trim());
+    if (lineDeck != null && finalText.isNotEmpty) {
+      lineDeck.recordSpoken(finalText, ruleId: usedRule ? bestRule!.id : null);
     }
-
-    final itemClipId = _nonEmpty(targetItem.forms['clipId']);
-    if (itemClipId != null &&
-        TownA1Teacher.isClipRecorded(
-          pack,
-          itemClipId,
-          unrecordedClipIds: unrecordedClipIds,
-        )) {
-      return (
-        text: TownA1Teacher.spokenItemLabel(targetItem),
-        clipId: itemClipId.trim(),
-      );
-    }
-
-    if (bestRule != null &&
-        _nonEmpty(bestRule.clipId) == null &&
-        bestRendered != null) {
-      return (text: bestRendered, clipId: null);
-    }
-
-    return (text: TownA1Teacher.spokenItemLabel(targetItem), clipId: null);
+    return (text: finalText, clipId: finalClipId);
   }
 }
