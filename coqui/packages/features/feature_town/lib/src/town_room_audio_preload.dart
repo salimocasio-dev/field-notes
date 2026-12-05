@@ -101,14 +101,15 @@ abstract final class TownRoomAudioPreload {
       if (propClip != null) roomPropClips.add(propClip);
     }
 
-    final primaryGreetClips = <String>[];
-    final secondaryGreetClips = <String>[];
-    final feedbackClips = <String>[];
-    final activeNeedClips = <String>[];
-    final roomItemTeachingClips = <String>[];
+    final primaryGreetPools =
+        <String, ({List<String> front, List<String> back})>{};
+    final secondaryGreetPools = <String, List<String>>{};
+    final feedbackPools = <String, ({List<String> front, List<String> back})>{};
+    final activeNeedPools = <String, List<String>>{};
+    final roomItemTeachingPools = <String, Map<String, List<String>>>{};
     final sceneBeatClips = <String>[];
     final genericTeachingClips = <String>[];
-    final otherNeedClips = <String>[];
+    final otherNeedByName = <String, List<String>>{};
     final secondaryRoomClips = <String>[];
 
     for (final rule in pack.dialogueRules) {
@@ -174,6 +175,14 @@ abstract final class TownRoomAudioPreload {
       if (!isEligible) continue;
 
       if (event == 'greet') {
+        final speakerKey = _speakerKey(
+          ruleSpeaker,
+          hasSpeaker,
+          ruleRole,
+          hasRole,
+          presentSpeakerIds,
+          presentRoles,
+        );
         final isPrimary =
             (activeCompanion != null &&
                 hasSpeaker &&
@@ -181,23 +190,50 @@ abstract final class TownRoomAudioPreload {
             hasRoom ||
             (hasTimeBlock && ruleLevel == snapshot.learnerLevel);
         if (isPrimary) {
-          primaryGreetClips.add(clipId);
+          final pool = primaryGreetPools.putIfAbsent(
+            speakerKey,
+            () => (front: <String>[], back: <String>[]),
+          );
+          if (hasRoom || ruleLevel == snapshot.learnerLevel) {
+            pool.front.add(clipId);
+          } else {
+            pool.back.add(clipId);
+          }
         } else {
-          secondaryGreetClips.add(clipId);
+          secondaryGreetPools
+              .putIfAbsent(speakerKey, () => <String>[])
+              .add(clipId);
         }
       } else if (event != null && _feedbackEvents.contains(event)) {
-        feedbackClips.add(clipId);
+        final pool = feedbackPools.putIfAbsent(
+          event,
+          () => (front: <String>[], back: <String>[]),
+        );
+        if (!hasItemId) {
+          pool.front.add(clipId);
+        } else {
+          pool.back.add(clipId);
+        }
       } else if (event == 'need_cue') {
         final ruleNeed = c['activeNeed'];
         if (_hasSpecifiedValue(ruleNeed) &&
             _matchesAnyInSet(ruleNeed, activeNeedNames)) {
-          activeNeedClips.add(clipId);
+          final needKey =
+              _firstMatchingInSet(ruleNeed, activeNeedNames) ?? '_active_need';
+          activeNeedPools.putIfAbsent(needKey, () => <String>[]).add(clipId);
         } else {
-          otherNeedClips.add(clipId);
+          final needKey = _firstNonEmptyString(ruleNeed) ?? '_other_need';
+          otherNeedByName.putIfAbsent(needKey, () => <String>[]).add(clipId);
         }
       } else if (event != null && _teachingEvents.contains(event)) {
         if (hasItemId) {
-          roomItemTeachingClips.add(clipId);
+          final eventPools = roomItemTeachingPools.putIfAbsent(
+            event,
+            () => <String, List<String>>{},
+          );
+          final itemKey =
+              _firstMatchingInSet(ruleItemId, roomItemIds) ?? '_item';
+          eventPools.putIfAbsent(itemKey, () => <String>[]).add(clipId);
         } else {
           genericTeachingClips.add(clipId);
         }
@@ -208,24 +244,129 @@ abstract final class TownRoomAudioPreload {
       }
     }
 
+    final primaryGreetSplit = _splitSubPools({
+      for (final e in primaryGreetPools.entries)
+        e.key: [...e.value.front, ...e.value.back],
+    });
+    final secondaryGreetSplit = _splitSubPools(secondaryGreetPools);
+    final feedbackSplit = _splitSubPools({
+      for (final e in feedbackPools.entries)
+        e.key: [...e.value.front, ...e.value.back],
+    });
+    final activeNeedSplit = _splitSubPools(activeNeedPools);
+
+    final roomItemTeachingFirstLists = <List<String>>[];
+    final roomItemTeachingDepthLists = <List<String>>[];
+    for (final eventPools in roomItemTeachingPools.values) {
+      final split = _splitSubPools(eventPools);
+      if (split.firstPass.isNotEmpty) {
+        roomItemTeachingFirstLists.add(split.firstPass);
+      }
+      if (split.depthPass.isNotEmpty) {
+        roomItemTeachingDepthLists.add(split.depthPass);
+      }
+    }
+
+    final dedupedSceneBeats = _dedupeList(sceneBeatClips);
+    final primaryGreetFirst = _ClipCursor(primaryGreetSplit.firstPass);
+    final primaryGreetDepth = _ClipCursor(primaryGreetSplit.depthPass);
+    final secondaryGreetFirst = _ClipCursor(secondaryGreetSplit.firstPass);
+    final secondaryGreetDepth = _ClipCursor(secondaryGreetSplit.depthPass);
+    final feedbackFirst = _ClipCursor(feedbackSplit.firstPass);
+    final feedbackDepth = _ClipCursor(feedbackSplit.depthPass);
+    final activeNeedFirst = _ClipCursor(activeNeedSplit.firstPass);
+    final activeNeedDepth = _ClipCursor(activeNeedSplit.depthPass);
+    final roomItemTeachingFirst = _ClipCursor(
+      _roundRobinFlatten(roomItemTeachingFirstLists),
+    );
+    final roomItemTeachingDepth = _ClipCursor(
+      _roundRobinFlatten(roomItemTeachingDepthLists),
+    );
+    final sceneBeatFirst = _ClipCursor(
+      dedupedSceneBeats.isEmpty ? const <String>[] : [dedupedSceneBeats.first],
+    );
+    final sceneBeatDepth = _ClipCursor(
+      dedupedSceneBeats.length <= 1
+          ? const <String>[]
+          : dedupedSceneBeats.sublist(1),
+    );
+
     final result = <String>[];
     final seen = <String>{};
-    final buckets = <List<String>>[
-      activePromptClips,
-      roomPropClips,
-      primaryGreetClips,
-      secondaryGreetClips,
-      feedbackClips,
-      activeNeedClips,
-      roomItemTeachingClips,
-      sceneBeatClips,
+
+    // Pass 0: Immediate essentials drained completely in order.
+    for (final clipId in activePromptClips) {
+      if (seen.add(clipId)) {
+        result.add(clipId);
+        if (result.length >= maxClips) return result;
+      }
+    }
+    for (final clipId in roomPropClips) {
+      if (seen.add(clipId)) {
+        result.add(clipId);
+        if (result.length >= maxClips) return result;
+      }
+    }
+
+    // Pass 1: 1-clip minimum seed per essential bucket.
+    final pass1Cursors = <_ClipCursor>[
+      primaryGreetFirst,
+      feedbackFirst,
+      activeNeedFirst,
+      roomItemTeachingFirst,
+      sceneBeatFirst,
+      secondaryGreetFirst,
+    ];
+    for (final cursor in pass1Cursors) {
+      if (result.length >= maxClips) return result;
+      cursor.takeNextUnique(result, seen);
+    }
+
+    // Pass 2: Complete 1-per-sub-pool coverage across essential buckets.
+    final pass2Cursors = <_ClipCursor>[
+      primaryGreetFirst,
+      secondaryGreetFirst,
+      feedbackFirst,
+      activeNeedFirst,
+      roomItemTeachingFirst,
+      sceneBeatFirst,
+    ];
+    for (final cursor in pass2Cursors) {
+      if (result.length >= maxClips) return result;
+      cursor.drainRemaining(result, seen, maxClips);
+    }
+
+    // Pass 3: Fair round-robin variation depth across essential buckets.
+    final pass3Cursors = <_ClipCursor>[
+      primaryGreetDepth,
+      secondaryGreetDepth,
+      feedbackDepth,
+      activeNeedDepth,
+      roomItemTeachingDepth,
+      sceneBeatDepth,
+    ];
+    while (result.length < maxClips) {
+      var addedAny = false;
+      for (final cursor in pass3Cursors) {
+        if (result.length >= maxClips) return result;
+        if (cursor.takeNextUnique(result, seen)) {
+          addedAny = true;
+        }
+      }
+      if (!addedAny) break;
+    }
+    if (result.length >= maxClips) return result;
+
+    // Pass 4: Overflow / lower-priority buckets.
+    final otherNeedSplit = _splitSubPools(otherNeedByName);
+    final overflowLists = <List<String>>[
       genericTeachingClips,
-      otherNeedClips,
+      otherNeedSplit.firstPass,
+      otherNeedSplit.depthPass,
       secondaryRoomClips,
     ];
-
-    for (final bucket in buckets) {
-      for (final clipId in bucket) {
+    for (final list in overflowLists) {
+      for (final clipId in list) {
         if (seen.add(clipId)) {
           result.add(clipId);
           if (result.length >= maxClips) return result;
@@ -234,6 +375,99 @@ abstract final class TownRoomAudioPreload {
     }
 
     return result;
+  }
+
+  static String? _firstMatchingInSet(Object? raw, Set<String> allowed) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      return trimmed.isNotEmpty && allowed.contains(trimmed) ? trimmed : null;
+    }
+    if (raw is List) {
+      for (final entry in raw) {
+        if (entry is! String) continue;
+        final trimmed = entry.trim();
+        if (trimmed.isNotEmpty && allowed.contains(trimmed)) {
+          return trimmed;
+        }
+      }
+    }
+    return null;
+  }
+
+  static String _speakerKey(
+    Object? ruleSpeaker,
+    bool hasSpeaker,
+    Object? ruleRole,
+    bool hasRole,
+    Set<String> presentSpeakerIds,
+    Set<String> presentRoles,
+  ) {
+    if (hasSpeaker) {
+      return _firstMatchingInSet(ruleSpeaker, presentSpeakerIds) ?? '_speaker';
+    }
+    if (hasRole) {
+      return _firstMatchingInSet(ruleRole, presentRoles) ?? '_role';
+    }
+    return '_any';
+  }
+
+  static String? _firstNonEmptyString(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      return trimmed.isNotEmpty ? trimmed : null;
+    }
+    if (raw is List) {
+      for (final entry in raw) {
+        if (entry is! String) continue;
+        final trimmed = entry.trim();
+        if (trimmed.isNotEmpty) return trimmed;
+      }
+    }
+    return null;
+  }
+
+  static List<String> _dedupeList(List<String> clips) {
+    if (clips.length <= 1) return List<String>.of(clips);
+    final seen = <String>{};
+    return <String>[
+      for (final clipId in clips)
+        if (seen.add(clipId)) clipId,
+    ];
+  }
+
+  static List<String> _roundRobinFlatten(List<List<String>> lists) {
+    final result = <String>[];
+    var index = 0;
+    while (true) {
+      var addedAny = false;
+      for (final list in lists) {
+        if (index < list.length) {
+          result.add(list[index]);
+          addedAny = true;
+        }
+      }
+      if (!addedAny) break;
+      index++;
+    }
+    return result;
+  }
+
+  static ({List<String> firstPass, List<String> depthPass}) _splitSubPools(
+    Map<String, List<String>> pools,
+  ) {
+    final dedupedPools = <List<String>>[];
+    for (final pool in pools.values) {
+      final deduped = _dedupeList(pool);
+      if (deduped.isNotEmpty) {
+        dedupedPools.add(deduped);
+      }
+    }
+    final firstPass = <String>[for (final pool in dedupedPools) pool.first];
+    final depthPass = _roundRobinFlatten(<List<String>>[
+      for (final pool in dedupedPools)
+        if (pool.length > 1) pool.sublist(1),
+    ]);
+    return (firstPass: firstPass, depthPass: depthPass);
   }
 
   static String? _usableClip(String? raw, Set<String> unrecordedClipIds) {
@@ -280,5 +514,27 @@ abstract final class TownRoomAudioPreload {
       if (level.name == normalized) return level;
     }
     return null;
+  }
+}
+
+final class _ClipCursor {
+  _ClipCursor(this.clips);
+
+  final List<String> clips;
+  int _index = 0;
+
+  bool takeNextUnique(List<String> result, Set<String> seen) {
+    while (_index < clips.length) {
+      final clipId = clips[_index++];
+      if (seen.add(clipId)) {
+        result.add(clipId);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void drainRemaining(List<String> result, Set<String> seen, int maxClips) {
+    while (result.length < maxClips && takeNextUnique(result, seen)) {}
   }
 }
