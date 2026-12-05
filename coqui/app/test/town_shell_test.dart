@@ -120,6 +120,17 @@ Future<void> _tapShown(TestApp app, Finder finder) async {
   await app.settle(rounds: 5);
 }
 
+/// Takes the learner to the family house bedroom, a room with no companion:
+/// a clean Town HUD keeps the Review pill there, while Mamá's rooms drop it.
+Future<void> _toRoomWithoutCompanion(WidgetTester tester, TestApp app) async {
+  TownHostScreen.debugServicesOf(
+        tester.element(find.byKey(TownHostKeys.screen)),
+      )!.townEngine!
+      .dispatch(const TravelTo('family_house', roomId: 'family_house_bedroom'));
+  await _land(app);
+  expect(find.byKey(const ValueKey<String>('town_npc_mama')), findsNothing);
+}
+
 Future<void> _makeCharacter(TestApp app) async {
   await _tapShown(app, find.byKey(_creatorConfirm));
   await app.until(() => _on(find.byKey(_room)), what: 'the room');
@@ -536,7 +547,7 @@ void main() {
     },
   );
 
-  // the room's own microphone, on its own review button: only the recogniser is
+  // the room's own microphone, on its own review button in a room with no companion: only the recogniser is
   // the test's, and it answers after he has left, cancelled or not
   testWidgets(
     'a listening started in a room ends when a tab opens: nothing graded, nothing played, the mic ready again',
@@ -552,6 +563,7 @@ void main() {
       await _open(app, initialStorage: _chairToSay());
       await _townReady(app);
       await _makeCharacter(app);
+      await _toRoomWithoutCompanion(tester, app);
 
       NocheMicState micState() =>
           tester.widget<NocheMic>(find.byKey(_roomMic)).state;
