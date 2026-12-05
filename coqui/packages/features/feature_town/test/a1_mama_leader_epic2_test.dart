@@ -684,6 +684,131 @@ void main() {
         expect(state.effectiveActivePrompt?.dueWordId, 'item_house');
       },
     );
+
+    testWidgets(
+      'Idle ~10s nudge highlights unmet prop without crediting on first tap: first tap models word, second tap celebrates & credits',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        // a) Waiting for the idle nudge highlights an unmet prop with
+        //    isWordModeled == false.
+        await tester.pump(const Duration(seconds: 10));
+        expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);
+        final targetItemId = state.activeGuidanceBeat?.targetItemId;
+        expect(targetItemId, isNotNull);
+        expect(state.activeGuidanceBeat?.isRoomGreeting, isFalse);
+        expect(state.activeGuidanceBeat?.isWordModeled, isFalse);
+
+        final targetItem = esPack.items[targetItemId]!;
+        final targetArea = esPack.rooms['family_house_front']!.touchAreas
+            .firstWhere((ta) => ta.itemId == targetItemId);
+
+        // b) First tap on the idle-highlighted prop models/speaks its word
+        //    and does NOT mark progress met yet.
+        clips.played.clear();
+        await tapScenePixel(tester, 0, 0, area: targetArea.id);
+        await tester.pump();
+
+        expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);
+        expect(state.activeGuidanceBeat?.targetItemId, targetItemId);
+        expect(state.activeGuidanceBeat?.isWordModeled, isTrue);
+        expect(clips.played, isNotEmpty);
+        expect(TownA1Layer.isItemMetInProgress(progress, targetItem), isFalse);
+
+        // c) Second tap on the now-modeled prop celebrates warmly and credits
+        //    progress in ProgressStore.
+        clips.played.clear();
+        await tapScenePixel(tester, 0, 0, area: targetArea.id);
+        await tester.pump();
+
+        expect(TownA1Layer.isItemMetInProgress(progress, targetItem), isTrue);
+        expect(clips.played, isNotEmpty);
+        expect(state.effectiveActivePrompt, isNull);
+      },
+    );
+
+    testWidgets(
+      'Tapping Mamá after idle nudge models the idle-highlighted prop before starting Point & Find',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        await tester.pump(const Duration(seconds: 10));
+        final targetItemId = state.activeGuidanceBeat!.targetItemId!;
+        expect(state.activeGuidanceBeat?.isWordModeled, isFalse);
+
+        // Tap 1 on Mamá after idle nudge: models the prop's word first.
+        clips.played.clear();
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+
+        expect(state.effectiveActivePrompt, isNull);
+        expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);
+        expect(state.activeGuidanceBeat?.targetItemId, targetItemId);
+        expect(state.activeGuidanceBeat?.isWordModeled, isTrue);
+        expect(clips.played, isNotEmpty);
+
+        // Tap 2 on Mamá: now starts Point & Find for that modeled prop.
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+
+        expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
+        expect(state.effectiveActivePrompt?.dueWordId, targetItemId);
+      },
+    );
   });
 
   group('Epic 2: TownA1LineDeck, recorded-clip filtering & askable props', () {
@@ -746,6 +871,68 @@ void main() {
           isFalse,
         );
       }
+
+      // Exact cooldownTicks boundary: blocked while (_turn - lastTurn) < cooldownTicks,
+      // and eligible again once (_turn - lastTurn) == cooldownTicks.
+      final cooldownDeck = TownA1LineDeck(rng: Mulberry32(11));
+      final cooldownRule = TownDialogueRule(
+        id: 'r_cd',
+        criteria: const {'event': 'poke'},
+        template: 'Cuatro',
+        clipId: 'c4',
+        cooldownTicks: 3,
+      );
+      expect(
+        cooldownDeck
+            .pickRule(
+              poolKey: 'cd',
+              candidates: [cooldownRule],
+              isTeachingLine: false,
+            )
+            ?.id,
+        'r_cd',
+      );
+      // _turn == 1, lastTurn == 1 => delta 0 < 3 (blocked)
+      expect(
+        cooldownDeck.pickRule(
+          poolKey: 'cd',
+          candidates: [cooldownRule],
+          isTeachingLine: false,
+        ),
+        isNull,
+      );
+      // delta 1 < 3 (blocked)
+      cooldownDeck.recordSpoken('Otro uno');
+      expect(
+        cooldownDeck.pickRule(
+          poolKey: 'cd',
+          candidates: [cooldownRule],
+          isTeachingLine: false,
+        ),
+        isNull,
+      );
+      // delta 2 < 3 (blocked)
+      cooldownDeck.recordSpoken('Otro dos');
+      expect(
+        cooldownDeck.pickRule(
+          poolKey: 'cd',
+          candidates: [cooldownRule],
+          isTeachingLine: false,
+        ),
+        isNull,
+      );
+      // delta 3 == cooldownTicks (eligible again)
+      cooldownDeck.recordSpoken('Otro tres');
+      expect(
+        cooldownDeck
+            .pickRule(
+              poolKey: 'cd',
+              candidates: [cooldownRule],
+              isTeachingLine: false,
+            )
+            ?.id,
+        'r_cd',
+      );
 
       // Single-line pool returns null (stays silent) instead of repeating twice in a row.
       final soloDeck = TownA1LineDeck(rng: Mulberry32(7));

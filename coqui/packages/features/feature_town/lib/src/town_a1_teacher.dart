@@ -19,6 +19,7 @@ final class TownA1GuidanceBeat {
     this.activeNeed,
     this.isRoomGreeting = false,
     this.introducesComeVerb = false,
+    this.isWordModeled = false,
   });
 
   final TownA1TeachingMode mode;
@@ -29,6 +30,7 @@ final class TownA1GuidanceBeat {
   final NeedArea? activeNeed;
   final bool isRoomGreeting;
   final bool introducesComeVerb;
+  final bool isWordModeled;
 }
 
 /// Pure-Dart, language-agnostic A1 teacher orchestrating room curriculum
@@ -1734,6 +1736,7 @@ abstract final class TownA1Teacher {
       clipId: line.clipId,
       targetItemId: targetItem.id,
       isRoomGreeting: false,
+      isWordModeled: true,
     );
   }
 
