@@ -205,14 +205,12 @@ class T3Command(unittest.TestCase):
     @patch.object(launch, "t3_bin", return_value="t3")
     @patch.object(launch, "resolve_codex_provider", return_value="codex_example")
     @patch.object(launch.subprocess, "run")
+    @patch.dict(os.environ, {"COQUI_CODEX_PROVIDER": ""})
     def test_live_codex_start_passes_selected_instance_and_astra_options(self, run, discover, _bin):
         issue = story(355, ["tool"])
         run.return_value = subprocess.CompletedProcess([], 0, '{"threadId":"new-thread"}', "")
-        self.assertEqual(
-            launch.start_thread("codex", issue, "prompt", "/repo", codex_provider="override"),
-            "new-thread",
-        )
-        discover.assert_called_once_with("override")
+        self.assertEqual(launch.start_thread("codex", issue, "prompt", "/repo"), "new-thread")
+        discover.assert_called_once_with()
         run.assert_called_once()
         self.assertEqual(run.call_args.args[0][-7:], [
             "--provider", "codex_example", "--model", "gpt-6.2-astra", "--json",
@@ -222,11 +220,17 @@ class T3Command(unittest.TestCase):
     @patch.object(launch, "t3_bin", return_value="t3")
     @patch.object(launch, "resolve_codex_provider", return_value="codex_example")
     @patch.object(launch.subprocess, "run")
+    @patch.dict(os.environ, {"COQUI_CODEX_PROVIDER": ""})
     def test_ambiguous_start_failures_cannot_be_retried_as_provider_rejections(self, run, _discover, _bin):
         disabled = 'Provider instance "codex_example" is disabled for project project-1.'
         cases = (
             subprocess.TimeoutExpired("t3", 120),
+            OSError("T3 unavailable"),
             subprocess.CompletedProcess([], 1, '{"threadId":"created"}', disabled),
+            subprocess.CompletedProcess([], 1, "t3-thread://thread-created", disabled),
+            subprocess.CompletedProcess([], 1, "", f"{disabled}\nThread created"),
+            subprocess.CompletedProcess([], 1, "", f"Connection closed after message: {disabled}"),
+            subprocess.CompletedProcess([], -9, "", disabled),
             subprocess.CompletedProcess([], 1, "", 'Provider instance "other" is disabled for project project-1.'),
             subprocess.CompletedProcess([], 1, "", "Connection closed before receipt"),
         )
@@ -239,6 +243,23 @@ class T3Command(unittest.TestCase):
                 self.assertNotIsInstance(exc.exception, launch.ProviderUnavailable)
                 run.assert_called_once()
 
+    @patch.object(launch, "t3_bin", return_value="t3")
+    @patch.object(Path, "read_text", side_effect=AssertionError("unexpected settings read"))
+    @patch.object(launch.subprocess, "run")
+    @patch.dict(os.environ, {"COQUI_CODEX_PROVIDER": " env-instance "})
+    def test_explicit_override_precedence_and_rejection_without_retry(self, run, _read, _bin):
+        for cli, expected in (("cli-instance", "cli-instance"), (None, "env-instance")):
+            with self.subTest(cli=cli):
+                run.reset_mock()
+                run.return_value = subprocess.CompletedProcess(
+                    [], 1, "", f'Provider instance "{expected}" is disabled for project target.'
+                )
+                with self.assertRaises(launch.ProviderUnavailable):
+                    launch.start_thread("codex", story(355, ["tool"]), "prompt", "/repo", codex_provider=cli)
+                run.assert_called_once()
+                cmd = run.call_args.args[0]
+                self.assertEqual(cmd[cmd.index("--provider") + 1], expected)
+
 
 class CodexProvider(unittest.TestCase):
     def setUp(self):
@@ -248,18 +269,12 @@ class CodexProvider(unittest.TestCase):
         self.settings_path = home / "userdata" / "settings.json"
         self.settings_path.parent.mkdir()
 
-    def settings(self, instances, default=None):
+    def settings(self, instances, default=None, projects=None):
         self.settings_path.write_text(json.dumps({
             "providerInstances": instances,
             "defaultModelSelection": default,
+            "projectSettingsOverrides": projects or {},
         }), encoding="utf-8")
-
-    def test_overrides_avoid_settings_and_cli_takes_precedence(self):
-        with patch.object(Path, "read_text", side_effect=AssertionError("unexpected settings read")):
-            self.assertEqual(launch.resolve_codex_provider("cli-instance"), "cli-instance")
-            with patch.dict(os.environ, {"COQUI_CODEX_PROVIDER": "env-instance"}):
-                self.assertEqual(launch.resolve_codex_provider("cli-instance"), "cli-instance")
-                self.assertEqual(launch.resolve_codex_provider(), "env-instance")
 
     def test_missing_settings_falls_back_to_builtin(self):
         self.assertEqual(launch.resolve_codex_provider(), "codex")
@@ -287,6 +302,73 @@ class CodexProvider(unittest.TestCase):
             "codex_example": {"driver": "codex", "displayName": "Example account"},
         })
         self.assertEqual(launch.resolve_codex_provider(), "codex_example")
+
+    def test_either_global_flag_can_disable_a_codex_instance(self):
+        self.settings({
+            "codex": {"driver": "codex", "enabled": True, "config": {"enabled": False}},
+            "codex_disabled": {"driver": "codex", "enabled": False, "config": {"enabled": True}},
+            "codex_example": {"driver": "codex", "config": {"enabled": True}},
+        })
+        self.assertEqual(launch.resolve_codex_provider(), "codex_example")
+
+    @patch.object(launch.subprocess, "run")
+    def test_project_rejection_retries_with_effective_provider_for_the_reported_project(self, run):
+        for global_enabled in (True, False):
+            with self.subTest(global_enabled=global_enabled):
+                self.settings({
+                    "codex_other_project": {"driver": "codex", "enabled": False},
+                    "codex_disabled_here": {"driver": "codex", "enabled": True},
+                    "codex_target": {"driver": "codex", "config": {"enabled": global_enabled}},
+                }, default={"instanceId": "codex_other_project"}, projects={
+                    "other": {"providerInstances": {"codex_other_project": {"enabled": True}}},
+                    "target": {"providerInstances": {
+                        "codex": {"enabled": False},
+                        "codex_disabled_here": {"enabled": False},
+                        "codex_target": {"enabled": True},
+                    }},
+                })
+                run.reset_mock()
+                run.side_effect = [
+                    subprocess.CompletedProcess([], 1, "", 'Provider instance "codex" is disabled for project target.'),
+                    subprocess.CompletedProcess([], 0, '{"threadId":"new-thread"}', ""),
+                ]
+                self.assertEqual(launch.start_thread("codex", story(355, ["tool"]), "prompt", "/repo"), "new-thread")
+                self.assert_start_calls(run, [("/repo", "codex"), ("target", "codex_target")])
+
+    @patch.object(launch.subprocess, "run")
+    def test_project_overrides_defer_even_globally_disabled_builtin_to_t3(self, run):
+        self.settings({
+            "codex": {"driver": "codex", "enabled": False},
+            "codex_named": {"driver": "codex", "enabled": True},
+        }, projects={"target": {"providerInstances": {"codex": {"enabled": True}}}})
+        run.return_value = subprocess.CompletedProcess([], 0, '{"threadId":"new-thread"}', "")
+        self.assertEqual(launch.start_thread("codex", story(355, ["tool"]), "prompt", "/repo"), "new-thread")
+        self.assert_start_calls(run, [("/repo", "codex")])
+
+    @patch.object(launch.subprocess, "run")
+    def test_second_definitive_rejection_does_not_retry_even_if_another_instance_is_eligible(self, run):
+        self.settings({
+            "codex_one": {"driver": "codex"},
+            "codex_two": {"driver": "codex"},
+        }, default={"instanceId": "codex_one"})
+        # Settings may lag the server. Exclude each rejected ID from any retry.
+        run.side_effect = [
+            subprocess.CompletedProcess([], 1, "", 'Error: Provider instance "codex" is disabled for project target.'),
+            subprocess.CompletedProcess([], 1, "", 'Provider instance "codex_one" is disabled for project target.'),
+        ]
+        with self.assertRaises(launch.ProviderUnavailable) as exc:
+            launch.start_thread("codex", story(355, ["tool"]), "prompt", "/repo")
+        self.assert_start_calls(run, [("/repo", "codex"), ("target", "codex_one")])
+        self.assertNotIn("target", str(exc.exception))
+        self.assertNotIn("codex_one", str(exc.exception))
+
+    def assert_start_calls(self, run, expected):
+        starts = []
+        for call in run.call_args_list:
+            cmd = call.args[0]
+            starts.append((cmd[3], cmd[cmd.index("--provider") + 1]))
+            self.assertEqual(call.kwargs["input"], "prompt")
+        self.assertEqual(starts, expected)
 
     def test_eligible_default_breaks_named_codex_tie(self):
         self.settings({
@@ -507,9 +589,11 @@ class RunWave(unittest.TestCase):
         self.assertNotIn(("release", 2, "optimal"), self.agent_calls)
 
     @patch.object(launch, "t3_bin", return_value="t3")
-    @patch.object(launch, "resolve_codex_provider", return_value="codex_example")
+    @patch.object(launch, "resolve_codex_provider")
     @patch.object(launch.subprocess, "run")
+    @patch.dict(os.environ, {"COQUI_CODEX_PROVIDER": ""})
     def test_provider_rejection_releases_and_continues_independent_runners(self, run, discover, _bin):
+        discover.side_effect = ["codex_example", launch.ProviderUnavailable("No enabled Codex instance")]
         run.side_effect = [
             subprocess.CompletedProcess([], 1, "", 'Error: Provider instance "codex_example" '
                                         'is disabled for project private-project.'),
@@ -521,7 +605,10 @@ class RunWave(unittest.TestCase):
         results = launch.run_wave("optimal", wave, "/repo")
         self.assertEqual(self.outcomes(results), [(1, "failed"), (2, "started"), (3, "failed"), (4, "started")])
         self.assertEqual(run.call_count, 3)
-        discover.assert_called_once()
+        self.assertEqual(discover.call_args_list, [
+            unittest.mock.call(),
+            unittest.mock.call(project_id="private-project", excluded="codex_example"),
+        ])
         self.assertIn(("release", 1, "codex"), self.agent_calls)
         self.assertNotIn(("claim", 3), self.calls)
         self.assertIn("claim released", results[0][2])

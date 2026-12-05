@@ -35,6 +35,7 @@ Needs the T3 Code app running. Set T3_BIN to use another t3 command.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -87,14 +88,20 @@ class ProviderUnavailable(LaunchError):
     """Provider selection failed before a thread could be created."""
 
 
+class ProviderRejected(ProviderUnavailable):
+    """T3 reported that the selected instance is disabled for this project."""
+
+    def __init__(self, agent, project_id):
+        hint = CODEX_PROVIDER_OVERRIDE if agent == "codex" else "Enable that runner in T3 Code project settings."
+        super().__init__(f"T3 Code rejected the {agent} provider for this project. {hint}")
+        self.project_id = project_id
+
+
 CODEX_PROVIDER_OVERRIDE = "Set --codex-provider or COQUI_CODEX_PROVIDER to an enabled Codex instance ID."
 
 
-def resolve_codex_provider(override=None):
-    """Select the Codex instance for a live launch from the T3 settings on disk."""
-    override = override or os.environ.get("COQUI_CODEX_PROVIDER", "").strip()
-    if override:
-        return override
+def resolve_codex_provider(*, project_id=None, excluded=None):
+    """Select an automatic Codex instance from the T3 settings on disk."""
 
     builtin = RUNNERS["codex"]["provider"]
     t3_home = os.environ.get("T3CODE_HOME") or "~/.t3"
@@ -102,25 +109,43 @@ def resolve_codex_provider(override=None):
     try:
         settings = json.loads(settings_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return builtin
+        settings = {}
     except (OSError, ValueError):
         raise ProviderUnavailable(f"Could not read T3 Code settings. {CODEX_PROVIDER_OVERRIDE}") from None
 
     instances = settings.get("providerInstances", {}) if isinstance(settings, dict) else None
-    if not isinstance(instances, dict):
+    projects = settings.get("projectSettingsOverrides", {}) if isinstance(settings, dict) else None
+    if not isinstance(instances, dict) or not isinstance(projects, dict):
         raise ProviderUnavailable(f"Invalid T3 Code provider settings. {CODEX_PROVIDER_OVERRIDE}")
 
-    def enabled_codex(config):
-        return (
-            isinstance(config, dict)
-            and config.get("driver") == "codex"
-            and config.get("enabled", True) is True
-        )
-
-    if builtin not in instances or enabled_codex(instances[builtin]):
+    # The launch starts by path. Let T3 identify the project and apply its
+    # policy before choosing any named instance from project overrides.
+    if project_id is None and any(
+        isinstance(project, dict) and project.get("providerInstances")
+        for project in projects.values()
+    ):
         return builtin
 
-    enabled = [instance_id for instance_id, config in instances.items() if enabled_codex(config)]
+    project = projects.get(project_id, {})
+    overrides = project.get("providerInstances", {}) if isinstance(project, dict) else {}
+    if not isinstance(overrides, dict):
+        raise ProviderUnavailable(f"Invalid T3 Code provider settings. {CODEX_PROVIDER_OVERRIDE}")
+
+    def enabled_codex(instance_id, instance):
+        if instance_id == excluded or not isinstance(instance, dict) or instance.get("driver") != "codex":
+            return False
+        override = overrides.get(instance_id)
+        if isinstance(override, dict) and isinstance(override.get("enabled"), bool):
+            return override["enabled"]
+        config = instance.get("config")
+        config_enabled = config.get("enabled") if isinstance(config, dict) else None
+        # Either global flag can disable the instance. Codex defaults to enabled.
+        return instance.get("enabled") is not False and config_enabled is not False
+
+    if enabled_codex(builtin, instances.get(builtin, {"driver": "codex"})):
+        return builtin
+
+    enabled = [instance_id for instance_id, instance in instances.items() if enabled_codex(instance_id, instance)]
     if len(enabled) == 1:
         return enabled[0]
     if not enabled:
@@ -252,20 +277,40 @@ def thread_link(stdout):
 
 def start_thread(agent, issue, prompt, project, *, codex_provider=None):
     """Start the T3 thread. Returns its link; raises LaunchError if it did not start."""
-    provider = resolve_codex_provider(codex_provider) if agent == "codex" else RUNNERS[agent]["provider"]
+    if agent != "codex":
+        return _start_with_provider(agent, issue, prompt, project, RUNNERS[agent]["provider"])
+
+    explicit = codex_provider or os.environ.get("COQUI_CODEX_PROVIDER", "").strip()
+    provider = explicit or resolve_codex_provider()
+    try:
+        return _start_with_provider(agent, issue, prompt, project, provider)
+    except ProviderRejected as exc:
+        if explicit:
+            raise
+        project_id = exc.project_id
+
+    # The rejected attempt created no thread. Retry once in the same T3 project.
+    provider = resolve_codex_provider(project_id=project_id, excluded=provider)
+    return _start_with_provider(agent, issue, prompt, project_id, provider)
+
+
+def _start_with_provider(agent, issue, prompt, project, provider):
     cmd = t3_start_command(agent, issue, project, provider=provider)
     try:
         out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise LaunchError(str(exc)) from exc
     if out.returncode != 0:
-        detail = out.stderr.strip() or out.stdout.strip() or f"exit {out.returncode}"
-        # T3 rejects a disabled instance before it creates the thread. A timeout or
-        # a failure after creation may have started one, so never retry a start.
-        disabled = f'Provider instance "{provider}" is disabled for project '
-        if disabled in detail and thread_link(out.stdout) is None:
-            hint = CODEX_PROVIDER_OVERRIDE if agent == "codex" else "Enable that runner in T3 Code project settings."
-            raise ProviderUnavailable(f"T3 Code rejected the {agent} provider for this project. {hint}")
+        stderr, stdout = out.stderr.strip(), out.stdout.strip()
+        # Only T3's standalone pre-creation rejection is safe to retry.
+        diagnostic = "\n".join(filter(None, (stderr, stdout)))
+        disabled = re.fullmatch(
+            rf'(?:Error: )?Provider instance "{re.escape(provider)}" is disabled for project ([\w-]+)\.',
+            diagnostic,
+        )
+        if out.returncode == 1 and disabled:
+            raise ProviderRejected(agent, disabled[1])
+        detail = stderr or stdout or f"exit {out.returncode}"
         raise LaunchError(detail[-600:])
     link = thread_link(out.stdout)
     if link is None:
