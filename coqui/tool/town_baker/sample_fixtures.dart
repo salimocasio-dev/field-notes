@@ -937,6 +937,115 @@ Uint8List _buildPropMugGlb() => _buildStaticGlb(
   ],
 );
 
+/// A top and one side, with unequal tessellation and optional cutout texture.
+Uint8List buildTestPointPropGlb({
+  int topStrips = 1,
+  bool textured = false,
+  bool allMasked = false,
+  bool topOnly = false,
+}) {
+  final gb = _GlbBuilder();
+  Map<String, dynamic> quadStrip(int strips, {required bool top}) {
+    final positions = <double>[];
+    final uvs = <double>[];
+    final indices = <int>[];
+    for (var i = 0; i < strips; i++) {
+      final l = i / strips;
+      final r = (i + 1) / strips;
+      positions.addAll(
+        top
+            ? [l, 1, 1, r, 1, 1, r, 1, 0, l, 1, 0]
+            : [l, 0, 1, r, 0, 1, r, 1, 1, l, 1, 1],
+      );
+      uvs.addAll([l, 0, r, 0, r, 1, l, 1]);
+      final base = i * 4;
+      indices.addAll([base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    return {
+      'attributes': {
+        'POSITION': gb.addFloatAccessor(positions, 'VEC3'),
+        'TEXCOORD_0': gb.addFloatAccessor(uvs, 'VEC2'),
+      },
+      'indices': gb.addUint16Accessor(indices, 'SCALAR'),
+      'material': top ? 0 : 1,
+    };
+  }
+
+  final primitives = [
+    quadStrip(topStrips, top: true),
+    if (!topOnly) quadStrip(1, top: false),
+  ];
+  final image = textured
+      ? gb.addBufferView(
+          encodeRgbaPng(
+            2,
+            1,
+            Uint8List.fromList([
+              220,
+              100,
+              40,
+              allMasked ? 0 : 255,
+              20,
+              230,
+              170,
+              0,
+            ]),
+          ),
+        )
+      : null;
+  return gb.buildGlb({
+    'materials': [
+      {
+        if (textured) 'alphaMode': 'MASK',
+        if (textured) 'alphaCutoff': 0.6,
+        'pbrMetallicRoughness': {
+          'baseColorFactor': textured ? [0.5, 1, 1, 1] : [1, 0, 0, 1],
+          if (textured) 'baseColorTexture': {'index': 0},
+        },
+      },
+      {
+        'pbrMetallicRoughness': {
+          'baseColorFactor': [0, 0, 1, 1],
+        },
+      },
+    ],
+    'meshes': [
+      {'primitives': primitives},
+    ],
+    'nodes': [
+      {
+        'translation': [3, 2, -4],
+        'children': [1],
+      },
+      {
+        'mesh': 0,
+        'scale': [2, 1, 2],
+      },
+      // The second scene is outside the exported scene.
+      {
+        'mesh': 0,
+        'translation': [-50, -50, -50],
+      },
+    ],
+    'scenes': [
+      {
+        'nodes': [0],
+      },
+      {
+        'nodes': [2],
+      },
+    ],
+    if (image != null)
+      'images': [
+        {'bufferView': image, 'mimeType': 'image/png'},
+      ],
+    if (image != null)
+      'textures': [
+        {'source': 0},
+      ],
+  });
+}
+
 Uint8List _buildVehSedanGlb() => _buildStaticGlb(
   name: 'veh_car_sedan',
   parts: [
