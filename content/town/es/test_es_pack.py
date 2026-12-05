@@ -659,6 +659,15 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertGreaterEqual(w1["amountSpentUsd"], 0.0)
     self.assertLessEqual(w1["amountSpentUsd"], WAVE1_SPEND_CAP_USD)
     self.assertEqual(w2["amountSpentUsd"], 0.0)
+    self.assertAlmostEqual(
+      ce["amountSpentUsd"],
+      w1["amountSpentUsd"] + w2["amountSpentUsd"],
+      places=6,
+      msg=(
+        f"costEstimate.amountSpentUsd ({ce['amountSpentUsd']}) must equal "
+        f"wave1_a1 ({w1['amountSpentUsd']}) + wave2_a2 ({w2['amountSpentUsd']})"
+      ),
+    )
 
     pack_root = pack_dir.resolve()
     recorded_count = 0
@@ -785,23 +794,37 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual(w1["allInWithAuditionsAndBufferUsd2026"], round(w1["batchWithRetakeBufferUsd2026"] + aud["standardUsd2026"], 4))
     self.assertEqual(w1["allInWithAuditionsAndBufferUsd2027"], round(w1["batchWithRetakeBufferUsd2027"] + aud["standardUsd2027"], 4))
 
+  def _build_recorded_wave1_fixture(self, source_audio: dict, wave1_cid: str) -> dict:
+    valid = copy.deepcopy(source_audio)
+    for clip in valid["clips"].values():
+      clip.pop("recordedVoice", None)
+    valid["ttsCallsExecuted"] = 3
+    valid["costEstimate"]["amountSpentUsd"] = WAVE1_SPEND_CAP_USD
+    valid["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = WAVE1_SPEND_CAP_USD
+    valid["costEstimate"]["waves"]["wave2_a2"]["amountSpentUsd"] = 0.0
+    valid["clips"][wave1_cid]["recordedVoice"] = "Aoede"
+    return valid
+
   def test_audio_manifest_recorded_wave1_state(self) -> None:
-    wave1_cid = next(cid for cid, c in self.audio["clips"].items() if c["metadata"].get("wave", 2) == 1)
+    wave1_cids = [cid for cid, c in self.audio["clips"].items() if c["metadata"].get("wave", 2) == 1]
+    wave1_cid, other_wave1_cid = wave1_cids[0], wave1_cids[1]
     wave2_cid = next(cid for cid, c in self.audio["clips"].items() if c["metadata"].get("wave", 2) == 2)
 
     with tempfile.TemporaryDirectory() as tmp_dir:
       tmp_path = Path(tmp_dir)
-      valid = copy.deepcopy(self.audio)
-      valid["ttsCallsExecuted"] = 3
-      valid["costEstimate"]["amountSpentUsd"] = WAVE1_SPEND_CAP_USD
-      valid["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = WAVE1_SPEND_CAP_USD
-      valid["costEstimate"]["waves"]["wave2_a2"]["amountSpentUsd"] = 0.0
-      valid["clips"][wave1_cid]["recordedVoice"] = "Aoede"
+      valid = self._build_recorded_wave1_fixture(self.audio, wave1_cid)
 
       w1_mp3 = tmp_path / valid["clips"][wave1_cid]["path"]
       w1_mp3.parent.mkdir(parents=True, exist_ok=True)
       w1_mp3.write_bytes(b"ID3dummy")
       self._assert_audio_manifest_spend_and_recordings(valid, tmp_path)
+
+      # Pre-existing recordedVoice markers on other clips in the copied manifest are stripped.
+      seeded = copy.deepcopy(self.audio)
+      seeded["clips"][other_wave1_cid]["recordedVoice"] = "Aoede"
+      seeded["clips"][wave2_cid]["recordedVoice"] = "Aoede"
+      isolated = self._build_recorded_wave1_fixture(seeded, wave1_cid)
+      self._assert_audio_manifest_spend_and_recordings(isolated, tmp_path)
 
       # a. Missing .mp3 file for clip with recordedVoice
       w1_mp3.unlink()
@@ -816,16 +839,16 @@ class SpanishTownPackTest(unittest.TestCase):
       # Restore valid non-empty file for subsequent cases
       w1_mp3.write_bytes(b"ID3dummy")
 
-      # c. Total amountSpentUsd > 0.29
+      # c. Total amountSpentUsd > 0.29 fails specifically on the cap check
       bad_total = copy.deepcopy(valid)
       bad_total["costEstimate"]["amountSpentUsd"] = 0.2901
-      with self.assertRaises(AssertionError):
+      with self.assertRaisesRegex(AssertionError, "not less than or equal to 0.29"):
         self._assert_audio_manifest_spend_and_recordings(bad_total, tmp_path)
 
-      # d. waves.wave1_a1.amountSpentUsd > 0.29
+      # d. waves.wave1_a1.amountSpentUsd > 0.29 fails specifically on the cap check
       bad_w1 = copy.deepcopy(valid)
       bad_w1["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = 0.2901
-      with self.assertRaises(AssertionError):
+      with self.assertRaisesRegex(AssertionError, "not less than or equal to 0.29"):
         self._assert_audio_manifest_spend_and_recordings(bad_w1, tmp_path)
 
       # e. waves.wave2_a2.amountSpentUsd != 0.0
@@ -855,6 +878,14 @@ class SpanishTownPackTest(unittest.TestCase):
       w2_mp3.write_bytes(b"ID3dummy")
       with self.assertRaises(AssertionError):
         self._assert_audio_manifest_spend_and_recordings(wave2_recorded, tmp_path)
+
+      # i. Total amountSpentUsd must equal wave1_a1 + wave2_a2
+      for total_usd, w1_usd in ((0.0, 0.15), (0.15, 0.0)):
+        mismatch = copy.deepcopy(valid)
+        mismatch["costEstimate"]["amountSpentUsd"] = total_usd
+        mismatch["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = w1_usd
+        with self.assertRaisesRegex(AssertionError, "must equal wave1_a1"):
+          self._assert_audio_manifest_spend_and_recordings(mismatch, tmp_path)
 
   def test_every_person_has_a_valid_shirt_colour(self) -> None:
     for n in self.npcs:
