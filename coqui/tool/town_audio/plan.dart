@@ -10,9 +10,9 @@ import 'dart:io';
 /// The model page 31 section 2.1 names. The manifest must say the same.
 const requiredModel = 'gemini-3.8-flash-tts';
 
-/// Salim's Dec 3, 2026 approval for the whole of Wave 1, in US dollars.
+/// Salim's Dec 5, 2026 approval for the whole of Wave 1, in US dollars.
 /// There is no flag to raise it.
-const approvedCapUsd = 0.29;
+const approvedCapUsd = 0.60;
 
 /// The hard limit of audio-plus-thinking tokens one call may bill, sent as
 /// `generationConfig.maxOutputTokens`. It is our addition to page 31 section

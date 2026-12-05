@@ -17,9 +17,8 @@ for 2026 and 2027. Existing nonempty MP3s are skipped before applying
 
 A recording run requires `GEMINI_API_KEY` in the environment and `ffmpeg` on
 the PATH. Omit `--dry-run` to record the selected Wave 1 clips. Use `--batch`
-for Gemini Batch pricing. Standard is the default for immediate requests and
-its estimate for all 860 Spanish Wave 1 clips exceeds the $0.29 cap. Wave 2
-is available in dry runs. The recorder uses character assignments from
+for Gemini Batch pricing. Standard is the default for immediate requests.
+Wave 2 is available in dry runs. The recorder uses character assignments from
 [the cast registry](../../../docs/proyecto/31-town-cast-voices.md) and the
 [Gemini voice catalog](https://ai.google.dev/gemini-api/docs/speech-generation#prebuilt-voices).
 
@@ -32,11 +31,12 @@ must resolve to a stored ID and any conflict with recorded Day 1 clips stops
 the run before it contacts Gemini. Each published clip stores its assignment
 in the manifest so later Python runs keep that voice without the map.
 
-Both recorders share the $0.29 Wave 1 cap in a checkout. The Python recorder
-counts prior Dart ledger spend and reserves budget for one concurrent group
-or one batch at a time. After publishing each clip, it updates
-`ttsCallsExecuted` and `costEstimate.amountSpentUsd` using Gemini's token
-counts. Spanish Wave 1 also gets its own running total.
+Both recorders share a cumulative $0.60 Wave 1 cap across packs, batches, and
+runs in a checkout. The Python recorder counts prior Dart ledger spend and
+reserves budget for one concurrent group or one batch at a time. After
+publishing each clip, it updates `ttsCallsExecuted` and
+`costEstimate.amountSpentUsd` using Gemini's token counts. Spanish Wave 1
+also gets its own running total.
 
 Keep `content/town/.town-audio/` and `content/town/.town-audio.lock` in the
 checkout between runs. The journal holds batch names, unfinished writes and
@@ -93,7 +93,7 @@ It writes the mp3 files to `<pack>/audio/<dialect>/`, one clip at a time. There 
 
 ### The cap
 
-`approvedCapUsd` is 0.29 dollars: Salim's approval of Dec 3, 2026 for the whole of Wave 1. The recorder bills at the Standard price (it uses the synchronous endpoint), with the 1.25 retake buffer. It refuses before the first call if what is already spent plus what is still to record would pass the cap, and it checks again before every call. There is no flag to raise it.
+`approvedCapUsd` is the shared $0.60 Wave 1 cap Salim approved on Dec 5, 2026. The Dart recorder uses the synchronous endpoint at the Standard price and includes a 1.25 retake buffer in its estimate. It refuses before the first call if what is already spent plus what is still to record would pass the cap, and it checks again before every call.
 
 Every request has a hard limit, `maxOutputTokens` 1024 (about 41 seconds of audio; the longest day1 clip is under 4 seconds). Before every call, retries included, the run stops if the ledger total plus the most that one call can cost (its request at the input price plus 1024 output tokens at the output price) would pass the cap. A call that times out, or whose answer has no usage numbers, counts that worst case. If an answer stops at the limit (`MAX_TOKENS`) or is billed above it, the audio is saved raw, the spend is kept, and the run stops.
 

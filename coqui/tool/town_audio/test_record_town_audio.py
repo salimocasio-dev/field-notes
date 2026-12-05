@@ -5,6 +5,7 @@ import base64
 from collections import deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from decimal import Decimal
 import io
 import json
 from pathlib import Path
@@ -18,7 +19,7 @@ import wave
 import record_town_audio as cli
 import town_audio_gemini as rest
 from town_audio_journal import Journal, manifest_bytes, recording_lock
-from town_audio_plan import PACK_DIALECTS, PRICES, RecorderError, load_pack
+from town_audio_plan import CAP, MAX_OUTPUT_TOKENS, PACK_DIALECTS, PRICES, RecorderError, load_pack
 
 
 NOW = datetime(2026, 12, 4, tzinfo=timezone.utc)
@@ -238,9 +239,12 @@ class TownAudioTest(unittest.TestCase):
             self.assertIn("conflicts with the recorded voice", self.run_cli("--voices", str(voices))[2])
 
     def test_unaffordable_full_wave_makes_zero_calls(self):
-        self.edit_manifest(lambda d: d["clips"]["third"]["metadata"].update(dur=1600))
-        with self.offline():
-            self.assertIn("estimated standard cost", self.run_cli()[2])
+        self.edit_manifest(lambda d: d["clips"]["third"]["metadata"].update(dur=2400))
+        with self.offline() as (http, _):
+            code, _, err = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn("$0.60 cap: estimated standard cost", err)
+        self.assertFalse(http.requests)
         self.assertEqual(self.data()["ttsCallsExecuted"], 0)
 
     def test_explicit_cast_does_not_fill_missing_slots_with_prebuilt_voices(self):
@@ -261,7 +265,8 @@ class TownAudioTest(unittest.TestCase):
         source = (Path(cli.__file__).parent / "plan.dart").read_text()
         for (route, year), (inp, out) in PRICES.items():
             self.assertIn(f"const {route}{year} = Price({inp}, {out});", source)
-        self.assertIn("approvedCapUsd = 0.29;", source)
+        self.assertEqual(CAP, Decimal("0.60"))
+        self.assertIn(f"approvedCapUsd = {CAP};", source)
         self.assertIn("audioTokensPerSecond = 25;", source)
 
     def test_dry_run_is_read_only_and_applies_resume_before_limit(self):
@@ -538,15 +543,19 @@ class TownAudioTest(unittest.TestCase):
         self.make_pack("fr", amount=0.1)
         ledger = self.output("third").with_name("recordings.json")
         ledger.parent.mkdir(parents=True)
-        ledger.write_text(json.dumps({"totalUsd": 0.187, "clips": {"old": {"usd": 0.187}}}))
-        with self.offline():
-            self.assertIn("$0.29 cap", self.run_cli("--batch", "--limit", "1")[2])
+        ledger.write_text(json.dumps({"totalUsd": 0.497, "clips": {"old": {"usd": 0.497}}}))
+        with self.offline() as (http, _):
+            code, _, err = self.run_cli("--batch", "--limit", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("$0.60 cap: insufficient unreserved budget", err)
+        self.assertFalse(http.requests)
         ledger.with_suffix(".json.pending").write_text("unfinished")
         with self.offline():
             self.assertIn("Unsettled Dart", self.run_cli("--batch", "--limit", "1")[2])
 
     def test_batch_adapts_chunk_to_cap_then_releases_unused_reservations(self):
-        self.make_pack("es", amount=0.28)
+        # A follow-up run can record with prior cumulative spend above the old cap.
+        self.make_pack("es", amount=0.59, count=500)
         first = batch_result(("third", {"response": reply()}), ("first", {"response": reply()}))
         second = batch_result(("second", {"response": reply()}), name="batches/beta")
         with self.offline(
@@ -556,7 +565,20 @@ class TownAudioTest(unittest.TestCase):
             self.assertEqual(self.run_cli("--batch")[0], 0)
         posts = [json.loads(r[3]) for r in http.requests if r[1] == "POST"]
         self.assertEqual([len(p["batch"]["inputConfig"]["requests"]["requests"]) for p in posts], [2, 1])
-        self.assertEqual(self.data()["ttsCallsExecuted"], 3)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 503)
+        self.assertAlmostEqual(self.data()["costEstimate"]["amountSpentUsd"], 0.59076125)
+
+    def test_standard_stops_before_an_additional_worst_case_bill(self):
+        self.make_pack("es", amount=0.59)
+        response = reply()
+        response["usageMetadata"].update(candidatesTokenCount=MAX_OUTPUT_TOKENS, thoughtsTokenCount=0)
+        with self.offline((200, response)) as (http, _):
+            code, _, err = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn("$0.60 cap: insufficient unreserved budget for first", err)
+        self.assertEqual(len(http.requests), 1)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+        self.assertAlmostEqual(self.data()["costEstimate"]["amountSpentUsd"], 0.5992285)
 
     def test_proof_pack_uses_locked_nadia_voice(self):
         manifest = self.make_pack("ar")
