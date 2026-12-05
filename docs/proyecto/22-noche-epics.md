@@ -1,6 +1,6 @@
 # Noche: epics and stories for the board
 
-Written Nov 23 2026 from the Noche boards on the canvas "Coquí: new app designs, 3 directions" ([https://claude.ai/artifact/Ls3fG6ZKNzaLW9TeESvPp1](https://claude.ai/artifact/Ls3fG6ZKNzaLW9TeESvPp1), rows 3 and 4) and page 21.
+Written Nov 23 2026 from the Noche boards and page 21. The boards are now on the canvas "Coquí: all designs" ([https://claude.ai/artifact/6spjJnKG8TQvjLXY4eLXXL](https://claude.ai/artifact/6spjJnKG8TQvjLXY4eLXXL)), pages "Noche: first app screens (Nov)" and "Noche: reader, your books, YouTube (Nov)". Until Dec 5 2026 they were rows 3 and 4 of the canvas "Coquí: new app designs, 3 directions", which was deleted that day when every design canvas was moved into one.
 
 Salim, Nov 23: "turn noche into epics/stories be detailed enough that any coding agent can pick it up and get me consistent results. youtube is backlog stuff along with the integration. the others i want to implement soon."
 

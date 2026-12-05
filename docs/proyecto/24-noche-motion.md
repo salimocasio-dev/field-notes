@@ -1,6 +1,6 @@
 # Noche motion: epic N8 and its stories
 
-Written Nov 26 2026 from the motion boards on the canvas "Coquí: new app designs, 3 directions" ([https://claude.ai/artifact/Ls3fG6ZKNzaLW9TeESvPp1](https://claude.ai/artifact/Ls3fG6ZKNzaLW9TeESvPp1), the rows "Noche: motion between selections" and "Noche: more motion"), and from the Noche rules on page 22 ([`22-noche-epics.md`](22-noche-epics.md)).
+Written Nov 26 2026 from the motion boards, now on the canvas "Coquí: all designs" ([https://claude.ai/artifact/6spjJnKG8TQvjLXY4eLXXL](https://claude.ai/artifact/6spjJnKG8TQvjLXY4eLXXL), page "Noche: motion (Nov)", the rows "Noche: motion between selections" and "Noche: more motion"; until Dec 5 2026 they were on the canvas "Coquí: new app designs, 3 directions", since deleted), and from the Noche rules on page 22 ([`22-noche-epics.md`](22-noche-epics.md)).
 
 Salim, Nov 26: "Noche has been adopted and is being executed, but animations between selections need to be developed so that everything feels smooth and polished."
 
