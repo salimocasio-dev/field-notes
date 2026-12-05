@@ -123,6 +123,45 @@ Widget _phoneHarness({
   ),
 );
 
+class _TrackingSpeechTurn implements SpeechTurn {
+  _TrackingSpeechTurn(this._inner, this._onCancel);
+
+  final SpeechTurn _inner;
+  final VoidCallback _onCancel;
+
+  @override
+  Future<SpeechResult> get result => _inner.result;
+
+  @override
+  Future<void> get speechEnd => _inner.speechEnd;
+
+  @override
+  void cancel() {
+    _onCancel();
+    _inner.cancel();
+  }
+}
+
+class _TrackingSpeechListener extends FakeSpeechListener {
+  _TrackingSpeechListener({required super.results, super.instant});
+
+  int cancelCount = 0;
+
+  @override
+  SpeechTurn listen({
+    required String locale,
+    required Duration limit,
+    int maxAlternatives = 5,
+  }) => _TrackingSpeechTurn(
+    super.listen(
+      locale: locale,
+      limit: limit,
+      maxAlternatives: maxAlternatives,
+    ),
+    () => cancelCount++,
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -1411,6 +1450,241 @@ void main() {
       expect(mouthBeat, isNotNull);
       expect(mouthBeat!.targetItemId, frontItem.id);
       expect(mouthBeat.mode, TownA1TeachingMode.sayItBack);
+    });
+
+    testWidgets(
+      'tapping Need badges during a live SpeechTurn cancels speech, clears local speaking prompt, lights out-of-room doorway, and prevents stale grading',
+      (tester) async {
+        _setPhoneView(tester);
+        final frontItems = esPack.rooms['family_house_front']!.touchAreas
+            .map((ta) => ta.itemId != null ? esPack.items[ta.itemId!] : null)
+            .whereType<TownItem>()
+            .toList();
+        final messyItem = frontItems.firstWhere(
+          (i) => i.area == NeedArea.messyHome,
+        );
+        final tiredItem = frontItems.firstWhere(
+          (i) => i.area == NeedArea.tired,
+        );
+        final kitchenItem = esPack.rooms['family_house_kitchen']!.touchAreas
+            .map((ta) => ta.itemId != null ? esPack.items[ta.itemId!] : null)
+            .whereType<TownItem>()
+            .firstWhere((i) => i.area == NeedArea.hungry);
+
+        final progress = FakeProgressStore();
+        final speech = _TrackingSpeechListener(
+          results: [messyItem.lemma, tiredItem.lemma],
+          instant: false,
+        );
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(
+            roomId: 'family_house_front',
+            areaNeeds: {
+              NeedArea.messyHome: NeedSeverity.high,
+              NeedArea.tired: NeedSeverity.high,
+              NeedArea.hungry: NeedSeverity.medium,
+            },
+          ),
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: esPack,
+          progress: progress,
+          speech: speech,
+          reduceMotion: true,
+        );
+        final now = services.clock.nowMs();
+        for (final other in esPack.items.values) {
+          if (other.level == CefrLevel.a1 &&
+              other.id != messyItem.id &&
+              other.id != tiredItem.id &&
+              other.id != kitchenItem.id) {
+            progress.put(
+              WordRecord(
+                w: other.id,
+                primera: now - 100000,
+                ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+              ),
+            );
+          }
+        }
+        for (final speakingItem in [messyItem, tiredItem]) {
+          progress.put(
+            WordRecord(
+              w: speakingItem.id,
+              primera: now - 100000,
+              ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+              mouth: SkillRecord(etapa: 1, n: 1, due: now - 1000),
+            ),
+          );
+        }
+        progress.put(
+          WordRecord(
+            w: kitchenItem.id,
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 1, due: now - 1000),
+          ),
+        );
+
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: services,
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        // 1. Out-of-room Need badge tap during a live SpeechTurn cancels it,
+        // clears effectiveActivePrompt, and lights the target doorway.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.messyHome)),
+        );
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        expect(roomState.effectiveActivePrompt?.dueWordId, messyItem.id);
+
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(speech.listens.length, 1);
+        expect(roomState.micState, NocheMicState.listening);
+
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.hungry)),
+        );
+        expect(speech.cancelCount, 1);
+        expect(roomState.effectiveActivePrompt, isNull);
+        expect(roomState.micState, NocheMicState.ready);
+        expect(roomState.activeGuidanceBeat?.targetDoorwayId, isNotNull);
+
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(progress.word(messyItem.id)!.mouth.bien, 0);
+        expect(progress.word(messyItem.id)!.mouth.n, 1);
+
+        // 2. In-room Need badge tap during a live SpeechTurn cancels the prior
+        // turn so its stale result (tiredItem.lemma) never grades the new review.
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.messyHome)),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, messyItem.id);
+
+        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(speech.listens.length, 2);
+        expect(roomState.micState, NocheMicState.listening);
+
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.tired)),
+        );
+        expect(speech.cancelCount, 2);
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        expect(roomState.effectiveActivePrompt?.dueWordId, tiredItem.id);
+        expect(roomState.micState, NocheMicState.ready);
+
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(progress.word(tiredItem.id)!.mouth.bien, 0);
+        expect(progress.word(tiredItem.id)!.mouth.n, 1);
+        expect(roomState.effectiveActivePrompt?.dueWordId, tiredItem.id);
+        expect(roomState.micState, NocheMicState.ready);
+      },
+    );
+
+    test('TownA1Teacher room-entry due lookup with preferredArea: NeedArea.tired does not return an unrelated NeedArea.hungry due word', () {
+      final hungryItem = esPack.items.values.firstWhere(
+        (i) => i.level == CefrLevel.a1 && i.area == NeedArea.hungry,
+      );
+      final syntheticRoom = TownRoomLayout(
+        id: 'test_hungry_only_room',
+        buildingId: 'family_house',
+        level: CefrLevel.a1,
+        sizeW: 100,
+        sizeH: 100,
+        touchAreas: [
+          TownTouchArea(
+            id: 'ta_hungry_only',
+            x: 0,
+            y: 0,
+            w: 50,
+            h: 50,
+            itemId: hungryItem.id,
+          ),
+        ],
+      );
+      final syntheticPack = FakeTownPack(
+        language: esPack.language,
+        layout: esPack.layout,
+        items: esPack.items,
+        rooms: {...esPack.rooms, syntheticRoom.id: syntheticRoom},
+        npcs: esPack.npcs,
+        dialogueRules: esPack.dialogueRules,
+        signs: esPack.signs,
+      );
+      final clock = FakeClock();
+      final now = clock.nowMs();
+      final progress = FakeProgressStore(clock: clock);
+      for (final item in esPack.items.values) {
+        if (item.level == CefrLevel.a1 && item.id != hungryItem.id) {
+          progress.put(
+            WordRecord(
+              w: item.id,
+              primera: now - 100000,
+              ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+            ),
+          );
+        }
+      }
+      progress.put(
+        WordRecord(
+          w: hungryItem.id,
+          primera: now - 100000,
+          ear: SkillRecord(etapa: 1, due: now - 1000),
+        ),
+      );
+
+      final snapshot = _a1Snapshot(
+        buildingId: 'family_house',
+        roomId: syntheticRoom.id,
+        areaNeeds: {NeedArea.tired: NeedSeverity.high},
+      );
+      final mama = esPack.npcs['mama']!;
+
+      final dueBeat = TownA1Teacher.buildRoomEntryBeat(
+        pack: syntheticPack,
+        snapshot: snapshot,
+        layout: syntheticRoom,
+        companion: mama,
+        progress: progress,
+        introducedItemIds: const {},
+        nowMs: now,
+      );
+      expect(dueBeat, isNotNull);
+      expect(dueBeat!.activeNeed, NeedArea.tired);
+      expect(dueBeat.targetDoorwayId, isNull);
+      expect(dueBeat.targetItemId, isNull);
+
+      final recheckBeat = TownA1Teacher.buildRoomEntryBeat(
+        pack: syntheticPack,
+        snapshot: snapshot,
+        layout: syntheticRoom,
+        companion: mama,
+        progress: progress,
+        introducedItemIds: const {},
+        localRecheckIds: {hungryItem.id},
+      );
+      expect(recheckBeat, isNotNull);
+      expect(recheckBeat!.activeNeed, NeedArea.tired);
+      expect(recheckBeat.targetDoorwayId, isNull);
+      expect(recheckBeat.targetItemId, isNull);
     });
   });
 }

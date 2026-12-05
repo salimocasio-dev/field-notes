@@ -2044,6 +2044,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
         return;
       }
     }
+    _cancelSpeechTurn();
+    _clearLocalA1PromptState();
+    _heldCorrectionItemId = null;
+    _counterPlacedItemId = null;
+    _previewedQuietOptionId = null;
+    _micState = NocheMicState.ready;
     final snapshot = _snapshot;
     final pack = widget.services.townPack;
     final bundle = _bundle;

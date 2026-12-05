@@ -751,11 +751,8 @@ abstract final class TownA1Teacher {
             (preferredArea == null || due.item.area == preferredArea)) {
           return (item: due.item, skill: due.skill);
         }
-        if (recheck != null) return (item: recheck.item, skill: Skill.ear);
-        if (due != null) return (item: due.item, skill: due.skill);
-        return null;
       }
-      return recheck != null ? (item: recheck.item, skill: Skill.ear) : null;
+      return null;
     }
 
     if (topNeed != null) {
