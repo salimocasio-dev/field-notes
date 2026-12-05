@@ -263,6 +263,74 @@ class SpeakerButton extends StatelessWidget {
   }
 }
 
+/// The speaker disc using the phone's own voice when the course has no clip
+/// for a word. Hidden when [ClipLoop.canSpeak] is false.
+class PhoneVoiceSpeaker extends StatelessWidget {
+  const PhoneVoiceSpeaker({
+    super.key,
+    required this.word,
+    required this.locale,
+    required this.loop,
+  });
+
+  final String word;
+  final String locale;
+  final ClipLoop loop;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loop.canSpeak(locale)) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: loop,
+      builder: (context, _) {
+        final playing = loop.speaking == word;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Pressable(
+              key: ValueKey('phone-voice-speaker:$word'),
+              disc: true,
+              onPressed: () => loop.toggleSpeak(word, locale: locale),
+              semanticLabel: playing
+                  ? WordsWording.stopWord
+                  : WordsWording.hearWordPhoneVoice,
+              builder: (context, _) => Container(
+                width: NocheSize.touch,
+                height: NocheSize.touch,
+                alignment: AlignmentDirectional.center,
+                decoration: BoxDecoration(
+                  color: NocheColors.panel,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: NocheColors.line),
+                ),
+                child: NocheIcon(
+                  playing ? NocheIcons.pause : NocheIcons.speaker,
+                  size: 24,
+                  color: NocheColors.text,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text(
+                WordsWording.phoneVoice,
+                textAlign: TextAlign.center,
+                style: NocheType.tabLabel.copyWith(
+                  fontWeight: FontWeight.w500,
+                  height: 14 / 12,
+                  color: NocheColors.label,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// An underlined text button, at least 48 high.
 class TextAction extends StatelessWidget {
   const TextAction({

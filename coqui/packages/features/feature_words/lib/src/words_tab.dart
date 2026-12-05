@@ -12,6 +12,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/src/add_box.dart';
+import 'package:feature_words/src/clip_loop.dart';
 import 'package:feature_words/src/motion.dart';
 import 'package:feature_words/src/word_parts.dart' show addedGood;
 import 'package:feature_words/src/word_sheet.dart';
@@ -157,6 +158,7 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
     _openingWord = true;
     try {
       unawaited(_s.clips.stop()); // paraLeer()
+      stopPhoneVoice(_s.phoneVoice);
       final pair = pairsByWord(_s.course)[w];
       final lines = await _s.course.linesWith(w, playedStories(_s));
       if (!mounted) return;

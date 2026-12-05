@@ -3,6 +3,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_words/feature_words.dart';
+import 'package:feature_words/src/add_box.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:feature_words/src/words_tab.dart';
 import 'package:feature_words/src/words_view.dart';
@@ -26,10 +27,13 @@ void main() {
     },
   );
 
-  testWidgets('screenFor answers its own tab and nothing else', (tester) async {
+  testWidgets('screenFor answers its own tab, AddWordRoute, and nothing else', (
+    tester,
+  ) async {
     final s = fakeServices();
     const m = WordsModule();
     expect(m.screenFor(const TabRoute('words'), s), isNotNull);
+    expect(m.screenFor(const AddWordRoute(), s), isA<AddWordSheet>());
     for (final r in <AppRoute>[
       const TabRoute('map'),
       const TabRoute('library'),
