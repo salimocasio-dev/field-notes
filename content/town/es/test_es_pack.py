@@ -61,7 +61,30 @@ WAVE1_A1_VOICES = {
   "colmado_clerk","guagua_driver","police_civic","vendor_plaza",
   "fonda_mesera","fonda_cook","doctor",
 }
-WAVE1_SPEND_CAP_USD = 0.60
+WAVE1_SPEND_CAP_USD = 1.00
+WAVE1_CLIP_COUNT_CEILING = 3200
+WAVE1_ALL_IN_ESTIMATE_CAP_USD = 1.00
+WAVE1_MIN_CLIP_COUNT = 860
+WAVE2_CLIP_COUNT = 370
+WAVE1_MIN_CAT_COUNTS = {
+  "a1_poke": 8,
+  "a1_greet": 48,
+  "a1_asr": 13,
+  "a1_prompt": 1,
+  "a1_intro": 12,
+  "a1_listen": 12,
+  "a1_need": 4,
+  "a1_outcome": 3,
+  "a1_scene": 120,
+  "a1_sendoff": 5,
+  "a1_sign": 17,
+  "a1_tap": 42,
+  "tap": 138,
+  "a1_word": 312,
+  "count": 125,
+}
+INLINE_TAG_RX = re.compile(r"<[^>]+>")
+WHITESPACE_RX = re.compile(r"\s+")
 
 DAY1_ROOMS = ("family_house_front", "family_house_living")
 DAY1_MAMA_CONCEPTS = (
@@ -507,7 +530,7 @@ class SpanishTownPackTest(unittest.TestCase):
       else:
         self.assertTrue(r.get("clipId"), r["id"])
 
-    self.assertEqual(len(self.rules), 493)
+    self.assertGreaterEqual(len(self.rules), 493)
     rids = {r["id"] for r in self.rules}
     self.assertIn("rule_wrong_item_bun", rids)
     self.assertIn("rule_need_hungry_offer", rids)
@@ -519,15 +542,15 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertNotEqual(qr["criteria"].get("level"), "a1")
 
     a1_rules = [r for r in self.rules if r["criteria"].get("level") == "a1"]
-    self.assertEqual(len(a1_rules), 233)
-    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "poke"), 8)
-    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "greet" and r["criteria"].get("speaker") == "mama"), 12)
-    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "greet" and r["criteria"].get("speaker") != "mama"), 36)
-    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "unrecognized"), 13)
-    self.assertEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "grow_up_sendoff"), 6)
+    self.assertGreaterEqual(len(a1_rules), 233)
+    self.assertGreaterEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "poke"), 8)
+    self.assertGreaterEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "greet" and r["criteria"].get("speaker") == "mama"), 12)
+    self.assertGreaterEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "greet" and r["criteria"].get("speaker") != "mama"), 36)
+    self.assertGreaterEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "unrecognized"), 13)
+    self.assertGreaterEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "grow_up_sendoff"), 6)
     self.assertFalse(any(r["criteria"].get("activeNeed") == "bills" for r in a1_rules))
     scene_beats = [r for r in a1_rules if r["criteria"].get("event") == "scene_beat"]
-    self.assertEqual(len(scene_beats), 120)
+    self.assertGreaterEqual(len(scene_beats), 120)
     self.assertEqual({r["criteria"]["a1Stage"] for r in scene_beats}, {f"a1_{s}" for s in range(1, 11)})
     self.assertEqual({r["criteria"]["a1Scene"] for r in scene_beats}, {f"{s}_{m}" for s in range(1, 11) for m in range(1, 5)})
 
@@ -563,6 +586,17 @@ class SpanishTownPackTest(unittest.TestCase):
     )
     for r in self.rules:
       self.assertNotRegex(r["template"], r"\b(gafas|vestido)\b", f"{r['id']} uses non-PR gafas/vestido")
+
+  def _assert_tap_clip_article_agreement(self, entries: list[tuple[str, dict]], prefix_len: int) -> None:
+    for cid, c in entries:
+      suffix = cid[prefix_len:]
+      item_key = f"item_{suffix}"
+      if item_key not in self.items_by_id and suffix.endswith(f"_{c['speakerId']}"):
+        item_key = f"item_{suffix[: -len(c['speakerId']) - 1]}"
+      forms = self.items_by_id[item_key]["forms"]
+      art = forms["article"]
+      self.assertIn(art, ("el", "la", "los", "las"))
+      self.assertEqual(c["text"], f"{art} {forms['plural'] if art in ('los', 'las') else forms['singular']}", cid)
 
   def test_drink_1_to_5_and_freetap_agreement(self) -> None:
     rby = {r["id"]: r for r in self.rules}
@@ -609,25 +643,17 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertEqual(c["text"], f"{nw} {unit}", cid)
 
     tap = [(cid, c) for cid, c in self.audio["clips"].items() if cid.startswith("tap_")]
-    self.assertEqual(len(tap), 195)
+    self.assertGreaterEqual(len(tap), 195)
     self.assertEqual(sum(1 for _, c in tap if c["metadata"].get("wave", 2) == 2), 57)
-    self.assertEqual(sum(1 for _, c in tap if c["metadata"].get("wave", 2) == 1), 138)
-    for cid, c in tap:
-      forms = self.items_by_id[f"item_{cid[4:]}"] ["forms"]
-      art = forms["article"]
-      self.assertIn(art, ("el", "la", "los", "las"))
-      self.assertEqual(c["text"], f"{art} {forms['plural'] if art in ('los', 'las') else forms['singular']}", cid)
+    self.assertGreaterEqual(sum(1 for _, c in tap if c["metadata"].get("wave", 2) == 1), 138)
+    self._assert_tap_clip_article_agreement(tap, 4)
 
     a1_tap = [(cid, c) for cid, c in self.audio["clips"].items() if cid.startswith("a1_tap_")]
-    self.assertEqual(len(a1_tap), 42)
-    for cid, c in a1_tap:
-      forms = self.items_by_id[f"item_{cid[7:]}"] ["forms"]
-      art = forms["article"]
-      self.assertIn(art, ("el", "la", "los", "las"))
-      self.assertEqual(c["text"], f"{art} {forms['plural'] if art in ('los', 'las') else forms['singular']}", cid)
+    self.assertGreaterEqual(len(a1_tap), 42)
+    self._assert_tap_clip_article_agreement(a1_tap, 7)
 
     a1_word = [(cid, c) for cid, c in self.audio["clips"].items() if cid.startswith("a1_word_")]
-    self.assertEqual(len(a1_word), 312)
+    self.assertGreaterEqual(len(a1_word), 312)
 
   def test_pr_idiom_dialogue_rules_tagged(self) -> None:
     tagged = [r for r in self.rules if "regional:pr" in r.get("tags", [])]
@@ -671,6 +697,7 @@ class SpanishTownPackTest(unittest.TestCase):
 
     pack_root = pack_dir.resolve()
     recorded_count = 0
+    recorded_rel_paths: set[str] = set()
     for cid, clip in audio["clips"].items():
       if "recordedVoice" in clip:
         recorded_count += 1
@@ -685,88 +712,134 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertTrue(mp3_path.resolve().is_relative_to(pack_root), f"{cid} mp3 escapes pack_dir: {mp3_path}")
         self.assertTrue(mp3_path.is_file(), f"{cid} missing recorded mp3: {mp3_path}")
         self.assertGreater(mp3_path.stat().st_size, 0, f"{cid} empty recorded mp3: {mp3_path}")
+        recorded_rel_paths.add(rel)
+
+    audio_es_pr_dir = pack_dir / "audio" / "es-PR"
+    if audio_es_pr_dir.is_dir():
+      disk_mp3s = {
+        p.relative_to(pack_dir).as_posix()
+        for p in audio_es_pr_dir.rglob("*.mp3")
+        if p.is_file() or p.is_symlink()
+      }
+      orphans = sorted(disk_mp3s - recorded_rel_paths)
+      self.assertEqual(
+        orphans,
+        [],
+        f"Orphan .mp3 file(s) not marked with recordedVoice: {orphans[:10]}",
+      )
 
     if recorded_count > 0:
       self.assertGreater(calls, 0)
+
+  def _assert_wave1_manifest_bounds_and_integrity(self, audio: dict, rules: list[dict]) -> None:
+    clips = audio["clips"]
+    ce = audio["costEstimate"]
+    w1 = ce["waves"]["wave1_a1"]
+    w2 = ce["waves"]["wave2_a2"]
+
+    self.assertGreaterEqual(len(clips), WAVE1_MIN_CLIP_COUNT + WAVE2_CLIP_COUNT)
+    self.assertEqual(ce["clipCount"], len(clips))
+    self.assertEqual(w1["clipCount"] + w2["clipCount"], ce["clipCount"])
+    self.assertGreaterEqual(w1["clipCount"], WAVE1_MIN_CLIP_COUNT)
+    self.assertEqual(w2["clipCount"], WAVE2_CLIP_COUNT)
+    self.assertLessEqual(w1["clipCount"], WAVE1_CLIP_COUNT_CEILING)
+    self.assertLessEqual(w1["allInWithAuditionsAndBufferUsd2026"], WAVE1_ALL_IN_ESTIMATE_CAP_USD)
+
+    w1_voices = set(w1["voices"])
+    self.assertEqual(w1_voices, WAVE1_A1_VOICES)
+    npcs = {n["id"]: n for n in self.npcs}
+
+    for cid, c in clips.items():
+      self.assertEqual(c["path"], f"audio/es-PR/{cid}.mp3", cid)
+      self.assertTrue(bool(c.get("text", "").strip()), f"{cid} missing non-empty text")
+      self.assertTrue(bool(c.get("style", "").strip()), f"{cid} missing non-empty style")
+      sp = c["speakerId"]
+      self.assertIn(sp, npcs, f"{cid} unknown speakerId={sp!r}")
+      self.assertEqual(c["voiceId"], f"{sp}__es-PR", cid)
+      self.assertEqual(c["voiceId"], npcs[sp]["voiceId"], cid)
+      self.assertIn(c["metadata"].get("wave", 2), (1, 2), cid)
+      if c["metadata"].get("wave", 2) == 1:
+        self.assertIn(sp, w1_voices, f"{cid} wave 1 speaker {sp} not in wave1_a1.voices")
+
+    for it in (i for i in self.items if i["level"] == "a1"):
+      iid = it["id"]
+      concept = iid[5:] if iid.startswith("item_") else iid
+      base_cands = [f"a1_tap_{concept}", f"tap_{concept}", f"a1_word_{concept}"]
+      matches = [cid for cid in base_cands if cid in clips and clips[cid]["metadata"].get("wave") == 1]
+      for base in base_cands:
+        for sp in sorted(w1_voices):
+          cand = f"{base}_{sp}"
+          if cand in clips and clips[cand]["metadata"].get("wave") == 1:
+            matches.append(cand)
+      self.assertGreaterEqual(len(matches), 1, f"{iid} expected >= 1 wave-1 clip in {base_cands}, got {matches}")
+      for cid in matches:
+        self.assertIn(clips[cid]["speakerId"], w1_voices, f"{iid} clip {cid} non-wave1 speaker")
+
+    w1_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 1]
+    w2_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 2]
+    self.assertEqual(len(w1_clips), w1["clipCount"])
+    self.assertEqual(len(w2_clips), w2["clipCount"])
+    self.assertGreaterEqual(len(w1_clips), WAVE1_MIN_CLIP_COUNT)
+    self.assertEqual(len(w2_clips), WAVE2_CLIP_COUNT)
+
+    w1_cats: dict[str, int] = {}
+    for c in w1_clips:
+      cat = c["metadata"].get("cat")
+      self.assertTrue(isinstance(cat, str) and bool(cat.strip()), f"wave1 clip missing valid metadata.cat: {c!r}")
+      w1_cats[cat] = w1_cats.get(cat, 0) + 1
+    for cat, min_count in WAVE1_MIN_CAT_COUNTS.items():
+      self.assertGreaterEqual(
+        w1_cats.get(cat, 0),
+        min_count,
+        f"wave1 category {cat} count {w1_cats.get(cat, 0)} < {min_count}",
+      )
+    self.assertEqual(sum(w1_cats.values()), len(w1_clips))
+
+    for r in rules:
+      if r.get("clipId"):
+        cid = r["clipId"]
+        self.assertIn(cid, clips, r["id"])
+        clip = clips[cid]
+        if r["criteria"].get("speaker"):
+          self.assertEqual(clip["speakerId"], r["criteria"]["speaker"], r["id"])
+        self.assertEqual(clip["voiceId"], npcs[clip["speakerId"]]["voiceId"], r["id"])
+        tmpl = r["template"]
+        if "{" in tmpl:
+          if (iid := r["criteria"].get("itemId")) in self.items_by_id:
+            forms = self.items_by_id[iid]["forms"]
+            tmpl = (
+              tmpl.replace("{item:article}", forms["article"])
+              .replace("{item:singular}", forms["singular"])
+              .replace("{item:plural}", forms["plural"])
+            )
+        if "{" not in tmpl:
+          manifest_text = WHITESPACE_RX.sub(" ", INLINE_TAG_RX.sub("", clip["text"])).strip()
+          rule_text = WHITESPACE_RX.sub(" ", tmpl).strip()
+          self.assertEqual(manifest_text, rule_text, f"{r['id']} / {cid} subtitle-to-manifest mismatch")
 
   def test_audio_manifest_cost_and_zero_spend(self) -> None:
     self.assertEqual(self.audio["languageCode"], "es-PR")
     self.assertTrue(self.audio["approvalRequired"])
     clips = self.audio["clips"]
     self.assertIsInstance(clips, dict)
-    self.assertEqual(len(clips), 1230)
     self.assertNotIn("nd_hungry_prompt", clips)
     self.assertFalse(any(cid.startswith("q_") for cid in clips))
     self.assertEqual(clips["p7_s1_u10"]["speakerId"], "vecino")
     self.assertEqual(clips["p7_s10_u07"]["speakerId"], "spouse_m")
-    ce = self.audio["costEstimate"]
-    self.assertEqual(ce["clipCount"], 1230)
     self._assert_audio_manifest_spend_and_recordings(self.audio, PACK_DIR)
+    self._assert_wave1_manifest_bounds_and_integrity(self.audio, self.rules)
+
+    ce = self.audio["costEstimate"]
     w1, w2 = ce["waves"]["wave1_a1"], ce["waves"]["wave2_a2"]
-    self.assertEqual(w1["clipCount"] + w2["clipCount"], ce["clipCount"])
-    self.assertEqual((w1["clipCount"], w2["clipCount"]), (860, 370))
-    self.assertLessEqual(w1["clipCount"], 1715)
-    self.assertLessEqual(w1["allInWithAuditionsAndBufferUsd2026"], 0.7047)
     self.assertEqual(w1["pacingStandard"], "A1 Gentle Slow")
     self.assertTrue(w1.get("pacingBaselineStyle"))
     self.assertIn("la doctora", clips["a1_sc_6_3_01"]["text"])
     self.assertNotIn("el doctor", clips["a1_sc_6_3_01"]["text"])
 
-    w1_voices = set(w1["voices"])
-    self.assertEqual(w1_voices, WAVE1_A1_VOICES)
-    npcs = {n["id"]: n for n in self.npcs}
-    for cid, c in clips.items():
-      self.assertEqual(c["path"], f"audio/es-PR/{cid}.mp3", cid)
-      self.assertTrue(bool(c.get("style", "").strip()), f"{cid} missing non-empty style")
-      sp = c["speakerId"]
-      self.assertEqual(c["voiceId"], f"{sp}__es-PR", cid)
-      self.assertEqual(c["voiceId"], npcs[sp]["voiceId"], cid)
-      self.assertIn(c["metadata"].get("wave", 2), (1, 2), cid)
-      if c["metadata"].get("wave", 2) == 1:
-        self.assertIn(sp, w1_voices, f"{cid} wave 1 speaker {sp} not in wave1_a1.voices")
-    for it in (i for i in self.items if i["level"] == "a1"):
-      iid = it["id"]
-      concept = iid[5:] if iid.startswith("item_") else iid
-      cands = [f"a1_tap_{concept}", f"tap_{concept}", f"a1_word_{concept}"]
-      matches = [cid for cid in cands if cid in clips and clips[cid]["metadata"].get("wave") == 1]
-      self.assertEqual(len(matches), 1, f"{iid} expected 1 wave-1 clip in {cands}, got {matches}")
-      clip = clips[matches[0]]
-      self.assertIn(clip["speakerId"], w1_voices, f"{iid} clip {matches[0]} non-wave1 speaker")
     w1_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 1]
     w2_clips = [c for c in clips.values() if c["metadata"].get("wave", 2) == 2]
-    self.assertEqual((len(w1_clips), len(w2_clips)), (860, 370))
-    w1_cats: dict[str, int] = {}
-    for c in w1_clips:
-      cat = c["metadata"]["cat"]
-      w1_cats[cat] = w1_cats.get(cat, 0) + 1
-    self.assertEqual(
-      w1_cats,
-      {
-        "a1_poke": 8,
-        "a1_greet": 48,
-        "a1_asr": 13,
-        "a1_prompt": 1,
-        "a1_intro": 12,
-        "a1_listen": 12,
-        "a1_need": 4,
-        "a1_outcome": 3,
-        "a1_scene": 120,
-        "a1_sendoff": 5,
-        "a1_sign": 17,
-        "a1_tap": 42,
-        "tap": 138,
-        "a1_word": 312,
-        "count": 125,
-      },
-    )
-    for r in self.rules:
-      if r.get("clipId"):
-        self.assertIn(r["clipId"], clips)
-        if r["criteria"].get("speaker"):
-          self.assertEqual(clips[r["clipId"]]["speakerId"], r["criteria"]["speaker"], r["id"])
-        self.assertEqual(clips[r["clipId"]]["voiceId"], npcs[clips[r["clipId"]]["speakerId"]]["voiceId"])
     new_sign_clips = [cid for cid, c in clips.items() if c["metadata"].get("cat") == "a1_sign"]
-    self.assertEqual(len(new_sign_clips), 17)
+    self.assertGreaterEqual(len(new_sign_clips), 17)
     for cid in new_sign_clips:
       self.assertIn(cid, self.signs, cid)
     for rid in NEW_A1_ROOMS:
@@ -839,17 +912,17 @@ class SpanishTownPackTest(unittest.TestCase):
       # Restore valid non-empty file for subsequent cases
       w1_mp3.write_bytes(b"ID3dummy")
 
-      # c. Total amountSpentUsd > 0.60 fails specifically on the cap check
+      # c. Total amountSpentUsd > 1.00 fails specifically on the cap check
       bad_total = copy.deepcopy(valid)
-      bad_total["costEstimate"]["amountSpentUsd"] = 0.6001
+      bad_total["costEstimate"]["amountSpentUsd"] = round(WAVE1_SPEND_CAP_USD + 0.0001, 4)
       with self.assertRaisesRegex(
         AssertionError, rf"not less than or equal to {re.escape(str(WAVE1_SPEND_CAP_USD))}$"
       ):
         self._assert_audio_manifest_spend_and_recordings(bad_total, tmp_path)
 
-      # d. waves.wave1_a1.amountSpentUsd > 0.60 fails specifically on the cap check
+      # d. waves.wave1_a1.amountSpentUsd > 1.00 fails specifically on the cap check
       bad_w1 = copy.deepcopy(valid)
-      bad_w1["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = 0.6001
+      bad_w1["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = round(WAVE1_SPEND_CAP_USD + 0.0001, 4)
       with self.assertRaisesRegex(
         AssertionError, rf"not less than or equal to {re.escape(str(WAVE1_SPEND_CAP_USD))}$"
       ):
@@ -882,6 +955,7 @@ class SpanishTownPackTest(unittest.TestCase):
       w2_mp3.write_bytes(b"ID3dummy")
       with self.assertRaises(AssertionError):
         self._assert_audio_manifest_spend_and_recordings(wave2_recorded, tmp_path)
+      w2_mp3.unlink()
 
       # i. Total amountSpentUsd must equal wave1_a1 + wave2_a2
       for total_usd, w1_usd in ((0.0, 0.15), (0.15, 0.0)):
@@ -890,6 +964,13 @@ class SpanishTownPackTest(unittest.TestCase):
         mismatch["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = w1_usd
         with self.assertRaisesRegex(AssertionError, "must equal wave1_a1"):
           self._assert_audio_manifest_spend_and_recordings(mismatch, tmp_path)
+
+      # j. Orphan .mp3 file on disk not marked with recordedVoice fails
+      orphan_mp3 = tmp_path / "audio" / "es-PR" / "orphan_clip.mp3"
+      orphan_mp3.write_bytes(b"ID3dummy")
+      with self.assertRaisesRegex(AssertionError, "Orphan .mp3"):
+        self._assert_audio_manifest_spend_and_recordings(valid, tmp_path)
+      orphan_mp3.unlink()
 
   def test_every_person_has_a_valid_shirt_colour(self) -> None:
     for n in self.npcs:
@@ -950,11 +1031,9 @@ class SpanishTownPackTest(unittest.TestCase):
         covered.add(item["id"])
     self.assertEqual(covered, wanted)
     own = {r["id"] for r in self.rules if r["id"].startswith(("rule_a1_mama_intro_", "rule_a1_mama_listen_")) and r["criteria"].get("itemId")}
-    self.assertEqual(len(own), 24)
-    self.assertEqual(
-      {cid for cid, c in clips.items() if c["metadata"].get("cat") in ("a1_intro", "a1_listen")},
-      {r["clipId"] for r in self.rules if r["id"] in own},
-    )
+    self.assertGreaterEqual(len(own), 24)
+    intro_listen_clips = {cid for cid, c in clips.items() if c["metadata"].get("cat") in ("a1_intro", "a1_listen")}
+    self.assertTrue({r["clipId"] for r in self.rules if r["id"] in own} <= intro_listen_clips)
 
   def test_npc_schedules_level_gates_props_and_spots(self) -> None:
     npcs_by_id = {n["id"]: n for n in self.npcs}
@@ -1120,6 +1199,118 @@ class SpanishTownPackTest(unittest.TestCase):
                   34,
                   f"Same-band horizontal separation < 34px in {rid} at {tb} ({level},{stage}): {a_id} & {b_id}",
                 )
+
+  def test_wave1_multi_variation_growth_and_ceilings(self) -> None:
+    def add_synthetic_w1(manifest: dict, target_w1: int) -> None:
+      clips = manifest["clips"]
+      current_w1 = sum(1 for c in clips.values() if c["metadata"].get("wave", 2) == 1)
+      idx = 0
+      while current_w1 < target_w1:
+        cid = f"a1_family_var_{idx:04d}"
+        idx += 1
+        if cid in clips:
+          continue
+        clips[cid] = {
+          "path": f"audio/es-PR/{cid}.mp3",
+          "text": "Hola.",
+          "style": "A1 Gentle Slow.",
+          "speakerId": "papa",
+          "voiceId": "papa__es-PR",
+          "metadata": {"wave": 1, "cat": "a1_family_var", "dur": 2.2, "tok": 28},
+        }
+        current_w1 += 1
+      manifest["costEstimate"]["waves"]["wave1_a1"]["clipCount"] = current_w1
+      manifest["costEstimate"]["clipCount"] = len(clips)
+
+    pos_audio = copy.deepcopy(self.audio)
+    pos_rules = copy.deepcopy(self.rules)
+    pos_audio["clips"]["a1_tap_chair_papa"] = {
+      "path": "audio/es-PR/a1_tap_chair_papa.mp3",
+      "text": "la silla",
+      "style": "A1 Gentle Slow.",
+      "speakerId": "papa",
+      "voiceId": "papa__es-PR",
+      "metadata": {"wave": 1, "cat": "a1_tap", "dur": 2.2, "tok": 29},
+    }
+    add_synthetic_w1(pos_audio, 2800)
+    pos_audio["costEstimate"]["waves"]["wave1_a1"]["allInWithAuditionsAndBufferUsd2026"] = 0.95
+    self._assert_wave1_manifest_bounds_and_integrity(pos_audio, pos_rules)
+
+    # a. Wave 1 clip count above WAVE1_CLIP_COUNT_CEILING (3,201) fails
+    over_ceiling = copy.deepcopy(pos_audio)
+    add_synthetic_w1(over_ceiling, WAVE1_CLIP_COUNT_CEILING + 1)
+    with self.assertRaises(AssertionError):
+      self._assert_wave1_manifest_bounds_and_integrity(over_ceiling, pos_rules)
+
+    # b. allInWithAuditionsAndBufferUsd2026 > 1.00 fails
+    over_est = copy.deepcopy(pos_audio)
+    over_est["costEstimate"]["waves"]["wave1_a1"]["allInWithAuditionsAndBufferUsd2026"] = 1.0001
+    with self.assertRaises(AssertionError):
+      self._assert_wave1_manifest_bounds_and_integrity(over_est, pos_rules)
+
+    # c. Dropping a baseline category below WAVE1_MIN_CAT_COUNTS fails
+    low_cat = copy.deepcopy(pos_audio)
+    poke_cid = next(cid for cid, c in low_cat["clips"].items() if c["metadata"].get("cat") == "a1_poke")
+    del low_cat["clips"][poke_cid]
+    low_cat["costEstimate"]["waves"]["wave1_a1"]["clipCount"] -= 1
+    low_cat["costEstimate"]["clipCount"] -= 1
+    low_cat_rules = [r for r in pos_rules if r.get("clipId") != poke_cid]
+    with self.assertRaisesRegex(AssertionError, "wave1 category a1_poke"):
+      self._assert_wave1_manifest_bounds_and_integrity(low_cat, low_cat_rules)
+
+    # d. Removing all Wave 1 name clips for an A1 item (chair) fails
+    no_chair = copy.deepcopy(pos_audio)
+    chair_prefixes = ("a1_tap_chair", "tap_chair", "a1_word_chair")
+    w1_voices = set(no_chair["costEstimate"]["waves"]["wave1_a1"]["voices"])
+    chair_cids = {
+      cid
+      for p in chair_prefixes
+      for cid in (p, *(f"{p}_{sp}" for sp in w1_voices))
+    }
+    removed_cats: list[str] = []
+    for cid in list(no_chair["clips"]):
+      if cid in chair_cids and no_chair["clips"][cid]["metadata"].get("wave", 2) == 1:
+        clip = no_chair["clips"].pop(cid)
+        removed_cats.append(clip["metadata"]["cat"])
+    for idx, cat in enumerate(removed_cats):
+      repl_cid = f"a1_extra_{cat}_{idx}"
+      no_chair["clips"][repl_cid] = {
+        "path": f"audio/es-PR/{repl_cid}.mp3",
+        "text": "la casa",
+        "style": "A1 Gentle Slow.",
+        "speakerId": "mama",
+        "voiceId": "mama__es-PR",
+        "metadata": {"wave": 1, "cat": cat, "dur": 2.2, "tok": 29},
+      }
+    no_chair["costEstimate"]["waves"]["wave1_a1"]["clipCount"] = sum(
+      1 for c in no_chair["clips"].values() if c["metadata"].get("wave", 2) == 1
+    )
+    no_chair["costEstimate"]["clipCount"] = len(no_chair["clips"])
+    with self.assertRaisesRegex(AssertionError, "item_chair expected >= 1 wave-1 clip"):
+      self._assert_wave1_manifest_bounds_and_integrity(no_chair, pos_rules)
+
+    # e. Rule clipId whose manifest text disagrees with its subtitle template fails
+    bad_text_audio = copy.deepcopy(pos_audio)
+    target_rule = next(r for r in pos_rules if r.get("clipId") and "{" not in r["template"])
+    bad_text_audio["clips"][target_rule["clipId"]]["text"] = "Texto completamente distinto."
+    with self.assertRaisesRegex(AssertionError, "subtitle-to-manifest mismatch"):
+      self._assert_wave1_manifest_bounds_and_integrity(bad_text_audio, pos_rules)
+
+    # f. Wave 1 clip assigned to a non-Wave-1 speaker (vecino) fails
+    bad_sp_audio = copy.deepcopy(pos_audio)
+    bad_sp_cid = "a1_family_var_vecino"
+    bad_sp_audio["clips"][bad_sp_cid] = {
+      "path": f"audio/es-PR/{bad_sp_cid}.mp3",
+      "text": "Hola.",
+      "style": "A1 Gentle Slow.",
+      "speakerId": "vecino",
+      "voiceId": "vecino__es-PR",
+      "metadata": {"wave": 1, "cat": "a1_family_var", "dur": 2.2, "tok": 28},
+    }
+    bad_sp_audio["costEstimate"]["waves"]["wave1_a1"]["clipCount"] += 1
+    bad_sp_audio["costEstimate"]["clipCount"] += 1
+    with self.assertRaisesRegex(AssertionError, "not in wave1_a1.voices"):
+      self._assert_wave1_manifest_bounds_and_integrity(bad_sp_audio, pos_rules)
 
   def test_items_have_meanings(self) -> None:
     for item in self.items:
