@@ -547,6 +547,7 @@ class _CoquiAppState extends State<CoquiApp> {
       filePicker: p.filePicker,
       bookFiles: p.bookFiles,
       webPages: p.webPages,
+      phoneVoice: p.phoneVoice,
       progressStores: _stores,
       availableCourses: _courses(l.course),
     );
@@ -555,6 +556,7 @@ class _CoquiAppState extends State<CoquiApp> {
       bookImageUrl: (path) => bookImageUrl(p.contentBase, path),
       entitlements: p.entitlements,
       voiceTest: l.voiceTest,
+      phoneVoice: p.phoneVoice,
     );
     _modules = modules;
     _nav.answers = (route) {

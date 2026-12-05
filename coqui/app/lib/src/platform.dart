@@ -39,6 +39,7 @@ class AppPlatform {
     this.filePicker,
     this.bookFiles,
     this.webPages,
+    this.phoneVoice,
   });
 
   /// A file under `historia/`, by its path, with the old pages' cache rules (`content.dart`).
@@ -111,6 +112,10 @@ class AppPlatform {
 
   /// Web page fetcher for importing web articles into Biblioteca (`createWebPageFetcher()` in the real app).
   final WebPageFetcher? webPages;
+
+  /// The phone's own offline voice (`createPhoneVoice()` in the real app; null where the platform has none). One for
+  /// the app's life: `Services.phoneVoice` and Repaso share it, so one text is said at a time.
+  final PhoneVoice? phoneVoice;
 }
 
 /// The time now, from the system.
