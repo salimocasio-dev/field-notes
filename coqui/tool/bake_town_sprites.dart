@@ -1047,16 +1047,13 @@ void _runPointPack(List<String> args) {
     throw const FormatException('--density must be a finite positive number');
   }
   final outputFile = File(output);
+  if (outputFile.existsSync() && output.toLowerCase().endsWith('.glb')) {
+    throw const FormatException('Point pack output cannot replace a GLB');
+  }
   final props = <String, Uint8List Function()>{};
   for (final asset in _discoverAssets(Directory(input))) {
     if (asset.category != AssetCategory.prop) continue;
     final source = File(asset.primaryPath);
-    if (outputFile.existsSync() &&
-        FileSystemEntity.identicalSync(source.path, output)) {
-      throw const FormatException(
-        'Point pack output cannot overwrite an input GLB',
-      );
-    }
     props[asset.id] = source.readAsBytesSync;
   }
   final bytes = encodePointPack(props, density: density);

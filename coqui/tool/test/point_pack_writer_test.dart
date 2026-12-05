@@ -237,6 +237,22 @@ void main() {
       final bad = _baker([...args, '--density', 'NaN']);
       expect(bad.exitCode, 2);
       expect(pack.readAsBytesSync(), bytes);
+
+      final mixed = Directory('${output.path}/mixed')..createSync();
+      File('${fixtures.path}/prop_mug.glb')
+          .copySync('${mixed.path}/prop_mug.glb');
+      final body = File('${fixtures.path}/body_child_rigged.glb')
+          .copySync('${mixed.path}/body_child_rigged.glb');
+      final original = body.readAsBytesSync();
+      final overwrite = _baker([
+        'point-pack',
+        '--input',
+        mixed.path,
+        '--output',
+        body.path,
+      ]);
+      expect(overwrite.exitCode, 2);
+      expect(body.readAsBytesSync(), original);
     },
   );
 
