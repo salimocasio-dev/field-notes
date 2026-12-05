@@ -4436,6 +4436,7 @@ final class TownPackLoader {
       final voiceId = optionalString('voiceId');
       final text = optionalString('text');
       final style = optionalString('style');
+      final recordedVoice = optionalString('recordedVoice');
 
       var metadata = const <String, Object?>{};
       if (raw['metadata'] != null) {
@@ -4452,6 +4453,14 @@ final class TownPackLoader {
         } else {
           metadata = _stringKeyMap(rawMeta);
         }
+      }
+
+      if (recordedVoice != null && recordedVoice.trim().isNotEmpty) {
+        metadata = {
+          ...metadata,
+          'recordedVoice': recordedVoice,
+          if (metadata['recorded'] != false) 'recorded': true,
+        };
       }
 
       if (issues.length == issueCountBefore && audioPath is String) {
