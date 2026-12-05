@@ -322,6 +322,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
   /// Active visual overlay flags applied in the last rendered frame.
   Set<String> get activeVisualFlags => Set.unmodifiable(_activeVisualFlags);
 
+  /// Clip IDs detected as unrecorded or failing to play in the active pack.
+  Set<String> get unrecordedClipIds => Set.unmodifiable(_unrecordedClipIds);
+
   /// Top active need icon displayed over the player, or `null` if none.
   NeedArea? get displayedTopNeed => _displayedTopNeed;
 
@@ -1449,27 +1452,40 @@ class TownRoomScreenState extends State<TownRoomScreen>
     );
   }
 
-  void _playClipWithFallback(String? clipId, {String? fallbackClipId}) {
-    final primary = clipId?.trim();
-    final fallback = fallbackClipId?.trim();
-    final effective =
-        (primary != null &&
-            primary.isNotEmpty &&
-            !_unrecordedClipIds.contains(primary))
+  void _playClipWithFallback(String? primaryClipId, {String? fallbackClipId}) {
+    final primary = (primaryClipId != null && primaryClipId.trim().isNotEmpty)
+        ? primaryClipId.trim()
+        : null;
+    final fallback =
+        (fallbackClipId != null && fallbackClipId.trim().isNotEmpty)
+        ? fallbackClipId.trim()
+        : null;
+    final usablePrimary =
+        primary != null && !_unrecordedClipIds.contains(primary)
         ? primary
-        : (fallback != null && fallback.isNotEmpty ? fallback : primary);
-    if (effective == null || effective.isEmpty) return;
+        : null;
+    final usableFallback =
+        fallback != null && !_unrecordedClipIds.contains(fallback)
+        ? fallback
+        : null;
+    final effective = usablePrimary ?? usableFallback;
+    if (effective == null) return;
     _lastSpokenClipId = effective;
     unawaited(
       widget.services.clips.play(effective).then((played) {
         if (!mounted || played) return;
         _unrecordedClipIds.add(effective);
-        if (fallback != null &&
-            fallback.isNotEmpty &&
-            fallback != effective &&
-            !_unrecordedClipIds.contains(fallback)) {
-          _lastSpokenClipId = fallback;
-          unawaited(widget.services.clips.play(fallback));
+        if (effective == usablePrimary &&
+            usableFallback != null &&
+            usableFallback != effective &&
+            !_unrecordedClipIds.contains(usableFallback)) {
+          _lastSpokenClipId = usableFallback;
+          unawaited(
+            widget.services.clips.play(usableFallback).then((fallbackPlayed) {
+              if (!mounted || fallbackPlayed) return;
+              _unrecordedClipIds.add(usableFallback);
+            }),
+          );
         }
       }),
     );
@@ -1507,7 +1523,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
     _companionWarmActive = true;
     _companionPokeText = beat.text;
     _lastDialogueSpeakerId = companion.id;
-    _playClipWithFallback(beat.clipId);
+    final targetItem = beat.targetItemId != null
+        ? pack.items[beat.targetItemId!]
+        : null;
+    _playClipWithFallback(
+      beat.clipId,
+      fallbackClipId: targetItem?.forms['clipId'],
+    );
     if (canSetState) {
       setState(() => _renderCurrentFrame(notifyPaint: true));
     } else {
@@ -1554,10 +1576,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
       final event = engine.dispatch(TapPerson(npcId));
       final enginePrompt = engine.state.activePrompt;
       if (enginePrompt != null) {
-        if (enginePrompt.clipId != null && enginePrompt.clipId!.isNotEmpty) {
-          _lastSpokenClipId = enginePrompt.clipId;
-          unawaited(widget.services.clips.play(enginePrompt.clipId!));
-        }
+        final targetItem = enginePrompt.dueWordId != null
+            ? pack.items[enginePrompt.dueWordId!]
+            : null;
+        _playClipWithFallback(
+          enginePrompt.clipId,
+          fallbackClipId: targetItem?.forms['clipId'],
+        );
         _snapshot = engine.state;
         _activeGuidanceBeat = null;
         _dialogueText = enginePrompt.text;
@@ -1620,14 +1645,14 @@ class TownRoomScreenState extends State<TownRoomScreen>
       }
     }
 
-    if (clipId != null && clipId.isNotEmpty) {
-      _lastSpokenClipId = clipId;
-      unawaited(widget.services.clips.play(clipId));
-    } else if (engine.state.activePrompt?.clipId != null &&
-        engine.state.activePrompt!.clipId!.isNotEmpty) {
-      _lastSpokenClipId = engine.state.activePrompt!.clipId;
-      unawaited(widget.services.clips.play(engine.state.activePrompt!.clipId!));
-    }
+    final activePrompt = engine.state.activePrompt;
+    final targetItem = (activePrompt?.dueWordId != null && pack != null)
+        ? pack.items[activePrompt!.dueWordId!]
+        : null;
+    _playClipWithFallback(
+      clipId ?? activePrompt?.clipId,
+      fallbackClipId: targetItem?.forms['clipId'],
+    );
 
     _snapshot = engine.state;
     _dialogueText = line;
@@ -2367,12 +2392,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final event = engine.dispatch(SubmitListeningPick(itemId));
 
     if (event is TownListeningOutcomeEvent) {
+      final targetItem = pack?.items[event.targetWordId];
       if (event.correct) {
         widget.services.clips.tone(659.25, dur: 0.1, wave: 'sine', vol: 0.05);
-        if (event.correctionClipId != null &&
-            event.correctionClipId!.isNotEmpty) {
-          unawaited(widget.services.clips.play(event.correctionClipId!));
-        }
+        _playClipWithFallback(
+          event.correctionClipId,
+          fallbackClipId: targetItem?.forms['clipId'],
+        );
         setState(() {
           _heldCorrectionItemId = null;
           _lastReactedTouchAreaId = itemId;
@@ -2380,10 +2406,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
           _renderCurrentFrame(notifyPaint: true);
         });
       } else {
-        if (event.correctionClipId != null &&
-            event.correctionClipId!.isNotEmpty) {
-          unawaited(widget.services.clips.play(event.correctionClipId!));
-        }
+        _playClipWithFallback(
+          event.correctionClipId,
+          fallbackClipId: targetItem?.forms['clipId'],
+        );
         setState(() {
           _heldCorrectionItemId = event.targetWordId;
           _renderCurrentFrame(notifyPaint: true);
@@ -2488,19 +2514,30 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   void _handleRepeat() {
     final engine = widget.services.townEngine;
+    final pack = widget.services.townPack;
     if (engine == null) return;
     if (_snapshot?.activePrompt == null && _localA1Prompt != null) {
-      final clipId = _localA1Prompt!.clipId;
-      if (clipId != null && clipId.isNotEmpty) {
-        _lastSpokenClipId = clipId;
-        unawaited(widget.services.clips.play(clipId));
-      }
+      final prompt = _localA1Prompt!;
+      final targetItem = (prompt.dueWordId != null && pack != null)
+          ? pack.items[prompt.dueWordId!]
+          : null;
+      _playClipWithFallback(
+        prompt.clipId,
+        fallbackClipId: targetItem?.forms['clipId'],
+      );
       return;
     }
     if (effectiveActivePrompt == null &&
         _lastSpokenClipId != null &&
         _lastSpokenClipId!.isNotEmpty) {
-      unawaited(widget.services.clips.play(_lastSpokenClipId!));
+      final activeItemId = _activeGuidanceBeat?.targetItemId;
+      final targetItem = (activeItemId != null && pack != null)
+          ? pack.items[activeItemId]
+          : null;
+      _playClipWithFallback(
+        _lastSpokenClipId,
+        fallbackClipId: targetItem?.forms['clipId'],
+      );
       return;
     }
     final event = engine.dispatch(const RepeatPrompt());
@@ -2508,11 +2545,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (event is TownDialogueEvent) {
       clipId = event.clipId;
     }
-    clipId ??= _snapshot?.activePrompt?.clipId;
-    if (clipId != null && clipId.isNotEmpty) {
-      _lastSpokenClipId = clipId;
-      unawaited(widget.services.clips.play(clipId));
-    }
+    final prompt = _snapshot?.activePrompt;
+    clipId ??= prompt?.clipId;
+    final targetItem = (prompt?.dueWordId != null && pack != null)
+        ? pack.items[prompt!.dueWordId!]
+        : null;
+    _playClipWithFallback(clipId, fallbackClipId: targetItem?.forms['clipId']);
   }
 
   void _handleWalkAway() {
@@ -2782,9 +2820,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (!mounted) return;
 
     if (event is TownSpeechOutcomeEvent) {
-      if (event.clipId != null && event.clipId!.isNotEmpty) {
-        unawaited(widget.services.clips.play(event.clipId!));
-      }
+      _playClipWithFallback(event.clipId);
       setState(() {
         switch (event.kind) {
           case TownSpeechOutcomeKind.accepted:
@@ -3102,10 +3138,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       return;
     }
     final clipId = item.forms['clipId'];
-    if (clipId != null && clipId.isNotEmpty) {
-      _lastSpokenClipId = clipId;
-      unawaited(widget.services.clips.play(clipId));
-    }
+    _playClipWithFallback(clipId);
     if (meaning == null || meaning.isEmpty) {
       setState(() => _selectedWordMeaning = null);
       return;

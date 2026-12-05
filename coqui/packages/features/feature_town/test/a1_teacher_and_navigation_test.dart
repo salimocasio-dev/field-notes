@@ -782,5 +782,116 @@ void main() {
         expect(clips.played, isNotEmpty);
       },
     );
+
+    testWidgets(
+      'live unrecorded rule clip returning false falls back to item clip and caches unrecorded ID',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final room = esPack.rooms['family_house_front']!;
+        final mama = esPack.npcs['mama']!;
+        final firstItem = TownA1Teacher.nextUnmetRoomItem(
+          pack: esPack,
+          layout: room,
+          progress: progress,
+          avoidDoorwayOverlap: true,
+        )!;
+        final recordedItemClip = firstItem.forms['clipId']!;
+        expect(recordedItemClip, isNotEmpty);
+
+        final introRuleClip = TownA1Teacher.buildIntroduceBeat(
+          pack: esPack,
+          companion: mama,
+          layout: room,
+          targetItem: firstItem,
+        ).clipId!;
+        final listenRuleClip = TownA1Layer.buildA1InteractionPrompt(
+          pack: esPack,
+          targetItem: firstItem,
+          skill: Skill.ear,
+          quietMode: false,
+          speaker: mama,
+          room: room,
+        ).clipId!;
+        expect(introRuleClip, isNot(recordedItemClip));
+        expect(listenRuleClip, isNot(recordedItemClip));
+
+        final clips = _UnrecordedRuleClipPlayer(
+          unrecordedIds: {introRuleClip, listenRuleClip},
+        );
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        // Mode 1 (Introduce): rule clip returns false -> caches ID & falls back to item clip.
+        clips.played.clear();
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        await tester.pump();
+
+        expect(clips.played, [introRuleClip, recordedItemClip]);
+        expect(state.unrecordedClipIds, contains(introRuleClip));
+
+        // Mode 2 (Point & Find): listen_prompt rule clip returns false -> caches ID & falls back.
+        clips.played.clear();
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        await tester.pump();
+
+        expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
+        expect(clips.played, [listenRuleClip, recordedItemClip]);
+        expect(state.unrecordedClipIds, contains(listenRuleClip));
+
+        // Repeat uses cached unrecorded ID and skips directly to the recorded item clip.
+        clips.played.clear();
+        await tester.tap(find.byKey(TownRoomScreen.repeatButtonKey));
+        await tester.pump();
+
+        expect(clips.played, [recordedItemClip]);
+      },
+    );
   });
+}
+
+class _UnrecordedRuleClipPlayer extends FakeClipPlayer {
+  _UnrecordedRuleClipPlayer({required this.unrecordedIds});
+
+  final Set<String> unrecordedIds;
+
+  @override
+  Future<List<String>> preload(Iterable<String> clipIds) async {
+    preloaded.addAll(clipIds);
+    return const [];
+  }
+
+  @override
+  Future<bool> play(String clipId, {Duration? limit}) async {
+    played.add(clipId);
+    playedRates.add(1.0);
+    if (unrecordedIds.contains(clipId)) return false;
+    return true;
+  }
 }
