@@ -764,6 +764,114 @@ abstract final class TownA1Layer {
     return true;
   }
 
+  /// Returns active need badges that have at least one due/recheck word with a
+  /// real tap target in an unlocked room, sorted descending by severity.
+  static List<
+    ({NeedArea area, NeedSeverity severity, List<String> targetRoomIds})
+  >
+  actionableNeedBadges({
+    required TownPack pack,
+    required TownSnapshot snapshot,
+    required ProgressStore progress,
+    required int nowMs,
+    Set<String> localRecheckIds = const {},
+    Set<String>? unlockedStages,
+    bool suppressBillsNeed = false,
+  }) {
+    final resolvedUnlockedStages =
+        unlockedStages ??
+        (snapshot.learnerLevel == CefrLevel.a1
+            ? computeUnlockedA1Stages(pack: pack, progress: progress)
+            : const <String>{});
+
+    final itemToRooms = <String, List<String>>{};
+    for (final room in pack.rooms.values) {
+      final building = pack.layout.buildingById(room.buildingId);
+      final roomUnlocked = building == null
+          ? room.buildingId == snapshot.currentBuildingId
+          : isBuildingUnlockedForA1(
+              building: building,
+              snapshot: snapshot,
+              pack: pack,
+              progress: progress,
+              unlockedStages: resolvedUnlockedStages,
+            );
+      if (!roomUnlocked) continue;
+      for (final ta in room.touchAreas) {
+        final itemId = ta.itemId;
+        if (itemId == null || itemId.isEmpty) continue;
+        final roomsForItem = itemToRooms[itemId] ??= <String>[];
+        if (!roomsForItem.contains(room.id)) {
+          roomsForItem.add(room.id);
+        }
+      }
+    }
+
+    final earDue = progress.due(Skill.ear, at: nowMs).toSet();
+    final mouthDue = progress
+        .due(Skill.mouth, at: nowMs)
+        .where(progress.openForSpeaking)
+        .toSet();
+
+    final badges =
+        <
+          ({NeedArea area, NeedSeverity severity, List<String> targetRoomIds})
+        >[];
+    for (final area in NeedArea.values) {
+      if (suppressBillsNeed && area == NeedArea.bills) continue;
+      final severity = snapshot.areaNeeds[area] ?? NeedSeverity.none;
+      if (severity == NeedSeverity.none) continue;
+
+      final targetRoomIds = <String>[];
+      final seenRoomIds = <String>{};
+      for (final item in pack.items.values) {
+        if (item.area != area) continue;
+        if (item.level.index > snapshot.learnerLevel.index) continue;
+        if (!isItemUnlockedForLevel(
+          item: item,
+          snapshot: snapshot,
+          pack: pack,
+          progress: progress,
+          unlockedStages: resolvedUnlockedStages,
+        )) {
+          continue;
+        }
+        final isDue =
+            earDue.contains(item.id) ||
+            earDue.contains(item.lemma) ||
+            mouthDue.contains(item.id) ||
+            mouthDue.contains(item.lemma) ||
+            needsSessionRecheckInProgress(progress, item.id, localRecheckIds) ||
+            needsSessionRecheckInProgress(
+              progress,
+              item.lemma,
+              localRecheckIds,
+            );
+        if (!isDue) continue;
+        final roomsForItem = itemToRooms[item.id];
+        if (roomsForItem == null || roomsForItem.isEmpty) continue;
+        for (final roomId in roomsForItem) {
+          if (seenRoomIds.add(roomId)) {
+            targetRoomIds.add(roomId);
+          }
+        }
+      }
+      if (targetRoomIds.isNotEmpty) {
+        badges.add((
+          area: area,
+          severity: severity,
+          targetRoomIds: List<String>.unmodifiable(targetRoomIds),
+        ));
+      }
+    }
+
+    badges.sort((a, b) {
+      final sevCmp = b.severity.index.compareTo(a.severity.index);
+      return sevCmp != 0 ? sevCmp : a.area.index.compareTo(b.area.index);
+    });
+    return badges;
+  }
+
   /// Returns at most 1 due review item, skill, and exact matching progress key
   /// (`Skill.ear` before `Skill.mouth`, respecting
   /// [ProgressStore.openForSpeaking]), preferring items in [currentRoomId]

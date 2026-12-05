@@ -839,6 +839,16 @@ void main() {
         final nightPixels = Uint32List.fromList(roomState.currentPixels);
 
         // Bed touchArea is (x: 24, y: 190, w: 56, h: 48) -> center (52, 214).
+        // When not tired, first tap names the bed without sleeping.
+        await tapScenePixel(tester, 52, 214, area: 'home_bed');
+        expect(engine.commands.whereType<SleepAtHome>(), isEmpty);
+        expect(
+          engine.commands,
+          contains(const TapObject('home_bed', itemId: 'cama')),
+        );
+        expect(engine.state.townDay, 1);
+
+        // Second tap on the same bed dispatches SleepAtHome.
         await tapScenePixel(tester, 52, 214, area: 'home_bed');
 
         expect(engine.commands, contains(const SleepAtHome()));
@@ -855,11 +865,7 @@ void main() {
         await tester.pump();
         expect(roomState.isSleepTransitionActive, isFalse);
         expect(find.byKey(TownRoomKeys.sleepTransitionKey), findsNothing);
-
-        // Accessible Sleep pill also dispatches SleepAtHome.
-        await tapWidget(tester, find.byKey(TownRoomKeys.sleepButtonKey));
-        expect(engine.state.townDay, 3);
-        await tester.pump(TownMotion.sleepTransition);
+        expect(find.byKey(TownRoomKeys.sleepButtonKey), findsNothing);
       },
     );
   });
@@ -2171,16 +2177,19 @@ void main() {
             'town_fort',
           };
           final frontRoom = esPack.rooms['family_house_front']!;
-          final dueItemId = frontRoom.touchAreas
-              .map((ta) => ta.itemId)
-              .whereType<String>()
-              .firstWhere((id) => esPack.items.containsKey(id));
+          final dueItem = frontRoom.touchAreas
+              .map((ta) => ta.itemId != null ? esPack.items[ta.itemId!] : null)
+              .whereType<TownItem>()
+              .firstWhere((item) => item.area != null);
+          final dueItemId = dueItem.id;
+          final dueArea = dueItem.area!;
           final snap = TownSnapshot(
             currentBuildingId: 'family_house',
             currentRoomId: 'family_house_front',
             timeBlock: TownTimeBlock.morning,
             townDay: 1,
             learnerLevel: CefrLevel.a1,
+            areaNeeds: {dueArea: NeedSeverity.high},
             money: 25,
             appearance: CreatorCatalog.defaultAppearance,
             unlockedBuildingIds: openIds,
@@ -2242,12 +2251,13 @@ void main() {
           expect(roomStageRect.right, greaterThanOrEqualTo(390.0));
           expect(roomStageRect.bottom, greaterThanOrEqualTo(844.0));
 
-          for (final key in const [
+          final visibleKeys = [
             TownRoomKeys.mapButtonKey,
-            TownRoomKeys.quietToggleKey,
+            TownRoomKeys.needBadgeKey(dueArea),
             TownRoomKeys.planEncounterBannerKey,
-            TownRoomKeys.a1DueReviewButtonKey,
-          ]) {
+          ];
+          final rects = <Key, Rect>{};
+          for (final key in visibleKeys) {
             final finder = find.byKey(key);
             expect(finder, findsOneWidget, reason: '$key should be visible');
             final r = tester.getRect(finder);
@@ -2259,6 +2269,31 @@ void main() {
             );
             expect(r.left, greaterThanOrEqualTo(0.0), reason: '$key left');
             expect(r.right, lessThanOrEqualTo(390.0), reason: '$key right');
+            rects[key] = r;
+          }
+          for (var i = 0; i < visibleKeys.length; i++) {
+            for (var j = i + 1; j < visibleKeys.length; j++) {
+              expect(
+                rects[visibleKeys[i]]!.overlaps(rects[visibleKeys[j]]!),
+                isFalse,
+                reason:
+                    '${visibleKeys[i]} should not overlap ${visibleKeys[j]}',
+              );
+            }
+          }
+          for (final absentKey in const [
+            TownRoomKeys.quietToggleKey,
+            TownRoomKeys.a1DueReviewButtonKey,
+            TownRoomKeys.timeBlockIndicatorKey,
+            TownRoomKeys.sleepButtonKey,
+            TownRoomKeys.returnDoorwayButtonKey,
+            TownRoomKeys.repeatButtonKey,
+          ]) {
+            expect(
+              find.byKey(absentKey),
+              findsNothing,
+              reason: '$absentKey should be absent',
+            );
           }
 
           await tester.pumpWidget(
@@ -2468,13 +2503,11 @@ void main() {
                               micState: NocheMicState.ready,
                               previewedQuietOptionId: null,
                               onTapWord: (_, {fullSubtitle, wordIndex}) {},
-                              onRepeat: () {},
                               onWalkAway: () {},
                               onListeningPick: (_) {},
                               onPreviewQuietOption: (_) {},
                               onConfirmQuietOption: (_) {},
                               showClosetAction: true,
-                              canReplay: true,
                               speakerName: pack.npcs.values.first.name,
                               prompt: TownActivePrompt(
                                 kind: TownPromptKind.listening,
