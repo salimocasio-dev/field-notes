@@ -25,4 +25,5 @@ export 'package:coqui_pixel/src/sheet.dart';
 export 'package:coqui_pixel/src/spaces.dart';
 export 'package:coqui_pixel/src/signs.dart';
 export 'package:coqui_pixel/src/sprite.dart';
+export 'package:coqui_pixel/src/town_point_pack.dart';
 export 'package:coqui_pixel/src/town_room_runtime.dart';

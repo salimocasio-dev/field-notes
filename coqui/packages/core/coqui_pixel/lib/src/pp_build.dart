@@ -3,6 +3,7 @@
 // ignore_for_file: non_constant_identifier_names, constant_identifier_names
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:coqui_pixel/src/pp_engine.dart';
 
@@ -74,7 +75,7 @@ class PpPalette {
 /// The helpers draw into the engine [e] they are made with. mapa.js's globals `C`, `ST` and `FACE` are fields.
 /// A helper that mapa.js defines with a default that reads `C` (`windowOn`, `bush`) takes null for that default.
 class PpBuild {
-  PpBuild(this.e) : ST = .36 / e.S;
+  PpBuild(this.e) : ST = .36 / e.S, FACE = math.pi / 4 + e.yaw;
 
   final PpEngine e;
 
@@ -85,7 +86,7 @@ class PpBuild {
   final double ST;
 
   /// mapa.js: FACE. Facing the viewer.
-  final double FACE = math.pi / 4;
+  final double FACE;
 
   // mapa.js: toneOf
   int toneOf(List<List<num>> tones, num t, int ix, int iy) {
@@ -110,8 +111,7 @@ class PpBuild {
     )];
   }
 
-  // mapa.js: block. A solid block with its two visible walls and top. Walls facing +y are lit, walls facing +x
-  // are in shade
+  // mapa.js: block. A solid block with its two visible walls and top.
   void block(
     num x0,
     num y0,
@@ -123,6 +123,8 @@ class PpBuild {
     List<num>? top,
   ]) {
     final topC = top ?? c;
+    final frontY = e.cameraFacing(0, 1) >= 0 ? y1 : y0;
+    final frontX = e.cameraFacing(1, 0) >= 0 ? x1 : x0;
     for (num a = x0; a <= x1; a += ST) {
       for (num b = y0; b <= y1; b += ST) {
         e.plot(a, b, z1, shade(topC, 3.4, a, b));
@@ -130,12 +132,12 @@ class PpBuild {
     }
     for (num a = x0; a <= x1; a += ST) {
       for (num z = z0; z <= z1; z += ST) {
-        e.plot(a, y1, z, shade(c, 2.4, a, z));
+        e.plot(a, frontY, z, shade(c, 2.4, a, z));
       }
     }
     for (num b = y0; b <= y1; b += ST) {
       for (num z = z0; z <= z1; z += ST) {
-        e.plot(x1, b, z, shade(c, 1.3, b, z));
+        e.plot(frontX, b, z, shade(c, 1.3, b, z));
       }
     }
   }
@@ -233,7 +235,8 @@ class PpBuild {
     }
   }
 
-  /// Fast scanline-rasterized solid block using [planeFace] for its top (`z1`), `+y` (`y1`), and `+x` (`x1`) faces.
+  /// Fast scanline-rasterized solid block using [planeFace] for its top
+  /// and the two walls facing the camera.
   void fastBlock(
     num x0,
     num y0,
@@ -248,21 +251,161 @@ class PpBuild {
     final dx = x1 - x0;
     final dy = y1 - y0;
     final dz = z1 - z0;
+    final frontY = e.cameraFacing(0, 1) >= 0 ? y1 : y0;
+    final frontX = e.cameraFacing(1, 0) >= 0 ? x1 : x0;
     planeFace([x0, y0, z1], [dx, 0, 0], [
       0,
       dy,
       0,
     ], (u, v, _, _) => shade(topC, 3.4, x0 + u * dx, y0 + v * dy));
-    planeFace([x0, y1, z0], [dx, 0, 0], [
+    planeFace([x0, frontY, z0], [dx, 0, 0], [
       0,
       0,
       dz,
     ], (u, v, _, _) => shade(c, 2.4, x0 + u * dx, z0 + v * dz));
-    planeFace([x1, y0, z0], [0, dy, 0], [
+    planeFace([frontX, y0, z0], [0, dy, 0], [
       0,
       0,
       dz,
     ], (u, v, _, _) => shade(c, 1.3, y0 + u * dy, z0 + v * dz));
+  }
+
+  // set-kit.js: faceBase
+  double _faceBase(num nx, num ny) =>
+      e.clamp<double>(1.3 + 1.1 * math.atan2(ny, nx) / (math.pi / 2), 1, 2.9);
+
+  // set-kit.js: turnedBox
+  /// A box at [ang] radians, with half-width [hw] and half-depth [hd].
+  /// [fn] receives local width and depth coordinates, world Z, and the face
+  /// ('top', 'front' at +depth, 'back', 'right', or 'left'). A zero colour
+  /// uses the face's shaded base colour.
+  void turnedBox(
+    num cx,
+    num cy,
+    num z0,
+    num z1,
+    num hw,
+    num hd,
+    num ang,
+    List<num> c, [
+    int Function(num s, num t, num z, String face)? fn,
+  ]) {
+    final ax = math.cos(ang), ay = math.sin(ang), bx = -ay, by = ax;
+    void put(num s, num t, num z, String face, num base, num g1, num g2) {
+      final col = fn?.call(s, t, z, face) ?? 0;
+      e.plot(
+        cx + ax * s + bx * t,
+        cy + ay * s + by * t,
+        z,
+        col != 0 ? col : shade(c, base, g1, g2),
+      );
+    }
+
+    final step = ST * .7;
+    const end = 1e-9;
+    for (num s = -hw; s <= hw + end; s += step) {
+      for (num t = -hd; t <= hd + end; t += step) {
+        put(s, t, z1, 'top', 3.4, cx + s, cy + t);
+      }
+    }
+    final sides = <(String, double, double, (num, num) Function(num), num)>[
+      ('front', bx, by, (s) => (s, hd), hw),
+      ('back', -bx, -by, (s) => (s, -hd), hw),
+      ('right', ax, ay, (t) => (hw, t), hd),
+      ('left', -ax, -ay, (t) => (-hw, t), hd),
+    ];
+    for (final (face, nx, ny, at, half) in sides) {
+      if (e.cameraFacing(nx, ny) < -1e-6) continue;
+      final base = _faceBase(nx, ny);
+      for (num k = -half; k <= half + end; k += step) {
+        final (s, t) = at(k);
+        for (num z = z0; z <= z1 + end; z += step) {
+          put(s, t, z, face, base, k + cx, z);
+        }
+      }
+    }
+  }
+
+  // set-kit.js: drum
+  /// An upright cylinder with a top disc and the side facing the camera.
+  /// An optional [top] colour uses local disc coordinates. Zero uses shading.
+  void drum(
+    num cx,
+    num cy,
+    num z0,
+    num z1,
+    num r,
+    List<num> c, [
+    int Function(num dx, num dy)? top,
+  ]) {
+    final step = ST * .7;
+    for (num a = -r; a <= r; a += step) {
+      for (num b = -r; b <= r; b += step) {
+        if (a * a + b * b > r * r) continue;
+        final col = top?.call(a, b) ?? 0;
+        e.plot(
+          cx + a,
+          cy + b,
+          z1,
+          col != 0 ? col : shade(c, 3.4, cx + a, cy + b),
+        );
+      }
+    }
+    final n = math.max(12, (2 * math.pi * r / (ST * .6)).ceil());
+    for (var k = 0; k < n; k++) {
+      final f = k / n * 2 * math.pi, nx = math.cos(f), ny = math.sin(f);
+      if (e.cameraFacing(nx, ny) < -.3) continue;
+      final base = _faceBase(nx, ny);
+      for (num z = z0; z <= z1 + 1e-9; z += step) {
+        e.plot(cx + nx * r, cy + ny * r, z, shade(c, base, f * 3, z));
+      }
+    }
+  }
+
+  late final Float32List _quadDepth = Float32List(1);
+
+  // set-kit.js: planeQuad
+  /// Draws a flat parallelogram p0 + a * e1 + b * e2. [colorAt] receives
+  /// a and b in [0, 1] where a pixel center hits it and wins the depth test.
+  /// Zero is transparent and leaves depth untouched. Edge-on quads draw nothing.
+  void planeQuad(
+    List<num> p0,
+    List<num> e1,
+    List<num> e2,
+    int Function(double a, double b) colorAt,
+  ) {
+    final origin = e.project(p0[0], p0[1], p0[2]);
+    Projected delta(List<num> v) {
+      final p = e.project(p0[0] + v[0], p0[1] + v[1], p0[2] + v[2]);
+      return (sx: p.sx - origin.sx, sy: p.sy - origin.sy, d: p.d - origin.d);
+    }
+
+    final u = delta(e1), v = delta(e2);
+    final det = u.sx * v.sy - u.sy * v.sx;
+    if (det.abs() < 1e-6) return;
+    final xs = [0.0, u.sx, v.sx, u.sx + v.sx].map((x) => origin.sx + x);
+    final ys = [0.0, u.sy, v.sy, u.sy + v.sy].map((y) => origin.sy + y);
+    final ix0 = math.max(0, xs.reduce(math.min).floor());
+    final ix1 = math.min(e.W - 1, xs.reduce(math.max).ceil());
+    final iy0 = math.max(0, ys.reduce(math.min).floor());
+    final iy1 = math.min(e.H - 1, ys.reduce(math.max).ceil());
+    for (var iy = iy0; iy <= iy1; iy++) {
+      for (var ix = ix0; ix <= ix1; ix++) {
+        final dx = ix + .5 - origin.sx, dy = iy + .5 - origin.sy;
+        final a = (dx * v.sy - dy * v.sx) / det;
+        final b = (u.sx * dy - u.sy * dx) / det;
+        if (a < 0 || a > 1 || b < 0 || b > 1) continue;
+        // Round before comparison as the set kit does, so an equal-depth
+        // second pass cannot overwrite an already drawn pixel.
+        _quadDepth[0] = origin.d + a * u.d + b * v.d;
+        final d = _quadDepth[0], i = iy * e.W + ix;
+        if (d <= e.zb[i]) continue;
+        final color = colorAt(a, b);
+        if (color == 0) continue;
+        e.zb[i] = d;
+        e.pix[i] = color;
+      }
+    }
   }
 
   // mapa.js: onWall. A rectangle painted on a wall: face 'y' sits on y = at, face 'x' on x = at
