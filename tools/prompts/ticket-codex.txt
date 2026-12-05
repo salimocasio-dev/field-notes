@@ -10,6 +10,7 @@ Already done for you by `tools/launch.py`:
 Operating split (strict):
 - You (GPT-6.2 Astra high) own the plan, every architecture and product-behaviour decision, invariant verification, and PR review triage.
 - Delegate routine file edits, local checks, and git/PR mechanics to a GPT-6.2 Sol `high` executor (`gpt-6.2-sol`, `reasoningEffort=high`) working in its own isolated Git worktree on branch `{branch}`, branched from newest `origin/main`. Never let Sol make product or architecture decisions. If an invariant or logic change is too subtle for Sol, handle it directly as Astra.
+- Call `orchestrator_capabilities` before delegating. Select an enabled `codex` driver instance that offers `gpt-6.2-sol`, and use its instance ID as `target.providerInstanceId` with `target.driverKind` set to `codex`. If no enabled instance offers Sol, report the blocker.
 
 Task (#{n}):
 1. Read the story, its comments, any `coqui/requests/` files it names, and the code it touches on `origin/main`. If the story depends on something not yet merged, stop and say so (step 7).

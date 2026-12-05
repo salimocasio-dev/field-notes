@@ -2,9 +2,14 @@
 """Tests for tools/launch.py. No GitHub or T3 calls.  Run: python3 tools/test_launch.py"""
 import contextlib
 import io
+import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -180,7 +185,9 @@ class Prompts(unittest.TestCase):
 
 
 class T3Command(unittest.TestCase):
-    def test_models(self):
+    @patch.object(launch, "resolve_codex_provider", side_effect=AssertionError("unexpected discovery"))
+    @patch.object(launch, "t3_bin", return_value="t3")
+    def test_models(self, _bin, _discovery):
         issue = story(355, ["coqui_ui"])
         claude = launch.t3_start_command("claude", issue, "/repo")
         codex = launch.t3_start_command("codex", issue, "/repo")
@@ -194,6 +201,129 @@ class T3Command(unittest.TestCase):
         self.assertIn("gemini-4-neon", gemini)
         self.assertIn("thought_level=high", gemini)
         self.assertIn("#355 Story 355", claude)
+
+    @patch.object(launch, "t3_bin", return_value="t3")
+    @patch.object(launch, "resolve_codex_provider", return_value="codex_example")
+    @patch.object(launch.subprocess, "run")
+    def test_live_codex_start_passes_selected_instance_and_astra_options(self, run, discover, _bin):
+        issue = story(355, ["tool"])
+        run.return_value = subprocess.CompletedProcess([], 0, '{"threadId":"new-thread"}', "")
+        self.assertEqual(
+            launch.start_thread("codex", issue, "prompt", "/repo", codex_provider="override"),
+            "new-thread",
+        )
+        discover.assert_called_once_with("override")
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][-7:], [
+            "--provider", "codex_example", "--model", "gpt-6.2-astra", "--json",
+            "--option", "reasoningEffort=high",
+        ])
+
+    @patch.object(launch, "t3_bin", return_value="t3")
+    @patch.object(launch, "resolve_codex_provider", return_value="codex_example")
+    @patch.object(launch.subprocess, "run")
+    def test_ambiguous_start_failures_cannot_be_retried_as_provider_rejections(self, run, _discover, _bin):
+        disabled = 'Provider instance "codex_example" is disabled for project project-1.'
+        cases = (
+            subprocess.TimeoutExpired("t3", 120),
+            subprocess.CompletedProcess([], 1, '{"threadId":"created"}', disabled),
+            subprocess.CompletedProcess([], 1, "", 'Provider instance "other" is disabled for project project-1.'),
+            subprocess.CompletedProcess([], 1, "", "Connection closed before receipt"),
+        )
+        for case in cases:
+            with self.subTest(case=case):
+                run.reset_mock()
+                run.side_effect = [case]
+                with self.assertRaises(launch.LaunchError) as exc:
+                    launch.start_thread("codex", story(355, ["tool"]), "prompt", "/repo")
+                self.assertNotIsInstance(exc.exception, launch.ProviderUnavailable)
+                run.assert_called_once()
+
+
+class CodexProvider(unittest.TestCase):
+    def setUp(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, {"T3CODE_HOME": str(home)}, clear=True))
+        self.enterContext(patch.object(launch.subprocess, "run", side_effect=AssertionError("unexpected T3 call")))
+        self.settings_path = home / "userdata" / "settings.json"
+        self.settings_path.parent.mkdir()
+
+    def settings(self, instances, default=None):
+        self.settings_path.write_text(json.dumps({
+            "providerInstances": instances,
+            "defaultModelSelection": default,
+        }), encoding="utf-8")
+
+    def test_overrides_avoid_settings_and_cli_takes_precedence(self):
+        with patch.object(Path, "read_text", side_effect=AssertionError("unexpected settings read")):
+            self.assertEqual(launch.resolve_codex_provider("cli-instance"), "cli-instance")
+            with patch.dict(os.environ, {"COQUI_CODEX_PROVIDER": "env-instance"}):
+                self.assertEqual(launch.resolve_codex_provider("cli-instance"), "cli-instance")
+                self.assertEqual(launch.resolve_codex_provider(), "env-instance")
+
+    def test_missing_settings_falls_back_to_builtin(self):
+        self.assertEqual(launch.resolve_codex_provider(), "codex")
+
+    def test_default_home_is_dot_t3_userdata(self):
+        os.environ.pop("T3CODE_HOME")
+        with patch.object(Path, "expanduser", return_value=self.settings_path.parent.parent) as expand:
+            self.settings({"codex": {"driver": "codex", "enabled": False},
+                           "codex_example": {"driver": "codex", "enabled": True}})
+            self.assertEqual(launch.resolve_codex_provider(), "codex_example")
+        self.assertEqual(expand.call_args_list, [unittest.mock.call()])
+
+    def test_enabled_builtin_is_preferred_even_with_named_default(self):
+        for builtin in ({}, {"codex": {"driver": "codex", "enabled": True}}):
+            with self.subTest(builtin=builtin):
+                self.settings({**builtin, "codex_example": {"driver": "codex", "enabled": True}},
+                              {"instanceId": "codex_example", "model": "gpt-6.2-sol"})
+                self.assertEqual(launch.resolve_codex_provider(), "codex")
+
+    def test_unique_enabled_codex_from_instance_map(self):
+        self.settings({
+            "codex": {"driver": "codex", "enabled": False},
+            "codex_disabled": {"driver": "codex", "enabled": False},
+            "claude_example": {"driver": "claudeAgent", "enabled": True},
+            "codex_example": {"driver": "codex", "displayName": "Example account"},
+        })
+        self.assertEqual(launch.resolve_codex_provider(), "codex_example")
+
+    def test_eligible_default_breaks_named_codex_tie(self):
+        self.settings({
+            "codex": {"driver": "codex", "enabled": False},
+            "codex_one": {"driver": "codex", "enabled": True},
+            "codex_two": {"driver": "codex", "enabled": True},
+        }, {"instanceId": "codex_two", "model": "gpt-6.2-sol"})
+        self.assertEqual(launch.resolve_codex_provider(), "codex_two")
+
+    def test_ineligible_defaults_leave_named_codex_tie_unresolved(self):
+        for default_id in (None, "codex", "claude_example", "missing"):
+            with self.subTest(default_id=default_id):
+                self.settings({
+                    "codex": {"driver": "codex", "enabled": False},
+                    "codex_one": {"driver": "codex", "enabled": True},
+                    "codex_two": {"driver": "codex", "enabled": True},
+                    "claude_example": {"driver": "claudeAgent", "enabled": True},
+                }, {"instanceId": default_id} if default_id else None)
+                with self.assertRaisesRegex(launch.ProviderUnavailable, "Multiple.*--codex-provider"):
+                    launch.resolve_codex_provider()
+
+    def test_no_enabled_codex_reports_override_hint(self):
+        self.settings({
+            "codex": {"driver": "codex", "enabled": False},
+            "codex_named": {"driver": "codex", "enabled": False},
+            "codex_named_other_driver": {"driver": "claudeAgent", "enabled": True},
+        })
+        with self.assertRaisesRegex(launch.ProviderUnavailable, "No Codex.*--codex-provider"):
+            launch.resolve_codex_provider()
+
+    def test_malformed_settings_errors_do_not_include_file_contents(self):
+        for raw in ('{"private-account"', '{"providerInstances": "private-account"}'):
+            with self.subTest(raw=raw):
+                self.settings_path.write_text(raw, encoding="utf-8")
+                with self.assertRaisesRegex(launch.ProviderUnavailable, "T3 Code.*--codex-provider") as exc:
+                    launch.resolve_codex_provider()
+                self.assertNotIn("private-account", str(exc.exception))
 
 
 class Args(unittest.TestCase):
@@ -220,6 +350,12 @@ class Args(unittest.TestCase):
         self.assertEqual((c["agent"], c["only"], c["go"]), ("codex", {770}, False))
         o = launch.parse_args(["--agent", "optimal"])
         self.assertEqual((o["agent"], o["go"], o["prompts"]), ("optimal", False, False))
+
+    def test_codex_provider_args(self):
+        self.assertEqual(launch.parse_args(["--codex-provider", "named"])["codex_provider"], "named")
+        self.assertIn("needs a value", self.exits(["--codex-provider"]))
+        for invalid in (" ", "--go"):
+            self.assertIn("needs a Codex provider instance ID", self.exits(["--codex-provider", invalid]))
 
     def test_bad_agent_lists_optimal(self):
         msg = self.exits(["--agent", "unknown"])
@@ -248,6 +384,7 @@ class RunWave(unittest.TestCase):
         self.calls = []
         self.agent_calls = []
         self.says = []
+        self.releases = []
         self.fail_claim, self.fail_release, self.fail_say = set(), set(), set()
         self.saved = (board.cmd_claim, board.cmd_release, board.say)
 
@@ -260,6 +397,7 @@ class RunWave(unittest.TestCase):
         def release(n, agent, why):
             self.calls.append(("release", n))
             self.agent_calls.append(("release", n, agent))
+            self.releases.append(why)
             if n in self.fail_release:
                 sys.exit("gh api failed")
 
@@ -368,6 +506,29 @@ class RunWave(unittest.TestCase):
         self.assertIn(("release", 2, "codex"), self.agent_calls)
         self.assertNotIn(("release", 2, "optimal"), self.agent_calls)
 
+    @patch.object(launch, "t3_bin", return_value="t3")
+    @patch.object(launch, "resolve_codex_provider", return_value="codex_example")
+    @patch.object(launch.subprocess, "run")
+    def test_provider_rejection_releases_and_continues_independent_runners(self, run, discover, _bin):
+        run.side_effect = [
+            subprocess.CompletedProcess([], 1, "", 'Error: Provider instance "codex_example" '
+                                        'is disabled for project private-project.'),
+            subprocess.CompletedProcess([], 0, '{"threadId":"claude-thread"}', ""),
+            subprocess.CompletedProcess([], 0, '{"threadId":"gemini-thread"}', ""),
+        ]
+        wave = [(story(n, [lane]), f"lane/{lane}/{n}") for n, lane in
+                ((1, "tool"), (2, "docs"), (3, "coqui_progress"), (4, "feature_words"))]
+        results = launch.run_wave("optimal", wave, "/repo")
+        self.assertEqual(self.outcomes(results), [(1, "failed"), (2, "started"), (3, "failed"), (4, "started")])
+        self.assertEqual(run.call_count, 3)
+        discover.assert_called_once()
+        self.assertIn(("release", 1, "codex"), self.agent_calls)
+        self.assertNotIn(("claim", 3), self.calls)
+        self.assertIn("claim released", results[0][2])
+        self.assertIn("not claimed", results[2][2])
+        self.assertNotIn("private-project", self.releases[0])
+        self.assertNotIn("codex_example", self.releases[0])
+
 
 class OptimalMainDisplay(unittest.TestCase):
     def setUp(self):
@@ -378,7 +539,9 @@ class OptimalMainDisplay(unittest.TestCase):
     def tearDown(self):
         board.load_lanes, board.held_issues_from_github, board.open_issues = self.saved
 
-    def test_dry_run_and_prompts_display_per_story_runners(self):
+    @patch.object(launch.subprocess, "run", side_effect=AssertionError("unexpected subprocess"))
+    @patch.object(launch, "resolve_codex_provider", side_effect=AssertionError("unexpected settings discovery"))
+    def test_dry_run_and_prompts_display_per_story_runners(self, _discover, _run):
         board.held_issues_from_github = lambda: []
         board.open_issues = lambda q: [
             story(10, ["feature_words"], agent="any"),
@@ -396,6 +559,23 @@ class OptimalMainDisplay(unittest.TestCase):
         self.assertIn("#10  ->  new gemini thread [gemini/gemini-4-neon]", out)
         self.assertIn("#20  ->  new claude thread [claude/claude-opus-5-5]", out)
         self.assertIn("#30  ->  new codex thread [codex/gpt-6.2-astra]", out)
+
+    @patch.object(launch, "project_dir", return_value="/repo")
+    @patch.object(launch, "t3_reachable", return_value=(True, None))
+    @patch.object(launch.subprocess, "run")
+    @patch.object(launch, "run_wave")
+    def test_failed_provider_reports_story_and_exits_nonzero(self, run_wave, _run, _reach, _project):
+        board.held_issues_from_github = lambda: []
+        board.open_issues = lambda q: [story(1, ["tool"]), story(2, ["docs"])]
+        run_wave.return_value = [(1, "failed", "No enabled Codex instance (claim released)"),
+                                 (2, "started", "claude-thread")]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as exc:
+            launch.main(["--agent", "optimal", "--go", "--codex-provider", "named"])
+        self.assertEqual(exc.exception.code, 1)
+        self.assertIn("#1: FAILED  No enabled Codex instance (claim released)", buf.getvalue())
+        self.assertIn("#2: started  claude-thread", buf.getvalue())
+        self.assertEqual(run_wave.call_args.kwargs["start"].keywords["codex_provider"], "named")
 
     def test_starting_models_summary(self):
         wave = [
