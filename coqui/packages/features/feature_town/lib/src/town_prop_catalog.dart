@@ -1,3 +1,4 @@
+import 'package:coqui_pixel/coqui_pixel.dart' show TownObstacleRect;
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
 /// The size a sprite is shown at: the opaque bbox height or width in picture pixels. Both null: native size.
@@ -138,4 +139,80 @@ abstract final class TownPropCatalog {
 
   /// True for a sprite with an explicit size.
   static bool has(String id) => id == 'prop_bed' || _sizes.containsKey(id);
+
+  /// Default solid footprint for a floor-standing [spriteId] relative to its
+  /// bottom-centre anchor `(0, 0)` in 216x384 kit pixels, or `null` when
+  /// non-blocking.
+  static TownObstacleRect? defaultFootprint(
+    String spriteId, {
+    int? width,
+    int? height,
+  }) {
+    TownObstacleRect box(double halfW, double top) => TownObstacleRect(
+      left: -halfW,
+      top: top,
+      right: halfW,
+      bottom: 0.0,
+      id: spriteId,
+    );
+
+    return switch (spriteId) {
+      'prop_bed' => box(
+        ((width ?? 86) * 0.43).clamp(18.0, 44.0).toDouble(),
+        -22.0,
+      ),
+      'prop_sofa' => box(
+        ((width ?? 70) * 0.43).clamp(16.0, 36.0).toDouble(),
+        -12.0,
+      ),
+      'prop_dining_table' => box(
+        ((width ?? 54) * 0.42).clamp(14.0, 34.0).toDouble(),
+        -16.0,
+      ),
+      'prop_bistro_chair' || 'prop_office_chair' => box(9.0, -9.0),
+      'prop_fridge' => box(12.0, -12.0),
+      'prop_stove' => box(13.0, -12.0),
+      'prop_clothes_rack' => box(
+        ((width ?? 42) * 0.38).clamp(12.0, 20.0).toDouble(),
+        -10.0,
+      ),
+      'prop_mirror_stand' => box(9.0, -8.0),
+      'prop_fan' => box(7.0, -8.0),
+      'prop_houseplant' => box(8.0, -8.0),
+      'prop_trash_bin' => box(7.0, -8.0),
+      'prop_umbrella_stand' => box(6.0, -7.0),
+      'prop_mailbox' => box(7.0, -8.0),
+      'prop_moving_box' => box(10.0, -9.0),
+      'prop_suitcase' => box(10.0, -8.0),
+      'prop_menu_board' || 'prop_for_sale_sign' => box(8.0, -8.0),
+      'ext_park_bench' => box(
+        ((width ?? 56) * 0.42).clamp(16.0, 28.0).toDouble(),
+        -12.0,
+      ),
+      'ext_plaza_fountain' => box(
+        ((width ?? 84) * 0.40).clamp(24.0, 38.0).toDouble(),
+        -20.0,
+      ),
+      'ext_sidewalk_planter' => box(
+        ((width ?? 36) * 0.40).clamp(10.0, 18.0).toDouble(),
+        -10.0,
+      ),
+      'ext_street_lamp' => box(6.0, -7.0),
+      'ext_tree_shade' => box(10.0, -10.0),
+      'veh_food_cart' => box(20.0, -14.0),
+      'veh_car_sedan' => box(
+        ((width ?? 100) * 0.42).clamp(28.0, 44.0).toDouble(),
+        -20.0,
+      ),
+      'veh_bus' || 'veh_delivery_van' => box(
+        ((width ?? 100) * 0.42).clamp(30.0, 48.0).toDouble(),
+        -22.0,
+      ),
+      'veh_bicycle' || 'veh_moto_red' || 'veh_moto_smooth' => box(
+        ((width ?? 54) * 0.38).clamp(14.0, 24.0).toDouble(),
+        -10.0,
+      ),
+      _ => null,
+    };
+  }
 }

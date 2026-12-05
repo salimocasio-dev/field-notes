@@ -211,7 +211,7 @@ final class _BlockBake {
   final BakedSet baked;
   final List<({Sprite sprite, int x, int y, double baseY})> cuts;
   final TownLight light;
-  final List<({double x, double y, int dir})> chevrons;
+  final List<({String? doorwayId, double x, double y, int dir})> chevrons;
 }
 
 /// Pre-baked pixel-art room, per time block, with its foreground pieces, effective layout and runtime for rendering a
@@ -340,6 +340,34 @@ class TownRoomVisualBundle {
       layout.sizeW,
       layout.sizeH,
     );
+    final doors = [
+      for (final d in first.doorways)
+        TownDoorway(
+          d.id,
+          (d.x * sx).round(),
+          (d.y * sy).round(),
+          math.max(1, (d.w * sx).round()),
+          math.max(1, (d.h * sy).round()),
+        ),
+    ];
+    final doorById = {for (final d in doors) d.id: d};
+    final effectiveDoorways = <TownRoomDoorway>[
+      for (final d in layout.doorways)
+        if (doorById[d.id] case final bd?)
+          TownRoomDoorway(
+            id: d.id,
+            targetKind: d.targetKind,
+            targetRoomId: d.targetRoomId,
+            x: bd.x.toDouble(),
+            y: bd.y.toDouble(),
+            w: bd.w.toDouble(),
+            h: bd.h.toDouble(),
+            direction: d.direction,
+            labelKey: d.labelKey,
+          )
+        else
+          d,
+    ];
     final effective = TownRoomLayout(
       id: layout.id,
       buildingId: layout.buildingId,
@@ -351,8 +379,45 @@ class TownRoomVisualBundle {
       signAnchors: layout.signAnchors,
       walkablePolygon: walk,
       dynamicOverlays: layout.dynamicOverlays,
-      doorways: layout.doorways,
+      doorways: effectiveDoorways,
     );
+
+    final rawObstacles = <TownObstacleRect>[
+      for (final obs in first.obstacles)
+        TownObstacleRect(
+          left: obs.left * sx,
+          top: obs.top * sy,
+          right: obs.right * sx,
+          bottom: obs.bottom * sy,
+          id: obs.id,
+        ),
+      for (final p in spec.placements)
+        if (p.surface == 0 && p.on == null && p.flag == null && p.solid)
+          if ((p.footprint ??
+                  TownPropCatalog.defaultFootprint(
+                    p.spriteId,
+                    width: p.width,
+                    height: p.height,
+                  ))
+              case final rel?)
+            TownObstacleRect(
+              left: (p.x + rel.left) * sx,
+              top: (p.y + rel.top) * sy,
+              right: (p.x + rel.right) * sx,
+              bottom: (p.y + rel.bottom) * sy,
+              id: p.touchId ?? p.spriteId,
+            ),
+    ];
+    final spawnPt = spots['spawn'];
+    final scaledObstacles = <TownObstacleRect>[
+      for (final obs in rawObstacles)
+        if (spawnPt == null ||
+            spawnPt.x < obs.left ||
+            spawnPt.x > obs.right ||
+            spawnPt.y < obs.top ||
+            spawnPt.y > obs.bottom)
+          obs,
+    ];
 
     final placedItemRects = _computePlacedItemRects(
       layout: effective,
@@ -364,21 +429,11 @@ class TownRoomVisualBundle {
       for (final area in NeedArea.values)
         area: TownRoomArt.buildNeedIconSprite(area),
     };
-    final doors = [
-      for (final d in first.doorways)
-        TownDoorway(
-          d.id,
-          (d.x * sx).round(),
-          (d.y * sy).round(),
-          math.max(1, (d.w * sx).round()),
-          math.max(1, (d.h * sy).round()),
-        ),
-    ];
     return TownRoomVisualBundle._(
       layout: effective,
       sourceLayout: layout,
       isHomeBuilding: isHomeBuilding,
-      runtime: TownRoomRuntime(layout: effective),
+      runtime: TownRoomRuntime(layout: effective, obstacles: scaledObstacles),
       placedItemRects: placedItemRects,
       itemSprites: itemSprites,
       needSprites: needSprites,
@@ -452,8 +507,208 @@ class TownRoomVisualBundle {
       ),
       cuts,
       r.light,
-      [for (final c in r.chevrons) (x: c.x * fx, y: c.y * fy, dir: c.dir)],
+      [
+        for (final c in r.chevrons)
+          (doorwayId: c.doorwayId, x: c.x * fx, y: c.y * fy, dir: c.dir),
+      ],
     );
+  }
+
+  /// Resolves the solid obstacle associated with [touchAreaId] or [itemId], if any.
+  TownObstacleRect? obstacleForTouchOrItem({
+    String? touchAreaId,
+    String? itemId,
+  }) {
+    final obstacles = runtime.obstacles;
+    if (obstacles.isEmpty) return null;
+
+    TownBakeItem? item;
+    if (touchAreaId != null && touchAreaId.isNotEmpty) {
+      item = plan.itemFor(touchAreaId);
+    }
+    if (item == null && itemId != null && itemId.isNotEmpty) {
+      item = plan.itemFor(itemId);
+    }
+
+    if (item != null) {
+      final ix = item.x * sx;
+      final iy = item.y * sy;
+      if (item.on != null) {
+        TownObstacleRect? bestShell;
+        var bestDistSq = double.infinity;
+        for (final obs in obstacles) {
+          if (obs.id != item.on) continue;
+          final cx = (obs.left + obs.right) * 0.5;
+          final cy = (obs.top + obs.bottom) * 0.5;
+          final dx = cx - ix;
+          final dy = cy - iy;
+          final distSq = dx * dx + dy * dy;
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestShell = obs;
+          }
+        }
+        if (bestShell != null) return bestShell;
+      }
+      if (item.spriteId != null) {
+        TownObstacleRect? bestPlacement;
+        var bestDistSq = double.infinity;
+        for (final obs in obstacles) {
+          final matchesId =
+              obs.id == item.spriteId || item.touchIds.contains(obs.id);
+          if (!matchesId) continue;
+          final cx = (obs.left + obs.right) * 0.5;
+          final distSq =
+              (cx - ix) * (cx - ix) + (obs.bottom - iy) * (obs.bottom - iy);
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestPlacement = obs;
+          }
+        }
+        if (bestPlacement != null) return bestPlacement;
+      }
+    }
+
+    TownPicRect? areaRect;
+    if (touchAreaId != null && touchAreaId.isNotEmpty) {
+      areaRect = _rectForTouchAreaId(touchAreaId);
+    }
+    if (areaRect == null && itemId != null && itemId.isNotEmpty) {
+      areaRect = _rectForItemOrTouchArea(itemId);
+    }
+    if (areaRect == null) return null;
+
+    final bottomCenterX = areaRect.x + areaRect.w / 2;
+    final bottomCenterY = areaRect.y + areaRect.h;
+    final centerX = areaRect.x + areaRect.w / 2;
+    final centerY = areaRect.y + areaRect.h / 2;
+
+    TownObstacleRect? bestFallback;
+    var bestScore = double.infinity;
+    for (final obs in obstacles) {
+      bool near(double px, double py) =>
+          px >= obs.left - 4.0 &&
+          px <= obs.right + 4.0 &&
+          py >= obs.top - 4.0 &&
+          py <= obs.bottom + 4.0;
+      if (!near(bottomCenterX, bottomCenterY) && !near(centerX, centerY)) {
+        continue;
+      }
+      final cx = (obs.left + obs.right) * 0.5;
+      final cy = (obs.top + obs.bottom) * 0.5;
+      final dx = cx - centerX;
+      final dy = cy - centerY;
+      final score = dx * dx + dy * dy;
+      if (score < bestScore) {
+        bestScore = score;
+        bestFallback = obs;
+      }
+    }
+    return bestFallback;
+  }
+
+  /// Walkable stand spot beside [area], avoiding solid furniture footprints.
+  TownPoint standSpotForTouchArea(TownTouchArea area, {TownPoint? from}) {
+    final obs = obstacleForTouchOrItem(
+      touchAreaId: area.id,
+      itemId: area.itemId,
+    );
+    if (obs != null) {
+      final spot = runtime.standSpotForObstacle(obs, from: from);
+      if (spot != null) return spot;
+    }
+    return runtime.clampToWalkable(area.x + area.w / 2, area.y + area.h);
+  }
+
+  /// Walkable stand spot beside a placed home item [itemId].
+  TownPoint standSpotForItem(
+    String itemId,
+    TownPicRect fallbackRect, {
+    TownPoint? from,
+  }) {
+    final obs = obstacleForTouchOrItem(itemId: itemId);
+    if (obs != null) {
+      final spot = runtime.standSpotForObstacle(obs, from: from);
+      if (spot != null) return spot;
+    }
+    return runtime.clampToWalkable(
+      fallbackRect.x + fallbackRect.w / 2,
+      fallbackRect.y + fallbackRect.h,
+    );
+  }
+
+  /// Picture-space display rectangle for [d], preferring baked doorway bounds.
+  TownPicRect doorwayRect(TownRoomDoorway d) {
+    for (final bd in doorways) {
+      if (bd.id == d.id) {
+        return (
+          x: bd.x.toDouble(),
+          y: bd.y.toDouble(),
+          w: bd.w.toDouble(),
+          h: bd.h.toDouble(),
+        );
+      }
+    }
+    return (x: d.x, y: d.y, w: d.w, h: d.h);
+  }
+
+  /// Walkable threshold spot at [d] where walking enters the doorway.
+  TownPoint doorwayThresholdPoint(TownRoomDoorway d) {
+    final r = doorwayRect(d);
+    return switch (d.direction) {
+      TownDoorwayDirection.north => runtime.clampToWalkable(
+        r.x + r.w / 2,
+        r.y + r.h + 4.0,
+      ),
+      TownDoorwayDirection.south ||
+      TownDoorwayDirection.exit => runtime.clampToWalkable(
+        r.x + r.w / 2,
+        math.min(layout.sizeH - 4.0, r.y + r.h * 0.5),
+      ),
+      TownDoorwayDirection.west => runtime.clampToWalkable(
+        r.x + r.w + 2.0,
+        r.y + r.h * 0.55,
+      ),
+      TownDoorwayDirection.east => runtime.clampToWalkable(
+        r.x - 2.0,
+        r.y + r.h * 0.65,
+      ),
+    };
+  }
+
+  /// Walkable arrival spot inside the room when entering through [d], clear of
+  /// [d]'s trigger zone so arrival never bounces immediately back.
+  TownPoint doorwayArrivalSpot(TownRoomDoorway d) {
+    final t = doorwayThresholdPoint(d);
+    return switch (d.direction) {
+      TownDoorwayDirection.north => runtime.clampToWalkable(t.x, t.y + 18.0),
+      TownDoorwayDirection.south ||
+      TownDoorwayDirection.exit => runtime.clampToWalkable(t.x, t.y - 20.0),
+      TownDoorwayDirection.west => runtime.clampToWalkable(t.x + 18.0, t.y),
+      TownDoorwayDirection.east => runtime.clampToWalkable(t.x - 18.0, t.y),
+    };
+  }
+
+  /// Whether [pos] lies inside [d]'s walk-through trigger zone (expanded by [margin]).
+  bool isInDoorwayTriggerZone(
+    TownPoint pos,
+    TownRoomDoorway d, {
+    double margin = 0.0,
+  }) {
+    final t = doorwayThresholdPoint(d);
+    final r = doorwayRect(d);
+    return switch (d.direction) {
+      TownDoorwayDirection.north =>
+        (pos.x - t.x).abs() <= math.max(16.0, r.w * 0.42) + margin &&
+            pos.y <= t.y + 8.0 + margin,
+      TownDoorwayDirection.south || TownDoorwayDirection.exit =>
+        (pos.x - t.x).abs() <= math.max(18.0, r.w * 0.45) + margin &&
+            pos.y >= t.y - 8.0 - margin,
+      TownDoorwayDirection.west =>
+        pos.x <= t.x + 8.0 + margin && (pos.y - t.y).abs() <= 16.0 + margin,
+      TownDoorwayDirection.east =>
+        pos.x >= t.x - 8.0 - margin && (pos.y - t.y).abs() <= 16.0 + margin,
+    };
   }
 
   _BlockBake _blockFor(TownTimeBlock block) {
@@ -928,6 +1183,7 @@ class TownRoomVisualBundle {
       activeFlags: activeFlags,
       animTick: animTick,
       shadowAt: shadowAt,
+      guidedDoorwayId: guidedDoorwayId,
     );
 
     if (isHomeBuilding && world != null) {

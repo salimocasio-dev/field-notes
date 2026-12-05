@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart'
     show TownPoint, TownTimeBlock;
+import 'package:coqui_pixel/coqui_pixel.dart' show TownObstacleRect;
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
@@ -24,6 +25,8 @@ final class TownPlacement {
     this.times,
     this.depthBias,
     this.crop,
+    this.footprint,
+    this.solid = true,
   });
 
   final String spriteId;
@@ -67,6 +70,12 @@ final class TownPlacement {
   /// Shows only the columns from the first to the second fraction of the sprite's width (a sheet of cutlery shows a
   /// fork, a knife and a spoon as three things); scaled to [height].
   final (double, double)? crop;
+
+  /// Optional solid floor footprint override relative to `(0, 0)` in kit pixels.
+  final TownObstacleRect? footprint;
+
+  /// Whether floor-standing placements block player/companion movement.
+  final bool solid;
 }
 
 /// A real thing in the picture that is tappable but has no sprite of its own: a window, a door, a sink, the stairs.

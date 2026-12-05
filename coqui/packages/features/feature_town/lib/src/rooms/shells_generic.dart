@@ -424,7 +424,7 @@ void outdoorShell(TownRoomKit k, OutdoorKind kind) {
   });
   k.shadowOfBox(22, 194, 196, 10, 14, r: .4);
   k.doorways.add(const TownDoorway('exit_to_town_map', 70, 348, 76, 36));
-  k.chevron(108, 340, 2);
+  k.chevron(108, 340, 2, doorwayId: 'exit_to_town_map');
   fillSkyAndHills(
     k,
     hillBase: kind == OutdoorKind.beach ? 130 : 92,

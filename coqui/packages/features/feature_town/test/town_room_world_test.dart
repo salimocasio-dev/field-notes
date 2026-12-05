@@ -9,6 +9,7 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/shells_generic.dart';
 import 'package:feature_town/src/rooms/town_room_specs.dart';
 import 'package:feature_town/src/town_room_fx.dart';
+import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -363,62 +364,98 @@ void main() {
       );
     });
 
-    test('the player walks behind the sofa and in front of it', () {
-      final c = packs['es']!;
-      final room = c.rooms['family_house_living']!;
-      final pack = c.castPack(room, const []);
-      final b = TownRoomVisualBundle.build(
-        layout: room,
-        pack: pack,
-        isHomeBuilding: true,
-        worldSprites: world,
-      );
-      Uint32List shot(double? px, double py) {
-        final engine = PpEngine(w: 216, h: 384, s: 26);
-        final out = Uint32List(216 * 384);
-        b.renderFrame(
-          engine: engine,
-          display: out,
-          frame: const StoryFrame(216, 384, 1),
-          cam: const [0, 0, 216, 384],
-          snapshot: TownSnapshot(
-            currentBuildingId: 'family_house',
-            currentRoomId: room.id,
-            timeBlock: TownTimeBlock.midday,
-            townDay: 1,
-            money: 1,
-            appearance: CreatorCatalog.defaultKidAppearance,
-          ),
+    test(
+      'solid sofa blocks feet and player y-sorts behind/in front of furniture',
+      () {
+        final c = packs['es']!;
+        final room = c.rooms['family_house_living']!;
+        final pack = c.castPack(room, const []);
+        final b = TownRoomVisualBundle.build(
+          layout: room,
           pack: pack,
           isHomeBuilding: true,
-          activeFlags: const {},
-          activeHomeItemToggles: const {},
-          playerX: px ?? 0,
-          playerY: py,
-          playerDirection: CreatorDirection.front,
-          playerPose: CreatorPose.idle,
-          animTick: 0,
-          spritePack: creators,
+          worldSprites: world,
         );
-        return out;
-      }
+        Uint32List shot(double? px, double py) {
+          final engine = PpEngine(w: 216, h: 384, s: 26);
+          final out = Uint32List(216 * 384);
+          b.renderFrame(
+            engine: engine,
+            display: out,
+            frame: const StoryFrame(216, 384, 1),
+            cam: const [0, 0, 216, 384],
+            snapshot: TownSnapshot(
+              currentBuildingId: 'family_house',
+              currentRoomId: room.id,
+              timeBlock: TownTimeBlock.midday,
+              townDay: 1,
+              money: 1,
+              appearance: CreatorCatalog.defaultKidAppearance,
+            ),
+            pack: pack,
+            isHomeBuilding: true,
+            activeFlags: const {},
+            activeHomeItemToggles: const {},
+            playerX: px ?? 0,
+            playerY: py,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: creators,
+          );
+          return out;
+        }
 
-      final sofa = b.plan.items.firstWhere((i) => i.spriteId == 'prop_sofa');
-      final empty = shot(30, 330);
-      final behind = shot(sofa.x, sofa.y - 8);
-      final infront = shot(sofa.x, sofa.y + 22);
-      final x0 = (sofa.x - 12).round(), x1 = (sofa.x + 12).round();
-      // behind: the sofa's seat is the sofa; in front: the player covers the seat
-      final seatY0 = (sofa.y - 22).round(), seatY1 = (sofa.y - 8).round();
-      expect(
-        _diff(behind, empty, x0: x0, x1: x1, y0: seatY0, y1: seatY1),
-        lessThan(8),
-      );
-      expect(
-        _diff(infront, empty, x0: x0, x1: x1, y0: seatY0, y1: seatY1),
-        greaterThan(40),
-      );
-    });
+        final sofa = b.plan.items.firstWhere((i) => i.spriteId == 'prop_sofa');
+        expect(b.runtime.isWalkable(sofa.x, sofa.y - 8), isFalse);
+        final clamped = b.runtime.clampToWalkable(sofa.x, sofa.y - 8);
+        expect(b.runtime.isWalkable(clamped.x, clamped.y), isTrue);
+
+        final table = b.plan.items.firstWhere(
+          (i) => i.spriteId == 'prop_dining_table',
+        );
+        final tableCut = TownRoomBaker.bake(
+          b.plan,
+          TownTimeBlock.midday,
+        ).cutouts.firstWhere((c) => c.name == 'prop_dining_table');
+        final testX = table.x;
+        final behindTableY = table.y - 20;
+        final inFrontTableY = table.y + 2;
+        expect(b.runtime.isWalkable(testX, behindTableY), isTrue);
+        expect(b.runtime.isWalkable(testX, inFrontTableY), isTrue);
+
+        final empty = shot(30, 330);
+        final behindTable = shot(testX, behindTableY);
+        final inFrontTable = shot(testX, inFrontTableY);
+        var opaqueBehindDiff = 0;
+        var opaqueInFrontDiff = 0;
+        for (var sy = 0; sy < tableCut.sprite.h; sy++) {
+          final py = tableCut.y + sy;
+          for (var sx = 0; sx < tableCut.sprite.w; sx++) {
+            if ((tableCut.sprite.px[sy * tableCut.sprite.w + sx] >> 24) < 128) {
+              continue;
+            }
+            final px = tableCut.x + sx;
+            if ((px - testX).abs() > 10) continue;
+            final idx = py * 216 + px;
+            if (behindTable[idx] != empty[idx]) opaqueBehindDiff++;
+            if (inFrontTable[idx] != empty[idx]) opaqueInFrontDiff++;
+          }
+        }
+        // Behind: opaque cutout table pixels cover the player; in front: player covers them.
+        expect(opaqueBehindDiff, 0);
+        expect(opaqueInFrontDiff, greaterThan(40));
+
+        final infront = shot(sofa.x, sofa.y + 22);
+        final x0 = (sofa.x - 12).round(), x1 = (sofa.x + 12).round();
+        // In front of the sofa: the player covers the seat.
+        final seatY0 = (sofa.y - 22).round(), seatY1 = (sofa.y - 8).round();
+        expect(
+          _diff(infront, empty, x0: x0, x1: x1, y0: seatY0, y1: seatY1),
+          greaterThan(40),
+        );
+      },
+    );
   });
 
   group('time, light and life', () {

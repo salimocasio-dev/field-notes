@@ -15,6 +15,7 @@ final class TownBakedRoom {
     required this.cutouts,
     required this.doorways,
     required this.chevrons,
+    required this.obstacles,
     required this.light,
     required this.bakeMs,
     required this.ground,
@@ -37,7 +38,8 @@ final class TownBakedRoom {
   /// Floor-standing pieces cut out of the picture, nearest-last, to draw y-sorted with the characters.
   final List<TownCutout> cutouts;
   final List<TownDoorway> doorways;
-  final List<({double x, double y, int dir})> chevrons;
+  final List<({String? doorwayId, double x, double y, int dir})> chevrons;
+  final List<TownObstacleRect> obstacles;
   final TownLight light;
   final int bakeMs;
 }
@@ -105,6 +107,7 @@ abstract final class TownRoomBaker {
       cutouts: List.unmodifiable(k.cutouts),
       doorways: List.unmodifiable(k.doorways),
       chevrons: List.unmodifiable(k.chevrons),
+      obstacles: List.unmodifiable(k.obstacles),
       light: k.light,
       bakeMs: sw.elapsedMilliseconds,
     );

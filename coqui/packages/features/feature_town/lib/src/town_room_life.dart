@@ -9,10 +9,11 @@ extension _TownRoomLife on TownRoomVisualBundle {
     required List<void Function()> post,
     required PpEngine engine,
     required TownLight light,
-    required List<({double x, double y, int dir})> chevrons,
+    required List<({String? doorwayId, double x, double y, int dir})> chevrons,
     required Set<String> activeFlags,
     required int animTick,
     required ShadowCast Function(double, double, double) shadowAt,
+    String? guidedDoorwayId,
   }) {
     // a switch the layout has (a `fan` overlay, a `light` named for a lamp) shows its state; without one, decor keeps going
     bool toggledOn(bool Function(String) looks) =>
@@ -159,36 +160,43 @@ extension _TownRoomLife on TownRoomVisualBundle {
         }
       }
     }
-    for (final c in chevrons) {
-      post.add(
-        () => TownRoomFx.chevronPulse(engine, c.x, c.y, c.dir, animTick),
-      );
-    }
-    for (final d in layout.doorways) {
-      final dcx = d.x + d.w / 2;
-      final dcy = switch (d.direction) {
-        TownDoorwayDirection.north => d.y + d.h + 10,
-        TownDoorwayDirection.south || TownDoorwayDirection.exit => math.min(
-          layout.sizeH - 12.0,
-          d.y + d.h * 0.5,
-        ),
-        TownDoorwayDirection.east || TownDoorwayDirection.west => d.y + d.h / 2,
-      };
-      final covered = chevrons.any((c) {
-        final dx = c.x - dcx;
-        final dy = c.y - dcy;
-        return dx * dx + dy * dy < 36.0 * 36.0;
-      });
-      if (!covered) {
-        final dir = switch (d.direction) {
-          TownDoorwayDirection.north => 0,
-          TownDoorwayDirection.east => 1,
-          TownDoorwayDirection.south || TownDoorwayDirection.exit => 2,
-          TownDoorwayDirection.west => 3,
-        };
+    if (guidedDoorwayId != null) {
+      ({String? doorwayId, double x, double y, int dir})? match;
+      for (final c in chevrons) {
+        if (c.doorwayId == guidedDoorwayId) {
+          match = c;
+          break;
+        }
+      }
+      if (match != null) {
+        final c = match;
         post.add(
-          () => TownRoomFx.chevronPulse(engine, dcx, dcy, dir, animTick),
+          () => TownRoomFx.chevronPulse(engine, c.x, c.y, c.dir, animTick),
         );
+      } else {
+        for (final d in layout.doorways) {
+          if (d.id != guidedDoorwayId) continue;
+          final dcx = d.x + d.w / 2;
+          final dcy = switch (d.direction) {
+            TownDoorwayDirection.north => d.y + d.h + 10,
+            TownDoorwayDirection.south || TownDoorwayDirection.exit => math.min(
+              layout.sizeH - 12.0,
+              d.y + d.h * 0.5,
+            ),
+            TownDoorwayDirection.east ||
+            TownDoorwayDirection.west => d.y + d.h / 2,
+          };
+          final dir = switch (d.direction) {
+            TownDoorwayDirection.north => 0,
+            TownDoorwayDirection.east => 1,
+            TownDoorwayDirection.south || TownDoorwayDirection.exit => 2,
+            TownDoorwayDirection.west => 3,
+          };
+          post.add(
+            () => TownRoomFx.chevronPulse(engine, dcx, dcy, dir, animTick),
+          );
+          break;
+        }
       }
     }
   }

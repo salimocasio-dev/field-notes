@@ -87,6 +87,8 @@ class TownRoomScreen extends StatefulWidget {
   static Key buyItemKey(String id) => TownRoomKeys.buyItemKey(id);
   static Key placeItemKey(String id) => TownRoomKeys.placeItemKey(id);
   static Key useHomeItemKey(String id) => TownRoomKeys.useHomeItemKey(id);
+  static Key doorwaySignKey(String doorwayId) =>
+      TownRoomKeys.doorwaySignKey(doorwayId);
 
   final Services services;
   final CreatorSpritePack? spritePack;
@@ -152,6 +154,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
   TownPoint? _walkTarget;
   CreatorDirection _playerDirection = CreatorDirection.front;
   CreatorPose _playerPose = CreatorPose.idle;
+  TownRoomDoorway? _pendingDoorway;
+  final Set<String> _disarmedDoorwayIds = <String>{};
+  String? _walkSuppressDoorwayId;
+  String? _currentRoomId;
+
+  /// Pending doorway the player is currently walking toward before entering.
+  TownRoomDoorway? get pendingDoorway => _pendingDoorway;
+
+  /// Doorway IDs temporarily disarmed until the player leaves their threshold.
+  Set<String> get disarmedDoorwayIds => Set.unmodifiable(_disarmedDoorwayIds);
 
   double? _companionX;
   double? _companionY;
@@ -470,6 +482,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (!identical(oldWidget.services.townPack, widget.services.townPack) ||
         !identical(oldWidget.services.townEngine, widget.services.townEngine)) {
       _loadedRoomKey = null;
+      _currentRoomId = null;
+      _pendingDoorway = null;
+      _walkSuppressDoorwayId = null;
+      _disarmedDoorwayIds.clear();
       _lastPreloadedAudioKey = null;
       _lastAutoGreetedRoomKey = null;
       _activeGuidanceBeat = null;
@@ -619,6 +635,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (roomChanged) {
       _clipChainGeneration++;
       _walkTarget = null;
+      _pendingDoorway = null;
+      _walkSuppressDoorwayId = null;
+      _disarmedDoorwayIds.clear();
       _manualPanX = 0.0;
       _hasManualPan = false;
       _playerDirection = CreatorDirection.front;
@@ -804,6 +823,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _bundle = null;
       _ppEngine = null;
       _loadedRoomKey = null;
+      _currentRoomId = null;
+      _pendingDoorway = null;
+      _walkSuppressDoorwayId = null;
+      _disarmedDoorwayIds.clear();
       _lastPreloadedAudioKey = null;
       _unlockedStages = const <String>{};
       _lockedTouchAreaIds = const <String>{};
@@ -835,13 +858,48 @@ class TownRoomScreenState extends State<TownRoomScreen>
       // the same room built again (the sprites arrived): the player and the companion stay where they were, before
       // the first picture of the new bundle is drawn
       if (!keepScene) {
-        _playerX = spawn?.x ?? (layout.sizeW / 2);
-        _playerY = spawn?.y ?? (layout.sizeH * 0.7);
+        final fromRoomId = _currentRoomId;
+        _currentRoomId = layout.id;
+        _pendingDoorway = null;
+        _walkSuppressDoorwayId = null;
+        _walkTarget = null;
+        _disarmedDoorwayIds.clear();
+
+        TownRoomDoorway? matchingReturn;
+        if (fromRoomId != null && fromRoomId != layout.id) {
+          for (final d in _bundle!.layout.doorways) {
+            if (d.targetKind == TownDoorwayTargetKind.room &&
+                d.targetRoomId == fromRoomId) {
+              matchingReturn = d;
+              break;
+            }
+          }
+        }
+        if (matchingReturn != null) {
+          final arrival = _bundle!.doorwayArrivalSpot(matchingReturn);
+          _playerX = arrival.x;
+          _playerY = arrival.y;
+          _disarmedDoorwayIds.add(matchingReturn.id);
+        } else {
+          _playerX = spawn?.x ?? (layout.sizeW / 2);
+          _playerY = spawn?.y ?? (layout.sizeH * 0.7);
+        }
         _showRoomTitle(layout, pack, snapshot);
       }
       final clamped = _bundle!.runtime.clampToWalkable(_playerX, _playerY);
       _playerX = clamped.x;
       _playerY = clamped.y;
+      if (!keepScene) {
+        for (final d in _bundle!.layout.doorways) {
+          if (_bundle!.isInDoorwayTriggerZone(
+            (x: _playerX, y: _playerY),
+            d,
+            margin: 8.0,
+          )) {
+            _disarmedDoorwayIds.add(d.id);
+          }
+        }
+      }
 
       final maxLayW = layout.sizeW >= 6
           ? layout.sizeW - (layout.sizeW % 6)
@@ -1045,6 +1103,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
     _animTick = bucket;
 
     final bundle = _bundle;
+    final prevX = _playerX;
+    final prevY = _playerY;
     if (bundle != null && _walkTarget != null) {
       final target = _walkTarget!;
       final dx = target.x - _playerX;
@@ -1057,6 +1117,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
         _walkTarget = null;
         _playerPose = CreatorPose.idle;
         _playerDirection = CreatorDirection.front;
+        if (_walkSuppressDoorwayId != null) {
+          _disarmedDoorwayIds.add(_walkSuppressDoorwayId!);
+          _walkSuppressDoorwayId = null;
+        }
       } else {
         final next = bundle.runtime.moveTowards(
           (x: _playerX, y: _playerY),
@@ -1076,6 +1140,49 @@ class TownRoomScreenState extends State<TownRoomScreen>
           _playerDirection = stepDy >= 0
               ? CreatorDirection.front
               : CreatorDirection.back;
+        }
+      }
+    }
+
+    if (bundle != null) {
+      final playerPos = (x: _playerX, y: _playerY);
+      final moved =
+          (_playerX - prevX).abs() > 1e-6 || (_playerY - prevY).abs() > 1e-6;
+      _rearmExitedDoorways(bundle);
+      if (_pendingDoorway != null) {
+        final targetDoor = _pendingDoorway!;
+        if (_walkTarget == null ||
+            bundle.isInDoorwayTriggerZone(playerPos, targetDoor)) {
+          _pendingDoorway = null;
+          _walkTarget = null;
+          _playerPose = CreatorPose.idle;
+          _playerDirection = CreatorDirection.front;
+          _enterDoorway(targetDoor);
+        }
+      } else if (moved) {
+        final pack = widget.services.townPack;
+        for (final d in bundle.layout.doorways) {
+          if (_disarmedDoorwayIds.contains(d.id) ||
+              _walkSuppressDoorwayId == d.id) {
+            continue;
+          }
+          if (!_isActionableDoorway(d)) continue;
+          if (bundle.isInDoorwayTriggerZone(playerPos, d)) {
+            _walkTarget = null;
+            _playerPose = CreatorPose.idle;
+            _playerDirection = CreatorDirection.front;
+            _disarmedDoorwayIds.add(d.id);
+            if (pack != null &&
+                isA1KidMode &&
+                bundle.layout.id == 'family_house_front' &&
+                d.id == 'door_to_living' &&
+                !_frontDoorOpened) {
+              _handleFirstFrontDoorTap(doorway: d, bundle: bundle, pack: pack);
+            } else {
+              _enterDoorway(d);
+            }
+            break;
+          }
         }
       }
     }
@@ -1166,11 +1273,30 @@ class TownRoomScreenState extends State<TownRoomScreen>
         itemId: targetItemId,
         referencePos: (x: _companionX!, y: _companionY!),
       );
+      if (spot == null) {
+        final obs = bundle.obstacleForTouchOrItem(itemId: targetItemId);
+        if (obs != null) {
+          spot = bundle.runtime.standSpotForObstacle(
+            obs,
+            from: (x: _companionX!, y: _companionY!),
+          );
+        }
+      }
     } else if (targetDoorwayId != null) {
+      TownRoomDoorway? targetDoor;
+      for (final d in bundle.layout.doorways) {
+        if (d.id == targetDoorwayId) {
+          targetDoor = d;
+          break;
+        }
+      }
       spot = TownA1Teacher.companionStandSpotForDoorway(
         layout: bundle.layout,
         doorwayId: targetDoorwayId,
       );
+      if (spot == null && targetDoor != null) {
+        spot = bundle.doorwayArrivalSpot(targetDoor);
+      }
     }
     if (spot == null) return;
     final clamped = bundle.runtime.clampToWalkable(spot.x, spot.y);
@@ -1342,6 +1468,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _playerY = dest.y;
       _walkTarget = null;
       _playerPose = CreatorPose.idle;
+      _rearmExitedDoorways(bundle);
     } else {
       _walkTarget = dest;
       _playerPose = CreatorPose.walk;
@@ -1430,7 +1557,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
         }
       }
       if (pick != null) {
-        _movePlayerTo((x: pick.x + pick.w / 2, y: pick.y + pick.h), bundle);
+        _pendingDoorway = null;
+        _walkSuppressDoorwayId = null;
+        _movePlayerTo(
+          bundle.standSpotForTouchArea(pick, from: (x: _playerX, y: _playerY)),
+          bundle,
+        );
         _handleTouchAreaOrItemTap(touchAreaId: pick.id, itemId: pick.itemId);
         return;
       }
@@ -1441,6 +1573,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
       if (townFigureNear(entry.value, p.x, p.y)) {
         final r = _npcHitRects[entry.key];
         if (r != null) {
+          _pendingDoorway = null;
+          _walkSuppressDoorwayId = null;
           _movePlayerTo((x: r.x + r.w / 2, y: r.y + r.h + 10), bundle);
           _handleTapNpc(entry.key);
           return;
@@ -1451,21 +1585,19 @@ class TownRoomScreenState extends State<TownRoomScreen>
     // 3. In-world doorways (inter-room & town map exits).
     final doorway = _hitTestDoorway(p.x, p.y, bundle);
     if (doorway != null) {
-      if (isA1KidMode &&
-          bundle.layout.id == 'family_house_front' &&
-          doorway.id == 'door_to_living' &&
-          !_frontDoorOpened) {
-        _handleFirstFrontDoorTap(doorway: doorway, bundle: bundle, pack: pack);
-        return;
-      }
-      _activateDoorway(doorway);
+      _handleDoorwayTap(doorway, bundle, pack);
       return;
     }
 
     // 4. Room touchAreas.
     final area = bundle.hitTest(p.x, p.y);
     if (area != null) {
-      _movePlayerTo((x: area.x + area.w / 2, y: area.y + area.h), bundle);
+      _pendingDoorway = null;
+      _walkSuppressDoorwayId = null;
+      _movePlayerTo(
+        bundle.standSpotForTouchArea(area, from: (x: _playerX, y: _playerY)),
+        bundle,
+      );
       _handleTouchAreaOrItemTap(touchAreaId: area.id, itemId: area.itemId);
       return;
     }
@@ -1474,6 +1606,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
     for (final entry in _npcHitRects.entries) {
       final r = entry.value;
       if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
+        _pendingDoorway = null;
+        _walkSuppressDoorwayId = null;
         _movePlayerTo((x: r.x + r.w / 2, y: r.y + r.h + 10), bundle);
         _handleTapNpc(entry.key);
         return;
@@ -1487,7 +1621,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
         if (snapshot.homeItemStates[id] != true) continue;
         final r = entry.value;
         if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
-          _movePlayerTo((x: r.x + r.w / 2, y: r.y + r.h), bundle);
+          _pendingDoorway = null;
+          _walkSuppressDoorwayId = null;
+          _movePlayerTo(
+            bundle.standSpotForItem(id, r, from: (x: _playerX, y: _playerY)),
+            bundle,
+          );
           _handleTouchAreaOrItemTap(touchAreaId: 'home_item_$id', itemId: id);
           return;
         }
@@ -1496,6 +1635,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
     // 7. Empty floor: walk there smoothly (or snap when reduceMotion is on).
     setState(() {
+      _pendingDoorway = null;
+      _walkSuppressDoorwayId = null;
       _selectedWordMeaning = null;
       _lastTappedClosetProp = false;
       _lastTappedBedTouchAreaId = null;
@@ -1504,16 +1645,55 @@ class TownRoomScreenState extends State<TownRoomScreen>
     });
   }
 
+  bool _isActionableDoorway(TownRoomDoorway d) => switch (d.targetKind) {
+    TownDoorwayTargetKind.townMap => widget.onOpenMap != null,
+    TownDoorwayTargetKind.room =>
+      d.targetRoomId != null && d.targetRoomId!.isNotEmpty,
+  };
+
+  void _rearmExitedDoorways(TownRoomVisualBundle bundle) {
+    if (_disarmedDoorwayIds.isEmpty) return;
+    final playerPos = (x: _playerX, y: _playerY);
+    for (final id in _disarmedDoorwayIds.toList()) {
+      TownRoomDoorway? match;
+      for (final d in bundle.layout.doorways) {
+        if (d.id == id) {
+          match = d;
+          break;
+        }
+      }
+      if (match == null ||
+          !bundle.isInDoorwayTriggerZone(playerPos, match, margin: 8.0)) {
+        _disarmedDoorwayIds.remove(id);
+      }
+    }
+  }
+
+  void _handleDoorwayTap(
+    TownRoomDoorway doorway,
+    TownRoomVisualBundle bundle,
+    TownPack pack,
+  ) {
+    if (isA1KidMode &&
+        bundle.layout.id == 'family_house_front' &&
+        doorway.id == 'door_to_living' &&
+        !_frontDoorOpened) {
+      _handleFirstFrontDoorTap(doorway: doorway, bundle: bundle, pack: pack);
+      return;
+    }
+    _activateDoorway(doorway, bundle: bundle);
+  }
+
   void _handleFirstFrontDoorTap({
     required TownRoomDoorway doorway,
     required TownRoomVisualBundle bundle,
     required TownPack pack,
   }) {
     _frontDoorOpened = true;
-    _movePlayerTo((
-      x: doorway.x + doorway.w / 2,
-      y: doorway.y + doorway.h,
-    ), bundle);
+    _pendingDoorway = null;
+    _walkSuppressDoorwayId = widget.services.reduceMotion ? null : doorway.id;
+    _disarmedDoorwayIds.add(doorway.id);
+    _movePlayerTo(bundle.doorwayThresholdPoint(doorway), bundle);
     _leadCompanionToTarget(bundle: bundle, targetDoorwayId: doorway.id);
     _beckoningActive = true;
     _comeCueIntroduced = false;
@@ -1562,12 +1742,47 @@ class TownRoomScreenState extends State<TownRoomScreen>
     });
   }
 
-  void _activateDoorway(TownRoomDoorway doorway) {
-    final snapshot = _snapshot;
-    if (snapshot == null) return;
+  void _activateDoorway(
+    TownRoomDoorway doorway, {
+    TownRoomVisualBundle? bundle,
+  }) {
+    final activeBundle = bundle ?? _bundle;
+    if (activeBundle == null || !_isActionableDoorway(doorway)) return;
+    _walkSuppressDoorwayId = null;
     _selectedWordMeaning = null;
     _lastTappedClosetProp = false;
     _lastTappedBedTouchAreaId = null;
+
+    final threshold = activeBundle.doorwayThresholdPoint(doorway);
+    if (widget.services.reduceMotion) {
+      _pendingDoorway = null;
+      _movePlayerTo(threshold, activeBundle);
+      _enterDoorway(doorway);
+      return;
+    }
+
+    final playerPos = (x: _playerX, y: _playerY);
+    final dx = threshold.x - _playerX;
+    final dy = threshold.y - _playerY;
+    final nearThreshold = math.sqrt(dx * dx + dy * dy) <= 2.5;
+    if (nearThreshold ||
+        activeBundle.isInDoorwayTriggerZone(playerPos, doorway)) {
+      _pendingDoorway = null;
+      _enterDoorway(doorway);
+      return;
+    }
+
+    setState(() {
+      _pendingDoorway = doorway;
+      _movePlayerTo(threshold, activeBundle);
+      _renderCurrentFrame(notifyPaint: true);
+    });
+  }
+
+  void _enterDoorway(TownRoomDoorway doorway) {
+    final snapshot = _snapshot;
+    if (snapshot == null) return;
+    _disarmedDoorwayIds.add(doorway.id);
     switch (doorway.targetKind) {
       case TownDoorwayTargetKind.townMap:
         widget.services.clips.tone(440.0, dur: 0.06, wave: 'sine', vol: 0.03);
@@ -1587,23 +1802,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
   }
 
-  ({double x, double y, double w, double h}) _doorwayRect(
-    TownRoomDoorway d,
-    TownRoomVisualBundle bundle,
-  ) {
-    for (final bd in bundle.doorways) {
-      if (bd.id == d.id) {
-        return (
-          x: bd.x.toDouble(),
-          y: bd.y.toDouble(),
-          w: bd.w.toDouble(),
-          h: bd.h.toDouble(),
-        );
-      }
-    }
-    return (x: d.x, y: d.y, w: d.w, h: d.h);
-  }
-
   TownRoomDoorway? _hitTestDoorway(
     double px,
     double py,
@@ -1612,7 +1810,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     TownRoomDoorway? best;
     var bestDist = double.infinity;
     for (final d in bundle.layout.doorways) {
-      final r = _doorwayRect(d, bundle);
+      final r = bundle.doorwayRect(d);
       if (px < r.x || px >= r.x + r.w || py < r.y || py >= r.y + r.h) {
         continue;
       }
@@ -4674,18 +4872,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
               : 0.0;
 
           final prompt = effectiveActivePrompt;
-          final stageWidget = _buildStage(
-            snapshot: snapshot,
-            pack: pack,
-            bundle: bundle,
-            displayW: displayW,
-            displayH: displayH,
-            topHudClearPicY: topHudClearPicY,
-            locale: locale,
-            isHome: isHome,
-            isListeningPrompt: prompt?.kind == TownPromptKind.listening,
-          );
-
+          final isSpeakingTurn = TownSubtitleBar.isSpeakingTurnPrompt(prompt);
           final kidMode = isA1KidMode;
           final nowMs = widget.services.clock.nowMs();
           final actionableNeedBadges = TownA1Layer.actionableNeedBadges(
@@ -4812,7 +4999,49 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
           final maxPanX = math.max(0.0, (displayW - availW) * 0.5);
           final isListeningPrompt = prompt?.kind == TownPromptKind.listening;
-          final isSpeakingTurn = TownSubtitleBar.isSpeakingTurnPrompt(prompt);
+          final hasBottomOverlay =
+              _itemsDrawerOpen ||
+              TownSubtitleBar.willRenderContent(
+                learnerLevel: snapshot.learnerLevel,
+                quietMode: _quietMode,
+                prompt: prompt,
+                freeTapLabel: _freeTapLabel,
+                dialogueText: _dialogueText,
+                speechFeedbackText: _speechFeedbackText,
+                companionWarmReaction: isCompanionWarmReactionActive,
+                companionWarmText: _companionPokeText,
+                lockedInteractionHint: _lockedInteractionHint,
+                showClosetAction:
+                    isHome &&
+                    _lastTappedClosetProp &&
+                    widget.onOpenCloset != null,
+                fallbackListeningOptions: fallbackListeningOptions,
+                onOpenCloset: widget.onOpenCloset,
+                captionVisible: _captionVisible,
+                captionMounted: _captionMounted,
+                hasQuietToggleHandler: true,
+              );
+          final bottomOverlayClearY = hasBottomOverlay
+              ? (_itemsDrawerOpen
+                    ? maxH * 0.44 + pad.bottom
+                    : subtitleBottom + 96.0)
+              : pad.bottom + 34.0;
+
+          final stageWidget = _buildStage(
+            snapshot: snapshot,
+            pack: pack,
+            bundle: bundle,
+            availW: availW,
+            availH: availH,
+            pad: pad,
+            bottomOverlayClearY: bottomOverlayClearY,
+            displayW: displayW,
+            displayH: displayH,
+            topHudClearPicY: topHudClearPicY,
+            locale: locale,
+            isHome: isHome,
+            isListeningPrompt: isListeningPrompt,
+          );
 
           return Stack(
             fit: StackFit.expand,
@@ -5178,6 +5407,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
     required TownSnapshot snapshot,
     required TownPack pack,
     required TownRoomVisualBundle bundle,
+    required double availW,
+    required double availH,
+    required EdgeInsets pad,
+    required double bottomOverlayClearY,
     required double displayW,
     required double displayH,
     required double topHudClearPicY,
@@ -5300,17 +5533,137 @@ class TownRoomScreenState extends State<TownRoomScreen>
               AnimatedBuilder(
                 animation: _repaint,
                 builder: (context, _) {
+                  final dir = pack.language.direction.textDirection;
+                  final maxPanX = math.max(0.0, (displayW - availW) * 0.5);
+                  final panX = _computeRoomPanX(
+                    bundle: bundle,
+                    maxPanX: maxPanX,
+                    isListeningPrompt: isListeningPrompt,
+                  );
+                  final stageOffsetX = (availW - displayW) * 0.5 + panX;
+                  final stageOffsetY = (availH - displayH) * 0.5;
+                  final visLeft = math.max(0.0, -stageOffsetX);
+                  final visRight = math.min(displayW, availW - stageOffsetX);
+                  final visTop = math.max(0.0, -stageOffsetY);
+                  final visBottom = math.min(displayH, availH - stageOffsetY);
+                  final hudTopClear = visTop + pad.top + 8.0 + 44.0 + 6.0;
+                  final bottomClear = math.max(
+                    hudTopClear + 24.0,
+                    visBottom - bottomOverlayClearY,
+                  );
+                  final camW = _cam[2] > 0 ? _cam[2].toDouble() : 1.0;
+                  final camH = _cam[3] > 0 ? _cam[3].toDouble() : 1.0;
+
+                  const pillBoxW = 128.0;
+                  const minSideSpacing = 28.0;
+                  final maxSignTop = math.max(hudTopClear, bottomClear - 24.0);
+
+                  final westSigns =
+                      <({TownRoomDoorway doorway, double top, double sx0})>[];
+                  final eastSigns =
+                      <({TownRoomDoorway doorway, double top, double sx1})>[];
+                  final centerSigns =
+                      <({TownRoomDoorway doorway, double top, double cx})>[];
+
+                  for (final d in bundle.layout.doorways) {
+                    if (!_isActionableDoorway(d)) continue;
+                    final r = bundle.doorwayRect(d);
+                    final sx0 = (r.x - _cam[0]) * displayW / camW;
+                    final sy0 = (r.y - _cam[1]) * displayH / camH;
+                    final sw = r.w * displayW / camW;
+                    final sh = r.h * displayH / camH;
+                    switch (d.direction) {
+                      case TownDoorwayDirection.west:
+                        final top = (sy0 + sh * 0.5 - 12.0).clamp(
+                          hudTopClear,
+                          maxSignTop,
+                        );
+                        westSigns.add((doorway: d, top: top, sx0: sx0));
+                      case TownDoorwayDirection.east:
+                        final top = (sy0 + sh * 0.5 - 12.0).clamp(
+                          hudTopClear,
+                          maxSignTop,
+                        );
+                        eastSigns.add((doorway: d, top: top, sx1: sx0 + sw));
+                      case TownDoorwayDirection.north:
+                        final top = (sy0 + sh * 0.35).clamp(
+                          hudTopClear,
+                          maxSignTop,
+                        );
+                        centerSigns.add((
+                          doorway: d,
+                          top: top,
+                          cx: sx0 + sw * 0.5,
+                        ));
+                      case TownDoorwayDirection.south ||
+                          TownDoorwayDirection.exit:
+                        final top = (sy0 + 2.0).clamp(hudTopClear, maxSignTop);
+                        centerSigns.add((
+                          doorway: d,
+                          top: top,
+                          cx: sx0 + sw * 0.5,
+                        ));
+                    }
+                  }
+
+                  List<double> deoverlapTops(List<double> rawTops) {
+                    if (rawTops.isEmpty) return const [];
+                    final tops = List<double>.of(rawTops);
+                    for (var i = 1; i < tops.length; i++) {
+                      if (tops[i] < tops[i - 1] + minSideSpacing) {
+                        tops[i] = tops[i - 1] + minSideSpacing;
+                      }
+                    }
+                    if (tops.last > maxSignTop) {
+                      final excess = tops.last - maxSignTop;
+                      for (var i = 0; i < tops.length; i++) {
+                        tops[i] = math.max(hudTopClear, tops[i] - excess);
+                      }
+                      for (var i = 1; i < tops.length; i++) {
+                        if (tops[i] < tops[i - 1] + minSideSpacing) {
+                          tops[i] = math.min(
+                            maxSignTop,
+                            tops[i - 1] + minSideSpacing,
+                          );
+                        }
+                      }
+                    }
+                    return tops;
+                  }
+
+                  westSigns.sort((a, b) => a.top.compareTo(b.top));
+                  eastSigns.sort((a, b) => a.top.compareTo(b.top));
+                  final westTops = deoverlapTops([
+                    for (final s in westSigns) s.top,
+                  ]);
+                  final eastTops = deoverlapTops([
+                    for (final s in eastSigns) s.top,
+                  ]);
+
+                  Widget buildSignChild(TownRoomDoorway doorway) =>
+                      IgnorePointer(
+                        ignoring: isListeningPrompt,
+                        child: TownDoorwaySign(
+                          key: TownRoomKeys.doorwaySignKey(doorway.id),
+                          doorway: doorway,
+                          pack: pack,
+                          dir: dir,
+                          locale: locale,
+                          isGuided: _guidedDoorwayId == doorway.id,
+                          onTap: () => _handleDoorwayTap(doorway, bundle, pack),
+                        ),
+                      );
+
                   return Stack(
                     fit: StackFit.expand,
                     children: [
                       for (final entry in _npcHitRects.entries)
                         if (pack.npcs[entry.key] != null)
                           PositionedDirectional(
-                            start:
-                                (entry.value.x - _cam[0]) * displayW / _cam[2],
-                            top: (entry.value.y - _cam[1]) * displayH / _cam[3],
-                            width: entry.value.w * displayW / _cam[2],
-                            height: entry.value.h * displayH / _cam[3],
+                            start: (entry.value.x - _cam[0]) * displayW / camW,
+                            top: (entry.value.y - _cam[1]) * displayH / camH,
+                            width: entry.value.w * displayW / camW,
+                            height: entry.value.h * displayH / camH,
                             child: IgnorePointer(
                               ignoring: isListeningPrompt,
                               child: Semantics(
@@ -5322,6 +5675,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
                                   key: TownRoomKeys.npcKey(entry.key),
                                   behavior: HitTestBehavior.translucent,
                                   onTap: () {
+                                    _pendingDoorway = null;
+                                    _walkSuppressDoorwayId = null;
                                     _movePlayerTo((
                                       x: entry.value.x + entry.value.w / 2,
                                       y: entry.value.y + entry.value.h + 10,
@@ -5332,6 +5687,63 @@ class TownRoomScreenState extends State<TownRoomScreen>
                               ),
                             ),
                           ),
+                      for (var i = 0; i < centerSigns.length; i++)
+                        PositionedDirectional(
+                          start:
+                              centerSigns[i].cx.clamp(
+                                visLeft + pillBoxW * 0.5 + 6.0,
+                                math.max(
+                                  visLeft + pillBoxW * 0.5 + 6.0,
+                                  visRight - pillBoxW * 0.5 - 6.0,
+                                ),
+                              ) -
+                              pillBoxW * 0.5,
+                          top: centerSigns[i].top,
+                          width: pillBoxW,
+                          child: Align(
+                            alignment: AlignmentDirectional.topCenter,
+                            child: buildSignChild(centerSigns[i].doorway),
+                          ),
+                        ),
+                      for (var i = 0; i < westSigns.length; i++)
+                        PositionedDirectional(
+                          start: math
+                              .max(visLeft + 6.0, westSigns[i].sx0)
+                              .clamp(
+                                visLeft + 6.0,
+                                math.max(
+                                  visLeft + 6.0,
+                                  visRight - pillBoxW - 6.0,
+                                ),
+                              ),
+                          top: westTops[i],
+                          width: pillBoxW,
+                          child: Align(
+                            alignment: AlignmentDirectional.topStart,
+                            child: buildSignChild(westSigns[i].doorway),
+                          ),
+                        ),
+                      for (var i = 0; i < eastSigns.length; i++)
+                        PositionedDirectional(
+                          end: math
+                              .max(
+                                displayW - visRight + 6.0,
+                                displayW - eastSigns[i].sx1,
+                              )
+                              .clamp(
+                                displayW - visRight + 6.0,
+                                math.max(
+                                  displayW - visRight + 6.0,
+                                  displayW - visLeft - pillBoxW - 6.0,
+                                ),
+                              ),
+                          top: eastTops[i],
+                          width: pillBoxW,
+                          child: Align(
+                            alignment: AlignmentDirectional.topEnd,
+                            child: buildSignChild(eastSigns[i].doorway),
+                          ),
+                        ),
                     ],
                   );
                 },

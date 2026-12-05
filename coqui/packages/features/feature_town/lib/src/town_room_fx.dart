@@ -275,7 +275,8 @@ abstract final class TownRoomFx {
     }
   }
 
-  /// A gentle pulse on a floor chevron: a brighter gold ring on alternate ticks.
+  /// A soft gold floor chevron pointing [dir] (0 up, 1 right, 2 down, 3 left)
+  /// with an animated brightness pulse.
   static void chevronPulse(
     PpEngine e,
     double cx,
@@ -283,25 +284,29 @@ abstract final class TownRoomFx {
     int dir,
     int tick,
   ) {
-    final k = .5 + .5 * math.sin(tick * .45);
-    final gold = [255, 216, 120];
-    for (var j = -4; j <= 4; j++) {
-      final along = (j.abs() * .62).round();
-      final (ix, iy) = switch (dir) {
-        0 => (cx.round() + j, cy.round() + along),
-        2 => (cx.round() + j, cy.round() - along),
-        1 => (cx.round() - along, cy.round() + j),
-        _ => (cx.round() + along, cy.round() + j),
-      };
-      if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
-      final i = iy * e.W + ix;
-      if (e.ground[i] == 0) continue;
-      final c = e.pix[i];
-      e.pix[i] = e.rgb(
-        (c & 255) * (1 - .4 * k) + gold[0] * .4 * k,
-        (c >> 8 & 255) * (1 - .4 * k) + gold[1] * .4 * k,
-        (c >> 16 & 255) * (1 - .4 * k) + gold[2] * .4 * k,
-      );
+    final pulse = 0.5 + 0.5 * math.sin(tick * 0.45);
+    const gold = [255, 209, 102];
+    for (var k = 0; k < 3; k++) {
+      final fade =
+          (k == 0 ? 0.78 : (k == 1 ? 0.60 : 0.42)) * (0.65 + 0.35 * pulse);
+      for (var j = -4; j <= 4; j++) {
+        final along = (j.abs() * 0.62 - k * 2.6).round();
+        final (ix, iy) = switch (dir) {
+          0 => (cx.round() + j, cy.round() + along),
+          2 => (cx.round() + j, cy.round() - along),
+          1 => (cx.round() - along, cy.round() + j),
+          _ => (cx.round() + along, cy.round() + j),
+        };
+        if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
+        final i = iy * e.W + ix;
+        if (e.ground[i] == 0) continue;
+        final c = e.pix[i];
+        e.pix[i] = e.rgb(
+          (c & 255) * (1 - fade) + gold[0] * fade,
+          (c >> 8 & 255) * (1 - fade) + gold[1] * fade,
+          (c >> 16 & 255) * (1 - fade) + gold[2] * fade,
+        );
+      }
     }
   }
 
