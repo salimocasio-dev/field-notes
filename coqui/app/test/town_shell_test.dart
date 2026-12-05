@@ -72,6 +72,7 @@ Map<String, String> _chairToSay() {
 }
 
 const _closet = ValueKey<String>('town_mirror_closet_button');
+const _closetAction = ValueKey<String>('town_room_closet_action_button');
 const _roomMap = ValueKey<String>('town_room_map_button');
 
 // the four tabs the bar has beside the Town
@@ -122,6 +123,54 @@ Future<void> _tapShown(TestApp app, Finder finder) async {
 Future<void> _makeCharacter(TestApp app) async {
   await _tapShown(app, find.byKey(_creatorConfirm));
   await app.until(() => _on(find.byKey(_room)), what: 'the room');
+}
+
+// The Creator opens from a mirror/clothes prop's chip, never from the player.
+Future<void> _openCreatorFromBedroomClothes(
+  WidgetTester tester,
+  TestApp app,
+) async {
+  final town = TownHostScreen.debugServicesOf(
+    tester.element(find.byKey(TownHostKeys.screen)),
+  )!;
+  town.townEngine!.dispatch(
+    const TravelTo('family_house', roomId: 'family_house_bedroom'),
+  );
+  await _land(app);
+  expect(town.townEngine!.state.currentRoomId, 'family_house_bedroom');
+  expect(find.byKey(_closetAction), findsNothing);
+
+  final pack = town.townPack! as LoadedTownPack;
+  final room = pack.rooms['family_house_bedroom']!;
+  final area = room.touchAreas.firstWhere(
+    (a) => a.id == 'ta_fh_bedroom_clothes',
+  );
+  final stage = find.byKey(const ValueKey<String>('town_room_pixel_view'));
+  await tester.ensureVisible(stage);
+  await tester.pump();
+  final view = tester.widget<PixelView>(
+    find.descendant(of: stage, matching: find.byType(PixelView)),
+  );
+  expect(view.width, room.sizeW);
+  expect(view.height, room.sizeH);
+  final size = tester.getSize(stage);
+  final point =
+      tester.getTopLeft(stage) +
+      Offset(
+        (area.x + area.w / 2) * size.width / view.width,
+        (area.y + area.h / 2) * size.height / view.height,
+      );
+  await tester.tapAt(point);
+  await app.settle(rounds: 5);
+
+  if (_on(find.byKey(_closetAction))) {
+    await _tapShown(app, find.byKey(_closetAction));
+  } else {
+    // Only for builds before #917, where room props are still stage-locked and the player sprite opens the Creator.
+    // Once #917 lands props are never locked and _closet is only the chip's outer key, so this cannot pass by accident.
+    expect(find.byKey(_closet), findsOneWidget);
+    await _tapShown(app, find.byKey(_closet));
+  }
 }
 
 Future<void> _finishWelcome(TestApp app) async {
@@ -721,7 +770,7 @@ void main() {
       expect(pops, isEmpty);
 
       await _makeCharacter(app);
-      await _tapShown(app, find.byKey(_closet));
+      await _openCreatorFromBedroomClothes(tester, app);
       await app.until(() => _on(find.byKey(_creator)), what: 'the creator');
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _land(app);
