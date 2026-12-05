@@ -7,8 +7,10 @@ import 'dart:typed_data';
 import 'town_baker/contact_sheet.dart';
 import 'town_baker/glb_loader.dart';
 import 'town_baker/missing_assets.dart';
+import 'town_baker/math3d.dart';
 import 'town_baker/palette.dart';
 import 'town_baker/png_codec.dart';
+import 'town_baker/point_pack_writer.dart';
 import 'town_baker/rasterizer.dart';
 import 'town_baker/skeleton.dart';
 
@@ -19,12 +21,8 @@ class BakeConfig {
     this.contactSheets = false,
     this.auditMissing = false,
     this.cellSizeOverride,
-    this.directions = const [
-      BakeDirection.front,
-      BakeDirection.right,
-      BakeDirection.back,
-      BakeDirection.left,
-    ],
+    this.directions = BakeDirection.cardinals,
+    this.angledCharacters = false,
   });
 
   final Directory inputDir;
@@ -33,6 +31,7 @@ class BakeConfig {
   final bool auditMissing;
   final ({int width, int height})? cellSizeOverride;
   final List<BakeDirection> directions;
+  final bool angledCharacters;
 }
 
 class BakeResult {
@@ -128,12 +127,14 @@ class _BakeSharedParams {
     required this.spritesDirPath,
     required this.cellSizeOverride,
     required this.directions,
+    required this.angledCharacters,
     required this.headMetrics,
   });
 
   final String spritesDirPath;
   final ({int width, int height})? cellSizeOverride;
   final List<BakeDirection> directions;
+  final bool angledCharacters;
   final _HeadMetrics headMetrics;
 }
 
@@ -371,7 +372,18 @@ _SingleAssetResult _bakeSingleAsset(
   final size = params.cellSizeOverride ?? defaultCellSizeFor(item.category);
   final cellW = size.width;
   final cellH = size.height;
-  final dirs = params.directions;
+  final tilted =
+      params.angledCharacters &&
+      (item.category == AssetCategory.body ||
+          item.category == AssetCategory.hair ||
+          item.category == AssetCategory.accessory);
+  final dirs = tilted ? BakeDirection.eightYaws : params.directions;
+  final cameraMetadata = {
+    'directions': dirs.map((d) => d.id).toList(),
+    if (tilted) 'cameraPitchDegrees': OrthoCamera.pitchDegrees,
+    if (tilted)
+      'directionYawDegrees': {for (final d in dirs) d.id: d.yawDegrees},
+  };
   final hm = params.headMetrics;
   final semiRule = semiTransparentRuleFor(item.category, item.id);
 
@@ -386,11 +398,40 @@ _SingleAssetResult _bakeSingleAsset(
     final walkAnim = loadAnim(item.walkPath);
     final runAnim = loadAnim(item.runPath);
     final idlePose = evaluator.evaluatePose(TownPoseId.idle, 0);
-    final camera = OrthoCamera.forCharacter(
-      idleBbox: idlePose.metrics.bbox3d,
-      cellWidth: cellW,
-      cellHeight: cellH,
-    );
+    final idleBbox = idlePose.metrics.bbox3d;
+    EvaluatedPose evaluateFrame(TownPoseId pose, int frame) => evaluator
+        .evaluatePose(pose, frame, walkAnim: walkAnim, runAnim: runAnim);
+    final OrthoCamera camera;
+    if (tilted) {
+      // Include every grounded frame in the fit so extended limbs and deep
+      // poses stay inside the cell without changing scale between frames.
+      var min = idleBbox.min;
+      var max = idleBbox.max;
+      for (final pose in TownPoseId.values) {
+        for (var f = 0; f < pose.frameCount; f++) {
+          final m = evaluateFrame(pose, f).metrics;
+          final shift = Vec3(0, idleBbox.min.y - m.feetY, 0);
+          min = Vec3.min(min, m.bbox3d.min + shift);
+          max = Vec3.max(max, m.bbox3d.max + shift);
+          for (final anchor in [m.headCenter, m.leftHand, m.rightHand]) {
+            min = Vec3.min(min, anchor + shift);
+            max = Vec3.max(max, anchor + shift);
+          }
+        }
+      }
+      camera = OrthoCamera.forTiltedBounds(
+        bbox: Bbox3d(min: min, max: max),
+        origin: Vec3(idleBbox.center.x, idleBbox.min.y, idleBbox.center.z),
+        cellWidth: cellW,
+        cellHeight: cellH,
+      );
+    } else {
+      camera = OrthoCamera.forCharacter(
+        idleBbox: idleBbox,
+        cellWidth: cellW,
+        cellHeight: cellH,
+      );
+    }
     final profile = calibrateBodyColors(model, idlePose);
     final classifier = PixelClassifier(
       category: AssetCategory.body,
@@ -418,12 +459,7 @@ _SingleAssetResult _bakeSingleAsset(
           dir: <({RawCellBuffer raw, FrameAnchors anchors})>[],
       };
       for (var f = 0; f < poseId.frameCount; f++) {
-        final evaluated = evaluator.evaluatePose(
-          poseId,
-          f,
-          walkAnim: walkAnim,
-          runAnim: runAnim,
-        );
+        final evaluated = evaluateFrame(poseId, f);
         final yShift = idlePose.metrics.bbox3d.min.y - evaluated.metrics.feetY;
         for (final dir in dirs) {
           final raw = RawCellBuffer(cellW, cellH);
@@ -515,7 +551,7 @@ _SingleAssetResult _bakeSingleAsset(
         'category': item.category.id,
         'cellHeight': cellH,
         'cellWidth': cellW,
-        'directions': dirs.map((d) => d.id).toList(),
+        ...cameraMetadata,
         'headRadius': _round4(hr),
         'headRadiusPx': _round2(hrPx),
         'paletteSlots': _paletteSlotsFor(item.category),
@@ -541,7 +577,17 @@ _SingleAssetResult _bakeSingleAsset(
   final sourceInnerRadius = hairMount != null
       ? hairMount.sourceInnerRadius
       : _estimateSourceInnerRadius(item.id, bbox);
-  final camera = useHeadMount
+  final camera = tilted
+      ? OrthoCamera.forTiltedBounds(
+          bbox: bbox,
+          origin: hairMount?.headCenter ?? bbox.center,
+          cellWidth: cellW,
+          cellHeight: cellH,
+          maxPixelsPerMeter: useHeadMount
+              ? hm.adultRadiusPx / math.max(0.02, sourceInnerRadius)
+              : double.infinity,
+        )
+      : useHeadMount
       ? OrthoCamera.forHeadMount(
           bbox: bbox,
           targetHeadRadiusPx: hm.adultRadiusPx,
@@ -576,13 +622,9 @@ _SingleAssetResult _bakeSingleAsset(
       >{for (final f in filters) f: {}};
 
   for (final dir in dirs) {
-    final double? splitViewZ = hairMount == null
+    final splitViewZ = hairMount == null
         ? null
-        : switch (dir) {
-            BakeDirection.front => hairMount.frontSplitViewZ,
-            BakeDirection.back => -hairMount.frontSplitViewZ,
-            BakeDirection.right || BakeDirection.left => 0.0,
-          };
+        : dir.rotate(Vec3(0, 0, hairMount.frontSplitViewZ)).z;
     for (final filter in filters) {
       final raw = RawCellBuffer(cellW, cellH);
       final pre = OrthoPixelRasterizer.rasterizePose(
@@ -681,7 +723,7 @@ _SingleAssetResult _bakeSingleAsset(
       'category': item.category.id,
       'cellHeight': cellH,
       'cellWidth': cellW,
-      'directions': dirs.map((d) => d.id).toList(),
+      ...cameraMetadata,
       'hairBackSheet': ?relBack,
       'hairFrontSheet': ?relFront,
       if (useHeadMount)
@@ -828,6 +870,7 @@ _prepareCatalog(BakeConfig config) {
     auditMissing: config.auditMissing,
     cellSizeOverride: config.cellSizeOverride,
     directions: _dedupeDirections(config.directions),
+    angledCharacters: config.angledCharacters,
   );
   effectiveConfig.outputDir.createSync(recursive: true);
   final spritesDir = Directory('${effectiveConfig.outputDir.path}/sprites')
@@ -854,6 +897,7 @@ BakeResult bakeTownCatalog(BakeConfig config) {
         spritesDirPath: prep.spritesDirPath,
         cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
         directions: prep.effectiveConfig.directions,
+        angledCharacters: prep.effectiveConfig.angledCharacters,
         headMetrics: headMetrics,
       ),
     );
@@ -865,6 +909,7 @@ BakeResult bakeTownCatalog(BakeConfig config) {
     spritesDirPath: prep.spritesDirPath,
     cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
     directions: prep.effectiveConfig.directions,
+    angledCharacters: prep.effectiveConfig.angledCharacters,
     headMetrics: headMetrics,
   );
   final otherResults = [
@@ -924,6 +969,7 @@ Future<BakeResult> bakeTownCatalogAsync(
       spritesDirPath: prep.spritesDirPath,
       cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
       directions: prep.effectiveConfig.directions,
+      angledCharacters: prep.effectiveConfig.angledCharacters,
       headMetrics: headMetrics,
     ),
     jobs,
@@ -938,6 +984,7 @@ Future<BakeResult> bakeTownCatalogAsync(
       spritesDirPath: prep.spritesDirPath,
       cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
       directions: prep.effectiveConfig.directions,
+      angledCharacters: prep.effectiveConfig.angledCharacters,
       headMetrics: headMetrics,
     ),
     jobs,
@@ -956,6 +1003,7 @@ Pure-Dart Meshy GLB-to-Pixel Sprite Baker
 
 Usage:
   dart run tool/bake_town_sprites.dart --input <dir> --output <dir> [options]
+  dart run tool/bake_town_sprites.dart point-pack --input <dir> --output <file> [--density <points/m²>]
 
 Options:
   --input <dir>         Input directory scanned recursively for .glb files
@@ -964,24 +1012,92 @@ Options:
   --audit-missing       Write missing_assets_report.json (0 credits spent)
   --cell-size <WxH>     Override default cell size (e.g. 48x64)
   --directions <csv>    Comma-separated directions (default: front,right,back,left)
+  --angled-characters  Export bodies, hair and accessories at 30° pitch and 8 yaws
   --jobs <n>            Parallel worker isolates (default: min(4, CPU cores))
   -h, --help            Show this help message
 ''');
 }
 
+void _runPointPack(List<String> args) {
+  final options = <String, String>{};
+  for (var i = 0; i < args.length; i += 2) {
+    final flag = args[i];
+    if (flag == '-h' || flag == '--help') {
+      _printUsage();
+      return;
+    }
+    if (!const {'--input', '--output', '--density'}.contains(flag) ||
+        i + 1 >= args.length ||
+        args[i + 1].startsWith('--')) {
+      throw FormatException(
+        'Expected a point-pack option and value, got $flag',
+      );
+    }
+    options[flag] = args[i + 1];
+  }
+  final input = options['--input'];
+  final output = options['--output'];
+  if (input == null || output == null) {
+    throw const FormatException('point-pack requires --input and --output');
+  }
+  final density = double.tryParse(
+    options['--density'] ?? '$defaultPointDensity',
+  );
+  if (density == null || !density.isFinite || density <= 0) {
+    throw const FormatException('--density must be a finite positive number');
+  }
+  final outputFile = File(output);
+  final props = <String, Uint8List Function()>{};
+  for (final asset in _discoverAssets(Directory(input))) {
+    if (asset.category != AssetCategory.prop) continue;
+    final source = File(asset.primaryPath);
+    if (outputFile.existsSync() &&
+        FileSystemEntity.identicalSync(source.path, output)) {
+      throw const FormatException(
+        'Point pack output cannot overwrite an input GLB',
+      );
+    }
+    props[asset.id] = source.readAsBytesSync;
+  }
+  final bytes = encodePointPack(props, density: density);
+  final parent = outputFile.parent..createSync(recursive: true);
+  final temp = parent.createTempSync('.point-pack-');
+  try {
+    File('${temp.path}/pack')
+      ..writeAsBytesSync(bytes)
+      ..renameSync(output);
+  } finally {
+    temp.deleteSync(recursive: true);
+  }
+  stdout.writeln(
+    'Packed ${props.length} props (${bytes.length} bytes) -> $output',
+  );
+}
+
 Future<void> main(List<String> args) async {
+  if (args.firstOrNull == 'point-pack') {
+    try {
+      _runPointPack(args.sublist(1));
+    } on FormatException catch (error) {
+      stderr.writeln('Error: ${error.message}');
+      exitCode = 2;
+    } on ArgumentError catch (error) {
+      stderr.writeln('Error: ${error.message}');
+      exitCode = 2;
+    } on FileSystemException catch (error) {
+      stderr.writeln('Error: $error');
+      exitCode = 2;
+    }
+    return;
+  }
   String? inputPath;
   String? outputPath;
   var contactSheets = false;
   var auditMissing = false;
   var jobs = math.min(4, math.max(1, Platform.numberOfProcessors));
   ({int width, int height})? cellOverride;
-  var directions = const [
-    BakeDirection.front,
-    BakeDirection.right,
-    BakeDirection.back,
-    BakeDirection.left,
-  ];
+  var directions = BakeDirection.cardinals;
+  var angledCharacters = false;
 
   String nextArg(int index, String flag) {
     if (index + 1 >= args.length) {
@@ -1033,6 +1149,8 @@ Future<void> main(List<String> args) async {
           stderr.writeln('Error: --directions cannot be empty.');
           exit(2);
         }
+      case '--angled-characters':
+        angledCharacters = true;
       default:
         stderr.writeln('Error: unknown argument "${args[i]}".');
         _printUsage();
@@ -1063,6 +1181,7 @@ Future<void> main(List<String> args) async {
       auditMissing: auditMissing,
       cellSizeOverride: cellOverride,
       directions: directions,
+      angledCharacters: angledCharacters,
     ),
     jobs: jobs,
   );

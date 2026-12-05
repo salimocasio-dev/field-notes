@@ -12,6 +12,29 @@ dart run tool/bake_town_sprites.dart --input <models> --output <baked> [--contac
 
 It writes `<baked>/manifest.json` and `<baked>/sprites/`. `--contact-sheets` adds pictures to check by eye. `--audit-missing` writes `missing_assets_report.json` (it spends nothing). Other flags: `--jobs`, `--cell-size`, `--directions`; see `--help`.
 
+### Angled character export
+
+```sh
+dart run tool/bake_town_sprites.dart --input <models> --output <angled> --angled-characters --contact-sheets
+```
+
+The sprite baker defaults to four level views. With `--angled-characters`, bodies, hair and accessories use a 30° downward pitch with PpEngine's `SIN = 0.5` and `COS = sqrt(3) / 2`. Their sheet rows follow this order.
+
+| Yaw (°) | Direction |
+| --- | --- |
+| 0 | `front` |
+| 45 | `front_right` |
+| 90 | `right` |
+| 135 | `back_right` |
+| 180 | `back` |
+| 225 | `back_left` |
+| 270 | `left` |
+| 315 | `front_left` |
+
+Use each asset's `directions` to locate its sheet rows and look up pose anchors. Angled assets also report `cameraPitchDegrees` and `directionYawDegrees`. The top-level `directions` gives the configured rows for props, vehicles, animals, and exteriors. Body scale and framing are shared across the eight yaws and all grounded frames of that body. Accessories and the two hair layers use the same pitch and row order, with head anchors for compositing. Yaw zero views the glTF +Z side. The 90° view looks from +X.
+
+The angled export consists of the indexed PNG sheets and the bake manifest. Step 2b builds the four-direction Character Creator bundle.
+
 ## Step 2a: pack the world sprites
 
 ```
@@ -89,3 +112,60 @@ Here `<baked>` is the older bake of the whole catalog, and `<rebaked>` is a fres
 Bodies baked before the baker fix of commit `0a160282` are wrong, and the packer cannot tell. When a body is wrong it looks like this: `body_casual_skirt` has bare skin where the top should be, and `body_toddler` has half-skin shorts. Bake these with the current baker (put their GLB files in a folder and run step 1 on it) and give that folder as the later `--input`, so it wins:
 
 `body_apron`, `body_cardigan`, `body_casual_skirt`, `body_casual_tee`, `body_coat_medical`, `body_formal_dress`, `body_formal_suit`, `body_toddler`, and `hair_ponytail`. The old ponytail bake sits back to front on the head.
+
+## Bake 3D props directly to a point pack
+
+```sh
+dart run tool/bake_town_sprites.dart point-pack --input <models> --output <out>/house.tpp --density 2400
+```
+
+This command runs offline and writes one TPP1 file. The density defaults to 2400 points per square meter.
+
+### TPP1 layout
+
+Point-pack mode discovers local `.glb` props recursively using the baker's asset categories and uses the filename stem as the ID. It evaluates the selected scene in its rest pose with node transforms applied. For textured color, supply embedded PNG base-color textures with `TEXCOORD_0`. The baker uses wrapped UVs, nearest texels, base-color factors and material alpha cutoffs. Surviving samples are opaque. Their color is unlit so the engine can apply lighting after placing the model.
+
+The exact byte layout is packed and little-endian.
+
+| Offset | Data |
+| --- | --- |
+| 0 | ASCII `TPP1` (4 bytes) |
+| 4 | Version (uint16, value 1) |
+| 6 | Prop count N (uint16, 1–65535) |
+| 8–1031 | 256 RGBA8888 colors in R, G, B, A byte order, built with `TownPalettes` and one shared `FixedPaletteQuantizer` |
+| 1032 onward | N table records in ascending ASCII ID order, followed by all point payloads in the same order |
+
+A table record contains the following fields in order.
+
+| Field | Encoding |
+| --- | --- |
+| Asset ID length | uint16, 1–65535 bytes |
+| Asset ID | Unique ASCII bytes of that length |
+| AABB | Six float32 values in order minX, minY, minZ, maxX, maxY, maxZ. Units are meters in the transformed glTF bind/rest world, with +Y up |
+| Payload offset | uint32 absolute byte offset from the start of the file |
+| Point count | uint32, at least 1 |
+
+Each payload has exactly `count × 5` bytes. Each point is five uint8 values in order `qx, qy, qz, paletteIndex, normalCode`. The first payload begins immediately after the final record. Payloads are contiguous and the last point ends at EOF.
+
+For each axis, encode `clamp(round(255 × (p - min) / (max - min)), 0, 255)` and use zero when the extent is zero. Decode with `p = min + q × (max - min) / 255`. Palette indices 22–255 refer to opaque entries in the shared file palette. The normal code comes from the dominant signed component of the transformed triangle's winding normal, with ties resolved X, then Y, then Z.
+
+| Code | glTF normal | PpEngine normal at zero yaw |
+| --- | --- | --- |
+| 0 | +X | +X |
+| 1 | −X | −X |
+| 2 | +Y | +Z |
+| 3 | −Y | −Z |
+| 4 | +Z | −Y |
+| 5 | −Z | +Y |
+
+### Placement and shadows
+
+Use the glTF ground pivot `((minX + maxX) / 2, minY, (minZ + maxZ) / 2)`. Subtract it from the decoded point and map the relative vector `(x, y, z)` to PpEngine `(x, -z, y)`. This keeps the axes right-handed and puts the pivot at the prop's ground position. Apply the same axis mapping to the decoded normal. Rotate positions and normals about engine +Z at object yaw θ, with positive yaw sending +X toward +Y. For the horizontal axes use `(x cos θ - y sin θ, x sin θ + y cos θ)`. Scale positions to engine units, translate to the placement pivot, and send each point to the engine's camera projection and depth buffer.
+
+For a floor at `floorZ`, use the four transformed base AABB corners as a conservative footprint. For a cast shadow from a placed point `(x, y, z)`, set `h = z - floorZ` and project `(x + SHADOW_X × h, y + SHADOW_Y × h, floorZ)` into the existing shadow mask. The horizontal footprint and the sampled geometry rotate with the prop.
+
+### Sampling and size
+
+The density is a positive finite number in points per square meter. The baker distributes deterministic samples over triangle interiors in proportion to transformed surface area. It reserves one point per prop, then reduces the shared density when the estimated points would exceed the available budget. Opacity filtering can reduce the actual count. If all initial samples are rejected, a bounded second set of probes looks for one surviving sample. A prop with no sampleable surface fails the export.
+
+The entire file, including the palette, IDs, records, and points, is at most `min(25,000 × N, 1,500,000)` decimal bytes. The baker rejects catalogs whose mandatory bytes exceed that limit before loading the meshes. Identical inputs and density produce identical bytes.

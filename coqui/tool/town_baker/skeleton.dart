@@ -187,8 +187,16 @@ class SkeletonEvaluator {
     return world;
   }
 
-  EvaluatedPose evaluateRest() =>
-      evaluateProcedural(const ProceduralPoseSpec());
+  EvaluatedPose evaluateRest({bool sceneOnly = false}) {
+    if (!sceneOnly) return evaluateProcedural(const ProceduralPoseSpec());
+    final sceneNodes = <int>{};
+    final pending = [...model.rootNodes];
+    while (pending.isNotEmpty) {
+      final node = pending.removeLast();
+      if (sceneNodes.add(node)) pending.addAll(model.nodes[node].children);
+    }
+    return _skinAndMeasure(_restWorld, sceneNodes: sceneNodes);
+  }
 
   EvaluatedPose evaluateProcedural(ProceduralPoseSpec spec) {
     final locals = List<Mat4>.generate(model.nodes.length, (i) {
@@ -504,7 +512,7 @@ class SkeletonEvaluator {
     }
   }
 
-  EvaluatedPose _skinAndMeasure(List<Mat4> world) {
+  EvaluatedPose _skinAndMeasure(List<Mat4> world, {Set<int>? sceneNodes}) {
     final skinnedPrims = <SkinnedPrimitive>[];
 
     var minX = double.infinity;
@@ -524,6 +532,7 @@ class SkeletonEvaluator {
     }
 
     for (var ni = 0; ni < model.nodes.length; ni++) {
+      if (sceneNodes != null && !sceneNodes.contains(ni)) continue;
       final node = model.nodes[ni];
       final meshIdx = node.meshIndex;
       if (meshIdx == null || meshIdx >= model.meshes.length) continue;
