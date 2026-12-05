@@ -690,4 +690,586 @@ void main() {
       },
     );
   });
+
+  group('High-variation line pool fairness', () {
+    test('rich Batch 1+ line bank on family_house_front retains all core room clips', () {
+      final room = esPack.rooms['family_house_front']!;
+      final extraRules = <TownDialogueRule>[
+        // 40+ speech_accepted (mixing generic and item-specific)
+        for (var i = 0; i < 35; i++)
+          TownDialogueRule(
+            id: 'rich_fb_accept_generic_$i',
+            criteria: const {
+              'event': 'speech_accepted',
+              'speaker': 'mama',
+              'level': 'a1',
+            },
+            template: 'Accept $i',
+            clipId: 'rich_fb_accept_generic_$i',
+          ),
+        for (var i = 0; i < 10; i++)
+          TownDialogueRule(
+            id: 'rich_fb_accept_item_$i',
+            criteria: const {
+              'event': 'speech_accepted',
+              'speaker': 'mama',
+              'itemId': 'item_door',
+              'level': 'a1',
+            },
+            template: 'Door accept $i',
+            clipId: 'rich_fb_accept_item_$i',
+          ),
+        // 15+ wrong_item
+        for (var i = 0; i < 12; i++)
+          TownDialogueRule(
+            id: 'rich_fb_wrong_generic_$i',
+            criteria: const {
+              'event': 'wrong_item',
+              'speaker': 'mama',
+              'level': 'a1',
+            },
+            template: 'Wrong $i',
+            clipId: 'rich_fb_wrong_generic_$i',
+          ),
+        for (var i = 0; i < 5; i++)
+          TownDialogueRule(
+            id: 'rich_fb_wrong_item_$i',
+            criteria: const {
+              'event': 'wrong_item',
+              'speaker': 'mama',
+              'itemId': 'item_window',
+              'level': 'a1',
+            },
+            template: 'Wrong window $i',
+            clipId: 'rich_fb_wrong_item_$i',
+          ),
+        // 6+ speech_missed
+        for (var i = 0; i < 8; i++)
+          TownDialogueRule(
+            id: 'rich_fb_missed_$i',
+            criteria: const {
+              'event': 'speech_missed',
+              'speaker': 'mama',
+              'level': 'a1',
+            },
+            template: 'Missed $i',
+            clipId: 'rich_fb_missed_$i',
+          ),
+        // 6+ unrecognized
+        for (var i = 0; i < 8; i++)
+          TownDialogueRule(
+            id: 'rich_fb_unrecognized_$i',
+            criteria: const {
+              'event': 'unrecognized',
+              'speaker': 'mama',
+              'level': 'a1',
+            },
+            template: 'Unrecognized $i',
+            clipId: 'rich_fb_unrecognized_$i',
+          ),
+        // 65+ room-item teaching variations across family_house_front items
+        for (final itemId in const [
+          'item_house',
+          'item_door',
+          'item_window',
+          'item_chair',
+          'item_drinking_glass',
+          'item_water',
+          'item_juice',
+        ]) ...[
+          for (var i = 0; i < 5; i++)
+            TownDialogueRule(
+              id: 'rich_intro_${itemId}_$i',
+              criteria: {
+                'event': 'intro',
+                'speaker': 'mama',
+                'itemId': itemId,
+                'level': 'a1',
+              },
+              template: 'Intro $itemId $i',
+              clipId: 'rich_intro_${itemId}_$i',
+            ),
+          for (var i = 0; i < 5; i++)
+            TownDialogueRule(
+              id: 'rich_prompt_${itemId}_$i',
+              criteria: {
+                'event': 'prompt',
+                'speaker': 'mama',
+                'itemId': itemId,
+                'level': 'a1',
+              },
+              template: 'Prompt $itemId $i',
+              clipId: 'rich_prompt_${itemId}_$i',
+            ),
+        ],
+        // 20+ morning greet variations
+        for (var i = 0; i < 22; i++)
+          TownDialogueRule(
+            id: 'rich_greet_morning_$i',
+            criteria: const {
+              'event': 'greet',
+              'speaker': 'mama',
+              'building': 'family_house',
+              'timeBlock': 'morning',
+              'level': 'a1',
+            },
+            template: 'Morning $i',
+            clipId: 'rich_greet_morning_$i',
+          ),
+        // 15+ hungry need_cue variations
+        for (var i = 0; i < 16; i++)
+          TownDialogueRule(
+            id: 'rich_need_hungry_$i',
+            criteria: const {
+              'event': 'need_cue',
+              'speaker': 'mama',
+              'building': 'family_house',
+              'activeNeed': 'hungry',
+              'level': 'a1',
+            },
+            template: 'Hungry $i',
+            clipId: 'rich_need_hungry_$i',
+          ),
+      ];
+
+      final richPack = FakeTownPack(
+        language: esPack.language,
+        layout: esPack.layout,
+        items: esPack.items,
+        rooms: esPack.rooms,
+        npcs: esPack.npcs,
+        dialogueRules: [...esPack.dialogueRules, ...extraRules],
+        signs: esPack.signs,
+      );
+      final snapshot = _snapshotFor(
+        room: room,
+        timeBlock: TownTimeBlock.morning,
+        areaNeeds: const {NeedArea.hungry: NeedSeverity.low},
+      );
+      final presentNpcs = TownA1Layer.npcsForRoom(
+        pack: richPack,
+        snapshot: snapshot,
+        layout: room,
+        isA1KidMode: true,
+        lifeStage: TownLifeStage.a1Kid,
+      );
+      final companion = TownA1Layer.activeCompanionForRoom(
+        pack: richPack,
+        snapshot: snapshot,
+        layout: room,
+        isA1KidMode: true,
+        lifeStage: TownLifeStage.a1Kid,
+      );
+
+      final selected = TownRoomAudioPreload.selectRoomClipIds(
+        pack: richPack,
+        layout: room,
+        snapshot: snapshot,
+        presentNpcs: presentNpcs,
+        activeCompanion: companion,
+      );
+
+      expect(selected.length, TownRoomAudioPreload.defaultMaxClips);
+      expect(selected.toSet().length, selected.length);
+      for (final clip in expectedFrontClips) {
+        expect(selected, contains(clip), reason: 'Expected $clip');
+      }
+      expect(selected, contains('a1_need_hungry'));
+      for (final clip in excludedFrontClips) {
+        expect(selected, isNot(contains(clip)), reason: 'Excluded $clip');
+      }
+    });
+
+    test('adversarial ordering cannot starve feedback events, needs, teaching, or scene beats', () {
+      final base = FakeTownPack();
+      final items = Map<String, TownItem>.of(base.items);
+      final touchAreas = <TownTouchArea>[];
+      final propClips = <String>[];
+      final roomItemIds = <String>[];
+      for (var i = 0; i < 6; i++) {
+        final itemId = 'adv_item_$i';
+        final clipId = 'adv_prop_clip_$i';
+        roomItemIds.add(itemId);
+        propClips.add(clipId);
+        items[itemId] = TownItem(
+          id: itemId,
+          lemma: 'item$i',
+          kind: ItemKind.word,
+          level: CefrLevel.a1,
+          forms: {'clipId': clipId},
+        );
+        touchAreas.add(
+          TownTouchArea(
+            id: 'adv_ta_$i',
+            itemId: itemId,
+            x: 20.0 * i,
+            y: 100,
+            w: 20,
+            h: 20,
+          ),
+        );
+      }
+
+      final room = TownRoomLayout(
+        id: 'adv_room',
+        buildingId: 'adv_building',
+        level: CefrLevel.a1,
+        sizeW: 216,
+        sizeH: 384,
+        spots: const {'spawn': (x: 108, y: 300)},
+        touchAreas: touchAreas,
+      );
+      final npc = TownNpc(
+        id: 'guide_npc',
+        name: 'Guide',
+        role: 'guide',
+        level: CefrLevel.a1,
+        appearance: CreatorCatalog.defaultAdultAppearance,
+        homeBuildingId: 'adv_building',
+        homeRoomId: 'adv_room',
+      );
+
+      final rules = <TownDialogueRule>[
+        // 70 primaryGreet clips
+        for (var i = 0; i < 70; i++)
+          TownDialogueRule(
+            id: 'adv_greet_$i',
+            criteria: const {
+              'event': 'greet',
+              'speaker': 'guide_npc',
+              'building': 'adv_building',
+              'timeBlock': 'morning',
+              'level': 'a1',
+            },
+            template: 'Greet $i',
+            clipId: 'adv_greet_$i',
+          ),
+        // Item-specific cheers placed BEFORE generic speech_accepted
+        for (var i = 0; i < 10; i++)
+          TownDialogueRule(
+            id: 'adv_item_cheer_$i',
+            criteria: {
+              'event': 'speech_accepted',
+              'speaker': 'guide_npc',
+              'itemId': roomItemIds[i % roomItemIds.length],
+              'level': 'a1',
+            },
+            template: 'Item cheer $i',
+            clipId: 'adv_item_cheer_$i',
+          ),
+        // 70 generic speech_accepted placed BEFORE single other feedback types
+        for (var i = 0; i < 70; i++)
+          TownDialogueRule(
+            id: 'adv_accept_$i',
+            criteria: const {
+              'event': 'speech_accepted',
+              'speaker': 'guide_npc',
+              'level': 'a1',
+            },
+            template: 'Accept $i',
+            clipId: 'adv_accept_$i',
+          ),
+        TownDialogueRule(
+          id: 'adv_wrong_item',
+          criteria: const {
+            'event': 'wrong_item',
+            'speaker': 'guide_npc',
+            'level': 'a1',
+          },
+          template: 'Wrong',
+          clipId: 'adv_wrong_item_clip',
+        ),
+        TownDialogueRule(
+          id: 'adv_speech_missed',
+          criteria: const {
+            'event': 'speech_missed',
+            'speaker': 'guide_npc',
+            'level': 'a1',
+          },
+          template: 'Missed',
+          clipId: 'adv_speech_missed_clip',
+        ),
+        TownDialogueRule(
+          id: 'adv_unrecognized',
+          criteria: const {
+            'event': 'unrecognized',
+            'speaker': 'guide_npc',
+            'level': 'a1',
+          },
+          template: 'Unrecognized',
+          clipId: 'adv_unrecognized_clip',
+        ),
+        // 40 hungry rules BEFORE 1 tired rule
+        for (var i = 0; i < 40; i++)
+          TownDialogueRule(
+            id: 'adv_need_hungry_$i',
+            criteria: const {
+              'event': 'need_cue',
+              'speaker': 'guide_npc',
+              'activeNeed': 'hungry',
+              'level': 'a1',
+            },
+            template: 'Hungry $i',
+            clipId: 'adv_need_hungry_$i',
+          ),
+        TownDialogueRule(
+          id: 'adv_need_tired',
+          criteria: const {
+            'event': 'need_cue',
+            'speaker': 'guide_npc',
+            'activeNeed': 'tired',
+            'level': 'a1',
+          },
+          template: 'Tired',
+          clipId: 'adv_need_tired_clip',
+        ),
+        // 80 roomItemTeaching rules: all 40 intros grouped by item before 40 prompts
+        for (final itemId in roomItemIds)
+          for (var i = 0; i < 7; i++)
+            TownDialogueRule(
+              id: 'adv_intro_${itemId}_$i',
+              criteria: {
+                'event': 'intro',
+                'speaker': 'guide_npc',
+                'itemId': itemId,
+                'level': 'a1',
+              },
+              template: 'Intro $itemId $i',
+              clipId: 'adv_intro_${itemId}_$i',
+            ),
+        for (final itemId in roomItemIds)
+          for (var i = 0; i < 7; i++)
+            TownDialogueRule(
+              id: 'adv_prompt_${itemId}_$i',
+              criteria: {
+                'event': 'prompt',
+                'speaker': 'guide_npc',
+                'itemId': itemId,
+                'level': 'a1',
+              },
+              template: 'Prompt $itemId $i',
+              clipId: 'adv_prompt_${itemId}_$i',
+            ),
+        // 3 scene_beat rules
+        for (var i = 0; i < 3; i++)
+          TownDialogueRule(
+            id: 'adv_scene_beat_$i',
+            criteria: const {
+              'event': 'scene_beat',
+              'speaker': 'guide_npc',
+              'room': 'adv_room',
+              'level': 'a1',
+            },
+            template: 'Scene $i',
+            clipId: 'adv_scene_beat_$i',
+          ),
+      ];
+
+      final pack = FakeTownPack(
+        layout: base.layout,
+        items: items,
+        rooms: {'adv_room': room},
+        npcs: {'guide_npc': npc},
+        dialogueRules: rules,
+      );
+      final snapshot = _snapshotFor(
+        room: room,
+        timeBlock: TownTimeBlock.morning,
+        areaNeeds: const {
+          NeedArea.hungry: NeedSeverity.low,
+          NeedArea.tired: NeedSeverity.low,
+        },
+        activePrompt: TownActivePrompt(
+          kind: TownPromptKind.listening,
+          speakerId: 'guide_npc',
+          text: 'Listen',
+          clipId: 'adv_active_prompt_clip',
+        ),
+      );
+
+      final selected = TownRoomAudioPreload.selectRoomClipIds(
+        pack: pack,
+        layout: room,
+        snapshot: snapshot,
+        presentNpcs: [npc],
+        activeCompanion: npc,
+      );
+
+      expect(selected.length, TownRoomAudioPreload.defaultMaxClips);
+      expect(selected.toSet().length, selected.length);
+      expect(selected.first, 'adv_active_prompt_clip');
+      for (final propClip in propClips) {
+        expect(selected, contains(propClip));
+      }
+      expect(selected, contains('adv_greet_0'));
+      expect(selected, contains('adv_accept_0'));
+      expect(selected, contains('adv_wrong_item_clip'));
+      expect(selected, contains('adv_speech_missed_clip'));
+      expect(selected, contains('adv_unrecognized_clip'));
+      expect(selected, contains('adv_need_hungry_0'));
+      expect(selected, contains('adv_need_tired_clip'));
+      for (final itemId in roomItemIds) {
+        expect(selected, contains('adv_intro_${itemId}_0'));
+        expect(selected, contains('adv_prompt_${itemId}_0'));
+      }
+      expect(selected, contains('adv_scene_beat_0'));
+    });
+
+    test('large 28-prop room retains greet, all feedback events, teaching, and scene beat', () {
+      final base = FakeTownPack();
+      final items = Map<String, TownItem>.of(base.items);
+      final touchAreas = <TownTouchArea>[];
+      final propClips = <String>[];
+      final roomItemIds = <String>[];
+      for (var i = 0; i < 28; i++) {
+        final itemId = 'large_item_$i';
+        final clipId = 'large_prop_clip_$i';
+        roomItemIds.add(itemId);
+        propClips.add(clipId);
+        items[itemId] = TownItem(
+          id: itemId,
+          lemma: 'large$i',
+          kind: ItemKind.word,
+          level: CefrLevel.a1,
+          forms: {'clipId': clipId},
+        );
+        touchAreas.add(
+          TownTouchArea(
+            id: 'large_ta_$i',
+            itemId: itemId,
+            x: (i % 7) * 28.0,
+            y: 80.0 + (i ~/ 7) * 30.0,
+            w: 24,
+            h: 24,
+          ),
+        );
+      }
+
+      final room = TownRoomLayout(
+        id: 'large_room',
+        buildingId: 'large_building',
+        level: CefrLevel.a1,
+        sizeW: 216,
+        sizeH: 384,
+        spots: const {'spawn': (x: 108, y: 300)},
+        touchAreas: touchAreas,
+      );
+      final npc = TownNpc(
+        id: 'guide_npc',
+        name: 'Guide',
+        role: 'guide',
+        level: CefrLevel.a1,
+        appearance: CreatorCatalog.defaultAdultAppearance,
+        homeBuildingId: 'large_building',
+        homeRoomId: 'large_room',
+      );
+
+      final rules = <TownDialogueRule>[
+        // 1 primary greet + 20 greet variations
+        for (var i = 0; i < 21; i++)
+          TownDialogueRule(
+            id: 'large_greet_$i',
+            criteria: const {
+              'event': 'greet',
+              'speaker': 'guide_npc',
+              'building': 'large_building',
+              'timeBlock': 'morning',
+              'level': 'a1',
+            },
+            template: 'Greet $i',
+            clipId: 'large_greet_$i',
+          ),
+        // 40 feedback variations across all 4 events
+        for (final fbEvent in const [
+          'speech_accepted',
+          'wrong_item',
+          'speech_missed',
+          'unrecognized',
+        ])
+          for (var i = 0; i < 10; i++)
+            TownDialogueRule(
+              id: 'large_fb_${fbEvent}_$i',
+              criteria: {
+                'event': fbEvent,
+                'speaker': 'guide_npc',
+                'level': 'a1',
+              },
+              template: '$fbEvent $i',
+              clipId: 'large_fb_${fbEvent}_$i',
+            ),
+        // 56 room teaching clips (28 items x intro + prompt)
+        for (final itemId in roomItemIds)
+          TownDialogueRule(
+            id: 'large_intro_$itemId',
+            criteria: {
+              'event': 'intro',
+              'speaker': 'guide_npc',
+              'itemId': itemId,
+              'level': 'a1',
+            },
+            template: 'Intro $itemId',
+            clipId: 'large_intro_$itemId',
+          ),
+        for (final itemId in roomItemIds)
+          TownDialogueRule(
+            id: 'large_prompt_$itemId',
+            criteria: {
+              'event': 'prompt',
+              'speaker': 'guide_npc',
+              'itemId': itemId,
+              'level': 'a1',
+            },
+            template: 'Prompt $itemId',
+            clipId: 'large_prompt_$itemId',
+          ),
+        // 3 scene_beat clips
+        for (var i = 0; i < 3; i++)
+          TownDialogueRule(
+            id: 'large_scene_beat_$i',
+            criteria: const {
+              'event': 'scene_beat',
+              'speaker': 'guide_npc',
+              'room': 'large_room',
+              'level': 'a1',
+            },
+            template: 'Scene $i',
+            clipId: 'large_scene_beat_$i',
+          ),
+      ];
+
+      final pack = FakeTownPack(
+        layout: base.layout,
+        items: items,
+        rooms: {'large_room': room},
+        npcs: {'guide_npc': npc},
+        dialogueRules: rules,
+      );
+      final snapshot = _snapshotFor(
+        room: room,
+        timeBlock: TownTimeBlock.morning,
+      );
+
+      final selected = TownRoomAudioPreload.selectRoomClipIds(
+        pack: pack,
+        layout: room,
+        snapshot: snapshot,
+        presentNpcs: [npc],
+        activeCompanion: npc,
+      );
+
+      expect(selected.length, TownRoomAudioPreload.defaultMaxClips);
+      expect(selected.toSet().length, selected.length);
+      for (final propClip in propClips) {
+        expect(selected, contains(propClip));
+      }
+      expect(selected, contains('large_greet_0'));
+      expect(selected, contains('large_fb_speech_accepted_0'));
+      expect(selected, contains('large_fb_wrong_item_0'));
+      expect(selected, contains('large_fb_speech_missed_0'));
+      expect(selected, contains('large_fb_unrecognized_0'));
+      expect(selected.any((id) => id.startsWith('large_intro_')), isTrue);
+      expect(selected.any((id) => id.startsWith('large_prompt_')), isTrue);
+      expect(selected, contains('large_scene_beat_0'));
+    });
+  });
 }
