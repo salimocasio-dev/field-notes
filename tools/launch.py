@@ -19,6 +19,7 @@ Options:
   --max N                  start at most N stories
   --only 355,366           only these stories (still one per lane)
   --skip 371,373           leave these out
+  --codex-provider ID      override COQUI_CODEX_PROVIDER and T3 settings discovery
 
 The wave is built with board.py's own lane rules: the oldest ready story in each free
 lane, never two stories whose lanes conflict, never a lane another story holds.
@@ -26,17 +27,19 @@ With --go, T3 Code is checked first (nothing is claimed if it is not running). T
 each story is claimed (so no two threads fight over a lane) and a planner thread starts
 in T3. The planner hands the work to its executor, which works in its own git worktree
 on the story's branch, from the newest origin/main. The thread's link is posted on the
-issue. If a thread fails to start, that claim is released and the wave stops, so the
-rest of the board is left untouched.
+issue. If a provider is unavailable, its affected stories are reported and other
+runners continue. Other start failures release the claim and stop the wave.
 
 The prompts live in tools/prompts/ticket-<agent>.txt. Edit them there.
 Needs the T3 Code app running. Set T3_BIN to use another t3 command.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
 _TOOLS_DIR = Path(__file__).resolve().parent
@@ -79,6 +82,79 @@ NO_AUTO_MERGE_LANES = {"coqui_contracts", "github"}
 
 class LaunchError(Exception):
     """A step of the launch failed. The message says which and why."""
+
+
+class ProviderUnavailable(LaunchError):
+    """Provider selection failed before a thread could be created."""
+
+
+class ProviderRejected(ProviderUnavailable):
+    """T3 reported that the selected instance is disabled for this project."""
+
+    def __init__(self, agent, project_id):
+        hint = CODEX_PROVIDER_OVERRIDE if agent == "codex" else "Enable that runner in T3 Code project settings."
+        super().__init__(f"T3 Code rejected the {agent} provider for this project. {hint}")
+        self.project_id = project_id
+
+
+CODEX_PROVIDER_OVERRIDE = "Set --codex-provider or COQUI_CODEX_PROVIDER to an enabled Codex instance ID."
+
+
+def resolve_codex_provider(*, project_id=None, excluded=None):
+    """Select an automatic Codex instance from the T3 settings on disk."""
+
+    builtin = RUNNERS["codex"]["provider"]
+    t3_home = os.environ.get("T3CODE_HOME") or "~/.t3"
+    settings_path = Path(t3_home).expanduser() / "userdata" / "settings.json"
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        settings = {}
+    except (OSError, ValueError):
+        raise ProviderUnavailable(f"Could not read T3 Code settings. {CODEX_PROVIDER_OVERRIDE}") from None
+
+    instances = settings.get("providerInstances", {}) if isinstance(settings, dict) else None
+    projects = settings.get("projectSettingsOverrides", {}) if isinstance(settings, dict) else None
+    if not isinstance(instances, dict) or not isinstance(projects, dict):
+        raise ProviderUnavailable(f"Invalid T3 Code provider settings. {CODEX_PROVIDER_OVERRIDE}")
+
+    # The launch starts by path. Let T3 identify the project and apply its
+    # policy before choosing any named instance from project overrides.
+    if project_id is None and any(
+        isinstance(project, dict) and project.get("providerInstances")
+        for project in projects.values()
+    ):
+        return builtin
+
+    project = projects.get(project_id, {})
+    overrides = project.get("providerInstances", {}) if isinstance(project, dict) else {}
+    if not isinstance(overrides, dict):
+        raise ProviderUnavailable(f"Invalid T3 Code provider settings. {CODEX_PROVIDER_OVERRIDE}")
+
+    def enabled_codex(instance_id, instance):
+        if instance_id == excluded or not isinstance(instance, dict) or instance.get("driver") != "codex":
+            return False
+        override = overrides.get(instance_id)
+        if isinstance(override, dict) and isinstance(override.get("enabled"), bool):
+            return override["enabled"]
+        config = instance.get("config")
+        config_enabled = config.get("enabled") if isinstance(config, dict) else None
+        # Either global flag can disable the instance. Codex defaults to enabled.
+        return instance.get("enabled") is not False and config_enabled is not False
+
+    if enabled_codex(builtin, instances.get(builtin, {"driver": "codex"})):
+        return builtin
+
+    enabled = [instance_id for instance_id, instance in instances.items() if enabled_codex(instance_id, instance)]
+    if len(enabled) == 1:
+        return enabled[0]
+    if not enabled:
+        raise ProviderUnavailable(f"No Codex provider instance is enabled in T3 Code. {CODEX_PROVIDER_OVERRIDE}")
+
+    default = settings.get("defaultModelSelection")
+    if isinstance(default, dict) and default.get("instanceId") in enabled:
+        return default["instanceId"]
+    raise ProviderUnavailable(f"Multiple Codex provider instances are enabled in T3 Code. {CODEX_PROVIDER_OVERRIDE}")
 
 
 def choose_agent(issue, mode):
@@ -158,12 +234,12 @@ def project_dir():
     return str(Path(out.stdout.strip()).parent)
 
 
-def t3_start_command(agent, issue, project):
+def t3_start_command(agent, issue, project, *, provider=None):
     runner = RUNNERS[agent]
     cmd = [
         t3_bin(), "thread", "start", project, "-",
         "--title", f"#{issue['number']} {issue['title']}",
-        "--provider", runner["provider"],
+        "--provider", provider or runner["provider"],
         "--model", runner["model"],
         "--json",
     ]
@@ -199,15 +275,43 @@ def thread_link(stdout):
     return data.get("link") or data.get("threadId")
 
 
-def start_thread(agent, issue, prompt, project):
+def start_thread(agent, issue, prompt, project, *, codex_provider=None):
     """Start the T3 thread. Returns its link; raises LaunchError if it did not start."""
-    cmd = t3_start_command(agent, issue, project)
+    if agent != "codex":
+        return _start_with_provider(agent, issue, prompt, project, RUNNERS[agent]["provider"])
+
+    explicit = codex_provider or os.environ.get("COQUI_CODEX_PROVIDER", "").strip()
+    provider = explicit or resolve_codex_provider()
+    try:
+        return _start_with_provider(agent, issue, prompt, project, provider)
+    except ProviderRejected as exc:
+        if explicit:
+            raise
+        project_id = exc.project_id
+
+    # The rejected attempt created no thread. Retry once in the same T3 project.
+    provider = resolve_codex_provider(project_id=project_id, excluded=provider)
+    return _start_with_provider(agent, issue, prompt, project_id, provider)
+
+
+def _start_with_provider(agent, issue, prompt, project, provider):
+    cmd = t3_start_command(agent, issue, project, provider=provider)
     try:
         out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise LaunchError(str(exc)) from exc
     if out.returncode != 0:
-        raise LaunchError((out.stderr.strip() or out.stdout.strip() or f"exit {out.returncode}")[-600:])
+        stderr, stdout = out.stderr.strip(), out.stdout.strip()
+        # Only T3's standalone pre-creation rejection is safe to retry.
+        diagnostic = "\n".join(filter(None, (stderr, stdout)))
+        disabled = re.fullmatch(
+            rf'(?:Error: )?Provider instance "{re.escape(provider)}" is disabled for project ([\w-]+)\.',
+            diagnostic,
+        )
+        if out.returncode == 1 and disabled:
+            raise ProviderRejected(agent, disabled[1])
+        detail = stderr or stdout or f"exit {out.returncode}"
+        raise LaunchError(detail[-600:])
     link = thread_link(out.stdout)
     if link is None:
         raise LaunchError(f"t3 gave no thread id: {out.stdout.strip()[:300] or '(empty)'}")
@@ -223,15 +327,19 @@ def _board_step(fn, *args):
 
 
 def run_wave(agent, wave, project, start=start_thread):
-    """Claim and start each story. Stops at the first thread that fails to start.
+    """Claim and start each story. Provider failures skip only the affected runner.
 
     Returns a list of (number, outcome, detail), outcome one of:
     started, not-claimed, failed (claim released), failed-claim-held, link-not-posted, not-tried.
     """
     results = []
+    unavailable = {}
     for idx, (issue, branch) in enumerate(wave):
         n = issue["number"]
         story_agent = choose_agent(issue, agent)
+        if story_agent in unavailable:
+            results.append((n, "failed", f"{unavailable[story_agent]} (not claimed)"))
+            continue
         try:
             prompt = render_prompt(story_agent, issue, branch)
         except OSError as exc:
@@ -246,12 +354,16 @@ def run_wave(agent, wave, project, start=start_thread):
         try:
             link = start(story_agent, issue, prompt, project)
         except LaunchError as exc:
-            why = f"launch.py could not start the T3 thread: {exc}"
+            # CLI diagnostics and settings can identify personal accounts or local paths.
+            why = "launch.py could not start the T3 thread. See the local launch output for details."
             try:
                 _board_step(board.cmd_release, n, story_agent, why)
                 results.append((n, "failed", f"{exc} (claim released)"))
             except LaunchError as rel:
                 results.append((n, "failed-claim-held", f"{exc}; release failed too: {rel}"))
+            if isinstance(exc, ProviderUnavailable):
+                unavailable[story_agent] = str(exc)
+                continue
             results += [(i["number"], "not-tried", "wave stopped") for i, _ in wave[idx + 1:]]
             return results
         try:
@@ -279,7 +391,8 @@ def parse_numbers(flag, text):
 
 
 def parse_args(argv):
-    args = {"agent": "claude", "go": False, "prompts": False, "max": None, "only": None, "skip": set()}
+    args = {"agent": "claude", "go": False, "prompts": False, "max": None, "only": None,
+            "skip": set(), "codex_provider": None}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -290,7 +403,7 @@ def parse_args(argv):
             args["go"] = True
         elif a == "--prompts":
             args["prompts"] = True
-        elif a in ("--agent", "--max", "--only", "--skip"):
+        elif a in ("--agent", "--max", "--only", "--skip", "--codex-provider"):
             if i + 1 >= len(argv):
                 sys.exit(f"{a} needs a value\n{__doc__}")
             value = argv[i + 1]
@@ -305,6 +418,10 @@ def parse_args(argv):
                 args["max"] = int(value)
             elif a == "--only":
                 args["only"] = parse_numbers(a, value)
+            elif a == "--codex-provider":
+                if not value.strip() or value.startswith("--"):
+                    sys.exit("--codex-provider needs a Codex provider instance ID")
+                args["codex_provider"] = value.strip()
             else:
                 args["skip"] = parse_numbers(a, value)
         else:
@@ -377,7 +494,7 @@ def main(argv):
         sys.exit(f"\nT3 Code is not answering, so nothing was claimed. Open T3 Code and run again.\n{why}")
     subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=project)
     print(f"\nStarting {len(wave)} threads in T3 ({starting_models_summary(agent, wave)})...")
-    results = run_wave(agent, wave, project)
+    results = run_wave(agent, wave, project, start=partial(start_thread, codex_provider=args["codex_provider"]))
     for n, outcome, detail in results:
         print(f"  #{n}: {LABELS[outcome]}  {detail}")
     started = sum(1 for _, o, _ in results if o in ("started", "link-not-posted"))
