@@ -46,10 +46,14 @@ class GateClips extends FakeClipPlayer {
 
 /// The services of a test, each fake within reach.
 class Rig {
-  Rig({FakeCourseCatalog? course, FakeClipPlayer? clips, FakeClock? clock})
-    : clock = clock ?? FakeClock(),
-      course = course ?? FakeCourseCatalog(),
-      clips = clips ?? FakeClipPlayer() {
+  Rig({
+    FakeCourseCatalog? course,
+    FakeClipPlayer? clips,
+    FakeClock? clock,
+    this.phoneVoice,
+  }) : clock = clock ?? FakeClock(),
+       course = course ?? FakeCourseCatalog(),
+       clips = clips ?? FakeClipPlayer() {
     progress = FakeProgressStore(clock: this.clock);
     services = fakeServices(
       clock: this.clock,
@@ -59,12 +63,14 @@ class Rig {
       nav: nav,
       haptics: haptics,
       pictures: pictures,
+      phoneVoice: phoneVoice,
     );
   }
 
   final FakeClock clock;
   final FakeCourseCatalog course;
   final FakeClipPlayer clips;
+  final PhoneVoice? phoneVoice;
   final FakeNavigator nav = FakeNavigator();
   final FakeHaptics haptics = FakeHaptics();
   final FakePictureSource pictures = FakePictureSource();
@@ -353,6 +359,7 @@ Rig addedRig({
   bool solInCourse = false,
   int due = 14,
   FakeClipPlayer? clips,
+  PhoneVoice? phoneVoice,
 }) {
   final pairs = [...dueWords, 'casa', 'pájaro', if (zapatoInCourse) 'zapato'];
   final course = madeCourse(
@@ -385,7 +392,7 @@ Rig addedRig({
         RepasoWord(word: 'sol', place: 'casa', scoring: RepasoScoring.none),
     ],
   );
-  final rig = Rig(course: course, clips: clips);
+  final rig = Rig(course: course, clips: clips, phoneVoice: phoneVoice);
   rig.played('s1');
   for (var i = 0; i < due; i++) {
     rig.word(dueWords[i], ear: 1, due: -1);

@@ -10,7 +10,9 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/src/clip_loop.dart';
 import 'package:feature_words/src/word_lookup.dart';
 import 'package:feature_words/src/word_parts.dart';
+import 'package:feature_words/src/word_sheet.dart';
 import 'package:feature_words/src/wording.dart';
+import 'package:feature_words/src/words_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 enum _Kind { word, goal }
@@ -45,7 +47,11 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
   final _meaning = TextEditingController();
   final _goal = TextEditingController();
   final _meaningFocus = FocusNode();
-  late final ClipLoop _loop = ClipLoop(clips: _s.clips, haptics: _s.haptics);
+  late final ClipLoop _loop = ClipLoop(
+    clips: _s.clips,
+    haptics: _s.haptics,
+    phoneVoice: _s.phoneVoice,
+  );
   StreamSubscription<void>? _changes;
   late _Kind _kind = _s.progress.supportsAddedWords ? _Kind.word : _Kind.goal;
   bool _asTyped = false;
@@ -75,7 +81,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
   String _lastWord = '';
 
   void _wordChanged(String text) {
-    if (_loop.playing != null) _loop.stopNow();
+    if (_loop.isActive) _loop.stopNow();
     // A meaning typed for one word does not slip onto another: it goes when the
     // word is emptied or starts with another letter; fixing a typo keeps it.
     final now = text.trim().toLowerCase();
@@ -103,6 +109,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
     }
     _adding = true;
     _s.haptics.tick();
+    if (_loop.isActive) _loop.stopNow();
     final stored = _s.progress.addAddedWord(
       AddedWord(
         word: word,
@@ -117,8 +124,9 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
 
   void _see(String word) {
     _s.haptics.tick();
-    widget.close();
+    if (_loop.isActive) _loop.stopNow();
     widget.onSee(word);
+    widget.close();
   }
 
   void _submitWord(WordLookup lookup) {
@@ -158,7 +166,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
               onChanged: (k) {
                 if (k == _kind) return;
                 _s.haptics.tick();
-                if (_loop.playing != null) _loop.stopNow();
+                if (_loop.isActive) _loop.stopNow();
                 setState(() => _kind = k);
               },
               options: const [
@@ -212,6 +220,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
             label: WordsWording.useTyped(_typedText()),
             onPressed: () {
               _s.haptics.tick();
+              if (_loop.isActive) _loop.stopNow();
               setState(() => _asTyped = true);
             },
           ),
@@ -264,11 +273,29 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _wordText(lookup.word, lang),
-                const SizedBox(height: 8),
-                const Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: WordTag(WordsWording.tagNotInCourse),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _wordText(lookup.word, lang),
+                          const SizedBox(height: 8),
+                          const WordTag(WordsWording.tagNotInCourse),
+                        ],
+                      ),
+                    ),
+                    if (_loop.canSpeak(lang.recognitionLocale)) ...[
+                      const SizedBox(width: 12),
+                      PhoneVoiceSpeaker(
+                        word: lookup.word,
+                        locale: lang.recognitionLocale,
+                        loop: _loop,
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 12),
                 const FieldLabel(WordsWording.meaningLabel),
@@ -387,6 +414,13 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
           if (soloClip != null) ...[
             const SizedBox(width: 12),
             SpeakerButton(clipId: soloClip, loop: _loop),
+          ] else if (_loop.canSpeak(lang.recognitionLocale)) ...[
+            const SizedBox(width: 12),
+            PhoneVoiceSpeaker(
+              word: word,
+              locale: lang.recognitionLocale,
+              loop: _loop,
+            ),
           ],
         ],
       ),
@@ -450,6 +484,110 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
             ),
         ],
       ],
+    );
+  }
+}
+
+/// Full-screen overlay for [AddWordRoute]: shows the add sheet already open
+/// over a scrim, switches inline to [WordSheet] on "See", and leaves via
+/// `services.nav.back()`.
+class AddWordSheet extends StatefulWidget {
+  const AddWordSheet({
+    super.key,
+    required this.services,
+    this.respectSafeArea = true,
+  });
+
+  final Services services;
+  final bool respectSafeArea;
+
+  @override
+  State<AddWordSheet> createState() => _AddWordSheetState();
+}
+
+class _AddWordSheetState extends State<AddWordSheet> {
+  bool _closed = false;
+  bool _seeing = false;
+  WordSheet? _wordSheet;
+
+  Services get _s => widget.services;
+
+  void _stopAudio() {
+    unawaited(_s.clips.stop());
+    stopPhoneVoice(_s.phoneVoice);
+  }
+
+  void _close() {
+    if (_closed) return;
+    _closed = true;
+    _wordSheet?.closed();
+    _stopAudio();
+    _s.nav.back();
+  }
+
+  void _closeFromBody() {
+    if (_seeing) return;
+    _close();
+  }
+
+  void _see(String word) {
+    _seeing = true;
+    unawaited(_openWord(word));
+  }
+
+  Future<void> _openWord(String w) async {
+    final r = _s.progress.word(w);
+    if (r == null) {
+      _seeing = false;
+      _close();
+      return;
+    }
+    _stopAudio();
+    final lines = await _s.course.linesWith(w, playedStories(_s));
+    if (!mounted || _closed) return;
+    setState(() {
+      _wordSheet = WordSheet(
+        services: _s,
+        record: r,
+        pair: pairsByWord(_s.course)[w],
+        lines: lines,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _wordSheet?.closed();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wordSheet = _wordSheet;
+    return NocheSheetOverlay(
+      key: const Key('add-word-sheet'),
+      onScrimTap: _close,
+      sheet: wordSheet == null
+          ? NocheSheet(
+              title: WordsWording.addSheetTitle,
+              onClose: _close,
+              closeLabel: NocheA11y.label(NocheA11y.closeSheet),
+              respectSafeArea: widget.respectSafeArea,
+              child: AddBoxSheetBody(
+                services: _s,
+                close: _closeFromBody,
+                onAdded: (_) {},
+                onSee: _see,
+              ),
+            )
+          : NocheSheet(
+              key: ValueKey('add-word-route-word:${wordSheet.record.w}'),
+              title: wordSheet.record.w,
+              onClose: _close,
+              closeLabel: NocheA11y.label(NocheA11y.closeSheet),
+              respectSafeArea: widget.respectSafeArea,
+              child: wordSheet.build(context, _close),
+            ),
     );
   }
 }

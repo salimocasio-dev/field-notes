@@ -26,7 +26,11 @@ class WordSheet {
     required this.pair,
     required this.lines,
     this.stageMax = defaultStageMax,
-  }) : loop = ClipLoop(clips: services.clips, haptics: services.haptics);
+  }) : loop = ClipLoop(
+         clips: services.clips,
+         haptics: services.haptics,
+         phoneVoice: services.phoneVoice,
+       );
 
   final Services services;
   final WordRecord record;
@@ -176,9 +180,17 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
       lang.script,
     ).copyWith(color: NocheColors.text);
     final solo = _sheet.soloClip;
-    final speaker = solo == null
-        ? null
-        : SpeakerButton(clipId: solo, loop: _sheet.loop);
+    final usesPhoneVoice =
+        solo == null && _sheet.loop.canSpeak(lang.recognitionLocale);
+    final speaker = solo != null
+        ? SpeakerButton(clipId: solo, loop: _sheet.loop)
+        : usesPhoneVoice
+        ? PhoneVoiceSpeaker(
+            word: r.w,
+            locale: lang.recognitionLocale,
+            loop: _sheet.loop,
+          )
+        : null;
 
     final heading = Text(
       r.w,
@@ -224,6 +236,7 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
                     ? WordsWording.noPictureYet
                     : WordsWording.noPicture,
                 speaker: speaker,
+                wideSpeaker: usesPhoneVoice,
               ),
             ),
           if (_sheet.editable)
@@ -349,6 +362,7 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
     required Widget heading,
     required String caption,
     required Widget? speaker,
+    bool wideSpeaker = false,
   }) {
     return Container(
       key: const Key('word-sheet-tile'),
@@ -362,7 +376,11 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
         children: [
           Padding(
             padding: EdgeInsetsDirectional.symmetric(
-              horizontal: speaker == null ? 16 : 64,
+              horizontal: speaker == null
+                  ? 16
+                  : wideSpeaker
+                  ? 96
+                  : 64,
               vertical: 16,
             ),
             child: Column(
