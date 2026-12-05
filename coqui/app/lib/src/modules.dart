@@ -12,7 +12,8 @@ library;
 import 'package:app/src/place_gate.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/voice_test_data.dart';
-import 'package:coqui_contracts/coqui_contracts.dart' show Entitlements, Rng;
+import 'package:coqui_contracts/coqui_contracts.dart'
+    show Entitlements, PhoneVoice, Rng;
 import 'package:coqui_scenes/coqui_scenes.dart' show scenePlaces;
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/feature_library.dart';
@@ -27,11 +28,14 @@ import 'package:feature_words/feature_words.dart';
 
 /// The modules, for the address switches [switches]. [bookImageUrl] turns a book page's picture (`img/<file>`) into its
 /// address (the moments of Repaso's games; Biblioteca shows no pictures since its rewrite of Nov 23, 2026); [voiceTest] is the voice test's content (null when its file could not be read).
+/// [phoneVoice] is the phone's own voice, the same one as `Services.phoneVoice`, which Repaso uses to say a learner's
+/// added word that has no recording (null: no voice).
 List<FeatureModule> coquiModules({
   required AppSwitches switches,
   required String Function(String path) bookImageUrl,
   required Entitlements entitlements,
   VoiceTestData? voiceTest,
+  PhoneVoice? phoneVoice,
 }) => [
   const LibraryModule(),
   const WordsModule(),
@@ -45,7 +49,12 @@ List<FeatureModule> coquiModules({
       txt: switches.txt,
     ),
   ),
-  ReviewModule(imageUrl: bookImageUrl),
+  ReviewModule(
+    imageUrl: bookImageUrl,
+    speakText: phoneVoice?.speak,
+    stopSpeaking: phoneVoice?.stop,
+    canSpeakText: phoneVoice?.canSpeak,
+  ),
   const TownModule(),
   const VideoModule(),
 ];
