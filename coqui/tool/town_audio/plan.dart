@@ -12,7 +12,7 @@ const requiredModel = 'gemini-3.8-flash-tts';
 
 /// Salim's Dec 5, 2026 approval for the whole of Wave 1, in US dollars.
 /// There is no flag to raise it.
-const approvedCapUsd = 0.60;
+const approvedCapUsd = 1.00;
 
 /// The hard limit of audio-plus-thinking tokens one call may bill, sent as
 /// `generationConfig.maxOutputTokens`. It is our addition to page 31 section
