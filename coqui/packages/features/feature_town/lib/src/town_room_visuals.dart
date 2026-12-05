@@ -1020,7 +1020,8 @@ class TownRoomVisualBundle {
       }
     }
 
-    // 3b. Active A1 teacher target item rim & guided doorway bracket.
+    // 3b. Active A1 teacher target item rim, bouncing pip, & guided doorway
+    // bracket + floor arrow.
     if (guidedTargetItemId != null &&
         !listeningOptionItemIds.contains(guidedTargetItemId)) {
       final rect = _rectForItemOrTouchArea(guidedTargetItemId);
@@ -1029,6 +1030,32 @@ class TownRoomVisualBundle {
             ? TownRoomArt.amber
             : TownRoomArt.amberSoft;
         post.add(() => _rimFor(engine, guidedTargetItemId, rect, color));
+        final bounce = animTick == 0
+            ? 0
+            : const [0, -1, -2, -1][(animTick ~/ 3) % 4];
+        final pip = Buf(7, 5);
+        pip.rect(2, 0, 3, 2, TownRoomArt.amberSoft);
+        pip.rect(1, 2, 5, 1, color);
+        pip.rect(2, 3, 3, 1, color);
+        pip.px(3, 4, TownRoomArt.outline);
+        feedback.add(
+          TownSpriteActor(
+            id: 'guided_prop_arrow_$guidedTargetItemId',
+            sprite: pip.done(),
+            x: TownRoomArt.clampDouble(
+              rect.x + rect.w / 2 - 3.5,
+              1.0,
+              math.max(1.0, layout.sizeW - 8.0),
+            ),
+            y: TownRoomArt.clampDouble(
+              rect.y - 7.0 + bounce,
+              1.0,
+              math.max(1.0, layout.sizeH - 6.0),
+            ),
+            anchorX: 0,
+            anchorY: 0,
+          ),
+        );
       }
     }
     if (guidedDoorwayId != null) {
@@ -1075,6 +1102,36 @@ class TownRoomVisualBundle {
               doorRect.y - 1,
               0.0,
               math.max(0.0, layout.sizeH - bh.toDouble()),
+            ),
+            anchorX: 0,
+            anchorY: 0,
+          ),
+        );
+        final arrowBounce = animTick == 0
+            ? 0
+            : const [0, -1, -2, -1][(animTick ~/ 3) % 4];
+        final arrow = Buf(9, 6);
+        arrow.px(4, 0, color);
+        arrow.rect(3, 1, 3, 1, TownRoomArt.amberSoft);
+        arrow.rect(2, 2, 5, 1, color);
+        arrow.rect(3, 3, 3, 2, color);
+        arrow.rect(3, 5, 3, 1, TownRoomArt.outline);
+        final arrowY = doorRect.y + doorRect.h + 2.0 <= layout.sizeH - 7.0
+            ? doorRect.y + doorRect.h + 2.0 + arrowBounce
+            : math.max(2.0, doorRect.y - 8.0 + arrowBounce);
+        feedback.add(
+          TownSpriteActor(
+            id: 'guided_doorway_arrow_$guidedDoorwayId',
+            sprite: arrow.done(),
+            x: TownRoomArt.clampDouble(
+              doorRect.x + doorRect.w / 2 - 4.5,
+              1.0,
+              math.max(1.0, layout.sizeW - 10.0),
+            ),
+            y: TownRoomArt.clampDouble(
+              arrowY,
+              1.0,
+              math.max(1.0, layout.sizeH - 7.0),
             ),
             anchorX: 0,
             anchorY: 0,
