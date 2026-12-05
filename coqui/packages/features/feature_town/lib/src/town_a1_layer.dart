@@ -859,8 +859,8 @@ abstract final class TownA1Layer {
           mouth.outOfRoom;
     }
     return ear.inRoomOther ??
-        mouth.inRoomOther ??
         ear.outOfRoom ??
+        mouth.inRoomOther ??
         mouth.outOfRoom;
   }
 

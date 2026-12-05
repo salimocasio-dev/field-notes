@@ -167,6 +167,139 @@ abstract final class TownA1Teacher {
     return pool.first;
   }
 
+  /// All item IDs referenced by any room's touch areas in [pack].
+  static Set<String> allRoomPropItemIds(TownPack pack) => {
+    for (final r in pack.rooms.values)
+      for (final ta in r.touchAreas)
+        if (ta.itemId != null && ta.itemId!.isNotEmpty) ta.itemId!,
+  };
+
+  /// First unmet, unlocked A1 curriculum item not tied to any physical room
+  /// prop in [pack], preferring stages containing [layout] and unintroduced
+  /// items when [preferUnintroduced] is `true`.
+  ///
+  /// When no non-prop items remain and every unlocked room's unlocked A1 props
+  /// are already met, falls back to [TownA1Layer.nextExtraIntroBatch] so
+  /// unreachable-room stage items remain learnable.
+  static TownItem? nextUnmetNonPropA1Item({
+    required TownPack pack,
+    required TownRoomLayout layout,
+    required TownSnapshot snapshot,
+    required ProgressStore progress,
+    Set<String> introducedItemIds = const {},
+    bool preferUnintroduced = false,
+  }) {
+    final stages = TownA1Layer.extractStages(pack);
+    final unlockedStages = TownA1Layer.computeUnlockedA1Stages(
+      pack: pack,
+      progress: progress,
+    );
+    final propIds = allRoomPropItemIds(pack);
+
+    bool isEligibleNonProp(TownItem item) =>
+        item.level == CefrLevel.a1 &&
+        !propIds.contains(item.id) &&
+        !TownA1Layer.isItemMetInProgress(progress, item) &&
+        TownA1Layer.isItemUnlockedForLevel(
+          item: item,
+          snapshot: snapshot,
+          pack: pack,
+          progress: progress,
+          unlockedStages: unlockedStages,
+        );
+
+    final currentRoomStageItems = <TownItem>[];
+    final otherStageItems = <TownItem>[];
+    if (stages.isNotEmpty) {
+      for (final stage in stages) {
+        if (!unlockedStages.contains(stage.id)) continue;
+        final targetList = stage.roomIds.contains(layout.id)
+            ? currentRoomStageItems
+            : otherStageItems;
+        for (final item in stage.items) {
+          if (isEligibleNonProp(item)) {
+            targetList.add(item);
+          }
+        }
+      }
+    } else {
+      for (final item in pack.items.values) {
+        if (isEligibleNonProp(item)) {
+          otherStageItems.add(item);
+        }
+      }
+    }
+
+    final candidates = [...currentRoomStageItems, ...otherStageItems];
+    if (candidates.isNotEmpty) {
+      if (preferUnintroduced) {
+        for (final item in candidates) {
+          if (!introducedItemIds.contains(item.id)) {
+            return item;
+          }
+        }
+      }
+      return candidates.first;
+    }
+
+    if (_allUnlockedRoomsPropsMet(
+      pack: pack,
+      snapshot: snapshot,
+      progress: progress,
+      unlockedStages: unlockedStages,
+    )) {
+      final extra = TownA1Layer.nextExtraIntroBatch(
+        pack: pack,
+        progress: progress,
+        snapshot: snapshot,
+        currentRoomId: layout.id,
+        maxBatchSize: 1,
+      );
+      if (extra.isNotEmpty) {
+        return extra.first;
+      }
+    }
+    return null;
+  }
+
+  static bool _allUnlockedRoomsPropsMet({
+    required TownPack pack,
+    required TownSnapshot snapshot,
+    required ProgressStore progress,
+    required Set<String> unlockedStages,
+  }) {
+    for (final room in pack.rooms.values) {
+      final building = pack.layout.buildingById(room.buildingId);
+      if (building != null &&
+          !TownA1Layer.isBuildingUnlockedForA1(
+            building: building,
+            snapshot: snapshot,
+            pack: pack,
+            progress: progress,
+            unlockedStages: unlockedStages,
+          )) {
+        continue;
+      }
+      for (final ta in room.touchAreas) {
+        final itemId = ta.itemId;
+        if (itemId == null || itemId.isEmpty) continue;
+        final item = pack.items[itemId];
+        if (item == null || item.level != CefrLevel.a1) continue;
+        if (!TownA1Layer.isItemMetInProgress(progress, item) &&
+            TownA1Layer.isItemUnlockedForLevel(
+              item: item,
+              snapshot: snapshot,
+              pack: pack,
+              progress: progress,
+              unlockedStages: unlockedStages,
+            )) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   /// Selects an `event == 'need_cue'` rule matching [need] for [speaker].
   static TownDialogueRule? selectNeedCueRule({
     required TownPack pack,
@@ -179,6 +312,7 @@ abstract final class TownA1Teacher {
     var bestScore = -1;
 
     for (final rule in pack.dialogueRules) {
+      if (rule.dueWordSlot != null || rule.template.contains('{')) continue;
       final c = rule.criteria;
       if (c['event'] != 'need_cue') continue;
       if (c['activeNeed'] != need.name) continue;

@@ -1197,6 +1197,293 @@ void main() {
         expect(clips.played, isNot(contains(recordedItemClip)));
       },
     );
+
+    test('selectNeedCueRule skips slotted templates and dueWordSlot rules', () {
+      final mama = esPack.npcs['mama']!;
+      final slottedPack = FakeTownPack(
+        language: esPack.language,
+        layout: esPack.layout,
+        items: esPack.items,
+        rooms: esPack.rooms,
+        npcs: esPack.npcs,
+        dialogueRules: [
+          TownDialogueRule(
+            id: 'slotted_need_cue',
+            criteria: {
+              'event': 'need_cue',
+              'activeNeed': 'hungry',
+              'speaker': 'mama',
+              'building': 'family_house',
+              'level': 'a1',
+            },
+            template: 'Quiero {item} ahora.',
+            clipId: 'slotted_clip',
+            dueWordSlot: 'item',
+          ),
+          TownDialogueRule(
+            id: 'brace_only_need_cue',
+            criteria: {
+              'event': 'need_cue',
+              'activeNeed': 'hungry',
+              'speaker': 'mama',
+              'building': 'family_house',
+              'level': 'a1',
+            },
+            template: 'Necesito {word}.',
+            clipId: 'brace_only_clip',
+          ),
+        ],
+        signs: esPack.signs,
+      );
+
+      final selected = TownA1Teacher.selectNeedCueRule(
+        pack: slottedPack,
+        speaker: mama,
+        need: NeedArea.hungry,
+        buildingId: 'family_house',
+      );
+      expect(selected, isNull);
+    });
+
+    test('nextDueReview with preferredArea == null prioritizes out-of-room Skill.ear over in-room Skill.mouth', () {
+      final progress = FakeProgressStore();
+      final snapshot = _a1Snapshot(roomId: 'family_house_front');
+      const now = 1000000;
+
+      // In-room item (item_house, in family_house_front): Skill.mouth due.
+      progress.put(
+        WordRecord(
+          w: 'item_house',
+          primera: now - 100000,
+          ear: SkillRecord(etapa: 3, bien: 1, due: now + 100000),
+          mouth: SkillRecord(etapa: 1, due: now - 5000),
+        ),
+      );
+      // Out-of-room item (verb_knock, non-prop in stage a1_1): Skill.ear due.
+      progress.put(
+        WordRecord(
+          w: 'verb_knock',
+          primera: now - 100000,
+          ear: SkillRecord(etapa: 2, bien: 1, due: now - 1000),
+          mouth: SkillRecord(etapa: 1, due: now + 100000),
+        ),
+      );
+
+      final globalReview = TownA1Layer.nextDueReview(
+        pack: esPack,
+        progress: progress,
+        nowMs: now,
+        learnerLevel: CefrLevel.a1,
+        snapshot: snapshot,
+        currentRoomId: 'family_house_front',
+      );
+      expect(globalReview?.item.id, 'verb_knock');
+      expect(globalReview?.skill, Skill.ear);
+
+      // When inRoomOnly is true, stays strictly inside family_house_front.
+      final inRoomReview = TownA1Layer.nextDueReview(
+        pack: esPack,
+        progress: progress,
+        nowMs: now,
+        learnerLevel: CefrLevel.a1,
+        snapshot: snapshot,
+        currentRoomId: 'family_house_front',
+        inRoomOnly: true,
+      );
+      expect(inRoomReview?.item.id, 'item_house');
+      expect(inRoomReview?.skill, Skill.mouth);
+    });
+
+    test('nextUnmetNonPropA1Item reaches all non-prop A1 items across stages so 80% isA1GraduationReady is achievable', () {
+      final progress = FakeProgressStore();
+      final snapshot = _a1Snapshot(roomId: 'family_house_front');
+      final allPropIds = TownA1Teacher.allRoomPropItemIds(esPack);
+
+      expect(allPropIds.contains('phrase_hello'), isFalse);
+      expect(allPropIds.contains('verb_knock'), isFalse);
+      expect(
+        TownA1Layer.isA1GraduationReady(pack: esPack, progress: progress),
+        isFalse,
+      );
+
+      // Complete all unlocked room props first (simulating exploring unlocked rooms)
+      // and all non-prop items surfaced by nextUnmetNonPropA1Item stage by stage.
+      var safety = 0;
+      while (safety++ < 600) {
+        final unlocked = TownA1Layer.computeUnlockedA1Stages(
+          pack: esPack,
+          progress: progress,
+        );
+        var markedProp = false;
+        for (final room in esPack.rooms.values) {
+          final building = esPack.layout.buildingById(room.buildingId);
+          if (building != null &&
+              !TownA1Layer.isBuildingUnlockedForA1(
+                building: building,
+                snapshot: snapshot,
+                pack: esPack,
+                progress: progress,
+                unlockedStages: unlocked,
+              )) {
+            continue;
+          }
+          for (final ta in room.touchAreas) {
+            final itemId = ta.itemId;
+            if (itemId == null) continue;
+            final item = esPack.items[itemId];
+            if (item == null || item.level != CefrLevel.a1) continue;
+            if (!TownA1Layer.isItemMetInProgress(progress, item) &&
+                TownA1Layer.isItemUnlockedForLevel(
+                  item: item,
+                  snapshot: snapshot,
+                  pack: esPack,
+                  progress: progress,
+                  unlockedStages: unlocked,
+                )) {
+              TownA1Layer.recordWordMetInProgress(progress, item.id);
+              markedProp = true;
+            }
+          }
+        }
+        final nonProp = TownA1Teacher.nextUnmetNonPropA1Item(
+          pack: esPack,
+          layout: esPack.rooms['family_house_front']!,
+          snapshot: snapshot,
+          progress: progress,
+        );
+        if (nonProp != null) {
+          TownA1Layer.recordWordMetInProgress(progress, nonProp.id);
+        } else if (!markedProp) {
+          break;
+        }
+      }
+
+      expect(
+        TownA1Layer.isA1GraduationReady(pack: esPack, progress: progress),
+        isTrue,
+      );
+    });
+
+    testWidgets(
+      'when room props are met, Mamá teaches non-prop A1 items (Mode 1 -> Mode 2 fallback pills -> Mode 3) while keeping doorway cue',
+      (tester) async {
+        _setPhoneView(tester);
+        final clips = FakeClipPlayer();
+        final progress = FakeProgressStore();
+        final speech = FakeSpeechListener(results: [''], instant: true);
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: esPack,
+          clips: clips,
+          speech: speech,
+          progress: progress,
+          reduceMotion: true,
+        );
+        final now = services.clock.nowMs();
+        final frontRoom = esPack.rooms['family_house_front']!;
+
+        // Mark every physical prop in family_house_front met and not due.
+        for (final ta in frontRoom.touchAreas) {
+          final id = ta.itemId;
+          if (id == null) continue;
+          progress.put(
+            WordRecord(
+              w: id,
+              primera: now - 100000,
+              ear: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+              mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: services,
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        // On room entry with all front props met, doorway cue lights up.
+        expect(state.activeGuidanceBeat?.isRoomGreeting, isTrue);
+        expect(state.activeGuidanceBeat?.targetDoorwayId, 'door_to_living');
+
+        // Tap 1 on Mamá: Mode 1 Introduce & Model for first non-prop A1-1 item.
+        final propIds = TownA1Teacher.allRoomPropItemIds(esPack);
+        clips.played.clear();
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+
+        expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);
+        expect(state.activeGuidanceBeat?.isRoomGreeting, isFalse);
+        final firstNonPropId = state.activeGuidanceBeat!.targetItemId!;
+        expect(propIds.contains(firstNonPropId), isFalse);
+        final firstNonProp = esPack.items[firstNonPropId]!;
+        expect(firstNonProp.level, CefrLevel.a1);
+        expect(clips.played, isNotEmpty);
+
+        // Tap 2 on Mamá: Mode 2 Point & Find renders compact fallback listening pills.
+        clips.played.clear();
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+
+        final listenPrompt = state.effectiveActivePrompt;
+        expect(listenPrompt, isNotNull);
+        expect(listenPrompt!.kind, TownPromptKind.listening);
+        expect(listenPrompt.dueWordId, firstNonPropId);
+        final optionFinder = find.byKey(
+          TownRoomScreen.listeningOptionKey(firstNonPropId),
+        );
+        expect(optionFinder, findsOneWidget);
+
+        // Tapping the right pill marks the non-prop item met and advances to Mode 3.
+        speech.results
+          ..clear()
+          ..add(firstNonProp.lemma);
+        await tester.tap(optionFinder);
+        await tester.pump();
+        await tester.pump();
+
+        expect(TownA1Layer.isItemMetInProgress(progress, firstNonProp), isTrue);
+        final speakPrompt = state.effectiveActivePrompt;
+        expect(speakPrompt, isNotNull);
+        expect(speakPrompt!.kind, TownPromptKind.speaking);
+        expect(speakPrompt.dueWordId, firstNonPropId);
+
+        // Speaking the word logs Skill.mouth and returns to Mode 4 with doorway cue lit.
+        await tester.tap(find.byKey(TownRoomScreen.micButtonKey));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(
+          progress.word(firstNonPropId)?.mouth.bien,
+          greaterThanOrEqualTo(1),
+        );
+        expect(state.effectiveActivePrompt, isNull);
+        expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.needGuidance);
+        expect(state.activeGuidanceBeat?.targetDoorwayId, 'door_to_living');
+
+        // Tapping Mamá again continues to the next non-prop A1-1 item.
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+
+        expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);
+        final secondNonPropId = state.activeGuidanceBeat!.targetItemId!;
+        expect(secondNonPropId, isNot(firstNonPropId));
+        expect(propIds.contains(secondNonPropId), isFalse);
+      },
+    );
   });
 }
 
