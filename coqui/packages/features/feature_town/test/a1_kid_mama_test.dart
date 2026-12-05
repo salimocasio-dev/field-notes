@@ -1120,49 +1120,59 @@ void main() {
           ),
           isFalse,
         );
-        expect(roomState.lockedTouchAreaIds, contains('ta_family_a2_bills'));
+        // Open-room props are NEVER locked inside an open room (Fix 3).
+        expect(roomState.lockedTouchAreaIds, isEmpty);
 
-        // Tapping locked A2 touch area shows calm hint with zero progress writes.
+        // Tapping an A2 item inside an open room reacts cleanly with zero locked hint and zero progress writes.
         await tapScenePixel(tester, 168, 276, area: 'ta_family_a2_bills');
         expect(
           find.byKey(TownRoomScreen.lockedInteractionHintKey),
-          findsOneWidget,
+          findsNothing,
         );
+        expect(find.byKey(TownRoomScreen.freeTapEchoKey), findsOneWidget);
         expect(progress.saves, 0);
 
-        // Fresh Day-1 has zero Extra intro pill clutter; tapping Mamá surfaces it inline.
+        // Zero dead Learn more button wall; tapping Mamá directly advances A1 program.
         expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
+        // With active hungry need and no kitchen doorway in this minimal room,
+        // Mamá guides to the in-room hungry item (item_water): Mode 1 -> Mode 2.
         await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
         expect(
           find.byKey(TownRoomScreen.companionWarmBannerKey),
           findsOneWidget,
         );
-        expect(
-          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
-          findsOneWidget,
-        );
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
-        );
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_water');
         expect(roomState.companionPose, TownNpcPose.kneeling);
 
         // Wrong pick -> companion holds correction item with zero buzzer and records miss.
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
-        expect(roomState.heldCorrectionItemId, 'item_bed');
+        expect(roomState.heldCorrectionItemId, 'item_water');
         expect(clips.noises, isEmpty);
-        expect(progress.word('item_bed')?.ear.n, 1);
-        expect(progress.word('item_bed')?.ear.bien, 0);
+        expect(progress.word('item_water')?.ear.n, 1);
+        expect(progress.word('item_water')?.ear.bien, 0);
 
-        // Confirmation tap clears correction WITHOUT marking item_bed met;
-        // item_table and item_water clean picks yield 2/4 (50% < 75%).
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
-        expect(progress.word('item_bed')?.ear.bien, 0);
+        // Confirmation tap clears correction WITHOUT marking item_water met.
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_water');
+        expect(progress.word('item_water')?.ear.bien, 0);
+        expect(roomState.effectiveActivePrompt, isNull);
+
+        // Tap item_table twice (Mode 1 Introduce -> Mode 2 Point & Find) and pick cleanly,
+        // then walk away from Mode 3, then tap item_lamp twice and pick cleanly -> 2/4 (50% < 75%).
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_water');
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_water');
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        await tapWidget(tester, find.byKey(TownRoomScreen.walkAwayButtonKey));
+
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_lamp');
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        await tapWidget(tester, find.byKey(TownRoomScreen.walkAwayButtonKey));
 
         // Still only 2/4 met (50%), so town_park remains locked.
         expect(
@@ -1175,15 +1185,11 @@ void main() {
           isFalse,
         );
 
-        // Clean Extra intro pick on item_bed reaches 3/4 (75%) and unlocks town_park.
+        // Clean pick on item_water via Mamá reaches 3/4 (75%) and unlocks town_park.
         await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
-        );
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_water');
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_water');
+        await tapWidget(tester, find.byKey(TownRoomScreen.walkAwayButtonKey));
 
         // Stage a1_2 (town_park) unlocked automatically at 75%+ while grocery_store & bank stay locked.
         expect(
@@ -1220,9 +1226,9 @@ void main() {
           tester,
           find.byKey(TownRoomScreen.a1DueReviewButtonKey),
         );
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
 
         // Seed a due mouth word and verify Skill.ear takes priority over Skill.mouth,
         // and Skill.mouth only prompts once openForSpeaking is true.
@@ -1922,32 +1928,29 @@ void main() {
           find.byType(TownRoomScreen),
         );
 
-        // Tap Mamá then Extra intro pill -> prompts unmet item_bed.
+        // Tap Mamá twice (Mode 1 Introduce -> Mode 2 Point & Find) -> prompts unmet item_lamp.
         await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
-        );
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_lamp');
 
         // First wrong pick -> records miss once (n == 1, bien == 0) and holds correction.
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
-        expect(roomState.heldCorrectionItemId, 'item_bed');
+        expect(roomState.heldCorrectionItemId, 'item_lamp');
         expect(clips.noises, isEmpty);
-        expect(progress.word('item_bed')?.ear.n, 1);
-        expect(progress.word('item_bed')?.ear.bien, 0);
+        expect(progress.word('item_lamp')?.ear.n, 1);
+        expect(progress.word('item_lamp')?.ear.bien, 0);
 
         // Repeat wrong pick -> does NOT double-penalize (n stays 1).
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
-        expect(progress.word('item_bed')?.ear.n, 1);
-        expect(progress.word('item_bed')?.ear.bien, 0);
+        expect(progress.word('item_lamp')?.ear.n, 1);
+        expect(progress.word('item_lamp')?.ear.bien, 0);
 
         // Tapping highlighted right answer clears prompt WITHOUT marking met or recording ok: true.
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
-        expect(progress.word('item_bed')?.ear.n, 1);
-        expect(progress.word('item_bed')?.ear.bien, 0);
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
+        expect(progress.word('item_lamp')?.ear.n, 1);
+        expect(progress.word('item_lamp')?.ear.bien, 0);
         expect(
-          TownA1Layer.isItemMetInProgress(progress, pack.items['item_bed']!),
+          TownA1Layer.isItemMetInProgress(progress, pack.items['item_lamp']!),
           isFalse,
         );
         // Must NOT unlock stage a1_2 (town_park)!
@@ -1961,11 +1964,14 @@ void main() {
           isFalse,
         );
 
-        // Next item in Extra intro queue (item_lamp): clean first-pick hit DOES mark met and unlock town_park!
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_lamp');
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
+        // Advance Mamá to next unintroduced unmet item (item_bed):
+        // clean first-pick hit DOES mark met and unlock town_park!
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
         expect(
-          TownA1Layer.isItemMetInProgress(progress, pack.items['item_lamp']!),
+          TownA1Layer.isItemMetInProgress(progress, pack.items['item_bed']!),
           isTrue,
         );
         expect(

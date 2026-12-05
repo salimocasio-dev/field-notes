@@ -1059,10 +1059,10 @@ void main() {
         expect(decoded.worldFlags[TownSaveStore.characterCreatedFlag], isTrue);
 
         // Transitioned to Home cleanly with no top-bar Mirror & closet clutter;
-        // in-world player avatar hit target holds closetButtonKey while visible
-        // Mirror & closet pill stays hidden until the mirror prop is tapped.
+        // neither player sprite nor room chrome shows closetButtonKey until
+        // an actual mirror/closet prop is tapped.
         expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
-        expect(find.byKey(TownEntryScreen.closetButtonKey), findsOneWidget);
+        expect(find.byKey(TownEntryScreen.closetButtonKey), findsNothing);
         expect(find.byKey(TownRoomScreen.closetActionButtonKey), findsNothing);
         expect(find.text(TownWording.closetButton), findsNothing);
         final homePixels = Uint32List.fromList(
@@ -1333,9 +1333,10 @@ void main() {
         );
 
         // Home entry view also stays overflow-free and mirror prop reveals closet button cleanly.
-        expect(find.byKey(TownEntryScreen.closetButtonKey), findsOneWidget);
+        expect(find.byKey(TownEntryScreen.closetButtonKey), findsNothing);
         expect(find.byKey(TownRoomScreen.closetActionButtonKey), findsNothing);
         await _tapMirrorProp(tester);
+        expect(find.byKey(TownEntryScreen.closetButtonKey), findsOneWidget);
         final closetButton = find.byKey(TownRoomScreen.closetActionButtonKey);
         await tester.ensureVisible(closetButton);
         await tester.pump();
