@@ -695,9 +695,21 @@ void main() {
         );
         expect(mapOpened, 1);
 
-        // Tapping door_to_living navigates to family_house_living.
+        // First tap on door_to_living opens & names "la puerta"; second tap
+        // navigates to family_house_living.
         final livingDoor = state.currentVisualBundle!.layout.doorways
             .firstWhere((d) => d.id == 'door_to_living');
+        await tapScenePixel(
+          tester,
+          livingDoor.x + livingDoor.w / 2,
+          livingDoor.y + livingDoor.h / 2,
+        );
+        expect(state.isFrontDoorOpened, isTrue);
+        expect(engine.state.currentRoomId, 'family_house_front');
+        expect(state.activeGuidanceBeat?.text, 'la puerta');
+        expect(find.byKey(TownRoomScreen.freeTapEchoKey), findsOneWidget);
+        expect(find.text('puerta'), findsOneWidget);
+
         await tapScenePixel(
           tester,
           livingDoor.x + livingDoor.w / 2,

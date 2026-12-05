@@ -1158,20 +1158,22 @@ void main() {
         expect(progress.word('item_water')?.ear.bien, 0);
         expect(roomState.effectiveActivePrompt, isNull);
 
-        // Tap item_table twice (Mode 1 Introduce -> Mode 2 Point & Find) and pick cleanly,
-        // then walk away from Mode 3, then tap item_lamp twice and pick cleanly -> 2/4 (50% < 75%).
+        // Tap item_table twice (Show -> Cheer, 1/4 met) and item_lamp twice
+        // (Show -> Cheer, 2/4 met = 50% < 75% and transitions to Ask/Find).
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
-        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
-        await tapWidget(tester, find.byKey(TownRoomScreen.walkAwayButtonKey));
+        expect(
+          TownA1Layer.isItemMetInProgress(progress, pack.items['item_table']!),
+          isTrue,
+        );
 
         await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
         await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_lamp');
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
-        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        expect(
+          TownA1Layer.isItemMetInProgress(progress, pack.items['item_lamp']!),
+          isTrue,
+        );
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
         await tapWidget(tester, find.byKey(TownRoomScreen.walkAwayButtonKey));
 
         // Still only 2/4 met (50%), so town_park remains locked.
@@ -1185,11 +1187,13 @@ void main() {
           isFalse,
         );
 
-        // Clean pick on item_water via Mamá reaches 3/4 (75%) and unlocks town_park.
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_water');
+        // Clean Show -> Cheer on item_water reaches 3/4 (75%) and unlocks town_park.
         await tapScenePixel(tester, 0, 0, area: 'ta_family_water');
-        await tapWidget(tester, find.byKey(TownRoomScreen.walkAwayButtonKey));
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_water');
+        expect(
+          TownA1Layer.isItemMetInProgress(progress, pack.items['item_water']!),
+          isTrue,
+        );
 
         // Stage a1_2 (town_park) unlocked automatically at 75%+ while grocery_store & bank stay locked.
         expect(
