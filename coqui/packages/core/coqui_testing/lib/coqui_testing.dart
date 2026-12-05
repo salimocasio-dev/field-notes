@@ -10,6 +10,7 @@ export 'package:coqui_testing/src/fake_course.dart';
 export 'package:coqui_testing/src/fake_entitlements.dart';
 export 'package:coqui_testing/src/fake_import.dart';
 export 'package:coqui_testing/src/fake_import_sources.dart';
+export 'package:coqui_testing/src/fake_phone_voice.dart';
 export 'package:coqui_testing/src/fake_pictures.dart';
 export 'package:coqui_testing/src/fake_platform.dart';
 export 'package:coqui_testing/src/fake_progress.dart';

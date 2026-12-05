@@ -15,7 +15,8 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 /// twenty clips once the course is loaded, a scripted recogniser and call with nothing scripted,
 /// Mulberry32 seed 1, [FakeEntitlements] (defaulting to [Plan.courseAndCalls]), and one
 /// [FakeKeyValueStore] per storage space (the same one for the same space). Optional
-/// [townEngine] and [townPack] default to `null` and are forwarded as given.
+/// [townEngine], [townPack], and [phoneVoice] default to `null` and are
+/// forwarded as given.
 Services fakeServices({
   ProgressStore? progress,
   CourseCatalog? course,
@@ -35,6 +36,7 @@ Services fakeServices({
   List<CourseCatalog> availableCourses = const [],
   TownEngine? townEngine,
   TownPack? townPack,
+  PhoneVoice? phoneVoice,
 }) {
   final clk = clock ?? FakeClock();
   final cat = course ?? FakeCourseCatalog();
@@ -67,5 +69,6 @@ Services fakeServices({
     availableCourses: availableCourses,
     townEngine: townEngine,
     townPack: townPack,
+    phoneVoice: phoneVoice,
   );
 }
