@@ -11,6 +11,8 @@ import 'package:coqui_pixel/src/pp_engine.dart';
 import 'package:coqui_pixel/src/sprite.dart';
 import 'package:coqui_pixel/src/sprite_blit.dart';
 
+part 'town_floor_navigation.dart';
+
 /// Display-space rectangle for an in-world [TownSignAnchor].
 final class TownDisplayRect {
   const TownDisplayRect({
@@ -92,13 +94,25 @@ final class TownSpriteActor {
 /// Pure-Dart runtime helper driving a data-driven [TownRoomLayout].
 ///
 /// Handles camera views, picture/display/scaled hit-testing, sign screen-rect mapping,
-/// concave-safe walkable-floor clamping and visibility-graph pathfinding, and fast per-tick
+/// walkable-floor clamping and pathfinding around solid footprints, and fast per-tick
 /// rendering via [renderTick].
 class TownRoomRuntime {
-  TownRoomRuntime({required this.layout, this.overlays});
+  TownRoomRuntime({
+    required this.layout,
+    this.overlays,
+    List<TownObstacleRect> obstacles = const [],
+  }) : obstacles = List.unmodifiable(obstacles);
 
   final TownRoomLayout layout;
   final DynamicOverlaySet? overlays;
+  final List<TownObstacleRect> obstacles;
+
+  late final _TownFloorNavigation _navigation = _TownFloorNavigation(
+    _walkablePoly,
+    obstacles,
+  );
+  _TownRoute? _recentRoute;
+  _TownRoute? _previousRoute;
 
   List<TownPoint>? _cachedWalkablePoly;
 
@@ -247,8 +261,12 @@ class TownRoomRuntime {
     return out;
   }
 
-  /// Whether `([x], [y])` lies inside or on the boundary of the walkable floor polygon.
+  /// Whether `([x], [y])` is on the floor, clear of all solid footprints.
   bool isWalkable(num x, num y) {
+    if (obstacles.isNotEmpty) {
+      return _navigation.contains((x: x.toDouble(), y: y.toDouble()));
+    }
+
     final px = x.toDouble();
     final py = y.toDouble();
     final poly = _walkablePoly;
@@ -292,10 +310,18 @@ class TownRoomRuntime {
     return inside;
   }
 
-  /// Clamps `([x], [y])` to the nearest walkable point inside or on the polygon boundary.
+  /// Clamps `([x], [y])` to the nearest walkable point.
+  ///
+  /// Solid footprint edges are excluded. A projection onto a solid edge is
+  /// moved a small fraction of a pixel into free space. Throws [StateError]
+  /// if the footprints cover the entire floor.
   TownPoint clampToWalkable(num x, num y) {
     final px = x.toDouble();
     final py = y.toDouble();
+    if (obstacles.isNotEmpty) {
+      return _navigation.clamp((x: px, y: py)) ??
+          (throw StateError('The room has no walkable floor.'));
+    }
     if (isWalkable(px, py)) return (x: px, y: py);
 
     final poly = _walkablePoly;
@@ -331,8 +357,9 @@ class TownRoomRuntime {
     return (x: bestX, y: bestY);
   }
 
-  /// Whether the straight line segment from [a] to [b] stays entirely within the walkable floor.
+  /// Whether [a] to [b] stays on the floor and clears all solid footprints.
   bool isSegmentWalkable(TownPoint a, TownPoint b) {
+    if (obstacles.isNotEmpty) return _navigation.hasSight(a, b);
     if (!isWalkable(a.x, a.y) || !isWalkable(b.x, b.y)) return false;
 
     final rx = b.x - a.x;
@@ -395,8 +422,11 @@ class TownRoomRuntime {
     return true;
   }
 
-  /// Finds a shortest walkable polyline path from [start] to [goal] inside the floor polygon.
+  /// Finds a walkable polyline from [start] to [goal], clamping either endpoint
+  /// when necessary. An unreachable goal is approached as closely as possible
+  /// from the start's component. An entirely covered floor gives an empty path.
   List<TownPoint> findPath(TownPoint start, TownPoint goal) {
+    if (obstacles.isNotEmpty) return _navigation.findPath(start, goal);
     final s = clampToWalkable(start.x, start.y);
     final g = clampToWalkable(goal.x, goal.y);
     if (isSegmentWalkable(s, g)) {
@@ -448,8 +478,41 @@ class TownRoomRuntime {
     return reversed.reversed.toList();
   }
 
-  /// Advances [current] along `findPath(current, target)` by at most [maxStep] pixels.
+  /// Finds a spot alongside [obstacle], preferring its front (larger y).
+  /// With [from], only spots reachable from that walkable position qualify.
+  /// Returns null when there is no suitable side or [from] is blocked.
+  TownPoint? standSpotForObstacle(
+    TownObstacleRect obstacle, {
+    TownPoint? from,
+  }) {
+    final navigation = obstacles.any(obstacle._sameBounds)
+        ? _navigation
+        : _TownFloorNavigation(_walkablePoly, [...obstacles, obstacle]);
+    return navigation.standSpot(obstacle, from);
+  }
+
+  /// Advances [current] toward [target] by at most [maxStep] pixels.
+  ///
+  /// In a room with obstacles, repeated calls with the returned position reuse
+  /// a route and stop at turns so each individual step is also walkable.
+  /// If the floor is entirely covered, returns [current].
   TownPoint moveTowards(TownPoint current, TownPoint target, double maxStep) {
+    if (obstacles.isNotEmpty) {
+      if (maxStep <= 0) return _navigation.clamp(current) ?? current;
+      var route = _recentRoute;
+      if (route == null || !route.matches(current, target)) {
+        final previous = _previousRoute;
+        if (previous != null && previous.matches(current, target)) {
+          route = previous;
+        } else {
+          route = _TownRoute(current, target, findPath(current, target));
+        }
+        _previousRoute = _recentRoute;
+        _recentRoute = route;
+      }
+      return route.advance(maxStep);
+    }
+
     final clampedCurrent = clampToWalkable(current.x, current.y);
     if (maxStep <= 0.0) return clampedCurrent;
 
