@@ -1484,6 +1484,89 @@ void main() {
         expect(propIds.contains(secondNonPropId), isFalse);
       },
     );
+
+    testWidgets(
+      'first tap on unmet prop plays only intro rule clip when recorded, or falls back once to item tap clip when unrecorded',
+      (tester) async {
+        _setPhoneView(tester);
+
+        // 1) Recorded intro rule clip: ONLY a1_mama_intro_window plays (no overlap with a1_tap_window).
+        final recordedClips = _CompleterClipPlayer(
+          deferredIds: const {'a1_mama_intro_window'},
+        );
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              key: const ValueKey('recorded_intro_prop_tap'),
+              services: makeRoomServices(
+                engine: FakeTownEngine(
+                  initialState: _a1Snapshot(roomId: 'family_house_front'),
+                ),
+                pack: esPack,
+                clips: recordedClips,
+                progress: FakeProgressStore(),
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        recordedClips.played.clear();
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+        await tester.pump();
+
+        expect(recordedClips.played, equals(const ['a1_mama_intro_window']));
+        expect(
+          recordedClips.completers.containsKey('a1_mama_intro_window'),
+          isTrue,
+        );
+
+        recordedClips.completers['a1_mama_intro_window']!.complete(true);
+        await tester.pump();
+        expect(recordedClips.played, equals(const ['a1_mama_intro_window']));
+
+        // 2) Unrecorded intro rule clip: falls back cleanly to playing a1_tap_window once.
+        final unrecordedClips = _UnrecordedRuleClipPlayer(
+          unrecordedIds: const {'a1_mama_intro_window'},
+        );
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              key: const ValueKey('unrecorded_intro_prop_tap'),
+              services: makeRoomServices(
+                engine: FakeTownEngine(
+                  initialState: _a1Snapshot(roomId: 'family_house_front'),
+                ),
+                pack: esPack,
+                clips: unrecordedClips,
+                progress: FakeProgressStore(),
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        unrecordedClips.played.clear();
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          unrecordedClips.played,
+          equals(const ['a1_mama_intro_window', 'a1_tap_window']),
+        );
+      },
+    );
   });
 }
 

@@ -1356,7 +1356,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
       item: item,
       unrecordedClipIds: _unrecordedClipIds,
     );
-    _playClipWithFallback(clipId, fallbackClipId: item?.forms['clipId']);
 
     TownA1GuidanceBeat? introBeat;
     if (canTeacherGuide &&
@@ -1370,15 +1369,24 @@ class TownRoomScreenState extends State<TownRoomScreen>
         targetItem: item,
         unrecordedClipIds: _unrecordedClipIds,
       );
-      if (introBeat.text != item.lemma &&
-          introBeat.clipId != null &&
-          introBeat.clipId!.isNotEmpty &&
-          introBeat.clipId != clipId) {
+    }
+
+    final hasIntroClip =
+        introBeat != null &&
+        introBeat.text != item!.lemma &&
+        introBeat.clipId != null &&
+        introBeat.clipId!.isNotEmpty;
+    if (hasIntroClip) {
+      unawaited(
         _playClipWithFallback(
           introBeat.clipId,
-          fallbackClipId: item.forms['clipId'],
-        );
-      }
+          fallbackClipId: clipId ?? item.forms['clipId'],
+        ),
+      );
+    } else {
+      unawaited(
+        _playClipWithFallback(clipId, fallbackClipId: item?.forms['clipId']),
+      );
     }
 
     setState(() {
