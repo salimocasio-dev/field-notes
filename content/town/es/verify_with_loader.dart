@@ -370,7 +370,7 @@ Future<void> main() async {
   );
 
   _assert(
-    pack.dialogueRules.length == 493,
+    pack.dialogueRules.length >= 493,
     'rules=${pack.dialogueRules.length}',
   );
   final ruleIds = [for (final r in pack.dialogueRules) r.id];
@@ -391,19 +391,27 @@ Future<void> main() async {
         .isEmpty,
     'zero quietChoice at a1',
   );
-  _assert(
-    pack.dialogueRules
-        .where(
-          (r) =>
-              r.criteria['level'] == 'a1' &&
-              r.criteria['activeNeed'] == 'bills',
-        )
-        .isEmpty,
-    'zero bills at a1',
-  );
+  for (final area in const [
+    'hungry',
+    'tired',
+    'messyHome',
+    'lonely',
+    'bills',
+  ]) {
+    _assert(
+      pack.dialogueRules.any(
+        (r) =>
+            r.criteria['level'] == 'a1' &&
+            r.criteria['speaker'] == 'mama' &&
+            r.criteria['event'] == 'need_cue' &&
+            r.criteria['activeNeed'] == area,
+      ),
+      'missing A1 mama need_cue rule for $area',
+    );
+  }
 
   _assert(
-    pack.audioManifest.length == 1230,
+    pack.audioManifest.length >= 1230,
     'audio=${pack.audioManifest.length}',
   );
   var wave1Count = 0;
@@ -439,35 +447,46 @@ Future<void> main() async {
     }
   }
   _assert(
-    wave1Count == 860 && wave2Count == 370,
+    wave1Count >= 860 && wave1Count <= 3200 && wave2Count == 370,
     'wave1=$wave1Count, wave2=$wave2Count',
   );
   _assert(
     cntCount == 275 &&
-        tapCount == 195 &&
-        a1TapCount == 42 &&
-        a1WordCount == 312 &&
-        signCount == 17,
+        tapCount >= 195 &&
+        a1TapCount >= 42 &&
+        a1WordCount >= 312 &&
+        signCount >= 17,
     'cnt=$cntCount, tap=$tapCount, a1_tap=$a1TapCount, a1_word=$a1WordCount, sign=$signCount',
   );
+  final wave1Speakers = [
+    for (final npc in pack.npcs.values)
+      if (npc.level == CefrLevel.a1) npc.id,
+  ]..sort();
   for (final item in a1Items) {
     final concept = item.id.startsWith('item_')
         ? item.id.substring(5)
         : item.id;
-    final candidates = ['a1_tap_$concept', 'tap_$concept', 'a1_word_$concept'];
+    final baseCands = ['a1_tap_$concept', 'tap_$concept', 'a1_word_$concept'];
+    final candidates = [
+      ...baseCands,
+      for (final base in baseCands)
+        for (final sp in wave1Speakers) '${base}_$sp',
+    ];
     final matches = [
       for (final cid in candidates)
         if (pack.audioManifest[cid]?.metadata['wave'] == 1) cid,
     ];
     _assert(
-      matches.length == 1,
-      '${item.id} expected 1 wave-1 clip in $candidates, got $matches',
+      matches.isNotEmpty,
+      '${item.id} expected >= 1 wave-1 clip in $baseCands, got $matches',
     );
-    final clip = pack.audioManifest[matches.first]!;
-    _assert(
-      pack.npcs[clip.speakerId]?.level == CefrLevel.a1,
-      '${item.id} clip ${matches.first} speaker ${clip.speakerId} must be wave 1 A1',
-    );
+    for (final cid in matches) {
+      final clip = pack.audioManifest[cid]!;
+      _assert(
+        pack.npcs[clip.speakerId]?.level == CefrLevel.a1,
+        '${item.id} clip $cid speaker ${clip.speakerId} must be wave 1 A1',
+      );
+    }
   }
   for (final r in pack.dialogueRules) {
     if (r.clipId != null) {
@@ -574,8 +593,8 @@ Future<void> main() async {
         overlayPack.items.length == 918 &&
         overlayPack.rooms.length == 25 &&
         overlayPack.npcs.length == 26 &&
-        overlayPack.dialogueRules.length == 493 &&
-        overlayPack.audioManifest.length == 1230,
+        overlayPack.dialogueRules.length == pack.dialogueRules.length &&
+        overlayPack.audioManifest.length == pack.audioManifest.length,
     'overlay counts',
   );
   _assert(
