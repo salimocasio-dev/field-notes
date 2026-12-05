@@ -114,6 +114,15 @@ class WordSheet {
     commitMeaning();
     loop.closed();
   }
+
+  /// Disposes controllers and [loop] if the sheet was never built into a body.
+  void disposeIfUnbuilt() {
+    if (_built || _bodyGone) return;
+    _bodyGone = true;
+    loop.dispose();
+    meaningController.dispose();
+    meaningFocus.dispose();
+  }
 }
 
 class _WordSheetBody extends StatefulWidget {
@@ -146,9 +155,10 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
 
   @override
   void dispose() {
-    // The meaning is saved by `closed`, called after the sheet's route
-    // completes, not from here.
+    // Save any pending edit before the controllers are disposed (covers
+    // external navigation/unmount, e.g. browser or system back).
     _sheet.meaningFocus.removeListener(_focusChanged);
+    _sheet.commitMeaning();
     _sheet._bodyGone = true;
     _sheet.loop.dispose();
     _sheet.meaningController.dispose();

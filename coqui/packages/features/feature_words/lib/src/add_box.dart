@@ -35,7 +35,9 @@ class AddBoxSheetBody extends StatefulWidget {
   /// A word went into Repaso: the word as the store holds it.
   final ValueChanged<String> onAdded;
 
-  /// He asked to see a word he already has.
+  /// He asked to see a word he already has. Called before [close] so the host
+  /// records the word (or swaps inline) without opening a second sheet
+  /// underneath.
   final ValueChanged<String> onSee;
 
   @override
@@ -558,6 +560,7 @@ class _AddWordSheetState extends State<AddWordSheet> {
   @override
   void dispose() {
     _wordSheet?.closed();
+    _wordSheet?.disposeIfUnbuilt();
     super.dispose();
   }
 

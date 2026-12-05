@@ -136,6 +136,44 @@ void main() {
       expect(voice.stops, greaterThan(stopsBefore));
       expect(rig.nav.backs, 1);
     });
+
+    testWidgets(
+      'external unmount after opening inline WordSheet saves edited meaning and stops PhoneVoice',
+      (tester) async {
+        final voice = FakePhoneVoice(supportedLocales: {'es-US'});
+        final rig = addedRig(phoneVoice: voice);
+        rig.progress.addAddedWord(
+          AddedWord(
+            word: 'zapato',
+            meaning: 'shoe',
+            source: AddedWordSource.typed,
+            addedAt: rig.now,
+          ),
+        );
+        await _pumpAddRoute(tester, rig);
+        await _type(tester, _wordField, 'zapato');
+        await tester.tap(inSheet(find.byKey(const Key('add-see'))));
+        await tester.pumpAndSettle();
+
+        await tester.tap(_phoneSpeaker('zapato'));
+        await tester.pumpAndSettle();
+        expect(voice.spoken, [(text: 'zapato', locale: 'es-US')]);
+
+        await _type(
+          tester,
+          inSheet(find.byKey(const Key('word-sheet-meaning-field'))),
+          'boot',
+        );
+        expect(rig.progress.addedWord('zapato')?.meaning, 'shoe');
+
+        final stopsBefore = voice.stops;
+        await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        await tester.pumpAndSettle();
+
+        expect(rig.progress.addedWord('zapato')?.meaning, 'boot');
+        expect(voice.stops, greaterThan(stopsBefore));
+      },
+    );
   });
 
   group('Add sheet PhoneVoice speaker', () {
