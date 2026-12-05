@@ -548,7 +548,16 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertGreaterEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "greet" and r["criteria"].get("speaker") != "mama"), 36)
     self.assertGreaterEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "unrecognized"), 13)
     self.assertGreaterEqual(sum(1 for r in a1_rules if r["criteria"].get("event") == "grow_up_sendoff"), 6)
-    self.assertFalse(any(r["criteria"].get("activeNeed") == "bills" for r in a1_rules))
+    need_areas = ("hungry", "tired", "messyHome", "lonely", "bills")
+    for area in need_areas:
+      area_rules = [
+        r for r in a1_rules
+        if r["criteria"].get("event") == "need_cue"
+        and r["criteria"].get("speaker") == "mama"
+        and r["criteria"].get("activeNeed") == area
+        and len(r["template"].split()) <= 5
+      ]
+      self.assertGreaterEqual(len(area_rules), 3, f"A1 mama need_cue rules for {area} < 3")
     scene_beats = [r for r in a1_rules if r["criteria"].get("event") == "scene_beat"]
     self.assertGreaterEqual(len(scene_beats), 120)
     self.assertEqual({r["criteria"]["a1Stage"] for r in scene_beats}, {f"a1_{s}" for s in range(1, 11)})
@@ -1320,6 +1329,111 @@ class SpanishTownPackTest(unittest.TestCase):
     bad_sp_audio["costEstimate"]["clipCount"] += 1
     with self.assertRaisesRegex(AssertionError, "not in wave1_a1.voices"):
       self._assert_wave1_manifest_bounds_and_integrity(bad_sp_audio, pos_rules)
+
+  def test_batch1_porch_and_mama_toddler_pools(self) -> None:
+    clips = self.audio["clips"]
+    recorded = [cid for cid, c in clips.items() if "recordedVoice" in c]
+    self.assertEqual(len(recorded), 860)
+
+    porch_props = (
+      "door", "window", "chair", "drinking_glass", "water", "juice", "house",
+    )
+    a1_rules = [r for r in self.rules if r["criteria"].get("level") == "a1"]
+    mama_rules = [r for r in a1_rules if r["criteria"].get("speaker") == "mama"]
+
+    def check_new_rule_and_clip(r: dict) -> None:
+      cid = r["clipId"]
+      self.assertIn(cid, clips, r["id"])
+      clip = clips[cid]
+      self.assertNotIn("recordedVoice", clip, cid)
+      self.assertEqual(clip["metadata"].get("wave"), 1, cid)
+      self.assertEqual(clip["speakerId"], "mama", cid)
+      self.assertEqual(r["template"], clip["text"], r["id"])
+      words = len(clip["text"].split())
+      self.assertTrue(1 <= words <= 5, f"{cid} word count={words}: {clip['text']!r}")
+
+    for prop in porch_props:
+      iid = f"item_{prop}"
+      name_cands = [
+        f"a1_tap_{prop}_mama", f"a1_tap_{prop}",
+        f"tap_{prop}_mama", f"tap_{prop}",
+        f"a1_word_{prop}_mama", f"a1_word_{prop}",
+      ]
+      mama_names = [
+        cid for cid in name_cands
+        if cid in clips and clips[cid]["speakerId"] == "mama" and clips[cid]["metadata"].get("wave") == 1
+      ]
+      self.assertGreaterEqual(len(mama_names), 1, f"{iid} missing wave-1 mama name clip")
+
+      intros = [
+        r for r in mama_rules
+        if r["criteria"].get("event") == "intro"
+        and r["criteria"].get("itemId") == iid
+        and re.search(r"_v\d+$", r["id"])
+      ]
+      asks = [
+        r for r in mama_rules
+        if r["criteria"].get("event") == "prompt"
+        and r["criteria"].get("promptKind") == "listening"
+        and r["criteria"].get("itemId") == iid
+        and re.search(r"_v\d+$", r["id"])
+      ]
+      cheers = [
+        r for r in mama_rules
+        if r["criteria"].get("event") == "speech_accepted"
+        and r["criteria"].get("itemId") == iid
+      ]
+      self.assertGreaterEqual(len(intros), 3, f"{iid} new intros < 3")
+      self.assertGreaterEqual(len(asks), 3, f"{iid} new asks < 3")
+      self.assertGreaterEqual(len(cheers), 2, f"{iid} cheers < 2")
+      for r in intros + asks + cheers:
+        check_new_rule_and_clip(r)
+
+    for cid in ("a1_tap_water_mama", "a1_tap_juice_mama"):
+      clip = clips[cid]
+      self.assertNotIn("recordedVoice", clip, cid)
+      self.assertEqual(clip["metadata"].get("wave"), 1, cid)
+      self.assertEqual(clip["speakerId"], "mama", cid)
+
+    cheer_pool = [r for r in mama_rules if re.fullmatch(r"rule_a1_mama_cheer_\d+", r["id"])]
+    retry_pool = [r for r in mama_rules if re.fullmatch(r"rule_a1_mama_retry_\d+", r["id"])]
+    come_pool = [r for r in mama_rules if re.fullmatch(r"rule_a1_mama_come_\d+", r["id"])]
+    room_move_pool = [r for r in mama_rules if r["id"].startswith("rule_a1_mama_room_move_")]
+    greet_pool = [r for r in mama_rules if r["id"].startswith("rule_a1_mama_greet_")]
+    need_pool = [r for r in mama_rules if r["id"].startswith("rule_a1_mama_need_")]
+    reaction_pool = [
+      r for r in mama_rules
+      if r["criteria"].get("event") in ("idle_nudge", "repeat_tap", "bedtime")
+      or (r["criteria"].get("event") == "poke" and re.fullmatch(r"rule_a1_mama_poke_(?:09|1\d)", r["id"]))
+    ]
+    context_pool = [r for r in mama_rules if r["id"].startswith("rule_a1_mama_context_")]
+    speak_pool = [r for r in mama_rules if re.fullmatch(r"rule_a1_mama_speak_\d+", r["id"])]
+    asr_pool = [r for r in mama_rules if re.fullmatch(r"rule_a1_mama_asr_\d+", r["id"])]
+
+    self.assertGreaterEqual(len(cheer_pool), 12)
+    self.assertGreaterEqual(len(retry_pool), 10)
+    self.assertGreaterEqual(len(come_pool), 10)
+    self.assertGreaterEqual(len(reaction_pool), 10)
+    self.assertEqual(
+      {r["criteria"].get("targetRoom") for r in room_move_pool if "targetRoom" in r["criteria"]},
+      {
+        "family_house_front", "family_house_living", "family_house_patio",
+        "family_house_kitchen", "family_house_bedroom", "family_house_bathroom",
+      },
+    )
+    for tb in TIME_BLOCKS:
+      tb_rules = [r for r in greet_pool if r["criteria"].get("timeBlock") == tb]
+      self.assertGreaterEqual(len(tb_rules), 3, f"greet {tb} < 3")
+    for area in ("hungry", "tired", "messyHome", "lonely", "bills"):
+      area_rules = [r for r in need_pool if r["criteria"].get("activeNeed") == area]
+      self.assertGreaterEqual(len(area_rules), 3, f"need {area} < 3")
+
+    for r in (
+      cheer_pool + retry_pool + come_pool + room_move_pool
+      + greet_pool + need_pool + reaction_pool
+      + context_pool + speak_pool + asr_pool
+    ):
+      check_new_rule_and_clip(r)
 
   def test_items_have_meanings(self) -> None:
     for item in self.items:
