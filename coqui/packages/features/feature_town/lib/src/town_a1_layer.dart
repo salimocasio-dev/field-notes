@@ -766,7 +766,8 @@ abstract final class TownA1Layer {
 
   /// Returns at most 1 due review item, skill, and exact matching progress key
   /// (`Skill.ear` before `Skill.mouth`, respecting
-  /// [ProgressStore.openForSpeaking]), preferring items in [currentRoomId].
+  /// [ProgressStore.openForSpeaking]), preferring items in [currentRoomId]
+  /// (and [preferredArea] when provided).
   static ({TownItem item, Skill skill, String progressKey})? nextDueReview({
     required TownPack pack,
     required ProgressStore progress,
@@ -774,6 +775,8 @@ abstract final class TownA1Layer {
     required CefrLevel learnerLevel,
     required TownSnapshot snapshot,
     String? currentRoomId,
+    NeedArea? preferredArea,
+    bool inRoomOnly = false,
   }) {
     final roomItemIds = _roomItemIds(pack, currentRoomId);
     final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
@@ -789,11 +792,19 @@ abstract final class TownA1Layer {
       return null;
     }
 
-    ({TownItem item, String progressKey})? pickForSkill(
+    ({
+      ({TownItem item, Skill skill, String progressKey})? inRoomPreferred,
+      ({TownItem item, Skill skill, String progressKey})? inRoomOther,
+      ({TownItem item, Skill skill, String progressKey})? outOfRoom,
+    })
+    scanSkill(
       List<String> keys, {
+      required Skill skill,
       required bool requireSpeaking,
     }) {
-      ({TownItem item, String progressKey})? fallback;
+      ({TownItem item, Skill skill, String progressKey})? inRoomPreferred;
+      ({TownItem item, Skill skill, String progressKey})? inRoomOther;
+      ({TownItem item, Skill skill, String progressKey})? outOfRoom;
       for (final key in keys) {
         if (requireSpeaking && !progress.openForSpeaking(key)) continue;
         final item = resolveItem(key);
@@ -808,50 +819,68 @@ abstract final class TownA1Layer {
         )) {
           continue;
         }
+        final candidate = (item: item, skill: skill, progressKey: key);
         if (roomItemIds.contains(item.id)) {
-          return (item: item, progressKey: key);
+          if (preferredArea != null && item.area == preferredArea) {
+            inRoomPreferred ??= candidate;
+            break;
+          }
+          inRoomOther ??= candidate;
+          if (preferredArea == null) break;
+          continue;
         }
-        fallback ??= (item: item, progressKey: key);
+        if (!inRoomOnly) {
+          outOfRoom ??= candidate;
+        }
       }
-      return fallback;
-    }
-
-    final earDue = progress.due(Skill.ear, at: nowMs);
-    final earPick = pickForSkill(earDue, requireSpeaking: false);
-    if (earPick != null) {
       return (
-        item: earPick.item,
-        skill: Skill.ear,
-        progressKey: earPick.progressKey,
+        inRoomPreferred: inRoomPreferred,
+        inRoomOther: inRoomOther,
+        outOfRoom: outOfRoom,
       );
     }
 
-    final mouthDue = progress.due(Skill.mouth, at: nowMs);
-    final mouthPick = pickForSkill(mouthDue, requireSpeaking: true);
-    if (mouthPick != null) {
-      return (
-        item: mouthPick.item,
-        skill: Skill.mouth,
-        progressKey: mouthPick.progressKey,
-      );
+    final ear = scanSkill(
+      progress.due(Skill.ear, at: nowMs),
+      skill: Skill.ear,
+      requireSpeaking: false,
+    );
+    final mouth = scanSkill(
+      progress.due(Skill.mouth, at: nowMs),
+      skill: Skill.mouth,
+      requireSpeaking: true,
+    );
+    if (preferredArea != null) {
+      return ear.inRoomPreferred ??
+          mouth.inRoomPreferred ??
+          ear.inRoomOther ??
+          mouth.inRoomOther ??
+          ear.outOfRoom ??
+          mouth.outOfRoom;
     }
-
-    return null;
+    return ear.inRoomOther ??
+        mouth.inRoomOther ??
+        ear.outOfRoom ??
+        mouth.outOfRoom;
   }
 
   /// Returns the first unlocked A1 item needing a same-session re-check and
-  /// its exact matching progress key, preferring items in [currentRoomId].
+  /// its exact matching progress key, preferring items in [currentRoomId]
+  /// (and [preferredArea] when provided).
   static ({TownItem item, String progressKey})? nextSessionRecheckItem({
     required TownPack pack,
     required ProgressStore progress,
     required Set<String> localRecheckIds,
     required TownSnapshot snapshot,
     String? currentRoomId,
+    NeedArea? preferredArea,
+    bool inRoomOnly = false,
   }) {
     final roomItemIds = _roomItemIds(pack, currentRoomId);
     final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
         ? computeUnlockedA1Stages(pack: pack, progress: progress)
         : null;
+    ({TownItem item, String progressKey})? inRoomOther;
     ({TownItem item, String progressKey})? fallback;
     for (final item in pack.items.values) {
       if (item.level != CefrLevel.a1) continue;
@@ -877,11 +906,17 @@ abstract final class TownA1Layer {
       }
       if (matchedKey == null) continue;
       if (roomItemIds.contains(item.id)) {
-        return (item: item, progressKey: matchedKey);
+        if (preferredArea == null || item.area == preferredArea) {
+          return (item: item, progressKey: matchedKey);
+        }
+        inRoomOther ??= (item: item, progressKey: matchedKey);
+        continue;
       }
-      fallback ??= (item: item, progressKey: matchedKey);
+      if (!inRoomOnly) {
+        fallback ??= (item: item, progressKey: matchedKey);
+      }
     }
-    return fallback;
+    return inRoomOther ?? fallback;
   }
 
   /// Returns up to [maxBatchSize] unmet unlocked A1 items in strict stage
@@ -1636,7 +1671,7 @@ abstract final class TownA1Layer {
     final clipId = TownA1Teacher.preferredClipId(
       pack,
       ruleClipId: bestRule?.clipId,
-      item: targetItem,
+      item: promptKind == TownPromptKind.speaking ? null : targetItem,
       unrecordedClipIds: unrecordedClipIds,
     );
 

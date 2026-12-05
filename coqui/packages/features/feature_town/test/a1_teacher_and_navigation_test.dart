@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -873,6 +874,329 @@ void main() {
         expect(clips.played, [recordedItemClip]);
       },
     );
+
+    testWidgets(
+      'Mode 4 in need destination room starts due review for item_bread when all kitchen items are met',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(
+            roomId: 'family_house_kitchen',
+            areaNeeds: const {NeedArea.hungry: NeedSeverity.high},
+          ),
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: esPack,
+          clips: clips,
+          progress: progress,
+          reduceMotion: true,
+        );
+        final now = services.clock.nowMs();
+
+        // Mark all A1 items met and not due so every stage is unlocked and all
+        // kitchen items are already met.
+        for (final item in esPack.items.values) {
+          if (item.level != CefrLevel.a1) continue;
+          progress.put(
+            WordRecord(
+              w: item.id,
+              primera: now - 100000,
+              ear: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+              mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+            ),
+          );
+        }
+
+        // Make both a non-hungry kitchen item (earlier due) and item_bread
+        // (NeedArea.hungry) due for review in family_house_kitchen.
+        expect(esPack.items['item_bread']?.area, NeedArea.hungry);
+        expect(esPack.items['item_plate']?.area, isNull);
+        progress.put(
+          WordRecord(
+            w: 'item_plate',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 2, bien: 1, due: now - 5000),
+            mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+          ),
+        );
+        progress.put(
+          WordRecord(
+            w: 'item_bread',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 2, bien: 1, due: now - 1000),
+            mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+          ),
+        );
+
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: services,
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(state.effectiveActivePrompt, isNull);
+
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+
+        expect(state.effectiveActivePrompt, isNotNull);
+        expect(state.effectiveActivePrompt!.kind, TownPromptKind.listening);
+        expect(state.effectiveActivePrompt!.dueWordId, 'item_bread');
+      },
+    );
+
+    testWidgets(
+      'listening celebration audio finishes before Say It Back prompt clip plays and walk away cancels it',
+      (tester) async {
+        _setPhoneView(tester);
+        final mama = esPack.npcs['mama']!;
+        final room = esPack.rooms['family_house_front']!;
+        final acceptedClip = TownA1Teacher.selectFeedbackRule(
+          pack: esPack,
+          speaker: mama,
+          event: 'speech_accepted',
+        )!.clipId!;
+        expect(acceptedClip, 'a1_speech_accepted');
+
+        // Part 1: speaking prompt clip waits until acceptedClip completes.
+        final clips1 = _CompleterClipPlayer(deferredIds: {acceptedClip});
+        final progress1 = FakeProgressStore();
+        final engine1 = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine1,
+                pack: esPack,
+                clips: clips1,
+                progress: progress1,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+
+        final state1 = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final targetId1 = state1.effectiveActivePrompt!.dueWordId!;
+        final speakingClip1 = TownA1Layer.buildA1InteractionPrompt(
+          pack: esPack,
+          targetItem: esPack.items[targetId1]!,
+          skill: Skill.mouth,
+          quietMode: false,
+          speaker: mama,
+          room: room,
+        ).clipId!;
+        expect(speakingClip1, isNotEmpty);
+        expect(speakingClip1, isNot(acceptedClip));
+
+        clips1.played.clear();
+        await tapScenePixel(
+          tester,
+          0,
+          0,
+          area: room.touchAreas.firstWhere((ta) => ta.itemId == targetId1).id,
+        );
+        await tester.pump();
+
+        // UI transitions synchronously, while audio waits on acceptedClip.
+        expect(state1.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        expect(clips1.played, [acceptedClip]);
+        expect(clips1.played, isNot(contains(speakingClip1)));
+
+        clips1.completers[acceptedClip]!.complete(true);
+        await tester.pump();
+
+        expect(clips1.played, [acceptedClip, speakingClip1]);
+
+        // Part 2: walking away before acceptedClip finishes cancels speakingClip.
+        final clips2 = _CompleterClipPlayer(deferredIds: {acceptedClip});
+        final progress2 = FakeProgressStore();
+        final engine2 = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              key: const ValueKey('part2'),
+              services: makeRoomServices(
+                engine: engine2,
+                pack: esPack,
+                clips: clips2,
+                progress: progress2,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+
+        final state2 = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final targetId2 = state2.effectiveActivePrompt!.dueWordId!;
+        clips2.played.clear();
+
+        await tapScenePixel(
+          tester,
+          0,
+          0,
+          area: room.touchAreas.firstWhere((ta) => ta.itemId == targetId2).id,
+        );
+        await tester.pump();
+        expect(clips2.played, [acceptedClip]);
+
+        await tester.tap(find.byKey(TownRoomScreen.walkAwayButtonKey));
+        await tester.pump();
+        expect(state2.effectiveActivePrompt, isNull);
+
+        clips2.completers[acceptedClip]!.complete(true);
+        await tester.pump();
+
+        expect(clips2.played, [acceptedClip]);
+        expect(clips2.played, isNot(contains(speakingClip1)));
+      },
+    );
+
+    testWidgets(
+      'Say It Back never falls back to target word clip when speaking rule clip fails or is unrecorded',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final room = esPack.rooms['family_house_front']!;
+        final mama = esPack.npcs['mama']!;
+        final firstItem = TownA1Teacher.nextUnmetRoomItem(
+          pack: esPack,
+          layout: room,
+          progress: progress,
+          avoidDoorwayOverlap: true,
+        )!;
+        final recordedItemClip = firstItem.forms['clipId']!;
+        expect(recordedItemClip, isNotEmpty);
+
+        final speakingPrompt = TownA1Layer.buildA1InteractionPrompt(
+          pack: esPack,
+          targetItem: firstItem,
+          skill: Skill.mouth,
+          quietMode: false,
+          speaker: mama,
+          room: room,
+        );
+        final speakingRuleClip = speakingPrompt.clipId!;
+        expect(speakingRuleClip, isNot(recordedItemClip));
+
+        // Even with unrecordedClipIds containing all matching speaking rule clips,
+        // buildA1InteractionPrompt for speaking must never fall back to item clip.
+        final unrecordedSpeakingClips = {speakingRuleClip, 'a1_mama_ask_what'};
+        final unrecordedSpeakingPrompt = TownA1Layer.buildA1InteractionPrompt(
+          pack: esPack,
+          targetItem: firstItem,
+          skill: Skill.mouth,
+          quietMode: false,
+          speaker: mama,
+          room: room,
+          unrecordedClipIds: unrecordedSpeakingClips,
+        );
+        expect(unrecordedSpeakingPrompt.clipId, isNot(recordedItemClip));
+
+        final clips = _UnrecordedRuleClipPlayer(
+          unrecordedIds: unrecordedSpeakingClips,
+        );
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
+        final targetId = state.effectiveActivePrompt!.dueWordId!;
+        expect(targetId, firstItem.id);
+
+        clips.played.clear();
+        await tapScenePixel(
+          tester,
+          0,
+          0,
+          area: room.touchAreas.firstWhere((ta) => ta.itemId == targetId).id,
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(state.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        expect(clips.played, ['a1_speech_accepted', 'a1_mama_ask_what']);
+        expect(clips.played, isNot(contains(recordedItemClip)));
+        expect(state.unrecordedClipIds, contains('a1_mama_ask_what'));
+
+        // Repeat and tapping Mamá during Say It Back also never play the word clip.
+        clips.played.clear();
+        await tester.tap(find.byKey(TownRoomScreen.repeatButtonKey));
+        await tester.pump();
+        await tapScenePixel(tester, 0, 0, npc: 'mama');
+        await tester.pump();
+
+        expect(clips.played, isEmpty);
+        expect(clips.played, isNot(contains(recordedItemClip)));
+      },
+    );
   });
 }
 
@@ -893,5 +1217,30 @@ class _UnrecordedRuleClipPlayer extends FakeClipPlayer {
     playedRates.add(1.0);
     if (unrecordedIds.contains(clipId)) return false;
     return true;
+  }
+}
+
+class _CompleterClipPlayer extends FakeClipPlayer {
+  _CompleterClipPlayer({required this.deferredIds});
+
+  final Set<String> deferredIds;
+  final Map<String, Completer<bool>> completers = {};
+
+  @override
+  Future<List<String>> preload(Iterable<String> clipIds) async {
+    preloaded.addAll(clipIds);
+    return const [];
+  }
+
+  @override
+  Future<bool> play(String clipId, {Duration? limit}) {
+    played.add(clipId);
+    playedRates.add(1.0);
+    if (deferredIds.contains(clipId)) {
+      final completer = Completer<bool>();
+      completers[clipId] = completer;
+      return completer.future;
+    }
+    return Future<bool>.value(true);
   }
 }

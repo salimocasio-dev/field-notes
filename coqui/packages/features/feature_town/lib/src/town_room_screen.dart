@@ -202,6 +202,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   NocheMicState _micState = NocheMicState.ready;
   SpeechTurn? _activeSpeechTurn;
   int _speechGeneration = 0;
+  int _clipChainGeneration = 0;
 
   /// Whether A1 Kid + Companion mode is currently active.
   bool get isA1KidMode {
@@ -485,6 +486,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   @override
   void dispose() {
+    _clipChainGeneration++;
     _sleepTransitionTimer?.cancel();
     _cancelSpeechTurn();
     _snapshotSub?.cancel();
@@ -559,6 +561,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _refreshCachedSave();
     }
     if (roomChanged) {
+      _clipChainGeneration++;
       _walkTarget = null;
       _manualPanX = 0.0;
       _hasManualPan = false;
@@ -1452,7 +1455,19 @@ class TownRoomScreenState extends State<TownRoomScreen>
     );
   }
 
-  void _playClipWithFallback(String? primaryClipId, {String? fallbackClipId}) {
+  String? _promptFallbackClipId(
+    TownActivePrompt? prompt,
+    TownItem? targetItem,
+  ) {
+    if (prompt?.kind == TownPromptKind.speaking) return null;
+    return targetItem?.forms['clipId'];
+  }
+
+  Future<bool> _playClipWithFallback(
+    String? primaryClipId, {
+    String? fallbackClipId,
+  }) async {
+    final gen = ++_clipChainGeneration;
     final primary = (primaryClipId != null && primaryClipId.trim().isNotEmpty)
         ? primaryClipId.trim()
         : null;
@@ -1469,26 +1484,25 @@ class TownRoomScreenState extends State<TownRoomScreen>
         ? fallback
         : null;
     final effective = usablePrimary ?? usableFallback;
-    if (effective == null) return;
+    if (effective == null) return false;
     _lastSpokenClipId = effective;
-    unawaited(
-      widget.services.clips.play(effective).then((played) {
-        if (!mounted || played) return;
-        _unrecordedClipIds.add(effective);
-        if (effective == usablePrimary &&
-            usableFallback != null &&
-            usableFallback != effective &&
-            !_unrecordedClipIds.contains(usableFallback)) {
-          _lastSpokenClipId = usableFallback;
-          unawaited(
-            widget.services.clips.play(usableFallback).then((fallbackPlayed) {
-              if (!mounted || fallbackPlayed) return;
-              _unrecordedClipIds.add(usableFallback);
-            }),
-          );
-        }
-      }),
-    );
+    final played = await widget.services.clips.play(effective);
+    if (!mounted) return played;
+    if (played) return true;
+    _unrecordedClipIds.add(effective);
+    if (gen == _clipChainGeneration &&
+        effective == usablePrimary &&
+        usableFallback != null &&
+        usableFallback != effective &&
+        !_unrecordedClipIds.contains(usableFallback)) {
+      _lastSpokenClipId = usableFallback;
+      final fallbackPlayed = await widget.services.clips.play(usableFallback);
+      if (mounted && !fallbackPlayed) {
+        _unrecordedClipIds.add(usableFallback);
+      }
+      return fallbackPlayed;
+    }
+    return false;
   }
 
   void _maybeTriggerA1RoomEntryGuidance({required bool canSetState}) {
@@ -1562,7 +1576,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
             : null;
         _playClipWithFallback(
           activePrompt.clipId,
-          fallbackClipId: targetItem?.forms['clipId'],
+          fallbackClipId: _promptFallbackClipId(activePrompt, targetItem),
         );
         _lockedInteractionHint = null;
         if (canSetState) {
@@ -1581,7 +1595,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
             : null;
         _playClipWithFallback(
           enginePrompt.clipId,
-          fallbackClipId: targetItem?.forms['clipId'],
+          fallbackClipId: _promptFallbackClipId(enginePrompt, targetItem),
         );
         _snapshot = engine.state;
         _activeGuidanceBeat = null;
@@ -1651,7 +1665,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
         : null;
     _playClipWithFallback(
       clipId ?? activePrompt?.clipId,
-      fallbackClipId: targetItem?.forms['clipId'],
+      fallbackClipId: _promptFallbackClipId(activePrompt, targetItem),
     );
 
     _snapshot = engine.state;
@@ -1673,18 +1687,55 @@ class TownRoomScreenState extends State<TownRoomScreen>
   ({TownItem item, Skill skill, String progressKey})? _nextInRoomReviewTarget(
     TownPack pack,
     TownSnapshot snapshot,
-    TownRoomLayout layout,
-  ) {
+    TownRoomLayout layout, {
+    NeedArea? preferredArea,
+  }) {
     final roomItemIds = {
       for (final ta in layout.touchAreas)
         if (ta.itemId != null && ta.itemId!.isNotEmpty) ta.itemId!,
     };
+    if (preferredArea != null) {
+      final areaRecheck = TownA1Layer.nextSessionRecheckItem(
+        pack: pack,
+        progress: widget.services.progress,
+        localRecheckIds: _sessionRecheckIds,
+        snapshot: snapshot,
+        currentRoomId: snapshot.currentRoomId,
+        preferredArea: preferredArea,
+        inRoomOnly: true,
+      );
+      if (areaRecheck != null &&
+          areaRecheck.item.area == preferredArea &&
+          roomItemIds.contains(areaRecheck.item.id)) {
+        return (
+          item: areaRecheck.item,
+          skill: Skill.ear,
+          progressKey: areaRecheck.progressKey,
+        );
+      }
+      final areaDue = TownA1Layer.nextDueReview(
+        pack: pack,
+        progress: widget.services.progress,
+        nowMs: widget.services.clock.nowMs(),
+        learnerLevel: snapshot.learnerLevel,
+        snapshot: snapshot,
+        currentRoomId: snapshot.currentRoomId,
+        preferredArea: preferredArea,
+        inRoomOnly: true,
+      );
+      if (areaDue != null &&
+          areaDue.item.area == preferredArea &&
+          roomItemIds.contains(areaDue.item.id)) {
+        return areaDue;
+      }
+    }
     final recheck = TownA1Layer.nextSessionRecheckItem(
       pack: pack,
       progress: widget.services.progress,
       localRecheckIds: _sessionRecheckIds,
       snapshot: snapshot,
       currentRoomId: snapshot.currentRoomId,
+      inRoomOnly: true,
     );
     if (recheck != null && roomItemIds.contains(recheck.item.id)) {
       return (
@@ -1700,6 +1751,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       learnerLevel: snapshot.learnerLevel,
       snapshot: snapshot,
       currentRoomId: snapshot.currentRoomId,
+      inRoomOnly: true,
     );
     if (due != null && roomItemIds.contains(due.item.id)) {
       return due;
@@ -1779,7 +1831,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     );
     _playClipWithFallback(
       prompt.clipId,
-      fallbackClipId: targetItem.forms['clipId'],
+      fallbackClipId: _promptFallbackClipId(prompt, targetItem),
     );
     void apply() {
       _clearLocalA1PromptState(clearQueue: true);
@@ -1812,6 +1864,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     required TownItem targetItem,
     required String progressKey,
     bool canSetState = true,
+    bool playClip = true,
   }) {
     final speaker = _activeCompanionNpc(pack);
     final prompt = TownA1Layer.buildA1InteractionPrompt(
@@ -1826,10 +1879,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       unlockedStages: _unlockedStages,
       unrecordedClipIds: _unrecordedClipIds,
     );
-    _playClipWithFallback(
-      prompt.clipId,
-      fallbackClipId: targetItem.forms['clipId'],
-    );
+    if (playClip) {
+      unawaited(_playClipWithFallback(prompt.clipId));
+    }
     void apply() {
       _clearLocalA1PromptState(clearQueue: true);
       _localA1Prompt = prompt;
@@ -1853,6 +1905,29 @@ class TownRoomScreenState extends State<TownRoomScreen>
       setState(apply);
     } else {
       apply();
+    }
+  }
+
+  void _startTeacherReviewPrompt({
+    required TownPack pack,
+    required ({TownItem item, Skill skill, String progressKey}) review,
+    bool canSetState = true,
+  }) {
+    if (!_quietMode && review.skill == Skill.mouth) {
+      _startTeacherSpeakingPrompt(
+        pack: pack,
+        targetItem: review.item,
+        progressKey: review.progressKey,
+        canSetState: canSetState,
+      );
+    } else {
+      _startTeacherListeningPrompt(
+        pack: pack,
+        targetItem: review.item,
+        isIntro: false,
+        progressKey: review.progressKey,
+        canSetState: canSetState,
+      );
     }
   }
 
@@ -1903,18 +1978,38 @@ class TownRoomScreenState extends State<TownRoomScreen>
         layout: layout,
         need: topNeed,
       );
-      final roomTarget =
+      final unmetNeedItem =
           (candidate != null &&
               !TownA1Layer.isItemMetInProgress(progress, candidate))
           ? candidate
-          : TownA1Teacher.nextUnmetRoomItem(
-              pack: pack,
-              layout: layout,
-              progress: progress,
-              introducedItemIds: _introducedItemIds,
-              preferUnintroduced: true,
-              avoidDoorwayOverlap: true,
-            );
+          : null;
+      final review = unmetNeedItem == null
+          ? _nextInRoomReviewTarget(
+              pack,
+              snapshot,
+              layout,
+              preferredArea: topNeed,
+            )
+          : null;
+      if (review != null && review.item.area == topNeed) {
+        _startTeacherReviewPrompt(
+          pack: pack,
+          review: review,
+          canSetState: canSetState,
+        );
+        return;
+      }
+
+      final roomTarget =
+          unmetNeedItem ??
+          TownA1Teacher.nextUnmetRoomItem(
+            pack: pack,
+            layout: layout,
+            progress: progress,
+            introducedItemIds: _introducedItemIds,
+            preferUnintroduced: true,
+            avoidDoorwayOverlap: true,
+          );
       if (roomTarget != null) {
         if (!_introducedItemIds.contains(roomTarget.id)) {
           _introducedItemIds.add(roomTarget.id);
@@ -1938,6 +2033,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
           pack: pack,
           targetItem: roomTarget,
           isIntro: true,
+          canSetState: canSetState,
+        );
+        return;
+      }
+
+      if (review != null) {
+        _startTeacherReviewPrompt(
+          pack: pack,
+          review: review,
           canSetState: canSetState,
         );
         return;
@@ -1991,22 +2095,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
       final review = _nextInRoomReviewTarget(pack, snapshot, layout);
       if (review != null) {
-        if (!_quietMode && review.skill == Skill.mouth) {
-          _startTeacherSpeakingPrompt(
-            pack: pack,
-            targetItem: review.item,
-            progressKey: review.progressKey,
-            canSetState: canSetState,
-          );
-        } else {
-          _startTeacherListeningPrompt(
-            pack: pack,
-            targetItem: review.item,
-            isIntro: false,
-            progressKey: review.progressKey,
-            canSetState: canSetState,
-          );
-        }
+        _startTeacherReviewPrompt(
+          pack: pack,
+          review: review,
+          canSetState: canSetState,
+        );
         return;
       }
 
@@ -2113,22 +2206,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
     final review = _nextInRoomReviewTarget(pack, snapshot, layout);
     if (review != null) {
-      if (!_quietMode && review.skill == Skill.mouth) {
-        _startTeacherSpeakingPrompt(
-          pack: pack,
-          targetItem: review.item,
-          progressKey: review.progressKey,
-          canSetState: canSetState,
-        );
-      } else {
-        _startTeacherListeningPrompt(
-          pack: pack,
-          targetItem: review.item,
-          isIntro: false,
-          progressKey: review.progressKey,
-          canSetState: canSetState,
-        );
-      }
+      _startTeacherReviewPrompt(
+        pack: pack,
+        review: review,
+        canSetState: canSetState,
+      );
       return;
     }
 
@@ -2300,16 +2382,20 @@ class TownRoomScreenState extends State<TownRoomScreen>
                 unrecordedClipIds: _unrecordedClipIds,
               )
             : null;
-        if (acceptedRule?.clipId != null &&
-            TownA1Teacher.isClipRecorded(
-              pack,
-              acceptedRule!.clipId,
-              unrecordedClipIds: _unrecordedClipIds,
-            )) {
-          _playClipWithFallback(acceptedRule.clipId);
-        }
+        final acceptedClipId =
+            (acceptedRule?.clipId != null &&
+                TownA1Teacher.isClipRecorded(
+                  pack,
+                  acceptedRule!.clipId,
+                  unrecordedClipIds: _unrecordedClipIds,
+                ))
+            ? acceptedRule.clipId
+            : null;
 
         if (_extraIntroQueue.isNotEmpty) {
+          if (acceptedClipId != null) {
+            unawaited(_playClipWithFallback(acceptedClipId));
+          }
           setState(() {
             _heldCorrectionItemId = null;
             _lastReactedTouchAreaId = itemId;
@@ -2328,12 +2414,35 @@ class TownRoomScreenState extends State<TownRoomScreen>
           _lastReactedTouchAreaId = itemId;
           _sparkleTicks = widget.services.reduceMotion ? 0 : 12;
           _refreshA1UnlockCache();
-          _startTeacherSpeakingPrompt(
-            pack: pack,
-            targetItem: targetItem,
-            progressKey: gradeKey,
-          );
+          if (acceptedClipId != null && acceptedClipId.isNotEmpty) {
+            final acceptedFuture = _playClipWithFallback(acceptedClipId);
+            final gen = _clipChainGeneration;
+            _startTeacherSpeakingPrompt(
+              pack: pack,
+              targetItem: targetItem,
+              progressKey: gradeKey,
+              playClip: false,
+            );
+            unawaited(
+              acceptedFuture.whenComplete(() {
+                if (!mounted || gen != _clipChainGeneration) return;
+                final speakingClip = _localA1Prompt?.clipId;
+                if (speakingClip != null && speakingClip.isNotEmpty) {
+                  unawaited(_playClipWithFallback(speakingClip));
+                }
+              }),
+            );
+          } else {
+            _startTeacherSpeakingPrompt(
+              pack: pack,
+              targetItem: targetItem,
+              progressKey: gradeKey,
+            );
+          }
         } else {
+          if (acceptedClipId != null) {
+            unawaited(_playClipWithFallback(acceptedClipId));
+          }
           final nextBeat = (wasFromTeacher && speaker != null)
               ? _buildPostTeacherBeat(
                   pack: pack,
@@ -2464,7 +2573,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     );
     _playClipWithFallback(
       prompt.clipId,
-      fallbackClipId: targetItem.forms['clipId'],
+      fallbackClipId: _promptFallbackClipId(prompt, targetItem),
     );
     setState(() {
       _clearLocalA1PromptState(clearQueue: true);
@@ -2523,7 +2632,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
           : null;
       _playClipWithFallback(
         prompt.clipId,
-        fallbackClipId: targetItem?.forms['clipId'],
+        fallbackClipId: _promptFallbackClipId(prompt, targetItem),
       );
       return;
     }
@@ -2550,10 +2659,14 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final targetItem = (prompt?.dueWordId != null && pack != null)
         ? pack.items[prompt!.dueWordId!]
         : null;
-    _playClipWithFallback(clipId, fallbackClipId: targetItem?.forms['clipId']);
+    _playClipWithFallback(
+      clipId,
+      fallbackClipId: _promptFallbackClipId(prompt, targetItem),
+    );
   }
 
   void _handleWalkAway() {
+    _clipChainGeneration++;
     _cancelSpeechTurn();
     final engine = widget.services.townEngine;
     engine?.dispatch(const WalkAway());
@@ -3000,6 +3113,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   void _handleSleepAtHome() {
     final engine = widget.services.townEngine;
     if (engine == null) return;
+    _clipChainGeneration++;
     _cancelSpeechTurn();
     engine.dispatch(const SleepAtHome());
     _sleepTransitionTimer?.cancel();
