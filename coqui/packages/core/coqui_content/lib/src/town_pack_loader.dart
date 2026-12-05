@@ -1705,6 +1705,7 @@ final class TownPackLoader {
       merged.npcs,
       buildingIds: merged.buildings.keys.toSet(),
       rooms: rooms,
+      requireRoomSchedule: packCode == 'es',
       issues: issues,
     );
     final dialogueRules = _validateDialogueRules(
@@ -2465,6 +2466,7 @@ final class TownPackLoader {
     Map<String, Map<String, Object?>> rawNpcs, {
     required Set<String> buildingIds,
     required Map<String, TownRoomLayout> rooms,
+    required bool requireRoomSchedule,
     required List<TownPackValidationIssue> issues,
   }) {
     final result = <String, TownNpc>{};
@@ -2582,6 +2584,7 @@ final class TownPackLoader {
         raw['roomSchedule'],
         path: '$path.roomSchedule',
         rooms: rooms,
+        requiredForPack: requireRoomSchedule,
         issues: issues,
       );
 
@@ -2659,8 +2662,19 @@ final class TownPackLoader {
     Object? raw, {
     required String path,
     required Map<String, TownRoomLayout> rooms,
+    required bool requiredForPack,
     required List<TownPackValidationIssue> issues,
   }) {
+    if (requiredForPack && (raw == null || raw is Map && raw.isEmpty)) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_npc',
+          path: path,
+          message: 'NPC roomSchedule must be non-empty for the es pack.',
+        ),
+      );
+      return const {};
+    }
     if (raw == null) return const {};
     if (raw is! Map) {
       issues.add(
