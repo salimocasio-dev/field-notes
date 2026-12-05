@@ -6,6 +6,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
@@ -807,6 +808,68 @@ void main() {
 
         expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
         expect(state.effectiveActivePrompt?.dueWordId, targetItemId);
+      },
+    );
+
+    testWidgets(
+      'Opening items drawer cancels idle nudge, and closing it rearms Mamá idle guidance',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            _a1Snapshot(roomId: 'family_house_front'),
+            ownedHomeItems: const ['radio'],
+          ),
+        );
+
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(state.activeGuidanceBeat?.isRoomGreeting, isTrue);
+
+        await tester.tap(find.byKey(TownRoomScreen.itemsDrawerToggleKey));
+        await tester.pump();
+        expect(
+          find.byKey(TownRoomScreen.placeItemKey('radio')),
+          findsOneWidget,
+        );
+        clips.played.clear();
+
+        await tester.pump(
+          TownMotion.idleNudgeDelay + const Duration(seconds: 2),
+        );
+        expect(state.activeGuidanceBeat?.isRoomGreeting, isTrue);
+        expect(clips.played, isEmpty);
+
+        await tester.tap(find.byKey(TownRoomScreen.itemsDrawerToggleKey));
+        await tester.pump();
+        expect(find.byKey(TownRoomScreen.placeItemKey('radio')), findsNothing);
+        expect(state.activeGuidanceBeat?.isRoomGreeting, isTrue);
+
+        await tester.pump(TownMotion.idleNudgeDelay);
+        expect(state.activeGuidanceBeat?.targetItemId, isNotNull);
+        expect(state.activeGuidanceBeat?.isRoomGreeting, isFalse);
+        expect(clips.played, isNotEmpty);
       },
     );
   });

@@ -1214,7 +1214,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
   void _resetIdleNudgeTimer() {
     _idleNudgeTimer?.cancel();
     if (!mounted || !isA1KidMode || activeCompanionId == null) return;
-    if (effectiveActivePrompt != null) return;
+    if (effectiveActivePrompt != null ||
+        _sleepTransitionActive ||
+        _itemsDrawerOpen) {
+      return;
+    }
     _idleNudgeTimer = Timer(widget.idleNudgeDelay, _handleIdleNudge);
   }
 
@@ -4487,6 +4491,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       setState(() {
         _sleepTransitionActive = false;
       });
+      _resetIdleNudgeTimer();
     });
   }
 
@@ -4873,10 +4878,17 @@ class TownRoomScreenState extends State<TownRoomScreen>
                       onTapNeedBadge: _handleTapNeedBadge,
                       showActiveQuietToggle: _quietMode && !isSpeakingTurn,
                       onToggleQuietMode: _toggleQuietMode,
-                      onToggleItemsDrawer: () => setState(() {
-                        _itemsDrawerOpen = !_itemsDrawerOpen;
-                        _shopFeedbackText = null;
-                      }),
+                      onToggleItemsDrawer: () {
+                        setState(() {
+                          _itemsDrawerOpen = !_itemsDrawerOpen;
+                          _shopFeedbackText = null;
+                        });
+                        if (_itemsDrawerOpen) {
+                          _idleNudgeTimer?.cancel();
+                        } else {
+                          _resetIdleNudgeTimer();
+                        }
+                      },
                       onOpenMap: widget.onOpenMap,
                     ),
                     if (_activeArrivalPlan != null ||
@@ -5024,10 +5036,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
                         onBuyItem: _handleBuyItem,
                         onPlaceHomeItem: _handlePlaceHomeItem,
                         onUseHomeItem: _handleUseHomeItem,
-                        onClose: () => setState(() {
-                          _itemsDrawerOpen = false;
-                          _shopFeedbackText = null;
-                        }),
+                        onClose: () {
+                          setState(() {
+                            _itemsDrawerOpen = false;
+                            _shopFeedbackText = null;
+                          });
+                          _resetIdleNudgeTimer();
+                        },
                       ),
                     ),
                   ),
