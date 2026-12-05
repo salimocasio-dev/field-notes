@@ -11,7 +11,8 @@ import 'package:just_audio/just_audio.dart';
 /// Minimal playback surface of [AudioPlayer] used by [PhoneClipPlayer], allowing
 /// tests to inject a fake without platform audio channels.
 abstract interface class PhoneAudioPlayer {
-  Future<void> setClip(String path, Duration start, Duration end);
+  /// Loads [path] to play from [start] to [end]. A null [end] with a zero [start] plays the whole file.
+  Future<void> setClip(String path, Duration start, Duration? end);
   Future<void> setSpeed(double speed);
   Future<void> setVolume(double volume);
   Future<void> play();
@@ -24,13 +25,15 @@ class _JustAudioClipPlayer implements PhoneAudioPlayer {
   final AudioPlayer _player;
 
   @override
-  Future<void> setClip(String path, Duration start, Duration end) =>
+  Future<void> setClip(String path, Duration start, Duration? end) =>
       _player.setAudioSource(
-        ClippingAudioSource(
-          child: AudioSource.file(path),
-          start: start,
-          end: end,
-        ),
+        end == null && start == Duration.zero
+            ? AudioSource.file(path)
+            : ClippingAudioSource(
+                child: AudioSource.file(path),
+                start: start,
+                end: end,
+              ),
       );
 
   @override
@@ -69,7 +72,8 @@ class _PhonePlayerPool {
 /// The [ClipPlayer] of a phone build. The made sounds are juego.js's own code ([SoundCore]) on a
 /// [PcmGraph] (each rendered once, then played by the plugin). A clip's file is fetched once into the
 /// phone's temporary storage ([preload], or the first [play]) and played by just_audio from its start
-/// mark to its end mark (at least 50 ms, as juego.js's `Math.max(.05, t1 - t0)`).
+/// mark to its end mark (at least 50 ms, as juego.js's `Math.max(.05, t1 - t0)`), or the whole file when
+/// both marks are 0.
 class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   PhoneClipPlayer({
     required this.effects,
@@ -160,12 +164,16 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     StreamSubscription<bool>? sub;
     Timer? lim;
     try {
-      final len = math.max(50, info.endMs - info.startMs);
-      await p.setClip(
-        file.path,
-        Duration(milliseconds: info.startMs),
-        Duration(milliseconds: info.startMs + len),
-      );
+      if (info.startMs == 0 && info.endMs == 0) {
+        await p.setClip(file.path, Duration.zero, null);
+      } else {
+        final len = math.max(50, info.endMs - info.startMs);
+        await p.setClip(
+          file.path,
+          Duration(milliseconds: info.startMs),
+          Duration(milliseconds: info.startMs + len),
+        );
+      }
       await p.setSpeed(rate);
       await p.setVolume(muted ? 0 : 1);
       if (!playing.done.isCompleted) {
