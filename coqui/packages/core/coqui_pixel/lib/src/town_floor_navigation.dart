@@ -285,8 +285,10 @@ final class _TownFloorNavigation {
       final cross = dx * ey - dy * ex;
       if (cross != 0) {
         final t = (ax * ey - ay * ex) / cross;
-        final u = (ax * dy - ay * dx) / cross;
-        if (t > 0 && t < 1 && u >= 0 && u <= 1) cuts.add(t);
+        // Split at the edge's supporting line. Testing the edge parameter
+        // against [0, 1] can discard both incident edges at a rounded vertex.
+        // Extra cuts only subdivide intervals whose floor status is constant.
+        if (t > 0 && t < 1) cuts.add(t);
       } else if (ax * dy == ay * dx) {
         final horizontal = dx.abs() >= dy.abs();
         final t0 = horizontal ? ax / dx : ay / dy;
@@ -386,12 +388,12 @@ final class _TownFloorNavigation {
         final index = result.add(center);
         final cell = _FloorCell(left, right, top.edge, bottom.edge, index);
         result.cells.add(cell);
-        final leftNodes = leftPortals.where(
-          (portal) => cell.contains(result.nodes[portal]),
-        );
-        final rightNodes = rightPortals.where(
-          (portal) => cell.contains(result.nodes[portal]),
-        );
+        final leftNodes = leftPortals
+            .where((portal) => cell.contains(result.nodes[portal]))
+            .toList(growable: false);
+        final rightNodes = rightPortals
+            .where((portal) => cell.contains(result.nodes[portal]))
+            .toList(growable: false);
         for (final portal in [...leftNodes, ...rightNodes]) {
           if (hasSight(center, result.nodes[portal])) {
             result.link(index, portal);

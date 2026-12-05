@@ -303,6 +303,31 @@ void main() {
     },
   );
 
+  test('a segment crossing two decimal notch vertices stays blocked', () {
+    final runtime = TownRoomRuntime(
+      layout: _layout(
+        polygon: const [
+          (x: 0.1, y: 0.6),
+          (x: 90.1, y: 20.6),
+          (x: 100.1, y: 100.6),
+          (x: 68.6, y: 93.6),
+          (x: 39.1, y: 32.6),
+          (x: 28.6, y: 18.6),
+          (x: 21.1, y: 28.6),
+          (x: 19.1, y: 82.6),
+          (x: 10.1, y: 80.6),
+        ],
+      ),
+      obstacles: const [TownObstacleRect(left: 6, top: 5, right: 8, bottom: 7)],
+    );
+    const a = (x: 7.6, y: 25.6);
+    const b = (x: 88.6, y: 43.6);
+    // The chord leaves the floor between (21.1, 28.6) and (39.1, 32.6).
+    expect(runtime.isWalkable(30.1, 30.6), isFalse);
+    expect(runtime.isSegmentWalkable(a, b), isFalse);
+    expect(runtime.isSegmentWalkable(b, a), isFalse);
+  });
+
   test('a fully covered floor has explicit behavior', () {
     const cover = TownObstacleRect(left: 0, top: 0, right: 100, bottom: 100);
     final runtime = TownRoomRuntime(
