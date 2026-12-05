@@ -67,6 +67,12 @@ abstract final class TownRoomKeys {
   static const Key roomTitlePlateKey = ValueKey<String>(
     'town_room_title_plate',
   );
+  static const Key cameraOrbitButtonKey = ValueKey<String>(
+    'town_room_camera_orbit_button',
+  );
+  static const Key cameraZoomButtonKey = ValueKey<String>(
+    'town_room_camera_zoom_button',
+  );
 
   static Key needBadgeKey(NeedArea area) =>
       ValueKey<String>('town_room_need_badge_${area.name}');
@@ -437,6 +443,97 @@ class _HudIconButton extends StatelessWidget {
           child: NocheIcon(icon, size: 18, color: iconColor),
         ),
       ),
+    );
+  }
+}
+
+/// Compact floating Noche camera controls for 3D rooms (corner orbit + 1×/2× zoom).
+class Town3dCameraControls extends StatelessWidget {
+  const Town3dCameraControls({
+    super.key,
+    required this.cameraZoom,
+    required this.onOrbitCorner,
+    required this.onToggleZoom,
+  });
+
+  final int cameraZoom;
+  final VoidCallback onOrbitCorner;
+  final VoidCallback onToggleZoom;
+
+  @override
+  Widget build(BuildContext context) {
+    final isZoomed = cameraZoom > 1;
+    final zoomBg = isZoomed
+        ? NocheColors.chip.withValues(alpha: 0.94)
+        : NocheColors.panel.withValues(alpha: 0.88);
+    final zoomBorder = isZoomed ? NocheColors.next : NocheColors.line;
+    final zoomFg = isZoomed ? NocheColors.next : NocheColors.text;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          button: true,
+          label: TownWording.cameraOrbitSemantic,
+          excludeSemantics: true,
+          onTap: onOrbitCorner,
+          child: GestureDetector(
+            key: TownRoomKeys.cameraOrbitButtonKey,
+            behavior: HitTestBehavior.opaque,
+            onTap: onOrbitCorner,
+            child: Container(
+              height: 32,
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: NocheColors.panel.withValues(alpha: 0.88),
+                borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                border: Border.all(color: NocheColors.line, width: 1),
+              ),
+              alignment: AlignmentDirectional.center,
+              child: const NocheIcon(
+                NocheIcons.replay,
+                size: 16,
+                color: NocheColors.text,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Semantics(
+          button: true,
+          toggled: isZoomed,
+          label: isZoomed
+              ? TownWording.cameraZoomOutSemantic
+              : TownWording.cameraZoomInSemantic,
+          excludeSemantics: true,
+          onTap: onToggleZoom,
+          child: GestureDetector(
+            key: TownRoomKeys.cameraZoomButtonKey,
+            behavior: HitTestBehavior.opaque,
+            onTap: onToggleZoom,
+            child: Container(
+              height: 32,
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: zoomBg,
+                borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                border: Border.all(color: zoomBorder, width: 1),
+              ),
+              alignment: AlignmentDirectional.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NocheIcon(NocheIcons.search, size: 14, color: zoomFg),
+                  const SizedBox(width: 4),
+                  Text(
+                    TownWording.cameraZoomLabel(cameraZoom),
+                    style: NocheType.labelStrong.copyWith(color: zoomFg),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

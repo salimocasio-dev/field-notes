@@ -255,18 +255,22 @@ RenderedRoom renderRoom({
     ),
     ...extraFlags,
   };
+  final frame = StoryFrame(room.sizeW, room.sizeH, 1);
+  final px = playerAt?.x ?? spawn.x;
+  final py = playerAt?.y ?? spawn.y;
+  final cam = bundle.cameraAt(px, py, zoom: 1, frame: frame);
   bundle.renderFrame(
     engine: engine,
     display: display,
-    frame: StoryFrame(room.sizeW, room.sizeH, 1),
-    cam: [0, 0, room.sizeW, room.sizeH],
+    frame: frame,
+    cam: cam,
     snapshot: snap,
     pack: pack,
     isHomeBuilding: isHome,
     activeFlags: flags,
     activeHomeItemToggles: const {},
-    playerX: playerAt?.x ?? spawn.x,
-    playerY: playerAt?.y ?? spawn.y,
+    playerX: px,
+    playerY: py,
     playerDirection: CreatorDirection.front,
     playerPose: CreatorPose.idle,
     animTick: tick,

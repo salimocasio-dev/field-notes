@@ -112,6 +112,20 @@ void main() {
             copyTownSnapshot(engine.state, activePrompt: prompt),
           );
           await tester.pump();
+          if (state.currentVisualBundle!.is3dRoom) {
+            final proj = state.currentVisualBundle!
+                .projectedRectForItemOrTouchArea(
+                  a.id,
+                  corner: state.activeRoomCorner,
+                )!;
+            final cx = proj.x + proj.w / 2;
+            final cam = state.currentCamera;
+            if (cx >= cam[0] + cam[2] - 2) {
+              await tapScenePixel(tester, cam[0] + cam[2] - 12.0, 240.0);
+            } else if (cx <= cam[0] + 2) {
+              await tapScenePixel(tester, cam[0] + 12.0, 240.0);
+            }
+          }
           engine.commands.clear();
           await tapScenePixel(tester, 0, 0, area: a.id);
           expect(

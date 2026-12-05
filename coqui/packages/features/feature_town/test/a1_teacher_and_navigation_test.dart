@@ -306,15 +306,22 @@ void main() {
             reason: 'Return pill should stay removed in $roomId',
           );
 
-          final room = esPack.rooms[roomId]!;
-          final doorway = room.doorways.firstWhere(
+          final state = tester.state<TownRoomScreenState>(
+            find.byType(TownRoomScreen),
+          );
+          final bundle = state.currentVisualBundle!;
+          final doorway = bundle.layout.doorways.firstWhere(
             (d) => d.targetRoomId == expectedParent,
+          );
+          final doorRect = bundle.doorwayRect(
+            doorway,
+            corner: state.activeRoomCorner,
           );
           engine.commands.clear();
           await tapScenePixel(
             tester,
-            doorway.x + doorway.w / 2,
-            doorway.y + doorway.h / 2,
+            doorRect.x + doorRect.w / 2,
+            doorRect.y + doorRect.h / 2,
           );
           await tester.pump();
           expect(

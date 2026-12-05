@@ -9,10 +9,12 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
+import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_audio_preload.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -38,6 +40,7 @@ class TownRoomScreen extends StatefulWidget {
     required this.services,
     this.spritePack,
     this.worldSprites,
+    this.pointPack,
     this.roomCache,
     this.onOpenCloset,
     this.onOpenMap,
@@ -76,6 +79,8 @@ class TownRoomScreen extends StatefulWidget {
   static const Key closetActionButtonKey = TownRoomKeys.closetActionButtonKey;
   static const Key returnDoorwayButtonKey = TownRoomKeys.returnDoorwayButtonKey;
   static const Key roomTitlePlateKey = TownRoomKeys.roomTitlePlateKey;
+  static const Key cameraOrbitButtonKey = TownRoomKeys.cameraOrbitButtonKey;
+  static const Key cameraZoomButtonKey = TownRoomKeys.cameraZoomButtonKey;
 
   static Key needBadgeKey(NeedArea area) => TownRoomKeys.needBadgeKey(area);
   static Key buildingTabKey(String id) => TownRoomKeys.buildingTabKey(id);
@@ -95,6 +100,9 @@ class TownRoomScreen extends StatefulWidget {
 
   /// The Meshy world sprites; loaded by the screen when null. Until they are there the room shows its 3D shell only.
   final TownWorldSpritePack? worldSprites;
+
+  /// Packed 3D point props (`assets/town_props.tpp`); loaded by the screen when null.
+  final TownPointPack? pointPack;
   final TownRoomVisualCache? roomCache;
   final VoidCallback? onOpenCloset;
   final VoidCallback? onOpenMap;
@@ -127,10 +135,22 @@ class TownRoomScreenState extends State<TownRoomScreen>
   TownSave? _cachedSave;
   CreatorSpritePack? _spritePack;
   TownWorldSpritePack? _worldSprites;
+  TownPointPack? _pointPack;
   TownRoomVisualBundle? _bundle;
   PpEngine? _ppEngine;
   String? _loadedRoomKey;
   String? _lastPreloadedAudioKey;
+
+  TownRoomCorner _activeCorner = TownRoomCorner.se;
+  int _cameraZoom = 1;
+  bool _cornerPinnedByUser = false;
+  bool _zoomPinnedByUser = false;
+  bool _allowGuidanceAutoZoom = false;
+  String? _focusedPropTouchAreaId;
+  String? _focusedPropItemId;
+  double _cornerFadeOpacity = 1.0;
+  bool _isCornerTransitioning = false;
+  Timer? _cornerFadeTimer;
 
   StoryFrame _frame = const StoryFrame(frameMaxW, frameMaxH, 1);
   Uint32List _displayPixels = Uint32List(frameMaxW * frameMaxH);
@@ -400,6 +420,73 @@ class TownRoomScreenState extends State<TownRoomScreen>
   /// Remaining sparkle reaction animation ticks.
   int get sparkleTicksRemaining => _sparkleTicks;
 
+  /// Active 3D diorama camera corner (`se`, `sw`, `nw`, `ne`).
+  TownRoomCorner get activeRoomCorner => _activeCorner;
+
+  /// Active whole-number camera zoom multiplier (`1` or `2`).
+  String? get focusedPropTouchAreaId => _focusedPropTouchAreaId;
+  bool get allowGuidanceAutoZoom => _allowGuidanceAutoZoom;
+  bool get zoomPinnedByUser => _zoomPinnedByUser;
+  int get cameraZoom => _cameraZoom;
+
+  /// Whether a short corner-switch fade transition is currently in flight.
+  bool get isCornerTransitioning => _isCornerTransitioning;
+
+  /// Switches the active 3D room corner view (pinning it by default so auto-orbit stops overriding).
+  void setRoomCorner(TownRoomCorner corner, {bool pin = true}) {
+    _cornerPinnedByUser = pin;
+    if (corner == _activeCorner) return;
+    _triggerCornerSwitch(corner);
+  }
+
+  /// Cycles the active 3D room corner view by [step] quarter-turns.
+  void cycleRoomCorner({int step = 1}) {
+    setRoomCorner(_activeCorner.rotated(step), pin: true);
+  }
+
+  /// Sets the whole-number 3D room zoom (`1` or `2`).
+  void setCameraZoom(int zoom, {bool pin = true}) {
+    final targetZoom = zoom <= 1 ? 1 : 2;
+    _zoomPinnedByUser = pin;
+    if (targetZoom == _cameraZoom) return;
+    setState(() {
+      _cameraZoom = targetZoom;
+      _renderCurrentFrame(notifyPaint: true);
+    });
+  }
+
+  /// Toggles the 3D room camera zoom between `1×` and `2×`.
+  void toggleCameraZoom() {
+    setCameraZoom(_cameraZoom == 1 ? 2 : 1, pin: true);
+  }
+
+  void _triggerCornerSwitch(TownRoomCorner nextCorner) {
+    if (nextCorner == _activeCorner) return;
+    _cornerFadeTimer?.cancel();
+    if (widget.services.reduceMotion) {
+      setState(() {
+        _activeCorner = nextCorner;
+        _cornerFadeOpacity = 1.0;
+        _isCornerTransitioning = false;
+        _renderCurrentFrame(notifyPaint: true);
+      });
+      return;
+    }
+    setState(() {
+      _activeCorner = nextCorner;
+      _cornerFadeOpacity = 0.72;
+      _isCornerTransitioning = true;
+      _renderCurrentFrame(notifyPaint: true);
+    });
+    _cornerFadeTimer = Timer(TownMotion.cornerSwitchFade, () {
+      if (!mounted) return;
+      setState(() {
+        _cornerFadeOpacity = 1.0;
+        _isCornerTransitioning = false;
+      });
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -421,6 +508,19 @@ class TownRoomScreenState extends State<TownRoomScreen>
             if (!mounted || _worldSprites != null) return;
             setState(() {
               _worldSprites = pack;
+              _reloadBundleKeepingPlayer();
+            });
+          })
+          .catchError((Object _) {});
+    }
+
+    _pointPack = widget.pointPack ?? TownPointPackLoader.loadedOrNull;
+    if (_pointPack == null) {
+      TownPointPackLoader.load()
+          .then((pack) {
+            if (!mounted || _pointPack != null) return;
+            setState(() {
+              _pointPack = pack;
               _reloadBundleKeepingPlayer();
             });
           })
@@ -466,6 +566,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (!identical(oldWidget.worldSprites, widget.worldSprites) &&
         widget.worldSprites != null) {
       _worldSprites = widget.worldSprites;
+      _reloadBundleKeepingPlayer();
+    }
+    if (!identical(oldWidget.pointPack, widget.pointPack) &&
+        widget.pointPack != null) {
+      _pointPack = widget.pointPack;
       _reloadBundleKeepingPlayer();
     }
     if (!identical(oldWidget.services.townEngine, widget.services.townEngine)) {
@@ -560,6 +665,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     _sleepTransitionTimer?.cancel();
     _roomTitleTimer?.cancel();
     _captionFadeTimer?.cancel();
+    _cornerFadeTimer?.cancel();
     _cancelSpeechTurn();
     _snapshotSub?.cancel();
     _progressSub?.cancel();
@@ -844,6 +950,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
               pack: pack,
               isHomeBuilding: isHome,
               worldSprites: _worldSprites,
+              pointPack: _pointPack,
               block: snapshot.timeBlock,
             )
           : TownRoomVisualBundle.build(
@@ -851,6 +958,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
               pack: pack,
               isHomeBuilding: isHome,
               worldSprites: _worldSprites,
+              pointPack: _pointPack,
               initialBlock: snapshot.timeBlock,
             );
       _ppEngine = PpEngine(w: layout.sizeW, h: layout.sizeH, s: 26);
@@ -864,6 +972,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
         _walkSuppressDoorwayId = null;
         _walkTarget = null;
         _disarmedDoorwayIds.clear();
+        _cornerFadeTimer?.cancel();
+        _activeCorner = TownRoomCorner.se;
+        _cornerPinnedByUser = false;
+        _cameraZoom = 1;
+        _zoomPinnedByUser = false;
+        _allowGuidanceAutoZoom = false;
+        _focusedPropTouchAreaId = null;
+        _focusedPropItemId = null;
+        _cornerFadeOpacity = 1.0;
+        _isCornerTransitioning = false;
 
         TownRoomDoorway? matchingReturn;
         if (fromRoomId != null && fromRoomId != layout.id) {
@@ -1026,7 +1144,90 @@ class TownRoomScreenState extends State<TownRoomScreen>
       suppressBillsNeed: kidMode,
     );
 
-    _cam = bundle.runtime.cameraAt(_playerX, _playerY, zoom: 1, frame: _frame);
+    if (bundle.is3dRoom) {
+      final prompt = effectiveActivePrompt;
+      final isListening = prompt?.kind == TownPromptKind.listening;
+      final companionShowingProp =
+          !isListening &&
+          kidMode &&
+          companionPose == TownNpcPose.kneeling &&
+          ((_allowGuidanceAutoZoom &&
+                  _activeGuidanceBeat?.targetItemId != null) ||
+              _heldCorrectionItemId != null ||
+              prompt?.kind == TownPromptKind.speaking);
+      final autoZoom =
+          !isListening &&
+              ((_focusedPropTouchAreaId != null && _walkTarget == null) ||
+                  companionShowingProp)
+          ? 2
+          : 1;
+      var effectiveZoom = _zoomPinnedByUser ? _cameraZoom : autoZoom;
+      if (!_frame.zooms.contains(effectiveZoom)) {
+        effectiveZoom = 1;
+      }
+      if (!_zoomPinnedByUser) {
+        _cameraZoom = effectiveZoom;
+      }
+
+      final playerProj = bundle.projectFloorPoint(
+        _playerX,
+        _playerY,
+        corner: _activeCorner,
+        block: snapshot.timeBlock,
+      );
+      var focusX = playerProj.x;
+      var focusY = playerProj.y - 16.0;
+      if (effectiveZoom == 2) {
+        final activePropKey =
+            _focusedPropTouchAreaId ??
+            _focusedPropItemId ??
+            _activeGuidanceBeat?.targetItemId ??
+            _heldCorrectionItemId ??
+            prompt?.dueWordId;
+        if (activePropKey != null) {
+          final propRect = bundle.projectedRectForItemOrTouchArea(
+            activePropKey,
+            corner: _activeCorner,
+            block: snapshot.timeBlock,
+          );
+          if (propRect != null) {
+            final px = propRect.x + propRect.w * 0.5;
+            final py = propRect.y + propRect.h * 0.5;
+            final compPos = companionPosition;
+            if (companionShowingProp && compPos != null) {
+              final compProj = bundle.projectFloorPoint(
+                compPos.x,
+                compPos.y,
+                corner: _activeCorner,
+                block: snapshot.timeBlock,
+              );
+              focusX = (compProj.x + px) * 0.5;
+              focusY = ((compProj.y - 16.0) + py) * 0.5;
+            } else {
+              focusX = (playerProj.x + px) * 0.5;
+              focusY = ((playerProj.y - 16.0) + py) * 0.5;
+            }
+          }
+        }
+      }
+      _cam = bundle.cameraAt(
+        _playerX,
+        _playerY,
+        zoom: effectiveZoom,
+        frame: _frame,
+        corner: _activeCorner,
+        focusPicX: focusX,
+        focusPicY: focusY,
+        block: snapshot.timeBlock,
+      );
+    } else {
+      _cam = bundle.runtime.cameraAt(
+        _playerX,
+        _playerY,
+        zoom: 1,
+        frame: _frame,
+      );
+    }
 
     final prompt = effectiveActivePrompt;
     final listeningIds =
@@ -1073,6 +1274,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       isA1KidMode: kidMode,
       lifeStage: _resolvedLifeStage(),
       worldFlags: _cachedSave?.worldFlags ?? const {},
+      corner: _activeCorner,
     );
 
     if (notifyPaint) {
@@ -1122,24 +1324,32 @@ class TownRoomScreenState extends State<TownRoomScreen>
           _walkSuppressDoorwayId = null;
         }
       } else {
+        final stepFromX = _playerX;
+        final stepFromY = _playerY;
         final next = bundle.runtime.moveTowards(
           (x: _playerX, y: _playerY),
           target,
           4.5,
         );
-        final stepDx = next.x - _playerX;
-        final stepDy = next.y - _playerY;
         _playerX = next.x;
         _playerY = next.y;
         _playerPose = CreatorPose.walk;
-        if (stepDx.abs() > stepDy.abs()) {
-          _playerDirection = stepDx >= 0
-              ? CreatorDirection.right
-              : CreatorDirection.left;
-        } else {
-          _playerDirection = stepDy >= 0
-              ? CreatorDirection.front
-              : CreatorDirection.back;
+        _playerDirection = _directionForStep(
+          bundle,
+          stepFromX,
+          stepFromY,
+          next.x,
+          next.y,
+        );
+      }
+      if (bundle.is3dRoom && !_cornerPinnedByUser) {
+        final suggested = bundle.scene3d!.suggestCornerForPlayer(
+          _playerX,
+          _playerY,
+          _activeCorner,
+        );
+        if (suggested != _activeCorner) {
+          _triggerCornerSwitch(suggested);
         }
       }
     }
@@ -1446,6 +1656,31 @@ class TownRoomScreenState extends State<TownRoomScreen>
     _resetIdleNudgeTimer();
   }
 
+  CreatorDirection _directionForStep(
+    TownRoomVisualBundle bundle,
+    double fromX,
+    double fromY,
+    double toX,
+    double toY,
+  ) {
+    if (bundle.is3dRoom) {
+      final p0 = bundle.projectFloorPoint(fromX, fromY, corner: _activeCorner);
+      final p1 = bundle.projectFloorPoint(toX, toY, corner: _activeCorner);
+      final sdx = p1.x - p0.x;
+      final sdy = p1.y - p0.y;
+      if (sdx.abs() > sdy.abs()) {
+        return sdx >= 0 ? CreatorDirection.right : CreatorDirection.left;
+      }
+      return sdy >= 0 ? CreatorDirection.front : CreatorDirection.back;
+    }
+    final dx = toX - fromX;
+    final dy = toY - fromY;
+    if (dx.abs() > dy.abs()) {
+      return dx >= 0 ? CreatorDirection.right : CreatorDirection.left;
+    }
+    return dy >= 0 ? CreatorDirection.front : CreatorDirection.back;
+  }
+
   void _movePlayerTo(TownPoint target, TownRoomVisualBundle bundle) {
     _manualPanX = 0.0;
     _hasManualPan = false;
@@ -1453,15 +1688,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final dx = dest.x - _playerX;
     final dy = dest.y - _playerY;
     if (dx.abs() > 0.5 || dy.abs() > 0.5) {
-      if (dx.abs() > dy.abs()) {
-        _playerDirection = dx >= 0
-            ? CreatorDirection.right
-            : CreatorDirection.left;
-      } else {
-        _playerDirection = dy >= 0
-            ? CreatorDirection.front
-            : CreatorDirection.back;
-      }
+      _playerDirection = _directionForStep(
+        bundle,
+        _playerX,
+        _playerY,
+        dest.x,
+        dest.y,
+      );
     }
     if (widget.services.reduceMotion) {
       _playerX = dest.x;
@@ -1469,6 +1702,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _walkTarget = null;
       _playerPose = CreatorPose.idle;
       _rearmExitedDoorways(bundle);
+      if (bundle.is3dRoom && !_cornerPinnedByUser) {
+        final suggested = bundle.scene3d!.suggestCornerForPlayer(
+          _playerX,
+          _playerY,
+          _activeCorner,
+        );
+        if (suggested != _activeCorner) {
+          _activeCorner = suggested;
+        }
+      }
     } else {
       _walkTarget = dest;
       _playerPose = CreatorPose.walk;
@@ -1522,6 +1765,33 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
   }
 
+  TownTouchArea? _resolveTouchAreaForHit(
+    TownRoomVisualBundle bundle,
+    Town3dHitTarget hit,
+  ) {
+    for (final a in bundle.layout.touchAreas) {
+      if (hit.touchAreaId != null && a.id == hit.touchAreaId) return a;
+      if (hit.itemId != null && a.itemId == hit.itemId) return a;
+    }
+    return null;
+  }
+
+  TownPoint _npcWalkDestination(
+    TownRoomVisualBundle bundle,
+    TownPicRect r,
+    TownTimeBlock block,
+  ) {
+    if (!bundle.is3dRoom) {
+      return (x: r.x + r.w / 2, y: r.y + r.h + 10);
+    }
+    return bundle.unprojectFloor(
+      r.x + r.w / 2,
+      r.y + r.h + 8,
+      corner: _activeCorner,
+      block: block,
+    );
+  }
+
   void _handleTapPixel(int dx, int dy) {
     final snapshot = _snapshot;
     final pack = widget.services.townPack;
@@ -1536,6 +1806,136 @@ class TownRoomScreenState extends State<TownRoomScreen>
       frameW: _frame.w,
       frameH: _frame.h,
     );
+
+    if (bundle.is3dRoom) {
+      // 1. Listening: front-to-back 3D hit test restricted to prompt options.
+      final prompt = effectiveActivePrompt;
+      if (prompt != null && prompt.kind == TownPromptKind.listening) {
+        final options = {
+          for (final opt in prompt.options) (opt.itemId ?? opt.id),
+        };
+        final hit = bundle.hitTest3d(
+          p.x,
+          p.y,
+          corner: _activeCorner,
+          block: snapshot.timeBlock,
+          allowedItemIds: options,
+          includeDoorways: false,
+        );
+        final pick = hit != null ? _resolveTouchAreaForHit(bundle, hit) : null;
+        if (pick != null) {
+          _pendingDoorway = null;
+          _walkSuppressDoorwayId = null;
+          _focusedPropTouchAreaId = pick.id;
+          _focusedPropItemId = pick.itemId;
+          _movePlayerTo(
+            bundle.standSpotForTouchArea(
+              pick,
+              from: (x: _playerX, y: _playerY),
+            ),
+            bundle,
+          );
+          _handleTouchAreaOrItemTap(touchAreaId: pick.id, itemId: pick.itemId);
+          return;
+        }
+      }
+
+      // 2. NPC drawn pixels.
+      for (final entry in _npcDrawn.entries) {
+        if (townFigureNear(entry.value, p.x, p.y)) {
+          final r = _npcHitRects[entry.key];
+          if (r != null) {
+            _pendingDoorway = null;
+            _walkSuppressDoorwayId = null;
+            _focusedPropTouchAreaId = null;
+            _focusedPropItemId = null;
+            _movePlayerTo(
+              _npcWalkDestination(bundle, r, snapshot.timeBlock),
+              bundle,
+            );
+            _handleTapNpc(entry.key);
+            return;
+          }
+        }
+      }
+
+      // 3. 3D projected props and doorways (front-to-back).
+      final hit = bundle.hitTest3d(
+        p.x,
+        p.y,
+        corner: _activeCorner,
+        block: snapshot.timeBlock,
+        includeDoorways: true,
+      );
+      if (hit != null) {
+        if (hit.doorwayId != null) {
+          for (final d in bundle.layout.doorways) {
+            if (d.id == hit.doorwayId) {
+              _focusedPropTouchAreaId = null;
+              _focusedPropItemId = null;
+              _handleDoorwayTap(d, bundle, pack);
+              return;
+            }
+          }
+        }
+        final area = _resolveTouchAreaForHit(bundle, hit);
+        if (area != null) {
+          _pendingDoorway = null;
+          _walkSuppressDoorwayId = null;
+          _allowGuidanceAutoZoom = true;
+          _focusedPropTouchAreaId = area.id;
+          _focusedPropItemId = area.itemId;
+          _movePlayerTo(
+            bundle.standSpotForTouchArea(
+              area,
+              from: (x: _playerX, y: _playerY),
+            ),
+            bundle,
+          );
+          _handleTouchAreaOrItemTap(touchAreaId: area.id, itemId: area.itemId);
+          return;
+        }
+      }
+
+      // 4. NPC box fallback.
+      for (final entry in _npcHitRects.entries) {
+        final r = entry.value;
+        if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
+          _pendingDoorway = null;
+          _walkSuppressDoorwayId = null;
+          _focusedPropTouchAreaId = null;
+          _focusedPropItemId = null;
+          _movePlayerTo(
+            _npcWalkDestination(bundle, r, snapshot.timeBlock),
+            bundle,
+          );
+          _handleTapNpc(entry.key);
+          return;
+        }
+      }
+
+      // 5. Empty floor: unproject onto z=0 and walk there.
+      final floorPt = bundle.unprojectFloor(
+        p.x,
+        p.y,
+        corner: _activeCorner,
+        block: snapshot.timeBlock,
+      );
+      setState(() {
+        _pendingDoorway = null;
+        _walkSuppressDoorwayId = null;
+        _selectedWordMeaning = null;
+        _lastTappedClosetProp = false;
+        _lastTappedBedTouchAreaId = null;
+        _focusedPropTouchAreaId = null;
+        _focusedPropItemId = null;
+        _zoomPinnedByUser = false;
+        _allowGuidanceAutoZoom = false;
+        _movePlayerTo(floorPt, bundle);
+        _renderCurrentFrame(notifyPaint: true);
+      });
+      return;
+    }
 
     // 1. Listening: a tap inside an option's touch area picks that option (nearest centre), whoever stands there.
     final prompt = effectiveActivePrompt;
@@ -2571,6 +2971,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final pack = widget.services.townPack;
     if (engine == null) return;
     _resetIdleNudgeTimer();
+    _allowGuidanceAutoZoom = true;
 
     _selectedWordMeaning = null;
     _lastTappedClosetProp = false;
@@ -4862,9 +5263,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
           );
 
           final isPortrait = maxH >= maxW;
-          final stageScale = isPortrait
-              ? math.max(maxW / _frame.w, maxH / _frame.h)
-              : math.min(maxW / _frame.w, maxH / _frame.h);
+          final stageScale = bundle.is3dRoom
+              ? _frame.scale / dpr
+              : (isPortrait
+                    ? math.max(maxW / _frame.w, maxH / _frame.h)
+                    : math.min(maxW / _frame.w, maxH / _frame.h));
           final displayW = _frame.w * stageScale;
           final displayH = _frame.h * stageScale;
           final topHudClearPicY = pad.top > 0
@@ -4987,7 +5390,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
                   (ta.itemId != null && targetIds.contains(ta.itemId)) ||
                   targetIds.contains(ta.id);
               if (!matchesTarget || camH <= 0) continue;
-              final screenTop = (ta.y - camY) / camH * displayH - clipTop;
+              final taRect = bundle.is3dRoom
+                  ? (bundle.projectedRectForItemOrTouchArea(
+                          ta.id,
+                          corner: _activeCorner,
+                          block: snapshot.timeBlock,
+                        ) ??
+                        (x: ta.x, y: ta.y, w: ta.w, h: ta.h))
+                  : (x: ta.x, y: ta.y, w: ta.w, h: ta.h);
+              final screenTop = (taRect.y - camY) / camH * displayH - clipTop;
               final clearBottom = (maxH - screenTop) + 8;
               if (screenTop > maxH * 0.6 &&
                   clearBottom > subtitleBottom &&
@@ -5250,6 +5661,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
                   ],
                 ),
               ),
+              if (bundle.is3dRoom)
+                PositionedDirectional(
+                  end: 12,
+                  top: pad.top + 60,
+                  child: Town3dCameraControls(
+                    cameraZoom: _cameraZoom,
+                    onOrbitCorner: cycleRoomCorner,
+                    onToggleZoom: toggleCameraZoom,
+                  ),
+                ),
               if (_itemsDrawerOpen)
                 PositionedDirectional(
                   start: 12,
@@ -5386,6 +5807,25 @@ class TownRoomScreenState extends State<TownRoomScreen>
     required bool isHome,
   }) {
     final fitted = StoryFrame.fit(availW * dpr, availH * dpr);
+    if (bundle.is3dRoom) {
+      final maxPicW = bundle.pictureW >= 6
+          ? bundle.pictureW - (bundle.pictureW % 6)
+          : bundle.pictureW;
+      final maxPicH = bundle.pictureH >= 6
+          ? bundle.pictureH - (bundle.pictureH % 6)
+          : bundle.pictureH;
+      final targetW = math.max(12, math.min(fitted.w, maxPicW));
+      final targetH = math.max(12, math.min(fitted.h, maxPicH));
+      if (targetW <= 0 || targetH <= 0) return;
+      if (targetW != _frame.w ||
+          targetH != _frame.h ||
+          fitted.scale != _frame.scale) {
+        _frame = StoryFrame(targetW, targetH, fitted.scale);
+        _displayPixels = Uint32List(targetW * targetH);
+        _renderCurrentFrame(notifyPaint: false, deferFrameCallback: true);
+      }
+      return;
+    }
     final maxLayW = layout.sizeW >= 6
         ? layout.sizeW - (layout.sizeW % 6)
         : layout.sizeW;
@@ -5515,16 +5955,22 @@ class TownRoomScreenState extends State<TownRoomScreen>
                   key: TownRoomKeys.stagePixelViewKey,
                   width: displayW,
                   height: displayH,
-                  child: FittedBox(
-                    fit: BoxFit.fill,
-                    child: PixelView(
-                      pixels: _displayPixels,
-                      width: _frame.w,
-                      height: _frame.h,
-                      repaint: _repaint,
-                      onTapPixel: _handleTapPixel,
-                      semanticLabel: TownWording.roomSceneSemantic(
-                        buildingLabel,
+                  child: AnimatedOpacity(
+                    opacity: bundle.is3dRoom ? _cornerFadeOpacity : 1.0,
+                    duration: (widget.services.reduceMotion || !bundle.is3dRoom)
+                        ? Duration.zero
+                        : TownMotion.cornerSwitchFade,
+                    child: FittedBox(
+                      fit: BoxFit.fill,
+                      child: PixelView(
+                        pixels: _displayPixels,
+                        width: _frame.w,
+                        height: _frame.h,
+                        repaint: _repaint,
+                        onTapPixel: _handleTapPixel,
+                        semanticLabel: TownWording.roomSceneSemantic(
+                          buildingLabel,
+                        ),
                       ),
                     ),
                   ),
@@ -5567,7 +6013,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
                   for (final d in bundle.layout.doorways) {
                     if (!_isActionableDoorway(d)) continue;
-                    final r = bundle.doorwayRect(d);
+                    final r = bundle.doorwayRect(
+                      d,
+                      corner: _activeCorner,
+                      block: snapshot.timeBlock,
+                    );
                     final sx0 = (r.x - _cam[0]) * displayW / camW;
                     final sy0 = (r.y - _cam[1]) * displayH / camH;
                     final sw = r.w * displayW / camW;
@@ -5677,10 +6127,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
                                   onTap: () {
                                     _pendingDoorway = null;
                                     _walkSuppressDoorwayId = null;
-                                    _movePlayerTo((
-                                      x: entry.value.x + entry.value.w / 2,
-                                      y: entry.value.y + entry.value.h + 10,
-                                    ), bundle);
+                                    _focusedPropTouchAreaId = null;
+                                    _focusedPropItemId = null;
+                                    _movePlayerTo(
+                                      _npcWalkDestination(
+                                        bundle,
+                                        entry.value,
+                                        snapshot.timeBlock,
+                                      ),
+                                      bundle,
+                                    );
                                     _handleTapNpc(entry.key);
                                   },
                                 ),

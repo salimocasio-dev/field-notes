@@ -6,6 +6,8 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/shells_generic.dart';
+import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/rooms/town_room_plan.dart';
@@ -13,6 +15,7 @@ import 'package:feature_town/src/rooms/town_room_specs.dart';
 import 'package:feature_town/src/town_item_art.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_item_sprites.dart';
+import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_prop_catalog.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_fx.dart';
@@ -232,6 +235,7 @@ class TownRoomVisualBundle {
     required this.sy,
     required TownTimeBlock initialBlock,
     required _BlockBake initial,
+    this.scene3d,
   }) {
     _blocks[initialBlock] = initial;
   }
@@ -249,11 +253,24 @@ class TownRoomVisualBundle {
   final Map<NeedArea, Sprite> needSprites;
   final TownRoomPlan plan;
   final TownWorldSpritePack? world;
+  final TownKitchen3dScene? scene3d;
 
   /// The doorways of the room in layout picture px (id, rectangle).
   final List<TownDoorway> doorways;
   final double sx, sy;
   final Map<TownTimeBlock, _BlockBake> _blocks = {};
+
+  /// Whether this room renders via the true 3D 4-corner diorama pipeline.
+  bool get is3dRoom => scene3d != null;
+
+  /// Active picture width (288 for 3D rooms, layout width for 2D rooms).
+  int get pictureW => scene3d?.width ?? layout.sizeW;
+
+  /// Active picture height (384 for 3D rooms, layout height for 2D rooms).
+  int get pictureH => scene3d?.height ?? layout.sizeH;
+
+  /// Whether the 3D TPP1 prop pack was available when this bundle was built.
+  bool get hasPointPack => scene3d?.pointPack != null;
 
   /// How many time blocks have been baked.
   int get bakedBlockCount => _blocks.length;
@@ -270,8 +287,13 @@ class TownRoomVisualBundle {
     required TownPack pack,
     required bool isHomeBuilding,
     TownWorldSpritePack? worldSprites,
+    TownPointPack? pointPack,
     TownTimeBlock initialBlock = TownTimeBlock.morning,
   }) {
+    final effectivePointPack = pointPack ?? TownPointPackLoader.loadedOrNull;
+    final scene3d = layout.id == 'family_house_kitchen'
+        ? TownKitchen3dScene(pointPack: effectivePointPack)
+        : null;
     final archetype = TownRoomArt.classifyArchetype(
       layout: layout,
       isHomeBuilding: isHomeBuilding,
@@ -329,6 +351,7 @@ class TownRoomVisualBundle {
               : e.value.x! * sx,
           y: e.value.y * sy,
         ),
+      if (scene3d != null) ...TownKitchen3dScene.safeSpots,
     };
     final floor = [
       for (final p in spec.floorPolygon()) (x: p.x * sx, y: p.y * sy),
@@ -382,32 +405,34 @@ class TownRoomVisualBundle {
       doorways: effectiveDoorways,
     );
 
-    final rawObstacles = <TownObstacleRect>[
-      for (final obs in first.obstacles)
-        TownObstacleRect(
-          left: obs.left * sx,
-          top: obs.top * sy,
-          right: obs.right * sx,
-          bottom: obs.bottom * sy,
-          id: obs.id,
-        ),
-      for (final p in spec.placements)
-        if (p.surface == 0 && p.on == null && p.flag == null && p.solid)
-          if ((p.footprint ??
-                  TownPropCatalog.defaultFootprint(
-                    p.spriteId,
-                    width: p.width,
-                    height: p.height,
-                  ))
-              case final rel?)
-            TownObstacleRect(
-              left: (p.x + rel.left) * sx,
-              top: (p.y + rel.top) * sy,
-              right: (p.x + rel.right) * sx,
-              bottom: (p.y + rel.bottom) * sy,
-              id: p.touchId ?? p.spriteId,
-            ),
-    ];
+    final rawObstacles = scene3d != null
+        ? scene3d.obstacles
+        : <TownObstacleRect>[
+            for (final obs in first.obstacles)
+              TownObstacleRect(
+                left: obs.left * sx,
+                top: obs.top * sy,
+                right: obs.right * sx,
+                bottom: obs.bottom * sy,
+                id: obs.id,
+              ),
+            for (final p in spec.placements)
+              if (p.surface == 0 && p.on == null && p.flag == null && p.solid)
+                if ((p.footprint ??
+                        TownPropCatalog.defaultFootprint(
+                          p.spriteId,
+                          width: p.width,
+                          height: p.height,
+                        ))
+                    case final rel?)
+                  TownObstacleRect(
+                    left: (p.x + rel.left) * sx,
+                    top: (p.y + rel.top) * sy,
+                    right: (p.x + rel.right) * sx,
+                    bottom: (p.y + rel.bottom) * sy,
+                    id: p.touchId ?? p.spriteId,
+                  ),
+          ];
     final spawnPt = spots['spawn'];
     final scaledObstacles = <TownObstacleRect>[
       for (final obs in rawObstacles)
@@ -444,6 +469,7 @@ class TownRoomVisualBundle {
       sy: sy,
       initialBlock: initialBlock,
       initial: _fitBlock(first, layout.sizeW, layout.sizeH),
+      scene3d: scene3d,
     );
   }
 
@@ -609,6 +635,19 @@ class TownRoomVisualBundle {
 
   /// Walkable stand spot beside [area], avoiding solid furniture footprints.
   TownPoint standSpotForTouchArea(TownTouchArea area, {TownPoint? from}) {
+    if (scene3d != null) {
+      final targets = scene3d!
+          .bakeFor(TownTimeBlock.morning, TownRoomCorner.se)
+          .hitTargets;
+      for (final t in targets) {
+        if (t.touchAreaId == area.id ||
+            (area.itemId != null && t.itemId == area.itemId)) {
+          if (t.standPoint != null) {
+            return runtime.clampToWalkable(t.standPoint!.x, t.standPoint!.y);
+          }
+        }
+      }
+    }
     final obs = obstacleForTouchOrItem(
       touchAreaId: area.id,
       itemId: area.itemId,
@@ -637,8 +676,97 @@ class TownRoomVisualBundle {
     );
   }
 
-  /// Picture-space display rectangle for [d], preferring baked doorway bounds.
-  TownPicRect doorwayRect(TownRoomDoorway d) {
+  /// Camera view `[x, y, w, h]` in picture coordinates centered on the player (or [focusPicX], [focusPicY]).
+  List<int> cameraAt(
+    double lx,
+    double ly, {
+    int zoom = 1,
+    required StoryFrame frame,
+    TownRoomCorner corner = TownRoomCorner.se,
+    double? focusPicX,
+    double? focusPicY,
+    TownTimeBlock block = TownTimeBlock.morning,
+  }) {
+    if (scene3d == null) {
+      return runtime.cameraAt(lx, ly, zoom: zoom, frame: frame);
+    }
+    final double fx;
+    final double fy;
+    if (focusPicX != null && focusPicY != null) {
+      fx = focusPicX;
+      fy = focusPicY;
+    } else {
+      final proj = scene3d!.projectFloor(lx, ly, corner, block: block);
+      fx = proj.x;
+      fy = proj.y - 16.0;
+    }
+    return viewAt(
+      fx,
+      fy,
+      zoom,
+      picW: pictureW,
+      picH: pictureH,
+      frameW: frame.w,
+      frameH: frame.h,
+    );
+  }
+
+  /// Resolves a 3D projected bounding-box hit test in picture coordinates.
+  Town3dHitTarget? hitTest3d(
+    double picX,
+    double picY, {
+    TownRoomCorner corner = TownRoomCorner.se,
+    TownTimeBlock block = TownTimeBlock.morning,
+    Set<String>? allowedItemIds,
+    bool includeDoorways = true,
+  }) => scene3d
+      ?.bakeFor(block, corner)
+      .hitTest(
+        picX,
+        picY,
+        allowedItemIds: allowedItemIds,
+        includeDoorways: includeDoorways,
+      );
+
+  /// Unprojects a 3D picture point onto `z = 0` and maps back to canonical floor coordinates.
+  TownPoint unprojectFloor(
+    double picX,
+    double picY, {
+    TownRoomCorner corner = TownRoomCorner.se,
+    TownTimeBlock block = TownTimeBlock.morning,
+  }) {
+    if (scene3d == null) return (x: picX, y: picY);
+    return scene3d!.bakeFor(block, corner).unprojectFloor(picX, picY);
+  }
+
+  /// Projects a canonical floor point `(lx, ly)` to picture coordinates.
+  ({double x, double y}) projectFloorPoint(
+    double lx,
+    double ly, {
+    TownRoomCorner corner = TownRoomCorner.se,
+    TownTimeBlock block = TownTimeBlock.morning,
+  }) {
+    if (scene3d == null) return (x: lx, y: ly);
+    final p = scene3d!.projectFloor(lx, ly, corner, block: block);
+    return (x: p.x, y: p.y);
+  }
+
+  /// Projected picture-space rectangle for a touch area, item, or doorway key.
+  TownPicRect? projectedRectForItemOrTouchArea(
+    String key, {
+    TownRoomCorner corner = TownRoomCorner.se,
+    TownTimeBlock block = TownTimeBlock.morning,
+  }) {
+    if (scene3d != null) {
+      final bake = scene3d!.bakeFor(block, corner);
+      return bake.touchRects[key] ??
+          bake.itemRects[key] ??
+          bake.doorwayRects[key];
+    }
+    return _rectForTouchAreaId(key) ?? _rectForItemOrTouchArea(key);
+  }
+
+  TownPicRect _layoutDoorwayRect(TownRoomDoorway d) {
     for (final bd in doorways) {
       if (bd.id == d.id) {
         return (
@@ -652,9 +780,22 @@ class TownRoomVisualBundle {
     return (x: d.x, y: d.y, w: d.w, h: d.h);
   }
 
+  /// Picture-space display rectangle for [d], preferring projected 3D or baked doorway bounds.
+  TownPicRect doorwayRect(
+    TownRoomDoorway d, {
+    TownRoomCorner corner = TownRoomCorner.se,
+    TownTimeBlock block = TownTimeBlock.morning,
+  }) {
+    if (scene3d != null) {
+      final r = scene3d!.bakeFor(block, corner).doorwayRects[d.id];
+      if (r != null) return r;
+    }
+    return _layoutDoorwayRect(d);
+  }
+
   /// Walkable threshold spot at [d] where walking enters the doorway.
   TownPoint doorwayThresholdPoint(TownRoomDoorway d) {
-    final r = doorwayRect(d);
+    final r = _layoutDoorwayRect(d);
     return switch (d.direction) {
       TownDoorwayDirection.north => runtime.clampToWalkable(
         r.x + r.w / 2,
@@ -696,7 +837,7 @@ class TownRoomVisualBundle {
     double margin = 0.0,
   }) {
     final t = doorwayThresholdPoint(d);
-    final r = doorwayRect(d);
+    final r = _layoutDoorwayRect(d);
     return switch (d.direction) {
       TownDoorwayDirection.north =>
         (pos.x - t.x).abs() <= math.max(16.0, r.w * 0.42) + margin &&
@@ -852,13 +993,15 @@ class TownRoomVisualBundle {
     bool? isA1KidMode,
     TownLifeStage? lifeStage,
     Map<String, Object?> worldFlags = const {},
+    TownRoomCorner corner = TownRoomCorner.se,
   }) {
     final actors = <TownSpriteActor>[];
     // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing
     final feedback = <TownSpriteActor>[];
     final npcHitRects = <String, TownPicRect>{};
-    final blk = _blockFor(snapshot.timeBlock);
-    final light = blk.light;
+    final bake3d = scene3d?.bakeFor(snapshot.timeBlock, corner);
+    final blk = bake3d == null ? _blockFor(snapshot.timeBlock) : null;
+    final light = bake3d?.light ?? blk!.light;
     ShadowCast shadowAt(double fx, double fy, double r) {
       final g = engine.unproject(fx, fy);
       return (x: g.x, y: g.y, z: 0.0, r: r);
@@ -976,10 +1119,34 @@ class TownRoomVisualBundle {
       (x: clampedPlayer.x, y: clampedPlayer.y),
     ];
     final placedHitRects = <TownPicRect>[];
+    final actors3d =
+        <
+          ({
+            Sprite sprite,
+            double lx,
+            double ly,
+            double sx,
+            double sy,
+            double d,
+            double shadowR,
+          })
+        >[];
+    if (bake3d != null) {
+      final p3d = bake3d.projectFloor(clampedPlayer.x, clampedPlayer.y);
+      actors3d.add((
+        sprite: playerRoomSprite,
+        lx: clampedPlayer.x,
+        ly: clampedPlayer.y,
+        sx: p3d.x,
+        sy: p3d.y + slumpOffsetY,
+        d: p3d.d,
+        shadowR: 0.45,
+      ));
+    }
 
     TownPicRect hitRectFor(double cx, double cy, double w, double h) => (
-      x: TownRoomArt.clampDouble(cx - w / 2, 0.0, layout.sizeW - w),
-      y: TownRoomArt.clampDouble(cy - (h - 2), 0.0, layout.sizeH - h),
+      x: TownRoomArt.clampDouble(cx - w / 2, 0.0, pictureW - w),
+      y: TownRoomArt.clampDouble(cy - (h - 2), 0.0, pictureH - h),
       w: w,
       h: h,
     );
@@ -1141,27 +1308,76 @@ class TownRoomVisualBundle {
       }
 
       npcSprite = TownRoomFx.lit(npcSprite, light);
-      npcDrawnOut?[npc.id] = (sprite: npcSprite, x: spot.x, y: spot.y + hop);
-      actors.add(
-        TownSpriteActor(
-          id: 'npc_${npc.id}',
+      if (bake3d != null) {
+        final np = bake3d.projectFloor(spot.x, spot.y);
+        npcDrawnOut?[npc.id] = (sprite: npcSprite, x: np.x, y: np.y + hop);
+        final hitRect = hitRectFor(np.x, np.y, hitW, hitH);
+        placedActors.add(spot);
+        placedHitRects.add(hitRect);
+        npcHitRects[npc.id] = hitRect;
+        primaryNpcRect ??= hitRect;
+        actors3d.add((
           sprite: npcSprite,
-          x: spot.x,
-          y: spot.y + hop,
-          shadow: shadowAt(spot.x, spot.y, animalSpriteId != null ? 0.3 : 0.42),
-        ),
+          lx: spot.x,
+          ly: spot.y,
+          sx: np.x,
+          sy: np.y + hop,
+          d: np.d,
+          shadowR: animalSpriteId != null ? 0.3 : 0.42,
+        ));
+      } else {
+        npcDrawnOut?[npc.id] = (sprite: npcSprite, x: spot.x, y: spot.y + hop);
+        actors.add(
+          TownSpriteActor(
+            id: 'npc_${npc.id}',
+            sprite: npcSprite,
+            x: spot.x,
+            y: spot.y + hop,
+            shadow: shadowAt(
+              spot.x,
+              spot.y,
+              animalSpriteId != null ? 0.3 : 0.42,
+            ),
+          ),
+        );
+        final hitRect = hitRectFor(spot.x, spot.y, hitW, hitH);
+        placedActors.add(spot);
+        placedHitRects.add(hitRect);
+        npcHitRects[npc.id] = hitRect;
+        primaryNpcRect ??= hitRect;
+      }
+    }
+
+    if (bake3d != null) {
+      _render3dFrame(
+        bake: bake3d,
+        display: display,
+        frame: frame,
+        cam: cam,
+        activeFlags: activeFlags,
+        animTick: animTick,
+        actors3d: actors3d,
+        clampedPlayer: clampedPlayer,
+        playerRoomSprite: playerRoomSprite,
+        slumpOffsetY: slumpOffsetY,
+        topNeed: topNeed,
+        isKidBody: TownRoomFx.isKidBody(snapshot.appearance.bodyId),
+        lockedTouchAreaIds: lockedTouchAreaIds,
+        listeningOptionItemIds: listeningOptionItemIds,
+        guidedTargetItemId: guidedTargetItemId,
+        guidedDoorwayId: guidedDoorwayId,
+        heldCorrectionItemId: heldCorrectionItemId,
+        primaryNpcRect: primaryNpcRect,
+        highlightTouchAreaId: highlightTouchAreaId,
+        sparkleTicks: sparkleTicks,
       );
-      final hitRect = hitRectFor(spot.x, spot.y, hitW, hitH);
-      placedActors.add(spot);
-      placedHitRects.add(hitRect);
-      npcHitRects[npc.id] = hitRect;
-      primaryNpcRect ??= hitRect;
+      return npcHitRects;
     }
 
     // 2a. The baked room's foreground pieces, the things only a flag shows, the need cues and the room's life.
     final pre = <void Function()>[];
     final post = <void Function()>[];
-    for (final c in blk.cuts) {
+    for (final c in blk!.cuts) {
       actors.add(
         TownSpriteActor(
           id: 'cut',
@@ -1560,6 +1776,293 @@ class TownRoomVisualBundle {
     copyViewToDisplay(engine, display, cam, frameW: frame.w, frameH: frame.h);
 
     return npcHitRects;
+  }
+
+  void _render3dFrame({
+    required Town3dCornerBake bake,
+    required Uint32List display,
+    required StoryFrame frame,
+    required List<num> cam,
+    required Set<String> activeFlags,
+    required int animTick,
+    required List<
+      ({
+        Sprite sprite,
+        double lx,
+        double ly,
+        double sx,
+        double sy,
+        double d,
+        double shadowR,
+      })
+    >
+    actors3d,
+    required TownPoint clampedPlayer,
+    required Sprite playerRoomSprite,
+    required int slumpOffsetY,
+    required NeedArea? topNeed,
+    required bool isKidBody,
+    required Set<String> lockedTouchAreaIds,
+    required List<String> listeningOptionItemIds,
+    required String? guidedTargetItemId,
+    required String? guidedDoorwayId,
+    required String? heldCorrectionItemId,
+    required TownPicRect? primaryNpcRect,
+    required String? highlightTouchAreaId,
+    required int sparkleTicks,
+  }) {
+    final e3d = bake.engine;
+    bake.baked.restoreInto(e3d);
+
+    final dirtyProp = scene3d?.pointPack?['prop_dirty_dishes'];
+    if (activeFlags.contains(TownVisualFlags.needMessyHome) &&
+        dirtyProp != null) {
+      e3d.drawPointProp(
+        dirtyProp,
+        0.96,
+        -2.16,
+        0.92,
+        scale: 0.42,
+        castShadow: false,
+      );
+    }
+
+    for (final a in actors3d) {
+      final w = bake.floorSpace.toWorld(a.lx, a.ly);
+      e3d.castShadow(w.x, w.y, 0.0, a.shadowR);
+    }
+    e3d.applyShadows(e3d.groundZ);
+
+    // Sort back-to-front by projected depth (ascending d) with index stability.
+    final sorted =
+        [for (var i = 0; i < actors3d.length; i++) (idx: i, actor: actors3d[i])]
+          ..sort((a, b) {
+            final cmp = a.actor.d.compareTo(b.actor.d);
+            return cmp != 0 ? cmp : a.idx.compareTo(b.idx);
+          });
+    for (final item in sorted) {
+      final a = item.actor;
+      TownRoom3dRenderer.blitDepthTested(e3d, a.sprite, a.sx, a.sy, a.d);
+    }
+
+    // Stove steam over projected pot top.
+    final potRect = bake.touchRects['ta_fh_kitchen_pot'];
+    if (potRect != null) {
+      TownRoomFx.steam(
+        e3d,
+        potRect.x + potRect.w * 0.5,
+        potRect.y + 2.0,
+        animTick,
+      );
+    }
+
+    if (activeFlags.contains(TownVisualFlags.needLonely)) {
+      for (var i = 0; i < e3d.pix.length; i++) {
+        if (e3d.zb[i] <= -50.0) continue;
+        final c = e3d.pix[i];
+        e3d.pix[i] = e3d.rgb(
+          (c & 255) * 0.72,
+          ((c >> 8) & 255) * 0.76,
+          ((c >> 16) & 255) * 0.88,
+        );
+      }
+    }
+
+    TownPicRect? rect3d(String key) =>
+        bake.touchRects[key] ?? bake.itemRects[key] ?? bake.doorwayRects[key];
+
+    void blitFeedback(Sprite s, double x, double y, {int alpha = 255}) {
+      TownRoomFx.blit(
+        e3d,
+        s,
+        (x + 0.5).floor(),
+        (y + 0.5).floor(),
+        alpha: alpha,
+      );
+    }
+
+    if (topNeed != null) {
+      final iconSprite = needSprites[topNeed];
+      if (iconSprite != null) {
+        final playerProj = bake.projectFloor(clampedPlayer.x, clampedPlayer.y);
+        final lift = isKidBody ? playerRoomSprite.h + 3 : 54;
+        blitFeedback(
+          iconSprite,
+          playerProj.x - (iconSprite.w >> 1),
+          playerProj.y - lift + slumpOffsetY - iconSprite.h,
+        );
+      }
+    }
+
+    if (lockedTouchAreaIds.isNotEmpty) {
+      for (final taId in lockedTouchAreaIds) {
+        final r = bake.touchRects[taId];
+        if (r == null) continue;
+        final bracket = TownRoomArt.buildHighlightBracketSprite(
+          r.w.round() + 2,
+          r.h.round() + 2,
+          color: TownRoomArt.creamShade,
+        );
+        blitFeedback(bracket, r.x - 1, r.y - 1, alpha: 165);
+      }
+    }
+
+    if (listeningOptionItemIds.isNotEmpty) {
+      final color = (animTick & 2) == 0
+          ? TownRoomArt.skyHighlight
+          : TownRoomArt.amberSoft;
+      for (final itemId in listeningOptionItemIds) {
+        final r = rect3d(itemId);
+        if (r == null) continue;
+        TownRoomFx.rectRim(e3d, r.x, r.y, r.w, r.h, color);
+      }
+    }
+
+    if (guidedTargetItemId != null &&
+        !listeningOptionItemIds.contains(guidedTargetItemId)) {
+      final r = rect3d(guidedTargetItemId);
+      if (r != null) {
+        final color = (animTick & 2) == 0
+            ? TownRoomArt.amber
+            : TownRoomArt.amberSoft;
+        TownRoomFx.rectRim(e3d, r.x, r.y, r.w, r.h, color);
+        final bounce = animTick == 0
+            ? 0
+            : const [0, -1, -2, -1][(animTick ~/ 3) % 4];
+        final pip = _buildGuidedPipSprite(color);
+        blitFeedback(
+          pip,
+          TownRoomArt.clampDouble(r.x + r.w / 2 - 3.5, 1.0, pictureW - 8.0),
+          TownRoomArt.clampDouble(r.y - 7.0 + bounce, 1.0, pictureH - 6.0),
+        );
+      }
+    }
+
+    if (guidedDoorwayId != null) {
+      final doorRect = bake.doorwayRects[guidedDoorwayId];
+      if (doorRect != null) {
+        final bw = math.max(8, doorRect.w.round() + 2);
+        final bh = math.max(8, doorRect.h.round() + 2);
+        final color = (animTick & 2) == 0
+            ? TownRoomArt.amber
+            : TownRoomArt.amberSoft;
+        final bracket = TownRoomArt.buildHighlightBracketSprite(
+          bw,
+          bh,
+          color: color,
+        );
+        blitFeedback(
+          bracket,
+          TownRoomArt.clampDouble(
+            doorRect.x - 1,
+            0.0,
+            math.max(0.0, pictureW - bw.toDouble()),
+          ),
+          TownRoomArt.clampDouble(
+            doorRect.y - 1,
+            0.0,
+            math.max(0.0, pictureH - bh.toDouble()),
+          ),
+        );
+        final arrowBounce = animTick == 0
+            ? 0
+            : const [0, -1, -2, -1][(animTick ~/ 3) % 4];
+        final arrow = _buildGuidedArrowSprite(color);
+        final arrowY = doorRect.y + doorRect.h + 2.0 <= pictureH - 7.0
+            ? doorRect.y + doorRect.h + 2.0 + arrowBounce
+            : math.max(2.0, doorRect.y - 8.0 + arrowBounce);
+        blitFeedback(
+          arrow,
+          TownRoomArt.clampDouble(
+            doorRect.x + doorRect.w / 2 - 4.5,
+            1.0,
+            math.max(1.0, pictureW - 10.0),
+          ),
+          TownRoomArt.clampDouble(arrowY, 1.0, math.max(1.0, pictureH - 7.0)),
+        );
+        for (final d in layout.doorways) {
+          if (d.id != guidedDoorwayId) continue;
+          final tp = doorwayThresholdPoint(d);
+          final tProj = bake.projectFloor(tp.x, tp.y);
+          TownRoomFx.chevronPulse(e3d, tProj.x, tProj.y, 2, animTick);
+          break;
+        }
+      }
+    }
+
+    if (heldCorrectionItemId != null) {
+      final targetRect = rect3d(heldCorrectionItemId);
+      if (targetRect != null) {
+        TownRoomFx.rectRim(
+          e3d,
+          targetRect.x,
+          targetRect.y,
+          targetRect.w,
+          targetRect.h,
+          TownRoomArt.amber,
+        );
+      }
+      final heldSprite = itemSprites[heldCorrectionItemId];
+      if (heldSprite != null) {
+        final hx = primaryNpcRect != null
+            ? primaryNpcRect.x + primaryNpcRect.w + 2
+            : pictureW * 0.56;
+        final hy = primaryNpcRect != null
+            ? primaryNpcRect.y + 18
+            : pictureH * 0.42;
+        blitFeedback(
+          TownRoomArt.buildHeldItemBadgeSprite(heldSprite),
+          TownRoomArt.clampDouble(hx, 4.0, pictureW - 26.0),
+          TownRoomArt.clampDouble(hy, 4.0, pictureH - 26.0),
+        );
+      }
+    }
+
+    if (highlightTouchAreaId != null && sparkleTicks > 0) {
+      final r = rect3d(highlightTouchAreaId);
+      if (r != null) {
+        final sparkleW = r.w.round() + 8;
+        final sparkleH = r.h.round() + 8;
+        blitFeedback(
+          TownRoomArt.buildSparkleBurstSprite(
+            sparkleW,
+            sparkleH,
+            animTick: animTick,
+          ),
+          TownRoomArt.clampDouble(
+            r.x - 4,
+            0.0,
+            math.max(0.0, (pictureW - sparkleW).toDouble()),
+          ),
+          TownRoomArt.clampDouble(
+            r.y - 4,
+            0.0,
+            math.max(0.0, (pictureH - sparkleH).toDouble()),
+          ),
+        );
+      }
+    }
+
+    copyViewToDisplay(e3d, display, cam, frameW: frame.w, frameH: frame.h);
+  }
+
+  static Sprite _buildGuidedPipSprite(int color) {
+    final pip = Buf(7, 5);
+    pip.rect(2, 0, 3, 2, TownRoomArt.amberSoft);
+    pip.rect(1, 2, 5, 1, color);
+    pip.rect(2, 3, 3, 1, color);
+    pip.px(3, 4, TownRoomArt.outline);
+    return pip.done();
+  }
+
+  static Sprite _buildGuidedArrowSprite(int color) {
+    final arrow = Buf(9, 6);
+    arrow.px(4, 0, color);
+    arrow.rect(3, 1, 3, 1, TownRoomArt.amberSoft);
+    arrow.rect(2, 2, 5, 1, color);
+    arrow.rect(3, 3, 3, 2, color);
+    arrow.rect(3, 5, 3, 1, TownRoomArt.outline);
+    return arrow.done();
   }
 
   static List<TownSpriteActor> _stableByY(List<TownSpriteActor> actors) {

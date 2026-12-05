@@ -137,9 +137,20 @@ Future<void> tapScenePixel(
   // [area] names a touch area and [npc] a person: the tap goes to the centre of where they are drawn now.
   final bundle = state.currentVisualBundle;
   if (area != null && bundle != null) {
-    final a = bundle.layout.touchAreas.firstWhere((t) => t.id == area);
-    picX = a.x + a.w / 2;
-    picY = a.y + a.h / 2;
+    final projected = bundle.is3dRoom
+        ? bundle.projectedRectForItemOrTouchArea(
+            area,
+            corner: state.activeRoomCorner,
+          )
+        : null;
+    if (projected != null) {
+      picX = projected.x + projected.w / 2;
+      picY = projected.y + projected.h / 2;
+    } else {
+      final a = bundle.layout.touchAreas.firstWhere((t) => t.id == area);
+      picX = a.x + a.w / 2;
+      picY = a.y + a.h / 2;
+    }
   }
   if (npc != null) {
     final r = state.npcHitRects[npc]!;

@@ -229,6 +229,14 @@ abstract final class TownWording {
   static String returnDoorwaySemantic(String destination) =>
       'Go to $destination';
 
+  // 3D room camera controls
+  static const String cameraOrbitSemantic = 'Rotate room view';
+  static const String cameraZoomInSemantic = 'Zoom in';
+  static const String cameraZoomOutSemantic = 'Zoom out';
+
+  /// Concise multiplier label for the 3D room zoom toggle pill.
+  static String cameraZoomLabel(int zoom) => '$zoom×';
+
   /// Humanized fallback label for a room ID when no sign text exists.
   static String roomFallbackLabel(String roomId) {
     var stripped = roomId;
