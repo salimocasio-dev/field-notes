@@ -27352,10 +27352,9 @@ registerProcessor("audioConcatProcessor", AudioConcatProcessor);
 `);
 	//#endregion
 	//#region src/platform/web/addLibsamplerateModule.ts
-	const LIBSAMPLERATE_JS = "https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/dist/libsamplerate.worklet.js";
 	async function addLibsamplerateModule(context, customPath) {
-		const libsamplerateUrl = customPath || LIBSAMPLERATE_JS;
-		await context.audioWorklet.addModule(libsamplerateUrl);
+		if (!customPath) throw new Error("[ConversationalAI] libsampleratePath is required: the resampler worklet is self-hosted");
+		await context.audioWorklet.addModule(customPath);
 	}
 	//#endregion
 	//#region src/utils/calculateVolume.ts
@@ -28151,6 +28150,7 @@ registerProcessor("rawAudioProcessor", RawAudioProcessor);
 			...connection.outputFormat,
 			outputDeviceId: options.outputDeviceId,
 			workletPaths: options.workletPaths,
+			libsampleratePath: options.libsampleratePath,
 			audioContext: audioContext ?? void 0
 		})]);
 		const detachInput = attachInputToConnection(input, connection);
