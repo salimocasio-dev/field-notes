@@ -61,7 +61,7 @@ WAVE1_A1_VOICES = {
   "colmado_clerk","guagua_driver","police_civic","vendor_plaza",
   "fonda_mesera","fonda_cook","doctor",
 }
-WAVE1_SPEND_CAP_USD = 0.29
+WAVE1_SPEND_CAP_USD = 0.60
 
 DAY1_ROOMS = ("family_house_front", "family_house_living")
 DAY1_MAMA_CONCEPTS = (
@@ -839,16 +839,20 @@ class SpanishTownPackTest(unittest.TestCase):
       # Restore valid non-empty file for subsequent cases
       w1_mp3.write_bytes(b"ID3dummy")
 
-      # c. Total amountSpentUsd > 0.29 fails specifically on the cap check
+      # c. Total amountSpentUsd > 0.60 fails specifically on the cap check
       bad_total = copy.deepcopy(valid)
-      bad_total["costEstimate"]["amountSpentUsd"] = 0.2901
-      with self.assertRaisesRegex(AssertionError, "not less than or equal to 0.29"):
+      bad_total["costEstimate"]["amountSpentUsd"] = 0.6001
+      with self.assertRaisesRegex(
+        AssertionError, rf"not less than or equal to {re.escape(str(WAVE1_SPEND_CAP_USD))}$"
+      ):
         self._assert_audio_manifest_spend_and_recordings(bad_total, tmp_path)
 
-      # d. waves.wave1_a1.amountSpentUsd > 0.29 fails specifically on the cap check
+      # d. waves.wave1_a1.amountSpentUsd > 0.60 fails specifically on the cap check
       bad_w1 = copy.deepcopy(valid)
-      bad_w1["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = 0.2901
-      with self.assertRaisesRegex(AssertionError, "not less than or equal to 0.29"):
+      bad_w1["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"] = 0.6001
+      with self.assertRaisesRegex(
+        AssertionError, rf"not less than or equal to {re.escape(str(WAVE1_SPEND_CAP_USD))}$"
+      ):
         self._assert_audio_manifest_spend_and_recordings(bad_w1, tmp_path)
 
       # e. waves.wave2_a2.amountSpentUsd != 0.0
