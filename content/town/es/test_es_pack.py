@@ -593,6 +593,7 @@ class SpanishTownPackTest(unittest.TestCase):
       item_key = f"item_{suffix}"
       if item_key not in self.items_by_id and suffix.endswith(f"_{c['speakerId']}"):
         item_key = f"item_{suffix[: -len(c['speakerId']) - 1]}"
+      self.assertIn(item_key, self.items_by_id, f"{cid} maps to unknown item {item_key!r}")
       forms = self.items_by_id[item_key]["forms"]
       art = forms["article"]
       self.assertIn(art, ("el", "la", "los", "las"))
@@ -807,11 +808,12 @@ class SpanishTownPackTest(unittest.TestCase):
         if "{" in tmpl:
           if (iid := r["criteria"].get("itemId")) in self.items_by_id:
             forms = self.items_by_id[iid]["forms"]
-            tmpl = (
-              tmpl.replace("{item:article}", forms["article"])
-              .replace("{item:singular}", forms["singular"])
-              .replace("{item:plural}", forms["plural"])
-            )
+            if "article" in forms:
+              tmpl = tmpl.replace("{item:article}", forms["article"])
+            if "singular" in forms:
+              tmpl = tmpl.replace("{item:singular}", forms["singular"])
+            if "plural" in forms:
+              tmpl = tmpl.replace("{item:plural}", forms["plural"])
         if "{" not in tmpl:
           manifest_text = WHITESPACE_RX.sub(" ", INLINE_TAG_RX.sub("", clip["text"])).strip()
           rule_text = WHITESPACE_RX.sub(" ", tmpl).strip()
@@ -1250,11 +1252,18 @@ class SpanishTownPackTest(unittest.TestCase):
 
     # c. Dropping a baseline category below WAVE1_MIN_CAT_COUNTS fails
     low_cat = copy.deepcopy(pos_audio)
-    poke_cid = next(cid for cid, c in low_cat["clips"].items() if c["metadata"].get("cat") == "a1_poke")
-    del low_cat["clips"][poke_cid]
-    low_cat["costEstimate"]["waves"]["wave1_a1"]["clipCount"] -= 1
-    low_cat["costEstimate"]["clipCount"] -= 1
-    low_cat_rules = [r for r in pos_rules if r.get("clipId") != poke_cid]
+    poke_cids = [
+      cid
+      for cid, c in low_cat["clips"].items()
+      if c["metadata"].get("wave", 2) == 1 and c["metadata"].get("cat") == "a1_poke"
+    ]
+    remove_count = max(1, len(poke_cids) - WAVE1_MIN_CAT_COUNTS["a1_poke"] + 1)
+    removed_pokes = set(poke_cids[:remove_count])
+    for cid in removed_pokes:
+      del low_cat["clips"][cid]
+    low_cat["costEstimate"]["waves"]["wave1_a1"]["clipCount"] -= len(removed_pokes)
+    low_cat["costEstimate"]["clipCount"] -= len(removed_pokes)
+    low_cat_rules = [r for r in pos_rules if r.get("clipId") not in removed_pokes]
     with self.assertRaisesRegex(AssertionError, "wave1 category a1_poke"):
       self._assert_wave1_manifest_bounds_and_integrity(low_cat, low_cat_rules)
 
