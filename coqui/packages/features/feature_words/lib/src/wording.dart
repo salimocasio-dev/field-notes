@@ -35,6 +35,8 @@ abstract final class WordsWording {
   static const String nothingTwice = 'Nothing is added twice.';
   static const String hearWord = 'Hear the word';
   static const String stopWord = 'Stop the word';
+  static const String phoneVoice = "Phone's voice";
+  static const String hearWordPhoneVoice = "Hear the word in the phone's voice";
   static String seeWord(String word) => 'See $word';
   static String useTyped(String typed) => 'Use "$typed" instead';
 

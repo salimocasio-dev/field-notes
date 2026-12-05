@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_words/src/add_box.dart';
 import 'package:feature_words/src/words_tab.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,8 +20,11 @@ class WordsModule implements FeatureModule {
     builder: (_) => WordsTab(services: s),
   );
 
-  /// Nothing but its own tab.
+  /// Answers its own tab and [AddWordRoute]; null for everything else.
   @override
-  Widget? screenFor(AppRoute route, Services s) =>
-      route is TabRoute && route.tab == 'words' ? WordsTab(services: s) : null;
+  Widget? screenFor(AppRoute route, Services s) => switch (route) {
+    TabRoute(tab: 'words') => WordsTab(services: s),
+    AddWordRoute() => AddWordSheet(services: s),
+    _ => null,
+  };
 }

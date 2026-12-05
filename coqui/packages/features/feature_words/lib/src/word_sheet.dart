@@ -26,7 +26,11 @@ class WordSheet {
     required this.pair,
     required this.lines,
     this.stageMax = defaultStageMax,
-  }) : loop = ClipLoop(clips: services.clips, haptics: services.haptics);
+  }) : loop = ClipLoop(
+         clips: services.clips,
+         haptics: services.haptics,
+         phoneVoice: services.phoneVoice,
+       );
 
   final Services services;
   final WordRecord record;
@@ -110,6 +114,15 @@ class WordSheet {
     commitMeaning();
     loop.closed();
   }
+
+  /// Disposes controllers and [loop] if the sheet was never built into a body.
+  void disposeIfUnbuilt() {
+    if (_built || _bodyGone) return;
+    _bodyGone = true;
+    loop.dispose();
+    meaningController.dispose();
+    meaningFocus.dispose();
+  }
 }
 
 class _WordSheetBody extends StatefulWidget {
@@ -142,9 +155,10 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
 
   @override
   void dispose() {
-    // The meaning is saved by `closed`, called after the sheet's route
-    // completes, not from here.
+    // Save any pending edit before the controllers are disposed (covers
+    // external navigation/unmount, e.g. browser or system back).
     _sheet.meaningFocus.removeListener(_focusChanged);
+    _sheet.commitMeaning();
     _sheet._bodyGone = true;
     _sheet.loop.dispose();
     _sheet.meaningController.dispose();
@@ -176,9 +190,17 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
       lang.script,
     ).copyWith(color: NocheColors.text);
     final solo = _sheet.soloClip;
-    final speaker = solo == null
-        ? null
-        : SpeakerButton(clipId: solo, loop: _sheet.loop);
+    final usesPhoneVoice =
+        solo == null && _sheet.loop.canSpeak(lang.recognitionLocale);
+    final speaker = solo != null
+        ? SpeakerButton(clipId: solo, loop: _sheet.loop)
+        : usesPhoneVoice
+        ? PhoneVoiceSpeaker(
+            word: r.w,
+            locale: lang.recognitionLocale,
+            loop: _sheet.loop,
+          )
+        : null;
 
     final heading = Text(
       r.w,
@@ -224,6 +246,7 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
                     ? WordsWording.noPictureYet
                     : WordsWording.noPicture,
                 speaker: speaker,
+                wideSpeaker: usesPhoneVoice,
               ),
             ),
           if (_sheet.editable)
@@ -349,6 +372,7 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
     required Widget heading,
     required String caption,
     required Widget? speaker,
+    bool wideSpeaker = false,
   }) {
     return Container(
       key: const Key('word-sheet-tile'),
@@ -362,7 +386,11 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
         children: [
           Padding(
             padding: EdgeInsetsDirectional.symmetric(
-              horizontal: speaker == null ? 16 : 64,
+              horizontal: speaker == null
+                  ? 16
+                  : wideSpeaker
+                  ? 96
+                  : 64,
               vertical: 16,
             ),
             child: Column(
