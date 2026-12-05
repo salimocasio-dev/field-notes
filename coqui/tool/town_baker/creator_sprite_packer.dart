@@ -1,25 +1,28 @@
 // Packs the baked character sheets (bodies, hairs, gear) into the Character
 // Creator bundle: `creator_manifest.json` + `creator_sprites.bin`, the two
-// files `feature_town` loads with `CreatorSpritePack`.
+// files `feature_town` loads with `CreatorSpritePack`. Angled bakes go into
+// the separate `creator_angled_manifest.json` + `creator_angled_sprites.bin`.
 //
 // Pure Dart (dart: libraries only). Reuses the PNG reader and the RLE encoder
 // of the world sprite packer.
 //
 // The bundle is a plain cut of the baked sheets: every 48x64 cell is stored as
 // RLE `[count 1..255, index]` pairs, in the file order bodies (idle, then walk;
-// each pose by direction front, right, back, left; then frames), hairs (per
+// each pose by manifest direction, then frames), hairs (per
 // direction: back, then front) and gear (per direction). The palette of an
 // asset is the PNG palette (PLTE + tRNS) as 0xAABBGGRR, `max(22, highest index
 // used + 1)` entries long.
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'png_codec.dart';
+import 'rasterizer.dart' show BakeDirection, OrthoCamera;
 import 'world_sprite_packer.dart';
 
-/// The pack's directions, in cell order.
+/// The default pack's directions, in cell order.
 const creatorDirections = ['front', 'right', 'back', 'left'];
 
 /// The poses a body carries in the bundle, in file order.
@@ -161,11 +164,15 @@ bool outputInsidePackage(Directory out) {
 
 /// Packs the catalog from [inputs] (baked folders; a later folder wins per
 /// asset). Ids in [exclude] are left out. A `_rigged` suffix on a baked id is
-/// ignored.
+/// ignored. Set [angled] to pack the eight yaws baked at 30° pitch.
 CreatorPack packCreatorSprites(
   List<Directory> inputs, {
   Set<String> exclude = const {},
+  bool angled = false,
 }) {
+  final directions = angled
+      ? [for (final yaw in BakeDirection.eightYaws) yaw.id]
+      : creatorDirections;
   final sources = <String, _Source>{};
   for (final dir in inputs) {
     final file = File('${dir.path}/manifest.json');
@@ -213,22 +220,33 @@ CreatorPack packCreatorSprites(
     return out;
   }
 
-  // The asset must be baked at 48 x 64 (the baker has --cell-size).
-  void checkCellSize(_Source s, String id) {
+  void checkBake(_Source s, String id) {
     if (s.entry['cellWidth'] != _cellW || s.entry['cellHeight'] != _cellH) {
       throw CreatorPackError(
         '$id is baked at ${s.entry['cellWidth']}x${s.entry['cellHeight']}, '
         'the creator bundle needs ${_cellW}x$_cellH',
       );
     }
+    final pitch = s.entry['cameraPitchDegrees'];
+    if (angled && pitch != OrthoCamera.pitchDegrees) {
+      throw CreatorPackError(
+        '$id in ${s.dir.path} has cameraPitchDegrees ${pitch ?? 'missing'}. '
+        'Expected ${OrthoCamera.pitchDegrees} for --angled. '
+        'Bake with --angled-characters.',
+      );
+    }
+    final bakedDirections = s.entry['directions'];
+    for (final d in directions) {
+      if (bakedDirections is! List || !bakedDirections.contains(d)) {
+        throw CreatorPackError('$id has no direction $d');
+      }
+    }
   }
 
   // The cell of direction [d] at column [col]. The row comes from the asset's
   // own `directions` list, not from an assumed order.
   Uint8List cellOf(_Source s, String id, DecodedPng p, int col, String d) {
-    final dirs = s.entry['directions'];
-    final row = dirs is List ? dirs.indexOf(d) : -1;
-    if (row < 0) throw CreatorPackError('$id has no direction $d');
+    final row = (s.entry['directions'] as List).indexOf(d);
     if ((col + 1) * _cellW > p.width || (row + 1) * _cellH > p.height) {
       throw CreatorPackError(
         '$id: the ${p.width}x${p.height} sheet is too small for the cell of '
@@ -275,7 +293,7 @@ CreatorPack packCreatorSprites(
 
   Map<String, Object?> body(String id) {
     final s = need(id);
-    checkCellSize(s, id);
+    checkBake(s, id);
     final p = sheet(s, id, 'sheet');
     maxIndex = 0;
     final poses = <String, Object?>{};
@@ -283,8 +301,7 @@ CreatorPack packCreatorSprites(
       final q = (s.entry['poses'] as Map)[pose] as Map?;
       if (q == null) throw CreatorPackError('$id has no pose $pose');
       final byDir = <String, Object?>{'fps': q['fps']};
-      for (var r = 0; r < creatorDirections.length; r++) {
-        final d = creatorDirections[r];
+      for (final d in directions) {
         final anchors = (q['anchors'] as Map)[d] as List;
         byDir[d] = [
           for (var f = 0; f < (q['frameCount'] as int); f++)
@@ -302,28 +319,28 @@ CreatorPack packCreatorSprites(
 
   Map<String, Object?> hair(String id) {
     final s = need(id);
-    checkCellSize(s, id);
+    checkBake(s, id);
     final back = sheet(s, id, 'hairBackSheet');
     final front = sheet(s, id, 'hairFrontSheet');
     maxIndex = 0;
     final dirs = <String, Object?>{};
-    for (var r = 0; r < creatorDirections.length; r++) {
-      final d = creatorDirections[r];
+    final ponytail = id == 'hair_ponytail';
+    for (final d in directions) {
       final a = anchor(anchorsOf(s, 'default', d));
-      final ponytail = id == 'hair_ponytail';
-      // Ponytail: front view as baked with an empty back layer; the other
-      // views drawn smaller and raised.
+      // Ease the correction halfway in at the two yaws next to the front.
       if (ponytail && d != 'front') {
-        final radius = round2((a['headRadiusPx'] as num) / _ponytailScale);
+        final frontDiagonal = d == 'front_right' || d == 'front_left';
+        final scale = frontDiagonal ? (1 + _ponytailScale) / 2 : _ponytailScale;
+        final raise = frontDiagonal ? _ponytailRaise / 2 : _ponytailRaise;
+        final radius = round2((a['headRadiusPx'] as num) / scale);
         a['headRadiusPx'] = radius;
-        a['headY'] = round2((a['headY'] as num) + _ponytailRaise * radius);
+        a['headY'] = round2((a['headY'] as num) + raise * radius);
       }
+      final hideBack = ponytail && d == 'front';
+      // The angled pack requires the row even where the tail is hidden.
+      final backCell = !hideBack || angled ? cellOf(s, id, back, 0, d) : null;
       dirs[d] = {
-        'back': put(
-          ponytail && d == 'front'
-              ? Uint8List(_cellW * _cellH)
-              : cellOf(s, id, back, 0, d),
-        ),
+        'back': put(hideBack ? Uint8List(_cellW * _cellH) : backCell!),
         'front': put(cellOf(s, id, front, 0, d)),
         ...a,
       };
@@ -333,7 +350,7 @@ CreatorPack packCreatorSprites(
 
   Map<String, Object?> gear(String id) {
     final s = need(id);
-    checkCellSize(s, id);
+    checkBake(s, id);
     final p = sheet(s, id, 'sheet');
     maxIndex = 0;
     final face = faceGear[id];
@@ -341,8 +358,7 @@ CreatorPack packCreatorSprites(
     if (face == null) {
       final hat = hatGear[id];
       final handRadius = handGear[id];
-      for (var r = 0; r < creatorDirections.length; r++) {
-        final d = creatorDirections[r];
+      for (final d in directions) {
         final baked = anchorsOf(s, 'default', d);
         final a = anchor(baked);
         if (hat != null) {
@@ -375,9 +391,9 @@ CreatorPack packCreatorSprites(
     // Face gear: the accent slots become the hair slots (cells and palette),
     // the back cell is empty, and the anchors place it on the face.
     final cells = [
-      for (var r = 0; r < creatorDirections.length; r++)
+      for (final d in directions)
         Uint8List.fromList([
-          for (final v in cellOf(s, id, p, 0, creatorDirections[r]))
+          for (final v in cellOf(s, id, p, 0, d))
             v >= _accentSlot && v < _accentSlot + _slotCount
                 ? v - _accentSlot + _hairSlot
                 : v,
@@ -400,12 +416,14 @@ CreatorPack packCreatorSprites(
     final frontBox = box(cells[0]);
     if (frontBox == null) throw CreatorPackError('$id has an empty front cell');
     final radius = frontBox[2] / face.widthInRadii;
-    for (var r = 0; r < creatorDirections.length; r++) {
-      final d = creatorDirections[r];
+    for (var r = 0; r < directions.length; r++) {
+      final d = directions[r];
       final b = box(cells[r]) ?? frontBox; // the back cell is blanked below
       final side = switch (d) {
         'right' => face.side,
         'left' => -face.side,
+        'front_right' || 'back_right' => face.side * math.sqrt1_2,
+        'front_left' || 'back_left' => -face.side * math.sqrt1_2,
         _ => 0.0,
       };
       final cx = b[0] + b[2] / 2 - 0.5;
@@ -441,7 +459,8 @@ CreatorPack packCreatorSprites(
     'version': 1,
     'cellWidth': _cellW,
     'cellHeight': _cellH,
-    'directions': creatorDirections,
+    'directions': directions,
+    if (angled) 'cameraPitchDegrees': OrthoCamera.pitchDegrees,
     'bodies': bodies,
     'hairs': hairs,
     'gears': gears,

@@ -14,27 +14,41 @@ import '../town_baker/png_codec.dart';
 import '../town_baker/world_sprite_packer.dart';
 
 const _dirs = ['front', 'right', 'back', 'left'];
+const _angledDirs = [
+  'front',
+  'front_right',
+  'right',
+  'back_right',
+  'back',
+  'back_left',
+  'left',
+  'front_left',
+];
 
 Map<String, Object?> _anchors(
+  List<String> directions,
   double x,
   double y,
   double r, [
   int frames = 1,
   bool hands = false,
   Map<String, int>? bbox,
-]) => {
-  for (final d in _dirs)
-    d: [
-      for (var f = 0; f < frames; f++)
-        {
-          'head': {'x': x, 'y': y},
-          'headRadiusPx': r,
-          // A body's right hand moves with the frame: (30 + f, 40 + f / 2).
-          if (hands) 'handRight': {'x': 30.0 + f, 'y': 40.0 + f / 2},
-          'bbox2d': ?bbox,
-        },
-    ],
-};
+]) {
+  double offset(int i) => directions.length == 8 ? i / 2 : 0;
+  return {
+    for (final (i, d) in directions.indexed)
+      d: [
+        for (var f = 0; f < frames; f++)
+          {
+            'head': {'x': x + offset(i), 'y': y},
+            'headRadiusPx': r,
+            if (hands)
+              'handRight': {'x': 30.0 + f + offset(i), 'y': 40.0 + f / 2},
+            'bbox2d': ?bbox,
+          },
+      ],
+  };
+}
 
 /// The ids the first three bundles carried, in order, and the ones added since.
 const _oldBodies = [
@@ -88,12 +102,12 @@ void _sheet(
   file.parent.createSync(recursive: true);
   file.writeAsBytesSync(
     encodeIndexedPng(w, rows * 64, px, [
-      for (var i = 0; i < 32; i++) rgba(i, 0, 255 - i, i == 0 ? 0 : 255),
+      for (var i = 0; i < 64; i++) rgba(i, 0, 255 - i, i == 0 ? 0 : 255),
     ]),
   );
 }
 
-/// Index 14..17 pixels in a box of a face-gear row (front/back, right/left).
+/// Index 14..17 pixels in a box of a face-gear row.
 void _faceBox(Uint8List px, int w, int row, int x0, int y0, int bw, int bh) {
   for (var y = y0; y < y0 + bh; y++) {
     for (var x = x0; x < x0 + bw; x++) {
@@ -104,8 +118,9 @@ void _faceBox(Uint8List px, int w, int row, int x0, int y0, int bw, int bh) {
 }
 
 /// Writes a baked folder with the whole catalog. [suffix] is added to ids.
-/// [order] is the order of the rows of every sheet (and of the `directions`
-/// list); the picture of each direction is the same whatever the order.
+/// [order] orders the rows of each sheet unless overridden by [assetOrders].
+/// Each [angled] asset has eight directions and a pitch of 30 unless
+/// overridden by [assetPitches].
 /// [cellSize] bakes an asset at another size, [dropDirection] takes a direction
 /// out of an asset's `directions`, [shortRows] gives a sheet fewer rows and
 /// [shortCols] a body sheet fewer columns.
@@ -114,7 +129,10 @@ Directory _baked({
   int base = 2,
   Set<String> skip = const {},
   int tallIndex = 0,
-  List<String> order = _dirs,
+  bool angled = false,
+  List<String>? order,
+  Map<String, List<String>> assetOrders = const {},
+  Map<String, int?> assetPitches = const {},
   Map<String, List<int>> cellSize = const {},
   Map<String, String> dropDirection = const {},
   Map<String, int> shortRows = const {},
@@ -122,27 +140,36 @@ Directory _baked({
 }) {
   final dir = Directory.systemTemp.createTempSync('creator_baked_');
   final assets = <String, Object?>{};
-  int canon(String d) => _dirs.indexOf(d); // the direction's own number
+  final directions = angled ? _angledDirs : _dirs;
+  List<String> rowsFor(String id) => assetOrders[id] ?? order ?? directions;
+  int canon(String d) => directions.indexOf(d);
   void add(String id, Map<String, Object?> entry) {
     if (skip.contains(id)) return;
     final size = cellSize[id] ?? const [48, 64];
+    final pitch = assetPitches.containsKey(id)
+        ? assetPitches[id]
+        : angled
+        ? 30
+        : null;
     assets['$id$suffix'] = {
       'cellWidth': size[0],
       'cellHeight': size[1],
       'directions': [
-        for (final d in order)
+        for (final d in rowsFor(id))
           if (dropDirection[id] != d) d,
       ],
+      'cameraPitchDegrees': ?pitch,
       ...entry,
     };
   }
 
   for (final id in creatorBodyIds) {
+    final rows = rowsFor(id);
     _sheet(
       File('${dir.path}/sprites/$id$suffix.png'),
       shortCols[id] ?? 4,
-      shortRows[id] ?? 4,
-      (c, r) => base + c + 4 * canon(order[r]),
+      shortRows[id] ?? rows.length,
+      (c, r) => base + c + 4 * canon(rows[r]),
       paint: id == 'body_toddler' && tallIndex > 0
           ? (px, w) => px[0] = tallIndex
           : null,
@@ -154,55 +181,60 @@ Directory _baked({
           'fps': 4,
           'frameCount': 2,
           'startColumn': 0,
-          'anchors': _anchors(24.5, 14.25, 9.5, 2, true),
+          'anchors': _anchors(directions, 24.5, 14.25, 9.5, 2, true),
         },
         'walk': {
           'fps': 10,
           'frameCount': 2,
           'startColumn': 2,
-          'anchors': _anchors(24.5, 14.25, 9.5, 2, true),
+          'anchors': _anchors(directions, 24.5, 14.25, 9.5, 2, true),
         },
       },
     });
   }
   for (final id in creatorHairIds) {
-    final rows = shortRows[id] ?? 4;
+    final rows = rowsFor(id);
     _sheet(
       File('${dir.path}/sprites/${id}_back.png'),
       1,
-      rows,
-      (c, r) => 2 + canon(order[r]),
+      shortRows[id] ?? rows.length,
+      (c, r) => 2 + canon(rows[r]),
     );
     _sheet(
       File('${dir.path}/sprites/${id}_front.png'),
       1,
-      rows,
-      (c, r) => 6 + canon(order[r]),
+      shortRows[id] ?? rows.length,
+      (c, r) => 6 + canon(rows[r]),
     );
     add(id, {
       'hairBackSheet': 'sprites/${id}_back.png',
       'hairFrontSheet': 'sprites/${id}_front.png',
       'poses': {
-        'default': {'anchors': _anchors(24.0, 30.5, 4.75)},
+        'default': {'anchors': _anchors(directions, 24.0, 30.5, 4.75)},
       },
     });
   }
   for (final id in creatorGearIds) {
+    final rows = rowsFor(id);
     _sheet(
       File('${dir.path}/sprites/$id$suffix.png'),
       1,
-      shortRows[id] ?? 4,
+      shortRows[id] ?? rows.length,
       (c, r) => 0,
       paint: (px, w) {
-        final rows = px.length ~/ (w * 64);
-        for (var r = 0; r < rows; r++) {
-          final d = order[r];
+        final rowCount = px.length ~/ (w * 64);
+        for (var r = 0; r < rowCount; r++) {
+          final d = rows[r];
           if (faceGear.containsKey(id)) {
-            if (d == 'front' || d == 'back') {
-              _faceBox(px, w, r, 10, 30, 20, 10); // 20 x 10 (back is blanked)
-            } else {
-              _faceBox(px, w, r, 20, 30, 8, 8); // right, left: 8 x 8
-            }
+            final (x, y, bw, bh) = switch (d) {
+              'front' || 'back' => (10, 30, 20, 10),
+              'front_right' => (18, 31, 12, 8),
+              'back_right' => (20, 32, 6, 6),
+              'back_left' => (17, 29, 8, 6),
+              'front_left' => (12, 30, 12, 8),
+              _ => (20, 30, 8, 8),
+            };
+            _faceBox(px, w, r, x, y, bw, bh);
           } else {
             px[(r * 64 + 5) * w + 5] = 2 + canon(d);
           }
@@ -214,6 +246,7 @@ Directory _baked({
       'poses': {
         'default': {
           'anchors': _anchors(
+            directions,
             24.0,
             30.0,
             4.5,
@@ -246,7 +279,10 @@ void main() {
     int base = 2,
     Set<String> skip = const {},
     int tallIndex = 0,
-    List<String> order = _dirs,
+    bool angled = false,
+    List<String>? order,
+    Map<String, List<String>> assetOrders = const {},
+    Map<String, int?> assetPitches = const {},
     Map<String, List<int>> cellSize = const {},
     Map<String, String> dropDirection = const {},
     Map<String, int> shortRows = const {},
@@ -257,7 +293,10 @@ void main() {
       base: base,
       skip: skip,
       tallIndex: tallIndex,
+      angled: angled,
       order: order,
+      assetOrders: assetOrders,
+      assetPitches: assetPitches,
       cellSize: cellSize,
       dropDirection: dropDirection,
       shortRows: shortRows,
@@ -719,6 +758,177 @@ void main() {
     expect(a.manifestJson.endsWith('\n'), isFalse);
   });
 
+  group('angled pack', () {
+    test('packs canonical rows and frames with anchors from each asset', () {
+      final source = baked(
+        angled: true,
+        order: _angledDirs.reversed.toList(),
+        assetOrders: {
+          'hair_bob': [..._angledDirs.skip(3), ..._angledDirs.take(3)],
+          'acc_cap': [..._angledDirs.skip(5), ..._angledDirs.take(5)],
+        },
+      );
+      final pack = packCreatorSprites([source], angled: true);
+      final m = _json(pack);
+      expect(m['directions'], _angledDirs);
+      expect(m['cameraPitchDegrees'], 30);
+      final poses = m['bodies']['body_child']['poses'] as Map;
+      final hair = m['hairs']['hair_bob']['directions'] as Map;
+      final gear = m['gears']['acc_cap']['directions'] as Map;
+      expect(hair.keys, _angledDirs);
+      expect(gear.keys, _angledDirs);
+      for (final (p, pose) in ['idle', 'walk'].indexed) {
+        final byDirection = poses[pose] as Map;
+        expect(byDirection.keys, ['fps', ..._angledDirs]);
+        expect(byDirection['fps'], p == 0 ? 4 : 10);
+        for (final (r, d) in _angledDirs.indexed) {
+          final frames = byDirection[d] as List;
+          expect(frames, hasLength(2));
+          for (final (f, frame) in frames.indexed) {
+            expect(_cell(pack, frame).toSet(), {2 + 4 * r + 2 * p + f});
+            expect(frame['headX'], 24.5 + r / 2);
+            expect(frame['headY'], 14.25);
+            expect(frame['headRadiusPx'], 9.5);
+            expect(frame['handX'], 30 + r / 2 + f);
+            expect(frame['handY'], 40 + f / 2);
+          }
+        }
+      }
+      for (final (r, d) in _angledDirs.indexed) {
+        expect(_cell(pack, hair[d]['back']).toSet(), {2 + r});
+        expect(_cell(pack, hair[d]['front']).toSet(), {6 + r});
+        expect(hair[d]['headX'], 24 + r / 2);
+        expect(_cell(pack, gear[d])[5 * 48 + 5], 2 + r);
+        expect(gear[d]['headX'], 24 + r / 2);
+      }
+
+      final repeat = packCreatorSprites([source], angled: true);
+      final canonical = packCreatorSprites([baked(angled: true)], angled: true);
+      for (final other in [repeat, canonical]) {
+        expect(pack.manifestJson, other.manifestJson);
+        expect(pack.bin, other.bin);
+      }
+    });
+
+    test('face gear follows each cell with projected diagonal offsets', () {
+      final pack = packCreatorSprites([baked(angled: true)], angled: true);
+      final gears = _json(pack)['gears'];
+      const expected = {
+        'acc_mustache': [
+          (19.5, 27.83),
+          (15.96, 27.83),
+          (12.83, 26.83),
+          (14.96, 27.83),
+          (19.5, 27.83),
+          (28.04, 24.83),
+          (34.17, 26.83),
+          (25.04, 26.83),
+        ],
+        'acc_beard_short': [
+          (19.5, 29.24),
+          (22.01, 29.24),
+          (21.39, 28.24),
+          (21.01, 29.24),
+          (19.5, 29.24),
+          (21.99, 26.24),
+          (25.61, 28.24),
+          (18.99, 28.24),
+        ],
+      };
+      for (final id in expected.keys) {
+        final g = gears[id] as Map;
+        expect(g['mount'], 'face');
+        expect(g['palette'][6], packAbgr(14, 0, 241, 255));
+        final dirs = g['directions'] as Map;
+        expect(dirs.keys, _angledDirs);
+        for (final (r, d) in _angledDirs.indexed) {
+          final a = dirs[d] as Map<String, dynamic>;
+          expect((a['headX'], a['headY']), expected[id]![r], reason: '$id $d');
+          expect(a['headRadiusPx'], id == 'acc_mustache' ? 13.33 : 10.53);
+          expect(_cell(pack, a).toSet(), d == 'back' ? {0} : {0, 6, 7});
+        }
+      }
+    });
+
+    test('ponytail keeps both layers and eases in the correction', () {
+      final pack = packCreatorSprites([baked(angled: true)], angled: true);
+      final dirs = _json(pack)['hairs']['hair_ponytail']['directions'] as Map;
+      for (final (r, d) in _angledDirs.indexed) {
+        final a = dirs[d];
+        final (radius, y) = switch (d) {
+          'front' => (4.75, 30.5),
+          'front_right' || 'front_left' => (5.14, 30.89),
+          _ => (5.59, 31.34),
+        };
+        expect(a['headRadiusPx'], radius, reason: d);
+        expect(a['headY'], y, reason: d);
+        expect(a['headX'], 24 + r / 2, reason: d);
+        expect(_cell(pack, a['front']).toSet(), {6 + r}, reason: d);
+        expect(_cell(pack, a['back']).toSet(), {d == 'front' ? 0 : 2 + r});
+      }
+    });
+
+    test('every included asset needs all eight rows', () {
+      for (final id in [
+        'body_child',
+        'hair_ponytail',
+        'acc_cap',
+        'acc_beard_short',
+      ]) {
+        final dir = baked(angled: true, dropDirection: {id: 'front_left'});
+        expect(
+          () => packCreatorSprites([dir], angled: true),
+          throwsA(
+            isA<CreatorPackError>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains(id), contains('no direction front_left')),
+            ),
+          ),
+        );
+      }
+      final dir = baked(angled: true, shortRows: {'hair_ponytail': 7});
+      expect(
+        () => packCreatorSprites([dir], angled: true),
+        throwsA(
+          isA<CreatorPackError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('hair_ponytail'), contains('too small')),
+          ),
+        ),
+      );
+    });
+
+    test('validates pitch after overrides and exclusions', () {
+      for (final pitch in [null, 25]) {
+        final dir = baked(angled: true, assetPitches: {'acc_cap': pitch});
+        expect(
+          () => packCreatorSprites([dir], angled: true),
+          throwsA(
+            isA<CreatorPackError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('acc_cap'),
+                contains('cameraPitchDegrees ${pitch ?? 'missing'}'),
+              ),
+            ),
+          ),
+        );
+        final excluded = packCreatorSprites(
+          [dir],
+          angled: true,
+          exclude: {'acc_cap'},
+        );
+        expect(_json(excluded)['gears'], isNot(contains('acc_cap')));
+        final override = baked(angled: true, suffix: '_rigged');
+        final overridden = packCreatorSprites([dir, override], angled: true);
+        expect(_json(overridden)['gears'], contains('acc_cap'));
+      }
+    });
+  });
+
   group('every id in content/town/*/npcs.json is in the catalog', () {
     test('bodies, hairs and gear, except the animal', () {
       final catalog = {...creatorBodyIds, ...creatorHairIds, ...creatorGearIds};
@@ -741,6 +951,80 @@ void main() {
   });
 
   group('command line', () {
+    test('writes angled files alongside the default bundle', () {
+      final flat = baked();
+      final angled = baked(angled: true);
+      final out = Directory.systemTemp.createTempSync('creator_out_');
+      temps.add(out);
+      int run(List<String> args) {
+        final err = StringBuffer();
+        final code = runPackTownCreatorSprites(
+          [...args, '--output', out.path],
+          out: StringBuffer(),
+          err: err,
+        );
+        expect(err.toString(), isEmpty);
+        return code;
+      }
+
+      expect(run(['--input', flat.path]), 0);
+      List<String> names() =>
+          out.listSync().map((f) => f.uri.pathSegments.last).toList();
+      expect(
+        names(),
+        unorderedEquals(['creator_manifest.json', 'creator_sprites.bin']),
+      );
+      final manifest = File('${out.path}/creator_manifest.json');
+      final sprites = File('${out.path}/creator_sprites.bin');
+      final flatJson = manifest.readAsStringSync();
+      final flatBin = sprites.readAsBytesSync();
+      expect(jsonDecode(flatJson), isNot(contains('cameraPitchDegrees')));
+      expect(run(['--angled', '--input', angled.path]), 0);
+      expect(
+        names(),
+        unorderedEquals([
+          'creator_manifest.json',
+          'creator_sprites.bin',
+          'creator_angled_manifest.json',
+          'creator_angled_sprites.bin',
+        ]),
+      );
+      expect(manifest.readAsStringSync(), flatJson);
+      expect(sprites.readAsBytesSync(), flatBin);
+      final angledPack = packCreatorSprites([angled], angled: true);
+      expect(
+        File('${out.path}/creator_angled_manifest.json').readAsStringSync(),
+        angledPack.manifestJson,
+      );
+      expect(
+        File('${out.path}/creator_angled_sprites.bin').readAsBytesSync(),
+        angledPack.bin,
+      );
+    });
+
+    test('help describes --angled and a level bake fails cleanly', () {
+      final help = StringBuffer();
+      final err = StringBuffer();
+      expect(runPackTownCreatorSprites(['--help'], out: help, err: err), 0);
+      expect(help.toString(), contains('--angled'));
+      expect(err.toString(), isEmpty);
+
+      final flat = baked();
+      final out = Directory.systemTemp.createTempSync('creator_out_');
+      temps.add(out);
+      expect(
+        runPackTownCreatorSprites(
+          ['--angled', '--input', flat.path, '--output', out.path],
+          out: StringBuffer(),
+          err: err,
+        ),
+        1,
+      );
+      expect(err.toString(), startsWith('Error: body_child'));
+      expect(err.toString(), contains('Bake with --angled-characters'));
+      expect(out.listSync(), isEmpty);
+    });
+
     test('writes both files, and refuses an output inside a package', () {
       final dir = baked();
       final out = Directory.systemTemp.createTempSync('creator_out_');
