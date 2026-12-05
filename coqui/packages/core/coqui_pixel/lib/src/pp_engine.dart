@@ -32,12 +32,45 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_pixel/src/int32.dart';
+import 'package:coqui_pixel/src/town_point_pack.dart';
 
 /// What `project` gives: the screen position and the depth of a world point.
 typedef Projected = ({double sx, double sy, double d});
 
 /// What `unproject` gives: the ground point (z = 0) under a screen position.
 typedef Unprojected = ({double x, double y});
+
+typedef PpWorldPoint = ({double x, double y, double z});
+
+/// Projected corners and screen bounds of a 3D box in picture coordinates.
+final class PpProjectedBox {
+  PpProjectedBox._(List<Projected> corners, this._depthAt)
+    : corners = List.unmodifiable(corners),
+      minX = corners.map((p) => p.sx).reduce(math.min),
+      maxX = corners.map((p) => p.sx).reduce(math.max),
+      minY = corners.map((p) => p.sy).reduce(math.min),
+      maxY = corners.map((p) => p.sy).reduce(math.max),
+      minDepth = corners.map((p) => p.d).reduce(math.min),
+      maxDepth = corners.map((p) => p.d).reduce(math.max);
+
+  final List<Projected> corners;
+  final double minX, maxX, minY, maxY, minDepth, maxDepth;
+  final double? Function(double, double) _depthAt;
+
+  /// Depth of the frontmost intersection of the screen ray with this box.
+  /// Null means the ray misses the box. For overlapping hits, larger wins.
+  double? frontDepthAt(double sx, double sy) {
+    if (!sx.isFinite ||
+        !sy.isFinite ||
+        sx < minX ||
+        sx > maxX ||
+        sy < minY ||
+        sy > maxY) {
+      return null;
+    }
+    return _depthAt(sx, sy);
+  }
+}
 
 /// The colour a capsule has at a height z (pp-engine.js: `colorOf`). A colour is [r, g, b].
 typedef ColorOf = List<num> Function(double z);
@@ -147,6 +180,7 @@ class PpEngine {
     double originY = 0,
     double shadowX = 1.3,
     double shadowY = -.12,
+    this.yaw = 0,
     bool still = false,
   }) : W = w,
        H = h,
@@ -173,6 +207,11 @@ class PpEngine {
   final double R2 = math.sqrt2;
   final double OX, OY;
   final double SHADOW_X, SHADOW_Y;
+
+  /// Camera rotation in radians about +Z. Positive yaw rotates the viewing
+  /// axes from +X toward +Y about the world origin.
+  final double yaw;
+  late final double _yawCos = math.cos(yaw), _yawSin = math.sin(yaw);
 
   final Uint32List pix;
   final Float32List zb;
@@ -322,6 +361,11 @@ class PpEngine {
 
   // pp-engine.js: project
   Projected project(num x, num y, num z) {
+    if (yaw != 0) {
+      final cameraX = x * _yawCos + y * _yawSin;
+      y = y * _yawCos - x * _yawSin;
+      x = cameraX;
+    }
     final u = (x - y) / R2, v = (x + y) / R2;
     return (
       sx: OX + u * S,
@@ -333,7 +377,83 @@ class PpEngine {
   // pp-engine.js: unproject
   Unprojected unproject(num sx, num sy) {
     final u = (sx - OX) / S, v = (sy - OY) / (S * SIN);
-    return (x: (u + v) / R2, y: (v - u) / R2);
+    final x = (u + v) / R2, y = (v - u) / R2;
+    if (yaw == 0) return (x: x, y: y);
+    return (x: x * _yawCos - y * _yawSin, y: x * _yawSin + y * _yawCos);
+  }
+
+  /// Facing of a horizontal normal, in the same units as (nx + ny) at yaw 0.
+  /// Positive values face the camera.
+  double cameraFacing(num nx, num ny) => yaw == 0
+      ? (nx + ny).toDouble()
+      : nx * (_yawCos - _yawSin) + ny * (_yawSin + _yawCos);
+
+  /// Projects the eight corners of a box rotated by [yaw] around the center
+  /// of its XY footprint. Equal bounds are allowed for flat wall props.
+  PpProjectedBox projectBox(
+    PpWorldPoint min,
+    PpWorldPoint max, {
+    double yaw = 0,
+  }) {
+    if (!min.x.isFinite ||
+        !min.y.isFinite ||
+        !min.z.isFinite ||
+        !max.x.isFinite ||
+        !max.y.isFinite ||
+        !max.z.isFinite ||
+        min.x > max.x ||
+        min.y > max.y ||
+        min.z > max.z ||
+        !yaw.isFinite) {
+      throw ArgumentError('Expected finite, ordered box bounds and yaw');
+    }
+    final cx = (min.x + max.x) / 2, cy = (min.y + max.y) / 2;
+    final cos = math.cos(yaw), sin = math.sin(yaw);
+    final corners = <Projected>[];
+    for (final x in [min.x, max.x]) {
+      for (final y in [min.y, max.y]) {
+        for (final z in [min.z, max.z]) {
+          corners.add(
+            yaw == 0
+                ? project(x, y, z)
+                : project(
+                    cx + (x - cx) * cos - (y - cy) * sin,
+                    cy + (x - cx) * sin + (y - cy) * cos,
+                    z,
+                  ),
+          );
+        }
+      }
+    }
+
+    // The screen ray starts on z=0 and runs towards the camera along the
+    // projection's unit depth axis. Transform it into the box's local axes.
+    final vx = cameraFacing(1, 0) / R2 * COS;
+    final vy = cameraFacing(0, 1) / R2 * COS;
+    final dx = vx * cos + vy * sin, dy = vy * cos - vx * sin;
+    return PpProjectedBox._(corners, (sx, sy) {
+      final p = unproject(sx, sy);
+      final px = p.x - cx, py = p.y - cy;
+      var near = double.negativeInfinity, far = double.infinity;
+      bool clip(double at, double direction, double low, double high) {
+        final tolerance =
+            1e-12 * math.max(1.0, math.max(low.abs(), high.abs()));
+        if (direction.abs() < 1e-14) {
+          return at >= low - tolerance && at <= high + tolerance;
+        }
+        final a = (low - at) / direction, b = (high - at) / direction;
+        near = math.max(near, math.min(a, b));
+        far = math.min(far, math.max(a, b));
+        return near <= far + tolerance;
+      }
+
+      if (!clip(px * cos + py * sin, dx, min.x - cx, max.x - cx) ||
+          !clip(py * cos - px * sin, dy, min.y - cy, max.y - cy) ||
+          !clip(0, SIN, min.z, max.z)) {
+        return null;
+      }
+      return (sy - OY) / (S * SIN) * COS + far;
+    });
   }
 
   /// When set, `sphere` records pixels instead of drawing them: ix, iy, depth, colour, four numbers a pixel.
@@ -457,14 +577,16 @@ class PpEngine {
         );
       }
     }
+    final frontY = cameraFacing(0, 1) >= 0 ? y1 : y0;
+    final frontX = cameraFacing(1, 0) >= 0 ? x1 : x0;
     for (num a = x0; a <= x1; a += step) {
       for (num b = z0; b <= z1; b += step) {
-        paint(a, y1, b, 2.3, noise(a * .8 + seed, b * 9));
+        paint(a, frontY, b, 2.3, noise(a * .8 + seed, b * 9));
       }
     }
     for (num a = y0; a <= y1; a += step) {
       for (num b = z0; b <= z1; b += step) {
-        paint(x1, a, b, 1.2, noise(a * .8 + seed, b * 9));
+        paint(frontX, a, b, 1.2, noise(a * .8 + seed, b * 9));
       }
     }
   }
@@ -480,6 +602,16 @@ class PpEngine {
   ]) {
     final p = project(x + SHADOW_X * z, y + SHADOW_Y * z, 0);
     final rx = r * S * 1.05, ry = rx * SIN + 1;
+    _stampShadow(p, rx, ry, strength, dither);
+  }
+
+  void _stampShadow(
+    Projected p,
+    double rx,
+    double ry,
+    int strength,
+    double dither,
+  ) {
     final y0 = math.max(0, (p.sy - ry).floor()),
         y1 = math.min(H - 1, (p.sy + ry).ceil());
     final x0 = math.max(0, (p.sx - rx).floor()),
@@ -707,6 +839,120 @@ class PpEngine {
     if (p.d <= zb[i]) return;
     zb[i] = p.d;
     pix[i] = color;
+  }
+
+  /// Draws a TPP1 prop about the center of its base. [scale] is engine units
+  /// per meter, and [yaw] is a counterclockwise world rotation about +Z.
+  void drawPointProp(
+    TownPointProp prop,
+    num x,
+    num y,
+    num floorZ, {
+    double yaw = 0,
+    required double scale,
+    bool castShadow = true,
+  }) {
+    if (!scale.isFinite ||
+        scale <= 0 ||
+        !yaw.isFinite ||
+        !x.isFinite ||
+        !y.isFinite ||
+        !floorZ.isFinite) {
+      throw ArgumentError(
+        'Expected a finite prop placement and positive scale',
+      );
+    }
+    final b = prop.bounds;
+    final pivotX = (b.minX + b.maxX) / 2, pivotZ = (b.minZ + b.maxZ) / 2;
+    final cos = math.cos(yaw), sin = math.sin(yaw);
+    double worldX(double localX, double localY) =>
+        x + (localX * cos - localY * sin) * scale;
+    double worldY(double localX, double localY) =>
+        y + (localX * sin + localY * cos) * scale;
+
+    // glTF (x, y, z) becomes engine (x, -z, y). The light points
+    // up and back along the engine's world-space shadow direction.
+    final lightLength = math.sqrt(
+      SHADOW_X * SHADOW_X + SHADOW_Y * SHADOW_Y + 1,
+    );
+    double light(double nx, double ny, double nz) {
+      final wx = nx * cos - ny * sin, wy = nx * sin + ny * cos;
+      final diffuse = (-SHADOW_X * wx - SHADOW_Y * wy + nz) / lightLength;
+      return .6 + .4 * math.max(0.0, diffuse);
+    }
+
+    final lighting = [
+      light(1, 0, 0),
+      light(-1, 0, 0),
+      light(0, 0, 1),
+      light(0, 0, -1),
+      light(0, -1, 0),
+      light(0, 1, 0),
+    ];
+    final colors = Uint32List(prop.palette.length * lighting.length);
+
+    var rx = 0.0, ry = 0.0;
+    if (castShadow) {
+      final base = [
+        for (final a in [b.minX - pivotX, b.maxX - pivotX])
+          for (final t in [pivotZ - b.maxZ, pivotZ - b.minZ])
+            project(worldX(a, t), worldY(a, t), floorZ),
+      ];
+      final xs = base.map((p) => p.sx), ys = base.map((p) => p.sy);
+      final w = xs.reduce(math.max) - xs.reduce(math.min);
+      final h = ys.reduce(math.max) - ys.reduce(math.min);
+      final dx = b.maxX - b.minX, dy = b.maxY - b.minY, dz = b.maxZ - b.minZ;
+      // Estimate surface sample spacing, including line-like props, and
+      // cap the splat padding by the projected, rotated ground footprint.
+      final area = 2 * (dx * dy + dx * dz + dy * dz);
+      final spacing =
+          (area > 0
+              ? math.sqrt(area / prop.pointCount)
+              : (dx + dy + dz) / prop.pointCount) *
+          scale *
+          S;
+      rx = math.max(.75, math.min(w / 2, spacing));
+      ry = math.max(.75, math.min(h / 2, spacing));
+    }
+
+    for (var i = 0; i < prop.pointCount; i++) {
+      final point = prop.pointAt(i);
+      final lx = point.x - pivotX, ly = pivotZ - point.z;
+      final px = worldX(lx, ly), py = worldY(lx, ly);
+      final z = floorZ + (point.y - b.minY) * scale;
+      final p = project(px, py, z);
+      // Match plot's truncation and strict depth test.
+      if (p.sx > -1 && p.sx < W && p.sy > -1 && p.sy < H) {
+        final pixel = p.sy.truncate() * W + p.sx.truncate();
+        if (p.d > zb[pixel]) {
+          final normal = point.normal.index;
+          final key = point.paletteIndex * lighting.length + normal;
+          var color = colors[key];
+          if (color == 0) {
+            final base = prop.palette[point.paletteIndex], l = lighting[normal];
+            color = colors[key] = rgb(
+              (base & 255) * l,
+              (base >> 8 & 255) * l,
+              (base >> 16 & 255) * l,
+            );
+          }
+          zb[pixel] = p.d;
+          pix[pixel] = color;
+        }
+      }
+      if (castShadow) {
+        final h = z - floorZ;
+        final shadow = project(px + SHADOW_X * h, py + SHADOW_Y * h, floorZ);
+        if (rx.isFinite &&
+            ry.isFinite &&
+            shadow.sx > -rx &&
+            shadow.sx < W + rx &&
+            shadow.sy > -ry &&
+            shadow.sy < H + ry) {
+          _stampShadow(shadow, rx, ry, 1, 0);
+        }
+      }
+    }
   }
 
   // a gnarled trunk, then a dark core under silver-green leaf clusters that sway in drawLeaves
