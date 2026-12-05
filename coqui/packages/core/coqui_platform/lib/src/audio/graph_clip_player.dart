@@ -13,7 +13,8 @@ typedef FetchBytes = Future<Uint8List> Function(Uri url);
 
 /// The [ClipPlayer] of the web: every sound through one [AudioGraph] (the browser's Web Audio), as
 /// juego.js plays it. A clip's file is `base.resolve(ClipInfo.url)`; it is fetched and decoded once
-/// ([preload], or the first [play]) and played from its start mark to its end mark.
+/// ([preload], or the first [play]) and played from its start mark to its end mark, or the whole decoded
+/// file when both marks are 0.
 class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   GraphClipPlayer({
     required this.core,
@@ -63,11 +64,10 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       if (info == null) return null;
       final bytes = await fetch(base.resolve(info.url));
       final buf = await core.ac().decodeAudioData(bytes);
-      return core.clips[id] = GraphClip(
-        buf,
-        info.startMs / 1000,
-        info.endMs / 1000,
-      );
+      final whole = info.startMs == 0 && info.endMs == 0;
+      return core.clips[id] = whole
+          ? GraphClip(buf, 0, buf.duration)
+          : GraphClip(buf, info.startMs / 1000, info.endMs / 1000);
     } catch (_) {
       return null;
     }

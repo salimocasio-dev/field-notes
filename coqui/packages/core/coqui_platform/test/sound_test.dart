@@ -89,6 +89,18 @@ class _DecodeGraph extends RecordingGraph {
   }
 }
 
+/// A graph that decodes every file to 1.85 s of sound.
+class _LongGraph extends RecordingGraph {
+  _LongGraph(super.log);
+
+  @override
+  Future<AudioBufferH> decodeAudioData(Uint8List bytes) async => RecBuffer(
+    'decoded_${String.fromCharCodes(bytes)}',
+    (1.85 * sampleRate).round(),
+    sampleRate,
+  );
+}
+
 /// A player whose clips are every id but 'none' (no ClipInfo); a fetch fails for the ids in [noFile], a
 /// decode for the ids in [noDecode]. Each fetched file's bytes are its id.
 class _Flaky {
@@ -321,6 +333,21 @@ void main() {
         expect(await f, isTrue);
       },
     );
+    test('GraphClipPlayer plays a whole-file clip (marks 0, 0) for its full decoded duration', () async {
+      final log = <List<Object?>>[];
+      final g = _LongGraph(log);
+      final p = GraphClipPlayer(
+        core: SoundCore(() => g),
+        clipInfo: (id) => _info(id, 0, 0),
+        base: Uri.parse('https://example.test/'),
+        fetch: (u) async => Uint8List.fromList([97]),
+      );
+      final f = p.play('a');
+      await Future<void>.delayed(Duration.zero);
+      g.sources.single.ended!();
+      expect(await f, isTrue);
+      expect(log, contains(equals(['source1', 'start', 0.0, 0.0, 1.85])));
+    });
     test('unlock makes the context and resumes it', () async {
       final r = _Rig();
       var hook = 0;
@@ -623,6 +650,39 @@ void main() {
       },
     );
 
+    test('PhoneClipPlayer plays the whole file for marks 0, 0 and the window for a sliced clip', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((rq) async {
+        rq.response.add([1, 2, 3, 4]);
+        await rq.response.close();
+      });
+      final created = <_FakePhonePlayer>[];
+      final p = PhoneClipPlayer(
+        effects: SoundCore(() => RecordingGraph([])),
+        clipInfo: (id) => id == 'whole' ? _info(id, 0, 0) : _info(id, 100, 600),
+        base: Uri.parse('http://127.0.0.1:${server.port}/'),
+        makePlayer: () {
+          final fp = _FakePhonePlayer();
+          created.add(fp);
+          return fp;
+        },
+      );
+
+      expect(await p.play('whole'), isTrue);
+      expect(await p.play('sliced'), isTrue);
+
+      final clips = created.expand((fp) => fp.clips).toList();
+      expect(clips, hasLength(2));
+      expect(clips[0].$1, endsWith('/whole.mp3'));
+      expect((clips[0].$2, clips[0].$3), (Duration.zero, null));
+      expect(clips[1].$1, endsWith('/sliced.mp3'));
+      expect(
+        (clips[1].$2, clips[1].$3),
+        (const Duration(milliseconds: 100), const Duration(milliseconds: 600)),
+      );
+    });
+
     test('PhoneClipPlayer rejects non-positive or non-finite rate', () {
       final p = PhoneClipPlayer(
         effects: SoundCore(() => RecordingGraph([])),
@@ -685,13 +745,15 @@ void main() {
 
 class _FakePhonePlayer implements PhoneAudioPlayer {
   final List<double> speeds = [];
+  final List<(String, Duration, Duration?)> clips = [];
   final StreamController<bool> _completed = StreamController<bool>.broadcast();
 
   @override
   Stream<bool> get completed => _completed.stream;
 
   @override
-  Future<void> setClip(String path, Duration start, Duration end) async {}
+  Future<void> setClip(String path, Duration start, Duration? end) async =>
+      clips.add((path, start, end));
 
   @override
   Future<void> setSpeed(double speed) async => speeds.add(speed);
