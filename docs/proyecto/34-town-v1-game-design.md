@@ -2,6 +2,7 @@
 
 - **Story:** `#759` (`lane:docs`)
 - **Parent Epic:** `#517` (`T5 — Playable Town v1`)
+- **Updated:** `#934` (Dec 5, 2026 — Salim's Town redesign decisions, §0; parent epics `#517`, `#785`)
 - **Feeds:** `#757` (`feature_town` 3D rooms), `#758` (`feature_town` 3D Town Map), `content/town/es/` room/NPC placement cleanup, `coqui_contracts`/`coqui_world` schedule gating, and `feature_town` gameplay
 - **Reconciled Against:**
   - [`docs/proyecto/32-a1-in-town-spec.md`](32-a1-in-town-spec.md)
@@ -22,14 +23,80 @@
 
 > [!CAUTION]
 > **Standing Non-Negotiable Guardrails:**
-> - **`$0.00` spend:** Zero paid TTS, Voice Design, Azure, ElevenLabs, or Meshy calls.
+> - **Spend:** every paid call needs Salim's yes to its exact figure. Approved: Wave 1 Town voice recording up to `$1.00` cumulative (Dec 5, §0.5); `$0.2962` already spent on the first 860 clips. Zero Voice Design, Azure, ElevenLabs, or Meshy credit calls. (Re-drawing the Meshy models we already have costs `$0`.)
 > - **`historia/cuentos/` untouched:** Never modify or push under `historia/cuentos/`.
 > - **Zero pet names:** `mi amor`, `nene`, `nena`, and `cariño` are strictly forbidden across all cast lines and prompts.
 > - **Zero honor-system buttons:** No self-report buttons ("I said it", swipe-to-rate).
 > - **Zero machine-translated lesson pages:** No machine-translated lesson pages or English translation walls on Town screens (max **1 due word per graded line**; on-demand single-word tap audio/meaning preserved per root `AGENTS.md` / `#434`).
-> - **Zero numeric need meters/counters on Town HUD:** Show wordless cues only (`TownNeedBadge` + in-world visual cues).
+> - **Zero numeric need meters/counters on Town HUD:** Needs show as compact wordless `TownNeedBadge`s, only when actionable (§0.2).
 > - **French (`content/town/fr/`) & Arabic (`content/town/ar/`) proof packs untouched:** All new `TownNpc` schedule/sprite fields and `TownRoomDoorway` fields are optional and backwards-compatible when omitted.
 > - **Zero `coqui_scenes` runtime dependency:** `feature_town` renders directly with `coqui_pixel` (`PpEngine`, `PpBuild`, `BakedSet`, `DynamicOverlaySet`) + baked Meshy sprite packs (`town_world_sprites.bin` + `creator_sprites.bin`) and never imports `coqui_scenes` or `SceneSheet`.
+
+---
+
+## 0. Dec 5, 2026 Town Redesign Decisions (Override Any Older Text on This Page)
+
+> **Salim's Words (Dec 5, 2026 playtest, Verbatim):**
+> - HUD: `"one is the UI itself. I don't see the point of have a day/night button, the headphone icon which I don't even know what it doesn't. A review button again I don't know what it does."`
+> - Captions: `"The subtitles are enormous and obnoxious especially because the sentences are way to fucking long for beginner A1."`
+> - Needs: `"A need indicate make sense because the game is open ending so without it theres no way to know what to do. but whatever need indicators were already there we either missing or not clear at all."`
+> - Bed: `"you can also sleep anytime. its not the serious. mama just puts him to bed when he gets tired. aint that complicated."`
+> - Toddler talk: `"the scafold is stupid. every word is new in the beginning. the the way we did it in classic is we made it impossible for someone to give the wrong answer. thats the same thing we do with kids. we say \"Can you give me the red crayon?\" while handing them the red crayon."`
+> - Context words: `"Those words were taught with context. It's not that complicated. Mom enters the room hola Abuela hola como estas."`
+> - Lines: `"Clips are stupid cheap. So I should have PLENTY of lines. theres no reason to have a shortage of lines. there should be multiple variations. it should feel like actual characters talking, not robots"`
+> - Budget: `"800 lines sounds light. i approve as many lines as needed up to $1 to do this right."`
+> - Camera: `"I think a camera that changes perspective depending on your position in the room makes the most sense so you can see things the best."`
+> - Camera: `"Our engine is 3d. so 2.5 or something to make this possible should be easy. follows, moves in, turns"`
+> - Models: `"it doesnt make sense that theres a limitation with my meshy models when they are liteterally 3d models"`
+>
+> Not a quote: Salim picked "Day 1 is the family house" (page 32's `75%` gate, not this page's old five-minute tour), and approved the recommendation "4 corner views + follow + 2 whole-number zooms first, benchmark a live smooth turn on the kitchen before deciding" (`"1: good with you rec"`).
+
+### 0.1 Day 1 Is the Family House
+
+- The old five-minute tour (Town map → colmado → plaza → home) is dropped.
+- Day 1: the kid starts in `family_house_front` with Mamá. Day 1 teaching happens in `family_house_front`, `family_house_living` and `family_house_patio` (Stage A1-1, page 32 §3.2).
+- Other Town places open as the words before them are learned: page 32 §1.1 / §2.4, `>= 75%` of the previous stage's core words `met`.
+- Places not open yet show as closed on the Town Map (§3.3). The map button stays.
+- Inside the house no door is locked. All six `family_house` rooms are walkable from Day 1 (the kid must reach the bed any time, §0.3). The stage order decides what Mamá teaches next, not which door opens. Planner decision (`#934`), from Q4 (the bed quote).
+
+### 0.2 Clean Screen and Need Badges (built by `#935`)
+
+- Over the room, Town draws only: one round, icon-only `Town map` button top-left; the room title, shown about 2 s on entry while Mamá says it, then faded; compact `TownNeedBadge` need badges; the caption. Shell pills and the floating `NocheTabBar` are untouched. The items gear (A2 home), the A2 scheduled-visit banner and the hidden grow-up pill are untouched.
+- Deleted: the Morning pill, the moon/Sleep button, the duplicate bottom Map pill, the invisible bottom band, the map-exit rectangle over the porch floor, and the floating Review pill whenever a companion is present. Review stays only when the pack has no companion (today `fr`/`ar`). Instead of Review, due words come first when the kid enters a room that has them.
+- **Need badge:** shown only when a need is due AND at least one due word in that need area has a real tap target in an open room. Tapping it makes Mamá guide the kid there (lighting the door arrow when the target is in another room). No numbers or meters.
+- **Caption:** one line that hugs its words, never more than 2 rows (a test fails a 3rd row at 360 px width), centred just above the `NocheTabBar`, no separate name row (a tiny inline name only when two people can speak in the room), fades about 2.5 s after the voice ends. Tapping Mamá replays the line; there is no Repeat button. Tapping a single Spanish word still shows its meaning (`#434`).
+- **Quiet (mic-off) toggle:** shown only beside the mic during a speaking turn. Never on an idle room.
+
+### 0.3 Bed and Sleep
+
+- First tap on the bed names it ("la cama") like any other thing.
+- A second tap sleeps (`SleepAtHome`) any time. When the kid is tired, Mamá takes him to the bedroom and puts him to bed herself. There is no sleep button.
+
+### 0.4 Mamá Talks Like a Parent to a Toddler
+
+- Short, warm, natural Spanish, the way a parent talks to a toddler. Every word is new at first: no "already known words" scaffold allowlist, no one-new-word-per-line rule, no per-line word cap.
+- Every first encounter is impossible to get wrong: Mamá walks to the thing, kneels and points, the thing bounces while she names it ("Mira. La silla."). When she asks for it, she shows it at the same time, like asking "Can you give me the red crayon?" while handing it over (Q5).
+- Mamá leads, she does not trail: she walks to the next thing or door and the kid follows. If the kid wanders, she follows and names whatever is tapped. After about 10 s idle: "Ven." and the next thing glows.
+- Words that are not objects (`hola`, `gracias`, `ven`, `sí`, `yo`, `tú`, …) are taught in real moments, as in the classic course: Mamá walks into the kitchen and says "¡Hola, Abuela! ¿Cómo estás?"; she calls "Ven" and the kid walks over; "Abre la puerta" and the kid taps the door. Never flashcard pop-ups or quiz buttons.
+- Still true: one thing is asked at a time (max 1 due word per graded line); never the same sentence twice in a row; zero pet names; free taps are untracked and never penalised.
+
+### 0.5 A Rich Line Bank, Up to `$1.00`
+
+- Every line is recorded whole, in the voice of the character who says it. Never stitched.
+- Many natural variations per moment for each family voice: Mamá, Papá, Abuela, Abuelo, Hermana and Coquí. Every object tap says the name in the voice of someone in the room.
+- **Picking:** each pool plays through like a shuffled deck before a line returns; never the same line back to back. A line whose clip is not recorded yet is skipped, never shown silent. Subtitle text matches clip text.
+- Audio preload is scoped to the current room and the speakers in it, so phone memory stays bounded (`#931`).
+- **Budget:** Salim approved up to `$1.00` cumulative for Wave 1 (Q8). `$0.2962` is spent; about `$0.70` is left. The recorder refuses any run that would cross `$1.00` (`#932`, `#933`). The line list and exact figure go to Salim before each recording run. The Gemini batch price doubles on Jan 1, 2027, so record before Dec 31, 2026.
+
+### 0.6 Real 3D Rooms, Solid Furniture, Walk-Through Doors
+
+- **One camera for every room:** the angled corner view of the 3D Town Map (`PpEngine` + `PpBuild`, two walls meeting at the back corner). It replaces the front-cut camera wherever this page says front-cut.
+- **First build, proved on the kitchen:** 4 corner views + a camera that follows the kid + 2 whole-number zoom steps (the close step when the kid stands at a thing or Mamá shows one). The view is chosen from where the kid stands and changes with a short fade only after the kid has crossed well past the middle, so it never flickers. Proof for Salim on his phone: pictures from each corner at both zoom steps plus a short screen recording of a turn, before any other room. A live smooth turn is benchmarked on the kitchen before deciding between smooth turning and quarter-turn steps.
+- **Meshy models are real 3D:** furniture is drawn from the models' 3D data by the pixel engine, so tops and sides show, not flattened at fixed angles. Bigger props, cast shadows, whole-number scale. `$0`, no Meshy credits. Characters use pictures at eight angles until their skeleton and walk motion reach the app.
+- **Taps:** things and doors are hit-tested against their projected 3D bounding box, front to back. Floor unprojection is used only to walk on empty floor.
+- **Collision:** each prop has a real footprint on the floor; path-finding runs on a floor grid around footprints; tapping a thing walks the kid to the free spot in front of it. Every tappable thing and every door is reachable, and no spawn or spot is inside a footprint.
+- **Doors:** walking into a door goes through it; tapping a door walks the kid there and through; the kid arrives at the matching door of the next room. Each door has a small sign: an icon plus its Spanish name. A floor arrow shows only on the door Mamá is leading to. The front gate is the way to the map. No invisible exits.
+- **Where the floor plan lives** (Planner decision, `#934`): footprints, wall planes and door positions in floor coordinates live in Dart (`feature_town` room specs, `coqui_pixel` path-finding and camera). Room JSON keeps ids and metadata. No `coqui_contracts` change; the `fr`/`ar` packs stay untouched.
 
 ---
 
@@ -48,74 +115,63 @@
 
 ---
 
-## 1. First-5-Minutes Playable Game Loop (`a1_kid` + Mamá)
+## 1. Day 1 Playable Loop: The Family House (`a1_kid` + Mamá)
 
-Every Town v1 element exists to deliver a calm, legible, rewarding Spanish immersion loop within the first five minutes — **one clear moment at a time**, never a checklist or wall of UI boxes.
+Every Town v1 element exists to deliver a calm, legible, rewarding Spanish immersion loop on Day 1 inside the family house — **one clear moment at a time**, never a checklist or wall of UI boxes. Day 1 is the family house (§0.1); there are no time stamps.
 
-### 1.1 Minute-by-Minute Beat Table (`0:00 → 5:00`)
+### 1.1 Day 1 Beats (Where, Who, What)
 
-| Time | Location / Screen | Active Cast (Exact) | Player Focus & Interactive Moment | Exit / Transition |
+| Beat | Location | Active Cast | Player Focus | Exit |
 | --- | --- | --- | --- | --- |
-| **0:00–0:35** | **Beat 0:** Character Creator (`a1_kid`) | Player kid preview | Pick kid body (`body_child`, `body_kid_overalls`, `body_kid_dress`, `body_kid_hoodie`, or the optional `body_toddler_romper` once it is packed, §4.1), skin, hair, colors, and kid-safe gear. | Confirm saves `lifeStage: "a1_kid"` → spawns in `family_house_front` (Day 1 `morning`). |
-| **0:35–1:25** | **Beat 1:** `family_house_front` (*El frente*) | **`mama` only (`1` NPC)** | Mamá (`mama_kneeling` pose) greets (`¡Buenos días!`). Porch table holds pulsing `prop_glass_juice` & `prop_water_bottle`; front door pulses softly (`ov_family_front_door`). Tap & speak 1 word (`hola` / `agua` / `puerta`). | Tap glowing `door_to_living` arch (with floor chevron) → enters `family_house_living`. |
-| **1:25–2:10** | **Beat 2:** `family_house_living` (*La sala*) | **`mama` only (`1` NPC)** | Tap `prop_sofa`, `prop_dining_table`, `prop_desk_lamp` (toggles warm floor light cone), `prop_radio` (pixel music notes), or `prop_phone`. Mamá kneels to prompt one item at a time. | Back garden glass door `door_to_patio` → `family_house_patio` (or side arch → `family_house_kitchen`). |
-| **2:10–2:55** | **Beat 3:** `family_house_patio` (*El patio*) | **`hermana` + `coqui_mascota` (`ani_coqui`) (`2` max)** | Mamá stays inside `family_house_living` watching through the open patio door (`<= 2` hard cap). Tap `ani_coqui` for hop + chirp; Hermana guides sunlit backyard moment (`flor`, `sol`, `amiga`). | Return through `door_to_living` → cross left arch `door_to_kitchen` → `family_house_kitchen`. |
-| **2:55–3:35** | **Beat 4:** `family_house_kitchen` (*La cocina*) | **`abuela` + `mama` (`2` max)** | Steam rises from `prop_cooking_pot` on `prop_stove`; table holds `prop_plate`, `prop_mug`, `prop_bread`, `prop_butter`; `prop_fridge` holds `prop_milk_carton` & `prop_cheese`. Abuela guides breakfast (`pan`, `leche`, `plato`) and motivates the colmado errand. | Walk back through `family_house_living` → `family_house_front` → street exit `exit_to_town_map`. |
-| **3:35–4:05** | **Beat 5:** 3D Town Map (`town_map`) | Player + trailing Mamá | Golden path highlights `street_home_north` → `street_residential_west` → `street_market_main` to `grocery_store` (*El colmado*, marked by warm-bread steam cue). Locked A2+/B1 buildings show wooden shutters + `prop_padlock`. | Tap `grocery_store` → kid walks down the 3D street → enters `colmado_interior`. |
-| **4:05–4:40** | **Beat 6:** `colmado_interior` (*El colmado*) | **`colmado_clerk` (Don Luis) + `mama` (`2` max)** | Don Luis stands alone behind the 3D counter beside `prop_cash_register`; Mamá waits at `mama_spot` near the entrance (`>= 96 px` apart). Tap Meshy shelves (`prop_bread`, `prop_milk_carton`, `prop_apple`, `prop_banana`, `prop_avocado`), ask for `pan` or `leche`, receive `prop_paper_grocery_bag` slide + chime. | Exit `door_to_town_map` → walk north (`street_plaza_walk`) to `town_square`. |
-| **4:40–5:00** | **Beat 7:** `plaza_square` (*La plaza*) → Sleep | **`abuelo` + `vendor_plaza` (`2` max; Mamá off-stage)** | Fountain glints (`ext_plaza_fountain`), pigeons (`ani_bird_pigeon`), Don Pedro at `veh_food_cart` (`prop_iced_drink`), Abuelo on `ext_park_bench`. Lighting shifts to afternoon/evening; return to `family_house_bedroom` (`0` NPCs) → tap `prop_bed` → calm sleep fade → Day 2 `morning`. | Seamless Day 2 wakeup inside `family_house_bedroom` / `family_house_front`. |
+| **0** | Character Creator (`a1_kid`) | Player kid preview | Pick kid body, skin, hair, colors, kid-safe gear. | Confirm → spawns in `family_house_front` (Day 1 `morning`). |
+| **1** | `family_house_front` (*El frente*) | `mama` only (`1` NPC) | Mamá greets, walks to the porch table, kneels and points; the juice bounces as she names it. | Front door: first tap names "la puerta" and opens it; walking through enters `family_house_living`. |
+| **2** | `family_house_living` (*La sala*) | `mama` only in `morning` (`papa` only in `evening`) | Mamá leads to the sofa, table, lamp, radio, then calls "Ven." toward the patio door. | Patio door → `family_house_patio`. |
+| **3** | `family_house_patio` (*El patio*) | `hermana` + `ani_coqui` (`2` max) | Hermana leads a sunlit backyard moment; Mamá waits in the sala. | Back through `door_to_living`. |
+| **4** | Needs and bedtime | Mamá, then none in `family_house_bedroom` once she leaves | Need badges only when actionable; when tired, Mamá takes the kid to bed. | Calm fade into Day 2 `morning`. |
 
 ### 1.2 Detailed Beat Breakdowns
 
-#### Beat 0 (`0:00–0:35`): Character Creator (`a1_kid` Mode)
+#### Beat 0: Character Creator (`a1_kid` Mode)
 - Presents **only** kid bodies: `body_child`, `body_kid_overalls`, `body_kid_dress` and `body_kid_hoodie`, which the app ships today, and the optional `body_toddler_romper` once it is packed (§4.1).
 - Exposes all 10 `hair_*` options, 5 skin ramps, shirt/accent palettes, and kid-safe starter accessories only: `acc_backpack`, `acc_cap`, `acc_glasses_round`, `acc_glasses_rect`, `acc_sunhat`.
 - Adult suits/dresses/coats (`body_formal_suit`, `body_formal_dress`, `body_coat_medical`, `body_apron`, `body_work_shirt`) and adult gear (`acc_beard_short`, `acc_mustache`, `acc_briefcase`, `acc_helmet_moto`, `acc_bouquet`) are **hidden** in `a1_kid` mode.
 - Confirming initializes `TownSave.worldFlags['lifeStage'] = 'a1_kid'`, `movedOut = false`, `currentBuildingId = 'family_house'`, `currentRoomId = 'family_house_front'`, `timeBlock = TownTimeBlock.morning`, `townDay = 1`.
+- Later changes open only from the mirror or clothes props (never by tapping the kid).
 
-#### Beat 1 (`0:35–1:25`): `family_house_front` (*El frente*)
+#### Beat 1: `family_house_front` (*El frente*)
 - **Cast:** Strictly `mama` (Elena) — `1` NPC.
 - **Staging:** Player spawns at `(108, 332)` on the sunlit tiled porch; Mamá stands at `mama_spot (68, 326)` and drops into her baked `mama_kneeling` pose (`body_casual_skirt` -> `mama_kneeling`) when addressing the kid.
-- **Moment:** Mamá says `¡Buenos días!` (zero pet names). A soft 1px gold rim + 14fps glint draws attention to `prop_glass_juice` and `prop_water_bottle` on the porch table and to the front doorway (`ov_family_front_door`). Tapping an object plays a 180ms squash-bounce, gold sparkle ring, native `es-PR` pronunciation, and a brief Spanish word echo (`freeTapEchoKey`), followed by Mamá's single-word listening or speaking prompt (`hola`, `puerta`, `agua`, or `jugo`).
-- **Exit:** Tapping the pulsing front doorway (`door_to_living`) opens the door overlay and transitions smoothly into `family_house_living`.
+- **Moment:** Mamá greets (`¡Buenos días!`, zero pet names), walks to the porch table, kneels and points; the juice bounces as she names it. A soft 1px gold rim + 14fps glint draws attention to `prop_glass_juice` and `prop_water_bottle` on the porch table and to the front doorway (`ov_family_front_door`). Tapping an object plays a 180ms squash-bounce, gold sparkle ring, native `es-PR` pronunciation, and a brief Spanish word echo (`freeTapEchoKey`).
+- **Exit:** The front door: first tap names "la puerta" and opens it; walking through enters `family_house_living`.
 
-#### Beat 2 (`1:25–2:10`): `family_house_living` (*La sala*)
+#### Beat 2: `family_house_living` (*La sala*)
 - **Cast:** On Day 1 `morning`, `mama` only (`1` NPC; `papa` appears here strictly in `evening`).
-- **Staging:** Corner-cut 3D living room with sofa (`prop_sofa`), coffee/side table (`prop_dining_table`), reading lamp (`prop_desk_lamp`), radio (`prop_radio`), phone (`prop_phone`), potted plant (`prop_houseplant`), and framed family portrait.
-- **Moment:** Tapping `prop_desk_lamp` toggles a warm dithered floor light cone; tapping `prop_radio` spawns floating pixel music notes; tapping `prop_sofa` invites a brief rest/sit beat (`seated` pose). Only one prompt/bubble is active at a time.
-- **Exits:** Three physical 3D doorways with subtle floor chevrons: left arch (`door_to_kitchen`), back glass garden door (`door_to_patio`), hallway arch (`door_to_bedroom` / `door_to_bathroom`), and bottom front exit (`door_to_front`).
+- **Staging:** Corner-view 3D living room with sofa (`prop_sofa`), coffee/side table (`prop_dining_table`), reading lamp (`prop_desk_lamp`), radio (`prop_radio`), phone (`prop_phone`), potted plant (`prop_houseplant`), and framed family portrait.
+- **Moment:** Mamá leads to the sofa, table, lamp and radio, then calls "Ven." toward the patio door. Tapping `prop_desk_lamp` toggles a warm dithered floor light cone; tapping `prop_radio` spawns floating pixel music notes; tapping `prop_sofa` invites a brief rest/sit beat (`seated` pose). Only one prompt/bubble is active at a time.
+- **Exits:** Walk-through doors with icon + Spanish signs (§0.6): kitchen (`door_to_kitchen`), garden glass door (`door_to_patio`), hallway (`door_to_bedroom` / `door_to_bathroom`), and front (`door_to_front`).
 
-#### Beat 3 (`2:10–2:55`): `family_house_patio` (*El patio*)
+#### Beat 3: `family_house_patio` (*El patio*)
 - **Cast:** `hermana` (Sofía) + `coqui_mascota` (`ani_coqui` 48×48 animal sprite perched on `prop_houseplant` / garden wall) = **`2` actors max**. Mamá waits inside `family_house_living` watching through the open patio door so the patio never exceeds 2 non-player actors.
-- **Moment:** Tapping `ani_coqui` triggers its hop + `¡Co-quí!` chirp; Hermana invites a joyful sunlit backyard tap+speak beat (`flor`, `sol`, `amiga`, `juega`).
-- **Exit:** Garden door chevron (`door_to_living`) leads directly back to `family_house_living`.
+- **Moment:** Hermana leads the moment. Tapping `ani_coqui` triggers its hop + `¡Co-quí!` chirp; Hermana invites a joyful sunlit backyard tap+speak beat (`flor`, `sol`, `amiga`, `juega`).
+- **Exit:** Garden door (`door_to_living`) leads directly back to `family_house_living`.
 
-#### Beat 4 (`2:55–3:35`): `family_house_kitchen` (*La cocina*)
-- **Cast:** `abuela` (Doña Rosa) at the 3D stove/counter + `mama` companion (`2` max in `a1_kid`; `abuela` alone in `a2_adult`).
-- **Moment:** Animated pixel steam rises from `prop_cooking_pot` on `prop_stove`. Table (`prop_dining_table`) displays `prop_plate`, `prop_mug`, `prop_bread`, `prop_butter`; `prop_fridge` holds `prop_milk_carton` & `prop_cheese`. Abuela leads a 2-step breakfast beat (`pan`, `leche`, `plato`) that eases morning `hungry` and motivates the colmado trip (`Necesito pan y leche`).
+#### Beat 4: Needs and Bedtime
+- Need badges appear only when actionable (§0.2).
+- When the kid is tired, Mamá takes him to `family_house_bedroom`. On the bed, the first tap names "la cama" and the second tap sleeps (§0.3).
+- Calm fade into Day 2 `morning`, with zero dead-end screens.
 
-#### Beat 5 (`3:35–4:05`): Street Exit → 3D Town Map (`town_map`)
-- **Cast:** Player + trailing Mamá (`1` companion).
-- **Staging:** Exiting `family_house_front` south threshold (or tapping the `Mapa` pill) opens the 3D `PpBuild` Town Map (`ext_apartment_home`, `ext_corner_shop`, `ext_street_set`, `ext_plaza_fountain`, `ext_tree_shade`).
-- **Moment:** A soft golden route highlight pulses along `street_home_north` → `street_residential_west` → `street_market_main` toward `grocery_store` (*El colmado*), marked by a wordless rising bread-steam cue. Locked A2+/B1 venues (`clothing_shop`, `garage`, `bank`, `clinic`, `pharmacy`, `workplace`) show closed wooden shutters + desaturated wall tone + `prop_padlock`. Tapping `grocery_store` animates the kid walking along the 3D street and enters `colmado_interior`.
-
-#### Beat 6 (`4:05–4:40`): `colmado_interior` (*El colmado*)
-- **Cast:** `colmado_clerk` (Don Luis) **alone behind the 3D counter** beside `prop_cash_register`, plus `mama` waiting near the front entrance `mama_spot` during `a1_kid` (`>= 96 px` separation, `2` max; Don Luis strictly solo `1` in `a2_adult`).
-- **Moment:** Real Meshy groceries fill the 3D shelves, wooden produce bins, and glass cooler (`prop_bread`, `prop_milk_carton`, `prop_cheese`, `prop_apple`, `prop_banana`, `prop_avocado`, `prop_orange`, `prop_tomato`, `prop_onion`, `prop_rice_bag`, `prop_canned_food`, `prop_egg_carton`, `prop_water_bottle`). Don Luis greets (`¡Buenos días!`), prompts 1 needed item (`pan` or `leche`), slides `prop_paper_grocery_bag` across the counter with a register chime and nod, and satisfies `hungry`.
-
-#### Beat 7 (`4:40–5:00`): `plaza_square` (*La plaza*) → Return Home → Sleep
-- **Cast (`plaza_square`):** `vendor_plaza` (Don Pedro at `veh_food_cart`) + `abuelo` (Don Héctor by `ext_park_bench`) = **`2` max** (Mamá stays off-stage because scheduled count is already 2). Ambient `ani_bird_pigeon` pecks near `ext_plaza_fountain` water glints.
-- **Moment:** Tapping `ext_plaza_fountain`, `ext_park_bench`, or `prop_iced_drink` at `veh_food_cart` gives breezy outdoor rewards (`agua`, `sol`, `banco`). As time shifts into `evening`, the player returns home to `family_house_bedroom` (**`0` NPCs** — quiet personal room), taps `prop_bed` (soft sleepy moon glint when `tired` / `evening`), and experiences a calm Noche fade-to-sleep into Day 2 `morning` with zero dead-end screens.
+#### After Day 1
+The kitchen's words come with Stage A1-3. Town places open by the page 32 gate (`>= 75%` of the previous stage's core words `met`) and show closed on the Town Map until then. The colmado and plaza specs in §3.2 stay as the design for when those places open.
 
 ### 1.3 Interactive Feel & Anti-Clutter Rules (Mandatory Across All Rooms)
 
 1. **Clear Visual Affordances:** Active interactive Meshy props show a subtle `1px` warm gold (`#FFD166`) or sky (`#56B4E9`) rim pulse + gentle `14 fps` idle glint/breath when highlighted or due. Never draw flat debug rectangles or sterile grid overlays.
-2. **One Clear Moment at a Time:** Mamá uses `mama_kneeling` beside the kid during prompts. At most **1 active dialogue bubble or prompt** (`<= 2` short lines) and **max 1 due word per graded line**. Never stack banners, tooltips, or modals.
+2. **One Clear Moment at a Time:** One caption line (max 2 rows, §0.2); one thing asked at a time (**max 1 due word per graded line**); Mamá kneels beside the kid (`mama_kneeling`) when she shows something. Never stack banners, tooltips, or modals.
 3. **Rewarding Tap & Speech Feedback:**
    - **Tap:** `180 ms` scale-bounce micro-pulse + warm gold sparkle ring + soft chime + native `es-PR` audio + crisp Spanish echo chip (`freeTapEchoKey`). Tapping a Spanish word in the echo chip or dialogue bubble preserves on-demand single-word meaning (per Salim's Nov 30 / `#434` rule in root `AGENTS.md`), while never showing machine-translated lesson pages or full-screen English translation walls. Zero wrong-tap penalty during free exploration.
-   - **Speech:** Mic pill shows live wave animation. On match: green/gold sparkle + NPC happy nod + chime. On miss/low-confidence: gentle in-character `"¿Perdón?"` / `"¿Cómo?"` repeat with zero harsh red error banners or score loss.
-   - **A1 Quiet Mode:** `TownQuietReplyBubbles` are strictly disabled at `CefrLevel.a1`; muted-mic learners tap the physical 3D prop or NPC directly (`SubmitListeningPick`).
-4. **Physical Spatial Navigation:** Every interior room has rendered 3D doorways/arches with pulsing `PpEngine.drawArrow` / floor chevrons to move room-to-room and exit to the street/Town Map. No mystery dead ends.
+   - **Speech:** Mic pill shows live wave animation; the mic-off (Quiet) toggle appears only beside the mic during a speaking turn (§0.2). On match: green/gold sparkle + NPC happy nod + chime. On miss/low-confidence: gentle in-character `"¿Perdón?"` / `"¿Cómo?"` repeat with zero harsh red error banners or score loss.
+   - **A1 Quiet Mode:** `TownQuietReplyBubbles` are strictly disabled at `CefrLevel.a1`; with the mic off, learners tap the physical 3D prop or NPC directly (`SubmitListeningPick`). The toggle is shown only during a speaking turn (§0.2).
+4. **Physical Spatial Navigation:** Every interior room has walk-through doors, each with a small sign (icon + Spanish name); a floor arrow shows only on the door Mamá is leading to; no invisible exits, no mystery dead ends (§0.6).
 5. **Zero Clutter & Zero Dead-End Screens:** Zero numeric counters, zero machine-translated lesson pages or English translation walls (while preserving on-demand single-word meaning when a learner taps a Spanish word, per root `AGENTS.md` / `#434`), zero honor-system buttons. Sleep, exit, and unlock transitions always lead smoothly to the next playable room or time block.
 
 ---
@@ -140,7 +196,7 @@ In [`coqui/packages/core/coqui_contracts/lib/src/town.dart`](../../coqui/package
 ### 2.2 Six Hard Placement Invariants
 
 1. **Hard Interior Cap (`<= 2`):** Total non-player actors rendered inside **any** interior room at **any** `(timeBlock, lifeStage, cefrLevel)` is strictly **`<= 2`** (counting scheduled NPCs + Mamá companion + animal NPCs). If a room already has `2` scheduled actors for that `(timeBlock, lifeStage)`, Mamá waits off-stage/in the adjacent room and **never** spawns as a 3rd actor.
-2. **Quiet Personal Rooms (`0` NPCs):** `family_house_bedroom`, `family_house_bathroom`, `home_living`, and `home_kitchen` **always have `0` scheduled NPCs** across all 5 `TownTimeBlock`s (and Mamá never follows into them).
+2. **Quiet Personal Rooms (`0` NPCs):** `family_house_bedroom`, `family_house_bathroom`, `home_living`, and `home_kitchen` **always have `0` scheduled NPCs** across all 5 `TownTimeBlock`s (and Mamá never follows into them). **Exception (Dec 5, §0.3):** at bedtime Mamá walks the kid into `family_house_bedroom` to put him to bed, then leaves.
 3. **Day-1 `family_house_front`:** Contains **ONLY `mama`** (`1` NPC).
 4. **Strict Separation of Family, Clerks, Neighbors & Spouses:**
    - `abuela` belongs in `family_house_kitchen`; `hermana` + `coqui_mascota` (`ani_coqui`) belong on `family_house_patio`; `papa` belongs in `family_house_living` in `evening` only; `colmado_clerk` (Don Luis) works alone behind the counter in `colmado_interior`.
@@ -184,7 +240,7 @@ In [`coqui/packages/core/coqui_contracts/lib/src/town.dart`](../../coqui/package
 
 ### 2.4 Per-Room Occupancy Verification Matrix (All 11 v1 Rooms × 5 Time Blocks)
 
-*Notation:* In `a1_kid` mode (while Mamá is awake — `morning`, `midday`, `afternoon`, `evening`), `+mama` denotes Mamá trailing the kid **only** when the room is not a quiet personal room and scheduled actor count is `< 2` (if `mama` is already scheduled in that room, she is never duplicated; if scheduled actors `== 2`, Mamá waits off-stage). Max count in every cell is explicitly verified **`<= 2`**.
+*Notation:* In `a1_kid` mode (while Mamá is awake — `morning`, `midday`, `afternoon`, `evening`), `+mama` denotes Mamá accompanying the kid (she leads, §0.4) **only** when the room is not a quiet personal room and scheduled actor count is `< 2` (if `mama` is already scheduled in that room, she is never duplicated; if scheduled actors `== 2`, Mamá waits off-stage). Max count in every cell is explicitly verified **`<= 2`**.
 
 | Room ID | Mode | `morning` | `midday` | `afternoon` | `evening` | `night` | Max |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -223,18 +279,20 @@ All Town v1 interiors (`#757`) and the Town Map (`#758`) build directly on **`co
 
 1. **Resolution & Frame Rate:** Logical buffer `216 × 384`, `PpEngine(w: 216, h: 384, s: 26)`, `PixelView(..., frame: 2)` (`14 fps` baked motion, reduced-motion safe).
 2. **True 3D Geometry:**
-   - **Corner-cut interior camera** (`PpBuild.FACE = math.pi / 4`, matching `ColmadoDentro` & `CocinaK`): two standing 3D walls meet at the far corner `(0, 0)` — back wall `y = 0` facing `+y` (lit), left wall `x = 0` facing `+x` (shaded) — built with `PpBuild.planeFace`, `fastBlock`, `block`, `windowOn`, `onWall`, `shadowBox`, `castShadow`, `applyShadows`, `bakeOcclusion`, and `shadeEdges`.
-   - **Front-cut cozy room camera** (matching `CasaBase` for bedrooms, bathrooms, and small apartment kitchens): continuous perspective floor (`v >= 0`) with boards or ceramic tiles + front-facing textured back wall (`v = 0`) with skirting board, window cutouts showing time-of-day sky (`morning`/`midday`/`afternoon`/`evening`/`night`), and built-in architectural fixtures.
+   - **Corner camera for every room (§0.6)** (`PpBuild.FACE = math.pi / 4`, matching `ColmadoDentro` & `CocinaK`): two standing 3D walls meet at the far corner `(0, 0)` — back wall `y = 0` facing `+y` (lit), left wall `x = 0` facing `+x` (shaded) — built with `PpBuild.planeFace`, `fastBlock`, `block`, `windowOn`, `onWall`, `shadowBox`, `castShadow`, `applyShadows`, `bakeOcclusion`, and `shadeEdges`.
+   - **One camera for every room:** the angled corner camera of §0.6 (no front-cut camera).
    - **Surface Detail:** Dithered plaster, wainscot/dado moldings, ceramic tile grout, and perspective plank seams via `PpBuild.toneOf` / `bayerAt` / `shade` — never flat `fillRect()` solids.
 3. **5-Time-Block Lighting:** `BakedSet` caches each `(roomId, timeBlock)` architectural bake (`lightPass`-style channel modulation, lit vs. daylight windows, warm `prop_desk_lamp` / street-lamp glow cones in `evening`/`night`, and darkened shuttered exterior windows when locked).
-4. **Baked Meshy Sprite Blitting:**
+4. **Baked Meshy Sprite Blitting (superseded for furniture):** furniture is drawn from the Meshy 3D data per §0.6; characters keep eight-angle pictures meanwhile. Older text:
    - World sprites (`prop_*` `48×48`, `ani_*` `48×48`, `ext_*` `96×64`, `veh_*` `96×64`) come from `town_world_sprites.bin`; characters (`body_*`, `hair_*`, `acc_*` `48×64`) come from `creator_sprites.bin`.
    - Blit using manifest foot/bottom anchors (`feet.x, feet.y`), sorted strictly back-to-front by ground `y` (`depthSortY`), with a subtle `1px` contact ellipse shadow beneath every standing actor and grounded prop.
-5. **Cleanup of `content/town/es/rooms/*.json`:** Replace every placeholder 4-column grid `touchAreas` block (`x=14, 62, 110, 158`) with tight hitboxes aligned directly to the placed Meshy sprite bounds below, plus explicit `doorways` entries matching the rendered 3D arches/doors.
+5. **Cleanup of `content/town/es/rooms/*.json`:** Taps now hit-test projected 3D boxes (§0.6); doorway rectangles come off the walkable floor; stale 4-column grid rects are dropped.
 
 ---
 
 ### 3.2 Room-by-Room Shot List (All 11 v1 Rooms)
+
+> **Note (Dec 5, §0.6):** rooms marked "Front-cut" below are rebuilt as corner rooms. Shell materials, lighting, cast spots and prop lists stay. Doorway rectangles listed below are pre-Dec 5 picture coordinates and become floor-plan doors (§0.6).
 
 #### Room 1: `family_house_front` — *El frente (Casa de la Familia)*
 - **Camera & Shell:** Front-cut tropical porch (`CasaBase` elevation + `flatRoof` overhang). Warm cream/coral stucco wall (`z: 0..3.0`), terracotta porch tile floor (`0.5` world tile grid with grout lines), two square wooden porch pillars casting morning shadows (`castShadow`), shuttered front window (`windowOn`), raised front doorway arch at center-top.
@@ -317,17 +375,17 @@ All Town v1 interiors (`#757`) and the Town Map (`#758`) build directly on **`co
 | `prop_trash_bin` | `(34, 304)` | `right` | `ta_fh_kitchen_trash` (`item_trash_can`) | Kitchen zafacón |
 | `prop_dirty_dishes` | `(166, 212)` | `left` | `ta_fh_kitchen_dishes` (`item_plate`) | Shown when `need_messy_home` active |
 
-#### Room 4: `family_house_bedroom` — *El cuarto (Quiet Personal Room — `0` NPCs)*
+#### Room 4: `family_house_bedroom` — *El cuarto (Quiet Personal Room — `0` NPCs; bedtime exception, §0.3)*
 - **Camera & Shell:** Front-cut `CasaBase` bedroom (`boards` wooden floor planks running horizontally, soft pastel plaster back wall with `0.14` white skirting board, sunlit/moonlit casement window `windowAt`).
 - **5-Time-Block Lighting:** Morning dawn beam on quilt; bright daylight; golden afternoon; warm `prop_desk_lamp` pool in `evening`/`night` when `need_tired` cues sleep.
 - **Physical Doorways / Exits:**
   - `door_to_living`: `(90, 352, 36, 30)` → `family_house_living` *(bottom doorway chevron)*.
-- **Actor Spots:** `spawn: (108, 334)` *(Strictly **0 NPCs** in all 5 time blocks)*.
+- **Actor Spots:** `spawn: (108, 334)` *(Strictly **0 NPCs** in all 5 time blocks; bedtime exception: Mamá walks the kid in, puts him to bed, then leaves, §0.3)*.
 - **Meshy Sprite Placement Table:**
 
 | Sprite ID | Anchor `(x, y)` | Facing | Touch Area (`itemId`) | Dynamic / Role |
 | --- | --- | --- | --- | --- |
-| `prop_bed` | `(58, 226)` | `front` | `ta_fh_bedroom_bed` (`item_bed`) | Tapping in evening/tired triggers Sleep |
+| `prop_bed` | `(58, 226)` | `front` | `ta_fh_bedroom_bed` (`item_bed`) | First tap names la cama; second tap sleeps any time; Mamá puts the kid to bed when tired |
 | `prop_blanket_folded` | `(58, 242)` | `front` | `ta_fh_bedroom_pillow` (`item_pillow`) | Cozy folded blanket at foot |
 | `prop_alarm_clock` | `(98, 206)` | `front` | `ta_fh_bedroom_morning` (`item_morning`) | Bedside nightstand clock |
 | `prop_desk_lamp` | `(110, 204)` | `front` | `ta_fh_bedroom_lamp` (`item_lamp`) | Toggles warm bedside glow |
@@ -516,7 +574,7 @@ The Town Map replaces all `fillRect()` flat building facades in `town_map_art.da
    - **Residential & Home Blocks:** `family_house` (`node_family_house`) & `home` (`node_home`) render `ext_apartment_home` paired with `ext_sidewalk_planter` and `ext_tree_shade` (distinct warm cream vs. terracotta trim tint + `TownSignOverlay`).
    - **Commercial & Civic Corners:** `grocery_store` (`node_grocery_store`), `diner` (`node_diner`), `clothing_shop` (`node_clothing_shop`), `bank` (`node_bank`), `clinic` (`node_clinic`), `pharmacy` (`node_pharmacy`), `garage` (`node_garage`), and `workplace` (`node_workplace`) render `ext_corner_shop` / `ext_street_set` structures with distinct roof/awning palettes and `TownSignOverlay` labels.
    - **Plaza, Park, Beach & Fort:** `town_square` (`node_town_square`) renders `ext_plaza_fountain` + `ext_park_bench` + `veh_food_cart`; `town_park` (`node_town_park`) renders `ext_tree_shade` + `ext_park_bench`; `bus_stop` (`node_bus_stop`) renders `ext_street_lamp` + `ext_park_bench` + `veh_bus`; `town_beach` (`node_town_beach`) & `town_fort` (`node_town_fort`) render coastal `PpBuild.palm` + `PpPalette.sea` (`drawGlints`) + `PpBuild.flatRoof` stone fort parapet (`PpPalette.fort`).
-   - **Locked A2+/B1 Building Treatment:** Locked buildings show closed dark wooden shutters, muted desaturated wall tint, and a `prop_padlock` badge sprite on the door — visibly part of the living town from Day 1 (`a1_kid`), never hidden behind an empty void.
+   - **Closed-Place Treatment (every place not open yet, Dec 5, §0.1):** A2+/B1 buildings and A1 places before their stage gate show closed dark wooden shutters, muted desaturated wall tint, and a `prop_padlock` badge sprite on the door — visibly part of the living town from Day 1 (`a1_kid`), never hidden behind an empty void.
 3. **All 7 `veh_*` Sprites in Town Motion & Travel:**
    - `veh_bus`: parked/arriving at `bus_stop` (`node_bus_stop`) and transit animation along `street_market_main` / `street_residential_west`.
    - `veh_car_sedan`: parked at `home` carport / `garage` and A2+ car travel animation.
@@ -526,7 +584,7 @@ The Town Map replaces all `fillRect()` flat building facades in `town_map_art.da
    - `veh_food_cart`: stationed in `town_square` (`node_town_square`) by Don Pedro.
 4. **Wordless Live Need Cues & Travel Pre-Baking:**
    - Open buildings with active needs display wordless animated pixel cues (`14 fps` rising bread steam above `grocery_store`/`diner`, raised mailbox flag / envelope glint at `home`, friendly waving silhouette at `family_house`/`town_square`) plus wordless `TownNeedBadge` icons — **strictly zero numeric meters or counts**.
-   - Pre-baked street route highlight pulses along the active `TownStreet` path during walking/riding travel (`BakedSet` restored per tick, `< 1 ms` per frame).
+   - Pre-baked street route highlight (a generic active travel route cue) pulses along the active `TownStreet` path during walking/riding travel (`BakedSet` restored per tick, `< 1 ms` per frame).
 
 ---
 
@@ -567,10 +625,15 @@ Every Town implementation PR (`#757`, `#758`, `content/town/es/`, `coqui_world`,
 | 6 | **Actor Separation & Bounds** | All active actor foot anchors inside `walkablePolygon` (or clerk counter strip) with `>= 28 px` Euclidean and `>= 34 px` same-band horizontal separation. |
 | 7 | **Zero Grid `touchAreas` Slop** | Zero 4-column grid `touchAreas` in v1 `content/town/es/rooms/*.json`; every `touchArea` overlaps its rendered Meshy prop sprite and every room includes physical `doorways`. |
 | 8 | **Engine & Repo Checks** | `14 fps` (`frame: 2`) `BakedSet` budget respected; `dart run tool/check_boundaries.dart`, `check_noche_tokens.py`, `dart format --output=none --set-exit-if-changed .`, `flutter analyze`, and `bash coqui/tool/test_all.sh` all pass. |
-| 9 | **Pedagogical & UX Guardrails** | Zero numeric need meters/counts, zero pet names, zero honor-system buttons, zero machine-translated lesson pages or English translation walls (while preserving on-demand single-word tap meaning per root `AGENTS.md` / `#434`), max 1 due word per graded line, FR/AR proof packs intact. |
+| 9 | **Pedagogical & UX Guardrails** | Zero numeric need meters/counts, zero pet names, zero honor-system buttons, zero machine-translated lesson pages or English translation walls (while preserving on-demand single-word tap meaning per root `AGENTS.md` / `#434`), max 1 due word per graded line, no scaffold allowlist or one-new-word-per-line rule (§0.4), FR/AR proof packs intact. |
 | 10 | **ES Cast & Schedule Migration** | `content/town/es/npcs.json` MUST be migrated to populate `homeRoomId`, `roomSchedule`, `minLifeStage`, `spriteId`, and `requiresFlag` before Town v1 ships (enforced by a CI/unit test rejecting any unscheduled `es` NPC; fallback to `homeBuildingId` + `spots` is strictly limited to minimal `content/town/fr/` and `content/town/ar/` proof packs). |
+| 11 | **Clean HUD** | The room screen shows only the §0.2 controls; the caption never reaches a 3rd row at 360 px; the mic-off toggle is absent without a speaking turn. |
+| 12 | **Line bank rules** | No clip stitched; shuffled-deck picking; never the same line back to back; subtitle text equals clip text; unrecorded lines skipped. |
+| 13 | **Reachability & doors** | Every tappable thing and door reachable around footprints; no spot/spawn inside a footprint; walking into a door goes through it. |
 
 ### Part B — Mandatory Visual PNG Screenshot Review Gate (Salim Sign-Off)
+
+**Kitchen proof first (§0.6):** 4 corner views × 2 zoom steps + a short screen recording of a turn, judged on Salim's phone before any other room.
 
 Before merging `#757` or `#758`, the PR must attach real rendered `216×384` (and scaled preview) PNG screenshots for visual inspection:
 
@@ -592,7 +655,7 @@ Before merging `#757` or `#758`, the PR must attach real rendered `216×384` (an
 2. **Crisp Meshy Sprites:** Every prop, vehicle, exterior, and animal renders cleanly at proper anchor scale without clipping walls or floating in mid-air.
 3. **Zero Clown-Car Crowding:** Every interior looks breathable (`0–2` actors) with clear floor space and distinct silhouettes.
 4. **Coquí Is a Frog:** `ani_coqui` visibly renders as the green tree frog, never a human placeholder.
-5. **Clear Doorways & Chevrons:** Next-room arches and street exits are immediately obvious without reading UI text.
+5. **Clear Doors:** Doors carry an icon + Spanish sign and are immediately obvious; the floor arrow shows only on the door Mamá is leading to.
 6. **Legible Time-of-Day Mood:** Morning, midday, afternoon, evening, and night frames show clear atmospheric color/light shifts.
-7. **Zero UI / Text Clutter:** `TownSignOverlay` sits cleanly on signboards; zero overlapping HUD widgets, zero numeric need counters, zero stacked dialogue modals.
+7. **Zero UI / Text Clutter:** only the map button, need badges, fading room title and caption on the room screen; `TownSignOverlay` sits cleanly on signboards; zero numeric need counters, zero stacked dialogue modals.
 8. **Touch Alignment:** Highlight rims and tap targets sit directly on the visible Meshy props and doorways.
