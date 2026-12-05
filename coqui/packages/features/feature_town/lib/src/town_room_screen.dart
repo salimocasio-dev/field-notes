@@ -2035,6 +2035,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
   }
 
   void _handleTapNeedBadge(NeedArea area) {
+    final engine = widget.services.townEngine;
+    if (engine != null && engine.state.activePrompt != null) {
+      _cancelSpeechTurn();
+      engine.dispatch(const WalkAway());
+      _snapshot = engine.state;
+      if (_snapshot?.activePrompt != null) {
+        return;
+      }
+    }
     final snapshot = _snapshot;
     final pack = widget.services.townPack;
     final bundle = _bundle;
@@ -2066,11 +2075,18 @@ class TownRoomScreenState extends State<TownRoomScreen>
       for (final b in badges)
         if (b.area == area) ...b.targetRoomIds,
     };
+    final unlockedRoomIds = TownA1Layer.unlockedRoomIds(
+      pack: pack,
+      snapshot: snapshot,
+      progress: widget.services.progress,
+      unlockedStages: _unlockedStages,
+    );
     final doorwayId =
         TownA1Teacher.doorwayTowardRooms(
           pack: pack,
           layout: layout,
           targetRoomIds: targetRoomIds,
+          unlockedRoomIds: unlockedRoomIds,
         ) ??
         TownA1Teacher.doorwayForNeedOrNextRoom(
           pack: pack,
@@ -3653,6 +3669,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
           final maxPanX = math.max(0.0, (displayW - availW) * 0.5);
           final isListeningPrompt = prompt?.kind == TownPromptKind.listening;
+          final isSpeakingTurn = TownSubtitleBar.isSpeakingTurnPrompt(prompt);
 
           return Stack(
             fit: StackFit.expand,
@@ -3720,6 +3737,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
                       ],
                       selectedNeed: _activeGuidanceBeat?.activeNeed,
                       onTapNeedBadge: _handleTapNeedBadge,
+                      showActiveQuietToggle: _quietMode && !isSpeakingTurn,
+                      onToggleQuietMode: _toggleQuietMode,
                       onToggleItemsDrawer: () => setState(() {
                         _itemsDrawerOpen = !_itemsDrawerOpen;
                         _shopFeedbackText = null;

@@ -764,6 +764,38 @@ abstract final class TownA1Layer {
     return true;
   }
 
+  /// Returns the set of room IDs whose building is currently unlocked for
+  /// [snapshot] and [progress].
+  static Set<String> unlockedRoomIds({
+    required TownPack pack,
+    required TownSnapshot snapshot,
+    required ProgressStore progress,
+    Set<String>? unlockedStages,
+  }) {
+    final resolvedUnlockedStages =
+        unlockedStages ??
+        (snapshot.learnerLevel == CefrLevel.a1
+            ? computeUnlockedA1Stages(pack: pack, progress: progress)
+            : const <String>{});
+    final ids = <String>{};
+    for (final room in pack.rooms.values) {
+      final building = pack.layout.buildingById(room.buildingId);
+      final roomUnlocked = building == null
+          ? room.buildingId == snapshot.currentBuildingId
+          : isBuildingUnlockedForA1(
+              building: building,
+              snapshot: snapshot,
+              pack: pack,
+              progress: progress,
+              unlockedStages: resolvedUnlockedStages,
+            );
+      if (roomUnlocked) {
+        ids.add(room.id);
+      }
+    }
+    return ids;
+  }
+
   /// Returns active need badges that have at least one due/recheck word with a
   /// real tap target in an unlocked room, sorted descending by severity.
   static List<
@@ -784,19 +816,16 @@ abstract final class TownA1Layer {
             ? computeUnlockedA1Stages(pack: pack, progress: progress)
             : const <String>{});
 
+    final unlockedRooms = unlockedRoomIds(
+      pack: pack,
+      snapshot: snapshot,
+      progress: progress,
+      unlockedStages: resolvedUnlockedStages,
+    );
     final itemToRooms = <String, List<String>>{};
-    for (final room in pack.rooms.values) {
-      final building = pack.layout.buildingById(room.buildingId);
-      final roomUnlocked = building == null
-          ? room.buildingId == snapshot.currentBuildingId
-          : isBuildingUnlockedForA1(
-              building: building,
-              snapshot: snapshot,
-              pack: pack,
-              progress: progress,
-              unlockedStages: resolvedUnlockedStages,
-            );
-      if (!roomUnlocked) continue;
+    for (final roomId in unlockedRooms) {
+      final room = pack.rooms[roomId];
+      if (room == null) continue;
       for (final ta in room.touchAreas) {
         final itemId = ta.itemId;
         if (itemId == null || itemId.isEmpty) continue;

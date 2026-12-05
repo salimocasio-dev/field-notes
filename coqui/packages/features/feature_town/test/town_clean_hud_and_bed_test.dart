@@ -9,6 +9,7 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -72,6 +73,7 @@ TownSnapshot _a1Snapshot({
   String roomId = 'family_house_front',
   TownTimeBlock timeBlock = TownTimeBlock.morning,
   int townDay = 1,
+  CefrLevel learnerLevel = CefrLevel.a1,
   Map<NeedArea, NeedSeverity> areaNeeds = const {},
   SlumpTier slumpTier = SlumpTier.none,
   Set<String> unlockedBuildingIds = const {
@@ -80,18 +82,22 @@ TownSnapshot _a1Snapshot({
     'colmado',
   },
   List<String> ownedHomeItems = const [],
+  TownActivePrompt? activePrompt,
+  bool quietMode = false,
 }) => TownSnapshot(
   currentBuildingId: buildingId,
   currentRoomId: roomId,
   timeBlock: timeBlock,
   townDay: townDay,
-  learnerLevel: CefrLevel.a1,
+  learnerLevel: learnerLevel,
   areaNeeds: areaNeeds,
   slumpTier: slumpTier,
+  activePrompt: activePrompt,
   money: 25,
   appearance: CreatorCatalog.defaultKidAppearance,
   unlockedBuildingIds: unlockedBuildingIds,
   ownedHomeItems: ownedHomeItems,
+  quietMode: quietMode,
 );
 
 void _setPhoneView(
@@ -841,6 +847,570 @@ void main() {
         ),
         isNull,
       );
+    });
+  });
+
+  group('PR Review Fixes: Quiet Mode, Need Guards, Fade Dismiss & BFS', () {
+    testWidgets(
+      'Quiet toggle stays reachable in top HUD after A1 speaking toggle and on saved quietMode, and hides once turned off',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Idle room with quietMode: false hides quietToggleKey.
+        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final introducedId = roomState.activeGuidanceBeat!.targetItemId!;
+
+        // Tap Mamá twice (Introduce -> Point & Find) to start listening prompt, then tap introduced prop to reach Mode 3 speaking turn.
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
+        await tapScenePixel(
+          tester,
+          0,
+          0,
+          area: esPack.rooms['family_house_front']!.touchAreas
+              .firstWhere((ta) => ta.itemId == introducedId)
+              .id,
+        );
+        await tester.pump();
+
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
+        expect(find.byKey(TownRoomScreen.micButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomScreen.quietToggleKey), findsOneWidget);
+
+        // Toggle Quiet mode ON -> A1 speaking prompt clears, and quietToggleKey stays reachable in top HUD.
+        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        expect(engine.commands, contains(const SetQuietMode(true)));
+        expect(roomState.effectiveActivePrompt, isNull);
+        expect(roomState.isQuietMode, isTrue);
+        expect(find.byKey(TownRoomScreen.quietToggleKey), findsOneWidget);
+        expect(
+          tester.getRect(find.byKey(TownRoomScreen.quietToggleKey)).top,
+          lessThan(140.0),
+        );
+        expect(
+          find.bySemanticsLabel(TownWording.quietModeOnSemantic),
+          findsOneWidget,
+        );
+
+        // Tapping the active HUD toggle turns Quiet mode OFF and immediately hides it.
+        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        expect(engine.commands, contains(const SetQuietMode(false)));
+        expect(roomState.isQuietMode, isFalse);
+        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+
+        // Reopening a room with saved quietMode: true shows quietToggleKey in the top HUD.
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: FakeTownEngine(
+                  initialState: _a1Snapshot(
+                    roomId: 'family_house_front',
+                    quietMode: true,
+                  ),
+                ),
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byKey(TownRoomScreen.quietToggleKey), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'tapping a Need badge dispatches WalkAway before starting badge review and aborts if engine keeps activePrompt',
+      (tester) async {
+        _setPhoneView(tester);
+        final frontItem = esPack.rooms['family_house_front']!.touchAreas
+            .map((ta) => ta.itemId != null ? esPack.items[ta.itemId!] : null)
+            .whereType<TownItem>()
+            .firstWhere((i) => i.area != null);
+
+        final progress = FakeProgressStore();
+        final clips = FakeClipPlayer();
+        final clock = FakeClock();
+        final now = clock.nowMs();
+        for (final other in esPack.items.values) {
+          if (other.level == CefrLevel.a1 && other.id != frontItem.id) {
+            progress.put(
+              WordRecord(
+                w: other.id,
+                primera: now - 100000,
+                ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+              ),
+            );
+          }
+        }
+        progress.put(
+          WordRecord(
+            w: frontItem.id,
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 1, due: now - 1000),
+          ),
+        );
+
+        final activeEnginePrompt = TownActivePrompt(
+          kind: TownPromptKind.speaking,
+          speakerId: 'mama',
+          text: 'Hola',
+          dueWordId: 'other_engine_word',
+        );
+
+        // Case 1: engine clears activePrompt on WalkAway -> Need badge review starts cleanly.
+        final clearingEngine = FakeTownEngine(
+          initialState: _a1Snapshot(
+            roomId: 'family_house_front',
+            areaNeeds: {frontItem.area!: NeedSeverity.high},
+            activePrompt: activeEnginePrompt,
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd is WalkAway) {
+              eng.emitSnapshot(copyTownSnapshot(eng.state, clearPrompt: true));
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: clearingEngine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.needBadgeKey(frontItem.area!)),
+        );
+        expect(clearingEngine.commands, contains(const WalkAway()));
+        final clearingState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(clearingState.effectiveActivePrompt?.dueWordId, frontItem.id);
+
+        // Case 2: engine keeps activePrompt non-null on WalkAway -> no conflicting local review or audio starts.
+        final stickyEngine = FakeTownEngine(
+          initialState: _a1Snapshot(
+            roomId: 'family_house_front',
+            areaNeeds: {frontItem.area!: NeedSeverity.high},
+            activePrompt: activeEnginePrompt,
+          ),
+        );
+        clips.played.clear();
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: stickyEngine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+        clips.played.clear();
+
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.needBadgeKey(frontItem.area!)),
+        );
+        expect(stickyEngine.commands, contains(const WalkAway()));
+        final stickyState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(
+          stickyState.effectiveActivePrompt?.dueWordId,
+          'other_engine_word',
+        );
+        expect(clips.played, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'caption auto-fade ignores stray taps while fading and keeps walkAwayButtonKey reachable to dismiss active prompts',
+      (tester) async {
+        _setPhoneView(tester);
+        final clips = FakeClipPlayer();
+        final progress = FakeProgressStore();
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: false,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Tap Mamá twice (Introduce -> Point & Find) to start an active listening prompt.
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
+        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
+        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
+
+        // Advance past caption auto-fade delay + fade animation.
+        await tester.pump();
+        await tester.pump(TownMotion.captionAutoFadeDelay);
+        // Mid-fade: caption ignores taps while walkAwayButtonKey is already clickable outside the fading caption.
+        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
+        await tester.pump(TownMotion.captionFade);
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsNothing);
+        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
+
+        // Tapping the surviving walkAwayButtonKey dismisses the active prompt cleanly.
+        await tapWidget(tester, find.byKey(TownRoomScreen.walkAwayButtonKey));
+        expect(roomState.effectiveActivePrompt, isNull);
+        expect(engine.commands, contains(const WalkAway()));
+        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsNothing);
+
+        // Direct TownSubtitleBar check: fading caption (captionVisible: false, captionMounted: true)
+        // ignores word taps while keeping exactly one clickable walkAwayButtonKey beside controls.
+        var tappedWords = 0;
+        var walkedAway = 0;
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: Align(
+              alignment: AlignmentDirectional.bottomCenter,
+              child: TownSubtitleBar(
+                pack: esPack,
+                dir: TextDirection.ltr,
+                locale: const Locale('es'),
+                learnerLevel: CefrLevel.a1,
+                quietMode: false,
+                micState: NocheMicState.ready,
+                previewedQuietOptionId: null,
+                captionVisible: false,
+                captionMounted: true,
+                prompt: TownActivePrompt(
+                  kind: TownPromptKind.speaking,
+                  speakerId: 'mama',
+                  text: 'mesa',
+                  dueWordId: 'item_table',
+                ),
+                onTapWord: (_, {fullSubtitle, wordIndex}) => tappedWords++,
+                onWalkAway: () => walkedAway++,
+                onListeningPick: (_) {},
+                onPreviewQuietOption: (_) {},
+                onConfirmQuietOption: (_) {},
+                onToggleQuietMode: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.text('mesa'), warnIfMissed: false);
+        await tester.pump();
+        expect(tappedWords, 0);
+        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
+        await tester.tap(find.byKey(TownRoomScreen.walkAwayButtonKey));
+        await tester.pump();
+        expect(walkedAway, 1);
+      },
+    );
+
+    test('doorwayTowardRooms skips locked intermediate rooms when unlockedRoomIds is provided and actionableNeedBadges works for A2', () {
+      final roomA = TownRoomLayout(
+        id: 'room_a',
+        buildingId: 'b_a',
+        level: CefrLevel.a1,
+        sizeW: 100,
+        sizeH: 100,
+        doorways: [
+          TownRoomDoorway(
+            id: 'door_locked_shortcut',
+            x: 0,
+            y: 0,
+            w: 10,
+            h: 10,
+            direction: TownDoorwayDirection.north,
+            targetKind: TownDoorwayTargetKind.room,
+            targetRoomId: 'room_locked',
+          ),
+          TownRoomDoorway(
+            id: 'door_open_detour',
+            x: 10,
+            y: 0,
+            w: 10,
+            h: 10,
+            direction: TownDoorwayDirection.east,
+            targetKind: TownDoorwayTargetKind.room,
+            targetRoomId: 'room_open',
+          ),
+          TownRoomDoorway(
+            id: 'door_map',
+            x: 20,
+            y: 0,
+            w: 10,
+            h: 10,
+            direction: TownDoorwayDirection.exit,
+            targetKind: TownDoorwayTargetKind.townMap,
+          ),
+        ],
+      );
+      final roomLocked = TownRoomLayout(
+        id: 'room_locked',
+        buildingId: 'b_locked',
+        level: CefrLevel.a1,
+        sizeW: 100,
+        sizeH: 100,
+        doorways: [
+          TownRoomDoorway(
+            id: 'door_to_target',
+            x: 0,
+            y: 0,
+            w: 10,
+            h: 10,
+            direction: TownDoorwayDirection.north,
+            targetKind: TownDoorwayTargetKind.room,
+            targetRoomId: 'room_target',
+          ),
+        ],
+      );
+      final roomOpen = TownRoomLayout(
+        id: 'room_open',
+        buildingId: 'b_open',
+        level: CefrLevel.a1,
+        sizeW: 100,
+        sizeH: 100,
+        doorways: [
+          TownRoomDoorway(
+            id: 'door_to_target_open',
+            x: 0,
+            y: 0,
+            w: 10,
+            h: 10,
+            direction: TownDoorwayDirection.north,
+            targetKind: TownDoorwayTargetKind.room,
+            targetRoomId: 'room_target',
+          ),
+        ],
+      );
+      final roomTarget = TownRoomLayout(
+        id: 'room_target',
+        buildingId: 'b_target',
+        level: CefrLevel.a1,
+        sizeW: 100,
+        sizeH: 100,
+      );
+      final syntheticPack = FakeTownPack(
+        rooms: {
+          'room_a': roomA,
+          'room_locked': roomLocked,
+          'room_open': roomOpen,
+          'room_target': roomTarget,
+        },
+      );
+
+      // Without unlockedRoomIds, BFS uses the first matching shortest edge through room_locked.
+      expect(
+        TownA1Teacher.doorwayTowardRooms(
+          pack: syntheticPack,
+          layout: roomA,
+          targetRoomIds: {'room_target'},
+        ),
+        'door_locked_shortcut',
+      );
+      // With unlockedRoomIds excluding room_locked, BFS routes through room_open instead.
+      expect(
+        TownA1Teacher.doorwayTowardRooms(
+          pack: syntheticPack,
+          layout: roomA,
+          targetRoomIds: {'room_target'},
+          unlockedRoomIds: {'room_a', 'room_open', 'room_target'},
+        ),
+        'door_open_detour',
+      );
+      // When no unlocked inter-room path exists, falls back to townMap doorway.
+      expect(
+        TownA1Teacher.doorwayTowardRooms(
+          pack: syntheticPack,
+          layout: roomA,
+          targetRoomIds: {'room_target'},
+          unlockedRoomIds: {'room_a', 'room_target'},
+        ),
+        'door_map',
+      );
+
+      // Verify actionableNeedBadges returns actionable badges for an A2 learner.
+      final clock = FakeClock();
+      final progress = FakeProgressStore(clock: clock);
+      final now = clock.nowMs();
+      final kitchenItem = esPack.rooms['family_house_kitchen']!.touchAreas
+          .map((ta) => ta.itemId != null ? esPack.items[ta.itemId!] : null)
+          .whereType<TownItem>()
+          .firstWhere((i) => i.area == NeedArea.hungry);
+      progress.put(
+        WordRecord(
+          w: kitchenItem.id,
+          primera: now - 100000,
+          ear: SkillRecord(etapa: 1, due: now - 1000),
+        ),
+      );
+      final a2Badges = TownA1Layer.actionableNeedBadges(
+        pack: esPack,
+        snapshot: _a1Snapshot(
+          roomId: 'family_house_front',
+          learnerLevel: CefrLevel.a2,
+          areaNeeds: {NeedArea.hungry: NeedSeverity.high},
+        ),
+        progress: progress,
+        nowMs: now,
+      );
+      expect(a2Badges.length, 1);
+      expect(a2Badges.first.area, NeedArea.hungry);
+      expect(a2Badges.first.targetRoomIds, contains('family_house_kitchen'));
+    });
+
+    test('buildRoomEntryBeat uses pointAndFind or sayItBack (not introduce) for in-room due reviews', () {
+      final layout = esPack.rooms['family_house_front']!;
+      final mama = esPack.npcs['mama']!;
+      final frontItem = layout.touchAreas
+          .map((ta) => ta.itemId != null ? esPack.items[ta.itemId!] : null)
+          .whereType<TownItem>()
+          .first;
+
+      final clock = FakeClock();
+      final now = clock.nowMs();
+      final earProgress = FakeProgressStore(clock: clock);
+      for (final other in esPack.items.values) {
+        if (other.level == CefrLevel.a1 && other.id != frontItem.id) {
+          earProgress.put(
+            WordRecord(
+              w: other.id,
+              primera: now - 100000,
+              ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+            ),
+          );
+        }
+      }
+      earProgress.put(
+        WordRecord(
+          w: frontItem.id,
+          primera: now - 100000,
+          ear: SkillRecord(etapa: 1, due: now - 1000),
+        ),
+      );
+
+      final earBeat = TownA1Teacher.buildRoomEntryBeat(
+        pack: esPack,
+        snapshot: _a1Snapshot(roomId: 'family_house_front'),
+        layout: layout,
+        companion: mama,
+        progress: earProgress,
+        introducedItemIds: const {},
+        nowMs: now,
+      );
+      expect(earBeat, isNotNull);
+      expect(earBeat!.targetItemId, frontItem.id);
+      expect(earBeat.mode, TownA1TeachingMode.pointAndFind);
+
+      // Mouth-due item open for speaking uses sayItBack (not introduce).
+      final mouthProgress = FakeProgressStore(clock: clock);
+      for (final other in esPack.items.values) {
+        if (other.level == CefrLevel.a1 && other.id != frontItem.id) {
+          mouthProgress.put(
+            WordRecord(
+              w: other.id,
+              primera: now - 100000,
+              ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+            ),
+          );
+        }
+      }
+      mouthProgress.put(
+        WordRecord(
+          w: frontItem.id,
+          primera: now - 100000,
+          ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
+          mouth: SkillRecord(etapa: 1, n: 1, due: now - 1000),
+        ),
+      );
+
+      final mouthBeat = TownA1Teacher.buildRoomEntryBeat(
+        pack: esPack,
+        snapshot: _a1Snapshot(roomId: 'family_house_front'),
+        layout: layout,
+        companion: mama,
+        progress: mouthProgress,
+        introducedItemIds: const {},
+        nowMs: now,
+      );
+      expect(mouthBeat, isNotNull);
+      expect(mouthBeat!.targetItemId, frontItem.id);
+      expect(mouthBeat.mode, TownA1TeachingMode.sayItBack);
     });
   });
 }

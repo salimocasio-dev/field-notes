@@ -512,13 +512,22 @@ abstract final class TownA1Teacher {
   /// Finds the first doorway ID in [layout] along the shortest BFS path to any
   /// room in [targetRoomIds], returning `null` if already in a target room and
   /// falling back to a `townMap` doorway if unreachable via inter-room doors.
+  ///
+  /// When [unlockedRoomIds] is provided, only neighbor rooms in
+  /// [unlockedRoomIds] (or `layout.id`) are traversed.
   static String? doorwayTowardRooms({
     required TownPack pack,
     required TownRoomLayout layout,
     required Set<String> targetRoomIds,
+    Set<String>? unlockedRoomIds,
   }) {
     if (targetRoomIds.isEmpty || targetRoomIds.contains(layout.id)) return null;
     if (layout.doorways.isEmpty) return null;
+
+    bool isRoomAllowed(String roomId) =>
+        unlockedRoomIds == null ||
+        roomId == layout.id ||
+        unlockedRoomIds.contains(roomId);
 
     final visited = <String>{layout.id};
     final queue = <({String roomId, String firstDoorwayId})>[];
@@ -526,11 +535,13 @@ abstract final class TownA1Teacher {
       if (d.targetKind == TownDoorwayTargetKind.room &&
           d.targetRoomId != null &&
           d.targetRoomId!.isNotEmpty) {
-        if (targetRoomIds.contains(d.targetRoomId!)) {
+        final nextRoomId = d.targetRoomId!;
+        if (!isRoomAllowed(nextRoomId)) continue;
+        if (targetRoomIds.contains(nextRoomId)) {
           return d.id;
         }
-        if (visited.add(d.targetRoomId!)) {
-          queue.add((roomId: d.targetRoomId!, firstDoorwayId: d.id));
+        if (visited.add(nextRoomId)) {
+          queue.add((roomId: nextRoomId, firstDoorwayId: d.id));
         }
       }
     }
@@ -546,12 +557,14 @@ abstract final class TownA1Teacher {
             d.targetRoomId!.isEmpty) {
           continue;
         }
-        if (targetRoomIds.contains(d.targetRoomId!)) {
+        final nextRoomId = d.targetRoomId!;
+        if (!isRoomAllowed(nextRoomId)) continue;
+        if (targetRoomIds.contains(nextRoomId)) {
           return current.firstDoorwayId;
         }
-        if (visited.add(d.targetRoomId!)) {
+        if (visited.add(nextRoomId)) {
           queue.add((
-            roomId: d.targetRoomId!,
+            roomId: nextRoomId,
             firstDoorwayId: current.firstDoorwayId,
           ));
         }
@@ -709,7 +722,7 @@ abstract final class TownA1Teacher {
       topNeed = NeedArea.tired;
     }
 
-    TownItem? inRoomDueItem({NeedArea? preferredArea}) {
+    ({TownItem item, Skill skill})? inRoomDueItem({NeedArea? preferredArea}) {
       final recheck = TownA1Layer.nextSessionRecheckItem(
         pack: pack,
         progress: progress,
@@ -721,7 +734,7 @@ abstract final class TownA1Teacher {
       );
       if (recheck != null &&
           (preferredArea == null || recheck.item.area == preferredArea)) {
-        return recheck.item;
+        return (item: recheck.item, skill: Skill.ear);
       }
       if (nowMs != null) {
         final due = TownA1Layer.nextDueReview(
@@ -736,11 +749,13 @@ abstract final class TownA1Teacher {
         );
         if (due != null &&
             (preferredArea == null || due.item.area == preferredArea)) {
-          return due.item;
+          return (item: due.item, skill: due.skill);
         }
-        return recheck?.item ?? due?.item;
+        if (recheck != null) return (item: recheck.item, skill: Skill.ear);
+        if (due != null) return (item: due.item, skill: due.skill);
+        return null;
       }
-      return recheck?.item;
+      return recheck != null ? (item: recheck.item, skill: Skill.ear) : null;
     }
 
     if (topNeed != null) {
@@ -769,7 +784,7 @@ abstract final class TownA1Teacher {
         activeNeed: topNeed,
       );
       final dueNeedItem = targetDoorwayId == null
-          ? inRoomDueItem(preferredArea: topNeed)
+          ? inRoomDueItem(preferredArea: topNeed)?.item
           : null;
       final targetItemId = targetDoorwayId == null
           ? (dueNeedItem?.area == topNeed
@@ -812,13 +827,15 @@ abstract final class TownA1Teacher {
     if (text == null) return null;
     final clipId = _nonEmpty(greetRule?.clipId);
 
-    final dueItem = inRoomDueItem();
-    if (dueItem != null) {
+    final inRoomDue = inRoomDueItem();
+    if (inRoomDue != null) {
       return TownA1GuidanceBeat(
-        mode: TownA1TeachingMode.introduce,
+        mode: inRoomDue.skill == Skill.mouth
+            ? TownA1TeachingMode.sayItBack
+            : TownA1TeachingMode.pointAndFind,
         text: text,
         clipId: clipId,
-        targetItemId: dueItem.id,
+        targetItemId: inRoomDue.item.id,
         isRoomGreeting: true,
       );
     }

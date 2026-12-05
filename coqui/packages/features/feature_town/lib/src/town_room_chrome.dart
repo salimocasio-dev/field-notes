@@ -100,6 +100,8 @@ class TownRoomHudOverlay extends StatelessWidget {
     this.actionableNeeds = const [],
     this.selectedNeed,
     this.onTapNeedBadge,
+    this.showActiveQuietToggle = false,
+    this.onToggleQuietMode,
   });
 
   final TownSnapshot snapshot;
@@ -110,6 +112,8 @@ class TownRoomHudOverlay extends StatelessWidget {
   final List<({NeedArea area, NeedSeverity severity})> actionableNeeds;
   final NeedArea? selectedNeed;
   final ValueChanged<NeedArea>? onTapNeedBadge;
+  final bool showActiveQuietToggle;
+  final VoidCallback? onToggleQuietMode;
 
   static String buildingLabel(TownBuilding b, TownPack pack) {
     final signKey = 'sign_${b.id}';
@@ -125,6 +129,8 @@ class TownRoomHudOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final showItemsToggle = !isHome || snapshot.ownedHomeItems.isNotEmpty;
+    final showQuietHudToggle =
+        showActiveQuietToggle && onToggleQuietMode != null;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -162,8 +168,20 @@ class TownRoomHudOverlay extends StatelessWidget {
                           : null,
                     ),
                   ],
-                  if (showItemsToggle) ...[
+                  if (showQuietHudToggle) ...[
                     if (actionableNeeds.isNotEmpty) const SizedBox(width: 4),
+                    _HudIconButton(
+                      buttonKey: TownRoomKeys.quietToggleKey,
+                      icon: NocheIcons.headphones,
+                      semanticLabel: TownWording.quietModeOnSemantic,
+                      active: true,
+                      toggled: true,
+                      onPressed: onToggleQuietMode!,
+                    ),
+                  ],
+                  if (showItemsToggle) ...[
+                    if (actionableNeeds.isNotEmpty || showQuietHudToggle)
+                      const SizedBox(width: 4),
                     _HudIconButton(
                       buttonKey: TownRoomKeys.itemsDrawerToggleKey,
                       icon: TownIcons.gear,
@@ -237,6 +255,7 @@ class _HudIconButton extends StatelessWidget {
     required this.semanticLabel,
     required this.onPressed,
     this.active = false,
+    this.toggled,
   });
 
   final Key buttonKey;
@@ -244,6 +263,7 @@ class _HudIconButton extends StatelessWidget {
   final String semanticLabel;
   final VoidCallback onPressed;
   final bool active;
+  final bool? toggled;
 
   @override
   Widget build(BuildContext context) {
@@ -254,6 +274,7 @@ class _HudIconButton extends StatelessWidget {
     final iconColor = active ? NocheColors.next : NocheColors.text;
     return Semantics(
       button: true,
+      toggled: toggled,
       label: semanticLabel,
       excludeSemantics: true,
       onTap: onPressed,
@@ -354,6 +375,14 @@ class TownSubtitleBar extends StatelessWidget {
   final VoidCallback? onToggleQuietMode;
   final VoidCallback? onOpenCloset;
 
+  /// Whether [prompt] is a speaking-turn prompt where the Quiet mode toggle
+  /// lives inside [TownSubtitleBar].
+  static bool isSpeakingTurnPrompt(TownActivePrompt? prompt) =>
+      prompt != null &&
+      (prompt.kind == TownPromptKind.speaking ||
+          prompt.kind == TownPromptKind.wrongItemConfirm ||
+          prompt.kind == TownPromptKind.quietChoice);
+
   /// Returns `true` when [TownSubtitleBar] will render visible chrome for
   /// these inputs.
   static bool willRenderContent({
@@ -369,6 +398,7 @@ class TownSubtitleBar extends StatelessWidget {
     bool showClosetAction = false,
     List<TownPromptOption> fallbackListeningOptions = const [],
     VoidCallback? onOpenCloset,
+    bool captionVisible = true,
     bool captionMounted = true,
     bool hasQuietToggleHandler = false,
   }) {
@@ -383,11 +413,10 @@ class TownSubtitleBar extends StatelessWidget {
         lockedInteractionHint != null && lockedInteractionHint.isNotEmpty;
     final hasCaptionText = hasBubble || hasWarm || hasEcho || hasLocked;
     final showCaptionPlate = captionMounted && hasCaptionText;
-    final isSpeakingTurn =
-        prompt != null &&
-        (prompt.kind == TownPromptKind.speaking ||
-            prompt.kind == TownPromptKind.wrongItemConfirm ||
-            prompt.kind == TownPromptKind.quietChoice);
+    final showDismissInCaption =
+        prompt != null && showCaptionPlate && captionVisible;
+    final showFallbackDismiss = prompt != null && !showDismissInCaption;
+    final isSpeakingTurn = isSpeakingTurnPrompt(prompt);
     final showQuietToggle = isSpeakingTurn && hasQuietToggleHandler;
     final showQuietBubbles =
         quietMode &&
@@ -419,7 +448,8 @@ class TownSubtitleBar extends StatelessWidget {
         hasActionPills ||
         showMic ||
         showQuietToggle ||
-        showQuietBubbles;
+        showQuietBubbles ||
+        showFallbackDismiss;
   }
 
   @override
@@ -434,11 +464,7 @@ class TownSubtitleBar extends StatelessWidget {
     final hasLocked =
         lockedInteractionHint != null && lockedInteractionHint!.isNotEmpty;
 
-    final isSpeakingTurn =
-        prompt != null &&
-        (prompt!.kind == TownPromptKind.speaking ||
-            prompt!.kind == TownPromptKind.wrongItemConfirm ||
-            prompt!.kind == TownPromptKind.quietChoice);
+    final isSpeakingTurn = isSpeakingTurnPrompt(prompt);
     final showQuietToggle = isSpeakingTurn && onToggleQuietMode != null;
 
     final showQuietBubbles =
@@ -469,6 +495,9 @@ class TownSubtitleBar extends StatelessWidget {
 
     final hasCaptionText = hasBubble || hasWarm || hasEcho || hasLocked;
     final showCaptionPlate = captionMounted && hasCaptionText;
+    final showDismissInCaption =
+        prompt != null && showCaptionPlate && captionVisible;
+    final showFallbackDismiss = prompt != null && !showDismissInCaption;
     final hasActionPills =
         (showClosetAction && onOpenCloset != null) ||
         showWrongItemOptions ||
@@ -478,7 +507,8 @@ class TownSubtitleBar extends StatelessWidget {
         !hasActionPills &&
         !showMic &&
         !showQuietToggle &&
-        !showQuietBubbles) {
+        !showQuietBubbles &&
+        !showFallbackDismiss) {
       return const SizedBox.shrink();
     }
 
@@ -506,25 +536,30 @@ class TownSubtitleBar extends StatelessWidget {
         (hasBubble || hasWarm) &&
         speakerName != null &&
         speakerName!.isNotEmpty;
-    final showDismissIcon = prompt != null;
     final barBg = NocheColors.panel.withValues(alpha: 0.92);
 
     Widget buildQuietToggle() {
       final semantic = quietMode
           ? TownWording.quietModeOnSemantic
           : TownWording.quietModeOffSemantic;
-      return Semantics(
+      return _HudIconButton(
+        buttonKey: TownRoomKeys.quietToggleKey,
+        icon: NocheIcons.headphones,
+        semanticLabel: semantic,
+        active: quietMode,
         toggled: quietMode,
-        label: semantic,
-        child: _HudIconButton(
-          buttonKey: TownRoomKeys.quietToggleKey,
-          icon: NocheIcons.headphones,
-          semanticLabel: semantic,
-          active: quietMode,
-          onPressed: onToggleQuietMode!,
-        ),
+        onPressed: onToggleQuietMode!,
       );
     }
+
+    Widget buildFallbackDismiss() => _HudIconButton(
+      buttonKey: TownRoomKeys.walkAwayButtonKey,
+      icon: NocheIcons.close,
+      semanticLabel: TownWording.walkAwayButton,
+      onPressed: onWalkAway,
+    );
+
+    final hasLowerRow = showQuietBubbles || showCaptionPlate || hasActionPills;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -532,7 +567,7 @@ class TownSubtitleBar extends StatelessWidget {
       children: [
         if (showMic)
           Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: 8),
+            padding: EdgeInsetsDirectional.only(bottom: hasLowerRow ? 8 : 0),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -551,13 +586,26 @@ class TownSubtitleBar extends StatelessWidget {
                   const SizedBox(width: 12),
                   buildQuietToggle(),
                 ],
+                if (showFallbackDismiss) ...[
+                  const SizedBox(width: 12),
+                  buildFallbackDismiss(),
+                ],
               ],
             ),
           )
-        else if (showQuietToggle)
+        else if (showQuietToggle || showFallbackDismiss)
           Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: 8),
-            child: buildQuietToggle(),
+            padding: EdgeInsetsDirectional.only(bottom: hasLowerRow ? 8 : 0),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (showQuietToggle) buildQuietToggle(),
+                if (showQuietToggle && showFallbackDismiss)
+                  const SizedBox(width: 12),
+                if (showFallbackDismiss) buildFallbackDismiss(),
+              ],
+            ),
           ),
         if (showQuietBubbles)
           Padding(
@@ -578,150 +626,158 @@ class TownSubtitleBar extends StatelessWidget {
           ),
         if (showCaptionPlate)
           Center(
-            child: AnimatedOpacity(
-              opacity: captionVisible ? 1.0 : 0.0,
-              duration: captionFadeDuration,
-              onEnd: onCaptionFadeEnd,
-              child: Container(
-                key: barKey,
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: barBg,
-                  borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-                  border: Border.all(color: NocheColors.line, width: 1),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    if (selectedWordMeaning != null &&
-                        selectedWordMeaning!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(bottom: 4),
-                        child: Text(
-                          selectedWordMeaning!,
-                          key: TownRoomKeys.wordMeaningChipKey,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: NocheType.bodySmall.copyWith(
-                            color: NocheColors.label,
-                          ),
-                        ),
-                      ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        if (hasLocked &&
-                            !hasBubble &&
-                            !hasWarm &&
-                            !hasEcho) ...[
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 8),
-                            child: NocheIcon(
-                              NocheIcons.lock,
-                              size: 16,
+            child: IgnorePointer(
+              ignoring: !captionVisible,
+              child: AnimatedOpacity(
+                opacity: captionVisible ? 1.0 : 0.0,
+                duration: captionFadeDuration,
+                onEnd: onCaptionFadeEnd,
+                child: Container(
+                  key: barKey,
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: barBg,
+                    borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                    border: Border.all(color: NocheColors.line, width: 1),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (selectedWordMeaning != null &&
+                          selectedWordMeaning!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(bottom: 4),
+                          child: Text(
+                            selectedWordMeaning!,
+                            key: TownRoomKeys.wordMeaningChipKey,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NocheType.bodySmall.copyWith(
                               color: NocheColors.label,
                             ),
                           ),
-                        ],
-                        if (displayText != null && displayText.isNotEmpty)
-                          Flexible(
-                            fit: FlexFit.loose,
-                            child:
-                                (hasLocked &&
-                                    !hasBubble &&
-                                    !hasWarm &&
-                                    !hasEcho)
-                                ? Text(
-                                    displayText,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: NocheType.bodySmall.copyWith(
-                                      color: NocheColors.text,
-                                    ),
-                                  )
-                                : Builder(
-                                    builder: (context) {
-                                      final words = displayText!
-                                          .split(RegExp(r'\s+'))
-                                          .where((w) => w.isNotEmpty)
-                                          .toList();
-                                      return Wrap(
-                                        alignment: WrapAlignment.center,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        textDirection: dir,
-                                        spacing: 4,
-                                        runSpacing: 2,
-                                        children: [
-                                          if (showSpeaker)
-                                            Text(
-                                              '$speakerName:',
-                                              textDirection: dir,
-                                              locale: locale,
-                                              style: NocheType.labelStrong
-                                                  .copyWith(
-                                                    color: NocheColors.next,
-                                                  ),
-                                            ),
-                                          for (var i = 0; i < words.length; i++)
-                                            GestureDetector(
-                                              behavior: HitTestBehavior.opaque,
-                                              onTap: () => onTapWord(
-                                                words[i],
-                                                fullSubtitle: displayText,
-                                                wordIndex: i,
-                                              ),
-                                              child: Text(
-                                                words[i],
+                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          if (hasLocked &&
+                              !hasBubble &&
+                              !hasWarm &&
+                              !hasEcho) ...[
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 8),
+                              child: NocheIcon(
+                                NocheIcons.lock,
+                                size: 16,
+                                color: NocheColors.label,
+                              ),
+                            ),
+                          ],
+                          if (displayText != null && displayText.isNotEmpty)
+                            Flexible(
+                              fit: FlexFit.loose,
+                              child:
+                                  (hasLocked &&
+                                      !hasBubble &&
+                                      !hasWarm &&
+                                      !hasEcho)
+                                  ? Text(
+                                      displayText,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NocheType.bodySmall.copyWith(
+                                        color: NocheColors.text,
+                                      ),
+                                    )
+                                  : Builder(
+                                      builder: (context) {
+                                        final words = displayText!
+                                            .split(RegExp(r'\s+'))
+                                            .where((w) => w.isNotEmpty)
+                                            .toList();
+                                        return Wrap(
+                                          alignment: WrapAlignment.center,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          textDirection: dir,
+                                          spacing: 4,
+                                          runSpacing: 2,
+                                          children: [
+                                            if (showSpeaker)
+                                              Text(
+                                                '$speakerName:',
                                                 textDirection: dir,
                                                 locale: locale,
-                                                style:
-                                                    NocheType.forScript(
-                                                      NocheType.body,
-                                                      pack.language.script,
-                                                    ).copyWith(
-                                                      color: NocheColors.text,
+                                                style: NocheType.labelStrong
+                                                    .copyWith(
+                                                      color: NocheColors.next,
                                                     ),
                                               ),
-                                            ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                          ),
-                        if (showDismissIcon) ...[
-                          const SizedBox(width: 6),
-                          Semantics(
-                            button: true,
-                            label: TownWording.walkAwayButton,
-                            excludeSemantics: true,
-                            onTap: onWalkAway,
-                            child: GestureDetector(
-                              key: TownRoomKeys.walkAwayButtonKey,
-                              behavior: HitTestBehavior.opaque,
+                                            for (
+                                              var i = 0;
+                                              i < words.length;
+                                              i++
+                                            )
+                                              GestureDetector(
+                                                behavior:
+                                                    HitTestBehavior.opaque,
+                                                onTap: () => onTapWord(
+                                                  words[i],
+                                                  fullSubtitle: displayText,
+                                                  wordIndex: i,
+                                                ),
+                                                child: Text(
+                                                  words[i],
+                                                  textDirection: dir,
+                                                  locale: locale,
+                                                  style:
+                                                      NocheType.forScript(
+                                                        NocheType.body,
+                                                        pack.language.script,
+                                                      ).copyWith(
+                                                        color: NocheColors.text,
+                                                      ),
+                                                ),
+                                              ),
+                                          ],
+                                        );
+                                      },
+                                    ),
+                            ),
+                          if (showDismissInCaption) ...[
+                            const SizedBox(width: 6),
+                            Semantics(
+                              button: true,
+                              label: TownWording.walkAwayButton,
+                              excludeSemantics: true,
                               onTap: onWalkAway,
-                              child: const SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: Center(
-                                  child: NocheIcon(
-                                    NocheIcons.close,
-                                    size: 16,
-                                    color: NocheColors.label,
+                              child: GestureDetector(
+                                key: TownRoomKeys.walkAwayButtonKey,
+                                behavior: HitTestBehavior.opaque,
+                                onTap: onWalkAway,
+                                child: const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: Center(
+                                    child: NocheIcon(
+                                      NocheIcons.close,
+                                      size: 16,
+                                      color: NocheColors.label,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
