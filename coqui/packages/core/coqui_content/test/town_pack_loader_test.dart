@@ -1010,6 +1010,104 @@ void main() {
     });
   });
 
+  group('TownPackLoader recorded audio metadata', () {
+    TownPackLoader loaderForClip(Map<String, Object?> fields) {
+      final files = Files(
+        _basePackFiles(
+          audioOverride: {
+            'clip_greet': {'path': 'audio/clip_greet.mp3', ...fields},
+          },
+        ),
+      );
+      return TownPackLoader(files.call);
+    }
+
+    test(
+      'marks a nonblank recordedVoice and keeps its original value',
+      () async {
+        final pack = await loaderForClip({'recordedVoice': ' voice_rosa '})
+            .load('es-PR');
+
+        expect(pack.audioManifest['clip_greet']!.metadata, {
+          'recordedVoice': ' voice_rosa ',
+          'recorded': true,
+        });
+      },
+    );
+
+    test(
+      'keeps other metadata and only treats boolean false as an override',
+      () async {
+        final pack = await loaderForClip({
+          'recordedVoice': 'voice_rosa',
+          'metadata': {'recorded': 'false', 'duration': 1.5},
+        }).load('es-PR');
+
+        expect(pack.audioManifest['clip_greet']!.metadata, {
+          'recordedVoice': 'voice_rosa',
+          'recorded': true,
+          'duration': 1.5,
+        });
+      },
+    );
+
+    test('leaves audio unrecorded when recordedVoice is absent', () async {
+      final pack = await loaderForClip({}).load('es-PR');
+
+      expect(pack.audioManifest['clip_greet']!.metadata, isEmpty);
+    });
+
+    test('respects an explicit boolean false with recordedVoice', () async {
+      final pack = await loaderForClip({
+        'recordedVoice': 'voice_rosa',
+        'metadata': {'recorded': false},
+      }).load('es-PR');
+
+      expect(pack.audioManifest['clip_greet']!.metadata, {
+        'recordedVoice': 'voice_rosa',
+        'recorded': false,
+      });
+    });
+
+    test(
+      'keeps legacy recorded metadata when recordedVoice is absent',
+      () async {
+        const metadata = {'recorded': true, 'recordedVoice': 'legacy_voice'};
+        final pack = await loaderForClip({'metadata': metadata}).load('es-PR');
+
+        expect(pack.audioManifest['clip_greet']!.metadata, metadata);
+      },
+    );
+
+    test('ignores blank recordedVoice and preserves metadata', () async {
+      const metadata = {'recordedVoice': 'legacy_voice', 'duration': 1.5};
+      final pack = await loaderForClip({
+        'recordedVoice': ' \t ',
+        'metadata': metadata,
+      }).load('es-PR');
+
+      expect(pack.audioManifest['clip_greet']!.metadata, metadata);
+    });
+
+    test(
+      'rejects a non-string recordedVoice at its audio entry path',
+      () async {
+        final error = await _expectValidationFailure(
+          loaderForClip({'recordedVoice': 42}),
+          'es-PR',
+        );
+
+        expect(
+          error.issues.map((issue) => (issue.code, issue.path)),
+          contains((
+            'invalid_audio_manifest',
+            'audioManifest.clip_greet.recordedVoice',
+          )),
+        );
+      },
+    );
+  });
+
   group('TownPackLoader "extends" overlay merging', () {
     test('thin dialect overlay inherits untouched base files and overrides selectively', () async {
       final base = _basePackFiles(

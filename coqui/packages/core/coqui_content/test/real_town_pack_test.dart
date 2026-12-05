@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:coqui_content/coqui_content.dart';
@@ -54,6 +55,43 @@ void main() {
       expect(pack.inheritanceChain, ['es']);
       expect(pack.language.code, 'es-PR');
       expect(pack.language.recognitionLocale, 'es-PR');
+    });
+
+    test('exposes the recorded voices for Spanish Wave 1 audio', () async {
+      expect(pack.audioManifest['a1_tap_door']!.metadata['recorded'], isTrue);
+      expect(
+        pack.audioManifest['a1_mama_intro_door']!.metadata['recorded'],
+        isTrue,
+      );
+      expect(
+        pack.audioManifest['a1_sendoff_duena']!.metadata['recorded'],
+        isNot(isTrue),
+      );
+
+      final manifest = jsonDecode(
+        await _fetch('content/town/es/audio_manifest.json'),
+      ) as Map<String, dynamic>;
+      final clips = (manifest['clips'] as Map<String, dynamic>)
+          .cast<String, Map<String, dynamic>>();
+      final waveOneRecordings = clips.entries.where((clip) {
+        final metadata = clip.value['metadata'] as Map<String, dynamic>?;
+        final voice = clip.value['recordedVoice'];
+        return metadata?['wave'] == 1 &&
+            voice is String &&
+            voice.trim().isNotEmpty;
+      });
+      expect(waveOneRecordings.length, greaterThanOrEqualTo(860));
+
+      for (final clip in waveOneRecordings) {
+        final loaded = pack.audioManifest[clip.key];
+        expect(loaded, isNotNull, reason: clip.key);
+        expect(loaded!.metadata['recorded'], isTrue, reason: clip.key);
+        expect(
+          loaded.metadata['recordedVoice'],
+          clip.value['recordedVoice'],
+          reason: clip.key,
+        );
+      }
     });
 
     test('preserves exact A2 curriculum invariants and A1 item floor', () {
