@@ -14,6 +14,9 @@
 /// the web and in app-private files in path_provider's application support folder in a phone build; `createWebPageFetcher()` fetches web pages with
 /// a 20 MiB streaming cap (CORS `fetch` on the web, `dart:io` `HttpClient` in a phone build).
 ///
+/// `createPhoneVoice()` is the browser's `speechSynthesis` on the web, offline voices only (`localService`),
+/// and null in a phone build until a text-to-speech plugin is approved, so screens hide the speaker.
+///
 /// In a phone build `createAppInfo().callsAllowed` is always false, as `createCallSession` has no calls there.
 ///
 /// Storage spaces: `CoquiStorage.progress` is the progress store's (its own key, `coqui.palabras.v1`, is
@@ -40,6 +43,7 @@ export 'package:coqui_platform/src/io/io_platform.dart'
         createClipPlayer,
         createHaptics,
         createImportFilePicker,
+        createPhoneVoice,
         createSpeechListener,
         createWebPageFetcher,
         openStorage;
