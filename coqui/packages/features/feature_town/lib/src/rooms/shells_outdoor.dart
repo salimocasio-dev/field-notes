@@ -403,7 +403,7 @@ void squareShell(TownRoomKit k) {
     k.shadowOfBox(x, x + 34, 160, 8, 9, r: .4);
   }
   k.doorways.add(const TownDoorway('exit_to_town_map', 70, 348, 76, 36));
-  k.chevron(108, 340, 2);
+  k.chevron(108, 340, 2, doorwayId: 'exit_to_town_map');
   // the hanging sign at the top: two ropes and a plank
   for (var iy = 0; iy < 24; iy++) {
     for (final x in const [70, 146]) {

@@ -198,10 +198,10 @@ void frontShell(TownRoomKit k) {
   }
   k.doorways.addAll([
     const TownDoorway('door_to_living', 88, 100, 40, 76),
-    const TownDoorway('exit_to_town_map', 76, 330, 64, 50),
+    const TownDoorway('exit_to_town_map', 76, 352, 64, 32),
   ]);
-  k.chevron(108, 196, 0);
-  k.chevron(108, 352, 2);
+  k.chevron(108, 196, 0, doorwayId: 'door_to_living');
+  k.chevron(108, 362, 2, doorwayId: 'exit_to_town_map');
   k.soffit(const [], wood: const [150, 100, 64]);
   hangBulb(k, 108, 52, 72, lit);
   k.voidFill(const [30, 40, 30]);
@@ -317,7 +317,7 @@ void patioShell(TownRoomKit k) {
     );
   }, wide: true);
   k.doorways.add(const TownDoorway('door_to_living', 84, 346, 48, 38));
-  k.chevron(108, 336, 2);
+  k.chevron(108, 336, 2, doorwayId: 'door_to_living');
   fillSkyAndHills(k, hillBase: 86, sunX: 150, sunY: 36);
 }
 
@@ -452,6 +452,7 @@ void doorstepShell(TownRoomKit k) {
         (a, t, ix, iy) =>
             k.mottle(const [226, 218, 200], 3.2, ix, iy, cell: 4, amp: .4),
         zFloor: n * 6.0,
+        solid: false,
       );
     });
   }
@@ -500,6 +501,7 @@ void doorstepShell(TownRoomKit k) {
         (a, h, ix, iy) =>
             k.tone(const [220, 214, 200], a < 1.5 ? 3.0 : 1.8, ix, iy, .3),
         (a, t, ix, iy) => k.tone(const [236, 232, 220], 3.2, ix, iy, .3),
+        solid: false,
       );
     }
   });
@@ -507,8 +509,8 @@ void doorstepShell(TownRoomKit k) {
     const TownDoorway('door_to_living', 116, 110, 40, 66),
     const TownDoorway('exit_to_town_map', 70, 346, 76, 38),
   ]);
-  k.chevron(136, 214, 0);
-  k.chevron(108, 364, 2);
+  k.chevron(136, 214, 0, doorwayId: 'door_to_living');
+  k.chevron(108, 364, 2, doorwayId: 'exit_to_town_map');
   fillSkyAndHills(k, hillBase: 44);
 }
 

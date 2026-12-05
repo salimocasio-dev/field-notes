@@ -61,6 +61,7 @@ void main() {
     String? held,
     int tick = 0,
     TownTimeBlock block = TownTimeBlock.midday,
+    String? guidedDoorwayId,
   }) {
     final engine = PpEngine(w: lay.sizeW, h: lay.sizeH, s: 26);
     final out = Uint32List(lay.sizeW * lay.sizeH);
@@ -89,6 +90,7 @@ void main() {
       animTick: tick,
       spritePack: creators,
       heldCorrectionItemId: held,
+      guidedDoorwayId: guidedDoorwayId,
     );
     return out;
   }
@@ -113,27 +115,46 @@ void main() {
         if (calm[i] != hungry[i]) changed++;
       }
       expect(changed, greaterThan(20), reason: 'the fridge opens');
-      // the doorway arrows pulse where the kit puts them, halved: not at a quarter
+      // Only the actively guided doorway chevron pulses at /2, never /4; unguided draws none.
       final chevrons = TownRoomBaker.bake(
         b.plan,
         TownTimeBlock.midday,
       ).chevrons;
       expect(chevrons, isNotEmpty);
-      final t0 = render(b, lay), t2 = render(b, lay, tick: 2);
-      int movedNear(double cx, double cy) {
+      final guidedId = chevrons.first.doorwayId!;
+      final t0 = render(b, lay, guidedDoorwayId: guidedId);
+      final t2 = render(b, lay, tick: 2, guidedDoorwayId: guidedId);
+      final unguided0 = render(b, lay);
+      final unguided2 = render(b, lay, tick: 2);
+      int movedNear(Uint32List a, Uint32List c, double cx, double cy) {
         var n = 0;
         for (var y = (cy - 8).round(); y <= (cy + 8).round(); y++) {
           for (var x = (cx - 8).round(); x <= (cx + 8).round(); x++) {
             if (x < 0 || y < 0 || x >= lay.sizeW || y >= lay.sizeH) continue;
-            if (t0[y * lay.sizeW + x] != t2[y * lay.sizeW + x]) n++;
+            if (a[y * lay.sizeW + x] != c[y * lay.sizeW + x]) n++;
           }
         }
         return n;
       }
 
       for (final c in chevrons) {
-        expect(movedNear(c.x / 2, c.y / 2), greaterThan(0), reason: 'at /2');
-        expect(movedNear(c.x / 4, c.y / 4), 0, reason: 'nothing at /4');
+        if (c.doorwayId == guidedId) {
+          expect(
+            movedNear(t0, t2, c.x / 2, c.y / 2),
+            greaterThan(0),
+            reason: 'guided chevron pulses at /2',
+          );
+          expect(
+            movedNear(t0, t2, c.x / 4, c.y / 4),
+            0,
+            reason: 'nothing at /4',
+          );
+        }
+        expect(
+          movedNear(unguided0, unguided2, c.x / 2, c.y / 2),
+          0,
+          reason: 'unguided doorway draws no pulsing chevron',
+        );
       }
     },
   );

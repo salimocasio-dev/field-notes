@@ -335,7 +335,9 @@ void buildInterior(TownRoomKit k, InteriorConfig c) {
           o.shape.h1.round(),
         ),
       );
-      if (o.chevron) k.chevron((o.shape.a0 + o.shape.a1) / 2, k.y0 + 18, 0);
+      if (o.chevron) {
+        k.chevron((o.shape.a0 + o.shape.a1) / 2, k.y0 + 18, 0, doorwayId: id);
+      }
     } else {
       final left = o.wall == 'left';
       k.doorways.add(k.sideDoorway(id, left, o.shape));
@@ -347,13 +349,13 @@ void buildInterior(TownRoomKit k, InteriorConfig c) {
             ? TownRoomKit.vpX - (TownRoomKit.vpX - k.xl) * m
             : TownRoomKit.vpX + (k.xr - TownRoomKit.vpX) * m;
         final by = k.vpY + (k.y0 - k.vpY) * m;
-        k.chevron(bx + (left ? 14 : -14), by + 8, left ? 3 : 1);
+        k.chevron(bx + (left ? 14 : -14), by + 8, left ? 3 : 1, doorwayId: id);
       }
     }
   }
   if (c.exit) {
     k.doorways.add(TownDoorway(c.exitId, 84, 346, 48, 38));
-    k.chevron(108, 336, 2);
+    k.chevron(108, 336, 2, doorwayId: c.exitId);
     doorMat(k, 108, 372);
   }
   final sg = c.sign;

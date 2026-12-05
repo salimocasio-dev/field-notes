@@ -172,6 +172,7 @@ void groceryShell(TownRoomKit k) {
           .3,
         ),
         (a, t, ix, iy) => k.tone(const [214, 166, 110], 3.3, ix, iy, .3),
+        solid: false,
       );
     });
   }
@@ -310,7 +311,7 @@ void groceryShell(TownRoomKit k) {
     hangBulb(k, x, 52, 66, bulbsLit);
   }
   k.doorways.add(const TownDoorway('door_to_town_map', 84, 346, 48, 38));
-  k.chevron(108, 336, 2);
+  k.chevron(108, 336, 2, doorwayId: 'door_to_town_map');
   doorMat(k, 108, 372);
   k.soffit(const [(x: 44, y: 22, w: 128, h: 24)]);
   k.voidFill(const [26, 20, 34]);

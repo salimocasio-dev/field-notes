@@ -80,6 +80,8 @@ abstract final class TownRoomKeys {
   static Key placeItemKey(String id) => ValueKey<String>('town_place_item_$id');
   static Key useHomeItemKey(String id) =>
       ValueKey<String>('town_use_home_item_$id');
+  static Key doorwaySignKey(String doorwayId) =>
+      ValueKey<String>('town_doorway_sign_$doorwayId');
 }
 
 /// Shared building-label helper preserved for [TownMapScreen] and stage semantics.
@@ -198,6 +200,147 @@ class TownRoomHudOverlay extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Compact in-world doorway sign pill showing icon + localized destination name.
+class TownDoorwaySign extends StatelessWidget {
+  const TownDoorwaySign({
+    super.key,
+    required this.doorway,
+    required this.pack,
+    required this.dir,
+    required this.locale,
+    required this.onTap,
+    this.isGuided = false,
+  });
+
+  final TownRoomDoorway doorway;
+  final TownPack pack;
+  final TextDirection dir;
+  final Locale locale;
+  final VoidCallback onTap;
+  final bool isGuided;
+
+  static String? _cleanSign(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final concise = trimmed.split(' — ').first.trim();
+    return concise.isEmpty ? null : concise;
+  }
+
+  /// Resolves the concise destination label for [doorway] from [pack].
+  static String resolveLabel(TownRoomDoorway doorway, TownPack pack) {
+    if (doorway.labelKey != null) {
+      final direct = _cleanSign(pack.signs[doorway.labelKey!]);
+      if (direct != null) return direct;
+    }
+    if (doorway.targetKind == TownDoorwayTargetKind.room &&
+        doorway.targetRoomId != null) {
+      final targetRoom = pack.rooms[doorway.targetRoomId!];
+      if (targetRoom != null) {
+        for (final anchor in targetRoom.signAnchors) {
+          final signText = _cleanSign(pack.signs[anchor.textKey]);
+          if (signText != null) return signText;
+        }
+      }
+      return TownWording.roomFallbackLabel(doorway.targetRoomId!);
+    }
+    if (doorway.targetKind == TownDoorwayTargetKind.townMap) {
+      final signTownMap = _cleanSign(pack.signs['sign_town_map']);
+      if (signTownMap != null) return signTownMap;
+      final a11yMap = pack.language.a11yWords['map']?.trim();
+      if (a11yMap != null && a11yMap.isNotEmpty) return a11yMap;
+      final tabMap = pack.language.tabNames['map']?.trim();
+      if (tabMap != null && tabMap.isNotEmpty) return tabMap;
+      return TownWording.townMapButton;
+    }
+    return TownWording.townMapButton;
+  }
+
+  Widget _buildIcon(Color color) {
+    if (doorway.targetKind == TownDoorwayTargetKind.townMap) {
+      return NocheIcon(NocheIcons.map, size: 12, color: color);
+    }
+    final targetRoomId = doorway.targetRoomId ?? '';
+    if (targetRoomId.contains('kitchen')) {
+      return NocheIcon(TownIcons.hungry, size: 12, color: color);
+    }
+    if (targetRoomId.contains('bedroom')) {
+      return NocheIcon(TownIcons.tired, size: 12, color: color);
+    }
+    return switch (doorway.direction) {
+      TownDoorwayDirection.north => NocheIcon(
+        NocheIcons.chevronUp,
+        size: 12,
+        color: color,
+      ),
+      TownDoorwayDirection.south || TownDoorwayDirection.exit => NocheIcon(
+        NocheIcons.chevronDown,
+        size: 12,
+        color: color,
+      ),
+      TownDoorwayDirection.west => Directionality(
+        textDirection: TextDirection.ltr,
+        child: NocheIcon(NocheIcons.back, size: 12, color: color),
+      ),
+      TownDoorwayDirection.east => Directionality(
+        textDirection: TextDirection.ltr,
+        child: Transform.flip(
+          flipX: true,
+          child: NocheIcon(NocheIcons.back, size: 12, color: color),
+        ),
+      ),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = resolveLabel(doorway, pack);
+    final borderColor = isGuided ? NocheColors.next : NocheColors.line;
+    final fgColor = isGuided ? NocheColors.next : NocheColors.text;
+    return Semantics(
+      button: true,
+      label: TownWording.returnDoorwaySemantic(label),
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 6,
+            vertical: 3,
+          ),
+          decoration: BoxDecoration(
+            color: NocheColors.panel.withValues(alpha: 0.88),
+            borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildIcon(fgColor),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: dir,
+                  locale: locale,
+                  style: NocheType.forScript(
+                    NocheType.label,
+                    pack.language.script,
+                  ).copyWith(color: fgColor),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

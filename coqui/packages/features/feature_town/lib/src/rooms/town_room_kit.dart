@@ -129,9 +129,13 @@ class TownRoomKit {
   final List<TownCutout> cutouts = [];
   final List<TownDoorway> doorways = [];
 
-  /// The floor chevrons drawn: centre x, centre y, direction (0 up, 1 right, 2 down, 3 left).
-  final List<({double x, double y, int dir})> chevrons = [];
+  /// Solid floor footprints from floor-standing 3D shell boxes.
+  final List<TownObstacleRect> obstacles = [];
+
+  /// The floor chevrons registered: optional doorway id, centre x, centre y, direction (0 up, 1 right, 2 down, 3 left).
+  final List<({String? doorwayId, double x, double y, int dir})> chevrons = [];
   final Map<String, _Part> _parts = {};
+  String? _activePartName;
 
   bool get isNight => block == TownTimeBlock.night;
   bool get isEvening => block == TownTimeBlock.evening;
@@ -153,8 +157,10 @@ class TownRoomKit {
     wallMask.fillRange(0, wallMask.length, 0);
     cutouts.clear();
     doorways.clear();
+    obstacles.clear();
     chevrons.clear();
     _parts.clear();
+    _activePartName = null;
     _pendingCuts.clear();
   }
 
@@ -403,7 +409,19 @@ class TownRoomKit {
     int Function(double a, double h, int ix, int iy) face,
     int Function(double a, double t, int ix, int iy) topF, {
     double zFloor = 0,
+    bool solid = true,
   }) {
+    if (solid && zFloor == 0) {
+      obstacles.add(
+        TownObstacleRect(
+          left: x0.toDouble(),
+          top: (yFront - depthPx).toDouble(),
+          right: x1.toDouble(),
+          bottom: yFront.toDouble(),
+          id: _activePartName,
+        ),
+      );
+    }
     front(x0, x1, yFront, hPx, face, zPx: zFloor);
     top(x0, x1, yFront - hPx, depthPx, hPx + zFloor, topF);
   }
@@ -463,7 +481,13 @@ class TownRoomKit {
   /// Runs [draw] (3D geometry) and remembers the pixels it wrote as the part [name] with ground y [baseY].
   void part(String name, double baseY, void Function() draw) {
     final before = Float32List.fromList(e.zb);
-    draw();
+    final prevPart = _activePartName;
+    _activePartName = name;
+    try {
+      draw();
+    } finally {
+      _activePartName = prevPart;
+    }
     final p = _parts.putIfAbsent(name, () => _Part(name, baseY, W * H));
     for (var i = 0; i < p.mask.length; i++) {
       if (e.zb[i] != before[i]) p.mask[i] = 1;
@@ -675,33 +699,10 @@ class TownRoomKit {
     }
   }
 
-  /// A soft gold chevron on the floor, point [dir] (0 up, 1 right, 2 down, 3 left), centre ([cx], [cy]).
-  void chevron(double cx, double cy, int dir) {
-    chevrons.add((x: cx, y: cy, dir: dir));
-    const gold = [255, 209, 102];
-    for (var k = 0; k < 3; k++) {
-      for (var j = -4; j <= 4; j++) {
-        // two arms of a V: depth along the point's axis, spread across
-        final along = (j.abs() * .62 - k * 2.6).round();
-        final pts = switch (dir) {
-          0 => (cx.round() + j, cy.round() + along),
-          2 => (cx.round() + j, cy.round() - along),
-          1 => (cx.round() - along, cy.round() + j),
-          _ => (cx.round() + along, cy.round() + j),
-        };
-        final ix = pts.$1, iy = pts.$2;
-        if (ix < 0 || iy < 0 || ix >= W || iy >= H) continue;
-        final i = iy * W + ix;
-        if (e.ground[i] == 0) continue;
-        final fade = k == 0 ? .78 : (k == 1 ? .6 : .42);
-        final c = e.pix[i];
-        e.pix[i] = e.rgb(
-          (c & 255) * (1 - fade) + gold[0] * fade,
-          (c >> 8 & 255) * (1 - fade) + gold[1] * fade,
-          (c >> 16 & 255) * (1 - fade) + gold[2] * fade,
-        );
-      }
-    }
+  /// Registers a floor chevron location, point [dir] (0 up, 1 right, 2 down, 3 left), centre ([cx], [cy]).
+  /// Rendered dynamically only when [doorwayId] is actively guided.
+  void chevron(double cx, double cy, int dir, {String? doorwayId}) {
+    chevrons.add((doorwayId: doorwayId, x: cx, y: cy, dir: dir));
   }
 
   /// Marks a rectangle of pixels as light-giving (a lit window pane, a bulb).
