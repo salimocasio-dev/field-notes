@@ -1311,7 +1311,7 @@
 "a1_mama_cheer_01":{"path":"audio/es-PR/a1_mama_cheer_01.mp3","speakerId":"mama","voiceId":"mama__es-PR","text":"¡Muy bien!","style":"A1 Gentle Slow.","metadata":{"dur":1.51,"tok":28,"cat":"a1_cheer","wave":1}},
 "a1_mama_cheer_02":{"path":"audio/es-PR/a1_mama_cheer_02.mp3","speakerId":"mama","voiceId":"mama__es-PR","text":"¡Eso es!","style":"A1 Gentle Slow.","metadata":{"dur":1.51,"tok":28,"cat":"a1_cheer","wave":1}},
 "a1_mama_cheer_03":{"path":"audio/es-PR/a1_mama_cheer_03.mp3","speakerId":"mama","voiceId":"mama__es-PR","text":"¡Sí, así mismo!","style":"A1 Gentle Slow.","metadata":{"dur":1.99,"tok":29,"cat":"a1_cheer","wave":1}},
-"a1_mama_cheer_04":{"path":"audio/es-PR/a1_mama_cheer_04.mp3","speakerId":"mama","voiceId":"mama__es-PR","text":"¡Qué bien, mi vida!","style":"A1 Gentle Slow.","metadata":{"dur":2.47,"tok":30,"cat":"a1_cheer","wave":1}},
+"a1_mama_cheer_04":{"path":"audio/es-PR/a1_mama_cheer_04.mp3","speakerId":"mama","voiceId":"mama__es-PR","text":"¡Qué bien lo haces!","style":"A1 Gentle Slow.","metadata":{"dur":2.47,"tok":30,"cat":"a1_cheer","wave":1}},
 "a1_mama_cheer_05":{"path":"audio/es-PR/a1_mama_cheer_05.mp3","speakerId":"mama","voiceId":"mama__es-PR","text":"¡Bravo!","style":"A1 Gentle Slow.","metadata":{"dur":1.4,"tok":27,"cat":"a1_cheer","wave":1}},
 "a1_mama_cheer_06":{"path":"audio/es-PR/a1_mama_cheer_06.mp3","speakerId":"mama","voiceId":"mama__es-PR","text":"¡Lo lograste!","style":"A1 Gentle Slow.","metadata":{"dur":1.51,"tok":28,"cat":"a1_cheer","wave":1}},
 "a1_mama_cheer_07":{"path":"audio/es-PR/a1_mama_cheer_07.mp3","speakerId":"mama","voiceId":"mama__es-PR","text":"¡Wepa! ¡Muy bien!","style":"A1 Gentle Slow.","metadata":{"dur":1.99,"tok":29,"cat":"a1_cheer","wave":1}},
