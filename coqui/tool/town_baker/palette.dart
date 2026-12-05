@@ -295,29 +295,35 @@ class BodyColorProfile {
   final List<int> accentRamp;
 }
 
-List<int> _sampleMaterialColor(GlbMaterial mat, double u, double v) {
+(int, int, int, int) sampleMaterialColor(GlbMaterial mat, double u, double v) {
   final tex = mat.baseColorTexture;
   final f = mat.baseColorFactor;
   if (tex == null) {
-    return [
+    return (
       (f.x * 255).round().clamp(0, 255),
       (f.y * 255).round().clamp(0, 255),
       (f.z * 255).round().clamp(0, 255),
       (f.w * 255).round().clamp(0, 255),
-    ];
+    );
   }
   final uw = u - u.floorToDouble();
   final vw = v - v.floorToDouble();
   final tx = (uw * (tex.width - 1)).round().clamp(0, tex.width - 1);
   final ty = (vw * (tex.height - 1)).round().clamp(0, tex.height - 1);
   final idx = (ty * tex.width + tx) * 4;
-  return [
+  return (
     (tex.rgba[idx] * f.x).round().clamp(0, 255),
     (tex.rgba[idx + 1] * f.y).round().clamp(0, 255),
     (tex.rgba[idx + 2] * f.z).round().clamp(0, 255),
     (tex.rgba[idx + 3] * f.w).round().clamp(0, 255),
-  ];
+  );
 }
+
+bool materialKeepsAlpha(GlbMaterial mat, int alpha) => switch (mat.alphaMode) {
+  'MASK' => alpha >= (mat.alphaCutoff * 255).round(),
+  'BLEND' => alpha >= 8,
+  _ => alpha >= 128,
+};
 
 double _luma(int r, int g, int b) => 0.299 * r + 0.587 * g + 0.114 * b;
 
@@ -380,8 +386,9 @@ BodyColorProfile calibrateBodyColors(GlbModel model, EvaluatedPose restPose) {
       final region = boneRegionFromName(sp.dominantBoneNames[v]);
       final u = uvs != null ? uvs[v * 2] : 0.0;
       final vt = uvs != null ? uvs[v * 2 + 1] : 0.0;
-      final c = _sampleMaterialColor(mat, u, vt);
-      if (c[3] < 128) continue;
+      final (r, g, b, a) = sampleMaterialColor(mat, u, vt);
+      if (a < 128) continue;
+      final c = [r, g, b];
       final luma = _luma(c[0], c[1], c[2]);
       if (region == BoneRegion.hand && luma >= 58) {
         handSamples.add(c);
