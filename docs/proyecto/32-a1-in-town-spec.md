@@ -34,7 +34,7 @@
 
 ## 1. Unified Town World Architecture (No Separate A1 "Place" Model)
 
-A1 does **not** live on a separate island or in separate legacy `coqui_scenes`. A1 plays inside the **exact same connected small-town street graph** (`TownLayout`) as A2, B1, and B2. Early learners simply start at `family_house` in `a1_kid` mode while A2+ buildings and deeper interactions remain visibly closed/shuttered along the streets until the learner's words and CEFR progression unlock them. Every place not open yet (A1 places before their stage gate and A2+ buildings) shows as closed on the Town map.
+A1 does **not** live on a separate island or in separate legacy `coqui_scenes`. A1 plays inside the **exact same connected small-town street graph** (`TownLayout`) as A2, B1, and B2. Early learners simply start at `family_house` in `a1_kid` mode while every place not open yet (A1 places before their stage gate and A2+ buildings) shows as closed on the Town map until the learner's words and CEFR progression open it.
 
 ### 1.1 Connected 15-Node Street Graph (`content/town/es/town_layout.json`)
 

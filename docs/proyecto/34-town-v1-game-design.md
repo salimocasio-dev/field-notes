@@ -41,7 +41,7 @@
 > - Captions: `"The subtitles are enormous and obnoxious especially because the sentences are way to fucking long for beginner A1."`
 > - Needs: `"A need indicate make sense because the game is open ending so without it theres no way to know what to do. but whatever need indicators were already there we either missing or not clear at all."`
 > - Bed: `"you can also sleep anytime. its not the serious. mama just puts him to bed when he gets tired. aint that complicated."`
-> - Toddler talk: `"the scafold is stupid. every word is new in the beginning. the the way we did it in classic is we made it impossible for someone to give the wrong answer. thats the same thing we do with kids. we say \"Can you give me the red crayon?\" while handing them the red crayon."`
+> - Toddler talk: `"the scafold is stupid. every word is new in the beginning. the the way we did it in classic is we made it impossible for someone to give the wrong answer. thats the same thing we do with kids. we say "Can you give me the red crayon?" while handing them the red crayon."`
 > - Context words: `"Those words were taught with context. It's not that complicated. Mom enters the room hola Abuela hola como estas."`
 > - Lines: `"Clips are stupid cheap. So I should have PLENTY of lines. theres no reason to have a shortage of lines. there should be multiple variations. it should feel like actual characters talking, not robots"`
 > - Budget: `"800 lines sounds light. i approve as many lines as needed up to $1 to do this right."`
@@ -57,7 +57,7 @@
 - Day 1: the kid starts in `family_house_front` with Mamá. Day 1 teaching happens in `family_house_front`, `family_house_living` and `family_house_patio` (Stage A1-1, page 32 §3.2).
 - Other Town places open as the words before them are learned: page 32 §1.1 / §2.4, `>= 75%` of the previous stage's core words `met`.
 - Places not open yet show as closed on the Town Map (§3.3). The map button stays.
-- Inside the house no door is locked. All six `family_house` rooms are walkable from Day 1 (the kid must reach the bed any time, §0.3). The stage order decides what Mamá teaches next, not which door opens. Planner decision (`#934`), from Q4 (the bed quote).
+- Inside the house no door is locked. All six `family_house` rooms are walkable from Day 1 (the kid must reach the bed any time, §0.3). The stage order decides what Mamá teaches next, not which door opens. Planner decision (`#934`), from Salim's bed quote above.
 
 ### 0.2 Clean Screen and Need Badges (built by `#935`)
 
@@ -75,7 +75,7 @@
 ### 0.4 Mamá Talks Like a Parent to a Toddler
 
 - Short, warm, natural Spanish, the way a parent talks to a toddler. Every word is new at first: no "already known words" scaffold allowlist, no one-new-word-per-line rule, no per-line word cap.
-- Every first encounter is impossible to get wrong: Mamá walks to the thing, kneels and points, the thing bounces while she names it ("Mira. La silla."). When she asks for it, she shows it at the same time, like asking "Can you give me the red crayon?" while handing it over (Q5).
+- Every first encounter is impossible to get wrong: Mamá walks to the thing, kneels and points, the thing bounces while she names it ("Mira. La silla."). When she asks for it, she shows it at the same time, like asking "Can you give me the red crayon?" while handing it over (Salim's toddler-talk quote above).
 - Mamá leads, she does not trail: she walks to the next thing or door and the kid follows. If the kid wanders, she follows and names whatever is tapped. After about 10 s idle: "Ven." and the next thing glows.
 - Words that are not objects (`hola`, `gracias`, `ven`, `sí`, `yo`, `tú`, …) are taught in real moments, as in the classic course: Mamá walks into the kitchen and says "¡Hola, Abuela! ¿Cómo estás?"; she calls "Ven" and the kid walks over; "Abre la puerta" and the kid taps the door. Never flashcard pop-ups or quiz buttons.
 - Still true: one thing is asked at a time (max 1 due word per graded line); never the same sentence twice in a row; zero pet names; free taps are untracked and never penalised.
@@ -86,7 +86,7 @@
 - Many natural variations per moment for each family voice: Mamá, Papá, Abuela, Abuelo, Hermana and Coquí. Every object tap says the name in the voice of someone in the room.
 - **Picking:** each pool plays through like a shuffled deck before a line returns; never the same line back to back. A line whose clip is not recorded yet is skipped, never shown silent. Subtitle text matches clip text.
 - Audio preload is scoped to the current room and the speakers in it, so phone memory stays bounded (`#931`).
-- **Budget:** Salim approved up to `$1.00` cumulative for Wave 1 (Q8). `$0.2962` is spent; about `$0.70` is left. The recorder refuses any run that would cross `$1.00` (`#932`, `#933`). The line list and exact figure go to Salim before each recording run. The Gemini batch price doubles on Jan 1, 2027, so record before Dec 31, 2026.
+- **Budget:** Salim approved up to `$1.00` cumulative for Wave 1 (the budget quote above). `$0.2962` is spent; about `$0.70` is left. The recorder refuses any run that would cross `$1.00` (`#932`, `#933`). The line list and exact figure go to Salim before each recording run. The Gemini batch price doubles on Jan 1, 2027, so record before Dec 31, 2026.
 
 ### 0.6 Real 3D Rooms, Solid Furniture, Walk-Through Doors
 
