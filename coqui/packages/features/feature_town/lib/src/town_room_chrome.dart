@@ -61,6 +61,9 @@ abstract final class TownRoomKeys {
   static const Key closetActionButtonKey = ValueKey<String>(
     'town_room_closet_action_button',
   );
+  static const Key returnDoorwayButtonKey = ValueKey<String>(
+    'town_room_return_doorway_button',
+  );
 
   static Key buildingTabKey(String id) => ValueKey<String>('town_building_$id');
   static Key npcKey(String id) => ValueKey<String>('town_npc_$id');
@@ -343,11 +346,10 @@ class TownSubtitleBar extends StatelessWidget {
     this.selectedWordMeaning,
     this.canReplay = false,
     this.showClosetAction = false,
-    this.showExtraIntroAction = false,
+    this.closetActionOuterKey,
     this.fallbackListeningOptions = const [],
     this.onMicPressed,
     this.onOpenCloset,
-    this.onStartExtraIntro,
   });
 
   final TownPack pack;
@@ -375,11 +377,68 @@ class TownSubtitleBar extends StatelessWidget {
   final String? selectedWordMeaning;
   final bool canReplay;
   final bool showClosetAction;
-  final bool showExtraIntroAction;
+  final Key? closetActionOuterKey;
   final List<TownPromptOption> fallbackListeningOptions;
   final VoidCallback? onMicPressed;
   final VoidCallback? onOpenCloset;
-  final VoidCallback? onStartExtraIntro;
+
+  /// Returns `true` when [TownSubtitleBar] will render visible chrome for
+  /// these inputs.
+  static bool willRenderContent({
+    required CefrLevel learnerLevel,
+    required bool quietMode,
+    TownActivePrompt? prompt,
+    String? freeTapLabel,
+    String? dialogueText,
+    String? speechFeedbackText,
+    bool companionWarmReaction = false,
+    String? companionWarmText,
+    String? lockedInteractionHint,
+    bool showClosetAction = false,
+    List<TownPromptOption> fallbackListeningOptions = const [],
+    VoidCallback? onOpenCloset,
+  }) {
+    final bubbleText = speechFeedbackText ?? prompt?.text ?? dialogueText;
+    final hasBubble = bubbleText != null && bubbleText.isNotEmpty;
+    final hasWarm =
+        companionWarmReaction &&
+        companionWarmText != null &&
+        companionWarmText.isNotEmpty;
+    final hasEcho = freeTapLabel != null && freeTapLabel.isNotEmpty;
+    final hasLocked =
+        lockedInteractionHint != null && lockedInteractionHint.isNotEmpty;
+    final showQuietBubbles =
+        quietMode &&
+        learnerLevel.index >= CefrLevel.a2.index &&
+        prompt != null &&
+        (prompt.kind == TownPromptKind.quietChoice ||
+            prompt.kind == TownPromptKind.speaking) &&
+        prompt.allowQuietBubbles &&
+        prompt.options.length >= 2 &&
+        prompt.options.length <= 3;
+    final showMic =
+        !quietMode &&
+        prompt != null &&
+        (prompt.kind == TownPromptKind.speaking ||
+            prompt.kind == TownPromptKind.wrongItemConfirm);
+    final showWrongItemOptions =
+        prompt != null &&
+        prompt.kind == TownPromptKind.wrongItemConfirm &&
+        prompt.options.isNotEmpty;
+    final showFallbackListening =
+        prompt != null &&
+        prompt.kind == TownPromptKind.listening &&
+        fallbackListeningOptions.isNotEmpty;
+    final hasBarContent =
+        hasBubble ||
+        hasWarm ||
+        hasEcho ||
+        hasLocked ||
+        (showClosetAction && onOpenCloset != null) ||
+        showWrongItemOptions ||
+        showFallbackListening;
+    return hasBarContent || showMic || showQuietBubbles;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -419,19 +478,12 @@ class TownSubtitleBar extends StatelessWidget {
         prompt!.kind == TownPromptKind.listening &&
         fallbackListeningOptions.isNotEmpty;
 
-    final showExtraIntroInline =
-        showExtraIntroAction &&
-        companionWarmReaction &&
-        prompt == null &&
-        onStartExtraIntro != null;
-
     final hasBarContent =
         hasBubble ||
         hasWarm ||
         hasEcho ||
         hasLocked ||
-        showClosetAction ||
-        showExtraIntroInline ||
+        (showClosetAction && onOpenCloset != null) ||
         showWrongItemOptions ||
         showFallbackListening;
 
@@ -668,23 +720,6 @@ class TownSubtitleBar extends StatelessWidget {
                     ],
                   ],
                 ),
-                if (showExtraIntroInline)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(top: 8),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: NochePill.outline(
-                          key: TownRoomKeys.a1ExtraIntroButtonKey,
-                          label: TownWording.a1ExtraIntroButton,
-                          semanticLabel: TownWording.a1ExtraIntroSemantic(),
-                          onPressed: onStartExtraIntro,
-                        ),
-                      ),
-                    ),
-                  ),
                 if (showClosetAction && onOpenCloset != null)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(top: 8),
@@ -693,16 +728,24 @@ class TownSubtitleBar extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: AlignmentDirectional.centerStart,
-                        child: NochePill.outline(
-                          key: TownRoomKeys.closetActionButtonKey,
-                          label: TownWording.closetButton,
-                          leading: const NocheIcon(
-                            TownIcons.body,
-                            size: 16,
-                            color: NocheColors.text,
-                          ),
-                          onPressed: onOpenCloset,
-                        ),
+                        child: () {
+                          final closetPill = NochePill.outline(
+                            key: TownRoomKeys.closetActionButtonKey,
+                            label: TownWording.closetButton,
+                            leading: const NocheIcon(
+                              TownIcons.body,
+                              size: 16,
+                              color: NocheColors.text,
+                            ),
+                            onPressed: onOpenCloset,
+                          );
+                          return closetActionOuterKey != null
+                              ? KeyedSubtree(
+                                  key: closetActionOuterKey,
+                                  child: closetPill,
+                                )
+                              : closetPill;
+                        }(),
                       ),
                     ),
                   ),
@@ -989,6 +1032,85 @@ class TownRoomItemsDrawer extends StatelessWidget {
                 ),
               ),
         ],
+      ),
+    );
+  }
+}
+
+/// Compact 1-tap doorway pill shown above the bottom tab bar for exiting a
+/// room or opening the Town map.
+class TownReturnDoorwayPill extends StatelessWidget {
+  const TownReturnDoorwayPill({
+    super.key,
+    this.buttonKey,
+    required this.label,
+    required this.isMapExit,
+    required this.dir,
+    required this.locale,
+    required this.script,
+    required this.onPressed,
+    this.highlighted = false,
+  });
+
+  final Key? buttonKey;
+  final String label;
+  final bool isMapExit;
+  final TextDirection dir;
+  final Locale locale;
+  final String script;
+  final VoidCallback onPressed;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = highlighted ? NocheColors.next : NocheColors.line;
+    final fgColor = highlighted ? NocheColors.next : NocheColors.text;
+    return Semantics(
+      button: true,
+      label: TownWording.returnDoorwaySemantic(label),
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: GestureDetector(
+        key: buttonKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 12,
+            vertical: 7,
+          ),
+          decoration: BoxDecoration(
+            color: NocheColors.panel.withValues(alpha: 0.90),
+            borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              NocheIcon(
+                isMapExit ? NocheIcons.chevronDown : NocheIcons.back,
+                size: 15,
+                color: fgColor,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  textDirection: dir,
+                  locale: locale,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: NocheType.forScript(
+                    NocheType.labelStrong,
+                    script,
+                  ).copyWith(color: fgColor),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

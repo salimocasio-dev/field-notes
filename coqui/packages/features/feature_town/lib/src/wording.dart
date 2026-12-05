@@ -224,4 +224,19 @@ abstract final class TownWording {
 
   /// Semantic label for the A1 graduation / grow-up pill.
   static String a1GrowUpSemantic() => 'Grow up and move into your own place';
+
+  /// Semantic label for a 1-tap return doorway pill.
+  static String returnDoorwaySemantic(String destination) =>
+      'Go to $destination';
+
+  /// Humanized fallback label for a room ID when no sign text exists.
+  static String roomFallbackLabel(String roomId) {
+    var stripped = roomId;
+    if (stripped.startsWith('family_house_')) {
+      stripped = stripped.substring('family_house_'.length);
+    } else if (stripped.startsWith('home_')) {
+      stripped = stripped.substring('home_'.length);
+    }
+    return _humanizeId(stripped);
+  }
 }

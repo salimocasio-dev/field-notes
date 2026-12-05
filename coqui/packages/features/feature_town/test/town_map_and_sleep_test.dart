@@ -2474,7 +2474,6 @@ void main() {
                               onPreviewQuietOption: (_) {},
                               onConfirmQuietOption: (_) {},
                               showClosetAction: true,
-                              showExtraIntroAction: true,
                               canReplay: true,
                               speakerName: pack.npcs.values.first.name,
                               prompt: TownActivePrompt(
@@ -2756,21 +2755,21 @@ void main() {
           await tester.tapAt(
             Offset(
               rightEdgeRect.left + 120.0 * scale,
-              rightEdgeRect.top + 320.0 * scale,
+              rightEdgeRect.top + 266.0 * scale,
             ),
           );
           await tester.pump();
           await tester.tapAt(
             Offset(
               tester.getRect(stageFinder).left + 45.0 * scale,
-              tester.getRect(stageFinder).top + 320.0 * scale,
+              tester.getRect(stageFinder).top + 266.0 * scale,
             ),
           );
           await tester.pump();
           await tester.tapAt(
             Offset(
               tester.getRect(stageFinder).left + 22.0 * scale,
-              tester.getRect(stageFinder).top + 320.0 * scale,
+              tester.getRect(stageFinder).top + 288.0 * scale,
             ),
           );
           await tester.pump();
@@ -2808,10 +2807,10 @@ void main() {
           await tester.tapAt(
             Offset(
               initialLeft + 45.0 * scale,
-              tester.getRect(stageFinder).top + 320.0 * scale,
+              tester.getRect(stageFinder).top + 288.0 * scale,
             ),
           );
-          for (var i = 0; i < 8; i++) {
+          for (var i = 0; i < 12; i++) {
             await tester.pump(const Duration(milliseconds: 100));
           }
           expect(

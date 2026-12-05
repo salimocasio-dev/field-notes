@@ -591,6 +591,8 @@ class TownRoomVisualBundle {
     bool companionWarmReaction = false,
     bool suppressBillsNeed = false,
     Set<String> lockedTouchAreaIds = const {},
+    String? guidedTargetItemId,
+    String? guidedDoorwayId,
     Map<String, TownDrawnFigure>? npcDrawnOut,
     bool? isA1KidMode,
     TownLifeStage? lifeStage,
@@ -1015,6 +1017,69 @@ class TownRoomVisualBundle {
             ? TownRoomArt.skyHighlight
             : TownRoomArt.amberSoft;
         post.add(() => _rimFor(engine, itemId, rect, color));
+      }
+    }
+
+    // 3b. Active A1 teacher target item rim & guided doorway bracket.
+    if (guidedTargetItemId != null &&
+        !listeningOptionItemIds.contains(guidedTargetItemId)) {
+      final rect = _rectForItemOrTouchArea(guidedTargetItemId);
+      if (rect != null) {
+        final color = (animTick & 2) == 0
+            ? TownRoomArt.amber
+            : TownRoomArt.amberSoft;
+        post.add(() => _rimFor(engine, guidedTargetItemId, rect, color));
+      }
+    }
+    if (guidedDoorwayId != null) {
+      TownPicRect? doorRect;
+      for (final d in doorways) {
+        if (d.id == guidedDoorwayId) {
+          doorRect = (
+            x: d.x.toDouble(),
+            y: d.y.toDouble(),
+            w: d.w.toDouble(),
+            h: d.h.toDouble(),
+          );
+          break;
+        }
+      }
+      if (doorRect == null) {
+        for (final d in layout.doorways) {
+          if (d.id == guidedDoorwayId) {
+            doorRect = (x: d.x, y: d.y, w: d.w, h: d.h);
+            break;
+          }
+        }
+      }
+      if (doorRect != null) {
+        final bw = math.max(8, doorRect.w.round() + 2);
+        final bh = math.max(8, doorRect.h.round() + 2);
+        final color = (animTick & 2) == 0
+            ? TownRoomArt.amber
+            : TownRoomArt.amberSoft;
+        feedback.add(
+          TownSpriteActor(
+            id: 'guided_doorway_$guidedDoorwayId',
+            sprite: TownRoomArt.buildHighlightBracketSprite(
+              bw,
+              bh,
+              color: color,
+            ),
+            x: TownRoomArt.clampDouble(
+              doorRect.x - 1,
+              0.0,
+              math.max(0.0, layout.sizeW - bw.toDouble()),
+            ),
+            y: TownRoomArt.clampDouble(
+              doorRect.y - 1,
+              0.0,
+              math.max(0.0, layout.sizeH - bh.toDouble()),
+            ),
+            anchorX: 0,
+            anchorY: 0,
+          ),
+        );
       }
     }
 

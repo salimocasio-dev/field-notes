@@ -614,9 +614,13 @@ void main() {
         expect(find.byKey(TownRoomScreen.npcKey('spouse_f')), findsNothing);
         expect(find.byKey(TownRoomScreen.npcKey('papa')), findsNothing);
         expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
+        expect(
+          find.byKey(TownRoomScreen.companionWarmBannerKey),
+          findsOneWidget,
+        );
+        expect(clips.played, contains('a1_g_mama_fh_morning'));
 
-        // Tap Mamá -> plays real Spanish clip & shows compact subtitle bar
-        // with inline extra intro pill (`a1ExtraIntroButtonKey`).
+        // Tap Mamá -> advances to Mode 1 Introduce & Model with zero Learn more clutter.
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
         expect(clips.played, isNotEmpty);
@@ -624,15 +628,12 @@ void main() {
           find.byKey(TownRoomScreen.companionWarmBannerKey),
           findsOneWidget,
         );
-        expect(
-          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
 
-        // Tap a real Spanish word in Mamá's unmodified production subtitle
-        // (`¡Aquí estoy!`) -> shows real English gloss via ID fallback.
+        // Tap a real Spanish word in Mamá's modeled sentence
+        // (`Mira, aquí está la casa.`) -> shows real English gloss via ID fallback.
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
-        final aquiFinder = find.text('¡Aquí');
+        final aquiFinder = find.text('aquí');
         expect(aquiFinder, findsOneWidget);
         await tester.tap(aquiFinder);
         await tester.pump();
@@ -647,21 +648,21 @@ void main() {
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
 
         // Tap a room object on the unmodified production pack -> tap word in
-        // echo -> concise English gloss on demand, plays item's clipId, and
-        // tapping again clears it.
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_house');
+        // modeled subtitle/echo -> concise English gloss on demand, plays item's clipId,
+        // and tapping again clears it.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
         await tester.pump();
-        final casaFinder = find.text('casa');
-        expect(casaFinder, findsOneWidget);
-        await tester.tap(casaFinder);
+        final ventanaFinder = find.text('ventana.');
+        expect(ventanaFinder, findsOneWidget);
+        await tester.tap(ventanaFinder);
         await tester.pump();
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
-        expect(find.text('casa — house'), findsOneWidget);
-        final clipId = pack.items['item_house']?.forms['clipId'];
+        expect(find.text('ventana — window'), findsOneWidget);
+        final clipId = pack.items['item_window']?.forms['clipId'];
         if (clipId != null && clipId.isNotEmpty) {
           expect(clips.played, contains(clipId));
         }
-        await tester.tap(casaFinder);
+        await tester.tap(ventanaFinder);
         await tester.pump();
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
 
@@ -759,21 +760,17 @@ void main() {
         expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
         expect(progress.saves, 0);
 
-        // Tap Mamá in-world -> shows warm subtitle bar + inline Learn more pill.
+        // Tap Mamá twice -> Mode 1 Introduce -> Mode 2 Point & Find listening prompt.
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
         expect(
           find.byKey(TownRoomScreen.companionWarmBannerKey),
           findsOneWidget,
         );
-        expect(
-          find.byKey(TownRoomScreen.a1ExtraIntroButtonKey),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
         expect(progress.saves, 0);
 
-        // Tap Learn more -> starts A1 extra intro listening prompt for a room item.
-        await tester.tap(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey));
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
 
         final roomState = tester.state<TownRoomScreenState>(
@@ -861,9 +858,7 @@ void main() {
         );
         await tester.pump();
 
-        // Tap Mamá -> shows "¡Buenos días!" -> tapping "¡Buenos" resolves phrase_good_morning.
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
-        await tester.pump();
+        // On entry, Mamá greets with "¡Buenos días! ..." -> tapping "¡Buenos" resolves phrase_good_morning.
         await tester.tap(find.text('¡Buenos'));
         await tester.pump();
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
@@ -872,7 +867,7 @@ void main() {
         // Explicit TownItem.meaning takes precedence over ID fallback.
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_house');
         await tester.pump();
-        await tester.tap(find.text('casa'));
+        await tester.tap(find.text('casa.'));
         await tester.pump();
         expect(find.text('casa — family home'), findsOneWidget);
       },
