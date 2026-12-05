@@ -1220,15 +1220,14 @@ void main() {
           isFalse,
         );
 
-        // Same-session re-check is queued under Review (Minimum).
-        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsOneWidget);
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
-        );
-        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
+        // Same-session re-check is queued under Mamá when companion is present
+        // (Review pill stays hidden when Mamá is in the room); hungry need
+        // prioritizes the hungry re-check item (item_water) first.
+        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_water');
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
-        await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
+        await tapScenePixel(tester, 0, 0, area: 'ta_family_water');
 
         // Seed a due mouth word and verify Skill.ear takes priority over Skill.mouth,
         // and Skill.mouth only prompts once openForSpeaking is true.
@@ -1251,6 +1250,66 @@ void main() {
         );
         expect(earFirst?.item.id, 'item_table');
         expect(earFirst?.skill, Skill.ear);
+      },
+    );
+
+    testWidgets(
+      'when no companion is present in room, Review pill IS shown and starts due review',
+      (tester) async {
+        setPhoneViewport(tester);
+        final basePack = _makeUnifiedA1Pack();
+        final pack = FakeTownPack(
+          language: basePack.language,
+          layout: basePack.layout,
+          items: basePack.items,
+          rooms: basePack.rooms,
+          npcs: const {},
+          dialogueRules: basePack.dialogueRules,
+          signs: basePack.signs,
+        );
+        final clock = FakeClock();
+        final progress = FakeProgressStore(clock: clock);
+        final now = clock.nowMs();
+        progress.put(
+          WordRecord(
+            w: 'item_table',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 1, due: now - 1000),
+          ),
+        );
+        final engine = _makeA1Engine(
+          pack: pack,
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_room',
+        );
+        final services = makeRoomServices(
+          engine: engine,
+          pack: pack,
+          progress: progress,
+          reduceMotion: true,
+        );
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: spritePack,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final roomState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(roomState.activeCompanionId, isNull);
+        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsOneWidget);
+        await tapWidget(
+          tester,
+          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
+        );
+        expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
+        expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
       },
     );
   });
@@ -2256,11 +2315,9 @@ void main() {
           find.byType(TownRoomScreen),
         );
 
-        // Start due speaking review for item_bed.
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
-        );
+        // Start due speaking review for item_bed by tapping Mamá.
+        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
 
@@ -2315,10 +2372,7 @@ void main() {
           ),
         );
 
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
-        );
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
 
         await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
@@ -2375,10 +2429,8 @@ void main() {
           find.byType(TownRoomScreen),
         );
 
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
-        );
+        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
 
         // Say another room item ('agua') -> wrongItemConfirm, zero grade yet.
@@ -2625,10 +2677,8 @@ void main() {
         );
 
         // 1. Listening review grades 'mesa' (Skill.ear), not 'item_table'.
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
-        );
+        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
@@ -2648,10 +2698,7 @@ void main() {
         expect(dueMouth?.skill, Skill.mouth);
         expect(dueMouth?.progressKey, 'mesa');
 
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
-        );
+        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
 

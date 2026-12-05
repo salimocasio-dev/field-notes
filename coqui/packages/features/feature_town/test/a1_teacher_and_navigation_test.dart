@@ -237,13 +237,11 @@ void main() {
     );
   });
 
-  group('Fix 2: 1-tap return doorways & bottom-safe band', () {
+  group('Fix 2: 1-tap map button & in-world doorways', () {
     testWidgets(
-      'return pill sits cleanly above bottom safe inset across all house rooms',
+      'return pill is absent, round map button opens Town Map, and in-world doorways travel cleanly',
       (tester) async {
         _setPhoneView(tester);
-        const viewportH = 844.0;
-        const bottomInset = 96.0;
         const interRoomExpectations = [
           ('family_house_living', 'family_house_front'),
           ('family_house_patio', 'family_house_living'),
@@ -252,7 +250,7 @@ void main() {
           ('family_house_bathroom', 'family_house_living'),
         ];
 
-        // Front yard opens Town Map via return pill.
+        // Front yard has no bottom return pill and opens Town Map from top-start icon button.
         var mapOpened = 0;
         final frontEngine = FakeTownEngine(
           initialState: _a1Snapshot(roomId: 'family_house_front'),
@@ -274,15 +272,14 @@ void main() {
         );
         await tester.pump();
 
-        final frontPill = find.byKey(TownRoomScreen.returnDoorwayButtonKey);
-        expect(frontPill, findsOneWidget);
-        final frontRect = tester.getRect(frontPill);
-        expect(frontRect.bottom, lessThanOrEqualTo(viewportH - bottomInset));
-        await tester.tap(frontPill);
+        expect(find.byKey(TownRoomScreen.returnDoorwayButtonKey), findsNothing);
+        final mapBtn = find.byKey(TownRoomScreen.mapButtonKey);
+        expect(mapBtn, findsOneWidget);
+        await tester.tap(mapBtn);
         await tester.pump();
         expect(mapOpened, 1);
 
-        // Interior rooms travel back in 1 tap.
+        // Interior rooms travel back cleanly via in-world doorway taps.
         for (final (roomId, expectedParent) in interRoomExpectations) {
           final engine = FakeTownEngine(
             initialState: _a1Snapshot(roomId: roomId),
@@ -303,21 +300,22 @@ void main() {
           );
           await tester.pump();
 
-          final pill = find.byKey(TownRoomScreen.returnDoorwayButtonKey);
           expect(
-            pill,
-            findsOneWidget,
-            reason: 'Missing return pill in $roomId',
-          );
-          final rect = tester.getRect(pill);
-          expect(
-            rect.bottom,
-            lessThanOrEqualTo(viewportH - bottomInset),
-            reason: 'Return pill overlapped home indicator in $roomId',
+            find.byKey(TownRoomScreen.returnDoorwayButtonKey),
+            findsNothing,
+            reason: 'Return pill should stay removed in $roomId',
           );
 
+          final room = esPack.rooms[roomId]!;
+          final doorway = room.doorways.firstWhere(
+            (d) => d.targetRoomId == expectedParent,
+          );
           engine.commands.clear();
-          await tester.tap(pill);
+          await tapScenePixel(
+            tester,
+            doorway.x + doorway.w / 2,
+            doorway.y + doorway.h / 2,
+          );
           await tester.pump();
           expect(
             engine.commands.whereType<TravelTo>().map((c) => c.roomId),
@@ -671,6 +669,9 @@ void main() {
         expect(mouthPrompt, isNotNull);
         expect(mouthPrompt!.kind, TownPromptKind.speaking);
         expect(mouthPrompt.dueWordId, introducedId);
+        // Quiet toggle sits beside the mic during a speaking turn.
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsNothing);
 
         // Speak via mic button -> FakeSpeechListener returns target lemma -> logs Skill.mouth!
         await tester.tap(find.byKey(TownRoomScreen.micButtonKey));
@@ -681,10 +682,8 @@ void main() {
           greaterThanOrEqualTo(1),
         );
 
-        // Toggling Quiet mode keeps A1 tap-based with zero reply bubbles.
-        await tester.tap(find.byKey(TownRoomKeys.quietToggleKey));
-        await tester.pump();
-        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsNothing);
+        // Quiet toggle is absent on an idle room.
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
       },
     );
 
@@ -866,9 +865,10 @@ void main() {
         expect(clips.played, [listenRuleClip, recordedItemClip]);
         expect(state.unrecordedClipIds, contains(listenRuleClip));
 
-        // Repeat uses cached unrecorded ID and skips directly to the recorded item clip.
+        // Tapping Mamá uses cached unrecorded ID and skips directly to the recorded item clip.
+        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.repeatButtonKey));
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
 
         expect(clips.played, [recordedItemClip]);
@@ -1186,10 +1186,9 @@ void main() {
         expect(clips.played, isNot(contains(recordedItemClip)));
         expect(state.unrecordedClipIds, contains('a1_mama_ask_what'));
 
-        // Repeat and tapping Mamá during Say It Back also never play the word clip.
+        // Tapping Mamá during Say It Back also never plays the word clip.
+        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.repeatButtonKey));
-        await tester.pump();
         await tapScenePixel(tester, 0, 0, npc: 'mama');
         await tester.pump();
 
