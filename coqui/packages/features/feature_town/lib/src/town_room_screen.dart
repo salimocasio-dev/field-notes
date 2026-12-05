@@ -2554,7 +2554,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     TownRoomLayout layout, {
     NeedArea? preferredArea,
   }) {
-    final roomItemIds = {
+    final askableItemIds = {
       for (final ta in layout.touchAreas)
         if (ta.itemId != null &&
             ta.itemId!.isNotEmpty &&
@@ -2574,10 +2574,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
         currentRoomId: snapshot.currentRoomId,
         preferredArea: preferredArea,
         inRoomOnly: true,
+        allowedItemIds: askableItemIds,
       );
       if (areaRecheck != null &&
           areaRecheck.item.area == preferredArea &&
-          roomItemIds.contains(areaRecheck.item.id)) {
+          askableItemIds.contains(areaRecheck.item.id)) {
         return (
           item: areaRecheck.item,
           skill: Skill.ear,
@@ -2593,10 +2594,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
         currentRoomId: snapshot.currentRoomId,
         preferredArea: preferredArea,
         inRoomOnly: true,
+        allowedItemIds: askableItemIds,
       );
       if (areaDue != null &&
           areaDue.item.area == preferredArea &&
-          roomItemIds.contains(areaDue.item.id)) {
+          askableItemIds.contains(areaDue.item.id)) {
         return areaDue;
       }
     }
@@ -2607,8 +2609,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       snapshot: snapshot,
       currentRoomId: snapshot.currentRoomId,
       inRoomOnly: true,
+      allowedItemIds: askableItemIds,
     );
-    if (recheck != null && roomItemIds.contains(recheck.item.id)) {
+    if (recheck != null && askableItemIds.contains(recheck.item.id)) {
       return (
         item: recheck.item,
         skill: Skill.ear,
@@ -2623,8 +2626,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       snapshot: snapshot,
       currentRoomId: snapshot.currentRoomId,
       inRoomOnly: true,
+      allowedItemIds: askableItemIds,
     );
-    if (due != null && roomItemIds.contains(due.item.id)) {
+    if (due != null && askableItemIds.contains(due.item.id)) {
       return due;
     }
     return null;

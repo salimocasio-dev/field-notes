@@ -541,13 +541,25 @@ abstract final class TownA1Teacher {
         if (ta.itemId != null && ta.itemId!.isNotEmpty) ta.itemId!,
   };
 
-  /// First unmet, unlocked A1 curriculum item not tied to any physical room
-  /// prop in [pack], preferring stages containing [layout] and unintroduced
-  /// items when [preferUnintroduced] is `true`.
+  /// All item IDs that satisfy [isAskablePhysicalProp] in at least one room of
+  /// [pack].
+  static Set<String> allAskableRoomPropItemIds(TownPack pack) => {
+    for (final r in pack.rooms.values)
+      for (final ta in r.touchAreas)
+        if (ta.itemId != null &&
+            ta.itemId!.isNotEmpty &&
+            pack.items[ta.itemId!] != null &&
+            isAskablePhysicalProp(item: pack.items[ta.itemId!]!, layout: r))
+          ta.itemId!,
+  };
+
+  /// First unmet, unlocked A1 curriculum item not tied to any askable physical
+  /// room prop in [pack], preferring stages containing [layout] and
+  /// unintroduced items when [preferUnintroduced] is `true`.
   ///
-  /// When no non-prop items remain and every unlocked room's unlocked A1 props
-  /// are already met, falls back to [TownA1Layer.nextExtraIntroBatch] so
-  /// unreachable-room stage items remain learnable.
+  /// When no non-prop items remain and every unlocked room's unlocked askable
+  /// A1 props are already met, falls back to [TownA1Layer.nextExtraIntroBatch]
+  /// so unreachable-room stage items remain learnable.
   static TownItem? nextUnmetNonPropA1Item({
     required TownPack pack,
     required TownRoomLayout layout,
@@ -561,11 +573,11 @@ abstract final class TownA1Teacher {
       pack: pack,
       progress: progress,
     );
-    final propIds = allRoomPropItemIds(pack);
+    final askablePropIds = allAskableRoomPropItemIds(pack);
 
     bool isEligibleNonProp(TownItem item) =>
         item.level == CefrLevel.a1 &&
-        (!propIds.contains(item.id) || isAbstractOrNonPropItem(item)) &&
+        !askablePropIds.contains(item.id) &&
         !TownA1Layer.isItemMetInProgress(progress, item) &&
         TownA1Layer.isItemUnlockedForLevel(
           item: item,
@@ -652,7 +664,7 @@ abstract final class TownA1Teacher {
         if (itemId == null || itemId.isEmpty) continue;
         final item = pack.items[itemId];
         if (item == null || item.level != CefrLevel.a1) continue;
-        if (isAbstractOrNonPropItem(item)) continue;
+        if (!isAskablePhysicalProp(item: item, layout: room)) continue;
         if (!TownA1Layer.isItemMetInProgress(progress, item) &&
             TownA1Layer.isItemUnlockedForLevel(
               item: item,
@@ -1450,6 +1462,10 @@ abstract final class TownA1Teacher {
       topNeed = NeedArea.tired;
     }
 
+    final askableItemIds = {
+      for (final it in askableRoomProps(pack: pack, layout: layout)) it.id,
+    };
+
     ({TownItem item, Skill skill})? inRoomDueItem({NeedArea? preferredArea}) {
       final recheck = TownA1Layer.nextSessionRecheckItem(
         pack: pack,
@@ -1459,6 +1475,7 @@ abstract final class TownA1Teacher {
         currentRoomId: layout.id,
         preferredArea: preferredArea,
         inRoomOnly: true,
+        allowedItemIds: askableItemIds,
       );
       if (recheck != null &&
           isAskablePhysicalProp(item: recheck.item, layout: layout) &&
@@ -1475,6 +1492,7 @@ abstract final class TownA1Teacher {
           currentRoomId: layout.id,
           preferredArea: preferredArea,
           inRoomOnly: true,
+          allowedItemIds: askableItemIds,
         );
         if (due != null &&
             isAskablePhysicalProp(item: due.item, layout: layout) &&

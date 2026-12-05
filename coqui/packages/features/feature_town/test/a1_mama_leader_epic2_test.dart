@@ -1342,14 +1342,32 @@ void main() {
         ['item_window'],
       );
 
-      // Abstract item remains learnable via non-prop fallback-chip path.
-      final nonProp = TownA1Teacher.nextUnmetNonPropA1Item(
-        pack: pack,
-        layout: room,
-        snapshot: _a1Snapshot(roomId: 'test_room'),
-        progress: FakeProgressStore(),
+      // Abstract, doorway-excluded, and ambiguously-overlapped items all remain
+      // learnable via the non-prop fallback-chip path, while askable props stay
+      // on the physical prop path.
+      final nonPropProgress = FakeProgressStore();
+      final surfacedNonPropIds = <String>[];
+      while (true) {
+        final nonProp = TownA1Teacher.nextUnmetNonPropA1Item(
+          pack: pack,
+          layout: room,
+          snapshot: _a1Snapshot(roomId: 'test_room'),
+          progress: nonPropProgress,
+        );
+        if (nonProp == null) break;
+        surfacedNonPropIds.add(nonProp.id);
+        TownA1Layer.recordWordMetInProgress(nonPropProgress, nonProp.id);
+      }
+      expect(
+        surfacedNonPropIds,
+        containsAll([
+          'item_door',
+          'item_afternoon',
+          'item_chair',
+          'item_table',
+        ]),
       );
-      expect(nonProp?.id, 'item_afternoon');
+      expect(surfacedNonPropIds, isNot(contains('item_window')));
     });
 
     test('cueIntroducesComeVerb, warm-poke placeholder skipping, and fallback recency recording', () {
@@ -1482,6 +1500,156 @@ void main() {
       expect(prompt.text, 'la ventana');
       expect(prompt.clipId, 'a1_tap_window');
       expect(deck.lastSpokenNormalized, 'la ventana');
+    });
+
+    test('excluded doorway items (item_bedroom, item_bathroom) remain reachable via nextUnmetNonPropA1Item once A1-9 is unlocked', () {
+      final allPropIds = TownA1Teacher.allRoomPropItemIds(esPack);
+      final askablePropIds = TownA1Teacher.allAskableRoomPropItemIds(esPack);
+      expect(allPropIds, containsAll(['item_bedroom', 'item_bathroom']));
+      expect(askablePropIds.contains('item_bedroom'), isFalse);
+      expect(askablePropIds.contains('item_bathroom'), isFalse);
+
+      final progress = FakeProgressStore();
+      for (final item in esPack.items.values) {
+        if (item.level != CefrLevel.a1) continue;
+        if (item.id == 'item_bedroom' || item.id == 'item_bathroom') continue;
+        TownA1Layer.recordWordMetInProgress(progress, item.id);
+      }
+
+      final unlocked = TownA1Layer.computeUnlockedA1Stages(
+        pack: esPack,
+        progress: progress,
+      );
+      expect(unlocked, contains('a1_9'));
+
+      final bedroomItem = TownA1Teacher.nextUnmetNonPropA1Item(
+        pack: esPack,
+        layout: esPack.rooms['family_house_bedroom']!,
+        snapshot: _a1Snapshot(roomId: 'family_house_bedroom'),
+        progress: progress,
+      );
+      expect(bedroomItem?.id, 'item_bedroom');
+
+      TownA1Layer.recordWordMetInProgress(progress, 'item_bedroom');
+      final bathroomItem = TownA1Teacher.nextUnmetNonPropA1Item(
+        pack: esPack,
+        layout: esPack.rooms['family_house_bathroom']!,
+        snapshot: _a1Snapshot(roomId: 'family_house_bathroom'),
+        progress: progress,
+      );
+      expect(bathroomItem?.id, 'item_bathroom');
+    });
+
+    test('nextSessionRecheckItem, nextDueReview, and buildRoomEntryBeat skip doorway-excluded item_door and select askable item_house', () {
+      final frontRoom = esPack.rooms['family_house_front']!;
+      final mama = esPack.npcs['mama']!;
+      final snapshot = _a1Snapshot(roomId: 'family_house_front');
+      final askableItemIds = {
+        for (final item in TownA1Teacher.askableRoomProps(
+          pack: esPack,
+          layout: frontRoom,
+        ))
+          item.id,
+      };
+      expect(askableItemIds.contains('item_door'), isFalse);
+      expect(askableItemIds.contains('item_house'), isTrue);
+
+      const now = 1000000;
+      final recheckProgress = FakeProgressStore()
+        ..put(
+          WordRecord(
+            w: 'item_door',
+            primera: now - 50000,
+            ear: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+            mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+          ),
+        )
+        ..put(
+          WordRecord(
+            w: 'item_house',
+            primera: now - 50000,
+            ear: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+            mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+          ),
+        );
+      const recheckIds = {'item_door', 'item_house'};
+
+      final recheck = TownA1Layer.nextSessionRecheckItem(
+        pack: esPack,
+        progress: recheckProgress,
+        localRecheckIds: recheckIds,
+        snapshot: snapshot,
+        currentRoomId: 'family_house_front',
+        inRoomOnly: true,
+        allowedItemIds: askableItemIds,
+      );
+      expect(recheck?.item.id, 'item_house');
+
+      final recheckBeat = TownA1Teacher.buildRoomEntryBeat(
+        pack: esPack,
+        snapshot: snapshot,
+        layout: frontRoom,
+        companion: mama,
+        progress: recheckProgress,
+        introducedItemIds: const {},
+        nowMs: now,
+        localRecheckIds: recheckIds,
+      );
+      expect(recheckBeat?.targetItemId, 'item_house');
+
+      final dueProgress = FakeProgressStore()
+        ..put(
+          WordRecord(
+            w: 'item_door',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 2, bien: 1, due: now - 5000),
+            mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+          ),
+        )
+        ..put(
+          WordRecord(
+            w: 'item_house',
+            primera: now - 100000,
+            ear: SkillRecord(etapa: 2, bien: 1, due: now - 1000),
+            mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
+          ),
+        );
+
+      final due = TownA1Layer.nextDueReview(
+        pack: esPack,
+        progress: dueProgress,
+        nowMs: now,
+        learnerLevel: CefrLevel.a1,
+        snapshot: snapshot,
+        currentRoomId: 'family_house_front',
+        inRoomOnly: true,
+        allowedItemIds: askableItemIds,
+      );
+      expect(due?.item.id, 'item_house');
+
+      final dueWithPreferredArea = TownA1Layer.nextDueReview(
+        pack: esPack,
+        progress: dueProgress,
+        nowMs: now,
+        learnerLevel: CefrLevel.a1,
+        snapshot: snapshot,
+        currentRoomId: 'family_house_front',
+        preferredArea: NeedArea.messyHome,
+        inRoomOnly: true,
+        allowedItemIds: askableItemIds,
+      );
+      expect(dueWithPreferredArea?.item.id, 'item_house');
+
+      final dueBeat = TownA1Teacher.buildRoomEntryBeat(
+        pack: esPack,
+        snapshot: snapshot,
+        layout: frontRoom,
+        companion: mama,
+        progress: dueProgress,
+        introducedItemIds: const {},
+        nowMs: now,
+      );
+      expect(dueBeat?.targetItemId, 'item_house');
     });
   });
 }

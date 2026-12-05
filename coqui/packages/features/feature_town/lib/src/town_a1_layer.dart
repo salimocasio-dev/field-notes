@@ -1010,6 +1010,7 @@ abstract final class TownA1Layer {
     String? currentRoomId,
     NeedArea? preferredArea,
     bool inRoomOnly = false,
+    Set<String>? allowedItemIds,
   }) {
     final roomItemIds = _roomItemIds(pack, currentRoomId);
     final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
@@ -1042,6 +1043,9 @@ abstract final class TownA1Layer {
         if (requireSpeaking && !progress.openForSpeaking(key)) continue;
         final item = resolveItem(key);
         if (item == null) continue;
+        if (allowedItemIds != null && !allowedItemIds.contains(item.id)) {
+          continue;
+        }
         if (item.level.index > learnerLevel.index) continue;
         if (!isItemUnlockedForLevel(
           item: item,
@@ -1108,6 +1112,7 @@ abstract final class TownA1Layer {
     String? currentRoomId,
     NeedArea? preferredArea,
     bool inRoomOnly = false,
+    Set<String>? allowedItemIds,
   }) {
     final roomItemIds = _roomItemIds(pack, currentRoomId);
     final unlockedStages = snapshot.learnerLevel == CefrLevel.a1
@@ -1117,6 +1122,9 @@ abstract final class TownA1Layer {
     ({TownItem item, String progressKey})? fallback;
     for (final item in pack.items.values) {
       if (item.level != CefrLevel.a1) continue;
+      if (allowedItemIds != null && !allowedItemIds.contains(item.id)) {
+        continue;
+      }
       if (!isItemUnlockedForLevel(
         item: item,
         snapshot: snapshot,
