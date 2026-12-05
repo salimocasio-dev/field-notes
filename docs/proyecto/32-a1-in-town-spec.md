@@ -2,6 +2,7 @@
 
 - **Story:** `#646` (`T7.1` — `lane:docs`)
 - **Parent Epic:** `#519` (`T7` — A1 First: A1 Inside the Same Town World — Kid + Mamá & Retiring Legacy A1)
+- **Updated:** `#934` (Dec 5, 2026 — see page 34 §0)
 - **Feeds:** `#648` (`T7.2` `lane:content`), `#649` (`T7.3` `lane:feature_town`), and `#544` (`T5.3` `lane:app`)
 - **Reconciled Against:** [`docs/proyecto/02-all-40-scenes.md`](02-all-40-scenes.md), [`docs/proyecto/08-build-log-a1.md`](08-build-log-a1.md), [`docs/proyecto/28-town-epics.md`](28-town-epics.md), [`docs/proyecto/30-a2-pr-lexicon.md`](30-a2-pr-lexicon.md), [`docs/proyecto/31-town-cast-voices.md`](31-town-cast-voices.md), [`content/town/es/town_layout.json`](../../content/town/es/town_layout.json), [`content/town/es/items.json`](../../content/town/es/items.json), [`content/town/es/npcs.json`](../../content/town/es/npcs.json), [`coqui/packages/core/coqui_contracts/lib/src/town.dart`](../../coqui/packages/core/coqui_contracts/lib/src/town.dart), and [`coqui/tool/town_baker/missing_assets.dart`](../../coqui/tool/town_baker/missing_assets.dart)
 
@@ -10,22 +11,30 @@
 > - `"A1 inside the new town. reworks to fit the new design. as long as we can still use the frensh proof it can still go"`
 > - `"every character needs their own voice... I think I want google for everything, no problem to re-record lines. The acting and custom voices are worth it."`
 
+> **Dec 5, 2026 Override (page 34 §0 has Salim's words):**
+> 1. Day 1 is the family house; other places open by the `>= 75%` gate and show closed on the map; the five-minute tour is dropped. ([`34-town-v1-game-design.md` §0.1](34-town-v1-game-design.md))
+> 2. Clean screen: map button, fading room title, actionable need badges, one-line caption; Morning/moon/duplicate Map/Review (with companion) removed; mic-off only during a speaking turn. ([§0.2](34-town-v1-game-design.md))
+> 3. Bed: first tap names "la cama", second tap sleeps any time, Mamá puts the kid to bed when tired. ([§0.3](34-town-v1-game-design.md))
+> 4. Natural parent-to-toddler talk; no scaffold, no one-new-word rule; non-object words taught in real moments. ([§0.4](34-town-v1-game-design.md))
+> 5. Whole-recorded line bank with many variations per family voice, shuffled-deck picking, up to `$1.00`. ([§0.5](34-town-v1-game-design.md))
+> 6. True 3D corner rooms, solid furniture, walk-through doors. ([§0.6](34-town-v1-game-design.md))
+
 > [!CAUTION]
 > **Standing Guardrails (Non-Negotiable):**
-> - **`$0.00` spent:** Zero Gemini TTS, Voice Design (`/v1beta/voices`), Azure, ElevenLabs, or Meshy credit calls have been executed.
+> - **Spend:** every paid call needs Salim's yes to its exact figure. Approved: Wave 1 Town voice recording up to `$1.00` cumulative (Dec 5, page 34 §0.5); `$0.2962` already spent on the first 860 clips. Zero Voice Design, Azure, ElevenLabs, or Meshy credit calls. (Re-drawing the Meshy models we already have costs `$0`.)
 > - **`historia/cuentos/` untouched:** Never modify or push under `historia/cuentos/`.
 > - **Zero legacy A1 coupling:** Zero `coqui_scenes`, `SceneSheet`, or `feature_story` dependencies. Everything runs on `coqui_world`, `coqui_pixel` (`frame: 2`, 14 fps), `coqui_content`, `coqui_ui`, and `feature_town`.
 > - **Zero pet names:** `mi amor`, `nene`, `nena`, `cariño` are strictly banned for every character (including Mamá, Papá, Abuela, and Abuelo).
 > - **Zero dating framing & zero religious phrasing:** No dating mechanics or vocabulary anywhere.
 > - **Puerto Rican Spanish everywhere (`es-PR` default):** Always *ustedes* (never *vosotros*); everyday PR lexical defaults with accepted dialect synonyms.
-> - **Zero translation, zero LLM, zero honor-system buttons:** No on-screen English translations, no LLM calls, no "I said it" self-report buttons, max **1 due word per graded line**.
+> - **Zero translation, zero LLM, zero honor-system buttons:** No machine-translated lesson pages or English translation walls (a single word the learner taps shows its meaning, `#434`), no LLM calls, no "I said it" self-report buttons, max **1 due word per graded line**.
 > - **French (`#542`) & Arabic (`#543`) proof packs 100% intact:** `content/town/fr/` (`T6.4a`) and `content/town/ar/` (`T6.4b`) run unchanged on the exact same language-agnostic engine and data-driven room screen (`T5.1`/`T5.3`).
 
 ---
 
 ## 1. Unified Town World Architecture (No Separate A1 "Place" Model)
 
-A1 does **not** live on a separate island or in separate legacy `coqui_scenes`. A1 plays inside the **exact same connected small-town street graph** (`TownLayout`) as A2, B1, and B2. Early learners simply start at `family_house` in `a1_kid` mode while A2+ buildings and deeper interactions remain visibly closed/shuttered along the streets until the learner's words and CEFR progression unlock them.
+A1 does **not** live on a separate island or in separate legacy `coqui_scenes`. A1 plays inside the **exact same connected small-town street graph** (`TownLayout`) as A2, B1, and B2. Early learners simply start at `family_house` in `a1_kid` mode while every place not open yet (A1 places before their stage gate and A2+ buildings) shows as closed on the Town map until the learner's words and CEFR progression open it.
 
 ### 1.1 Connected 15-Node Street Graph (`content/town/es/town_layout.json`)
 
@@ -49,18 +58,19 @@ A1 does **not** live on a separate island or in separate legacy `coqui_scenes`. 
 | **`node_town_beach`** | **`(460, 240)`** | **`town_beach`** | **`a1`** | **`[]`** *(unlocked by Stage A1-6 >= 75% `met`)* | **`beach_shore`** | **`lonely`** | **New unified coastal-town node** (A1-7 + A2 `S7` / `B1`) |
 | **`node_town_fort`** | **`(460, 140)`** | **`town_fort`** | **`a1`** | **`[]`** *(unlocked by Stage A1-9 >= 75% `met`)* | **`fort_approach`** | **`lonely`** | **New unified coastal-town node** (A1-10 graduation + A2 `S7`) |
 
-#### A1 Venue & Room Unlock Schedule (Strictly via §2.4 `>= 75%` Prior-Stage `met` Gate)
+#### A1 Venue & Room Unlock Schedule (Places and Teaching Order, Strictly via §2.4 `>= 75%` Prior-Stage `met` Gate)
 All A1-reachable buildings/nodes (`family_house`, `town_park`, `grocery_store`, `bus_stop`, `town_square`, `town_beach`, `town_fort`) carry `unlockWords: []` so no venue can ever be blocked by words taught inside that venue. **A1 progression unlocks venues and rooms strictly via the §2.4 `>= 75%` prior-stage `met` word gate:**
-- `family_house` (`family_house_front`, `family_house_living`, `family_house_patio`): open from Day 1 (Stage A1-1)
+- `family_house`: open from Day 1; all six rooms walkable from Day 1; Day 1 teaching in `family_house_front`, `family_house_living` and `family_house_patio` (Stage A1-1)
 - `town_park`: `unlockWords: []`, unlocked by Stage A1-1 `>= 75%` `met`
-- `family_house_kitchen`: unlocked by Stage A1-2 `>= 75%` `met`
+- `family_house_kitchen`: its words are taught from Stage A1-3 (Mamá leads there once Stage A1-2 is `>= 75%` met); the room is never locked
 - `grocery_store`: `unlockWords: []`, unlocked by Stage A1-3 `>= 75%` `met`
 - `bus_stop` + town street crossing: `unlockWords: []`, unlocked by Stage A1-4 `>= 75%` `met`
 - `town_square`: `unlockWords: []`, unlocked by Stage A1-5 `>= 75%` `met`
 - `town_beach`: `unlockWords: []`, unlocked by Stage A1-6 `>= 75%` `met`
 - `diner`: opens in `a1_kid` for supervised Kid + Mamá family meals via Stage A1-7 `>= 75%` `met` (`unlockWords: []` for supervised A1 entry; existing `unlockWords: ["item_lunch", "item_menu"]` gates adult A2 independent ordering once `lifeStage == 'a2_adult'`)
-- `family_house_bedroom` / `family_house_bathroom` / full-day cycle (Stage A1-9): unlocked by Stage A1-8 `>= 75%` `met`
+- `family_house_bedroom` / `family_house_bathroom` / full-day cycle: words taught in Stage A1-9 (after Stage A1-8 is `>= 75%` met); always walkable — the kid sleeps there from Day 1 (page 34 §0.3)
 - `town_fort`: `unlockWords: []`, unlocked by Stage A1-9 `>= 75%` `met`
+- Places not open yet show as closed on the Town map; the map button stays.
 
 #### New Street Edges Connecting the 3 Coastal-Town Landmarks
 - `street_family_park`: `node_family_house` `(60, 140)` -> `node_town_park` `(160, 140)` (splits `street_plaza_west` cleanly through the neighborhood park).
@@ -102,9 +112,10 @@ Previously `family_house` (`node_family_house`) was marked `lockedUntilLevel: "b
 Every A1 room file (`content/town/es/rooms/*.json`) conforms strictly to `TownRoomLayout` in [`town.dart`](../../coqui/packages/core/coqui_contracts/lib/src/town.dart) and `TownPackLoader` (`T6.2`):
 - **Portrait frame:** `sizeW: 216`, `sizeH: 384`, `level: "a1"`, `buildingId` matching `town_layout.json`.
 - **`spots`:** Named coordinates (`spawn`, `mama_spot`, `npc_*`, prop anchors) inside `216x384`.
-- **`touchAreas`:** Non-overlapping `TownTouchArea` hitboxes (`id`, `itemId`, `x`, `y`, `w`, `h`) for every tappable object in that room.
+- **`touchAreas`:** ids and metadata (`id`, `itemId`, and legacy rects) for every tappable object in that room; taps hit-test projected 3D boxes (page 34 §0.6).
 - **`signAnchors`:** `TownSignAnchor` rects (`id`, `textKey`, `x`, `y`, `w`, `h`) mapped in `signs.json` and rendered via crisp Flutter `TownSignOverlay` (`NocheType.forScript` + RTL `Directionality`) — never baked in the pixel font.
-- **`walkablePolygon`:** Non-empty polygon of `TownPoint`s clamping player & Mamá movement without `coqui_scenes` or `SceneSheet`.
+- **`walkablePolygon`:** Non-empty polygon of `TownPoint`s still clamping player & Mamá movement without `coqui_scenes` or `SceneSheet`; the Dart floor plan adds prop footprints and grid path-finding (page 34 §0.6).
+- **Doorways:** walk-through doors with icon + Spanish sign (page 34 §0.6).
 - **`dynamicOverlays`:** Lightweight `TownOverlaySpec` layers (doors open/closed, lights/time-of-day tints, toys/dishes/bed state) composited on top of cached `BakedSet`s in `< 1 ms`.
 
 ---
@@ -128,12 +139,12 @@ Every A1 room file (`content/town/es/rooms/*.json`) conforms strictly to `TownRo
 
 ### 2.2 Mamá Companion (`mama` — Elena) & Pose Rules
 
-- **1-Step Trail Companion:** Across all A1 stages (inside `family_house` and on outings to `town_park`, `grocery_store`, `bus_stop`, `town_square`, `town_beach`, `diner`, and `town_fort`), `mama` walks 1 step behind the kid inside `walkablePolygon` and settles at `mama_spot`.
+- **Mamá leads:** Across all A1 stages (inside `family_house` and on outings to `town_park`, `grocery_store`, `bus_stop`, `town_square`, `town_beach`, `diner`, and `town_fort`), `mama` walks to the thing or door she is teaching, kneels and points. When the kid wanders she follows and names what is tapped. She keeps the outings list. At bedtime she takes the kid to `family_house_bedroom` (exception to the quiet personal room rule).
 - **Kneeling Pose (`mama_kneeling`):** Whenever Mamá introduces a new word, holds up an object for a listening/speaking micro-beat, or speaks directly to the kid up close, her sprite switches to `TownPoseId.mamaKneeling` (`mama_kneeling` in [`skeleton.dart`](../../coqui/tool/town_baker/skeleton.dart)).
 
 ### 2.3 Warm Poke Reactions (`TapPerson('mama')`)
 
-Tapping Mamá (`TapPerson('mama')`) **outside an active graded round** triggers a warm wave, smile, or `mama_kneeling` animation plus a short encouraging Puerto Rican Spanish line (`¡Aquí estoy!`, `¿Vamos a ver?`, `¡Qué bien!`, `Mira alrededor.`), subject to strict guardrails:
+Tapping Mamá (`TapPerson('mama')`) **outside an active graded round** triggers a warm wave, smile, or `mama_kneeling` animation plus a short encouraging Puerto Rican Spanish line (`¡Aquí estoy!`, `¿Vamos a ver?`, `¡Qué bien!`, `Mira alrededor.`), subject to strict guardrails. While a caption is showing, tapping Mamá replays that line; otherwise the warm poke runs.
 1. **Zero pet names:** `mi amor`, `nene`, `nena`, `cariño` are **strictly forbidden**.
 2. **Zero dating framing:** Family warmth only.
 3. **Never name a deciding word (`08-build-log-a1.md`):** During or immediately before a listening/speaking round, a poke must never spoil or speak the deciding target word.
@@ -143,9 +154,9 @@ Tapping Mamá (`TapPerson('mama')`) **outside an active graded round** triggers 
 
 - **Minimum (Daily Core — Real-Clock Spaced):**
   - Single-moment due-word reviews driven by `PalabrasStore` (`Skill.ear` and, once open, `Skill.mouth`), enforcing **max 1 due word per graded line**.
-  - Gentle A1 family cues inside `family_house` (`hungry` snack/kitchen, `tired` bedtime/sleep, `messyHome` tidy toys/put away clothes) — **strictly zero adult `bills`/rent slump** during `a1_kid` (`worldFlags['lifeStage'] == 'a1_kid'`).
+  - Gentle A1 family cues inside `family_house` (`hungry` snack/kitchen, `tired` bedtime/sleep, `messyHome` tidy toys/put away clothes), shown as `TownNeedBadge`s only when a due word in that area has a real tap target in an open room (page 34 §0.2) — **strictly zero adult `bills`/rent slump** during `a1_kid` (`worldFlags['lifeStage'] == 'a1_kid'`).
 - **Extra (Optional Forward Progress — Strict A1 Order):**
-  - Ordered new-word introductions following Stages `A1-1 → A1-10` in curriculum order (`02-all-40-scenes.md`), delivered in **3–5 word micro-beats** inside the current room.
+  - Ordered new-word introductions following Stages `A1-1 → A1-10` in curriculum order (`02-all-40-scenes.md`), delivered as natural toddler talk (page 34 §0.4): every word is new at first, no scaffold allowlist or word cap; first encounters are impossible to get wrong (Mamá walks to the thing, kneels, points, it bounces as she names it); non-object words are taught in real moments ("¡Hola, Abuela! ¿Cómo estás?", "Ven", "Abre la puerta"). Max 1 due word per graded line stays.
   - Meeting a word requires acting on it (`markMet`) plus **one same-session re-check** (`needsSessionRecheck == true` → cleared by first correct check) before real-clock spacing takes over.
 - **Free Tapping:** Tapping any room object or NPC outside an active challenge triggers immediate spoken word audio + bounce/sparkle with **zero tracking** and **zero wrong-tap penalty**.
 - **Word-Gated Progressive Stage Unlocks:**
@@ -160,7 +171,7 @@ Tapping Mamá (`TapPerson('mama')`) **outside an active graded round** triggers 
 ### 2.5 Quiet Mode Rule at A1 (Strict Prohibition on Reply Bubbles)
 
 - **At `CefrLevel.a1`, `TownQuietReplyBubbles` are strictly forbidden and disabled in both `coqui_world` and `feature_town`.**
-- Quiet mode at A1 simply mutes the microphone (`AudioPlayer` stays on) and resolves listening prompts via **direct room-object or person taps** (`SubmitListeningPick`), grading `Skill.ear` only. Reply bubbles appear **only at `CefrLevel.a2+`** (and even there give zero progress credit).
+- Quiet mode at A1 simply mutes the microphone (`AudioPlayer` stays on) and resolves listening prompts via **direct room-object or person taps** (`SubmitListeningPick`), grading `Skill.ear` only. The mic-off toggle shows only beside the mic during a speaking turn; there is no headphones button on the room screen. Reply bubbles appear **only at `CefrLevel.a2+`** (and even there give zero progress credit).
 
 ### 2.6 Grow-Up & Move-Out Transition (`a1_kid` -> `a2_adult`)
 
@@ -768,7 +779,7 @@ Metering & pricing (matching [`docs/proyecto/31-town-cast-voices.md`](31-town-ca
 | **Wave 1 Voice Design Auditions (17 voices: 13 A1 `es-PR` + 2 FR + 2 AR × 3 takes × 8s @ Standard)** | 51 takes | 408s (6.80m) | **`$0.0938`** | **`$0.1877`** |
 | **Total Wave 1 (A1-First Launch All-In w/ Auditions + 25% Buffer)** | **1,875 clips + 51 takes** | **5,632s (93.87m)** | **`$0.8548`** *(~$0.85)* | **`$1.7097`** *(~$1.71)* |
 
-**Current Spend Status:** **`$0.00` spent** (`historia/cuentos/` untouched; zero Voice Design or Batch TTS calls executed).
+**Spend status (Dec 5, 2026):** `$0.2962` is spent on the first 860 Wave 1 clips. Salim approved up to `$1.00` cumulative (`"800 lines sounds light. i approve as many lines as needed up to $1 to do this right."`) for the line bank of page 34 §0.5. About `$0.70` is left. The recorder refuses runs that would cross `$1.00` (`#932`, `#933`). The line list and exact figure go to Salim before each run. The batch price doubles on Jan 1, 2027. The table above is the Dec 2 estimate, kept for the record. `historia/cuentos/` untouched.
 
 ---
 
@@ -790,6 +801,8 @@ Reconciled directly against [`coqui/tool/town_baker/missing_assets.dart`](../../
 ---
 
 ## 6. Salim Sign-Off Gate (Required Before `T7.2`, `T7.3`, TTS, or Meshy Spend)
+
+> **Status note (Dec 5, 2026):** voice spend after this gate: `$0.29` approved Dec 3, raised to up to `$1.00` cumulative Dec 5 (page 34 §0.5). The kid-body Meshy item is unchanged by Dec 5. The checkboxes below are the Dec 2 record.
 
 No content recording (`T7.2` audio synthesis), Meshy generation, or paid API execution may proceed until Salim approves the checkboxes below:
 
