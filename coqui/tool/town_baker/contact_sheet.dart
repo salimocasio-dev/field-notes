@@ -279,7 +279,11 @@ Uint8List composeCharacterCell({
     );
   }
 
-  if (direction == BakeDirection.back) {
+  final glassesBehind =
+      direction == BakeDirection.back ||
+      direction == BakeDirection.backRight ||
+      direction == BakeDirection.backLeft;
+  if (glassesBehind) {
     overlayIf(glasses, glassesPalette, glassesW, glassesH);
   }
   overlayIf(hairBack, hairPalette, hairW, hairH);
@@ -298,7 +302,7 @@ Uint8List composeCharacterCell({
   }
 
   overlayIf(hairFront, hairPalette, hairW, hairH);
-  if (direction != BakeDirection.back) {
+  if (!glassesBehind) {
     overlayIf(glasses, glassesPalette, glassesW, glassesH);
   }
   overlayIf(helmet, helmetPalette, helmetW, helmetH);
@@ -306,7 +310,7 @@ Uint8List composeCharacterCell({
 }
 
 Uint8List buildPosesContactSheet(BakedAssetData body) {
-  const dirs = [BakeDirection.front, BakeDirection.right, BakeDirection.back];
+  final dirs = _contactDirections(body);
   const scale = 2;
   final cellW = body.cellWidth * scale;
   final cellH = body.cellHeight * scale;
@@ -373,19 +377,24 @@ Uint8List buildPosesContactSheet(BakedAssetData body) {
   return encodeRgbaPng(totalW, totalH, canvas.pixels);
 }
 
+List<BakeDirection> _contactDirections(BakedAssetData? body) =>
+    body?.directions.length == BakeDirection.eightYaws.length
+    ? body!.directions
+    : const [BakeDirection.front, BakeDirection.right, BakeDirection.back];
+
 Uint8List buildHairGearAlignmentSheet({
   required List<BakedAssetData> bodies,
   BakedAssetData? hair,
   BakedAssetData? glasses,
   BakedAssetData? helmet,
 }) {
-  const dirs = [BakeDirection.front, BakeDirection.right, BakeDirection.back];
   const scale = 2;
   const headerH = 38;
   const pad = 8;
   const labelW = 136;
 
   final selectedBodies = bodies.take(2).toList();
+  final dirs = _contactDirections(selectedBodies.firstOrNull);
   final colDefs = [
     'BODY',
     if (hair != null) 'BODY+HAIR',

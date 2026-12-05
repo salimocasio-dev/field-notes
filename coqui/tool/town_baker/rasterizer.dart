@@ -10,18 +10,66 @@ enum BakeDirection {
   front('front', 0.0),
   right('right', 90.0),
   back('back', 180.0),
-  left('left', 270.0);
+  left('left', 270.0),
+  frontRight('front_right', 45.0),
+  backRight('back_right', 135.0),
+  backLeft('back_left', 225.0),
+  frontLeft('front_left', 315.0);
 
   const BakeDirection(this.id, this.yawDegrees);
 
   final String id;
   final double yawDegrees;
 
+  static const cardinals = [front, right, back, left];
+  static final _diagonal = math.sqrt(0.5);
+  static const eightYaws = [
+    front,
+    frontRight,
+    right,
+    backRight,
+    back,
+    backLeft,
+    left,
+    frontLeft,
+  ];
+
   BakeDirection get opposite => switch (this) {
     BakeDirection.front => BakeDirection.back,
     BakeDirection.right => BakeDirection.left,
     BakeDirection.back => BakeDirection.front,
     BakeDirection.left => BakeDirection.right,
+    BakeDirection.frontRight => BakeDirection.backLeft,
+    BakeDirection.backRight => BakeDirection.frontLeft,
+    BakeDirection.backLeft => BakeDirection.frontRight,
+    BakeDirection.frontLeft => BakeDirection.backRight,
+  };
+
+  Vec3 rotate(Vec3 d) => switch (this) {
+    BakeDirection.front => d,
+    BakeDirection.right => Vec3(d.z, d.y, -d.x),
+    BakeDirection.back => Vec3(-d.x, d.y, -d.z),
+    BakeDirection.left => Vec3(-d.z, d.y, d.x),
+    BakeDirection.frontRight => Vec3(
+      (d.x + d.z) * _diagonal,
+      d.y,
+      (d.z - d.x) * _diagonal,
+    ),
+    BakeDirection.backRight => Vec3(
+      (d.z - d.x) * _diagonal,
+      d.y,
+      (-d.x - d.z) * _diagonal,
+    ),
+    BakeDirection.backLeft => Vec3(
+      (-d.x - d.z) * _diagonal,
+      d.y,
+      (d.x - d.z) * _diagonal,
+    ),
+    BakeDirection.frontLeft => Vec3(
+      (d.x - d.z) * _diagonal,
+      d.y,
+      (d.x + d.z) * _diagonal,
+    ),
   };
 
   static BakeDirection parse(String name) {
@@ -102,6 +150,7 @@ class OrthoCamera {
     required this.worldOriginZ,
     required this.groundWorldY,
     required this.groundPixelY,
+    this.tilted = false,
   });
 
   final int cellWidth;
@@ -111,6 +160,12 @@ class OrthoCamera {
   final double worldOriginZ;
   final double groundWorldY;
   final double groundPixelY;
+  final bool tilted;
+
+  // PpEngine's corner camera.
+  static const pitchDegrees = 30;
+  static const _pitchSin = 0.5;
+  static final _pitchCos = math.sqrt(3) / 2;
 
   static OrthoCamera forCharacter({
     required Bbox3d idleBbox,
@@ -131,6 +186,50 @@ class OrthoCamera {
       groundWorldY: idleBbox.min.y,
       groundPixelY: cellHeight - 3.0,
     );
+  }
+
+  /// Fits the same origin and scale for every yaw, with room for the outline.
+  static OrthoCamera forTiltedBounds({
+    required Bbox3d bbox,
+    required Vec3 origin,
+    required int cellWidth,
+    required int cellHeight,
+    double maxPixelsPerMeter = double.infinity,
+  }) {
+    OrthoCamera camera(double ppm, double pixelY) => OrthoCamera(
+      cellWidth: cellWidth,
+      cellHeight: cellHeight,
+      pixelsPerMeter: ppm,
+      worldOriginX: origin.x,
+      worldOriginZ: origin.z,
+      groundWorldY: origin.y,
+      groundPixelY: pixelY,
+      tilted: true,
+    );
+    final unit = camera(1, 0);
+    var halfWidth = 0.0;
+    var minY = double.infinity;
+    var maxY = -double.infinity;
+    for (final dir in BakeDirection.eightYaws) {
+      for (final x in [bbox.min.x, bbox.max.x]) {
+        for (final y in [bbox.min.y, bbox.max.y]) {
+          for (final z in [bbox.min.z, bbox.max.z]) {
+            final v = unit.worldToView(Vec3(x, y, z), dir);
+            halfWidth = math.max(halfWidth, v.x.abs());
+            minY = math.min(minY, v.y);
+            maxY = math.max(maxY, v.y);
+          }
+        }
+      }
+    }
+    final ppm = math.min(
+      maxPixelsPerMeter,
+      math.min(
+        math.max(1, cellWidth - 6) / math.max(0.05, 2 * halfWidth),
+        math.max(1, cellHeight - 6) / math.max(0.05, maxY - minY),
+      ),
+    );
+    return camera(ppm, cellHeight * 0.5 + (maxY + minY) * 0.5 * ppm);
   }
 
   static OrthoCamera forStaticBounds({
@@ -200,22 +299,23 @@ class OrthoCamera {
     final dx = p.x - worldOriginX;
     final dy = p.y - (groundWorldY - yShift);
     final dz = p.z - worldOriginZ;
-    return switch (dir) {
-      BakeDirection.front => Vec3(dx, dy, dz),
-      BakeDirection.right => Vec3(dz, dy, -dx),
-      BakeDirection.back => Vec3(-dx, dy, -dz),
-      BakeDirection.left => Vec3(-dz, dy, dx),
-    };
+    return dirToView(Vec3(dx, dy, dz), dir);
   }
 
   Vec3 dirToView(Vec3 d, BakeDirection dir) {
-    return switch (dir) {
-      BakeDirection.front => d,
-      BakeDirection.right => Vec3(d.z, d.y, -d.x),
-      BakeDirection.back => Vec3(-d.x, d.y, -d.z),
-      BakeDirection.left => Vec3(-d.z, d.y, d.x),
-    };
+    final v = dir.rotate(d);
+    if (!tilted) return v;
+    return Vec3(
+      v.x,
+      v.y * _pitchCos - v.z * _pitchSin,
+      v.z * _pitchCos + v.y * _pitchSin,
+    );
   }
+
+  // Hair splits on the yaw-relative plane through the head. Camera tilt changes
+  // its projection and occlusion, but does not change which side of it is hair.
+  double yawDepth(Vec3 view) =>
+      tilted ? view.z * _pitchCos - view.y * _pitchSin : view.z;
 
   PixelPoint projectView(Vec3 v) {
     final sx = cellWidth * 0.5 + v.x * pixelsPerMeter;
@@ -501,12 +601,10 @@ class OrthoPixelRasterizer {
       viewDir,
       yShift: yShift,
     );
-    final splitZ = hairSplitViewZ ?? headCenterView.z;
+    final splitZ = hairSplitViewZ ?? camera.yawDepth(headCenterView);
 
     for (final prim in pose.primitives) {
       final mat = model.materials[prim.materialIndex];
-      final tex = mat.baseColorTexture;
-      final factor = mat.baseColorFactor;
       final pos = prim.positions;
       final norm = prim.normals;
       final uvs = prim.texCoords;
@@ -517,6 +615,9 @@ class OrthoPixelRasterizer {
       final vx = Float64List(vCount);
       final vy = Float64List(vCount);
       final vz = Float64List(vCount);
+      final hairDepth = hairFilter == HairLayerFilter.all || !camera.tilted
+          ? vz
+          : Float64List(vCount);
       final vnx = Float64List(vCount);
       final vny = Float64List(vCount);
       final vnz = Float64List(vCount);
@@ -532,6 +633,7 @@ class OrthoPixelRasterizer {
         vx[i] = pp.x;
         vy[i] = pp.y;
         vz[i] = vp.z;
+        if (!identical(hairDepth, vz)) hairDepth[i] = camera.yawDepth(vp);
         if (norm != null) {
           final vn = camera.dirToView(
             Vec3(norm[b], norm[b + 1], norm[b + 2]),
@@ -601,46 +703,25 @@ class OrthoPixelRasterizer {
             if (w0 < -1e-3 || w1 < -1e-3 || w2 < -1e-3) continue;
 
             final z = w0 * z0 + w1 * z1 + w2 * z2;
-            if (hairFilter == HairLayerFilter.backOnly && z >= splitZ) {
-              continue;
-            }
-            if (hairFilter == HairLayerFilter.frontOnly && z < splitZ) {
-              continue;
+            if (hairFilter != HairLayerFilter.all) {
+              final splitDepth = camera.tilted
+                  ? w0 * hairDepth[i0] + w1 * hairDepth[i1] + w2 * hairDepth[i2]
+                  : z;
+              if ((splitDepth >= splitZ) ==
+                  (hairFilter == HairLayerFilter.backOnly)) {
+                continue;
+              }
             }
 
             final pixIdx = py * w + px;
             if (z <= outBuffer.zBuf[pixIdx]) continue;
 
-            // Sample texel color.
-            var cr = (factor.x * 255).round().clamp(0, 255);
-            var cg = (factor.y * 255).round().clamp(0, 255);
-            var cb = (factor.z * 255).round().clamp(0, 255);
-            var ca = (factor.w * 255).round().clamp(0, 255);
-
-            if (tex != null) {
-              final u = w0 * u0 + w1 * u1 + w2 * u2;
-              final vt = w0 * v0 + w1 * v1 + w2 * v2;
-              final uw = u - u.floorToDouble();
-              final vw = vt - vt.floorToDouble();
-              final tx = (uw * (tex.width - 1)).round().clamp(0, tex.width - 1);
-              final ty = (vw * (tex.height - 1)).round().clamp(
-                0,
-                tex.height - 1,
-              );
-              final ti = (ty * tex.width + tx) * 4;
-              cr = (tex.rgba[ti] * factor.x).round().clamp(0, 255);
-              cg = (tex.rgba[ti + 1] * factor.y).round().clamp(0, 255);
-              cb = (tex.rgba[ti + 2] * factor.z).round().clamp(0, 255);
-              ca = (tex.rgba[ti + 3] * factor.w).round().clamp(0, 255);
-            }
-
-            if (mat.alphaMode == 'MASK') {
-              if (ca < (mat.alphaCutoff * 255).round()) continue;
-            } else if (mat.alphaMode == 'BLEND') {
-              if (ca < 8) continue;
-            } else {
-              if (ca < 128) continue;
-            }
+            final (cr, cg, cb, ca) = sampleMaterialColor(
+              mat,
+              w0 * u0 + w1 * u1 + w2 * u2,
+              w0 * v0 + w1 * v1 + w2 * v2,
+            );
+            if (!materialKeepsAlpha(mat, ca)) continue;
 
             Vec3 nVec;
             if (flatNorm != null) {
