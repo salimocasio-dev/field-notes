@@ -509,6 +509,76 @@ abstract final class TownA1Teacher {
     return best;
   }
 
+  /// Finds the first doorway ID in [layout] along the shortest BFS path to any
+  /// room in [targetRoomIds], returning `null` if already in a target room and
+  /// falling back to a `townMap` doorway if unreachable via inter-room doors.
+  ///
+  /// When [unlockedRoomIds] is provided, only neighbor rooms in
+  /// [unlockedRoomIds] (or `layout.id`) are traversed.
+  static String? doorwayTowardRooms({
+    required TownPack pack,
+    required TownRoomLayout layout,
+    required Set<String> targetRoomIds,
+    Set<String>? unlockedRoomIds,
+  }) {
+    if (targetRoomIds.isEmpty || targetRoomIds.contains(layout.id)) return null;
+    if (layout.doorways.isEmpty) return null;
+
+    bool isRoomAllowed(String roomId) =>
+        unlockedRoomIds == null ||
+        roomId == layout.id ||
+        unlockedRoomIds.contains(roomId);
+
+    final visited = <String>{layout.id};
+    final queue = <({String roomId, String firstDoorwayId})>[];
+    for (final d in layout.doorways) {
+      if (d.targetKind == TownDoorwayTargetKind.room &&
+          d.targetRoomId != null &&
+          d.targetRoomId!.isNotEmpty) {
+        final nextRoomId = d.targetRoomId!;
+        if (!isRoomAllowed(nextRoomId)) continue;
+        if (targetRoomIds.contains(nextRoomId)) {
+          return d.id;
+        }
+        if (visited.add(nextRoomId)) {
+          queue.add((roomId: nextRoomId, firstDoorwayId: d.id));
+        }
+      }
+    }
+
+    var head = 0;
+    while (head < queue.length) {
+      final current = queue[head++];
+      final room = pack.rooms[current.roomId];
+      if (room == null) continue;
+      for (final d in room.doorways) {
+        if (d.targetKind != TownDoorwayTargetKind.room ||
+            d.targetRoomId == null ||
+            d.targetRoomId!.isEmpty) {
+          continue;
+        }
+        final nextRoomId = d.targetRoomId!;
+        if (!isRoomAllowed(nextRoomId)) continue;
+        if (targetRoomIds.contains(nextRoomId)) {
+          return current.firstDoorwayId;
+        }
+        if (visited.add(nextRoomId)) {
+          queue.add((
+            roomId: nextRoomId,
+            firstDoorwayId: current.firstDoorwayId,
+          ));
+        }
+      }
+    }
+
+    for (final d in layout.doorways) {
+      if (d.targetKind == TownDoorwayTargetKind.townMap) {
+        return d.id;
+      }
+    }
+    return null;
+  }
+
   /// Resolves the doorway ID in [layout] guiding the learner toward [activeNeed]
   /// or the next A1 progression room when [activeNeed] is `null`.
   static String? doorwayForNeedOrNextRoom({
@@ -641,11 +711,50 @@ abstract final class TownA1Teacher {
     required ProgressStore progress,
     required Set<String> introducedItemIds,
     Set<String>? unrecordedClipIds,
+    int? nowMs,
+    Set<String> localRecheckIds = const {},
   }) {
-    final topNeed = TownVisualFlags.topNeedFor(
+    var topNeed = TownVisualFlags.topNeedFor(
       snapshot.areaNeeds,
       suppressBillsNeed: true,
     );
+    if (topNeed == null && snapshot.slumpTier != SlumpTier.none) {
+      topNeed = NeedArea.tired;
+    }
+
+    ({TownItem item, Skill skill})? inRoomDueItem({NeedArea? preferredArea}) {
+      final recheck = TownA1Layer.nextSessionRecheckItem(
+        pack: pack,
+        progress: progress,
+        localRecheckIds: localRecheckIds,
+        snapshot: snapshot,
+        currentRoomId: layout.id,
+        preferredArea: preferredArea,
+        inRoomOnly: true,
+      );
+      if (recheck != null &&
+          (preferredArea == null || recheck.item.area == preferredArea)) {
+        return (item: recheck.item, skill: Skill.ear);
+      }
+      if (nowMs != null) {
+        final due = TownA1Layer.nextDueReview(
+          pack: pack,
+          progress: progress,
+          nowMs: nowMs,
+          learnerLevel: snapshot.learnerLevel,
+          snapshot: snapshot,
+          currentRoomId: layout.id,
+          preferredArea: preferredArea,
+          inRoomOnly: true,
+        );
+        if (due != null &&
+            (preferredArea == null || due.item.area == preferredArea)) {
+          return (item: due.item, skill: due.skill);
+        }
+      }
+      return null;
+    }
+
     if (topNeed != null) {
       final rule =
           selectNeedCueRule(
@@ -671,8 +780,18 @@ abstract final class TownA1Teacher {
         progress: progress,
         activeNeed: topNeed,
       );
+      final dueNeedItem = targetDoorwayId == null
+          ? inRoomDueItem(preferredArea: topNeed)?.item
+          : null;
       final targetItemId = targetDoorwayId == null
-          ? needItemInRoom(pack: pack, layout: layout, need: topNeed)?.id
+          ? (dueNeedItem?.area == topNeed
+                ? dueNeedItem!.id
+                : needItemInRoom(
+                        pack: pack,
+                        layout: layout,
+                        need: topNeed,
+                      )?.id ??
+                      dueNeedItem?.id)
           : null;
       return TownA1GuidanceBeat(
         mode: TownA1TeachingMode.needGuidance,
@@ -704,6 +823,19 @@ abstract final class TownA1Teacher {
     final text = _nonEmpty(greetRule?.template);
     if (text == null) return null;
     final clipId = _nonEmpty(greetRule?.clipId);
+
+    final inRoomDue = inRoomDueItem();
+    if (inRoomDue != null) {
+      return TownA1GuidanceBeat(
+        mode: inRoomDue.skill == Skill.mouth
+            ? TownA1TeachingMode.sayItBack
+            : TownA1TeachingMode.pointAndFind,
+        text: text,
+        clipId: clipId,
+        targetItemId: inRoomDue.item.id,
+        isRoomGreeting: true,
+      );
+    }
 
     final nextItem = nextUnmetRoomItem(
       pack: pack,
@@ -775,6 +907,9 @@ abstract final class TownA1Teacher {
       snapshot.areaNeeds,
       suppressBillsNeed: true,
     );
+    if (topNeed == null && snapshot.slumpTier != SlumpTier.none) {
+      topNeed = NeedArea.tired;
+    }
     if (topNeed == null &&
         snapshot.timeBlock == TownTimeBlock.night &&
         nextUnmetRoomItem(pack: pack, layout: layout, progress: progress) ==

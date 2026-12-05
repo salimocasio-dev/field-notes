@@ -230,7 +230,7 @@ void main() {
           find.byKey(TownRoomScreen.listeningOptionKey('pollo')),
           findsNothing,
         );
-        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
         expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
 
         // Wrong pixel tap on 'agua' (x: 76, y: 180, w: 32, h: 24 -> center 92, 192).
@@ -240,9 +240,8 @@ void main() {
         expect(clips.played, contains('correct_pan'));
         expect(clips.noises, isEmpty);
 
-        // Repeat prompt replays clip with zero penalty.
-        await tester.tap(find.byKey(TownRoomScreen.repeatButtonKey));
-        await tester.pump();
+        // Tapping Don Rafa replays prompt clip with zero penalty.
+        await tapScenePixel(tester, 0, 0, npc: 'don_rafa');
         expect(engine.commands, contains(const RepeatPrompt()));
         expect(clips.played, contains('ask_pan'));
 
@@ -792,14 +791,27 @@ void main() {
           find.byType(TownRoomScreen),
         );
         expect(roomState.isQuietMode, isFalse);
+        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
 
-        // Toggle Quiet mode on.
+        // Emit a speaking prompt to surface Quiet toggle beside mic, then toggle Quiet mode on.
+        final speakingPrompt = TownActivePrompt(
+          kind: TownPromptKind.speaking,
+          speakerId: 'don_rafa',
+          text: '¿Qué quieres?',
+          dueWordId: 'bed',
+        );
+        engine.emitSnapshot(
+          copyTownSnapshot(engine.state, activePrompt: speakingPrompt),
+        );
+        await tester.pump();
         await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
         expect(roomState.isQuietMode, isTrue);
         expect(engine.commands, contains(const SetQuietMode(true)));
         expect(engine.state.quietMode, isTrue);
 
-        // Tap in-world mirror prop to open Mirror & closet, then tap Back.
+        // Clear prompt, tap in-world mirror prop to open Mirror & closet, then tap Back.
+        engine.emitSnapshot(copyTownSnapshot(engine.state, clearPrompt: true));
+        await tester.pump();
         await tapScenePixel(tester, 0, 0, area: 'ta_home_mirror');
         await tapWidget(tester, find.byKey(TownEntryScreen.closetButtonKey));
         expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
@@ -815,7 +827,11 @@ void main() {
         );
         expect(roomState.isQuietMode, isTrue);
 
-        // Toggle Quiet mode back off.
+        // Emit speaking prompt again and toggle Quiet mode back off.
+        engine.emitSnapshot(
+          copyTownSnapshot(engine.state, activePrompt: speakingPrompt),
+        );
+        await tester.pump();
         await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
         expect(roomState.isQuietMode, isFalse);
         expect(engine.commands, contains(const SetQuietMode(false)));
@@ -1235,13 +1251,16 @@ void main() {
         expect(bedroomEngine.commands.whereType<SleepAtHome>(), isEmpty);
         expect(find.text(pack.items['item_pillow']!.lemma), findsOneWidget);
 
+        // First tap on explicit bed (not tired) names it without sleeping; second tap sleeps.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_bed');
+        expect(bedroomEngine.commands.whereType<SleepAtHome>(), isEmpty);
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_bed');
         expect(bedroomEngine.commands, contains(const SleepAtHome()));
         await tester.pump(TownMotion.sleepTransitionReduced);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
 
-        // Verify FakeTownPack home_bed still dispatches SleepAtHome.
+        // Verify FakeTownPack home_bed names on first tap and dispatches SleepAtHome on second tap.
         final homeEngine = FakeTownEngine(
           initialState: copyTownSnapshot(
             FakeTownEngine.defaultSnapshot(),
@@ -1263,6 +1282,8 @@ void main() {
           ),
         );
         await tester.pump();
+        await tapScenePixel(tester, 0, 0, area: 'home_bed');
+        expect(homeEngine.commands.whereType<SleepAtHome>(), isEmpty);
         await tapScenePixel(tester, 0, 0, area: 'home_bed');
         expect(homeEngine.commands, contains(const SleepAtHome()));
         await tester.pump(TownMotion.sleepTransitionReduced);

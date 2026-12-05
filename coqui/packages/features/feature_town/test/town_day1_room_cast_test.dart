@@ -674,8 +674,9 @@ void main() {
           contains(const TapObject('ta_fh_front_chair', itemId: 'item_chair')),
         );
 
-        // Quiet mode at A1 dispatches SetQuietMode and never shows TownQuietReplyBubbles.
-        await tester.tap(find.byKey(TownRoomScreen.quietToggleKey));
+        // Idle room hides quiet toggle; A1 quiet mode never shows TownQuietReplyBubbles.
+        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+        engine.dispatch(const SetQuietMode(true));
         await tester.pump();
         expect(engine.commands, contains(const SetQuietMode(true)));
         expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
