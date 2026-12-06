@@ -830,7 +830,7 @@ void main() {
           await sc.settle();
           expect(voice.said, [('Mira mi zapato.', 'es-US')]);
 
-          // nothing to review, in a store that takes words
+          // the empty screen opens the add-word sheet
           await t.pumpWidget(const SizedBox());
           final empty = Screen(t, json: _emptyJson());
           await empty.open(w: w, h: h, dpr: dpr, text: text);
@@ -854,7 +854,7 @@ void main() {
             lessThanOrEqualTo(t.getRect(add).top),
           );
           await t.tap(add);
-          expect(empty.nav.routes.last, const TabRoute('words'));
+          expect(empty.nav.routes, [const AddWordRoute()]);
         },
       );
     }

@@ -307,9 +307,9 @@ class RepasoScreenState extends State<RepasoScreen> {
     _s.nav.back();
   }
 
-  void _words() {
+  void _leaveTo(AppRoute route) {
     session.leave();
-    _s.nav.go(const TabRoute('words'));
+    _s.nav.go(route);
   }
 
   void _toggleSound() => setState(() => _clips.muted = !_clips.muted);
@@ -465,8 +465,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                 NochePrimaryButton(
                   key: const Key('review-empty-back-button'),
                   label: RepasoStrings.addWord,
-                  // the add sheet opens from the Words tab
-                  onPressed: _words,
+                  onPressed: () => _leaveTo(const AddWordRoute()),
                 ),
                 const SizedBox(height: _gap),
                 Text(
@@ -482,7 +481,7 @@ class RepasoScreenState extends State<RepasoScreen> {
               label: ReviewStrings.backToWords(
                 _lang.tabNames['words'] ?? CoquiLabels.words,
               ),
-              onPressed: _words,
+              onPressed: () => _leaveTo(const TabRoute('words')),
             ),
           if (end)
             NocheRiseIn(
@@ -493,7 +492,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                 label: ReviewStrings.backToWords(
                   _lang.tabNames['words'] ?? CoquiLabels.words,
                 ),
-                onPressed: _words,
+                onPressed: () => _leaveTo(const TabRoute('words')),
               ),
             ),
           if (play) _next(),
