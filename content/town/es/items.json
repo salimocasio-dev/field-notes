@@ -917,7 +917,7 @@
 {"id":"phrase_see_you","lemma":"nos vemos","meaning":"see you","kind":"phrase","level":"a1","tags":["stage:a1_10"],"isCore":true,"area":"lonely","forms":{"clipId":"a1_word_phrase_see_you"}},
 {"id":"phrase_see_you_soon","lemma":"hasta pronto","meaning":"see you soon","kind":"phrase","level":"a1","tags":["stage:a1_10"],"isCore":true,"area":"lonely","forms":{"clipId":"a1_word_phrase_see_you_soon"}},
 {"id":"phrase_thanks_for_coming","lemma":"gracias por venir","meaning":"thanks for coming","kind":"phrase","level":"a1","tags":["stage:a1_10"],"isCore":true,"area":"lonely","forms":{"clipId":"a1_word_phrase_thanks_for_coming"}},
-{"id":"item_grandmother","lemma":"abuela","meaning":"grandmother","kind":"word","level":"a1","forms":{"singular":"abuela","plural":"abuelas","gender":"f","article":"la","clipId":"a1_mama_greet_abuela_01"},"synonyms":["abuelita"],"tags":["countable","stage:a1_1","quest_lookup"]},
-{"id":"item_plant","lemma":"mata","meaning":"plant","kind":"word","level":"a1","forms":{"singular":"mata","plural":"matas","gender":"f","article":"la","clipId":"a1_tap_flower"},"synonyms":["planta","plantas"],"tags":["countable","regional:pr","stage:a1_1","quest_lookup"]},
-{"id":"item_thirst","lemma":"sed","meaning":"thirst","kind":"word","level":"a1","forms":{"singular":"sed","gender":"f","article":"la","clipId":"a1_word_phrase_im_thirsty"},"tags":["stage:a1_1","quest_lookup"]}
+{"id":"item_grandmother","lemma":"abuela","meaning":"grandmother","kind":"word","level":"a1","forms":{"singular":"abuela","plural":"abuelas","gender":"f","article":"la"},"synonyms":["abuelita"],"tags":["countable","stage:a1_1","quest_lookup"]},
+{"id":"item_plant","lemma":"mata","meaning":"plant","kind":"word","level":"a1","forms":{"singular":"mata","plural":"matas","gender":"f","article":"la"},"synonyms":["planta","plantas"],"tags":["countable","regional:pr","stage:a1_1","quest_lookup"]},
+{"id":"item_thirst","lemma":"sed","meaning":"thirst","kind":"word","level":"a1","forms":{"singular":"sed","gender":"f","article":"la"},"tags":["stage:a1_1","quest_lookup"]}
 ]}

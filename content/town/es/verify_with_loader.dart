@@ -316,6 +316,13 @@ Future<void> main() async {
     'expected 281/281 A1 core items to carry stage:a1_* tags, got $a1CoreStagedCount/$a1CoreCount',
   );
   for (final item in a1Items) {
+    if (item.tags.contains('quest_lookup')) {
+      _assert(
+        !item.forms.containsKey('clipId'),
+        '${item.id} quest_lookup must stay silent (no forms.clipId)',
+      );
+      continue;
+    }
     final cid = item.forms['clipId'];
     _assert(
       cid != null && cid.isNotEmpty && pack.audioManifest.containsKey(cid),
@@ -468,25 +475,9 @@ Future<void> main() async {
   final rawClips = rawAudioManifest['clips'] as Map<String, dynamic>;
   for (final item in a1Items) {
     if (item.tags.contains('quest_lookup')) {
-      final cid = item.forms['clipId'];
       _assert(
-        cid != null && cid.isNotEmpty && pack.audioManifest.containsKey(cid),
-        '${item.id} quest_lookup missing valid forms.clipId ($cid)',
-      );
-      final clip = pack.audioManifest[cid]!;
-      _assert(
-        clip.metadata['wave'] == 1,
-        '${item.id} clip $cid must be wave 1',
-      );
-      _assert(
-        pack.npcs[clip.speakerId]?.level == CefrLevel.a1,
-        '${item.id} clip $cid speaker ${clip.speakerId} must be wave 1 A1',
-      );
-      final rawClip = rawClips[cid] as Map<String, dynamic>?;
-      final recordedVoice = rawClip?['recordedVoice'];
-      _assert(
-        recordedVoice is String && recordedVoice.trim().isNotEmpty,
-        '${item.id} clip $cid missing recordedVoice',
+        !item.forms.containsKey('clipId'),
+        '${item.id} quest_lookup must stay silent (no forms.clipId)',
       );
       continue;
     }
@@ -959,6 +950,44 @@ Future<void> main() async {
     );
   }
 
+  String normClipText(String raw) {
+    final noTags = raw.replaceAll(RegExp(r'<[^>]+>'), '');
+    final noPunct = noTags.replaceAll(RegExp(r'''[¿¡?!.,:;"'()]+'''), '');
+    final collapsed = noPunct
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim()
+        .toLowerCase();
+    return collapsed.replaceFirst(RegExp(r'^(?:el|la|los|las)\s+'), '');
+  }
+
+  for (final item in pack.items.values) {
+    final cid = item.forms['clipId'];
+    if (cid == null || cid.isEmpty) continue;
+    final clip = pack.audioManifest[cid];
+    _assert(
+      clip != null && clip.text != null && clip.text!.trim().isNotEmpty,
+      '${item.id} forms.clipId $cid missing from audioManifest or missing text',
+    );
+    final clipNorm = normClipText(clip!.text!);
+    final candidates = <String>[
+      item.lemma,
+      ...item.synonyms,
+      for (final entry in item.forms.entries)
+        if (entry.key != 'gender' &&
+            entry.key != 'article' &&
+            entry.key != 'clipId')
+          entry.value,
+    ];
+    final candNorms = {
+      for (final c in candidates)
+        if (c.trim().isNotEmpty) normClipText(c),
+    };
+    _assert(
+      candNorms.contains(clipNorm),
+      '${item.id} clip $cid text "${clip.text}" ($clipNorm) does not match lemma/synonyms/forms $candNorms',
+    );
+  }
+
   _assert(
     pack.items['item_grandmother']?.lemma == 'abuela' &&
         pack.items['item_grandmother']?.meaning == 'grandmother',
@@ -977,6 +1006,98 @@ Future<void> main() async {
     pack.items['item_thirst']?.lemma == 'sed' &&
         pack.items['item_thirst']?.meaning == 'thirst',
     'item_thirst meaning/lemma mismatch',
+  );
+
+  // Mirror _wordIndexForPack: index exact accent-preserving lowercase first, then pack.language.normalize fallback.
+  final exactWordIdx = <String, TownItem>{};
+  final foldedWordIdx = <String, TownItem>{};
+  void indexKey(String rawKey, TownItem item) {
+    final ex = rawKey.trim().toLowerCase();
+    if (ex.isNotEmpty) {
+      final existing = exactWordIdx[ex];
+      if (existing == null ||
+          ((existing.meaning?.trim().isEmpty ?? true) &&
+              (item.meaning?.trim().isNotEmpty ?? false))) {
+        exactWordIdx[ex] = item;
+      }
+    }
+    final fl = pack.language.normalize(rawKey).trim();
+    if (fl.isNotEmpty) {
+      final existing = foldedWordIdx[fl];
+      if (existing == null ||
+          ((existing.meaning?.trim().isEmpty ?? true) &&
+              (item.meaning?.trim().isNotEmpty ?? false))) {
+        foldedWordIdx[fl] = item;
+      }
+    }
+  }
+
+  for (final item in pack.items.values) {
+    indexKey(item.lemma, item);
+    for (final entry in item.forms.entries) {
+      if (entry.key == 'gender' ||
+          entry.key == 'article' ||
+          entry.key == 'clipId') {
+        continue;
+      }
+      indexKey(entry.value, item);
+    }
+    for (final syn in item.synonyms) {
+      indexKey(syn, item);
+    }
+  }
+
+  TownItem? resolveQuestWord(String rawWord) {
+    final ex = rawWord.trim().toLowerCase();
+    return exactWordIdx[ex] ??
+        foldedWordIdx[pack.language.normalize(rawWord).trim()];
+  }
+
+  const expectedQuestWordResolutions = <String, String>{
+    'llama': 'verb_call',
+    'abuela': 'item_grandmother',
+    'todos': 'pron_everyone',
+    'tienen': 'verb_have_3sg',
+    'sed': 'item_thirst',
+    'matas': 'item_plant',
+    'tómate': 'verb_drink_take',
+    'tomate': 'item_tomato',
+    'jugo': 'item_juice',
+    'mamá': 'item_mom',
+    'cierra': 'verb_close',
+    'ventana': 'item_window',
+    'adiós': 'phrase_goodbye',
+    'entra': 'verb_enter',
+    'casa': 'item_house',
+    'siéntate': 'verb_sit_down',
+    'grande': 'adj_big',
+    'pequeña': 'adj_small',
+    'pequeñas': 'adj_small',
+  };
+  for (final entry in expectedQuestWordResolutions.entries) {
+    final resolved = resolveQuestWord(entry.key);
+    _assert(resolved != null, 'quest word "${entry.key}" failed to resolve');
+    _assert(
+      resolved!.id == entry.value,
+      'quest word "${entry.key}" resolved to ${resolved.id}, expected ${entry.value}',
+    );
+    _assert(
+      (resolved.meaning?.trim().isNotEmpty ?? false),
+      'resolved item ${resolved.id} for "${entry.key}" missing meaning',
+    );
+  }
+  final resolvedAbuela = resolveQuestWord('abuela')!;
+  _assert(
+    resolvedAbuela.id == 'item_grandmother' &&
+        resolvedAbuela.lemma == 'abuela' &&
+        resolvedAbuela.meaning == 'grandmother' &&
+        resolvedAbuela.id != 'item_grandparent',
+    'abuela must resolve to item_grandmother (never item_grandparent)',
+  );
+  _assert(
+    resolveQuestWord('tómate')?.id == 'verb_drink_take' &&
+        resolveQuestWord('tomate')?.id == 'item_tomato',
+    'accent-aware tómate vs tomate lookup mismatch',
   );
 
   stdout.writeln(
