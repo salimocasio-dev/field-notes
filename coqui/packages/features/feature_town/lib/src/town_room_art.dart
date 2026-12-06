@@ -375,6 +375,79 @@ abstract final class TownRoomArt {
 
   static Sprite buildItemIconSprite(TownItem item) {
     final b = Buf(18, 18);
+    switch (item.id) {
+      case 'item_door':
+        b.rect(4, 2, 10, 14, cream);
+        b.rect(5, 3, 8, 12, woodMid);
+        b.rect(6, 4, 6, 4, woodDark);
+        b.rect(6, 10, 6, 4, woodDark);
+        b.rect(11, 8, 2, 2, amber);
+        b.px(11, 8, amberSoft);
+        return b.outline(outline).done();
+      case 'item_window':
+        b.rect(2, 3, 3, 12, teal);
+        b.px(3, 5, tealLight);
+        b.px(3, 8, tealLight);
+        b.px(3, 11, tealLight);
+        b.rect(13, 3, 3, 12, teal);
+        b.px(14, 5, tealLight);
+        b.px(14, 8, tealLight);
+        b.px(14, 11, tealLight);
+        b.rect(5, 3, 8, 12, cream);
+        b.rect(6, 4, 6, 10, skyHighlight);
+        b.rect(7, 5, 1, 2, windowGlass);
+        b.rect(5, 8, 8, 1, cream);
+        b.rect(8, 3, 2, 12, cream);
+        return b.outline(outline).done();
+      case 'item_plant':
+        b.rect(5, 11, 8, 2, woodLight);
+        b.rect(6, 13, 6, 3, woodMid);
+        b.ell(6, 9, 2.5, 2.0, [mint, tealLight]);
+        b.ell(11, 9, 2.5, 2.0, [mint, tealLight]);
+        b.ell(8.5, 7.5, 2.5, 2.5, [mint, tealLight]);
+        b.ell(9, 4.5, 2.4, 2.0, [rose, cream]);
+        b.px(9, 4, amberSoft);
+        return b.outline(outline).done();
+      case 'item_house':
+        for (var i = 0; i < 5; i++) {
+          b.rect(7 - i, 2 + i, 4 + i * 2, 1, i == 0 ? woodLight : woodMid);
+        }
+        b.rect(4, 7, 10, 8, cream);
+        b.rect(4, 7, 10, 1, creamShade);
+        b.rect(8, 10, 3, 5, woodDark);
+        b.px(10, 12, amber);
+        b.rect(5, 9, 2, 2, skyHighlight);
+        return b.outline(outline).done();
+      case 'item_grandmother':
+      case 'item_grandparent':
+        b.ell(9, 4.2, 3.0, 2.2, [amber, amberSoft]);
+        b.ell(9, 7.5, 4.8, 3.5, [amber, amberSoft]);
+        b.ell(9, 9.5, 4.0, 3.8, [creamShade, cream]);
+        b.rect(5, 8, 3, 2, teal);
+        b.px(6, 8, windowGlass);
+        b.rect(10, 8, 3, 2, teal);
+        b.px(11, 8, windowGlass);
+        b.rect(8, 8, 2, 1, teal);
+        b.rect(8, 11, 2, 1, rose);
+        b.rect(5, 13, 8, 3, teal);
+        return b.outline(outline).done();
+      case 'item_juice':
+        b.rect(5, 3, 8, 12, creamShade);
+        b.rect(6, 4, 6, 10, cream);
+        b.rect(6, 6, 6, 8, juiceOrange);
+        b.rect(6, 6, 6, 1, juiceOrangeLight);
+        b.px(7, 8, juiceOrangeLight);
+        b.px(7, 9, juiceOrangeLight);
+        return b.outline(outline).done();
+      case 'item_water':
+        b.rect(7, 2, 4, 2, waterBlue);
+        b.rect(7, 4, 4, 1, cream);
+        b.rect(5, 5, 8, 10, creamShade);
+        b.rect(6, 6, 6, 8, cream);
+        b.rect(6, 8, 6, 6, waterBlue);
+        b.rect(6, 8, 6, 1, waterLight);
+        return b.outline(outline).done();
+    }
     final kind = classifyProp(id: item.id, itemId: item.id, item: item);
     switch (kind) {
       case TownPropKind.bread:
@@ -794,9 +867,9 @@ abstract final class TownRoomArt {
   }) {
     final r = math.max(4.0, headRadiusPx);
     final cx = (headX + horizontalBias * r * 0.25).round();
-    final cy = (headY + r * 0.34).round();
-    final hw = math.max(3, (r * 0.62).round());
-    final th = math.max(1, (r * 0.20).round());
+    final cy = (headY + r * 0.68).round();
+    final hw = math.max(2, (r * 0.42).round());
+    final th = math.max(1, (r * 0.14).round());
 
     void plot(int x, int y, int color) {
       if (x < 0 || y < 0 || x >= w || y >= h) return;

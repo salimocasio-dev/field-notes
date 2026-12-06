@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -14,7 +15,9 @@ import 'package:feature_town/src/quests/town_room_quest.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
+import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
+import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
@@ -736,5 +739,81 @@ void main() {
         expect(restored.snapshot.isGatedDoorwayUnlocked, isTrue);
       },
     );
+
+    test('juice moustache sits on upper lip and quest prop thumbnails are distinct', () {
+      const w = 144;
+      const h = 192;
+      const headX = 72.0;
+      const headY = 48.0;
+      const headR = 18.0;
+      final px = Uint32List(w * h);
+      TownRoomArt.paintJuiceMoustache(
+        px,
+        w: w,
+        h: h,
+        headX: headX,
+        headY: headY,
+        headRadiusPx: headR,
+      );
+      final eyeBandY = (headY + headR * 0.34).round();
+      final lipBandY = (headY + headR * 0.68).round();
+      final eyeRowHasJuice = List.generate(
+        w,
+        (x) => px[eyeBandY * w + x] != 0,
+      ).any((v) => v);
+      final lipRowHasJuice = List.generate(
+        w,
+        (x) => px[lipBandY * w + x] != 0,
+      ).any((v) => v);
+      expect(eyeRowHasJuice, isFalse);
+      expect(lipRowHasJuice, isTrue);
+
+      final fallback = TownRoomArt.buildItemIconSprite(
+        TownItem(
+          id: 'item_unknown_fallback_probe',
+          lemma: 'probe',
+          kind: ItemKind.word,
+          level: CefrLevel.a1,
+          area: NeedArea.lonely,
+        ),
+      );
+      const questIds = [
+        'item_door',
+        'item_window',
+        'item_plant',
+        'item_house',
+        'item_grandmother',
+        'item_grandparent',
+        'item_juice',
+        'item_water',
+      ];
+      final icons = TownItemIcons(esPack.items, world);
+      final signatures = <String>{};
+      for (final id in questIds) {
+        final item =
+            esPack.items[id] ??
+            TownItem(
+              id: id,
+              lemma: id,
+              kind: ItemKind.word,
+              level: CefrLevel.a1,
+              area: NeedArea.lonely,
+            );
+        final built = TownRoomArt.buildItemIconSprite(item);
+        expect(built.w, 18);
+        expect(built.h, 18);
+        expect(built.px, isNot(equals(fallback.px)));
+        if (id != 'item_grandparent') {
+          signatures.add(built.px.join(','));
+        }
+        if (esPack.items.containsKey(id)) {
+          final resolved = icons[id]!;
+          expect(resolved.w, 18);
+          expect(resolved.h, 18);
+          expect(resolved.px, isNot(equals(fallback.px)));
+        }
+      }
+      expect(signatures.length, 7);
+    });
   });
 }
