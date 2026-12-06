@@ -2,13 +2,15 @@
 //
 // Usage, at coqui/:
 //   dart run tool/pack_town_creator_sprites.dart --input <baked> [--input <baked> ...] \
-//       --output <dir> [--exclude <csv of ids>]
+//       --output <dir> [--exclude <csv of ids>] [--angled]
 //
 // --input     a baked folder (manifest.json + sprites/). Repeat it: a later
 //             folder wins per asset. A `_rigged` suffix on an id is ignored.
 // --output    where creator_manifest.json and creator_sprites.bin are written.
 //             Refused inside a package: a `feature_town` story commits them.
 // --exclude   ids to leave out (used to reproduce the committed files).
+// --angled    pack an --angled-characters bake into creator_angled_manifest.json
+//             and creator_angled_sprites.bin.
 //
 // See tool/town_baker/README.md.
 
@@ -20,7 +22,8 @@ export 'town_baker/creator_sprite_packer.dart';
 
 const _usage =
     'Usage: dart run tool/pack_town_creator_sprites.dart --input <baked> '
-    '[--input <baked> ...] --output <dir> [--exclude <csv>]';
+    '[--input <baked> ...] --output <dir> [--exclude <csv>] [--angled]\n'
+    '  --angled  Pack the eight 30° views baked with --angled-characters.';
 
 /// Returns the exit code: 0 done, 1 error, 2 usage error.
 int runPackTownCreatorSprites(
@@ -31,12 +34,15 @@ int runPackTownCreatorSprites(
   final inputs = <String>[];
   String? output;
   final exclude = <String>{};
+  var angled = false;
   for (var i = 0; i < args.length; i++) {
     final a = args[i];
     switch (a) {
       case '-h' || '--help':
         out.writeln(_usage);
         return 0;
+      case '--angled':
+        angled = true;
       case '--input' || '--output' || '--exclude':
         if (i + 1 >= args.length) {
           err.writeln('Error: $a needs a value\n$_usage');
@@ -72,16 +78,19 @@ int runPackTownCreatorSprites(
   }
   final CreatorPack pack;
   try {
-    pack = packCreatorSprites([
-      for (final p in inputs) Directory(p),
-    ], exclude: exclude);
+    pack = packCreatorSprites(
+      [for (final p in inputs) Directory(p)],
+      exclude: exclude,
+      angled: angled,
+    );
   } on CreatorPackError catch (e) {
     err.writeln('Error: $e');
     return 1;
   }
   outDir.createSync(recursive: true);
-  File('$output/creator_manifest.json').writeAsStringSync(pack.manifestJson);
-  File('$output/creator_sprites.bin').writeAsBytesSync(pack.bin);
+  final prefix = angled ? 'creator_angled' : 'creator';
+  File('$output/${prefix}_manifest.json').writeAsStringSync(pack.manifestJson);
+  File('$output/${prefix}_sprites.bin').writeAsBytesSync(pack.bin);
   out.writeln(
     'Packed creator bundle: manifest ${pack.manifestJson.length} bytes, '
     'sprites ${pack.bin.length} bytes',

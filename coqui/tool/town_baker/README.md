@@ -33,7 +33,7 @@ The sprite baker defaults to four level views. With `--angled-characters`, bodie
 
 Use each asset's `directions` to locate its sheet rows and look up pose anchors. Angled assets also report `cameraPitchDegrees` and `directionYawDegrees`. The top-level `directions` gives the configured rows for props, vehicles, animals, and exteriors. Body scale and framing are shared across the eight yaws and all grounded frames of that body. Accessories and the two hair layers use the same pitch and row order, with head anchors for compositing. Yaw zero views the glTF +Z side. The 90° view looks from +X.
 
-The angled export consists of the indexed PNG sheets and the bake manifest. Step 2b builds the four-direction Character Creator bundle.
+Step 2b packs these sheets with `--angled` for the eight-direction Character Creator bundle.
 
 ## Step 2a: pack the world sprites
 
@@ -56,12 +56,13 @@ The committed pack was made from the current baked folder. Pack again and compar
 The Character Creator and the NPCs draw from a second bundle, `creator_manifest.json` and `creator_sprites.bin`:
 
 ```
-dart run tool/pack_town_creator_sprites.dart --input <baked> [--input <rebaked> ...] --output <out> [--exclude <csv of ids>]
+dart run tool/pack_town_creator_sprites.dart --input <baked> [--input <rebaked> ...] --output <out> [--exclude <csv of ids>] [--angled]
 ```
 
 - `--input` can be given several times. A later folder wins for an asset it has. A `_rigged` suffix on a baked id is ignored.
 - `--output` is refused inside a package. A `feature_town` story commits the two files into its `assets/`.
 - `--exclude` leaves ids out.
+- `--angled` requires all eight directions and a 30° pitch on each included asset. It writes `creator_angled_manifest.json` and `creator_angled_sprites.bin`.
 - A missing asset stops the run and names it.
 
 The bundle holds 14 bodies, 10 hairs and 11 gear items, in this fixed order. Bodies: `body_child`, `body_kid_overalls`, `body_kid_dress`, `body_kid_hoodie`, `body_casual_tee`, `body_casual_skirt`, `body_cardigan`, `body_hoodie`, `body_work_shirt`, `body_apron`, `body_toddler`, `body_coat_medical`, `body_formal_suit`, `body_formal_dress`. Hairs: `hair_short_messy`, `hair_side_part`, `hair_fade`, `hair_curly_afro`, `hair_bob`, `hair_wavy_mid`, `hair_long_straight`, `hair_bun`, `hair_braids`, `hair_ponytail`. Gear: `acc_glasses_round`, `acc_cap`, `acc_backpack`, `acc_mustache`, `acc_beard_short`, `acc_glasses_rect`, `acc_sunglasses`, `acc_sunhat`, `acc_beanie`, `acc_tote_bag`, `acc_briefcase`. Every id used in `content/town/{es,fr,ar}/npcs.json` is in it, except the animal's `ani_coqui`; a test checks this.
@@ -81,9 +82,13 @@ Every body cell has two more fields after `headRadiusPx`: `handX` and `handY`, t
 
 `hair_ponytail` is baked with the tail behind the head, which makes a block above the head in the front view. The packer keeps the front layer of the front view as baked and makes its back layer empty. In the right, back and left views both layers are drawn at 0.85: `headRadiusPx` is the baked value divided by 0.85 and `headY` is the baked value plus 0.15 of that new radius.
 
+The angled pack uses the same correction for the rear diagonals. At the front diagonals it keeps both layers and uses half the correction, with scale 0.925 and a shift of 0.075 times the adjusted radius.
+
 ### Face gear
 
 The mustache and the beard have no head mount in the bake. The packer writes `"mount": "face"` (the app treats any mount that is not `backpack` as a head mount), moves the accent slots 14 to 17 to the hair slots 6 to 9 (in the cells and in the palette) so the gear takes the hair colour, and makes the back cell empty. Its anchors are made so the app's usual head-aligned drawing puts it on the face: the sprite's front width is 1.5 head radii (mustache) or 1.9 (beard), its centre is 0.5 radii below the head anchor, and in the side views 0.8 (mustache) or 0.2 (beard) radii to the side.
+
+Each diagonal uses its own pixel bounds and projects the side offset by `sqrt(1/2)` in the corresponding direction.
 
 ### Proof that it reproduces the committed bundle
 
