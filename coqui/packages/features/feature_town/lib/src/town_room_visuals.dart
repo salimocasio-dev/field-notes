@@ -1450,7 +1450,7 @@ class TownRoomVisualBundle {
           sx: np.x,
           sy: np.y + hop,
           d: np.d,
-          shadowR: animalSpriteId != null ? 0.3 : 0.42,
+          shadowR: animalSpriteId != null ? 0.14 : 0.42,
         ));
       } else {
         npcDrawnOut?[npc.id] = (sprite: npcSprite, x: spot.x, y: spot.y + hop);

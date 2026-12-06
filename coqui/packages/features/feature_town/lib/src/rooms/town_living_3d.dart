@@ -780,26 +780,7 @@ final class TownLiving3dScene extends Town3dRoomScene {
     // 4. Solid Oak Coffee Table + Phone / Dinner / Paper
     final coffeeStand = standAtWorld(-0.40, 0.62);
     _drawCoffeeTable(e, b, out, coffeeStand);
-    placeProp(
-      e,
-      b,
-      corner,
-      out,
-      id: 'ta_fh_living_phone',
-      touchAreaId: 'ta_fh_living_phone',
-      itemId: 'item_phone',
-      propId: 'prop_phone',
-      wx: -0.88,
-      wy: -0.28,
-      floorZ: coffeeTableTopZ,
-      facingYaw: math.pi / 2,
-      propScale: 0.30,
-      angledHeightPx: 42,
-      castShadow: false,
-      standPoint: coffeeStand,
-      fallbackSize: (w: 0.20, d: 0.20, h: 0.22),
-      fallbackColor: const [66, 72, 86],
-    );
+    _drawCoffeeTablePhone(e, b, out, coffeeStand);
     placeProp(
       e,
       b,
@@ -938,13 +919,13 @@ final class TownLiving3dScene extends Town3dRoomScene {
     // Rolled left & right armrests
     b.fastBlock(-2.68, -2.40, 0.26, -2.48, -1.62, 0.68, armC);
     b.fastBlock(-1.24, -2.40, 0.26, -1.04, -1.62, 0.68, armC);
-    // Accent throw pillows
-    b.turnedBox(-2.34, -2.02, 0.46, 0.72, 0.11, 0.07, 0.35, const [
+    // Accent throw pillows tucked back against sofa backrest & armrests
+    b.turnedBox(-2.29, -2.07, 0.46, 0.63, 0.18, 0.075, 0.26, const [
       242,
       224,
       188,
     ]);
-    b.turnedBox(-1.38, -2.02, 0.46, 0.72, 0.11, 0.07, -0.35, const [
+    b.turnedBox(-1.43, -2.07, 0.46, 0.63, 0.18, 0.075, -0.26, const [
       228,
       172,
       78,
@@ -1039,6 +1020,83 @@ final class TownLiving3dScene extends Town3dRoomScene {
           const (x: 0.34, y: 0.24, z: coffeeTableTopZ),
         ),
         worldCenter: const (x: -0.41, y: -0.25, z: 0.0),
+        standPoint: standPoint,
+        smallThreshold: smallHitThreshold,
+      ),
+    );
+  }
+
+  void _drawCoffeeTablePhone(
+    PpEngine e,
+    PpBuild b,
+    List<Town3dHitTarget> out,
+    TownPoint standPoint,
+  ) {
+    const cx = -0.88;
+    const cy = -0.28;
+    const hw = 0.105;
+    const hd = 0.17;
+    const h = 0.036;
+    const ang = 0.35;
+
+    b.turnedBox(
+      cx,
+      cy,
+      coffeeTableTopZ,
+      coffeeTableTopZ + h,
+      hw,
+      hd,
+      ang,
+      const [44, 50, 62],
+      (s, t, z, face) {
+        if (face != 'top') return 0;
+        if (s.abs() > 0.092 || t.abs() > 0.154) {
+          return e.rgb(52, 58, 72);
+        }
+        if (s.abs() > 0.084 || t.abs() > 0.142) {
+          return e.rgb(20, 24, 32);
+        }
+        // Top speaker / camera pill
+        if (t < -0.118 && s.abs() < 0.028) {
+          return e.rgb(18, 22, 30);
+        }
+        // Bottom white home indicator
+        if (t > 0.118 && t < 0.130 && s.abs() < 0.036) {
+          return e.rgb(244, 248, 255);
+        }
+        // App icon tiles
+        if (t > -0.085 && t < -0.025 && s > -0.062 && s < -0.012) {
+          return e.rgb(246, 98, 92);
+        }
+        if (t > -0.085 && t < -0.025 && s > 0.012 && s < 0.062) {
+          return e.rgb(250, 206, 68);
+        }
+        if (t > 0.005 && t < 0.065 && s > -0.062 && s < -0.012) {
+          return e.rgb(78, 198, 122);
+        }
+        if (t > 0.005 && t < 0.065 && s > 0.012 && s < 0.062) {
+          return e.rgb(248, 244, 232);
+        }
+        // Glowing sky-blue screen gradient
+        final v = ((t + 0.142) / 0.284).clamp(0.0, 1.0);
+        return e.rgb(
+          e.lerp(132, 68, v),
+          e.lerp(214, 152, v),
+          e.lerp(252, 228, v),
+        );
+      },
+    );
+
+    out.add(
+      Town3dHitTarget(
+        id: 'ta_fh_living_phone',
+        touchAreaId: 'ta_fh_living_phone',
+        itemId: 'item_phone',
+        box: e.projectBox(
+          const (x: cx - 0.14, y: cy - 0.18, z: coffeeTableTopZ),
+          const (x: cx + 0.14, y: cy + 0.18, z: coffeeTableTopZ + 0.06),
+        ),
+        worldCenter: const (x: cx, y: cy, z: coffeeTableTopZ + 0.02),
         standPoint: standPoint,
         smallThreshold: smallHitThreshold,
       ),

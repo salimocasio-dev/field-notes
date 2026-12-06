@@ -54,7 +54,7 @@ final class TownPatio3dScene extends Town3dRoomScene {
     floorSpace.obstacleRect(1.58, -2.42, 2.74, -1.28, 'patio_tree'),
     floorSpace.obstacleRect(0.46, -0.62, 1.66, 0.56, 'patio_table'),
     floorSpace.obstacleRect(1.68, -0.22, 2.26, 0.44, 'prop_bistro_chair'),
-    floorSpace.obstacleRect(-1.60, 0.04, -1.04, 0.60, 'patio_ball'),
+    floorSpace.obstacleRect(-1.86, 0.32, -1.38, 0.80, 'patio_ball'),
     floorSpace.obstacleRect(-2.76, 1.40, -2.08, 2.06, 'prop_houseplant_sw'),
     floorSpace.obstacleRect(2.12, 0.98, 2.84, 1.96, 'prop_cleaning_corner'),
   ]);
@@ -149,39 +149,55 @@ final class TownPatio3dScene extends Town3dRoomScene {
     final westVisible = e.cameraFacing(1, 0) > 0;
     final eastVisible = e.cameraFacing(-1, 0) > 0;
 
+    int paintSkyAndHills(double t, double v) {
+      final hill =
+          0.24 + 0.12 * math.sin(t * 4.2 + 0.5) + 0.06 * math.cos(t * 9.6);
+      if (v < hill) {
+        final ridge = v > hill - 0.06;
+        if (isNight) return e.rgb(24, 44, 46);
+        return ridge ? e.rgb(74, 138, 72) : e.rgb(54, 114, 58);
+      }
+      if (isNight) {
+        final star = e.hash((t * 48).truncate(), (v * 24).truncate()) > 0.965;
+        return star ? e.rgb(246, 240, 210) : e.rgb(24, 38, 72);
+      }
+      // Subtle soft white clouds in daytime / evening sky
+      var cloud = 0.0;
+      for (final c in const [
+        (ct: -0.58, cv: 0.66, rt: 0.16, rv: 0.11),
+        (ct: -0.45, cv: 0.70, rt: 0.12, rv: 0.09),
+        (ct: 0.24, cv: 0.68, rt: 0.15, rv: 0.10),
+        (ct: 0.36, cv: 0.72, rt: 0.11, rv: 0.08),
+        (ct: 1.42, cv: 0.65, rt: 0.16, rv: 0.10),
+      ]) {
+        final dt = (t - c.ct) / c.rt;
+        final dv = (v - c.cv) / c.rv;
+        final d2 = dt * dt + dv * dv;
+        if (d2 < 1.0) {
+          cloud = math.max(cloud, (1.0 - d2) * 0.55);
+        }
+      }
+      final baseR = isEvening ? e.lerp(226, 118, v) : e.lerp(178, 108, v);
+      final baseG = isEvening ? e.lerp(138, 92, v) : e.lerp(228, 194, v);
+      final baseB = isEvening ? e.lerp(116, 148, v) : e.lerp(248, 242, v);
+      final cloudR = isEvening ? 248.0 : 250.0;
+      final cloudG = isEvening ? 216.0 : 252.0;
+      final cloudB = isEvening ? 196.0 : 254.0;
+      return e.rgb(
+        e.lerp(baseR, cloudR, cloud),
+        e.lerp(baseG, cloudG, cloud),
+        e.lerp(baseB, cloudB, cloud),
+      );
+    }
+
     // North courtyard garden wall + sunlit El Yunque hillside + sky backdrop
     if (northVisible) {
-      // Sky & El Yunque hills above garden wall (z: 1.52..2.65)
+      // Sky & El Yunque hills above garden wall (z: 1.48..2.65)
       b.planeFace(
-        [-halfW, -halfD - 0.14, 1.48],
-        [halfW * 2, 0.0, 0.0],
+        [-halfW - 0.14, -halfD - 0.14, 1.48],
+        [halfW * 2 + 0.28, 0.0, 0.0],
         [0.0, 0.0, wallH - 1.48],
-        (u, v, _, _) {
-          final hill =
-              0.24 + 0.12 * math.sin(u * 4.2 + 0.5) + 0.06 * math.cos(u * 9.6);
-          if (v < hill) {
-            final ridge = v > hill - 0.06;
-            if (isNight) return e.rgb(24, 44, 46);
-            return ridge ? e.rgb(74, 138, 72) : e.rgb(54, 114, 58);
-          }
-          if (isNight) {
-            final star =
-                e.hash((u * 48).truncate(), (v * 24).truncate()) > 0.965;
-            return star ? e.rgb(246, 240, 210) : e.rgb(24, 38, 72);
-          }
-          if (isEvening) {
-            return e.rgb(
-              e.lerp(226, 118, v),
-              e.lerp(138, 92, v),
-              e.lerp(116, 148, v),
-            );
-          }
-          return e.rgb(
-            e.lerp(178, 108, v),
-            e.lerp(228, 194, v),
-            e.lerp(248, 242, v),
-          );
-        },
+        (u, v, _, _) => paintSkyAndHills(u, v),
       );
 
       // Low stucco garden wall (z: 0..1.42) + terracotta coping (1.42..1.52)
@@ -209,8 +225,14 @@ final class TownPatio3dScene extends Town3dRoomScene {
       b.fastBlock(-outerW, -outerD, 0.0, outerW, -halfD, curbH, curbColor);
     }
 
-    // West courtyard garden wall
+    // West courtyard garden wall + matching sky & hillside strip
     if (westVisible) {
+      b.planeFace(
+        [-halfW - 0.14, -halfD - 0.14, 1.48],
+        [0.0, halfD * 2 + 0.14, 0.0],
+        [0.0, 0.0, wallH - 1.48],
+        (u, v, _, _) => paintSkyAndHills(-u, v),
+      );
       b.planeFace([-halfW, -halfD, 0.0], [0.0, halfD * 2, 0.0], [
         0.0,
         0.0,
@@ -229,8 +251,14 @@ final class TownPatio3dScene extends Town3dRoomScene {
       b.fastBlock(-outerW, -outerD, 0.0, -halfW, outerD, curbH, curbColor);
     }
 
-    // East courtyard garden wall
+    // East courtyard garden wall + matching sky & hillside strip
     if (eastVisible) {
+      b.planeFace(
+        [halfW + 0.14, -halfD - 0.14, 1.48],
+        [0.0, halfD * 2 + 0.14, 0.0],
+        [0.0, 0.0, wallH - 1.48],
+        (u, v, _, _) => paintSkyAndHills(1.0 + u, v),
+      );
       b.planeFace([halfW, -halfD, 0.0], [0.0, halfD * 2, 0.0], [
         0.0,
         0.0,
@@ -252,11 +280,11 @@ final class TownPatio3dScene extends Town3dRoomScene {
     // South House Exterior Wall (coral-apricot stucco + cream wainscot + door_to_living opening)
     if (southVisible) {
       b.planeFace(
-        [-halfW, halfD, 0.0],
-        [halfW * 2, 0.0, 0.0],
+        [-halfW - 0.14, halfD, 0.0],
+        [halfW * 2 + 0.28, 0.0, 0.0],
         [0.0, 0.0, wallH],
         (u, v, _, _) {
-          final wx = -halfW + u * (halfW * 2);
+          final wx = -halfW - 0.14 + u * (halfW * 2 + 0.28);
           final z = v * wallH;
           if (wx >= -0.72 && wx <= 0.72 && z <= 2.18) return 0;
           if (z <= 0.82) {
@@ -375,8 +403,8 @@ final class TownPatio3dScene extends Town3dRoomScene {
       angledHeightPx: 98,
     );
 
-    // 4. Striped 3D Beach/Soccer Ball at (-1.32, 0.32)
-    _drawPatioBall(e, out, standAtWorld(-1.32, 0.96));
+    // 4. Striped 3D Classic 6-Panel Beach Ball at (-1.62, 0.56)
+    _drawPatioBall(e, out, standAtWorld(-1.62, 1.12));
 
     // 5. 3 Kids & Friends Framed Photo Garden Shelf
     _drawPhotoGardenShelf(e, b, out, standAtWorld(-1.24, -1.52));
@@ -393,9 +421,10 @@ final class TownPatio3dScene extends Town3dRoomScene {
   ) {
     const trunk = [126, 84, 52];
     const trunkSegments = [
-      (x: 2.15, y: -1.85, z0: 0.0, z1: 0.65, r: 0.18),
-      (x: 2.12, y: -1.82, z0: 0.60, z1: 1.25, r: 0.15),
-      (x: 2.18, y: -1.88, z0: 1.20, z1: 1.75, r: 0.12),
+      (x: 2.15, y: -1.85, z0: 0.0, z1: 0.55, r: 0.17),
+      (x: 2.13, y: -1.83, z0: 0.50, z1: 1.02, r: 0.14),
+      (x: 2.15, y: -1.85, z0: 0.96, z1: 1.44, r: 0.11),
+      (x: 2.17, y: -1.87, z0: 1.38, z1: 1.78, r: 0.085),
     ];
     for (final s in trunkSegments) {
       TownRoom3dRenderer.drawFastDrum(e, b, s.x, s.y, s.z0, s.z1, s.r, trunk);
@@ -403,12 +432,15 @@ final class TownPatio3dScene extends Town3dRoomScene {
     e.castShadow(2.15, -1.85, 0.0, 0.92);
 
     const clusters = [
-      (x: 2.15, y: -1.85, z: 2.16, r: 0.54, deep: false),
-      (x: 1.74, y: -1.72, z: 1.88, r: 0.42, deep: true),
-      (x: 2.52, y: -1.74, z: 1.92, r: 0.42, deep: false),
-      (x: 2.02, y: -2.24, z: 1.94, r: 0.40, deep: true),
-      (x: 2.28, y: -1.50, z: 1.90, r: 0.40, deep: false),
-      (x: 2.16, y: -1.86, z: 2.42, r: 0.36, deep: false),
+      (x: 2.15, y: -1.85, z: 2.16, r: 0.50, shade: 1),
+      (x: 1.74, y: -1.72, z: 1.88, r: 0.40, shade: 0),
+      (x: 2.52, y: -1.74, z: 1.92, r: 0.40, shade: 1),
+      (x: 2.02, y: -2.24, z: 1.94, r: 0.38, shade: 0),
+      (x: 2.28, y: -1.50, z: 1.90, r: 0.38, shade: 1),
+      (x: 2.16, y: -1.86, z: 2.44, r: 0.34, shade: 2),
+      (x: 1.86, y: -1.96, z: 2.26, r: 0.28, shade: 2),
+      (x: 2.44, y: -1.98, z: 2.24, r: 0.28, shade: 1),
+      (x: 1.96, y: -1.52, z: 2.12, r: 0.26, shade: 2),
     ];
     for (final c in clusters) {
       TownRoom3dRenderer.drawFastSphere(e, c.x, c.y, c.z, c.r, (nx, ny, nz) {
@@ -416,19 +448,29 @@ final class TownPatio3dScene extends Town3dRoomScene {
           0.35,
           1.12,
         );
-        final base = c.deep ? const [46, 118, 52] : const [68, 154, 66];
+        final base = switch (c.shade) {
+          0 => const [46, 118, 52],
+          1 => const [68, 154, 66],
+          _ => const [84, 174, 72],
+        };
         return e.rgb(base[0] * l, base[1] * l, base[2] * l);
       });
     }
-    // Tiny golden mangoes tucked in the canopy
+    // Bright golden-orange mangoes nestled on the outer foliage surface
     for (final m in const [
-      (x: 1.88, y: -1.60, z: 1.78),
-      (x: 2.38, y: -1.62, z: 1.84),
-      (x: 2.12, y: -1.46, z: 1.96),
+      (x: 1.72, y: -1.42, z: 1.74),
+      (x: 2.46, y: -1.24, z: 1.76),
+      (x: 2.74, y: -1.66, z: 1.78),
+      (x: 2.26, y: -2.48, z: 1.82),
+      (x: 2.60, y: -2.14, z: 2.02),
     ]) {
-      TownRoom3dRenderer.drawFastSphere(e, m.x, m.y, m.z, 0.08, (nx, ny, nz) {
-        final l = 0.70 + 0.30 * nz;
-        return e.rgb(246 * l, 186 * l, 56 * l);
+      TownRoom3dRenderer.drawFastSphere(e, m.x, m.y, m.z, 0.088, (nx, ny, nz) {
+        final l = 0.72 + 0.28 * (-0.35 * nx - 0.45 * ny + 0.75 * nz);
+        final blush = (nx + ny) < 0 ? 0.0 : 1.0;
+        final r = e.lerp(252, 240, blush);
+        final g = e.lerp(186, 126, blush);
+        final b = e.lerp(48, 38, blush);
+        return e.rgb(r * l, g * l, b * l);
       });
     }
 
@@ -526,22 +568,89 @@ final class TownPatio3dScene extends Town3dRoomScene {
     b.fastBlock(-2.56, -1.46, 0.38, -1.80, -0.90, 0.44, const [84, 58, 40]);
     b.shadowBox(-2.62, -1.52, -1.74, -0.84, 0.44, 0.20);
 
-    for (final f in const [
-      (x: -2.38, y: -1.28, z: 0.60, c: [244, 86, 114]),
-      (x: -2.02, y: -1.28, z: 0.62, c: [250, 198, 56]),
-      (x: -2.18, y: -1.04, z: 0.60, c: [236, 98, 152]),
+    // Layered leafy green foliage bed
+    for (final leaf in const [
+      (x: -2.42, y: -1.30, z: 0.50, r: 0.11, deep: true),
+      (x: -2.18, y: -1.34, z: 0.52, r: 0.12, deep: false),
+      (x: -1.96, y: -1.30, z: 0.50, r: 0.11, deep: true),
+      (x: -2.36, y: -1.06, z: 0.51, r: 0.11, deep: false),
+      (x: -2.14, y: -1.02, z: 0.52, r: 0.12, deep: true),
+      (x: -1.94, y: -1.04, z: 0.50, r: 0.10, deep: false),
+      (x: -2.18, y: -1.18, z: 0.56, r: 0.11, deep: false),
     ]) {
-      TownRoom3dRenderer.drawFastSphere(e, f.x, f.y, f.z, 0.20, (nx, ny, nz) {
-        final l = 0.62 + 0.38 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
-        return e.rgb(56 * l, 148 * l, 54 * l);
-      });
-      TownRoom3dRenderer.drawFastSphere(e, f.x, f.y + 0.04, f.z + 0.19, 0.10, (
+      TownRoom3dRenderer.drawFastSphere(e, leaf.x, leaf.y, leaf.z, leaf.r, (
         nx,
         ny,
         nz,
       ) {
-        final l = 0.74 + 0.26 * nz;
-        return e.rgb(f.c[0] * l, f.c[1] * l, f.c[2] * l);
+        final l = 0.62 + 0.38 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
+        final base = leaf.deep ? const [46, 126, 48] : const [66, 158, 60];
+        return e.rgb(base[0] * l, base[1] * l, base[2] * l);
+      });
+    }
+
+    // 4 sculpted 5-petal tropical flowers on slim green stems
+    const stemGreen = [62, 146, 56];
+    for (final fl in const [
+      (
+        x: -2.38,
+        y: -1.28,
+        z: 0.80,
+        petal: [246, 94, 134],
+        center: [254, 218, 64],
+        phase: 0.1,
+      ),
+      (
+        x: -2.00,
+        y: -1.28,
+        z: 0.84,
+        petal: [252, 202, 54],
+        center: [236, 108, 42],
+        phase: 0.4,
+      ),
+      (
+        x: -2.24,
+        y: -1.00,
+        z: 0.76,
+        petal: [236, 66, 78],
+        center: [254, 222, 68],
+        phase: 0.7,
+      ),
+      (
+        x: -1.94,
+        y: -0.98,
+        z: 0.72,
+        petal: [248, 128, 86],
+        center: [254, 218, 64],
+        phase: 0.2,
+      ),
+    ]) {
+      TownRoom3dRenderer.drawFastDrum(
+        e,
+        b,
+        fl.x,
+        fl.y,
+        0.44,
+        fl.z - 0.02,
+        0.018,
+        stemGreen,
+      );
+      for (var k = 0; k < 5; k++) {
+        final a = fl.phase + k * (2.0 * math.pi / 5.0);
+        final px = fl.x + math.cos(a) * 0.068;
+        final py = fl.y + math.sin(a) * 0.068;
+        TownRoom3dRenderer.drawFastSphere(e, px, py, fl.z, 0.048, (nx, ny, nz) {
+          final l = 0.72 + 0.28 * (-0.3 * nx - 0.4 * ny + 0.75 * nz);
+          return e.rgb(fl.petal[0] * l, fl.petal[1] * l, fl.petal[2] * l);
+        });
+      }
+      TownRoom3dRenderer.drawFastSphere(e, fl.x, fl.y, fl.z + 0.022, 0.038, (
+        nx,
+        ny,
+        nz,
+      ) {
+        final l = 0.78 + 0.22 * nz;
+        return e.rgb(fl.center[0] * l, fl.center[1] * l, fl.center[2] * l);
       });
     }
 
@@ -566,28 +675,34 @@ final class TownPatio3dScene extends Town3dRoomScene {
     List<Town3dHitTarget> out,
     TownPoint standPoint,
   ) {
-    const cx = -1.32;
-    const cy = 0.32;
-    const r = 0.24;
-    e.castShadow(cx, cy, 0.0, 0.26);
+    const cx = -1.62;
+    const cy = 0.56;
+    const r = 0.22;
+    e.castShadow(cx, cy, 0.0, 0.24);
     TownRoom3dRenderer.drawFastSphere(e, cx, cy, r, r, (nx, ny, nz) {
       final l = (0.62 + 0.38 * (-0.45 * nx - 0.55 * ny + 0.68 * nz)).clamp(
         0.40,
         1.12,
       );
-      if (ny < -0.58 || ny > 0.68) {
-        return e.rgb(246 * l, 242 * l, 232 * l);
-      }
-      final az = math.atan2(nx, nz);
-      final band = ((az + math.pi) / (math.pi / 3.0)).floor() % 3;
-      final base = switch (band) {
-        0 => const [228, 66, 58],
-        1 => const [246, 242, 232],
-        _ => const [48, 136, 216],
-      };
-      // Specular glint
-      final spec = (nx + 0.35) * (nx + 0.35) + (ny + 0.35) * (ny + 0.35) < 0.04;
+      // Specular glint on upper-left highlight
+      final spec =
+          (nx + 0.28) * (nx + 0.28) +
+              (ny + 0.28) * (ny + 0.28) +
+              (nz - 0.80) * (nz - 0.80) <
+          0.05;
       if (spec) return e.rgb(255, 255, 255);
+      // Crisp white button caps at top & bottom poles
+      if (nz > 0.82 || nz < -0.82) {
+        return e.rgb(248 * l, 244 * l, 234 * l);
+      }
+      final az = math.atan2(ny, nx);
+      final panel = ((az + math.pi) / (math.pi / 3.0)).floor() % 6;
+      final base = switch (panel) {
+        0 => const [234, 62, 54],
+        2 => const [46, 144, 224],
+        4 => const [250, 206, 48],
+        _ => const [248, 244, 234],
+      };
       return e.rgb(base[0] * l, base[1] * l, base[2] * l);
     });
 

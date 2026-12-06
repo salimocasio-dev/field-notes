@@ -402,29 +402,12 @@ final class TownFront3dScene extends Town3dRoomScene {
     drawPorchRail(-outerW, -halfW, !westVisible);
     drawPorchRail(halfW, outerW, !eastVisible);
 
-    // West & East porch corner columns; East column carries roof beam stub for NW/NE item_house
-    b.fastBlock(
-      -2.98,
-      -0.56,
-      0.0,
-      -2.74,
-      -0.32,
-      northVisible ? 2.42 : 0.96,
-      cream,
-    );
-    b.fastBlock(
-      2.72,
-      -0.58,
-      0.0,
-      2.98,
-      -0.32,
-      northVisible ? 2.42 : 1.38,
-      cream,
-    );
-    if (!northVisible) {
-      // Crisp terracotta cap & coral beam stub on East porch column
-      b.fastBlock(2.68, -0.62, 1.34, 3.02, -0.28, 1.46, const [192, 98, 66]);
-    }
+    // West & East porch corner posts matching balustrade-post height with terracotta caps.
+    const postCap = [186, 98, 66];
+    b.fastBlock(-2.98, -0.56, 0.0, -2.74, -0.32, 0.88, cream);
+    b.fastBlock(-3.00, -0.58, 0.88, -2.72, -0.30, 0.96, postCap);
+    b.fastBlock(2.74, -0.56, 0.0, 2.98, -0.32, 0.88, cream);
+    b.fastBlock(2.72, -0.58, 0.88, 3.00, -0.30, 0.96, postCap);
 
     // Low garden boundary curbs along West & East yard edges (wy: -0.35..+2.60)
     b.fastBlock(-outerW, -0.35, 0.0, -halfW, outerD, 0.16, const [
@@ -437,17 +420,20 @@ final class TownFront3dScene extends Town3dRoomScene {
     // South gate posts & wrought-iron fence flanking exit_to_town_map
     for (final gx in const [-1.04, 1.04]) {
       b.fastBlock(gx - 0.12, 2.34, 0.0, gx + 0.12, 2.58, 0.78, cream);
-      b.fastBlock(gx - 0.14, 2.32, 0.78, gx + 0.14, 2.60, 0.88, const [
-        186,
-        98,
-        66,
-      ]);
+      b.fastBlock(gx - 0.14, 2.32, 0.78, gx + 0.14, 2.60, 0.88, postCap);
     }
     const iron = [54, 58, 66];
     b.fastBlock(-outerW, 2.44, 0.0, -1.16, 2.52, 0.10, const [212, 198, 174]);
     b.fastBlock(1.16, 2.44, 0.0, outerW, 2.52, 0.10, const [212, 198, 174]);
-    b.fastBlock(-outerW, 2.46, 0.56, -1.16, 2.50, 0.61, iron);
-    b.fastBlock(1.16, 2.46, 0.56, outerW, 2.50, 0.61, iron);
+    b.fastBlock(-halfW + 0.12, 2.46, 0.56, -1.04, 2.50, 0.61, iron);
+    b.fastBlock(1.04, 2.46, 0.56, halfW - 0.12, 2.50, 0.61, iron);
+    for (var fx = -halfW + 0.12; fx <= -1.24; fx += 0.34) {
+      b.fastBlock(fx, 2.46, 0.10, fx + 0.04, 2.50, 0.56, iron);
+    }
+    for (var fx = 1.24; fx <= halfW - 0.16; fx += 0.34) {
+      b.fastBlock(fx, 2.46, 0.10, fx + 0.04, 2.50, 0.56, iron);
+    }
+    b.fastBlock(halfW - 0.16, 2.46, 0.10, halfW - 0.12, 2.50, 0.56, iron);
 
     // Exit to town map sidewalk threshold mat
     TownRoom3dRenderer.drawDoorwayMat(
@@ -503,7 +489,7 @@ final class TownFront3dScene extends Town3dRoomScene {
       ),
     );
 
-    // 2. House eaves (SE/SW) or East porch column stub (NW/NE)
+    // 2. House eaves (SE/SW) or North cutaway plinth sill (NW/NE)
     out.add(
       Town3dHitTarget(
         id: 'ta_fh_front_house',
@@ -515,12 +501,12 @@ final class TownFront3dScene extends Town3dRoomScene {
                 const (x: 2.60, y: -2.45, z: 2.82),
               )
             : e.projectBox(
-                const (x: 2.70, y: -0.60, z: 0.0),
-                const (x: 3.02, y: -0.30, z: 1.45),
+                const (x: 1.55, y: -(halfD + wallT), z: 0.0),
+                const (x: 2.65, y: -halfD, z: 0.14),
               ),
         worldCenter: northVisible
             ? const (x: 0.0, y: -2.56, z: 2.42)
-            : const (x: 2.86, y: -0.45, z: 0.70),
+            : const (x: 2.10, y: -2.69, z: 0.07),
         standPoint: standAtWorld(0.0, -1.55),
         smallThreshold: smallHitThreshold,
       ),
@@ -673,8 +659,8 @@ final class TownFront3dScene extends Town3dRoomScene {
       touchAreaId: 'ta_fh_front_drinking_glass',
       itemId: 'item_drinking_glass',
       propId: 'prop_iced_drink',
-      wx: 1.44,
-      wy: -0.98,
+      wx: 1.46,
+      wy: -0.76,
       floorZ: sideTableTopZ,
       facingYaw: math.pi / 2,
       propScale: 0.28,
@@ -693,8 +679,8 @@ final class TownFront3dScene extends Town3dRoomScene {
       touchAreaId: 'ta_fh_front_juice',
       itemId: 'item_juice',
       propId: 'prop_glass_juice',
-      wx: 1.85,
-      wy: -0.80,
+      wx: 1.84,
+      wy: -1.04,
       floorZ: sideTableTopZ,
       facingYaw: math.pi / 2,
       propScale: 0.28,
@@ -713,8 +699,8 @@ final class TownFront3dScene extends Town3dRoomScene {
       touchAreaId: 'ta_fh_front_water',
       itemId: 'item_water',
       propId: 'prop_water_bottle',
-      wx: 2.26,
-      wy: -1.00,
+      wx: 2.24,
+      wy: -1.06,
       floorZ: sideTableTopZ,
       facingYaw: math.pi / 2,
       propScale: 0.28,
