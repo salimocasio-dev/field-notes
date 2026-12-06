@@ -1839,7 +1839,7 @@ class SpanishTownPackTest(unittest.TestCase):
     for r in abuela_cheers + abuela_retries + abuela_pokes:
       check_batch3_rule_and_clip(r, "abuela")
 
-    batch3_rules = self.rules[1068:]
+    batch3_rules = self.rules[1068:1392]
     self.assertEqual(len(batch3_rules), 324)
     batch3_ids = {r["id"] for r in batch3_rules}
     for r in batch3_rules:
@@ -1860,6 +1860,289 @@ class SpanishTownPackTest(unittest.TestCase):
       if r["id"] in batch3_ids:
         self.assertNotIn(nt, seen, f"Duplicate normalized text in pool {key}: {r['id']} ({r['template']!r})")
       seen.add(nt)
+
+  def test_batch4_bedroom_bathroom_and_family_house_room_cleanup(self) -> None:
+    clips = self.audio["clips"]
+    recorded = [cid for cid, c in clips.items() if "recordedVoice" in c]
+    self.assertEqual(len(recorded), 860)
+    self.assertEqual(self.audio["ttsCallsExecuted"], 860)
+    self.assertEqual(self.audio["costEstimate"]["amountSpentUsd"], 0.2962225)
+    w1_est = self.audio["costEstimate"]["waves"]["wave1_a1"]
+    self.assertLessEqual(w1_est["allInWithAuditionsAndBufferUsd2026"], 0.95)
+
+    pending_w1 = [
+      c for c in clips.values()
+      if c["metadata"].get("wave", 2) == 1 and "recordedVoice" not in c
+    ]
+    pending_tok = sum(c["metadata"]["tok"] for c in pending_w1)
+    pending_out_tok = sum(c["metadata"]["dur"] * 25 for c in pending_w1)
+    pending_w1_batch = (pending_tok / 1_000_000) * 0.25 + (pending_out_tok / 1_000_000) * 4.50
+    cumulative_spend = 0.2962225 + pending_w1_batch * 1.25
+    self.assertLessEqual(cumulative_spend, 0.95, f"Cumulative Wave 1 spend {cumulative_spend:.4f} > 0.95")
+
+    def norm_text(t: str) -> str:
+      return re.sub(r"[^\wáéíóúüñ]+", " ", t.lower()).strip()
+
+    def fold_accents(t: str) -> str:
+      return "".join(
+        ch for ch in unicodedata.normalize("NFD", t.lower())
+        if unicodedata.category(ch) != "Mn"
+      )
+
+    def has_wave1_tap_or_word_for(slug: str, speaker: str) -> bool:
+      cands = (
+        f"a1_tap_{slug}_{speaker}",
+        f"a1_tap_{slug}",
+        f"tap_{slug}_{speaker}",
+        f"tap_{slug}",
+        f"a1_word_{slug}_{speaker}",
+        f"a1_word_{slug}",
+      )
+      return any(
+        cid in clips
+        and clips[cid]["speakerId"] == speaker
+        and clips[cid]["metadata"].get("wave") == 1
+        for cid in cands
+      )
+
+    def check_batch4_rule_and_clip(r: dict, expected_speaker: str) -> None:
+      cid = r["clipId"]
+      self.assertIn(cid, clips, r["id"])
+      clip = clips[cid]
+      self.assertNotIn("recordedVoice", clip, cid)
+      self.assertEqual(clip["metadata"].get("wave"), 1, cid)
+      self.assertEqual(clip["style"], "A1 Gentle Slow.", cid)
+      self.assertEqual(clip["speakerId"], expected_speaker, cid)
+      self.assertEqual(r["template"], clip["text"], r["id"])
+      max_words = 5 if expected_speaker == "mama" else 6
+      words = len(clip["text"].split())
+      self.assertTrue(1 <= words <= max_words, f"{cid} word count={words} (max {max_words}): {clip['text']!r}")
+
+    a1_rules = [r for r in self.rules if r["criteria"].get("level") == "a1"]
+
+    bedroom_items = [ta["itemId"] for ta in self.rooms["family_house_bedroom"]["touchAreas"]]
+    self.assertEqual(len(bedroom_items), 9)
+    for iid in bedroom_items:
+      slug = iid[5:]
+      lemma = self.items_by_id[iid]["lemma"]
+      for sp in ("mama", "papa"):
+        self.assertTrue(has_wave1_tap_or_word_for(slug, sp), f"{iid} missing wave-1 tap/word clip for {sp}")
+        intros = [
+          r for r in a1_rules
+          if r["criteria"].get("speaker") == sp
+          and r["criteria"].get("event") == "intro"
+          and r["criteria"].get("itemId") == iid
+          and re.search(r"_v\d+$", r["id"])
+        ]
+        asks = [
+          r for r in a1_rules
+          if r["criteria"].get("speaker") == sp
+          and r["criteria"].get("event") == "prompt"
+          and r["criteria"].get("promptKind") == "listening"
+          and r["criteria"].get("itemId") == iid
+          and re.search(r"_v\d+$", r["id"])
+        ]
+        cheers = [
+          r for r in a1_rules
+          if r["criteria"].get("speaker") == sp
+          and r["criteria"].get("event") == "speech_accepted"
+          and r["criteria"].get("itemId") == iid
+          and re.search(r"_v\d+$", r["id"])
+        ]
+        self.assertGreaterEqual(len(intros), 3, f"{iid} {sp} intros < 3")
+        self.assertGreaterEqual(len(asks), 3, f"{iid} {sp} asks < 3")
+        self.assertGreaterEqual(len(cheers), 2, f"{iid} {sp} cheers < 2")
+        for r in intros + asks + cheers:
+          check_batch4_rule_and_clip(r, sp)
+          self.assertIn(
+            fold_accents(lemma),
+            fold_accents(r["template"]),
+            f"{r['id']} template {r['template']!r} missing target lemma {lemma!r} ({iid})",
+          )
+
+    bathroom_items = [ta["itemId"] for ta in self.rooms["family_house_bathroom"]["touchAreas"]]
+    self.assertEqual(len(bathroom_items), 8)
+    for iid in bathroom_items:
+      slug = iid[5:]
+      lemma = self.items_by_id[iid]["lemma"]
+      self.assertTrue(has_wave1_tap_or_word_for(slug, "mama"), f"{iid} missing wave-1 tap/word clip for mama")
+      intros = [
+        r for r in a1_rules
+        if r["criteria"].get("speaker") == "mama"
+        and r["criteria"].get("event") == "intro"
+        and r["criteria"].get("itemId") == iid
+        and re.search(r"_v\d+$", r["id"])
+      ]
+      asks = [
+        r for r in a1_rules
+        if r["criteria"].get("speaker") == "mama"
+        and r["criteria"].get("event") == "prompt"
+        and r["criteria"].get("promptKind") == "listening"
+        and r["criteria"].get("itemId") == iid
+        and re.search(r"_v\d+$", r["id"])
+      ]
+      cheers = [
+        r for r in a1_rules
+        if r["criteria"].get("speaker") == "mama"
+        and r["criteria"].get("event") == "speech_accepted"
+        and r["criteria"].get("itemId") == iid
+        and re.search(r"_v\d+$", r["id"])
+      ]
+      self.assertGreaterEqual(len(intros), 4, f"{iid} mama intros < 4")
+      self.assertGreaterEqual(len(asks), 4, f"{iid} mama asks < 4")
+      self.assertGreaterEqual(len(cheers), 3, f"{iid} mama cheers < 3")
+      for r in intros + asks + cheers:
+        check_batch4_rule_and_clip(r, "mama")
+        self.assertIn(
+          fold_accents(lemma),
+          fold_accents(r["template"]),
+          f"{r['id']} template {r['template']!r} missing target lemma {lemma!r} ({iid})",
+        )
+
+    bedroom_greets_mama = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_greet_bedroom_\d+", r["id"])]
+    bedroom_greets_papa = [r for r in a1_rules if re.fullmatch(r"rule_a1_papa_greet_bedroom_\d+", r["id"])]
+    mama_tired_cues = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_need_tired_bedroom_\d+", r["id"])]
+    papa_tired_cues = [r for r in a1_rules if re.fullmatch(r"rule_a1_papa_need_tired_\d+", r["id"])]
+    mama_tired_resolves = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_resolve_tired_\d+", r["id"])]
+    papa_tired_resolves = [r for r in a1_rules if re.fullmatch(r"rule_a1_papa_resolve_tired_\d+", r["id"])]
+    mama_bedtime = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_bedtime_bedroom_\d+", r["id"])]
+    papa_bedtime = [r for r in a1_rules if re.fullmatch(r"rule_a1_papa_bedtime_\d+", r["id"])]
+    mama_bedroom_ctx = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_context_bedroom_\d+", r["id"])]
+    papa_bedroom_ctx = [r for r in a1_rules if re.fullmatch(r"rule_a1_papa_context_bedroom_\d+", r["id"])]
+
+    self.assertEqual(len(bedroom_greets_mama), 4)
+    self.assertEqual(len(bedroom_greets_papa), 4)
+    self.assertEqual(len(mama_tired_cues), 4)
+    self.assertEqual(len(papa_tired_cues), 4)
+    self.assertEqual(len(mama_tired_resolves), 4)
+    self.assertEqual(len(papa_tired_resolves), 4)
+    self.assertEqual(len(mama_bedtime), 4)
+    self.assertEqual(len(papa_bedtime), 6)
+    self.assertEqual(len(mama_bedroom_ctx), 8)
+    self.assertEqual(len(papa_bedroom_ctx), 8)
+
+    for r in mama_tired_cues + papa_tired_cues:
+      self.assertEqual(r["criteria"].get("event"), "need_cue", r["id"])
+      self.assertEqual(r["criteria"].get("activeNeed"), "tired", r["id"])
+    for r in mama_tired_resolves + papa_tired_resolves:
+      self.assertEqual(r["criteria"].get("event"), "resolve", r["id"])
+      self.assertEqual(r["criteria"].get("activeNeed"), "tired", r["id"])
+    for r in mama_bedtime + papa_bedtime:
+      self.assertEqual(r["criteria"].get("event"), "bedtime", r["id"])
+
+    bedroom_pool_rules = (
+      bedroom_greets_mama + bedroom_greets_papa
+      + mama_tired_cues + papa_tired_cues
+      + mama_tired_resolves + papa_tired_resolves
+      + mama_bedtime + papa_bedtime
+      + mama_bedroom_ctx + papa_bedroom_ctx
+    )
+    bedroom_joined = " \n ".join(r["template"].lower() for r in bedroom_pool_rules)
+    for phrase in ("cama", "almohada", "ropa", "espejo", "dormir", "buenas noches", "sueño"):
+      self.assertRegex(
+        bedroom_joined,
+        rf"\b{re.escape(phrase)}\b",
+        f"Missing bedroom key phrase {phrase!r}",
+      )
+
+    bathroom_greets = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_greet_bathroom_\d+", r["id"])]
+    bathroom_ctx = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_context_bathroom_\d+", r["id"])]
+    self.assertEqual(len(bathroom_greets), 4)
+    self.assertEqual(len(bathroom_ctx), 16)
+    bathroom_joined = " \n ".join(r["template"].lower() for r in bathroom_greets + bathroom_ctx)
+    for phrase in ("manos", "jabón", "dientes", "cepillo", "ducha", "toalla", "peinilla", "espejo"):
+      self.assertRegex(
+        bathroom_joined,
+        rf"\b{re.escape(phrase)}\b",
+        f"Missing bathroom key phrase {phrase!r}",
+      )
+
+    batch4_rules = self.rules[1392:]
+    self.assertEqual(len(batch4_rules), 292)
+    batch4_ids = {r["id"] for r in batch4_rules}
+    banned_pet_rx = re.compile(r"\b(?:mi amor|nen[ea]|mi vida|cariño|corazón|bebé)\b", re.I)
+    for r in batch4_rules:
+      sp = r["criteria"].get("speaker")
+      self.assertIn(sp, ("mama", "papa"), r["id"])
+      check_batch4_rule_and_clip(r, sp)
+      self.assertIsNone(banned_pet_rx.search(r["template"]), f"Banned pet name in {r['id']}: {r['template']!r}")
+
+    pool_seen: dict[tuple, set[str]] = {}
+    for r in a1_rules:
+      c = r["criteria"]
+      key = (c.get("speaker"), c.get("event"), c.get("promptKind"), c.get("itemId"), c.get("timeBlock"), c.get("activeNeed"), c.get("targetRoom"))
+      nt = norm_text(r["template"])
+      seen = pool_seen.setdefault(key, set())
+      if r["id"] in batch4_ids:
+        self.assertNotIn(nt, seen, f"Duplicate normalized text in pool {key}: {r['id']} ({r['template']!r})")
+      seen.add(nt)
+
+    batch4_clip_ids = [r["clipId"] for r in batch4_rules]
+    for iid in bedroom_items + bathroom_items:
+      slug = iid[5:]
+      for sp in ("mama", "papa"):
+        cid = f"a1_tap_{slug}_{sp}"
+        if cid in clips and "recordedVoice" not in clips[cid] and cid not in batch4_clip_ids:
+          batch4_clip_ids.append(cid)
+    if "a1_abuela_poke_04" in clips and "recordedVoice" not in clips["a1_abuela_poke_04"]:
+      batch4_clip_ids.append("a1_abuela_poke_04")
+    seen_batch4_speaker_text: dict[tuple[str, str], str] = {}
+    for cid in batch4_clip_ids:
+      clip = clips[cid]
+      speaker_text_key = (clip["speakerId"], norm_text(clip["text"]))
+      self.assertNotIn(
+        speaker_text_key,
+        seen_batch4_speaker_text,
+        f"Duplicate normalized text for speaker {clip['speakerId']}: "
+        f"{cid} duplicates {seen_batch4_speaker_text.get(speaker_text_key)} ({clip['text']!r})",
+      )
+      seen_batch4_speaker_text[speaker_text_key] = cid
+
+    world_manifest = json.loads(WORLD_MANIFEST_PATH.read_text(encoding="utf-8"))
+    world_sprites = set(world_manifest["sprites"])
+    fh_rooms = (
+      "family_house_front",
+      "family_house_living",
+      "family_house_kitchen",
+      "family_house_bedroom",
+      "family_house_bathroom",
+      "family_house_patio",
+    )
+    front_exit = next(d for d in self.rooms["family_house_front"]["doorways"] if d["id"] == "exit_to_town_map")
+    self.assertEqual((front_exit["x"], front_exit["y"], front_exit["w"], front_exit["h"]), (76, 352, 64, 32))
+
+    for rid in fh_rooms:
+      rm = self.rooms[rid]
+      size_w, size_h = rm["sizeW"], rm["sizeH"]
+      for ta in rm["touchAreas"]:
+        self.assertFalse(
+          ta["w"] == 42 and ta["h"] == 24 and ta["x"] in {14, 62, 110, 158},
+          f"{rid} {ta['id']} still uses 4-column grid rect",
+        )
+        self.assertIn(ta["itemId"], self.items_by_id, f"{rid} {ta['id']} unknown itemId")
+        if "propId" in ta and ta["propId"] is not None:
+          self.assertIn(ta["propId"], world_sprites, f"{rid} {ta['id']} unknown propId")
+
+      for d in rm["doorways"]:
+        dx, dy, dw, dh = d["x"], d["y"], d["w"], d["h"]
+        direction = d["direction"]
+        if direction in ("south", "exit"):
+          self.assertEqual(dy + dh, size_h, f"{rid} {d['id']} does not sit at south edge")
+          self.assertGreaterEqual(dy, 346, f"{rid} {d['id']} encroaches on floor")
+        elif direction == "north":
+          self.assertLessEqual(dy + dh, 180, f"{rid} {d['id']} encroaches on walkable floor")
+        elif direction == "west":
+          self.assertLessEqual(dx, 10, f"{rid} {d['id']} not at west edge")
+          self.assertLessEqual(dx + dw, 32, f"{rid} {d['id']} encroaches on floor")
+        elif direction == "east":
+          self.assertGreaterEqual(dx, 172, f"{rid} {d['id']} not at east edge")
+          self.assertLessEqual(dx + dw, size_w, f"{rid} {d['id']} exceeds sizeW")
+
+        for spot_name in ("spawn", "mama_spot"):
+          if spot_name in rm["spots"]:
+            pt = rm["spots"][spot_name]
+            inside = dx <= pt["x"] <= dx + dw and dy <= pt["y"] <= dy + dh
+            self.assertFalse(inside, f"{rid}.spots.{spot_name} lies inside doorway {d['id']}")
 
   def test_items_have_meanings(self) -> None:
     for item in self.items:
