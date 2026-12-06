@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_story/src/motion.dart';
 import 'package:feature_story/src/runner/bubble_place.dart';
 import 'package:feature_story/src/runner/story_view.dart';
@@ -53,8 +54,8 @@ Size measureBubbleText(
   final painter = TextPainter(
     text: TextSpan(text: text, style: bubbleTextStyleFor(lang)),
     textAlign: TextAlign.center,
-    textDirection: lang.textDirection,
-    locale: lang.locale,
+    textDirection: lang.uiTextDirection,
+    locale: lang.uiLocale,
     textScaler: textScaler,
   )..layout(maxWidth: math.max(0.0, maxWidth));
   final size = painter.size;
@@ -196,8 +197,8 @@ class _StoryBubbleBodyState extends State<StoryBubbleBody>
         return Text(
           widget.text,
           textAlign: TextAlign.center,
-          textDirection: _lang.textDirection,
-          locale: _lang.locale,
+          textDirection: _lang.uiTextDirection,
+          locale: _lang.uiLocale,
           style: _textStyle,
         );
       case BubbleKind.mic:
@@ -248,7 +249,7 @@ class _StoryBubbleBodyState extends State<StoryBubbleBody>
         );
       case BubbleKind.tick:
         return Directionality(
-          textDirection: _lang.textDirection,
+          textDirection: _lang.uiTextDirection,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -264,8 +265,8 @@ class _StoryBubbleBodyState extends State<StoryBubbleBody>
                   child: Text(
                     widget.text,
                     textAlign: TextAlign.center,
-                    textDirection: _lang.textDirection,
-                    locale: _lang.locale,
+                    textDirection: _lang.uiTextDirection,
+                    locale: _lang.uiLocale,
                     style: _textStyle,
                   ),
                 ),

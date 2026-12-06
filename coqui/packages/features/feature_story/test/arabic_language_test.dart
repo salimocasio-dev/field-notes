@@ -10,6 +10,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_story/src/runner/story_runner.dart';
 import 'package:feature_story/src/runner/story_view.dart';
 import 'package:feature_story/src/screen/story_bubble.dart';
+import 'package:feature_story/src/screen/story_mic.dart';
 import 'package:feature_story/src/screen/story_screen.dart';
 import 'package:feature_story/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -344,6 +345,36 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('المطر'), findsOneWidget);
         expect(find.text('Play again'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'StoryMicControls uses NocheMic.custom with LanguageLayout inputs for Spanish (LTR) and Arabic (RTL)',
+      (tester) async {
+        for (final lang in [Language.spanish, arabicTestLanguage]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: StoryMicControls(
+                    state: NocheMicState.ready,
+                    language: lang,
+                    onTapMic: () {},
+                    reduceMotion: true,
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          final mic = tester.widget<NocheMic>(find.byType(NocheMic));
+          expect(mic.language, isNull);
+          expect(mic.micWords, lang.micWords);
+          expect(mic.script, lang.script);
+          expect(mic.textDirection, lang.uiTextDirection);
+          expect(mic.locale, lang.uiLocale);
+          expect(mic.a11yWords, lang.a11yWords);
+        }
       },
     );
   });
