@@ -1043,7 +1043,7 @@ void main() {
       );
 
       // 4. Play walked up near Abuela & stove/fridge/counters
-      final nearStove = TownKitchen3dScene.floorSpace.toLayout(-0.86, -1.05);
+      final nearStove = TownKitchen3dScene.floorSpace.toLayout(-1.15, -0.55);
       final mamaNearStove = TownKitchen3dScene.floorSpace.toLayout(
         -1.45,
         -0.82,
@@ -1052,7 +1052,7 @@ void main() {
         filename: 'kitchen_v2_play_stove_abuela.png',
         corner: TownRoomCorner.se,
         playerPos: nearStove,
-        playerWorldYaw: -math.pi * 0.35,
+        playerWorldYaw: -math.pi * 0.25,
         companionPos: mamaNearStove,
         companionPose: TownNpcPose.idle,
         guidedTargetItemId: 'item_pot',
