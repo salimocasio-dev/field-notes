@@ -539,7 +539,7 @@ void main() {
       expect(field, findsNothing);
 
       await _openTab(app, 'words');
-      await app.tap(find.text('+ Add a word or goal'));
+      await app.tap(find.byKey(const Key('words-add-pill')));
       await app.advance(1000);
       await app.settle(rounds: 5);
       expect(field, findsOneWidget);
@@ -560,7 +560,10 @@ void main() {
 
       await _openTab(app, 'words');
       expect(field, findsNothing);
-      expect(find.text('+ Add a word or goal').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const Key('words-add-pill')).hitTestable(),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );
