@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Noche: Repaso, ¿Qué significa?</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}button{cursor:pointer}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.t{font-family:'Bricolage Grotesque',Arial,sans-serif}
+.mu{color:#A7B8C8}
+/* finger down: the thing touched answers in 90 ms, returns in 140 ms */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.pr.disc:active{transform:scale(.94)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes fadeOnly{from{opacity:0}to{opacity:1}}
+@keyframes pageIn{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:none}}
+@keyframes itemIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+@keyframes ringOut{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(1.08)}}
+@keyframes bar{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+@keyframes dots{0%,100%{opacity:.3}50%{opacity:1}}
+/* lesson header: X and one dash per word */
+.hd{height:56px;box-sizing:border-box;padding:0 16px 0 8px;display:flex;align-items:center;gap:8px}
+.ib{width:48px;height:48px;padding:0;border:0;border-radius:24px;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;flex-shrink:0;text-decoration:none}
+.dashes{flex-grow:1;display:grid;gap:4px}
+.dash{display:block;height:8px;border-radius:4px;background:#33506B;overflow:hidden}
+.dash i{display:block;height:8px;border-radius:4px;background:#EEF3F7;transform:scaleX(0);transform-origin:0 50%;transition:transform 220ms cubic-bezier(.4,0,.2,1)}
+.dash.on i,[data-s="right"] .dash.cur i,[data-s="miss"] .dash.cur i,[data-s="silence"] .dash.cur i{transform:scaleX(1)}
+.gl{margin:0;padding:8px 24px 0;font:600 18px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.gk{padding:16px 24px 0;font:700 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.08em;color:#A7B8C8}
+/* round speaker and the voice mark that loops while a line plays */
+.spk{width:56px;height:56px;padding:0;border:1px solid #33506B;border-radius:50%;background:#152A3D;color:#EEF3F7;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.vm{display:flex;align-items:center;gap:4px;height:40px;opacity:.35;transition:opacity 140ms cubic-bezier(.2,0,0,1)}
+.vm span{width:4px;height:32px;border-radius:2px;background:#56B4E9;transform:scaleY(.35)}
+[data-p="1"] .vm,.vm.live{opacity:1}
+[data-p="1"] .vm span,.vm.live span{animation:bar 700ms ease-in-out infinite}
+.vm span:nth-child(2){animation-delay:120ms!important}.vm span:nth-child(3){animation-delay:240ms!important}.vm span:nth-child(4){animation-delay:60ms!important}.vm span:nth-child(5){animation-delay:180ms!important}
+.chip{height:32px;box-sizing:border-box;padding:0 12px;border:1px solid #33506B;border-radius:16px;background:#152A3D;font:700 14px/30px 'Atkinson Hyperlegible Next',Arial,sans-serif;opacity:0;transition:opacity 140ms cubic-bezier(.2,0,0,1)}
+[data-s="right"] .chip,.chip.on{opacity:1}
+/* a choice: dim while the line plays, green ring when right, quiet white outline on a miss; no red, no shake */
+.ch{position:relative;display:block;width:100%;box-sizing:border-box;padding:0;border:0;border-radius:16px;background:#152A3D;box-shadow:0 0 0 1px #33506B;color:#EEF3F7;transition:box-shadow 140ms cubic-bezier(.2,0,0,1),opacity 220ms cubic-bezier(.2,0,0,1),transform 140ms cubic-bezier(.2,0,0,1)}
+.ch:active{transform:scale(.97);transition-duration:90ms}
+[data-s="wait"] .ch{opacity:.45;pointer-events:none}
+[data-s="right"] .ch,[data-s="miss"] .ch,[data-s="silence"] .ch{pointer-events:none}
+[data-s="right"] .ok,[data-s="miss"] .ok,[data-s="silence"] .ok{box-shadow:0 0 0 3px #009E73}
+[data-s="right"] .no{opacity:.4}
+[data-s="miss"][data-m="w1"] .w1,[data-s="miss"][data-m="w2"] .w2{box-shadow:0 0 0 3px #EEF3F7}
+[data-s="miss"] .no,[data-s="silence"] .no{opacity:.7}
+.bdg{position:absolute;right:8px;top:8px;width:28px;height:28px;box-sizing:border-box;border-radius:50%;display:flex;align-items:center;justify-content:center;opacity:0;transform:scale(.8);transition:opacity 140ms cubic-bezier(.2,0,0,1),transform 140ms cubic-bezier(.2,0,0,1)}
+.bdg.good{background:#009E73;color:#14110F}
+.bdg.hand{background:#0C1926;border:2px solid #009E73;color:#EEF3F7}
+.bdg.bx{background:#0C1926;border:2px solid #EEF3F7;color:#EEF3F7}
+[data-s="right"] .ok .good,[data-s="miss"] .ok .hand,[data-s="silence"] .ok .hand,[data-s="miss"][data-m="w1"] .w1 .bx,[data-s="miss"][data-m="w2"] .w2 .bx{opacity:1;transform:none}
+.ring{position:absolute;left:0;top:0;right:0;bottom:0;border:2px solid #009E73;border-radius:16px;opacity:0;pointer-events:none}
+[data-s="right"] .ok .ring{animation:ringOut 480ms cubic-bezier(.2,0,0,1) both}
+.pic{position:relative;display:block;overflow:hidden;border-radius:16px;background:#10212F}
+.ph{position:absolute;left:8px;bottom:6px;font:600 11px/14px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8;letter-spacing:.02em}
+.px{position:absolute;display:block}
+.cap{margin:0;padding:0 24px;text-align:center;font:600 22px/28px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lit{color:#E69F00;font-weight:700}
+/* the orange action lands last, 80 ms after the result */
+.btn{display:flex;align-items:center;justify-content:center;height:56px;box-sizing:border-box;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 18px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;text-decoration:none}
+a.btn,a.btn:hover{color:#14110F}
+.btn.ol{background:transparent;border:1px solid #33506B;color:#EEF3F7}
+a.btn.ol,a.btn.ol:hover{color:#EEF3F7}
+.next{position:absolute;left:16px;right:16px;bottom:24px;opacity:0;pointer-events:none}
+[data-s="right"] .next,[data-s="miss"] .next,[data-s="silence"] .next,.next.on{pointer-events:auto;animation:rise 220ms cubic-bezier(.2,0,0,1) 80ms both}
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#E3A9C8;font:500 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.card{box-sizing:border-box;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.item{animation:itemIn 220ms cubic-bezier(.2,0,0,1) both}
+@media (prefers-reduced-motion:reduce){
+*{animation-duration:140ms!important;animation-iteration-count:1!important}
+.item,.next,.sheet,.scr{animation-name:fadeOnly!important}
+.ring{animation:none!important}.pr:active,.ch:active{transform:none}
+}
+</style>
+</helmet>
+<div class="root" data-s="{{ s }}" data-m="{{ m }}" data-p="{{ p }}">
+<header class="hd"><a class="ib pr" href="Noche-Palabras-Estados.dc.html" aria-label="Close the review, back to Words"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></a><div class="dashes" role="img" aria-label="Review: 10 words, one dash each" style="grid-template-columns:repeat(10,minmax(0,1fr))"><span class="dash on"><i></i></span><span class="dash on"><i></i></span><span class="dash on"><i></i></span><span class="dash cur"><i></i></span><span class="dash"><i></i></span><span class="dash"><i></i></span><span class="dash"><i></i></span><span class="dash"><i></i></span><span class="dash"><i></i></span><span class="dash"><i></i></span></div><span aria-hidden="true" style="width:48px;height:48px;flex-shrink:0"></span></header><p class="gl">Listen. Touch what it means.</p>
+<div style="height:40px;padding:0 24px;display:flex;align-items:center;justify-content:flex-end"><span class="chip">3 in a row</span></div>
+<div style="height:168px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">
+<div class="t" lang="es" style="font-weight:800;font-size:56px;line-height:60px">toca</div>
+<div style="display:flex;align-items:center;gap:16px"><button type="button" class="spk pr disc " onClick="{{ again }}" aria-label="Hear the word again" style="width:56px;height:56px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg></button><span class="vm " aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span></div>
+</div>
+<sc-if value="{{ isPics }}" hint-placeholder-val="{{ true }}">
+<div style="margin:24px 16px 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+<button type="button" class="ch no w1" onClick="{{ w1 }}" aria-label="Picture 1"><span class="pic" style="height:132px"><span class="px" style="left:50%;bottom:16px;width:200px;height:96px;margin-left:-100px"><span class="px" style="left:-80px;bottom:0px;width:360px;height:6px;background:#33506B;"></span><span class="px" style="left:70px;bottom:6px;width:60px;height:84px;background:#B98A4E;"></span><span class="px" style="left:118px;bottom:44px;width:6px;height:6px;background:#14110F;border-radius:3px"></span></span><span class="ph">[WORD PICTURE]</span></span><span class="ring" aria-hidden="true"></span><span class="bdg good" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l6 6L20 6"/></svg></span><span class="bdg hand" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5l4.5 1a2 2 0 0 1 1.5 2.3l-.7 4A3 3 0 0 1 14.4 20H11a3 3 0 0 1-2.5-1.3L5.5 14a1.4 1.4 0 0 1 2.2-1.7z"/></svg></span><span class="bdg bx" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span></button>
+<button type="button" class="ch no w2" onClick="{{ w2 }}" aria-label="Picture 2"><span class="pic" style="height:132px"><span class="px" style="left:50%;bottom:16px;width:200px;height:96px;margin-left:-100px"><span class="px" style="left:-80px;bottom:0px;width:360px;height:6px;background:#33506B;"></span><span class="px" style="left:60px;bottom:6px;width:24px;height:44px;background:#56B4E9;"></span><span class="px" style="left:62px;bottom:52px;width:20px;height:20px;background:#E8B88A;"></span><span class="px" style="left:112px;bottom:6px;width:24px;height:44px;background:#CC79A7;"></span><span class="px" style="left:114px;bottom:52px;width:20px;height:20px;background:#E8B88A;"></span></span><span class="ph">[WORD PICTURE]</span></span><span class="ring" aria-hidden="true"></span><span class="bdg good" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l6 6L20 6"/></svg></span><span class="bdg hand" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5l4.5 1a2 2 0 0 1 1.5 2.3l-.7 4A3 3 0 0 1 14.4 20H11a3 3 0 0 1-2.5-1.3L5.5 14a1.4 1.4 0 0 1 2.2-1.7z"/></svg></span><span class="bdg bx" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span></button>
+<button type="button" class="ch ok" onClick="{{ ok }}" aria-label="Picture 3"><span class="pic" style="height:132px"><span class="px" style="left:50%;bottom:16px;width:200px;height:96px;margin-left:-100px"><span class="px" style="left:-80px;bottom:0px;width:360px;height:6px;background:#33506B;"></span><span class="px" style="left:120px;bottom:30px;width:40px;height:40px;background:#56B4E9;"></span><span class="px" style="left:60px;bottom:46px;width:62px;height:10px;background:#E8B88A;"></span><span class="px" style="left:40px;bottom:36px;width:24px;height:30px;background:#E8B88A;"></span></span><span class="ph">[WORD PICTURE]</span></span><span class="ring" aria-hidden="true"></span><span class="bdg good" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l6 6L20 6"/></svg></span><span class="bdg hand" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5l4.5 1a2 2 0 0 1 1.5 2.3l-.7 4A3 3 0 0 1 14.4 20H11a3 3 0 0 1-2.5-1.3L5.5 14a1.4 1.4 0 0 1 2.2-1.7z"/></svg></span><span class="bdg bx" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span></button>
+</div>
+<p class="mu" style="margin:16px 24px 0;font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif">Pictures are used when all three words have their own drawn picture.</p>
+</sc-if>
+<sc-if value="{{ isText }}" hint-placeholder-val="{{ false }}">
+<div style="margin:24px 24px 0;display:flex;flex-direction:column;gap:12px">
+<button type="button" class="ch no w1" onClick="{{ w1 }}" style="height:64px;font:600 22px/1 'Atkinson Hyperlegible Next',Arial,sans-serif">door<span class="bdg good" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l6 6L20 6"/></svg></span><span class="bdg hand" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5l4.5 1a2 2 0 0 1 1.5 2.3l-.7 4A3 3 0 0 1 14.4 20H11a3 3 0 0 1-2.5-1.3L5.5 14a1.4 1.4 0 0 1 2.2-1.7z"/></svg></span><span class="bdg bx" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="ring" aria-hidden="true"></span></button><button type="button" class="ch no w2" onClick="{{ w2 }}" style="height:64px;font:600 22px/1 'Atkinson Hyperlegible Next',Arial,sans-serif">friend<span class="bdg good" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l6 6L20 6"/></svg></span><span class="bdg hand" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5l4.5 1a2 2 0 0 1 1.5 2.3l-.7 4A3 3 0 0 1 14.4 20H11a3 3 0 0 1-2.5-1.3L5.5 14a1.4 1.4 0 0 1 2.2-1.7z"/></svg></span><span class="bdg bx" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="ring" aria-hidden="true"></span></button><button type="button" class="ch ok" onClick="{{ ok }}" style="height:64px;font:600 22px/1 'Atkinson Hyperlegible Next',Arial,sans-serif">touches<span class="bdg good" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l6 6L20 6"/></svg></span><span class="bdg hand" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5l4.5 1a2 2 0 0 1 1.5 2.3l-.7 4A3 3 0 0 1 14.4 20H11a3 3 0 0 1-2.5-1.3L5.5 14a1.4 1.4 0 0 1 2.2-1.7z"/></svg></span><span class="bdg bx" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span class="ring" aria-hidden="true"></span></button>
+</div>
+</sc-if>
+<div class="note" style="position:absolute;left:16px;right:16px;bottom:96px">The choices are meanings (Salim, Nov 29 and Dec 5). A miss comes back three items later with the choices in another order.</div>
+<button type="button" class="btn next pr" onClick="{{ next }}">Next</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state": {"editor": "enum", "default": "turn", "options": ["wait", "turn", "right", "miss", "silence"]}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+componentDidMount() { this.arm(); }
+componentWillUnmount() { clearTimeout(this._t); clearTimeout(this._p); }
+cur() { return (this.state || {}).s || this.props.state || 'turn'; }
+// the line plays about 1.8 s, then it is your turn; 12 s of silence shows the answer
+arm() { var self = this, s = this.cur(); clearTimeout(this._t);
+if (s === 'wait') this._t = setTimeout(function () { self.setState({ s: 'turn', p: false }, function () { self.arm(); }); }, 1800);
+else if (s === 'turn') this._t = setTimeout(function () { self.setState({ s: 'silence' }); }, 12000); }
+set(s, m) { var self = this; clearTimeout(this._p);
+this.setState({ s: s, m: m || '', p: s === 'miss' }, function () { self.arm(); });
+if (s === 'miss') this._p = setTimeout(function () { self.setState({ p: false }); }, 1800); }
+renderVals() { var self = this, st = this.state || {}, s = this.cur();
+return { s: s, m: st.m || (s === 'miss' ? 'w1' : ''), p: (s === 'wait' || st.p) ? '1' : '0', isPics: false, isText: true,
+ok: function () { self.set('right'); }, w1: function () { self.set('miss', 'w1'); }, w2: function () { self.set('miss', 'w2'); },
+again: function () { self.set('wait'); }, next: function () { self.set('wait'); } }; }
+}
+</script>
+</body>
+</html>
