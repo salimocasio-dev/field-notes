@@ -154,12 +154,13 @@ class CreatorSpritePack {
   static const String _localBinKey = 'assets/creator_sprites.bin';
 
   static const String _pkgAngledManifestKey =
-      'packages/feature_town/assets/creator_angled_manifest.json';
+      'packages/feature_town/assets/creator_angled_hd_manifest.json';
   static const String _localAngledManifestKey =
-      'assets/creator_angled_manifest.json';
+      'assets/creator_angled_hd_manifest.json';
   static const String _pkgAngledBinKey =
-      'packages/feature_town/assets/creator_angled_sprites.bin';
-  static const String _localAngledBinKey = 'assets/creator_angled_sprites.bin';
+      'packages/feature_town/assets/creator_angled_hd_sprites.bin';
+  static const String _localAngledBinKey =
+      'assets/creator_angled_hd_sprites.bin';
 
   static Future<CreatorSpritePack>? _cachedRootPack;
   static Future<CreatorSpritePack>? _cachedRootAngledPack;

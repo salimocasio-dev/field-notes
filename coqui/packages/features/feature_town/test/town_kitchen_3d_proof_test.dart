@@ -45,13 +45,14 @@ class _TestAngledBundle extends CachingAssetBundle {
   @override
   Future<String> loadString(String key, {bool cache = true}) async {
     if (fail) throw FlutterError('missing asset: $key');
-    return File('assets/creator_angled_manifest.json').readAsStringSync();
+    return File('assets/creator_angled_hd_manifest.json').readAsStringSync();
   }
 
   @override
   Future<ByteData> load(String key) async {
     if (fail) throw FlutterError('missing asset: $key');
-    final bytes = File('assets/creator_angled_sprites.bin').readAsBytesSync();
+    final bytes = File('assets/creator_angled_hd_sprites.bin')
+        .readAsBytesSync();
     return ByteData.sublistView(Uint8List.fromList(bytes));
   }
 }
@@ -121,8 +122,8 @@ void main() {
       File('assets/creator_sprites.bin').readAsBytesSync(),
     );
     angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_sprites.bin').readAsBytesSync(),
+      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
+      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
     );
     pointPack = TownPointPackLoader.decode(
       File('assets/town_props.tpp').readAsBytesSync(),
@@ -168,6 +169,8 @@ void main() {
       expect(creators.supportedDirections.length, 4);
 
       expect(angledCreators.isAngled, isTrue);
+      expect(angledCreators.cellWidth, 144);
+      expect(angledCreators.cellHeight, 192);
       expect(angledCreators.cameraPitchDegrees, 30.0);
       expect(angledCreators.supportedDirections, CharacterDirection8.values);
       expect(angledCreators.bodies.length, 14);
@@ -525,9 +528,11 @@ void main() {
           .color;
       final skinRamp = CharacterCompositor.rampFromColor(skinColor).toSet();
       var visibleSkinInFace = 0;
-      for (var py = hy - 3; py <= hy + 5; py++) {
-        for (var px = hx - 4; px <= hx + 4; px++) {
-          if (skinRamp.contains(frontWith[py * 48 + px])) {
+      for (var py = hy - 9; py <= hy + 15; py++) {
+        for (var px = hx - 12; px <= hx + 12; px++) {
+          if (skinRamp.contains(
+            frontWith[py * angledCreators.cellWidth + px],
+          )) {
             visibleSkinInFace++;
           }
         }

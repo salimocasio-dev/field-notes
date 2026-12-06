@@ -127,7 +127,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   static const int _spritePixelCount = 48 * 64;
 
   final _RoomFrameNotifier _repaint = _RoomFrameNotifier();
-  final Uint32List _playerPixels = Uint32List(_spritePixelCount);
+  Uint32List _playerPixels = Uint32List(_spritePixelCount);
   final Set<String> _activeHomeItemToggles = <String>{};
 
   late final Ticker _ticker;
@@ -1333,6 +1333,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
               if ((opt.itemId ?? opt.id).isNotEmpty) (opt.itemId ?? opt.id),
           ]
         : const <String>[];
+
+    final expectedLen =
+        (bundle.is3dRoom &&
+            _angledSpritePack != null &&
+            _angledSpritePack!.isAngled)
+        ? _angledSpritePack!.cellWidth * _angledSpritePack!.cellHeight
+        : _spritePixelCount;
+    if (_playerPixels.length != expectedLen) {
+      _playerPixels = Uint32List(expectedLen);
+    }
 
     _npcDrawn.clear();
     _npcHitRects = bundle.renderFrame(

@@ -498,7 +498,9 @@ abstract final class TownRoomArt {
     required int frameIndex,
     Uint32List? out,
   }) {
-    final dst = out ?? Uint32List(48 * 64);
+    final w = spritePack?.cellWidth ?? 48;
+    final h = spritePack?.cellHeight ?? 64;
+    final dst = out ?? Uint32List(w * h);
     if (spritePack != null && spritePack.bodies.isNotEmpty) {
       return CharacterCompositor.compose8(
         pack: spritePack,
@@ -524,6 +526,8 @@ abstract final class TownRoomArt {
     TownNpcPose pose = TownNpcPose.idle,
     bool warmReaction = false,
   }) {
+    final w = spritePack?.cellWidth ?? 48;
+    final h = spritePack?.cellHeight ?? 64;
     final Uint32List basePx;
     if (spritePack != null && spritePack.bodies.isNotEmpty) {
       basePx = CharacterCompositor.compose8(
@@ -535,40 +539,49 @@ abstract final class TownRoomArt {
       );
     } else {
       basePx = drawProceduralCharacter(
-        dst: Uint32List(48 * 64),
+        dst: Uint32List(w * h),
         isClerk: true,
         frameIndex: frameIndex,
       );
     }
 
     if (pose == TownNpcPose.kneeling) {
-      return applyKneelingPoseToSpriteCopy(basePx, warmReaction: warmReaction);
+      return applyKneelingPoseToSpriteCopy(
+        basePx,
+        w: w,
+        h: h,
+        warmReaction: warmReaction,
+      );
     }
 
     if (pose == TownNpcPose.waving || warmReaction) {
       final copy = Uint32List.fromList(basePx);
-      _paintWarmSparkleAccent(copy, 48, 64);
-      return Sprite(48, 64, copy);
+      _paintWarmSparkleAccent(copy, w, h);
+      return Sprite(w, h, copy);
     }
 
-    return Sprite(48, 64, basePx);
+    return Sprite(w, h, basePx);
   }
 
-  /// Transforms a standing 48x64 sprite buffer into a visibly distinct kneeling
-  /// pose (upper body shifted 8px down to kid eye level, lower legs tucked),
+  /// Transforms a standing sprite buffer into a visibly distinct kneeling
+  /// pose (upper body shifted down to kid eye level, lower legs tucked),
   /// optionally adding a warm rose/amber heart sparkle when [warmReaction] is
   /// true.
   static Sprite applyKneelingPoseToSpriteCopy(
     Uint32List src, {
+    int w = 48,
+    int h = 64,
     bool warmReaction = false,
   }) {
-    const w = 48;
-    const h = 64;
     final out = Uint32List(w * h);
+    final splitY = (36 * h) ~/ 64;
+    final shiftY = (8 * h) ~/ 64;
+    final tuckStart = (44 * h) ~/ 64;
+    final tuckEnd = (56 * h) ~/ 64;
 
-    // Shift upper body (y < 36) down by 8px to kid eye level.
-    for (var y = 0; y < 36; y++) {
-      final dstY = y + 8;
+    // Shift upper body (y < splitY) down by shiftY to kid eye level.
+    for (var y = 0; y < splitY; y++) {
+      final dstY = y + shiftY;
       if (dstY >= h) continue;
       final srcRow = y * w;
       final dstRow = dstY * w;
@@ -580,9 +593,9 @@ abstract final class TownRoomArt {
       }
     }
 
-    // Tuck lower legs (y = 36..59) compactly into rows 44..55.
-    for (var dstY = 44; dstY < 56; dstY++) {
-      final srcY = 36 + ((dstY - 44) * 2);
+    // Tuck lower legs compactly into rows [tuckStart..tuckEnd).
+    for (var dstY = tuckStart; dstY < tuckEnd; dstY++) {
+      final srcY = splitY + ((dstY - tuckStart) * 2);
       if (srcY >= h) break;
       final srcRow = srcY * w;
       final dstRow = dstY * w;
@@ -601,34 +614,45 @@ abstract final class TownRoomArt {
   }
 
   static void _paintWarmSparkleAccent(Uint32List px, int w, int h) {
-    void dot(int x, int y, int color) {
-      if (x >= 0 && x < w && y >= 0 && y < h) {
-        px[y * w + x] = color;
+    final k = math.max(1, h ~/ 64);
+    final cx = (37 * w) ~/ 48;
+    final cy = (15 * h) ~/ 64;
+    void dot(int dx, int dy, int color) {
+      final bx = cx + dx * k;
+      final by = cy + dy * k;
+      for (var oy = 0; oy < k; oy++) {
+        final y = by + oy;
+        if (y < 0 || y >= h) continue;
+        final row = y * w;
+        for (var ox = 0; ox < k; ox++) {
+          final x = bx + ox;
+          if (x >= 0 && x < w) {
+            px[row + x] = color;
+          }
+        }
       }
     }
 
     // Small rose heart + golden sparkle near upper shoulder/head.
-    const cx = 37;
-    const cy = 15;
-    dot(cx - 2, cy - 1, rose);
-    dot(cx - 1, cy - 2, rose);
-    dot(cx + 1, cy - 2, rose);
-    dot(cx + 2, cy - 1, rose);
-    dot(cx - 2, cy, rose);
-    dot(cx - 1, cy - 1, rose);
-    dot(cx, cy - 1, rose);
-    dot(cx + 1, cy - 1, rose);
-    dot(cx + 2, cy, rose);
-    dot(cx - 1, cy, rose);
-    dot(cx, cy, rose);
-    dot(cx + 1, cy, rose);
-    dot(cx, cy + 1, rose);
+    dot(-2, -1, rose);
+    dot(-1, -2, rose);
+    dot(1, -2, rose);
+    dot(2, -1, rose);
+    dot(-2, 0, rose);
+    dot(-1, -1, rose);
+    dot(0, -1, rose);
+    dot(1, -1, rose);
+    dot(2, 0, rose);
+    dot(-1, 0, rose);
+    dot(0, 0, rose);
+    dot(1, 0, rose);
+    dot(0, 1, rose);
 
-    dot(cx - 4, cy - 4, amberSoft);
-    dot(cx - 5, cy - 4, amber);
-    dot(cx - 3, cy - 4, amber);
-    dot(cx - 4, cy - 5, amber);
-    dot(cx - 4, cy - 3, amber);
+    dot(-4, -4, amberSoft);
+    dot(-5, -4, amber);
+    dot(-3, -4, amber);
+    dot(-4, -5, amber);
+    dot(-4, -3, amber);
   }
 
   static Uint32List drawProceduralCharacter({
@@ -659,7 +683,12 @@ abstract final class TownRoomArt {
     return dst;
   }
 
-  static Sprite applySlumpToSpriteCopy(Uint32List src, SlumpTier tier) {
+  static Sprite applySlumpToSpriteCopy(
+    Uint32List src,
+    SlumpTier tier, {
+    int w = 48,
+    int h = 64,
+  }) {
     final copy = Uint32List.fromList(src);
     if (tier == SlumpTier.heavy || tier == SlumpTier.passedOut) {
       final mul = tier == SlumpTier.passedOut ? 170 : 205;
@@ -673,27 +702,30 @@ abstract final class TownRoomArt {
         copy[i] = (a | (math.min(255, b) << 16) | (g << 8) | r) & 0xFFFFFFFF;
       }
     }
-    return Sprite(48, 64, copy);
+    return Sprite(w, h, copy);
   }
 
   static Sprite buildHighlightBracketSprite(
     int w,
     int h, {
     required int color,
+    int scale = 1,
   }) {
-    final bw = math.max(8, w);
-    final bh = math.max(8, h);
+    final s = math.max(1, scale);
+    final arm = 4 * s;
+    final thick = 2 * s;
+    final bw = math.max(8 * s, w);
+    final bh = math.max(8 * s, h);
     final b = Buf(bw, bh);
-    const arm = 4;
     // Top-left, top-right, bottom-left, bottom-right L-brackets.
-    b.rect(0, 0, arm, 2, color);
-    b.rect(0, 0, 2, arm, color);
-    b.rect(bw - arm, 0, arm, 2, color);
-    b.rect(bw - 2, 0, 2, arm, color);
-    b.rect(0, bh - 2, arm, 2, color);
-    b.rect(0, bh - arm, 2, arm, color);
-    b.rect(bw - arm, bh - 2, arm, 2, color);
-    b.rect(bw - 2, bh - arm, 2, arm, color);
+    b.rect(0, 0, arm, thick, color);
+    b.rect(0, 0, thick, arm, color);
+    b.rect(bw - arm, 0, arm, thick, color);
+    b.rect(bw - thick, 0, thick, arm, color);
+    b.rect(0, bh - thick, arm, thick, color);
+    b.rect(0, bh - arm, thick, arm, color);
+    b.rect(bw - arm, bh - thick, arm, thick, color);
+    b.rect(bw - thick, bh - arm, thick, arm, color);
     return b.done();
   }
 

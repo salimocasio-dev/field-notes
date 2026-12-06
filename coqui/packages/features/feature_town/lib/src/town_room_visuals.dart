@@ -1088,12 +1088,16 @@ class TownRoomVisualBundle {
     var playerRoomSprite = TownRoomArt.applySlumpToSpriteCopy(
       composedPlayer,
       snapshot.slumpTier,
+      w: useAngled3d ? angledSpritePack.cellWidth : 48,
+      h: useAngled3d ? angledSpritePack.cellHeight : 64,
     );
     if (useAngled3d) {
       playerRoomSprite = TownRoomFx.scaleSprite(
         playerRoomSprite,
         'p3d|${_appearanceKey(snapshot.appearance)}|${playerDir8!.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}',
-        factor: TownRoomFx.isKidBody(snapshot.appearance.bodyId) ? 1.08 : 1.40,
+        factor:
+            (TownRoomFx.isKidBody(snapshot.appearance.bodyId) ? 1.08 : 1.40) *
+            (64.0 / angledSpritePack.cellHeight),
       );
     } else if (TownRoomFx.isKidBody(snapshot.appearance.bodyId)) {
       playerRoomSprite = TownRoomFx.kidSprite(
@@ -1337,7 +1341,9 @@ class TownRoomVisualBundle {
         npcSprite = TownRoomFx.scaleSprite(
           npcSprite,
           'n3d|${npc.id}|${npcDir8.id}|${isCompanion ? companionPose.name : 'i'}|$npcFrameIdx|${companionWarmReaction ? 1 : 0}',
-          factor: TownRoomFx.isKidBody(bodyId) ? 1.08 : 1.40,
+          factor:
+              (TownRoomFx.isKidBody(bodyId) ? 1.08 : 1.40) *
+              (64.0 / angledSpritePack.cellHeight),
         );
       } else {
         npcSprite = TownRoomArt.composeNpcSprite(
