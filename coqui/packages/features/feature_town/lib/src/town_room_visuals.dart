@@ -263,10 +263,10 @@ class TownRoomVisualBundle {
   /// Whether this room renders via the true 3D 4-corner diorama pipeline.
   bool get is3dRoom => scene3d != null;
 
-  /// Active picture width (288 for 3D rooms, layout width for 2D rooms).
+  /// Active picture width (420 for 3D rooms, layout width for 2D rooms).
   int get pictureW => scene3d?.width ?? layout.sizeW;
 
-  /// Active picture height (384 for 3D rooms, layout height for 2D rooms).
+  /// Active picture height (360 for 3D rooms, layout height for 2D rooms).
   int get pictureH => scene3d?.height ?? layout.sizeH;
 
   /// Whether the 3D TPP1 prop pack was available when this bundle was built.
@@ -714,7 +714,7 @@ class TownRoomVisualBundle {
       fx = proj.x;
       fy = proj.y - 16.0;
     }
-    return viewAt(
+    final cam = viewAt(
       fx,
       fy,
       zoom,
@@ -723,6 +723,25 @@ class TownRoomVisualBundle {
       frameW: frame.w,
       frameH: frame.h,
     );
+    final viewW = cam[2];
+    final viewH = cam[3];
+    if (viewW < pictureW) {
+      final hasMargins = pictureW - 2 * TownKitchen3dScene.roomMarginX >= viewW;
+      final minCamX = hasMargins ? TownKitchen3dScene.roomMarginX : 0;
+      final maxCamX = hasMargins
+          ? pictureW - TownKitchen3dScene.roomMarginX - viewW
+          : math.max(0, pictureW - viewW);
+      cam[0] = cam[0].clamp(minCamX, maxCamX);
+    }
+    if (viewH < pictureH) {
+      final hasMargins = pictureH - 2 * TownKitchen3dScene.roomMarginY >= viewH;
+      final minCamY = hasMargins ? TownKitchen3dScene.roomMarginY : 0;
+      final maxCamY = hasMargins
+          ? pictureH - TownKitchen3dScene.roomMarginY - viewH
+          : math.max(0, pictureH - viewH);
+      cam[1] = cam[1].clamp(minCamY, maxCamY);
+    }
+    return cam;
   }
 
   /// Resolves a 3D projected bounding-box hit test in picture coordinates.
@@ -988,6 +1007,7 @@ class TownRoomVisualBundle {
     required CreatorPose playerPose,
     required int animTick,
     CreatorSpritePack? spritePack,
+    CreatorSpritePack? angledSpritePack,
     Uint32List? playerSpriteOut,
     String? highlightTouchAreaId,
     int sparkleTicks = 0,
@@ -999,6 +1019,9 @@ class TownRoomVisualBundle {
     CreatorDirection companionDirection = CreatorDirection.front,
     TownNpcPose companionPose = TownNpcPose.idle,
     bool companionWarmReaction = false,
+    double? playerWorldYaw,
+    double? companionWorldYaw,
+    Map<String, double> npcWorldYaws = const {},
     bool suppressBillsNeed = false,
     Set<String> lockedTouchAreaIds = const {},
     String? guidedTargetItemId,
@@ -1014,6 +1037,8 @@ class TownRoomVisualBundle {
     final feedback = <TownSpriteActor>[];
     final npcHitRects = <String, TownPicRect>{};
     final bake3d = scene3d?.bakeFor(snapshot.timeBlock, corner);
+    final useAngled3d =
+        bake3d != null && angledSpritePack != null && angledSpritePack.isAngled;
     final blk = bake3d == null ? _blockFor(snapshot.timeBlock) : null;
     final light = bake3d?.light ?? blk!.light;
     ShadowCast shadowAt(double fx, double fy, double r) {
@@ -1025,14 +1050,33 @@ class TownRoomVisualBundle {
     final frameIndex = playerPose == CreatorPose.walk
         ? (animTick ~/ 2) % 6
         : (animTick ~/ 3) % 2;
-    final composedPlayer = TownRoomArt.composeCharacter(
-      spritePack: spritePack,
-      appearance: snapshot.appearance,
-      direction: playerDirection,
-      pose: playerPose,
-      frameIndex: frameIndex,
-      out: playerSpriteOut,
-    );
+    final Uint32List composedPlayer;
+    CharacterDirection8? playerDir8;
+    if (useAngled3d) {
+      playerDir8 = playerWorldYaw != null
+          ? CharacterDirection8.fromWorldYaw(
+              characterFacingYaw: playerWorldYaw,
+              cameraCornerYaw: corner.yaw,
+            )
+          : CharacterDirection8.fromCardinal(playerDirection);
+      composedPlayer = TownRoomArt.composeCharacter8(
+        spritePack: angledSpritePack,
+        appearance: snapshot.appearance,
+        direction: playerDir8,
+        pose: playerPose,
+        frameIndex: frameIndex,
+        out: playerSpriteOut,
+      );
+    } else {
+      composedPlayer = TownRoomArt.composeCharacter(
+        spritePack: spritePack,
+        appearance: snapshot.appearance,
+        direction: playerDirection,
+        pose: playerPose,
+        frameIndex: frameIndex,
+        out: playerSpriteOut,
+      );
+    }
 
     final slumpOffsetY = switch (snapshot.slumpTier) {
       SlumpTier.none => 0,
@@ -1045,7 +1089,13 @@ class TownRoomVisualBundle {
       composedPlayer,
       snapshot.slumpTier,
     );
-    if (TownRoomFx.isKidBody(snapshot.appearance.bodyId)) {
+    if (useAngled3d) {
+      playerRoomSprite = TownRoomFx.scaleSprite(
+        playerRoomSprite,
+        'p3d|${_appearanceKey(snapshot.appearance)}|${playerDir8!.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}',
+        factor: TownRoomFx.isKidBody(snapshot.appearance.bodyId) ? 1.08 : 1.40,
+      );
+    } else if (TownRoomFx.isKidBody(snapshot.appearance.bodyId)) {
       playerRoomSprite = TownRoomFx.kidSprite(
         playerRoomSprite,
         'p|${_appearanceKey(snapshot.appearance)}|${playerDirection.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}',
@@ -1178,7 +1228,8 @@ class TownRoomVisualBundle {
         if (dx * dx + dy * dy < 28.0 * 28.0) return false;
         if (dy.abs() < 18.0 && dx.abs() < 34.0) return false;
       }
-      final candRect = hitRectFor(cx, cy, w, h);
+      final candPos = bake3d?.projectFloor(cx, cy);
+      final candRect = hitRectFor(candPos?.x ?? cx, candPos?.y ?? cy, w, h);
       for (final r in placedHitRects) {
         if (rectsOverlap(candRect, r)) return false;
       }
@@ -1261,6 +1312,33 @@ class TownRoomVisualBundle {
           npcSprite = _buildAnimalPlaceholderSprite();
         }
         hop = (animTick % 12) < 2 ? -1.0 : 0.0;
+      } else if (useAngled3d) {
+        final playerW = bake3d.floorSpace.toWorld(
+          clampedPlayer.x,
+          clampedPlayer.y,
+        );
+        final npcW = bake3d.floorSpace.toWorld(initialSpot.x, initialSpot.y);
+        final npcWorldYaw = isCompanion
+            ? (companionWorldYaw ??
+                  math.atan2(playerW.y - npcW.y, playerW.x - npcW.x))
+            : (npcWorldYaws[npc.id] ?? (math.pi / 2));
+        final npcDir8 = CharacterDirection8.fromWorldYaw(
+          characterFacingYaw: npcWorldYaw,
+          cameraCornerYaw: corner.yaw,
+        );
+        npcSprite = TownRoomArt.composeNpcSprite8(
+          spritePack: angledSpritePack,
+          appearance: npc.appearance,
+          frameIndex: npcFrameIdx,
+          direction: npcDir8,
+          pose: isCompanion ? companionPose : TownNpcPose.idle,
+          warmReaction: isCompanion && companionWarmReaction,
+        );
+        npcSprite = TownRoomFx.scaleSprite(
+          npcSprite,
+          'n3d|${npc.id}|${npcDir8.id}|${isCompanion ? companionPose.name : 'i'}|$npcFrameIdx|${companionWarmReaction ? 1 : 0}',
+          factor: TownRoomFx.isKidBody(bodyId) ? 1.08 : 1.40,
+        );
       } else {
         npcSprite = TownRoomArt.composeNpcSprite(
           spritePack: spritePack,
@@ -1288,6 +1366,15 @@ class TownRoomVisualBundle {
         hitH = math.min(
           layout.sizeH.toDouble(),
           math.max(24.0, npcSprite.h.toDouble()),
+        );
+      } else if (bake3d != null) {
+        hitW = math.min(
+          pictureW.toDouble(),
+          math.max(32.0, npcSprite.w.toDouble()),
+        );
+        hitH = math.min(
+          pictureH.toDouble(),
+          math.max(46.0, npcSprite.h.toDouble()),
         );
       } else {
         hitW = math.min(36.0, layout.sizeW.toDouble());

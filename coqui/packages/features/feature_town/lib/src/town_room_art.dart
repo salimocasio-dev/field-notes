@@ -490,6 +490,70 @@ abstract final class TownRoomArt {
     return Sprite(48, 64, basePx);
   }
 
+  static Uint32List composeCharacter8({
+    required CreatorSpritePack? spritePack,
+    required CharacterAppearance appearance,
+    required CharacterDirection8 direction,
+    required CreatorPose pose,
+    required int frameIndex,
+    Uint32List? out,
+  }) {
+    final dst = out ?? Uint32List(48 * 64);
+    if (spritePack != null && spritePack.bodies.isNotEmpty) {
+      return CharacterCompositor.compose8(
+        pack: spritePack,
+        rawAppearance: CreatorCatalog.normalizePlayerAppearance(appearance),
+        direction: direction,
+        pose: pose,
+        frameIndex: frameIndex,
+        out: dst,
+      );
+    }
+    return drawProceduralCharacter(
+      dst: dst,
+      isClerk: false,
+      frameIndex: frameIndex,
+    );
+  }
+
+  static Sprite composeNpcSprite8({
+    required CreatorSpritePack? spritePack,
+    required CharacterAppearance appearance,
+    required int frameIndex,
+    CharacterDirection8 direction = CharacterDirection8.front,
+    TownNpcPose pose = TownNpcPose.idle,
+    bool warmReaction = false,
+  }) {
+    final Uint32List basePx;
+    if (spritePack != null && spritePack.bodies.isNotEmpty) {
+      basePx = CharacterCompositor.compose8(
+        pack: spritePack,
+        rawAppearance: appearance,
+        direction: direction,
+        pose: pose == TownNpcPose.walk ? CreatorPose.walk : CreatorPose.idle,
+        frameIndex: frameIndex,
+      );
+    } else {
+      basePx = drawProceduralCharacter(
+        dst: Uint32List(48 * 64),
+        isClerk: true,
+        frameIndex: frameIndex,
+      );
+    }
+
+    if (pose == TownNpcPose.kneeling) {
+      return applyKneelingPoseToSpriteCopy(basePx, warmReaction: warmReaction);
+    }
+
+    if (pose == TownNpcPose.waving || warmReaction) {
+      final copy = Uint32List.fromList(basePx);
+      _paintWarmSparkleAccent(copy, 48, 64);
+      return Sprite(48, 64, copy);
+    }
+
+    return Sprite(48, 64, basePx);
+  }
+
   /// Transforms a standing 48x64 sprite buffer into a visibly distinct kneeling
   /// pose (upper body shifted 8px down to kid eye level, lower legs tucked),
   /// optionally adding a warm rose/amber heart sparkle when [warmReaction] is

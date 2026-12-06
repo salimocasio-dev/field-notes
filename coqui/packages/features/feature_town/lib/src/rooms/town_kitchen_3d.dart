@@ -12,11 +12,14 @@ final class TownKitchen3dScene {
 
   final TownPointPack? pointPack;
 
-  final int width = 288;
-  final int height = 384;
-  final double scale = 32.0;
+  final int width = 420;
+  final int height = 360;
+  final double scale = 46.0;
   final double originX = 0.0;
-  final double originY = 36.0;
+  final double originY = 50.0;
+
+  static const int roomMarginX = 16;
+  static const int roomMarginY = 24;
 
   static const double halfW = 3.0;
   static const double halfD = 2.6;
@@ -39,10 +42,48 @@ final class TownKitchen3dScene {
   /// Walkable canonical spots for the kitchen cast.
   static const Map<String, TownPoint> safeSpots = {
     'spawn': (x: 108.0, y: 334.0),
-    'mama_spot': (x: 64.0, y: 324.0),
-    'abuela': (x: 144.0, y: 240.0),
+    'mama_spot': (x: 78.0, y: 318.0),
+    'abuela': (x: 104.0, y: 242.0),
     'papa': (x: 68.0, y: 286.0),
   };
+
+  /// Computes the integer-scaled [StoryFrame] for a 3D kitchen viewport.
+  static StoryFrame stageFrameForViewport({
+    required double availW,
+    required double availH,
+    required double dpr,
+    required int pictureW,
+    required int pictureH,
+    required int cameraZoom,
+  }) {
+    final devW = math.max(1.0, availW * dpr);
+    final devH = math.max(1.0, availH * dpr);
+    final playScale = math.max(
+      1,
+      math.max((devH / 306.0).ceil(), devW >= 360 ? 2 : 1),
+    );
+    final overviewScale = math.max(
+      1,
+      math.min(
+        math.max(1, playScale - 1),
+        math.min((devW / 390.0).floor(), (devH / pictureH).floor()),
+      ),
+    );
+    int roundUp6(int v) => ((v + 5) ~/ 6) * 6;
+    int roundDown6(int v) => math.max(6, (v ~/ 6) * 6);
+    final maxPicW = roundDown6(pictureW);
+    final maxPicH = roundDown6(pictureH);
+    if (cameraZoom > 1) {
+      final k = playScale;
+      final w = math.min(maxPicW, math.max(12, roundUp6((devW / k).ceil())));
+      final h = math.min(maxPicH, math.max(12, roundUp6((devH / k).ceil())));
+      return StoryFrame(w, h, k);
+    }
+    final k = overviewScale;
+    final w = math.min(maxPicW, math.max(12, roundDown6((devW / k).floor())));
+    final h = math.min(maxPicH, math.max(12, roundDown6((devH / k).floor())));
+    return StoryFrame(w, h, k);
+  }
 
   /// Solid floor footprints matching the 3D kitchen furniture placements.
   late final List<TownObstacleRect> obstacles = List.unmodifiable([
@@ -108,12 +149,28 @@ final class TownKitchen3dScene {
       yaw: corner.yaw,
     );
     final b = PpBuild(e);
-    final bgRgb = switch (block) {
-      TownTimeBlock.evening => const [16, 15, 22],
-      TownTimeBlock.night => const [11, 13, 21],
-      _ => const [22, 20, 26],
+    final (centerRgb, edgeRgb) = switch (block) {
+      TownTimeBlock.evening => (const [26, 23, 30], const [17, 15, 22]),
+      TownTimeBlock.night => (const [18, 20, 30], const [12, 14, 22]),
+      _ => (const [38, 33, 36], const [24, 21, 26]),
     };
-    e.pix.fillRange(0, e.pix.length, e.rgb(bgRgb[0], bgRgb[1], bgRgb[2]));
+    final cxBg = width * 0.5;
+    final cyBg = height * 0.46;
+    for (var py = 0; py < height; py++) {
+      final dy = (py - cyBg) / (height * 0.58);
+      final vert = 1.0 - (py / math.max(1, height - 1)) * 0.25;
+      final rowOff = py * width;
+      for (var px = 0; px < width; px++) {
+        final dx = (px - cxBg) / (width * 0.58);
+        final r2 = (dx * dx + dy * dy).clamp(0.0, 1.0);
+        final t = ((1.0 - r2) * vert).clamp(0.0, 1.0);
+        e.pix[rowOff + px] = e.rgb(
+          e.lerp(edgeRgb[0], centerRgb[0], t),
+          e.lerp(edgeRgb[1], centerRgb[1], t),
+          e.lerp(edgeRgb[2], centerRgb[2], t),
+        );
+      }
+    }
     e.zb.fillRange(0, e.zb.length, -100.0);
     e.ground.fillRange(0, e.ground.length, 0);
     e.groundZ.fillRange(0, e.groundZ.length, -100.0);
