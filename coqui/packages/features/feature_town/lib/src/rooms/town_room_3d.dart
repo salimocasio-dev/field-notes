@@ -334,7 +334,7 @@ abstract final class TownRoom3dRenderer {
     if (block != TownTimeBlock.evening && block != TownTimeBlock.night) return;
     final p = engine.project(wx, wy, 0);
     final strength = block == TownTimeBlock.night ? 0.36 : 0.24;
-    final radius = 92.0;
+    final radius = engine.S * 2.88;
     final ry = radius * 0.65;
     final x0 = math.max(0, (p.sx - radius).floor());
     final x1 = math.min(engine.W - 1, (p.sx + radius).ceil());

@@ -12,17 +12,21 @@ final class TownKitchen3dScene {
 
   final TownPointPack? pointPack;
 
-  final int width = 288;
-  final int height = 384;
-  final double scale = 32.0;
+  final int width = 420;
+  final int height = 360;
+  final double scale = 46.0;
   final double originX = 0.0;
-  final double originY = 36.0;
+  final double originY = 50.0;
+
+  static const int roomMarginX = 16;
+  static const int roomMarginY = 24;
 
   static const double halfW = 3.0;
   static const double halfD = 2.6;
   static const double wallH = 2.75;
   static const double wallT = 0.18;
   static const double stoveTopZ = 0.96;
+  static const double tableTopZ = 0.86;
 
   /// Canonical 2D floor layout bounds mapped onto `[-3.0..+3.0] x [-2.6..+2.6]` meters.
   static const Town3dFloorSpace floorSpace = Town3dFloorSpace(
@@ -38,11 +42,49 @@ final class TownKitchen3dScene {
 
   /// Walkable canonical spots for the kitchen cast.
   static const Map<String, TownPoint> safeSpots = {
-    'spawn': (x: 108.0, y: 334.0),
-    'mama_spot': (x: 64.0, y: 324.0),
-    'abuela': (x: 144.0, y: 240.0),
+    'spawn': (x: 112.0, y: 318.0),
+    'mama_spot': (x: 84.0, y: 300.0),
+    'abuela': (x: 102.0, y: 244.0),
     'papa': (x: 68.0, y: 286.0),
   };
+
+  /// Computes the integer-scaled [StoryFrame] for a 3D kitchen viewport.
+  static StoryFrame stageFrameForViewport({
+    required double availW,
+    required double availH,
+    required double dpr,
+    required int pictureW,
+    required int pictureH,
+    required int cameraZoom,
+  }) {
+    final devW = math.max(1.0, availW * dpr);
+    final devH = math.max(1.0, availH * dpr);
+    final playScale = math.max(
+      1,
+      math.max((devH / 306.0).ceil(), devW >= 360 ? 2 : 1),
+    );
+    final overviewScale = math.max(
+      1,
+      math.min(
+        math.max(1, playScale - 1),
+        math.min((devW / 390.0).floor(), (devH / pictureH).floor()),
+      ),
+    );
+    int roundUp6(int v) => ((v + 5) ~/ 6) * 6;
+    int roundDown6(int v) => math.max(6, (v ~/ 6) * 6);
+    final maxPicW = roundDown6(pictureW);
+    final maxPicH = roundDown6(pictureH);
+    if (cameraZoom > 1) {
+      final k = playScale;
+      final w = math.min(maxPicW, math.max(12, roundUp6((devW / k).ceil())));
+      final h = math.min(maxPicH, math.max(12, roundUp6((devH / k).ceil())));
+      return StoryFrame(w, h, k);
+    }
+    final k = overviewScale;
+    final w = math.min(maxPicW, math.max(12, roundDown6((devW / k).floor())));
+    final h = math.min(maxPicH, math.max(12, roundDown6((devH / k).floor())));
+    return StoryFrame(w, h, k);
+  }
 
   /// Solid floor footprints matching the 3D kitchen furniture placements.
   late final List<TownObstacleRect> obstacles = List.unmodifiable([
@@ -108,12 +150,28 @@ final class TownKitchen3dScene {
       yaw: corner.yaw,
     );
     final b = PpBuild(e);
-    final bgRgb = switch (block) {
-      TownTimeBlock.evening => const [16, 15, 22],
-      TownTimeBlock.night => const [11, 13, 21],
-      _ => const [22, 20, 26],
+    final (centerRgb, edgeRgb) = switch (block) {
+      TownTimeBlock.evening => (const [26, 23, 30], const [17, 15, 22]),
+      TownTimeBlock.night => (const [18, 20, 30], const [12, 14, 22]),
+      _ => (const [38, 33, 36], const [24, 21, 26]),
     };
-    e.pix.fillRange(0, e.pix.length, e.rgb(bgRgb[0], bgRgb[1], bgRgb[2]));
+    final cxBg = width * 0.5;
+    final cyBg = height * 0.46;
+    for (var py = 0; py < height; py++) {
+      final dy = (py - cyBg) / (height * 0.58);
+      final vert = 1.0 - (py / math.max(1, height - 1)) * 0.25;
+      final rowOff = py * width;
+      for (var px = 0; px < width; px++) {
+        final dx = (px - cxBg) / (width * 0.58);
+        final r2 = (dx * dx + dy * dy).clamp(0.0, 1.0);
+        final t = ((1.0 - r2) * vert).clamp(0.0, 1.0);
+        e.pix[rowOff + px] = e.rgb(
+          e.lerp(edgeRgb[0], centerRgb[0], t),
+          e.lerp(edgeRgb[1], centerRgb[1], t),
+          e.lerp(edgeRgb[2], centerRgb[2], t),
+        );
+      }
+    }
     e.zb.fillRange(0, e.zb.length, -100.0);
     e.ground.fillRange(0, e.ground.length, 0);
     e.groundZ.fillRange(0, e.groundZ.length, -100.0);
@@ -672,11 +730,6 @@ final class TownKitchen3dScene {
       return (x: l.x, y: l.y);
     }
 
-    final tableProp = pack?['prop_dining_table'];
-    final tableTopZ = tableProp != null
-        ? (tableProp.bounds.maxY - tableProp.bounds.minY) * 1.38 - 0.02
-        : 0.94;
-
     // Large appliances & furniture (solid crisp PpBuild architecture)
     _draw3dFridge(e, b, out, standAtWorld(-1.55, -1.20));
     _draw3dStove(e, b);
@@ -710,35 +763,11 @@ final class TownKitchen3dScene {
       fallbackColor: const [74, 76, 84],
     );
 
-    placeProp(
-      id: 'ta_fh_kitchen_table',
-      touchAreaId: 'ta_fh_kitchen_table',
-      itemId: 'item_table',
-      propId: 'prop_dining_table',
-      wx: 1.18,
-      wy: 0.68,
-      floorZ: 0.0,
-      yaw: 0.0,
-      propScale: 1.38,
-      standPoint: standAtWorld(1.18, 1.68),
-      fallbackSize: (w: 1.38, d: 1.38, h: 0.96),
-      fallbackColor: const [174, 124, 78],
-    );
-
-    placeProp(
-      id: 'decor_chair',
-      propId: 'prop_bistro_chair',
-      wx: 2.24,
-      wy: 0.68,
-      floorZ: 0.0,
-      yaw: -math.pi / 2,
-      propScale: 0.95,
-      fallbackSize: (w: 0.56, d: 0.56, h: 0.95),
-      fallbackColor: const [154, 108, 70],
-    );
+    final tableStand = standAtWorld(1.18, 1.68);
+    _draw3dDiningTable(e, b, out, tableStand);
+    _draw3dBistroChair(e, b);
 
     // Tabletop items
-    final tableStand = standAtWorld(1.18, 1.68);
     placeProp(
       id: 'ta_fh_kitchen_plate',
       touchAreaId: 'ta_fh_kitchen_plate',
@@ -1218,5 +1247,79 @@ final class TownKitchen3dScene {
       }
     }
     b.shadowBox(-0.94, -2.58, -0.06, -1.76, 1.16, 0.26);
+  }
+
+  void _draw3dDiningTable(
+    PpEngine e,
+    PpBuild b,
+    List<Town3dHitTarget> out,
+    TownPoint standPoint,
+  ) {
+    const legOak = [136, 90, 52];
+    const apronOak = [148, 98, 58];
+    const topOak = [184, 130, 82];
+    const topSurface = [198, 144, 94];
+
+    for (final lx in const [1.18 - 0.36, 1.18 + 0.36]) {
+      for (final ly in const [0.68 - 0.36, 0.68 + 0.36]) {
+        b.drum(lx, ly, 0.0, tableTopZ - 0.08, 0.055, legOak);
+      }
+    }
+    b.drum(1.18, 0.68, tableTopZ - 0.14, tableTopZ - 0.06, 0.56, apronOak);
+    b.drum(1.18, 0.68, tableTopZ - 0.06, tableTopZ, 0.68, topOak);
+    b.drum(1.18, 0.68, tableTopZ - 0.015, tableTopZ, 0.64, topSurface);
+    b.shadowBox(0.56, 0.06, 1.80, 1.30, tableTopZ, 0.24);
+
+    out.add(
+      Town3dHitTarget(
+        id: 'ta_fh_kitchen_table',
+        touchAreaId: 'ta_fh_kitchen_table',
+        itemId: 'item_table',
+        box: e.projectBox(
+          const (x: 0.50, y: 0.00, z: 0.0),
+          const (x: 1.86, y: 1.36, z: tableTopZ),
+        ),
+        worldCenter: const (x: 1.18, y: 0.68, z: 0.0),
+        standPoint: standPoint,
+      ),
+    );
+  }
+
+  void _draw3dBistroChair(PpEngine e, PpBuild b) {
+    const iron = [52, 56, 64];
+    const seatWood = [176, 124, 78];
+    const seatBevel = [192, 138, 90];
+
+    for (final lx in const [2.24 - 0.19, 2.24 + 0.19]) {
+      for (final ly in const [0.68 - 0.19, 0.68 + 0.19]) {
+        b.fastBlock(
+          lx - 0.025,
+          ly - 0.025,
+          0.0,
+          lx + 0.025,
+          ly + 0.025,
+          0.48,
+          iron,
+        );
+      }
+    }
+    // Iron side and cross stretchers
+    b.fastBlock(2.025, 0.49, 0.16, 2.075, 0.87, 0.20, iron);
+    b.fastBlock(2.405, 0.49, 0.16, 2.455, 0.87, 0.20, iron);
+    b.fastBlock(2.05, 0.465, 0.16, 2.43, 0.515, 0.20, iron);
+    b.fastBlock(2.05, 0.845, 0.16, 2.43, 0.895, 0.20, iron);
+
+    // Warm wooden seat & top bevel
+    b.drum(2.24, 0.68, 0.46, 0.52, 0.26, seatWood);
+    b.drum(2.24, 0.68, 0.50, 0.52, 0.23, seatBevel);
+
+    // Dark iron backrest on East (+X) side
+    b.fastBlock(2.43, 0.47, 0.50, 2.49, 0.53, 0.96, iron);
+    b.fastBlock(2.43, 0.83, 0.50, 2.49, 0.89, 0.96, iron);
+    b.fastBlock(2.43, 0.47, 0.90, 2.49, 0.89, 0.96, iron);
+    b.fastBlock(2.43, 0.47, 0.68, 2.49, 0.89, 0.73, iron);
+    b.fastBlock(2.43, 0.65, 0.52, 2.49, 0.71, 0.92, iron);
+
+    b.shadowBox(1.98, 0.42, 2.50, 0.94, 0.96, 0.18);
   }
 }

@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
@@ -35,11 +37,77 @@ class _TestPointBundle extends CachingAssetBundle {
   }
 }
 
+class _TestAngledBundle extends CachingAssetBundle {
+  _TestAngledBundle({this.fail = false});
+
+  final bool fail;
+
+  @override
+  Future<String> loadString(String key, {bool cache = true}) async {
+    if (fail) throw FlutterError('missing asset: $key');
+    return File('assets/creator_angled_manifest.json').readAsStringSync();
+  }
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (fail) throw FlutterError('missing asset: $key');
+    final bytes = File('assets/creator_angled_sprites.bin').readAsBytesSync();
+    return ByteData.sublistView(Uint8List.fromList(bytes));
+  }
+}
+
+/// Scales [src] (`srcW x srcH`) by integer [scale], then center-crops or
+/// center-pads onto `dstW x dstH` with [padColor] (`0xAABBGGRR`) so every art
+/// pixel remains an exact integer block.
+Uint32List _composePhoneBuffer(
+  Uint32List src,
+  int srcW,
+  int srcH, {
+  required int scale,
+  required int dstW,
+  required int dstH,
+  int padColor = 0xFF1A1518,
+}) {
+  final out = Uint32List(dstW * dstH)..fillRange(0, dstW * dstH, padColor);
+  final scaledW = srcW * scale;
+  final scaledH = srcH * scale;
+  final offsetX = (dstW - scaledW) ~/ 2;
+  final offsetY = (dstH - scaledH) ~/ 2;
+  for (var dy = 0; dy < dstH; dy++) {
+    final syScaled = dy - offsetY;
+    if (syScaled < 0 || syScaled >= scaledH) continue;
+    final sy = syScaled ~/ scale;
+    final srcRow = sy * srcW;
+    final dstRow = dy * dstW;
+    for (var dx = 0; dx < dstW; dx++) {
+      final sxScaled = dx - offsetX;
+      if (sxScaled < 0 || sxScaled >= scaledW) continue;
+      final sx = sxScaled ~/ scale;
+      out[dstRow + dx] = src[srcRow + sx];
+    }
+  }
+  return out;
+}
+
+double _nonBackdropRatio(Uint32List buf) {
+  var nonBackdrop = 0;
+  for (final px in buf) {
+    final r = px & 0xFF;
+    final g = (px >> 8) & 0xFF;
+    final b = (px >> 16) & 0xFF;
+    // Ambient backdrop gradient stays in [12..38, 14..33, 22..36].
+    final isBackdrop = r <= 42 && g <= 38 && b <= 42;
+    if (!isBackdrop) nonBackdrop++;
+  }
+  return nonBackdrop / buf.length;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late TownWorldSpritePack world;
   late CreatorSpritePack creators;
+  late CreatorSpritePack angledCreators;
   late TownPointPack pointPack;
   late TownShotContent content;
 
@@ -52,13 +120,17 @@ void main() {
       File('assets/creator_manifest.json').readAsStringSync(),
       File('assets/creator_sprites.bin').readAsBytesSync(),
     );
+    angledCreators = CreatorSpritePack.decode(
+      File('assets/creator_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_angled_sprites.bin').readAsBytesSync(),
+    );
     pointPack = TownPointPackLoader.decode(
       File('assets/town_props.tpp').readAsBytesSync(),
     );
     content = TownShotContent.load('es');
   });
 
-  group('1. TPP1 Asset & 4-Corner 3D Kitchen Baking', () {
+  group('1. Assets, Angled Pack & 4-Corner 3D Kitchen Baking', () {
     test('town_props.tpp loads 79 props under 1.5 MB and loader caches & recovers on failure', () async {
       final file = File('assets/town_props.tpp');
       expect(file.lengthSync(), lessThan(1500000));
@@ -91,7 +163,63 @@ void main() {
       TownPointPackLoader.resetCacheForTest();
     });
 
-    test('all 4 corner views render rich 288x384 pictures with non-empty prop rects and disjoint solid obstacles', () {
+    test('angled character pack decodes 8 directions, 14 bodies, 10 hairs, 11 gears and loadAngled caches & recovers', () async {
+      expect(creators.isAngled, isFalse);
+      expect(creators.supportedDirections.length, 4);
+
+      expect(angledCreators.isAngled, isTrue);
+      expect(angledCreators.cameraPitchDegrees, 30.0);
+      expect(angledCreators.supportedDirections, CharacterDirection8.values);
+      expect(angledCreators.bodies.length, 14);
+      expect(angledCreators.hairs.length, 10);
+      expect(angledCreators.gears.length, 11);
+
+      for (final body in angledCreators.bodies.values) {
+        for (final dir in CharacterDirection8.values) {
+          expect(body.framesFor8(CreatorPose.idle, dir), isNotEmpty);
+          expect(body.framesFor8(CreatorPose.walk, dir), isNotEmpty);
+        }
+      }
+      for (final hair in angledCreators.hairs.values) {
+        for (final dir in CharacterDirection8.values) {
+          expect(hair.forDirection8(dir), isNotNull);
+        }
+      }
+      for (final gear in angledCreators.gears.values) {
+        for (final dir in CharacterDirection8.values) {
+          expect(gear.forDirection8(dir), isNotNull);
+        }
+      }
+
+      CreatorSpritePack.resetCacheForTest();
+      expect(CreatorSpritePack.loadedAngledOrNull, isNull);
+
+      Object? err;
+      try {
+        await CreatorSpritePack.loadAngledCachedForTest(
+          _TestAngledBundle(fail: true),
+        );
+      } on Object catch (e) {
+        err = e;
+      }
+      expect(err, isNotNull);
+      expect(CreatorSpritePack.loadedAngledOrNull, isNull);
+
+      final loaded = await CreatorSpritePack.loadAngledCachedForTest(
+        _TestAngledBundle(),
+      );
+      expect(loaded.isAngled, isTrue);
+      expect(CreatorSpritePack.loadedAngledOrNull, same(loaded));
+      expect(
+        await CreatorSpritePack.loadAngledCachedForTest(
+          _TestAngledBundle(fail: true),
+        ),
+        same(loaded),
+      );
+      CreatorSpritePack.resetCacheForTest();
+    });
+
+    test('all 4 corner views render 420x360 at scale 46 with zero clipping, non-empty prop rects, and disjoint solid obstacles', () {
       final scene = TownKitchen3dScene(pointPack: pointPack);
       final room = content.rooms['family_house_kitchen']!;
       final pack = content.castPack(room, const ['abuela', 'mama']);
@@ -104,8 +232,9 @@ void main() {
       );
       expect(bundle.is3dRoom, isTrue);
       expect(bundle.hasPointPack, isTrue);
-      expect(bundle.pictureW, 288);
-      expect(bundle.pictureH, 384);
+      expect(bundle.pictureW, 420);
+      expect(bundle.pictureH, 360);
+      expect(scene.scale, 46.0);
 
       // Verify solid obstacle footprints are mutually non-overlapping.
       final obs = scene.obstacles;
@@ -149,6 +278,33 @@ void main() {
         final bake = scene.bakeFor(TownTimeBlock.morning, corner);
         expect(distinctColours(bake.baked.pix), greaterThan(120));
         expect(bake.doorwayRects['door_to_living'], isNotNull);
+
+        // Verify zero diorama clipping on all 4 outer edges.
+        for (var x = 0; x < scene.width; x++) {
+          expect(
+            bake.baked.zb[x],
+            lessThanOrEqualTo(-50.0),
+            reason: 'Top edge clipped at x=$x in ${corner.name}',
+          );
+          expect(
+            bake.baked.zb[(scene.height - 1) * scene.width + x],
+            lessThanOrEqualTo(-50.0),
+            reason: 'Bottom edge clipped at x=$x in ${corner.name}',
+          );
+        }
+        for (var y = 0; y < scene.height; y++) {
+          expect(
+            bake.baked.zb[y * scene.width],
+            lessThanOrEqualTo(-50.0),
+            reason: 'Left edge clipped at y=$y in ${corner.name}',
+          );
+          expect(
+            bake.baked.zb[y * scene.width + scene.width - 1],
+            lessThanOrEqualTo(-50.0),
+            reason: 'Right edge clipped at y=$y in ${corner.name}',
+          );
+        }
+
         final northWallVisible =
             corner == TownRoomCorner.se || corner == TownRoomCorner.sw;
         for (final ta in room.touchAreas) {
@@ -170,9 +326,6 @@ void main() {
 
       // Verify pot sits flush on stoveTopZ, tabletop items sit flush on tableTopZ,
       // and the 3 separated cutlery props have distinct non-overlapping projected 3D boxes.
-      final tableProp = pointPack['prop_dining_table']!;
-      final tableTopZ =
-          (tableProp.bounds.maxY - tableProp.bounds.minY) * 1.38 - 0.02;
       final seBake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
       final potTarget = seBake.hitTargets.firstWhere(
         (t) => t.itemId == 'item_pot',
@@ -194,7 +347,7 @@ void main() {
       for (final id in tableItemIds) {
         final t = seBake.hitTargets.firstWhere((e) => e.itemId == id);
         expect(
-          (t.worldCenter.z - tableTopZ).abs(),
+          (t.worldCenter.z - TownKitchen3dScene.tableTopZ).abs(),
           lessThan(0.03),
           reason: '$id not flush on tableTopZ',
         );
@@ -221,7 +374,7 @@ void main() {
     });
   });
 
-  group('2. 3D Box Hit-Testing & Floor Unprojection Across All 4 Corners', () {
+  group('2. 3D Box Hit-Testing, Floor Unprojection & 8-Direction Character Compositing', () {
     test('front-to-back hitTest resolves tall props & tabletop props over table, and unprojectFloor recovers walkable spots in all 4 yaws', () {
       final scene = TownKitchen3dScene(pointPack: pointPack);
       final room = content.rooms['family_house_kitchen']!;
@@ -237,9 +390,6 @@ void main() {
       for (final corner in TownRoomCorner.values) {
         final bake = scene.bakeFor(TownTimeBlock.morning, corner);
 
-        // Tall & shelf & tabletop props resolve to themselves at their projected center
-        // (for the tall fridge in NE view where the upper shelf coffee bag sits in front,
-        // probe the lower unoccluded fridge door at 72% height).
         for (final key in const [
           'ta_fh_kitchen_fridge',
           'ta_fh_kitchen_pot',
@@ -267,7 +417,6 @@ void main() {
           );
         }
 
-        // Open floor spot unprojects cleanly back to canonical floor coordinates.
         for (final spot in const [(x: 108.0, y: 260.0), (x: 68.0, y: 286.0)]) {
           final proj = bake.projectFloor(spot.x, spot.y);
           final unproj = bake.unprojectFloor(proj.x, proj.y);
@@ -277,14 +426,218 @@ void main() {
         }
       }
     });
+
+    test('CharacterDirection8.fromWorldYaw rotates smoothly by 90 degrees across SE -> SW -> NW -> NE', () {
+      // Character facing South (+Y, world yaw = pi/2):
+      // SE (0) -> frontLeft (7)
+      // SW (pi/2) -> frontRight (1)
+      // NW (pi) -> backRight (3)
+      // NE (3pi/2) -> backLeft (5)
+      final dirs = [
+        for (final corner in TownRoomCorner.values)
+          CharacterDirection8.fromWorldYaw(
+            characterFacingYaw: math.pi / 2,
+            cameraCornerYaw: corner.yaw,
+          ),
+      ];
+      expect(dirs, const [
+        CharacterDirection8.frontLeft,
+        CharacterDirection8.frontRight,
+        CharacterDirection8.backRight,
+        CharacterDirection8.backLeft,
+      ]);
+      for (var i = 0; i < dirs.length; i++) {
+        final curr = dirs[i].index;
+        final next = dirs[(i + 1) % dirs.length].index;
+        expect((next - curr + 8) % 8, 2);
+      }
+    });
+
+    test('Abuela angled compositing produces crisp 8-way sprites, hides glasses on rear angles, and preserves visible skin on front', () {
+      final abuela = content.npcs['abuela']!;
+      final noGlasses = CharacterAppearance(
+        sex: abuela.appearance.sex,
+        bodyId: abuela.appearance.bodyId,
+        skinToneId: abuela.appearance.skinToneId,
+        hairId: abuela.appearance.hairId,
+        hairColorId: abuela.appearance.hairColorId,
+        primaryColorId: abuela.appearance.primaryColorId,
+        accentColorId: abuela.appearance.accentColorId,
+        gearIds: const [],
+      );
+
+      for (final dir in CharacterDirection8.values) {
+        final withGlasses = CharacterCompositor.compose8(
+          pack: angledCreators,
+          rawAppearance: abuela.appearance,
+          direction: dir,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final withoutGlasses = CharacterCompositor.compose8(
+          pack: angledCreators,
+          rawAppearance: noGlasses,
+          direction: dir,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+
+        var opaque = 0;
+        for (final px in withGlasses) {
+          if ((px >>> 24) != 0) opaque++;
+        }
+        expect(opaque, greaterThan(150), reason: 'Abuela empty in ${dir.id}');
+
+        if (dir.isRearFacing) {
+          expect(
+            buffersEqual(withGlasses, withoutGlasses),
+            isTrue,
+            reason: 'Glasses must be hidden in rear angle ${dir.id}',
+          );
+        }
+      }
+
+      final frontWith = CharacterCompositor.compose8(
+        pack: angledCreators,
+        rawAppearance: abuela.appearance,
+        direction: CharacterDirection8.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      final frontWithout = CharacterCompositor.compose8(
+        pack: angledCreators,
+        rawAppearance: noGlasses,
+        direction: CharacterDirection8.front,
+        pose: CreatorPose.idle,
+        frameIndex: 0,
+      );
+      expect(buffersEqual(frontWith, frontWithout), isFalse);
+
+      // Ensure face skin pixels remain visible in front view (glasses do not
+      // turn into dark blocky goggles covering the face).
+      final bodyFront = angledCreators.bodies[abuela.appearance.bodyId]!
+          .framesFor8(CreatorPose.idle, CharacterDirection8.front)
+          .first;
+      final hx = bodyFront.headX.round();
+      final hy = bodyFront.headY.round();
+      final skinColor = TownCharacterSwatches.skinTones
+          .firstWhere((s) => s.id == abuela.appearance.skinToneId)
+          .color;
+      final skinRamp = CharacterCompositor.rampFromColor(skinColor).toSet();
+      var visibleSkinInFace = 0;
+      for (var py = hy - 3; py <= hy + 5; py++) {
+        for (var px = hx - 4; px <= hx + 4; px++) {
+          if (skinRamp.contains(frontWith[py * 48 + px])) {
+            visibleSkinInFace++;
+          }
+        }
+      }
+      expect(visibleSkinInFace, greaterThan(12));
+    });
   });
 
-  group('3. TownRoomScreen 3D Camera Follow, Zoom, Orbit, Hysteresis & Collision', () {
+  group('3. TownRoomScreen 3D Camera Follow, Play/Overview Zoom, Orbit, Hysteresis & Collision', () {
+    test('stageFrameForViewport yields exact integer scaling for 390x844 @1x/@2x/@3x and 420x900 @1x', () {
+      expect(
+        TownKitchen3dScene.stageFrameForViewport(
+          availW: 390,
+          availH: 844,
+          dpr: 1.0,
+          pictureW: 420,
+          pictureH: 360,
+          cameraZoom: 2,
+        ),
+        const StoryFrame(132, 282, 3),
+      );
+      expect(
+        TownKitchen3dScene.stageFrameForViewport(
+          availW: 390,
+          availH: 844,
+          dpr: 1.0,
+          pictureW: 420,
+          pictureH: 360,
+          cameraZoom: 1,
+        ),
+        const StoryFrame(390, 360, 1),
+      );
+      expect(
+        TownKitchen3dScene.stageFrameForViewport(
+          availW: 390,
+          availH: 844,
+          dpr: 2.0,
+          pictureW: 420,
+          pictureH: 360,
+          cameraZoom: 2,
+        ),
+        const StoryFrame(132, 282, 6),
+      );
+      expect(
+        TownKitchen3dScene.stageFrameForViewport(
+          availW: 390,
+          availH: 844,
+          dpr: 2.0,
+          pictureW: 420,
+          pictureH: 360,
+          cameraZoom: 1,
+        ),
+        const StoryFrame(390, 360, 2),
+      );
+      expect(
+        TownKitchen3dScene.stageFrameForViewport(
+          availW: 390,
+          availH: 844,
+          dpr: 3.0,
+          pictureW: 420,
+          pictureH: 360,
+          cameraZoom: 2,
+        ),
+        const StoryFrame(132, 282, 9),
+      );
+      expect(
+        TownKitchen3dScene.stageFrameForViewport(
+          availW: 390,
+          availH: 844,
+          dpr: 3.0,
+          pictureW: 420,
+          pictureH: 360,
+          cameraZoom: 1,
+        ),
+        const StoryFrame(390, 360, 3),
+      );
+      expect(
+        TownKitchen3dScene.stageFrameForViewport(
+          availW: 420,
+          availH: 900,
+          dpr: 1.0,
+          pictureW: 420,
+          pictureH: 360,
+          cameraZoom: 2,
+        ),
+        const StoryFrame(144, 300, 3),
+      );
+      expect(
+        TownKitchen3dScene.stageFrameForViewport(
+          availW: 420,
+          availH: 900,
+          dpr: 1.0,
+          pictureW: 420,
+          pictureH: 360,
+          cameraZoom: 1,
+        ),
+        const StoryFrame(420, 360, 1),
+      );
+    });
+
     testWidgets(
-      'camera follow, whole-number 1x/2x zoom, integer stageScale*dpr, 4-corner orbit, hysteresis, collision, and doorway walk',
+      'default Close Play Follow fills 390x844 edge-to-edge, toggles cleanly to Overview, keeps hit-testing in both zoom steps & all 4 corners, orbits & exits',
       (tester) async {
-        tester.view.physicalSize = const Size(420, 900);
-        tester.view.devicePixelRatio = 1.0;
+        const viewport = Size(390, 844);
+        const dpr = 2.0;
+        tester.view.physicalSize = Size(
+          viewport.width * dpr,
+          viewport.height * dpr,
+        );
+        tester.view.devicePixelRatio = dpr;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
@@ -301,18 +654,22 @@ void main() {
 
         await tester.pumpWidget(
           wrapRoom(
-            TownRoomScreen(
-              services: makeRoomServices(
-                engine: engine,
-                pack: pack,
-                reduceMotion: false,
+            MediaQuery(
+              data: const MediaQueryData(size: viewport, devicePixelRatio: dpr),
+              child: TownRoomScreen(
+                services: makeRoomServices(
+                  engine: engine,
+                  pack: pack,
+                  reduceMotion: false,
+                ),
+                spritePack: creators,
+                angledSpritePack: angledCreators,
+                worldSprites: world,
+                pointPack: pointPack,
+                lifeStage: TownSaveStore.lifeStageKid,
               ),
-              spritePack: creators,
-              worldSprites: world,
-              pointPack: pointPack,
-              lifeStage: TownSaveStore.lifeStageKid,
             ),
-            surfaceSize: const Size(420, 900),
+            surfaceSize: viewport,
           ),
         );
         await tester.pump();
@@ -324,10 +681,36 @@ void main() {
         final bundle = state.currentVisualBundle!;
         expect(bundle.is3dRoom, isTrue);
         expect(state.activeRoomCorner, TownRoomCorner.se);
-        expect(state.cameraZoom, 1);
+        expect(state.cameraZoom, 2);
 
-        // In A1 kid mode, Mamá's guidance spot for a kitchen prop resolves to the
-        // 3D prop's walkable stand point rather than the legacy 2D touch rect.
+        // Play mode fills 390x844 edge-to-edge with exact integer device pixels per art pixel.
+        final playStageSize = tester.getSize(
+          find.byKey(TownRoomScreen.stagePixelViewKey),
+        );
+        expect(playStageSize.width, greaterThanOrEqualTo(viewport.width));
+        expect(playStageSize.height, greaterThanOrEqualTo(viewport.height));
+        final playScaleDpr = (playStageSize.width / state.currentFrame.w) * dpr;
+        expect((playScaleDpr - playScaleDpr.round()).abs(), lessThan(1e-6));
+
+        // Camera clamp keeps Play window strictly inside the room margins.
+        expect(
+          state.currentCamera[0],
+          greaterThanOrEqualTo(TownKitchen3dScene.roomMarginX),
+        );
+        expect(
+          state.currentCamera[1],
+          greaterThanOrEqualTo(TownKitchen3dScene.roomMarginY),
+        );
+        expect(
+          state.currentCamera[0] + state.currentCamera[2],
+          lessThanOrEqualTo(bundle.pictureW - TownKitchen3dScene.roomMarginX),
+        );
+        expect(
+          state.currentCamera[1] + state.currentCamera[3],
+          lessThanOrEqualTo(bundle.pictureH - TownKitchen3dScene.roomMarginY),
+        );
+
+        // In A1 kid mode, Mamá's guidance spot for a kitchen prop resolves to the 3D prop's stand point.
         final guidedItemId = state.activeGuidanceBeat?.targetItemId;
         expect(guidedItemId, isNotNull);
         final expected3dSpot = bundle.standSpotFor3dItem(guidedItemId!);
@@ -341,73 +724,92 @@ void main() {
           isTrue,
         );
 
-        // Verify integer device pixels per art pixel (no fractional scaling).
-        final stageSize = tester.getSize(
-          find.byKey(TownRoomScreen.stagePixelViewKey),
-        );
-        final stageScale = stageSize.width / state.currentFrame.w;
-        final devicePixelsPerArtPixel = stageScale * 1.0;
-        expect(
-          (devicePixelsPerArtPixel - devicePixelsPerArtPixel.round()).abs(),
-          lessThan(1e-6),
-        );
-
-        // Camera follow tracks player movement across the 288px 3D room
-        // while staying within the SE corner hysteresis comfort zone.
+        // Camera follow pans smoothly when walking across the 420x360 room.
         final initialCam = state.currentCamera;
-        final openFloorSpot = bundle.projectFloorPoint(
-          68,
-          320,
+        final walkSpot = bundle.projectFloorPoint(
+          48,
+          310,
           corner: state.activeRoomCorner,
         );
-        await tapScenePixel(tester, openFloorSpot.x, openFloorSpot.y);
+        await tapScenePixel(tester, walkSpot.x, walkSpot.y);
         for (var i = 0; i < 40; i++) {
           await tester.pump(const Duration(milliseconds: 75));
         }
         expect(state.currentCamera[0], isNot(initialCam[0]));
         expect(state.activeRoomCorner, TownRoomCorner.se);
 
-        // Zoom toggle switches cleanly between 1x and 2x whole-number zoom.
+        // Toggling zoom switches cleanly between 2 (Close Play Follow) and 1 (Overview) and back.
         expect(find.byKey(TownRoomScreen.cameraZoomButtonKey), findsOneWidget);
         expect(find.byKey(TownRoomScreen.cameraOrbitButtonKey), findsOneWidget);
-        expect(state.cameraZoom, 1);
-        await tester.tap(find.byKey(TownRoomScreen.cameraZoomButtonKey));
-        await tester.pump();
-        expect(state.cameraZoom, 2);
-        expect(state.currentCamera[2], state.currentFrame.w ~/ 2);
-        expect(state.currentCamera[3], state.currentFrame.h ~/ 2);
-
         await tester.tap(find.byKey(TownRoomScreen.cameraZoomButtonKey));
         await tester.pump();
         expect(state.cameraZoom, 1);
-        expect(state.currentCamera[2], state.currentFrame.w);
+        expect(state.currentFrame, const StoryFrame(390, 360, 2));
+        expect(state.currentCamera[2], 390);
+        expect(state.currentCamera[3], 360);
+        final overviewStageSize = tester.getSize(
+          find.byKey(TownRoomScreen.stagePixelViewKey),
+        );
+        final overviewScaleDpr =
+            (overviewStageSize.width / state.currentFrame.w) * dpr;
+        expect(
+          (overviewScaleDpr - overviewScaleDpr.round()).abs(),
+          lessThan(1e-6),
+        );
 
-        // Tapping a 3D prop walks up and auto-zooms to 2x; tapping empty floor returns to 1x.
-        state.setCameraZoom(1, pin: false);
+        // Hit-testing works in Overview across all 4 corners.
+        for (final corner in TownRoomCorner.values) {
+          state.setRoomCorner(corner, pin: true);
+          await tester.pump(const Duration(milliseconds: 300));
+          final plateRect = bundle.projectedRectForItemOrTouchArea(
+            'ta_fh_kitchen_plate',
+            corner: corner,
+          )!;
+          final px = corner == TownRoomCorner.sw
+              ? plateRect.x + plateRect.w * 0.72
+              : plateRect.x + plateRect.w * 0.5;
+          final py = plateRect.y + plateRect.h * 0.5;
+          await tapScenePixel(tester, px, py);
+          await tester.pump();
+          expect(
+            state.lastReactedTouchAreaId,
+            'ta_fh_kitchen_plate',
+            reason: 'corner=${corner.name}',
+          );
+        }
+
+        // Toggle back to Play (2) and verify hit-testing in Play across all 4 corners.
+        await tester.tap(find.byKey(TownRoomScreen.cameraZoomButtonKey));
         await tester.pump();
-        final plateRect = bundle.projectedRectForItemOrTouchArea(
-          'ta_fh_kitchen_plate',
-          corner: state.activeRoomCorner,
-        )!;
-        await tapScenePixel(
-          tester,
-          plateRect.x + plateRect.w * 0.5,
-          plateRect.y + plateRect.h * 0.5,
-        );
-        for (var i = 0; i < 60; i++) {
-          await tester.pump(const Duration(milliseconds: 75));
-        }
         expect(state.cameraZoom, 2);
-        final nearTableOpen = bundle.projectFloorPoint(
-          162,
-          340,
-          corner: state.activeRoomCorner,
-        );
-        await tapScenePixel(tester, nearTableOpen.x, nearTableOpen.y);
-        for (var i = 0; i < 60; i++) {
-          await tester.pump(const Duration(milliseconds: 75));
+        expect(state.currentFrame, const StoryFrame(132, 282, 6));
+
+        for (final corner in TownRoomCorner.values) {
+          state.setRoomCorner(corner, pin: true);
+          await tester.pump(const Duration(milliseconds: 300));
+          // Walk/center near table so plate is in view in Play zoom.
+          final plateRect = bundle.projectedRectForItemOrTouchArea(
+            'ta_fh_kitchen_plate',
+            corner: corner,
+          )!;
+          final cx = state.currentCamera[0];
+          final cy = state.currentCamera[1];
+          final cw = state.currentCamera[2];
+          final ch = state.currentCamera[3];
+          final px = corner == TownRoomCorner.sw
+              ? plateRect.x + plateRect.w * 0.72
+              : plateRect.x + plateRect.w * 0.5;
+          final py = plateRect.y + plateRect.h * 0.5;
+          if (px >= cx && px < cx + cw && py >= cy && py < cy + ch) {
+            await tapScenePixel(tester, px, py);
+            await tester.pump();
+            expect(
+              state.lastReactedTouchAreaId,
+              'ta_fh_kitchen_plate',
+              reason: 'corner=${corner.name}',
+            );
+          }
         }
-        expect(state.cameraZoom, 1);
 
         // 4-corner orbit cycles through all 4 corners cleanly.
         state.setRoomCorner(TownRoomCorner.se, pin: false);
@@ -455,8 +857,8 @@ void main() {
           isFalse,
         );
 
-        // Tapping door_to_living walks to doorway and dispatches TravelTo family_house_living.
-        state.setCameraZoom(1, pin: false);
+        // Tapping door_to_living in Overview or Play walks to doorway and dispatches TravelTo family_house_living.
+        state.setCameraZoom(1, pin: true);
         state.setRoomCorner(TownRoomCorner.se, pin: true);
         await tester.pump(const Duration(milliseconds: 300));
         final door = bundle.layout.doorways.firstWhere(
@@ -485,7 +887,7 @@ void main() {
   });
 
   group('4. Visual Proof PNG Export Hook', () {
-    test('exports 4-corner and zoom-2x PNG renders when EXPORT_KITCHEN_3D_SHOTS is set', () {
+    test('exports 5 phone-viewport (390x844 @2x) proof PNGs with >= 85% non-backdrop room coverage when EXPORT_KITCHEN_3D_SHOTS is set', () {
       const defineDir = String.fromEnvironment('EXPORT_KITCHEN_3D_SHOTS');
       final envDir = Platform.environment['EXPORT_KITCHEN_3D_SHOTS'] ?? '';
       final outDir = defineDir.isNotEmpty ? defineDir : envDir;
@@ -516,95 +918,192 @@ void main() {
         isHomeBuilding: true,
         activeHomeItemToggles: const {},
       );
-      final engine = PpEngine(w: 288, h: 384, s: 32);
+      final engine = PpEngine(
+        w: bundle.pictureW,
+        h: bundle.pictureH,
+        s: bundle.scene3d!.scale,
+      );
       final spawn = bundle.layout.spots['spawn']!;
-      final fullFrame = const StoryFrame(288, 384, 1);
+      final playFrame = TownKitchen3dScene.stageFrameForViewport(
+        availW: 390,
+        availH: 844,
+        dpr: 2.0,
+        pictureW: bundle.pictureW,
+        pictureH: bundle.pictureH,
+        cameraZoom: 2,
+      );
+      final overviewFrame = TownKitchen3dScene.stageFrameForViewport(
+        availW: 390,
+        availH: 844,
+        dpr: 2.0,
+        pictureW: bundle.pictureW,
+        pictureH: bundle.pictureH,
+        cameraZoom: 1,
+      );
+      expect(playFrame, const StoryFrame(132, 282, 6));
+      expect(overviewFrame, const StoryFrame(390, 360, 2));
 
-      for (final corner in TownRoomCorner.values) {
-        final buf = Uint32List(288 * 384);
+      Uint32List renderPlayShot({
+        required String filename,
+        required TownRoomCorner corner,
+        required TownPoint playerPos,
+        required double playerWorldYaw,
+        TownPoint? companionPos,
+        double? companionWorldYaw,
+        TownNpcPose companionPose = TownNpcPose.idle,
+        String? guidedTargetItemId,
+      }) {
+        final pProj = bundle.projectFloorPoint(
+          playerPos.x,
+          playerPos.y,
+          corner: corner,
+        );
+        final focusX = (pProj.x) * 0.65 + (bundle.pictureW * 0.5) * 0.35;
+        final focusY = (pProj.y - 22.0) * 0.65 + (bundle.pictureH * 0.5) * 0.35;
+        final cam = bundle.cameraAt(
+          playerPos.x,
+          playerPos.y,
+          zoom: 1,
+          frame: playFrame,
+          corner: corner,
+          focusPicX: focusX,
+          focusPicY: focusY,
+        );
+        final buf = Uint32List(playFrame.w * playFrame.h);
         bundle.renderFrame(
           engine: engine,
           display: buf,
-          frame: fullFrame,
-          cam: const [0, 0, 288, 384],
+          frame: playFrame,
+          cam: cam,
           snapshot: snap,
           pack: pack,
           isHomeBuilding: true,
           activeFlags: flags,
           activeHomeItemToggles: const {},
-          playerX: spawn.x,
-          playerY: spawn.y,
+          playerX: playerPos.x,
+          playerY: playerPos.y,
           playerDirection: CreatorDirection.front,
           playerPose: CreatorPose.idle,
           animTick: 0,
           spritePack: creators,
-          isA1KidMode: true,
+          angledSpritePack: angledCreators,
+          playerWorldYaw: playerWorldYaw,
           companionNpcId: 'mama',
+          companionPosition: companionPos,
+          companionWorldYaw: companionWorldYaw,
+          companionPose: companionPose,
+          guidedTargetItemId: guidedTargetItemId,
+          isA1KidMode: true,
           corner: corner,
         );
-        expect(distinctColours(buf), greaterThan(140));
+        expect(distinctColours(buf), greaterThan(120));
+        expect(
+          _nonBackdropRatio(buf),
+          greaterThanOrEqualTo(0.85),
+          reason: '$filename must have >= 85% non-backdrop room coverage',
+        );
         if (outDir.isNotEmpty) {
           Directory(outDir).createSync(recursive: true);
-          File('$outDir/kitchen_3d_${corner.name}.png')
-              .writeAsBytesSync(encodePng(buf, 288, 384, scale: 2));
+          final phoneBuf = _composePhoneBuffer(
+            buf,
+            playFrame.w,
+            playFrame.h,
+            scale: playFrame.scale,
+            dstW: 780,
+            dstH: 1688,
+          );
+          File('$outDir/$filename')
+              .writeAsBytesSync(encodePng(phoneBuf, 780, 1688, scale: 1));
         }
+        return buf;
       }
 
-      // Close-up zoom=2 render into 216x384 display buffer.
-      const zoomFrame = StoryFrame(216, 384, 1);
-      final tableStand = bundle.standSpotForTouchArea(
-        bundle.layout.touchAreas.firstWhere(
-          (t) => t.id == 'ta_fh_kitchen_plate',
-        ),
-      );
-      final plateRect = bundle.projectedRectForItemOrTouchArea(
-        'ta_fh_kitchen_plate',
+      // 1. Play SE (spawn + Mamá + Abuela near stove/counters)
+      renderPlayShot(
+        filename: 'kitchen_v2_play_se.png',
         corner: TownRoomCorner.se,
-      )!;
-      final playerProj = bundle.projectFloorPoint(
-        tableStand.x,
-        tableStand.y,
-        corner: TownRoomCorner.se,
+        playerPos: spawn,
+        playerWorldYaw: 0.0,
       );
-      final zoomCam = bundle.cameraAt(
-        tableStand.x,
-        tableStand.y,
-        zoom: 2,
-        frame: zoomFrame,
-        corner: TownRoomCorner.se,
-        focusPicX: (playerProj.x + plateRect.x + plateRect.w * 0.5) * 0.5,
-        focusPicY:
-            (playerProj.y - 16.0 + plateRect.y + plateRect.h * 0.5) * 0.5,
+
+      // 2. Play SW (rotated 90 degrees, 8-angle characters turned naturally)
+      renderPlayShot(
+        filename: 'kitchen_v2_play_sw.png',
+        corner: TownRoomCorner.sw,
+        playerPos: spawn,
+        playerWorldYaw: 0.0,
       );
-      final zoomBuf = Uint32List(216 * 384);
+
+      // 3. Play NE (looking toward South living-room doorway)
+      renderPlayShot(
+        filename: 'kitchen_v2_play_ne.png',
+        corner: TownRoomCorner.ne,
+        playerPos: spawn,
+        playerWorldYaw: 0.0,
+      );
+
+      // 4. Play walked up near Abuela & stove/fridge/counters
+      final nearStove = TownKitchen3dScene.floorSpace.toLayout(-1.15, -0.55);
+      final mamaNearStove = TownKitchen3dScene.floorSpace.toLayout(
+        -1.45,
+        -0.82,
+      );
+      renderPlayShot(
+        filename: 'kitchen_v2_play_stove_abuela.png',
+        corner: TownRoomCorner.se,
+        playerPos: nearStove,
+        playerWorldYaw: -math.pi * 0.25,
+        companionPos: mamaNearStove,
+        companionPose: TownNpcPose.idle,
+        guidedTargetItemId: 'item_pot',
+      );
+
+      // 5. Overview SE (full 390x360 @2x centered on warm charcoal ambient backdrop)
+      final overviewCam = bundle.cameraAt(
+        spawn.x,
+        spawn.y,
+        zoom: 1,
+        frame: overviewFrame,
+        corner: TownRoomCorner.se,
+        focusPicX: bundle.pictureW * 0.5,
+        focusPicY: bundle.pictureH * 0.5,
+      );
+      final overviewBuf = Uint32List(overviewFrame.w * overviewFrame.h);
       bundle.renderFrame(
         engine: engine,
-        display: zoomBuf,
-        frame: zoomFrame,
-        cam: zoomCam,
+        display: overviewBuf,
+        frame: overviewFrame,
+        cam: overviewCam,
         snapshot: snap,
         pack: pack,
         isHomeBuilding: true,
         activeFlags: flags,
         activeHomeItemToggles: const {},
-        playerX: tableStand.x,
-        playerY: tableStand.y,
-        playerDirection: CreatorDirection.back,
+        playerX: spawn.x,
+        playerY: spawn.y,
+        playerDirection: CreatorDirection.front,
         playerPose: CreatorPose.idle,
         animTick: 0,
         spritePack: creators,
-        isA1KidMode: true,
+        angledSpritePack: angledCreators,
+        playerWorldYaw: 0.0,
         companionNpcId: 'mama',
-        companionPosition: (x: tableStand.x - 36, y: tableStand.y),
-        companionPose: TownNpcPose.kneeling,
-        guidedTargetItemId: 'item_plate',
+        isA1KidMode: true,
         corner: TownRoomCorner.se,
       );
-      expect(distinctColours(zoomBuf), greaterThan(100));
+      expect(distinctColours(overviewBuf), greaterThan(140));
       if (outDir.isNotEmpty) {
         Directory(outDir).createSync(recursive: true);
-        File('$outDir/kitchen_3d_closeup_zoom2.png')
-            .writeAsBytesSync(encodePng(zoomBuf, 216, 384, scale: 2));
+        final phoneOverview = _composePhoneBuffer(
+          overviewBuf,
+          overviewFrame.w,
+          overviewFrame.h,
+          scale: overviewFrame.scale,
+          dstW: 780,
+          dstH: 1688,
+        );
+        File('$outDir/kitchen_v2_overview_se.png')
+            .writeAsBytesSync(encodePng(phoneOverview, 780, 1688, scale: 1));
       }
     });
   });

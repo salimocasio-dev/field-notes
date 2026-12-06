@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/wording.dart';
@@ -30,6 +32,65 @@ enum CreatorDirection {
     CreatorDirection.back => CreatorDirection.right,
     CreatorDirection.right => CreatorDirection.front,
   };
+}
+
+/// Eight 45-degree viewing directions for 30-degree pitched 3D room characters.
+enum CharacterDirection8 {
+  front('front', 0.0),
+  frontRight('front_right', math.pi / 4),
+  right('right', math.pi / 2),
+  backRight('back_right', 3 * math.pi / 4),
+  back('back', math.pi),
+  backLeft('back_left', 5 * math.pi / 4),
+  left('left', 3 * math.pi / 2),
+  frontLeft('front_left', 7 * math.pi / 4);
+
+  const CharacterDirection8(this.id, this.screenYaw);
+
+  final String id;
+  final double screenYaw;
+
+  bool get isRearFacing =>
+      this == back || this == backLeft || this == backRight;
+
+  bool get isLeftFacing =>
+      this == left || this == backLeft || this == frontLeft;
+
+  CharacterDirection8 get opposite =>
+      CharacterDirection8.values[(index + 4) % 8];
+
+  static CharacterDirection8? byId(String id) {
+    for (final d in values) {
+      if (d.id == id) return d;
+    }
+    return null;
+  }
+
+  static CharacterDirection8 fromCardinal(CreatorDirection d) => switch (d) {
+    CreatorDirection.front => front,
+    CreatorDirection.right => right,
+    CreatorDirection.back => back,
+    CreatorDirection.left => left,
+  };
+
+  CreatorDirection toCardinal() => switch (this) {
+    front || frontRight || frontLeft => CreatorDirection.front,
+    right => CreatorDirection.right,
+    back || backRight || backLeft => CreatorDirection.back,
+    left => CreatorDirection.left,
+  };
+
+  /// Computes screen-relative 8-direction heading from world-space facing
+  /// [characterFacingYaw] (`atan2(dwy, dwx)` where 0 = +X East, pi/2 = +Y South)
+  /// and [cameraCornerYaw] (`TownRoomCorner.yaw`).
+  static CharacterDirection8 fromWorldYaw({
+    required double characterFacingYaw,
+    required double cameraCornerYaw,
+  }) {
+    final relYaw = (math.pi / 4) - (characterFacingYaw - cameraCornerYaw);
+    final octant = (((relYaw / (math.pi / 4)).round()) % 8 + 8) % 8;
+    return CharacterDirection8.values[octant];
+  }
 }
 
 /// Preview animation poses in the Character Creator.

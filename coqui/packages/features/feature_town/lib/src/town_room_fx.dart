@@ -19,10 +19,10 @@ abstract final class TownRoomFx {
 
   static final Map<String, Sprite> _kidCache = {};
 
-  /// A child sprite: the opaque bbox of [cell] scaled by [factor] with the scaler, feet at the bottom row. Cached by [key] and by the pixels of [cell], at most 400 figures.
-  static Sprite kidSprite(Sprite cell, String key, {double factor = kidScale}) {
-    // the key names the figure too: a frame composed before the sprite pack loaded, or for another look, never
-    // stands in for the real child
+  /// Tight-crops the opaque bounding box of [cell] and scales by [factor] with
+  /// [TownSpriteScaler.scale], placing feet flush on row `sprite.h - 1`.
+  /// Cached by [key] and [cell] pixels, at most 400 figures.
+  static Sprite scaleSprite(Sprite cell, String key, {required double factor}) {
     final k = '$key|$factor|${cell.w}x${cell.h}|${Object.hashAll(cell.px)}';
     final hit = _kidCache[k];
     if (hit != null) return hit;
@@ -52,6 +52,13 @@ abstract final class TownRoomFx {
     _kidCache[k] = s;
     return s;
   }
+
+  /// A child sprite: the opaque bbox of [cell] scaled by [factor] with the scaler, feet at the bottom row. Cached by [key] and by the pixels of [cell], at most 400 figures.
+  static Sprite kidSprite(
+    Sprite cell,
+    String key, {
+    double factor = kidScale,
+  }) => scaleSprite(cell, key, factor: factor);
 
   /// Draws [s] with its top-left at ([left], [top]); [alpha] below 255 blends; [flipX] mirrors it.
   static void blit(

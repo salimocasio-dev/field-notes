@@ -290,7 +290,357 @@ abstract final class CharacterCompositor {
     return dst;
   }
 
+  /// Composites [rawAppearance] at 8-way [direction], [pose], and [frameIndex]
+  /// from [pack] (angled 30°-pitched bundle or 4-way fallback) into [out].
+  static Uint32List compose8({
+    required CreatorSpritePack pack,
+    required CharacterAppearance rawAppearance,
+    required CharacterDirection8 direction,
+    required CreatorPose pose,
+    required int frameIndex,
+    Uint32List? out,
+  }) {
+    final w = pack.cellWidth;
+    final h = pack.cellHeight;
+    final pixelCount = w * h;
+    if (out != null && out.length < pixelCount) {
+      throw RangeError.value(
+        out.length,
+        'out.length',
+        'Expected at least $pixelCount pixels',
+      );
+    }
+    final dst = out ?? Uint32List(pixelCount);
+    dst.fillRange(0, pixelCount, 0);
+
+    if (pack.bodies.isEmpty) return dst;
+    final appearance = CreatorCatalog.normalizeAppearance(rawAppearance);
+    final bodyAsset =
+        pack.bodies[appearance.bodyId] ?? pack.bodies.values.first;
+    final frames = bodyAsset.framesFor8(pose, direction);
+    if (frames.isEmpty) return dst;
+    final bodyFrame = frames[frameIndex % frames.length];
+
+    final skinRamp = _rampForId(
+      appearance.skinToneId,
+      TownCharacterSwatches.skinTones,
+    );
+    final hairRamp = _rampForId(
+      appearance.hairColorId,
+      TownCharacterSwatches.hairColors,
+    );
+    final primaryRamp = _rampForId(
+      appearance.primaryColorId,
+      TownCharacterSwatches.primaryColors,
+    );
+    final accentRamp = _rampForId(
+      appearance.accentColorId,
+      TownCharacterSwatches.accentColors,
+    );
+
+    final bodyPalette = swapPalette(
+      bodyAsset.palette,
+      skinRamp: skinRamp,
+      hairRamp: hairRamp,
+      primaryRamp: primaryRamp,
+      accentRamp: accentRamp,
+    );
+
+    final hairAsset = pack.hairs[appearance.hairId];
+    final hairDir = hairAsset?.forDirection8(direction);
+    final hairPalette = hairAsset == null
+        ? null
+        : swapPalette(hairAsset.palette, hairRamp: hairRamp);
+
+    final hasBackpack = appearance.gearIds.contains('acc_backpack');
+    final worn = <CreatorGearAsset>[
+      for (final id in appearance.gearIds)
+        if (pack.gears[id] != null) pack.gears[id]!,
+    ];
+    List<CreatorGearAsset> byMount(
+      CreatorGearMount mount, {
+      bool Function(CreatorGearAsset)? where,
+    }) => [
+      for (final g in worn)
+        if (g.mount == mount && (where?.call(g) ?? true)) g,
+    ];
+    final faceGear = byMount(CreatorGearMount.face);
+    final glasses = byMount(
+      CreatorGearMount.head,
+      where: (g) => g.id != _capId,
+    );
+    final hats = [
+      ...byMount(CreatorGearMount.hat),
+      ...byMount(CreatorGearMount.head, where: (g) => g.id == _capId),
+    ];
+    final handGear = byMount(CreatorGearMount.hand);
+    final hairMinDstY = hats.isNotEmpty ? capCrownClipY(bodyFrame) : 0;
+
+    final isAngled = pack.isAngled;
+    final hairDyOffset = isAngled ? -0.58 * bodyFrame.headRadiusPx : -1.0;
+    final glassesScale = isAngled ? 0.74 : 1.0;
+    final glassesDyOffset = isAngled ? 0.18 * bodyFrame.headRadiusPx : 0.0;
+    final capDyOffset = isAngled ? -0.58 * bodyFrame.headRadiusPx : -2.0;
+    final hatDyOffset = isAngled ? -0.35 * bodyFrame.headRadiusPx : 0.0;
+    final handBehind =
+        direction == CharacterDirection8.left ||
+        direction == CharacterDirection8.frontLeft;
+
+    // 1. Backpack and hand gear behind the body.
+    if (hasBackpack && !direction.isRearFacing) {
+      _compositeBackpack8(
+        dst: dst,
+        w: w,
+        h: h,
+        pack: pack,
+        bodyFrame: bodyFrame,
+        viewDirection: direction,
+        accentRamp: accentRamp,
+      );
+    }
+    if (handBehind) {
+      _compositeHandGear8(
+        dst,
+        w,
+        h,
+        handGear,
+        bodyFrame,
+        direction,
+        accentRamp,
+      );
+    }
+
+    // 2. Hair back layer behind body.
+    if (hairDir != null && hairPalette != null) {
+      _compositeHeadAligned(
+        dst: dst,
+        w: w,
+        h: h,
+        bodyFrame: bodyFrame,
+        srcIndices: hairDir.back,
+        srcPalette: hairPalette,
+        srcHeadX: hairDir.headX,
+        srcHeadY: hairDir.headY,
+        srcHeadRadiusPx: hairDir.headRadiusPx,
+        dyOffset: hairDyOffset,
+        minDstY: hairMinDstY,
+      );
+    }
+
+    // 3. Body layer.
+    _blitFullCell(
+      dst: dst,
+      pixelCount: pixelCount,
+      srcIndices: bodyFrame.indices,
+      srcPalette: bodyPalette,
+    );
+
+    // 4. Backpack in front of body when rear-facing.
+    if (hasBackpack && direction.isRearFacing) {
+      _compositeBackpack8(
+        dst: dst,
+        w: w,
+        h: h,
+        pack: pack,
+        bodyFrame: bodyFrame,
+        viewDirection: direction,
+        accentRamp: accentRamp,
+      );
+    }
+
+    // 5. Hair front layer over body.
+    if (hairDir != null && hairPalette != null) {
+      _compositeHeadAligned(
+        dst: dst,
+        w: w,
+        h: h,
+        bodyFrame: bodyFrame,
+        srcIndices: hairDir.front,
+        srcPalette: hairPalette,
+        srcHeadX: hairDir.headX,
+        srcHeadY: hairDir.headY,
+        srcHeadRadiusPx: hairDir.headRadiusPx,
+        dyOffset: hairDyOffset,
+        minDstY: hairMinDstY,
+      );
+    }
+
+    // 6. Face gear & glasses, hidden when rear-facing.
+    if (!direction.isRearFacing) {
+      for (final g in faceGear) {
+        _compositeGearOnHead8(
+          dst,
+          w,
+          h,
+          g,
+          bodyFrame,
+          direction,
+          palette: swapPalette(g.palette, hairRamp: hairRamp),
+        );
+      }
+      for (final g in glasses) {
+        _compositeGearOnHead8(
+          dst,
+          w,
+          h,
+          g,
+          bodyFrame,
+          direction,
+          palette: g.palette,
+          dyOffset: glassesDyOffset,
+          scaleMultiplier: glassesScale,
+          skipOutlineIndex: isAngled,
+        );
+      }
+    }
+
+    // 7. Hats and the cap on top, in the accent colour.
+    for (final g in hats) {
+      _compositeGearOnHead8(
+        dst,
+        w,
+        h,
+        g,
+        bodyFrame,
+        direction,
+        palette: swapPalette(g.palette, accentRamp: accentRamp),
+        dyOffset: g.id == _capId ? capDyOffset : hatDyOffset,
+      );
+    }
+
+    // 8. Hand gear in front of the body when not on the far left side.
+    if (!handBehind) {
+      _compositeHandGear8(
+        dst,
+        w,
+        h,
+        handGear,
+        bodyFrame,
+        direction,
+        accentRamp,
+      );
+    }
+
+    return dst;
+  }
+
   static const String _capId = 'acc_cap';
+
+  static void _compositeGearOnHead8(
+    Uint32List dst,
+    int w,
+    int h,
+    CreatorGearAsset gear,
+    CreatorSpriteCell bodyFrame,
+    CharacterDirection8 direction, {
+    required Uint32List palette,
+    double dyOffset = 0.0,
+    double scaleMultiplier = 1.0,
+    bool skipOutlineIndex = false,
+  }) {
+    final cell = gear.forDirection8(direction);
+    if (cell == null) return;
+    _compositeHeadAligned(
+      dst: dst,
+      w: w,
+      h: h,
+      bodyFrame: bodyFrame,
+      srcIndices: cell.indices,
+      srcPalette: palette,
+      srcHeadX: cell.headX,
+      srcHeadY: cell.headY,
+      srcHeadRadiusPx: cell.headRadiusPx,
+      dyOffset: dyOffset,
+      scaleMultiplier: scaleMultiplier,
+      skipOutlineIndex: skipOutlineIndex,
+    );
+  }
+
+  static void _compositeHandGear8(
+    Uint32List dst,
+    int w,
+    int h,
+    List<CreatorGearAsset> handGear,
+    CreatorSpriteCell bodyFrame,
+    CharacterDirection8 direction,
+    Uint32List accentRamp,
+  ) {
+    final hx = bodyFrame.handX;
+    final hy = bodyFrame.handY;
+    if (hx == null || hy == null) return;
+    for (final g in handGear) {
+      final cell = g.forDirection8(direction);
+      if (cell == null) continue;
+      _compositeScaled(
+        dst: dst,
+        w: w,
+        h: h,
+        srcIndices: cell.indices,
+        srcPalette: swapPalette(g.palette, accentRamp: accentRamp),
+        targetX: hx,
+        targetY: hy,
+        sourceX: cell.headX,
+        sourceY: cell.headY,
+        scale:
+            math.max(1.0, bodyFrame.headRadiusPx) /
+            math.max(1.0, cell.headRadiusPx),
+      );
+    }
+  }
+
+  static void _compositeBackpack8({
+    required Uint32List dst,
+    required int w,
+    required int h,
+    required CreatorSpritePack pack,
+    required CreatorSpriteCell bodyFrame,
+    required CharacterDirection8 viewDirection,
+    required Uint32List accentRamp,
+  }) {
+    final backpackAsset = pack.gears['acc_backpack'];
+    if (backpackAsset == null) return;
+    final srcDir = viewDirection.opposite;
+    final cell = backpackAsset.forDirection8(srcDir);
+    if (cell == null) return;
+    final palette = swapPalette(backpackAsset.palette, accentRamp: accentRamp);
+
+    final hx = bodyFrame.headX;
+    final hy = bodyFrame.headY;
+    final (double dx, double dy) = pack.isAngled
+        ? switch (viewDirection) {
+            CharacterDirection8.front => (0.0, 13.0),
+            CharacterDirection8.frontRight => (-3.5, 13.0),
+            CharacterDirection8.right => (-4.5, 13.5),
+            CharacterDirection8.backRight => (-2.5, 13.5),
+            CharacterDirection8.back => (0.0, 13.5),
+            CharacterDirection8.backLeft => (2.5, 13.5),
+            CharacterDirection8.left => (4.5, 13.5),
+            CharacterDirection8.frontLeft => (3.5, 13.0),
+          }
+        : switch (viewDirection) {
+            CharacterDirection8.front => (0.0, 15.0),
+            CharacterDirection8.frontRight => (-3.5, 15.0),
+            CharacterDirection8.right => (-4.5, 15.5),
+            CharacterDirection8.backRight => (-2.5, 15.5),
+            CharacterDirection8.back => (0.0, 15.5),
+            CharacterDirection8.backLeft => (2.5, 15.5),
+            CharacterDirection8.left => (4.5, 15.5),
+            CharacterDirection8.frontLeft => (3.5, 15.0),
+          };
+
+    _compositeScaled(
+      dst: dst,
+      w: w,
+      h: h,
+      srcIndices: cell.indices,
+      srcPalette: palette,
+      targetX: hx + dx,
+      targetY: hy + dy,
+      sourceX: cell.headX,
+      sourceY: cell.headY,
+      scale: pack.isAngled ? 0.26 : 0.34,
+    );
+  }
 
   static void _compositeGearOnHead(
     Uint32List dst,
@@ -409,9 +759,13 @@ abstract final class CharacterCompositor {
     required double srcHeadRadiusPx,
     required double dyOffset,
     int minDstY = 0,
+    double scaleMultiplier = 1.0,
+    bool skipOutlineIndex = false,
   }) {
     final scale =
-        math.max(1.0, bodyFrame.headRadiusPx) / math.max(1.0, srcHeadRadiusPx);
+        scaleMultiplier *
+        math.max(1.0, bodyFrame.headRadiusPx) /
+        math.max(1.0, srcHeadRadiusPx);
     _compositeScaled(
       dst: dst,
       w: w,
@@ -424,6 +778,7 @@ abstract final class CharacterCompositor {
       sourceY: srcHeadY,
       scale: scale,
       minDstY: minDstY,
+      skipOutlineIndex: skipOutlineIndex,
     );
   }
 
@@ -439,6 +794,7 @@ abstract final class CharacterCompositor {
     required double sourceY,
     required double scale,
     int minDstY = 0,
+    bool skipOutlineIndex = false,
   }) {
     for (var py = math.max(0, minDstY); py < h; py++) {
       final sy = ((py - targetY) / scale + sourceY).round();
@@ -449,7 +805,11 @@ abstract final class CharacterCompositor {
         final sx = ((px - targetX) / scale + sourceX).round();
         if (sx < 0 || sx >= w) continue;
         final idx = srcIndices[srcRow + sx];
-        if (idx == 0 || idx >= srcPalette.length) continue;
+        if (idx == 0 ||
+            (skipOutlineIndex && idx == 1) ||
+            idx >= srcPalette.length) {
+          continue;
+        }
         _blendOver(dst, dstRow + px, srcPalette[idx]);
       }
     }
