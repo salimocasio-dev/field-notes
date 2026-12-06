@@ -206,6 +206,10 @@ void main() {
           );
           await tester.pump();
           await tester.pump();
+          tester
+              .state<TownRoomScreenState>(find.byType(TownRoomScreen))
+              .setCameraZoom(1, pin: true);
+          await tester.pump();
 
           expect(
             TownRoomArt.isClosetInteractionProp(id: areaId),
@@ -338,7 +342,7 @@ void main() {
       (tester) async {
         _setPhoneView(tester);
         final engine = FakeTownEngine(
-          initialState: _a1Snapshot(roomId: 'family_house_bedroom'),
+          initialState: _a1Snapshot(buildingId: 'home', roomId: 'home_living'),
         );
         await tester.pumpWidget(
           _phoneHarness(
@@ -356,9 +360,9 @@ void main() {
         );
         await tester.pump();
 
-        final bundle = esPack.rooms['family_house_bedroom']!;
+        final bundle = esPack.rooms['home_living']!;
         final returnDoor = bundle.doorways.firstWhere(
-          (d) => d.targetRoomId == 'family_house_living',
+          (d) => d.targetRoomId == 'home_doorstep',
         );
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
@@ -378,7 +382,7 @@ void main() {
         await tester.pump();
         expect(
           engine.commands.whereType<TravelTo>().map((c) => c.roomId),
-          contains('family_house_living'),
+          contains('home_doorstep'),
         );
       },
     );

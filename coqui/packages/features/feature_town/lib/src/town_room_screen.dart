@@ -5892,7 +5892,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
               if (bundle.is3dRoom)
                 PositionedDirectional(
                   end: 12,
-                  top: pad.top + 60,
+                  top:
+                      pad.top +
+                      (showDueCue && showGrowUpCue
+                          ? 156
+                          : (_activeArrivalPlan != null ||
+                                    showDueCue ||
+                                    showGrowUpCue
+                                ? 112
+                                : 60)),
                   child: Town3dCameraControls(
                     cameraZoom: _cameraZoom,
                     onOrbitCorner: cycleRoomCorner,

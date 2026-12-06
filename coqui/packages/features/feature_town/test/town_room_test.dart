@@ -1222,6 +1222,10 @@ void main() {
           ),
         );
         await tester.pump();
+        tester
+            .state<TownRoomScreenState>(find.byType(TownRoomScreen))
+            .setCameraZoom(1, pin: true);
+        await tester.pump();
 
         expect(
           TownRoomArt.isSleepInteractionProp(

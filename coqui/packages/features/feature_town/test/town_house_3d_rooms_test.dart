@@ -7,6 +7,9 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/rooms/town_bathroom_3d.dart';
+import 'package:feature_town/src/rooms/town_bedroom_3d.dart';
 import 'package:feature_town/src/rooms/town_front_3d.dart';
 import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
 import 'package:feature_town/src/rooms/town_living_3d.dart';
@@ -101,7 +104,7 @@ void main() {
   });
 
   group('1. Shared Town3dRoomScene Base, Registry & LRU Cache', () {
-    test('createTown3dRoomScene resolves kitchen, front, living, patio and null for 2D rooms', () {
+    test('createTown3dRoomScene resolves kitchen, front, living, patio, bedroom, bathroom and null for 2D rooms', () {
       expect(
         createTown3dRoomScene(
           'family_house_kitchen',
@@ -134,14 +137,32 @@ void main() {
         ),
         isA<TownPatio3dScene>(),
       );
+      expect(
+        createTown3dRoomScene(
+          'family_house_bedroom',
+          pointPack: pointPack,
+          angledPropPack: angledProps,
+        ),
+        isA<TownBedroom3dScene>(),
+      );
+      expect(
+        createTown3dRoomScene(
+          'family_house_bathroom',
+          pointPack: pointPack,
+          angledPropPack: angledProps,
+        ),
+        isA<TownBathroom3dScene>(),
+      );
       expect(createTown3dRoomScene('home_living'), isNull);
     });
 
-    test('front, living, and patio bound LRU bake cache to maxCachedCorners (4) and reuse engines', () {
+    test('front, living, patio, bedroom, and bathroom bound LRU bake cache to maxCachedCorners (4) and reuse engines', () {
       for (final roomId in const [
         'family_house_front',
         'family_house_living',
         'family_house_patio',
+        'family_house_bedroom',
+        'family_house_bathroom',
       ]) {
         final scene = createTown3dRoomScene(
           roomId,
@@ -194,6 +215,16 @@ void main() {
       (
         roomId: 'family_house_patio',
         cast: ['hermana', 'coqui_mascota'],
+        doorOnlyInTouchCheck: <String>{},
+      ),
+      (
+        roomId: 'family_house_bedroom',
+        cast: ['mama'],
+        doorOnlyInTouchCheck: <String>{},
+      ),
+      (
+        roomId: 'family_house_bathroom',
+        cast: ['mama'],
         doorOnlyInTouchCheck: <String>{},
       ),
     ]) {
@@ -337,6 +368,8 @@ void main() {
       'family_house_front',
       'family_house_living',
       'family_house_patio',
+      'family_house_bedroom',
+      'family_house_bathroom',
     ]) {
       testWidgets(
         '$roomId keeps 3D hit-testing accurate in Play (zoom=2) and Overview (zoom=1) across all 4 corners',
@@ -485,223 +518,307 @@ void main() {
         expect(buffersEqual(closedBuf, openBuf), isFalse);
       },
     );
+
+    testWidgets(
+      '3D family_house_bedroom obeys Salim bed-tap rule (first tap names bed, pillow resets, second tap sleeps)',
+      (tester) async {
+        const viewport = Size(390, 844);
+        tester.view.physicalSize = const Size(780, 1688);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_bedroom',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            slumpTier: SlumpTier.none,
+            money: 25,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {'family_house'},
+          ),
+          onDispatch: (cmd, eng) {
+            if (cmd is SleepAtHome) {
+              eng.emitSnapshot(
+                copyTownSnapshot(
+                  eng.state,
+                  slumpTier: SlumpTier.none,
+                  areaNeeds: const {},
+                ),
+              );
+              return TownDayAdvancedEvent(
+                townDay: eng.state.townDay + 1,
+                timeBlock: TownTimeBlock.morning,
+              );
+            }
+            if (cmd case TapObject(:final touchAreaId, :final itemId)) {
+              return TownObjectReactedEvent(
+                touchAreaId: touchAreaId,
+                itemId: itemId,
+                label: itemId != null
+                    ? content.pack.items[itemId]?.lemma
+                    : null,
+              );
+            }
+            return const TownNoOpEvent();
+          },
+        );
+        final room = content.rooms['family_house_bedroom']!;
+        final pack = content.castPack(room, const ['mama']);
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: pack,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledProps,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+            surfaceSize: viewport,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        // 1. First tap on bed (not tired) names it without sleeping.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_bed');
+        expect(engine.commands.whereType<SleepAtHome>(), isEmpty);
+        expect(
+          engine.commands,
+          contains(const TapObject('ta_fh_bedroom_bed', itemId: 'item_bed')),
+        );
+
+        // 2. Tapping pillow resets consecutive bed-tap state.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_pillow');
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_bed');
+        expect(engine.commands.whereType<SleepAtHome>(), isEmpty);
+
+        // 3. Second consecutive tap on bed dispatches SleepAtHome.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_bed');
+        expect(engine.commands.whereType<SleepAtHome>().length, 1);
+        await tester.pump(TownMotion.sleepTransitionReduced);
+      },
+    );
   });
+
+  void renderRoomShot(
+    String outDir,
+    String filename,
+    String roomId, {
+    TownTimeBlock block = TownTimeBlock.morning,
+    List<String> cast = const ['mama'],
+    TownRoomCorner corner = TownRoomCorner.se,
+    bool overview = false,
+    double playerWorldYaw = 0.0,
+    Set<String> activeFlags = const {},
+  }) {
+    final room = content.rooms[roomId]!, pack = content.castPack(room, cast);
+    final bundle = TownRoomVisualBundle.build(
+      layout: room,
+      pack: pack,
+      isHomeBuilding: true,
+      worldSprites: world,
+      pointPack: pointPack,
+      angledPropPack: angledProps,
+      initialBlock: block,
+    );
+    final snap = TownSnapshot(
+      currentBuildingId: 'family_house',
+      currentRoomId: roomId,
+      timeBlock: block,
+      townDay: 1,
+      money: 25,
+      appearance: CreatorCatalog.defaultKidAppearance,
+      areaNeeds: const {},
+      unlockedBuildingIds: const {'family_house'},
+    );
+    final flags = {
+      ...TownVisualFlags.computeFlags(
+        layout: bundle.layout,
+        snapshot: snap,
+        isHomeBuilding: true,
+        activeHomeItemToggles: const {},
+      ),
+      ...activeFlags,
+    };
+    final engine = PpEngine(
+      w: bundle.pictureW,
+      h: bundle.pictureH,
+      s: bundle.scene3d!.scale,
+    );
+    final spawn = bundle.layout.spots['spawn']!;
+    final frame = Town3dRoomScene.stageFrameForViewport(
+      availW: 390,
+      availH: 844,
+      dpr: 2.0,
+      pictureW: bundle.pictureW,
+      pictureH: bundle.pictureH,
+      cameraZoom: overview ? 1 : 2,
+    );
+    final pProj = bundle.projectFloorPoint(
+      spawn.x,
+      spawn.y,
+      corner: corner,
+      block: block,
+    );
+    final hw = bundle.pictureW * 0.5, hh = bundle.pictureH * 0.5;
+    final cam = bundle.cameraAt(
+      spawn.x,
+      spawn.y,
+      zoom: 1,
+      frame: frame,
+      corner: corner,
+      focusPicX: overview ? hw : pProj.x * 0.65 + hw * 0.35,
+      focusPicY: overview ? hh : (pProj.y - 66.0) * 0.65 + hh * 0.35,
+      block: block,
+      overview: overview,
+    );
+    final buf = Uint32List(frame.w * frame.h);
+    bundle.renderFrame(
+      engine: engine,
+      display: buf,
+      frame: frame,
+      cam: cam,
+      snapshot: snap,
+      pack: pack,
+      isHomeBuilding: true,
+      activeFlags: flags,
+      activeHomeItemToggles: const {},
+      playerX: spawn.x,
+      playerY: spawn.y,
+      playerDirection: CreatorDirection.front,
+      playerPose: CreatorPose.idle,
+      animTick: 0,
+      spritePack: creators,
+      angledSpritePack: angledCreators,
+      playerWorldYaw: playerWorldYaw,
+      companionNpcId: cast.isNotEmpty ? cast.first : null,
+      isA1KidMode: true,
+      corner: corner,
+    );
+    expect(distinctColours(buf), greaterThan(120), reason: filename);
+    if (!overview) {
+      final minCov = switch ((roomId, corner)) {
+        ('family_house_living', _) => 0.85,
+        (_, TownRoomCorner.se || TownRoomCorner.sw) => 0.70,
+        _ => 0.50,
+      };
+      expect(
+        _nonBackdropRatio(buf),
+        greaterThanOrEqualTo(minCov),
+        reason:
+            '$filename must have >= ${(minCov * 100).round()}% non-backdrop room coverage',
+      );
+    }
+    if (outDir.isNotEmpty) {
+      Directory(outDir).createSync(recursive: true);
+      final phoneBuf = _composePhoneBuffer(
+        buf,
+        frame.w,
+        frame.h,
+        scale: frame.scale,
+        dstW: 780,
+        dstH: 1688,
+      );
+      File('$outDir/$filename')
+          .writeAsBytesSync(encodePng(phoneBuf, 780, 1688, scale: 1));
+    }
+  }
 
   group('4. Visual Proof PNG Export Hook (4B-1)', () {
     test('exports 9 phone-viewport (390x844 @2x) proof PNGs across front, living, and patio', () {
-      const defineDir = String.fromEnvironment('EXPORT_HOUSE_3D_4B1_SHOTS');
-      final envDir = Platform.environment['EXPORT_HOUSE_3D_4B1_SHOTS'] ?? '';
-      final outDir = defineDir.isNotEmpty ? defineDir : envDir;
+      const def = String.fromEnvironment('EXPORT_HOUSE_3D_4B1_SHOTS');
+      final outDir = def.isNotEmpty
+          ? def
+          : (Platform.environment['EXPORT_HOUSE_3D_4B1_SHOTS'] ?? '');
+      const liv = ['mama', 'papa'], pat = ['hermana', 'coqui_mascota'];
+      void s(
+        String f,
+        String r, {
+        TownTimeBlock b = TownTimeBlock.morning,
+        List<String> cast = const ['mama'],
+        TownRoomCorner c = TownRoomCorner.se,
+        bool ov = false,
+        double yaw = 0,
+        Set<String> fl = const {},
+      }) => renderRoomShot(
+        outDir,
+        f,
+        r,
+        block: b,
+        cast: cast,
+        corner: c,
+        overview: ov,
+        playerWorldYaw: yaw,
+        activeFlags: fl,
+      );
+      s('front_play_se.png', 'family_house_front');
+      s('front_overview_se.png', 'family_house_front', ov: true);
+      s(
+        'front_play_nw.png',
+        'family_house_front',
+        c: TownRoomCorner.nw,
+        yaw: math.pi,
+      );
+      s(
+        'living_play_se.png',
+        'family_house_living',
+        b: TownTimeBlock.evening,
+        cast: liv,
+        fl: const {'home_item_active_item_lamp'},
+      );
+      s('living_overview_se.png', 'family_house_living', cast: liv, ov: true);
+      s(
+        'living_play_sw.png',
+        'family_house_living',
+        cast: liv,
+        c: TownRoomCorner.sw,
+        yaw: math.pi * 0.5,
+      );
+      s('patio_play_se.png', 'family_house_patio', cast: pat);
+      s('patio_overview_se.png', 'family_house_patio', cast: pat, ov: true);
+      s(
+        'patio_play_ne.png',
+        'family_house_patio',
+        cast: pat,
+        c: TownRoomCorner.ne,
+        yaw: -math.pi * 0.5,
+      );
+    });
+  });
 
-      void renderRoomShot({
-        required String filename,
-        required String roomId,
-        required TownTimeBlock block,
-        required List<String> cast,
-        required TownRoomCorner corner,
-        required bool overview,
-        double playerWorldYaw = 0.0,
-        Set<String> activeFlags = const {},
-      }) {
-        final room = content.rooms[roomId]!;
-        final pack = content.castPack(room, cast);
-        final bundle = TownRoomVisualBundle.build(
-          layout: room,
-          pack: pack,
-          isHomeBuilding: true,
-          worldSprites: world,
-          pointPack: pointPack,
-          angledPropPack: angledProps,
-          initialBlock: block,
-        );
-        final snap = TownSnapshot(
-          currentBuildingId: 'family_house',
-          currentRoomId: roomId,
-          timeBlock: block,
-          townDay: 1,
-          money: 25,
-          appearance: CreatorCatalog.defaultKidAppearance,
-          areaNeeds: const {},
-          unlockedBuildingIds: const {'family_house'},
-        );
-        final flags = {
-          ...TownVisualFlags.computeFlags(
-            layout: bundle.layout,
-            snapshot: snap,
-            isHomeBuilding: true,
-            activeHomeItemToggles: const {},
-          ),
-          ...activeFlags,
-        };
-        final engine = PpEngine(
-          w: bundle.pictureW,
-          h: bundle.pictureH,
-          s: bundle.scene3d!.scale,
-        );
-        final spawn = bundle.layout.spots['spawn']!;
-        final frame = Town3dRoomScene.stageFrameForViewport(
-          availW: 390,
-          availH: 844,
-          dpr: 2.0,
-          pictureW: bundle.pictureW,
-          pictureH: bundle.pictureH,
-          cameraZoom: overview ? 1 : 2,
-        );
-        final pProj = bundle.projectFloorPoint(
-          spawn.x,
-          spawn.y,
-          corner: corner,
-          block: block,
-        );
-        final focusX = overview
-            ? bundle.pictureW * 0.5
-            : pProj.x * 0.65 + (bundle.pictureW * 0.5) * 0.35;
-        final focusY = overview
-            ? bundle.pictureH * 0.5
-            : (pProj.y - 66.0) * 0.65 + (bundle.pictureH * 0.5) * 0.35;
-        final cam = bundle.cameraAt(
-          spawn.x,
-          spawn.y,
-          zoom: 1,
-          frame: frame,
-          corner: corner,
-          focusPicX: focusX,
-          focusPicY: focusY,
-          block: block,
-          overview: overview,
-        );
-        final buf = Uint32List(frame.w * frame.h);
-        bundle.renderFrame(
-          engine: engine,
-          display: buf,
-          frame: frame,
-          cam: cam,
-          snapshot: snap,
-          pack: pack,
-          isHomeBuilding: true,
-          activeFlags: flags,
-          activeHomeItemToggles: const {},
-          playerX: spawn.x,
-          playerY: spawn.y,
-          playerDirection: CreatorDirection.front,
-          playerPose: CreatorPose.idle,
-          animTick: 0,
-          spritePack: creators,
-          angledSpritePack: angledCreators,
-          playerWorldYaw: playerWorldYaw,
-          companionNpcId: cast.isNotEmpty ? cast.first : null,
-          isA1KidMode: true,
-          corner: corner,
-        );
-        expect(distinctColours(buf), greaterThan(120), reason: filename);
-        if (!overview) {
-          final minCoverage = switch ((roomId, corner)) {
-            ('family_house_living', _) => 0.85,
-            (_, TownRoomCorner.se || TownRoomCorner.sw) => 0.70,
-            _ => 0.50,
-          };
-          expect(
-            _nonBackdropRatio(buf),
-            greaterThanOrEqualTo(minCoverage),
-            reason:
-                '$filename must have >= ${(minCoverage * 100).round()}% non-backdrop room coverage',
-          );
-        }
-        if (outDir.isNotEmpty) {
-          Directory(outDir).createSync(recursive: true);
-          final phoneBuf = _composePhoneBuffer(
-            buf,
-            frame.w,
-            frame.h,
-            scale: frame.scale,
-            dstW: 780,
-            dstH: 1688,
-          );
-          File('$outDir/$filename')
-              .writeAsBytesSync(encodePng(phoneBuf, 780, 1688, scale: 1));
-        }
-      }
-
-      // 1-3: family_house_front
+  group('5. Visual Proof PNG Export Hook (4B-2)', () {
+    test('exports 4 phone-viewport (390x844 @2x) proof PNGs across bedroom and bathroom', () {
+      const def = String.fromEnvironment('EXPORT_HOUSE_3D_4B2_SHOTS');
+      final outDir = def.isNotEmpty
+          ? def
+          : (Platform.environment['EXPORT_HOUSE_3D_4B2_SHOTS'] ?? '');
+      renderRoomShot(outDir, 'bedroom_play_se.png', 'family_house_bedroom');
       renderRoomShot(
-        filename: 'front_play_se.png',
-        roomId: 'family_house_front',
-        block: TownTimeBlock.morning,
-        cast: const ['mama'],
-        corner: TownRoomCorner.se,
-        overview: false,
-      );
-      renderRoomShot(
-        filename: 'front_overview_se.png',
-        roomId: 'family_house_front',
-        block: TownTimeBlock.morning,
-        cast: const ['mama'],
-        corner: TownRoomCorner.se,
-        overview: true,
-      );
-      renderRoomShot(
-        filename: 'front_play_nw.png',
-        roomId: 'family_house_front',
-        block: TownTimeBlock.morning,
-        cast: const ['mama'],
-        corner: TownRoomCorner.nw,
-        overview: false,
-        playerWorldYaw: math.pi,
-      );
-
-      // 4-6: family_house_living
-      renderRoomShot(
-        filename: 'living_play_se.png',
-        roomId: 'family_house_living',
-        block: TownTimeBlock.evening,
-        cast: const ['mama', 'papa'],
-        corner: TownRoomCorner.se,
-        overview: false,
-        activeFlags: const {'home_item_active_item_lamp'},
-      );
-      renderRoomShot(
-        filename: 'living_overview_se.png',
-        roomId: 'family_house_living',
-        block: TownTimeBlock.morning,
-        cast: const ['mama', 'papa'],
-        corner: TownRoomCorner.se,
-        overview: true,
-      );
-      renderRoomShot(
-        filename: 'living_play_sw.png',
-        roomId: 'family_house_living',
-        block: TownTimeBlock.morning,
-        cast: const ['mama', 'papa'],
+        outDir,
+        'bedroom_overview_sw.png',
+        'family_house_bedroom',
         corner: TownRoomCorner.sw,
-        overview: false,
+        overview: true,
         playerWorldYaw: math.pi * 0.5,
       );
-
-      // 7-9: family_house_patio
+      renderRoomShot(outDir, 'bathroom_play_se.png', 'family_house_bathroom');
       renderRoomShot(
-        filename: 'patio_play_se.png',
-        roomId: 'family_house_patio',
-        block: TownTimeBlock.morning,
-        cast: const ['hermana', 'coqui_mascota'],
-        corner: TownRoomCorner.se,
-        overview: false,
-      );
-      renderRoomShot(
-        filename: 'patio_overview_se.png',
-        roomId: 'family_house_patio',
-        block: TownTimeBlock.morning,
-        cast: const ['hermana', 'coqui_mascota'],
-        corner: TownRoomCorner.se,
+        outDir,
+        'bathroom_overview_sw.png',
+        'family_house_bathroom',
+        corner: TownRoomCorner.sw,
         overview: true,
-      );
-      renderRoomShot(
-        filename: 'patio_play_ne.png',
-        roomId: 'family_house_patio',
-        block: TownTimeBlock.morning,
-        cast: const ['hermana', 'coqui_mascota'],
-        corner: TownRoomCorner.ne,
-        overview: false,
-        playerWorldYaw: -math.pi * 0.5,
+        playerWorldYaw: math.pi * 0.5,
       );
     });
   });

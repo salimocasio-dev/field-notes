@@ -203,7 +203,7 @@ void main() {
   test('a character’s shadow darkens the floor round the feet', () {
     final withMama = renderRoom(
       content: content,
-      room: content.rooms['family_house_bathroom']!,
+      room: content.rooms['colmado_interior']!,
       world: world,
       creators: creators,
       block: TownTimeBlock.midday,
@@ -211,7 +211,7 @@ void main() {
     );
     final without = renderRoom(
       content: content,
-      room: content.rooms['family_house_bathroom']!,
+      room: content.rooms['colmado_interior']!,
       world: world,
       creators: creators,
       block: TownTimeBlock.midday,
