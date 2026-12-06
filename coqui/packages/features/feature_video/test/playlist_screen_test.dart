@@ -666,7 +666,7 @@ void main() {
         find.byKey(const Key('transcript-panel')),
       );
       final queueExpanded = t.getRect(find.byKey(const Key('video-queue')));
-      expect(playerExpanded.bottom, lessThanOrEqualTo(controlsExpanded.top));
+      expect(playerExpanded, playerRect);
       expect(
         controlsExpanded.bottom,
         lessThanOrEqualTo(transcriptExpanded.top),

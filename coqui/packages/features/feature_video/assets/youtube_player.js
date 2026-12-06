@@ -310,6 +310,9 @@
     var tag = document.createElement('script');
     tag.src = 'https://www.youtube.com/iframe_api';
     tag.async = true;
+    tag.onerror = function () {
+      sendMessage('PlayerError', -1);
+    };
     var target = document.head || document.documentElement;
     if (target) {
       target.appendChild(tag);

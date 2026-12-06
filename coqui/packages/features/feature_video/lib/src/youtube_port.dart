@@ -118,6 +118,7 @@ class CoquiYoutubePlayerController extends YoutubePlayerController {
   factory CoquiYoutubePlayerController.fromVideoId({
     required String videoId,
     YoutubePlayerParams params = const YoutubePlayerParams(),
+    ValueChanged<YoutubeWebResourceError>? onWebResourceError,
     bool autoPlay = false,
     double? startSeconds,
     double? endSeconds,
@@ -127,6 +128,7 @@ class CoquiYoutubePlayerController extends YoutubePlayerController {
   }) {
     final controller = CoquiYoutubePlayerController(
       params: params,
+      onWebResourceError: onWebResourceError,
       key: videoId,
       credentialless: credentialless,
       isWeb: isWeb,
@@ -176,36 +178,55 @@ class CoquiYoutubePlayerController extends YoutubePlayerController {
   }
 }
 
+/// Maps a [YoutubePlayerValue] to Coquí's [VideoPlayback].
+@visibleForTesting
+VideoPlayback mapYoutubePlayerValue(YoutubePlayerValue v) => VideoPlayback(
+  state: v.hasError
+      ? VideoPlayState.failed
+      : switch (v.playerState) {
+          PlayerState.playing => VideoPlayState.playing,
+          PlayerState.paused => VideoPlayState.paused,
+          PlayerState.buffering => VideoPlayState.buffering,
+          PlayerState.ended => VideoPlayState.ended,
+          _ => VideoPlayState.waiting,
+        },
+  rate: v.playbackRate,
+  title: v.metaData.title,
+  author: v.metaData.author,
+  duration: v.metaData.duration,
+);
+
 /// [VideoPlayerPort] on YouTube's own embedded player (IFrame API).
 class YouTubePort implements VideoPlayerPort {
   YouTubePort(
     String videoId, {
     required String captionLanguage,
     bool autoPlay = false,
-  }) : _controller = CoquiYoutubePlayerController.fromVideoId(
-         videoId: videoId,
-         autoPlay: autoPlay,
-         params: buildYoutubePlayerParams(captionLanguage: captionLanguage),
-       );
+  }) {
+    _controller = CoquiYoutubePlayerController.fromVideoId(
+      videoId: videoId,
+      autoPlay: autoPlay,
+      params: buildYoutubePlayerParams(captionLanguage: captionLanguage),
+      onWebResourceError: (_) {
+        if (!_changes.isClosed) {
+          _changes.add(const VideoPlayback(state: VideoPlayState.failed));
+        }
+      },
+    );
+    _sub = _controller.stream.listen((v) {
+      if (!_changes.isClosed) {
+        _changes.add(mapYoutubePlayerValue(v));
+      }
+    });
+  }
 
-  final YoutubePlayerController _controller;
+  late final YoutubePlayerController _controller;
+  final StreamController<VideoPlayback> _changes =
+      StreamController<VideoPlayback>.broadcast();
+  StreamSubscription<YoutubePlayerValue>? _sub;
 
   @override
-  Stream<VideoPlayback> get changes => _controller.stream.map(
-    (v) => VideoPlayback(
-      state: switch (v.playerState) {
-        PlayerState.playing => VideoPlayState.playing,
-        PlayerState.paused => VideoPlayState.paused,
-        PlayerState.buffering => VideoPlayState.buffering,
-        PlayerState.ended => VideoPlayState.ended,
-        _ => VideoPlayState.waiting,
-      },
-      rate: v.playbackRate,
-      title: v.metaData.title,
-      author: v.metaData.author,
-      duration: v.metaData.duration,
-    ),
-  );
+  Stream<VideoPlayback> get changes => _changes.stream;
 
   @override
   Future<double> currentSeconds() => _controller.currentTime;
@@ -232,5 +253,9 @@ class YouTubePort implements VideoPlayerPort {
       YoutubePlayer(controller: _controller, aspectRatio: aspectRatio);
 
   @override
-  Future<void> close() => _controller.close();
+  Future<void> close() async {
+    await _sub?.cancel();
+    await _changes.close();
+    await _controller.close();
+  }
 }

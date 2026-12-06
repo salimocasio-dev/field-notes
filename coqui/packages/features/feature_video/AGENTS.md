@@ -19,8 +19,11 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 ## Public surface
 
 - `lib/feature_video.dart` is the one public file. Everything else is under `lib/src/`.
-- It exports `VideoModule`: no tab. It answers `VideoRoute(videoId, playlistId)` with the video screen and `VideosRoute()` with the Videos hub (paste a link with Open only, videos suggested for the learner's level, saved shelf). One module answers both routes, so removing YouTube stays one line.
-- Saved videos and playlists live in this package's own storage space, `video`. Save/Remove toggles live on the opened video and playlist screens (while the hub keeps Remove on saved rows and saves unknown unqueueable playlist links on Open). They ignore the playlist kill switch; everything the hub shows from the registry goes through `enabledPlaylists()` or `playlistFor()`.
+- It exports `VideoModule`: no tab. It answers `VideoRoute(videoId, playlistId)` with the video screen and `VideosRoute()` with the Videos hub (paste a link with Open only, videos suggested for the learner's level, saved shelf), which hosts the playlist screen (`PlaylistScreen`). One module answers both routes, so removing YouTube stays one line.
+- Opening any playlist from the Videos hub (suggested card, saved playlist, or pasted playlist link) opens `PlaylistScreen` first rather than jumping directly to a video; known lists show thumbnails, durations, subtitle tags, and `Start · 1 of N` / `Continue · X of N`, while empty or unknown lists show an `"Open in YouTube"` fallback.
+- Playlist place (`PlaylistPlaceStore`) is persisted in `video` storage (`playlist_places`), and `VideoScreen`'s back button returns to `PlaylistScreen` first (using `nav.back()` when opened from the hub, or `nav.go(const VideosRoute())` with return handoff after a direct reload).
+- Finished videos in a playlist never show check marks or `"Watched"` badges; rows keep 1-based numbering with `"You are here"` only on the current video.
+- Saved videos and playlists live in this package's own storage space, `video`. Save/Remove toggles live on the opened video and playlist screens (while the hub keeps Remove on saved rows). They ignore the playlist kill switch; everything the hub shows from the registry goes through `enabledPlaylists()` or `playlistFor()`.
 - The comprehension score (`TranscriptScorer`) is pure Dart. It counts a word as known once either skill has a right answer; a word only heard is learning, not known. The i+1 count is sentences with exactly one new word (no record).
 - The learner's level is read only from a CEFR level progress records (`levelResult['cefr']` or `['level']`). Never assume one: with none, "Suggested for your level" ranks by % known alone.
 
@@ -45,6 +48,8 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 ## Rules for the player
 
 - YouTube's own embedded player, at least 200 by 200 points, with nothing drawn over it. Its controls, subtitles and logo stay as YouTube shows them.
+- The player stays pinned above the scrolling controls, transcript, and queue on tall/normal viewports (`availableAfterHeader >= minPlayerSide + 80`) and shrinks proportionally (`16:9`, `>= 200x200`) on landscape viewports so the scroll pane always keeps room.
+- When YouTube fails to load (`VideoPlayState.failed`, from `PlayerError`, IFrame script load error, or mobile WebView resource error), a recovery card appears below the player (never over it) with `"Try again"` and `"Open in YouTube"`.
 - Coquí's controls sit under the player and drive it through the player API.
 - Subtitles are YouTube's own, in any language it has. Nothing here limits them to one language.
 - Minutes the video plays count as minutes listened in the background; `VideoScreen` does not show a "Counts as listening" UI row. Words do not count.
