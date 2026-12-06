@@ -736,6 +736,11 @@ void main() {
   });
 
   group('on screen', () {
+    test('both empty-state subtitles direct the learner to the Town', () {
+      expect(RepasoStrings.nothingYetSub, contains('Town'));
+      expect(ReviewStrings.nothingToReviewSub, contains('Town'));
+    });
+
     const sizes = <(double, double, double, double)>[
       (390, 844, 3, 1),
       (360, 640, 2, 1),
