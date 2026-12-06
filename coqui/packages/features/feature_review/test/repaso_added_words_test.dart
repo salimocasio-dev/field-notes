@@ -736,6 +736,11 @@ void main() {
   });
 
   group('on screen', () {
+    test('both empty-state subtitles direct the learner to the Town', () {
+      expect(RepasoStrings.nothingYetSub, contains('Town'));
+      expect(ReviewStrings.nothingToReviewSub, contains('Town'));
+    });
+
     const sizes = <(double, double, double, double)>[
       (390, 844, 3, 1),
       (360, 640, 2, 1),
@@ -835,12 +840,7 @@ void main() {
           final empty = Screen(t, json: _emptyJson());
           await empty.open(w: w, h: h, dpr: dpr, text: text);
           expect(find.text(RepasoStrings.nothingYet), findsOneWidget);
-          expect(
-            find.text(
-              'Play in the Town, or add a word of your own. Your words show up here.',
-            ),
-            findsOneWidget,
-          );
+          expect(find.text(RepasoStrings.nothingYetSub), findsOneWidget);
           expect(find.text(RepasoStrings.addWordNote), findsOneWidget);
           expect(find.byType(AddedBadge), findsNothing);
           final add = find.byKey(const Key('review-empty-back-button'));
@@ -962,10 +962,7 @@ void main() {
       await vt.settle();
       await t.pump(const Duration(milliseconds: 200));
       expect(find.text(ReviewStrings.nothingToReview), findsOneWidget);
-      expect(
-        find.text('Play in the Town to meet your first words.'),
-        findsOneWidget,
-      );
+      expect(find.text(ReviewStrings.nothingToReviewSub), findsOneWidget);
       expect(find.text(RepasoStrings.addWord), findsNothing);
       expect(
         find.text(ReviewStrings.backToWords(CoquiLabels.words)),
