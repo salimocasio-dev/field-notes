@@ -11,7 +11,7 @@ abstract final class ReviewStrings {
   static const startHint = 'Listen, then touch the picture that fits.';
   static const nothingToReview = 'Nothing to review yet.';
   static const nothingToReviewSub =
-      'Play a story on the map to meet your first words.';
+      'Play in the Town to meet your first words.';
   static const extraPracticeNotice =
       'No words are due today. This is extra practice.';
   static String sessionMeta(int count, int minutes, {bool practice = false}) {
@@ -73,7 +73,7 @@ abstract final class RepasoStrings {
   static const sayWordInstruction = 'Listen. Say the word back.';
   static const nothingYet = 'Nothing to review yet';
   static const nothingYetSub =
-      'Play the first story on the map, or add a word of your own. '
+      'Play in the Town, or add a word of your own. '
       'Your words show up here.';
   static const addWord = 'Add a word';
   static const addWordNote =
