@@ -1,5 +1,5 @@
 // Behavioural tests for feature_words: WordsTab reactivity & race guards,
-// AddBox sheet ("+ Add a word or goal"), WordSheet ("Heard in", comesBack,
+// AddBox sheet ("+ Add a word"), WordSheet ("Heard in", comesBack,
 // clip playback and closing).
 import 'dart:async';
 
@@ -749,84 +749,123 @@ void main() {
     });
   });
 
-  group('Add a goal (header pill -> add sheet, "A goal")', () {
-    Future<Rig> openGoalSheet(WidgetTester tester, {Rig? rig}) async {
-      final r = rig ?? Rig();
-      await pumpTab(tester, r);
-      await tester.tap(find.text(WordsWording.addPillLabel));
-      await tester.pumpAndSettle();
-      expect(sheet, findsOneWidget);
-      await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
-      await tester.pumpAndSettle();
-      return r;
-    }
-
-    Finder saveGoal() => inSheet(find.byKey(const Key('add-goal-save')));
-
-    testWidgets('a blank or whitespace-only goal cannot be saved', (
-      tester,
-    ) async {
-      final rig = await openGoalSheet(tester);
-      expect(tester.widget<NochePrimaryButton>(saveGoal()).onPressed, isNull);
-      await tester.tap(saveGoal());
-      await tester.pumpAndSettle();
-      await tester.enterText(inSheet(find.byType(TextField)), '   ');
-      await tester.pumpAndSettle();
-      expect(tester.widget<NochePrimaryButton>(saveGoal()).onPressed, isNull);
-      await tester.tap(saveGoal());
-      await tester.pumpAndSettle();
-      expect(rig.progress.added, isEmpty);
+  group('Add a word (header pill -> add sheet)', () {
+    test('wording constants match "Add a word" and Town copy (no goal or map copy)', () {
+      expect(WordsWording.addPillLabel, '+ Add a word');
+      expect(WordsWording.addSheetTitle, 'Add a word');
+      expect(
+        WordsWording.emptyListening,
+        'Play in the Town. Your words show up here.',
+      );
+      expect(
+        WordsWording.emptySpeaking,
+        'Words you say in the Town and in calls show up here.',
+      );
+      expect(WordsWording.backInStory, 'back in the Town');
+      expect(WordsWording.comesBackInStory, 'Comes back in the Town');
+      expect(WordsWording.noticeStoryTail, ' It comes back in the Town.');
     });
 
     testWidgets(
-      'a trimmed goal is saved, the field clears, the sheet stays open and the list updates live',
+      'empty Listening and Speaking render Town copy, and unservable word renders Town copy in row, WordSheet, and notice',
       (tester) async {
-        final rig = await openGoalSheet(tester);
-        await tester.enterText(
-          inSheet(find.byType(TextField)),
-          '  talk to my 1-year-old  ',
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(saveGoal());
-        await tester.pumpAndSettle();
-        expect(sheet, findsOneWidget);
-        expect(rig.progress.added, ['talk to my 1-year-old']);
-        expect(rig.progress.addedWords, isEmpty);
+        final course =
+            madeCourse(
+                places: [
+                  place('a', 1, 'Place one', ['s1', 's2']),
+                ],
+                stories: {
+                  's1': story('S1', focus: ['sol']),
+                  's2': story('S2', focus: ['sol', 'nube']),
+                },
+              )
+              ..repaso = RepasoData(
+                sentences: [
+                  RepasoSentence(
+                    clip: 'c-sol',
+                    story: 's2',
+                    text: 'El sol.',
+                    tokens: const ['el', 'sol'],
+                    forbidden: const ['sol'],
+                    forHearing: true,
+                    forBuilding: false,
+                  ),
+                  RepasoSentence(
+                    clip: 'c-nube',
+                    story: 's2',
+                    text: 'La nube.',
+                    tokens: const ['la', 'nube'],
+                    forbidden: const ['nube'],
+                    forHearing: true,
+                    forBuilding: false,
+                  ),
+                ],
+                words: [
+                  RepasoWord(
+                    word: 'sol',
+                    place: 'a',
+                    scoring: RepasoScoring.none,
+                    sentences: const [0],
+                  ),
+                  RepasoWord(
+                    word: 'nube',
+                    place: 'a',
+                    scoring: RepasoScoring.none,
+                    sentences: const [1],
+                  ),
+                ],
+              );
+
+        final emptyRig = Rig(course: course);
+        await pumpTab(tester, emptyRig);
         expect(
-          tester
-              .widget<TextField>(inSheet(find.byType(TextField)))
-              .controller!
-              .text,
-          '',
-        );
-        expect(
-          inSheet(find.text(WordsWording.yourGoals.toUpperCase())),
+          find.text('Play in the Town. Your words show up here.'),
           findsOneWidget,
         );
-        expect(inSheet(find.text('talk to my 1-year-old')), findsOneWidget);
-
-        await tester.enterText(inSheet(find.byType(TextField)), 'abuela');
+        await tester.tap(find.text(WordsWording.speaking));
         await tester.pumpAndSettle();
-        await tester.tap(saveGoal());
-        await tester.pumpAndSettle();
-        expect(rig.progress.added, ['talk to my 1-year-old', 'abuela']);
         expect(
-          tester.getTopLeft(inSheet(find.text('talk to my 1-year-old'))).dy,
-          lessThan(tester.getTopLeft(inSheet(find.text('abuela'))).dy),
+          find.text('Words you say in the Town and in calls show up here.'),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        final rig = Rig(course: course);
+        rig.played('s1');
+        rig.word('sol', ear: 2, due: -1);
+        await pumpTab(tester, rig);
+
+        expect(
+          find.descendant(
+            of: wordRow('sol'),
+            matching: find.text('back in the Town'),
+          ),
+          findsOneWidget,
+        );
+
+        await tapWordRow(tester, 'sol');
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-comes-back'))),
+          findsOneWidget,
+        );
+        expect(inSheet(find.text('Comes back in the Town')), findsOneWidget);
+        await closeSheet(tester);
+
+        await tester.tap(find.byKey(const Key('words-add-pill')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          inSheet(find.byKey(const Key('add-word-field'))),
+          'nube',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(inSheet(find.byKey(const Key('add-submit'))));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('nube is in your words. It comes back in the Town.'),
+          findsOneWidget,
         );
       },
     );
-
-    testWidgets('previously saved goals show when the goal part opens', (
-      tester,
-    ) async {
-      final rig = Rig();
-      rig.progress.add('uno');
-      rig.progress.add('dos');
-      await openGoalSheet(tester, rig: rig);
-      expect(inSheet(find.text('uno')), findsOneWidget);
-      expect(inSheet(find.text('dos')), findsOneWidget);
-    });
 
     testWidgets(
       'add sheet lifts the field and the button above the software keyboard viewInsets',

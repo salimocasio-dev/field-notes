@@ -1,5 +1,5 @@
 /// The Noche Words tab (story N4.4, issue #104, board `Noche-Palabras.dc.html`):
-/// header with language label, "Words" title and "+ Add a word or goal" pill,
+/// header with language label, "Words" title and "+ Add a word" pill,
 /// due-today summary card, 5-column return bar chart, Listening/Speaking/Reading
 /// segmented switch, soonest-first word list with stage bars, and the orange
 /// "Start review" button above the tab bar (or, when nothing is due, the
@@ -177,8 +177,8 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
   }
 
   Future<void> _openAddBox() async {
+    if (!_s.progress.supportsAddedWords || _openingAdd) return;
     _s.haptics.tick();
-    if (_openingAdd) return;
     _openingAdd = true;
     String? added;
     String? see;
@@ -334,7 +334,9 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
                             title: WordsWording.screenTitleFor(lang),
                             script: lang.script,
                             locale: courseLocale,
-                            onAddTap: _openAddBox,
+                            onAddTap: _s.progress.supportsAddedWords
+                                ? _openAddBox
+                                : null,
                           ),
                           Padding(
                             padding: const EdgeInsetsDirectional.symmetric(
@@ -673,7 +675,7 @@ class _WordsHeader extends StatelessWidget {
   final String title;
   final String script;
   final Locale locale;
-  final VoidCallback onAddTap;
+  final VoidCallback? onAddTap;
 
   @override
   Widget build(BuildContext context) {
@@ -713,15 +715,17 @@ class _WordsHeader extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: NochePill.outline(
-                key: const Key('words-add-pill'),
-                label: WordsWording.addPillLabel,
-                onPressed: onAddTap,
+            if (onAddTap != null) ...[
+              const SizedBox(width: 8),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: NochePill.outline(
+                  key: const Key('words-add-pill'),
+                  label: WordsWording.addPillLabel,
+                  onPressed: onAddTap!,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

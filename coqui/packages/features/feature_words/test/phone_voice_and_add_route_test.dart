@@ -267,7 +267,7 @@ void main() {
     });
 
     testWidgets(
-      'editing word, switching to Goal, adding word, and closing sheet stop PhoneVoice',
+      'editing word, closing sheet, and adding word stop PhoneVoice',
       (tester) async {
         final voice = FakePhoneVoice(supportedLocales: {'es-US'});
         final rig = addedRig(phoneVoice: voice);
@@ -282,17 +282,7 @@ void main() {
         await _type(tester, _wordField, 'zapatos');
         expect(voice.stops, greaterThan(stopsBeforeEdit));
 
-        // Switching to Goal tab stops active speech.
-        await tester.tap(_phoneSpeaker('zapatos'));
-        await tester.pumpAndSettle();
-        final stopsBeforeGoal = voice.stops;
-        await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
-        await tester.pumpAndSettle();
-        expect(voice.stops, greaterThan(stopsBeforeGoal));
-
         // Closing via X stops active speech.
-        await tester.tap(inSheet(find.text(WordsWording.kindWord)));
-        await tester.pumpAndSettle();
         await tester.tap(_phoneSpeaker('zapatos'));
         await tester.pumpAndSettle();
         final stopsBeforeClose = voice.stops;

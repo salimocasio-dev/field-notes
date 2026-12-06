@@ -1,5 +1,5 @@
-/// "Add a word or goal" sheet body (boards `Noche-Palabra-Agregar`): a word
-/// goes straight into Repaso, a goal is only saved. Styled with Noche tokens.
+/// "Add a word" sheet body (boards `Noche-Palabra-Agregar`): a word goes
+/// straight into Repaso. Styled with Noche tokens.
 library;
 
 import 'dart:async';
@@ -14,8 +14,6 @@ import 'package:feature_words/src/word_sheet.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:feature_words/src/words_view.dart';
 import 'package:material_ui/material_ui.dart';
-
-enum _Kind { word, goal }
 
 /// The body of the add sheet. A word is looked up as it is typed
 /// ([lookUpWord]); adding it calls [onAdded] with the word as stored and
@@ -47,7 +45,6 @@ class AddBoxSheetBody extends StatefulWidget {
 class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
   final _word = TextEditingController();
   final _meaning = TextEditingController();
-  final _goal = TextEditingController();
   final _meaningFocus = FocusNode();
   late final ClipLoop _loop = ClipLoop(
     clips: _s.clips,
@@ -55,7 +52,6 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
     phoneVoice: _s.phoneVoice,
   );
   StreamSubscription<void>? _changes;
-  late _Kind _kind = _s.progress.supportsAddedWords ? _Kind.word : _Kind.goal;
   bool _asTyped = false;
   bool _adding = false;
 
@@ -75,7 +71,6 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
     _loop.dispose();
     _word.dispose();
     _meaning.dispose();
-    _goal.dispose();
     _meaningFocus.dispose();
     super.dispose();
   }
@@ -96,7 +91,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
   }
 
   void _add(WordLookup lookup) {
-    if (_adding) return;
+    if (_adding || !_s.progress.supportsAddedWords) return;
     final String word;
     String? meaning;
     switch (lookup) {
@@ -142,51 +137,13 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
     }
   }
 
-  void _saveGoal() {
-    final v = _goal.text.trim();
-    if (v.isEmpty) return;
-    _s.haptics.tick();
-    _goal.clear();
-    _s.progress.add(v);
-    setState(() {});
-  }
-
   @override
   Widget build(BuildContext context) {
+    if (!_s.progress.supportsAddedWords) return const SizedBox.shrink();
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsetsDirectional.only(bottom: keyboardInset),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_s.progress.supportsAddedWords) ...[
-            NocheSegmented<_Kind>(
-              role: NocheSegmentedRole.tabList,
-              semanticLabel: WordsWording.addKindSemantic,
-              selected: _kind,
-              onChanged: (k) {
-                if (k == _kind) return;
-                _s.haptics.tick();
-                if (_loop.isActive) _loop.stopNow();
-                setState(() => _kind = k);
-              },
-              options: const [
-                NocheSegmentOption(
-                  value: _Kind.word,
-                  label: WordsWording.kindWord,
-                ),
-                NocheSegmentOption(
-                  value: _Kind.goal,
-                  label: WordsWording.kindGoal,
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-          ],
-          if (_kind == _Kind.word) _wordPart() else _goalPart(),
-        ],
-      ),
+      child: _wordPart(),
     );
   }
 
@@ -426,66 +383,6 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
           ],
         ],
       ),
-    );
-  }
-
-  Widget _goalPart() {
-    final goals = _s.progress.added;
-    final canSave = _goal.text.trim().isNotEmpty;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const FieldLabel(WordsWording.goalLabel),
-        NocheField(
-          key: const Key('add-goal-field'),
-          semanticLabel: WordsWording.goalLabel,
-          controller: _goal,
-          textDirection: TextDirection.ltr,
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (_) => _saveGoal(),
-        ),
-        const SizedBox(height: 12),
-        const NoteText(WordsWording.goalExample),
-        const SizedBox(height: 8),
-        const NoteText(WordsWording.goalNote),
-        const SizedBox(height: 16),
-        NochePrimaryButton(
-          key: const Key('add-goal-save'),
-          label: WordsWording.saveGoal,
-          onPressed: canSave ? _saveGoal : null,
-        ),
-        if (goals.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          const NocheSectionLabel(WordsWording.yourGoals, bottomGap: 4),
-          for (var i = 0; i < goals.length; i++)
-            Container(
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
-              decoration: i < goals.length - 1
-                  ? const BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(color: NocheColors.line),
-                      ),
-                    )
-                  : null,
-              child: Row(
-                children: [
-                  const NocheIcon(NocheIcons.check, size: 20, color: addedGood),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      goals[i],
-                      style: NocheType.bodyLarge.copyWith(
-                        color: NocheColors.text,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ],
     );
   }
 }

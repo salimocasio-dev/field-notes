@@ -44,7 +44,7 @@ class DueBuckets {
 /// One row in the soonest-first word list for the selected skill.
 ///
 /// A scheduled Listening row that Repaso can't serve is [inStory]: it has no
-/// [bucket], is not [isDueToday], reads "back in a story" and sorts after every
+/// [bucket], is not [isDueToday], reads "back in the Town" and sorts after every
 /// row with a Repaso date. [daysUntilDue] and [effectiveDue] keep their real
 /// values.
 class WordRowEntry {
@@ -76,7 +76,7 @@ class WordRowEntry {
   final bool isGood;
 
   /// True for a scheduled Listening word that Repaso can't serve: it comes
-  /// back in a story, not in Repaso.
+  /// back in the Town, not in Repaso.
   final bool inStory;
 
   /// True for a word the learner added: its Listening row reads "added by
@@ -156,7 +156,7 @@ class WordsView {
   /// [nextBackDays] (so 20 and 22 days both count under "back in 3 weeks").
   final int nextBackCount;
 
-  /// Saved entries from "Add a word or goal" (`db.extra`).
+  /// Saved entries from "Add a word" (`db.extra`).
   final List<String> added;
 
   /// Servable Listening words parked until later today.
@@ -251,8 +251,8 @@ DueBucket? dueBucketFor(num dueMs, int nowMs) =>
 /// - tomorrow: `"back tomorrow"`
 /// - 2..13 days: `"back in <N> days"`
 /// - 14+ days: `"back in <N> weeks"` (rounded to nearest week, >= 2)
-/// - (a Listening word that comes back in a story is worded by the caller:
-///   "back in a story", not by this function)
+/// - (a Listening word that comes back in the Town is worded by the caller:
+///   "back in the Town", not by this function)
 /// - top stage (`isGood`): prefixed with `"good · "` (or `"good"` if unscheduled)
 String formatWordDueLine({required int? days, required bool isGood}) {
   if (days == null) return isGood ? WordsWording.good : '';
@@ -374,7 +374,7 @@ class ServingView {
 }
 
 /// When the word comes back on Ear, as the word sheet and the add sheet say it:
-/// the date ([comesBack]), or "Comes back in a story" only when
+/// the date ([comesBack]), or "Comes back in the Town" only when
 /// [returnsInStory] is true; '' when there is nothing to say.
 String earReturnLine({
   required WordRecord? record,
@@ -397,7 +397,7 @@ String earReturnLine({
 /// One skill's rows and chart. With [view] (Listening), any scheduled word
 /// that `view.canServe` rejects counts in no chart column, not in
 /// [SkillWordsView.totalWords], not orange, and sorts after dated rows (reading
-/// "back in a story" when `view.returnsInStory` is true). Without it (Speaking
+/// "back in the Town" when `view.returnsInStory` is true). Without it (Speaking
 /// and Reading), every scheduled word counts.
 SkillWordsView _buildSkillView({
   required List<WordRecord> allWords,

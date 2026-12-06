@@ -10,15 +10,12 @@ import 'package:coqui_ui/coqui_ui.dart' show CoquiLabels;
 /// Single source of truth for all user-visible and semantic wording in
 /// `feature_words`.
 abstract final class WordsWording {
-  // Header & add-goal pill / sheet.
+  // Header & add-word pill / sheet.
   static const String screenTitle = CoquiLabels.words;
   static String screenTitleFor(Language lang) =>
       lang.tabNames['words'] ?? screenTitle;
-  static const String addPillLabel = '+ Add a word or goal';
-  static const String addSheetTitle = 'Add a word or goal';
-  static const String addKindSemantic = 'What to add';
-  static const String kindWord = 'A word';
-  static const String kindGoal = 'A goal';
+  static const String addPillLabel = '+ Add a word';
+  static const String addSheetTitle = 'Add a word';
 
   // Add sheet: a word.
   static String wordFieldLabel(String language) => 'A word in $language';
@@ -60,20 +57,11 @@ abstract final class WordsWording {
         '${parts.length == 1 ? 'comes' : 'come'} from the course.';
   }
 
-  // Add sheet: a goal.
-  static const String goalLabel = 'A goal';
-  static const String goalExample =
-      'For example: "talk to my 1-year-old at home".';
-  static const String goalNote =
-      'A goal is not a word, so it does not go into ${CoquiLabels.review}.';
-  static const String saveGoal = 'Save goal';
-  static const String yourGoals = 'Your goals';
-
   // After adding: the notice over the list.
   static const String noticeInReviewTail =
       ' is in ${CoquiLabels.review}. It comes back today.';
   static const String noticeInWordsTail = ' is in your words.';
-  static const String noticeStoryTail = ' It comes back in a story.';
+  static const String noticeStoryTail = ' It comes back in the Town.';
 
   // Added words in the list.
   static const String addedByYou = 'added by you';
@@ -119,9 +107,9 @@ abstract final class WordsWording {
       'Bar fills in $max steps as you learn it ($max = good).';
 
   static const String emptyListening =
-      'Play the first story on the map. Your words show up here.';
+      'Play in the Town. Your words show up here.';
   static const String emptySpeaking =
-      'Words you say in stories and calls show up here.';
+      'Words you say in the Town and in calls show up here.';
   static const String emptyReading = 'Words you read show up here.';
 
   // Review action: the Start review button when Repaso has words due; when
@@ -140,7 +128,7 @@ abstract final class WordsWording {
   static const String good = 'good';
   static const String notSaidYetRow = 'not said yet';
   static const String backToday = 'back today';
-  static const String backInStory = 'back in a story';
+  static const String backInStory = 'back in the Town';
   static const String backTomorrow = 'back tomorrow';
   static String backInDays(int days) => 'back in $days days';
   static String backInWeeks(int weeks) => 'back in $weeks weeks';
@@ -161,7 +149,7 @@ abstract final class WordsWording {
   static const String heardIn = 'Heard in';
   static const String comesBackToday = 'Comes back today';
   static const String comesBackTomorrow = 'Comes back tomorrow';
-  static const String comesBackInStory = 'Comes back in a story';
+  static const String comesBackInStory = 'Comes back in the Town';
   static String comesBackInDays(int days) =>
       'Comes back in $days day${days > 1 ? 's' : ''}';
   static String comesBackInWeeks(int weeks) => 'Comes back in $weeks weeks';
