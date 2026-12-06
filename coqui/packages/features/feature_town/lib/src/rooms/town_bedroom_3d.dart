@@ -100,6 +100,11 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     TownRoomFx.fanBlades(e, fanHead.sx, fanHead.sy, 14.0, animTick);
   }
 
+  static const _cB = [156, 106, 64];
+  static const _cT = [188, 134, 86];
+  static const _dB = [164, 114, 70];
+  static const _dT = [196, 142, 92];
+
   @override
   void buildRoomGeometry(
     PpEngine e,
@@ -109,13 +114,7 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     List<Town3dHitTarget> hitTargets,
   ) {
     _drawFloorAndRug(e);
-    TownRoom3dRenderer.drawSlabSides(
-      e,
-      b,
-      halfW: halfW,
-      halfD: halfD,
-      wallT: wallT,
-    );
+    TownRoom3dRenderer.drawSlabSides(e, b, halfW: 3, halfD: 2.6, wallT: wallT);
     _drawWalls(e, b, block);
     _drawSouthDoorway(e, b, block, hitTargets);
     _drawFurnitureAndProps(e, b, corner, hitTargets);
@@ -203,10 +202,8 @@ final class TownBedroom3dScene extends Town3dRoomScene {
   }
 
   void _drawWalls(PpEngine e, PpBuild b, TownTimeBlock block) {
-    const outerW = halfW + wallT;
-    const outerD = halfD + wallT;
-    const capColor = [164, 126, 94];
-    const curbH = 0.10;
+    const outerW = halfW + wallT, outerD = halfD + wallT;
+    const capColor = [164, 126, 94], curbH = 0.10;
     void drawCap(double x, double y, double dx, double dy, double s) =>
         b.planeFace([x, y, wallH], [dx, 0, 0], [
           0,
@@ -260,16 +257,9 @@ final class TownBedroom3dScene extends Town3dRoomScene {
             _wallSurfaceColor(e, b, -halfW + u * 2 * halfD, v * wallH, -0.25),
       );
       drawCap(-outerW, -outerD, wallT, outerD * 2, 2.9);
-      b.fastBlock(-halfW, 0.44, 1.12, -halfW + 0.03, 0.66, 1.42, const [
-        244,
-        242,
-        236,
-      ]);
-      b.fastBlock(-halfW + 0.02, 0.53, 1.24, -halfW + 0.05, 0.57, 1.32, const [
-        214,
-        210,
-        200,
-      ]);
+      const pC = [244, 242, 236], tC = [214, 210, 200];
+      b.fastBlock(-halfW, 0.44, 1.12, -halfW + 0.03, 0.66, 1.42, pC);
+      b.fastBlock(-halfW + 0.02, 0.53, 1.24, -halfW + 0.05, 0.57, 1.32, tC);
     } else {
       b.fastBlock(-outerW, -outerD, 0.0, -halfW, outerD, curbH, capColor);
     }
@@ -344,30 +334,23 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     }
 
     // Brass curtain rod & rose-coral pleated side curtains
+    const rodC = [212, 174, 82], cC = [198, 116, 146];
     b.fastBlock(
       wx0 - 0.22,
-      -halfD + 0.02,
+      -2.58,
       wz1 + 0.08,
       wx1 + 0.22,
-      -halfD + 0.06,
+      -2.54,
       wz1 + 0.12,
-      const [212, 174, 82],
+      rodC,
     );
     for (final (cx0, cx1) in const [
       (wx0 - 0.18, wx0 + 0.14),
       (wx1 - 0.14, wx1 + 0.18),
     ]) {
-      b.fastBlock(
-        cx0,
-        -halfD + 0.01,
-        wz0 - 0.14,
-        cx1,
-        -halfD + 0.09,
-        wz1 + 0.08,
-        const [198, 116, 146],
-      );
+      b.fastBlock(cx0, -2.59, wz0 - 0.14, cx1, -2.51, wz1 + 0.08, cC);
       b.planeFace(
-        [cx0, -halfD + 0.094, wz0 - 0.14],
+        [cx0, -2.506, wz0 - 0.14],
         [cx1 - cx0, 0.0, 0.0],
         [0.0, 0.0, wz1 - wz0 + 0.22],
         (u, v, _, _) {
@@ -461,77 +444,39 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     _drawWindowDresser(e, b);
     _drawSwitchPedestal(e, b);
 
+    const hPi = math.pi / 2;
     for (final p in const [
       (
         'lamp',
-        'prop_desk_lamp',
-        -0.32,
-        -2.06,
-        nightstandTopZ,
-        math.pi / 2,
-        0.44,
-        62,
+        'desk_lamp',
         false,
-        -0.10,
-        -1.32,
-        0.28,
-        0.28,
-        0.42,
+        [-0.32, -2.06, 0.7, hPi, 0.44, 62.0, -0.1, -1.32, 0.28, 0.28, 0.42],
         [236, 198, 108],
       ),
       (
         'morning',
-        'prop_alarm_clock',
-        0.14,
-        -2.06,
-        nightstandTopZ,
-        math.pi / 2,
-        0.36,
-        46,
+        'alarm_clock',
         false,
-        0.14,
-        -1.32,
-        0.24,
-        0.20,
-        0.26,
+        [0.14, -2.06, 0.7, hPi, 0.36, 46.0, 0.14, -1.32, 0.24, 0.2, 0.26],
         [226, 94, 86],
       ),
       (
         'electricity',
-        'prop_lightbulb',
-        -2.56,
-        0.55,
-        switchPedestalTopZ,
-        0.0,
-        0.38,
-        50,
+        'lightbulb',
         false,
-        -1.86,
-        0.55,
-        0.26,
-        0.26,
-        0.36,
+        [-2.56, 0.55, 0.68, 0.0, 0.38, 50.0, -1.86, 0.55, 0.26, 0.26, 0.36],
         [250, 224, 118],
       ),
       (
         'clothes',
-        'prop_clothes_rack',
-        2.28,
-        -0.42,
-        0.0,
-        math.pi,
-        0.96,
-        142,
+        'clothes_rack',
         true,
-        1.52,
-        -0.42,
-        0.64,
-        0.86,
-        1.48,
+        [2.28, -0.42, 0.0, math.pi, 0.96, 142.0, 1.52, -0.42, 0.64, 0.86, 1.48],
         [156, 112, 74],
       ),
     ]) {
       final id = 'ta_fh_bedroom_${p.$1}';
+      final v = p.$4;
       placeProp(
         e,
         b,
@@ -540,65 +485,36 @@ final class TownBedroom3dScene extends Town3dRoomScene {
         id: id,
         touchAreaId: id,
         itemId: 'item_${p.$1}',
-        propId: p.$2,
-        wx: p.$3,
-        wy: p.$4,
-        floorZ: p.$5,
-        facingYaw: p.$6,
-        propScale: p.$7,
-        angledHeightPx: p.$8,
-        castShadow: p.$9,
-        standPoint: standAtWorld(p.$10, p.$11),
-        fallbackSize: (w: p.$12, d: p.$13, h: p.$14),
-        fallbackColor: p.$15,
+        propId: 'prop_${p.$2}',
+        wx: v[0],
+        wy: v[1],
+        floorZ: v[2],
+        facingYaw: v[3],
+        propScale: v[4],
+        angledHeightPx: v[5].toInt(),
+        castShadow: p.$3,
+        standPoint: standAtWorld(v[6], v[7]),
+        fallbackSize: (w: v[8], d: v[9], h: v[10]),
+        fallbackColor: p.$5,
       );
     }
-    _drawTimeFrame(
-      e,
-      b,
-      out,
-      'ta_fh_bedroom_afternoon',
-      'item_afternoon',
-      1.00,
-      false,
-    );
-    _drawTimeFrame(e, b, out, 'ta_fh_bedroom_night', 'item_night', 1.68, true);
-    _addBoxTarget(
-      e,
-      out,
-      'ta_fh_bedroom_bedroom',
-      'item_bedroom',
-      -0.55,
-      0.15,
-      0.0,
-      0.85,
-      1.00,
-      0.06,
-      0.15,
-      0.80,
-    );
+    _drawTimeFrame(e, b, out, 'afternoon', 1.00, false);
+    _drawTimeFrame(e, b, out, 'night', 1.68, true);
+    _box(e, out, 'bedroom', -0.55, 0.15, 0, 0.85, 1.0, 0.06, 0.15, 0.8);
     for (final d in const [
-      (
-        'decor_mirror_stand',
-        'prop_mirror_stand',
-        2.44,
-        -1.52,
-        math.pi,
-        0.88,
-        126,
-      ),
-      ('decor_shirt_stack', 'prop_shirt_stack', 2.38, 0.42, math.pi, 0.54, 54),
-      ('decor_shoebox', 'prop_shoebox', 2.38, 0.96, math.pi, 0.48, 44),
-      ('decor_fan', 'prop_fan', -2.35, 1.72, -math.pi * 0.25, 0.72, 96),
-      ('decor_plant', 'prop_houseplant', 2.38, 1.78, math.pi, 0.72, 94),
+      ('mirror_stand', 'mirror_stand', 2.44, -1.52, math.pi, 0.88, 126),
+      ('shirt_stack', 'shirt_stack', 2.38, 0.42, math.pi, 0.54, 54),
+      ('shoebox', 'shoebox', 2.38, 0.96, math.pi, 0.48, 44),
+      ('fan', 'fan', -2.35, 1.72, -math.pi * 0.25, 0.72, 96),
+      ('plant', 'houseplant', 2.38, 1.78, math.pi, 0.72, 94),
     ]) {
       placeProp(
         e,
         b,
         corner,
         out,
-        id: d.$1,
-        propId: d.$2,
+        id: 'decor_${d.$1}',
+        propId: 'prop_${d.$2}',
         wx: d.$3,
         wy: d.$4,
         floorZ: 0.0,
@@ -618,15 +534,7 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     const mah = [122, 64, 42], mahD = [94, 48, 30], mahT = [152, 84, 54];
     for (final lx in const [-2.62, -0.84]) {
       for (final ly in const [-2.36, -0.78]) {
-        b.fastBlock(
-          lx - 0.05,
-          ly - 0.05,
-          0.0,
-          lx + 0.05,
-          ly + 0.05,
-          0.36,
-          mahD,
-        );
+        b.fastBlock(lx - 0.05, ly - 0.05, 0, lx + 0.05, ly + 0.05, 0.36, mahD);
       }
     }
     b.fastBlock(-2.68, -2.42, 0.24, -0.78, -2.26, 1.18, mah);
@@ -664,7 +572,7 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     });
     b.shadowBox(-2.68, -2.42, -0.78, -0.72, 0.58, 0.24);
 
-    // Non-target folded blanket decor near foot of bed
+    // Folded blanket near foot of bed
     placeProp(
       e,
       b,
@@ -681,53 +589,23 @@ final class TownBedroom3dScene extends Town3dRoomScene {
       castShadow: false,
     );
 
-    _addBoxTarget(
-      e,
-      out,
-      'ta_fh_bedroom_bed',
-      'item_bed',
-      -2.68,
-      -1.72,
-      0.0,
-      -0.78,
-      -0.72,
-      0.70,
-      -0.46,
-      -0.45,
-    );
+    _box(e, out, 'bed', -2.68, -1.72, 0, -0.78, -0.72, 0.7, -0.46, -0.45);
 
-    // Two plump crisp 3D pillows at the headboard (wx in [-2.46, -1.00], wy in [-2.22, -1.78], z: 0.58..0.84)
+    // Two pillows at headboard
+    const pB = [248, 244, 232], pT = [252, 248, 238], pS = [188, 166, 206];
     for (final (px0, px1) in const [(-2.46, -1.78), (-1.68, -1.00)]) {
-      b.fastBlock(px0, -2.22, 0.58, px1, -1.78, 0.80, const [248, 244, 232]);
-      b.fastBlock(px0 + 0.03, -2.19, 0.79, px1 - 0.03, -1.81, 0.84, const [
-        252,
-        248,
-        238,
-      ]);
-      b.fastBlock(px0, -1.80, 0.65, px1, -1.77, 0.69, const [188, 166, 206]);
+      b.fastBlock(px0, -2.22, 0.58, px1, -1.78, 0.80, pB);
+      b.fastBlock(px0 + 0.03, -2.19, 0.79, px1 - 0.03, -1.81, 0.84, pT);
+      b.fastBlock(px0, -1.80, 0.65, px1, -1.77, 0.69, pS);
     }
 
-    _addBoxTarget(
-      e,
-      out,
-      'ta_fh_bedroom_pillow',
-      'item_pillow',
-      -2.46,
-      -2.22,
-      0.58,
-      -1.00,
-      -1.94,
-      0.86,
-      -0.46,
-      -1.38,
-    );
+    _box(e, out, 'pillow', -2.46, -2.22, 0.58, -1, -1.94, 0.86, -0.46, -1.38);
   }
 
-  void _addBoxTarget(
+  void _box(
     PpEngine e,
     List<Town3dHitTarget> out,
-    String id,
-    String itemId,
+    String key,
     double x0,
     double y0,
     double z0,
@@ -736,74 +614,53 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     double z1,
     double sx,
     double sy,
-  ) => out.add(
-    Town3dHitTarget(
-      id: id,
-      touchAreaId: id,
-      itemId: itemId,
-      box: e.projectBox((x: x0, y: y0, z: z0), (x: x1, y: y1, z: z1)),
-      worldCenter: (x: (x0 + x1) * 0.5, y: (y0 + y1) * 0.5, z: (z0 + z1) * 0.5),
-      standPoint: standAtWorld(sx, sy),
-      smallThreshold: smallHitThreshold,
-    ),
-  );
+  ) {
+    final id = 'ta_fh_bedroom_$key';
+    out.add(
+      Town3dHitTarget(
+        id: id,
+        touchAreaId: id,
+        itemId: 'item_$key',
+        box: e.projectBox((x: x0, y: y0, z: z0), (x: x1, y: y1, z: z1)),
+        worldCenter: (
+          x: (x0 + x1) * 0.5,
+          y: (y0 + y1) * 0.5,
+          z: (z0 + z1) * 0.5,
+        ),
+        standPoint: standAtWorld(sx, sy),
+        smallThreshold: smallHitThreshold,
+      ),
+    );
+  }
 
-  void _drawOakChest(
+  void _chest(
     PpBuild b,
     double x0,
     double y0,
     double x1,
     double y1,
     double topZ,
-    double legH,
-    double legR,
-    double legInset,
+    double lh,
+    double lr,
+    double li,
     List<int> bodyC,
     List<int> topC, [
-    double shadowRadius = 0.22,
+    double sr = 0.22,
   ]) {
-    const legOak = [122, 78, 46];
-    for (final lx in [x0 + legInset, x1 - legInset]) {
-      for (final ly in [y0 + legInset, y1 - legInset]) {
-        b.fastBlock(
-          lx - legR,
-          ly - legR,
-          0.0,
-          lx + legR,
-          ly + legR,
-          legH,
-          legOak,
-        );
+    const oak = [122, 78, 46], p = 0.02;
+    for (final lx in [x0 + li, x1 - li]) {
+      for (final ly in [y0 + li, y1 - li]) {
+        b.fastBlock(lx - lr, ly - lr, 0, lx + lr, ly + lr, lh, oak);
       }
     }
-    b.fastBlock(x0, y0, legH, x1, y1, topZ - 0.06, bodyC);
-    b.fastBlock(
-      x0 - 0.02,
-      y0 - 0.02,
-      topZ - 0.06,
-      x1 + 0.02,
-      y1 + 0.02,
-      topZ,
-      topC,
-    );
-    b.shadowBox(x0 - 0.02, y0 - 0.02, x1 + 0.02, y1 + 0.02, topZ, shadowRadius);
+    b.fastBlock(x0, y0, lh, x1, y1, topZ - 0.06, bodyC);
+    b.fastBlock(x0 - p, y0 - p, topZ - 0.06, x1 + p, y1 + p, topZ, topC);
+    b.shadowBox(x0 - p, y0 - p, x1 + p, y1 + p, topZ, sr);
   }
 
   void _drawNightstand(PpEngine e, PpBuild b) {
     const brass = [224, 186, 84], drawerC = [172, 120, 74];
-    _drawOakChest(
-      b,
-      -0.54,
-      -2.42,
-      0.34,
-      -1.74,
-      nightstandTopZ,
-      0.14,
-      0.03,
-      0.04,
-      const [156, 106, 64],
-      const [188, 134, 86],
-    );
+    _chest(b, -0.54, -2.42, 0.34, -1.74, 0.7, 0.14, 0.03, 0.04, _cB, _cT);
     b.fastBlock(-0.48, -1.74, 0.20, 0.28, -1.71, 0.38, drawerC);
     b.fastBlock(-0.48, -1.74, 0.42, 0.28, -1.71, 0.60, drawerC);
     b.fastBlock(-0.14, -1.71, 0.27, -0.06, -1.68, 0.31, brass);
@@ -812,19 +669,7 @@ final class TownBedroom3dScene extends Town3dRoomScene {
 
   void _drawWindowDresser(PpEngine e, PpBuild b) {
     const brass = [224, 186, 84], doorC = [180, 128, 80];
-    _drawOakChest(
-      b,
-      0.68,
-      -2.42,
-      2.02,
-      -1.86,
-      dresserTopZ,
-      0.12,
-      0.03,
-      0.04,
-      const [164, 114, 70],
-      const [196, 142, 92],
-    );
+    _chest(b, 0.68, -2.42, 2.02, -1.86, 0.68, 0.12, 0.03, 0.04, _dB, _dT);
     b.fastBlock(0.74, -1.86, 0.18, 1.32, -1.83, 0.56, doorC);
     b.fastBlock(1.38, -1.86, 0.18, 1.96, -1.83, 0.56, doorC);
     b.fastBlock(0.99, -1.83, 0.35, 1.07, -1.80, 0.39, brass);
@@ -835,8 +680,7 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     PpEngine e,
     PpBuild b,
     List<Town3dHitTarget> out,
-    String id,
-    String itemId,
+    String key,
     double cx,
     bool isNight,
   ) {
@@ -845,17 +689,11 @@ final class TownBedroom3dScene extends Town3dRoomScene {
         hw = 0.21,
         hd = 0.032,
         h = 0.46,
-        frameC = [124, 80, 48];
+        frameC = [124, 80, 48],
+        baseC = [96, 62, 36];
+    final bw = hw * 0.9, bd = hd * 2.2;
     b.fastBlock(cx - hw, cy - hd, z0, cx + hw, cy + hd, z0 + h, frameC);
-    b.fastBlock(
-      cx - hw * 0.9,
-      cy - hd * 2.2,
-      z0,
-      cx + hw * 0.9,
-      cy + hd * 2.2,
-      z0 + 0.036,
-      const [96, 62, 36],
-    );
+    b.fastBlock(cx - bw, cy - bd, z0, cx + bw, cy + bd, z0 + 0.036, baseC);
 
     int paintScene(double u, double v) {
       if (u < 0.11 || u > 0.89 || v < 0.11 || v > 0.89) {
@@ -906,38 +744,12 @@ final class TownBedroom3dScene extends Town3dRoomScene {
         h,
       ], (u, v, _, _) => paintScene(u, v));
     }
-    _addBoxTarget(
-      e,
-      out,
-      id,
-      itemId,
-      cx - 0.22,
-      cy - 0.10,
-      z0,
-      cx + 0.22,
-      cy + 0.10,
-      z0 + 0.48,
-      cx,
-      -1.44,
-    );
+    _box(e, out, key, cx - 0.22, -2.24, z0, cx + 0.22, -2.04, 1.16, cx, -1.44);
   }
 
   void _drawSwitchPedestal(PpEngine e, PpBuild b) {
     const plateC = [244, 242, 236], toggleC = [208, 204, 194];
-    _drawOakChest(
-      b,
-      -2.80,
-      0.30,
-      -2.32,
-      0.80,
-      switchPedestalTopZ,
-      0.12,
-      0.025,
-      0.02,
-      const [164, 114, 70],
-      const [196, 142, 92],
-      0.20,
-    );
+    _chest(b, -2.8, 0.3, -2.32, 0.8, 0.68, 0.12, 0.025, 0.02, _dB, _dT, 0.2);
     b.fastBlock(-2.64, 0.79, 0.28, -2.48, 0.82, 0.50, plateC);
     b.fastBlock(-2.58, 0.81, 0.36, -2.54, 0.84, 0.42, toggleC);
     b.fastBlock(-2.64, 0.28, 0.28, -2.48, 0.31, 0.50, plateC);
