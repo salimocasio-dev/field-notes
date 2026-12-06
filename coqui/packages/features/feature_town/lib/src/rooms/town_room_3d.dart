@@ -360,6 +360,121 @@ abstract final class TownRoom3dRenderer {
     }
   }
 
+  static TownPointBounds _sliceBounds(
+    TownPointProp prop,
+    (double, double) xSlice,
+  ) {
+    final b = prop.bounds;
+    final spanX = b.maxX - b.minX;
+    if (spanX <= 0) return b;
+    var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
+    var maxX = double.negativeInfinity,
+        maxY = double.negativeInfinity,
+        maxZ = double.negativeInfinity;
+    var found = false;
+    for (var i = 0; i < prop.pointCount; i++) {
+      final p = prop.pointAt(i);
+      final frac = (p.x - b.minX) / spanX;
+      if (frac < xSlice.$1 || frac > xSlice.$2) continue;
+      found = true;
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.z < minZ) minZ = p.z;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    if (!found) return b;
+    return (
+      minX: minX,
+      minY: minY,
+      minZ: minZ,
+      maxX: maxX,
+      maxY: maxY,
+      maxZ: maxZ,
+    );
+  }
+
+  static void _drawPointPropSliced(
+    PpEngine e,
+    TownPointProp prop,
+    TownPointBounds subB,
+    (double, double) xSlice,
+    double x,
+    double y,
+    double floorZ, {
+    required double yaw,
+    required double scale,
+    required bool castShadow,
+  }) {
+    final fullB = prop.bounds;
+    final spanX = fullB.maxX - fullB.minX;
+    final pivotX = (subB.minX + subB.maxX) / 2;
+    final pivotZ = (subB.minZ + subB.maxZ) / 2;
+    final cos = math.cos(yaw);
+    final sin = math.sin(yaw);
+
+    final lightLength = math.sqrt(
+      e.SHADOW_X * e.SHADOW_X + e.SHADOW_Y * e.SHADOW_Y + 1,
+    );
+    double light(double nx, double ny, double nz) {
+      final wx = nx * cos - ny * sin;
+      final wy = nx * sin + ny * cos;
+      final diffuse = (-e.SHADOW_X * wx - e.SHADOW_Y * wy + nz) / lightLength;
+      return 0.6 + 0.4 * math.max(0.0, diffuse);
+    }
+
+    final lighting = [
+      light(1, 0, 0),
+      light(-1, 0, 0),
+      light(0, 0, 1),
+      light(0, 0, -1),
+      light(0, -1, 0),
+      light(0, 1, 0),
+    ];
+    final colors = Uint32List(prop.palette.length * lighting.length);
+
+    for (var i = 0; i < prop.pointCount; i++) {
+      final point = prop.pointAt(i);
+      if (spanX > 0) {
+        final frac = (point.x - fullB.minX) / spanX;
+        if (frac < xSlice.$1 || frac > xSlice.$2) continue;
+      }
+      final lx = point.x - pivotX;
+      final ly = pivotZ - point.z;
+      final px = x + (lx * cos - ly * sin) * scale;
+      final py = y + (lx * sin + ly * cos) * scale;
+      final z = floorZ + (point.y - subB.minY) * scale;
+      final p = e.project(px, py, z);
+      if (p.sx > -1 && p.sx < e.W && p.sy > -1 && p.sy < e.H) {
+        final pixel = p.sy.truncate() * e.W + p.sx.truncate();
+        if (p.d > e.zb[pixel]) {
+          final normal = point.normal.index;
+          final key = point.paletteIndex * lighting.length + normal;
+          var color = colors[key];
+          if (color == 0) {
+            final base = prop.palette[point.paletteIndex];
+            final l = lighting[normal];
+            color = colors[key] = e.rgb(
+              (base & 255) * l,
+              ((base >> 8) & 255) * l,
+              ((base >> 16) & 255) * l,
+            );
+          }
+          e.zb[pixel] = p.d;
+          e.pix[pixel] = color;
+        }
+      }
+    }
+    if (castShadow) {
+      final r = math.max(
+        0.06,
+        math.max(subB.maxX - subB.minX, subB.maxZ - subB.minZ) * scale * 0.45,
+      );
+      e.castShadow(x, y, floorZ, r);
+    }
+  }
+
   /// Computes a projected 3D bounding box matching [prop]'s glTF bounds (or [fallbackSize] when null).
   static PpProjectedBox propBox(
     PpEngine engine,
@@ -370,12 +485,13 @@ abstract final class TownRoom3dRenderer {
     required double scale,
     double yaw = 0,
     ({double w, double d, double h})? fallbackSize,
+    (double, double)? xSlice,
   }) {
     final double halfW;
     final double halfD;
     final double h;
     if (prop != null) {
-      final b = prop.bounds;
+      final b = xSlice != null ? _sliceBounds(prop, xSlice) : prop.bounds;
       halfW = math.max(0.03, (b.maxX - b.minX) * scale * 0.5);
       halfD = math.max(0.03, (b.maxZ - b.minZ) * scale * 0.5);
       h = math.max(0.04, (b.maxY - b.minY) * scale);
@@ -403,22 +519,52 @@ abstract final class TownRoom3dRenderer {
     required double scale,
     double yaw = 0,
     bool castShadow = true,
+    (double, double)? xSlice,
   }) {
+    final subB = xSlice != null ? _sliceBounds(prop, xSlice) : prop.bounds;
+    void drawBase() {
+      if (xSlice != null) {
+        _drawPointPropSliced(
+          e,
+          prop,
+          subB,
+          xSlice,
+          wx,
+          wy,
+          floorZ,
+          yaw: yaw,
+          scale: scale,
+          castShadow: castShadow,
+        );
+      } else {
+        e.drawPointProp(
+          prop,
+          wx,
+          wy,
+          floorZ,
+          yaw: yaw,
+          scale: scale,
+          castShadow: castShadow,
+        );
+      }
+    }
+
     final passes = scale >= 0.85 ? 2 : (scale >= 0.40 ? 1 : 0);
     if (passes == 0) {
-      e.drawPointProp(
-        prop,
-        wx,
-        wy,
-        floorZ,
-        yaw: yaw,
-        scale: scale,
-        castShadow: castShadow,
-      );
+      drawBase();
       return;
     }
 
-    final box = propBox(e, prop, wx, wy, floorZ, scale: scale, yaw: yaw);
+    final box = propBox(
+      e,
+      prop,
+      wx,
+      wy,
+      floorZ,
+      scale: scale,
+      yaw: yaw,
+      xSlice: xSlice,
+    );
     final x0 = math.max(0, box.minX.floor() - 1);
     final x1 = math.min(e.W - 1, box.maxX.ceil() + 1);
     final y0 = math.max(0, box.minY.floor() - 1);
@@ -426,15 +572,7 @@ abstract final class TownRoom3dRenderer {
     final rw = x1 - x0 + 1;
     final rh = y1 - y0 + 1;
     if (rw <= 2 || rh <= 2) {
-      e.drawPointProp(
-        prop,
-        wx,
-        wy,
-        floorZ,
-        yaw: yaw,
-        scale: scale,
-        castShadow: castShadow,
-      );
+      drawBase();
       return;
     }
 
@@ -448,15 +586,7 @@ abstract final class TownRoom3dRenderer {
       }
     }
 
-    e.drawPointProp(
-      prop,
-      wx,
-      wy,
-      floorZ,
-      yaw: yaw,
-      scale: scale,
-      castShadow: castShadow,
-    );
+    drawBase();
 
     final drawn = Uint8List(count);
     for (var ly = 0; ly < rh; ly++) {

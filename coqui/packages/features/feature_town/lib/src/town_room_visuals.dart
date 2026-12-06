@@ -659,6 +659,20 @@ class TownRoomVisualBundle {
     return runtime.clampToWalkable(area.x + area.w / 2, area.y + area.h);
   }
 
+  /// Walkable stand spot for a 3D room item matching [itemId], or null when unavailable.
+  TownPoint? standSpotFor3dItem(String itemId, {TownPoint? from}) {
+    if (scene3d == null) return null;
+    final targets = scene3d!
+        .bakeFor(TownTimeBlock.morning, TownRoomCorner.se)
+        .hitTargets;
+    for (final t in targets) {
+      if (t.itemId == itemId && t.standPoint != null) {
+        return runtime.clampToWalkable(t.standPoint!.x, t.standPoint!.y);
+      }
+    }
+    return null;
+  }
+
   /// Walkable stand spot beside a placed home item [itemId].
   TownPoint standSpotForItem(
     String itemId,

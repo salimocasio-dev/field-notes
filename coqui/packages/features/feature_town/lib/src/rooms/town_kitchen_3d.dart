@@ -613,6 +613,7 @@ final class TownKitchen3dScene {
       TownPoint? standPoint,
       ({double w, double d, double h})? fallbackSize,
       List<num> fallbackColor = const [184, 154, 122],
+      (double, double)? xSlice,
     }) {
       final prop = pack?[propId];
       if (prop != null) {
@@ -625,6 +626,7 @@ final class TownKitchen3dScene {
           yaw: yaw,
           scale: propScale,
           castShadow: castShadow,
+          xSlice: xSlice,
         );
       } else {
         final fb = fallbackSize ?? (w: 0.35, d: 0.35, h: 0.35);
@@ -649,6 +651,7 @@ final class TownKitchen3dScene {
           scale: propScale,
           yaw: yaw,
           fallbackSize: fallbackSize,
+          xSlice: xSlice,
         );
         out.add(
           Town3dHitTarget(
@@ -796,45 +799,48 @@ final class TownKitchen3dScene {
       touchAreaId: 'ta_fh_kitchen_fork',
       itemId: 'item_fork',
       propId: 'prop_cutlery',
-      wx: 0.72,
-      wy: 0.56,
+      wx: 0.64,
+      wy: 0.64,
       floorZ: tableTopZ,
       yaw: 0.0,
-      propScale: 0.20,
+      propScale: 0.32,
       castShadow: false,
       standPoint: tableStand,
-      fallbackSize: (w: 0.24, d: 0.12, h: 0.24),
+      fallbackSize: (w: 0.10, d: 0.12, h: 0.24),
       fallbackColor: const [196, 202, 210],
+      xSlice: const (0.00, 0.31),
     );
     placeProp(
       id: 'ta_fh_kitchen_knife',
       touchAreaId: 'ta_fh_kitchen_knife',
       itemId: 'item_knife',
       propId: 'prop_cutlery',
-      wx: 1.16,
-      wy: 0.46,
+      wx: 1.18,
+      wy: 0.44,
       floorZ: tableTopZ,
       yaw: math.pi / 2,
-      propScale: 0.20,
+      propScale: 0.32,
       castShadow: false,
       standPoint: tableStand,
-      fallbackSize: (w: 0.24, d: 0.12, h: 0.24),
+      fallbackSize: (w: 0.10, d: 0.12, h: 0.24),
       fallbackColor: const [196, 202, 210],
+      xSlice: const (0.31, 0.65),
     );
     placeProp(
       id: 'ta_fh_kitchen_spoon',
       touchAreaId: 'ta_fh_kitchen_spoon',
       itemId: 'item_spoon',
       propId: 'prop_cutlery',
-      wx: 1.16,
-      wy: 0.88,
+      wx: 1.24,
+      wy: 0.96,
       floorZ: tableTopZ,
       yaw: math.pi,
-      propScale: 0.20,
+      propScale: 0.32,
       castShadow: false,
       standPoint: tableStand,
-      fallbackSize: (w: 0.24, d: 0.12, h: 0.24),
+      fallbackSize: (w: 0.10, d: 0.12, h: 0.24),
       fallbackColor: const [196, 202, 210],
+      xSlice: const (0.65, 1.00),
     );
     placeProp(
       id: 'ta_fh_kitchen_bread',
@@ -973,7 +979,7 @@ final class TownKitchen3dScene {
       castShadow: false,
       standPoint: fruitStand,
       fallbackSize: (w: 0.26, d: 0.26, h: 0.30),
-      fallbackColor: const [212, 54, 48],
+      fallbackColor: const [176, 98, 72],
     );
     placeProp(
       id: 'ta_fh_kitchen_orange',
@@ -1072,7 +1078,7 @@ final class TownKitchen3dScene {
       castShadow: false,
       standPoint: shelfStand,
       fallbackSize: (w: 0.32, d: 0.32, h: 0.36),
-      fallbackColor: const [192, 68, 56],
+      fallbackColor: const [168, 102, 74],
     );
     placeProp(
       id: 'ta_fh_kitchen_egg',
@@ -1114,26 +1120,22 @@ final class TownKitchen3dScene {
       fallbackColor: const [68, 128, 66],
     );
 
-    // North Window (ta_fh_kitchen_kitchen / item_kitchen)
-    final northVisible = e.cameraFacing(0, 1) > 0;
-    out.add(
-      Town3dHitTarget(
-        id: 'ta_fh_kitchen_kitchen',
-        touchAreaId: 'ta_fh_kitchen_kitchen',
-        itemId: 'item_kitchen',
-        box: northVisible
-            ? e.projectBox(
-                (x: 0.18, y: -halfD - 0.12, z: 1.18),
-                (x: 1.52, y: -halfD + 0.04, z: 2.34),
-              )
-            : e.projectBox(
-                (x: 0.18, y: -halfD - 0.16, z: 0.0),
-                (x: 1.52, y: -halfD, z: 0.18),
-              ),
-        worldCenter: const (x: 0.85, y: -halfD, z: 1.18),
-        standPoint: standAtWorld(0.85, -1.35),
-      ),
-    );
+    // North Window (ta_fh_kitchen_kitchen / item_kitchen) — emitted only when North wall is visible.
+    if (e.cameraFacing(0, 1) > 0) {
+      out.add(
+        Town3dHitTarget(
+          id: 'ta_fh_kitchen_kitchen',
+          touchAreaId: 'ta_fh_kitchen_kitchen',
+          itemId: 'item_kitchen',
+          box: e.projectBox(
+            (x: 0.18, y: -halfD - 0.12, z: 1.18),
+            (x: 1.52, y: -halfD + 0.04, z: 2.34),
+          ),
+          worldCenter: const (x: 0.85, y: -halfD, z: 1.18),
+          standPoint: standAtWorld(0.85, -1.35),
+        ),
+      );
+    }
 
     // South Doorway (door_to_living)
     final southVisible = e.cameraFacing(0, -1) > 0;

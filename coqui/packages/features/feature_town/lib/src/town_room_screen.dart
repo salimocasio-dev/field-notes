@@ -1478,7 +1478,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
     TownPoint? spot;
     if (targetItemId != null) {
-      spot = TownA1Teacher.companionStandSpotForProp(
+      if (bundle.is3dRoom) {
+        spot = bundle.standSpotFor3dItem(
+          targetItemId,
+          from: (x: _companionX!, y: _companionY!),
+        );
+      }
+      spot ??= TownA1Teacher.companionStandSpotForProp(
         layout: bundle.layout,
         itemId: targetItemId,
         referencePos: (x: _companionX!, y: _companionY!),
