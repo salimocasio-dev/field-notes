@@ -185,7 +185,6 @@ class _VideosScreenState extends State<VideosScreen> {
     String? confirmation,
   }) async {
     final submitted = _link.text;
-    final already = _shelf.read().any((i) => i.kind == kind && i.id == id);
     final next = await _shelf.save(kind, id, _s.clock.nowMs());
     if (!mounted) return;
     final unchanged = _link.text == submitted;
@@ -193,9 +192,7 @@ class _VideosScreenState extends State<VideosScreen> {
     setState(() {
       _saved = next;
       if (unchanged) {
-        _line =
-            confirmation ??
-            (already ? VideoWording.alreadySaved : VideoWording.saved);
+        _line = confirmation ?? VideoWording.saved;
       }
     });
   }
@@ -228,19 +225,6 @@ class _VideosScreenState extends State<VideosScreen> {
       return;
     }
     setState(() => _line = VideoWording.badLink);
-  }
-
-  void _saveOnly() {
-    final text = _link.text;
-    final video = youTubeVideoId(text);
-    final list = youTubePlaylistId(text);
-    if (video != null) {
-      unawaited(_saveLink(SavedKind.video, video));
-    } else if (list != null) {
-      unawaited(_saveLink(SavedKind.playlist, list));
-    } else {
-      setState(() => _line = VideoWording.badLink);
-    }
   }
 
   Future<void> _remove(SavedItem i) async {
@@ -392,25 +376,11 @@ class _VideosScreenState extends State<VideosScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _Pill(
-                  key: const Key('videos-open'),
-                  label: VideoWording.open,
-                  primary: true,
-                  onPressed: _linkHasText ? _open : null,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _Pill(
-                  key: const Key('videos-save'),
-                  label: VideoWording.save,
-                  onPressed: _linkHasText ? _saveOnly : null,
-                ),
-              ),
-            ],
+          _Pill(
+            key: const Key('videos-open'),
+            label: VideoWording.open,
+            primary: true,
+            onPressed: _linkHasText ? _open : null,
           ),
           if (_line != null)
             Padding(
@@ -424,6 +394,14 @@ class _VideosScreenState extends State<VideosScreen> {
                 ),
               ),
             ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 10),
+            child: Text(
+              VideoWording.hubHint,
+              key: const Key('videos-hint'),
+              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+            ),
+          ),
         ],
       ),
     );

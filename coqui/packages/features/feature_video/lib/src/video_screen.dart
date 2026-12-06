@@ -15,6 +15,7 @@ import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
 import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
 import 'package:feature_video/src/transcripts/transcript_panel.dart';
+import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_port.dart';
 import 'package:material_ui/material_ui.dart';
@@ -102,10 +103,16 @@ class VideoScreen extends StatefulWidget {
 
 class _VideoScreenState extends State<VideoScreen> {
   late final VideoPlayerPort _player;
+  late final VideoShelf _shelf;
   late PlayTimeCounter _played;
   late String _videoId;
   Playlist? _playlist;
   bool _queueOpen = false;
+  bool _videoSaved = false;
+  bool _playlistSaved = false;
+  bool _savingVideo = false;
+  bool _savingPlaylist = false;
+  String? _saveFeedback;
   StreamSubscription<VideoPlayback>? _sub;
   Timer? _tick;
 
@@ -115,13 +122,16 @@ class _VideoScreenState extends State<VideoScreen> {
   bool _loop = false;
 
   Services get _s => widget.services;
+  String? get _playlistSaveId => _playlist?.youTubePlaylistId ?? _playlist?.id;
 
   @override
   void initState() {
     super.initState();
+    _shelf = VideoShelf(_s.storage(videoStorageSpace));
     _played = PlayTimeCounter(_s.clock.nowMs);
     _videoId = widget.videoId;
     _playlist = _resolvePlaylist();
+    _syncSaved();
     final handoff = _takeHandoff();
     if (handoff != null) {
       _loop = handoff.loop;
@@ -182,6 +192,84 @@ class _VideoScreenState extends State<VideoScreen> {
     }
     if (videoChanged || playlistChanged) {
       _playlist = _resolvePlaylist();
+      _saveFeedback = null;
+      _syncSaved();
+    }
+  }
+
+  void _syncSaved() {
+    final items = _shelf.read();
+    _videoSaved = items.any(
+      (i) => i.kind == SavedKind.video && i.id == _videoId,
+    );
+    final p = _playlist;
+    final canonicalId = _playlistSaveId;
+    _playlistSaved =
+        p != null &&
+        items.any(
+          (i) =>
+              i.kind == SavedKind.playlist &&
+              (i.id == canonicalId || i.id == p.id),
+        );
+  }
+
+  Future<void> _toggleSaveVideo() async {
+    if (_savingVideo) return;
+    _savingVideo = true;
+    final targetId = _videoId;
+    try {
+      final already = _shelf.read().any(
+        (i) => i.kind == SavedKind.video && i.id == targetId,
+      );
+      final String feedback;
+      if (already) {
+        await _shelf.remove(SavedKind.video, targetId);
+        feedback = VideoWording.removed;
+      } else {
+        await _shelf.save(SavedKind.video, targetId, _s.clock.nowMs());
+        feedback = VideoWording.saved;
+      }
+      if (mounted && _videoId == targetId) {
+        setState(() {
+          _syncSaved();
+          _saveFeedback = feedback;
+        });
+      }
+    } finally {
+      _savingVideo = false;
+    }
+  }
+
+  Future<void> _toggleSavePlaylist() async {
+    final p = _playlist;
+    if (_savingPlaylist || p == null) return;
+    _savingPlaylist = true;
+    final canonicalId = p.youTubePlaylistId ?? p.id;
+    try {
+      final already = _shelf.read().any(
+        (i) =>
+            i.kind == SavedKind.playlist &&
+            (i.id == canonicalId || i.id == p.id),
+      );
+      final String feedback;
+      if (already) {
+        await _shelf.remove(SavedKind.playlist, canonicalId);
+        if (p.id != canonicalId) {
+          await _shelf.remove(SavedKind.playlist, p.id);
+        }
+        feedback = VideoWording.removed;
+      } else {
+        await _shelf.save(SavedKind.playlist, canonicalId, _s.clock.nowMs());
+        feedback = VideoWording.saved;
+      }
+      if (mounted && _playlist?.id == p.id) {
+        setState(() {
+          _syncSaved();
+          _saveFeedback = feedback;
+        });
+      }
+    } finally {
+      _savingPlaylist = false;
     }
   }
 
@@ -398,6 +486,25 @@ class _VideoScreenState extends State<VideoScreen> {
                           ),
                           const SizedBox(height: 16),
                           _controls(),
+                          if (_saveFeedback != null)
+                            Padding(
+                              padding: const EdgeInsetsDirectional.fromSTEB(
+                                16,
+                                8,
+                                16,
+                                0,
+                              ),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  _saveFeedback!,
+                                  key: const Key('video-save-status'),
+                                  style: NocheType.bodySmall.copyWith(
+                                    color: NocheColors.label,
+                                  ),
+                                ),
+                              ),
+                            ),
                           TranscriptPanel(
                             services: _s,
                             videoId: _videoId,
@@ -434,6 +541,7 @@ class _VideoScreenState extends State<VideoScreen> {
     child: Padding(
       padding: const EdgeInsetsDirectional.only(start: 4, end: 16),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Pressable(
             key: const Key('video-back'),
@@ -456,21 +564,62 @@ class _VideoScreenState extends State<VideoScreen> {
               ),
             ),
           ),
+          if (_playlist != null) Flexible(child: _playlistSaveButton()),
         ],
       ),
     ),
   );
+
+  Widget _playlistSaveButton() {
+    final label = _playlistSaved
+        ? VideoWording.savedLabel
+        : VideoWording.savePlaylist;
+    return Pressable(
+      key: const Key('video-playlist-save'),
+      selected: _playlistSaved,
+      semanticLabel: label,
+      onPressed: () => unawaited(_toggleSavePlaylist()),
+      builder: (context, _) => Container(
+        constraints: const BoxConstraints(minHeight: NocheSize.touch),
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: NocheColors.lessonPanel,
+          border: Border.all(
+            color: _playlistSaved ? NocheColors.next : NocheColors.lessonLine,
+          ),
+          borderRadius: BorderRadius.circular(NocheSize.pillRadius),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            NocheIcon(
+              _playlistSaved ? NocheIcons.check : NocheIcons.bookmark,
+              size: 18,
+              color: _playlistSaved ? NocheColors.next : NocheColors.text,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: NocheType.button.copyWith(
+                  color: _playlistSaved ? NocheColors.next : NocheColors.text,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   int? get _totalMinutes => _now.duration > Duration.zero
       ? (_now.duration.inSeconds / 60).ceil()
       : null;
 
   Widget _info() {
-    final listened = _played.playedMs ~/ 60000;
     final total = _totalMinutes;
-    final fraction = total == null || total == 0
-        ? 0.0
-        : (_played.playedMs / _now.duration.inMilliseconds).clamp(0.0, 1.0);
     final byline = [
       if (_now.author.isNotEmpty) _now.author,
       if (total != null) '$total min',
@@ -490,81 +639,6 @@ class _VideoScreenState extends State<VideoScreen> {
           ],
           Text(
             byline,
-            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                alignment: AlignmentDirectional.center,
-                decoration: const BoxDecoration(
-                  color: NocheColors.listeningSoft,
-                  shape: BoxShape.circle,
-                ),
-                child: NocheIcon(
-                  NocheIcons.headphones,
-                  size: 22,
-                  color: NocheColors.listening,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            VideoWording.countsAsListening,
-                            style: NocheType.body.copyWith(
-                              color: NocheColors.text,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          VideoWording.minutesListened(listened, total),
-                          key: const Key('video-minutes'),
-                          style: NocheType.body.copyWith(
-                            color: NocheColors.label,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Semantics(
-                      label: VideoWording.minutesListenedLabel(listened, total),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: SizedBox(
-                          height: 8,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              const ColoredBox(color: NocheColors.lessonLine),
-                              FractionallySizedBox(
-                                alignment: AlignmentDirectional.centerStart,
-                                widthFactor: fraction,
-                                child: const ColoredBox(
-                                  color: NocheColors.listening,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            VideoWording.minutesNote,
             style: NocheType.bodySmall.copyWith(color: NocheColors.label),
           ),
         ],
@@ -740,12 +814,13 @@ class _VideoScreenState extends State<VideoScreen> {
                 child: Center(
                   child: NochePlayDisc(
                     key: const Key('video-play'),
+                    size: 52,
                     onPressed: _playOrPause,
                     semanticLabel: playing
                         ? VideoWording.pause
                         : VideoWording.play,
                     icon: playing ? NocheIcons.pause : NocheIcons.videoPlay,
-                    iconSize: 26,
+                    iconSize: 24,
                   ),
                 ),
               ),
@@ -758,6 +833,20 @@ class _VideoScreenState extends State<VideoScreen> {
                   top: NocheIcon(
                     NocheIcons.loop,
                     color: _loop ? NocheColors.next : NocheColors.text,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _ControlButton(
+                  key: const Key('video-save'),
+                  label: _videoSaved
+                      ? VideoWording.savedLabel
+                      : VideoWording.save,
+                  selected: _videoSaved,
+                  onPressed: () => unawaited(_toggleSaveVideo()),
+                  top: NocheIcon(
+                    NocheIcons.bookmark,
+                    color: _videoSaved ? NocheColors.next : NocheColors.text,
                   ),
                 ),
               ),

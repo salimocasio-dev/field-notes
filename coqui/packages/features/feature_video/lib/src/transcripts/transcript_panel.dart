@@ -34,9 +34,15 @@ enum _Auto { idle, loading, failed, capReached }
 /// foot (13).
 const double _aroundButton = 14 + 12 + 13;
 
-/// The open card: the word, the one line it was tapped in, and whether it
-/// opens a sentence there.
-typedef _OpenCard = ({WordInfo info, String line, bool opensSentence});
+/// The open card: the word, the one line it was tapped in, whether it
+/// opens a sentence there, and its position in the transcript.
+typedef _OpenCard = ({
+  WordInfo info,
+  String line,
+  bool opensSentence,
+  int lineIndex,
+  int wordIndex,
+});
 
 class TranscriptPanel extends StatefulWidget {
   const TranscriptPanel({
@@ -351,6 +357,8 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       ),
       line: card.line,
       opensSentence: card.opensSentence,
+      lineIndex: card.lineIndex,
+      wordIndex: card.wordIndex,
     ));
   }
 
@@ -689,29 +697,9 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 child: Wrap(
                   children: [
                     for (var j = 0; j < words.length; j++)
-                      _word(i, j, words, cue.text),
+                      _word(i, j, words, cue.text, on),
                   ],
                 ),
-              ),
-              SizedBox(
-                width: 14,
-                child: _lookup.isIPlusOne(cue.text)
-                    ? Padding(
-                        padding: const EdgeInsets.only(top: 15),
-                        child: Semantics(
-                          label: VideoWording.oneNewWord,
-                          child: Container(
-                            key: Key('transcript-i1-$i'),
-                            width: 6,
-                            height: 6,
-                            decoration: const BoxDecoration(
-                              color: NocheColors.right,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ),
-                      )
-                    : null,
               ),
             ],
           ),
@@ -720,25 +708,31 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     );
   }
 
-  Widget _word(int i, int j, List<String> words, String line) {
+  Widget _word(int i, int j, List<String> words, String line, bool on) {
     final written = words[j];
+    final baseColor = on ? NocheColors.text : NocheColors.dimLine;
+    final weight = on ? FontWeight.w700 : null;
     if (_lookup.keyOf(written).isEmpty) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
         child: Text(
           '$written ',
-          style: NocheType.body.copyWith(color: NocheColors.label, height: 1.3),
+          style: NocheType.body.copyWith(
+            color: baseColor,
+            fontWeight: weight,
+            height: 1.3,
+          ),
         ),
       );
     }
-    // One lookup gives the colour and the card, so they always agree.
     final info = _lookup.infoFor(written);
-    final status = info.status;
-    final color = switch (status) {
-      WordStatus.known => NocheColors.text,
-      WordStatus.learning => NocheColors.next,
-      WordStatus.unknown => NocheColors.listening,
-    };
+    final selected =
+        _card != null && _card!.lineIndex == i && _card!.wordIndex == j;
+    final textStyle = NocheType.body.copyWith(
+      color: selected ? NocheColors.lessonGround : baseColor,
+      fontWeight: weight,
+      height: 1.3,
+    );
     return GestureDetector(
       key: Key('transcript-word-$i-$j'),
       behavior: HitTestBehavior.opaque,
@@ -746,34 +740,33 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
         info: info,
         line: line,
         opensSentence: WordKeeper.opensSentence(words, j),
+        lineIndex: i,
+        wordIndex: j,
       )),
       child: Semantics(
         button: true,
-        label: VideoWording.wordLabel(written, _statusLabel(status)),
+        label: VideoWording.wordLabel(info.word),
         excludeSemantics: true,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(
-            '$written ',
-            style: NocheType.body.copyWith(
-              color: color,
-              height: 1.3,
-              decoration: status == WordStatus.unknown
-                  ? TextDecoration.underline
-                  : null,
-              decorationColor: color,
-            ),
-          ),
+          padding: EdgeInsetsDirectional.symmetric(vertical: selected ? 6 : 8),
+          child: selected
+              ? Container(
+                  margin: const EdgeInsetsDirectional.only(end: 4),
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: NocheColors.listening,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(written, style: textStyle),
+                )
+              : Text('$written ', style: textStyle),
         ),
       ),
     );
   }
-
-  String _statusLabel(WordStatus s) => switch (s) {
-    WordStatus.known => VideoWording.statusKnown,
-    WordStatus.learning => VideoWording.statusLearning,
-    WordStatus.unknown => VideoWording.statusNew,
-  };
 
   /// The word card sits under the lines, never over the player. Its meaning is
   /// the course's, else the one the learner typed when keeping the word.
@@ -811,14 +804,6 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                         color: meaning == null
                             ? NocheColors.label
                             : NocheColors.text,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _statusLabel(info.status),
-                      key: const Key('transcript-card-status'),
-                      style: NocheType.bodySmall.copyWith(
-                        color: NocheColors.label,
                       ),
                     ),
                   ],

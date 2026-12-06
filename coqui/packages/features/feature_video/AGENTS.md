@@ -19,17 +19,17 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 ## Public surface
 
 - `lib/feature_video.dart` is the one public file. Everything else is under `lib/src/`.
-- It exports `VideoModule`: no tab. It answers `VideoRoute(videoId, playlistId)` with the video screen and `VideosRoute()` with the Videos hub (paste a link, videos suggested for the learner's level, saved shelf). One module answers both routes, so removing YouTube stays one line.
-- Saved videos and playlists live in this package's own storage space, `video`. They ignore the playlist kill switch; everything the hub shows from the registry goes through `enabledPlaylists()` or `playlistFor()`.
-- The comprehension score (`TranscriptScorer`) is pure Dart. It uses the transcript panel's rule: a word is known once either skill has a right answer; a word only heard is learning, not known. The i+1 count is sentences with exactly one new word (no record).
+- It exports `VideoModule`: no tab. It answers `VideoRoute(videoId, playlistId)` with the video screen and `VideosRoute()` with the Videos hub (paste a link with Open only, videos suggested for the learner's level, saved shelf). One module answers both routes, so removing YouTube stays one line.
+- Saved videos and playlists live in this package's own storage space, `video`. Save/Remove toggles live on the opened video and playlist screens (while the hub keeps Remove on saved rows and saves unknown unqueueable playlist links on Open). They ignore the playlist kill switch; everything the hub shows from the registry goes through `enabledPlaylists()` or `playlistFor()`.
+- The comprehension score (`TranscriptScorer`) is pure Dart. It counts a word as known once either skill has a right answer; a word only heard is learning, not known. The i+1 count is sentences with exactly one new word (no record).
 - The learner's level is read only from a CEFR level progress records (`levelResult['cefr']` or `['level']`). Never assume one: with none, "Suggested for your level" ranks by % known alone.
 
 ## Transcripts
 
-- The transcript panel sits under the player, never over it. Lines follow the playback position; tapping a line seeks; tapping a word opens a card with its meaning (from the course's Repaso data, when it has one) and its status.
-- Status comes from `Services.progress`: no record is new, a record never answered right is learning, otherwise known. The comprehension score and the i+1 mark (a line with exactly one new word) use the same unknown set.
+- The transcript panel sits under the player, never over it. Lines follow the playback position; tapping a line seeks; transcript words are plain tappable words (highlighted on tap, with no Known/Learning/New word colours or i+1 dots); tapping a word opens a card with its meaning (from the course's Repaso data, when it has one) and no Known/Learning/New status label.
+- The comprehension score (`TranscriptScorer`) still uses `Services.progress` (no record is new, a record never answered right is learning, otherwise known).
 - The word card's "Learn this word" adds the word to Repaso through `AddedWordsProgressStore` with the one line it was tapped in, never more of the transcript. A word the course has no meaning for is kept only with one the learner types. Keeping earns no minutes, points or streak. A word Repaso already has shows that instead of the button.
-- A word's key trims its edge punctuation (Spanish `¿` and `¡` too) before the language rule, and one lookup gives both its colour and its card, so they always agree.
+- A word's key trims its edge punctuation (Spanish `¿` and `¡` too) before the language rule.
 - With overlapping cues, the current line is the one that started last among those showing.
 - A failed playback-position read is ignored; it never breaks the panel. Once the learner has a track, the "no subtitles found" note does not come back for that video.
 - The learner pastes or loads a `.srt` or `.vtt` track for any video. It is kept as raw text under `transcript.<videoId>` in the `video` storage space and parsed when read (`parseSubtitles`, pure Dart, never throws).
@@ -47,4 +47,4 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 - YouTube's own embedded player, at least 200 by 200 points, with nothing drawn over it. Its controls, subtitles and logo stay as YouTube shows them.
 - Coquí's controls sit under the player and drive it through the player API.
 - Subtitles are YouTube's own, in any language it has. Nothing here limits them to one language.
-- Minutes the video plays count as minutes listened. Words do not count.
+- Minutes the video plays count as minutes listened in the background; `VideoScreen` does not show a "Counts as listening" UI row. Words do not count.

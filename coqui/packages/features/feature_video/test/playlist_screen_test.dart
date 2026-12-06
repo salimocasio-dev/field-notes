@@ -7,6 +7,7 @@ import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/video_screen.dart';
 import 'package:feature_video/src/video_shelf.dart';
+import 'package:feature_video/src/videos_screen.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -673,6 +674,174 @@ void main() {
       expect(transcriptExpanded.bottom, lessThanOrEqualTo(queueExpanded.top));
 
       expect(t.takeException(), isNull);
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    'Save playlist and Save video work on opened playlist, sync across didUpdateWidget, and show known titles on VideosScreen',
+    (t) async {
+      final store = FakeKeyValueStore();
+      final playlist = _list(youTubePlaylistId: _buenaGenteYouTubePlaylistId);
+      final services = fakeServices(
+        clock: clock,
+        progress: progress,
+        nav: nav,
+        storage: (space) =>
+            space == videoStorageSpace ? store : FakeKeyValueStore(),
+      );
+
+      Widget host(String videoId) => MaterialApp(
+        home: VideoScreen(
+          services: services,
+          videoId: videoId,
+          playlistId: _buenaGenteYouTubePlaylistId,
+          playlists: [playlist],
+          player: (id, {required captionLanguage, bool autoPlay = false}) =>
+              player ??= FakePlayer(
+                id,
+                captionLanguage: captionLanguage,
+                autoPlay: autoPlay,
+              ),
+        ),
+      );
+
+      t.view.physicalSize = const Size(390, 1200);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+
+      await t.pumpWidget(host('aaaaaaaaaaa'));
+      await t.pump();
+
+      final plSave = find.byKey(const Key('video-playlist-save'));
+      final vidSave = find.byKey(const Key('video-save'));
+      expect(plSave, findsOneWidget);
+      expect(
+        find.descendant(
+          of: plSave,
+          matching: find.text(VideoWording.savePlaylist),
+        ),
+        findsOneWidget,
+      );
+      expect(t.widget<Pressable>(plSave).selected, isFalse);
+
+      // Save the playlist.
+      await t.tap(plSave);
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: plSave,
+          matching: find.text(VideoWording.savedLabel),
+        ),
+        findsOneWidget,
+      );
+      expect(t.widget<Pressable>(plSave).selected, isTrue);
+      expect(
+        t.widget<Text>(find.byKey(const Key('video-save-status'))).data,
+        VideoWording.saved,
+      );
+      expect(
+        VideoShelf(store).read().any(
+          (i) =>
+              i.kind == SavedKind.playlist &&
+              i.id == _buenaGenteYouTubePlaylistId,
+        ),
+        isTrue,
+      );
+
+      // Save video aaaaaaaaaaa.
+      await t.tap(vidSave);
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: vidSave,
+          matching: find.text(VideoWording.savedLabel),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        VideoShelf(store)
+            .read()
+            .any((i) => i.kind == SavedKind.video && i.id == 'aaaaaaaaaaa'),
+        isTrue,
+      );
+
+      // Switch to video bbbbbbbbbbb via didUpdateWidget: video save flips back
+      // to Save, playlist save stays Saved, feedback clears.
+      await t.pumpWidget(host('bbbbbbbbbbb'));
+      await t.pump();
+      expect(
+        find.descendant(of: vidSave, matching: find.text(VideoWording.save)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: plSave,
+          matching: find.text(VideoWording.savedLabel),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('video-save-status')), findsNothing);
+
+      // Switching back to aaaaaaaaaaa restores Saved state on video-save.
+      await t.pumpWidget(host('aaaaaaaaaaa'));
+      await t.pump();
+      expect(
+        find.descendant(
+          of: vidSave,
+          matching: find.text(VideoWording.savedLabel),
+        ),
+        findsOneWidget,
+      );
+
+      // Verify VideosScreen displays known titles for both saved items.
+      await close(t);
+      await t.pumpWidget(
+        MaterialApp(
+          home: VideosScreen(services: services, playlists: [playlist]),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(
+            const Key('videos-saved-playlist-$_buenaGenteYouTubePlaylistId'),
+          ),
+          matching: find.text('Course'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('videos-saved-video-aaaaaaaaaaa')),
+          matching: find.text('One'),
+        ),
+        findsOneWidget,
+      );
+
+      // Reopen playlist and remove saved playlist & video.
+      await t.pumpWidget(host('aaaaaaaaaaa'));
+      await t.pump();
+      await t.tap(plSave);
+      await t.pumpAndSettle();
+      expect(
+        t.widget<Text>(find.byKey(const Key('video-save-status'))).data,
+        VideoWording.removed,
+      );
+      expect(
+        find.descendant(
+          of: plSave,
+          matching: find.text(VideoWording.savePlaylist),
+        ),
+        findsOneWidget,
+      );
+      await t.tap(vidSave);
+      await t.pumpAndSettle();
+      expect(
+        t.widget<Text>(find.byKey(const Key('video-save-status'))).data,
+        VideoWording.removed,
+      );
+      expect(VideoShelf(store).read(), isEmpty);
       await close(t);
     },
   );

@@ -1,8 +1,10 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/video_screen.dart';
+import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +15,7 @@ void main() {
   late FakeClock clock;
   late FakeProgressStore progress;
   late FakeNavigator nav;
+  late FakeKeyValueStore store;
   late Services s;
   FakePlayer? player;
 
@@ -20,7 +23,14 @@ void main() {
     clock = FakeClock();
     progress = FakeProgressStore(clock: clock);
     nav = FakeNavigator();
-    s = fakeServices(clock: clock, progress: progress, nav: nav);
+    store = FakeKeyValueStore();
+    s = fakeServices(
+      clock: clock,
+      progress: progress,
+      nav: nav,
+      storage: (space) =>
+          space == videoStorageSpace ? store : FakeKeyValueStore(),
+    );
     player = null;
   });
 
@@ -176,7 +186,8 @@ void main() {
     clock.advance(const Duration(minutes: 1));
     expect(progress.minutes - before, closeTo(1.5, 1e-9));
     await t.pump();
-    expect(find.text(VideoWording.minutesListened(1, null)), findsOneWidget);
+    expect(find.text('Counts as listening'), findsNothing);
+    expect(find.byKey(const Key('video-minutes')), findsNothing);
     await close(t);
     expect(progress.minutes - before, closeTo(1.5, 1e-9));
   });
@@ -218,7 +229,121 @@ void main() {
       find.text('Cocina · 9 min · ${VideoWording.onYouTube}'),
       findsOneWidget,
     );
-    expect(find.text(VideoWording.minutesListened(0, 9)), findsOneWidget);
+    expect(find.text('Counts as listening'), findsNothing);
+    expect(find.byKey(const Key('video-minutes')), findsNothing);
     await close(t);
   });
+
+  testWidgets(
+    'Save button toggles video saved state, storage, and live status',
+    (t) async {
+      await open(t);
+      final saveButton = find.byKey(const Key('video-save'));
+      expect(saveButton, findsOneWidget);
+      expect(
+        find.descendant(of: saveButton, matching: find.text(VideoWording.save)),
+        findsOneWidget,
+      );
+      expect(
+        t
+            .widget<Pressable>(
+              find.descendant(of: saveButton, matching: find.byType(Pressable)),
+            )
+            .selected,
+        isFalse,
+      );
+      expect(find.byKey(const Key('video-save-status')), findsNothing);
+      expect(find.byKey(const Key('video-playlist-save')), findsNothing);
+
+      await t.tap(saveButton);
+      await t.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: saveButton,
+          matching: find.text(VideoWording.savedLabel),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        t
+            .widget<Pressable>(
+              find.descendant(of: saveButton, matching: find.byType(Pressable)),
+            )
+            .selected,
+        isTrue,
+      );
+      final savedItems = VideoShelf(store).read();
+      expect(savedItems, hasLength(1));
+      expect(savedItems.single.kind, SavedKind.video);
+      expect(savedItems.single.id, 'dQw4w9WgXcQ');
+      final statusFinder = find.byKey(const Key('video-save-status'));
+      expect(statusFinder, findsOneWidget);
+      expect(t.widget<Text>(statusFinder).data, VideoWording.saved);
+      expect(
+        t.getSemantics(statusFinder),
+        matchesSemantics(label: VideoWording.saved, isLiveRegion: true),
+      );
+
+      // Reopening a saved video starts in Saved state.
+      await close(t);
+      await open(t);
+      expect(
+        find.descendant(
+          of: saveButton,
+          matching: find.text(VideoWording.savedLabel),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        t
+            .widget<Pressable>(
+              find.descendant(of: saveButton, matching: find.byType(Pressable)),
+            )
+            .selected,
+        isTrue,
+      );
+
+      // Tapping again removes it.
+      await t.tap(saveButton);
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(of: saveButton, matching: find.text(VideoWording.save)),
+        findsOneWidget,
+      );
+      expect(
+        t
+            .widget<Pressable>(
+              find.descendant(of: saveButton, matching: find.byType(Pressable)),
+            )
+            .selected,
+        isFalse,
+      );
+      expect(VideoShelf(store).read(), isEmpty);
+      expect(t.widget<Text>(statusFinder).data, VideoWording.removed);
+      expect(
+        t.getSemantics(statusFinder),
+        matchesSemantics(label: VideoWording.removed, isLiveRegion: true),
+      );
+
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    '5 control buttons do not overflow at 320x640 or 320x568 with 2x text',
+    (t) async {
+      await open(t, size: const Size(320, 640));
+      expect(find.byKey(const Key('video-save')), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await close(t);
+
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(t, size: const Size(320, 568));
+      expect(find.byKey(const Key('video-save')), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await close(t);
+    },
+  );
 }
