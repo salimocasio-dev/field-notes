@@ -32,3 +32,5 @@ flutter:
     - assets/town_world_manifest.json
     - assets/town_world_sprites.bin
     - assets/town_props.tpp
+    - assets/town_props_angled_manifest.json
+    - assets/town_props_angled_sprites.bin
