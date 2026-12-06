@@ -106,6 +106,15 @@ Future<Services> _arabicServices({
   );
 }
 
+void _expectCustomMic(NocheMic mic, Language lang) {
+  expect(mic.language, isNull);
+  expect(mic.micWords, lang.micWords);
+  expect(mic.script, lang.script);
+  expect(mic.textDirection, lang.uiTextDirection);
+  expect(mic.locale, lang.uiLocale);
+  expect(mic.a11yWords, lang.a11yWords);
+}
+
 Widget _app(Widget screen) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: coquiTheme(),
@@ -607,5 +616,85 @@ void main() {
         await w.close(tester);
       },
     );
+  });
+
+  group('NocheMic.custom construction with LanguageLayout', () {
+    for (final (label, lang) in [
+      ('LTR Spanish', Language.spanish),
+      ('RTL Arabic', FakeCourseCatalog.arabic().language),
+    ]) {
+      testWidgets(
+        'buildCallNocheMic and CallMicStage construct NocheMic.custom for $label',
+        (tester) async {
+          final built = buildCallNocheMic(
+            state: CallState.idle,
+            language: lang,
+          );
+          expect(built, isA<NocheMic>());
+          _expectCustomMic(built as NocheMic, lang);
+
+          await tester.pumpWidget(
+            _app(
+              Center(
+                child: CallMicStage(
+                  state: CallState.idle,
+                  language: lang,
+                  reduceMotion: true,
+                  onTap: () {},
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          _expectCustomMic(
+            tester.widget<NocheMic>(find.byType(NocheMic)),
+            lang,
+          );
+        },
+      );
+    }
+
+    testWidgets('VoiceTestScreen constructs NocheMic.custom for LTR Spanish', (
+      tester,
+    ) async {
+      Phone.iphone.use(tester);
+      final w = await World.create(
+        seed: null,
+        speech: FakeSpeechListener.stub('hola abuela'),
+        reduceMotion: true,
+      );
+      await tester.pumpWidget(
+        w.app(VoiceTestScreen(services: w.services, content: voiceFixture)),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      _expectCustomMic(
+        tester.widget<NocheMic>(find.byKey(const Key('voice-test-mic'))),
+        Language.spanish,
+      );
+      await w.close(tester);
+    });
+
+    testWidgets('VoiceTestScreen constructs NocheMic.custom for RTL Arabic', (
+      tester,
+    ) async {
+      Phone.iphone.use(tester);
+      final call = ScriptedCall(stub: const {'manual'});
+      final services = await _arabicServices(call: call);
+      final arabicLang = FakeCourseCatalog.arabic().language;
+      await tester.pumpWidget(
+        _app(VoiceTestScreen(services: services, content: _arabicVoice)),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      _expectCustomMic(
+        tester.widget<NocheMic>(find.byKey(const Key('voice-test-mic'))),
+        arabicLang,
+      );
+      await tester.pumpWidget(const SizedBox());
+      call.dispose();
+    });
   });
 }
