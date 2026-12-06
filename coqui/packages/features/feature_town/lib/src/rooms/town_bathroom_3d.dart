@@ -702,47 +702,47 @@ final class TownBathroom3dScene extends Town3dRoomScene {
     TownRoom3dRenderer.drawFastDrum(
       e,
       b,
-      -0.74,
-      -2.26,
+      -0.46,
+      -1.84,
       vanityTopZ,
       vanityTopZ + 0.18,
       0.085,
       const [96, 194, 192],
     );
     b.fastBlock(
-      -0.77,
-      -2.29,
+      -0.49,
+      -1.87,
       vanityTopZ + 0.16,
-      -0.71,
-      -2.23,
+      -0.43,
+      -1.81,
       vanityTopZ + 0.40,
       const [228, 86, 86],
     );
     b.fastBlock(
-      -0.77,
-      -2.24,
+      -0.49,
+      -1.82,
       vanityTopZ + 0.32,
-      -0.71,
-      -2.18,
+      -0.43,
+      -1.76,
       vanityTopZ + 0.40,
       const [248, 248, 246],
     );
     // White-and-blue toothpaste tube beside tumbler
     b.fastBlock(
-      -0.66,
-      -2.28,
+      -0.375,
+      -1.865,
       vanityTopZ,
-      -0.57,
-      -2.13,
+      -0.285,
+      -1.715,
       vanityTopZ + 0.06,
       const [242, 246, 250],
     );
     b.fastBlock(
-      -0.65,
-      -2.25,
+      -0.365,
+      -1.835,
       vanityTopZ + 0.05,
-      -0.58,
-      -2.16,
+      -0.295,
+      -1.745,
       vanityTopZ + 0.07,
       const [68, 148, 214],
     );
@@ -752,38 +752,38 @@ final class TownBathroom3dScene extends Town3dRoomScene {
         touchAreaId: 'ta_fh_bathroom_tooth',
         itemId: 'item_tooth',
         box: e.projectBox(
-          const (x: -0.84, y: -2.38, z: vanityTopZ),
-          const (x: -0.56, y: -2.10, z: 1.28),
+          const (x: -0.55, y: -1.93, z: vanityTopZ),
+          const (x: -0.28, y: -1.70, z: 1.28),
         ),
-        worldCenter: const (x: -0.70, y: -2.24, z: 1.07),
-        standPoint: standAtWorld(-0.56, -1.16),
+        worldCenter: const (x: -0.415, y: -1.815, z: 1.07),
+        standPoint: standAtWorld(-0.42, -1.16),
         smallThreshold: smallHitThreshold,
       ),
     );
 
     // 2. Soap dish, rose-pink soap bar, & 3 pearly soap bubbles (ta_fh_bathroom_soap)
     b.fastBlock(
-      -0.34,
-      -2.24,
+      -0.33,
+      -2.42,
       vanityTopZ,
-      -0.10,
-      -2.04,
+      -0.09,
+      -2.22,
       vanityTopZ + 0.04,
       const [246, 248, 248],
     );
     b.fastBlock(
-      -0.32,
-      -2.22,
+      -0.31,
+      -2.40,
       vanityTopZ + 0.04,
-      -0.12,
-      -2.06,
+      -0.11,
+      -2.24,
       vanityTopZ + 0.16,
       const [242, 158, 174],
     );
     for (final (bx, by, bz, br) in const [
-      (-0.30, -2.02, vanityTopZ + 0.12, 0.040),
-      (-0.22, -2.01, vanityTopZ + 0.16, 0.048),
-      (-0.12, -2.04, vanityTopZ + 0.11, 0.035),
+      (-0.29, -2.20, vanityTopZ + 0.12, 0.040),
+      (-0.21, -2.19, vanityTopZ + 0.16, 0.048),
+      (-0.11, -2.22, vanityTopZ + 0.11, 0.035),
     ]) {
       TownRoom3dRenderer.drawFastSphere(e, bx, by, bz, br, (nx, ny, nz) {
         final spec = (nx + 0.3).abs() < 0.28 && (ny + 0.3).abs() < 0.28;
@@ -797,10 +797,10 @@ final class TownBathroom3dScene extends Town3dRoomScene {
         touchAreaId: 'ta_fh_bathroom_soap',
         itemId: 'item_soap',
         box: e.projectBox(
-          const (x: -0.36, y: -2.28, z: vanityTopZ),
-          const (x: -0.08, y: -2.00, z: 1.12),
+          const (x: -0.35, y: -2.46, z: vanityTopZ),
+          const (x: -0.07, y: -2.18, z: 1.12),
         ),
-        worldCenter: const (x: -0.22, y: -2.14, z: 0.99),
+        worldCenter: const (x: -0.21, y: -2.32, z: 0.99),
         standPoint: standAtWorld(-0.08, -1.16),
         smallThreshold: smallHitThreshold,
       ),
