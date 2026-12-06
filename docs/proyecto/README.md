@@ -17,4 +17,5 @@ Waiting for Salim's yes (Dec 3 2026, #799):
 - 35-level-check-review.md: the four rules we added to the level check, in plain English, and the price of the 31 test recordings. #696 waits for it.
 - 36-town-calls.md: calls with Danny designed from the beginning around the Town. Replaces the Classic-place calls (#3).
 - 37-llm-generation.md: stories, goal packs and word pictures made by a language model. Model, exact prices, limits and where the key lives (#788).
+
 The offline Spanish dictionary for word meanings (Dec 6 2026, #958): 38-offline-dictionary.md. Source (English Wiktionary, CC BY-SA 4.0), licence, which words, size, the file and its tool, the lookup, and the stories #1025 to #1031 and #959.
