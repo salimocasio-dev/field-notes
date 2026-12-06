@@ -5,6 +5,7 @@ extension _TownRoomPlayMama on TownRoomPlayController {
     required String? lineKey,
     String? speakerNpcId,
     List<String> provesWordIds = const <String>[],
+    bool markWords = true,
     _ActionTrace? trace,
   }) {
     if (lineKey == null || lineKey.isEmpty) return null;
@@ -52,7 +53,9 @@ extension _TownRoomPlayMama on TownRoomPlayController {
           if (entry is String && entry.isNotEmpty) entry,
     ];
     final mergedProves = <String>{...provesWordIds, ...ruleProves}.toList();
-    _markWordsMet(mergedProves);
+    if (markWords) {
+      _markWordsMet(mergedProves);
+    }
 
     final resolvedSpeaker =
         (picked.criteria['speaker'] as String?) ??

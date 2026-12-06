@@ -280,8 +280,8 @@ void main() {
           for (final corner in TownRoomCorner.values) {
             final bake = scene.bakeFor(TownTimeBlock.morning, corner);
 
-            // Check every touchArea in content layout.
-            for (final ta in room.touchAreas) {
+            // Check every visible room touchArea.
+            for (final ta in bundle.layout.touchAreas) {
               final r = bake.touchRects[ta.id];
               expect(
                 r,

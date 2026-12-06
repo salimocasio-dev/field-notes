@@ -7,6 +7,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/quests/town_porch_script.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
@@ -39,7 +40,10 @@ Future<void> _loadNocheFonts() async {
   }
 }
 
-FakeTownPack _loadFullEsPack({List<TownDialogueRule>? extraRules}) {
+FakeTownPack _loadFullEsPack({
+  List<TownDialogueRule>? extraRules,
+  bool includeQuestSigns = false,
+}) {
   final base = TownShotContent.load('es');
   final dir = '${repoRoot().path}/content/town/es';
   final rawSigns = jsonDecode(
@@ -47,7 +51,9 @@ FakeTownPack _loadFullEsPack({List<TownDialogueRule>? extraRules}) {
   ) as Map<String, dynamic>;
   final signs = <String, String>{
     for (final e in rawSigns.entries)
-      if (e.value is String) e.key: e.value as String,
+      if (e.value is String &&
+          (includeQuestSigns || !e.key.startsWith('quest_')))
+        e.key: e.value as String,
   };
   final rawRules =
       (jsonDecode(File('$dir/dialogue_rules.json').readAsStringSync())
@@ -233,8 +239,10 @@ void main() {
         expect(state.effectiveActivePrompt, isNull);
         expect(clips.played, isNotEmpty);
 
-        // Show & tap chair (far from window) -> 2 props met ->
+        // Show & tap chair (far from window; zoom out to overview so across-porch props stay in view) ->
         // transitions smoothly to Ask / Find (listening prompt)!
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');
         await tester.pump();
         for (var i = 0; i < 60; i++) {
@@ -304,9 +312,10 @@ void main() {
     );
 
     testWidgets(
-      'Front door first tap stays in family_house_front, opens & names "la puerta", credits item_door, and second tap enters living room',
+      'Front door first tap knocks and stays in family_house_front until call_abuela + everyone_thirsty unlock it, then tapping enters living room',
       (tester) async {
         _setPhoneView(tester);
+        final porchPack = _loadFullEsPack(includeQuestSigns: true);
         final progress = FakeProgressStore();
         final clips = FakeClipPlayer();
         final engine = FakeTownEngine(
@@ -335,7 +344,7 @@ void main() {
             screen: TownRoomScreen(
               services: makeRoomServices(
                 engine: engine,
-                pack: esPack,
+                pack: porchPack,
                 clips: clips,
                 progress: progress,
                 reduceMotion: true,
@@ -353,7 +362,7 @@ void main() {
         );
         state.setCameraZoom(1, pin: true);
         await tester.pump();
-        final door = esPack.rooms['family_house_front']!.doorways.firstWhere(
+        final door = porchPack.rooms['family_house_front']!.doorways.firstWhere(
           (d) => d.id == 'door_to_living',
         );
         final doorRect = state.currentVisualBundle!.doorwayRect(door);
@@ -367,18 +376,13 @@ void main() {
         await tester.pump();
 
         expect(engine.state.currentRoomId, 'family_house_front');
-        expect(state.isFrontDoorOpened, isTrue);
-        expect(state.effectiveActivePrompt, isNull);
         expect(
-          TownA1Layer.isItemMetInProgress(progress, esPack.items['item_door']!),
-          isTrue,
+          state.roomPlayController?.snapshot.isGatedDoorwayUnlocked,
+          isFalse,
         );
-        expect(clips.played, contains('a1_tap_door'));
-        expect(state.activeGuidanceBeat?.text, 'la puerta');
-        expect(find.text('puerta'), findsOneWidget);
+        expect(state.effectiveActivePrompt, isNull);
 
-        // Walking near Mamá after tapping the front door MUST NOT credit
-        // verb_come_imp because only the door label was spoken.
+        // Walking near Mamá after knocking MUST NOT credit verb_come_imp.
         final mamaAfterDoor = state.companionPosition!;
         final nearMama = state.currentVisualBundle!.runtime.clampToWalkable(
           mamaAfterDoor.x,
@@ -396,12 +400,33 @@ void main() {
         expect(
           TownA1Layer.isItemMetInProgress(
             progress,
-            esPack.items['verb_come_imp']!,
+            porchPack.items['verb_come_imp']!,
           ),
           isFalse,
         );
 
-        // Second tap enters family_house_living.
+        // Completing call_abuela + everyone_thirsty unlocks door_to_living.
+        final ctrl = state.roomPlayController!;
+        ctrl.useFixture(TownPorchScript.shuttersFixtureId);
+        ctrl.useFixture(TownPorchScript.doorFixtureId);
+        ctrl.takeThing(TownPorchScript.waterBottleId);
+        ctrl.pourOntoThing(TownPorchScript.waterGlassId);
+        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+        ctrl.takeThing(TownPorchScript.waterGlassId);
+        ctrl.drinkHeld();
+        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+        ctrl.takeThing(TownPorchScript.mamaJuiceId);
+        ctrl.giveHeldToNpc(TownPorchScript.companionMamaId);
+        ctrl.takeThing(TownPorchScript.waterBottleId);
+        ctrl.pourOntoThing(TownPorchScript.waterGlassId);
+        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+        ctrl.takeThing(TownPorchScript.waterGlassId);
+        ctrl.giveHeldToNpc(TownPorchScript.guestAbuelaId);
+        ctrl.useFixture(TownPorchScript.kidChairFixtureId);
+        await tester.pump();
+        expect(ctrl.snapshot.isGatedDoorwayUnlocked, isTrue);
+
+        // Tapping door_to_living enters family_house_living.
         await tapScenePixel(
           tester,
           doorRect.x + doorRect.w / 2,

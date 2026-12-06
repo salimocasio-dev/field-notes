@@ -80,6 +80,9 @@ abstract final class TownRoomArt {
   static final int ceramic = hexColour('#E6E2D8');
   static final int ceramicShade = hexColour('#B6B0A4');
   static final int soupOrange = hexColour('#D89238');
+  static final int juiceOrange = hexColour('#F69620');
+  static final int juiceOrangeLight = hexColour('#FFC44C');
+  static final int juiceMoustacheDark = hexColour('#A84200');
   static final int mailWhite = hexColour('#F7F1E3');
   static final int plazaSkyTop = hexColour('#72B7DF');
   static final int plazaSkyBot = hexColour('#C8E8F8');
@@ -776,5 +779,93 @@ abstract final class TownRoomArt {
     star(bw - 4, 4 - phase);
     star(bw ~/ 2, bh - 4 - phase);
     return b.done();
+  }
+
+  /// Paints a playful bright-orange juice moustache across the character's
+  /// upper lip inside [px] (`w` x `h` buffer) when facing the camera.
+  static void paintJuiceMoustache(
+    Uint32List px, {
+    required int w,
+    required int h,
+    required double headX,
+    required double headY,
+    required double headRadiusPx,
+    double horizontalBias = 0.0,
+  }) {
+    final r = math.max(4.0, headRadiusPx);
+    final cx = (headX + horizontalBias * r * 0.25).round();
+    final cy = (headY + r * 0.34).round();
+    final hw = math.max(3, (r * 0.62).round());
+    final th = math.max(1, (r * 0.20).round());
+
+    void plot(int x, int y, int color) {
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      px[y * w + x] = color;
+    }
+
+    for (var dx = -hw; dx <= hw; dx++) {
+      final norm = dx.abs() / math.max(1, hw);
+      // Slight handlebar curve: higher in center, curling softly at outer tips.
+      final curve = norm < 0.35
+          ? 0
+          : (norm < 0.78 ? 1 : 0) * math.max<int>(1, (r * 0.08).round());
+      final baseY = cy + curve;
+      plot(cx + dx, baseY - 1, juiceMoustacheDark);
+      for (var oy = 0; oy < th; oy++) {
+        plot(cx + dx, baseY + oy, oy == 0 ? juiceOrangeLight : juiceOrange);
+      }
+      plot(cx + dx, baseY + th, juiceMoustacheDark);
+    }
+  }
+
+  /// Builds a crisp pixel sprite for a porch held vessel (`item_water`,
+  /// `item_drinking_glass`, or `item_juice`) reflecting [poursLeft]/[liquidId].
+  static Sprite buildPorchHeldThingSprite({
+    required String itemId,
+    int poursLeft = 3,
+    int? maxPours,
+    String? liquidId,
+  }) {
+    if (itemId == 'item_water') {
+      final b = Buf(12, 16);
+      // Cap & neck
+      b.rect(4, 1, 4, 2, waterBlue);
+      b.rect(4, 3, 4, 2, cream);
+      // Bottle glass body
+      b.rect(2, 5, 8, 9, creamShade);
+      b.rect(3, 6, 6, 7, cream);
+      final cap = maxPours ?? 3;
+      final level = cap <= 0 ? 0 : (poursLeft / cap).clamp(0.0, 1.0);
+      final fillH = (level * 7).round().clamp(0, 7);
+      if (fillH > 0) {
+        final top = 13 - fillH;
+        b.rect(3, top, 6, fillH, waterBlue);
+        b.rect(3, top, 6, 1, waterLight);
+      }
+      return b.outline(outline).done();
+    }
+
+    // Glass (empty, water, or orange juice)
+    final b = Buf(10, 12);
+    b.rect(2, 2, 6, 8, creamShade);
+    b.rect(3, 3, 4, 6, cream);
+    if (liquidId == 'juice') {
+      b.rect(3, 4, 4, 5, juiceOrange);
+      b.rect(3, 4, 4, 1, juiceOrangeLight);
+    } else if (liquidId == 'water') {
+      b.rect(3, 4, 4, 5, waterBlue);
+      b.rect(3, 4, 4, 1, waterLight);
+    }
+    return b.outline(outline).done();
+  }
+
+  /// Builds a crisp pixel musical note (`♪`) for Mamá's Busy state.
+  static Sprite buildMusicNoteSprite() {
+    final b = Buf(10, 12);
+    b.rect(5, 2, 2, 7, amberSoft);
+    b.rect(7, 2, 2, 2, amber);
+    b.rect(7, 3, 1, 1, cream);
+    b.ell(4, 9, 2.2, 1.8, [amber, amberSoft]);
+    return b.outline(outline).done();
   }
 }

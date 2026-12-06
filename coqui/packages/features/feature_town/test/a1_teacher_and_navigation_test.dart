@@ -48,7 +48,8 @@ FakeTownPack _loadFullEsPack({List<TownDialogueRule>? extraRules}) {
   ) as Map<String, dynamic>;
   final signs = <String, String>{
     for (final e in rawSigns.entries)
-      if (e.value is String) e.key: e.value as String,
+      if (e.value is String && !e.key.startsWith('quest_'))
+        e.key: e.value as String,
   };
   final rawRules =
       (jsonDecode(File('$dir/dialogue_rules.json').readAsStringSync())

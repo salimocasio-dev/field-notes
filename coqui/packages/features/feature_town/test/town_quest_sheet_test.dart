@@ -262,13 +262,20 @@ void main() {
         );
         expect(wrapBox.size.height, lessThanOrEqualTo(36.0));
 
-        // Tap a word and verify callback args.
+        // Tap a word and verify callback receives stripped token.
         await tester.tap(find.text('ventana.'));
         await tester.pump();
         expect(tapped.length, 1);
-        expect(tapped.first.word, 'ventana.');
+        expect(tapped.first.word, 'ventana');
         expect(tapped.first.full, 'Cierra la ventana. ¡Adiós, Abuela!');
         expect(tapped.first.index, 2);
+
+        // Per-word button semantics without duplicate card-level sentence label.
+        expect(find.bySemanticsLabel('ventana.'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('Cierra la ventana. ¡Adiós, Abuela!'),
+          findsNothing,
+        );
 
         // Close button fires onClose.
         await tester.tap(find.byKey(TownQuestKeys.questCloseButtonKey));
@@ -439,7 +446,7 @@ void main() {
                         locale: const Locale('es'),
                         selectedWordMeaningListenable: meaningNotifier,
                         onTapWord: (word, {fullSubtitle, wordIndex}) {
-                          if (word == 'planta.') {
+                          if (word == 'planta') {
                             meaningNotifier.value = 'planta — plant';
                             itemsNotifier.value = true;
                           }

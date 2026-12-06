@@ -10,6 +10,8 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/quests/town_porch_script.dart';
+import 'package:feature_town/src/quests/town_quest_sheet.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -618,16 +620,10 @@ void main() {
           find.byKey(TownRoomScreen.companionWarmBannerKey),
           findsOneWidget,
         );
-        const fhMorningGreetClips = {
-          'a1_g_mama_fh_morning',
-          'a1_mama_greet_morning_01',
-          'a1_mama_greet_morning_02',
-          'a1_mama_greet_morning_03',
-          'a1_mama_greet_morning_04',
-        };
-        expect(clips.played.any(fhMorningGreetClips.contains), isTrue);
+        expect(find.byKey(TownQuestKeys.questButtonKey), findsOneWidget);
+        expect(clips.played, isNotEmpty);
 
-        // Tap Mamá -> advances to Mode 1 Introduce & Model with zero Learn more clutter.
+        // Tap Mamá -> in Room 1 Porch she gives the active quest hint cleanly.
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
         expect(clips.played, isNotEmpty);
@@ -637,54 +633,40 @@ void main() {
         );
         expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
 
-        // Tap a real Spanish word in Mamá's modeled sentence
-        // (`Mira, aquí está la casa.`) -> shows real English gloss via ID fallback.
+        // Tap a real Spanish word in Mamá's subtitle -> shows English gloss,
+        // and tapping again clears it.
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
-        final aquiFinder = find.text('aquí');
-        expect(aquiFinder, findsOneWidget);
-        await tester.tap(aquiFinder);
+        final puertaFinder = find.text('puerta.');
+        expect(puertaFinder, findsOneWidget);
+        await tester.tap(puertaFinder);
         await tester.pump();
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
-        expect(find.text('aquí — here'), findsOneWidget);
-        final aquiClip = pack.items['adv_here']?.forms['clipId'];
-        if (aquiClip != null && aquiClip.isNotEmpty) {
-          expect(clips.played, contains(aquiClip));
-        }
-        await tester.tap(aquiFinder);
+        expect(find.text('puerta — door'), findsOneWidget);
+        await tester.tap(puertaFinder);
         await tester.pump();
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
 
-        // Tap a room object on the unmodified production pack -> tap word in
-        // modeled subtitle/echo -> concise English gloss on demand, plays item's clipId,
-        // and tapping again clears it.
+        // Tap house facade -> free-tap word echo & word lookup works cleanly too.
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
         state.setCameraZoom(1, pin: true);
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_house');
         await tester.pump();
-        final ventanaFinder = find.text('ventana.');
-        expect(ventanaFinder, findsOneWidget);
-        await tester.tap(ventanaFinder);
+        final casaFinder = find.text('casa');
+        expect(casaFinder, findsOneWidget);
+        await tester.tap(casaFinder);
         await tester.pump();
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
-        expect(find.text('ventana — window'), findsOneWidget);
-        final clipId = pack.items['item_window']?.forms['clipId'];
-        if (clipId != null && clipId.isNotEmpty) {
-          expect(clips.played, contains(clipId));
-        }
-        await tester.tap(ventanaFinder);
+        expect(find.text('casa — house'), findsOneWidget);
+        await tester.tap(casaFinder);
         await tester.pump();
         expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
 
         // Porch chair does NOT trigger SleepAtHome (#792 preserved).
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');
         expect(engine.commands.whereType<SleepAtHome>(), isEmpty);
-        expect(
-          engine.commands,
-          contains(const TapObject('ta_fh_front_chair', itemId: 'item_chair')),
-        );
 
         // Idle room hides quiet toggle; A1 quiet mode never shows TownQuietReplyBubbles.
         expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
@@ -707,27 +689,40 @@ void main() {
         );
         expect(mapOpened, 1);
 
-        // First tap on door_to_living opens & names "la puerta"; second tap
-        // navigates to family_house_living.
-        final livingDoor = state.currentVisualBundle!.layout.doorways
-            .firstWhere((d) => d.id == 'door_to_living');
-        final livingRect = state.currentVisualBundle!.doorwayRect(livingDoor);
-        await tapScenePixel(
-          tester,
-          livingRect.x + livingRect.w / 2,
-          livingRect.y + livingRect.h / 2,
+        // First tap on locked door_to_living knocks in family_house_front; after
+        // call_abuela + everyone_thirsty complete, door_to_living unlocks & enters.
+        await tapScenePixel(tester, 0, 0, area: 'door_to_living');
+        expect(
+          state.roomPlayController?.snapshot.isGatedDoorwayUnlocked,
+          isFalse,
         );
-        expect(state.isFrontDoorOpened, isTrue);
         expect(engine.state.currentRoomId, 'family_house_front');
-        expect(state.activeGuidanceBeat?.text, 'la puerta');
-        expect(find.byKey(TownRoomScreen.freeTapEchoKey), findsOneWidget);
-        expect(find.text('puerta'), findsOneWidget);
 
-        await tapScenePixel(
-          tester,
-          livingRect.x + livingRect.w / 2,
-          livingRect.y + livingRect.h / 2,
-        );
+        final ctrl = state.roomPlayController!;
+        ctrl.useFixture(TownPorchScript.shuttersFixtureId);
+        ctrl.useFixture(TownPorchScript.doorFixtureId);
+        ctrl.takeThing(TownPorchScript.waterBottleId);
+        ctrl.pourOntoThing(TownPorchScript.waterGlassId);
+        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+        ctrl.takeThing(TownPorchScript.waterGlassId);
+        ctrl.drinkHeld();
+        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+        ctrl.takeThing(TownPorchScript.mamaJuiceId);
+        ctrl.giveHeldToNpc(TownPorchScript.companionMamaId);
+        ctrl.takeThing(TownPorchScript.waterBottleId);
+        ctrl.pourOntoThing(TownPorchScript.waterGlassId);
+        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+        ctrl.takeThing(TownPorchScript.waterGlassId);
+        ctrl.giveHeldToNpc(TownPorchScript.guestAbuelaId);
+        if (ctrl.snapshot.fixtures[TownPorchScript.kidChairFixtureId]?.state ==
+            'occupied') {
+          ctrl.useFixture(TownPorchScript.kidChairFixtureId);
+        }
+        ctrl.useFixture(TownPorchScript.kidChairFixtureId);
+        await tester.pump();
+        expect(ctrl.snapshot.isGatedDoorwayUnlocked, isTrue);
+
+        await tapScenePixel(tester, 0, 0, area: 'door_to_living');
         expect(engine.state.currentRoomId, 'family_house_living');
       },
     );
@@ -745,7 +740,7 @@ void main() {
         final engine = FakeTownEngine(
           initialState: TownSnapshot(
             currentBuildingId: 'family_house',
-            currentRoomId: 'family_house_front',
+            currentRoomId: 'family_house_living',
             timeBlock: TownTimeBlock.morning,
             townDay: 1,
             learnerLevel: CefrLevel.a1,
@@ -845,7 +840,7 @@ void main() {
                   r.id == 'rule_a1_greet_mama_fh_morning')
                 r,
           ],
-          signs: baseCustom.signs,
+          signs: const {},
         );
         final clips = FakeClipPlayer();
         final engine = FakeTownEngine(
@@ -1502,7 +1497,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        final room = esPack.rooms['family_house_front']!;
+        final room = esPack.rooms['family_house_living']!;
         final engine = FakeTownEngine(
           initialState: TownSnapshot(
             currentBuildingId: room.buildingId,

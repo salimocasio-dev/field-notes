@@ -5,6 +5,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/quests/town_room_play_controller.dart';
 import 'package:feature_town/src/quests/town_room_quest.dart';
 import 'package:feature_town/src/town_item_icons.dart';
+import 'package:feature_town/src/town_word_lookup.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -376,17 +377,30 @@ class _TownQuestCard extends StatelessWidget {
       runSpacing: 2,
       children: [
         for (var i = 0; i < words.length; i++)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () =>
-                onTapWord(words[i], fullSubtitle: item.sentence, wordIndex: i),
-            child: Text(
+          () {
+            final stripped = TownWordLookup.stripSurroundingPunctuation(
               words[i],
-              textDirection: dir,
-              locale: locale,
-              style: wordStyle,
-            ),
-          ),
+            );
+            final token = stripped.isNotEmpty ? stripped : words[i];
+            void handleTap() =>
+                onTapWord(token, fullSubtitle: item.sentence, wordIndex: i);
+            return Semantics(
+              button: true,
+              label: words[i],
+              excludeSemantics: true,
+              onTap: handleTap,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: handleTap,
+                child: Text(
+                  words[i],
+                  textDirection: dir,
+                  locale: locale,
+                  style: wordStyle,
+                ),
+              ),
+            );
+          }(),
       ],
     );
 
@@ -401,9 +415,6 @@ class _TownQuestCard extends StatelessWidget {
 
     return Semantics(
       container: true,
-      label: item.isDone
-          ? TownWording.questCardDoneSemantic(item.sentence)
-          : item.sentence,
       child: Container(
         key: TownQuestKeys.questCardKey(item.id),
         padding: const EdgeInsetsDirectional.symmetric(
@@ -444,31 +455,42 @@ class _QuestStatusCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final statusLabel = isDone
+        ? TownWording.questCardDoneLabel
+        : TownWording.questCardActiveLabel;
     if (!isDone) {
-      return Container(
-        width: 22,
-        height: 22,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: NocheColors.line, width: 1.5),
+      return Semantics(
+        label: statusLabel,
+        excludeSemantics: true,
+        child: Container(
+          width: 22,
+          height: 22,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: NocheColors.line, width: 1.5),
+          ),
         ),
       );
     }
 
-    return Container(
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: NocheColors.right, width: 1.5),
-      ),
-      child: KeyedSubtree(
-        key: TownQuestKeys.questCheckKey(questId),
-        child: const Center(
-          child: NocheIcon(
-            NocheIcons.check,
-            size: 14,
-            color: NocheColors.right,
+    return Semantics(
+      label: statusLabel,
+      excludeSemantics: true,
+      child: Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: NocheColors.right, width: 1.5),
+        ),
+        child: KeyedSubtree(
+          key: TownQuestKeys.questCheckKey(questId),
+          child: const Center(
+            child: NocheIcon(
+              NocheIcons.check,
+              size: 14,
+              color: NocheColors.right,
+            ),
           ),
         ),
       ),
