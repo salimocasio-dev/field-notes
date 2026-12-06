@@ -501,11 +501,30 @@ void main() {
         angledPropPack: angledProps,
       );
       final morningSe = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
+      expect(scene.cachedBakeCount, 1);
       final doorTarget = morningSe.hitTargets.firstWhere(
         (t) => t.id == 'door_to_living',
       );
       expect(doorTarget.standPoint!.x, closeTo(108.0, 0.5));
       expect(doorTarget.standPoint!.y, closeTo(354.0, 1.5));
+
+      final nightSe = scene.bakeFor(TownTimeBlock.night, TownRoomCorner.se);
+      expect(scene.cachedBakeCount, 1);
+      expect(buffersEqual(morningSe.baked.pix, nightSe.baked.pix), isFalse);
+
+      final refetchedMorningSe = scene.bakeFor(
+        TownTimeBlock.morning,
+        TownRoomCorner.se,
+      );
+      expect(scene.cachedBakeCount, 1);
+      expect(
+        buffersEqual(refetchedMorningSe.baked.pix, morningSe.baked.pix),
+        isTrue,
+      );
+      expect(
+        buffersEqual(refetchedMorningSe.baked.pix, nightSe.baked.pix),
+        isFalse,
+      );
 
       for (final block in const [
         TownTimeBlock.morning,

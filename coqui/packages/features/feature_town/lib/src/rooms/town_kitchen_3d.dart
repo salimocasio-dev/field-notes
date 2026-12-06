@@ -120,6 +120,7 @@ final class TownKitchen3dScene {
       _cache[key] = existing;
       return existing;
     }
+    _cache.removeWhere((k, _) => k.$2 == corner);
     final baked = _bake(block, corner);
     _cache[key] = baked;
     while (_cache.length > maxCachedCorners) {
