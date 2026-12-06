@@ -566,6 +566,13 @@ void main() {
         );
         await tester.pump();
 
+        // Switch to Overview so props across the 3D porch are visible in view.
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
+
         // Tap first room prop to get a compact 1-line free-tap echo caption.
         await tapScenePixel(tester, 0, 0, area: firstTa.id);
         await tester.pump();

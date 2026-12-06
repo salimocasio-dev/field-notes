@@ -24,11 +24,12 @@ int _diff(
   int y0 = 0,
   int x1 = 216,
   int y1 = 384,
+  int stride = 216,
 }) {
   var n = 0;
   for (var y = y0; y < y1; y++) {
     for (var x = x0; x < x1; x++) {
-      if (a[y * 216 + x] != b[y * 216 + x]) n++;
+      if (a[y * stride + x] != b[y * stride + x]) n++;
     }
   }
   return n;
@@ -280,7 +281,7 @@ void main() {
 
   group('what the picture holds', () {
     for (final id in const [
-      'family_house_living',
+      'home_living',
       'colmado_interior',
       'plaza_square',
     ]) {
@@ -297,7 +298,7 @@ void main() {
           }
           expect(depths.length, greaterThan(60));
           final names = {
-            'family_house_living': 'prop_sofa',
+            'home_living': 'prop_sofa',
             'colmado_interior': 'prop_cash_register',
             'plaza_square': 'ext_plaza_fountain',
           }[id]!;
@@ -368,7 +369,7 @@ void main() {
       'solid sofa blocks feet and player y-sorts behind/in front of furniture',
       () {
         final c = packs['es']!;
-        final room = c.rooms['family_house_living']!;
+        final room = c.rooms['home_living']!;
         final pack = c.castPack(room, const []);
         final b = TownRoomVisualBundle.build(
           layout: room,
@@ -470,50 +471,85 @@ void main() {
 
     test('the lamp lights a warm pool when it is on', () {
       final lampFlag = TownVisualFlags.homeItemActiveFlag('item_lamp');
-      final off = render(
-        'family_house_living',
-        TownTimeBlock.afternoon,
-        cast: const [],
+      final esContent = packs['es']!;
+      final room = esContent.rooms['family_house_living']!;
+      final bundle = TownRoomVisualBundle.build(
+        layout: room,
+        pack: esContent.pack,
+        isHomeBuilding: true,
+        worldSprites: world,
+        initialBlock: TownTimeBlock.afternoon,
       );
-      final on = render(
-        'family_house_living',
-        TownTimeBlock.afternoon,
-        cast: const [],
-        flags: {lampFlag},
-        reuse: off.bundle,
-      );
-      final lamp = off.bundle.plan.items.firstWhere(
-        (i) => i.animation == 'lamp',
-      );
-      final x0 = (lamp.x - 30).round(),
-          x1 = (lamp.x + 30).round(),
-          y0 = (lamp.y - 30).round(),
-          y1 = (lamp.y + 30).round();
+      final w = bundle.pictureW;
+      final h = bundle.pictureH;
+      Uint32List renderLamp({required Set<String> flags}) {
+        final engine = PpEngine(
+          w: w,
+          h: h,
+          s: bundle.scene3d!.scale,
+          originX: bundle.scene3d!.originX,
+          originY: bundle.scene3d!.originY,
+        );
+        final out = Uint32List(w * h);
+        bundle.renderFrame(
+          engine: engine,
+          display: out,
+          frame: StoryFrame(w, h, 1),
+          cam: [0, 0, w, h],
+          snapshot: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_living',
+            timeBlock: TownTimeBlock.afternoon,
+            townDay: 1,
+            money: 1,
+            appearance: CreatorCatalog.defaultKidAppearance,
+          ),
+          pack: esContent.pack,
+          isHomeBuilding: true,
+          activeFlags: flags,
+          activeHomeItemToggles: const {},
+          playerX: room.sizeW * .5,
+          playerY: room.sizeH * .9,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: creators,
+        );
+        return out;
+      }
+
+      final offPix = renderLamp(flags: const {});
+      final onPix = renderLamp(flags: {lampFlag});
+      final lamp = bundle.projectedRectForItemOrTouchArea('ta_fh_living_lamp')!;
+      final x0 = (lamp.x - 40).round().clamp(0, w - 1),
+          x1 = (lamp.x + lamp.w + 40).round().clamp(0, w),
+          y0 = (lamp.y - 40).round().clamp(0, h - 1),
+          y1 = (lamp.y + lamp.h + 120).round().clamp(0, h);
       expect(
-        _diff(on.pix, off.pix, x0: x0, x1: x1, y0: y0, y1: y1),
+        _diff(onPix, offPix, x0: x0, x1: x1, y0: y0, y1: y1, stride: w),
         greaterThan(60),
       );
       int lum(Uint32List p) {
         var s = 0;
         for (var y = y0; y < y1; y++) {
           for (var x = x0; x < x1; x++) {
-            final c = p[y * 216 + x];
+            final c = p[y * w + x];
             s += (c & 255) + (c >> 8 & 255) + (c >> 16 & 255);
           }
         }
         return s;
       }
 
-      expect(lum(on.pix), greaterThan(lum(off.pix)));
+      expect(lum(onPix), greaterThan(lum(offPix)));
     });
 
     test('a frame is cheap: the median renderFrame tick is inside one 14 fps tick (the full budget)', () {
-      final first = render('family_house_living', TownTimeBlock.midday);
+      final first = render('home_living', TownTimeBlock.midday);
       final times = <double>[];
       for (var t = 0; t < 100; t++) {
         final sw = Stopwatch()..start();
         render(
-          'family_house_living',
+          'home_living',
           TownTimeBlock.midday,
           tick: t,
           reuse: first.bundle,

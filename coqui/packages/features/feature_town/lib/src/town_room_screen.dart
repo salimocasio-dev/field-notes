@@ -9,7 +9,6 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
-import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
@@ -465,7 +464,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   void _sync3dFrameForZoom(int zoom) {
     final bundle = _bundle;
     if (bundle == null || !bundle.is3dRoom) return;
-    final nextFrame = TownKitchen3dScene.stageFrameForViewport(
+    final nextFrame = Town3dRoomScene.stageFrameForViewport(
       availW: _lastAvailW,
       availH: _lastAvailH,
       dpr: _lastDpr,
@@ -1231,6 +1230,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       activeHomeItemToggles: _activeHomeItemToggles,
       suppressBillsNeed: kidMode,
     );
+    if (_frontDoorOpened && bundle.layout.id == 'family_house_front') {
+      flags.add('family_front_door_open');
+    }
     _activeVisualFlags = flags;
     _displayedTopNeed = TownVisualFlags.topNeedFor(
       snapshot.areaNeeds,
@@ -1245,7 +1247,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
           kidMode &&
           companionPose == TownNpcPose.kneeling &&
           ((_allowGuidanceAutoZoom &&
-                  _activeGuidanceBeat?.targetItemId != null) ||
+                  _activeGuidanceBeat?.targetItemId != null &&
+                  !_activeGuidanceBeat!.isRoomGreeting &&
+                  _guidedFaceItemId == _activeGuidanceBeat!.targetItemId) ||
               _heldCorrectionItemId != null ||
               prompt?.kind == TownPromptKind.speaking);
       final effectiveZoom = _zoomPinnedByUser
@@ -1563,11 +1567,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
         final stepDx = next.x - _companionX!;
         final stepDy = next.y - _companionY!;
         if (bundle.is3dRoom) {
-          final w0 = TownKitchen3dScene.floorSpace.toWorld(
+          final w0 = bundle.scene3d!.roomFloorSpace.toWorld(
             _companionX!,
             _companionY!,
           );
-          final w1 = TownKitchen3dScene.floorSpace.toWorld(next.x, next.y);
+          final w1 = bundle.scene3d!.roomFloorSpace.toWorld(next.x, next.y);
           final dwx = w1.x - w0.x;
           final dwy = w1.y - w0.y;
           if (dwx * dwx + dwy * dwy > 1e-6) {
@@ -1696,11 +1700,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
     _companionTarget = clamped;
     if (bundle.is3dRoom) {
-      final w0 = TownKitchen3dScene.floorSpace.toWorld(
+      final w0 = bundle.scene3d!.roomFloorSpace.toWorld(
         _companionX!,
         _companionY!,
       );
-      final w1 = TownKitchen3dScene.floorSpace.toWorld(clamped.x, clamped.y);
+      final w1 = bundle.scene3d!.roomFloorSpace.toWorld(clamped.x, clamped.y);
       final dwx = w1.x - w0.x;
       final dwy = w1.y - w0.y;
       if (dwx * dwx + dwy * dwy > 1e-6) {
@@ -1774,6 +1778,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
         : null;
     if (nextItem == null && doorwayId == null) return;
 
+    _allowGuidanceAutoZoom = true;
     _leadCompanionToTarget(
       bundle: bundle,
       targetItemId: nextItem?.id,
@@ -1860,8 +1865,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
     double toY,
   ) {
     if (!bundle.is3dRoom) return;
-    final w0 = TownKitchen3dScene.floorSpace.toWorld(fromX, fromY);
-    final w1 = TownKitchen3dScene.floorSpace.toWorld(toX, toY);
+    final w0 = bundle.scene3d!.roomFloorSpace.toWorld(fromX, fromY);
+    final w1 = bundle.scene3d!.roomFloorSpace.toWorld(toX, toY);
     final dwx = w1.x - w0.x;
     final dwy = w1.y - w0.y;
     if (dwx * dwx + dwy * dwy > 1e-6) {
@@ -1878,7 +1883,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
         .hitTargets;
     for (final t in targets) {
       if (t.touchAreaId == key || t.itemId == key || t.id == key) {
-        final pw = TownKitchen3dScene.floorSpace.toWorld(_playerX, _playerY);
+        final pw = bundle.scene3d!.roomFloorSpace.toWorld(_playerX, _playerY);
         final dwx = t.worldCenter.x - pw.x;
         final dwy = t.worldCenter.y - pw.y;
         if (dwx * dwx + dwy * dwy > 1e-6) {
@@ -6034,7 +6039,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _lastAvailW = availW;
       _lastAvailH = availH;
       _lastDpr = dpr;
-      final nextFrame = TownKitchen3dScene.stageFrameForViewport(
+      final nextFrame = Town3dRoomScene.stageFrameForViewport(
         availW: availW,
         availH: availH,
         dpr: dpr,

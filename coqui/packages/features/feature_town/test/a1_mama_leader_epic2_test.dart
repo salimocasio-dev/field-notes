@@ -351,12 +351,19 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
         final door = esPack.rooms['family_house_front']!.doorways.firstWhere(
           (d) => d.id == 'door_to_living',
         );
+        final doorRect = state.currentVisualBundle!.doorwayRect(door);
 
         clips.played.clear();
-        await tapScenePixel(tester, door.x + door.w / 2, door.y + door.h / 2);
+        await tapScenePixel(
+          tester,
+          doorRect.x + doorRect.w / 2,
+          doorRect.y + doorRect.h / 2,
+        );
         await tester.pump();
 
         expect(engine.state.currentRoomId, 'family_house_front');
@@ -373,7 +380,18 @@ void main() {
         // Walking near Mamá after tapping the front door MUST NOT credit
         // verb_come_imp because only the door label was spoken.
         final mamaAfterDoor = state.companionPosition!;
-        await tapScenePixel(tester, mamaAfterDoor.x, mamaAfterDoor.y + 20);
+        final nearMama = state.currentVisualBundle!.runtime.clampToWalkable(
+          mamaAfterDoor.x,
+          mamaAfterDoor.y + 18,
+        );
+        final nearPt = state.currentVisualBundle!.is3dRoom
+            ? state.currentVisualBundle!.projectFloorPoint(
+                nearMama.x,
+                nearMama.y,
+                corner: state.activeRoomCorner,
+              )
+            : nearMama;
+        await tapScenePixel(tester, nearPt.x, nearPt.y);
         await tester.pump();
         expect(
           TownA1Layer.isItemMetInProgress(
@@ -384,7 +402,11 @@ void main() {
         );
 
         // Second tap enters family_house_living.
-        await tapScenePixel(tester, door.x + door.w / 2, door.y + door.h / 2);
+        await tapScenePixel(
+          tester,
+          doorRect.x + doorRect.w / 2,
+          doorRect.y + doorRect.h / 2,
+        );
         await tester.pump();
         expect(engine.state.currentRoomId, 'family_house_living');
       },
@@ -449,8 +471,21 @@ void main() {
 
         // Walk near Mamá (floor beside her feet, <= 36px): generic poke MUST
         // NOT credit verb_come_imp!
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
         final mamaPos = state.companionPosition!;
-        await tapScenePixel(tester, mamaPos.x + 26, mamaPos.y + 8);
+        final nearMama = state.currentVisualBundle!.runtime.clampToWalkable(
+          mamaPos.x,
+          mamaPos.y + 18,
+        );
+        final nearPt = state.currentVisualBundle!.is3dRoom
+            ? state.currentVisualBundle!.projectFloorPoint(
+                nearMama.x,
+                nearMama.y,
+                corner: state.activeRoomCorner,
+              )
+            : nearMama;
+        await tapScenePixel(tester, nearPt.x, nearPt.y);
         await tester.pump();
         expect(
           state.playerPosition,
@@ -546,8 +581,21 @@ void main() {
         expect(state.activeGuidanceBeat?.text, isEmpty);
         expect(state.activeGuidanceBeat?.introducesComeVerb, isFalse);
 
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
         final mamaPos = state.companionPosition!;
-        await tapScenePixel(tester, mamaPos.x + 26, mamaPos.y + 8);
+        final nearMama = state.currentVisualBundle!.runtime.clampToWalkable(
+          mamaPos.x,
+          mamaPos.y + 18,
+        );
+        final nearPt = state.currentVisualBundle!.is3dRoom
+            ? state.currentVisualBundle!.projectFloorPoint(
+                nearMama.x,
+                nearMama.y,
+                corner: state.activeRoomCorner,
+              )
+            : nearMama;
+        await tapScenePixel(tester, nearPt.x, nearPt.y);
         await tester.pump();
         expect(
           TownA1Layer.isItemMetInProgress(
@@ -610,8 +658,21 @@ void main() {
         expect(state.activeGuidanceBeat?.text, '¡Ven aquí!');
         expect(state.activeGuidanceBeat?.introducesComeVerb, isTrue);
 
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
         final mamaPos = state.companionPosition!;
-        await tapScenePixel(tester, mamaPos.x + 26, mamaPos.y + 8);
+        final nearMama = state.currentVisualBundle!.runtime.clampToWalkable(
+          mamaPos.x,
+          mamaPos.y + 18,
+        );
+        final nearPt = state.currentVisualBundle!.is3dRoom
+            ? state.currentVisualBundle!.projectFloorPoint(
+                nearMama.x,
+                nearMama.y,
+                corner: state.activeRoomCorner,
+              )
+            : nearMama;
+        await tapScenePixel(tester, nearPt.x, nearPt.y);
         await tester.pump();
         expect(
           TownA1Layer.isItemMetInProgress(

@@ -6,8 +6,8 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/shells_generic.dart';
-import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/rooms/town_room_plan.dart';
@@ -254,7 +254,7 @@ class TownRoomVisualBundle {
   final Map<NeedArea, Sprite> needSprites;
   final TownRoomPlan plan;
   final TownWorldSpritePack? world;
-  final TownKitchen3dScene? scene3d;
+  final Town3dRoomScene? scene3d;
 
   /// The doorways of the room in layout picture px (id, rectangle).
   final List<TownDoorway> doorways;
@@ -298,12 +298,11 @@ class TownRoomVisualBundle {
     final effectivePointPack = pointPack ?? TownPointPackLoader.loadedOrNull;
     final effectiveAngledPropPack =
         angledPropPack ?? TownAngledPropPack.loadedOrNull;
-    final scene3d = layout.id == 'family_house_kitchen'
-        ? TownKitchen3dScene(
-            pointPack: effectivePointPack,
-            angledPropPack: effectiveAngledPropPack,
-          )
-        : null;
+    final scene3d = createTown3dRoomScene(
+      layout.id,
+      pointPack: effectivePointPack,
+      angledPropPack: effectiveAngledPropPack,
+    );
     final archetype = TownRoomArt.classifyArchetype(
       layout: layout,
       isHomeBuilding: isHomeBuilding,
@@ -361,7 +360,7 @@ class TownRoomVisualBundle {
               : e.value.x! * sx,
           y: e.value.y * sy,
         ),
-      if (scene3d != null) ...TownKitchen3dScene.safeSpots,
+      if (scene3d != null) ...scene3d.roomSafeSpots,
     };
     final floor = [
       for (final p in spec.floorPolygon()) (x: p.x * sx, y: p.y * sy),
@@ -739,19 +738,21 @@ class TownRoomVisualBundle {
     );
     final viewW = cam[2];
     final viewH = cam[3];
+    final marginX = scene3d!.marginX;
+    final marginY = scene3d!.marginY;
     if (viewW < pictureW) {
-      final hasMargins = pictureW - 2 * TownKitchen3dScene.roomMarginX >= viewW;
-      final minCamX = hasMargins ? TownKitchen3dScene.roomMarginX : 0;
+      final hasMargins = pictureW - 2 * marginX >= viewW;
+      final minCamX = hasMargins ? marginX : 0;
       final maxCamX = hasMargins
-          ? pictureW - TownKitchen3dScene.roomMarginX - viewW
+          ? pictureW - marginX - viewW
           : math.max(0, pictureW - viewW);
       cam[0] = cam[0].clamp(minCamX, maxCamX);
     }
     if (viewH < pictureH) {
-      final hasMargins = pictureH - 2 * TownKitchen3dScene.roomMarginY >= viewH;
-      final minCamY = hasMargins ? TownKitchen3dScene.roomMarginY : 0;
+      final hasMargins = pictureH - 2 * marginY >= viewH;
+      final minCamY = hasMargins ? marginY : 0;
       final maxCamY = hasMargins
-          ? pictureH - TownKitchen3dScene.roomMarginY - viewH
+          ? pictureH - marginY - viewH
           : math.max(0, pictureH - viewH);
       cam[1] = cam[1].clamp(minCamY, maxCamY);
     }
@@ -842,6 +843,12 @@ class TownRoomVisualBundle {
 
   /// Walkable threshold spot at [d] where walking enters the doorway.
   TownPoint doorwayThresholdPoint(TownRoomDoorway d) {
+    if (scene3d != null) {
+      final pt = scene3d!.doorwayThresholdPoint(d.id);
+      if (pt != null) {
+        return runtime.clampToWalkable(pt.x, pt.y);
+      }
+    }
     final r = _layoutDoorwayRect(d);
     return switch (d.direction) {
       TownDoorwayDirection.north => runtime.clampToWalkable(
@@ -1389,11 +1396,11 @@ class TownRoomVisualBundle {
       } else if (bake3d != null) {
         hitW = math.min(
           pictureW.toDouble(),
-          math.max(96.0, npcSprite.w.toDouble()),
+          math.max(useAngled3d ? 96.0 : 48.0, npcSprite.w.toDouble()),
         );
         hitH = math.min(
           pictureH.toDouble(),
-          math.max(138.0, npcSprite.h.toDouble()),
+          math.max(useAngled3d ? 138.0 : 64.0, npcSprite.h.toDouble()),
         );
       } else {
         hitW = math.min(36.0, layout.sizeW.toDouble());
@@ -1934,39 +1941,7 @@ class TownRoomVisualBundle {
     final e3d = bake.engine;
     bake.baked.restoreInto(e3d);
 
-    if (activeFlags.contains(TownVisualFlags.needMessyHome)) {
-      final angledDirty = scene3d?.angledPropPack?.sprite(
-        'prop_dirty_dishes',
-        corner: TownAngledPropCorner.fromWorldYaw(
-          propFacingYaw: math.pi / 2,
-          cameraCornerYaw: bake.corner.yaw,
-        ),
-        height: 48,
-      );
-      if (angledDirty != null) {
-        TownRoom3dRenderer.drawAngledProp(
-          e3d,
-          angledDirty,
-          0.96,
-          -2.16,
-          0.92,
-          castShadow: true,
-        );
-      } else {
-        final dirtyProp = scene3d?.pointPack?['prop_dirty_dishes'];
-        if (dirtyProp != null) {
-          TownRoom3dRenderer.drawPointPropSolid(
-            e3d,
-            dirtyProp,
-            0.96,
-            -2.16,
-            0.92,
-            scale: 0.42,
-            castShadow: false,
-          );
-        }
-      }
-    }
+    scene3d!.drawDynamicPreActors(e3d, bake, activeFlags, animTick);
 
     for (final a in actors3d) {
       final w = bake.floorSpace.toWorld(a.lx, a.ly);
@@ -1986,17 +1961,7 @@ class TownRoomVisualBundle {
       TownRoom3dRenderer.blitDepthTested(e3d, a.sprite, a.sx, a.sy, a.d);
     }
 
-    // Stove steam over projected pot top.
-    final potRect = bake.touchRects['ta_fh_kitchen_pot'];
-    if (potRect != null) {
-      TownRoomFx.steam(
-        e3d,
-        potRect.x + potRect.w * 0.5,
-        potRect.y + 6.0,
-        animTick,
-        scale: 3,
-      );
-    }
+    scene3d!.drawDynamicPostActors(e3d, bake, activeFlags, animTick);
 
     if (activeFlags.contains(TownVisualFlags.needLonely)) {
       for (var i = 0; i < e3d.pix.length; i++) {

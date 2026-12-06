@@ -203,7 +203,7 @@ void main() {
   test('a character’s shadow darkens the floor round the feet', () {
     final withMama = renderRoom(
       content: content,
-      room: content.rooms['family_house_living']!,
+      room: content.rooms['family_house_bathroom']!,
       world: world,
       creators: creators,
       block: TownTimeBlock.midday,
@@ -211,7 +211,7 @@ void main() {
     );
     final without = renderRoom(
       content: content,
-      room: content.rooms['family_house_living']!,
+      room: content.rooms['family_house_bathroom']!,
       world: world,
       creators: creators,
       block: TownTimeBlock.midday,
@@ -246,7 +246,7 @@ void main() {
             accentColorId: 'accent_navy',
           ),
         );
-        final room = content.rooms['family_house_living']!;
+        final room = content.rooms['home_living']!;
         final withPet = renderRoom(
           content: content,
           room: room,

@@ -3,25 +3,15 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
-import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_room_fx.dart';
 
 /// True 3D 4-corner cutaway diorama builder and cache for `family_house_kitchen`.
-final class TownKitchen3dScene {
-  TownKitchen3dScene({this.pointPack, this.angledPropPack});
+final class TownKitchen3dScene extends Town3dRoomScene {
+  TownKitchen3dScene({super.pointPack, super.angledPropPack});
 
-  final TownPointPack? pointPack;
-  final TownAngledPropPack? angledPropPack;
-
-  final int width = 1260;
-  final int height = 1080;
-  final double scale = 138.0;
-  final double originX = 0.0;
-  final double originY = 150.0;
-
-  static const int roomMarginX = 48;
-  static const int roomMarginY = 72;
+  static const int roomMarginX = Town3dRoomScene.defaultRoomMarginX;
+  static const int roomMarginY = Town3dRoomScene.defaultRoomMarginY;
 
   static const double halfW = 3.0;
   static const double halfD = 2.6;
@@ -58,37 +48,30 @@ final class TownKitchen3dScene {
     required int pictureW,
     required int pictureH,
     required int cameraZoom,
-  }) {
-    final devW = math.max(1.0, availW * dpr);
-    final devH = math.max(1.0, availH * dpr);
-    int roundUp6(int v) => ((v + 5) ~/ 6) * 6;
-    int roundDown6(int v) => math.max(6, (v ~/ 6) * 6);
-    final maxPicW = roundDown6(pictureW);
-    final maxPicH = roundDown6(pictureH);
-    if (cameraZoom > 1) {
-      final maxPlayH = math.max(306.0, (pictureH - 2 * roomMarginY).toDouble());
-      final k = math.max(1, (devH / maxPlayH).ceil());
-      final w = math.min(maxPicW, math.max(12, roundUp6((devW / k).ceil())));
-      final h = math.min(maxPicH, math.max(12, roundUp6((devH / k).ceil())));
-      return StoryFrame(w, h, k);
-    }
-    final fit = math.min(devW / pictureW, devH / pictureH);
-    if (fit >= 1.0) {
-      final k = math.max(1, fit.floor());
-      return StoryFrame(maxPicW, maxPicH, k);
-    }
-    final w = math.min(
-      maxPicW,
-      math.max(12, roundDown6((pictureW * fit).floor())),
-    );
-    final h = math.min(
-      maxPicH,
-      math.max(12, roundDown6((pictureH * fit).floor())),
-    );
-    return StoryFrame(w, h, 1);
-  }
+  }) => Town3dRoomScene.stageFrameForViewport(
+    availW: availW,
+    availH: availH,
+    dpr: dpr,
+    pictureW: pictureW,
+    pictureH: pictureH,
+    cameraZoom: cameraZoom,
+    roomMarginY: roomMarginY,
+  );
+
+  /// Maximum number of `(timeBlock, corner)` bakes held simultaneously.
+  static const int maxCachedCorners = Town3dRoomScene.maxCachedCorners;
+
+  @override
+  String get roomId => 'family_house_kitchen';
+
+  @override
+  Town3dFloorSpace get roomFloorSpace => floorSpace;
+
+  @override
+  Map<String, TownPoint> get roomSafeSpots => safeSpots;
 
   /// Solid floor footprints matching the 3D kitchen furniture placements.
+  @override
   late final List<TownObstacleRect> obstacles = List.unmodifiable([
     floorSpace.obstacleRect(-1.89, -2.60, -1.05, -1.58, 'counter_l'),
     floorSpace.obstacleRect(0.05, -2.60, 2.75, -1.58, 'counter_r'),
@@ -100,113 +83,79 @@ final class TownKitchen3dScene {
     floorSpace.obstacleRect(2.09, -1.03, 2.83, -0.33, 'prop_houseplant'),
   ]);
 
-  /// Maximum number of `(timeBlock, corner)` bakes held simultaneously.
-  static const int maxCachedCorners = 4;
+  @override
+  ({double centerX, double centerY, double radiusX, double radiusY})?
+  get floorSunPatch =>
+      const (centerX: 0.55, centerY: -0.95, radiusX: 1.55, radiusY: 1.25);
 
-  final Map<TownRoomCorner, PpEngine> _engines = {};
-  final Map<(TownTimeBlock, TownRoomCorner), Town3dCornerBake> _cache = {};
-
-  /// Number of corner bakes currently retained in the LRU cache.
-  int get cachedBakeCount => _cache.length;
-
-  /// Returns the lazily baked 3D corner state for `([block], [corner])`.
-  ///
-  /// Retains at most [maxCachedCorners] LRU entries and reuses one [PpEngine]
-  /// per [TownRoomCorner] across time-block changes.
-  Town3dCornerBake bakeFor(TownTimeBlock block, TownRoomCorner corner) {
-    final key = (block, corner);
-    final existing = _cache.remove(key);
-    if (existing != null) {
-      _cache[key] = existing;
-      return existing;
-    }
-    _cache.removeWhere((k, _) => k.$2 == corner);
-    final baked = _bake(block, corner);
-    _cache[key] = baked;
-    while (_cache.length > maxCachedCorners) {
-      _cache.remove(_cache.keys.first);
-    }
-    return baked;
-  }
-
-  /// Projects a canonical layout floor position `(lx, ly)` in [corner] view.
-  ({double x, double y, double d}) projectFloor(
-    double lx,
-    double ly,
-    TownRoomCorner corner, {
-    TownTimeBlock block = TownTimeBlock.morning,
-  }) => bakeFor(block, corner).projectFloor(lx, ly);
-
-  /// Hysteresis-guarded corner suggestion from the player's canonical floor position `(lx, ly)`.
-  TownRoomCorner suggestCornerForPlayer(
-    double lx,
-    double ly,
-    TownRoomCorner current,
+  @override
+  void drawDynamicPreActors(
+    PpEngine e,
+    Town3dCornerBake bake,
+    Set<String> activeFlags,
+    int animTick,
   ) {
-    final w = floorSpace.toWorld(lx, ly);
-    final wx = w.x;
-    final wy = w.y;
-
-    if (wx.abs() < 1.45 && wy > -1.45 && wy < 1.65) {
-      return current;
+    if (!activeFlags.contains('need_messy_home')) return;
+    final angledDirty = angledPropPack?.sprite(
+      'prop_dirty_dishes',
+      corner: TownAngledPropCorner.fromWorldYaw(
+        propFacingYaw: math.pi / 2,
+        cameraCornerYaw: bake.corner.yaw,
+      ),
+      height: 48,
+    );
+    if (angledDirty != null) {
+      TownRoom3dRenderer.drawAngledProp(
+        e,
+        angledDirty,
+        0.96,
+        -2.16,
+        0.92,
+        castShadow: true,
+      );
+      return;
     }
-
-    final keepCurrent = switch (current) {
-      TownRoomCorner.se => wx < 1.75 && wy < 1.95,
-      TownRoomCorner.sw => wx > -1.75 && wy < 1.95,
-      TownRoomCorner.nw => wx > -1.75 && wy > -1.25,
-      TownRoomCorner.ne => wx < 1.75 && wy > -1.25,
-    };
-    if (keepCurrent) return current;
-
-    if (wy >= 1.95) {
-      return wx >= 0 ? TownRoomCorner.nw : TownRoomCorner.ne;
+    final dirtyProp = pointPack?['prop_dirty_dishes'];
+    if (dirtyProp != null) {
+      TownRoom3dRenderer.drawPointPropSolid(
+        e,
+        dirtyProp,
+        0.96,
+        -2.16,
+        0.92,
+        scale: 0.42,
+        castShadow: false,
+      );
     }
-    return wx <= 0 ? TownRoomCorner.se : TownRoomCorner.sw;
   }
 
-  Town3dCornerBake _bake(TownTimeBlock block, TownRoomCorner corner) {
-    final e = _engines.putIfAbsent(
-      corner,
-      () => PpEngine(
-        w: width,
-        h: height,
-        s: scale,
-        originX: originX,
-        originY: originY,
-        yaw: corner.yaw,
-      ),
-    );
-    final b = PpBuild(e);
-    final (centerRgb, edgeRgb) = switch (block) {
-      TownTimeBlock.evening => (const [26, 23, 30], const [17, 15, 22]),
-      TownTimeBlock.night => (const [18, 20, 30], const [12, 14, 22]),
-      _ => (const [38, 33, 36], const [24, 21, 26]),
-    };
-    final cxBg = width * 0.5;
-    final cyBg = height * 0.46;
-    for (var py = 0; py < height; py++) {
-      final dy = (py - cyBg) / (height * 0.58);
-      final vert = 1.0 - (py / math.max(1, height - 1)) * 0.25;
-      final rowOff = py * width;
-      for (var px = 0; px < width; px++) {
-        final dx = (px - cxBg) / (width * 0.58);
-        final r2 = (dx * dx + dy * dy).clamp(0.0, 1.0);
-        final t = ((1.0 - r2) * vert).clamp(0.0, 1.0);
-        e.pix[rowOff + px] = e.rgb(
-          e.lerp(edgeRgb[0], centerRgb[0], t),
-          e.lerp(edgeRgb[1], centerRgb[1], t),
-          e.lerp(edgeRgb[2], centerRgb[2], t),
-        );
-      }
+  @override
+  void drawDynamicPostActors(
+    PpEngine e,
+    Town3dCornerBake bake,
+    Set<String> activeFlags,
+    int animTick,
+  ) {
+    final potRect = bake.touchRects['ta_fh_kitchen_pot'];
+    if (potRect != null) {
+      TownRoomFx.steam(
+        e,
+        potRect.x + potRect.w * 0.5,
+        potRect.y + 6.0,
+        animTick,
+        scale: 3,
+      );
     }
-    e.zb.fillRange(0, e.zb.length, -100.0);
-    e.ground.fillRange(0, e.ground.length, 0);
-    e.groundZ.fillRange(0, e.groundZ.length, -100.0);
-    e.kinds.fillRange(0, e.kinds.length, 0);
-    e.staticShadow.fillRange(0, e.staticShadow.length, 0);
-    e.shadowMask.fillRange(0, e.shadowMask.length, 0);
+  }
 
+  @override
+  void buildRoomGeometry(
+    PpEngine e,
+    PpBuild b,
+    TownRoomCorner corner,
+    TownTimeBlock block,
+    List<Town3dHitTarget> hitTargets,
+  ) {
     // 1. Floor checkerboard terracotta & cream tiles, then mark exact ground pixels.
     b.planeFace(
       [-halfW, -halfD, 0.0],
@@ -234,7 +183,13 @@ final class TownKitchen3dScene {
     TownRoom3dRenderer.markFloorGround(e);
 
     // 2. Architectural cutaway floor slab sides along all 4 outer room edges.
-    _drawSlabSides(e, b);
+    TownRoom3dRenderer.drawSlabSides(
+      e,
+      b,
+      halfW: halfW,
+      halfD: halfD,
+      wallT: wallT,
+    );
 
     // 3. Four walls with automatic camera-facing cutaway.
     _drawWalls(e, b, block);
@@ -246,107 +201,7 @@ final class TownKitchen3dScene {
     _drawCountersAndShelves(e, b);
 
     // 6. High-res angled props (with TPP1 / procedural fallback) + ceramic canisters + hit targets.
-    final hitTargets = <Town3dHitTarget>[];
     _placePropsAndTargets(e, b, corner, block, hitTargets);
-
-    // 7. Apply shadows onto the 3D floor only, then time grading and light pools.
-    e.applyShadows(e.groundZ);
-    TownRoom3dRenderer.applyFloorSunPatch(
-      e,
-      centerX: 0.55,
-      centerY: -0.95,
-      radiusX: 1.55,
-      radiusY: 1.25,
-      block: block,
-    );
-    TownRoom3dRenderer.applyTimeGrading(e, block);
-    TownRoom3dRenderer.applyCeilingLampPool(e, wx: 0.0, wy: -0.1, block: block);
-
-    e.bakedPix.setRange(0, e.pix.length, e.pix);
-    e.bakedZ.setRange(0, e.zb.length, e.zb);
-    final baked = BakedSet.capture(e);
-
-    final doorwayRects = <String, TownPicRect>{};
-    final touchRects = <String, TownPicRect>{};
-    final itemRects = <String, TownPicRect>{};
-    for (final t in hitTargets) {
-      final r = t.screenRect(width, height);
-      if (t.doorwayId != null) doorwayRects[t.doorwayId!] = r;
-      if (t.touchAreaId != null) touchRects[t.touchAreaId!] = r;
-      if (t.itemId != null) itemRects[t.itemId!] = r;
-    }
-
-    return Town3dCornerBake(
-      corner: corner,
-      block: block,
-      baked: baked,
-      engine: e,
-      floorSpace: floorSpace,
-      hitTargets: List.unmodifiable(hitTargets),
-      doorwayRects: Map.unmodifiable(doorwayRects),
-      touchRects: Map.unmodifiable(touchRects),
-      itemRects: Map.unmodifiable(itemRects),
-      light: TownLight.of(block),
-    );
-  }
-
-  void _drawSlabSides(PpEngine e, PpBuild b) {
-    const outerW = halfW + wallT;
-    const outerD = halfD + wallT;
-    const slabZ = -0.22;
-    const slabH = 0.22;
-
-    if (e.cameraFacing(0, 1) > 0) {
-      b.planeFace([-outerW, outerD, slabZ], [outerW * 2, 0.0, 0.0], [
-        0.0,
-        0.0,
-        slabH,
-      ], (u, v, _, _) => b.shade(const [118, 72, 54], 1.8, u * 6, v));
-    }
-    if (e.cameraFacing(0, -1) > 0) {
-      b.planeFace([-outerW, -outerD, slabZ], [outerW * 2, 0.0, 0.0], [
-        0.0,
-        0.0,
-        slabH,
-      ], (u, v, _, _) => b.shade(const [118, 72, 54], 1.4, u * 6, v));
-    }
-    if (e.cameraFacing(1, 0) > 0) {
-      b.planeFace([outerW, -outerD, slabZ], [0.0, outerD * 2, 0.0], [
-        0.0,
-        0.0,
-        slabH,
-      ], (u, v, _, _) => b.shade(const [104, 64, 48], 1.3, u * 6, v));
-    }
-    if (e.cameraFacing(-1, 0) > 0) {
-      b.planeFace([-outerW, -outerD, slabZ], [0.0, outerD * 2, 0.0], [
-        0.0,
-        0.0,
-        slabH,
-      ], (u, v, _, _) => b.shade(const [104, 64, 48], 1.5, u * 6, v));
-    }
-
-    // Top margin ring under cutaway wall zones so outer perimeter reads solid.
-    const marginTone = [92, 62, 48];
-    b.planeFace([-outerW, -outerD, -0.004], [outerW * 2, 0.0, 0.0], [
-      0.0,
-      wallT,
-      0.0,
-    ], (u, v, _, _) => b.shade(marginTone, 2.2, u, v));
-    b.planeFace([-outerW, halfD, -0.004], [outerW * 2, 0.0, 0.0], [
-      0.0,
-      wallT,
-      0.0,
-    ], (u, v, _, _) => b.shade(marginTone, 2.2, u, v));
-    b.planeFace([-outerW, -halfD, -0.004], [wallT, 0.0, 0.0], [
-      0.0,
-      halfD * 2,
-      0.0,
-    ], (u, v, _, _) => b.shade(marginTone, 2.2, u, v));
-    b.planeFace([halfW, -halfD, -0.004], [wallT, 0.0, 0.0], [
-      0.0,
-      halfD * 2,
-      0.0,
-    ], (u, v, _, _) => b.shade(marginTone, 2.2, u, v));
   }
 
   int _wallSurfaceColor(
@@ -579,18 +434,14 @@ final class TownKitchen3dScene {
 
   void _drawSouthDoorway(PpEngine e, PpBuild b, TownTimeBlock block) {
     // Warm woven terracotta/wood 3D floor threshold mat right inside South doorway.
-    b.planeFace([-0.72, 2.24, 0.02], [1.44, 0.0, 0.0], [0.0, 0.36, 0.0], (
-      u,
-      v,
-      _,
-      _,
-    ) {
-      final border = u < 0.06 || u > 0.94 || v < 0.10 || v > 0.90;
-      if (border) return e.rgb(142, 88, 56);
-      final stripe = ((u * 12).floor() + (v * 4).floor()).isEven;
-      return stripe ? e.rgb(198, 120, 78) : e.rgb(218, 152, 98);
-    });
-    b.fastBlock(-0.72, 2.24, 0.0, 0.72, 2.60, 0.02, const [134, 84, 52]);
+    TownRoom3dRenderer.drawDoorwayMat(
+      e,
+      b,
+      x0: -0.72,
+      y0: 2.24,
+      x1: 0.72,
+      y1: 2.60,
+    );
 
     if (e.cameraFacing(0, -1) > 0) {
       // Clean warm living-room interior glimpse + wooden door jambs & header.
@@ -668,9 +519,27 @@ final class TownKitchen3dScene {
       return e.rgb(130 * deep, 144 * deep, 156 * deep);
     });
     const chrome = [204, 212, 220];
-    _fastDrum(e, b, 0.95, -2.48, 0.92, 1.24, 0.04, chrome);
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      0.95,
+      -2.48,
+      0.92,
+      1.24,
+      0.04,
+      chrome,
+    );
     b.fastBlock(0.92, -2.50, 1.22, 0.98, -2.26, 1.28, chrome);
-    _fastDrum(e, b, 0.95, -2.28, 1.14, 1.24, 0.025, chrome);
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      0.95,
+      -2.28,
+      1.14,
+      1.24,
+      0.025,
+      chrome,
+    );
 
     // Open oak wall shelves on North edge with grounded hutch uprights down to counter height.
     const shelfWood = [176, 128, 82];
@@ -684,89 +553,6 @@ final class TownKitchen3dScene {
     }
   }
 
-  void _fastDrum(
-    PpEngine e,
-    PpBuild b,
-    double cx,
-    double cy,
-    double z0,
-    double z1,
-    double r,
-    List<num> color,
-  ) {
-    final top = e.project(cx, cy, z1);
-    final bot = e.project(cx, cy, z0);
-    final rx = r * e.S;
-    final ry = r * e.S * e.SIN;
-    if (rx < 0.25) return;
-
-    final ramp = e.rampOf(color);
-    final topColor = ramp[3];
-    final xStart = math.max(0, (top.sx - rx).floor());
-    final xEnd = math.min(e.W - 1, (top.sx + rx).ceil());
-
-    // Top ellipse (z = z1)
-    final topY0 = math.max(0, (top.sy - ry).floor());
-    final topY1 = math.min(e.H - 1, (top.sy + ry).ceil());
-    for (var iy = topY0; iy <= topY1; iy++) {
-      final ny = (iy + 0.5 - top.sy) / ry;
-      final ny2 = ny * ny;
-      if (ny2 > 1.0) continue;
-      final rowOff = iy * e.W;
-      final d = top.d + ny * r * e.COS;
-      for (var ix = xStart; ix <= xEnd; ix++) {
-        final nx = (ix + 0.5 - top.sx) / rx;
-        if (nx * nx + ny2 > 1.0) continue;
-        final idx = rowOff + ix;
-        if (d > e.zb[idx]) {
-          e.zb[idx] = d;
-          e.pix[idx] = topColor;
-        }
-      }
-    }
-
-    // Front curved wall (z from z1 down to z0)
-    final zDenom = e.S * e.COS;
-    for (var ix = xStart; ix <= xEnd; ix++) {
-      final nx = (ix + 0.5 - top.sx) / rx;
-      final nx2 = nx * nx;
-      if (nx2 > 1.0) continue;
-      final ny = math.sqrt(1.0 - nx2);
-      final yTop = top.sy + ny * ry;
-      final yBot = bot.sy + ny * ry;
-      final iyStart = math.max(0, (yTop - 0.5).ceil());
-      final iyEnd = math.min(e.H - 1, (yBot - 0.5).floor());
-      if (iyStart > iyEnd) continue;
-
-      final t = (2.15 - 0.95 * nx + 0.25 * ny).clamp(0.0, 4.0);
-      final idx0 = t.floor();
-      final idx1 = math.min(4, idx0 + 1);
-      final frac = t - idx0;
-      final c0 = ramp[idx0];
-      final c1 = ramp[idx1];
-      final sideColor = frac <= 1e-4
-          ? c0
-          : e.rgb(
-              (c0 & 0xFF) + ((c1 & 0xFF) - (c0 & 0xFF)) * frac,
-              ((c0 >> 8) & 0xFF) +
-                  (((c1 >> 8) & 0xFF) - ((c0 >> 8) & 0xFF)) * frac,
-              ((c0 >> 16) & 0xFF) +
-                  (((c1 >> 16) & 0xFF) - ((c0 >> 16) & 0xFF)) * frac,
-            );
-
-      final dFrontBase = bot.d + ny * r * e.COS;
-      for (var iy = iyStart; iy <= iyEnd; iy++) {
-        final z = z1 - (iy + 0.5 - yTop) / zDenom;
-        final d = dFrontBase + (z - z0) * e.SIN;
-        final idx = iy * e.W + ix;
-        if (d > e.zb[idx]) {
-          e.zb[idx] = d;
-          e.pix[idx] = sideColor;
-        }
-      }
-    }
-  }
-
   void _placePropsAndTargets(
     PpEngine e,
     PpBuild b,
@@ -774,11 +560,7 @@ final class TownKitchen3dScene {
     TownTimeBlock block,
     List<Town3dHitTarget> out,
   ) {
-    final pack = pointPack;
-    final angled = angledPropPack;
-    final smallThreshold = 22.0 * (e.S / 46.0);
-
-    void placeProp({
+    void addProp({
       required String id,
       String? touchAreaId,
       String? itemId,
@@ -796,93 +578,35 @@ final class TownKitchen3dScene {
       ({double w, double d, double h})? fallbackSize,
       List<num> fallbackColor = const [184, 154, 122],
       (double, double)? xSlice,
-    }) {
-      final prop = pack?[propId];
-      if (angled != null && angled.contains(propId)) {
-        final propCorner = TownAngledPropCorner.fromWorldYaw(
-          propFacingYaw: facingYaw,
-          cameraCornerYaw: corner.yaw,
-        );
-        final angledSprite = angled.sprite(
-          propId,
-          corner: propCorner,
-          height: angledHeightPx,
-          xSlice: xSlice,
-        );
-        if (angledSprite != null) {
-          TownRoom3dRenderer.drawAngledProp(
-            e,
-            angledSprite,
-            wx,
-            wy,
-            floorZ,
-            castShadow: floorZ <= 0.01 ? castShadow : surfaceContactShadow,
-            shadowRadius: floorZ <= 0.01
-                ? math.max(0.18, propScale * 0.42)
-                : 0.0,
-          );
-        }
-      } else if (prop != null) {
-        TownRoom3dRenderer.drawPointPropSolid(
-          e,
-          prop,
-          wx,
-          wy,
-          floorZ,
-          yaw: yaw,
-          scale: propScale,
-          castShadow: castShadow,
-          xSlice: xSlice,
-        );
-      } else {
-        final fb = fallbackSize ?? (w: 0.35, d: 0.35, h: 0.35);
-        b.turnedBox(
-          wx,
-          wy,
-          floorZ,
-          floorZ + fb.h,
-          fb.w * 0.5,
-          fb.d * 0.5,
-          yaw,
-          fallbackColor,
-        );
-      }
-      if (touchAreaId != null || itemId != null) {
-        final box = TownRoom3dRenderer.propBox(
-          e,
-          prop,
-          wx,
-          wy,
-          floorZ,
-          scale: propScale,
-          yaw: yaw,
-          fallbackSize: fallbackSize,
-          xSlice: xSlice,
-        );
-        out.add(
-          Town3dHitTarget(
-            id: id,
-            touchAreaId: touchAreaId,
-            itemId: itemId,
-            box: box,
-            worldCenter: (x: wx, y: wy, z: floorZ),
-            standPoint: standPoint,
-            smallThreshold: smallThreshold,
-          ),
-        );
-      }
-    }
-
-    TownPoint standAtWorld(double wx, double wy) {
-      final l = floorSpace.toLayout(wx, wy);
-      return (x: l.x, y: l.y);
-    }
+    }) => placeProp(
+      e,
+      b,
+      corner,
+      out,
+      id: id,
+      touchAreaId: touchAreaId,
+      itemId: itemId,
+      propId: propId,
+      wx: wx,
+      wy: wy,
+      floorZ: floorZ,
+      propScale: propScale,
+      angledHeightPx: angledHeightPx,
+      yaw: yaw,
+      facingYaw: facingYaw,
+      castShadow: castShadow,
+      surfaceContactShadow: surfaceContactShadow,
+      standPoint: standPoint,
+      fallbackSize: fallbackSize,
+      fallbackColor: fallbackColor,
+      xSlice: xSlice,
+    );
 
     // Large appliances & furniture (solid crisp PpBuild architecture)
     _draw3dFridge(e, b, out, standAtWorld(-1.55, -1.20));
     _draw3dStove(e, b);
 
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_pot',
       touchAreaId: 'ta_fh_kitchen_pot',
       itemId: 'item_pot',
@@ -900,7 +624,7 @@ final class TownKitchen3dScene {
       fallbackColor: const [160, 168, 178],
     );
 
-    placeProp(
+    addProp(
       id: 'decor_pan',
       propId: 'prop_frying_pan',
       wx: -0.26,
@@ -920,7 +644,7 @@ final class TownKitchen3dScene {
     _draw3dBistroChair(e, b);
 
     // Tabletop items
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_plate',
       touchAreaId: 'ta_fh_kitchen_plate',
       itemId: 'item_plate',
@@ -937,7 +661,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.34, d: 0.34, h: 0.06),
       fallbackColor: const [240, 238, 228],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_cup',
       touchAreaId: 'ta_fh_kitchen_cup',
       itemId: 'item_cup',
@@ -953,7 +677,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.24, d: 0.24, h: 0.24),
       fallbackColor: const [236, 220, 190],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_fork',
       touchAreaId: 'ta_fh_kitchen_fork',
       itemId: 'item_fork',
@@ -971,7 +695,7 @@ final class TownKitchen3dScene {
       fallbackColor: const [196, 202, 210],
       xSlice: const (0.00, 0.31),
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_knife',
       touchAreaId: 'ta_fh_kitchen_knife',
       itemId: 'item_knife',
@@ -989,7 +713,7 @@ final class TownKitchen3dScene {
       fallbackColor: const [196, 202, 210],
       xSlice: const (0.31, 0.65),
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_spoon',
       touchAreaId: 'ta_fh_kitchen_spoon',
       itemId: 'item_spoon',
@@ -1007,7 +731,7 @@ final class TownKitchen3dScene {
       fallbackColor: const [196, 202, 210],
       xSlice: const (0.65, 1.00),
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_bread',
       touchAreaId: 'ta_fh_kitchen_bread',
       itemId: 'item_bread',
@@ -1023,7 +747,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.36, d: 0.24, h: 0.18),
       fallbackColor: const [212, 148, 72],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_butter',
       touchAreaId: 'ta_fh_kitchen_butter',
       itemId: 'item_butter',
@@ -1042,7 +766,7 @@ final class TownKitchen3dScene {
 
     // Left counter (floorZ = 0.92)
     final leftCounterStand = standAtWorld(-1.55, -1.35);
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_milk',
       touchAreaId: 'ta_fh_kitchen_milk',
       itemId: 'item_milk',
@@ -1059,7 +783,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.24, d: 0.24, h: 0.42),
       fallbackColor: const [240, 244, 248],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_cheese',
       touchAreaId: 'ta_fh_kitchen_cheese',
       itemId: 'item_cheese',
@@ -1076,7 +800,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.30, d: 0.24, h: 0.24),
       fallbackColor: const [246, 204, 74],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_chicken',
       touchAreaId: 'ta_fh_kitchen_chicken',
       itemId: 'item_chicken',
@@ -1095,7 +819,7 @@ final class TownKitchen3dScene {
     );
 
     // Right counter (floorZ = 0.92)
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_food',
       touchAreaId: 'ta_fh_kitchen_food',
       itemId: 'item_food',
@@ -1113,7 +837,7 @@ final class TownKitchen3dScene {
       fallbackColor: const [224, 152, 72],
     );
     final fruitStand = standAtWorld(1.86, -1.35);
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_fruit',
       touchAreaId: 'ta_fh_kitchen_fruit',
       itemId: 'item_fruit',
@@ -1130,7 +854,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.28, d: 0.24, h: 0.28),
       fallbackColor: const [94, 146, 62],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_banana',
       touchAreaId: 'ta_fh_kitchen_banana',
       itemId: 'item_banana',
@@ -1147,7 +871,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.34, d: 0.34, h: 0.30),
       fallbackColor: const [246, 214, 62],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_apple',
       touchAreaId: 'ta_fh_kitchen_apple',
       itemId: 'item_apple',
@@ -1164,7 +888,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.26, d: 0.26, h: 0.30),
       fallbackColor: const [176, 98, 72],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_orange',
       touchAreaId: 'ta_fh_kitchen_orange',
       itemId: 'item_orange',
@@ -1184,7 +908,7 @@ final class TownKitchen3dScene {
 
     // Wall Shelf Lower (floorZ = 1.56)
     final shelfStand = standAtWorld(-1.10, -1.35);
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_rice',
       touchAreaId: 'ta_fh_kitchen_rice',
       itemId: 'item_rice',
@@ -1201,7 +925,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.32, d: 0.32, h: 0.36),
       fallbackColor: const [236, 224, 198],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_coffee',
       touchAreaId: 'ta_fh_kitchen_coffee',
       itemId: 'item_coffee',
@@ -1220,8 +944,26 @@ final class TownKitchen3dScene {
     );
 
     // Ceramic sugar jar via _fastDrum
-    _fastDrum(e, b, -0.88, -2.38, 1.56, 1.84, 0.14, const [242, 232, 212]);
-    _fastDrum(e, b, -0.88, -2.38, 1.84, 1.89, 0.10, const [198, 108, 72]);
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      -0.88,
+      -2.38,
+      1.56,
+      1.84,
+      0.14,
+      const [242, 232, 212],
+    );
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      -0.88,
+      -2.38,
+      1.84,
+      1.89,
+      0.10,
+      const [198, 108, 72],
+    );
     out.add(
       Town3dHitTarget(
         id: 'ta_fh_kitchen_sugar',
@@ -1233,13 +975,31 @@ final class TownKitchen3dScene {
         ),
         worldCenter: const (x: -0.88, y: -2.38, z: 1.56),
         standPoint: shelfStand,
-        smallThreshold: smallThreshold,
+        smallThreshold: smallHitThreshold,
       ),
     );
 
     // Ceramic salt canister via _fastDrum
-    _fastDrum(e, b, -0.44, -2.38, 1.56, 1.80, 0.12, const [136, 188, 218]);
-    _fastDrum(e, b, -0.44, -2.38, 1.80, 1.85, 0.09, const [176, 128, 82]);
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      -0.44,
+      -2.38,
+      1.56,
+      1.80,
+      0.12,
+      const [136, 188, 218],
+    );
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      -0.44,
+      -2.38,
+      1.80,
+      1.85,
+      0.09,
+      const [176, 128, 82],
+    );
     out.add(
       Town3dHitTarget(
         id: 'ta_fh_kitchen_salt',
@@ -1251,12 +1011,12 @@ final class TownKitchen3dScene {
         ),
         worldCenter: const (x: -0.44, y: -2.38, z: 1.56),
         standPoint: shelfStand,
-        smallThreshold: smallThreshold,
+        smallThreshold: smallHitThreshold,
       ),
     );
 
     // Wall Shelf Upper (floorZ = 2.06)
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_beans',
       touchAreaId: 'ta_fh_kitchen_beans',
       itemId: 'item_beans',
@@ -1273,7 +1033,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.32, d: 0.32, h: 0.36),
       fallbackColor: const [168, 102, 74],
     );
-    placeProp(
+    addProp(
       id: 'ta_fh_kitchen_egg',
       touchAreaId: 'ta_fh_kitchen_egg',
       itemId: 'item_egg',
@@ -1292,7 +1052,7 @@ final class TownKitchen3dScene {
     );
 
     // Floor Decor
-    placeProp(
+    addProp(
       id: 'decor_trash',
       propId: 'prop_trash_bin',
       wx: -2.42,
@@ -1306,7 +1066,7 @@ final class TownKitchen3dScene {
       fallbackSize: (w: 0.50, d: 0.42, h: 0.68),
       fallbackColor: const [122, 134, 146],
     );
-    placeProp(
+    addProp(
       id: 'decor_plant',
       propId: 'prop_houseplant',
       wx: 2.46,
@@ -1334,7 +1094,7 @@ final class TownKitchen3dScene {
           ),
           worldCenter: const (x: 0.85, y: -halfD, z: 1.18),
           standPoint: standAtWorld(0.85, -1.35),
-          smallThreshold: smallThreshold,
+          smallThreshold: smallHitThreshold,
         ),
       );
     }
@@ -1356,7 +1116,7 @@ final class TownKitchen3dScene {
               ),
         worldCenter: const (x: 0.0, y: 2.42, z: 0.0),
         standPoint: standAtWorld(0.0, 2.29),
-        smallThreshold: smallThreshold,
+        smallThreshold: smallHitThreshold,
       ),
     );
   }
@@ -1447,7 +1207,16 @@ final class TownKitchen3dScene {
     // 4 circular gas burners rising cleanly from z = 0.94 to stoveTopZ = 0.96.
     for (final bx in const [-0.72, -0.28]) {
       for (final by in const [-2.34, -1.98]) {
-        _fastDrum(e, b, bx, by, 0.94, stoveTopZ, 0.11, burner);
+        TownRoom3dRenderer.drawFastDrum(
+          e,
+          b,
+          bx,
+          by,
+          0.94,
+          stoveTopZ,
+          0.11,
+          burner,
+        );
       }
     }
     b.shadowBox(-0.94, -2.58, -0.06, -1.76, 1.16, 0.26);
@@ -1466,10 +1235,19 @@ final class TownKitchen3dScene {
 
     for (final lx in const [1.18 - 0.36, 1.18 + 0.36]) {
       for (final ly in const [0.68 - 0.36, 0.68 + 0.36]) {
-        _fastDrum(e, b, lx, ly, 0.0, tableTopZ - 0.08, 0.055, legOak);
+        TownRoom3dRenderer.drawFastDrum(
+          e,
+          b,
+          lx,
+          ly,
+          0.0,
+          tableTopZ - 0.08,
+          0.055,
+          legOak,
+        );
       }
     }
-    _fastDrum(
+    TownRoom3dRenderer.drawFastDrum(
       e,
       b,
       1.18,
@@ -1479,8 +1257,26 @@ final class TownKitchen3dScene {
       0.56,
       apronOak,
     );
-    _fastDrum(e, b, 1.18, 0.68, tableTopZ - 0.06, tableTopZ, 0.68, topOak);
-    _fastDrum(e, b, 1.18, 0.68, tableTopZ - 0.015, tableTopZ, 0.64, topSurface);
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      1.18,
+      0.68,
+      tableTopZ - 0.06,
+      tableTopZ,
+      0.68,
+      topOak,
+    );
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      1.18,
+      0.68,
+      tableTopZ - 0.015,
+      tableTopZ,
+      0.64,
+      topSurface,
+    );
     b.shadowBox(0.56, 0.06, 1.80, 1.30, tableTopZ, 0.24);
 
     out.add(
@@ -1524,8 +1320,26 @@ final class TownKitchen3dScene {
     b.fastBlock(2.05, 0.845, 0.16, 2.43, 0.895, 0.20, iron);
 
     // Warm wooden seat & top bevel
-    _fastDrum(e, b, 2.24, 0.68, 0.46, 0.52, 0.26, seatWood);
-    _fastDrum(e, b, 2.24, 0.68, 0.50, 0.52, 0.23, seatBevel);
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      2.24,
+      0.68,
+      0.46,
+      0.52,
+      0.26,
+      seatWood,
+    );
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      2.24,
+      0.68,
+      0.50,
+      0.52,
+      0.23,
+      seatBevel,
+    );
 
     // Dark iron backrest on East (+X) side
     b.fastBlock(2.43, 0.47, 0.50, 2.49, 0.53, 0.96, iron);
