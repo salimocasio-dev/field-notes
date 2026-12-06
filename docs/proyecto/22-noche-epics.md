@@ -142,7 +142,7 @@ Stories already on the board that touch the same lanes:
 
 ## Part 3. The epics
 
-Epic N8 (motion between selections) is on its own page: [`24-noche-motion.md`](24-noche-motion.md).
+Epic N8 (motion between selections) is on its own page: [`24-noche-motion.md`](24-noche-motion.md). Epic N9 (Videos, redrawn, #960) is at the end of this part.
 
 ### Epic N0. Get the boards to every agent
 
@@ -956,7 +956,37 @@ Stories to write when he says go (outline only):
 | N7.7 | The Library's YouTube filter and video items, and the "YouTube video" tile in Add your own | N7.3 |
 | N7.8 | YouTube's compliance audit before quota above the default | N7.1 to N7.4 built |
 
+The three boards above are the November drawings. Salim's Dec 3 and Dec 5 2026 rulings replaced them: see "Epic N9. Videos, redrawn" below, whose boards win where the two disagree.
+
 **Differs from the board.** `Noche-Video-Ver` has a "Spanish subtitles" switch with the line "Shown inside the player, never English". Spanish-only subtitles were Claude's idea, never Salim's rule (Salim, Nov 30: "no one said this but you"). Subtitles are not limited to Spanish. Which language is on when a video starts is not decided.
+
+---
+
+### Epic N9. Videos, redrawn (#960)
+
+Salim, Dec 3 2026: "the open vs Save is confusing UI. it should be open then they can save." "The known learning new also makes no fucking sense." "\"Counts as listening\" why? why does that exist. this is completely disconnected from the engine of the app". "the flow you need to be testing is generate subtitles." Dec 5 2026, on videos in the Library: "its ugly. needs a thumbail or something". Dec 6 2026, on the redrawn shelf: "Yes, build it".
+
+Boards (Dec 3 to Dec 6 2026), each with its picture next to it:
+
+| Board | What it shows |
+| :---- | :---- |
+| [`Noche-Videos-Centro.dc.html`](noche/Noche-Videos-Centro.dc.html) | The Videos hub: one link field, one button (Open), saved items, suggestions for the level. States `saved`, `empty`, `badLink`, `noLevel`. |
+| [`Noche-Video-Playlist.dc.html`](noche/Noche-Video-Playlist.dc.html) | An opened playlist: title, Save, and the list of its videos. States `inProgress`, `new`, `noVideos`. |
+| [`Noche-Video-Lista.dc.html`](noche/Noche-Video-Lista.dc.html) | A video from a playlist: the player pinned at the top, controls, "Up next". States `closed`, `listOpen`, `single`, `reloaded`, `failed`. |
+| [`Noche-Video-Subtitulos.dc.html`](noche/Noche-Video-Subtitulos.dc.html) | The subtitles panel: "Generate subtitles", "Have your own? Add here", and every state of adding, failing and removing. |
+| [`Noche-Video-Palabra.dc.html`](noche/Noche-Video-Palabra.dc.html) | The word card from a subtitle line: the word, its meaning, "Learn this word". States `new`, `inRepaso`, `noMeaning`, `kept`. |
+| [`Noche-Video-Apaisado.dc.html`](noche/Noche-Video-Apaisado.dc.html) | The phone sideways (844 by 390): the video with the current line under it. |
+| [`Flow-Video.dc.html`](noche/Flow-Video.dc.html) | The whole path in one board: Library, hub, playlist, video, word. |
+| [`Noche-Biblioteca-Nueva.dc.html`](noche/Noche-Biblioteca-Nueva.dc.html) | The Library with the Videos shelf as thumbnail cards. States `videos` (saved) and `new` (nothing saved). |
+
+Stories: #961 (these boards in the repo), #962 (hub: one button, no Known / Learning / New, no "Counts as listening"), #963 (a playlist lists its videos; the pinned player), #964 (subtitles), #965 (words heard in a played line count for the engine), #966 (the sideways screen), #967 (`feature_library`: the Videos shelf with thumbnails).
+
+**Differs from the board.**
+- The thumbnails on the boards are drawn stand-ins. The app shows YouTube's own picture (`https://i.ytimg.com/vi/<id>/mqdefault.jpg`); a picture that fails to load shows a plain dark card.
+- The boards' tab bar is the November one, with Map in the middle. The tab bar is not part of these stories.
+- Titles, channel names, levels and "92% known" are sample data (Part 1.2).
+
+**Not ruled by Salim, so left as built:** the "% known" chip on suggestions, and whether video minutes count toward the daily goal. The hub with no level recorded says so and offers nothing more until the level check (#687) decides the next step. No check mark on finished videos: the app does not record them.
 
 ---
 

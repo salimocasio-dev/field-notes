@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Video, phone sideways: the line under the video</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.vd{background:#12171D}
+.srow{display:flex;align-items:center;gap:4px;min-height:68px}
+.srow a{flex-grow:1;min-width:0;min-height:60px;display:flex;align-items:center;gap:12px;text-decoration:none;border-radius:12px}
+.vc{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;height:72px;background:#1B232C;border:1px solid #37424D;border-radius:36px}
+.vc button{height:60px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.vc .ico{width:44px;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center;font:700 15px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;transition:background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1)}
+/* on: the outline turns solid (quick) */
+.vc button[data-on="1"] .ico{background:#EEF3F7;color:#12171D}
+.vc .pl .ico{background:#E69F00;color:#14110F;width:52px;height:36px;border-radius:18px}
+.ln{width:100%;box-sizing:border-box;min-height:44px;padding:6px 8px;border:0;border-radius:14px;background:transparent;display:flex;align-items:baseline;gap:10px;text-align:left;color:#8FA2B5;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;transition:background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1)}
+.ln .tm{flex:none;width:34px;font:600 12px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#8C99A6}
+.ln.cur{background:#24313F;color:#EEF3F7;font-weight:700;font-size:19px;line-height:28px;padding:8px}
+.ln.cur .tm{color:#56B4E9;line-height:28px;border:0;background:transparent;padding:0;text-align:left;min-height:28px}
+.wd{font:inherit;color:inherit;background:transparent;border:0;padding:8px 2px;margin:-8px .22em -8px -2px;border-radius:6px;cursor:pointer}
+.wd.lrn,.k-lrn{text-decoration:underline #56B4E9 2px;text-underline-offset:5px}
+.wd.new,.k-new{text-decoration:underline dotted #A7B8C8 2px;text-underline-offset:5px}
+.wd.sel{background:#56B4E9;color:#12171D;text-decoration:none}
+.wcard{box-sizing:border-box;padding:12px;border-radius:20px;background:#EEF3F7;color:#12171D;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.say{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:#12171D;color:#EEF3F7;display:flex;align-items:center;justify-content:center}
+.say[data-on="1"]{background:#56B4E9;color:#12171D}
+.chip{height:24px;padding:0 10px;border-radius:12px;display:inline-flex;align-items:center;font:700 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;box-shadow:inset 0 0 0 1.5px #12171D}
+.chip.Learning{background:#56B4E9;box-shadow:none}.chip.New{background:#E69F00;box-shadow:none}
+.keep{box-sizing:border-box;width:100%;height:48px;border:0;border-radius:24px;background:#12171D;color:#EEF3F7;display:flex;align-items:center;justify-content:center;gap:8px;font:700 15px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.keep:disabled{background:transparent;color:#12171D;box-shadow:inset 0 0 0 1.5px #8C99A6}
+.qrow{width:100%;box-sizing:border-box;min-height:48px;padding:4px 8px;border:0;border-radius:12px;background:transparent;color:#D8DEE4;display:flex;align-items:center;gap:12px;text-align:left;font:600 14px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.qrow.cur{background:#24313F;color:#EEF3F7}
+.qrow .n{flex:none;width:20px;text-align:center;color:#8C99A6;font-size:12px}.qrow.cur .n{color:#56B4E9}
+.terms{display:flex;flex-direction:column;align-items:center}
+.terms a{min-height:44px;display:flex;align-items:center;gap:6px;font:500 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8;text-underline-offset:4px}
+
+.rootL{width:844px;height:390px;position:relative;overflow:hidden;background:#12171D;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex}
+.vcol{flex:none;width:580px;display:flex;flex-direction:column}
+.strip{flex:1 1 0;min-height:0;box-sizing:border-box;padding:0 12px;display:flex;align-items:center;justify-content:center;gap:10px;background:#12171D}
+.sub{font:700 19px/26px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7;text-align:center}
+.stm{flex:none;min-width:44px;min-height:44px;padding:0;border:0;border-radius:12px;background:transparent;color:#56B4E9;font:600 13px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.side{flex:1 1 0;min-width:0;box-sizing:border-box;padding:8px 16px 12px 12px;display:flex;flex-direction:column;border-left:1px solid #24313F}
+.vc4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.t2{margin:0;font:700 15px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.keepL{height:auto;min-height:48px;padding:6px 10px;line-height:18px;white-space:normal;text-align:left}
+</style>
+</helmet>
+<div class="rootL"><div class="vcol"><div role="img" aria-label="The YouTube player, 580 by 326. Nothing is drawn over it." style="flex: none; height: 326px; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px"><span style="width: 64px; height: 64px; border-radius: 50%; border: 2px solid #8C99A6; display: flex; align-items: center; justify-content: center; color: #8C99A6"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16l12-8z" fill="currentColor"/></svg></span><span style="font: 600 12px/16px 'Atkinson Hyperlegible Next', Arial, sans-serif; letter-spacing: .06em; color: #8C99A6; text-align: center">YOUTUBE PLAYER · ITS OWN CONTROLS STAY<br>580 × 326 · NOTHING OVER IT</span></div><div class="strip"><sc-if value="{{ hasLine }}" hint-placeholder-val="{{ true }}"><button type="button" class="stm pr" aria-label="Play this line again" onClick="{{ again }}">{{ time }}</button><span class="sub fade" lang="es" key="{{ time }}"><sc-for list="{{ words }}" as="wd" hint-placeholder-count="6"><button type="button" class="{{ wd.cls }}" aria-label="{{ wd.label }}" onClick="{{ wd.tap }}">{{ wd.t }}</button></sc-for></span></sc-if><sc-if value="{{ noSubs }}" hint-placeholder-val="{{ false }}"><span class="fade" style="font: 500 15px/22px 'Atkinson Hyperlegible Next', Arial, sans-serif">No subtitles for this video yet.</span><button type="button" class="bo pr" style="height: 44px" onClick="{{ generate }}">Generate subtitles</button></sc-if><sc-if value="{{ making }}" hint-placeholder-val="{{ false }}"><span class="fade" role="status" style="display: flex; align-items: center; gap: 12px; font: 500 15px/22px 'Atkinson Hyperlegible Next', Arial, sans-serif"><span class="dots" aria-hidden="true" style="display: flex; gap: 6px"><span></span><span></span><span></span></span>Making subtitles…</span></sc-if></div></div><div class="side"><div style="flex: none; height: 48px; display: flex; align-items: center; justify-content: space-between"><a class="ib pr" href="Noche-Video-Playlist.dc.html" aria-label="Back to the playlist" style="margin-left: -12px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><a href="https://www.youtube.com/" style="height: 48px; display: flex; align-items: center; gap: 8px; text-decoration: none; font: 600 14px/1 'Atkinson Hyperlegible Next', Arial, sans-serif">on YouTube<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16 18 6M10 6h8v8"/></svg></a></div><sc-if value="{{ noWord }}" hint-placeholder-val="{{ true }}"><div class="fade"><h1 class="t2 fade" key="{{ vTitle }}">{{ vTitle }}</h1><div class="mut fade" key="{{ posLabel }}" style="margin-top: 2px">{{ posLabel }} · Spanish Playground</div></div><div style="flex: 1 1 0"></div><button type="button" class="bp pr" style="width: 100%; height: 52px; font-size: 16px" onClick="{{ togglePlay }}"><sc-if value="{{ showPlay }}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16l12-8z" fill="currentColor"/></svg></sc-if><sc-if value="{{ playing }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg></sc-if><span class="fade" key="{{ playLabel }}">{{ playLabel }}</span></button><div class="vc vc4" role="group" aria-label="Playback" style="margin-top: 10px"><button type="button" class="pr" onClick="{{ back5 }}"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.6-5.7"/><path d="M4 4.5v4.6h4.6"/></svg></span>5 s back</button><button type="button" class="pr" aria-label="Speed, now {{ rate }}" onClick="{{ speed }}"><span class="ico fade" key="{{ rate }}">{{ rate }}×</span>Speed</button><button type="button" class="pr" aria-pressed="{{ loopPressed }}" data-on="{{ loopOn }}" onClick="{{ loop }}"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></svg></span>Loop</button><button type="button" class="pr" aria-pressed="{{ savePressed }}" data-on="{{ saveOn }}" onClick="{{ save }}"><span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg></span><span class="fade" key="{{ saveLabel }}">{{ saveLabel }}</span></button></div><div style="margin-top: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"><button type="button" class="bo pr" style="height: 44px; padding: 0 8px; background: transparent; border-color: #37424D" disabled="{{ atFirst }}" onClick="{{ prevV }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Previous</button><button type="button" class="bo pr" style="height: 44px; padding: 0 8px; background: transparent; border-color: #37424D" disabled="{{ atLast }}" onClick="{{ nextV }}">Next<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div></sc-if><sc-if value="{{ wordOpen }}" hint-placeholder-val="{{ false }}"><div class="wcard rise" role="dialog" aria-label="Word" style="box-shadow: none"><div style="display: flex; align-items: center; gap: 10px"><button type="button" class="say pr disc" data-on="{{ saying }}" aria-label="Hear the word" onClick="{{ sayWord }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.5a8 8 0 0 1 0 11"/></svg></button><div style="flex-grow: 1; min-width: 0"><div lang="es" style="font: 700 20px/24px 'Atkinson Hyperlegible Next', Arial, sans-serif">{{ wc.word }}</div><sc-if value="{{ wc.hasMeaning }}" hint-placeholder-val="{{ true }}"><div style="font: 500 14px/18px 'Atkinson Hyperlegible Next', Arial, sans-serif; color: #3B4856">{{ wc.meaning }}</div></sc-if></div><button type="button" class="pr" onClick="{{ closeWord }}" style="flex: none; height: 44px; padding: 0 4px; border: 0; background: transparent; color: #12171D; font: 700 14px/1 'Atkinson Hyperlegible Next', Arial, sans-serif; text-decoration: underline; text-underline-offset: 4px">Close</button></div><sc-if value="{{ wc.noMeaning }}" hint-placeholder-val="{{ false }}"><div style="margin-top: 6px; font: 500 13px/18px 'Atkinson Hyperlegible Next', Arial, sans-serif; color: #3B4856">No meaning for this word yet.</div><input type="text" aria-label="Meaning" placeholder="Type what it means" style="margin-top: 6px; width: 100%; height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid #8C99A6; border-radius: 14px; background: #FFFFFF; color: #12171D; font: 500 14px/18px 'Atkinson Hyperlegible Next', Arial, sans-serif"></sc-if><sc-if value="{{ wc.showKeep }}" hint-placeholder-val="{{ true }}"><button type="button" class="keep keepL pr" style="margin-top: 10px" disabled="{{ wc.kept }}" onClick="{{ keepWord }}"><sc-if value="{{ wc.kept }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></sc-if><sc-if value="{{ wc.notKept }}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></sc-if><span class="fade" key="{{ wc.keepLabel }}">{{ wc.keepLabel }}</span></button></sc-if><sc-if value="{{ wc.inRepaso }}" hint-placeholder-val="{{ false }}"><div style="margin-top: 10px; min-height: 24px; display: flex; align-items: center; gap: 6px; font: 600 13px/18px 'Atkinson Hyperlegible Next', Arial, sans-serif; color: #3B4856"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>In Repaso</div></sc-if></div><div style="flex: 1 1 0"></div><button type="button" class="bp pr" style="width: 100%; height: 52px; font-size: 16px" onClick="{{ togglePlay }}"><sc-if value="{{ showPlay }}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16l12-8z" fill="currentColor"/></svg></sc-if><sc-if value="{{ playing }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg></sc-if><span class="fade" key="{{ playLabel }}">{{ playLabel }}</span></button></sc-if></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state": {"editor": "enum", "options": ["line", "word", "wordInRepaso", "noSubtitles"], "default": "line"}, "$preview": {"width": 844, "height": 390}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+wcVals(word, kept, heard) { var self = this, D = { amigos: ['friends', 0], casa: ['house', 4], olla: ['', 0], habichuelas: ['beans', 2], hierve: ['boils', 1] }, d = D[word] || ['', 0], stg = Math.max(d[1], heard && d[0] ? 1 : 0);
+return { wc: { word: word, meaning: d[0], hasMeaning: !!d[0], noMeaning: !d[0], inRepaso: !!stg, showKeep: !stg, kept: !!kept, notKept: !kept, keepLabel: kept ? 'In Repaso. It comes back today.' : 'Learn this word' }, saying: this.st().saying ? '1' : '0',
+ sayWord: function () { self.setState({ saying: 1 }); self.later(900, function (c) { c.setState({ saying: 0 }); }); }, keepWord: function () { self.setState({ kept: true }); }, closeWord: function () { self.setState({ sel: '', kept: false, wordState: 'closed' }); } }; }items() { return ["Learn Spanish Video Series Buena Gente S1 E1", "Learn Spanish Video Series Buena Gente S1 E2", "Learn Spanish Video Series Buena Gente S1 E3", "Learn Spanish Video Series Buena Gente S1 E4", "Learn Spanish Video Series Buena Gente S1 E5", "Learn Spanish Video Series Buena Gente S1 E6", "Spanish Vocabulary Words | Buena Gente Season 1 | Learn Spanish Video Series", "Buena Gente Theme Song Lyrics", "Trailer Buena Gente Season 2"]; } lineData() { return [["0:31", "Hoy vamos a hacer arroz con habichuelas."], ["0:36", "Comemos en casa con los amigos."], ["0:42", "Primero, lavamos el arroz."], ["0:47", "Ponemos agua en la olla."], ["0:53", "El agua hierve y bajamos el fuego."]]; }
+/* while the video plays the line under it follows; it stops on the last line */
+tick() { this.later(1900, function (c) { var t = c.st(), k = c.curOf(t); if (!t.playing || t.sel || c.panelOf(t) !== 'loaded') return; if (k >= c.lineData().length - 1) { c.setState({ playing: false }); return; } c.setState({ cur: k + 1 }); c.tick(); }); }
+pre() { return { line: ['', 1], word: ['amigos', 1], wordInRepaso: ['casa', 1], noSubtitles: ['', 0] }[this.pv('state', 'line')] || ['', 1]; }
+curOf(s) { return s.cur === undefined ? this.pre()[1] : s.cur; }
+panelOf(s) { return s.panel || (this.pv('state', 'line') === 'noSubtitles' ? 'none' : 'loaded'); }
+/* a tap on a word stops the video and opens the word beside it; Close goes on playing if it was playing */
+tapWord(w) { var was = !!this.st().playing || !!this.st().was; this.clearAll(); this.setState({ sel: w, kept: false, playing: false, was: was }); }
+renderVals() { var self = this, s = this.st(), it = this.items(), pos = s.pos || 1, cur = this.curOf(s), panel = this.panelOf(s), sel = s.sel !== undefined ? s.sel : this.pre()[0];
+var rate = s.rate || '1', saved = !!s.saved, l = this.lineData()[cur], loaded = panel === 'loaded';
+function goV(n) { return function () { self.clearAll(); self.setState({ pos: n, cur: 0, sel: '', playing: false, was: false, kept: false, panel: n === 7 ? 'none' : 'loaded' }); }; }
+var wc = this.wcVals(sel || 'amigos', !!s.kept, false);
+wc.closeWord = function () { var was = !!self.st().was; self.setState({ sel: '', kept: false, was: false, playing: was }); if (was) self.tick(); };
+return Object.assign(wc, { vTitle: it[pos - 1], posLabel: pos + ' of ' + it.length, atFirst: pos === 1, atLast: pos === it.length, prevV: goV(Math.max(1, pos - 1)), nextV: goV(Math.min(it.length, pos + 1)),
+ hasLine: loaded, noSubs: panel === 'none', making: panel === 'generating', time: l[0],
+ words: l[1].split(' ').map(function (t) { var bare = t.replace(/[.,]/g, '').toLowerCase(); return { t: t, cls: 'wd' + (sel === bare ? ' sel' : ''), label: bare, tap: function () { self.tapWord(bare); } }; }),
+ again: function () { self.clearAll(); self.setState({ sel: '', playing: true, was: false }); self.tick(); },
+ generate: function () { self.clearAll(); self.setState({ panel: 'generating' }); self.later(2200, function (c) { c.setState({ panel: 'loaded', cur: 0 }); }); },
+ wordOpen: !!sel && loaded, noWord: !(sel && loaded),
+ playing: !!s.playing, showPlay: !s.playing, playLabel: s.playing ? 'Pause' : 'Play', rate: rate, loopOn: s.loop ? '1' : '0', loopPressed: s.loop ? 'true' : 'false', saveOn: saved ? '1' : '0', savePressed: saved ? 'true' : 'false', saveLabel: saved ? 'Saved' : 'Save',
+ togglePlay: function () { var now = !self.st().playing; self.clearAll(); self.setState({ playing: now, sel: now ? '' : self.st().sel, was: false }); if (now) self.tick(); },
+ back5: function () { }, speed: function () { self.setState({ rate: rate === '1' ? '0.75' : '1' }); }, loop: function () { self.setState({ loop: !self.st().loop }); }, save: function () { self.setState({ saved: !saved }); } }); }
+}
+</script>
+</body>
+</html>
