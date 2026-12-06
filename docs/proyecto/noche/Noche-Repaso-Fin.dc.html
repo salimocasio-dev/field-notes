@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Noche: Repaso, the end</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}button{cursor:pointer}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.t{font-family:'Bricolage Grotesque',Arial,sans-serif}
+.mu{color:#A7B8C8}
+/* finger down: the thing touched answers in 90 ms, returns in 140 ms */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.pr.disc:active{transform:scale(.94)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes fadeOnly{from{opacity:0}to{opacity:1}}
+@keyframes pageIn{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:none}}
+@keyframes itemIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+@keyframes ringOut{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(1.08)}}
+@keyframes bar{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+@keyframes dots{0%,100%{opacity:.3}50%{opacity:1}}
+/* lesson header: X and one dash per word */
+.hd{height:56px;box-sizing:border-box;padding:0 16px 0 8px;display:flex;align-items:center;gap:8px}
+.ib{width:48px;height:48px;padding:0;border:0;border-radius:24px;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;flex-shrink:0;text-decoration:none}
+.dashes{flex-grow:1;display:grid;gap:4px}
+.dash{display:block;height:8px;border-radius:4px;background:#33506B;overflow:hidden}
+.dash i{display:block;height:8px;border-radius:4px;background:#EEF3F7;transform:scaleX(0);transform-origin:0 50%;transition:transform 220ms cubic-bezier(.4,0,.2,1)}
+.dash.on i,[data-s="right"] .dash.cur i,[data-s="miss"] .dash.cur i,[data-s="silence"] .dash.cur i{transform:scaleX(1)}
+.gl{margin:0;padding:8px 24px 0;font:600 18px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.gk{padding:16px 24px 0;font:700 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.08em;color:#A7B8C8}
+/* round speaker and the voice mark that loops while a line plays */
+.spk{width:56px;height:56px;padding:0;border:1px solid #33506B;border-radius:50%;background:#152A3D;color:#EEF3F7;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.vm{display:flex;align-items:center;gap:4px;height:40px;opacity:.35;transition:opacity 140ms cubic-bezier(.2,0,0,1)}
+.vm span{width:4px;height:32px;border-radius:2px;background:#56B4E9;transform:scaleY(.35)}
+[data-p="1"] .vm,.vm.live{opacity:1}
+[data-p="1"] .vm span,.vm.live span{animation:bar 700ms ease-in-out infinite}
+.vm span:nth-child(2){animation-delay:120ms!important}.vm span:nth-child(3){animation-delay:240ms!important}.vm span:nth-child(4){animation-delay:60ms!important}.vm span:nth-child(5){animation-delay:180ms!important}
+.chip{height:32px;box-sizing:border-box;padding:0 12px;border:1px solid #33506B;border-radius:16px;background:#152A3D;font:700 14px/30px 'Atkinson Hyperlegible Next',Arial,sans-serif;opacity:0;transition:opacity 140ms cubic-bezier(.2,0,0,1)}
+[data-s="right"] .chip,.chip.on{opacity:1}
+/* a choice: dim while the line plays, green ring when right, quiet white outline on a miss; no red, no shake */
+.ch{position:relative;display:block;width:100%;box-sizing:border-box;padding:0;border:0;border-radius:16px;background:#152A3D;box-shadow:0 0 0 1px #33506B;color:#EEF3F7;transition:box-shadow 140ms cubic-bezier(.2,0,0,1),opacity 220ms cubic-bezier(.2,0,0,1),transform 140ms cubic-bezier(.2,0,0,1)}
+.ch:active{transform:scale(.97);transition-duration:90ms}
+[data-s="wait"] .ch{opacity:.45;pointer-events:none}
+[data-s="right"] .ch,[data-s="miss"] .ch,[data-s="silence"] .ch{pointer-events:none}
+[data-s="right"] .ok,[data-s="miss"] .ok,[data-s="silence"] .ok{box-shadow:0 0 0 3px #009E73}
+[data-s="right"] .no{opacity:.4}
+[data-s="miss"][data-m="w1"] .w1,[data-s="miss"][data-m="w2"] .w2{box-shadow:0 0 0 3px #EEF3F7}
+[data-s="miss"] .no,[data-s="silence"] .no{opacity:.7}
+.bdg{position:absolute;right:8px;top:8px;width:28px;height:28px;box-sizing:border-box;border-radius:50%;display:flex;align-items:center;justify-content:center;opacity:0;transform:scale(.8);transition:opacity 140ms cubic-bezier(.2,0,0,1),transform 140ms cubic-bezier(.2,0,0,1)}
+.bdg.good{background:#009E73;color:#14110F}
+.bdg.hand{background:#0C1926;border:2px solid #009E73;color:#EEF3F7}
+.bdg.bx{background:#0C1926;border:2px solid #EEF3F7;color:#EEF3F7}
+[data-s="right"] .ok .good,[data-s="miss"] .ok .hand,[data-s="silence"] .ok .hand,[data-s="miss"][data-m="w1"] .w1 .bx,[data-s="miss"][data-m="w2"] .w2 .bx{opacity:1;transform:none}
+.ring{position:absolute;left:0;top:0;right:0;bottom:0;border:2px solid #009E73;border-radius:16px;opacity:0;pointer-events:none}
+[data-s="right"] .ok .ring{animation:ringOut 480ms cubic-bezier(.2,0,0,1) both}
+.pic{position:relative;display:block;overflow:hidden;border-radius:16px;background:#10212F}
+.ph{position:absolute;left:8px;bottom:6px;font:600 11px/14px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8;letter-spacing:.02em}
+.px{position:absolute;display:block}
+.cap{margin:0;padding:0 24px;text-align:center;font:600 22px/28px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lit{color:#E69F00;font-weight:700}
+/* the orange action lands last, 80 ms after the result */
+.btn{display:flex;align-items:center;justify-content:center;height:56px;box-sizing:border-box;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 18px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;text-decoration:none}
+a.btn,a.btn:hover{color:#14110F}
+.btn.ol{background:transparent;border:1px solid #33506B;color:#EEF3F7}
+a.btn.ol,a.btn.ol:hover{color:#EEF3F7}
+.next{position:absolute;left:16px;right:16px;bottom:24px;opacity:0;pointer-events:none}
+[data-s="right"] .next,[data-s="miss"] .next,[data-s="silence"] .next,.next.on{pointer-events:auto;animation:rise 220ms cubic-bezier(.2,0,0,1) 80ms both}
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#E3A9C8;font:500 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.card{box-sizing:border-box;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.item{animation:itemIn 220ms cubic-bezier(.2,0,0,1) both}
+@media (prefers-reduced-motion:reduce){
+*{animation-duration:140ms!important;animation-iteration-count:1!important}
+.item,.next,.sheet,.scr{animation-name:fadeOnly!important}
+.ring{animation:none!important}.pr:active,.ch:active{transform:none}
+}
+
+.rw{display:flex;align-items:center;gap:12px;min-height:72px;box-sizing:border-box;padding:8px 0;border-bottom:1px solid #33506B;animation:rise 220ms cubic-bezier(.2,0,0,1) calc(160ms + min(var(--i),4) * 30ms) both}
+.pb{width:44px;height:44px;padding:0;border:1px solid #33506B;border-radius:50%;background:#152A3D;color:#EEF3F7;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.pb.pl{border-color:#56B4E9;color:#56B4E9}
+.rw .w{font:700 18px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;overflow-wrap:anywhere}
+.rw .se{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8;overflow-wrap:anywhere}
+.rw .se b{color:#EEF3F7}
+.stg{display:block;margin-top:6px;width:96px;height:6px;border-radius:3px;background:#33506B;overflow:hidden}
+.stg i{display:block;height:6px;border-radius:3px;background:#EEF3F7}
+.e1{animation:rise 220ms cubic-bezier(.2,0,0,1) 0ms both}.e2{animation:rise 220ms cubic-bezier(.2,0,0,1) 30ms both}.e3{animation:rise 220ms cubic-bezier(.2,0,0,1) 60ms both}
+/* orange lands last */
+.foot{animation:rise 220ms cubic-bezier(.2,0,0,1) 400ms both}
+.lh{margin:24px 0 0;font:700 18px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+</style>
+</helmet>
+<div class="root">
+<sc-if value="{{ isSession }}" hint-placeholder-val="{{ true }}"><div style="position:absolute;left:0;right:0;top:0;bottom:197px;overflow-y:auto;box-sizing:border-box;padding:32px 24px 32px">
+<h1 class="t e1" style="margin:0;font-weight:700;font-size:24px;line-height:28px">Done</h1>
+<div class="t e2" style="margin-top:12px;font-weight:800;font-size:34px;line-height:38px">7 of 10 words right the first time</div>
+<h2 class="lh e3">Got it the first time</h2><div><div class="rw" style="--i:0"><button type="button" class="pb pr disc" aria-label="Play: Quiero jugo, por favor."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">jugo</div><div class="se" lang="es">Quiero <b>jugo</b>, por favor.</div><span class="stg" role="img" aria-label="Stage 3 of 4"><i style="width:75%"></i></span></div></div><div class="rw" style="--i:1"><button type="button" class="pb pr disc" aria-label="Play: La cuchara está en la mesa."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la mesa</div><div class="se" lang="es">La cuchara está en <b>la mesa</b>.</div><span class="stg" role="img" aria-label="Stage 4 of 4"><i style="width:100%"></i></span></div></div><div class="rw" style="--i:2"><button type="button" class="pb pr disc" aria-label="Play: toca"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">toca</div><div class="se">the word alone</div><span class="stg" role="img" aria-label="Stage 2 of 4"><i style="width:50%"></i></span></div></div><div class="rw" style="--i:3"><button type="button" class="pb pr disc" aria-label="Play: La leche está fría."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la leche</div><div class="se" lang="es"><b>La leche</b> está fría.</div><span class="stg" role="img" aria-label="Stage 3 of 4"><i style="width:75%"></i></span></div></div><div class="rw" style="--i:4"><button type="button" class="pb pr disc" aria-label="Play: Abre la puerta."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la puerta</div><div class="se" lang="es">Abre <b>la puerta</b>.</div><span class="stg" role="img" aria-label="Stage 2 of 4"><i style="width:50%"></i></span></div></div><div class="rw" style="--i:5"><button type="button" class="pb pr disc" aria-label="Play: Quiero agua."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">el agua</div><div class="se" lang="es">Quiero <b>agua</b>.</div><span class="stg" role="img" aria-label="Stage 3 of 4"><i style="width:75%"></i></span></div></div><div class="rw" style="--i:6"><button type="button" class="pb pr disc" aria-label="Play: El pan está en la mesa."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">el pan</div><div class="se" lang="es"><b>El pan</b> está en la mesa.</div><span class="stg" role="img" aria-label="Stage 2 of 4"><i style="width:50%"></i></span></div></div></div><h2 class="lh">Coming back soon</h2><p class="mu" style="margin:4px 0 0;font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif">You'll see these again tomorrow.</p><div><div class="rw" style="--i:5"><button type="button" class="pb pr disc" aria-label="Play: ¿Dónde está la cuchara?"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la cuchara</div><div class="se" lang="es">¿Dónde está <b>la cuchara</b>?</div><span class="stg" role="img" aria-label="Stage 1 of 4"><i style="width:25%"></i></span></div></div><div class="rw" style="--i:5"><button type="button" class="pb pr disc" aria-label="Play: Cierra la ventana."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la ventana</div><div class="se" lang="es">Cierra <b>la ventana</b>.</div><span class="stg" role="img" aria-label="Stage 1 of 4"><i style="width:25%"></i></span></div></div><div class="rw" style="--i:5"><button type="button" class="pb pr disc" aria-label="Play: El desayuno está en la mesa."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">el desayuno</div><div class="se" lang="es"><b>El desayuno</b> está en la mesa.</div><span class="stg" role="img" aria-label="Stage 1 of 4"><i style="width:25%"></i></span></div></div></div>
+</div>
+<div class="foot" style="position:absolute;left:0;right:0;bottom:0;box-sizing:border-box;padding:16px 16px 24px;background:#0C1926;border-top:1px solid #33506B">
+<div class="mu" style="font:700 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em">WHAT'S NEXT</div>
+<a class="btn pr" href="Noche-Palabras-Estados.dc.html" style="margin-top:12px">Back to Words</a><a class="btn ol pr" href="Noche-Repaso-Inicio.dc.html" style="margin-top:12px">Review 4 more</a>
+</div></sc-if>
+<sc-if value="{{ isPractice }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;left:0;right:0;top:0;bottom:129px;overflow-y:auto;box-sizing:border-box;padding:32px 24px 32px">
+<h1 class="t e1" style="margin:0;font-weight:700;font-size:24px;line-height:28px">Done</h1>
+<div class="t e2" style="margin-top:12px;font-weight:800;font-size:34px;line-height:38px">6 right · 2 missed</div>
+<p class="mu e3" style="margin:12px 0 0;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif">Practice. Nothing changes when your words come back.</p><h2 class="lh e3">Right</h2><div><div class="rw" style="--i:0"><button type="button" class="pb pr disc" aria-label="Play: Quiero jugo, por favor."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">jugo</div><div class="se" lang="es">Quiero <b>jugo</b>, por favor.</div></div></div><div class="rw" style="--i:1"><button type="button" class="pb pr disc" aria-label="Play: La cuchara está en la mesa."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la mesa</div><div class="se" lang="es">La cuchara está en <b>la mesa</b>.</div></div></div><div class="rw" style="--i:2"><button type="button" class="pb pr disc" aria-label="Play: toca"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">toca</div><div class="se">the word alone</div></div></div><div class="rw" style="--i:3"><button type="button" class="pb pr disc" aria-label="Play: La leche está fría."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la leche</div><div class="se" lang="es"><b>La leche</b> está fría.</div></div></div><div class="rw" style="--i:4"><button type="button" class="pb pr disc" aria-label="Play: Abre la puerta."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la puerta</div><div class="se" lang="es">Abre <b>la puerta</b>.</div></div></div><div class="rw" style="--i:5"><button type="button" class="pb pr disc" aria-label="Play: Quiero agua."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">el agua</div><div class="se" lang="es">Quiero <b>agua</b>.</div></div></div></div><h2 class="lh">Missed</h2><div><div class="rw" style="--i:5"><button type="button" class="pb pr disc" aria-label="Play: ¿Dónde está la cuchara?"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la cuchara</div><div class="se" lang="es">¿Dónde está <b>la cuchara</b>?</div></div></div><div class="rw" style="--i:5"><button type="button" class="pb pr disc" aria-label="Play: Cierra la ventana."><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button><div style="min-width:0"><div class="w" lang="es">la ventana</div><div class="se" lang="es">Cierra <b>la ventana</b>.</div></div></div></div>
+</div>
+<div class="foot" style="position:absolute;left:0;right:0;bottom:0;box-sizing:border-box;padding:16px 16px 24px;background:#0C1926;border-top:1px solid #33506B">
+<div class="mu" style="font:700 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em">WHAT'S NEXT</div>
+<a class="btn pr" href="Noche-Palabras-Estados.dc.html" style="margin-top:12px">Back to Words</a>
+</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"variant": {"editor": "enum", "default": "session", "options": ["session", "practice"]}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+renderVals() { var v = this.props.variant || 'session'; return { isSession: v === 'session', isPractice: v === 'practice' }; }
+}
+</script>
+</body>
+</html>

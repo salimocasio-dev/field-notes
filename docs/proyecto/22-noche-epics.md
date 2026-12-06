@@ -985,6 +985,7 @@ Stories: #961 (these boards in the repo), #962 (hub: one button, no Known / Lear
 - The thumbnails on the boards are drawn stand-ins. The app shows YouTube's own picture (`https://i.ytimg.com/vi/<id>/mqdefault.jpg`); a picture that fails to load shows a plain dark card.
 - The boards' tab bar is the November one, with Map in the middle. The tab bar is not part of these stories.
 - Titles, channel names, levels and "92% known" are sample data (Part 1.2).
+- Some tab-bar and "Add your own" links on these boards, and on the Repaso and Words boards of Dec 5, point at boards that are only on the canvas (`Noche-Hablar-Nuevo`, `Noche-Yo-Nuevo`, `Noche-Importar-Errores`). They are canvas navigation, not part of these stories.
 
 **Not ruled by Salim, so left as built:** the "% known" chip on suggestions, and whether video minutes count toward the daily goal. The hub with no level recorded says so and offers nothing more until the level check (#687) decides the next step. No check mark on finished videos: the app does not record them.
 
