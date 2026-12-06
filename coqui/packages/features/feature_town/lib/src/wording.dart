@@ -247,4 +247,10 @@ abstract final class TownWording {
     }
     return _humanizeId(stripped);
   }
+
+  // Room-play quest sheet
+  static const String questSheetButton = 'Quests';
+  static const String questSheetTitle = 'Quests';
+  static const String questSheetEmpty = 'Nothing to do right now.';
+  static String questCardDoneSemantic(String label) => '$label, done';
 }

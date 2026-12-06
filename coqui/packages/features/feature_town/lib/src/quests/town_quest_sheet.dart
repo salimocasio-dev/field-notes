@@ -1,0 +1,515 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/quests/town_room_play_controller.dart';
+import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/town_item_icons.dart';
+import 'package:feature_town/src/wording.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Shared widget keys for [TownQuestButton] and [TownQuestSheet].
+abstract final class TownQuestKeys {
+  static const Key questButtonKey = ValueKey<String>('town_quest_button');
+  static const Key questSheetKey = ValueKey<String>('town_quest_sheet');
+  static const Key questCloseButtonKey = ValueKey<String>(
+    'town_quest_close_button',
+  );
+  static const Key questWordMeaningKey = ValueKey<String>(
+    'town_quest_word_meaning',
+  );
+
+  static Key questCardKey(String id) => ValueKey<String>('town_quest_card_$id');
+  static Key questCheckKey(String id) =>
+      ValueKey<String>('town_quest_check_$id');
+  static Key questStrikeKey(String id) =>
+      ValueKey<String>('town_quest_strike_$id');
+  static Key questIconKey(String questId, String itemId) =>
+      ValueKey<String>('town_quest_icon_${questId}_$itemId');
+}
+
+/// Translucent 44×44 round Noche HUD button that opens the room quest sheet.
+class TownQuestButton extends StatelessWidget {
+  const TownQuestButton({
+    super.key,
+    required this.onPressed,
+    this.active = false,
+    this.hasActiveQuests = false,
+  });
+
+  final VoidCallback onPressed;
+  final bool active;
+  final bool hasActiveQuests;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = active
+        ? NocheColors.chip.withValues(alpha: 0.94)
+        : NocheColors.panel.withValues(alpha: 0.88);
+    final borderColor = active ? NocheColors.next : NocheColors.line;
+    final iconColor = active ? NocheColors.next : NocheColors.text;
+
+    return Semantics(
+      button: true,
+      label: TownWording.questSheetButton,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: GestureDetector(
+        key: TownQuestKeys.questButtonKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: borderColor, width: 1),
+              ),
+              alignment: AlignmentDirectional.center,
+              child: NocheIcon(
+                NocheIcons.clipboard,
+                size: 18,
+                color: iconColor,
+              ),
+            ),
+            if (hasActiveQuests)
+              PositionedDirectional(
+                top: 6,
+                end: 6,
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: NocheColors.next,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Display model for one Noche Quest Card inside [TownQuestSheet].
+final class TownQuestCardItem {
+  TownQuestCardItem({
+    required this.id,
+    required this.sentence,
+    List<String> iconItemIds = const <String>[],
+    required this.isDone,
+    this.isCheeky = false,
+  }) : iconItemIds = List.unmodifiable(iconItemIds.take(2));
+
+  final String id;
+  final String sentence;
+  final List<String> iconItemIds;
+  final bool isDone;
+  final bool isCheeky;
+
+  /// Builds revealed [TownQuestCardItem]s in script order from [controller] and
+  /// [pack].
+  static List<TownQuestCardItem> fromController(
+    TownRoomPlayController controller,
+    TownPack pack,
+  ) {
+    final doneIds = controller.snapshot.doneQuestIds.toSet();
+    final result = <TownQuestCardItem>[];
+    for (final TownRoomQuest quest in controller.revealedQuests) {
+      final sentence = pack.signs[quest.labelKey]?.trim();
+      if (sentence == null || sentence.isEmpty) continue;
+      result.add(
+        TownQuestCardItem(
+          id: quest.id,
+          sentence: sentence,
+          iconItemIds: quest.iconItemIds,
+          isDone: doneIds.contains(quest.id),
+          isCheeky: quest.isCheeky,
+        ),
+      );
+    }
+    return List.unmodifiable(result);
+  }
+}
+
+/// Minimal Noche Quest Cards bottom sheet with word-tappable target-language
+/// sentences, completion checks/strikethroughs, and up to 2 prop pictures.
+class TownQuestSheet extends StatelessWidget {
+  const TownQuestSheet({
+    super.key,
+    required this.items,
+    required this.script,
+    required this.dir,
+    required this.locale,
+    required this.onTapWord,
+    this.resolveItemSprite,
+    this.selectedWordMeaning,
+    this.onClose,
+    this.wrapInNocheSheet = true,
+  });
+
+  final List<TownQuestCardItem> items;
+  final String script;
+  final TextDirection dir;
+  final Locale locale;
+  final void Function(String word, {String? fullSubtitle, int? wordIndex})
+  onTapWord;
+  final Sprite? Function(String itemId)? resolveItemSprite;
+  final String? selectedWordMeaning;
+  final VoidCallback? onClose;
+  final bool wrapInNocheSheet;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = Column(
+      key: TownQuestKeys.questSheetKey,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _QuestSheetHeader(onClose: onClose),
+        if (selectedWordMeaning != null && selectedWordMeaning!.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(
+              key: TownQuestKeys.questWordMeaningKey,
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 10,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: NocheColors.chip,
+                borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                border: Border.all(color: NocheColors.line, width: 1),
+              ),
+              child: Text(
+                selectedWordMeaning!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (items.isEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 12),
+            child: Text(
+              TownWording.questSheetEmpty,
+              style: NocheType.body.copyWith(color: NocheColors.label),
+            ),
+          )
+        else
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            _TownQuestCard(
+              item: items[i],
+              script: script,
+              dir: dir,
+              locale: locale,
+              onTapWord: onTapWord,
+              resolveItemSprite: resolveItemSprite,
+            ),
+          ],
+      ],
+    );
+
+    if (!wrapInNocheSheet) {
+      return Directionality(textDirection: dir, child: body);
+    }
+
+    return Directionality(
+      textDirection: dir,
+      child: NocheSheet(onClose: onClose, showCloseButton: false, child: body),
+    );
+  }
+}
+
+/// Opens [TownQuestSheet] inside a modal [NocheSheet] overlay.
+Future<void> showTownQuestSheet(
+  BuildContext context, {
+  required List<TownQuestCardItem> items,
+  required String script,
+  required TextDirection dir,
+  required Locale locale,
+  required void Function(String word, {String? fullSubtitle, int? wordIndex})
+  onTapWord,
+  Sprite? Function(String itemId)? resolveItemSprite,
+  TownItemIcons? itemIcons,
+  String? selectedWordMeaning,
+  ValueListenable<String?>? selectedWordMeaningListenable,
+  Listenable? itemsListenable,
+  List<TownQuestCardItem> Function()? itemsBuilder,
+}) {
+  final resolver =
+      resolveItemSprite ?? (itemIcons != null ? (id) => itemIcons[id] : null);
+  return showNocheSheet<void>(
+    context,
+    showCloseButton: false,
+    builder: (ctx, close) {
+      Widget buildSheet(String? meaning) => TownQuestSheet(
+        items: itemsBuilder != null ? itemsBuilder() : items,
+        script: script,
+        dir: dir,
+        locale: locale,
+        onTapWord: onTapWord,
+        resolveItemSprite: resolver,
+        selectedWordMeaning: meaning,
+        onClose: close,
+        wrapInNocheSheet: false,
+      );
+
+      Widget buildWithMeaning() {
+        final listenable = selectedWordMeaningListenable;
+        if (listenable == null) return buildSheet(selectedWordMeaning);
+        return ValueListenableBuilder<String?>(
+          valueListenable: listenable,
+          builder: (_, meaning, _) => buildSheet(meaning),
+        );
+      }
+
+      if (itemsListenable != null) {
+        return ListenableBuilder(
+          listenable: itemsListenable,
+          builder: (_, _) => buildWithMeaning(),
+        );
+      }
+      return buildWithMeaning();
+    },
+  );
+}
+
+class _QuestSheetHeader extends StatelessWidget {
+  const _QuestSheetHeader({this.onClose});
+
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: NocheSize.touch,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Text(
+              TownWording.questSheetTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NocheType.pageTitle.copyWith(color: NocheColors.text),
+            ),
+          ),
+          if (onClose != null)
+            Semantics(
+              button: true,
+              label: TownWording.closeLabel,
+              excludeSemantics: true,
+              onTap: onClose,
+              child: GestureDetector(
+                key: TownQuestKeys.questCloseButtonKey,
+                behavior: HitTestBehavior.opaque,
+                onTap: onClose,
+                child: const SizedBox(
+                  width: NocheSize.touch,
+                  height: NocheSize.touch,
+                  child: Center(
+                    child: NocheIcon(
+                      NocheIcons.close,
+                      size: 24,
+                      color: NocheColors.text,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TownQuestCard extends StatelessWidget {
+  const _TownQuestCard({
+    required this.item,
+    required this.script,
+    required this.dir,
+    required this.locale,
+    required this.onTapWord,
+    this.resolveItemSprite,
+  });
+
+  final TownQuestCardItem item;
+  final String script;
+  final TextDirection dir;
+  final Locale locale;
+  final void Function(String word, {String? fullSubtitle, int? wordIndex})
+  onTapWord;
+  final Sprite? Function(String itemId)? resolveItemSprite;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = item.isDone ? NocheColors.panel : NocheColors.chip;
+    final textColor = item.isDone ? NocheColors.label : NocheColors.text;
+    final words = item.sentence
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+
+    final wordStyle = NocheType.forScript(NocheType.bodySmall, script).copyWith(
+      color: textColor,
+      decoration: item.isDone
+          ? TextDecoration.lineThrough
+          : TextDecoration.none,
+      decorationColor: NocheColors.label,
+    );
+
+    Widget wordsWrap = Wrap(
+      textDirection: dir,
+      spacing: 4,
+      runSpacing: 2,
+      children: [
+        for (var i = 0; i < words.length; i++)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () =>
+                onTapWord(words[i], fullSubtitle: item.sentence, wordIndex: i),
+            child: Text(
+              words[i],
+              textDirection: dir,
+              locale: locale,
+              style: wordStyle,
+            ),
+          ),
+      ],
+    );
+
+    if (item.isDone) {
+      wordsWrap = KeyedSubtree(
+        key: TownQuestKeys.questStrikeKey(item.id),
+        child: wordsWrap,
+      );
+    }
+
+    final icons = item.iconItemIds.take(2).toList();
+
+    return Semantics(
+      container: true,
+      label: item.isDone
+          ? TownWording.questCardDoneSemantic(item.sentence)
+          : item.sentence,
+      child: Container(
+        key: TownQuestKeys.questCardKey(item.id),
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 10,
+          vertical: 10,
+        ),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+          border: Border.all(color: NocheColors.line, width: 1),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            _QuestStatusCircle(questId: item.id, isDone: item.isDone),
+            const SizedBox(width: 8),
+            Expanded(child: wordsWrap),
+            for (final itemId in icons) ...[
+              const SizedBox(width: 6),
+              _QuestPropThumbnail(
+                questId: item.id,
+                itemId: itemId,
+                sprite: resolveItemSprite?.call(itemId),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuestStatusCircle extends StatelessWidget {
+  const _QuestStatusCircle({required this.questId, required this.isDone});
+
+  final String questId;
+  final bool isDone;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isDone) {
+      return Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: NocheColors.line, width: 1.5),
+        ),
+      );
+    }
+
+    return Container(
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: NocheColors.right, width: 1.5),
+      ),
+      child: KeyedSubtree(
+        key: TownQuestKeys.questCheckKey(questId),
+        child: const Center(
+          child: NocheIcon(
+            NocheIcons.check,
+            size: 14,
+            color: NocheColors.right,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuestPropThumbnail extends StatelessWidget {
+  const _QuestPropThumbnail({
+    required this.questId,
+    required this.itemId,
+    required this.sprite,
+  });
+
+  final String questId;
+  final String itemId;
+  final Sprite? sprite;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: TownQuestKeys.questIconKey(questId, itemId),
+      width: 24,
+      height: 24,
+      alignment: AlignmentDirectional.center,
+      decoration: BoxDecoration(
+        color: NocheColors.panel,
+        borderRadius: BorderRadius.circular(NocheSize.grid),
+        border: Border.all(color: NocheColors.line, width: 1),
+      ),
+      child: sprite != null
+          ? SizedBox(
+              width: 18,
+              height: 18,
+              child: PixelView(
+                pixels: sprite!.px,
+                width: sprite!.w,
+                height: sprite!.h,
+              ),
+            )
+          : NocheIcon(TownIcons.gear, size: 14, color: NocheColors.label),
+    );
+  }
+}
