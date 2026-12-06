@@ -1032,6 +1032,9 @@ class SpanishTownPackTest(unittest.TestCase):
       "a1_mama_intro_mom_v2": "¡Mira! Esa es mamá.",
       "a1_mama_cheer_mom_v1": "¡Sí! ¡Esa es mamá!",
       "a1_papa_intro_dad_v1": "¡Mira! Ese es papá.",
+      "a1_mama_ask_morning_v2": "Señala la mañana.",
+      "a1_mama_ask_bedroom_v1": "¿Dónde está el cuarto?",
+      "a1_mama_ask_bathroom_v4": "Busca el baño.",
     }
     for cid, expected in expected_spots.items():
       self.assertEqual(clips[cid]["text"], expected, cid)
@@ -1043,6 +1046,23 @@ class SpanishTownPackTest(unittest.TestCase):
       "a1_mama_intro_shower_v4",
     ):
       self.assertLessEqual(len(clips[mama_cid]["text"].split()), 5, mama_cid)
+
+    room_listening_rules = [
+      r
+      for r in self.rules
+      if r.get("criteria", {}).get("promptKind") == "listening"
+      and r.get("criteria", {}).get("itemId") in {"item_kitchen", "item_bedroom", "item_bathroom"}
+    ]
+    self.assertEqual(len(room_listening_rules), 14)
+    action_cue_rx = re.compile(r"\b(?:toca|señala|enséñame|me enseñas|busca)\b|¿dónde está\b", re.I)
+    yes_no_rx = re.compile(r"¿estamos\b|¿ya llegamos\b|\bes aquí\b", re.I)
+    for r in room_listening_rules:
+      tpl = r["template"]
+      self.assertRegex(tpl, action_cue_rx, f"{r['id']} missing tap/find cue: {tpl!r}")
+      self.assertIsNone(yes_no_rx.search(tpl), f"{r['id']} is a yes/no question: {tpl!r}")
+      cid = r.get("clipId")
+      if cid:
+        self.assertEqual(clips[cid]["text"], tpl, r["id"])
 
   def test_every_person_has_a_valid_shirt_colour(self) -> None:
     for n in self.npcs:
