@@ -58,17 +58,7 @@ import {
 // (`script-src 'self' 'wasm-unsafe-eval' blob:`, `worker-src 'self' blob:`).
 export const ALLOWED_SCRIPT_HOSTS = new Set([]);
 
-// Vendored @elevenlabs/client@1.25.0 (coqui/packages/core/coqui_platform/assets/elevenlabs/lib.iife.js)
-// falls back to this URL for non-16 kHz microphones.
-// #180's CSP (`script-src 'self' 'wasm-unsafe-eval' blob:`, `worker-src 'self' blob:`) blocks loading
-// worklets from cdn.jsdelivr.net.
-// Temporary exact-URL exception only until
-// coqui/requests/253-tool-needs-coqui-platform-self-host-libsamplerate-worklet.md lands in
-// coqui_platform; remove this entry then so #180's CSP and check_sitio.mjs agree on zero outside
-// script/worklet hosts.
-export const TEMPORARY_ALLOWED_SCRIPT_URLS = new Set([
-  'https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/dist/libsamplerate.worklet.js',
-]);
+export const TEMPORARY_ALLOWED_SCRIPT_URLS = new Set();
 
 // Allowed ONLY in flutter_bootstrap.js and flutter.js, AND ONLY when flutter_bootstrap.js exists in
 // the build directory and its _flutter.buildConfig has useLocalCanvasKit === true.
