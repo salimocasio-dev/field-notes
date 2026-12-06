@@ -23,6 +23,7 @@ export 'town_baker/creator_sprite_packer.dart';
 const _usage =
     'Usage: dart run tool/pack_town_creator_sprites.dart --input <baked> '
     '[--input <baked> ...] --output <dir> [--exclude <csv>] [--angled]\n'
+    '  Baked cells must share the same width and height.\n'
     '  --angled  Pack the eight 30° views baked with --angled-characters.';
 
 /// Returns the exit code: 0 done, 1 error, 2 usage error.
@@ -92,7 +93,8 @@ int runPackTownCreatorSprites(
   File('$output/${prefix}_manifest.json').writeAsStringSync(pack.manifestJson);
   File('$output/${prefix}_sprites.bin').writeAsBytesSync(pack.bin);
   out.writeln(
-    'Packed creator bundle: manifest ${pack.manifestJson.length} bytes, '
+    'Packed creator bundle (${pack.cellSize.width}x${pack.cellSize.height}): '
+    'manifest ${pack.manifestJson.length} bytes, '
     'sprites ${pack.bin.length} bytes',
   );
   return 0;

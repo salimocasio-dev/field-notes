@@ -13,9 +13,11 @@ Usage:
 
 Options:
   --input <dir>              Baked directory (with manifest.json + sprites/) or sprites/ directory
-  --output <dir>             Output directory for town_world_manifest.json and town_world_sprites.bin
+  --output <dir>             Output directory for the packed manifest and binary
   --manifest <file>          Explicit path to manifest.json (optional)
   --categories <csv>         Comma-separated categories (default: ext,prop,veh,ani)
+  --angled                   Pack four 30° diagonal views of props and animals
+                             into town_props_angled_manifest.json and town_props_angled_sprites.bin
   --format <auto|indexed|rgba>
                              Encoding mode (default: auto)
   -h, --help                 Show this help message
@@ -45,6 +47,7 @@ void main(List<String> args) {
     WorldSpriteCategory.ani,
   };
   var formatMode = PackFormatMode.auto;
+  var angled = false;
 
   String nextArg(int index, String flag) {
     if (index + 1 >= args.length) {
@@ -67,6 +70,8 @@ void main(List<String> args) {
         outputPath = nextArg(i++, '--output');
       case '--manifest':
         manifestPath = nextArg(i++, '--manifest');
+      case '--angled':
+        angled = true;
       case '--categories':
         try {
           categories = _parseCategories(nextArg(i++, '--categories'));
@@ -107,6 +112,7 @@ void main(List<String> args) {
         manifestFile: manifestPath != null ? File(manifestPath) : null,
         categories: categories,
         formatMode: formatMode,
+        angled: angled,
       ),
     );
     final countsSummary = WorldSpriteCategory.values

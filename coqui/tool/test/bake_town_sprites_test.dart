@@ -836,6 +836,146 @@ void main() {
     });
   });
 
+  test(
+    'high-res angled props and characters keep category-specific yaws',
+    () async {
+      final root = Directory.systemTemp.createTempSync('town_bake_angled_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final noOutlineDir = Directory('${root.path}/no_outline');
+      final outlineDir = Directory('${root.path}/outline');
+      final cliDir = Directory('${root.path}/cli');
+      BakeConfig config(Directory out, {int outline = 1}) => BakeConfig(
+        inputDir: fixturesDir,
+        outputDir: out,
+        cellSizeOverride: (width: 96, height: 96),
+        angledCharacters: true,
+        angledProps: true,
+        outline: outline,
+        directions: const [BakeDirection.right],
+      );
+
+      bakeTownCatalog(config(outlineDir));
+      final noOutline = bakeTownCatalog(config(noOutlineDir, outline: 0));
+      final cli = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'tool/bake_town_sprites.dart',
+        '--input',
+        fixturesDir.path,
+        '--output',
+        cliDir.path,
+        '--cell-size',
+        '96x96',
+        '--angled-characters',
+        '--angled-props',
+        '--outline',
+        '0',
+        '--directions',
+        'right',
+        '--jobs',
+        '2',
+      ]);
+      expect(cli.exitCode, 0, reason: '${cli.stderr}');
+      final manifestText = File(noOutline.manifestPath).readAsStringSync();
+      expect(
+        File('${cliDir.path}/manifest.json').readAsStringSync(),
+        manifestText,
+      );
+      final manifest = jsonDecode(manifestText) as Map<String, dynamic>;
+      final assets = manifest['assets'] as Map<String, dynamic>;
+      const corners = ['front_right', 'back_right', 'back_left', 'front_left'];
+      final characterYaws = BakeDirection.eightYaws
+          .map((dir) => dir.id)
+          .toList();
+      for (final entry in assets.entries) {
+        final asset = entry.value as Map<String, dynamic>;
+        final expectedDirs = switch (categorizeAsset(entry.key)) {
+          AssetCategory.prop || AssetCategory.animal => corners,
+          AssetCategory.body ||
+          AssetCategory.hair ||
+          AssetCategory.accessory => characterYaws,
+          _ => const ['right'],
+        };
+        expect(asset['directions'], expectedDirs, reason: entry.key);
+        expect(
+          asset['cameraPitchDegrees'],
+          expectedDirs.length == 1 ? isNull : 30,
+        );
+        expect(asset['cellWidth'], 96);
+        expect(asset['cellHeight'], 96);
+        expect(asset['paletteSlots']['outline'], PaletteIndices.outline);
+        for (final key in ['sheet', 'hairBackSheet', 'hairFrontSheet']) {
+          final path = asset[key] as String?;
+          if (path == null) continue;
+          final pixels = File('${noOutlineDir.path}/$path').readAsBytesSync();
+          expect(
+            File('${cliDir.path}/$path').readAsBytesSync(),
+            pixels,
+            reason: path,
+          );
+          final png = decodePng(pixels);
+          expect(png.height, 96 * expectedDirs.length);
+          expect(
+            png.indices,
+            isNot(contains(PaletteIndices.outline)),
+            reason: path,
+          );
+        }
+      }
+      final mug = assets['prop_mug'] as Map;
+      expect(mug['directionYawDegrees'], {
+        'front_right': 45.0,
+        'back_right': 135.0,
+        'back_left': 225.0,
+        'front_left': 315.0,
+      });
+      final sheet = mug['sheet'] as String;
+      final outlined = decodePng(
+        File('${outlineDir.path}/$sheet').readAsBytesSync(),
+      );
+      final plain = decodePng(
+        File('${noOutlineDir.path}/$sheet').readAsBytesSync(),
+      );
+      expect(plain.width, 96);
+      expect(plain.height, 96 * corners.length);
+      for (final (row, dir) in corners.indexed) {
+        final start = row * 96 * 96;
+        final end = start + 96 * 96;
+        final raw = plain.indices!.sublist(start, end);
+        final withOutline = outlined.indices!.sublist(start, end);
+        expect(
+          raw.any((index) => index > PaletteIndices.outline),
+          isTrue,
+          reason: dir,
+        );
+        expect(withOutline, contains(PaletteIndices.outline), reason: dir);
+        expect(
+          withOutline.map(
+            (index) => index == PaletteIndices.outline ? 0 : index,
+          ),
+          raw,
+          reason: dir,
+        );
+      }
+    },
+  );
+
+  test('rejects outline values outside 0 or 1', () async {
+    expect(
+      () => bakeTownCatalog(
+        BakeConfig(inputDir: fixturesDir, outputDir: fixturesDir, outline: 2),
+      ),
+      throwsArgumentError,
+    );
+    final cli = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'tool/bake_town_sprites.dart',
+      '--outline',
+      '2',
+    ]);
+    expect(cli.exitCode, 2);
+    expect(cli.stderr, contains('--outline must be 0 or 1'));
+  });
+
   group('warm-top skirt classification & kid/top-bottom palette slots', () {
     test('PixelClassifier keeps warm coral and beige torso tops in primary, bare limbs/head in skin, and eyes fixed', () {
       const dummyMat = GlbMaterial(

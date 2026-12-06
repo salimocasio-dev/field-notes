@@ -13,6 +13,8 @@ import '../bake_town_sprites.dart';
 import '../town_baker/png_codec.dart';
 import '../town_baker/world_sprite_packer.dart';
 
+const _diagonalDirs = ['front_right', 'back_right', 'back_left', 'front_left'];
+
 Directory _makeTempDir(String prefix) =>
     Directory.systemTemp.createTempSync(prefix);
 
@@ -877,6 +879,188 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test(
+      'angled CLI packs a mixed bake and round-trips all four yaws',
+      () async {
+        final tmp = _makeTempDir('world_pack_angled_');
+        addTearDown(() => tmp.deleteSync(recursive: true));
+        final baked = Directory('${tmp.path}/baked');
+        final output = Directory('${tmp.path}/output');
+        bakeTownCatalog(
+          BakeConfig(
+            inputDir: Directory('tool/test/fixtures/town_baker'),
+            outputDir: baked,
+            angledProps: true,
+            outline: 0,
+            cellSizeOverride: (width: 96, height: 96),
+          ),
+        );
+        final file = File('${baked.path}/manifest.json');
+        final manifest =
+            jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+        final assets = manifest['assets'] as Map<String, dynamic>;
+        final mug = assets['prop_mug'] as Map;
+        final mugFile = File('${baked.path}/${mug['sheet']}');
+        final mugPng = decodePng(mugFile.readAsBytesSync());
+        const cellSize = 96 * 96;
+        const newRows = [2, 0, 3, 1];
+        mug['directions'] = [for (final row in newRows) _diagonalDirs[row]];
+        _writeIndexedSheet(
+          mugFile,
+          width: mugPng.width,
+          height: mugPng.height,
+          indices: Uint8List.fromList([
+            for (final row in newRows)
+              ...mugPng.indices!.getRange(row * cellSize, (row + 1) * cellSize),
+          ]),
+          paletteRgba: mugPng.paletteRgba!,
+        );
+        file.writeAsStringSync(jsonEncode(manifest));
+
+        final run = await Process.run(Platform.resolvedExecutable, [
+          'run',
+          'tool/pack_town_world_sprites.dart',
+          '--input',
+          baked.path,
+          '--output',
+          output.path,
+          '--angled',
+        ]);
+        expect(run.exitCode, 0, reason: '${run.stderr}');
+        expect(
+          output.listSync().map((f) => f.uri.pathSegments.last),
+          unorderedEquals([
+            'town_props_angled_manifest.json',
+            'town_props_angled_sprites.bin',
+          ]),
+        );
+        final packedJson = File(
+          '${output.path}/town_props_angled_manifest.json',
+        ).readAsStringSync();
+        final metadata = jsonDecode(packedJson) as Map<String, dynamic>;
+        expect(metadata['cameraPitchDegrees'], 30);
+        expect(metadata['directions'], _diagonalDirs);
+        final decoded = PackedTownWorldSprites.decode(
+          packedJson,
+          File('${output.path}/town_props_angled_sprites.bin')
+              .readAsBytesSync(),
+        );
+        expect(
+          decoded.sprites.keys,
+          unorderedEquals(['prop_mug', 'ani_coqui']),
+        );
+        for (final sprite in decoded.sprites.values) {
+          expect(sprite.cellWidth, 96);
+          expect(sprite.cellHeight, 96);
+          expect(sprite.directions, _diagonalDirs);
+          final asset = assets[sprite.id] as Map;
+          final png = decodePng(
+            File('${baked.path}/${asset['sheet']}').readAsBytesSync(),
+          );
+          for (final direction in _diagonalDirs) {
+            final sourceRow = (asset['directions'] as List).indexOf(direction);
+            final start = sourceRow * cellSize;
+            final source = png.indices!.sublist(start, start + cellSize);
+            final cell = sprite.poses['default']!.directions[direction]!.single;
+            final feet =
+                asset['poses']['default']['anchors'][direction][0]['feet']
+                    as Map;
+            expect(cell.indices, source, reason: '${sprite.id} $direction');
+            expect(
+              cell.pixelsAbgr,
+              source.map((index) => argbToAbgr(png.paletteRgba![index])),
+            );
+            expect((cell.ax, cell.ay), (feet['x'], feet['y']));
+          }
+        }
+
+        // A category filter keeps excluded angled entries out of validation.
+        (assets['ani_coqui'] as Map).remove('cameraPitchDegrees');
+        file.writeAsStringSync(jsonEncode(manifest));
+        final narrowed = packTownWorldSprites(
+          WorldSpritePackConfig(
+            inputDir: baked,
+            outputDir: output,
+            categories: const {
+              WorldSpriteCategory.prop,
+              WorldSpriteCategory.veh,
+            },
+            angled: true,
+            formatMode: PackFormatMode.rgba,
+          ),
+        );
+        expect(narrowed.spriteCount, 1);
+        expect(narrowed.totalCells, 4);
+        expect(narrowed.categoryCounts[WorldSpriteCategory.prop], 1);
+      },
+    );
+
+    test(
+      'angled packing requires a manifest and valid per-asset pitch and rows',
+      () {
+        final tmp = _makeTempDir('world_pack_angled_invalid_');
+        addTearDown(() => tmp.deleteSync(recursive: true));
+        final input = Directory('${tmp.path}/input')..createSync();
+        final output = Directory('${tmp.path}/output');
+        final config = WorldSpritePackConfig(
+          inputDir: input,
+          outputDir: output,
+          angled: true,
+        );
+        Matcher messageContaining(String fragment) => isA<FormatException>()
+            .having((e) => e.message, 'message', contains(fragment));
+        expect(
+          () => packTownWorldSprites(config),
+          throwsA(messageContaining('requires a baked manifest')),
+        );
+
+        final sheet = File('${input.path}/sprites/prop_mug.png');
+        _writeIndexedSheet(
+          sheet,
+          width: 1,
+          height: 4,
+          indices: Uint8List.fromList([1, 1, 1, 1]),
+          paletteRgba: [0, rgba(10, 20, 30, 255)],
+        );
+        final cases = [
+          (null, _diagonalDirs, 'cameraPitchDegrees missing'),
+          (25, _diagonalDirs, 'cameraPitchDegrees 25'),
+          (30, _diagonalDirs.take(3).toList(), 'four diagonal directions'),
+          (30, [..._diagonalDirs.take(3), 'front'], 'four diagonal directions'),
+          (30, [..._diagonalDirs, 'front'], 'four diagonal directions'),
+          (
+            30,
+            [..._diagonalDirs.take(3), _diagonalDirs.first],
+            'duplicate directions',
+          ),
+        ];
+        for (final (pitch, dirs, error) in cases) {
+          File('${input.path}/manifest.json').writeAsStringSync(
+            jsonEncode({
+              'cameraPitchDegrees': 30,
+              'directions': _diagonalDirs,
+              'assets': {
+                'prop_mug': {
+                  'cellWidth': 1,
+                  'cellHeight': 1,
+                  'directions': dirs,
+                  'cameraPitchDegrees': ?pitch,
+                  'poses': {'default': <String, dynamic>{}},
+                },
+              },
+            }),
+          );
+          expect(
+            () => packTownWorldSprites(config),
+            throwsA(
+              allOf(messageContaining('prop_mug'), messageContaining(error)),
+            ),
+          );
+          expect(output.existsSync(), isFalse);
+        }
+      },
+    );
 
     test('CLI subprocess runs --help, bad-arg exit 2, and full pack', () {
       final helpProc = Process.runSync(Platform.resolvedExecutable, [
