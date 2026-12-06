@@ -157,22 +157,40 @@ Future<void> _openCreatorFromBedroomClothes(
     (a) => a.id == 'ta_fh_bedroom_clothes',
   );
   final stage = find.byKey(const ValueKey<String>('town_room_pixel_view'));
-  await tester.ensureVisible(stage);
-  await tester.pump();
-  final view = tester.widget<PixelView>(
-    find.descendant(of: stage, matching: find.byType(PixelView)),
+  final zoomButton = find.byKey(
+    const ValueKey<String>('town_room_camera_zoom_button'),
   );
-  expect(view.width, room.sizeW);
-  expect(view.height, room.sizeH);
-  final size = tester.getSize(stage);
-  final point =
-      tester.getTopLeft(stage) +
-      Offset(
-        (area.x + area.w / 2) * size.width / view.width,
-        (area.y + area.h / 2) * size.height / view.height,
-      );
-  await tester.tapAt(point);
-  await app.settle(rounds: 5);
+  if (_on(zoomButton)) {
+    // 3D bedroom (#994): switch to Overview (1260x1080 SE) and tap the projected
+    // clothes rack (`ta_fh_bedroom_clothes`, world (2.28, -0.42, 0.74)).
+    await _tapShown(app, zoomButton);
+    await app.settle(rounds: 5);
+    await tester.ensureVisible(stage);
+    await tester.pump();
+    final size = tester.getSize(stage);
+    final point =
+        tester.getTopLeft(stage) +
+        Offset(size.width * (893.5 / 1260.0), size.height * (692.3 / 1080.0));
+    await tester.tapAt(point);
+    await app.settle(rounds: 5);
+  } else {
+    await tester.ensureVisible(stage);
+    await tester.pump();
+    final view = tester.widget<PixelView>(
+      find.descendant(of: stage, matching: find.byType(PixelView)),
+    );
+    expect(view.width, room.sizeW);
+    expect(view.height, room.sizeH);
+    final size = tester.getSize(stage);
+    final point =
+        tester.getTopLeft(stage) +
+        Offset(
+          (area.x + area.w / 2) * size.width / view.width,
+          (area.y + area.h / 2) * size.height / view.height,
+        );
+    await tester.tapAt(point);
+    await app.settle(rounds: 5);
+  }
 
   if (_on(find.byKey(_closetAction))) {
     await _tapShown(app, find.byKey(_closetAction));
