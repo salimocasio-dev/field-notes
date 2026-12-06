@@ -86,6 +86,28 @@ void main() {
   });
 
   test('slices prop_cutlery into 3 distinct utensils across all 4 corners with mirrored back slices', () {
+    int nonEmptyBandCount(dynamic sprite) {
+      var bands = 0;
+      var inBand = false;
+      for (var x = 0; x < (sprite.w as int); x++) {
+        var hasOpaque = false;
+        for (var y = 0; y < (sprite.h as int); y++) {
+          final px = sprite.px[y * (sprite.w as int) + x] as int;
+          if (((px >>> 24) & 0xFF) != 0) {
+            hasOpaque = true;
+            break;
+          }
+        }
+        if (hasOpaque && !inBand) {
+          bands++;
+          inBand = true;
+        } else if (!hasOpaque) {
+          inBand = false;
+        }
+      }
+      return bands;
+    }
+
     for (final corner in TownAngledPropCorner.values) {
       final fork = angledProps.sprite(
         'prop_cutlery',
@@ -109,6 +131,9 @@ void main() {
       expect(fork.sprite.h, 30);
       expect(knife.sprite.h, 30);
       expect(spoon.sprite.h, 30);
+      expect(nonEmptyBandCount(fork.sprite), 1, reason: '$corner fork');
+      expect(nonEmptyBandCount(knife.sprite), 1, reason: '$corner knife');
+      expect(nonEmptyBandCount(spoon.sprite), 1, reason: '$corner spoon');
       expect(fork.anchorX, inInclusiveRange(0, fork.sprite.w - 1));
       expect(fork.anchorY, inInclusiveRange(0, fork.sprite.h - 1));
       expect(fork.sprite.px, isNot(equals(knife.sprite.px)));

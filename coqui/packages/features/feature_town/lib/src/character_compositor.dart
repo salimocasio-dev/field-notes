@@ -21,8 +21,13 @@ abstract final class CharacterCompositor {
   /// visible when `acc_cap` is equipped; all upper crown hair (`py < Y`)
   /// is clipped so hair never pokes through or alongside the cap.
   @visibleForTesting
-  static int capCrownClipY(CreatorSpriteCell bodyFrame) =>
-      (bodyFrame.headY - 2.0 + 0.75 * math.max(1.0, bodyFrame.headRadiusPx))
+  static int capCrownClipY(
+    CreatorSpriteCell bodyFrame, {
+    int cellHeight = 64,
+  }) =>
+      (bodyFrame.headY -
+              2.0 * (cellHeight / 64.0) +
+              0.75 * math.max(1.0, bodyFrame.headRadiusPx))
           .ceil();
 
   /// Builds a 4-shade `0xAABBGGRR` ramp matching `TownPalettes.rampFromBaseRgb`
@@ -167,7 +172,9 @@ abstract final class CharacterCompositor {
       ...byMount(CreatorGearMount.head, where: (g) => g.id == _capId),
     ];
     final handGear = byMount(CreatorGearMount.hand);
-    final hairMinDstY = hats.isNotEmpty ? capCrownClipY(bodyFrame) : 0;
+    final hairMinDstY = hats.isNotEmpty
+        ? capCrownClipY(bodyFrame, cellHeight: h)
+        : 0;
 
     // 1. Backpack and hand gear behind the body: the backpack unless facing
     // away, hand gear in the left view (the right hand is on the far side).
@@ -374,7 +381,9 @@ abstract final class CharacterCompositor {
       ...byMount(CreatorGearMount.head, where: (g) => g.id == _capId),
     ];
     final handGear = byMount(CreatorGearMount.hand);
-    final hairMinDstY = hats.isNotEmpty ? capCrownClipY(bodyFrame) : 0;
+    final hairMinDstY = hats.isNotEmpty
+        ? capCrownClipY(bodyFrame, cellHeight: h)
+        : 0;
 
     final isAngled = pack.isAngled;
     final hairDyOffset = isAngled ? -0.58 * bodyFrame.headRadiusPx : -1.0;
@@ -628,14 +637,16 @@ abstract final class CharacterCompositor {
             CharacterDirection8.frontLeft => (3.5, 15.0),
           };
 
+    final sx = w / 48.0;
+    final sy = h / 64.0;
     _compositeScaled(
       dst: dst,
       w: w,
       h: h,
       srcIndices: cell.indices,
       srcPalette: palette,
-      targetX: hx + dx,
-      targetY: hy + dy,
+      targetX: hx + dx * sx,
+      targetY: hy + dy * sy,
       sourceX: cell.headX,
       sourceY: cell.headY,
       scale: pack.isAngled ? 0.26 : 0.34,

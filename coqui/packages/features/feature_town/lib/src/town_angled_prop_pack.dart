@@ -315,8 +315,49 @@ class TownAngledPropPack {
               corner == TownAngledPropCorner.backLeft)
           ? (1.0 - xSlice.$2, 1.0 - xSlice.$1)
           : xSlice;
-      final sliceX0 = (s0 * src.w).floor().clamp(0, src.w - 1);
-      final sliceX1 = (s1 * src.w).ceil().clamp(sliceX0 + 1, src.w);
+      final bands = <({int x0, int x1})>[];
+      var inBand = false;
+      var bandStart = 0;
+      for (var x = 0; x < src.w; x++) {
+        var colNonEmpty = false;
+        for (var y = 0; y < src.h; y++) {
+          if (((src.px[y * src.w + x] >>> 24) & 0xFF) > 0) {
+            colNonEmpty = true;
+            break;
+          }
+        }
+        if (colNonEmpty && !inBand) {
+          inBand = true;
+          bandStart = x;
+        } else if (!colNonEmpty && inBand) {
+          inBand = false;
+          bands.add((x0: bandStart, x1: x));
+        }
+      }
+      if (inBand) {
+        bands.add((x0: bandStart, x1: src.w));
+      }
+
+      ({int x0, int x1})? pickedBand;
+      if (bands.length > 1) {
+        final targetMid = (s0 + s1) * 0.5;
+        var bestDist = double.infinity;
+        for (final b in bands) {
+          final mid = (b.x0 + b.x1) * 0.5 / src.w;
+          if (mid >= s0 && mid <= s1) {
+            final dist = (mid - targetMid).abs();
+            if (dist < bestDist) {
+              bestDist = dist;
+              pickedBand = b;
+            }
+          }
+        }
+      }
+
+      final sliceX0 =
+          pickedBand?.x0 ?? (s0 * src.w).floor().clamp(0, src.w - 1);
+      final sliceX1 =
+          pickedBand?.x1 ?? (s1 * src.w).ceil().clamp(sliceX0 + 1, src.w);
       var sx0 = src.w;
       var sy0 = src.h;
       var sx1 = -1;
