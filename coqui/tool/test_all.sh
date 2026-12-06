@@ -269,8 +269,9 @@ if plan_flag run_tool_tests; then
 fi
 
 if plan_flag run_data_checks; then
-  step "data: make_repaso.py, make_palabras_solas.py, and make_previa.py"
+  step "data: make_repaso.py, make_dictionary.py, make_palabras_solas.py, and make_previa.py"
   python3 tool/test/test_make_repaso.py 2>&1 | tail -n 3
+  python3 tool/test/test_make_dictionary.py 2>&1 | tail -n 3
   repaso_tmp="$(mktemp -d)"
   CLEANUP_PATHS+=("$repaso_tmp")
   python3 tool/make_repaso.py --out "$repaso_tmp" --hojas-libro
