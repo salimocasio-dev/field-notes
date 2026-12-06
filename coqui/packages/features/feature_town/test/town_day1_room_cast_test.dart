@@ -657,6 +657,11 @@ void main() {
         // Tap a room object on the unmodified production pack -> tap word in
         // modeled subtitle/echo -> concise English gloss on demand, plays item's clipId,
         // and tapping again clears it.
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
         await tester.pump();
         final ventanaFinder = find.text('ventana.');
@@ -689,16 +694,16 @@ void main() {
         expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
 
         // Tapping exit_to_town_map invokes onOpenMap.
-        final state = tester.state<TownRoomScreenState>(
-          find.byType(TownRoomScreen),
-        );
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
         final exitDoor = state.currentVisualBundle!.layout.doorways.firstWhere(
           (d) => d.id == 'exit_to_town_map',
         );
+        final exitRect = state.currentVisualBundle!.doorwayRect(exitDoor);
         await tapScenePixel(
           tester,
-          exitDoor.x + exitDoor.w / 2,
-          exitDoor.y + exitDoor.h / 2,
+          exitRect.x + exitRect.w / 2,
+          exitRect.y + exitRect.h / 2,
         );
         expect(mapOpened, 1);
 
@@ -706,10 +711,11 @@ void main() {
         // navigates to family_house_living.
         final livingDoor = state.currentVisualBundle!.layout.doorways
             .firstWhere((d) => d.id == 'door_to_living');
+        final livingRect = state.currentVisualBundle!.doorwayRect(livingDoor);
         await tapScenePixel(
           tester,
-          livingDoor.x + livingDoor.w / 2,
-          livingDoor.y + livingDoor.h / 2,
+          livingRect.x + livingRect.w / 2,
+          livingRect.y + livingRect.h / 2,
         );
         expect(state.isFrontDoorOpened, isTrue);
         expect(engine.state.currentRoomId, 'family_house_front');
@@ -719,8 +725,8 @@ void main() {
 
         await tapScenePixel(
           tester,
-          livingDoor.x + livingDoor.w / 2,
-          livingDoor.y + livingDoor.h / 2,
+          livingRect.x + livingRect.w / 2,
+          livingRect.y + livingRect.h / 2,
         );
         expect(engine.state.currentRoomId, 'family_house_living');
       },
@@ -803,11 +809,9 @@ void main() {
         final targetArea = roomState.currentVisualBundle!.layout.touchAreas
             .firstWhere((ta) => ta.itemId == targetId);
 
-        await tapScenePixel(
-          tester,
-          targetArea.x + targetArea.w / 2,
-          targetArea.y + targetArea.h / 2,
-        );
+        roomState.setCameraZoom(1, pin: true);
+        await tester.pump();
+        await tapScenePixel(tester, 0, 0, area: targetArea.id);
         await tester.pump();
 
         expect(progress.word(targetId)?.ear.bien, greaterThanOrEqualTo(1));

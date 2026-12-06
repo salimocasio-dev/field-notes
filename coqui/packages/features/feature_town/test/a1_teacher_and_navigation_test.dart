@@ -1531,6 +1531,8 @@ void main() {
         expect(state.activeGuidanceBeat?.targetDoorwayId, 'door_to_living');
 
         // Tapping Mamá again continues to the next non-prop A1-1 item.
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
 

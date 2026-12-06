@@ -5,6 +5,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -63,14 +64,22 @@ void main() {
     TownTimeBlock block = TownTimeBlock.midday,
     String? guidedDoorwayId,
   }) {
-    final engine = PpEngine(w: lay.sizeW, h: lay.sizeH, s: 26);
-    final out = Uint32List(lay.sizeW * lay.sizeH);
+    final w = b.pictureW;
+    final h = b.pictureH;
+    final engine = PpEngine(
+      w: w,
+      h: h,
+      s: b.scene3d?.scale ?? 26,
+      originX: b.scene3d?.originX ?? 0,
+      originY: b.scene3d?.originY ?? 0,
+    );
+    final out = Uint32List(w * h);
     final pack = content.castPack(lay, const []);
     b.renderFrame(
       engine: engine,
       display: out,
-      frame: StoryFrame(lay.sizeW, lay.sizeH, 1),
-      cam: [0, 0, lay.sizeW, lay.sizeH],
+      frame: StoryFrame(w, h, 1),
+      cam: [0, 0, w, h],
       snapshot: TownSnapshot(
         currentBuildingId: lay.buildingId,
         currentRoomId: lay.id,
@@ -220,14 +229,35 @@ void main() {
       bool turns(String roomId, Set<String> flags) {
         final room = content.rooms[roomId]!;
         final b = build(room);
-        final fan = b.plan.items
-            .firstWhere((it) => it.animation == 'spin')
-            .rect;
         final a = render(b, room, flags: flags, tick: 0);
         final c = render(b, room, flags: flags, tick: 2);
-        for (var y = fan.y.floor(); y < (fan.y + fan.h).ceil(); y++) {
-          for (var x = fan.x.floor(); x < (fan.x + fan.w).ceil(); x++) {
-            if (a[y * room.sizeW + x] != c[y * room.sizeW + x]) return true;
+        final w = b.pictureW;
+        final h = b.pictureH;
+        final int x0;
+        final int y0;
+        final int x1;
+        final int y1;
+        if (b.is3dRoom) {
+          final fanHead = b.scene3d!
+              .bakeFor(TownTimeBlock.midday, TownRoomCorner.se)
+              .engine
+              .project(2.26, 2.06, 0.66);
+          x0 = (fanHead.sx - 20).floor().clamp(0, w - 1);
+          y0 = (fanHead.sy - 20).floor().clamp(0, h - 1);
+          x1 = (fanHead.sx + 20).ceil().clamp(0, w);
+          y1 = (fanHead.sy + 20).ceil().clamp(0, h);
+        } else {
+          final fan = b.plan.items
+              .firstWhere((it) => it.animation == 'spin')
+              .rect;
+          x0 = fan.x.floor();
+          y0 = fan.y.floor();
+          x1 = (fan.x + fan.w).ceil();
+          y1 = (fan.y + fan.h).ceil();
+        }
+        for (var y = y0; y < y1; y++) {
+          for (var x = x0; x < x1; x++) {
+            if (a[y * w + x] != c[y * w + x]) return true;
           }
         }
         return false;

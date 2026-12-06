@@ -2690,7 +2690,7 @@ void main() {
       });
 
       testWidgets(
-        '20. family_house_living on 320x844 pans to reach edge doorways (kitchen x=9..30, bathroom x=196..216)',
+        '20. home_living on 320x844 pans to reach edge doorway (kitchen x=9..30) and auto-pans on walk',
         (tester) async {
           final loaded = await tester.runAsync(() async {
             TownWorldSpritePack.resetCacheForTest();
@@ -2710,8 +2710,8 @@ void main() {
           addTearDown(tester.view.resetDevicePixelRatio);
 
           final snap = TownSnapshot(
-            currentBuildingId: 'family_house',
-            currentRoomId: 'family_house_living',
+            currentBuildingId: 'home',
+            currentRoomId: 'home_living',
             timeBlock: TownTimeBlock.morning,
             townDay: 1,
             learnerLevel: CefrLevel.a1,
@@ -2764,25 +2764,14 @@ void main() {
           await tester.pump();
           expect(
             engine.commands.whereType<TravelTo>().map((c) => c.roomId),
-            contains('family_house_kitchen'),
+            contains('home_kitchen'),
           );
 
-          // Pan left (-deltaX) to bring right bathroom doorway (x=196..216) into [0..320].
+          // Pan left (-deltaX) to bring the right edge into [0..320].
           await tester.drag(stageFinder, const Offset(-400, 0));
           await tester.pump();
           final rightEdgeRect = tester.getRect(stageFinder);
           expect(rightEdgeRect.right, closeTo(320.0, 0.5));
-          final bathCenterX = rightEdgeRect.left + 206.0 * scale;
-          final bathCenterY = rightEdgeRect.top + 223.5 * scale;
-          expect(bathCenterX, inInclusiveRange(0.0, 320.0));
-
-          engine.commands.clear();
-          await tester.tapAt(Offset(bathCenterX, bathCenterY));
-          await tester.pump();
-          expect(
-            engine.commands.whereType<TravelTo>().map((c) => c.roomId),
-            contains('family_house_bathroom'),
-          );
 
           // Walking toward the left walkable floor also auto-pans camera toward left edge.
           await tester.tapAt(

@@ -7,7 +7,6 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -363,6 +362,8 @@ void main() {
           final state = tester.state<TownRoomScreenState>(
             find.byType(TownRoomScreen),
           );
+          state.setCameraZoom(1, pin: true);
+          await tester.pump();
           final door = state.currentVisualBundle!.layout.doorways.firstWhere(
             (d) => d.id == 'door_to_living',
           );
@@ -383,7 +384,12 @@ void main() {
           expect(engine.state.currentRoomId, 'family_house_front');
 
           // Walk back onto the porch, then tap the door a second time: sets pendingDoorway and walks before entering.
-          await tapScenePixel(tester, 108, 300);
+          final porchPic = state.currentVisualBundle!.projectFloorPoint(
+            108,
+            300,
+            corner: state.activeRoomCorner,
+          );
+          await tapScenePixel(tester, porchPic.x, porchPic.y);
           await tester.pump();
           await _pumpWalkingTicks(tester, maxTicks: 40);
           expect(engine.state.currentRoomId, 'family_house_front');
@@ -454,7 +460,18 @@ void main() {
           );
 
           // Tap floor at the kitchen doorway threshold (NOT the doorway rect) to walk into it.
-          await tapScenePixel(tester, kitchenThreshold.x, kitchenThreshold.y);
+          state.setCameraZoom(1, pin: true);
+          await tester.pump();
+          final kitchenThresholdPic = livingBundle.projectFloorPoint(
+            kitchenThreshold.x,
+            kitchenThreshold.y,
+            corner: state.activeRoomCorner,
+          );
+          await tapScenePixel(
+            tester,
+            kitchenThresholdPic.x,
+            kitchenThresholdPic.y,
+          );
           await tester.pump();
 
           await _pumpWalkingTicks(
@@ -660,7 +677,14 @@ void main() {
         );
 
         // Tapping porch floor does not open map.
-        await tapScenePixel(tester, 108, 300);
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
+        final porchPic1 = bundle.projectFloorPoint(
+          108,
+          300,
+          corner: state.activeRoomCorner,
+        );
+        await tapScenePixel(tester, porchPic1.x, porchPic1.y);
         await tester.pump();
         await _pumpWalkingTicks(tester, maxTicks: 30);
         expect(mapOpened, 0);
@@ -675,13 +699,23 @@ void main() {
         expect(mapOpened, 1);
 
         // Walking back onto porch re-arms exit_to_town_map, then walking down opens it again.
-        await tapScenePixel(tester, 108, 280);
+        final porchPic2 = bundle.projectFloorPoint(
+          108,
+          280,
+          corner: state.activeRoomCorner,
+        );
+        await tapScenePixel(tester, porchPic2.x, porchPic2.y);
         await tester.pump();
         await _pumpWalkingTicks(tester, maxTicks: 40);
         expect(state.disarmedDoorwayIds, isNot(contains('exit_to_town_map')));
 
         final exitThreshold = bundle.doorwayThresholdPoint(exitDoor);
-        await tapScenePixel(tester, exitThreshold.x, exitThreshold.y);
+        final exitPic = bundle.projectFloorPoint(
+          exitThreshold.x,
+          exitThreshold.y,
+          corner: state.activeRoomCorner,
+        );
+        await tapScenePixel(tester, exitPic.x, exitPic.y);
         await tester.pump();
         await _pumpWalkingTicks(tester, stopWhen: () => mapOpened > 1);
         expect(mapOpened, 2);
@@ -808,20 +842,24 @@ void main() {
         worldSprites: world,
         initialBlock: TownTimeBlock.morning,
       );
-      final chevrons = TownRoomBaker.bake(
-        bundle.plan,
-        TownTimeBlock.morning,
-      ).chevrons;
-      expect(chevrons.length, 5);
+      expect(room.doorways.length, 5);
+      final w = bundle.pictureW;
+      final h = bundle.pictureH;
 
       Uint32List render(int tick, String? guidedDoorwayId) {
-        final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
-        final out = Uint32List(room.sizeW * room.sizeH);
+        final engine = PpEngine(
+          w: w,
+          h: h,
+          s: bundle.scene3d?.scale ?? 26,
+          originX: bundle.scene3d?.originX ?? 0,
+          originY: bundle.scene3d?.originY ?? 0,
+        );
+        final out = Uint32List(w * h);
         bundle.renderFrame(
           engine: engine,
           display: out,
-          frame: StoryFrame(room.sizeW, room.sizeH, 1),
-          cam: [0, 0, room.sizeW, room.sizeH],
+          frame: StoryFrame(w, h, 1),
+          cam: [0, 0, w, h],
           snapshot: TownSnapshot(
             currentBuildingId: 'family_house',
             currentRoomId: 'family_house_living',
@@ -847,12 +885,12 @@ void main() {
 
       int movedNear(Uint32List a, Uint32List b, double cx, double cy) {
         var n = 0;
-        for (var y = (cy - 6).round(); y <= (cy + 6).round(); y++) {
-          for (var x = (cx - 6).round(); x <= (cx + 6).round(); x++) {
-            if (x < 0 || y < 0 || x >= room.sizeW || y >= room.sizeH) {
+        for (var y = (cy - 18).round(); y <= (cy + 18).round(); y++) {
+          for (var x = (cx - 18).round(); x <= (cx + 18).round(); x++) {
+            if (x < 0 || y < 0 || x >= w || y >= h) {
               continue;
             }
-            if (a[y * room.sizeW + x] != b[y * room.sizeW + x]) n++;
+            if (a[y * w + x] != b[y * w + x]) n++;
           }
         }
         return n;
@@ -863,8 +901,10 @@ void main() {
       final u0 = render(0, null);
       final u2 = render(2, null);
 
-      for (final c in chevrons) {
-        if (c.doorwayId == 'door_to_kitchen') {
+      for (final d in room.doorways) {
+        final tp = bundle.doorwayThresholdPoint(d);
+        final c = bundle.projectFloorPoint(tp.x, tp.y);
+        if (d.id == 'door_to_kitchen') {
           expect(
             movedNear(g0, g2, c.x, c.y),
             greaterThan(0),
@@ -880,7 +920,7 @@ void main() {
           expect(
             movedNear(g0, g2, c.x, c.y),
             0,
-            reason: 'Unguided doorway ${c.doorwayId} must not pulse',
+            reason: 'Unguided doorway ${d.id} must not pulse',
           );
         }
         expect(

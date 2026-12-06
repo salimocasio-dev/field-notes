@@ -90,7 +90,7 @@ void main() {
   test(
     'feedback is never behind a cut-out: held badge and need icon are whole',
     () {
-      for (final id in const ['family_house_living', 'colmado_interior']) {
+      for (final id in const ['home_living', 'colmado_interior']) {
         final block = id == 'colmado_interior'
             ? TownTimeBlock.midday
             : TownTimeBlock.evening;
@@ -111,7 +111,7 @@ void main() {
       }
       // the player stands behind the sofa and the counter: the top-need icon must still be drawn over everything
       for (final e in {
-        'family_house_living': (x: 68.0, y: 196.0),
+        'home_living': (x: 68.0, y: 196.0),
         'colmado_interior': (x: 100.0, y: 214.0),
       }.entries) {
         final block = e.key == 'colmado_interior'
@@ -140,12 +140,12 @@ void main() {
 
   test('the need icon of a child sits just above the head', () {
     final plain = render(
-      'family_house_living',
+      'home_living',
       TownTimeBlock.evening,
       at: (x: 108.0, y: 300.0),
     );
     final hungry = render(
-      'family_house_living',
+      'home_living',
       TownTimeBlock.evening,
       at: (x: 108.0, y: 300.0),
       needs: const {NeedArea.hungry: NeedSeverity.high},
