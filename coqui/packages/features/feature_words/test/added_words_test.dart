@@ -8,6 +8,7 @@ import 'package:feature_words/src/motion.dart';
 import 'package:feature_words/src/word_sheet.dart';
 import 'package:feature_words/src/word_parts.dart' show GameChip, WordPicture;
 import 'package:feature_words/src/wording.dart';
+import 'package:feature_words/src/words_tab.dart';
 import 'package:feature_words/src/words_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -331,15 +332,7 @@ void main() {
         find.bySemanticsLabel(RegExp('^${WordsWording.meaningLabel}')),
         findsOneWidget,
       );
-      await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('add-goal-field')),
-          matching: find.bySemanticsLabel(WordsWording.goalLabel),
-        ),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('add-goal-field')), findsNothing);
       handle.dispose();
     });
 
@@ -439,7 +432,7 @@ void main() {
       expect(meaning(), '');
     });
 
-    testWidgets('switching between a word and a goal stops a playing clip', (
+    testWidgets('editing the word and closing the sheet stop a playing clip', (
       tester,
     ) async {
       final clips = GateClips();
@@ -453,10 +446,19 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(clips.open, isNotEmpty);
-      final stops = clips.stops;
-      await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
-      await tester.pumpAndSettle();
-      expect(clips.stops, greaterThan(stops));
+      final stopsBeforeEdit = clips.stops;
+      await _type(tester, _wordField, 'zapatos');
+      expect(clips.stops, greaterThan(stopsBeforeEdit));
+
+      await _type(tester, _wordField, 'zapato');
+      await tester.tap(
+        inSheet(find.byKey(const ValueKey('speaker:solo-zapato'))),
+      );
+      await tester.pump();
+      await tester.pump();
+      final stopsBeforeClose = clips.stops;
+      await closeSheet(tester);
+      expect(clips.stops, greaterThan(stopsBeforeClose));
     });
 
     testWidgets('a double tap adds once', (tester) async {
@@ -630,66 +632,77 @@ void main() {
     );
   });
 
-  group('a goal', () {
+  group('add sheet without goals and unsupported store', () {
     testWidgets(
-      'is kept apart from words: no count changes, no "comes later"',
+      'shows "+ Add a word", has no goal UI, and leaves pre-saved goals untouched',
       (tester) async {
         final rig = addedRig();
+        rig.progress.add('talk to my 1-year-old');
         await pumpTab(tester, rig);
-        final heading = WordsWording.chartHeading(_listeningTotal(rig))
-            .toUpperCase();
+        expect(find.text('+ Add a word'), findsOneWidget);
+
         await _openAdd(tester);
-        expect(inSheet(find.text(WordsWording.kindWord)), findsOneWidget);
-        await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
-        await tester.pumpAndSettle();
-        expect(inSheet(find.text(WordsWording.goalExample)), findsOneWidget);
-        expect(inSheet(find.text(WordsWording.goalNote)), findsOneWidget);
-        await _type(
-          tester,
-          inSheet(find.byKey(const Key('add-goal-field'))),
-          'talk to my son',
-        );
-        await tester.tap(inSheet(find.byKey(const Key('add-goal-save'))));
-        await tester.pumpAndSettle();
-        expect(sheet, findsOneWidget);
-        expect(rig.progress.added, ['talk to my son']);
-        expect(rig.progress.addedWords, isEmpty);
-        expect(find.textContaining('comes later'), findsNothing);
-        expect(find.textContaining('Material for it'), findsNothing);
-        await closeSheet(tester);
-        expect(dueCardCount(tester), '14');
-        expect(find.text(heading), findsOneWidget);
-        expect(find.byKey(const Key('words-notice')), findsNothing);
+        expect(tester.widget<NocheSheet>(sheet).title, 'Add a word');
+        for (final label in const [
+          'A word',
+          'A goal',
+          'Save goal',
+          'Your goals',
+          'YOUR GOALS',
+          'talk to my 1-year-old',
+        ]) {
+          expect(inSheet(find.text(label)), findsNothing, reason: label);
+        }
+        expect(inSheet(find.byKey(const Key('add-goal-field'))), findsNothing);
+        expect(inSheet(find.byKey(const Key('add-goal-save'))), findsNothing);
+
+        await _addUnknown(tester, 'zapato', 'shoe');
+        expect(rig.progress.added, ['talk to my 1-year-old']);
+        expect(rig.progress.addedWords.single.word, 'zapato');
       },
     );
 
-    testWidgets('a store that holds no added words offers only the goal', (
-      tester,
-    ) async {
-      final rig = Rig();
-      final plain = fakeServices(
-        course: rig.course,
-        progress: _NoAddedWords(),
-        clock: rig.clock,
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: coquiTheme(),
-          home: Scaffold(
-            body: AddBoxSheetBody(
-              services: plain,
-              close: () {},
-              onAdded: (_) {},
-              onSee: (_) {},
+    testWidgets(
+      'a store that holds no added words hides the add pill and does not fall back to a goal form',
+      (tester) async {
+        final rig = Rig();
+        final plain = fakeServices(
+          course: rig.course,
+          progress: _NoAddedWords(),
+          clock: rig.clock,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: Scaffold(body: WordsTab(services: plain)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('words-add-pill')), findsNothing);
+        expect(find.text('+ Add a word'), findsNothing);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: Scaffold(
+              body: AddBoxSheetBody(
+                services: plain,
+                close: () {},
+                onAdded: (_) {},
+                onSee: (_) {},
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text(WordsWording.kindWord), findsNothing);
-      expect(find.text(WordsWording.goalLabel), findsOneWidget);
-      expect(find.byKey(const Key('add-goal-field')), findsOneWidget);
-    });
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('add-goal-field')), findsNothing);
+        expect(find.byKey(const Key('add-goal-save')), findsNothing);
+        expect(find.byKey(const Key('add-word-field')), findsNothing);
+        expect(find.text('Save goal'), findsNothing);
+        expect(find.text('A goal'), findsNothing);
+        expect(find.text('Your goals'), findsNothing);
+      },
+    );
   });
 
   group('the word sheet of an added word', () {
@@ -1143,22 +1156,6 @@ void main() {
       }
       await _type(tester, _meaningField, longMeaning);
       expect(tester.takeException(), isNull);
-      await tester.ensureVisible(inSheet(find.text(WordsWording.kindGoal)));
-      await tester.pumpAndSettle();
-      await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
-      await tester.pumpAndSettle();
-      await _type(
-        tester,
-        inSheet(find.byKey(const Key('add-goal-field'))),
-        longMeaning,
-      );
-      await tester.ensureVisible(
-        inSheet(find.byKey(const Key('add-goal-save'))),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(inSheet(find.byKey(const Key('add-goal-save'))));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
     }
 
     Future<void> wordSheetFits(WidgetTester tester, Rig rig, String w) async {
@@ -1384,6 +1381,21 @@ void main() {
 class _NoAddedWords implements ProgressStore {
   @override
   Stream<void> get changes => const Stream.empty();
+
+  @override
+  List<WordRecord> get words => const [];
+
+  @override
+  Map<String, dynamic>? get levelResult => null;
+
+  @override
+  List<String> due(Skill skill, {int? at}) => const [];
+
+  @override
+  bool played(String id) => false;
+
+  @override
+  bool openForSpeaking(String word) => false;
 
   @override
   List<String> get added => const [];

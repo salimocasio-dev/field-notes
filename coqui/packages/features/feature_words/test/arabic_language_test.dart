@@ -152,19 +152,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(rig.nav.routes, [const ReviewRoute()]);
 
-        // Adding a goal via the header pill saves it and lists it.
+        // Adding an Arabic word via the header pill saves it without goal UI.
         await tester.tap(addPill);
         await tester.pumpAndSettle();
-        await tester.tap(inSheet(find.text(WordsWording.kindGoal)));
-        await tester.pumpAndSettle();
+        expect(
+          tester.widget<NocheSheet>(sheet).title,
+          WordsWording.addSheetTitle,
+        );
+        expect(find.byKey(const Key('add-goal-field')), findsNothing);
         await tester.enterText(
-          inSheet(find.byType(TextField)),
-          'Speak with Tariq',
+          inSheet(find.byKey(const Key('add-word-field'))),
+          'قطة',
         );
         await tester.pumpAndSettle();
-        await tester.tap(inSheet(find.text(WordsWording.saveGoal)));
+        await tester.enterText(
+          inSheet(find.byKey(const Key('add-meaning-field'))),
+          'cat',
+        );
         await tester.pumpAndSettle();
-        expect(inSheet(find.text('Speak with Tariq')), findsOneWidget);
+        await tester.tap(inSheet(find.byKey(const Key('add-submit'))));
+        await tester.pumpAndSettle();
+        expect(rig.progress.addedWords.map((a) => a.word), contains('قطة'));
       },
     );
 

@@ -20,11 +20,14 @@ class WordsModule implements FeatureModule {
     builder: (_) => WordsTab(services: s),
   );
 
-  /// Answers its own tab and [AddWordRoute]; null for everything else.
+  /// Answers its own tab and, when [Services.progress] supports added words,
+  /// [AddWordRoute]; returns null for everything else (including [AddWordRoute]
+  /// when `s.progress.supportsAddedWords` is false).
   @override
   Widget? screenFor(AppRoute route, Services s) => switch (route) {
     TabRoute(tab: 'words') => WordsTab(services: s),
-    AddWordRoute() => AddWordSheet(services: s),
+    AddWordRoute() =>
+      s.progress.supportsAddedWords ? AddWordSheet(services: s) : null,
     _ => null,
   };
 }

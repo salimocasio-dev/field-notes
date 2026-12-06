@@ -52,6 +52,16 @@ void main() {
     }
   });
 
+  test(
+    'screenFor returns null for AddWordRoute when supportsAddedWords is false',
+    () {
+      final s = fakeServices(progress: _PlainProgressStore());
+      const m = WordsModule();
+      expect(m.screenFor(const TabRoute('words'), s), isNotNull);
+      expect(m.screenFor(const AddWordRoute(), s), isNull);
+    },
+  );
+
   testWidgets('the tab renders Words rows from sample stories', (tester) async {
     final rig = Rig();
     await rig.playSampleStories();
@@ -127,4 +137,34 @@ void main() {
       expect(find.byType(NocheSegmented<WordsSkill>), findsOneWidget);
     });
   });
+}
+
+/// Minimal [ProgressStore] stub without [AddedWordsProgressStore].
+class _PlainProgressStore implements ProgressStore {
+  @override
+  Stream<void> get changes => const Stream.empty();
+
+  @override
+  List<WordRecord> get words => const [];
+
+  @override
+  Map<String, dynamic>? get levelResult => null;
+
+  @override
+  List<String> due(Skill skill, {int? at}) => const [];
+
+  @override
+  bool played(String id) => false;
+
+  @override
+  bool openForSpeaking(String word) => false;
+
+  @override
+  List<String> get added => const [];
+
+  @override
+  void add(String wordOrGoal) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
