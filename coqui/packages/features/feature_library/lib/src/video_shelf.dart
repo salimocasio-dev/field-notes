@@ -1,0 +1,123 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Returns the YouTube `mqdefault.jpg` thumbnail URL for a valid [videoId],
+/// or `null` when [videoId] is null or invalid.
+String? youTubeThumbnailUrl(String? videoId) =>
+    videoId != null && isYouTubeVideoId(videoId)
+    ? 'https://i.ytimg.com/vi/$videoId/mqdefault.jpg'
+    : null;
+
+/// Kind of item rendered on the Library Videos shelf.
+enum LibraryVideoKind { video, playlist }
+
+/// Display model for one card on the Library Videos shelf.
+@immutable
+class LibraryVideoCard {
+  const LibraryVideoCard({
+    required this.id,
+    required this.kind,
+    this.title = '',
+    this.thumbnailVideoId,
+    this.openVideoId,
+    this.playlistId,
+    this.durationSeconds,
+    this.watchedSeconds,
+    this.totalMinutes,
+    this.watchedMinutes,
+    this.videoCount,
+    this.watchedCount,
+    this.cefrLevel,
+    this.accent,
+    this.suggested = false,
+  });
+
+  final String id;
+  final LibraryVideoKind kind;
+  final String title;
+  final String? thumbnailVideoId;
+  final String? openVideoId;
+  final String? playlistId;
+  final int? durationSeconds;
+  final int? watchedSeconds;
+  final int? totalMinutes;
+  final int? watchedMinutes;
+  final int? videoCount;
+  final int? watchedCount;
+  final String? cefrLevel;
+  final String? accent;
+  final bool suggested;
+
+  /// Whether this card carries a non-empty title rather than needing an English fallback.
+  bool get hasTitle => title.trim().isNotEmpty;
+
+  String? get thumbnailUrl => youTubeThumbnailUrl(thumbnailVideoId);
+
+  int? get effectiveTotalMinutes {
+    if (totalMinutes != null && totalMinutes! > 0) return totalMinutes;
+    if (durationSeconds != null && durationSeconds! > 0) {
+      return (durationSeconds! / 60).round().clamp(1, 1000000);
+    }
+    return null;
+  }
+
+  int? get effectiveWatchedMinutes {
+    if (watchedMinutes != null && watchedMinutes! > 0) return watchedMinutes;
+    if (watchedSeconds != null && watchedSeconds! > 0) {
+      return (watchedSeconds! / 60).round().clamp(
+        1,
+        effectiveTotalMinutes ?? 1000000,
+      );
+    }
+    return null;
+  }
+
+  double? get progressFraction {
+    if (kind != LibraryVideoKind.video) return null;
+    if (durationSeconds != null &&
+        durationSeconds! > 0 &&
+        watchedSeconds != null &&
+        watchedSeconds! > 0) {
+      return (watchedSeconds! / durationSeconds!).clamp(0.0, 1.0);
+    }
+    final total = effectiveTotalMinutes;
+    final watched = effectiveWatchedMinutes;
+    if (total != null && total > 0 && watched != null && watched > 0) {
+      return (watched / total).clamp(0.0, 1.0);
+    }
+    return null;
+  }
+
+  AppRoute get route {
+    if (openVideoId != null && isYouTubeVideoId(openVideoId!)) {
+      return VideoRoute(
+        openVideoId!,
+        playlistId: kind == LibraryVideoKind.playlist
+            ? (playlistId ?? id)
+            : playlistId,
+      );
+    }
+    return const VideosRoute();
+  }
+}
+
+/// Snapshot of cards to show on the Library Videos shelf.
+@immutable
+class LibraryVideoShelfData {
+  const LibraryVideoShelfData({required this.cards, required this.hasSaved});
+
+  /// Empty Videos shelf shown when no saved videos or suggested playlists exist.
+  static const LibraryVideoShelfData empty = LibraryVideoShelfData(
+    cards: [],
+    hasSaved: false,
+  );
+
+  final List<LibraryVideoCard> cards;
+  final bool hasSaved;
+}
+
+/// Contract/adapter callback supplying Videos shelf data for [services].
+typedef LibraryVideoShelfSource = LibraryVideoShelfData Function(
+  Services services,
+);

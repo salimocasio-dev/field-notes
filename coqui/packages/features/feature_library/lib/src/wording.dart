@@ -13,9 +13,70 @@ abstract final class LibraryWording {
   static const String storiesSection = 'Stories';
   static const String booksSection = 'Books';
   static const String videosSection = 'Videos';
-  static const String videosEntryTitle = 'Open videos';
-  static const String videosEntrySubtitle =
-      'Saved videos and suggestions for your level.';
+  static const String allVideos = 'All videos';
+  static const String videosEmptyPrompt =
+      'Nothing saved yet. These fit your level.';
+  static const String videosEmptyNoSuggestions = 'Nothing saved yet.';
+  static const String savedVideoFallbackTitle = 'Saved video';
+  static const String savedPlaylistFallbackTitle = 'Saved playlist';
+  static const String videoThumbnailSemantic = 'Video thumbnail';
+
+  static String videoMeta({int? watchedMinutes, int? totalMinutes}) {
+    if (totalMinutes != null &&
+        totalMinutes > 0 &&
+        watchedMinutes != null &&
+        watchedMinutes > 0) {
+      return 'YouTube · $watchedMinutes of $totalMinutes min';
+    }
+    if (totalMinutes != null && totalMinutes > 0) {
+      return 'YouTube · $totalMinutes min';
+    }
+    return 'YouTube';
+  }
+
+  static String savedPlaylistMeta({int? watchedCount, int? videoCount}) {
+    if (watchedCount != null &&
+        watchedCount >= 0 &&
+        videoCount != null &&
+        videoCount > 0) {
+      return 'Playlist · $watchedCount of $videoCount';
+    }
+    if (videoCount != null && videoCount > 0) {
+      return videoCount == 1
+          ? 'Playlist · 1 video'
+          : 'Playlist · $videoCount videos';
+    }
+    return 'Playlist';
+  }
+
+  static String suggestedPlaylistMeta({String? cefrLevel, String? accent}) {
+    final parts = <String>[
+      'Playlist',
+      if (cefrLevel != null && cefrLevel.trim().isNotEmpty)
+        'Level ${cefrLevel.trim()}',
+      if (accent != null && accent.trim().isNotEmpty) accent.trim(),
+    ];
+    return parts.join(' · ');
+  }
+
+  static String videoDurationBadge({int? durationSeconds, int? totalMinutes}) {
+    if (durationSeconds != null && durationSeconds > 0) {
+      final hours = durationSeconds ~/ 3600;
+      final minutes = (durationSeconds % 3600) ~/ 60;
+      final seconds = durationSeconds % 60;
+      final secText = seconds.toString().padLeft(2, '0');
+      if (hours > 0) {
+        final minText = minutes.toString().padLeft(2, '0');
+        return '$hours:$minText:$secText';
+      }
+      return '$minutes:$secText';
+    }
+    if (totalMinutes != null && totalMinutes > 0) {
+      return '$totalMinutes min';
+    }
+    return '';
+  }
+
   static const String newStoryLocked = 'Come back when you learn more words.';
   static const String newStoryOpen = 'A new story at your level';
   static const String writeMyStory = 'Write my story';
