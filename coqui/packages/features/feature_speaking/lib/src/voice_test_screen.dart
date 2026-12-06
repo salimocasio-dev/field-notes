@@ -283,10 +283,14 @@ class _VoiceTestScreenState extends State<VoiceTestScreen> {
         s == VoiceTestState.proc ||
         s == VoiceTestState.done;
     final Widget? mic = showMic
-        ? NocheMic(
+        ? NocheMic.custom(
             key: const Key('voice-test-mic'),
             state: nocheMicStateForVoiceTest(s, ok: c.current.ok),
-            language: lang,
+            micWords: lang.micWords,
+            script: lang.script,
+            textDirection: lang.uiTextDirection,
+            locale: lang.uiLocale,
+            a11yWords: lang.a11yWords,
             level: s == VoiceTestState.listen ? 0.6 : 0.0,
             compactLabel: true,
             labelGap: 8,

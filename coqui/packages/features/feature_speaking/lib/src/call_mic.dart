@@ -3,6 +3,7 @@ library;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_speaking/src/call_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -40,9 +41,13 @@ Widget buildCallNocheMic({
   double barGroupGap = NocheMic.defaultBarGroupGap,
   String? semanticLabel,
   VoidCallback? onPressed,
-}) => NocheMic(
+}) => NocheMic.custom(
   state: nocheMicStateForCall(state),
-  language: language,
+  micWords: language.micWords,
+  script: language.script,
+  textDirection: language.uiTextDirection,
+  locale: language.uiLocale,
+  a11yWords: language.a11yWords,
   level: callMicLevel(state: state, ring: ring, wave: wave),
   compactLabel: compactLabel,
   labelGap: labelGap,
