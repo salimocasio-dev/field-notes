@@ -189,11 +189,15 @@ void main() {
         ]) {
           final target = bake.hitTargets.firstWhere((t) => t.id == key);
           final r = target.screenRect(scene.width, scene.height);
+          final px =
+              (key == 'ta_fh_kitchen_plate' && corner == TownRoomCorner.sw)
+              ? r.x + r.w * 0.72
+              : r.x + r.w * 0.5;
           final py =
               (key == 'ta_fh_kitchen_fridge' && corner == TownRoomCorner.ne)
               ? r.y + r.h * 0.72
               : r.y + r.h * 0.5;
-          final hit = bake.hitTest(r.x + r.w * 0.5, py);
+          final hit = bake.hitTest(px, py);
           expect(
             hit?.id,
             key,

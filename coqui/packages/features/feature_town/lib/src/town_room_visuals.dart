@@ -1817,7 +1817,8 @@ class TownRoomVisualBundle {
     final dirtyProp = scene3d?.pointPack?['prop_dirty_dishes'];
     if (activeFlags.contains(TownVisualFlags.needMessyHome) &&
         dirtyProp != null) {
-      e3d.drawPointProp(
+      TownRoom3dRenderer.drawPointPropSolid(
+        e3d,
         dirtyProp,
         0.96,
         -2.16,

@@ -270,7 +270,7 @@ final class TownKitchen3dScene {
     double shadeBias,
   ) {
     if (z <= 0.16) {
-      return b.shade(const [236, 232, 214], 2.5 + shadeBias, along, z, 0.15);
+      return b.shade(const [236, 232, 214], 2.5 + shadeBias, along, z, 0.08);
     }
     if (z <= 1.18) {
       const tileSize = 0.24;
@@ -279,12 +279,12 @@ final class TownKitchen3dScene {
       if (gx < 0.06 || gz < 0.06) {
         return e.rgb(188, 212, 224);
       }
-      return b.shade(const [150, 196, 222], 2.7 + shadeBias, along, z, 0.22);
+      return b.shade(const [150, 196, 222], 2.7 + shadeBias, along, z, 0.10);
     }
     if (z <= 2.62) {
-      return b.shade(const [244, 232, 200], 2.8 + shadeBias, along, z, 0.30);
+      return b.shade(const [244, 232, 200], 2.50 + shadeBias, along, z, 0.08);
     }
-    return b.shade(const [180, 134, 88], 2.4 + shadeBias, along, z, 0.25);
+    return b.shade(const [180, 134, 88], 2.4 + shadeBias, along, z, 0.08);
   }
 
   void _drawWalls(PpEngine e, PpBuild b, TownTimeBlock block) {
@@ -309,7 +309,7 @@ final class TownKitchen3dScene {
           final z = v * wallH;
           // Cut window opening x in [0.18, 1.52], z in [1.18, 2.34]
           if (wx >= 0.18 && wx <= 1.52 && z >= 1.18 && z <= 2.34) return 0;
-          return _wallSurfaceColor(e, b, wx, z, 0.15);
+          return _wallSurfaceColor(e, b, wx, z, 0.05);
         },
       );
       b.planeQuad([-outerW, -outerD, wallH], [outerW * 2, 0.0, 0.0], [
@@ -332,7 +332,7 @@ final class TownKitchen3dScene {
           final wx = -halfW + u * (halfW * 2);
           final z = v * wallH;
           if (wx >= -0.72 && wx <= 0.72 && z <= 2.12) return 0;
-          return _wallSurfaceColor(e, b, wx, z, -0.05);
+          return _wallSurfaceColor(e, b, wx, z, -0.10);
         },
       );
       b.planeQuad([-outerW, halfD, wallH], [outerW * 2, 0.0, 0.0], [
@@ -376,7 +376,7 @@ final class TownKitchen3dScene {
         (u, v) {
           final wy = -halfD + u * (halfD * 2);
           final z = v * wallH;
-          return _wallSurfaceColor(e, b, wy, z, -0.35);
+          return _wallSurfaceColor(e, b, wy, z, -0.30);
         },
       );
       b.planeQuad([halfW, -outerD, wallH], [wallT, 0.0, 0.0], [
@@ -504,15 +504,22 @@ final class TownKitchen3dScene {
     b.fastBlock(-0.72, 2.24, 0.0, 0.72, 2.60, 0.02, const [134, 84, 52]);
 
     if (e.cameraFacing(0, -1) > 0) {
-      // Glimpse of warm living room beyond + wooden door jambs & header.
-      final beyondTone = block == TownTimeBlock.night
-          ? const [46, 48, 70]
-          : const [166, 134, 102];
-      b.planeQuad([-0.72, halfD + 0.14, 0.0], [1.44, 0.0, 0.0], [
-        0.0,
-        0.0,
-        2.12,
-      ], (u, v) => b.shade(beyondTone, 2.0 + v * 0.6, u, v));
+      // Clean warm living-room interior glimpse + wooden door jambs & header.
+      final isNight = block == TownTimeBlock.night;
+      final floorRgb = isNight ? const [54, 46, 56] : const [176, 132, 88];
+      final wallRgb = isNight ? const [48, 52, 74] : const [184, 156, 122];
+      b.planeQuad(
+        [-0.72, halfD + 0.14, 0.0],
+        [1.44, 0.0, 0.0],
+        [0.0, 0.0, 2.12],
+        (u, v) {
+          if (v < 0.18) {
+            return e.rgb(floorRgb[0], floorRgb[1], floorRgb[2]);
+          }
+          final grad = 0.94 + 0.08 * v;
+          return e.rgb(wallRgb[0] * grad, wallRgb[1] * grad, wallRgb[2] * grad);
+        },
+      );
       const jamb = [148, 100, 62];
       b.fastBlock(-0.78, halfD - 0.04, 0.0, -0.68, halfD + 0.16, 2.16, jamb);
       b.fastBlock(0.68, halfD - 0.04, 0.0, 0.78, halfD + 0.16, 2.16, jamb);
@@ -572,9 +579,11 @@ final class TownKitchen3dScene {
     b.fastBlock(0.92, -2.50, 1.22, 0.98, -2.26, 1.28, chrome);
     b.drum(0.95, -2.28, 1.14, 1.24, 0.025, chrome);
 
-    // Open oak wall shelves on North edge (drawn in all 4 corner views).
+    // Open oak wall shelves on North edge with grounded hutch uprights down to counter height.
     const shelfWood = [176, 128, 82];
     const bracketWood = [126, 86, 52];
+    b.fastBlock(-2.02, -2.58, 0.92, -1.94, -2.48, 2.06, bracketWood);
+    b.fastBlock(-0.26, -2.58, 0.92, -0.18, -2.48, 2.06, bracketWood);
     for (final z0 in const [1.48, 1.98]) {
       b.fastBlock(-2.02, -2.60, z0, -0.18, -2.18, z0 + 0.08, shelfWood);
       b.fastBlock(-1.94, -2.58, z0 - 0.12, -1.86, -2.30, z0, bracketWood);
@@ -604,22 +613,11 @@ final class TownKitchen3dScene {
       TownPoint? standPoint,
       ({double w, double d, double h})? fallbackSize,
       List<num> fallbackColor = const [184, 154, 122],
-      ({double w, double d, double h, List<num> color})? solidCore,
     }) {
       final prop = pack?[propId];
       if (prop != null) {
-        if (solidCore != null) {
-          b.fastBlock(
-            wx - solidCore.w * 0.5,
-            wy - solidCore.d * 0.5,
-            floorZ + 0.02,
-            wx + solidCore.w * 0.5,
-            wy + solidCore.d * 0.5,
-            floorZ + solidCore.h,
-            solidCore.color,
-          );
-        }
-        e.drawPointProp(
+        TownRoom3dRenderer.drawPointPropSolid(
+          e,
           prop,
           wx,
           wy,
@@ -693,7 +691,6 @@ final class TownKitchen3dScene {
       standPoint: standAtWorld(-1.55, -1.20),
       fallbackSize: (w: 0.85, d: 0.85, h: 1.82),
       fallbackColor: const [210, 224, 232],
-      solidCore: (w: 0.72, d: 0.72, h: 1.66, color: const [184, 210, 206]),
     );
 
     placeProp(
@@ -706,7 +703,6 @@ final class TownKitchen3dScene {
       propScale: 1.08,
       fallbackSize: (w: 0.82, d: 0.82, h: 1.08),
       fallbackColor: const [188, 192, 196],
-      solidCore: (w: 0.72, d: 0.72, h: 0.96, color: const [64, 68, 72]),
     );
 
     placeProp(
@@ -772,10 +768,10 @@ final class TownKitchen3dScene {
       touchAreaId: 'ta_fh_kitchen_plate',
       itemId: 'item_plate',
       propId: 'prop_plate',
-      wx: 0.78,
-      wy: 0.42,
+      wx: 0.92,
+      wy: 0.44,
       floorZ: tableTopZ,
-      propScale: 0.36,
+      propScale: 0.34,
       castShadow: false,
       standPoint: tableStand,
       fallbackSize: (w: 0.34, d: 0.34, h: 0.06),
@@ -786,10 +782,10 @@ final class TownKitchen3dScene {
       touchAreaId: 'ta_fh_kitchen_cup',
       itemId: 'item_cup',
       propId: 'prop_mug',
-      wx: 0.78,
-      wy: 0.92,
+      wx: 0.84,
+      wy: 0.88,
       floorZ: tableTopZ,
-      propScale: 0.30,
+      propScale: 0.28,
       castShadow: false,
       standPoint: tableStand,
       fallbackSize: (w: 0.24, d: 0.24, h: 0.24),
@@ -800,11 +796,11 @@ final class TownKitchen3dScene {
       touchAreaId: 'ta_fh_kitchen_fork',
       itemId: 'item_fork',
       propId: 'prop_cutlery',
-      wx: 1.16,
-      wy: 0.36,
+      wx: 0.72,
+      wy: 0.56,
       floorZ: tableTopZ,
       yaw: 0.0,
-      propScale: 0.30,
+      propScale: 0.20,
       castShadow: false,
       standPoint: tableStand,
       fallbackSize: (w: 0.24, d: 0.12, h: 0.24),
@@ -815,11 +811,11 @@ final class TownKitchen3dScene {
       touchAreaId: 'ta_fh_kitchen_knife',
       itemId: 'item_knife',
       propId: 'prop_cutlery',
-      wx: 1.18,
-      wy: 0.68,
+      wx: 1.16,
+      wy: 0.46,
       floorZ: tableTopZ,
       yaw: math.pi / 2,
-      propScale: 0.30,
+      propScale: 0.20,
       castShadow: false,
       standPoint: tableStand,
       fallbackSize: (w: 0.24, d: 0.12, h: 0.24),
@@ -830,11 +826,11 @@ final class TownKitchen3dScene {
       touchAreaId: 'ta_fh_kitchen_spoon',
       itemId: 'item_spoon',
       propId: 'prop_cutlery',
-      wx: 1.18,
-      wy: 1.00,
+      wx: 1.16,
+      wy: 0.88,
       floorZ: tableTopZ,
       yaw: math.pi,
-      propScale: 0.30,
+      propScale: 0.20,
       castShadow: false,
       standPoint: tableStand,
       fallbackSize: (w: 0.24, d: 0.12, h: 0.24),
@@ -845,10 +841,10 @@ final class TownKitchen3dScene {
       touchAreaId: 'ta_fh_kitchen_bread',
       itemId: 'item_bread',
       propId: 'prop_bread',
-      wx: 1.56,
-      wy: 0.42,
+      wx: 1.48,
+      wy: 0.46,
       floorZ: tableTopZ,
-      propScale: 0.42,
+      propScale: 0.36,
       castShadow: false,
       standPoint: tableStand,
       fallbackSize: (w: 0.36, d: 0.24, h: 0.18),
@@ -859,10 +855,10 @@ final class TownKitchen3dScene {
       touchAreaId: 'ta_fh_kitchen_butter',
       itemId: 'item_butter',
       propId: 'prop_butter',
-      wx: 1.56,
-      wy: 0.92,
+      wx: 1.46,
+      wy: 0.88,
       floorZ: tableTopZ,
-      propScale: 0.34,
+      propScale: 0.28,
       castShadow: false,
       standPoint: tableStand,
       fallbackSize: (w: 0.28, d: 0.28, h: 0.18),

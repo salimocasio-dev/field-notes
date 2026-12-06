@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
@@ -389,5 +390,149 @@ abstract final class TownRoom3dRenderer {
       (x: wx + halfW, y: wy + halfD, z: floorZ + h),
       yaw: yaw,
     );
+  }
+
+  /// Draws [prop] via [PpEngine.drawPointProp] and fills interior front-surface pinholes
+  /// using a depth-discontinuity neighborhood check inside the prop's screen bounds.
+  static void drawPointPropSolid(
+    PpEngine e,
+    TownPointProp prop,
+    double wx,
+    double wy,
+    double floorZ, {
+    required double scale,
+    double yaw = 0,
+    bool castShadow = true,
+  }) {
+    final passes = scale >= 0.85 ? 2 : (scale >= 0.40 ? 1 : 0);
+    if (passes == 0) {
+      e.drawPointProp(
+        prop,
+        wx,
+        wy,
+        floorZ,
+        yaw: yaw,
+        scale: scale,
+        castShadow: castShadow,
+      );
+      return;
+    }
+
+    final box = propBox(e, prop, wx, wy, floorZ, scale: scale, yaw: yaw);
+    final x0 = math.max(0, box.minX.floor() - 1);
+    final x1 = math.min(e.W - 1, box.maxX.ceil() + 1);
+    final y0 = math.max(0, box.minY.floor() - 1);
+    final y1 = math.min(e.H - 1, box.maxY.ceil() + 1);
+    final rw = x1 - x0 + 1;
+    final rh = y1 - y0 + 1;
+    if (rw <= 2 || rh <= 2) {
+      e.drawPointProp(
+        prop,
+        wx,
+        wy,
+        floorZ,
+        yaw: yaw,
+        scale: scale,
+        castShadow: castShadow,
+      );
+      return;
+    }
+
+    final count = rw * rh;
+    final preZb = Float32List(count);
+    for (var ly = 0; ly < rh; ly++) {
+      final rowOff = (y0 + ly) * e.W + x0;
+      final dstOff = ly * rw;
+      for (var lx = 0; lx < rw; lx++) {
+        preZb[dstOff + lx] = e.zb[rowOff + lx];
+      }
+    }
+
+    e.drawPointProp(
+      prop,
+      wx,
+      wy,
+      floorZ,
+      yaw: yaw,
+      scale: scale,
+      castShadow: castShadow,
+    );
+
+    final drawn = Uint8List(count);
+    for (var ly = 0; ly < rh; ly++) {
+      final rowOff = (y0 + ly) * e.W + x0;
+      final dstOff = ly * rw;
+      for (var lx = 0; lx < rw; lx++) {
+        final k = dstOff + lx;
+        drawn[k] = e.zb[rowOff + lx] > preZb[k] ? 1 : 0;
+      }
+    }
+
+    final snapPix = Uint32List(count);
+    final snapZb = Float32List(count);
+    final snapDrawn = Uint8List(count);
+
+    for (var pass = 0; pass < passes; pass++) {
+      for (var ly = 0; ly < rh; ly++) {
+        final rowOff = (y0 + ly) * e.W + x0;
+        final dstOff = ly * rw;
+        for (var lx = 0; lx < rw; lx++) {
+          final k = dstOff + lx;
+          snapPix[k] = e.pix[rowOff + lx];
+          snapZb[k] = e.zb[rowOff + lx];
+          snapDrawn[k] = drawn[k];
+        }
+      }
+
+      for (var ly = 1; ly < rh - 1; ly++) {
+        final rowOff = (y0 + ly) * e.W + x0;
+        final kRow = ly * rw;
+        for (var lx = 1; lx < rw - 1; lx++) {
+          final k = kRow + lx;
+          final curD = snapDrawn[k] != 0 ? snapZb[k] : -100.0;
+          final threshold = curD + 0.14;
+
+          var closerCardinal = 0;
+          var closerAll8 = 0;
+          var rSum = 0.0;
+          var gSum = 0.0;
+          var bSum = 0.0;
+          var zSum = 0.0;
+
+          void sampleNeighbor(int nk, bool cardinal) {
+            if (snapDrawn[nk] == 0) return;
+            final nd = snapZb[nk];
+            if (nd <= threshold) return;
+            if (cardinal) closerCardinal++;
+            closerAll8++;
+            final c = snapPix[nk];
+            rSum += c & 0xFF;
+            gSum += (c >> 8) & 0xFF;
+            bSum += (c >> 16) & 0xFF;
+            zSum += nd;
+          }
+
+          sampleNeighbor(k - rw, true);
+          sampleNeighbor(k + rw, true);
+          sampleNeighbor(k - 1, true);
+          sampleNeighbor(k + 1, true);
+          sampleNeighbor(k - rw - 1, false);
+          sampleNeighbor(k - rw + 1, false);
+          sampleNeighbor(k + rw - 1, false);
+          sampleNeighbor(k + rw + 1, false);
+
+          if (closerCardinal >= 3 || closerAll8 >= 5) {
+            final idx = rowOff + lx;
+            e.pix[idx] = e.rgb(
+              rSum / closerAll8,
+              gSum / closerAll8,
+              bSum / closerAll8,
+            );
+            e.zb[idx] = zSum / closerAll8;
+            drawn[k] = 1;
+          }
+        }
+      }
+    }
   }
 }
