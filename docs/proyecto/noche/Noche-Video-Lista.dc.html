@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Noche: a playlist video</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+.vd{background:#12171D}
+.srow{display:flex;align-items:center;gap:4px;min-height:68px}
+.srow a{flex-grow:1;min-width:0;min-height:60px;display:flex;align-items:center;gap:12px;text-decoration:none;border-radius:12px}
+.vc{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;height:72px;background:#1B232C;border:1px solid #37424D;border-radius:36px}
+.vc button{height:60px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.vc .ico{width:44px;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center;font:700 15px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;transition:background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1)}
+/* on: the outline turns solid (quick) */
+.vc button[data-on="1"] .ico{background:#EEF3F7;color:#12171D}
+.vc .pl .ico{background:#E69F00;color:#14110F;width:52px;height:36px;border-radius:18px}
+.ln{width:100%;box-sizing:border-box;min-height:44px;padding:6px 8px;border:0;border-radius:14px;background:transparent;display:flex;align-items:baseline;gap:10px;text-align:left;color:#8FA2B5;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;transition:background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1)}
+.ln .tm{flex:none;width:34px;font:600 12px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#8C99A6}
+.ln.cur{background:#24313F;color:#EEF3F7;font-weight:700;font-size:19px;line-height:28px;padding:8px}
+.ln.cur .tm{color:#56B4E9;line-height:28px;border:0;background:transparent;padding:0;text-align:left;min-height:28px}
+.wd{font:inherit;color:inherit;background:transparent;border:0;padding:8px 2px;margin:-8px .22em -8px -2px;border-radius:6px;cursor:pointer}
+.wd.lrn,.k-lrn{text-decoration:underline #56B4E9 2px;text-underline-offset:5px}
+.wd.new,.k-new{text-decoration:underline dotted #A7B8C8 2px;text-underline-offset:5px}
+.wd.sel{background:#56B4E9;color:#12171D;text-decoration:none}
+.wcard{box-sizing:border-box;padding:12px;border-radius:20px;background:#EEF3F7;color:#12171D;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.say{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:#12171D;color:#EEF3F7;display:flex;align-items:center;justify-content:center}
+.say[data-on="1"]{background:#56B4E9;color:#12171D}
+.chip{height:24px;padding:0 10px;border-radius:12px;display:inline-flex;align-items:center;font:700 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;box-shadow:inset 0 0 0 1.5px #12171D}
+.chip.Learning{background:#56B4E9;box-shadow:none}.chip.New{background:#E69F00;box-shadow:none}
+.keep{box-sizing:border-box;width:100%;height:48px;border:0;border-radius:24px;background:#12171D;color:#EEF3F7;display:flex;align-items:center;justify-content:center;gap:8px;font:700 15px/1 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.keep:disabled{background:transparent;color:#12171D;box-shadow:inset 0 0 0 1.5px #8C99A6}
+.qrow{width:100%;box-sizing:border-box;min-height:48px;padding:4px 8px;border:0;border-radius:12px;background:transparent;color:#D8DEE4;display:flex;align-items:center;gap:12px;text-align:left;font:600 14px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.qrow.cur{background:#24313F;color:#EEF3F7}
+.qrow .n{flex:none;width:20px;text-align:center;color:#8C99A6;font-size:12px}.qrow.cur .n{color:#56B4E9}
+.terms{display:flex;flex-direction:column;align-items:center}
+.terms a{min-height:44px;display:flex;align-items:center;gap:6px;font:500 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8;text-underline-offset:4px}
+
+/* a YouTube thumbnail, drawn (the app shows YouTube's own picture) */
+.th{flex:none;display:block;box-sizing:border-box;overflow:hidden;border:1px solid #33506B;background-color:#152A3D;background-repeat:no-repeat}
+.sc1{background-image:radial-gradient(ellipse 8% 14% at 30% 40%,#E8B98A 97%,transparent 100%),radial-gradient(ellipse 16% 46% at 30% 104%,#E69F00 97%,transparent 100%),radial-gradient(ellipse 7% 12.5% at 60% 44%,#B9805A 97%,transparent 100%),radial-gradient(ellipse 14% 42% at 60% 104%,#CC79A7 97%,transparent 100%),linear-gradient(170deg,#2F6F95 0%,#1D4A68 60%,#143449 100%)}
+.sc2{background-image:linear-gradient(#E69F00,#E69F00),linear-gradient(#C7862B,#C7862B),linear-gradient(#1B1209,#1B1209),radial-gradient(ellipse 3% 5% at 44% 17%,rgba(238,243,247,.4) 97%,transparent 100%),radial-gradient(ellipse 3.5% 6% at 53% 12%,rgba(238,243,247,.32) 97%,transparent 100%),linear-gradient(170deg,#6B4A1E 0%,#3D2A12 62%,#24190C 100%);background-position:51% 36%,51% 60%,0 100%,0 0,0 0,0 0;background-size:51% 8%,43% 37%,100% 28%,100% 100%,100% 100%,100% 100%}
+.sc3{background-image:radial-gradient(ellipse 6% 11% at 82% 22%,#F0C36A 97%,transparent 100%),linear-gradient(#16222E,#16222E),linear-gradient(#CC79A7,#CC79A7),linear-gradient(#E69F00,#E69F00),linear-gradient(#56B4E9,#56B4E9),linear-gradient(#D98C5F,#D98C5F),linear-gradient(175deg,#3A6A8C 0%,#274B63 55%,#1B3447 100%);background-position:0 0,0 100%,9% 65%,35% 56%,61% 68%,100% 62%,0 0;background-size:100% 100%,100% 20%,21% 43%,19% 55%,23% 37%,30% 48%,100% 100%}
+</style>
+</helmet>
+<div class="root vd" style="display: flex; flex-direction: column"><header style="height: 56px; box-sizing: border-box; padding: 0 16px 0 4px; display: flex; align-items: center; justify-content: space-between"><sc-if value="{{ multi }}" hint-placeholder-val="{{ true }}"><a class="ib pr" href="Noche-Video-Playlist.dc.html" aria-label="Back to the playlist"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a></sc-if><sc-if value="{{ single }}" hint-placeholder-val="{{ false }}"><a class="ib pr" href="Noche-Videos-Centro.dc.html" aria-label="Back to Videos"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a></sc-if><a href="https://www.youtube.com/" style="height: 48px; display: flex; align-items: center; gap: 8px; text-decoration: none; font: 600 14px/1 'Atkinson Hyperlegible Next', Arial, sans-serif">on YouTube<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16 18 6M10 6h8v8"/></svg></a></header><sc-if value="{{ ok }}" hint-placeholder-val="{{ true }}"><div role="img" aria-label="The YouTube player, 390 by 219. Nothing is drawn over it." style="height: 219px; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px"><span style="width: 56px; height: 56px; border-radius: 50%; border: 2px solid #8C99A6; display: flex; align-items: center; justify-content: center; color: #8C99A6"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16l12-8z" fill="currentColor"/></svg></span><span style="font: 600 12px/16px 'Atkinson Hyperlegible Next', Arial, sans-serif; letter-spacing: .06em; color: #8C99A6; text-align: center">YOUTUBE PLAYER · ITS OWN CONTROLS STAY<br>390 × 219 · NOTHING OVER IT</span></div></sc-if><sc-if value="{{ is_failed }}" hint-placeholder-val="{{ false }}"><div role="img" aria-label="The YouTube player, 390 by 219. Nothing is drawn over it." style="height: 219px; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px"><span style="width: 56px; height: 56px; border-radius: 50%; border: 2px solid #8C99A6; display: flex; align-items: center; justify-content: center; color: #8C99A6"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16l12-8z" fill="currentColor"/></svg></span><span style="font: 600 12px/16px 'Atkinson Hyperlegible Next', Arial, sans-serif; letter-spacing: .06em; color: #8C99A6; text-align: center">THE PLAYER DID NOT LOAD<br>390 × 219 · NOTHING OVER IT</span></div><div class="rise" style="margin: 12px 16px 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid #37424D; border-radius: 20px; background: #1B232C"><div style="display: flex; gap: 12px; font: 500 14px/20px 'Atkinson Hyperlegible Next', Arial, sans-serif"><span style="color: #A7B8C8"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg></span><span>The video didn't load. Check your connection and try again.</span></div><div style="margin-top: 12px; display: flex; gap: 8px"><button type="button" class="bo pr" style="flex-grow: 1" onClick="{{ retry }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.6-5.7"/><path d="M4 4.5v4.6h4.6"/></svg>Try again</button><a class="bo pr" style="flex-grow: 1" href="https://www.youtube.com/">Open in YouTube<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16 18 6M10 6h8v8"/></svg></a></div></div></sc-if><div style="flex: 1 1 0; min-height: 0; overflow-y: auto"><div style="padding: 12px 16px 0"><h1 lang="es" class="fade" key="{{ vTitle }}" style="margin: 0; font: 700 17px/22px 'Atkinson Hyperlegible Next', Arial, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ vTitle }}</h1><div class="mut" style="margin-top: 2px">Spanish Playground</div></div><sc-if value="{{ multi }}" hint-placeholder-val="{{ true }}"><div style="padding: 4px 16px 0; display: flex; align-items: center; justify-content: space-between"><span class="fade" key="{{ posLabel }}" style="font: 700 15px/20px 'Atkinson Hyperlegible Next', Arial, sans-serif">{{ posLabel }}</span><span style="display: flex; gap: 8px"><button type="button" class="bo pr" style="height: 44px; background: transparent; border-color: #37424D" disabled="{{ atFirst }}" onClick="{{ prevV }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Previous</button><button type="button" class="bo pr" style="height: 44px; background: transparent; border-color: #37424D" disabled="{{ atLast }}" onClick="{{ nextV }}">Next<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></span></div></sc-if><div style="padding: 10px 16px 0"><div class="vc" role="group" aria-label="Playback"><button type="button" class="pr pl" onClick="{{ togglePlay }}"><span class="ico"><sc-if value="{{ showPlay }}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16l12-8z" fill="currentColor"/></svg></sc-if><sc-if value="{{ playing }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg></sc-if></span><span class="fade" key="{{ playLabel }}">{{ playLabel }}</span></button><button type="button" class="pr" onClick="{{ back5 }}"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.6-5.7"/><path d="M4 4.5v4.6h4.6"/></svg></span>5 s back</button><button type="button" class="pr" aria-label="Speed, now {{ rate }}" onClick="{{ speed }}"><span class="ico fade" key="{{ rate }}">{{ rate }}×</span>Speed</button><button type="button" class="pr" aria-pressed="{{ loopPressed }}" data-on="{{ loopOn }}" onClick="{{ loop }}"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></svg></span>Loop</button><button type="button" class="pr" aria-pressed="{{ savePressed }}" data-on="{{ saveOn }}" onClick="{{ save }}"><span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg></span><span class="fade" key="{{ saveLabel }}">{{ saveLabel }}</span></button></div></div><div style="padding: 10px 16px 0"><a class="pr" href="Noche-Video-Subtitulos.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #37424D; text-decoration: none"><span class="lab">Transcript</span><span class="mut" style="display: flex; align-items: center; gap: 6px">No subtitles yet<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></a></div><sc-if value="{{ multi }}" hint-placeholder-val="{{ true }}"><div style="padding: 8px 16px 0"><div style="display: flex; align-items: center; justify-content: space-between; min-height: 48px; border-top: 1px solid #37424D"><span class="lab">Up next · 9 videos</span><button type="button" class="bq pr" aria-expanded="{{ listExpanded }}" onClick="{{ toggleList }}"><span class="fade" key="{{ listLabel }}">{{ listLabel }}</span></button></div><sc-if value="{{ listOpen }}" hint-placeholder-val="{{ false }}"><div class="fade" lang="es"><sc-for list="{{ queue }}" as="q" hint-placeholder-count="5"><button type="button" class="{{ q.cls }}" aria-current="{{ q.cur }}" onClick="{{ q.pick }}"><span class="n">{{ q.n }}</span><span role="img" aria-label="Video thumbnail" class="{{ q.th }}" style="width: 64px; height: 36px; border-radius: 6px"></span><span style="flex-grow: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ q.title }}</span></button></sc-for></div></sc-if></div></sc-if><sc-if value="{{ is_reloaded }}" hint-placeholder-val="{{ false }}"><div class="note" style="margin: 8px 16px 0">Design note: after a reload the place is kept ("3 of 9") and the back arrow goes to the playlist, never to the Map.</div></sc-if><div style="padding: 8px 0 12px"><footer class="terms"><a href="https://www.youtube.com/t/terms">YouTube Terms of Service<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16 18 6M10 6h8v8"/></svg></a><a href="https://policies.google.com/privacy">Google Privacy Policy<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16 18 6M10 6h8v8"/></svg></a></footer></div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state": {"editor": "enum", "options": ["closed", "listOpen", "single", "reloaded", "failed"], "default": "closed"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+
+ctlVals() { var self = this, s = this.st(), rate = s.rate || '1', saved = s.saved === undefined ? true : s.saved;
+return { playing: !!s.playing, showPlay: !s.playing, playLabel: s.playing ? 'Pause' : 'Play', rate: rate, loopOn: s.loop ? '1' : '0', loopPressed: s.loop ? 'true' : 'false', saveOn: saved ? '1' : '0', savePressed: saved ? 'true' : 'false', saveLabel: saved ? 'Saved' : 'Save',
+ togglePlay: function () { self.setState({ playing: !self.st().playing }); if (self.onPlay) self.onPlay(); }, back5: function () { }, speed: function () { self.setState({ rate: rate === '1' ? '0.75' : '1' }); }, loop: function () { self.setState({ loop: !self.st().loop }); }, save: function () { self.setState({ saved: !saved }); } }; }
+qVals(pos, single) { var self = this, s = this.st(), open = s.listOpen === undefined ? this.pv('state', '') === 'listOpen' : s.listOpen;
+return { vTitle: single ? 'Arroz con habichuelas, paso a paso' : 'Buena Gente, episodio ' + pos, posLabel: pos + ' of 9', atFirst: pos === 1, atLast: pos === 9, minLabel: '3 of 9 min',
+ listOpen: open && !single, listLabel: open ? 'Hide the list' : 'Show the list', listExpanded: open ? 'true' : 'false',
+ prevV: function () { self.setState({ pos: pos - 1 }); }, nextV: function () { self.setState({ pos: pos + 1 }); }, toggleList: function () { self.setState({ listOpen: !open }); },
+ queue: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) { return { n: n, th: 'th sc' + (n % 3 + 1), title: 'Buena Gente, episodio ' + n, cls: 'qrow pr' + (n === pos ? ' cur' : ''), cur: n === pos ? 'true' : 'false', pick: function () { self.setState({ pos: n }); } }; }) }; }
+renderVals() { var self = this, s = this.st(), st = this.pv('state', 'closed'), single = st === 'single', pos = s.pos || 3;
+return Object.assign(this.ctlVals(), this.qVals(pos, single), this.is(st, ['failed', 'reloaded']), { ok: st !== 'failed', multi: !single, single: single, retry: function () { self.setState({ state: 'closed' }); } }); }
+}
+</script>
+</body>
+</html>

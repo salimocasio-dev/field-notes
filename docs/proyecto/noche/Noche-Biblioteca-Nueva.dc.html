@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Noche: Library for a new learner, with Videos on the shelf</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,textarea{font-family:inherit}
+a{color:#EEF3F7}a:hover{color:#EEF3F7}
+/* finger down 90 ms, finger up 140 ms (press, pressBack) */
+.pr{transition:transform 140ms cubic-bezier(.2,0,0,1),filter 140ms cubic-bezier(.2,0,0,1),background-color 140ms cubic-bezier(.2,0,0,1),color 140ms cubic-bezier(.2,0,0,1),border-color 140ms cubic-bezier(.2,0,0,1),opacity 140ms cubic-bezier(.2,0,0,1)}
+.pr:active{transform:scale(.97);filter:brightness(.9);transition-duration:90ms}
+.disc:active{transform:scale(.94)}
+/* a row rises 8 px into place: move 220 ms on enter */
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rise{animation:rise 220ms cubic-bezier(.2,0,0,1) both}
+/* colour and text changing in place: quick 140 ms */
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.fade{animation:fade 140ms cubic-bezier(.2,0,0,1) both}
+/* a screen arriving: pageIn 320 ms on enter */
+@keyframes pageIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.scr{animation:pageIn 320ms cubic-bezier(.2,0,0,1) both}
+/* a sheet arriving from the bottom: pageIn 320 ms */
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet{animation:sheetIn 320ms cubic-bezier(.2,0,0,1) both}
+.scrim{animation:fade 320ms cubic-bezier(.2,0,0,1) both}
+/* the only loop: loading dots */
+@keyframes dots{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dots span{width:8px;height:8px;border-radius:50%;background:#EEF3F7;animation:dots 1200ms linear infinite}
+.dots span:nth-child(2){animation-delay:200ms}.dots span:nth-child(3){animation-delay:400ms}
+.root{width:390px;height:844px;position:relative;overflow:hidden;background:#0C1926;color:#EEF3F7;font-family:'Atkinson Hyperlegible Next',Arial,sans-serif}
+.lab{font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;color:#A7B8C8;text-transform:uppercase}
+.ttl{margin:0;font:700 24px/1 'Bricolage Grotesque',Arial,sans-serif}
+.card{box-sizing:border-box;padding:16px;background:#152A3D;border:1px solid #33506B;border-radius:24px}
+.mut{font:500 13px/18px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.b14{font:500 14px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.h16{font:700 16px/20px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#EEF3F7}
+.bp{box-sizing:border-box;height:56px;padding:0 24px;border:0;border-radius:28px;background:#E69F00;color:#14110F;font:700 17px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+a.bp,a.bp:hover{color:#14110F}
+.bp:disabled{background:#33506B;color:#A7B8C8}
+.bo{box-sizing:border-box;height:48px;padding:0 18px;border:1px solid #33506B;border-radius:24px;background:#152A3D;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.bo:disabled{color:#A7B8C8;opacity:.7}
+.bq{box-sizing:border-box;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:transparent;color:#EEF3F7;font:600 14px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:underline;text-underline-offset:4px}
+.ib{flex:none;width:48px;height:48px;padding:0;border:0;background:transparent;color:#EEF3F7;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.inp{box-sizing:border-box;width:100%;height:56px;padding:0 16px;border:1px solid #33506B;border-radius:16px;background:#152A3D;color:#EEF3F7;font:500 16px/24px 'Atkinson Hyperlegible Next',Arial,sans-serif;outline:none}
+.inp:focus{border-color:#56B4E9}
+.inp::placeholder{color:#A7B8C8;opacity:1}
+textarea.inp{height:auto;padding:14px 16px;resize:none;display:block}
+.flabel{display:block;margin:0 0 8px;font:600 13px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.hd{height:64px;box-sizing:border-box;padding:0 16px 0 4px;display:flex;align-items:center;gap:4px}
+/* a designer's note or an open decision: never part of the app */
+.note{box-sizing:border-box;padding:8px 12px;border:1px dashed #CC79A7;border-radius:12px;color:#CC79A7;font:600 12px/16px 'Atkinson Hyperlegible Next',Arial,sans-serif}
+.ph{box-sizing:border-box;border:1px dashed #A7B8C8;color:#A7B8C8;display:flex;align-items:center;justify-content:center;text-align:center;font:600 10px/12px 'Atkinson Hyperlegible Next',Arial,sans-serif;letter-spacing:.06em;background:#0C1926}
+.shelf1{height:4px;background:#33506B;border-radius:2px 0 0 0}.shelf2{height:8px;background:#213D57;border-radius:0 0 0 4px}
+.tb{position:relative;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:600 12px/1 'Atkinson Hyperlegible Next',Arial,sans-serif;color:#A7B8C8}
+.tb .ic{width:48px;height:28px;display:flex;align-items:center;justify-content:center}
+.tb.on{color:#EEF3F7;font-weight:700}
+
+/* a YouTube thumbnail, drawn (the app shows YouTube's own picture) */
+.yt{position:relative;display:block;overflow:hidden;box-sizing:border-box;width:213px;height:120px;border-radius:10px 10px 3px 3px;border:1px solid #33506B}
+.yt i{position:absolute;display:block}
+.ytplay{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(12,25,38,.74);display:flex;align-items:center;justify-content:center}
+.ytdur{position:absolute;right:6px;bottom:9px;padding:2px 6px;border-radius:6px;background:rgba(12,25,38,.86);font:600 11px/14px 'Atkinson Hyperlegible Next', Arial, sans-serif;color:#EEF3F7}
+.ytbar{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(238,243,247,.28)}
+.ytbar b{display:block;height:100%;background:#E69F00}
+.ytlist{position:absolute;right:0;top:0;bottom:0;width:66px;background:rgba(12,25,38,.80);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:700 15px/18px 'Atkinson Hyperlegible Next', Arial, sans-serif;color:#EEF3F7}
+.vt{margin-top:20px;max-height:36px;overflow:hidden;font:600 14px/18px 'Atkinson Hyperlegible Next', Arial, sans-serif;color:#EEF3F7}
+.vm{margin-top:4px;font:500 12px/16px 'Atkinson Hyperlegible Next', Arial, sans-serif;color:#A7B8C8}
+</style>
+</helmet>
+<div class="root">
+<header style="height: 64px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; justify-content: space-between">
+<div><div class="lab">Spanish</div><h1 class="ttl" style="margin-top: 4px">Library</h1></div>
+<a class="bo pr" href="Noche-Importar-Errores.dc.html">+ Add your own</a>
+</header>
+
+<section style="box-sizing: border-box; padding: 8px 0 0 16px">
+<div class="lab">Stories</div>
+<div style="margin-top: 12px; display: flex; gap: 12px; padding-right: 16px">
+<div style="flex: none; width: 132px; height: 120px; box-sizing: border-box; padding: 0 12px; border: 1px dashed #33506B; border-radius: 12px 12px 2px 2px; color: #A7B8C8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span style="font: 600 13px/16px 'Atkinson Hyperlegible Next', Arial, sans-serif; color: #EEF3F7">Come back when you learn more words.</span></div>
+<div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding-bottom: 8px">
+<p class="b14" style="margin: 0">Your first story is written with the words you know. Learn a few and it opens here.</p>
+<a class="bp pr" href="#town" style="height: 48px; padding: 0 16px; font-size: 15px">Learn words in the Town</a>
+</div>
+</div>
+<div aria-hidden="true" class="shelf1"></div><div aria-hidden="true" class="shelf2"></div>
+</section>
+
+<section style="box-sizing: border-box; padding: 20px 0 0 16px">
+<div class="lab">Books</div>
+<div style="margin-top: 12px; height: 104px; padding-right: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px">
+<span class="b14">No books on your shelf yet.</span>
+<a class="bo pr" href="Noche-Importar-Errores.dc.html"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add your own</a>
+</div>
+<div aria-hidden="true" class="shelf1"></div><div aria-hidden="true" class="shelf2"></div>
+</section>
+
+<!--videos-shelf--><section style="box-sizing: border-box; padding: 8px 0 0 16px">
+<div style="display: flex; align-items: center; justify-content: space-between"><div class="lab">Videos</div><a class="pr" href="Noche-Videos-Centro.dc.html" style="height: 48px; padding: 0 16px 0 12px; display: flex; align-items: center; gap: 4px; text-decoration: none; font: 700 14px/1 'Atkinson Hyperlegible Next', Arial, sans-serif; color: #EEF3F7">All videos<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a></div>
+<sc-if value="{{ is_videos }}" hint-placeholder-val="{{ false }}"><div class="fade" style="position: relative; margin-top: 0px; display: flex; gap: 12px; overflow: hidden"><div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 120px"><div aria-hidden="true" class="shelf1"></div><div aria-hidden="true" class="shelf2"></div></div><a class="pr" href="Noche-Video-Lista.dc.html" style="flex: none; width: 213px; display: flex; flex-direction: column; text-decoration: none"><span role="img" aria-label="Video thumbnail" class="yt" style="background:linear-gradient(170deg,#6B4A1E 0%,#3D2A12 62%,#24190C 100%)"><i style="left:0;right:0;bottom:0;height:34px;background:#1B1209"></i><i style="left:62px;bottom:30px;width:92px;height:44px;border-radius:6px 6px 16px 16px;background:#C7862B"></i><i style="left:54px;bottom:70px;width:108px;height:9px;border-radius:5px;background:#E69F00"></i><i style="left:101px;bottom:78px;width:14px;height:8px;border-radius:4px 4px 0 0;background:#E69F00"></i><i style="left:84px;top:14px;width:10px;height:10px;border-radius:50%;background:rgba(238,243,247,.35)"></i><i style="left:104px;top:8px;width:14px;height:14px;border-radius:50%;background:rgba(238,243,247,.28)"></i><i style="left:126px;top:18px;width:9px;height:9px;border-radius:50%;background:rgba(238,243,247,.3)"></i><span class="ytplay"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="#EEF3F7"/></svg></span><span class="ytdur">9:12</span><span class="ytbar"><b style="width:33%"></b></span></span><span lang="es" class="vt">Arroz con habichuelas, paso a paso</span><span class="vm">YouTube · 3 of 9 min</span></a><a class="pr" href="Noche-Video-Playlist.dc.html" style="flex: none; width: 213px; display: flex; flex-direction: column; text-decoration: none"><span role="img" aria-label="Video thumbnail" class="yt" style="background:linear-gradient(170deg,#2F6F95 0%,#1D4A68 60%,#143449 100%)"><i style="left:0;right:0;bottom:0;height:22px;background:#0F2A3C"></i><i style="left:44px;top:30px;width:34px;height:34px;border-radius:50%;background:#E8B98A"></i><i style="left:30px;top:68px;width:62px;height:60px;border-radius:26px 26px 0 0;background:#E69F00"></i><i style="left:108px;top:36px;width:30px;height:30px;border-radius:50%;background:#B9805A"></i><i style="left:95px;top:70px;width:56px;height:60px;border-radius:24px 24px 0 0;background:#CC79A7"></i><span class="ytlist">9<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#EEF3F7" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h11M4 12h11M4 17h7"/><path d="M17 14v6l4-3z" fill="#EEF3F7" stroke="none"/></svg></span></span><span lang="es" class="vt">Buena Gente, season 1</span><span class="vm">Playlist · 3 of 9</span></a><a class="pr" href="Noche-Video-Lista.dc.html" style="flex: none; width: 213px; display: flex; flex-direction: column; text-decoration: none"><span role="img" aria-label="Video thumbnail" class="yt" style="background:linear-gradient(175deg,#3A6A8C 0%,#274B63 55%,#1B3447 100%)"><i style="right:26px;top:14px;width:26px;height:26px;border-radius:50%;background:#F0C36A"></i><i style="left:14px;bottom:24px;width:46px;height:52px;background:#CC79A7"></i><i style="left:60px;bottom:24px;width:40px;height:66px;background:#E69F00"></i><i style="left:100px;bottom:24px;width:50px;height:44px;background:#56B4E9"></i><i style="left:150px;bottom:24px;width:63px;height:58px;background:#D98C5F"></i><i style="left:0;right:0;bottom:0;height:24px;background:#16222E"></i><span class="ytplay"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="#EEF3F7"/></svg></span><span class="ytdur">6:40</span></span><span lang="es" class="vt">Un día en el Viejo San Juan</span><span class="vm">YouTube · 7 min</span></a></div></sc-if><sc-if value="{{ is_new }}" hint-placeholder-val="{{ true }}"><div><p class="b14" style="margin: 0 16px 10px 0">Nothing saved yet. These fit your level.</p><div class="" style="position: relative; margin-top: 0px; display: flex; gap: 12px; overflow: hidden"><div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 120px"><div aria-hidden="true" class="shelf1"></div><div aria-hidden="true" class="shelf2"></div></div><a class="pr" href="Noche-Video-Playlist.dc.html" style="flex: none; width: 213px; display: flex; flex-direction: column; text-decoration: none"><span role="img" aria-label="Video thumbnail" class="yt" style="background:linear-gradient(170deg,#2F6F95 0%,#1D4A68 60%,#143449 100%)"><i style="left:0;right:0;bottom:0;height:22px;background:#0F2A3C"></i><i style="left:44px;top:30px;width:34px;height:34px;border-radius:50%;background:#E8B98A"></i><i style="left:30px;top:68px;width:62px;height:60px;border-radius:26px 26px 0 0;background:#E69F00"></i><i style="left:108px;top:36px;width:30px;height:30px;border-radius:50%;background:#B9805A"></i><i style="left:95px;top:70px;width:56px;height:60px;border-radius:24px 24px 0 0;background:#CC79A7"></i><span class="ytlist">9<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#EEF3F7" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h11M4 12h11M4 17h7"/><path d="M17 14v6l4-3z" fill="#EEF3F7" stroke="none"/></svg></span></span><span class="vt">Buena Gente, season 1</span><span class="vm">Playlist · Level A1 · Mexico</span></a><a class="pr" href="Noche-Video-Playlist.dc.html" style="flex: none; width: 213px; display: flex; flex-direction: column; text-decoration: none"><span role="img" aria-label="Video thumbnail" class="yt" style="background:linear-gradient(175deg,#3A6A8C 0%,#274B63 55%,#1B3447 100%)"><i style="right:26px;top:14px;width:26px;height:26px;border-radius:50%;background:#F0C36A"></i><i style="left:14px;bottom:24px;width:46px;height:52px;background:#CC79A7"></i><i style="left:60px;bottom:24px;width:40px;height:66px;background:#E69F00"></i><i style="left:100px;bottom:24px;width:50px;height:44px;background:#56B4E9"></i><i style="left:150px;bottom:24px;width:63px;height:58px;background:#D98C5F"></i><i style="left:0;right:0;bottom:0;height:24px;background:#16222E"></i><span class="ytlist">12<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#EEF3F7" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h11M4 12h11M4 17h7"/><path d="M17 14v6l4-3z" fill="#EEF3F7" stroke="none"/></svg></span></span><span class="vt">VideoEle A1</span><span class="vm">Playlist · Level A1 · Spain</span></a></div></div></sc-if>
+</section><!--/videos-shelf-->
+<nav aria-label="Tabs" style="position: absolute; left: 16px; right: 16px; bottom: 16px; height: 64px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: #152A3D; border: 1px solid #33506B; border-radius: 32px"><span aria-hidden="true" style="position: absolute; left: 11.6px; top: 10px; width: 48px; height: 28px; border-radius: 14px; background: #33506B; pointer-events: none"></span><button type="button" class="tb on"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></svg></span>Library</button><button type="button" class="tb "><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="4" width="13" height="16" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg></span>Words</button><button type="button" class="tb" style="padding: 0 0 8px; justify-content: flex-end"><span class="pr disc" style="width: 56px; height: 56px; margin-top: -24px; border-radius: 50%; background: #E69F00; color: #14110F; box-shadow: 0 0 0 4px #0C1926; display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg></span>Map</button><button type="button" class="tb "><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>Speak</button><button type="button" class="tb "><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>Me</button></nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state": {"editor": "enum", "options": ["new", "videos"], "default": "new"}, "$preview": {"width": 390, "height": 844}}'>
+class Component extends DCLogic {
+st() { return this.state || {}; }
+/* a value: what a tap set, else ?name= in the address (for looking at a state), else the prop, else the default */
+pv(k, d) { var s = this.st()[k]; if (s !== undefined) return s; try { var q = new URLSearchParams(window.location.search).get(k); if (q !== null) return q; } catch (e) {} var p = this.props[k]; return p === undefined || p === null ? d : p; }
+is(v, names) { var o = {}; names.forEach(function (n) { o['is_' + n] = v === n; }); return o; }
+later(ms, fn) { var self = this; if (!this._t) this._t = []; this._t.push(setTimeout(function () { fn(self); }, ms)); }
+clearAll() { (this._t || []).forEach(function (t) { clearTimeout(t); }); this._t = []; }
+componentWillUnmount() { this.clearAll(); }
+
+renderVals() { return this.is(this.pv('state', 'new'), ['new', 'videos']); }
+}
+</script>
+</body>
+</html>
