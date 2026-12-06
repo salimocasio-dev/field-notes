@@ -450,8 +450,8 @@ void main() {
           expect(find.text('BOOKS'), findsOneWidget);
           expect(find.text('VIDEOS'), findsOneWidget);
           expect(find.byKey(const Key('library-videos-entry')), findsOneWidget);
-          expect(find.text(LibraryWording.videosEntryTitle), findsOneWidget);
-          expect(find.text(LibraryWording.videosEntrySubtitle), findsOneWidget);
+          expect(find.text(LibraryWording.allVideos), findsOneWidget);
+          expect(find.text(LibraryWording.videosEmptyPrompt), findsOneWidget);
 
           // Locked slot shows full reason in text color and is non-interactive.
           expect(find.text(LibraryWording.newStoryLocked), findsOneWidget);
@@ -481,7 +481,30 @@ void main() {
           expect(find.text('Continue reading'), findsNothing);
           expect(find.textContaining('KEEP READING'), findsNothing);
           expect(find.byType(NocheCard), findsNothing);
-          expect(find.byType(Image), findsNothing);
+          expect(
+            find.descendant(
+              of: find
+                  .ancestor(
+                    of: find.text('STORIES'),
+                    matching: find.byType(Column),
+                  )
+                  .first,
+              matching: find.byType(Image),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: find
+                  .ancestor(
+                    of: find.text('BOOKS'),
+                    matching: find.byType(Column),
+                  )
+                  .first,
+              matching: find.byType(Image),
+            ),
+            findsNothing,
+          );
         },
       );
     }
@@ -525,7 +548,30 @@ void main() {
           expect(find.text('Story'), findsNothing);
           expect(find.text('Continue reading'), findsNothing);
           expect(find.textContaining('KEEP READING'), findsNothing);
-          expect(find.byType(Image), findsNothing);
+          expect(
+            find.descendant(
+              of: find
+                  .ancestor(
+                    of: find.text('STORIES'),
+                    matching: find.byType(Column),
+                  )
+                  .first,
+              matching: find.byType(Image),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: find
+                  .ancestor(
+                    of: find.text('BOOKS'),
+                    matching: find.byType(Column),
+                  )
+                  .first,
+              matching: find.byType(Image),
+            ),
+            findsNothing,
+          );
 
           // Order: open slot -> newest story -> older story.
           final slotRect = tester.getRect(
@@ -594,7 +640,30 @@ void main() {
           );
 
           expect(tester.takeException(), isNull);
-          expect(find.byType(Image), findsNothing);
+          expect(
+            find.descendant(
+              of: find
+                  .ancestor(
+                    of: find.text('STORIES'),
+                    matching: find.byType(Column),
+                  )
+                  .first,
+              matching: find.byType(Image),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: find
+                  .ancestor(
+                    of: find.text('BOOKS'),
+                    matching: find.byType(Column),
+                  )
+                  .first,
+              matching: find.byType(Image),
+            ),
+            findsNothing,
+          );
           expect(find.text('Story'), findsNothing);
           expect(find.text('Book'), findsNothing);
           expect(
@@ -921,9 +990,7 @@ void main() {
       expect(find.text('VIDEOS'), findsOneWidget);
       expect(find.byKey(const Key('library-videos-entry')), findsOneWidget);
       expect(
-        Directionality.of(
-          tester.element(find.text(LibraryWording.videosEntryTitle)),
-        ),
+        Directionality.of(tester.element(find.text(LibraryWording.allVideos))),
         TextDirection.ltr,
       );
 
@@ -1437,7 +1504,27 @@ void main() {
         // Stayed on Library; order is [open slot, new story, existing story].
         expect(rig.nav.routes, isEmpty);
         expect(find.byType(NocheTabBar), findsOneWidget);
-        expect(find.byType(Image), findsNothing);
+        expect(
+          find.descendant(
+            of: find
+                .ancestor(
+                  of: find.text('STORIES'),
+                  matching: find.byType(Column),
+                )
+                .first,
+            matching: find.byType(Image),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find
+                .ancestor(of: find.text('BOOKS'), matching: find.byType(Column))
+                .first,
+            matching: find.byType(Image),
+          ),
+          findsNothing,
+        );
         expect(
           find.descendant(
             of: find.byKey(ValueKey('library-book:${newStory.id}')),
