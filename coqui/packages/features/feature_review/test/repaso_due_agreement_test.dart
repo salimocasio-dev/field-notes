@@ -144,7 +144,7 @@ void main() {
     });
 
     testWidgets(
-      'RepasoScreen shows nothing-to-review copy, hides start disc, Add a word navigates to Palabras, and run() is a safe no-op',
+      'RepasoScreen shows nothing-to-review copy, hides start disc, Add a word opens the add-word sheet, and run() is a safe no-op',
       (t) async {
         final host = await _openRepaso(
           t,
@@ -177,7 +177,7 @@ void main() {
 
         await t.tap(find.byKey(const Key('review-empty-back-button')));
         await host.vt.settle();
-        expect(host.nav.routes.last, const TabRoute('words'));
+        expect(host.nav.routes, [const AddWordRoute()]);
       },
     );
   });
