@@ -1744,36 +1744,64 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertIn("¡Hola! Aquí cocinando arroz y habichuelas.", {r["template"] for r in abuela_greets})
 
     abuela_need_hungry = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_need_hungry_\d+", r["id"])]
-    abuela_need_thirst = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_need_thirst_\d+", r["id"])]
     abuela_need_messy = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_need_messyHome_\d+", r["id"])]
-    mama_need_thirst = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_need_thirst_\d+", r["id"])]
     self.assertGreaterEqual(len(abuela_need_hungry), 3)
-    self.assertGreaterEqual(len(abuela_need_thirst), 3)
     self.assertGreaterEqual(len(abuela_need_messy), 3)
-    self.assertGreaterEqual(len(mama_need_thirst), 3)
-    for r in abuela_need_hungry + abuela_need_thirst + abuela_need_messy:
+    for r in abuela_need_hungry:
       self.assertEqual(r["criteria"].get("event"), "need_cue", r["id"])
+      self.assertEqual(r["criteria"].get("activeNeed"), "hungry", r["id"])
+      self.assertFalse(re.search(r"\bsed\b", r["template"], re.I), f"Thirst leaked into hungry rule {r['id']}: {r['template']!r}")
       check_batch3_rule_and_clip(r, "abuela")
-    for r in mama_need_thirst:
+    for r in abuela_need_messy:
       self.assertEqual(r["criteria"].get("event"), "need_cue", r["id"])
-      check_batch3_rule_and_clip(r, "mama")
+      self.assertEqual(r["criteria"].get("activeNeed"), "messyHome", r["id"])
+      check_batch3_rule_and_clip(r, "abuela")
 
-    abuela_resolves = [
-      r for r in a1_rules
-      if re.fullmatch(r"rule_a1_abuela_resolve_(?:hungry|thirst|messyHome)_\d+", r["id"])
-      and r["criteria"].get("event") == "resolve"
-    ]
-    mama_resolves = [
-      r for r in a1_rules
-      if re.fullmatch(r"rule_a1_mama_resolve_(?:hungry|thirst|messyHome)_\d+", r["id"])
-      and r["criteria"].get("event") == "resolve"
-    ]
-    self.assertGreaterEqual(len(abuela_resolves), 9)
-    self.assertGreaterEqual(len(mama_resolves), 6)
-    for r in abuela_resolves:
-      check_batch3_rule_and_clip(r, "abuela")
-    for r in mama_resolves:
-      check_batch3_rule_and_clip(r, "mama")
+    abuela_resolve_hungry = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_resolve_hungry_\d+", r["id"])]
+    abuela_resolve_messy = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_resolve_messyHome_\d+", r["id"])]
+    mama_resolve_hungry = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_resolve_hungry_\d+", r["id"])]
+    mama_resolve_messy = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_resolve_messyHome_\d+", r["id"])]
+    self.assertGreaterEqual(len(abuela_resolve_hungry), 3)
+    self.assertGreaterEqual(len(abuela_resolve_messy), 3)
+    self.assertGreaterEqual(len(mama_resolve_hungry), 2)
+    self.assertGreaterEqual(len(mama_resolve_messy), 2)
+    for r, sp in (
+      [(r, "abuela") for r in abuela_resolve_hungry]
+      + [(r, "mama") for r in mama_resolve_hungry]
+    ):
+      self.assertEqual(r["criteria"].get("event"), "resolve", r["id"])
+      self.assertEqual(r["criteria"].get("activeNeed"), "hungry", r["id"])
+      self.assertFalse(re.search(r"\bsed\b", r["template"], re.I), f"Thirst leaked into hungry rule {r['id']}: {r['template']!r}")
+      check_batch3_rule_and_clip(r, sp)
+    for r, sp in (
+      [(r, "abuela") for r in abuela_resolve_messy]
+      + [(r, "mama") for r in mama_resolve_messy]
+    ):
+      self.assertEqual(r["criteria"].get("event"), "resolve", r["id"])
+      self.assertEqual(r["criteria"].get("activeNeed"), "messyHome", r["id"])
+      check_batch3_rule_and_clip(r, sp)
+
+    abuela_thirst_cues = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_thirst_cue_\d+", r["id"])]
+    abuela_thirst_resolves = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_thirst_resolve_\d+", r["id"])]
+    mama_thirst_cues = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_thirst_cue_\d+", r["id"])]
+    mama_thirst_resolves = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_thirst_resolve_\d+", r["id"])]
+    self.assertGreaterEqual(len(abuela_thirst_cues), 3)
+    self.assertGreaterEqual(len(abuela_thirst_resolves), 3)
+    self.assertGreaterEqual(len(mama_thirst_cues), 3)
+    self.assertGreaterEqual(len(mama_thirst_resolves), 2)
+    thirst_rules = (
+      abuela_thirst_cues + abuela_thirst_resolves
+      + mama_thirst_cues + mama_thirst_resolves
+    )
+    for r, sp in (
+      [(r, "abuela") for r in abuela_thirst_cues + abuela_thirst_resolves]
+      + [(r, "mama") for r in mama_thirst_cues + mama_thirst_resolves]
+    ):
+      self.assertEqual(r["criteria"].get("event"), "context_cue", r["id"])
+      self.assertNotIn("activeNeed", r["criteria"], r["id"])
+      self.assertEqual(r["criteria"].get("itemTags"), ["drink"], r["id"])
+      self.assertEqual(r["criteria"].get("room"), "family_house_kitchen", r["id"])
+      check_batch3_rule_and_clip(r, sp)
 
     abuela_contexts = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_context_\d+", r["id"])]
     mama_contexts = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_context_kitchen_\d+", r["id"])]
@@ -1788,8 +1816,10 @@ class SpanishTownPackTest(unittest.TestCase):
       r["template"].lower()
       for r in (
         mama_greets + abuela_greets
-        + abuela_need_hungry + abuela_need_thirst + abuela_need_messy + mama_need_thirst
-        + abuela_resolves + mama_resolves
+        + abuela_need_hungry + abuela_need_messy
+        + abuela_resolve_hungry + abuela_resolve_messy
+        + mama_resolve_hungry + mama_resolve_messy
+        + thirst_rules
         + abuela_contexts + mama_contexts
       )
     )
@@ -1816,6 +1846,10 @@ class SpanishTownPackTest(unittest.TestCase):
       sp = r["criteria"].get("speaker")
       self.assertIn(sp, ("abuela", "mama"), r["id"])
       check_batch3_rule_and_clip(r, sp)
+      if r["criteria"].get("event") in ("need_cue", "resolve"):
+        m = re.search(r"_(?:need|resolve)_(hungry|messyHome)_\d+$", r["id"])
+        self.assertIsNotNone(m, f"Unexpected need_cue/resolve Batch 3 rule ID {r['id']}")
+        self.assertEqual(r["criteria"].get("activeNeed"), m.group(1), r["id"])
 
     pool_seen: dict[tuple, set[str]] = {}
     for r in a1_rules:
