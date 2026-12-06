@@ -272,6 +272,12 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
           spec.id,
     ]..sort();
 
+    final heldId = _heldThingId;
+    final persistedHeldThingId =
+        heldId != null && (_thingSpecs[heldId]?.persistent ?? false)
+        ? heldId
+        : null;
+
     return <String, Object?>{
       'v': 1,
       'hasEntered': _hasEntered,
@@ -286,6 +292,7 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
       'guests': guestsPayload,
       'revealedThings': revealedThings,
       'unlockedFixtures': unlockedFixtures,
+      'heldThingId': ?persistedHeldThingId,
     };
   }
 
@@ -455,6 +462,36 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
             _fixtures[id] = current.copyWith(locked: false);
           }
         }
+      }
+    }
+
+    final rawHeldThingId = raw['heldThingId'];
+    if (rawHeldThingId is String) {
+      final heldSpec = _thingSpecs[rawHeldThingId];
+      final heldState = _things[rawHeldThingId];
+      if (heldSpec != null &&
+          heldState != null &&
+          heldSpec.carryable &&
+          heldState.visible) {
+        _heldThingId = rawHeldThingId;
+        _things[rawHeldThingId] = heldState.copyWith(
+          isHeld: true,
+          surfaceId: null,
+        );
+      }
+    }
+
+    // Defensive invariant: a visible, carryable, non-held item with an initial
+    // surface must never be left orphaned without a surfaceId on restore.
+    for (final spec in script.things) {
+      final state = _things[spec.id];
+      if (state != null &&
+          state.visible &&
+          spec.carryable &&
+          !state.isHeld &&
+          state.surfaceId == null &&
+          spec.initialSurfaceId != null) {
+        _things[spec.id] = state.copyWith(surfaceId: spec.initialSurfaceId);
       }
     }
 

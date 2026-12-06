@@ -113,6 +113,18 @@ void main() {
       expect(ctrl.snapshot.fixtures['chair']?.state, 'occupied');
       expect(ctrl.useFixture('chair').outcome, TownPlayActionOutcome.succeeded);
       expect(ctrl.snapshot.fixtures['chair']?.state, 'vacant');
+
+      // Unlocking a previously knocked door opens it on the first tap.
+      ctrl.takeThing('water_bottle');
+      ctrl.pourOntoFixture('plant_pot');
+      ctrl.putHeldOnSurface('counter');
+      expect(ctrl.snapshot.fixtures['front_door']?.locked, isFalse);
+      expect(ctrl.snapshot.fixtures['front_door']?.state, 'knocked');
+      expect(
+        ctrl.useFixture('front_door').outcome,
+        TownPlayActionOutcome.succeeded,
+      );
+      expect(ctrl.snapshot.fixtures['front_door']?.state, 'open');
     });
 
     test('3-pour bottle depletion, dry pour, bottle splash, and refill', () {
@@ -733,6 +745,68 @@ void main() {
       );
       expect(ctrl2.snapshot.flags['help_reaction_fired'], isTrue);
       expect(dry2.spokenBeats.map((b) => b.lineKey), contains('help_step_in'));
+    });
+
+    test('held persistent item survives TownSave.worldFlags JSON round-trip and legacy null surfaceId falls back to initialSurfaceId', () {
+      final ctrl = _makeController();
+      ctrl.enterRoom();
+
+      // Make Mamá busy and sneak the persistent secret_cookie into hand.
+      expect(
+        ctrl.setMamaBusy('stove').outcome,
+        TownPlayActionOutcome.succeeded,
+      );
+      expect(
+        ctrl.takeThing('secret_cookie').outcome,
+        TownPlayActionOutcome.succeeded,
+      );
+      expect(ctrl.snapshot.heldThingId, 'secret_cookie');
+      expect(ctrl.snapshot.things['secret_cookie']?.isHeld, isTrue);
+      expect(ctrl.snapshot.things['secret_cookie']?.surfaceId, isNull);
+
+      final save = TownSave(
+        townDay: 1,
+        timeBlock: TownTimeBlock.morning,
+        currentBuildingId: 'home',
+        currentRoomId: 'test_kitchen',
+        money: 20,
+        slumpLevel: 0,
+        appearance: FakeTownPack.defaultPlayerAppearance,
+        worldFlags: ctrl.writeIntoWorldFlags(const {}),
+        normalDailyNeedTarget: 3,
+        lastRealDayUtc: '2026-12-06',
+      );
+      final decodedSave = TownSave.fromJson(
+        jsonDecode(jsonEncode(save.toJson())) as Map<String, dynamic>,
+      );
+
+      final restored = _makeController(
+        initialWorldFlags: decodedSave.worldFlags,
+      );
+      expect(restored.snapshot.heldThingId, 'secret_cookie');
+      expect(restored.snapshot.things['secret_cookie']?.isHeld, isTrue);
+      expect(restored.snapshot.things['secret_cookie']?.surfaceId, isNull);
+
+      // Legacy save written while holding an item without heldThingId must not
+      // leave the persistent item orphaned (isHeld: false && surfaceId: null).
+      final legacyWorldFlags = Map<String, Object?>.from(
+        decodedSave.worldFlags,
+      );
+      final roomKey = TownRoomPlayController.worldFlagKey('test_kitchen');
+      final legacyPayload = Map<String, Object?>.from(
+        legacyWorldFlags[roomKey]! as Map,
+      )..remove('heldThingId');
+      legacyWorldFlags[roomKey] = legacyPayload;
+
+      final restoredLegacy = _makeController(
+        initialWorldFlags: legacyWorldFlags,
+      );
+      expect(restoredLegacy.snapshot.heldThingId, isNull);
+      expect(restoredLegacy.snapshot.things['secret_cookie']?.isHeld, isFalse);
+      expect(
+        restoredLegacy.snapshot.things['secret_cookie']?.surfaceId,
+        'counter',
+      );
     });
   });
 }

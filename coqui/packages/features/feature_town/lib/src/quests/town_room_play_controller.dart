@@ -553,7 +553,10 @@ class TownRoomPlayController extends ChangeNotifier {
     } else if (spec.canSit) {
       nextState = fixture.state == 'occupied' ? 'vacant' : 'occupied';
     } else if (spec.toggleStates.isNotEmpty) {
-      final idx = spec.toggleStates.indexOf(fixture.state);
+      final rawIdx = spec.toggleStates.indexOf(fixture.state);
+      final idx = rawIdx >= 0
+          ? rawIdx
+          : spec.toggleStates.indexOf(spec.initialState);
       nextState = idx < 0
           ? spec.toggleStates.first
           : spec.toggleStates[(idx + 1) % spec.toggleStates.length];
