@@ -86,8 +86,8 @@ Future<void> main() async {
     'es/es-PR language check',
   );
   _assert(
-    pack.items.length == 918,
-    'expected 918 items, got ${pack.items.length}',
+    pack.items.length == 921,
+    'expected 921 items, got ${pack.items.length}',
   );
   for (final item in pack.items.values) {
     _assert(
@@ -106,7 +106,7 @@ Future<void> main() async {
       if (i.level == CefrLevel.a2) i,
   ];
   _assert(
-    a1Items.length == 492 && a2Items.length == 426,
+    a1Items.length == 495 && a2Items.length == 426,
     'a1=${a1Items.length}, a2=${a2Items.length}',
   );
   _assert(!pack.items.containsKey('item_the_night'), 'item_the_night removed');
@@ -308,14 +308,21 @@ Future<void> main() async {
     }
   }
   _assert(
-    stagedA1ItemCount == 492,
-    'expected 492 stage-tagged A1 items, got $stagedA1ItemCount',
+    stagedA1ItemCount == 495,
+    'expected 495 stage-tagged A1 items, got $stagedA1ItemCount',
   );
   _assert(
     a1CoreCount == 281 && a1CoreStagedCount == 281,
     'expected 281/281 A1 core items to carry stage:a1_* tags, got $a1CoreStagedCount/$a1CoreCount',
   );
   for (final item in a1Items) {
+    if (item.tags.contains('quest_lookup')) {
+      _assert(
+        !item.forms.containsKey('clipId'),
+        '${item.id} quest_lookup must stay silent (no forms.clipId)',
+      );
+      continue;
+    }
     final cid = item.forms['clipId'];
     _assert(
       cid != null && cid.isNotEmpty && pack.audioManifest.containsKey(cid),
@@ -462,7 +469,18 @@ Future<void> main() async {
     for (final npc in pack.npcs.values)
       if (npc.level == CefrLevel.a1) npc.id,
   ]..sort();
+  final rawAudioManifest = jsonDecode(
+    await diskFetch('content/town/es/audio_manifest.json'),
+  ) as Map<String, dynamic>;
+  final rawClips = rawAudioManifest['clips'] as Map<String, dynamic>;
   for (final item in a1Items) {
+    if (item.tags.contains('quest_lookup')) {
+      _assert(
+        !item.forms.containsKey('clipId'),
+        '${item.id} quest_lookup must stay silent (no forms.clipId)',
+      );
+      continue;
+    }
     final concept = item.id.startsWith('item_')
         ? item.id.substring(5)
         : item.id;
@@ -590,7 +608,7 @@ Future<void> main() async {
   );
   _assert(
     overlayPack.language.code == 'es-419' &&
-        overlayPack.items.length == 918 &&
+        overlayPack.items.length == 921 &&
         overlayPack.rooms.length == 25 &&
         overlayPack.npcs.length == 26 &&
         overlayPack.dialogueRules.length == pack.dialogueRules.length &&
@@ -874,6 +892,213 @@ Future<void> main() async {
       }
     }
   }
+
+  const expectedQuestSigns = {
+    'quest_fh_front_call_abuela': 'Llama a Abuela.',
+    'quest_fh_front_thirsty': 'Todos tienen sed.',
+    'quest_fh_front_plants': 'Las matas tienen sed.',
+    'quest_fh_front_juice_prank': 'Tómate el jugo de Mamá.',
+    'quest_fh_front_shutter_prank': 'Cierra la ventana. ¡Adiós, Abuela!',
+    'quest_fh_front_enter': 'Entra a la casa.',
+  };
+  for (final entry in expectedQuestSigns.entries) {
+    _assert(
+      pack.signs[entry.key] == entry.value,
+      'quest sign mismatch for ${entry.key}: ${pack.signs[entry.key]}',
+    );
+  }
+
+  final porchQuestRules = [
+    for (final r in pack.dialogueRules)
+      if (r.criteria['event'] == 'quest' &&
+          r.criteria['room'] == 'family_house_front')
+        r,
+  ];
+  _assert(
+    porchQuestRules.length == 48,
+    'expected 48 family_house_front quest rules, got ${porchQuestRules.length}',
+  );
+  for (final r in porchQuestRules) {
+    _assert(
+      r.criteria['building'] == 'family_house' && r.criteria['level'] == 'a1',
+      '${r.id} building/level mismatch',
+    );
+    final provesWords = r.criteria['provesWords'];
+    _assert(provesWords is List, '${r.id} missing provesWords list');
+    for (final w in provesWords as List) {
+      _assert(
+        w is String && pack.items.containsKey(w),
+        '${r.id} unknown provesWords item $w',
+      );
+    }
+    final cid = r.clipId;
+    _assert(
+      cid != null && pack.audioManifest.containsKey(cid),
+      '${r.id} missing audioManifest clip $cid',
+    );
+    final clip = pack.audioManifest[cid]!;
+    _assert(clip.metadata['wave'] == 1, '${r.id} clip $cid must be wave 1');
+    _assert(
+      clip.speakerId == r.criteria['speaker'],
+      '${r.id} speaker mismatch: ${clip.speakerId} != ${r.criteria['speaker']}',
+    );
+    final rawClip = rawClips[cid] as Map<String, dynamic>?;
+    final recordedVoice = rawClip?['recordedVoice'];
+    _assert(
+      recordedVoice is String && recordedVoice.trim().isNotEmpty,
+      '${r.id} clip $cid missing recordedVoice',
+    );
+  }
+
+  String normClipText(String raw) {
+    final noTags = raw.replaceAll(RegExp(r'<[^>]+>'), '');
+    final noPunct = noTags.replaceAll(RegExp(r'''[¿¡?!.,:;"'()]+'''), '');
+    final collapsed = noPunct
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim()
+        .toLowerCase();
+    return collapsed.replaceFirst(RegExp(r'^(?:el|la|los|las)\s+'), '');
+  }
+
+  for (final item in pack.items.values) {
+    final cid = item.forms['clipId'];
+    if (cid == null || cid.isEmpty) continue;
+    final clip = pack.audioManifest[cid];
+    _assert(
+      clip != null && clip.text != null && clip.text!.trim().isNotEmpty,
+      '${item.id} forms.clipId $cid missing from audioManifest or missing text',
+    );
+    final clipNorm = normClipText(clip!.text!);
+    final candidates = <String>[
+      item.lemma,
+      ...item.synonyms,
+      for (final entry in item.forms.entries)
+        if (entry.key != 'gender' &&
+            entry.key != 'article' &&
+            entry.key != 'clipId')
+          entry.value,
+    ];
+    final candNorms = {
+      for (final c in candidates)
+        if (c.trim().isNotEmpty) normClipText(c),
+    };
+    _assert(
+      candNorms.contains(clipNorm),
+      '${item.id} clip $cid text "${clip.text}" ($clipNorm) does not match lemma/synonyms/forms $candNorms',
+    );
+  }
+
+  _assert(
+    pack.items['item_grandmother']?.lemma == 'abuela' &&
+        pack.items['item_grandmother']?.meaning == 'grandmother',
+    'item_grandmother meaning/lemma mismatch',
+  );
+  _assert(
+    !(pack.items['item_grandparent']?.synonyms.contains('abuela') ?? false),
+    'item_grandparent must not contain abuela synonym',
+  );
+  _assert(
+    pack.items['item_plant']?.lemma == 'mata' &&
+        pack.items['item_plant']?.meaning == 'plant',
+    'item_plant meaning/lemma mismatch',
+  );
+  _assert(
+    pack.items['item_thirst']?.lemma == 'sed' &&
+        pack.items['item_thirst']?.meaning == 'thirst',
+    'item_thirst meaning/lemma mismatch',
+  );
+
+  // Mirror _wordIndexForPack: index exact accent-preserving lowercase first, then pack.language.normalize fallback.
+  final exactWordIdx = <String, TownItem>{};
+  final foldedWordIdx = <String, TownItem>{};
+  void indexKey(String rawKey, TownItem item) {
+    final ex = rawKey.trim().toLowerCase();
+    if (ex.isNotEmpty) {
+      final existing = exactWordIdx[ex];
+      if (existing == null ||
+          ((existing.meaning?.trim().isEmpty ?? true) &&
+              (item.meaning?.trim().isNotEmpty ?? false))) {
+        exactWordIdx[ex] = item;
+      }
+    }
+    final fl = pack.language.normalize(rawKey).trim();
+    if (fl.isNotEmpty) {
+      final existing = foldedWordIdx[fl];
+      if (existing == null ||
+          ((existing.meaning?.trim().isEmpty ?? true) &&
+              (item.meaning?.trim().isNotEmpty ?? false))) {
+        foldedWordIdx[fl] = item;
+      }
+    }
+  }
+
+  for (final item in pack.items.values) {
+    indexKey(item.lemma, item);
+    for (final entry in item.forms.entries) {
+      if (entry.key == 'gender' ||
+          entry.key == 'article' ||
+          entry.key == 'clipId') {
+        continue;
+      }
+      indexKey(entry.value, item);
+    }
+    for (final syn in item.synonyms) {
+      indexKey(syn, item);
+    }
+  }
+
+  TownItem? resolveQuestWord(String rawWord) {
+    final ex = rawWord.trim().toLowerCase();
+    return exactWordIdx[ex] ??
+        foldedWordIdx[pack.language.normalize(rawWord).trim()];
+  }
+
+  const expectedQuestWordResolutions = <String, String>{
+    'llama': 'verb_call',
+    'abuela': 'item_grandmother',
+    'todos': 'pron_everyone',
+    'tienen': 'verb_have_3sg',
+    'sed': 'item_thirst',
+    'matas': 'item_plant',
+    'tómate': 'verb_drink_take',
+    'tomate': 'item_tomato',
+    'jugo': 'item_juice',
+    'mamá': 'item_mom',
+    'cierra': 'verb_close',
+    'ventana': 'item_window',
+    'adiós': 'phrase_goodbye',
+    'entra': 'verb_enter',
+    'casa': 'item_house',
+    'siéntate': 'verb_sit_down',
+    'grande': 'adj_big',
+    'pequeña': 'adj_small',
+    'pequeñas': 'adj_small',
+  };
+  for (final entry in expectedQuestWordResolutions.entries) {
+    final resolved = resolveQuestWord(entry.key);
+    _assert(resolved != null, 'quest word "${entry.key}" failed to resolve');
+    _assert(
+      resolved!.id == entry.value,
+      'quest word "${entry.key}" resolved to ${resolved.id}, expected ${entry.value}',
+    );
+    _assert(
+      (resolved.meaning?.trim().isNotEmpty ?? false),
+      'resolved item ${resolved.id} for "${entry.key}" missing meaning',
+    );
+  }
+  final resolvedAbuela = resolveQuestWord('abuela')!;
+  _assert(
+    resolvedAbuela.id == 'item_grandmother' &&
+        resolvedAbuela.lemma == 'abuela' &&
+        resolvedAbuela.meaning == 'grandmother' &&
+        resolvedAbuela.id != 'item_grandparent',
+    'abuela must resolve to item_grandmother (never item_grandparent)',
+  );
+  _assert(
+    resolveQuestWord('tómate')?.id == 'verb_drink_take' &&
+        resolveQuestWord('tomate')?.id == 'item_tomato',
+    'accent-aware tómate vs tomate lookup mismatch',
+  );
 
   stdout.writeln(
     'VERIFIED TownPackLoader(es): ${pack.items.length} items '

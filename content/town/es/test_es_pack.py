@@ -162,12 +162,12 @@ class SpanishTownPackTest(unittest.TestCase):
   def test_exact_a1_and_a2_items_and_tier_split(self) -> None:
     a1 = [i for i in self.items if i["level"] == "a1"]
     a2 = [i for i in self.items if i["level"] == "a2"]
-    self.assertEqual(len(self.items), 918)
-    self.assertEqual((len(a2), len(a1)), (426, 492))
+    self.assertEqual(len(self.items), 921)
+    self.assertEqual((len(a2), len(a1)), (426, 495))
     stage_rx = re.compile(r"^stage:a1_(?:[1-9]|10)$")
     for i in a1:
       self.assertNotIn("situationId", i)
-    self.assertEqual(len(self.items[594:]), 324)
+    self.assertEqual(len(self.items[594:]), 327)
     self.assertNotIn("item_the_night", self.items_by_id)
     night = self.items_by_id["item_night"]
     self.assertEqual(night["lemma"], "noche")
@@ -178,17 +178,21 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertEqual(i["level"], "a1")
       self.assertTrue(any(stage_rx.match(t) for t in i.get("tags", [])), f"{i['id']} missing stage:a1_* tag")
     staged_a1 = [i for i in a1 if any(stage_rx.match(t) for t in i.get("tags", []))]
-    self.assertEqual(len(staged_a1), 492)
+    self.assertEqual(len(staged_a1), 495)
     a1_core = [i for i in a1 if i.get("isCore")]
     self.assertEqual(len(a1_core), 281)
     untagged_a1_core = [i["id"] for i in a1_core if not any(stage_rx.match(t) for t in i.get("tags", []))]
     self.assertEqual(untagged_a1_core, [], f"A1 core items missing stage:a1_* tag: {untagged_a1_core}")
     for i in a1:
+      if "quest_lookup" in i.get("tags", []):
+        self.assertNotIn("clipId", i.get("forms", {}), f"{i['id']} quest_lookup must stay silent (no clipId)")
+        continue
       cid = i.get("forms", {}).get("clipId")
       self.assertTrue(cid and cid in self.audio["clips"], f"{i['id']} missing valid forms.clipId={cid}")
       clip = self.audio["clips"][cid]
       self.assertEqual(clip["metadata"].get("wave"), 1, f"{i['id']} clip {cid} not wave 1")
       self.assertIn(clip["speakerId"], WAVE1_A1_VOICES, f"{i['id']} clip {cid} non-wave1 speaker")
+    self._assert_item_clip_texts_match(self.audio["clips"])
     for i in a2:
       self.assertIn(i.get("situationId"), {f"s{n}" for n in range(1, 11)})
       self.assertIn(i.get("speakingTier"), {"active", "receptiveFirst"})
@@ -744,6 +748,29 @@ class SpanishTownPackTest(unittest.TestCase):
     if recorded_count > 0:
       self.assertGreater(calls, 0)
 
+  def _assert_item_clip_texts_match(self, clips: dict) -> None:
+    def norm_clip_text(raw: str) -> str:
+      cleaned = INLINE_TAG_RX.sub("", raw)
+      cleaned = re.sub(r"[¿¡?!.,:;\"'()]+", "", cleaned)
+      cleaned = WHITESPACE_RX.sub(" ", cleaned).strip().lower()
+      return re.sub(r"^(?:el|la|los|las)\s+", "", cleaned)
+
+    for it in self.items:
+      cid = it.get("forms", {}).get("clipId")
+      if not cid:
+        continue
+      self.assertIn(cid, clips, f"{it['id']} missing forms.clipId={cid} in audio_manifest")
+      clip_norm = norm_clip_text(clips[cid]["text"])
+      candidates = [it["lemma"]] + it.get("synonyms", []) + [
+        v for k, v in it.get("forms", {}).items() if k not in ("gender", "article", "clipId")
+      ]
+      cand_norms = {norm_clip_text(c) for c in candidates if isinstance(c, str) and c.strip()}
+      self.assertIn(
+        clip_norm,
+        cand_norms,
+        f"{it['id']} clip {cid} text {clips[cid]['text']!r} ({clip_norm!r}) does not match lemma/synonyms/forms {sorted(cand_norms)}",
+      )
+
   def _assert_wave1_manifest_bounds_and_integrity(self, audio: dict, rules: list[dict]) -> None:
     clips = audio["clips"]
     ce = audio["costEstimate"]
@@ -776,6 +803,9 @@ class SpanishTownPackTest(unittest.TestCase):
 
     for it in (i for i in self.items if i["level"] == "a1"):
       iid = it["id"]
+      if "quest_lookup" in it.get("tags", []):
+        self.assertNotIn("clipId", it.get("forms", {}), f"{iid} quest_lookup must stay silent (no clipId)")
+        continue
       concept = iid[5:] if iid.startswith("item_") else iid
       base_cands = [f"a1_tap_{concept}", f"tap_{concept}", f"a1_word_{concept}"]
       matches = [cid for cid in base_cands if cid in clips and clips[cid]["metadata"].get("wave") == 1]
@@ -830,6 +860,7 @@ class SpanishTownPackTest(unittest.TestCase):
           manifest_text = WHITESPACE_RX.sub(" ", INLINE_TAG_RX.sub("", clip["text"])).strip()
           rule_text = WHITESPACE_RX.sub(" ", tmpl).strip()
           self.assertEqual(manifest_text, rule_text, f"{r['id']} / {cid} subtitle-to-manifest mismatch")
+    self._assert_item_clip_texts_match(clips)
 
   def test_audio_manifest_cost_and_zero_spend(self) -> None:
     self.assertEqual(self.audio["languageCode"], "es-PR")
@@ -1697,7 +1728,7 @@ class SpanishTownPackTest(unittest.TestCase):
         if unicodedata.category(ch) != "Mn"
       )
 
-    batch2_rules = self.rules[748:]
+    batch2_rules = [r for r in self.rules[748:1068] if r.get("criteria", {}).get("event") != "quest"]
     batch2_ids = {r["id"] for r in batch2_rules}
     for r in batch2_rules:
       c = r["criteria"]
@@ -2151,7 +2182,7 @@ class SpanishTownPackTest(unittest.TestCase):
         f"Missing bathroom key phrase {phrase!r}",
       )
 
-    batch4_rules = self.rules[1392:]
+    batch4_rules = [r for r in self.rules[1392:1684] if r.get("criteria", {}).get("event") != "quest"]
     self.assertEqual(len(batch4_rules), 292)
     batch4_ids = {r["id"] for r in batch4_rules}
     banned_pet_rx = re.compile(r"\b(?:mi amor|nen[ea]|mi vida|cariño|corazón|bebé)\b", re.I)
@@ -2237,6 +2268,128 @@ class SpanishTownPackTest(unittest.TestCase):
             pt = rm["spots"][spot_name]
             inside = dx <= pt["x"] <= dx + dw and dy <= pt["y"] <= dy + dh
             self.assertFalse(inside, f"{rid}.spots.{spot_name} lies inside doorway {d['id']}")
+
+  def test_porch_room1_quest_pack(self) -> None:
+    clips = self.audio["clips"]
+    quest_rules = [
+      r for r in self.rules
+      if r.get("criteria", {}).get("event") == "quest"
+      and r.get("criteria", {}).get("room") == "family_house_front"
+    ]
+    self.assertEqual(len(quest_rules), 48)
+    banned_pet_rx = re.compile(r"\b(?:mi amor|nen[ea]|mi vida|cariño|corazón|bebé)\b", re.I)
+
+    proved_words: set[str] = set()
+    plant_sizes: set[str] = set()
+    for r in quest_rules:
+      c = r["criteria"]
+      self.assertEqual(c.get("event"), "quest", r["id"])
+      self.assertEqual(c.get("room"), "family_house_front", r["id"])
+      self.assertEqual(c.get("building"), "family_house", r["id"])
+      self.assertEqual(c.get("level"), "a1", r["id"])
+      self.assertTrue(isinstance(c.get("quest"), str) and bool(c["quest"].strip()), r["id"])
+      self.assertTrue(isinstance(c.get("beat"), str) and bool(c["beat"].strip()), r["id"])
+      sp = c.get("speaker")
+      self.assertIn(sp, ("mama", "abuela"), r["id"])
+      pw = c.get("provesWords")
+      self.assertIsInstance(pw, list, r["id"])
+      for iid in pw:
+        self.assertIn(iid, self.items_by_id, f"{r['id']} unknown provesWords item {iid!r}")
+        proved_words.add(iid)
+      if c.get("quest") == "thirsty_plants" and "plantSize" in c:
+        plant_sizes.add(c["plantSize"])
+
+      cid = r.get("clipId")
+      self.assertIn(cid, clips, r["id"])
+      clip = clips[cid]
+      self.assertEqual(clip["metadata"].get("wave"), 1, f"{r['id']} clip {cid} not wave 1")
+      self.assertTrue(bool(clip.get("recordedVoice")), f"{r['id']} clip {cid} missing recordedVoice")
+      self.assertEqual(clip["speakerId"], sp, f"{r['id']} speaker mismatch")
+      self.assertEqual(r["template"], clip["text"], f"{r['id']} template mismatch")
+      mp3_path = PACK_DIR / clip["path"]
+      self.assertTrue(mp3_path.is_file(), f"{r['id']} missing audio file {mp3_path}")
+      self.assertIsNone(banned_pet_rx.search(r["template"]), f"Banned pet name in {r['id']}: {r['template']!r}")
+
+    expected_porch_words = {
+      "verb_knock", "item_house", "item_door", "item_grandmother", "item_grandparent",
+      "phrase_hello", "adv_yes", "adv_no", "verb_open", "verb_close", "item_window",
+      "adj_big", "adj_small", "phrase_goodbye", "item_juice", "item_water",
+      "item_drinking_glass", "item_chair", "verb_drink_take", "phrase_thank_you",
+      "phrase_youre_welcome", "phrase_please", "verb_want_1sg", "phrase_how_are_you",
+      "adv_well", "verb_sit_down",
+    }
+    self.assertTrue(
+      expected_porch_words <= proved_words,
+      f"Missing Porch words in provesWords: {sorted(expected_porch_words - proved_words)}",
+    )
+    self.assertEqual(plant_sizes, {"grande", "pequeña"})
+
+    expected_quest_signs = {
+      "quest_fh_front_call_abuela": "Llama a Abuela.",
+      "quest_fh_front_thirsty": "Todos tienen sed.",
+      "quest_fh_front_plants": "Las matas tienen sed.",
+      "quest_fh_front_juice_prank": "Tómate el jugo de Mamá.",
+      "quest_fh_front_shutter_prank": "Cierra la ventana. ¡Adiós, Abuela!",
+      "quest_fh_front_enter": "Entra a la casa.",
+    }
+    for key, text in expected_quest_signs.items():
+      self.assertEqual(self.signs.get(key), text, f"Sign mismatch for {key}")
+
+    def fold_accents(t: str) -> str:
+      return "".join(
+        ch for ch in unicodedata.normalize("NFD", t.lower())
+        if unicodedata.category(ch) != "Mn"
+      )
+
+    exact_idx: dict[str, dict] = {}
+    folded_idx: dict[str, dict] = {}
+    for item in self.items:
+      keys = [item["lemma"]] + [
+        v for k, v in item.get("forms", {}).items() if k not in ("gender", "article", "clipId")
+      ] + item.get("synonyms", [])
+      for raw_key in keys:
+        ex = raw_key.strip().lower()
+        if ex and ex not in exact_idx:
+          exact_idx[ex] = item
+        fl = fold_accents(raw_key.strip())
+        if fl and fl not in folded_idx:
+          folded_idx[fl] = item
+
+    def resolve_word(word: str) -> dict | None:
+      ex = word.strip().lower()
+      return exact_idx.get(ex) or folded_idx.get(fold_accents(ex))
+
+    expected_resolutions = {
+      "llama": "verb_call",
+      "abuela": "item_grandmother",
+      "todos": "pron_everyone",
+      "tienen": "verb_have_3sg",
+      "sed": "item_thirst",
+      "matas": "item_plant",
+      "tómate": "verb_drink_take",
+      "tomate": "item_tomato",
+      "jugo": "item_juice",
+      "mamá": "item_mom",
+      "cierra": "verb_close",
+      "ventana": "item_window",
+      "adiós": "phrase_goodbye",
+      "entra": "verb_enter",
+      "casa": "item_house",
+      "siéntate": "verb_sit_down",
+      "grande": "adj_big",
+      "pequeña": "adj_small",
+      "pequeñas": "adj_small",
+    }
+    for word, expected_id in expected_resolutions.items():
+      resolved = resolve_word(word)
+      self.assertIsNotNone(resolved, f"Word {word!r} failed to resolve")
+      self.assertEqual(resolved["id"], expected_id, f"Word {word!r} resolved to {resolved['id']}, expected {expected_id}")
+      self.assertTrue(bool(resolved.get("meaning", "").strip()), f"{resolved['id']} missing meaning")
+
+    self.assertEqual(self.items_by_id["item_grandmother"]["meaning"], "grandmother")
+    self.assertNotIn("abuela", self.items_by_id["item_grandparent"].get("synonyms", []))
+    front_tas = {ta["id"] for ta in self.rooms["family_house_front"]["touchAreas"]}
+    self.assertIn("ta_fh_front_grandparent", front_tas)
 
   def test_items_have_meanings(self) -> None:
     for item in self.items:
