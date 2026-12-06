@@ -14,6 +14,7 @@ import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
+import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
@@ -43,6 +44,7 @@ class TownRoomScreen extends StatefulWidget {
     this.angledSpritePack,
     this.worldSprites,
     this.pointPack,
+    this.angledPropPack,
     this.roomCache,
     this.onOpenCloset,
     this.onOpenMap,
@@ -106,6 +108,9 @@ class TownRoomScreen extends StatefulWidget {
 
   /// Packed 3D point props (`assets/town_props.tpp`); loaded by the screen when null.
   final TownPointPack? pointPack;
+
+  /// Packed 4-corner 30°-pitched high-res props; loaded by the screen when null.
+  final TownAngledPropPack? angledPropPack;
   final TownRoomVisualCache? roomCache;
   final VoidCallback? onOpenCloset;
   final VoidCallback? onOpenMap;
@@ -140,6 +145,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   CreatorSpritePack? _angledSpritePack;
   TownWorldSpritePack? _worldSprites;
   TownPointPack? _pointPack;
+  TownAngledPropPack? _angledPropPack;
   TownRoomVisualBundle? _bundle;
   PpEngine? _ppEngine;
   String? _loadedRoomKey;
@@ -573,6 +579,19 @@ class TownRoomScreenState extends State<TownRoomScreen>
           .catchError((Object _) {});
     }
 
+    _angledPropPack = widget.angledPropPack ?? TownAngledPropPack.loadedOrNull;
+    if (_angledPropPack == null) {
+      TownAngledPropPack.load()
+          .then((pack) {
+            if (!mounted || _angledPropPack != null) return;
+            setState(() {
+              _angledPropPack = pack;
+              _reloadBundleKeepingPlayer();
+            });
+          })
+          .catchError((Object _) {});
+    }
+
     _lineDeck = TownA1LineDeck(rng: widget.services.rng);
     _ticker = createTicker(_onTick);
     _refreshCachedSave();
@@ -621,6 +640,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (!identical(oldWidget.pointPack, widget.pointPack) &&
         widget.pointPack != null) {
       _pointPack = widget.pointPack;
+      _reloadBundleKeepingPlayer();
+    }
+    if (!identical(oldWidget.angledPropPack, widget.angledPropPack) &&
+        widget.angledPropPack != null) {
+      _angledPropPack = widget.angledPropPack;
       _reloadBundleKeepingPlayer();
     }
     if (!identical(oldWidget.services.townEngine, widget.services.townEngine)) {
@@ -1006,6 +1030,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
               isHomeBuilding: isHome,
               worldSprites: _worldSprites,
               pointPack: _pointPack,
+              angledPropPack: _angledPropPack,
               block: snapshot.timeBlock,
             )
           : TownRoomVisualBundle.build(
@@ -1014,6 +1039,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
               isHomeBuilding: isHome,
               worldSprites: _worldSprites,
               pointPack: _pointPack,
+              angledPropPack: _angledPropPack,
               initialBlock: snapshot.timeBlock,
             );
       _ppEngine = PpEngine(w: layout.sizeW, h: layout.sizeH, s: 26);
@@ -1245,7 +1271,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
           block: snapshot.timeBlock,
         );
         var targetX = playerProj.x;
-        var targetY = playerProj.y - 22.0;
+        var targetY = playerProj.y - 66.0;
         final activePropKey =
             _focusedPropTouchAreaId ??
             _focusedPropItemId ??
@@ -1275,10 +1301,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
                 block: snapshot.timeBlock,
               );
               targetX = (compProj.x + px) * 0.5;
-              targetY = ((compProj.y - 22.0) + py) * 0.5;
+              targetY = ((compProj.y - 66.0) + py) * 0.5;
             } else {
               targetX = (playerProj.x + px) * 0.5;
-              targetY = ((playerProj.y - 22.0) + py) * 0.5;
+              targetY = ((playerProj.y - 66.0) + py) * 0.5;
             }
             blendedProp = true;
           }
@@ -1315,6 +1341,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
         focusPicX: focusX,
         focusPicY: focusY,
         block: snapshot.timeBlock,
+        overview: effectiveZoom <= 1,
       );
     } else {
       _cam = bundle.runtime.cameraAt(
@@ -1325,6 +1352,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
       );
     }
 
+    final expectedLen =
+        (bundle.is3dRoom &&
+            _angledSpritePack != null &&
+            _angledSpritePack!.isAngled)
+        ? _angledSpritePack!.cellWidth * _angledSpritePack!.cellHeight
+        : 48 * 64;
+    if (_playerPixels.length != expectedLen) {
+      _playerPixels = Uint32List(expectedLen);
+    }
+
     final prompt = effectiveActivePrompt;
     final listeningIds =
         prompt != null && prompt.kind == TownPromptKind.listening
@@ -1333,16 +1370,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
               if ((opt.itemId ?? opt.id).isNotEmpty) (opt.itemId ?? opt.id),
           ]
         : const <String>[];
-
-    final expectedLen =
-        (bundle.is3dRoom &&
-            _angledSpritePack != null &&
-            _angledSpritePack!.isAngled)
-        ? _angledSpritePack!.cellWidth * _angledSpritePack!.cellHeight
-        : _spritePixelCount;
-    if (_playerPixels.length != expectedLen) {
-      _playerPixels = Uint32List(expectedLen);
-    }
 
     _npcDrawn.clear();
     _npcHitRects = bundle.renderFrame(
@@ -1971,7 +1998,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
     return bundle.unprojectFloor(
       r.x + r.w / 2,
-      r.y + r.h + 26,
+      r.y + r.h + 78,
       corner: _activeCorner,
       block: block,
     );
@@ -1984,13 +2011,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (snapshot == null || pack == null || bundle == null) return;
     _resetIdleNudgeTimer();
 
-    final p = displayToPicture(
-      _cam,
-      dx,
-      dy,
-      frameW: _frame.w,
-      frameH: _frame.h,
-    );
+    final p = bundle.is3dRoom
+        ? (
+            x: _cam[0] + (dx + 0.5) * _cam[2] / _frame.w,
+            y: _cam[1] + (dy + 0.5) * _cam[3] / _frame.h,
+          )
+        : displayToPicture(_cam, dx, dy, frameW: _frame.w, frameH: _frame.h);
 
     if (bundle.is3dRoom) {
       // 1. Listening: front-to-back 3D hit test restricted to prompt options.
@@ -2027,7 +2053,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
       // 2. NPC drawn pixels.
       for (final entry in _npcDrawn.entries) {
-        if (townFigureNear(entry.value, p.x, p.y)) {
+        if (townFigureNear(
+          entry.value,
+          p.x,
+          p.y,
+          pad: bundle.is3dRoom ? 6 : 2,
+        )) {
           final r = _npcHitRects[entry.key];
           if (r != null) {
             _pendingDoorway = null;
@@ -6051,12 +6082,44 @@ class TownRoomScreenState extends State<TownRoomScreen>
     required bool isHome,
     required bool isListeningPrompt,
   }) {
-    final visibleSigns = bundle.runtime.signRects(
-      _cam,
-      frameW: _frame.w,
-      frameH: _frame.h,
-      onlyVisible: true,
-    );
+    final visibleSigns = bundle.is3dRoom
+        ? [
+            for (final anchor in bundle.layout.signAnchors)
+              () {
+                final picScaleX =
+                    bundle.pictureW / math.max(1, bundle.layout.sizeW);
+                final picScaleY =
+                    bundle.pictureH / math.max(1, bundle.layout.sizeH);
+                final sx = _frame.w / _cam[2];
+                final sy = _frame.h / _cam[3];
+                final x = (anchor.x * picScaleX - _cam[0]) * sx;
+                final y = (anchor.y * picScaleY - _cam[1]) * sy;
+                final w = anchor.w * picScaleX * sx;
+                final h = anchor.h * picScaleY * sy;
+                final visible =
+                    w > 0 &&
+                    h > 0 &&
+                    x + w > 0 &&
+                    x < _frame.w &&
+                    y + h > 0 &&
+                    y < _frame.h;
+                return TownDisplayRect(
+                  id: anchor.id,
+                  textKey: anchor.textKey,
+                  x: x,
+                  y: y,
+                  w: w,
+                  h: h,
+                  visible: visible,
+                );
+              }(),
+          ].where((r) => r.visible).toList()
+        : bundle.runtime.signRects(
+            _cam,
+            frameW: _frame.w,
+            frameH: _frame.h,
+            onlyVisible: true,
+          );
     String? promotedSignAnchorId;
     for (final anchor in bundle.layout.signAnchors) {
       final raw = pack.signs[anchor.textKey]?.trim();
@@ -6333,7 +6396,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
                                           localTap.dy * camH / displayH;
                                       final drawn = _npcDrawn[entry.key];
                                       if (drawn != null &&
-                                          !townFigureNear(drawn, px, py) &&
+                                          !townFigureNear(
+                                            drawn,
+                                            px,
+                                            py,
+                                            pad: bundle.is3dRoom ? 6 : 2,
+                                          ) &&
                                           bundle.hitTest3d(
                                                 px,
                                                 py,

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
+import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
 
 /// The four orthogonal isometric diorama corners a 3D room can be viewed from.
@@ -90,7 +91,9 @@ final class Town3dHitTarget {
     this.itemId,
     this.doorwayId,
     this.standPoint,
-  }) : isSmall = math.max(box.maxX - box.minX, box.maxY - box.minY) < 22.0;
+    double smallThreshold = 22.0,
+  }) : isSmall =
+           math.max(box.maxX - box.minX, box.maxY - box.minY) < smallThreshold;
 
   final String id;
   final String? touchAreaId;
@@ -164,7 +167,8 @@ final class Town3dCornerBake {
     }
     if (bestExact != null) return bestExact;
 
-    // Soft 4px pad around small props (tableware, shelf jars, fruits) so taps stay forgiving.
+    // Soft pad around small props (tableware, shelf jars, fruits) so taps stay forgiving.
+    final pad = 4.0 * (engine.S / 46.0);
     Town3dHitTarget? bestSmall;
     var bestSmallDepth = double.negativeInfinity;
     var bestDistSq = double.infinity;
@@ -176,10 +180,10 @@ final class Town3dCornerBake {
         continue;
       }
       final r = t.screenRect(engine.W, engine.H);
-      if (px < r.x - 4.0 ||
-          px > r.x + r.w + 4.0 ||
-          py < r.y - 4.0 ||
-          py > r.y + r.h + 4.0) {
+      if (px < r.x - pad ||
+          px > r.x + r.w + pad ||
+          py < r.y - pad ||
+          py > r.y + r.h + pad) {
         continue;
       }
       final cx = r.x + r.w * 0.5;
@@ -236,24 +240,31 @@ abstract final class TownRoom3dRenderer {
     int? anchorY,
     int alpha = 255,
     bool flipX = false,
+    double depthBias = 0.08,
   }) {
     if (alpha <= 0) return;
-    final left = (sx + 0.5).floor() - (anchorX ?? (sprite.w >> 1));
-    final top = (sy + 0.5).floor() - (anchorY ?? sprite.h);
+    final ax = anchorX ?? (sprite.w >> 1);
+    final ay = anchorY ?? sprite.h;
+    final left = (sx + 0.5).floor() - ax;
+    final top = (sy + 0.5).floor() - ay;
     final zDenom = engine.S * engine.COS;
+    final fwdDenom = engine.S * engine.SIN;
 
     for (var y = 0; y < sprite.h; y++) {
       final destY = top + y;
       if (destY < 0 || destY >= engine.H) continue;
-      final z = (sprite.h - 1 - y) / zDenom;
-      final pixelD = footDepth + z * engine.SIN + 0.08;
+      final pixelD = y <= ay
+          ? footDepth + ((ay - y) / zDenom) * engine.SIN + depthBias
+          : footDepth + ((y - ay) / fwdDenom) * engine.COS + depthBias;
+      final srcRow = y * sprite.w;
+      final dstRow = destY * engine.W;
       for (var x = 0; x < sprite.w; x++) {
         final destX = left + x;
         if (destX < 0 || destX >= engine.W) continue;
-        final c = sprite.px[y * sprite.w + (flipX ? sprite.w - 1 - x : x)];
-        final a = ((c >> 24) & 255) * alpha ~/ 255;
+        final c = sprite.px[srcRow + (flipX ? sprite.w - 1 - x : x)];
+        final a = ((c >>> 24) & 255) * alpha ~/ 255;
         if (a == 0) continue;
-        final idx = destY * engine.W + destX;
+        final idx = dstRow + destX;
         if (pixelD < engine.zb[idx]) continue;
         if (a >= 250) {
           engine.pix[idx] = 0xFF000000 | (c & 0xFFFFFF);
@@ -265,9 +276,74 @@ abstract final class TownRoom3dRenderer {
             (c >> 16 & 255) * a / 255 + (d >> 16 & 255) * (255 - a) / 255,
           );
         }
-        engine.zb[idx] = pixelD;
+        if (a >= 128) {
+          engine.zb[idx] = pixelD;
+        }
       }
     }
+  }
+
+  /// Draws a high-res angled prop sprite at world `([wx], [wy], [floorZ])`
+  /// with optional floor or surface contact shadow and depth-tested blitting.
+  static void drawAngledProp(
+    PpEngine engine,
+    TownAngledPropSprite prop,
+    double wx,
+    double wy,
+    double floorZ, {
+    bool castShadow = true,
+    double shadowRadius = 0.16,
+    double depthBias = 0.08,
+  }) {
+    final p = engine.project(wx, wy, floorZ);
+    if (castShadow) {
+      if (floorZ <= 0.01) {
+        engine.castShadow(wx, wy, 0.0, shadowRadius);
+      } else {
+        final rx = math.max(8.0, prop.sprite.w * 0.42);
+        final ry = math.max(4.0, rx * 0.44);
+        final cx = p.sx;
+        final cy = p.sy;
+        final x0 = math.max(0, (cx - rx).floor());
+        final x1 = math.min(engine.W - 1, (cx + rx).ceil());
+        final y0 = math.max(0, (cy - ry).floor());
+        final y1 = math.min(engine.H - 1, (cy + ry).ceil());
+        final minD = p.d - 0.35;
+        final maxD = p.d + 0.18;
+        for (var iy = y0; iy <= y1; iy++) {
+          final dy = (iy + 0.5 - cy) / ry;
+          final dy2 = dy * dy;
+          if (dy2 >= 1.0) continue;
+          final rowOff = iy * engine.W;
+          for (var ix = x0; ix <= x1; ix++) {
+            final idx = rowOff + ix;
+            final zb = engine.zb[idx];
+            if (zb < minD || zb > maxD) continue;
+            final dx = (ix + 0.5 - cx) / rx;
+            final q = dx * dx + dy2;
+            if (q >= 1.0) continue;
+            final falloff = (1.0 - q) * (1.0 - q);
+            final shade = 1.0 - 0.22 * falloff;
+            final c = engine.pix[idx];
+            engine.pix[idx] = engine.rgb(
+              (c & 0xFF) * shade,
+              ((c >> 8) & 0xFF) * shade,
+              ((c >> 16) & 0xFF) * shade,
+            );
+          }
+        }
+      }
+    }
+    blitDepthTested(
+      engine,
+      prop.sprite,
+      p.sx,
+      p.sy,
+      p.d,
+      anchorX: prop.anchorX,
+      anchorY: prop.anchorY,
+      depthBias: depthBias,
+    );
   }
 
   /// Applies [TownLight] color grading for [block] across all drawn scene pixels (`zb > -50`).

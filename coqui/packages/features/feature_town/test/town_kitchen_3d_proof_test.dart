@@ -11,6 +11,7 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -52,6 +53,26 @@ class _TestAngledBundle extends CachingAssetBundle {
   Future<ByteData> load(String key) async {
     if (fail) throw FlutterError('missing asset: $key');
     final bytes = File('assets/creator_angled_hd_sprites.bin')
+        .readAsBytesSync();
+    return ByteData.sublistView(Uint8List.fromList(bytes));
+  }
+}
+
+class _TestAngledPropBundle extends CachingAssetBundle {
+  _TestAngledPropBundle({this.fail = false});
+
+  final bool fail;
+
+  @override
+  Future<String> loadString(String key, {bool cache = true}) async {
+    if (fail) throw FlutterError('missing asset: $key');
+    return File('assets/town_props_angled_manifest.json').readAsStringSync();
+  }
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (fail) throw FlutterError('missing asset: $key');
+    final bytes = File('assets/town_props_angled_sprites.bin')
         .readAsBytesSync();
     return ByteData.sublistView(Uint8List.fromList(bytes));
   }
@@ -110,6 +131,7 @@ void main() {
   late CreatorSpritePack creators;
   late CreatorSpritePack angledCreators;
   late TownPointPack pointPack;
+  late TownAngledPropPack angledProps;
   late TownShotContent content;
 
   setUpAll(() {
@@ -127,6 +149,10 @@ void main() {
     );
     pointPack = TownPointPackLoader.decode(
       File('assets/town_props.tpp').readAsBytesSync(),
+    );
+    angledProps = TownAngledPropPack.decode(
+      File('assets/town_props_angled_manifest.json').readAsStringSync(),
+      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
     );
     content = TownShotContent.load('es');
   });
@@ -164,7 +190,7 @@ void main() {
       TownPointPackLoader.resetCacheForTest();
     });
 
-    test('angled character pack decodes 8 directions, 14 bodies, 10 hairs, 11 gears and loadAngled caches & recovers', () async {
+    test('angled character pack decodes 144x192 8 directions, 14 bodies, 10 hairs, 11 gears and loadAngled caches & recovers', () async {
       expect(creators.isAngled, isFalse);
       expect(creators.supportedDirections.length, 4);
 
@@ -222,8 +248,88 @@ void main() {
       CreatorSpritePack.resetCacheForTest();
     });
 
-    test('all 4 corner views render 420x360 at scale 46 with zero clipping, non-empty prop rects, and disjoint solid obstacles', () {
-      final scene = TownKitchen3dScene(pointPack: pointPack);
+    test('angled prop pack decodes 79 props with 4 corners, preserves alpha & anchors, slices cutlery, and caches/recovers', () async {
+      expect(angledProps.length, 79);
+      expect(angledProps.contains('prop_cooking_pot'), isTrue);
+      expect(angledProps.contains('prop_cutlery'), isTrue);
+
+      for (final corner in TownAngledPropCorner.values) {
+        final pot = angledProps.sprite(
+          'prop_cooking_pot',
+          corner: corner,
+          height: 54,
+        );
+        expect(pot, isNotNull);
+        expect(pot!.sprite.h, 54);
+        expect(pot.anchorX, inInclusiveRange(0, pot.sprite.w - 1));
+        expect(pot.anchorY, inInclusiveRange(0, pot.sprite.h - 1));
+
+        // Verify smooth edge anti-aliasing alpha is preserved (not hard binary 0/255 only).
+        var semiAlpha = 0;
+        for (final px in pot.sprite.px) {
+          final a = (px >>> 24) & 0xFF;
+          if (a > 0 && a < 255) semiAlpha++;
+        }
+        expect(semiAlpha, greaterThan(0));
+
+        // Verify prop_cutlery slices cleanly into 3 distinct utensils in all 4 corners.
+        final fork = angledProps.sprite(
+          'prop_cutlery',
+          corner: corner,
+          height: 34,
+          xSlice: const (0.00, 0.31),
+        )!;
+        final knife = angledProps.sprite(
+          'prop_cutlery',
+          corner: corner,
+          height: 34,
+          xSlice: const (0.31, 0.65),
+        )!;
+        final spoon = angledProps.sprite(
+          'prop_cutlery',
+          corner: corner,
+          height: 34,
+          xSlice: const (0.65, 1.00),
+        )!;
+        expect(fork.sprite.h, 34);
+        expect(knife.sprite.h, 34);
+        expect(spoon.sprite.h, 34);
+        expect(buffersEqual(fork.sprite.px, knife.sprite.px), isFalse);
+        expect(buffersEqual(knife.sprite.px, spoon.sprite.px), isFalse);
+      }
+
+      TownAngledPropPack.resetCacheForTest();
+      expect(TownAngledPropPack.loadedOrNull, isNull);
+      Object? err;
+      try {
+        await TownAngledPropPack.loadCachedForTest(
+          _TestAngledPropBundle(fail: true),
+        );
+      } on Object catch (e) {
+        err = e;
+      }
+      expect(err, isNotNull);
+      expect(TownAngledPropPack.loadedOrNull, isNull);
+
+      final loaded = await TownAngledPropPack.loadCachedForTest(
+        _TestAngledPropBundle(),
+      );
+      expect(loaded.length, 79);
+      expect(TownAngledPropPack.loadedOrNull, same(loaded));
+      expect(
+        await TownAngledPropPack.loadCachedForTest(
+          _TestAngledPropBundle(fail: true),
+        ),
+        same(loaded),
+      );
+      TownAngledPropPack.resetCacheForTest();
+    });
+
+    test('all 4 corner views render 1260x1080 at scale 138 under 500ms with zero clipping, non-empty prop rects, and disjoint solid obstacles', () {
+      final scene = TownKitchen3dScene(
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+      );
       final room = content.rooms['family_house_kitchen']!;
       final pack = content.castPack(room, const ['abuela', 'mama']);
       final bundle = TownRoomVisualBundle.build(
@@ -232,12 +338,14 @@ void main() {
         isHomeBuilding: true,
         worldSprites: world,
         pointPack: pointPack,
+        angledPropPack: angledProps,
       );
       expect(bundle.is3dRoom, isTrue);
       expect(bundle.hasPointPack, isTrue);
-      expect(bundle.pictureW, 420);
-      expect(bundle.pictureH, 360);
-      expect(scene.scale, 46.0);
+      expect(bundle.hasAngledPropPack, isTrue);
+      expect(bundle.pictureW, 1260);
+      expect(bundle.pictureH, 1080);
+      expect(scene.scale, 138.0);
 
       // Verify solid obstacle footprints are mutually non-overlapping.
       final obs = scene.obstacles;
@@ -278,7 +386,18 @@ void main() {
       }
 
       for (final corner in TownRoomCorner.values) {
+        final sw = Stopwatch()..start();
         final bake = scene.bakeFor(TownTimeBlock.morning, corner);
+        sw.stop();
+        // ignore: avoid_print
+        print(
+          'kitchen_3d_v3 bake corner=${corner.name}: ${sw.elapsedMilliseconds} ms',
+        );
+        expect(
+          sw.elapsedMilliseconds,
+          lessThan(500),
+          reason: 'Corner ${corner.name} bake exceeded 500ms',
+        );
         expect(distinctColours(bake.baked.pix), greaterThan(120));
         expect(bake.doorwayRects['door_to_living'], isNotNull);
 
@@ -375,11 +494,69 @@ void main() {
         }
       }
     });
+
+    test('TownKitchen3dScene bounds LRU bake cache to maxCachedCorners (4) and reuses engines across time blocks', () {
+      final scene = TownKitchen3dScene(
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+      );
+      final morningSe = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
+      expect(scene.cachedBakeCount, 1);
+      final doorTarget = morningSe.hitTargets.firstWhere(
+        (t) => t.id == 'door_to_living',
+      );
+      expect(doorTarget.standPoint!.x, closeTo(108.0, 0.5));
+      expect(doorTarget.standPoint!.y, closeTo(354.0, 1.5));
+
+      final nightSe = scene.bakeFor(TownTimeBlock.night, TownRoomCorner.se);
+      expect(scene.cachedBakeCount, 1);
+      expect(buffersEqual(morningSe.baked.pix, nightSe.baked.pix), isFalse);
+
+      final refetchedMorningSe = scene.bakeFor(
+        TownTimeBlock.morning,
+        TownRoomCorner.se,
+      );
+      expect(scene.cachedBakeCount, 1);
+      expect(
+        buffersEqual(refetchedMorningSe.baked.pix, morningSe.baked.pix),
+        isTrue,
+      );
+      expect(
+        buffersEqual(refetchedMorningSe.baked.pix, nightSe.baked.pix),
+        isFalse,
+      );
+
+      for (final block in const [
+        TownTimeBlock.morning,
+        TownTimeBlock.afternoon,
+        TownTimeBlock.evening,
+        TownTimeBlock.night,
+      ]) {
+        for (final corner in TownRoomCorner.values) {
+          scene.bakeFor(block, corner);
+          expect(
+            scene.cachedBakeCount,
+            lessThanOrEqualTo(TownKitchen3dScene.maxCachedCorners),
+          );
+        }
+      }
+      expect(scene.cachedBakeCount, TownKitchen3dScene.maxCachedCorners);
+
+      // Reusing a corner across time blocks reuses the same PpEngine.
+      final afternoonSe = scene.bakeFor(
+        TownTimeBlock.afternoon,
+        TownRoomCorner.se,
+      );
+      expect(afternoonSe.engine, same(morningSe.engine));
+    });
   });
 
   group('2. 3D Box Hit-Testing, Floor Unprojection & 8-Direction Character Compositing', () {
     test('front-to-back hitTest resolves tall props & tabletop props over table, and unprojectFloor recovers walkable spots in all 4 yaws', () {
-      final scene = TownKitchen3dScene(pointPack: pointPack);
+      final scene = TownKitchen3dScene(
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+      );
       final room = content.rooms['family_house_kitchen']!;
       final pack = content.castPack(room, const ['abuela', 'mama']);
       final bundle = TownRoomVisualBundle.build(
@@ -388,6 +565,7 @@ void main() {
         isHomeBuilding: true,
         worldSprites: world,
         pointPack: pointPack,
+        angledPropPack: angledProps,
       );
 
       for (final corner in TownRoomCorner.values) {
@@ -548,85 +726,85 @@ void main() {
           availW: 390,
           availH: 844,
           dpr: 1.0,
-          pictureW: 420,
-          pictureH: 360,
+          pictureW: 1260,
+          pictureH: 1080,
           cameraZoom: 2,
         ),
-        const StoryFrame(132, 282, 3),
+        const StoryFrame(390, 846, 1),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 1.0,
-          pictureW: 420,
-          pictureH: 360,
+          pictureW: 1260,
+          pictureH: 1080,
           cameraZoom: 1,
         ),
-        const StoryFrame(390, 360, 1),
+        const StoryFrame(390, 330, 1),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 2.0,
-          pictureW: 420,
-          pictureH: 360,
+          pictureW: 1260,
+          pictureH: 1080,
           cameraZoom: 2,
         ),
-        const StoryFrame(132, 282, 6),
+        const StoryFrame(390, 846, 2),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 2.0,
-          pictureW: 420,
-          pictureH: 360,
+          pictureW: 1260,
+          pictureH: 1080,
           cameraZoom: 1,
         ),
-        const StoryFrame(390, 360, 2),
+        const StoryFrame(780, 666, 1),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 3.0,
-          pictureW: 420,
-          pictureH: 360,
+          pictureW: 1260,
+          pictureH: 1080,
           cameraZoom: 2,
         ),
-        const StoryFrame(132, 282, 9),
+        const StoryFrame(390, 846, 3),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 3.0,
-          pictureW: 420,
-          pictureH: 360,
+          pictureW: 1260,
+          pictureH: 1080,
           cameraZoom: 1,
         ),
-        const StoryFrame(390, 360, 3),
+        const StoryFrame(1170, 1002, 1),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
           availW: 420,
           availH: 900,
           dpr: 1.0,
-          pictureW: 420,
-          pictureH: 360,
+          pictureW: 1260,
+          pictureH: 1080,
           cameraZoom: 2,
         ),
-        const StoryFrame(144, 300, 3),
+        const StoryFrame(420, 900, 1),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
           availW: 420,
           availH: 900,
           dpr: 1.0,
-          pictureW: 420,
-          pictureH: 360,
+          pictureW: 1260,
+          pictureH: 1080,
           cameraZoom: 1,
         ),
         const StoryFrame(420, 360, 1),
@@ -671,6 +849,7 @@ void main() {
                 angledSpritePack: angledCreators,
                 worldSprites: world,
                 pointPack: pointPack,
+                angledPropPack: angledProps,
                 lifeStage: TownSaveStore.lifeStageKid,
               ),
             ),
@@ -729,7 +908,7 @@ void main() {
           isTrue,
         );
 
-        // Camera follow pans smoothly when walking across the 420x360 room.
+        // Camera follow pans smoothly when walking across the 1260x1080 room.
         final initialCam = state.currentCamera;
         final walkSpot = bundle.projectFloorPoint(
           48,
@@ -749,9 +928,8 @@ void main() {
         await tester.tap(find.byKey(TownRoomScreen.cameraZoomButtonKey));
         await tester.pump();
         expect(state.cameraZoom, 1);
-        expect(state.currentFrame, const StoryFrame(390, 360, 2));
-        expect(state.currentCamera[2], 390);
-        expect(state.currentCamera[3], 360);
+        expect(state.currentFrame, const StoryFrame(780, 666, 1));
+        expect(state.currentCamera, const [0, 0, 1260, 1080]);
         final overviewStageSize = tester.getSize(
           find.byKey(TownRoomScreen.stagePixelViewKey),
         );
@@ -787,7 +965,7 @@ void main() {
         await tester.tap(find.byKey(TownRoomScreen.cameraZoomButtonKey));
         await tester.pump();
         expect(state.cameraZoom, 2);
-        expect(state.currentFrame, const StoryFrame(132, 282, 6));
+        expect(state.currentFrame, const StoryFrame(390, 846, 2));
 
         for (final corner in TownRoomCorner.values) {
           state.setRoomCorner(corner, pin: true);
@@ -889,6 +1067,139 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      '3D sign overlay scales non-promoted TownSignAnchor from layout coords into 1260x1080 picture coords in Overview and Play zoom',
+      (tester) async {
+        const viewport = Size(390, 844);
+        const dpr = 2.0;
+        tester.view.physicalSize = Size(
+          viewport.width * dpr,
+          viewport.height * dpr,
+        );
+        tester.view.devicePixelRatio = dpr;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final baseRoom = content.rooms['family_house_kitchen']!;
+        final basePack = content.castPack(baseRoom, const ['abuela', 'mama']);
+        const promotedAnchor = TownSignAnchor(
+          id: 'sign_promoted',
+          textKey: 'sign_kitchen_promoted',
+          x: 12,
+          y: 12,
+          w: 60,
+          h: 16,
+        );
+        const wallMenuAnchor = TownSignAnchor(
+          id: 'sign_wall_menu',
+          textKey: 'sign_wall_menu',
+          x: 112,
+          y: 220,
+          w: 44,
+          h: 16,
+        );
+        final roomWithSign = TownRoomLayout(
+          id: baseRoom.id,
+          buildingId: baseRoom.buildingId,
+          level: baseRoom.level,
+          sizeW: baseRoom.sizeW,
+          sizeH: baseRoom.sizeH,
+          spots: baseRoom.spots,
+          touchAreas: baseRoom.touchAreas,
+          signAnchors: const [promotedAnchor, wallMenuAnchor],
+          walkablePolygon: baseRoom.walkablePolygon,
+          dynamicOverlays: baseRoom.dynamicOverlays,
+          doorways: baseRoom.doorways,
+        );
+        final packWithSign = FakeTownPack(
+          layout: basePack.layout,
+          items: basePack.items,
+          rooms: {...basePack.rooms, 'family_house_kitchen': roomWithSign},
+          npcs: basePack.npcs,
+          signs: const {
+            'sign_kitchen_promoted': 'Cocina',
+            'sign_wall_menu': 'Menú',
+          },
+        );
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_kitchen',
+            learnerLevel: CefrLevel.a1,
+          ),
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            MediaQuery(
+              data: const MediaQueryData(size: viewport, devicePixelRatio: dpr),
+              child: TownRoomScreen(
+                services: makeRoomServices(
+                  engine: engine,
+                  pack: packWithSign,
+                  reduceMotion: false,
+                ),
+                spritePack: creators,
+                angledSpritePack: angledCreators,
+                worldSprites: world,
+                pointPack: pointPack,
+                angledPropPack: angledProps,
+                lifeStage: TownSaveStore.lifeStageKid,
+              ),
+            ),
+            surfaceSize: viewport,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final bundle = state.currentVisualBundle!;
+        final picScaleX = bundle.pictureW / roomWithSign.sizeW;
+        final picScaleY = bundle.pictureH / roomWithSign.sizeH;
+
+        void verifyPlacement({required String mode}) {
+          final frame = state.currentFrame;
+          final cam = state.currentCamera;
+          final sx = frame.w / cam[2];
+          final sy = frame.h / cam[3];
+          final expectedX = (wallMenuAnchor.x * picScaleX - cam[0]) * sx;
+          final expectedY = (wallMenuAnchor.y * picScaleY - cam[1]) * sy;
+          final expectedW = wallMenuAnchor.w * picScaleX * sx;
+          final expectedH = wallMenuAnchor.h * picScaleY * sy;
+
+          final overlay = tester.widget<TownSignOverlay>(
+            find.byType(TownSignOverlay),
+          );
+          final placement = overlay.signs.firstWhere(
+            (s) => s.id == 'sign_wall_menu',
+          );
+          expect(placement.x, closeTo(expectedX, 0.5), reason: '$mode x');
+          expect(placement.y, closeTo(expectedY, 0.5), reason: '$mode y');
+          expect(placement.w, closeTo(expectedW, 0.5), reason: '$mode w');
+          expect(placement.h, closeTo(expectedH, 0.5), reason: '$mode h');
+          expect(
+            placement.w,
+            greaterThan(wallMenuAnchor.w * sx * 2.0),
+            reason: '$mode must use 1260x1080 picture scale, not 216x384',
+          );
+        }
+
+        // Play zoom when in view.
+        expect(state.cameraZoom, 2);
+        verifyPlacement(mode: 'play');
+
+        // Overview zoom.
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
+        expect(state.cameraZoom, 1);
+        verifyPlacement(mode: 'overview');
+      },
+    );
   });
 
   group('4. Visual Proof PNG Export Hook', () {
@@ -905,6 +1216,7 @@ void main() {
         isHomeBuilding: true,
         worldSprites: world,
         pointPack: pointPack,
+        angledPropPack: angledProps,
         initialBlock: TownTimeBlock.morning,
       );
       final snap = TownSnapshot(
@@ -945,8 +1257,8 @@ void main() {
         pictureH: bundle.pictureH,
         cameraZoom: 1,
       );
-      expect(playFrame, const StoryFrame(132, 282, 6));
-      expect(overviewFrame, const StoryFrame(390, 360, 2));
+      expect(playFrame, const StoryFrame(390, 846, 2));
+      expect(overviewFrame, const StoryFrame(780, 666, 1));
 
       Uint32List renderPlayShot({
         required String filename,
@@ -964,7 +1276,7 @@ void main() {
           corner: corner,
         );
         final focusX = (pProj.x) * 0.65 + (bundle.pictureW * 0.5) * 0.35;
-        final focusY = (pProj.y - 22.0) * 0.65 + (bundle.pictureH * 0.5) * 0.35;
+        final focusY = (pProj.y - 66.0) * 0.65 + (bundle.pictureH * 0.5) * 0.35;
         final cam = bundle.cameraAt(
           playerPos.x,
           playerPos.y,
@@ -1025,7 +1337,7 @@ void main() {
 
       // 1. Play SE (spawn + Mamá + Abuela near stove/counters)
       renderPlayShot(
-        filename: 'kitchen_v2_play_se.png',
+        filename: 'kitchen_v3_play_se.png',
         corner: TownRoomCorner.se,
         playerPos: spawn,
         playerWorldYaw: 0.0,
@@ -1033,7 +1345,7 @@ void main() {
 
       // 2. Play SW (rotated 90 degrees, 8-angle characters turned naturally)
       renderPlayShot(
-        filename: 'kitchen_v2_play_sw.png',
+        filename: 'kitchen_v3_play_sw.png',
         corner: TownRoomCorner.sw,
         playerPos: spawn,
         playerWorldYaw: 0.0,
@@ -1041,20 +1353,20 @@ void main() {
 
       // 3. Play NE (looking toward South living-room doorway)
       renderPlayShot(
-        filename: 'kitchen_v2_play_ne.png',
+        filename: 'kitchen_v3_play_ne.png',
         corner: TownRoomCorner.ne,
         playerPos: spawn,
         playerWorldYaw: 0.0,
       );
 
       // 4. Play walked up near Abuela & stove/fridge/counters
-      final nearStove = TownKitchen3dScene.floorSpace.toLayout(-1.15, -0.55);
+      final nearStove = TownKitchen3dScene.floorSpace.toLayout(-0.92, -0.50);
       final mamaNearStove = TownKitchen3dScene.floorSpace.toLayout(
-        -1.45,
-        -0.82,
+        -1.62,
+        -0.35,
       );
       renderPlayShot(
-        filename: 'kitchen_v2_play_stove_abuela.png',
+        filename: 'kitchen_v3_play_stove_abuela.png',
         corner: TownRoomCorner.se,
         playerPos: nearStove,
         playerWorldYaw: -math.pi * 0.25,
@@ -1063,7 +1375,7 @@ void main() {
         guidedTargetItemId: 'item_pot',
       );
 
-      // 5. Overview SE (full 390x360 @2x centered on warm charcoal ambient backdrop)
+      // 5. Overview SE (full 1260x1080 bilinear-scaled to 780x666 centered on warm charcoal ambient backdrop)
       final overviewCam = bundle.cameraAt(
         spawn.x,
         spawn.y,
@@ -1072,6 +1384,7 @@ void main() {
         corner: TownRoomCorner.se,
         focusPicX: bundle.pictureW * 0.5,
         focusPicY: bundle.pictureH * 0.5,
+        overview: true,
       );
       final overviewBuf = Uint32List(overviewFrame.w * overviewFrame.h);
       bundle.renderFrame(
@@ -1107,7 +1420,7 @@ void main() {
           dstW: 780,
           dstH: 1688,
         );
-        File('$outDir/kitchen_v2_overview_se.png')
+        File('$outDir/kitchen_v3_overview_se.png')
             .writeAsBytesSync(encodePng(phoneOverview, 780, 1688, scale: 1));
       }
     });

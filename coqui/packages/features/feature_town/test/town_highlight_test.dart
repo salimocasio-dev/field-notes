@@ -32,6 +32,7 @@ void main() {
         RenderedRoom draw([
           List<String> listening = const [],
           ({double x, double y})? playerAt,
+          StoryFrame? frame,
         ]) => renderRoom(
           content: content,
           room: room,
@@ -40,6 +41,7 @@ void main() {
           block: TownTimeBlock.morning,
           listening: listening,
           playerAt: playerAt,
+          frame: frame,
         );
         final base = draw();
         final b = base.bundle;
@@ -64,13 +66,14 @@ void main() {
             double x0,
             double y0,
             double x1,
-            double y1,
-          ) {
+            double y1, {
+            required int frameW,
+          }) {
             var changed = 0;
             for (var i = 0; i < litShot.pix.length; i++) {
               if (litShot.pix[i] == baseShot.pix[i]) continue;
               changed++;
-              final x = i % room.sizeW, y = i ~/ room.sizeW;
+              final x = i % frameW, y = i ~/ frameW;
               expect(
                 x >= x0 && x <= x1 && y >= y0 && y <= y1,
                 isTrue,
@@ -87,14 +90,10 @@ void main() {
 
           if (b.is3dRoom) {
             final spot = b.standSpotForTouchArea(ta);
-            final baseAt = draw(const [], spot);
-            final lit = draw([id], spot);
-            final cam = b.cameraAt(
-              spot.x,
-              spot.y,
-              zoom: 1,
-              frame: StoryFrame(room.sizeW, room.sizeH, 1),
-            );
+            final frame3d = StoryFrame(b.pictureW, b.pictureH, 1);
+            final baseAt = draw(const [], spot, frame3d);
+            final lit = draw([id], spot, frame3d);
+            final cam = b.cameraAt(spot.x, spot.y, zoom: 1, frame: frame3d);
             final proj = b.projectedRectForItemOrTouchArea(ta.id)!;
             checkHighlight(
               baseAt,
@@ -103,6 +102,7 @@ void main() {
               proj.y - cam[1] - 2,
               proj.x + proj.w - cam[0] + 2,
               proj.y + proj.h - cam[1] + 2,
+              frameW: frame3d.w,
             );
             checked++;
             continue;
@@ -115,6 +115,7 @@ void main() {
             math.min(art.y, ta.y) - 2,
             math.max(art.x + art.w, ta.x + ta.w) + 2,
             math.max(art.y + art.h, ta.y + ta.h) + 2,
+            frameW: room.sizeW,
           );
           checked++;
         }

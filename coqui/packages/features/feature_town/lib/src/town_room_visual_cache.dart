@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -14,6 +15,7 @@ class TownRoomVisualCache {
       bool isHomeBuilding,
       bool hasWorld,
       bool hasPointPack,
+      bool hasAngledPropPack,
     })
   >
   _entries = {};
@@ -88,6 +90,7 @@ class TownRoomVisualCache {
     required bool isHomeBuilding,
     TownWorldSpritePack? worldSprites,
     TownPointPack? pointPack,
+    TownAngledPropPack? angledPropPack,
     TownTimeBlock? block,
   }) => getOrBuild(
     layout: layout,
@@ -95,29 +98,35 @@ class TownRoomVisualCache {
     isHomeBuilding: isHomeBuilding,
     worldSprites: worldSprites,
     pointPack: pointPack,
+    angledPropPack: angledPropPack,
     block: block,
   );
 
   /// Returns the cached bundle for [layout] or builds and caches it now.
   ///
-  /// The key holds whether the Meshy world sprites and 3D point pack were there: a room built before either pack
-  /// loaded is built again once it has them. [block] is the time block baked up front.
+  /// The key holds whether the Meshy world sprites, 3D point pack, and angled
+  /// prop pack were there: a room built before any pack loaded is built again
+  /// once it has them. [block] is the time block baked up front.
   TownRoomVisualBundle getOrBuild({
     required TownRoomLayout layout,
     required TownPack pack,
     required bool isHomeBuilding,
     TownWorldSpritePack? worldSprites,
     TownPointPack? pointPack,
+    TownAngledPropPack? angledPropPack,
     TownTimeBlock? block,
   }) {
     _syncPack(pack);
     final effectivePointPack = pointPack ?? TownPointPackLoader.loadedOrNull;
+    final effectiveAngledPropPack =
+        angledPropPack ?? TownAngledPropPack.loadedOrNull;
     final key = _key(layout.buildingId, layout.id);
     final cached = _entries[key];
     if (cached != null &&
         cached.isHomeBuilding == isHomeBuilding &&
         cached.hasWorld == (worldSprites != null) &&
-        cached.hasPointPack == (effectivePointPack != null)) {
+        cached.hasPointPack == (effectivePointPack != null) &&
+        cached.hasAngledPropPack == (effectiveAngledPropPack != null)) {
       _cacheHitCount++;
       return cached.bundle;
     }
@@ -129,6 +138,7 @@ class TownRoomVisualCache {
       isHomeBuilding: isHomeBuilding,
       worldSprites: worldSprites,
       pointPack: effectivePointPack,
+      angledPropPack: effectiveAngledPropPack,
       initialBlock: block ?? TownTimeBlock.morning,
     );
     sw.stop();
@@ -139,6 +149,7 @@ class TownRoomVisualCache {
       isHomeBuilding: isHomeBuilding,
       hasWorld: worldSprites != null,
       hasPointPack: effectivePointPack != null,
+      hasAngledPropPack: effectiveAngledPropPack != null,
     );
     return bundle;
   }

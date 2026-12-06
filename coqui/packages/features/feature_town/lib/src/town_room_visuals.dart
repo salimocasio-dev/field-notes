@@ -12,6 +12,7 @@ import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/rooms/town_room_plan.dart';
 import 'package:feature_town/src/rooms/town_room_specs.dart';
+import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_item_art.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_item_sprites.dart';
@@ -263,14 +264,17 @@ class TownRoomVisualBundle {
   /// Whether this room renders via the true 3D 4-corner diorama pipeline.
   bool get is3dRoom => scene3d != null;
 
-  /// Active picture width (420 for 3D rooms, layout width for 2D rooms).
+  /// Active picture width (1260 for 3D rooms, layout width for 2D rooms).
   int get pictureW => scene3d?.width ?? layout.sizeW;
 
-  /// Active picture height (360 for 3D rooms, layout height for 2D rooms).
+  /// Active picture height (1080 for 3D rooms, layout height for 2D rooms).
   int get pictureH => scene3d?.height ?? layout.sizeH;
 
   /// Whether the 3D TPP1 prop pack was available when this bundle was built.
   bool get hasPointPack => scene3d?.pointPack != null;
+
+  /// Whether the high-res 4-corner angled prop pack was available when built.
+  bool get hasAngledPropPack => scene3d?.angledPropPack != null;
 
   /// How many time blocks have been baked.
   int get bakedBlockCount => _blocks.length;
@@ -288,11 +292,17 @@ class TownRoomVisualBundle {
     required bool isHomeBuilding,
     TownWorldSpritePack? worldSprites,
     TownPointPack? pointPack,
+    TownAngledPropPack? angledPropPack,
     TownTimeBlock initialBlock = TownTimeBlock.morning,
   }) {
     final effectivePointPack = pointPack ?? TownPointPackLoader.loadedOrNull;
+    final effectiveAngledPropPack =
+        angledPropPack ?? TownAngledPropPack.loadedOrNull;
     final scene3d = layout.id == 'family_house_kitchen'
-        ? TownKitchen3dScene(pointPack: effectivePointPack)
+        ? TownKitchen3dScene(
+            pointPack: effectivePointPack,
+            angledPropPack: effectiveAngledPropPack,
+          )
         : null;
     final archetype = TownRoomArt.classifyArchetype(
       layout: layout,
@@ -700,9 +710,13 @@ class TownRoomVisualBundle {
     double? focusPicX,
     double? focusPicY,
     TownTimeBlock block = TownTimeBlock.morning,
+    bool overview = false,
   }) {
     if (scene3d == null) {
       return runtime.cameraAt(lx, ly, zoom: zoom, frame: frame);
+    }
+    if (overview) {
+      return [0, 0, pictureW, pictureH];
     }
     final double fx;
     final double fy;
@@ -712,7 +726,7 @@ class TownRoomVisualBundle {
     } else {
       final proj = scene3d!.projectFloor(lx, ly, corner, block: block);
       fx = proj.x;
-      fy = proj.y - 16.0;
+      fy = proj.y - 48.0;
     }
     final cam = viewAt(
       fx,
@@ -1084,6 +1098,9 @@ class TownRoomVisualBundle {
       SlumpTier.heavy => 4,
       SlumpTier.passedOut => 6,
     };
+    final effectiveSlumpOffsetY = bake3d != null
+        ? slumpOffsetY * 3
+        : slumpOffsetY;
 
     var playerRoomSprite = TownRoomArt.applySlumpToSpriteCopy(
       composedPlayer,
@@ -1092,12 +1109,10 @@ class TownRoomVisualBundle {
       h: useAngled3d ? angledSpritePack.cellHeight : 64,
     );
     if (useAngled3d) {
-      playerRoomSprite = TownRoomFx.scaleSprite(
+      playerRoomSprite = TownRoomFx.cropAndSmoothScale(
         playerRoomSprite,
         'p3d|${_appearanceKey(snapshot.appearance)}|${playerDir8!.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}',
-        factor:
-            (TownRoomFx.isKidBody(snapshot.appearance.bodyId) ? 1.08 : 1.40) *
-            (64.0 / angledSpritePack.cellHeight),
+        factor: TownRoomFx.isKidBody(snapshot.appearance.bodyId) ? 1.02 : 1.32,
       );
     } else if (TownRoomFx.isKidBody(snapshot.appearance.bodyId)) {
       playerRoomSprite = TownRoomFx.kidSprite(
@@ -1206,7 +1221,7 @@ class TownRoomVisualBundle {
         lx: clampedPlayer.x,
         ly: clampedPlayer.y,
         sx: p3d.x,
-        sy: p3d.y + slumpOffsetY,
+        sy: p3d.y + effectiveSlumpOffsetY,
         d: p3d.d,
         shadowR: 0.45,
       ));
@@ -1315,7 +1330,7 @@ class TownRoomVisualBundle {
         } else {
           npcSprite = _buildAnimalPlaceholderSprite();
         }
-        hop = (animTick % 12) < 2 ? -1.0 : 0.0;
+        hop = (animTick % 12) < 2 ? (bake3d != null ? -3.0 : -1.0) : 0.0;
       } else if (useAngled3d) {
         final playerW = bake3d.floorSpace.toWorld(
           clampedPlayer.x,
@@ -1338,12 +1353,10 @@ class TownRoomVisualBundle {
           pose: isCompanion ? companionPose : TownNpcPose.idle,
           warmReaction: isCompanion && companionWarmReaction,
         );
-        npcSprite = TownRoomFx.scaleSprite(
+        npcSprite = TownRoomFx.cropAndSmoothScale(
           npcSprite,
           'n3d|${npc.id}|${npcDir8.id}|${isCompanion ? companionPose.name : 'i'}|$npcFrameIdx|${companionWarmReaction ? 1 : 0}',
-          factor:
-              (TownRoomFx.isKidBody(bodyId) ? 1.08 : 1.40) *
-              (64.0 / angledSpritePack.cellHeight),
+          factor: TownRoomFx.isKidBody(bodyId) ? 1.02 : 1.32,
         );
       } else {
         npcSprite = TownRoomArt.composeNpcSprite(
@@ -1376,11 +1389,11 @@ class TownRoomVisualBundle {
       } else if (bake3d != null) {
         hitW = math.min(
           pictureW.toDouble(),
-          math.max(32.0, npcSprite.w.toDouble()),
+          math.max(96.0, npcSprite.w.toDouble()),
         );
         hitH = math.min(
           pictureH.toDouble(),
-          math.max(46.0, npcSprite.h.toDouble()),
+          math.max(138.0, npcSprite.h.toDouble()),
         );
       } else {
         hitW = math.min(36.0, layout.sizeW.toDouble());
@@ -1466,7 +1479,7 @@ class TownRoomVisualBundle {
         actors3d: actors3d,
         clampedPlayer: clampedPlayer,
         playerRoomSprite: playerRoomSprite,
-        slumpOffsetY: slumpOffsetY,
+        slumpOffsetY: effectiveSlumpOffsetY,
         topNeed: topNeed,
         isKidBody: TownRoomFx.isKidBody(snapshot.appearance.bodyId),
         lockedTouchAreaIds: lockedTouchAreaIds,
@@ -1921,18 +1934,38 @@ class TownRoomVisualBundle {
     final e3d = bake.engine;
     bake.baked.restoreInto(e3d);
 
-    final dirtyProp = scene3d?.pointPack?['prop_dirty_dishes'];
-    if (activeFlags.contains(TownVisualFlags.needMessyHome) &&
-        dirtyProp != null) {
-      TownRoom3dRenderer.drawPointPropSolid(
-        e3d,
-        dirtyProp,
-        0.96,
-        -2.16,
-        0.92,
-        scale: 0.42,
-        castShadow: false,
+    if (activeFlags.contains(TownVisualFlags.needMessyHome)) {
+      final angledDirty = scene3d?.angledPropPack?.sprite(
+        'prop_dirty_dishes',
+        corner: TownAngledPropCorner.fromWorldYaw(
+          propFacingYaw: math.pi / 2,
+          cameraCornerYaw: bake.corner.yaw,
+        ),
+        height: 48,
       );
+      if (angledDirty != null) {
+        TownRoom3dRenderer.drawAngledProp(
+          e3d,
+          angledDirty,
+          0.96,
+          -2.16,
+          0.92,
+          castShadow: true,
+        );
+      } else {
+        final dirtyProp = scene3d?.pointPack?['prop_dirty_dishes'];
+        if (dirtyProp != null) {
+          TownRoom3dRenderer.drawPointPropSolid(
+            e3d,
+            dirtyProp,
+            0.96,
+            -2.16,
+            0.92,
+            scale: 0.42,
+            castShadow: false,
+          );
+        }
+      }
     }
 
     for (final a in actors3d) {
@@ -1959,8 +1992,9 @@ class TownRoomVisualBundle {
       TownRoomFx.steam(
         e3d,
         potRect.x + potRect.w * 0.5,
-        potRect.y + 2.0,
+        potRect.y + 6.0,
         animTick,
+        scale: 3,
       );
     }
 
@@ -1990,10 +2024,11 @@ class TownRoomVisualBundle {
     }
 
     if (topNeed != null) {
-      final iconSprite = needSprites[topNeed];
-      if (iconSprite != null) {
+      final rawIcon = needSprites[topNeed];
+      if (rawIcon != null) {
+        final iconSprite = TownRoomFx.scaleNearest(rawIcon, 3);
         final playerProj = bake.projectFloor(clampedPlayer.x, clampedPlayer.y);
-        final lift = isKidBody ? playerRoomSprite.h + 3 : 54;
+        final lift = playerRoomSprite.h + 9;
         blitFeedback(
           iconSprite,
           playerProj.x - (iconSprite.w >> 1),
@@ -2007,11 +2042,12 @@ class TownRoomVisualBundle {
         final r = bake.touchRects[taId];
         if (r == null) continue;
         final bracket = TownRoomArt.buildHighlightBracketSprite(
-          r.w.round() + 2,
-          r.h.round() + 2,
+          r.w.round() + 6,
+          r.h.round() + 6,
           color: TownRoomArt.creamShade,
+          scale: 3,
         );
-        blitFeedback(bracket, r.x - 1, r.y - 1, alpha: 165);
+        blitFeedback(bracket, r.x - 3, r.y - 3, alpha: 165);
       }
     }
 
@@ -2022,7 +2058,7 @@ class TownRoomVisualBundle {
       for (final itemId in listeningOptionItemIds) {
         final r = rect3d(itemId);
         if (r == null) continue;
-        TownRoomFx.rectRim(e3d, r.x, r.y, r.w, r.h, color);
+        TownRoomFx.rectRim(e3d, r.x, r.y, r.w, r.h, color, thickness: 3);
       }
     }
 
@@ -2033,15 +2069,23 @@ class TownRoomVisualBundle {
         final color = (animTick & 2) == 0
             ? TownRoomArt.amber
             : TownRoomArt.amberSoft;
-        TownRoomFx.rectRim(e3d, r.x, r.y, r.w, r.h, color);
+        TownRoomFx.rectRim(e3d, r.x, r.y, r.w, r.h, color, thickness: 3);
         final bounce = animTick == 0
             ? 0
-            : const [0, -1, -2, -1][(animTick ~/ 3) % 4];
-        final pip = _buildGuidedPipSprite(color);
+            : const [0, -1, -2, -1][(animTick ~/ 3) % 4] * 3;
+        final pip = TownRoomFx.scaleNearest(_buildGuidedPipSprite(color), 3);
         blitFeedback(
           pip,
-          TownRoomArt.clampDouble(r.x + r.w / 2 - 3.5, 1.0, pictureW - 8.0),
-          TownRoomArt.clampDouble(r.y - 7.0 + bounce, 1.0, pictureH - 6.0),
+          TownRoomArt.clampDouble(
+            r.x + r.w / 2 - pip.w / 2,
+            3.0,
+            pictureW - pip.w - 3.0,
+          ),
+          TownRoomArt.clampDouble(
+            r.y - 21.0 + bounce,
+            3.0,
+            pictureH - pip.h - 3.0,
+          ),
         );
       }
     }
@@ -2049,8 +2093,8 @@ class TownRoomVisualBundle {
     if (guidedDoorwayId != null) {
       final doorRect = bake.doorwayRects[guidedDoorwayId];
       if (doorRect != null) {
-        final bw = math.max(8, doorRect.w.round() + 2);
-        final bh = math.max(8, doorRect.h.round() + 2);
+        final bw = math.max(24, doorRect.w.round() + 6);
+        final bh = math.max(24, doorRect.h.round() + 6);
         final color = (animTick & 2) == 0
             ? TownRoomArt.amber
             : TownRoomArt.amberSoft;
@@ -2058,41 +2102,49 @@ class TownRoomVisualBundle {
           bw,
           bh,
           color: color,
+          scale: 3,
         );
         blitFeedback(
           bracket,
           TownRoomArt.clampDouble(
-            doorRect.x - 1,
+            doorRect.x - 3,
             0.0,
             math.max(0.0, pictureW - bw.toDouble()),
           ),
           TownRoomArt.clampDouble(
-            doorRect.y - 1,
+            doorRect.y - 3,
             0.0,
             math.max(0.0, pictureH - bh.toDouble()),
           ),
         );
         final arrowBounce = animTick == 0
             ? 0
-            : const [0, -1, -2, -1][(animTick ~/ 3) % 4];
-        final arrow = _buildGuidedArrowSprite(color);
-        final arrowY = doorRect.y + doorRect.h + 2.0 <= pictureH - 7.0
-            ? doorRect.y + doorRect.h + 2.0 + arrowBounce
-            : math.max(2.0, doorRect.y - 8.0 + arrowBounce);
+            : const [0, -1, -2, -1][(animTick ~/ 3) % 4] * 3;
+        final arrow = TownRoomFx.scaleNearest(
+          _buildGuidedArrowSprite(color),
+          3,
+        );
+        final arrowY = doorRect.y + doorRect.h + 6.0 <= pictureH - arrow.h - 3.0
+            ? doorRect.y + doorRect.h + 6.0 + arrowBounce
+            : math.max(6.0, doorRect.y - arrow.h - 6.0 + arrowBounce);
         blitFeedback(
           arrow,
           TownRoomArt.clampDouble(
-            doorRect.x + doorRect.w / 2 - 4.5,
-            1.0,
-            math.max(1.0, pictureW - 10.0),
+            doorRect.x + doorRect.w / 2 - arrow.w / 2,
+            3.0,
+            math.max(3.0, pictureW - arrow.w - 3.0),
           ),
-          TownRoomArt.clampDouble(arrowY, 1.0, math.max(1.0, pictureH - 7.0)),
+          TownRoomArt.clampDouble(
+            arrowY,
+            3.0,
+            math.max(3.0, pictureH - arrow.h - 3.0),
+          ),
         );
         for (final d in layout.doorways) {
           if (d.id != guidedDoorwayId) continue;
           final tp = doorwayThresholdPoint(d);
           final tProj = bake.projectFloor(tp.x, tp.y);
-          TownRoomFx.chevronPulse(e3d, tProj.x, tProj.y, 2, animTick);
+          TownRoomFx.chevronPulse(e3d, tProj.x, tProj.y, 2, animTick, scale: 3);
           break;
         }
       }
@@ -2108,20 +2160,25 @@ class TownRoomVisualBundle {
           targetRect.w,
           targetRect.h,
           TownRoomArt.amber,
+          thickness: 3,
         );
       }
       final heldSprite = itemSprites[heldCorrectionItemId];
       if (heldSprite != null) {
+        final badge = TownRoomFx.scaleNearest(
+          TownRoomArt.buildHeldItemBadgeSprite(heldSprite),
+          3,
+        );
         final hx = primaryNpcRect != null
-            ? primaryNpcRect.x + primaryNpcRect.w + 2
+            ? primaryNpcRect.x + primaryNpcRect.w + 6
             : pictureW * 0.56;
         final hy = primaryNpcRect != null
-            ? primaryNpcRect.y + 18
+            ? primaryNpcRect.y + 54
             : pictureH * 0.42;
         blitFeedback(
-          TownRoomArt.buildHeldItemBadgeSprite(heldSprite),
-          TownRoomArt.clampDouble(hx, 4.0, pictureW - 26.0),
-          TownRoomArt.clampDouble(hy, 4.0, pictureH - 26.0),
+          badge,
+          TownRoomArt.clampDouble(hx, 12.0, pictureW - badge.w - 12.0),
+          TownRoomArt.clampDouble(hy, 12.0, pictureH - badge.h - 12.0),
         );
       }
     }
@@ -2129,29 +2186,114 @@ class TownRoomVisualBundle {
     if (highlightTouchAreaId != null && sparkleTicks > 0) {
       final r = rect3d(highlightTouchAreaId);
       if (r != null) {
-        final sparkleW = r.w.round() + 8;
-        final sparkleH = r.h.round() + 8;
+        final rawSparkle = TownRoomArt.buildSparkleBurstSprite(
+          math.max(12, (r.w / 3).round() + 8),
+          math.max(12, (r.h / 3).round() + 8),
+          animTick: animTick,
+        );
+        final sparkle = TownRoomFx.scaleNearest(rawSparkle, 3);
         blitFeedback(
-          TownRoomArt.buildSparkleBurstSprite(
-            sparkleW,
-            sparkleH,
-            animTick: animTick,
+          sparkle,
+          TownRoomArt.clampDouble(
+            r.x - 12,
+            0.0,
+            math.max(0.0, (pictureW - sparkle.w).toDouble()),
           ),
           TownRoomArt.clampDouble(
-            r.x - 4,
+            r.y - 12,
             0.0,
-            math.max(0.0, (pictureW - sparkleW).toDouble()),
-          ),
-          TownRoomArt.clampDouble(
-            r.y - 4,
-            0.0,
-            math.max(0.0, (pictureH - sparkleH).toDouble()),
+            math.max(0.0, (pictureH - sparkle.h).toDouble()),
           ),
         );
       }
     }
 
-    copyViewToDisplay(e3d, display, cam, frameW: frame.w, frameH: frame.h);
+    if (cam[2] == frame.w && cam[3] == frame.h) {
+      copyViewToDisplay(e3d, display, cam, frameW: frame.w, frameH: frame.h);
+    } else {
+      _copyBilinearToDisplay(
+        e3d,
+        display,
+        cam,
+        frameW: frame.w,
+        frameH: frame.h,
+      );
+    }
+  }
+
+  static void _copyBilinearToDisplay(
+    PpEngine e,
+    Uint32List display,
+    List<num> cam, {
+    required int frameW,
+    required int frameH,
+  }) {
+    final camX = cam[0].toDouble();
+    final camY = cam[1].toDouble();
+    final camW = cam[2].toDouble();
+    final camH = cam[3].toDouble();
+    final srcW = e.W;
+    final srcH = e.H;
+    final pix = e.pix;
+    final scaleX = camW / frameW;
+    final scaleY = camH / frameH;
+    for (var dy = 0; dy < frameH; dy++) {
+      final sy = (camY + (dy + 0.5) * scaleY - 0.5).clamp(
+        0.0,
+        (srcH - 1).toDouble(),
+      );
+      final y0 = sy.floor();
+      final y1 = math.min(srcH - 1, y0 + 1);
+      final fy = sy - y0;
+      final invFy = 1.0 - fy;
+      final row0 = y0 * srcW;
+      final row1 = y1 * srcW;
+      final dstRow = dy * frameW;
+      for (var dx = 0; dx < frameW; dx++) {
+        final sx = (camX + (dx + 0.5) * scaleX - 0.5).clamp(
+          0.0,
+          (srcW - 1).toDouble(),
+        );
+        final x0 = sx.floor();
+        final x1 = math.min(srcW - 1, x0 + 1);
+        final fx = sx - x0;
+        final invFx = 1.0 - fx;
+
+        final c00 = pix[row0 + x0];
+        final c10 = pix[row0 + x1];
+        final c01 = pix[row1 + x0];
+        final c11 = pix[row1 + x1];
+
+        final w00 = invFx * invFy;
+        final w10 = fx * invFy;
+        final w01 = invFx * fy;
+        final w11 = fx * fy;
+
+        final r =
+            ((c00 & 0xFF) * w00 +
+                    (c10 & 0xFF) * w10 +
+                    (c01 & 0xFF) * w01 +
+                    (c11 & 0xFF) * w11)
+                .round()
+                .clamp(0, 255);
+        final g =
+            (((c00 >>> 8) & 0xFF) * w00 +
+                    ((c10 >>> 8) & 0xFF) * w10 +
+                    ((c01 >>> 8) & 0xFF) * w01 +
+                    ((c11 >>> 8) & 0xFF) * w11)
+                .round()
+                .clamp(0, 255);
+        final b =
+            (((c00 >>> 16) & 0xFF) * w00 +
+                    ((c10 >>> 16) & 0xFF) * w10 +
+                    ((c01 >>> 16) & 0xFF) * w01 +
+                    ((c11 >>> 16) & 0xFF) * w11)
+                .round()
+                .clamp(0, 255);
+        display[dstRow + dx] =
+            (0xFF000000 | (b << 16) | (g << 8) | r) & 0xFFFFFFFF;
+      }
+    }
   }
 
   static Sprite _buildGuidedPipSprite(int color) {
