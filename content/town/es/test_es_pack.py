@@ -986,6 +986,64 @@ class SpanishTownPackTest(unittest.TestCase):
         self._assert_audio_manifest_spend_and_recordings(valid, tmp_path)
       orphan_mp3.unlink()
 
+  def test_wave1_unrecorded_tone_polish_and_dedup(self) -> None:
+    clips = self.audio["clips"]
+    w1_entries = [(cid, c) for cid, c in clips.items() if c["metadata"].get("wave", 2) == 1]
+    recorded = [(cid, c) for cid, c in w1_entries if "recordedVoice" in c]
+    unrecorded = [(cid, c) for cid, c in w1_entries if "recordedVoice" not in c]
+    self.assertEqual(len(recorded), 860)
+    self.assertEqual(len(unrecorded), 1292)
+    self.assertEqual(self.audio["ttsCallsExecuted"], 860)
+    self.assertEqual(self.audio["costEstimate"]["amountSpentUsd"], 0.2962225)
+
+    punct_rx = re.compile(r"[¿¡?!.,;:\"'()«»…—–-]")
+    seen_by_speaker: dict[tuple[str, str], list[str]] = {}
+    for cid, clip in unrecorded:
+      norm = INLINE_TAG_RX.sub("", clip["text"])
+      norm = punct_rx.sub("", norm)
+      norm = WHITESPACE_RX.sub(" ", norm).strip().lower()
+      seen_by_speaker.setdefault((clip["speakerId"], norm), []).append(cid)
+    dups = {k: v for k, v in seen_by_speaker.items() if len(v) > 1}
+    self.assertEqual(dups, {}, f"Duplicate normalized unrecorded Wave 1 clips: {dups}")
+
+    baby_item_cids = {
+      r["clipId"]
+      for r in self.rules
+      if r.get("criteria", {}).get("itemId") == "item_baby" and r.get("clipId")
+    } | {cid for cid in clips if re.search(r"(?:^|_)baby(?:_|$)", cid)}
+    pet_rx = re.compile(r"\b(?:mi amor|nen[ea]|mi vida|cariño|corazón)\b", re.I)
+    bebe_rx = re.compile(r"\bbeb[eé]\b", re.I)
+    for cid, clip in unrecorded:
+      text = clip["text"]
+      self.assertIsNone(pet_rx.search(text), f"{cid} contains banned pet name: {text!r}")
+      if cid not in baby_item_cids:
+        self.assertIsNone(bebe_rx.search(text), f"{cid} contains pet name 'bebé': {text!r}")
+
+    expected_spots = {
+      "a1_mama_come_13": "¡Dale, ven conmigo!",
+      "a1_mama_greet_papa_02": "¡Mira quién está aquí! ¡Papá!",
+      "a1_mama_context_kitchen_02": "Abuela, ¡te quedó riquísimo!",
+      "a1_papa_intro_morning_v1": "Mira, ya llegó la mañana.",
+      "a1_mama_retry_02": "No importa, trata otra vez.",
+      "a1_mama_greet_evening_04": "Ya se hace de noche.",
+      "a1_mama_context_bathroom_08": "¡Qué limpios quedaron los dientes!",
+      "a1_mama_intro_shower_v2": "De la ducha sale agua.",
+      "a1_mama_intro_shower_v4": "¡Mira la ducha! ¡Qué limpia!",
+      "a1_mama_intro_mom_v2": "¡Mira! Esa es mamá.",
+      "a1_mama_cheer_mom_v1": "¡Sí! ¡Esa es mamá!",
+      "a1_papa_intro_dad_v1": "¡Mira! Ese es papá.",
+    }
+    for cid, expected in expected_spots.items():
+      self.assertEqual(clips[cid]["text"], expected, cid)
+    for mama_cid in (
+      "a1_mama_retry_02",
+      "a1_mama_greet_evening_04",
+      "a1_mama_context_bathroom_08",
+      "a1_mama_intro_shower_v2",
+      "a1_mama_intro_shower_v4",
+    ):
+      self.assertLessEqual(len(clips[mama_cid]["text"].split()), 5, mama_cid)
+
   def test_every_person_has_a_valid_shirt_colour(self) -> None:
     for n in self.npcs:
       self.assertIn(n["appearance"].get("primaryColorId"), SHIRT_COLOURS, n["id"])
