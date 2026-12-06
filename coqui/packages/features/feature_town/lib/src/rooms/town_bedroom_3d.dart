@@ -368,7 +368,7 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     b.fastBlock(-2.42, -halfD, 1.56, -2.34, -halfD + 0.18, 1.68, bracketWood);
     b.fastBlock(-1.06, -halfD, 1.56, -0.98, -halfD + 0.18, 1.68, bracketWood);
     for (final (x0, x1, h, rgb) in const [
-      (-2.36, -2.26, 0.24, [212, 92, 84]),
+      (-2.36, -2.26, 0.24, [226, 142, 68]),
       (-2.25, -2.14, 0.28, [74, 148, 178]),
       (-2.13, -2.02, 0.22, [228, 176, 68]),
       (-1.36, -1.10, 0.16, [128, 168, 114]),
@@ -458,7 +458,7 @@ final class TownBedroom3dScene extends Town3dRoomScene {
         'alarm_clock',
         false,
         [0.14, -2.06, 0.7, hPi, 0.36, 46.0, 0.14, -1.32, 0.24, 0.2, 0.26],
-        [226, 94, 86],
+        [228, 148, 72],
       ),
       (
         'electricity',

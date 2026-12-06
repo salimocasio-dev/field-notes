@@ -716,7 +716,7 @@ final class TownBathroom3dScene extends Town3dRoomScene {
       -0.43,
       -1.81,
       vanityTopZ + 0.40,
-      const [228, 86, 86],
+      const [232, 140, 68],
     );
     b.fastBlock(
       -0.49,
