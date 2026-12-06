@@ -1,8 +1,5 @@
 /// Every English line the video screen shows or says. Screens and tests read them from here.
 abstract final class VideoWording {
-  static const countsAsListening = 'Counts as listening';
-  static const minutesNote =
-      "Minutes count here. Words don't yet: Coquí has no text for this video.";
   static const back5 = '5 s back';
   static const speed = 'Speed';
   static const play = 'Play';
@@ -40,12 +37,8 @@ abstract final class VideoWording {
       'Auto-subtitles are paused: the \$5 testing limit has been reached. '
       'You can still paste or load a .srt or .vtt file.';
   static const tryAgain = 'Try again';
-  static const oneNewWord = 'One new word in this line';
   static const closeCard = 'Close';
   static const noMeaning = 'No meaning for this word in the course yet.';
-  static const statusKnown = 'Known';
-  static const statusLearning = 'Learning';
-  static const statusNew = 'New';
   static const keepWord = 'Learn this word';
   static const inRepaso = 'In Repaso.';
   static const inRepasoToday = 'In Repaso. It comes back today.';
@@ -57,17 +50,21 @@ abstract final class VideoWording {
   static String lineLabel(String time, String text) => '$time, $text';
 
   /// What a screen reader says for a tappable word.
-  static String wordLabel(String word, String status) => '$word, $status';
+  static String wordLabel(String word) => word;
 
   static const hubTitle = 'Videos';
   static const pasteLabel = 'YouTube link';
   static const pasteHint = 'Paste a video or playlist link';
+  static const hubHint =
+      'Paste the link of a YouTube video or playlist above, then tap Open. You can save it once it is open.';
   static const open = 'Open';
   static const save = 'Save';
+  static const savedLabel = 'Saved';
+  static const savePlaylist = 'Save playlist';
   static const remove = 'Remove';
   static const badLink = 'That is not a YouTube video or playlist link.';
   static const saved = 'Saved.';
-  static const alreadySaved = 'Already saved.';
+  static const removed = 'Removed.';
   static const playlistSaved =
       'Saved. This list has no videos Coquí can queue yet.';
   static const savedShelf = 'Saved';
@@ -90,15 +87,6 @@ abstract final class VideoWording {
 
   /// "2 of 5": where the video is in its playlist.
   static String position(int index, int total) => '${index + 1} of $total';
-
-  /// "3 of 9 min" once the length is known, "3 min" before.
-  static String minutesListened(int listened, int? total) =>
-      total == null ? '$listened min' : '$listened of $total min';
-
-  /// What a screen reader says for the listening bar.
-  static String minutesListenedLabel(int listened, int? total) => total == null
-      ? '$listened minutes watched'
-      : '$listened of $total minutes watched';
 
   /// "1.25×": the speed as the button shows it.
   static String rate(double r) {

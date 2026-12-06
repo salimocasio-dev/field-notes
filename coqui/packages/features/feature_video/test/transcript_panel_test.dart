@@ -218,80 +218,93 @@ void main() {
     await close(t);
   });
 
-  testWidgets('words are coloured by status and i+1 lines carry a dot', (
-    t,
-  ) async {
-    await seed();
-    await open(t);
-    expect(colorOf(t, 'transcript-word-0-1'), NocheColors.text); // casa: known
-    expect(
-      colorOf(t, 'transcript-word-1-1'),
-      NocheColors.next,
-    ); // perro: learning
-    expect(
-      colorOf(t, 'transcript-word-0-3'),
-      NocheColors.listening,
-    ); // grande: new
-    // "La casa es grande": one new word. "El perro corre": el, corre new.
-    expect(find.byKey(const Key('transcript-i1-0')), findsOneWidget);
-    expect(find.byKey(const Key('transcript-i1-1')), findsNothing);
-    // "Hola": its only word is new, so it is i+1 as well.
-    expect(find.byKey(const Key('transcript-i1-2')), findsOneWidget);
-    await close(t);
-  });
+  testWidgets(
+    'words are plain with no status colours, underlines, or i+1 dots',
+    (t) async {
+      await seed();
+      final p = await open(t);
+      for (final key in [
+        'transcript-word-0-1', // casa (known in progress)
+        'transcript-word-1-1', // perro (learning in progress)
+        'transcript-word-0-3', // grande (new in progress)
+      ]) {
+        final text = t.widget<Text>(
+          find.descendant(
+            of: find.byKey(Key(key)),
+            matching: find.byType(Text),
+          ),
+        );
+        expect(text.style?.color, NocheColors.dimLine, reason: key);
+        expect(
+          text.style?.decoration,
+          anyOf(isNull, TextDecoration.none),
+          reason: key,
+        );
+      }
+      expect(find.byKey(const Key('transcript-i1-0')), findsNothing);
+      expect(find.byKey(const Key('transcript-i1-1')), findsNothing);
+      expect(find.byKey(const Key('transcript-i1-2')), findsNothing);
+      for (final label in const ['Known', 'Learning', 'New']) {
+        expect(find.text(label), findsNothing);
+      }
 
-  testWidgets('a word\'s colour and card agree whatever punctuation it has', (
-    t,
-  ) async {
-    progress
-      ..answer('amigos', Skill.ear, ok: true)
-      ..heard('que');
-    await TranscriptStore(
-      store,
-    ).save(_id, '1\n00:00:01,000 --> 00:00:03,000\n¿Qué tal, amigos. ¡Hola!\n');
-    await open(t);
-    String? cardStatus() =>
-        t.widget<Text>(find.byKey(const Key('transcript-card-status'))).data;
-    Future<void> tapWord(String key) async {
-      await reveal(t, find.byKey(Key(key)));
-      await t.tap(find.byKey(Key(key)));
+      // Active line uses NocheColors.text for plain words.
+      p.at = 2;
+      p.report(const VideoPlayback(state: VideoPlayState.playing));
       await t.pump();
-    }
+      await t.pump(const Duration(milliseconds: 600));
+      expect(colorOf(t, 'transcript-word-0-1'), NocheColors.text);
+      expect(colorOf(t, 'transcript-word-0-3'), NocheColors.text);
+      expect(colorOf(t, 'transcript-word-1-1'), NocheColors.dimLine);
+      p.report(const VideoPlayback(state: VideoPlayState.paused));
+      await close(t);
+    },
+  );
 
-    // ¿Qué: learning; tal,: new; amigos.: known; ¡Hola!: new.
-    final expected = {
-      'transcript-word-0-0': (
-        NocheColors.next,
-        VideoWording.statusLearning,
-        'Qué',
-      ),
-      'transcript-word-0-1': (
-        NocheColors.listening,
-        VideoWording.statusNew,
-        'tal',
-      ),
-      'transcript-word-0-2': (
-        NocheColors.text,
-        VideoWording.statusKnown,
-        'amigos',
-      ),
-      'transcript-word-0-3': (
-        NocheColors.listening,
-        VideoWording.statusNew,
-        'Hola',
-      ),
-    };
-    for (final e in expected.entries) {
-      expect(colorOf(t, e.key), e.value.$1, reason: e.key);
-      await tapWord(e.key);
-      expect(cardStatus(), e.value.$2, reason: e.key);
-      expect(
-        t.widget<Text>(find.byKey(const Key('transcript-card-word'))).data,
-        e.value.$3,
+  testWidgets(
+    'tapping a word highlights it and trims punctuation on the card',
+    (t) async {
+      progress
+        ..answer('amigos', Skill.ear, ok: true)
+        ..heard('que');
+      await TranscriptStore(store).save(
+        _id,
+        '1\n00:00:01,000 --> 00:00:03,000\n¿Qué tal, amigos. ¡Hola!\n',
       );
-    }
-    await close(t);
-  });
+      await open(t);
+      Future<void> tapWord(String key) async {
+        await reveal(t, find.byKey(Key(key)));
+        await t.tap(find.byKey(Key(key)));
+        await t.pump();
+      }
+
+      final expected = {
+        'transcript-word-0-0': 'Qué',
+        'transcript-word-0-1': 'tal',
+        'transcript-word-0-2': 'amigos',
+        'transcript-word-0-3': 'Hola',
+      };
+      for (final e in expected.entries) {
+        await tapWord(e.key);
+        expect(colorOf(t, e.key), NocheColors.lessonGround, reason: e.key);
+        expect(
+          find.byKey(const Key('transcript-card-status')),
+          findsNothing,
+          reason: e.key,
+        );
+        expect(
+          t.widget<Text>(find.byKey(const Key('transcript-card-word'))).data,
+          e.value,
+        );
+        for (final other in expected.keys) {
+          if (other != e.key) {
+            expect(colorOf(t, other), NocheColors.dimLine, reason: other);
+          }
+        }
+      }
+      await close(t);
+    },
+  );
 
   testWidgets('overlapping cues: the latest one started is highlighted', (
     t,
@@ -412,34 +425,46 @@ void main() {
     },
   );
 
-  testWidgets('tapping a word opens a card with its meaning and status', (
-    t,
-  ) async {
-    await seed();
-    final p = await open(t);
-    await reveal(t, find.byKey(const Key('transcript-word-0-3')));
-    await t.tap(find.byKey(const Key('transcript-word-0-3')));
-    await t.pump();
-    expect(find.byKey(const Key('transcript-card')), findsOneWidget);
-    expect(
-      t.widget<Text>(find.byKey(const Key('transcript-card-word'))).data,
-      'grande',
-    );
-    expect(find.text('big'), findsOneWidget);
-    expect(find.text(VideoWording.statusNew), findsWidgets);
-    expect(p.commands.where((c) => c.startsWith('seek')), isEmpty);
-    // A word the course has no meaning for says so.
-    await reveal(t, find.byKey(const Key('transcript-word-1-1')));
-    await t.tap(find.byKey(const Key('transcript-word-1-1')));
-    await t.pump();
-    expect(find.text(VideoWording.noMeaning), findsOneWidget);
-    expect(find.text(VideoWording.statusLearning), findsWidgets);
-    await reveal(t, find.byKey(const Key('transcript-card-close')));
-    await t.tap(find.byKey(const Key('transcript-card-close')));
-    await t.pump();
-    expect(find.byKey(const Key('transcript-card')), findsNothing);
-    await close(t);
-  });
+  testWidgets(
+    'tapping a word opens a card with its meaning and no status or ear stage',
+    (t) async {
+      await seed();
+      final p = await open(t);
+      await reveal(t, find.byKey(const Key('transcript-word-0-3')));
+      await t.tap(find.byKey(const Key('transcript-word-0-3')));
+      await t.pump();
+      expect(find.byKey(const Key('transcript-card')), findsOneWidget);
+      expect(
+        t.widget<Text>(find.byKey(const Key('transcript-card-word'))).data,
+        'grande',
+      );
+      expect(find.text('big'), findsOneWidget);
+      expect(find.byKey(const Key('transcript-card-status')), findsNothing);
+      for (final forbidden in const [
+        'Known',
+        'Learning',
+        'New',
+        'Ear',
+        'Stage',
+      ]) {
+        expect(find.textContaining(forbidden), findsNothing);
+      }
+      expect(find.text(VideoWording.keepWord), findsOneWidget);
+      expect(p.commands.where((c) => c.startsWith('seek')), isEmpty);
+      // A word the course has no meaning for says so.
+      await reveal(t, find.byKey(const Key('transcript-word-1-1')));
+      await t.tap(find.byKey(const Key('transcript-word-1-1')));
+      await t.pump();
+      expect(find.text(VideoWording.noMeaning), findsOneWidget);
+      expect(find.byKey(const Key('transcript-card-status')), findsNothing);
+      await reveal(t, find.byKey(const Key('transcript-card-close')));
+      await t.tap(find.byKey(const Key('transcript-card-close')));
+      await t.pump();
+      expect(find.byKey(const Key('transcript-card')), findsNothing);
+      expect(colorOf(t, 'transcript-word-1-1'), NocheColors.dimLine);
+      await close(t);
+    },
+  );
 
   testWidgets('pasted subtitles are saved and survive a rebuild', (t) async {
     await open(t);
@@ -616,9 +641,6 @@ void main() {
         .widget<Text>(find.descendant(of: kept, matching: find.byType(Text)))
         .data;
 
-    String? cardStatus(WidgetTester t) =>
-        t.widget<Text>(find.byKey(const Key('transcript-card-status'))).data;
-
     String? cardMeaning(WidgetTester t) =>
         t.widget<Text>(find.byKey(const Key('transcript-card-meaning'))).data;
 
@@ -646,9 +668,10 @@ void main() {
     testWidgets('the card keeps the word with its one line', (t) async {
       await seed();
       await open(t);
-      expect(colorOf(t, corre), NocheColors.listening);
+      expect(colorOf(t, corre), NocheColors.dimLine);
       await tapWord(t, corre);
-      expect(cardStatus(t), VideoWording.statusNew);
+      expect(colorOf(t, corre), NocheColors.lessonGround);
+      expect(find.byKey(const Key('transcript-card-status')), findsNothing);
       expect(
         find.descendant(of: keep, matching: find.text(VideoWording.keepWord)),
         findsOneWidget,
@@ -667,8 +690,8 @@ void main() {
       for (final line in otherLines) {
         expect(saved, isNot(contains(line)));
       }
-      expect(colorOf(t, corre), NocheColors.next);
-      expect(cardStatus(t), VideoWording.statusLearning);
+      expect(colorOf(t, corre), NocheColors.lessonGround);
+      expect(find.byKey(const Key('transcript-card-status')), findsNothing);
       expect(
         t.getSemantics(kept),
         matchesSemantics(label: VideoWording.inRepasoToday, isLiveRegion: true),
@@ -993,15 +1016,24 @@ void main() {
       await close(t);
     });
 
-    for (final inset in [false, true]) {
-      testWidgets('the whole button comes into view at 390x844'
-          '${inset ? ' with the phone\'s insets' : ''}', (t) async {
-        if (inset) {
+    for (final scenario in const [
+      (size: Size(390, 844), inset: false, label: 'at 390x844'),
+      (
+        size: Size(390, 844),
+        inset: true,
+        label: 'at 390x844 with the phone\'s insets',
+      ),
+      (size: Size(390, 720), inset: false, label: 'below the fold at 390x720'),
+    ]) {
+      testWidgets('the whole button comes into view ${scenario.label}', (
+        t,
+      ) async {
+        if (scenario.inset) {
           t.view.padding = const FakeViewPadding(top: 47, bottom: 34);
           t.view.viewPadding = const FakeViewPadding(top: 47, bottom: 34);
         }
         await seed();
-        await open(t);
+        await open(t, size: scenario.size);
         final page = find.byType(CustomScrollView);
         double scrolled() => t
             .state<ScrollableState>(
@@ -1015,8 +1047,8 @@ void main() {
         await t.tap(find.byKey(const Key('transcript-word-0-3')));
         await t.pumpAndSettle();
         final viewport = t.getRect(page);
-        expect(viewport.top, inset ? 47 : 0);
-        expect(viewport.bottom, inset ? 810 : 844);
+        expect(viewport.top, scenario.inset ? 47 : 0);
+        expect(viewport.bottom, scenario.inset ? 810 : scenario.size.height);
         final button = t.getRect(keep);
         expect(button.top, greaterThanOrEqualTo(viewport.top));
         expect(button.bottom, lessThanOrEqualTo(viewport.bottom));
@@ -1024,8 +1056,15 @@ void main() {
         expect(keep.hitTestable(), findsOneWidget);
         final card = t.getRect(find.byKey(const Key('transcript-card')));
         expect(card.top, greaterThanOrEqualTo(viewport.top));
-        expect(card.bottom, moreOrLessEquals(viewport.bottom));
-        expect(scrolled(), greaterThan(0), reason: 'it opened below the fold');
+        expect(card.bottom, lessThanOrEqualTo(viewport.bottom));
+        if (scenario.size.height < 844) {
+          expect(card.bottom, moreOrLessEquals(viewport.bottom));
+          expect(
+            scrolled(),
+            greaterThan(0),
+            reason: 'it opened below the fold',
+          );
+        }
         // 16 inside the card's 1 point border, on both sides.
         expect(button.left - card.left, 17);
         expect(card.right - button.right, 17);

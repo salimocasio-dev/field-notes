@@ -4,6 +4,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcripts/transcript_store.dart';
+import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/videos_screen.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -105,6 +106,17 @@ void main() {
     await t.tap(find.byKey(Key(button)));
     await t.pumpAndSettle();
   }
+
+  testWidgets(
+    'hub shows only Open button and helper hint under the link field',
+    (t) async {
+      await show(t);
+      expect(find.byKey(const Key('videos-open')), findsOneWidget);
+      expect(find.byKey(const Key('videos-save')), findsNothing);
+      expect(find.byKey(const Key('videos-hint')), findsOneWidget);
+      expect(find.text(VideoWording.hubHint), findsOneWidget);
+    },
+  );
 
   testWidgets('a video link opens that video', (t) async {
     await show(t);
@@ -384,20 +396,13 @@ void main() {
     expect(nav.last, const VideoRoute(_fakeVideo));
   });
 
-  testWidgets('saving and removing persists in the video namespace', (t) async {
+  testWidgets('seeded saved items can be removed from the shelf', (t) async {
+    await VideoShelf(store).save(SavedKind.video, _fakeVideo, 1);
     await show(t);
-    await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
-    expect(store.values['saved'], contains(_fakeVideo));
-    expect(nav.routes, isEmpty);
-    expect(find.text(VideoWording.saved), findsOneWidget);
-    final field = t.widget<TextField>(find.byKey(const Key('videos-link')));
-    expect(field.controller!.text, isEmpty);
-
-    // Saving again does not duplicate and shows alreadySaved.
-    await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
-    expect(RegExp(_fakeVideo).allMatches(store.values['saved']!).length, 1);
-    expect(find.text(VideoWording.alreadySaved), findsOneWidget);
-    expect(field.controller!.text, isEmpty);
+    expect(
+      find.byKey(const Key('videos-saved-video-$_fakeVideo')),
+      findsOneWidget,
+    );
 
     await t.tap(find.byKey(const Key('videos-remove-video-$_fakeVideo')));
     await t.pumpAndSettle();
@@ -408,24 +413,16 @@ void main() {
     );
   });
 
-  testWidgets('saving a known video shows its title and opens it', (t) async {
+  testWidgets('saved known video shows its title and opens it', (t) async {
     const knownId = 'kkkkkkkkkkk';
     const knownTitle = 'Buena Gente Episode 1';
     final p = _list(
       'known',
       items: const [VideoItem(videoId: knownId, title: knownTitle, minutes: 5)],
     );
+    await VideoShelf(store).save(SavedKind.video, knownId, 1);
     await show(t, playlists: [p]);
-    await paste(t, 'https://youtu.be/$knownId', 'videos-save');
 
-    expect(find.text(VideoWording.saved), findsOneWidget);
-    expect(
-      t
-          .widget<TextField>(find.byKey(const Key('videos-link')))
-          .controller!
-          .text,
-      isEmpty,
-    );
     final rowFinder = find.byKey(const Key('videos-saved-video-$knownId'));
     expect(rowFinder, findsOneWidget);
     expect(
@@ -502,25 +499,13 @@ void main() {
     },
   );
 
-  testWidgets('saving a known playlist shows its title and opens first video', (
+  testWidgets('saved known playlist shows its title and opens first video', (
     t,
   ) async {
     final p = _list('known', listId: _fakeList);
+    await VideoShelf(store).save(SavedKind.playlist, _fakeList, 1);
     await show(t, playlists: [p]);
-    await paste(
-      t,
-      'https://www.youtube.com/playlist?list=$_fakeList',
-      'videos-save',
-    );
 
-    expect(find.text(VideoWording.saved), findsOneWidget);
-    expect(
-      t
-          .widget<TextField>(find.byKey(const Key('videos-link')))
-          .controller!
-          .text,
-      isEmpty,
-    );
     final rowFinder = find.byKey(const Key('videos-saved-playlist-$_fakeList'));
     expect(rowFinder, findsOneWidget);
     expect(
@@ -538,35 +523,15 @@ void main() {
   });
 
   testWidgets(
-    'saving unknown video and unknown playlist links falls back to id label',
+    'saved unknown video and unknown playlist fall back to id label',
     (t) async {
+      final shelf = VideoShelf(store);
+      await shelf.save(SavedKind.video, _fakeVideo, 1);
+      await shelf.save(SavedKind.playlist, _fakeList, 2);
       await show(t);
-      await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
-      expect(find.text(VideoWording.saved), findsOneWidget);
-      expect(
-        t
-            .widget<TextField>(find.byKey(const Key('videos-link')))
-            .controller!
-            .text,
-        isEmpty,
-      );
       expect(
         find.text('${VideoWording.savedVideo} · $_fakeVideo'),
         findsOneWidget,
-      );
-
-      await paste(
-        t,
-        'https://www.youtube.com/playlist?list=$_fakeList',
-        'videos-save',
-      );
-      expect(find.text(VideoWording.saved), findsOneWidget);
-      expect(
-        t
-            .widget<TextField>(find.byKey(const Key('videos-link')))
-            .controller!
-            .text,
-        isEmpty,
       );
       expect(
         find.text('${VideoWording.savedPlaylist} · $_fakeList'),
@@ -575,11 +540,11 @@ void main() {
     },
   );
 
-  testWidgets('saving a bad link shows badLink and keeps text in the box', (
+  testWidgets('opening a bad link shows badLink and keeps text in the box', (
     t,
   ) async {
     await show(t);
-    await paste(t, 'not a link', 'videos-save');
+    await paste(t, 'not a link', 'videos-open');
     expect(find.text(VideoWording.badLink), findsOneWidget);
     expect(
       t
@@ -594,22 +559,24 @@ void main() {
     t,
   ) async {
     await show(t);
-    await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
-    expect(find.text(VideoWording.saved), findsOneWidget);
+    await paste(
+      t,
+      'https://www.youtube.com/playlist?list=$_fakeList',
+      'videos-open',
+    );
+    expect(find.text(VideoWording.playlistSaved), findsOneWidget);
 
     await t.enterText(find.byKey(const Key('videos-link')), 'a');
     await t.pump();
     expect(find.byKey(const Key('videos-line')), findsNothing);
-    expect(find.text(VideoWording.saved), findsNothing);
+    expect(find.text(VideoWording.playlistSaved), findsNothing);
   });
 
   testWidgets(
     'saved shelf appears between link box and suggested section and hides when empty',
     (t) async {
+      await VideoShelf(store).save(SavedKind.video, _fakeVideo, 1);
       await show(t, playlists: [_list('aye')]);
-      expect(find.byKey(const Key('videos-saved-section')), findsNothing);
-
-      await paste(t, 'https://youtu.be/$_fakeVideo', 'videos-save');
       final savedSection = find.byKey(const Key('videos-saved-section'));
       expect(savedSection, findsOneWidget);
 
