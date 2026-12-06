@@ -2077,6 +2077,27 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertNotIn(nt, seen, f"Duplicate normalized text in pool {key}: {r['id']} ({r['template']!r})")
       seen.add(nt)
 
+    batch4_clip_ids = [r["clipId"] for r in batch4_rules]
+    for iid in bedroom_items + bathroom_items:
+      slug = iid[5:]
+      for sp in ("mama", "papa"):
+        cid = f"a1_tap_{slug}_{sp}"
+        if cid in clips and "recordedVoice" not in clips[cid] and cid not in batch4_clip_ids:
+          batch4_clip_ids.append(cid)
+    if "a1_abuela_poke_04" in clips and "recordedVoice" not in clips["a1_abuela_poke_04"]:
+      batch4_clip_ids.append("a1_abuela_poke_04")
+    seen_batch4_speaker_text: dict[tuple[str, str], str] = {}
+    for cid in batch4_clip_ids:
+      clip = clips[cid]
+      speaker_text_key = (clip["speakerId"], norm_text(clip["text"]))
+      self.assertNotIn(
+        speaker_text_key,
+        seen_batch4_speaker_text,
+        f"Duplicate normalized text for speaker {clip['speakerId']}: "
+        f"{cid} duplicates {seen_batch4_speaker_text.get(speaker_text_key)} ({clip['text']!r})",
+      )
+      seen_batch4_speaker_text[speaker_text_key] = cid
+
     world_manifest = json.loads(WORLD_MANIFEST_PATH.read_text(encoding="utf-8"))
     world_sprites = set(world_manifest["sprites"])
     fh_rooms = (
