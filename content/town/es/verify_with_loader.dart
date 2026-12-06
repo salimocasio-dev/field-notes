@@ -988,6 +988,40 @@ Future<void> main() async {
     );
   }
 
+  final frontTouchAreas = pack.rooms['family_house_front']!.touchAreas;
+  _assert(
+    !frontTouchAreas.any(
+      (ta) =>
+          ta.id == 'ta_fh_front_grandparent' || ta.itemId == 'item_grandparent',
+    ),
+    'family_house_front must not contain ta_fh_front_grandparent or item_grandparent touch area',
+  );
+  final abuelaNpc = pack.npcs['abuela'];
+  _assert(
+    abuelaNpc != null &&
+        abuelaNpc.level == CefrLevel.a1 &&
+        abuelaNpc.homeBuildingId == 'family_house',
+    'abuela NPC must exist at a1 in family_house',
+  );
+  final callAbuelaRules = [
+    for (final r in porchQuestRules)
+      if (r.criteria['quest'] == 'call_abuela') r,
+  ];
+  _assert(
+    callAbuelaRules.any((r) => r.criteria['speaker'] == 'abuela'),
+    'call_abuela quest must include at least one beat with speaker abuela',
+  );
+  final callAbuelaProved = <String>{
+    for (final r in callAbuelaRules)
+      for (final w in (r.criteria['provesWords'] as List))
+        if (w is String) w,
+  };
+  _assert(
+    callAbuelaProved.contains('item_grandparent') &&
+        callAbuelaProved.contains('item_grandmother'),
+    'call_abuela provesWords must cover item_grandparent and item_grandmother',
+  );
+
   _assert(
     pack.items['item_grandmother']?.lemma == 'abuela' &&
         pack.items['item_grandmother']?.meaning == 'grandmother',

@@ -91,7 +91,7 @@ WHITESPACE_RX = re.compile(r"\s+")
 
 DAY1_ROOMS = ("family_house_front", "family_house_living")
 DAY1_MAMA_CONCEPTS = (
-  "house", "door", "window", "grandparent", "chair", "drinking_glass",
+  "house", "door", "window", "chair", "drinking_glass",
   "mom", "dad", "brother", "sister", "baby", "family",
 )
 SHIRT_COLOURS = {"shirt_teal", "shirt_coral", "shirt_gold", "shirt_indigo", "shirt_sage"}
@@ -573,6 +573,7 @@ class SpanishTownPackTest(unittest.TestCase):
     ridx = {r["id"]: idx for idx, r in enumerate(self.rules)}
     for c in DAY1_MAMA_CONCEPTS:
       self.assertLess(ridx["rule_a1_mama_listen_drink_f"], ridx[f"rule_a1_mama_intro_{c}"])
+    self.assertLess(ridx["rule_a1_mama_listen_drink_f"], ridx["rule_a1_mama_intro_grandparent"])
     self.assertLess(ridx["rule_a1_mama_intro_countable_pl"], ridx["rule_a1_mama_intro_countable"])
     self.assertLess(ridx["rule_a1_mama_listen_countable_pl"], ridx["rule_a1_mama_listen_countable"])
     rby = {r["id"]: r for r in self.rules}
@@ -1147,8 +1148,9 @@ class SpanishTownPackTest(unittest.TestCase):
         if "stage:a1_1" in item.get("tags", []):
           wanted.add(item["id"])
     self.assertEqual(wanted, {f"item_{c}" for c in DAY1_MAMA_CONCEPTS})
+    self.assertNotIn("item_grandparent", wanted)
     covered: set[str] = set()
-    for c in DAY1_MAMA_CONCEPTS:
+    for c in (*DAY1_MAMA_CONCEPTS, "grandparent"):
       item = self.items_by_id[f"item_{c}"]
       for kind, rule_id, clip_id, cat in (
         ("intro", f"rule_a1_mama_intro_{c}", f"a1_mama_intro_{c}", "a1_intro"),
@@ -1170,7 +1172,8 @@ class SpanishTownPackTest(unittest.TestCase):
         words = len(clip["text"].split())
         self.assertEqual(clip["metadata"]["dur"], round(max(2.2, 0.42 * words), 2), clip_id)
         self.assertEqual(clip["metadata"]["tok"], 27 + words, clip_id)
-        covered.add(item["id"])
+        if c in DAY1_MAMA_CONCEPTS:
+          covered.add(item["id"])
     self.assertEqual(covered, wanted)
     own = {r["id"] for r in self.rules if r["id"].startswith(("rule_a1_mama_intro_", "rule_a1_mama_listen_")) and r["criteria"].get("itemId")}
     self.assertGreaterEqual(len(own), 24)
@@ -2389,7 +2392,17 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual(self.items_by_id["item_grandmother"]["meaning"], "grandmother")
     self.assertNotIn("abuela", self.items_by_id["item_grandparent"].get("synonyms", []))
     front_tas = {ta["id"] for ta in self.rooms["family_house_front"]["touchAreas"]}
-    self.assertIn("ta_fh_front_grandparent", front_tas)
+    self.assertNotIn("ta_fh_front_grandparent", front_tas)
+    front_item_ids = {ta["itemId"] for ta in self.rooms["family_house_front"]["touchAreas"]}
+    self.assertNotIn("item_grandparent", front_item_ids)
+    abuela = next((n for n in self.npcs if n["id"] == "abuela"), None)
+    self.assertIsNotNone(abuela)
+    self.assertEqual(abuela["level"], "a1")
+    self.assertEqual(abuela["homeBuildingId"], "family_house")
+    call_abuela_rules = [r for r in quest_rules if r["criteria"].get("quest") == "call_abuela"]
+    self.assertTrue(any(r["criteria"].get("speaker") == "abuela" for r in call_abuela_rules))
+    call_abuela_proved = {w for r in call_abuela_rules for w in r["criteria"].get("provesWords", [])}
+    self.assertTrue({"item_grandparent", "item_grandmother"} <= call_abuela_proved)
 
   def test_items_have_meanings(self) -> None:
     for item in self.items:
