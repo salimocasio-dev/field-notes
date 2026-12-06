@@ -23,6 +23,8 @@ class BakeConfig {
     this.cellSizeOverride,
     this.directions = BakeDirection.cardinals,
     this.angledCharacters = false,
+    this.angledProps = false,
+    this.outline = 1,
   });
 
   final Directory inputDir;
@@ -32,6 +34,8 @@ class BakeConfig {
   final ({int width, int height})? cellSizeOverride;
   final List<BakeDirection> directions;
   final bool angledCharacters;
+  final bool angledProps;
+  final int outline;
 }
 
 class BakeResult {
@@ -123,18 +127,22 @@ class _DiscoveredAssetSpec {
 }
 
 class _BakeSharedParams {
-  const _BakeSharedParams({
+  _BakeSharedParams({
     required this.spritesDirPath,
-    required this.cellSizeOverride,
-    required this.directions,
-    required this.angledCharacters,
+    required BakeConfig config,
     required this.headMetrics,
-  });
+  }) : cellSizeOverride = config.cellSizeOverride,
+       directions = config.directions,
+       angledCharacters = config.angledCharacters,
+       angledProps = config.angledProps,
+       addOutline = config.outline == 1;
 
   final String spritesDirPath;
   final ({int width, int height})? cellSizeOverride;
   final List<BakeDirection> directions;
   final bool angledCharacters;
+  final bool angledProps;
+  final bool addOutline;
   final _HeadMetrics headMetrics;
 }
 
@@ -372,12 +380,15 @@ _SingleAssetResult _bakeSingleAsset(
   final size = params.cellSizeOverride ?? defaultCellSizeFor(item.category);
   final cellW = size.width;
   final cellH = size.height;
-  final tilted =
-      params.angledCharacters &&
-      (item.category == AssetCategory.body ||
-          item.category == AssetCategory.hair ||
-          item.category == AssetCategory.accessory);
-  final dirs = tilted ? BakeDirection.eightYaws : params.directions;
+  final angledDirections = switch (item.category) {
+    AssetCategory.body || AssetCategory.hair || AssetCategory.accessory =>
+      params.angledCharacters ? BakeDirection.eightYaws : null,
+    AssetCategory.prop || AssetCategory.animal =>
+      params.angledProps ? BakeDirection.diagonalYaws : null,
+    _ => null,
+  };
+  final tilted = angledDirections != null;
+  final dirs = angledDirections ?? params.directions;
   final cameraMetadata = {
     'directions': dirs.map((d) => d.id).toList(),
     if (tilted) 'cameraPitchDegrees': OrthoCamera.pitchDegrees,
@@ -501,6 +512,7 @@ _SingleAssetResult _bakeSingleAsset(
         final anchorsList = <Map<String, dynamic>>[];
         for (final entry in rawCells[poseId]![dir]!) {
           final fin = OrthoPixelRasterizer.finalizeCell(
+            addOutline: params.addOutline,
             raw: entry.raw,
             lookup: lookup,
             preAnchors: entry.anchors,
@@ -657,6 +669,7 @@ _SingleAssetResult _bakeSingleAsset(
     for (final filter in filters) {
       final rawEntry = rawByFilter[filter]![dir]!;
       final c = OrthoPixelRasterizer.finalizeCell(
+        addOutline: params.addOutline,
         raw: rawEntry.raw,
         lookup: lookup,
         preAnchors: rawEntry.anchors,
@@ -857,6 +870,9 @@ BakeResult _finalizeCatalogOutput({
   List<_DiscoveredAssetSpec> others,
 })
 _prepareCatalog(BakeConfig config) {
+  if (config.outline != 0 && config.outline != 1) {
+    throw ArgumentError.value(config.outline, 'outline', 'Expected 0 or 1');
+  }
   if (!config.inputDir.existsSync()) {
     throw FileSystemException(
       'Input directory does not exist',
@@ -871,6 +887,8 @@ _prepareCatalog(BakeConfig config) {
     cellSizeOverride: config.cellSizeOverride,
     directions: _dedupeDirections(config.directions),
     angledCharacters: config.angledCharacters,
+    angledProps: config.angledProps,
+    outline: config.outline,
   );
   effectiveConfig.outputDir.createSync(recursive: true);
   final spritesDir = Directory('${effectiveConfig.outputDir.path}/sprites')
@@ -895,9 +913,7 @@ BakeResult bakeTownCatalog(BakeConfig config) {
       item,
       _BakeSharedParams(
         spritesDirPath: prep.spritesDirPath,
-        cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
-        directions: prep.effectiveConfig.directions,
-        angledCharacters: prep.effectiveConfig.angledCharacters,
+        config: prep.effectiveConfig,
         headMetrics: headMetrics,
       ),
     );
@@ -907,9 +923,7 @@ BakeResult bakeTownCatalog(BakeConfig config) {
 
   final otherParams = _BakeSharedParams(
     spritesDirPath: prep.spritesDirPath,
-    cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
-    directions: prep.effectiveConfig.directions,
-    angledCharacters: prep.effectiveConfig.angledCharacters,
+    config: prep.effectiveConfig,
     headMetrics: headMetrics,
   );
   final otherResults = [
@@ -967,9 +981,7 @@ Future<BakeResult> bakeTownCatalogAsync(
     prep.bodies,
     _BakeSharedParams(
       spritesDirPath: prep.spritesDirPath,
-      cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
-      directions: prep.effectiveConfig.directions,
-      angledCharacters: prep.effectiveConfig.angledCharacters,
+      config: prep.effectiveConfig,
       headMetrics: headMetrics,
     ),
     jobs,
@@ -982,9 +994,7 @@ Future<BakeResult> bakeTownCatalogAsync(
     prep.others,
     _BakeSharedParams(
       spritesDirPath: prep.spritesDirPath,
-      cellSizeOverride: prep.effectiveConfig.cellSizeOverride,
-      directions: prep.effectiveConfig.directions,
-      angledCharacters: prep.effectiveConfig.angledCharacters,
+      config: prep.effectiveConfig,
       headMetrics: headMetrics,
     ),
     jobs,
@@ -1013,6 +1023,8 @@ Options:
   --cell-size <WxH>     Override default cell size (e.g. 48x64)
   --directions <csv>    Comma-separated directions (default: front,right,back,left)
   --angled-characters  Export bodies, hair and accessories at 30° pitch and 8 yaws
+  --angled-props       Export props and animals at 30° pitch and 4 diagonal yaws
+  --outline <0|1>      Draw a 1-px dark outline (default: 1)
   --jobs <n>            Parallel worker isolates (default: min(4, CPU cores))
   -h, --help            Show this help message
 ''');
@@ -1095,6 +1107,8 @@ Future<void> main(List<String> args) async {
   ({int width, int height})? cellOverride;
   var directions = BakeDirection.cardinals;
   var angledCharacters = false;
+  var angledProps = false;
+  var outline = 1;
 
   String nextArg(int index, String flag) {
     if (index + 1 >= args.length) {
@@ -1148,6 +1162,15 @@ Future<void> main(List<String> args) async {
         }
       case '--angled-characters':
         angledCharacters = true;
+      case '--angled-props':
+        angledProps = true;
+      case '--outline':
+        final value = nextArg(i++, '--outline');
+        if (value != '0' && value != '1') {
+          stderr.writeln('Error: --outline must be 0 or 1.');
+          exit(2);
+        }
+        outline = int.parse(value);
       default:
         stderr.writeln('Error: unknown argument "${args[i]}".');
         _printUsage();
@@ -1179,6 +1202,8 @@ Future<void> main(List<String> args) async {
       cellSizeOverride: cellOverride,
       directions: directions,
       angledCharacters: angledCharacters,
+      angledProps: angledProps,
+      outline: outline,
     ),
     jobs: jobs,
   );

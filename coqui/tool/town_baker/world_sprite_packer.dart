@@ -3,6 +3,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'png_codec.dart';
+import 'rasterizer.dart' show BakeDirection, OrthoCamera;
+
+final _angledDirections = [
+  for (final dir in BakeDirection.diagonalYaws) dir.id,
+];
 
 /// Categories of world sprites packed into the runtime town world bundle.
 enum WorldSpriteCategory {
@@ -246,6 +251,7 @@ class WorldSpritePackConfig {
     },
     this.formatMode = PackFormatMode.auto,
     this.requireNonEmptyAlpha = true,
+    this.angled = false,
   });
 
   final Directory inputDir;
@@ -254,6 +260,7 @@ class WorldSpritePackConfig {
   final Set<WorldSpriteCategory> categories;
   final PackFormatMode formatMode;
   final bool requireNonEmptyAlpha;
+  final bool angled;
 }
 
 /// Summary returned by [packTownWorldSprites].
@@ -668,6 +675,7 @@ class PackedTownWorldSprites {
 
 /// Packs all matching world sprites from [config.inputDir] into
 /// `<outputDir>/town_world_manifest.json` and `<outputDir>/town_world_sprites.bin`.
+/// The angled mode packs the four diagonal prop and animal views separately.
 WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
   final sw = Stopwatch()..start();
   if (config.categories.isEmpty) {
@@ -680,21 +688,28 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
   }
 
   final manifestFile = _resolveManifestFile(inputDir, config.manifestFile);
+  if (config.angled && manifestFile == null) {
+    throw const FormatException('--angled requires a baked manifest.json');
+  }
+  final categories = config.angled
+      ? config.categories.intersection({
+          WorldSpriteCategory.prop,
+          WorldSpriteCategory.ani,
+        })
+      : config.categories;
   final specs = manifestFile != null
       ? _loadSpecsFromManifest(
           manifestFile: manifestFile,
           inputDir: inputDir,
-          categories: config.categories,
+          categories: categories,
+          angled: config.angled,
         )
-      : _loadSpecsFromDirectory(
-          inputDir: inputDir,
-          categories: config.categories,
-        );
+      : _loadSpecsFromDirectory(inputDir: inputDir, categories: categories);
 
   if (specs.sprites.isEmpty) {
     throw FormatException(
       'No world sprites matching categories '
-      '${config.categories.map((c) => c.id).toList()..sort()} found in '
+      '${categories.map((c) => c.id).toList()..sort()} found in '
       '${inputDir.path}',
     );
   }
@@ -712,6 +727,7 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
       formatMode: config.formatMode,
       requireNonEmptyAlpha: config.requireNonEmptyAlpha,
       binBuilder: binBuilder,
+      directions: config.angled ? _angledDirections : spec.directions,
     );
     spritesJson[spec.id] = packed.manifestJson;
     categoryCounts[spec.category] = categoryCounts[spec.category]! + 1;
@@ -719,10 +735,9 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
   }
 
   final binBytes = binBuilder.toBytes();
-  final outDirections = _resolveTopLevelDirections(
-    specs.manifestDirections,
-    specs.sprites,
-  );
+  final outDirections = config.angled
+      ? _angledDirections
+      : _resolveTopLevelDirections(specs.manifestDirections, specs.sprites);
 
   final manifestObj = _sortJsonKeys({
     'version': 1,
@@ -733,15 +748,17 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
     },
     'binaryByteLength': binBytes.length,
     'directions': outDirections,
+    if (config.angled) 'cameraPitchDegrees': OrthoCamera.pitchDegrees,
     'sprites': spritesJson,
   });
 
   final outputDir = _normalizeDir(config.outputDir)
     ..createSync(recursive: true);
-  final binFile = File('${outputDir.path}/town_world_sprites.bin')
+  final prefix = config.angled ? 'town_props_angled' : 'town_world';
+  final binFile = File('${outputDir.path}/${prefix}_sprites.bin')
     ..writeAsBytesSync(binBytes, flush: true);
   final manifestJsonText = jsonEncode(manifestObj);
-  final outManifestFile = File('${outputDir.path}/town_world_manifest.json')
+  final outManifestFile = File('${outputDir.path}/${prefix}_manifest.json')
     ..writeAsStringSync(manifestJsonText, flush: true);
 
   sw.stop();
@@ -865,6 +882,7 @@ _DiscoveredWorldSprites _loadSpecsFromManifest({
   required File manifestFile,
   required Directory inputDir,
   required Set<WorldSpriteCategory> categories,
+  required bool angled,
 }) {
   final root = jsonDecode(manifestFile.readAsStringSync());
   if (root is! Map<String, dynamic>) {
@@ -881,7 +899,7 @@ _DiscoveredWorldSprites _loadSpecsFromManifest({
 
   List<String>? manifestDirections;
   final rawTopDirs = root['directions'];
-  if (rawTopDirs is List && rawTopDirs.isNotEmpty) {
+  if (!angled && rawTopDirs is List && rawTopDirs.isNotEmpty) {
     manifestDirections = _requireStringList(rawTopDirs, 'directions');
   }
 
@@ -921,6 +939,23 @@ _DiscoveredWorldSprites _loadSpecsFromManifest({
       throw FormatException(
         'Sprite "$id" has duplicate directions: $directions',
       );
+    }
+    if (angled) {
+      final pitch = asset['cameraPitchDegrees'];
+      if (pitch != OrthoCamera.pitchDegrees) {
+        throw FormatException(
+          'Sprite "$id" has cameraPitchDegrees ${pitch ?? 'missing'}. '
+          'Expected ${OrthoCamera.pitchDegrees} for --angled. '
+          'Bake with --angled-props.',
+        );
+      }
+      if (directions.length != _angledDirections.length ||
+          !_angledDirections.every(directions.contains)) {
+        throw FormatException(
+          'Sprite "$id" has directions $directions. '
+          'Expected the four diagonal directions $_angledDirections for --angled.',
+        );
+      }
     }
 
     final rawPoses = _requireMap(asset['poses'], 'assets.$id.poses');
@@ -1055,6 +1090,7 @@ _DiscoveredWorldSprites _loadSpecsFromDirectory({
   required PackFormatMode formatMode,
   required bool requireNonEmptyAlpha,
   required BytesBuilder binBuilder,
+  required List<String> directions,
 }) {
   final decoded = decodePng(spec.sheetFile.readAsBytesSync());
   final cellWidth = spec.cellWidth ?? decoded.width;
@@ -1116,14 +1152,13 @@ _DiscoveredWorldSprites _loadSpecsFromDirectory({
     }
 
     final poseDirectionsJson = <String, dynamic>{};
-    for (var dirIndex = 0; dirIndex < spec.directions.length; dirIndex++) {
-      final dirId = spec.directions[dirIndex];
+    for (final dirId in directions) {
       final dirAnchors = pose.anchorsByDir[dirId];
       final framesJson = <Map<String, dynamic>>[];
+      final srcY0 = spec.directions.indexOf(dirId) * cellHeight;
 
       for (var frameIndex = 0; frameIndex < pose.frameCount; frameIndex++) {
         final srcX0 = (pose.startColumn + frameIndex) * cellWidth;
-        final srcY0 = dirIndex * cellHeight;
 
         var opaquePixels = 0;
         var minX = cellWidth;
@@ -1280,7 +1315,7 @@ _DiscoveredWorldSprites _loadSpecsFromDirectory({
           as Map<String, dynamic>;
   final defaultDirKey = defaultPoseDirs.containsKey('front')
       ? 'front'
-      : spec.directions.first;
+      : directions.first;
   final defaultCell =
       (defaultPoseDirs[defaultDirKey] as List<dynamic>).first
           as Map<String, dynamic>;
@@ -1293,7 +1328,7 @@ _DiscoveredWorldSprites _loadSpecsFromDirectory({
     'cellHeight': cellHeight,
     'ax': defaultCell['ax'],
     'ay': defaultCell['ay'],
-    'directions': spec.directions,
+    'directions': directions,
     'poses': posesJson,
   };
 

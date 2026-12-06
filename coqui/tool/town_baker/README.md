@@ -31,9 +31,17 @@ The sprite baker defaults to four level views. With `--angled-characters`, bodie
 | 270 | `left` |
 | 315 | `front_left` |
 
-Use each asset's `directions` to locate its sheet rows and look up pose anchors. Angled assets also report `cameraPitchDegrees` and `directionYawDegrees`. The top-level `directions` gives the configured rows for props, vehicles, animals, and exteriors. Body scale and framing are shared across the eight yaws and all grounded frames of that body. Accessories and the two hair layers use the same pitch and row order, with head anchors for compositing. Yaw zero views the glTF +Z side. The 90° view looks from +X.
+Use each asset's `directions` to locate its sheet rows and look up pose anchors. Angled assets also report `cameraPitchDegrees` and `directionYawDegrees`. The top-level `directions` gives the configured rows for level views. Body scale and framing are shared across the eight yaws and all grounded frames of that body. Accessories and the two hair layers use the same pitch and row order, with head anchors for compositing. Yaw zero views the glTF +Z side. The 90° view looks from +X.
 
 Step 2b packs these sheets with `--angled` for the eight-direction Character Creator bundle.
+
+### Angled prop and animal export
+
+```sh
+dart run tool/bake_town_sprites.dart --input <models> --output <baked> --angled-props --cell-size 128x128 --outline 0
+```
+
+`--angled-props` uses a 30° pitch with rows `front_right`, `back_right`, `back_left`, and `front_left` for props and animals. Both angled flags work with `--cell-size` in the same bake. The baker draws a 1-pixel outline by default. Use `--outline 0` to omit it.
 
 ## Step 2a: pack the world sprites
 
@@ -42,6 +50,8 @@ dart run tool/pack_town_world_sprites.dart --input <baked> --output <out>
 ```
 
 It packs the `ext_`, `prop_`, `veh_` and `ani_` sprites into two files in `<out>`: `town_world_manifest.json` and `town_world_sprites.bin`. A `feature_town` story commits those two files into `coqui/packages/features/feature_town/assets/`. This tool never writes there.
+
+Add `--angled` to pack the prop and animal entries from an angled bake manifest into `town_props_angled_manifest.json` and `town_props_angled_sprites.bin`. Use `--categories prop` or `--categories ani` to select one category.
 
 ### How to verify
 
@@ -62,6 +72,7 @@ dart run tool/pack_town_creator_sprites.dart --input <baked> [--input <rebaked> 
 - `--input` can be given several times. A later folder wins for an asset it has. A `_rigged` suffix on a baked id is ignored.
 - `--output` is refused inside a package. A `feature_town` story commits the two files into its `assets/`.
 - `--exclude` leaves ids out.
+- The creator pack takes its cell width and height from the included entries. All included entries must use the same positive integer dimensions.
 - `--angled` requires all eight directions and a 30° pitch on each included asset. It writes `creator_angled_manifest.json` and `creator_angled_sprites.bin`.
 - A missing asset stops the run and names it.
 
@@ -74,7 +85,7 @@ Every cell is a plain cut of the baked sheet, stored as run-length pairs. The ou
 The manifest gives each gear item a `mount`: `head` (glasses, drawn on the head anchor), `face` (mustache, beard), `backpack`, `hat` and `hand`. All placement lives in the anchors, so the app draws every item with one formula: scale = body head radius / the item's `headRadiusPx`, and the item's point (`headX`, `headY`) lands on the target point.
 
 - `hat` (`acc_sunhat`, `acc_beanie`): the target is the body's head anchor with no offset. The look is in the anchors: `headRadiusPx` is the baked 4.81 divided by 1.45 (sunhat) or 1.05 (beanie), so the hat is that much bigger than the head, and `headY` is the baked value plus 4 (sunhat) or 4.5 (beanie) adult pixels, in units of the new radius (`up / 4.81 * headRadiusPx`), so the hat rides up. `headX` is the baked one.
-- `hand` (`acc_tote_bag`, `acc_briefcase`): the target is the body cell's right hand (`handX`, `handY`). The grip point is the middle of the bag's box (`x + width / 2 - 0.5`) and two pixels below its top, per direction. `headRadiusPx` is 19.24 (4.81 / 0.25) for the tote and 21.86 (4.81 / 0.22) for the briefcase.
+- `hand` (`acc_tote_bag`, `acc_briefcase`): the target is the body cell's right hand (`handX`, `handY`). In 48x64 cells, the grip point is the middle of the bag's box (`x + width / 2 - 0.5`) and two pixels below its top. `headRadiusPx` is 19.24 (4.81 / 0.25) for the tote and 21.86 (4.81 / 0.22) for the briefcase. The grip depth scales with cell height, and the radius scales with the smaller of the width and height ratios.
 
 Every body cell has two more fields after `headRadiusPx`: `handX` and `handY`, the baked `handRight` anchor of that frame. Code that does not know them ignores them.
 

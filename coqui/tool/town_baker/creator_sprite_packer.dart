@@ -6,7 +6,7 @@
 // Pure Dart (dart: libraries only). Reuses the PNG reader and the RLE encoder
 // of the world sprite packer.
 //
-// The bundle is a plain cut of the baked sheets: every 48x64 cell is stored as
+// The bundle is a plain cut of the baked sheets: each cell is stored as
 // RLE `[count 1..255, index]` pairs, in the file order bodies (idle, then walk;
 // each pose by manifest direction, then frames), hairs (per
 // direction: back, then front) and gear (per direction). The palette of an
@@ -126,8 +126,7 @@ const _accentSlot = 14;
 const _hairSlot = 6;
 const _slotCount = 4;
 
-const _cellW = 48;
-const _cellH = 64;
+const _legacyCellSize = (width: 48, height: 64);
 const _minPalette = 22;
 
 class CreatorPackError implements Exception {
@@ -138,11 +137,12 @@ class CreatorPackError implements Exception {
 }
 
 class CreatorPack {
-  CreatorPack(this.manifestJson, this.bin);
+  CreatorPack(this.manifestJson, this.bin, {this.cellSize = _legacyCellSize});
 
   /// The manifest, compact JSON with no trailing newline.
   final String manifestJson;
   final Uint8List bin;
+  final ({int width, int height}) cellSize;
 }
 
 class _Source {
@@ -207,24 +207,27 @@ CreatorPack packCreatorSprites(
   _Source need(String id) =>
       sources[id] ?? (throw CreatorPackError('missing asset $id'));
 
-  final bin = BytesBuilder(copy: false);
-  var maxIndex = 0; // the highest palette index of the asset being packed
-
-  Map<String, Object?> put(Uint8List cell) {
-    for (final v in cell) {
-      if (v > maxIndex) maxIndex = v;
-    }
-    final rle = encodeIndexedRle(cell);
-    final out = {'offset': bin.length, 'length': rle.length};
-    bin.add(rle);
-    return out;
-  }
-
-  void checkBake(_Source s, String id) {
-    if (s.entry['cellWidth'] != _cellW || s.entry['cellHeight'] != _cellH) {
+  ({int width, int height})? sharedSize;
+  String? sizeSourceId;
+  for (final id in [...creatorBodyIds, ...creatorHairIds, ...creatorGearIds]) {
+    if (exclude.contains(id)) continue;
+    final s = need(id);
+    final w = s.entry['cellWidth'];
+    final h = s.entry['cellHeight'];
+    if (w is! int || h is! int || w <= 0 || h <= 0) {
       throw CreatorPackError(
-        '$id is baked at ${s.entry['cellWidth']}x${s.entry['cellHeight']}, '
-        'the creator bundle needs ${_cellW}x$_cellH',
+        '$id in ${s.dir.path} must have positive integer cell dimensions, '
+        'got ${w}x$h',
+      );
+    }
+    final size = (width: w, height: h);
+    sharedSize ??= size;
+    sizeSourceId ??= id;
+    if (size != sharedSize) {
+      throw CreatorPackError(
+        '$id is baked at ${w}x$h, '
+        'the creator bundle needs ${sharedSize.width}x${sharedSize.height} '
+        'to match $sizeSourceId',
       );
     }
     final pitch = s.entry['cameraPitchDegrees'];
@@ -243,20 +246,37 @@ CreatorPack packCreatorSprites(
     }
   }
 
+  // An entirely excluded catalog keeps the original empty bundle dimensions.
+  final cellSize = sharedSize ?? _legacyCellSize;
+  final (width: cellWidth, height: cellHeight) = cellSize;
+  final cellPixels = cellWidth * cellHeight;
+  final bin = BytesBuilder(copy: false);
+  var maxIndex = 0; // the highest palette index of the asset being packed
+
+  Map<String, Object?> put(Uint8List cell) {
+    for (final v in cell) {
+      if (v > maxIndex) maxIndex = v;
+    }
+    final rle = encodeIndexedRle(cell);
+    final out = {'offset': bin.length, 'length': rle.length};
+    bin.add(rle);
+    return out;
+  }
+
   // The cell of direction [d] at column [col]. The row comes from the asset's
   // own `directions` list, not from an assumed order.
   Uint8List cellOf(_Source s, String id, DecodedPng p, int col, String d) {
     final row = (s.entry['directions'] as List).indexOf(d);
-    if ((col + 1) * _cellW > p.width || (row + 1) * _cellH > p.height) {
+    if ((col + 1) * cellWidth > p.width || (row + 1) * cellHeight > p.height) {
       throw CreatorPackError(
         '$id: the ${p.width}x${p.height} sheet is too small for the cell of '
         '$d at column $col',
       );
     }
-    final out = Uint8List(_cellW * _cellH);
-    for (var y = 0; y < _cellH; y++) {
-      final from = (row * _cellH + y) * p.width + col * _cellW;
-      out.setRange(y * _cellW, (y + 1) * _cellW, p.indices!, from);
+    final out = Uint8List(cellPixels);
+    for (var y = 0; y < cellHeight; y++) {
+      final from = (row * cellHeight + y) * p.width + col * cellWidth;
+      out.setRange(y * cellWidth, (y + 1) * cellWidth, p.indices!, from);
     }
     return out;
   }
@@ -293,7 +313,6 @@ CreatorPack packCreatorSprites(
 
   Map<String, Object?> body(String id) {
     final s = need(id);
-    checkBake(s, id);
     final p = sheet(s, id, 'sheet');
     maxIndex = 0;
     final poses = <String, Object?>{};
@@ -319,7 +338,6 @@ CreatorPack packCreatorSprites(
 
   Map<String, Object?> hair(String id) {
     final s = need(id);
-    checkBake(s, id);
     final back = sheet(s, id, 'hairBackSheet');
     final front = sheet(s, id, 'hairFrontSheet');
     maxIndex = 0;
@@ -340,7 +358,7 @@ CreatorPack packCreatorSprites(
       // The angled pack requires the row even where the tail is hidden.
       final backCell = !hideBack || angled ? cellOf(s, id, back, 0, d) : null;
       dirs[d] = {
-        'back': put(hideBack ? Uint8List(_cellW * _cellH) : backCell!),
+        'back': put(hideBack ? Uint8List(cellPixels) : backCell!),
         'front': put(cellOf(s, id, front, 0, d)),
         ...a,
       };
@@ -350,7 +368,6 @@ CreatorPack packCreatorSprites(
 
   Map<String, Object?> gear(String id) {
     final s = need(id);
-    checkBake(s, id);
     final p = sheet(s, id, 'sheet');
     maxIndex = 0;
     final face = faceGear[id];
@@ -358,6 +375,13 @@ CreatorPack packCreatorSprites(
     if (face == null) {
       final hat = hatGear[id];
       final handRadius = handGear[id];
+      final heightScale = cellHeight / _legacyCellSize.height;
+      final radiusScale = math.min(
+        cellWidth / _legacyCellSize.width,
+        heightScale,
+      );
+      // Keep the grip offset integral at the legacy height for identical JSON.
+      final num gripDepth = heightScale == 1 ? 2 : 2 * heightScale;
       for (final d in directions) {
         final baked = anchorsOf(s, 'default', d);
         final a = anchor(baked);
@@ -370,8 +394,8 @@ CreatorPack packCreatorSprites(
         } else if (handRadius != null) {
           final box = (baked['bbox2d'] as Map).cast<String, num>();
           a['headX'] = box['x']! + box['width']! / 2 - 0.5;
-          a['headY'] = box['y']! + 2;
-          a['headRadiusPx'] = handRadius;
+          a['headY'] = box['y']! + gripDepth;
+          a['headRadiusPx'] = round2(handRadius * radiusScale);
         }
         dirs[d] = {...put(cellOf(s, id, p, 0, d)), ...a};
       }
@@ -401,10 +425,10 @@ CreatorPack packCreatorSprites(
     ];
     // Box (x, y, width, height) of the opaque pixels of a cell.
     List<int>? box(Uint8List cell) {
-      var x0 = _cellW, y0 = _cellH, x1 = -1, y1 = -1;
+      var x0 = cellWidth, y0 = cellHeight, x1 = -1, y1 = -1;
       for (var i = 0; i < cell.length; i++) {
         if (cell[i] == 0) continue;
-        final x = i % _cellW, y = i ~/ _cellW;
+        final x = i % cellWidth, y = i ~/ cellWidth;
         if (x < x0) x0 = x;
         if (x > x1) x1 = x;
         if (y < y0) y0 = y;
@@ -428,7 +452,7 @@ CreatorPack packCreatorSprites(
       };
       final cx = b[0] + b[2] / 2 - 0.5;
       final cy = b[1] + b[3] / 2 - 0.5;
-      final cell = d == 'back' ? Uint8List(_cellW * _cellH) : cells[r];
+      final cell = d == 'back' ? Uint8List(cellPixels) : cells[r];
       dirs[d] = {
         ...put(cell),
         'headX': round2(cx - side * radius),
@@ -457,13 +481,13 @@ CreatorPack packCreatorSprites(
   final gears = group(creatorGearIds, gear);
   final manifest = <String, Object?>{
     'version': 1,
-    'cellWidth': _cellW,
-    'cellHeight': _cellH,
+    'cellWidth': cellWidth,
+    'cellHeight': cellHeight,
     'directions': directions,
     if (angled) 'cameraPitchDegrees': OrthoCamera.pitchDegrees,
     'bodies': bodies,
     'hairs': hairs,
     'gears': gears,
   };
-  return CreatorPack(jsonEncode(manifest), bin.takeBytes());
+  return CreatorPack(jsonEncode(manifest), bin.takeBytes(), cellSize: cellSize);
 }

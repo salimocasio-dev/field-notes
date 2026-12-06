@@ -14,6 +14,7 @@ import '../town_baker/png_codec.dart';
 import '../town_baker/world_sprite_packer.dart';
 
 const _dirs = ['front', 'right', 'back', 'left'];
+const _legacySize = (width: 48, height: 64);
 const _angledDirs = [
   'front',
   'front_right',
@@ -83,45 +84,53 @@ void _sheet(
   int cols,
   int rows,
   int Function(int col, int row) fill, {
+  ({int width, int height}) size = _legacySize,
   void Function(Uint8List px, int width)? paint,
 }) {
-  final w = cols * 48;
-  final px = Uint8List(w * rows * 64);
+  final (width: cellWidth, height: cellHeight) = size;
+  final w = cols * cellWidth;
+  final px = Uint8List(w * rows * cellHeight);
   for (var r = 0; r < rows; r++) {
     for (var c = 0; c < cols; c++) {
-      for (var y = 0; y < 64; y++) {
-        px.fillRange(
-          (r * 64 + y) * w + c * 48,
-          (r * 64 + y) * w + c * 48 + 48,
-          fill(c, r),
-        );
+      for (var y = 0; y < cellHeight; y++) {
+        final start = (r * cellHeight + y) * w + c * cellWidth;
+        px.fillRange(start, start + cellWidth, fill(c, r));
       }
     }
   }
   paint?.call(px, w);
   file.parent.createSync(recursive: true);
   file.writeAsBytesSync(
-    encodeIndexedPng(w, rows * 64, px, [
+    encodeIndexedPng(w, rows * cellHeight, px, [
       for (var i = 0; i < 64; i++) rgba(i, 0, 255 - i, i == 0 ? 0 : 255),
     ]),
   );
 }
 
 /// Index 14..17 pixels in a box of a face-gear row.
-void _faceBox(Uint8List px, int w, int row, int x0, int y0, int bw, int bh) {
+void _faceBox(
+  Uint8List px,
+  int w,
+  int yOffset,
+  int x0,
+  int y0,
+  int bw,
+  int bh,
+) {
   for (var y = y0; y < y0 + bh; y++) {
     for (var x = x0; x < x0 + bw; x++) {
-      px[(row * 64 + y) * w + x] = 14;
+      px[(yOffset + y) * w + x] = 14;
     }
   }
-  px[(row * 64 + y0) * w + x0] = 15; // a second accent slot
+  px[(yOffset + y0) * w + x0] = 15; // a second accent slot
 }
 
 /// Writes a baked folder with the whole catalog. [suffix] is added to ids.
 /// [order] orders the rows of each sheet unless overridden by [assetOrders].
 /// Each [angled] asset has eight directions and a pitch of 30 unless
 /// overridden by [assetPitches].
-/// [cellSize] bakes an asset at another size, [dropDirection] takes a direction
+/// [size] sets the sheet cell size. [cellSize] overrides an asset's declared
+/// dimensions, [dropDirection] takes a direction
 /// out of an asset's `directions`, [shortRows] gives a sheet fewer rows and
 /// [shortCols] a body sheet fewer columns.
 Directory _baked({
@@ -133,6 +142,7 @@ Directory _baked({
   List<String>? order,
   Map<String, List<String>> assetOrders = const {},
   Map<String, int?> assetPitches = const {},
+  ({int width, int height}) size = _legacySize,
   Map<String, List<int>> cellSize = const {},
   Map<String, String> dropDirection = const {},
   Map<String, int> shortRows = const {},
@@ -144,16 +154,15 @@ Directory _baked({
   List<String> rowsFor(String id) => assetOrders[id] ?? order ?? directions;
   int canon(String d) => directions.indexOf(d);
   void add(String id, Map<String, Object?> entry) {
-    if (skip.contains(id)) return;
-    final size = cellSize[id] ?? const [48, 64];
+    final dimensions = cellSize[id] ?? [size.width, size.height];
     final pitch = assetPitches.containsKey(id)
         ? assetPitches[id]
         : angled
         ? 30
         : null;
     assets['$id$suffix'] = {
-      'cellWidth': size[0],
-      'cellHeight': size[1],
+      'cellWidth': dimensions[0],
+      'cellHeight': dimensions[1],
       'directions': [
         for (final d in rowsFor(id))
           if (dropDirection[id] != d) d,
@@ -164,12 +173,14 @@ Directory _baked({
   }
 
   for (final id in creatorBodyIds) {
+    if (skip.contains(id)) continue;
     final rows = rowsFor(id);
     _sheet(
       File('${dir.path}/sprites/$id$suffix.png'),
       shortCols[id] ?? 4,
       shortRows[id] ?? rows.length,
       (c, r) => base + c + 4 * canon(rows[r]),
+      size: size,
       paint: id == 'body_toddler' && tallIndex > 0
           ? (px, w) => px[0] = tallIndex
           : null,
@@ -193,18 +204,21 @@ Directory _baked({
     });
   }
   for (final id in creatorHairIds) {
+    if (skip.contains(id)) continue;
     final rows = rowsFor(id);
     _sheet(
       File('${dir.path}/sprites/${id}_back.png'),
       1,
       shortRows[id] ?? rows.length,
       (c, r) => 2 + canon(rows[r]),
+      size: size,
     );
     _sheet(
       File('${dir.path}/sprites/${id}_front.png'),
       1,
       shortRows[id] ?? rows.length,
       (c, r) => 6 + canon(rows[r]),
+      size: size,
     );
     add(id, {
       'hairBackSheet': 'sprites/${id}_back.png',
@@ -215,14 +229,16 @@ Directory _baked({
     });
   }
   for (final id in creatorGearIds) {
+    if (skip.contains(id)) continue;
     final rows = rowsFor(id);
     _sheet(
       File('${dir.path}/sprites/$id$suffix.png'),
       1,
       shortRows[id] ?? rows.length,
       (c, r) => 0,
+      size: size,
       paint: (px, w) {
-        final rowCount = px.length ~/ (w * 64);
+        final rowCount = px.length ~/ (w * size.height);
         for (var r = 0; r < rowCount; r++) {
           final d = rows[r];
           if (faceGear.containsKey(id)) {
@@ -234,9 +250,17 @@ Directory _baked({
               'front_left' => (12, 30, 12, 8),
               _ => (20, 30, 8, 8),
             };
-            _faceBox(px, w, r, x, y, bw, bh);
+            _faceBox(
+              px,
+              w,
+              r * size.height,
+              x + size.width - _legacySize.width,
+              y + size.height - _legacySize.height,
+              bw,
+              bh,
+            );
           } else {
-            px[(r * 64 + 5) * w + 5] = 2 + canon(d);
+            px[(r * size.height + 5) * w + 5] = 2 + canon(d);
           }
         }
       },
@@ -266,8 +290,12 @@ Directory _baked({
   return dir;
 }
 
-List<int> _cell(CreatorPack pack, Map<String, dynamic> c) =>
-    decodeIndexedRle(pack.bin, c['offset'] as int, c['length'] as int, 48 * 64);
+List<int> _cell(CreatorPack pack, Map<String, dynamic> c) => decodeIndexedRle(
+  pack.bin,
+  c['offset'] as int,
+  c['length'] as int,
+  pack.cellSize.width * pack.cellSize.height,
+);
 
 Map<String, dynamic> _json(CreatorPack p) =>
     jsonDecode(p.manifestJson) as Map<String, dynamic>;
@@ -283,6 +311,7 @@ void main() {
     List<String>? order,
     Map<String, List<String>> assetOrders = const {},
     Map<String, int?> assetPitches = const {},
+    ({int width, int height}) size = _legacySize,
     Map<String, List<int>> cellSize = const {},
     Map<String, String> dropDirection = const {},
     Map<String, int> shortRows = const {},
@@ -297,6 +326,7 @@ void main() {
       order: order,
       assetOrders: assetOrders,
       assetPitches: assetPitches,
+      size: size,
       cellSize: cellSize,
       dropDirection: dropDirection,
       shortRows: shortRows,
@@ -489,7 +519,7 @@ void main() {
     for (final d in _dirs) {
       final tote = g['acc_tote_bag']['directions'][d] as Map;
       expect(tote['headX'], 17.0);
-      expect(tote['headY'], 22);
+      expect(tote['headY'], allOf(isA<int>(), 22));
       expect(tote['headRadiusPx'], 19.24); // 4.81 / 0.25
       final case_ = g['acc_briefcase']['directions'][d] as Map;
       expect(case_['headX'], 17.0);
@@ -709,6 +739,120 @@ void main() {
         reason: id,
       );
     }
+  });
+
+  const catalog = {...creatorBodyIds, ...creatorHairIds, ...creatorGearIds};
+  for (final angled in [false, true]) {
+    final size = angled ? (width: 120, height: 160) : (width: 96, height: 128);
+    test('packs ${size.width}x${size.height} creator cells', () {
+      final directions = angled ? _angledDirs : _dirs;
+      final exclude = catalog.difference({
+        'body_child',
+        'hair_ponytail',
+        'acc_mustache',
+        'acc_tote_bag',
+      });
+      final source = baked(
+        angled: angled,
+        size: size,
+        skip: exclude,
+        order: directions.reversed.toList(),
+      );
+      final file = File('${source.path}/manifest.json');
+      final manifest =
+          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      final poses = manifest['assets']['body_child']['poses'] as Map;
+      final anchors = poses['walk']['anchors'][directions.last][1] as Map;
+      anchors['head'] = {'x': 75.25, 'y': 56.5};
+      anchors['handRight'] = {'x': 80.25, 'y': 103.5};
+      file.writeAsStringSync(jsonEncode(manifest));
+
+      final pack = packCreatorSprites(
+        [source],
+        exclude: exclude,
+        angled: angled,
+      );
+      final packed = _json(pack);
+      expect(packed['cellWidth'], size.width);
+      expect(packed['cellHeight'], size.height);
+      expect(packed['directions'], directions);
+      expect(packed['cameraPitchDegrees'], angled ? 30 : isNull);
+
+      final body = packed['bodies']['body_child']['poses']['walk'] as Map;
+      final cell = body[directions.last][1] as Map<String, dynamic>;
+      expect(_cell(pack, cell).toSet(), {5 + 4 * (directions.length - 1)});
+      expect(cell['headX'], 75.25);
+      expect(cell['headY'], 56.5);
+      expect(cell['handX'], 80.25);
+      expect(cell['handY'], 103.5);
+
+      final hair = packed['hairs']['hair_ponytail']['directions'] as Map;
+      expect(_cell(pack, hair['front']['back']).toSet(), {0});
+      expect(_cell(pack, hair['front']['front']).toSet(), {6});
+      final face = packed['gears']['acc_mustache']['directions'] as Map;
+      final facePixels = _cell(pack, face['front']);
+      expect(facePixels.toSet(), {0, 6, 7});
+      expect(facePixels[(size.height - 34) * size.width + size.width - 38], 7);
+      expect(face['front']['headX'], 19.5 + size.width - 48);
+      expect(face['front']['headY'], closeTo(27.83 + size.height - 64, 0.001));
+      expect(_cell(pack, face['back']).toSet(), {0});
+      final tote =
+          packed['gears']['acc_tote_bag']['directions']['front'] as Map;
+      expect(tote['headX'], 17.0);
+      expect(tote['headY'], 20 + 2 * size.height / 64);
+      expect(tote['headRadiusPx'], closeTo(19.24 * size.height / 64, 0.001));
+    });
+  }
+
+  test('only included winning entries determine the shared cell size', () {
+    final exclude = catalog.difference({'hair_bob', 'acc_cap'});
+    final first = baked(
+      size: (width: 96, height: 128),
+      skip: exclude.difference({'body_child'}),
+      cellSize: {
+        'body_child': [0, 64],
+        'hair_bob': [48, 64],
+      },
+    );
+    final later = baked(
+      size: (width: 96, height: 128),
+      skip: catalog.difference({'hair_bob'}),
+    );
+    expect(
+      _json(packCreatorSprites([first, later], exclude: exclude))['cellWidth'],
+      96,
+    );
+    expect(
+      () => packCreatorSprites([later, first], exclude: exclude),
+      throwsA(
+        isA<CreatorPackError>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('acc_cap'),
+            contains('hair_bob'),
+            contains('48x64'),
+            contains('96x128'),
+          ),
+        ),
+      ),
+    );
+    expect(
+      () => packCreatorSprites([
+        first,
+        later,
+      ], exclude: exclude.difference({'body_child'})),
+      throwsA(
+        isA<CreatorPackError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('body_child'), contains('positive integer')),
+        ),
+      ),
+    );
+    final empty = packCreatorSprites([first], exclude: catalog);
+    expect(empty.cellSize, _legacySize);
+    expect(empty.bin, isEmpty);
   });
 
   test('a sheet too small for a cell it needs is an error that names it', () {

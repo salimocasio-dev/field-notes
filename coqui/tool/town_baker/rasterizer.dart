@@ -22,6 +22,7 @@ enum BakeDirection {
   final double yawDegrees;
 
   static const cardinals = [front, right, back, left];
+  static const diagonalYaws = [frontRight, backRight, backLeft, frontLeft];
   static final _diagonal = math.sqrt(0.5);
   static const eightYaws = [
     front,
@@ -809,11 +810,12 @@ class OrthoPixelRasterizer {
     );
   }
 
-  /// Finalizes [raw] into palette indices 0..255 with a 1-px dark outline pass.
+  /// Finalizes [raw] into palette indices, optionally adding a 1-px outline.
   static RasterizedCell finalizeCell({
     required RawCellBuffer raw,
     required FixedPaletteLookup lookup,
     required FrameAnchors preAnchors,
+    bool addOutline = true,
   }) {
     final w = raw.width;
     final h = raw.height;
@@ -848,19 +850,21 @@ class OrthoPixelRasterizer {
       }
     }
 
-    // 1-px dark pixel outline pass on transparent pixels 4-connected to > 1.
-    final copy = Uint8List.fromList(indices);
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        final idx = y * w + x;
-        if (copy[idx] != 0) continue;
-        final touch =
-            (x > 0 && copy[idx - 1] > 1) ||
-            (x + 1 < w && copy[idx + 1] > 1) ||
-            (y > 0 && copy[idx - w] > 1) ||
-            (y + 1 < h && copy[idx + w] > 1);
-        if (touch) {
-          indices[idx] = PaletteIndices.outline;
+    if (addOutline) {
+      // 1-px dark outline on transparent pixels beside a non-outline pixel.
+      final copy = Uint8List.fromList(indices);
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          final idx = y * w + x;
+          if (copy[idx] != 0) continue;
+          final touch =
+              (x > 0 && copy[idx - 1] > 1) ||
+              (x + 1 < w && copy[idx + 1] > 1) ||
+              (y > 0 && copy[idx - w] > 1) ||
+              (y + 1 < h && copy[idx + w] > 1);
+          if (touch) {
+            indices[idx] = PaletteIndices.outline;
+          }
         }
       }
     }
