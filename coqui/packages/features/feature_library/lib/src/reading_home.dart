@@ -22,6 +22,7 @@ class ReadingHome extends StatefulWidget {
     this.bottomClearance,
     this.generator,
     this.videoShelf,
+    this.videoShelfSource,
   });
 
   final Services services;
@@ -35,6 +36,9 @@ class ReadingHome extends StatefulWidget {
   /// Optional pre-loaded Videos shelf data (used in tests to inject cards).
   final LibraryVideoShelfData? videoShelf;
 
+  /// Optional contract/adapter callback supplying Videos shelf data outside `build()`.
+  final LibraryVideoShelfSource? videoShelfSource;
+
   @override
   State<ReadingHome> createState() => _ReadingHomeState();
 }
@@ -46,6 +50,8 @@ class _ReadingHomeState extends State<ReadingHome>
       ReadingStore(_s.storage(ReadingStore.space), bookFiles: _s.bookFiles);
 
   late List<ReadingText> _texts;
+  late LibraryVideoShelfData _videoShelf;
+  bool? _lastTickerEnabled;
   StreamSubscription<void>? _changes;
   StreamSubscription<String>? _placeChanges;
   StoryGenerator? _generator;
@@ -77,11 +83,17 @@ class _ReadingHomeState extends State<ReadingHome>
     });
   }
 
+  LibraryVideoShelfData _resolveVideoShelf() =>
+      widget.videoShelf ??
+      widget.videoShelfSource?.call(_s) ??
+      LibraryVideoShelfData.empty;
+
   @override
   void initState() {
     super.initState();
     _subscribePlaces();
     _texts = _store.texts();
+    _videoShelf = _resolveVideoShelf();
     _generator = widget.generator;
     if (_generator != null) {
       _canWrite = _evaluateCanWrite(_generator!);
@@ -144,9 +156,11 @@ class _ReadingHomeState extends State<ReadingHome>
   void _refreshState() {
     ++_loadVersion;
     final nextTexts = _store.texts();
+    final nextVideoShelf = _resolveVideoShelf();
     final gen = _generator;
     setState(() {
       _texts = nextTexts;
+      _videoShelf = nextVideoShelf;
       if (gen != null) {
         _canWrite = _evaluateCanWrite(gen);
       }
@@ -159,6 +173,9 @@ class _ReadingHomeState extends State<ReadingHome>
     super.didUpdateWidget(oldWidget);
     final servicesChanged = oldWidget.services != widget.services;
     final generatorChanged = oldWidget.generator != widget.generator;
+    final videoShelfChanged =
+        oldWidget.videoShelf != widget.videoShelf ||
+        oldWidget.videoShelfSource != widget.videoShelfSource;
     if (servicesChanged) {
       _subscribePlaces();
       _subscribeProgress();
@@ -179,14 +196,22 @@ class _ReadingHomeState extends State<ReadingHome>
       }
       unawaited(_refreshTextsAsync());
     }
+    if (servicesChanged || videoShelfChanged) {
+      _videoShelf = _resolveVideoShelf();
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (TickerMode.valuesOf(context).enabled) {
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
+    final wasFirstCall = _lastTickerEnabled == null;
+    final becameEnabled = _lastTickerEnabled == false && tickerEnabled;
+    _lastTickerEnabled = tickerEnabled;
+    if (!wasFirstCall && becameEnabled) {
       ++_loadVersion;
       _texts = _store.texts();
+      _videoShelf = _resolveVideoShelf();
       final gen = _generator;
       if (gen != null) {
         _canWrite = _evaluateCanWrite(gen);
@@ -416,7 +441,7 @@ class _ReadingHomeState extends State<ReadingHome>
       _store.place,
     );
     final keepBook = keepReadingBook(_texts, _store.place, _s.progress.hasRead);
-    final videoShelf = widget.videoShelf ?? loadLibraryVideoShelf(_s);
+    final videoShelf = _videoShelf;
 
     final header = SizedBox(
       height: 64,
@@ -469,6 +494,7 @@ class _ReadingHomeState extends State<ReadingHome>
     );
 
     final storiesShelf = Padding(
+      key: const Key('library-stories-shelf'),
       padding: EdgeInsetsDirectional.only(
         start: 16,
         top: keepBook != null ? 24 : 8,
@@ -543,6 +569,7 @@ class _ReadingHomeState extends State<ReadingHome>
     );
 
     final booksShelf = Padding(
+      key: const Key('library-books-shelf'),
       padding: const EdgeInsetsDirectional.only(start: 16, top: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -594,6 +621,7 @@ class _ReadingHomeState extends State<ReadingHome>
     );
 
     final videosShelf = Padding(
+      key: const Key('library-videos-shelf'),
       padding: const EdgeInsetsDirectional.only(start: 16, top: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1735,11 +1763,15 @@ class _VideoShelfCard extends StatelessWidget {
             videoCount: card.videoCount,
           );
     final locale = Locale(lang.code);
+    final fallbackTitle = isVideo
+        ? LibraryWording.savedVideoFallbackTitle
+        : LibraryWording.savedPlaylistFallbackTitle;
+    final effectiveTitle = card.hasTitle ? card.title.trim() : fallbackTitle;
 
     return Pressable(
       key: ValueKey('library-video:${card.id}'),
       onPressed: onPressed,
-      semanticLabel: '${card.title}, $metaLine',
+      semanticLabel: '$effectiveTitle, $metaLine',
       builder: (context, _) => SizedBox(
         width: 213,
         child: Column(
@@ -1880,16 +1912,32 @@ class _VideoShelfCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 20),
-            Text(
-              card.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              locale: locale,
-              style: NocheType.forScript(
-                NocheType.button.copyWith(height: 18 / 14),
-                lang.script,
-              ).copyWith(color: NocheColors.text),
-            ),
+            if (card.hasTitle)
+              Text(
+                card.title.trim(),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                locale: locale,
+                style: NocheType.forScript(
+                  NocheType.button.copyWith(height: 18 / 14),
+                  lang.script,
+                ).copyWith(color: NocheColors.text),
+              )
+            else
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: NocheLtr(
+                  child: Text(
+                    fallbackTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: NocheType.button.copyWith(
+                      height: 18 / 14,
+                      color: NocheColors.text,
+                    ),
+                  ),
+                ),
+              ),
             const SizedBox(height: 4),
             Align(
               alignment: AlignmentDirectional.centerStart,

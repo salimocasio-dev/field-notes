@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/src/reading_home.dart';
@@ -221,15 +219,6 @@ Language _arabicLanguage() => Language(
   },
 );
 
-class _LevelOnlyProgress extends FakeProgressStore {
-  _LevelOnlyProgress(this._customLevelResult);
-
-  final Map<String, dynamic>? _customLevelResult;
-
-  @override
-  Map<String, dynamic>? get levelResult => _customLevelResult;
-}
-
 StoryGenerator _simpleGenerator() => StoryGenerator([
   (
     title: 'La casa',
@@ -244,6 +233,7 @@ Future<void> _pumpHome(
   required Services services,
   Size size = const Size(390, 844),
   LibraryVideoShelfData? videoShelf,
+  LibraryVideoShelfSource? videoShelfSource,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -259,6 +249,7 @@ Future<void> _pumpHome(
         services: services,
         generator: _simpleGenerator(),
         videoShelf: videoShelf,
+        videoShelfSource: videoShelfSource,
       ),
     ),
   );
@@ -290,7 +281,20 @@ void main() {
       expect(youTubeThumbnailUrl('bad/id/12345'), isNull);
     });
 
-    test('LibraryVideoCard computes minutes, progressFraction, and route', () {
+    test('LibraryVideoCard computes hasTitle, minutes, progressFraction, and route', () {
+      const untitledVideo = LibraryVideoCard(
+        id: 'dQw4w9WgXcQ',
+        kind: LibraryVideoKind.video,
+      );
+      expect(untitledVideo.hasTitle, isFalse);
+
+      const blankTitlePlaylist = LibraryVideoCard(
+        id: 'playlist-1',
+        kind: LibraryVideoKind.playlist,
+        title: '   ',
+      );
+      expect(blankTitlePlaylist.hasTitle, isFalse);
+
       const watchedVideo = LibraryVideoCard(
         id: 'dQw4w9WgXcQ',
         kind: LibraryVideoKind.video,
@@ -300,6 +304,7 @@ void main() {
         durationSeconds: 552,
         watchedSeconds: 184,
       );
+      expect(watchedVideo.hasTitle, isTrue);
       expect(
         watchedVideo.thumbnailUrl,
         'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg',
@@ -309,35 +314,56 @@ void main() {
       expect(watchedVideo.progressFraction, closeTo(184 / 552, 0.0001));
       expect(watchedVideo.route, const VideoRoute('dQw4w9WgXcQ'));
 
+      const minutesOnlyVideo = LibraryVideoCard(
+        id: 'lTDFYd8OhS8',
+        kind: LibraryVideoKind.video,
+        title: 'Minutes only',
+        totalMinutes: 10,
+        watchedMinutes: 4,
+      );
+      expect(minutesOnlyVideo.effectiveTotalMinutes, 10);
+      expect(minutesOnlyVideo.effectiveWatchedMinutes, 4);
+      expect(minutesOnlyVideo.progressFraction, closeTo(0.4, 0.0001));
+
+      const unwatchedVideo = LibraryVideoCard(
+        id: 'lTDFYd8OhS8',
+        kind: LibraryVideoKind.video,
+        title: 'Unwatched',
+        durationSeconds: 400,
+      );
+      expect(unwatchedVideo.effectiveTotalMinutes, 7);
+      expect(unwatchedVideo.effectiveWatchedMinutes, isNull);
+      expect(unwatchedVideo.progressFraction, isNull);
+
       const playlistWithVideo = LibraryVideoCard(
-        id: 'spanish-playground-buena-gente',
+        id: 'sample-playlist-a',
         kind: LibraryVideoKind.playlist,
-        title: 'Buena Gente, season 1',
+        title: 'Sample playlist A',
         thumbnailVideoId: 'LtCorVH5ukU',
         openVideoId: 'LtCorVH5ukU',
-        playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+        playlistId: 'PLsamplePlaylistId123456',
         videoCount: 9,
         watchedCount: 3,
       );
       expect(playlistWithVideo.progressFraction, isNull);
       expect(
         playlistWithVideo.route,
-        const VideoRoute(
-          'LtCorVH5ukU',
-          playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
-        ),
+        const VideoRoute('LtCorVH5ukU', playlistId: 'PLsamplePlaylistId123456'),
       );
 
       const playlistWithoutVideo = LibraryVideoCard(
-        id: 'videoele-a1',
+        id: 'sample-playlist-b',
         kind: LibraryVideoKind.playlist,
-        title: 'VideoEle A1',
+        title: 'Sample playlist B',
         cefrLevel: 'A1',
         accent: 'Spain',
         suggested: true,
       );
       expect(playlistWithoutVideo.thumbnailUrl, isNull);
       expect(playlistWithoutVideo.route, const VideosRoute());
+
+      expect(LibraryVideoShelfData.empty.cards, isEmpty);
+      expect(LibraryVideoShelfData.empty.hasSaved, isFalse);
     });
 
     test('LibraryWording video formatters produce expected strings', () {
@@ -377,113 +403,6 @@ void main() {
       expect(LibraryWording.videoDurationBadge(totalMinutes: 7), '7 min');
       expect(LibraryWording.videoDurationBadge(), '');
     });
-
-    test('loadLibraryVideoShelf parses saved JSON, sorts newest-first stably, enriches catalog entries, and recovers on malformed JSON', () async {
-      final rig = Rig();
-      await rig.services
-          .storage(libraryVideoStorageSpace)
-          .write(
-            libraryVideoSavedKey,
-            jsonEncode([
-              {'kind': 'video', 'id': 'LtCorVH5ukU', 'savedAt': 10},
-              {
-                'kind': 'playlist',
-                'id': 'spanish-playground-buena-gente',
-                'savedAt': 20,
-              },
-              {'kind': 'video', 'id': 'lTDFYd8OhS8', 'savedAt': 20},
-              {'kind': 'video', 'id': 'invalid-short', 'savedAt': 30},
-            ]),
-          );
-
-      final data = loadLibraryVideoShelf(rig.services);
-      expect(data.hasSaved, isTrue);
-      expect(data.cards.map((c) => c.id).toList(), [
-        'invalid-short',
-        'spanish-playground-buena-gente',
-        'lTDFYd8OhS8',
-        'LtCorVH5ukU',
-      ]);
-
-      // Fallback title for unknown video id.
-      expect(data.cards[0].title, LibraryWording.savedVideoFallbackTitle);
-      expect(data.cards[0].route, const VideosRoute());
-
-      // Catalog enrichment for Buena Gente playlist and episodes.
-      expect(data.cards[1].title, 'Buena Gente, season 1');
-      expect(data.cards[1].videoCount, 9);
-      expect(data.cards[1].thumbnailVideoId, 'LtCorVH5ukU');
-      expect(
-        data.cards[1].route,
-        const VideoRoute(
-          'LtCorVH5ukU',
-          playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
-        ),
-      );
-
-      expect(
-        data.cards[2].title,
-        'Learn Spanish Video Series Buena Gente S1 E2',
-      );
-      expect(data.cards[2].effectiveTotalMinutes, 7);
-      expect(data.cards[2].route, const VideoRoute('lTDFYd8OhS8'));
-
-      // Malformed JSON falls back safely to suggestions.
-      await rig.services
-          .storage(libraryVideoStorageSpace)
-          .write(libraryVideoSavedKey, '{not valid json');
-      final recovered = loadLibraryVideoShelf(rig.services);
-      expect(recovered.hasSaved, isFalse);
-      expect(recovered.cards, isNotEmpty);
-      expect(recovered.cards.first.id, 'spanish-playground-buena-gente');
-    });
-
-    test('loadLibraryVideoShelf returns A1, A2, B1-distance, and empty non-Spanish suggestions', () {
-      // Default A1 learner.
-      final a1Rig = Rig();
-      final a1 = loadLibraryVideoShelf(a1Rig.services);
-      expect(a1.hasSaved, isFalse);
-      expect(a1.cards.every((c) => c.cefrLevel == 'A1'), isTrue);
-      expect(a1.cards.map((c) => c.id).toList(), [
-        'spanish-playground-buena-gente',
-        'videoele-a1',
-        'fabulaudit-spanish-course',
-        'easy-spanish-a1',
-      ]);
-
-      // A2 learner via progress.levelResult['level'] fallback.
-      final a2Rig = Rig(progress: _LevelOnlyProgress(const {'level': 'a2'}));
-      final a2 = loadLibraryVideoShelf(a2Rig.services);
-      expect(a2.hasSaved, isFalse);
-      expect(a2.cards.every((c) => c.cefrLevel == 'A2'), isTrue);
-      expect(a2.cards.map((c) => c.id).toList(), [
-        'spanish-with-kerry-boricua',
-        'easy-spanish-a2',
-        'slow-dominican-spanish',
-      ]);
-
-      // B1 learner: no B1 playlists exist, so A2 (distance 1) precedes A1 (distance 2),
-      // with playlists having videoCount > 0 ordered first within each level.
-      final b1Rig = Rig(progress: _LevelOnlyProgress(const {'cefr': 'B1'}));
-      final b1 = loadLibraryVideoShelf(b1Rig.services);
-      expect(b1.hasSaved, isFalse);
-      expect(b1.cards.first.id, 'spanish-with-kerry-boricua');
-      expect(b1.cards.map((c) => c.cefrLevel).toList(), [
-        'A2',
-        'A2',
-        'A2',
-        'A1',
-        'A1',
-        'A1',
-        'A1',
-      ]);
-
-      // Non-Spanish (Arabic) course gets no Spanish suggestions.
-      final arRig = Rig(course: _RtlCatalog(language: _arabicLanguage()));
-      final ar = loadLibraryVideoShelf(arRig.services);
-      expect(ar.hasSaved, isFalse);
-      expect(ar.cards, isEmpty);
-    });
   });
 
   group('ReadingHome Videos shelf — saved videos and playlists', () {
@@ -498,8 +417,9 @@ void main() {
         final rig = Rig();
         const watchedId = 'LtCorVH5ukU';
         const unwatchedId = 'lTDFYd8OhS8';
-        const playlistKey = 'spanish-playground-buena-gente';
-        const playlistYtId = 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U';
+        const playlistKey = 'saved-playlist-1';
+        const playlistYtId = 'PLsamplePlaylistId123456';
+        const playlistNoVideoKey = 'saved-playlist-no-video';
 
         const shelf = LibraryVideoShelfData(
           hasSaved: true,
@@ -507,7 +427,7 @@ void main() {
             LibraryVideoCard(
               id: watchedId,
               kind: LibraryVideoKind.video,
-              title: 'Arroz con habichuelas, paso a paso, con un título muy largo que pasa de dos líneas',
+              title: 'Long sample title one two three four five six seven eight nine ten eleven twelve',
               thumbnailVideoId: watchedId,
               openVideoId: watchedId,
               durationSeconds: 552,
@@ -518,7 +438,7 @@ void main() {
             LibraryVideoCard(
               id: playlistKey,
               kind: LibraryVideoKind.playlist,
-              title: 'Buena Gente, season 1',
+              title: 'Saved playlist one',
               thumbnailVideoId: watchedId,
               openVideoId: watchedId,
               playlistId: playlistYtId,
@@ -528,11 +448,16 @@ void main() {
             LibraryVideoCard(
               id: unwatchedId,
               kind: LibraryVideoKind.video,
-              title: 'Un día en el Viejo San Juan',
+              title: 'Unwatched video',
               thumbnailVideoId: unwatchedId,
               openVideoId: unwatchedId,
               durationSeconds: 400,
               totalMinutes: 7,
+            ),
+            LibraryVideoCard(
+              id: playlistNoVideoKey,
+              kind: LibraryVideoKind.playlist,
+              title: 'Saved playlist without video',
             ),
           ],
         );
@@ -541,6 +466,7 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text(LibraryWording.videosEmptyPrompt), findsNothing);
+        expect(find.byKey(const Key('library-videos-shelf')), findsOneWidget);
         expect(find.byKey(const Key('library-videos-scroll')), findsOneWidget);
         expect(find.byKey(const Key('library-videos-entry')), findsOneWidget);
         expect(find.text(LibraryWording.allVideos), findsOneWidget);
@@ -638,7 +564,7 @@ void main() {
         await settle(tester);
         expect(rig.nav.routes.last, const VideoRoute(watchedId));
 
-        // Tap saved playlist -> VideoRoute(firstVideoId, playlistId: ...).
+        // Tap saved playlist -> VideoRoute(openVideoId, playlistId: ...).
         final playlistCard = find.byKey(
           const ValueKey('library-video:$playlistKey'),
         );
@@ -650,6 +576,15 @@ void main() {
           const VideoRoute(watchedId, playlistId: playlistYtId),
         );
 
+        // Tap playlist without openVideoId -> VideosRoute().
+        final noVideoCard = find.byKey(
+          const ValueKey('library-video:$playlistNoVideoKey'),
+        );
+        await tester.ensureVisible(noVideoCard);
+        await tester.tap(noVideoCard);
+        await settle(tester);
+        expect(rig.nav.routes.last, const VideosRoute());
+
         // Tap 'All videos' -> VideosRoute().
         final allVideos = find.byKey(const Key('library-videos-entry'));
         await tester.ensureVisible(allVideos);
@@ -660,101 +595,112 @@ void main() {
     );
   });
 
-  group('ReadingHome Videos shelf — nothing saved suggestions', () {
-    testWidgets('shows A1 suggested playlists with prompt and routes on tap', (
-      tester,
-    ) async {
-      debugNetworkImageHttpClientProvider = () =>
-          _FakeYouTubeHttpClient(<Uri>[]);
-      addTearDown(() => debugNetworkImageHttpClientProvider = null);
+  group(
+    'ReadingHome Videos shelf — nothing saved suggestions & empty default',
+    () {
+      testWidgets(
+        'renders suggested playlists with prompt and routes on tap when hasSaved is false',
+        (tester) async {
+          debugNetworkImageHttpClientProvider = () =>
+              _FakeYouTubeHttpClient(<Uri>[]);
+          addTearDown(() => debugNetworkImageHttpClientProvider = null);
 
-      final rig = Rig();
-      await _pumpHome(tester, services: rig.services);
-
-      expect(tester.takeException(), isNull);
-      expect(find.text(LibraryWording.videosEmptyPrompt), findsOneWidget);
-      expect(find.text('Buena Gente, season 1'), findsOneWidget);
-      expect(find.text('Playlist · Level A1 · Mexico'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(
-            const ValueKey(
-              'library-video-playlist-count:spanish-playground-buena-gente',
-            ),
-          ),
-          matching: find.text('9'),
-        ),
-        findsOneWidget,
-      );
-
-      expect(find.text('VideoEle A1'), findsOneWidget);
-      expect(find.text('Playlist · Level A1 · Spain'), findsOneWidget);
-
-      final buenaGenteCard = find.byKey(
-        const ValueKey('library-video:spanish-playground-buena-gente'),
-      );
-      await tester.ensureVisible(buenaGenteCard);
-      await tester.tap(buenaGenteCard);
-      await settle(tester);
-      expect(
-        rig.nav.routes.last,
-        const VideoRoute(
-          'LtCorVH5ukU',
-          playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
-        ),
-      );
-
-      final videoEleCard = find.byKey(
-        const ValueKey('library-video:videoele-a1'),
-      );
-      await tester.ensureVisible(videoEleCard);
-      await tester.tap(videoEleCard);
-      await settle(tester);
-      expect(rig.nav.routes.last, const VideosRoute());
-    });
-
-    testWidgets(
-      'shows A2 suggested playlists for A2 learner and opens VideoRoute on tap',
-      (tester) async {
-        debugNetworkImageHttpClientProvider = () =>
-            _FakeYouTubeHttpClient(<Uri>[]);
-        addTearDown(() => debugNetworkImageHttpClientProvider = null);
-
-        final rig = Rig(progress: _LevelOnlyProgress(const {'cefr': 'A2'}));
-        await _pumpHome(tester, services: rig.services);
-
-        expect(tester.takeException(), isNull);
-        expect(find.text(LibraryWording.videosEmptyPrompt), findsOneWidget);
-        expect(find.text('Learn Spanish a lo Boricua'), findsOneWidget);
-        expect(find.text('Playlist · Level A2 · Puerto Rico'), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byKey(
-              const ValueKey(
-                'library-video-playlist-count:spanish-with-kerry-boricua',
+          final rig = Rig();
+          const shelf = LibraryVideoShelfData(
+            hasSaved: false,
+            cards: [
+              LibraryVideoCard(
+                id: 'suggested-mexico',
+                kind: LibraryVideoKind.playlist,
+                title: 'Suggested series one',
+                thumbnailVideoId: 'LtCorVH5ukU',
+                openVideoId: 'LtCorVH5ukU',
+                playlistId: 'PLsamplePlaylistId123456',
+                videoCount: 9,
+                cefrLevel: 'A1',
+                accent: 'Mexico',
+                suggested: true,
               ),
-            ),
-            matching: find.text('61'),
-          ),
-          findsOneWidget,
-        );
+              LibraryVideoCard(
+                id: 'suggested-spain',
+                kind: LibraryVideoKind.playlist,
+                title: 'Suggested series two',
+                cefrLevel: 'A1',
+                accent: 'Spain',
+                suggested: true,
+              ),
+            ],
+          );
 
-        final kerryCard = find.byKey(
-          const ValueKey('library-video:spanish-with-kerry-boricua'),
-        );
-        await tester.ensureVisible(kerryCard);
-        await tester.tap(kerryCard);
-        await settle(tester);
-        expect(
-          rig.nav.routes.last,
-          const VideoRoute(
-            'vAqMBNWYvW0',
-            playlistId: 'PLROaD0qlVIRJh40X3uf5SFROMGWXJGmlO',
-          ),
-        );
-      },
-    );
-  });
+          await _pumpHome(tester, services: rig.services, videoShelf: shelf);
+
+          expect(tester.takeException(), isNull);
+          expect(find.text(LibraryWording.videosEmptyPrompt), findsOneWidget);
+          expect(find.text('Suggested series one'), findsOneWidget);
+          expect(find.text('Playlist · Level A1 · Mexico'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byKey(
+                const ValueKey('library-video-playlist-count:suggested-mexico'),
+              ),
+              matching: find.text('9'),
+            ),
+            findsOneWidget,
+          );
+
+          expect(find.text('Suggested series two'), findsOneWidget);
+          expect(find.text('Playlist · Level A1 · Spain'), findsOneWidget);
+
+          final mexicoCard = find.byKey(
+            const ValueKey('library-video:suggested-mexico'),
+          );
+          await tester.ensureVisible(mexicoCard);
+          await tester.tap(mexicoCard);
+          await settle(tester);
+          expect(
+            rig.nav.routes.last,
+            const VideoRoute(
+              'LtCorVH5ukU',
+              playlistId: 'PLsamplePlaylistId123456',
+            ),
+          );
+
+          final spainCard = find.byKey(
+            const ValueKey('library-video:suggested-spain'),
+          );
+          await tester.ensureVisible(spainCard);
+          await tester.tap(spainCard);
+          await settle(tester);
+          expect(rig.nav.routes.last, const VideosRoute());
+        },
+      );
+
+      testWidgets(
+        'default empty contract renders Nothing saved yet, zero Image widgets, and All videos opens VideosRoute',
+        (tester) async {
+          final rig = Rig();
+          await _pumpHome(tester, services: rig.services);
+
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const Key('library-videos-shelf')), findsOneWidget);
+          expect(
+            find.text(LibraryWording.videosEmptyNoSuggestions),
+            findsOneWidget,
+          );
+          expect(find.text(LibraryWording.videosEmptyPrompt), findsNothing);
+          expect(find.byKey(const Key('library-videos-scroll')), findsNothing);
+          expect(find.byType(Image), findsNothing);
+
+          final entry = find.byKey(const Key('library-videos-entry'));
+          expect(entry, findsOneWidget);
+          await tester.ensureVisible(entry);
+          await tester.tap(entry);
+          await settle(tester);
+          expect(rig.nav.routes.last, const VideosRoute());
+        },
+      );
+    },
+  );
 
   group('ReadingHome Videos shelf — failed thumbnail fallback', () {
     testWidgets(
@@ -774,12 +720,12 @@ void main() {
               totalMinutes: 6,
             ),
             LibraryVideoCard(
-              id: 'spanish-playground-buena-gente',
+              id: 'playlist-fail',
               kind: LibraryVideoKind.playlist,
               title: 'Failing playlist thumb',
               thumbnailVideoId: 'LtCorVH5ukU',
               openVideoId: 'LtCorVH5ukU',
-              playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
+              playlistId: 'PLsamplePlaylistId123456',
               videoCount: 9,
               watchedCount: 2,
             ),
@@ -790,7 +736,7 @@ void main() {
 
         expect(tester.takeException(), isNull);
 
-        for (final id in ['LtCorVH5ukU', 'spanish-playground-buena-gente']) {
+        for (final id in ['LtCorVH5ukU', 'playlist-fail']) {
           final fallbackFinder = find.byKey(
             ValueKey('library-video-thumb-fallback:$id'),
           );
@@ -813,48 +759,126 @@ void main() {
     );
   });
 
-  group('ReadingHome Videos shelf — raw storage(video) integration', () {
-    for (final size in _viewports) {
-      testWidgets(
-        'renders saved storage(video) JSON cleanly without overflow at ${size.width.toInt()}x${size.height.toInt()}',
-        (tester) async {
-          debugNetworkImageHttpClientProvider = () =>
-              _FakeYouTubeHttpClient(<Uri>[]);
-          addTearDown(() => debugNetworkImageHttpClientProvider = null);
+  group('ReadingHome Videos shelf — state caching', () {
+    testWidgets(
+      'calls videoShelfSource once on mount, skips unrelated rebuilds, and refreshes on progress.changes or callback update',
+      (tester) async {
+        debugNetworkImageHttpClientProvider = () =>
+            _FakeYouTubeHttpClient(<Uri>[]);
+        addTearDown(() => debugNetworkImageHttpClientProvider = null);
 
-          final rig = Rig();
-          await rig.services
-              .storage(libraryVideoStorageSpace)
-              .write(
-                libraryVideoSavedKey,
-                jsonEncode([
-                  {'kind': 'video', 'id': 'LtCorVH5ukU', 'savedAt': 100},
-                  {
-                    'kind': 'playlist',
-                    'id': 'spanish-playground-buena-gente',
-                    'savedAt': 200,
-                  },
-                ]),
-              );
-
-          await _pumpHome(tester, services: rig.services, size: size);
-
-          expect(tester.takeException(), isNull);
-          expect(find.text('Buena Gente, season 1'), findsOneWidget);
-          expect(
-            find.text('Learn Spanish Video Series Buena Gente S1 E1'),
-            findsOneWidget,
+        final rig = Rig();
+        final services = rig.services;
+        var callsA = 0;
+        var currentTitleA = 'Cached video v1';
+        LibraryVideoShelfData sourceA(Services _) {
+          callsA++;
+          return LibraryVideoShelfData(
+            hasSaved: true,
+            cards: [
+              LibraryVideoCard(
+                id: 'LtCorVH5ukU',
+                kind: LibraryVideoKind.video,
+                title: currentTitleA,
+                totalMinutes: 5,
+              ),
+            ],
           );
-          expect(find.text('Playlist · 9 videos'), findsOneWidget);
-          expect(find.text('YouTube · 6 min'), findsOneWidget);
-        },
-      );
-    }
+        }
+
+        final generator = _simpleGenerator();
+        var showAddYourOwn = true;
+        var hostCounter = 0;
+        var mediaBottomInset = 0.0;
+        LibraryVideoShelfSource activeSource = sourceA;
+        late StateSetter hostSetState;
+
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              hostSetState = setState;
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                home: MediaQuery(
+                  data: MediaQueryData(
+                    size: const Size(390, 844),
+                    padding: EdgeInsets.only(bottom: mediaBottomInset),
+                  ),
+                  child: Column(
+                    children: [
+                      Text('host-$hostCounter'),
+                      Expanded(
+                        child: ReadingHome(
+                          services: services,
+                          showAddYourOwn: showAddYourOwn,
+                          generator: generator,
+                          videoShelfSource: activeSource,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+        await settle(tester);
+
+        expect(callsA, 1);
+        expect(find.text('Cached video v1'), findsOneWidget);
+
+        // Unrelated parent rebuilds, MediaQuery changes, and pumps must NOT re-invoke sourceA.
+        hostSetState(() {
+          hostCounter = 1;
+          showAddYourOwn = false;
+          mediaBottomInset = 12.0;
+        });
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('host-1'), findsOneWidget);
+        expect(callsA, 1);
+
+        // progress.changes refreshes the cached shelf.
+        currentTitleA = 'Cached video v2';
+        rig.store.addMinutes(1);
+        await tester.pump();
+        await tester.pump();
+        expect(callsA, 2);
+        expect(find.text('Cached video v2'), findsOneWidget);
+
+        // Updating videoShelfSource on ReadingHome refreshes via didUpdateWidget.
+        var callsB = 0;
+        LibraryVideoShelfData sourceB(Services _) {
+          callsB++;
+          return const LibraryVideoShelfData(
+            hasSaved: true,
+            cards: [
+              LibraryVideoCard(
+                id: 'lTDFYd8OhS8',
+                kind: LibraryVideoKind.video,
+                title: 'Updated source video',
+                totalMinutes: 7,
+              ),
+            ],
+          );
+        }
+
+        hostSetState(() {
+          activeSource = sourceB;
+        });
+        await tester.pump();
+        await settle(tester);
+
+        expect(callsA, 2);
+        expect(callsB, 1);
+        expect(find.text('Updated source video'), findsOneWidget);
+      },
+    );
   });
 
-  group('ReadingHome Videos shelf — RTL Arabic', () {
+  group('ReadingHome Videos shelf — RTL Arabic & English fallback title', () {
     testWidgets(
-      'hides Spanish suggestions when nothing saved and keeps All videos LTR',
+      'keeps All videos LTR and hides cards when empty in RTL Arabic',
       (tester) async {
         final rig = Rig(course: _RtlCatalog(language: _arabicLanguage()));
         await _pumpHome(tester, services: rig.services);
@@ -865,7 +889,6 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(LibraryWording.videosEmptyPrompt), findsNothing);
-        expect(find.text('Buena Gente, season 1'), findsNothing);
         expect(find.byKey(const Key('library-videos-scroll')), findsNothing);
 
         final allVideosText = find.text(LibraryWording.allVideos);
@@ -883,35 +906,102 @@ void main() {
       },
     );
 
-    testWidgets('renders saved video cleanly in RTL without overflow', (
-      tester,
-    ) async {
-      debugNetworkImageHttpClientProvider = () =>
-          _FakeYouTubeHttpClient(<Uri>[]);
-      addTearDown(() => debugNetworkImageHttpClientProvider = null);
+    for (final size in _viewports) {
+      testWidgets(
+        'renders English fallback LTR without Arabic locale/script alongside Arabic-titled card at ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          debugNetworkImageHttpClientProvider = () =>
+              _FakeYouTubeHttpClient(<Uri>[]);
+          addTearDown(() => debugNetworkImageHttpClientProvider = null);
 
-      final rig = Rig(course: _RtlCatalog(language: _arabicLanguage()));
-      await rig.services
-          .storage(libraryVideoStorageSpace)
-          .write(
-            libraryVideoSavedKey,
-            jsonEncode([
-              {
-                'kind': 'video',
-                'id': 'LtCorVH5ukU',
-                'title': 'فيديو قصير باللغة العربية',
-                'durationSeconds': 300,
-                'watchedSeconds': 120,
-                'savedAt': 100,
-              },
-            ]),
+          final rig = Rig(course: _RtlCatalog(language: _arabicLanguage()));
+          const shelf = LibraryVideoShelfData(
+            hasSaved: true,
+            cards: [
+              LibraryVideoCard(
+                id: 'untitled-video',
+                kind: LibraryVideoKind.video,
+                thumbnailVideoId: 'LtCorVH5ukU',
+                openVideoId: 'LtCorVH5ukU',
+                durationSeconds: 300,
+                watchedSeconds: 120,
+              ),
+              LibraryVideoCard(
+                id: 'arabic-video',
+                kind: LibraryVideoKind.video,
+                title: 'فيديو قصير باللغة العربية',
+                thumbnailVideoId: 'lTDFYd8OhS8',
+                openVideoId: 'lTDFYd8OhS8',
+                durationSeconds: 420,
+                watchedSeconds: 60,
+              ),
+              LibraryVideoCard(
+                id: 'untitled-playlist',
+                kind: LibraryVideoKind.playlist,
+                title: '  ',
+                videoCount: 4,
+              ),
+            ],
           );
 
-      await _pumpHome(tester, services: rig.services);
+          await _pumpHome(
+            tester,
+            services: rig.services,
+            size: size,
+            videoShelf: shelf,
+          );
 
-      expect(tester.takeException(), isNull);
-      expect(find.text('فيديو قصير باللغة العربية'), findsOneWidget);
-      expect(find.text('YouTube · 2 of 5 min'), findsOneWidget);
-    });
+          expect(tester.takeException(), isNull);
+
+          // English video fallback renders LTR without Arabic locale or Noto Sans Arabic.
+          final fallbackVideoFinder = find.text(
+            LibraryWording.savedVideoFallbackTitle,
+          );
+          expect(fallbackVideoFinder, findsOneWidget);
+          expect(
+            Directionality.of(tester.element(fallbackVideoFinder)),
+            TextDirection.ltr,
+          );
+          final fallbackVideoWidget = tester.widget<Text>(fallbackVideoFinder);
+          expect(fallbackVideoWidget.locale, isNull);
+          expect(
+            fallbackVideoWidget.style?.fontFamily,
+            isNot(contains(nocheFontNotoSansArabic)),
+          );
+
+          // English playlist fallback renders LTR without Arabic locale or Noto Sans Arabic.
+          final fallbackPlaylistFinder = find.text(
+            LibraryWording.savedPlaylistFallbackTitle,
+          );
+          expect(fallbackPlaylistFinder, findsOneWidget);
+          expect(
+            Directionality.of(tester.element(fallbackPlaylistFinder)),
+            TextDirection.ltr,
+          );
+          final fallbackPlaylistWidget = tester.widget<Text>(
+            fallbackPlaylistFinder,
+          );
+          expect(fallbackPlaylistWidget.locale, isNull);
+          expect(
+            fallbackPlaylistWidget.style?.fontFamily,
+            isNot(contains(nocheFontNotoSansArabic)),
+          );
+
+          // Arabic-titled card renders with Arabic locale and Noto Sans Arabic.
+          final arabicFinder = find.text('فيديو قصير باللغة العربية');
+          expect(arabicFinder, findsOneWidget);
+          final arabicWidget = tester.widget<Text>(arabicFinder);
+          expect(arabicWidget.locale, const Locale('ar'));
+          expect(
+            arabicWidget.style?.fontFamily,
+            contains(nocheFontNotoSansArabic),
+          );
+
+          expect(find.text('YouTube · 2 of 5 min'), findsOneWidget);
+          expect(find.text('YouTube · 1 of 7 min'), findsOneWidget);
+          expect(find.text('Playlist · 4 videos'), findsOneWidget);
+        },
+      );
+    }
   });
 }

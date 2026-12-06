@@ -449,9 +449,19 @@ void main() {
           expect(find.text('STORIES'), findsOneWidget);
           expect(find.text('BOOKS'), findsOneWidget);
           expect(find.text('VIDEOS'), findsOneWidget);
+          expect(
+            find.byKey(const Key('library-stories-shelf')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const Key('library-books-shelf')), findsOneWidget);
+          expect(find.byKey(const Key('library-videos-shelf')), findsOneWidget);
           expect(find.byKey(const Key('library-videos-entry')), findsOneWidget);
           expect(find.text(LibraryWording.allVideos), findsOneWidget);
-          expect(find.text(LibraryWording.videosEmptyPrompt), findsOneWidget);
+          expect(
+            find.text(LibraryWording.videosEmptyNoSuggestions),
+            findsOneWidget,
+          );
+          expect(find.text(LibraryWording.videosEmptyPrompt), findsNothing);
 
           // Locked slot shows full reason in text color and is non-interactive.
           expect(find.text(LibraryWording.newStoryLocked), findsOneWidget);
@@ -481,26 +491,17 @@ void main() {
           expect(find.text('Continue reading'), findsNothing);
           expect(find.textContaining('KEEP READING'), findsNothing);
           expect(find.byType(NocheCard), findsNothing);
+          expect(find.byType(Image), findsNothing);
           expect(
             find.descendant(
-              of: find
-                  .ancestor(
-                    of: find.text('STORIES'),
-                    matching: find.byType(Column),
-                  )
-                  .first,
+              of: find.byKey(const Key('library-stories-shelf')),
               matching: find.byType(Image),
             ),
             findsNothing,
           );
           expect(
             find.descendant(
-              of: find
-                  .ancestor(
-                    of: find.text('BOOKS'),
-                    matching: find.byType(Column),
-                  )
-                  .first,
+              of: find.byKey(const Key('library-books-shelf')),
               matching: find.byType(Image),
             ),
             findsNothing,
@@ -548,26 +549,17 @@ void main() {
           expect(find.text('Story'), findsNothing);
           expect(find.text('Continue reading'), findsNothing);
           expect(find.textContaining('KEEP READING'), findsNothing);
+          expect(find.byType(Image), findsNothing);
           expect(
             find.descendant(
-              of: find
-                  .ancestor(
-                    of: find.text('STORIES'),
-                    matching: find.byType(Column),
-                  )
-                  .first,
+              of: find.byKey(const Key('library-stories-shelf')),
               matching: find.byType(Image),
             ),
             findsNothing,
           );
           expect(
             find.descendant(
-              of: find
-                  .ancestor(
-                    of: find.text('BOOKS'),
-                    matching: find.byType(Column),
-                  )
-                  .first,
+              of: find.byKey(const Key('library-books-shelf')),
               matching: find.byType(Image),
             ),
             findsNothing,
@@ -640,26 +632,17 @@ void main() {
           );
 
           expect(tester.takeException(), isNull);
+          expect(find.byType(Image), findsNothing);
           expect(
             find.descendant(
-              of: find
-                  .ancestor(
-                    of: find.text('STORIES'),
-                    matching: find.byType(Column),
-                  )
-                  .first,
+              of: find.byKey(const Key('library-stories-shelf')),
               matching: find.byType(Image),
             ),
             findsNothing,
           );
           expect(
             find.descendant(
-              of: find
-                  .ancestor(
-                    of: find.text('BOOKS'),
-                    matching: find.byType(Column),
-                  )
-                  .first,
+              of: find.byKey(const Key('library-books-shelf')),
               matching: find.byType(Image),
             ),
             findsNothing,
@@ -1504,23 +1487,17 @@ void main() {
         // Stayed on Library; order is [open slot, new story, existing story].
         expect(rig.nav.routes, isEmpty);
         expect(find.byType(NocheTabBar), findsOneWidget);
+        expect(find.byType(Image), findsNothing);
         expect(
           find.descendant(
-            of: find
-                .ancestor(
-                  of: find.text('STORIES'),
-                  matching: find.byType(Column),
-                )
-                .first,
+            of: find.byKey(const Key('library-stories-shelf')),
             matching: find.byType(Image),
           ),
           findsNothing,
         );
         expect(
           find.descendant(
-            of: find
-                .ancestor(of: find.text('BOOKS'), matching: find.byType(Column))
-                .first,
+            of: find.byKey(const Key('library-books-shelf')),
             matching: find.byType(Image),
           ),
           findsNothing,

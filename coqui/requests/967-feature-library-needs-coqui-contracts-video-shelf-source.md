@@ -2,7 +2,7 @@
 
 ## What I need
 
-Add a read-only `VideoShelfSource` contract in `coqui_contracts` (wired on `Services` in `coqui_wiring`, implemented by `feature_video`, and wired in `app`) exposing:
+Add a read-only `VideoShelfSource` contract in `coqui_contracts` (wired via `Services` in `coqui_wiring`, implemented by `feature_video` using its single playlist registry (`kPlaylists`) + `enabled` / `kEnablePendingPermissionPlaylists` switches + full saved-video metadata + watch/playlist progress + `changes` stream, and wired in `app`) exposing:
 
 - Saved videos and playlists with:
   - `id`, `kind` (`video` or `playlist`), `title`
@@ -14,11 +14,11 @@ Add a read-only `VideoShelfSource` contract in `coqui_contracts` (wired on `Serv
 
 ## Why
 
-Story #967 updates the Library Videos shelf to show YouTube thumbnail cards for saved videos/playlists and level-matched suggested playlists when nothing is saved, while `feature_library` must never import `feature_video` (boundary rule 1).
+Story #967 updates the Library Videos shelf to show YouTube thumbnail cards for saved videos/playlists and level-matched suggested playlists when nothing is saved, while `feature_library` must never import `feature_video` (boundary rule 1) or duplicate its playlist catalog / parse its private `'video'` storage space.
 
 ## What I am using meanwhile
 
-`feature_library` reads `services.storage('video')` key `'saved'` directly and falls back to a local Spanish playlist catalog in `coqui/packages/features/feature_library/lib/src/video_shelf.dart`.
+`feature_library` defines pure data types (`LibraryVideoCard`, `LibraryVideoShelfData`, `LibraryVideoShelfSource`) in `lib/src/video_shelf.dart` with zero duplicated playlist data, zero hardcoded Spanish strings, and zero direct coupling to `feature_video`'s private `'video'` storage space. `ReadingHome` caches the shelf in state and defaults to `LibraryVideoShelfData.empty` (showing `"Videos"`, `"All videos"` opening `VideosRoute`, and `"Nothing saved yet."`, with no unprompted `i.ytimg.com` fetches) until the shared contract lands.
 
 ## Order and branch
 
