@@ -75,8 +75,9 @@ class WordRowEntry {
   final bool isDueToday;
   final bool isGood;
 
-  /// True for a scheduled Listening word that Repaso can't serve: it comes
-  /// back in the Town, not in Repaso.
+  /// True for a scheduled Listening word that Repaso can't serve when
+  /// [ServingView.returnsInStory] finds an unfinished course story: its row
+  /// reads "back in the Town" while the underlying check is on course stories.
   final bool inStory;
 
   /// True for a word the learner added: its Listening row reads "added by
@@ -156,7 +157,7 @@ class WordsView {
   /// [nextBackDays] (so 20 and 22 days both count under "back in 3 weeks").
   final int nextBackCount;
 
-  /// Saved entries from "Add a word" (`db.extra`).
+  /// Saved goals in legacy storage (`db.extra`), kept untouched for goal packs.
   final List<String> added;
 
   /// Servable Listening words parked until later today.
@@ -353,7 +354,9 @@ class ServingView {
       ? serving!.dueTodayCount(atMs: nowMs)
       : dueToday(nowMs).length;
 
-  /// Whether [w] is a course word referenced by at least one unfinished story.
+  /// Whether [w] is a course word referenced by at least one unfinished course
+  /// story (the condition behind the user-facing `"back in the Town"` and
+  /// `"Comes back in the Town"` wording).
   bool returnsInStory(String w) {
     if (serving == null) return false;
     final cw = serving!.courseWord(w);
@@ -375,7 +378,7 @@ class ServingView {
 
 /// When the word comes back on Ear, as the word sheet and the add sheet say it:
 /// the date ([comesBack]), or "Comes back in the Town" only when
-/// [returnsInStory] is true; '' when there is nothing to say.
+/// [returnsInStory] finds an unfinished course story; '' when there is nothing to say.
 String earReturnLine({
   required WordRecord? record,
   required bool serves,
