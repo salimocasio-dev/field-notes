@@ -5,7 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 /// What the player is doing, as far as Coquí cares.
-enum VideoPlayState { waiting, playing, paused, buffering, ended }
+enum VideoPlayState { waiting, playing, paused, buffering, ended, failed }
 
 /// One moment of the player: state, speed, and what YouTube says about the video.
 @immutable

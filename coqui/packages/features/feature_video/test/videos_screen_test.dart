@@ -143,38 +143,51 @@ void main() {
     expect(line.style!.color, NocheColors.label);
   });
 
-  testWidgets('a playlist-only link saves to the shelf', (t) async {
-    await show(t);
-    await paste(
-      t,
-      'https://www.youtube.com/playlist?list=$_fakeList',
-      'videos-open',
-    );
-    expect(nav.routes, isEmpty);
-    expect(find.text(VideoWording.playlistSaved), findsOneWidget);
-    expect(
-      t
-          .widget<TextField>(find.byKey(const Key('videos-link')))
-          .controller!
-          .text,
-      isEmpty,
-    );
-    expect(store.values['saved'], contains(_fakeList));
-    expect(store.values['saved'], contains('"kind":"playlist"'));
-  });
+  testWidgets(
+    'a playlist-only link opens PlaylistScreen with Open in YouTube and does not auto-save',
+    (t) async {
+      await show(t);
+      await paste(
+        t,
+        'https://www.youtube.com/playlist?list=$_fakeList',
+        'videos-open',
+      );
+      expect(nav.routes, isEmpty);
+      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
+      expect(find.text(VideoWording.savedPlaylist), findsOneWidget);
+      expect(find.text(VideoWording.noQueueableVideos), findsOneWidget);
+      expect(find.byKey(const Key('playlist-open-youtube')), findsOneWidget);
+      expect(store.values['saved'], isNull);
 
-  testWidgets('a playlist link the registry knows opens its first video', (
-    t,
-  ) async {
-    final p = _list('known', listId: _fakeList);
-    await show(t, playlists: [p]);
-    await paste(
-      t,
-      'https://www.youtube.com/playlist?list=$_fakeList',
-      'videos-open',
-    );
-    expect(nav.last, VideoRoute(p.items.first.videoId, playlistId: _fakeList));
-  });
+      await t.tap(find.byKey(const Key('playlist-save')));
+      await t.pumpAndSettle();
+      expect(store.values['saved'], contains(_fakeList));
+      expect(store.values['saved'], contains('"kind":"playlist"'));
+    },
+  );
+
+  testWidgets(
+    'a playlist link the registry knows opens PlaylistScreen first, then its first video',
+    (t) async {
+      final p = _list('known', listId: _fakeList);
+      await show(t, playlists: [p]);
+      await paste(
+        t,
+        'https://www.youtube.com/playlist?list=$_fakeList',
+        'videos-open',
+      );
+      expect(nav.routes, isEmpty);
+      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
+      expect(find.text('Title known'), findsOneWidget);
+
+      await t.tap(find.byKey(const Key('playlist-go')));
+      await t.pump();
+      expect(
+        nav.last,
+        VideoRoute(p.items.first.videoId, playlistId: _fakeList),
+      );
+    },
+  );
 
   testWidgets('no recorded level: no A1 is assumed, registry order kept', (
     t,
@@ -247,24 +260,36 @@ void main() {
     expect(find.text('Attribution aye'), findsOneWidget);
   });
 
-  testWidgets('a card opens its first video with the playlist id', (t) async {
-    final p = _list('aye');
-    await show(t, playlists: [p]);
-    await t.tap(find.byKey(const Key('videos-card-aye')));
-    await t.pump();
-    expect(nav.last, VideoRoute(p.items.first.videoId, playlistId: 'aye'));
-  });
+  testWidgets(
+    'a card opens PlaylistScreen first, then its first video with the playlist id',
+    (t) async {
+      final p = _list('aye');
+      await show(t, playlists: [p]);
+      await t.tap(find.byKey(const Key('videos-card-aye')));
+      await t.pumpAndSettle();
+      expect(nav.routes, isEmpty);
+      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
 
-  testWidgets('a playlist with no videos is a plain, untappable card', (
-    t,
-  ) async {
-    await show(t, playlists: [_list('none', items: const [])]);
-    expect(find.byKey(const Key('videos-empty-none')), findsOneWidget);
-    expect(find.text(VideoWording.noVideosYet), findsOneWidget);
-    await t.tap(find.byKey(const Key('videos-card-none')));
-    await t.pump();
-    expect(nav.routes, isEmpty);
-  });
+      await t.tap(find.byKey(const Key('playlist-go')));
+      await t.pump();
+      expect(nav.last, VideoRoute(p.items.first.videoId, playlistId: 'aye'));
+    },
+  );
+
+  testWidgets(
+    'a playlist with no videos opens PlaylistScreen with Open in YouTube fallback',
+    (t) async {
+      await show(t, playlists: [_list('none', items: const [])]);
+      expect(find.byKey(const Key('videos-empty-none')), findsOneWidget);
+      expect(find.text(VideoWording.noVideosYet), findsOneWidget);
+      await t.tap(find.byKey(const Key('videos-card-none')));
+      await t.pumpAndSettle();
+      expect(nav.routes, isEmpty);
+      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
+      expect(find.text(VideoWording.noQueueableVideos), findsOneWidget);
+      expect(find.byKey(const Key('playlist-open-youtube')), findsOneWidget);
+    },
+  );
 
   testWidgets('transcripts score, badge and sort best fit first', (t) async {
     for (final w in ['a', 'b']) {
@@ -499,28 +524,39 @@ void main() {
     },
   );
 
-  testWidgets('saved known playlist shows its title and opens first video', (
-    t,
-  ) async {
-    final p = _list('known', listId: _fakeList);
-    await VideoShelf(store).save(SavedKind.playlist, _fakeList, 1);
-    await show(t, playlists: [p]);
+  testWidgets(
+    'saved known playlist shows its title and opens PlaylistScreen, then first video',
+    (t) async {
+      final p = _list('known', listId: _fakeList);
+      await VideoShelf(store).save(SavedKind.playlist, _fakeList, 1);
+      await show(t, playlists: [p]);
 
-    final rowFinder = find.byKey(const Key('videos-saved-playlist-$_fakeList'));
-    expect(rowFinder, findsOneWidget);
-    expect(
-      find.descendant(of: rowFinder, matching: find.text('Title known')),
-      findsOneWidget,
-    );
-    expect(
-      find.text('${VideoWording.savedPlaylist} · $_fakeList'),
-      findsNothing,
-    );
+      final rowFinder = find.byKey(
+        const Key('videos-saved-playlist-$_fakeList'),
+      );
+      expect(rowFinder, findsOneWidget);
+      expect(
+        find.descendant(of: rowFinder, matching: find.text('Title known')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('${VideoWording.savedPlaylist} · $_fakeList'),
+        findsNothing,
+      );
 
-    await t.tap(rowFinder);
-    await t.pump();
-    expect(nav.last, VideoRoute(p.items.first.videoId, playlistId: _fakeList));
-  });
+      await t.tap(rowFinder);
+      await t.pumpAndSettle();
+      expect(nav.routes, isEmpty);
+      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
+
+      await t.tap(find.byKey(const Key('playlist-go')));
+      await t.pump();
+      expect(
+        nav.last,
+        VideoRoute(p.items.first.videoId, playlistId: _fakeList),
+      );
+    },
+  );
 
   testWidgets(
     'saved unknown video and unknown playlist fall back to id label',
@@ -555,21 +591,15 @@ void main() {
     );
   });
 
-  testWidgets('typing after saving clears the saved confirmation line', (
-    t,
-  ) async {
+  testWidgets('typing after bad link clears the error line', (t) async {
     await show(t);
-    await paste(
-      t,
-      'https://www.youtube.com/playlist?list=$_fakeList',
-      'videos-open',
-    );
-    expect(find.text(VideoWording.playlistSaved), findsOneWidget);
+    await paste(t, 'not a link', 'videos-open');
+    expect(find.text(VideoWording.badLink), findsOneWidget);
 
     await t.enterText(find.byKey(const Key('videos-link')), 'a');
     await t.pump();
     expect(find.byKey(const Key('videos-line')), findsNothing);
-    expect(find.text(VideoWording.playlistSaved), findsNothing);
+    expect(find.text(VideoWording.badLink), findsNothing);
   });
 
   testWidgets(

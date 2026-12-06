@@ -74,6 +74,49 @@ abstract final class VideoWording {
   static const noVideosYet = 'No videos yet';
   static const noSuggestions = 'Nothing to suggest yet.';
 
+  static const playlistLabel = 'Playlist';
+  static const videosLabel = 'Videos';
+  static const backToVideos = 'Back to Videos';
+  static const backToPlaylist = 'Back to the playlist';
+  static const openInYouTube = 'Open in YouTube';
+  static const youTubeLinkCopied = 'YouTube link copied.';
+  static const noQueueableVideos =
+      'This list has no videos Coquí can queue yet.';
+  static const playerLoadFailed =
+      "The video didn't load. Check your connection and try again.";
+  static const subtitlesTag = 'Subtitles';
+  static const youAreHere = 'You are here';
+  static const startPlaylist = 'Start';
+  static const continuePlaylist = 'Continue';
+  static const videoThumbnail = 'Video thumbnail';
+
+  /// "9 videos · 44 min".
+  static String playlistSummary(int count, int minutes) =>
+      '$count ${count == 1 ? 'video' : 'videos'} · $minutes min';
+
+  /// "Continue · 3 of 9" or "Start · 1 of 9".
+  static String playlistAction({
+    required int? currentIndex,
+    required int total,
+  }) => currentIndex != null && currentIndex >= 0
+      ? '$continuePlaylist · ${position(currentIndex, total)}'
+      : '$startPlaylist · ${position(0, total)}';
+
+  /// "6 min · Subtitles · You are here".
+  static String videoRowMeta({
+    required int minutes,
+    required bool hasSubtitles,
+    required bool isCurrent,
+  }) => [
+    '$minutes min',
+    if (hasSubtitles) subtitlesTag,
+    if (isCurrent) youAreHere,
+  ].join(' · ');
+
+  /// "Up next · 9 videos".
+  static String upNextCount(int total) =>
+      '$upNext · $total ${total == 1 ? 'video' : 'videos'}';
+
   /// "92% known": the comprehension badge.
   static String percentKnown(double p) => '${p.round()}% known';
 

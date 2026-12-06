@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/youtube_port.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,8 +42,10 @@ let lastPlayerEvents = null;
 
 const rootAttrs = {};
 const mountEl = { id: 'player-mount' };
+let lastScriptNode = null;
 const headEl = {
   appendChild(node) {
+    lastScriptNode = node;
     appendedScripts.push({ src: node.src, async: !!node.async });
   }
 };
@@ -56,6 +59,7 @@ const documentObj = {
       return rootAttrs[name];
     },
     appendChild(node) {
+      lastScriptNode = node;
       appendedScripts.push({ src: node.src, async: !!node.async });
     }
   },
@@ -138,6 +142,10 @@ vm.runInNewContext(scriptSource, context);
 if (scenario.triggerApiReady && typeof windowObj.onYouTubeIframeAPIReady === 'function') {
   windowObj.YT = { Player: MockPlayer };
   windowObj.onYouTubeIframeAPIReady();
+}
+
+if (scenario.triggerScriptError && lastScriptNode && typeof lastScriptNode.onerror === 'function') {
+  lastScriptNode.onerror();
 }
 
 if (lastPlayerEvents && Array.isArray(scenario.emitEvents)) {
@@ -683,5 +691,78 @@ void main() {
       expect(r2, {'1005': ''});
       expect(r3, {'1006': ''});
     });
+
+    test('tag.onerror posts PlayerError -1 to parent', () {
+      final res = runJsScenario({
+        'search': '?playerId=youtube_dQw4w9WgXcQ',
+        'origin': 'https://example.com',
+        'triggerScriptError': true,
+      });
+
+      final msgs = (res['parentMessages'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      expect(msgs, hasLength(1));
+      expect(msgs.first['targetOrigin'], 'https://example.com');
+      expect(jsonDecode(msgs.first['msg'] as String), {
+        'playerId': 'youtube_dQw4w9WgXcQ',
+        'PlayerError': -1,
+      });
+    });
+  });
+
+  group('mapYoutubePlayerValue', () {
+    test('maps YoutubePlayerValue error to VideoPlayState.failed', () {
+      final failed = mapYoutubePlayerValue(
+        YoutubePlayerValue(
+          playerState: PlayerState.unStarted,
+          error: YoutubeError.notEmbeddable,
+          playbackRate: 1.25,
+        ),
+      );
+      expect(failed.state, VideoPlayState.failed);
+      expect(failed.rate, 1.25);
+
+      final unknownErr = mapYoutubePlayerValue(
+        YoutubePlayerValue(error: YoutubeError.fromCode(-1)),
+      );
+      expect(unknownErr.state, VideoPlayState.failed);
+    });
+  });
+
+  group('isFatalWebResourceError', () {
+    test(
+      'treats subresource errors as non-fatal and main-frame or null as fatal',
+      () {
+        expect(
+          isFatalWebResourceError(
+            const YoutubeWebResourceError(
+              errorCode: -1,
+              description: 'subresource blocked',
+              isForMainFrame: false,
+            ),
+          ),
+          isFalse,
+        );
+        expect(
+          isFatalWebResourceError(
+            const YoutubeWebResourceError(
+              errorCode: -2,
+              description: 'main frame failed',
+              isForMainFrame: true,
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          isFatalWebResourceError(
+            const YoutubeWebResourceError(
+              errorCode: -3,
+              description: 'unknown frame error',
+            ),
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }
