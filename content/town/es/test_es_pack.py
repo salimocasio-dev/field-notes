@@ -1035,6 +1035,9 @@ class SpanishTownPackTest(unittest.TestCase):
       "a1_mama_ask_morning_v2": "Señala la mañana.",
       "a1_mama_ask_bedroom_v1": "¿Dónde está el cuarto?",
       "a1_mama_ask_bathroom_v4": "Busca el baño.",
+      "a1_papa_ask_bed_v1": "¿Dónde está la cama?",
+      "a1_papa_ask_morning_v1": "¿Cuál es la mañana?",
+      "a1_papa_ask_morning_v2": "Enséñame la mañana.",
     }
     for cid, expected in expected_spots.items():
       self.assertEqual(clips[cid]["text"], expected, cid)
@@ -1054,9 +1057,22 @@ class SpanishTownPackTest(unittest.TestCase):
       and r.get("criteria", {}).get("itemId") in {"item_kitchen", "item_bedroom", "item_bathroom"}
     ]
     self.assertEqual(len(room_listening_rules), 14)
-    action_cue_rx = re.compile(r"\b(?:toca|señala|enséñame|me enseñas|busca)\b|¿dónde está\b", re.I)
-    yes_no_rx = re.compile(r"¿estamos\b|¿ya llegamos\b|\bes aquí\b", re.I)
-    for r in room_listening_rules:
+
+    unrecorded_a1_listening_rules = [
+      r
+      for r in self.rules
+      if r.get("criteria", {}).get("level") == "a1"
+      and r.get("criteria", {}).get("promptKind") == "listening"
+      and (not r.get("clipId") or "recordedVoice" not in clips[r["clipId"]])
+    ]
+    self.assertGreaterEqual(len(unrecorded_a1_listening_rules), 300)
+
+    action_cue_rx = re.compile(
+      r"(?:toca|señala|enséñame|me enseñas|busca|¿dónde está|¿cuál es|me das|me pasas|muéstrame|dame|encuentra)",
+      re.I,
+    )
+    yes_no_rx = re.compile(r"¿ves |¿estamos\b|¿ya llegamos\b|\bes aquí\b", re.I)
+    for r in unrecorded_a1_listening_rules:
       tpl = r["template"]
       self.assertRegex(tpl, action_cue_rx, f"{r['id']} missing tap/find cue: {tpl!r}")
       self.assertIsNone(yes_no_rx.search(tpl), f"{r['id']} is a yes/no question: {tpl!r}")
