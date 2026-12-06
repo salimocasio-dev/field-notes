@@ -170,8 +170,6 @@ void main() {
 
       // Verify pot sits flush on stoveTopZ, tabletop items sit flush on tableTopZ,
       // and the 3 separated cutlery props have distinct non-overlapping projected 3D boxes.
-      final stoveProp = pointPack['prop_stove']!;
-      final stoveTopZ = (stoveProp.bounds.maxY - stoveProp.bounds.minY) * 1.08;
       final tableProp = pointPack['prop_dining_table']!;
       final tableTopZ =
           (tableProp.bounds.maxY - tableProp.bounds.minY) * 1.38 - 0.02;
@@ -179,7 +177,10 @@ void main() {
       final potTarget = seBake.hitTargets.firstWhere(
         (t) => t.itemId == 'item_pot',
       );
-      expect((potTarget.worldCenter.z - stoveTopZ).abs(), lessThan(0.03));
+      expect(
+        (potTarget.worldCenter.z - TownKitchen3dScene.stoveTopZ).abs(),
+        lessThan(0.03),
+      );
 
       const tableItemIds = [
         'item_plate',

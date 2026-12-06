@@ -22,6 +22,7 @@ final class TownKitchen3dScene {
   static const double halfD = 2.6;
   static const double wallH = 2.75;
   static const double wallT = 0.18;
+  static const double stoveTopZ = 0.96;
 
   /// Canonical 2D floor layout bounds mapped onto `[-3.0..+3.0] x [-2.6..+2.6]` meters.
   static const Town3dFloorSpace floorSpace = Town3dFloorSpace(
@@ -671,42 +672,14 @@ final class TownKitchen3dScene {
       return (x: l.x, y: l.y);
     }
 
-    final stoveProp = pack?['prop_stove'];
-    final stoveTopZ = stoveProp != null
-        ? (stoveProp.bounds.maxY - stoveProp.bounds.minY) * 1.08
-        : 1.08;
     final tableProp = pack?['prop_dining_table'];
     final tableTopZ = tableProp != null
         ? (tableProp.bounds.maxY - tableProp.bounds.minY) * 1.38 - 0.02
         : 0.94;
 
-    // Large appliances & furniture
-    placeProp(
-      id: 'ta_fh_kitchen_fridge',
-      touchAreaId: 'ta_fh_kitchen_fridge',
-      itemId: 'item_fridge',
-      propId: 'prop_fridge',
-      wx: -2.42,
-      wy: -1.56,
-      floorZ: 0.0,
-      yaw: math.pi / 2,
-      propScale: 1.82,
-      standPoint: standAtWorld(-1.55, -1.20),
-      fallbackSize: (w: 0.85, d: 0.85, h: 1.82),
-      fallbackColor: const [210, 224, 232],
-    );
-
-    placeProp(
-      id: 'decor_stove',
-      propId: 'prop_stove',
-      wx: -0.50,
-      wy: -2.16,
-      floorZ: 0.0,
-      yaw: math.pi,
-      propScale: 1.08,
-      fallbackSize: (w: 0.82, d: 0.82, h: 1.08),
-      fallbackColor: const [188, 192, 196],
-    );
+    // Large appliances & furniture (solid crisp PpBuild architecture)
+    _draw3dFridge(e, b, out, standAtWorld(-1.55, -1.20));
+    _draw3dStove(e, b);
 
     placeProp(
       id: 'ta_fh_kitchen_pot',
@@ -1156,5 +1129,94 @@ final class TownKitchen3dScene {
         standPoint: const (x: 108.0, y: 354.0),
       ),
     );
+  }
+
+  void _draw3dFridge(
+    PpEngine e,
+    PpBuild b,
+    List<Town3dHitTarget> out,
+    TownPoint standPoint,
+  ) {
+    const plinth = [92, 108, 104];
+    const body = [178, 216, 206];
+    const cap = [192, 224, 214];
+    const freezerDoor = [194, 228, 218];
+    const fridgeDoor = [190, 224, 214];
+    const seam = [84, 102, 98];
+    const handle = [220, 228, 234];
+
+    // Dark plinth base & pastel mint-cream body with rounded top cap.
+    b.fastBlock(-2.84, -1.99, 0.0, -2.00, -1.13, 0.08, plinth);
+    b.fastBlock(-2.84, -1.99, 0.08, -2.02, -1.13, 1.74, body);
+    b.fastBlock(-2.82, -1.97, 1.74, -2.02, -1.15, 1.82, cap);
+
+    // Proud upper freezer door, horizontal seam, lower fridge door, and silver handles.
+    b.fastBlock(-2.02, -1.97, 1.22, -1.98, -1.15, 1.72, freezerDoor);
+    b.fastBlock(-2.02, -1.97, 1.18, -1.98, -1.15, 1.22, seam);
+    b.fastBlock(-2.02, -1.97, 0.10, -1.98, -1.15, 1.18, fridgeDoor);
+    b.fastBlock(-1.98, -1.26, 1.30, -1.94, -1.20, 1.58, handle);
+    b.fastBlock(-1.98, -1.26, 0.78, -1.94, -1.20, 1.10, handle);
+
+    b.shadowBox(-2.84, -1.99, -2.00, -1.13, 1.82, 0.28);
+    out.add(
+      Town3dHitTarget(
+        id: 'ta_fh_kitchen_fridge',
+        touchAreaId: 'ta_fh_kitchen_fridge',
+        itemId: 'item_fridge',
+        box: e.projectBox(
+          const (x: -2.84, y: -1.99, z: 0.0),
+          const (x: -2.00, y: -1.13, z: 1.82),
+        ),
+        worldCenter: const (x: -2.42, y: -1.56, z: 0.0),
+        standPoint: standPoint,
+      ),
+    );
+  }
+
+  void _draw3dStove(PpEngine e, PpBuild b) {
+    const kick = [78, 76, 74];
+    const body = [234, 228, 214];
+    const cooktop = [56, 58, 62];
+    const backguard = [224, 218, 204];
+    const silver = [216, 222, 228];
+    const knob = [44, 46, 50];
+    const burner = [46, 48, 52];
+
+    // Dark base kick, cream enamel body, dark cooktop (z = 0.94), and raised backguard.
+    b.fastBlock(-0.94, -2.58, 0.0, -0.06, -1.76, 0.08, kick);
+    b.fastBlock(-0.94, -2.58, 0.08, -0.06, -1.76, 0.90, body);
+    b.fastBlock(-0.94, -2.58, 0.90, -0.06, -1.76, 0.94, cooktop);
+    b.fastBlock(-0.94, -2.58, 0.94, -0.06, -2.48, 1.16, backguard);
+
+    // Smooth dark charcoal oven glass window + brushed frame + control panel strip on +Y face.
+    b.planeQuad([-0.82, -1.758, 0.20], [0.64, 0.0, 0.0], [0.0, 0.0, 0.70], (
+      u,
+      v,
+    ) {
+      if (v > 0.82) {
+        return e.rgb(206, 200, 188);
+      }
+      if (v < 0.66) {
+        final rim = u < 0.06 || u > 0.94 || v < 0.05 || v > 0.61;
+        if (rim) return e.rgb(156, 152, 144);
+        final sheen = (u - v).abs() < 0.08;
+        return sheen ? e.rgb(62, 70, 80) : e.rgb(42, 48, 56);
+      }
+      return b.shade(body, 2.2, u, v, 0.04);
+    });
+
+    // Horizontal silver oven handle & 4 crisp dark control knobs.
+    b.fastBlock(-0.78, -1.76, 0.68, -0.22, -1.71, 0.72, silver);
+    for (final kx in const [-0.78, -0.60, -0.40, -0.22]) {
+      b.fastBlock(kx - 0.025, -1.76, 0.81, kx + 0.025, -1.72, 0.87, knob);
+    }
+
+    // 4 circular gas burners rising cleanly from z = 0.94 to stoveTopZ = 0.96.
+    for (final bx in const [-0.72, -0.28]) {
+      for (final by in const [-2.34, -1.98]) {
+        b.drum(bx, by, 0.94, stoveTopZ, 0.11, burner);
+      }
+    }
+    b.shadowBox(-0.94, -2.58, -0.06, -1.76, 1.16, 0.26);
   }
 }
