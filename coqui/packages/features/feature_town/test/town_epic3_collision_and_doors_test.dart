@@ -470,21 +470,31 @@ void main() {
           expect(engine.state.currentRoomId, 'family_house_kitchen');
 
           // Walk away into the middle of the kitchen -> re-arms door_to_living.
-          await tapScenePixel(tester, 108, 260);
+          final kitchenBundle = state.currentVisualBundle!;
+          final midPic = kitchenBundle.projectFloorPoint(
+            68,
+            320,
+            corner: state.activeRoomCorner,
+          );
+          await tapScenePixel(tester, midPic.x, midPic.y);
           await tester.pump();
           await _pumpWalkingTicks(tester, maxTicks: 40);
           expect(state.disarmedDoorwayIds, isNot(contains('door_to_living')));
           expect(engine.state.currentRoomId, 'family_house_kitchen');
 
           // Walk back into door_to_living -> transitions back to family_house_living.
-          final kitchenBundle = state.currentVisualBundle!;
           final returnDoor = kitchenBundle.layout.doorways.firstWhere(
             (d) => d.id == 'door_to_living',
           );
           final returnThreshold = kitchenBundle.doorwayThresholdPoint(
             returnDoor,
           );
-          await tapScenePixel(tester, returnThreshold.x, returnThreshold.y);
+          final returnPic = kitchenBundle.projectFloorPoint(
+            returnThreshold.x,
+            returnThreshold.y,
+            corner: state.activeRoomCorner,
+          );
+          await tapScenePixel(tester, returnPic.x, returnPic.y);
           await tester.pump();
 
           await _pumpWalkingTicks(

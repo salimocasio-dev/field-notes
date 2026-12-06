@@ -306,15 +306,22 @@ void main() {
             reason: 'Return pill should stay removed in $roomId',
           );
 
-          final room = esPack.rooms[roomId]!;
-          final doorway = room.doorways.firstWhere(
+          final state = tester.state<TownRoomScreenState>(
+            find.byType(TownRoomScreen),
+          );
+          final bundle = state.currentVisualBundle!;
+          final doorway = bundle.layout.doorways.firstWhere(
             (d) => d.targetRoomId == expectedParent,
+          );
+          final doorRect = bundle.doorwayRect(
+            doorway,
+            corner: state.activeRoomCorner,
           );
           engine.commands.clear();
           await tapScenePixel(
             tester,
-            doorway.x + doorway.w / 2,
-            doorway.y + doorway.h / 2,
+            doorRect.x + doorRect.w / 2,
+            doorRect.y + doorRect.h / 2,
           );
           await tester.pump();
           expect(
@@ -789,7 +796,6 @@ void main() {
         _setPhoneView(tester);
         final progress = FakeProgressStore();
         final room = esPack.rooms['family_house_front']!;
-        final mama = esPack.npcs['mama']!;
         final firstItem = TownA1Teacher.nextUnmetRoomItem(
           pack: esPack,
           layout: room,
@@ -799,25 +805,31 @@ void main() {
         final recordedItemClip = firstItem.forms['clipId']!;
         expect(recordedItemClip, isNotEmpty);
 
-        final introRuleClip = TownA1Teacher.buildIntroduceBeat(
-          pack: esPack,
-          companion: mama,
-          layout: room,
-          targetItem: firstItem,
-        ).clipId!;
-        final listenRuleClip = TownA1Layer.buildA1InteractionPrompt(
-          pack: esPack,
-          targetItem: firstItem,
-          skill: Skill.ear,
-          quietMode: false,
-          speaker: mama,
-          room: room,
-        ).clipId!;
-        expect(introRuleClip, isNot(recordedItemClip));
-        expect(listenRuleClip, isNot(recordedItemClip));
+        final introRuleClips = {
+          for (final r in esPack.dialogueRules)
+            if (r.criteria['event'] == 'intro' &&
+                r.criteria['speaker'] == 'mama' &&
+                r.criteria['itemId'] == firstItem.id &&
+                r.clipId != null &&
+                r.clipId!.isNotEmpty)
+              r.clipId!,
+        };
+        final listenRuleClips = {
+          for (final r in esPack.dialogueRules)
+            if (r.criteria['event'] == 'prompt' &&
+                r.criteria['promptKind'] == 'listening' &&
+                r.criteria['speaker'] == 'mama' &&
+                (r.criteria['itemId'] == firstItem.id ||
+                    r.criteria['itemId'] == null) &&
+                r.clipId != null &&
+                r.clipId!.isNotEmpty)
+              r.clipId!,
+        };
+        expect(introRuleClips, isNotEmpty);
+        expect(listenRuleClips, isNotEmpty);
 
         final clips = _UnrecordedRuleClipPlayer(
-          unrecordedIds: {introRuleClip, listenRuleClip},
+          unrecordedIds: {...introRuleClips, ...listenRuleClips},
         );
         final engine = FakeTownEngine(
           initialState: _a1Snapshot(roomId: 'family_house_front'),
@@ -852,8 +864,10 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(clips.played, [introRuleClip, recordedItemClip]);
-        expect(state.unrecordedClipIds, contains(introRuleClip));
+        expect(clips.played.length, 2);
+        expect(introRuleClips, contains(clips.played[0]));
+        expect(clips.played[1], recordedItemClip);
+        expect(state.unrecordedClipIds, contains(clips.played[0]));
 
         // Mode 2 (Point & Find): listen_prompt rule clip returns false -> caches ID & falls back.
         clips.played.clear();
@@ -862,8 +876,10 @@ void main() {
         await tester.pump();
 
         expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
-        expect(clips.played, [listenRuleClip, recordedItemClip]);
-        expect(state.unrecordedClipIds, contains(listenRuleClip));
+        expect(clips.played.length, 2);
+        expect(listenRuleClips, contains(clips.played[0]));
+        expect(clips.played[1], recordedItemClip);
+        expect(state.unrecordedClipIds, contains(clips.played[0]));
 
         // Tapping Mamá uses cached unrecorded ID and skips directly to the recorded item clip.
         expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
@@ -964,15 +980,26 @@ void main() {
         _setPhoneView(tester);
         final mama = esPack.npcs['mama']!;
         final room = esPack.rooms['family_house_front']!;
-        final acceptedClip = TownA1Teacher.selectFeedbackRule(
+        final acceptedRule = TownA1Teacher.selectFeedbackRule(
           pack: esPack,
           speaker: mama,
           event: 'speech_accepted',
-        )!.clipId!;
-        expect(acceptedClip, 'a1_speech_accepted');
+        );
+        expect(acceptedRule, isNotNull);
+        final allAcceptedClips = {
+          for (final r in esPack.dialogueRules)
+            if ((r.criteria['event'] == 'speech_accepted' ||
+                    r.criteria['event'] == 'cheer') &&
+                (r.criteria['speaker'] == mama.id ||
+                    (r.criteria['speaker'] == null &&
+                        r.criteria['role'] == mama.role)) &&
+                r.clipId != null &&
+                r.clipId!.isNotEmpty)
+              r.clipId!,
+        };
 
         // Part 1: speaking prompt clip waits until acceptedClip completes.
-        final clips1 = _CompleterClipPlayer(deferredIds: {acceptedClip});
+        final clips1 = _CompleterClipPlayer(deferredIds: allAcceptedClips);
         final progress1 = FakeProgressStore();
         final engine1 = FakeTownEngine(
           initialState: _a1Snapshot(roomId: 'family_house_front'),
@@ -1013,8 +1040,19 @@ void main() {
           speaker: mama,
           room: room,
         ).clipId!;
+        final speakingPromptClips1 = {
+          for (final r in esPack.dialogueRules)
+            if (r.criteria['event'] == 'prompt' &&
+                r.criteria['promptKind'] == 'speaking' &&
+                (r.criteria['speaker'] == mama.id ||
+                    (r.criteria['speaker'] == null &&
+                        r.criteria['role'] == mama.role)) &&
+                r.clipId != null &&
+                r.clipId!.isNotEmpty)
+              r.clipId!,
+        };
         expect(speakingClip1, isNotEmpty);
-        expect(speakingClip1, isNot(acceptedClip));
+        expect(allAcceptedClips, isNot(contains(speakingClip1)));
 
         clips1.played.clear();
         await tapScenePixel(
@@ -1027,16 +1065,20 @@ void main() {
 
         // UI transitions synchronously, while audio waits on acceptedClip.
         expect(state1.effectiveActivePrompt?.kind, TownPromptKind.speaking);
-        expect(clips1.played, [acceptedClip]);
-        expect(clips1.played, isNot(contains(speakingClip1)));
+        expect(clips1.played.length, 1);
+        final playedAccept1 = clips1.played.single;
+        expect(allAcceptedClips, contains(playedAccept1));
+        expect(clips1.played.any(speakingPromptClips1.contains), isFalse);
 
-        clips1.completers[acceptedClip]!.complete(true);
+        clips1.completers[playedAccept1]!.complete(true);
         await tester.pump();
 
-        expect(clips1.played, [acceptedClip, speakingClip1]);
+        expect(clips1.played.length, 2);
+        expect(clips1.played[0], playedAccept1);
+        expect(speakingPromptClips1, contains(clips1.played[1]));
 
         // Part 2: walking away before acceptedClip finishes cancels speakingClip.
-        final clips2 = _CompleterClipPlayer(deferredIds: {acceptedClip});
+        final clips2 = _CompleterClipPlayer(deferredIds: allAcceptedClips);
         final progress2 = FakeProgressStore();
         final engine2 = FakeTownEngine(
           initialState: _a1Snapshot(roomId: 'family_house_front'),
@@ -1079,17 +1121,19 @@ void main() {
           area: room.touchAreas.firstWhere((ta) => ta.itemId == targetId2).id,
         );
         await tester.pump();
-        expect(clips2.played, [acceptedClip]);
+        expect(clips2.played.length, 1);
+        final playedAccept2 = clips2.played.single;
+        expect(allAcceptedClips, contains(playedAccept2));
 
         await tester.tap(find.byKey(TownRoomScreen.walkAwayButtonKey));
         await tester.pump();
         expect(state2.effectiveActivePrompt, isNull);
 
-        clips2.completers[acceptedClip]!.complete(true);
+        clips2.completers[playedAccept2]!.complete(true);
         await tester.pump();
 
-        expect(clips2.played, [acceptedClip]);
-        expect(clips2.played, isNot(contains(speakingClip1)));
+        expect(clips2.played, [playedAccept2]);
+        expect(clips2.played.any(speakingPromptClips1.contains), isFalse);
       },
     );
 
@@ -1122,7 +1166,19 @@ void main() {
 
         // Even with unrecordedClipIds containing all matching speaking rule clips,
         // buildA1InteractionPrompt for speaking must never fall back to item clip.
-        final unrecordedSpeakingClips = {speakingRuleClip, 'a1_mama_ask_what'};
+        final unrecordedSpeakingClips = {
+          speakingRuleClip,
+          'a1_mama_ask_what',
+          for (final r in esPack.dialogueRules)
+            if (r.criteria['event'] == 'prompt' &&
+                r.criteria['promptKind'] == 'speaking' &&
+                (r.criteria['speaker'] == mama.id ||
+                    (r.criteria['speaker'] == null &&
+                        r.criteria['role'] == mama.role)) &&
+                r.clipId != null &&
+                r.clipId!.isNotEmpty)
+              r.clipId!,
+        };
         final unrecordedSpeakingPrompt = TownA1Layer.buildA1InteractionPrompt(
           pack: esPack,
           targetItem: firstItem,
@@ -1182,9 +1238,10 @@ void main() {
         await tester.pump();
 
         expect(state.effectiveActivePrompt?.kind, TownPromptKind.speaking);
-        expect(clips.played, ['a1_speech_accepted', 'a1_mama_ask_what']);
+        expect(clips.played.length, 2);
+        expect(unrecordedSpeakingClips, contains(clips.played[1]));
         expect(clips.played, isNot(contains(recordedItemClip)));
-        expect(state.unrecordedClipIds, contains('a1_mama_ask_what'));
+        expect(state.unrecordedClipIds, contains(clips.played[1]));
 
         // Tapping Mamá during Say It Back also never plays the word clip.
         expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);

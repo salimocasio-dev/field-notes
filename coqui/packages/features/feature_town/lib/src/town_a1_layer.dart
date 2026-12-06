@@ -433,6 +433,7 @@ abstract final class TownA1Layer {
     required TownNpc npc,
     required TownTimeBlock timeBlock,
     String? buildingId,
+    String? roomId,
     CefrLevel? learnerLevel,
     Set<String>? unrecordedClipIds,
     TownA1LineDeck? lineDeck,
@@ -440,7 +441,14 @@ abstract final class TownA1Layer {
   }) {
     final matches =
         <
-          ({TownDialogueRule rule, int score, bool hasBuilding, bool hasClip})
+          ({
+            TownDialogueRule rule,
+            int score,
+            bool hasRoom,
+            bool hasBuilding,
+            bool hasTimeBlock,
+            bool hasClip,
+          })
         >[];
 
     for (final rule in pack.dialogueRules) {
@@ -470,6 +478,13 @@ abstract final class TownA1Layer {
         continue;
       }
 
+      final ruleRoom = rule.criteria['room'];
+      if (ruleRoom is String && ruleRoom.isNotEmpty) {
+        if (roomId == null || ruleRoom != roomId) {
+          continue;
+        }
+      }
+
       final hasClip = _nonEmpty(rule.clipId) != null;
       if (hasClip &&
           !TownA1Teacher.isClipRecorded(
@@ -481,9 +496,12 @@ abstract final class TownA1Layer {
       }
 
       var score = exactSpeaker ? 8 : 2;
+      final matchesRoom = roomId != null && ruleRoom == roomId;
       final matchesBuilding = buildingId != null && ruleBuilding == buildingId;
+      final matchesTimeBlock = ruleBlock == timeBlock.name;
+      if (matchesRoom) score += 6;
       if (matchesBuilding) score += 4;
-      if (ruleBlock == timeBlock.name) score += 4;
+      if (matchesTimeBlock) score += 4;
       if (learnerLevel != null && rule.criteria['level'] == learnerLevel.name) {
         score += 6;
       }
@@ -494,7 +512,9 @@ abstract final class TownA1Layer {
       matches.add((
         rule: rule,
         score: score,
+        hasRoom: matchesRoom,
         hasBuilding: matchesBuilding,
+        hasTimeBlock: matchesTimeBlock,
         hasClip: hasClip,
       ));
     }
@@ -516,12 +536,28 @@ abstract final class TownA1Layer {
       }
     }
 
+    final roomMatches = [
+      for (final m in eligible)
+        if (m.hasRoom) m,
+    ];
+    if (roomMatches.isNotEmpty) {
+      eligible = roomMatches;
+    }
+
     final buildingMatches = [
       for (final m in eligible)
         if (m.hasBuilding) m,
     ];
     if (buildingMatches.isNotEmpty) {
       eligible = buildingMatches;
+    }
+
+    final timeBlockMatches = [
+      for (final m in eligible)
+        if (m.hasTimeBlock) m,
+    ];
+    if (timeBlockMatches.isNotEmpty) {
+      eligible = timeBlockMatches;
     }
 
     if (activeStageOrder != null) {
@@ -1273,6 +1309,23 @@ abstract final class TownA1Layer {
     'plan',
     'weather',
     'power_outage',
+    'intro',
+    'speech_accepted',
+    'speech_missed',
+    'wrong_item',
+    'cheer',
+    'retry',
+    'correction',
+    'need_cue',
+    'room_move',
+    'come_here',
+    'idle_nudge',
+    'tap_object',
+    'repeat_tap',
+    'bedtime',
+    'scene_beat',
+    'context_cue',
+    'quietChoice',
   };
 
   /// Builds a language-agnostic A1 listening or speaking prompt for

@@ -29,3 +29,4 @@ flutter:
     - assets/creator_sprites.bin
     - assets/town_world_manifest.json
     - assets/town_world_sprites.bin
+    - assets/town_props.tpp
