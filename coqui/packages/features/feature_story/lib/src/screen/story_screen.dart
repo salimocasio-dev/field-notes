@@ -319,8 +319,8 @@ class StoryLessonText extends StatelessWidget {
                           child: Text(
                             line,
                             textAlign: TextAlign.start,
-                            textDirection: language.textDirection,
-                            locale: language.locale,
+                            textDirection: language.uiTextDirection,
+                            locale: language.uiLocale,
                             style: lineStyle,
                           ),
                         ),
@@ -334,8 +334,8 @@ class StoryLessonText extends StatelessWidget {
                   : Text(
                       line,
                       textAlign: TextAlign.start,
-                      textDirection: language.textDirection,
-                      locale: language.locale,
+                      textDirection: language.uiTextDirection,
+                      locale: language.uiLocale,
                       style: lineStyle,
                     ),
             ),
@@ -359,8 +359,8 @@ class StoryLessonText extends StatelessWidget {
                   ],
                 ),
                 textAlign: TextAlign.start,
-                textDirection: language.textDirection,
-                locale: language.locale,
+                textDirection: language.uiTextDirection,
+                locale: language.uiLocale,
               ),
             ),
           )
@@ -371,8 +371,8 @@ class StoryLessonText extends StatelessWidget {
         Text(
           language.script == 'Latn' ? speaker.toUpperCase() : speaker,
           textAlign: TextAlign.start,
-          textDirection: language.textDirection,
-          locale: language.locale,
+          textDirection: language.uiTextDirection,
+          locale: language.uiLocale,
           style: speakerStyle,
         ),
       ?lineWidget,
@@ -2046,7 +2046,7 @@ class _StoryScreenState extends State<StoryScreen>
         (media?.disableAnimations ?? false) || _s.reduceMotion;
     Widget directional(Widget child) {
       final dir = Directionality(
-        textDirection: lang.textDirection,
+        textDirection: lang.uiTextDirection,
         child: child,
       );
       if (media == null || media.disableAnimations == disableAnimations) {

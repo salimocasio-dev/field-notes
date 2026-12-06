@@ -10,6 +10,7 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_story/src/motion.dart';
 import 'package:feature_story/src/runner/story_view.dart';
 import 'package:feature_story/src/wording.dart';
@@ -222,8 +223,8 @@ class StoryEndTitle extends StatelessWidget {
         child: Text(
           title,
           textAlign: TextAlign.start,
-          textDirection: lang.textDirection,
-          locale: lang.locale,
+          textDirection: lang.uiTextDirection,
+          locale: lang.uiLocale,
           style: titleStyle,
         ),
       ),
@@ -383,8 +384,8 @@ class StoryEndPanel extends StatelessWidget {
                 language.script == 'Latn'
                     ? summary.placeName.toUpperCase()
                     : summary.placeName,
-                textDirection: language.textDirection,
-                locale: language.locale,
+                textDirection: language.uiTextDirection,
+                locale: language.uiLocale,
                 style: placeLabelStyle,
               ),
             ],
@@ -395,8 +396,8 @@ class StoryEndPanel extends StatelessWidget {
           language.script == 'Latn'
               ? summary.placeName.toUpperCase()
               : summary.placeName,
-          textDirection: language.textDirection,
-          locale: language.locale,
+          textDirection: language.uiTextDirection,
+          locale: language.uiLocale,
           style: placeLabelStyle,
         ),
       Padding(
@@ -432,8 +433,8 @@ class StoryEndPanel extends StatelessWidget {
                 child: Text(
                   summary.newWords[i].word,
                   textAlign: TextAlign.start,
-                  textDirection: language.textDirection,
-                  locale: language.locale,
+                  textDirection: language.uiTextDirection,
+                  locale: language.uiLocale,
                   style: wordStyle,
                 ),
               ),

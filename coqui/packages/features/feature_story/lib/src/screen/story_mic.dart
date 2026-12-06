@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_story/src/motion.dart';
 import 'package:feature_story/src/runner/story_view.dart';
 import 'package:material_ui/material_ui.dart';
@@ -266,9 +267,13 @@ class _StoryMicControlsState extends State<StoryMicControls>
                 ignoring: s == NocheMicState.right,
                 child: AnimatedBuilder(
                   animation: _levelAnim,
-                  builder: (context, _) => NocheMic(
+                  builder: (context, _) => NocheMic.custom(
                     state: s,
-                    language: widget.language,
+                    micWords: widget.language.micWords,
+                    script: widget.language.script,
+                    textDirection: widget.language.uiTextDirection,
+                    locale: widget.language.uiLocale,
+                    a11yWords: widget.language.a11yWords,
                     level: _currentLevel(motion),
                     compactLabel: true,
                     labelGap: labelGap,
