@@ -752,6 +752,7 @@ abstract final class TownA1Teacher {
     required TownPack pack,
     required TownNpc speaker,
     required String event,
+    String? itemId,
     Set<String>? unrecordedClipIds,
     TownA1LineDeck? lineDeck,
     int? activeStageOrder,
@@ -770,6 +771,13 @@ abstract final class TownA1Teacher {
       if (!matchesEvent(c['event'])) continue;
       if (!_matchesSpeakerOrRole(c, speaker)) continue;
 
+      final ruleItemId = c['itemId'];
+      if (ruleItemId is String &&
+          ruleItemId.isNotEmpty &&
+          ruleItemId != itemId) {
+        continue;
+      }
+
       final hasClip = _nonEmpty(rule.clipId) != null;
       if (hasClip &&
           !isClipRecorded(
@@ -781,6 +789,7 @@ abstract final class TownA1Teacher {
       }
 
       var score = c['speaker'] == speaker.id ? 8 : 2;
+      if (itemId != null && ruleItemId == itemId) score += 4;
       if (c['level'] == CefrLevel.a1.name) score += 4;
       if (hasClip) score += 6;
       matches.add((rule: rule, score: score, hasClip: hasClip));
@@ -1132,12 +1141,14 @@ abstract final class TownA1Teacher {
     required TownPack pack,
     required TownNpc speaker,
     required TownRoomLayout room,
+    String? targetRoomId,
     Set<String>? unrecordedClipIds,
     TownA1LineDeck? lineDeck,
     int? activeStageOrder,
     TownItem? forbiddenTargetItem,
   }) {
-    final direct = <TownDialogueRule>[];
+    final directCome = <TownDialogueRule>[];
+    final directMove = <TownDialogueRule>[];
     final fallback = <TownDialogueRule>[];
 
     for (final rule in pack.dialogueRules) {
@@ -1155,6 +1166,16 @@ abstract final class TownA1Teacher {
       final ruleRoom = c['room'];
       if (ruleRoom is String && ruleRoom.isNotEmpty && ruleRoom != room.id) {
         continue;
+      }
+      final ruleTargetRoom = c['targetRoom'];
+      if (ruleTargetRoom is String && ruleTargetRoom.isNotEmpty) {
+        if (targetRoomId != null) {
+          if (ruleTargetRoom != targetRoomId) continue;
+        } else if (!room.doorways.any(
+          (d) => d.targetRoomId == ruleTargetRoom,
+        )) {
+          continue;
+        }
       }
 
       if (_nonEmpty(rule.clipId) != null &&
@@ -1176,10 +1197,15 @@ abstract final class TownA1Teacher {
       }
 
       final event = c['event'];
-      if (event == 'come' || event == 'beckon' || event == 'room_move') {
+      if (event == 'come' || event == 'beckon') {
         if (_matchesSpeakerOrRole(c, speaker) ||
             (c['speaker'] == null && c['role'] == null)) {
-          direct.add(rule);
+          directCome.add(rule);
+        }
+      } else if (event == 'room_move') {
+        if (_matchesSpeakerOrRole(c, speaker) ||
+            (c['speaker'] == null && c['role'] == null)) {
+          directMove.add(rule);
         }
       } else if (event == 'poke' ||
           event == 'warm_poke' ||
@@ -1189,6 +1215,10 @@ abstract final class TownA1Teacher {
         }
       }
     }
+
+    final direct = (targetRoomId == null && directCome.isNotEmpty)
+        ? directCome
+        : (directMove.isNotEmpty ? directMove : directCome);
 
     List<TownDialogueRule> applyStage(List<TownDialogueRule> list) {
       final clipped = [
@@ -1531,6 +1561,7 @@ abstract final class TownA1Teacher {
               npc: companion,
               timeBlock: snapshot.timeBlock,
               buildingId: snapshot.currentBuildingId,
+              roomId: layout.id,
               learnerLevel: snapshot.learnerLevel,
               unrecordedClipIds: unrecordedClipIds,
               lineDeck: lineDeck,
@@ -1579,6 +1610,7 @@ abstract final class TownA1Teacher {
               npc: companion,
               timeBlock: snapshot.timeBlock,
               buildingId: snapshot.currentBuildingId,
+              roomId: layout.id,
               learnerLevel: snapshot.learnerLevel,
               unrecordedClipIds: unrecordedClipIds,
               lineDeck: lineDeck,
@@ -1654,6 +1686,7 @@ abstract final class TownA1Teacher {
           npc: companion,
           timeBlock: snapshot.timeBlock,
           buildingId: snapshot.currentBuildingId,
+          roomId: layout.id,
           learnerLevel: snapshot.learnerLevel,
           unrecordedClipIds: unrecordedClipIds,
           lineDeck: lineDeck,
@@ -1816,6 +1849,7 @@ abstract final class TownA1Teacher {
               npc: companion,
               timeBlock: snapshot.timeBlock,
               buildingId: snapshot.currentBuildingId,
+              roomId: layout.id,
               learnerLevel: snapshot.learnerLevel,
               unrecordedClipIds: unrecordedClipIds,
               lineDeck: lineDeck,
@@ -1893,6 +1927,7 @@ abstract final class TownA1Teacher {
           npc: companion,
           timeBlock: snapshot.timeBlock,
           buildingId: snapshot.currentBuildingId,
+          roomId: layout.id,
           learnerLevel: snapshot.learnerLevel,
           unrecordedClipIds: unrecordedClipIds,
           lineDeck: lineDeck,

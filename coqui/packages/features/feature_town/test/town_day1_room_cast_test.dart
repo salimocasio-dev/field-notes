@@ -618,7 +618,14 @@ void main() {
           find.byKey(TownRoomScreen.companionWarmBannerKey),
           findsOneWidget,
         );
-        expect(clips.played, contains('a1_g_mama_fh_morning'));
+        const fhMorningGreetClips = {
+          'a1_g_mama_fh_morning',
+          'a1_mama_greet_morning_01',
+          'a1_mama_greet_morning_02',
+          'a1_mama_greet_morning_03',
+          'a1_mama_greet_morning_04',
+        };
+        expect(clips.played.any(fhMorningGreetClips.contains), isTrue);
 
         // Tap Mamá -> advances to Mode 1 Introduce & Model with zero Learn more clutter.
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
@@ -819,8 +826,22 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        final customPack = _loadFullEsPack(
+        final baseCustom = _loadFullEsPack(
           itemMeanings: const {'item_house': 'family home'},
+        );
+        final customPack = FakeTownPack(
+          language: baseCustom.language,
+          layout: baseCustom.layout,
+          items: baseCustom.items,
+          rooms: baseCustom.rooms,
+          npcs: baseCustom.npcs,
+          dialogueRules: [
+            for (final r in baseCustom.dialogueRules)
+              if (r.criteria['event'] != 'greet' ||
+                  r.id == 'rule_a1_greet_mama_fh_morning')
+                r,
+          ],
+          signs: baseCustom.signs,
         );
         final clips = FakeClipPlayer();
         final engine = FakeTownEngine(

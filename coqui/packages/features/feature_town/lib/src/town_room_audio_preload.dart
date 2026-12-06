@@ -104,7 +104,16 @@ abstract final class TownRoomAudioPreload {
     final primaryGreetPools =
         <String, ({List<String> front, List<String> back})>{};
     final secondaryGreetPools = <String, List<String>>{};
-    final feedbackPools = <String, ({List<String> front, List<String> back})>{};
+    final feedbackPools =
+        <
+          String,
+          ({
+            List<String> exact,
+            List<String> generic,
+            List<String> otherLevel,
+            List<String> itemSpecific,
+          })
+        >{};
     final activeNeedPools = <String, List<String>>{};
     final roomItemTeachingPools = <String, Map<String, List<String>>>{};
     final sceneBeatClips = <String>[];
@@ -205,14 +214,31 @@ abstract final class TownRoomAudioPreload {
               .add(clipId);
         }
       } else if (event != null && _feedbackEvents.contains(event)) {
-        final pool = feedbackPools.putIfAbsent(
-          event,
-          () => (front: <String>[], back: <String>[]),
+        final speakerKey = _speakerKey(
+          ruleSpeaker,
+          hasSpeaker,
+          ruleRole,
+          hasRole,
+          presentSpeakerIds,
+          presentRoles,
         );
-        if (!hasItemId) {
-          pool.front.add(clipId);
+        final pool = feedbackPools.putIfAbsent(
+          '$event:$speakerKey',
+          () => (
+            exact: <String>[],
+            generic: <String>[],
+            otherLevel: <String>[],
+            itemSpecific: <String>[],
+          ),
+        );
+        if (hasItemId) {
+          pool.itemSpecific.add(clipId);
+        } else if (ruleLevel == snapshot.learnerLevel) {
+          pool.exact.add(clipId);
+        } else if (ruleLevel == null) {
+          pool.generic.add(clipId);
         } else {
-          pool.back.add(clipId);
+          pool.otherLevel.add(clipId);
         }
       } else if (event == 'need_cue') {
         final ruleNeed = c['activeNeed'];
@@ -251,7 +277,12 @@ abstract final class TownRoomAudioPreload {
     final secondaryGreetSplit = _splitSubPools(secondaryGreetPools);
     final feedbackSplit = _splitSubPools({
       for (final e in feedbackPools.entries)
-        e.key: [...e.value.front, ...e.value.back],
+        e.key: [
+          ...e.value.exact,
+          ...e.value.generic,
+          ...e.value.otherLevel,
+          ...e.value.itemSpecific,
+        ],
     });
     final activeNeedSplit = _splitSubPools(activeNeedPools);
 

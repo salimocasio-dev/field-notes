@@ -670,17 +670,24 @@ void main() {
           find.byType(TownRoomScreen),
         );
         // Room entry spoke messyHome need cue once and targeted item_house.
-        expect(clips.played.where((c) => c == 'a1_need_messyHome').length, 1);
+        const messyNeedClips = {
+          'a1_need_messyHome',
+          'a1_mama_need_messyHome_01',
+          'a1_mama_need_messyHome_02',
+          'a1_mama_need_messyHome_03',
+          'a1_mama_need_messyHome_04',
+        };
+        expect(clips.played.where(messyNeedClips.contains).length, 1);
         expect(state.a1LineDeck.hasSpokenNeedCue(NeedArea.messyHome), isTrue);
         expect(state.activeGuidanceBeat?.targetItemId, 'item_house');
 
-        // Tapping Mamá MUST NOT repeat a1_need_messyHome — immediately asks
+        // Tapping Mamá MUST NOT repeat any messyHome need cue — immediately asks
         // the due prop (item_house)!
         clips.played.clear();
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
 
-        expect(clips.played, isNot(contains('a1_need_messyHome')));
+        expect(clips.played.where(messyNeedClips.contains), isEmpty);
         expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
         expect(state.effectiveActivePrompt?.dueWordId, 'item_house');
       },
