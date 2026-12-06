@@ -728,4 +728,41 @@ void main() {
       expect(unknownErr.state, VideoPlayState.failed);
     });
   });
+
+  group('isFatalWebResourceError', () {
+    test(
+      'treats subresource errors as non-fatal and main-frame or null as fatal',
+      () {
+        expect(
+          isFatalWebResourceError(
+            const YoutubeWebResourceError(
+              errorCode: -1,
+              description: 'subresource blocked',
+              isForMainFrame: false,
+            ),
+          ),
+          isFalse,
+        );
+        expect(
+          isFatalWebResourceError(
+            const YoutubeWebResourceError(
+              errorCode: -2,
+              description: 'main frame failed',
+              isForMainFrame: true,
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          isFatalWebResourceError(
+            const YoutubeWebResourceError(
+              errorCode: -3,
+              description: 'unknown frame error',
+            ),
+          ),
+          isTrue,
+        );
+      },
+    );
+  });
 }

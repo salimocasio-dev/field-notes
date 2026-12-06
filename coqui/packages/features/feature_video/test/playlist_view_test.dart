@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -17,6 +19,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_player.dart';
+
+Playlist _threeVideoPlaylist() => Playlist(
+  id: 'three-pl',
+  title: 'Short Series',
+  creator: 'Spanish Playground',
+  language: 'es',
+  cefrLevel: 'A1',
+  accent: 'Mexico (Guanajuato)',
+  licenseStatus: LicenseStatus.ccBy,
+  creatorContact: 'c@example.test',
+  attribution: 'Spanish Playground, spanishplayground.net',
+  enabled: true,
+  youTubePlaylistId: 'PLthreeVideosList123',
+  items: List.generate(
+    3,
+    (i) => VideoItem(
+      videoId: 'thr${i.toString().padLeft(8, '0')}',
+      title: 'Part ${i + 1}',
+      minutes: i + 2,
+    ),
+  ),
+);
 
 Playlist _nineVideoPlaylist() => Playlist(
   id: 'nine-pl',
@@ -95,17 +119,26 @@ void main() {
     );
   });
 
-  group('PlaylistPlaceStore', () {
+  group('PlaylistPlaceStore and PlaylistNavReturn', () {
+    test('malformed or non-map JSON returns null without throwing', () async {
+      final places = PlaylistPlaceStore(store);
+      final p = _nineVideoPlaylist();
+      expect(places.indexFor(p), -1);
+
+      await store.write('playlist_places', '{bad json');
+      expect(places.read(p.youTubePlaylistId!, alternateId: p.id), isNull);
+      expect(places.indexFor(p), -1);
+
+      await store.write('playlist_places', '[1, 2, 3]');
+      expect(places.read(p.youTubePlaylistId!, alternateId: p.id), isNull);
+      expect(places.indexFor(p), -1);
+    });
+
     test(
-      'persists place, cleans alternateId, and handles corrupt JSON',
+      'saving under canonical playlistId cleans up stale alternateId key',
       () async {
         final places = PlaylistPlaceStore(store);
         final p = _nineVideoPlaylist();
-        expect(places.indexFor(p), -1);
-
-        await store.write('playlist_places', '{bad json');
-        expect(places.read(p.youTubePlaylistId!, alternateId: p.id), isNull);
-        expect(places.indexFor(p), -1);
 
         await places.save(p.id, 'vid00000001');
         expect(
@@ -122,8 +155,51 @@ void main() {
         expect(places.read(p.id), isNull);
         expect(places.read(p.youTubePlaylistId!), 'vid00000002');
         expect(places.indexFor(p), 2);
+        final decoded =
+            jsonDecode(store.read('playlist_places')!) as Map<String, dynamic>;
+        expect(decoded.containsKey(p.id), isFalse);
+        expect(decoded[p.youTubePlaylistId!], 'vid00000002');
       },
     );
+
+    test(
+      'indexFor returns -1 when stored videoId is no longer in playlist.items',
+      () async {
+        final places = PlaylistPlaceStore(store);
+        final p = _nineVideoPlaylist();
+        await places.save(p.youTubePlaylistId!, 'removedVideoId');
+        expect(places.read(p.youTubePlaylistId!), 'removedVideoId');
+        expect(places.indexFor(p), -1);
+      },
+    );
+
+    test('markPlaylistNavReturn, peekPlaylistNavReturn, takePlaylistNavReturn, and clearPlaylistNavReturn', () {
+      final otherNav = FakeNavigator();
+      expect(peekPlaylistNavReturn(nav), isNull);
+      expect(takePlaylistNavReturn(nav), isNull);
+
+      markPlaylistNavReturn(nav, playlistId: 'PLfirst', openedFromHub: true);
+      expect(peekPlaylistNavReturn(otherNav), isNull);
+
+      final peeked = peekPlaylistNavReturn(nav);
+      expect(peeked, isNotNull);
+      expect(peeked!.playlistId, 'PLfirst');
+      expect(peeked.openedFromHub, isTrue);
+
+      // Peek leaves the handoff intact; take returns and clears it.
+      final taken = takePlaylistNavReturn(nav);
+      expect(taken, isNotNull);
+      expect(taken!.playlistId, 'PLfirst');
+      expect(taken.openedFromHub, isTrue);
+      expect(peekPlaylistNavReturn(nav), isNull);
+      expect(takePlaylistNavReturn(nav), isNull);
+
+      // Clear removes a pending handoff.
+      markPlaylistNavReturn(nav, playlistId: 'PLsecond', openedFromHub: false);
+      expect(peekPlaylistNavReturn(nav)?.playlistId, 'PLsecond');
+      clearPlaylistNavReturn(nav);
+      expect(peekPlaylistNavReturn(nav), isNull);
+    });
   });
 
   group('PlaylistScreen', () {
@@ -733,6 +809,222 @@ void main() {
         await t.pumpAndSettle();
         expect(failedBanner, findsNothing);
 
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'wide screen 720x800 with open keyboard keeps 16:9 >=200x200 player pinned with >=120px scrollable space above keyboard',
+      (t) async {
+        t.view.physicalSize = const Size(720, 800);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+
+        final p = _nineVideoPlaylist();
+        await t.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  size: const Size(720, 800),
+                  viewInsets: const EdgeInsets.only(bottom: 300),
+                ),
+                child: VideoScreen(
+                  services: s,
+                  videoId: 'vid00000000',
+                  playlistId: p.youTubePlaylistId,
+                  playlists: [p],
+                  player:
+                      (id, {required captionLanguage, bool autoPlay = false}) =>
+                          FakePlayer(
+                            id,
+                            captionLanguage: captionLanguage,
+                            autoPlay: autoPlay,
+                          ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+
+        final beforePlayer = t.getRect(find.byKey(const Key('video-player')));
+        const boxBottomAboveKeyboard = 800.0 - 300.0;
+        expect(beforePlayer.width, greaterThanOrEqualTo(200));
+        expect(beforePlayer.height, greaterThanOrEqualTo(200));
+        expect(beforePlayer.width / beforePlayer.height, closeTo(16 / 9, 0.01));
+        expect(
+          boxBottomAboveKeyboard - beforePlayer.bottom,
+          greaterThanOrEqualTo(120),
+        );
+        expect(t.takeException(), isNull);
+
+        // Scroll below the pinned header and confirm the player remains fixed.
+        final beforeControlsTop = t
+            .getRect(find.byKey(const Key('video-controls')))
+            .top;
+        final scrollable = t.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byKey(const Key('video-scroll')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        scrollable.position.jumpTo(80);
+        await t.pumpAndSettle();
+
+        expect(t.getRect(find.byKey(const Key('video-player'))), beforePlayer);
+        expect(
+          t.getRect(find.byKey(const Key('video-controls'))).top,
+          lessThan(beforeControlsTop),
+        );
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'Hub -> playlist -> video -> Next -> Back invokes nav.back() and returns to PlaylistScreen at Continue · 2 of 3',
+      (t) async {
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+
+        final p = _threeVideoPlaylist();
+        final stackNav = _StackNavigator(initial: const VideosRoute());
+        addTearDown(stackNav.stack.dispose);
+        final stackedServices = fakeServices(
+          clock: clock,
+          progress: progress,
+          nav: stackNav,
+          storage: (space) =>
+              space == videoStorageSpace ? store : FakeKeyValueStore(),
+        );
+
+        await t.pumpWidget(
+          MaterialApp(
+            home: ValueListenableBuilder<List<AppRoute>>(
+              valueListenable: stackNav.stack,
+              builder: (context, routes, _) {
+                final top = routes.last;
+                return switch (top) {
+                  VideosRoute() => VideosScreen(
+                    key: ValueKey('videos-${routes.length}'),
+                    services: stackedServices,
+                    playlists: [p],
+                  ),
+                  VideoRoute(:final videoId, :final playlistId) => VideoScreen(
+                    key: ValueKey('video-$videoId'),
+                    services: stackedServices,
+                    videoId: videoId,
+                    playlistId: playlistId,
+                    playlists: [p],
+                    player:
+                        (
+                          id, {
+                          required captionLanguage,
+                          bool autoPlay = false,
+                        }) => FakePlayer(
+                          id,
+                          captionLanguage: captionLanguage,
+                          autoPlay: autoPlay,
+                        ),
+                  ),
+                  _ => const SizedBox(),
+                };
+              },
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+
+        // Hub -> PlaylistScreen -> Start (video 1 of 3).
+        await t.tap(find.byKey(Key('videos-card-${p.id}')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('playlist-go')));
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('video-player')), findsOneWidget);
+
+        // Advance via Next to video 2 of 3.
+        await t.ensureVisible(find.byKey(const Key('video-next')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('video-next')));
+        await t.pumpAndSettle();
+        expect(find.textContaining('2 of 3'), findsOneWidget);
+
+        // Back invokes nav.back() and returns to PlaylistScreen at Continue · 2 of 3.
+        final backsBefore = stackNav.backs;
+        await t.tap(find.byKey(const Key('video-back')));
+        await t.pumpAndSettle();
+        expect(stackNav.backs, backsBefore + 1);
+        expect(stackNav.stack.value.last, const VideosRoute());
+        expect(find.byKey(const Key('playlist-list')), findsOneWidget);
+        expect(find.text('Continue · 2 of 3'), findsOneWidget);
+
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'retry after failed player resumes transcript position sync on playing',
+      (t) async {
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+
+        await TranscriptStore(store).save(
+          'vid00000002',
+          '1\n00:00:01,000 --> 00:00:03,000\nLa casa es grande\n',
+        );
+
+        final players = <FakePlayer>[];
+        final p = _nineVideoPlaylist();
+
+        await t.pumpWidget(
+          MaterialApp(
+            home: VideoScreen(
+              services: s,
+              videoId: 'vid00000002',
+              playlistId: p.youTubePlaylistId,
+              playlists: [p],
+              player: (id, {required captionLanguage, bool autoPlay = false}) {
+                final created = FakePlayer(
+                  id,
+                  captionLanguage: captionLanguage,
+                  autoPlay: autoPlay,
+                );
+                players.add(created);
+                return created;
+              },
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(players, hasLength(1));
+
+        // Fail initial player, then tap Try again.
+        players.first.report(const VideoPlayback(state: VideoPlayState.failed));
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('video-player-failed')), findsOneWidget);
+
+        await t.tap(find.byKey(const Key('video-retry')));
+        await t.pumpAndSettle();
+        expect(players, hasLength(2));
+        expect(players.first.closed, isTrue);
+
+        // New player reports playing at t=2s; transcript line 0 highlights after poll.
+        players.last.at = 2;
+        players.last.report(const VideoPlayback(state: VideoPlayState.playing));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 600));
+
+        expect(
+          t.widget<Container>(find.byKey(const Key('transcript-line-0'))).color,
+          NocheColors.litSentence,
+        );
+
+        players.last.report(const VideoPlayback(state: VideoPlayState.paused));
         await t.pumpWidget(const SizedBox());
       },
     );

@@ -564,7 +564,7 @@ class _VideoScreenState extends State<VideoScreen> {
             final naturalPlayerHeight = math.max(minPlayerSide, width * 9 / 16);
             final maxPinnedHeight = math.max(
               minPlayerSide,
-              availableAfterHeader - 120,
+              availableAboveKeyboard - 120,
             );
             final playerHeight = canPin
                 ? math.min(naturalPlayerHeight, maxPinnedHeight)

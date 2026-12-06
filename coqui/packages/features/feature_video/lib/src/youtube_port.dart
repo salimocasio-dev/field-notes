@@ -196,6 +196,13 @@ VideoPlayback mapYoutubePlayerValue(YoutubePlayerValue v) => VideoPlayback(
   duration: v.metaData.duration,
 );
 
+/// Whether a WebView resource error prevented the player frame itself from loading.
+/// Subresource errors (ads, analytics, blocked trackers) have `isForMainFrame == false`
+/// and must not show the "didn't load" recovery banner while playback works.
+@visibleForTesting
+bool isFatalWebResourceError(YoutubeWebResourceError error) =>
+    error.isForMainFrame ?? true;
+
 /// [VideoPlayerPort] on YouTube's own embedded player (IFrame API).
 class YouTubePort implements VideoPlayerPort {
   YouTubePort(
@@ -207,7 +214,8 @@ class YouTubePort implements VideoPlayerPort {
       videoId: videoId,
       autoPlay: autoPlay,
       params: buildYoutubePlayerParams(captionLanguage: captionLanguage),
-      onWebResourceError: (_) {
+      onWebResourceError: (error) {
+        if (!isFatalWebResourceError(error)) return;
         if (!_changes.isClosed) {
           _changes.add(const VideoPlayback(state: VideoPlayState.failed));
         }
