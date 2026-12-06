@@ -1284,8 +1284,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
           }
         }
         if (!blendedProp) {
-          targetX = targetX * 0.82 + (bundle.pictureW * 0.5) * 0.18;
-          targetY = targetY * 0.82 + (bundle.pictureH * 0.5) * 0.18;
+          targetX = targetX * 0.65 + (bundle.pictureW * 0.5) * 0.35;
+          targetY = targetY * 0.65 + (bundle.pictureH * 0.5) * 0.35;
         }
         if (!widget.services.reduceMotion &&
             _cam3dFocusX != null &&
@@ -1961,7 +1961,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
     return bundle.unprojectFloor(
       r.x + r.w / 2,
-      r.y + r.h + 8,
+      r.y + r.h + 26,
       corner: _activeCorner,
       block: block,
     );

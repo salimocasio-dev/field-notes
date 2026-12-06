@@ -66,7 +66,7 @@ Uint32List _composePhoneBuffer(
   required int scale,
   required int dstW,
   required int dstH,
-  int padColor = 0xFF1C171A,
+  int padColor = 0xFF1A1518,
 }) {
   final out = Uint32List(dstW * dstH)..fillRange(0, dstW * dstH, padColor);
   final scaledW = srcW * scale;
@@ -326,9 +326,6 @@ void main() {
 
       // Verify pot sits flush on stoveTopZ, tabletop items sit flush on tableTopZ,
       // and the 3 separated cutlery props have distinct non-overlapping projected 3D boxes.
-      final tableProp = pointPack['prop_dining_table']!;
-      final tableTopZ =
-          (tableProp.bounds.maxY - tableProp.bounds.minY) * 1.38 - 0.02;
       final seBake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
       final potTarget = seBake.hitTargets.firstWhere(
         (t) => t.itemId == 'item_pot',
@@ -350,7 +347,7 @@ void main() {
       for (final id in tableItemIds) {
         final t = seBake.hitTargets.firstWhere((e) => e.itemId == id);
         expect(
-          (t.worldCenter.z - tableTopZ).abs(),
+          (t.worldCenter.z - TownKitchen3dScene.tableTopZ).abs(),
           lessThan(0.03),
           reason: '$id not flush on tableTopZ',
         );
@@ -961,8 +958,8 @@ void main() {
           playerPos.y,
           corner: corner,
         );
-        final focusX = (pProj.x) * 0.82 + (bundle.pictureW * 0.5) * 0.18;
-        final focusY = (pProj.y - 22.0) * 0.82 + (bundle.pictureH * 0.5) * 0.18;
+        final focusX = (pProj.x) * 0.65 + (bundle.pictureW * 0.5) * 0.35;
+        final focusY = (pProj.y - 22.0) * 0.65 + (bundle.pictureH * 0.5) * 0.35;
         final cam = bundle.cameraAt(
           playerPos.x,
           playerPos.y,
@@ -1046,7 +1043,7 @@ void main() {
       );
 
       // 4. Play walked up near Abuela & stove/fridge/counters
-      final nearStove = TownKitchen3dScene.floorSpace.toLayout(-0.55, -1.18);
+      final nearStove = TownKitchen3dScene.floorSpace.toLayout(-0.86, -1.05);
       final mamaNearStove = TownKitchen3dScene.floorSpace.toLayout(
         -1.45,
         -0.82,
@@ -1055,7 +1052,7 @@ void main() {
         filename: 'kitchen_v2_play_stove_abuela.png',
         corner: TownRoomCorner.se,
         playerPos: nearStove,
-        playerWorldYaw: -math.pi / 2,
+        playerWorldYaw: -math.pi * 0.35,
         companionPos: mamaNearStove,
         companionPose: TownNpcPose.idle,
         guidedTargetItemId: 'item_pot',
