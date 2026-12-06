@@ -194,6 +194,9 @@ class TownRoomPlayController extends ChangeNotifier {
     TownPlayActionOutcome outcome,
     _ActionTrace trace,
   ) {
+    if (trace.pendingReactionEvents.isNotEmpty) {
+      _evaluateWorldAndQuests(trace);
+    }
     notifyListeners();
     return TownPlayActionResult(
       outcome: outcome,
@@ -202,6 +205,15 @@ class TownRoomPlayController extends ChangeNotifier {
       newlyRevealedQuestIds: trace.newlyRevealedQuestIds,
       newlyCompletedQuestIds: trace.newlyCompletedQuestIds,
     );
+  }
+
+  TownPlayActionResult _failAttempt(
+    TownPlayActionOutcome outcome,
+    _ActionTrace trace,
+  ) {
+    _recordFailedAttempt(trace);
+    _evaluateWorldAndQuests(trace);
+    return _finish(outcome, trace);
   }
 
   TownPlayActionOutcome _troubleOutcome(_TroubleDecision trouble) =>
@@ -244,16 +256,13 @@ class TownRoomPlayController extends ChangeNotifier {
     final spec = _thingSpecs[thingId];
     final state = _things[thingId];
     if (spec == null || state == null || !spec.carryable) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.invalidTarget, trace);
+      return _failAttempt(TownPlayActionOutcome.invalidTarget, trace);
     }
     if (!state.visible) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.unavailable, trace);
+      return _failAttempt(TownPlayActionOutcome.unavailable, trace);
     }
     if (_heldThingId != null) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.alreadyHoldingItem, trace);
+      return _failAttempt(TownPlayActionOutcome.alreadyHoldingItem, trace);
     }
 
     final trouble = _evaluateTroubleRules(
@@ -335,16 +344,14 @@ class TownRoomPlayController extends ChangeNotifier {
     if (surfaceSpec == null ||
         (surfaceSpec.allowedThingIds.isNotEmpty &&
             !surfaceSpec.allowedThingIds.contains(heldId))) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.invalidTarget, trace);
+      return _failAttempt(TownPlayActionOutcome.invalidTarget, trace);
     }
 
     final occupiedCount = _things.values
         .where((t) => t.visible && !t.isHeld && t.surfaceId == surfaceId)
         .length;
     if (surfaceSpec.capacity >= 0 && occupiedCount >= surfaceSpec.capacity) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.surfaceFull, trace);
+      return _failAttempt(TownPlayActionOutcome.surfaceFull, trace);
     }
 
     final heldState = _things[heldId]!;
@@ -523,8 +530,7 @@ class TownRoomPlayController extends ChangeNotifier {
       return _finish(TownPlayActionOutcome.refilled, trace);
     }
 
-    _recordFailedAttempt(trace);
-    return _finish(TownPlayActionOutcome.refused, trace);
+    return _failAttempt(TownPlayActionOutcome.refused, trace);
   }
 
   /// Interacts with fixture [fixtureId] while empty-handed.
@@ -538,8 +544,7 @@ class TownRoomPlayController extends ChangeNotifier {
       return _finish(TownPlayActionOutcome.invalidTarget, trace);
     }
     if (_heldThingId != null) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.handsFull, trace);
+      return _failAttempt(TownPlayActionOutcome.handsFull, trace);
     }
 
     final String nextState;
@@ -609,6 +614,7 @@ class TownRoomPlayController extends ChangeNotifier {
     final heldSpec = _thingSpecs[heldId]!;
     if (heldSpec.maxPours == null || heldSpec.pourLiquidId == null) {
       _recordFailedAttempt(trace);
+      _evaluateWorldAndQuests(trace);
       errorOut.add(TownPlayActionOutcome.invalidTarget);
       return null;
     }
@@ -642,12 +648,10 @@ class TownRoomPlayController extends ChangeNotifier {
         targetSpec == null ||
         !target.visible ||
         !targetSpec.canReceiveLiquid) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.invalidTarget, trace);
+      return _failAttempt(TownPlayActionOutcome.invalidTarget, trace);
     }
     if (target.liquidId != null) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.targetAlreadyFull, trace);
+      return _failAttempt(TownPlayActionOutcome.targetAlreadyFull, trace);
     }
 
     final trouble = _evaluateTroubleRules(
@@ -699,14 +703,12 @@ class TownRoomPlayController extends ChangeNotifier {
             !fixtureSpec.acceptedPourLiquids.contains(
               pourer.spec.pourLiquidId,
             ))) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.invalidTarget, trace);
+      return _failAttempt(TownPlayActionOutcome.invalidTarget, trace);
     }
 
     final targetState = fixtureSpec.pouredState ?? 'blooming';
     if (fixture.state == targetState) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.targetAlreadyFull, trace);
+      return _failAttempt(TownPlayActionOutcome.targetAlreadyFull, trace);
     }
 
     final trouble = _evaluateTroubleRules(
@@ -771,14 +773,12 @@ class TownRoomPlayController extends ChangeNotifier {
     }
 
     if (!heldSpec.drinkable) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.invalidTarget, trace);
+      return _failAttempt(TownPlayActionOutcome.invalidTarget, trace);
     }
 
     final drankLiquid = held.liquidId;
     if (drankLiquid == null) {
-      _recordFailedAttempt(trace);
-      return _finish(TownPlayActionOutcome.glassEmpty, trace);
+      return _failAttempt(TownPlayActionOutcome.glassEmpty, trace);
     }
 
     _things[held.id] = held.copyWith(liquidId: null);

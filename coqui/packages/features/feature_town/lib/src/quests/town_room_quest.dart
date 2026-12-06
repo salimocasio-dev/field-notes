@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:feature_town/src/quests/town_state_condition.dart';
 
 export 'package:feature_town/src/quests/town_state_condition.dart';
@@ -753,14 +751,14 @@ final class TownRoomPlaySnapshot {
     required this.latestSpeech,
     required this.activeHighlightTargetId,
     required this.elapsedMs,
-  }) : things = UnmodifiableMapView(Map.of(things)),
-       fixtures = UnmodifiableMapView(Map.of(fixtures)),
-       guests = UnmodifiableMapView(Map.of(guests)),
-       activeCosmetics = UnmodifiableSetView(Set.of(activeCosmetics)),
+  }) : things = Map.unmodifiable(Map.of(things)),
+       fixtures = Map.unmodifiable(Map.of(fixtures)),
+       guests = Map.unmodifiable(Map.of(guests)),
+       activeCosmetics = Set.unmodifiable(Set.of(activeCosmetics)),
        revealedQuestIds = List.unmodifiable(revealedQuestIds),
        doneQuestIds = List.unmodifiable(doneQuestIds),
-       flags = UnmodifiableMapView(Map.of(flags)),
-       counters = UnmodifiableMapView(Map.of(counters));
+       flags = Map.unmodifiable(Map.of(flags)),
+       counters = Map.unmodifiable(Map.of(counters));
 
   final String roomId;
   final String? heldThingId;

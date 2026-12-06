@@ -249,7 +249,32 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
       };
     }
 
+    final guestsPayload = <String, Map<String, Object?>>{};
+    for (final spec in script.guests) {
+      final state = _guests[spec.npcId];
+      if (state == null) continue;
+      guestsPayload[spec.npcId] = <String, Object?>{
+        'location': state.location,
+        'visible': state.visible,
+        if (state.spotId != null) 'spotId': state.spotId,
+      };
+    }
+
+    final revealedThings = <String>[
+      for (final spec in script.things)
+        if (!spec.initialVisible && (_things[spec.id]?.visible ?? false))
+          spec.id,
+    ]..sort();
+
+    final unlockedFixtures = <String>[
+      for (final spec in script.fixtures)
+        if (spec.initiallyLocked && !(_fixtures[spec.id]?.locked ?? true))
+          spec.id,
+    ]..sort();
+
     return <String, Object?>{
+      'v': 1,
+      'hasEntered': _hasEntered,
       'doneQuestIds': List<String>.from(_doneQuestIds),
       'revealedQuestIds': List<String>.from(_revealedQuestIds),
       'activeCosmetics': _activeCosmetics.toList()..sort(),
@@ -258,6 +283,9 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
       'counters': Map<String, int>.from(_counters),
       'persistentFixtures': persistentFixtures,
       'persistentThings': persistentThings,
+      'guests': guestsPayload,
+      'revealedThings': revealedThings,
+      'unlockedFixtures': unlockedFixtures,
     };
   }
 
@@ -265,10 +293,25 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
     final raw = worldFlags[TownRoomPlayController.worldFlagKey(script.roomId)];
     if (raw is! Map) return;
 
+    _initState();
+    _heldThingId = null;
+    _mama = const TownMamaState();
+    _doorUnlocked = false;
+    _latestSpeech = null;
+    _doneQuestIds.clear();
+    _revealedQuestIds.clear();
+    _activeCosmetics.clear();
+    _flags.clear();
+    _counters.clear();
+    _pickedUpOnce.clear();
+    _firedReactionIds.clear();
+    _spokenIdleSpots.clear();
+
     final validQuestIds = {for (final q in script.quests) q.id};
 
-    _doneQuestIds.clear();
-    final rawDone = raw['doneQuestIds'];
+    _hasEntered = raw['hasEntered'] == true || raw['entered'] == true;
+
+    final rawDone = raw['doneQuestIds'] ?? raw['doneQuests'];
     if (rawDone is List) {
       for (final id in rawDone) {
         if (id is String &&
@@ -279,25 +322,7 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
       }
     }
 
-    _revealedQuestIds.clear();
-    final rawRevealed = raw['revealedQuestIds'];
-    if (rawRevealed is List) {
-      for (final id in rawRevealed) {
-        if (id is String &&
-            validQuestIds.contains(id) &&
-            !_revealedQuestIds.contains(id)) {
-          _revealedQuestIds.add(id);
-        }
-      }
-    }
-    for (final id in _doneQuestIds) {
-      if (!_revealedQuestIds.contains(id)) {
-        _revealedQuestIds.add(id);
-      }
-    }
-
-    _activeCosmetics.clear();
-    final rawCosmetics = raw['activeCosmetics'];
+    final rawCosmetics = raw['activeCosmetics'] ?? raw['cosmetics'];
     if (rawCosmetics is List) {
       for (final c in rawCosmetics) {
         if (c is String && c.isNotEmpty) {
@@ -306,9 +331,20 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
       }
     }
 
+    // Silently reapply durable mutations from completed quests before
+    // overlaying explicitly persisted state so later mutations win.
+    for (final quest in script.quests) {
+      if (!_doneQuestIds.contains(quest.id)) continue;
+      _applyWorldMutations(
+        setFlags: quest.onDoneSetFlags,
+        setGuestLocations: quest.onDoneGuestLocations,
+        revealThingIds: quest.onDoneRevealThings,
+        unlockFixtureIds: quest.onDoneUnlockFixtures,
+      );
+    }
+
     _doorUnlocked = raw['doorUnlocked'] == true;
 
-    _flags.clear();
     final rawFlags = raw['flags'];
     if (rawFlags is Map) {
       for (final entry in rawFlags.entries) {
@@ -318,7 +354,6 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
       }
     }
 
-    _counters.clear();
     final rawCounters = raw['counters'];
     if (rawCounters is Map) {
       for (final entry in rawCounters.entries) {
@@ -358,15 +393,94 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
         final current = _things[id];
         if (spec == null || !spec.persistent || current == null) continue;
         final visibleVal = data['visible'];
+        final hasSurface = data.containsKey('surfaceId');
         final surfaceVal = data['surfaceId'];
         final poursVal = data['poursLeft'];
+        final hasLiquid = data.containsKey('liquidId');
         final liquidVal = data['liquidId'];
         _things[id] = current.copyWith(
           visible: visibleVal is bool ? visibleVal : current.visible,
-          surfaceId: surfaceVal is String? ? surfaceVal : current.surfaceId,
+          surfaceId:
+              (hasSurface && (surfaceVal == null || surfaceVal is String))
+              ? surfaceVal as String?
+              : current.surfaceId,
           poursLeft: poursVal is num ? poursVal.toInt() : current.poursLeft,
-          liquidId: liquidVal is String? ? liquidVal : current.liquidId,
+          liquidId: (hasLiquid && (liquidVal == null || liquidVal is String))
+              ? liquidVal as String?
+              : current.liquidId,
         );
+      }
+    }
+
+    final rawGuests = raw['guests'];
+    if (rawGuests is Map) {
+      for (final entry in rawGuests.entries) {
+        final npcId = entry.key;
+        final data = entry.value;
+        if (npcId is! String || data is! Map) continue;
+        final current = _guests[npcId];
+        if (current == null) continue;
+        final locVal = data['location'];
+        final visVal = data['visible'];
+        final hasSpot = data.containsKey('spotId');
+        final spotVal = data['spotId'];
+        _guests[npcId] = current.copyWith(
+          location: locVal is String ? locVal : current.location,
+          visible: visVal is bool ? visVal : current.visible,
+          spotId: (hasSpot && (spotVal == null || spotVal is String))
+              ? spotVal as String?
+              : current.spotId,
+        );
+      }
+    }
+
+    final rawRevealedThings = raw['revealedThings'];
+    if (rawRevealedThings is List) {
+      for (final id in rawRevealedThings) {
+        if (id is String) {
+          final current = _things[id];
+          if (current != null) {
+            _things[id] = current.copyWith(visible: true);
+          }
+        }
+      }
+    }
+
+    final rawUnlockedFixtures = raw['unlockedFixtures'];
+    if (rawUnlockedFixtures is List) {
+      for (final id in rawUnlockedFixtures) {
+        if (id is String) {
+          final current = _fixtures[id];
+          if (current != null) {
+            _fixtures[id] = current.copyWith(locked: false);
+          }
+        }
+      }
+    }
+
+    final rawRevealed = raw['revealedQuestIds'];
+    if (rawRevealed is List) {
+      for (final id in rawRevealed) {
+        if (id is String &&
+            validQuestIds.contains(id) &&
+            !_revealedQuestIds.contains(id)) {
+          _revealedQuestIds.add(id);
+        }
+      }
+    }
+    for (final id in _doneQuestIds) {
+      if (!_revealedQuestIds.contains(id)) {
+        _revealedQuestIds.add(id);
+      }
+    }
+    if (_hasEntered ||
+        _revealedQuestIds.isNotEmpty ||
+        _doneQuestIds.isNotEmpty) {
+      for (final quest in script.quests) {
+        if (!_revealedQuestIds.contains(quest.id) &&
+            quest.revealWhen.evaluate(snapshot)) {
+          _revealedQuestIds.add(quest.id);
+        }
       }
     }
   }

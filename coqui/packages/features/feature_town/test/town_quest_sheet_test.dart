@@ -365,5 +365,116 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(TownQuestKeys.questSheetKey), findsNothing);
     });
+
+    test('fromController skips quests whose labelKey is missing or empty', () {
+      final pack = FakeTownPack(
+        signs: const {'q1_key': 'Riega la planta.', 'q3_empty': '   '},
+      );
+      final script = TownRoomPlayScript(
+        roomId: 'room_1',
+        quests: [
+          TownRoomQuest(
+            id: 'q1',
+            labelKey: 'q1_key',
+            doneWhen: const TownStateCondition.flag('never'),
+          ),
+          TownRoomQuest(
+            id: 'q2_missing',
+            labelKey: 'missing_sign_key',
+            doneWhen: const TownStateCondition.flag('never'),
+          ),
+          TownRoomQuest(
+            id: 'q3_blank',
+            labelKey: 'q3_empty',
+            doneWhen: const TownStateCondition.flag('never'),
+          ),
+        ],
+      );
+
+      final ctrl = TownRoomPlayController(
+        script: script,
+        pack: pack,
+        lineDeck: TownA1LineDeck(rng: FakeRng(1)),
+      );
+      ctrl.enterRoom();
+
+      final items = TownQuestCardItem.fromController(ctrl, pack);
+      expect(items.map((e) => e.id).toList(), ['q1']);
+      expect(items.single.sentence, 'Riega la planta.');
+    });
+
+    testWidgets(
+      'showTownQuestSheet updates meaning chip reactively via ValueNotifier',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final meaningNotifier = ValueNotifier<String?>(null);
+        final itemsNotifier = ValueNotifier<bool>(false);
+        addTearDown(meaningNotifier.dispose);
+        addTearDown(itemsNotifier.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: TownQuestButton(
+                    onPressed: () {
+                      showTownQuestSheet(
+                        context,
+                        items: const [],
+                        itemsListenable: itemsNotifier,
+                        itemsBuilder: () => [
+                          TownQuestCardItem(
+                            id: 'modal_q',
+                            sentence: 'Riega la planta.',
+                            isDone: itemsNotifier.value,
+                          ),
+                        ],
+                        script: 'Latn',
+                        dir: TextDirection.ltr,
+                        locale: const Locale('es'),
+                        selectedWordMeaningListenable: meaningNotifier,
+                        onTapWord: (word, {fullSubtitle, wordIndex}) {
+                          if (word == 'planta.') {
+                            meaningNotifier.value = 'planta — plant';
+                            itemsNotifier.value = true;
+                          }
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(TownQuestKeys.questButtonKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(TownQuestKeys.questWordMeaningKey), findsNothing);
+        expect(
+          find.byKey(TownQuestKeys.questCheckKey('modal_q')),
+          findsNothing,
+        );
+
+        await tester.tap(find.text('planta.'));
+        await tester.pump();
+
+        expect(find.byKey(TownQuestKeys.questWordMeaningKey), findsOneWidget);
+        expect(find.text('planta — plant'), findsOneWidget);
+        expect(
+          find.byKey(TownQuestKeys.questCheckKey('modal_q')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(TownQuestKeys.questCloseButtonKey));
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }

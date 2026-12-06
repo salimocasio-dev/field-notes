@@ -6,6 +6,7 @@ import 'package:feature_town/src/quests/town_room_play_controller.dart';
 import 'package:feature_town/src/quests/town_room_quest.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/wording.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Shared widget keys for [TownQuestButton] and [TownQuestSheet].
@@ -121,7 +122,8 @@ final class TownQuestCardItem {
     final doneIds = controller.snapshot.doneQuestIds.toSet();
     final result = <TownQuestCardItem>[];
     for (final TownRoomQuest quest in controller.revealedQuests) {
-      final sentence = pack.signs[quest.labelKey] ?? quest.labelKey;
+      final sentence = pack.signs[quest.labelKey]?.trim();
+      if (sentence == null || sentence.isEmpty) continue;
       result.add(
         TownQuestCardItem(
           id: quest.id,
@@ -242,23 +244,45 @@ Future<void> showTownQuestSheet(
   Sprite? Function(String itemId)? resolveItemSprite,
   TownItemIcons? itemIcons,
   String? selectedWordMeaning,
+  ValueListenable<String?>? selectedWordMeaningListenable,
+  Listenable? itemsListenable,
+  List<TownQuestCardItem> Function()? itemsBuilder,
 }) {
   final resolver =
       resolveItemSprite ?? (itemIcons != null ? (id) => itemIcons[id] : null);
   return showNocheSheet<void>(
     context,
     showCloseButton: false,
-    builder: (ctx, close) => TownQuestSheet(
-      items: items,
-      script: script,
-      dir: dir,
-      locale: locale,
-      onTapWord: onTapWord,
-      resolveItemSprite: resolver,
-      selectedWordMeaning: selectedWordMeaning,
-      onClose: close,
-      wrapInNocheSheet: false,
-    ),
+    builder: (ctx, close) {
+      Widget buildSheet(String? meaning) => TownQuestSheet(
+        items: itemsBuilder != null ? itemsBuilder() : items,
+        script: script,
+        dir: dir,
+        locale: locale,
+        onTapWord: onTapWord,
+        resolveItemSprite: resolver,
+        selectedWordMeaning: meaning,
+        onClose: close,
+        wrapInNocheSheet: false,
+      );
+
+      Widget buildWithMeaning() {
+        final listenable = selectedWordMeaningListenable;
+        if (listenable == null) return buildSheet(selectedWordMeaning);
+        return ValueListenableBuilder<String?>(
+          valueListenable: listenable,
+          builder: (_, meaning, _) => buildSheet(meaning),
+        );
+      }
+
+      if (itemsListenable != null) {
+        return ListenableBuilder(
+          listenable: itemsListenable,
+          builder: (_, _) => buildWithMeaning(),
+        );
+      }
+      return buildWithMeaning();
+    },
   );
 }
 
