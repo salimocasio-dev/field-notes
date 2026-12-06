@@ -1,0 +1,39 @@
+{"lang_code":"en","word":"perro","pos":"noun","senses":[{"glosses":["foreign-language entry"]}]}
+{"lang_code":"es","word":"Perro","pos":"noun","senses":[{"glosses":["ignore the earlier gloss"," dog\r\nwith\ta tail "]},{"tags":["masculine"],"glosses":["hound"]}]}
+{"lang_code":"es","word":"perro","pos":"adj","senses":[{"glosses":["doglike"]},{"glosses":["fourth sense"]}]}
+{"lang_code":"es","word":"ÁRBOL","pos":"noun","senses":[{"glosses":["tree"]}]}
+{"lang_code":"es","word":"NiÑo","pos":"noun","senses":[{"glosses":["child"]}]}
+{"lang_code":"es","word":"NIÑOS","pos":"noun","senses":[{"glosses":["plural of niño"],"form_of":[{"word":"NiÑo"}]}]}
+{"lang_code":"es","word":"guagua","pos":"noun","senses":[{"glosses":["a trivial thing"]},{"tags":["Canary Islands"],"glosses":["a truck"]}]}
+{"lang_code":"es","word":"guagua","pos":"noun","senses":[{"tags":["Canary-Islands","carIBBEAN"],"glosses":["bus"]},{"raw_tags":["Puerto Rico"],"glosses":["a city bus"]}]}
+{"lang_code":"es","word":"jugo","pos":"noun","senses":[{"tags":["Spain"],"glosses":["far"]},{"tags":["masculine"],"glosses":["general"]}]}
+{"lang_code":"es","word":"Jugo","pos":"noun","tags":["Latin America"],"senses":[{"glosses":["near"]}]}
+{"lang_code":"es","word":"ir","pos":"verb","senses":[{"glosses":["to go"]}]}
+{"lang_code":"es","word":"ser","pos":"verb","senses":[{"glosses":["to be"]}]}
+{"lang_code":"es","word":"tener","pos":"verb","senses":[{"glosses":["to have"]}]}
+{"lang_code":"es","word":"rumbo","pos":"noun","senses":[{"glosses":["direction"]}]}
+{"lang_code":"es","word":"fue","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"Ser"},{"word":"ser"},{"word":"inexistente"}]},{"glosses":["verb form"],"form_of":[{"word":"IR"}]},{"glosses":["synthetic third analysis"],"form_of":[{"word":"rumbo"}]}]}
+{"lang_code":"es","word":"FUE","pos":"verb","senses":[{"glosses":["repeat analysis"],"form_of":[{"word":"ser"}]}]}
+{"lang_code":"es","word":"tengo","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"tener"}]}]}
+{"lang_code":"es","word":"como","pos":"adv","senses":[{"glosses":["as"]}]}
+{"lang_code":"es","word":"como","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"comer"},{"word":"COMO"}]}]}
+{"lang_code":"es","word":"comer","pos":"verb","senses":[{"glosses":["to eat"]}]}
+{"lang_code":"es","word":"cómi","pos":"verb","senses":[{"glosses":["alternate form"],"alt_of":[{"word":"comí"}]}]}
+{"lang_code":"es","word":"comí","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"comer"}]},{"glosses":["synthetic alternate form"],"alt_of":[{"word":"COMER"}]}]}
+{"lang_code":"es","word":"casa","pos":"noun","senses":[{"glosses":["house"]}]}
+{"lang_code":"es","word":"casas","pos":"noun","senses":[{"glosses":["plural of casa"],"form_of":[{"word":"casa"}]}]}
+{"lang_code":"es","word":"suelto","pos":"noun","senses":[{"glosses":["synthetic redirect"],"alt_of":[{"word":"rumbo"}]}]}
+{"lang_code":"es","word":"sinfrecuencia","pos":"noun","senses":[{"glosses":["redirect for a form outside the frequency list"],"alt_of":[{"word":"ser"}]}]}
+{"lang_code":"es","word":"vacío","pos":"noun","senses":[{},{"glosses":[]},{"glosses":["do not fall back to this gloss",""]},{"glosses":[" \t\n "]},{"glosses":["blank follow-up"," \t"],"form_of":[{"word":"ser"}]}]}
+{"lang_code":"es","word":"cierre","pos":"noun","senses":[{"glosses":["The first meaning in this example has a little room for more text."]},{"glosses":["second"]},{"glosses":["third is excessively long when added"]},{"glosses":["end"]}]}
+{"lang_code":"es","word":"largo","pos":"noun","senses":[{"glosses":["A very long definition has enough short words to wrap near the eighty character limit and continue."]},{"glosses":["short"]}]}
+{"lang_code":"es","word":"pegado","pos":"noun","senses":[{"glosses":["ñññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ"]}]}
+{"lang_code":"es","word":"moderado","pos":"adj","senses":[{"tags":["obsolete"],"glosses":["drop"]},{"tags":["archaic"],"glosses":["drop"]},{"tags":["DATED"],"glosses":["drop"]},{"tags":["rare"],"glosses":["drop"]},{"tags":["vulgar"],"glosses":["drop"]},{"tags":["offensive"],"glosses":["drop"]},{"tags":["derogatory"],"glosses":["drop"]},{"raw_tags":["Slur"],"glosses":["drop"]},{"tags":["vulgar"],"glosses":["drop"],"form_of":[{"word":"ser"}]},{"glosses":["moderate"]}]}
+{"lang_code":"es","word":"NOMBRE","pos":"name","senses":[{"glosses":["proper name"]}]}
+{"lang_code":"es","word":"signo","pos":"symbol","senses":[{"glosses":["symbol"]}]}
+{"lang_code":"es","word":"a","pos":"character","senses":[{"glosses":["letter"]}]}
+{"lang_code":"es","word":"re-","pos":"prefix","senses":[{"glosses":["prefix"]}]}
+{"lang_code":"es","word":"-ito","pos":"suffix","senses":[{"glosses":["suffix"]}]}
+{"lang_code":"es","word":"de nada","pos":"phrase","senses":[{"glosses":["phrase"]}]}
+{"lang_code":"es","word":"dos\tpalabras","pos":"noun","senses":[{"glosses":["also a phrase"]}]}
+{"lang_code":"es","pos":"noun","senses":[{"glosses":["missing word"]}]}
