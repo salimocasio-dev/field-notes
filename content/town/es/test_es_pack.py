@@ -1628,6 +1628,239 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertNotIn(nt, seen, f"Duplicate normalized text in pool {key}: {r['id']} ({r['template']!r})")
       seen.add(nt)
 
+  def test_batch3_kitchen_and_abuela_pools(self) -> None:
+    clips = self.audio["clips"]
+    recorded = [cid for cid, c in clips.items() if "recordedVoice" in c]
+    self.assertEqual(len(recorded), 860)
+    self.assertEqual(self.audio["ttsCallsExecuted"], 860)
+    self.assertEqual(self.audio["costEstimate"]["amountSpentUsd"], 0.2962225)
+    self.assertLess(
+      self.audio["costEstimate"]["waves"]["wave1_a1"]["allInWithAuditionsAndBufferUsd2026"],
+      1.00,
+    )
+
+    def norm_text(t: str) -> str:
+      return re.sub(r"[^\wáéíóúüñ]+", " ", t.lower()).strip()
+
+    def fold_accents(t: str) -> str:
+      return "".join(
+        ch for ch in unicodedata.normalize("NFD", t.lower())
+        if unicodedata.category(ch) != "Mn"
+      )
+
+    def has_wave1_tap_or_word_for(slug: str, speaker: str) -> bool:
+      cands = (
+        f"a1_tap_{slug}_{speaker}",
+        f"a1_tap_{slug}",
+        f"tap_{slug}_{speaker}",
+        f"tap_{slug}",
+        f"a1_word_{slug}_{speaker}",
+        f"a1_word_{slug}",
+      )
+      return any(
+        cid in clips
+        and clips[cid]["speakerId"] == speaker
+        and clips[cid]["metadata"].get("wave") == 1
+        for cid in cands
+      )
+
+    def check_batch3_rule_and_clip(r: dict, expected_speaker: str) -> None:
+      cid = r["clipId"]
+      self.assertIn(cid, clips, r["id"])
+      clip = clips[cid]
+      self.assertNotIn("recordedVoice", clip, cid)
+      self.assertEqual(clip["metadata"].get("wave"), 1, cid)
+      self.assertEqual(clip["style"], "A1 Gentle Slow.", cid)
+      self.assertEqual(clip["speakerId"], expected_speaker, cid)
+      self.assertEqual(r["template"], clip["text"], r["id"])
+      max_words = 5 if expected_speaker == "mama" else 6
+      words = len(clip["text"].split())
+      self.assertTrue(1 <= words <= max_words, f"{cid} word count={words} (max {max_words}): {clip['text']!r}")
+
+    for cid in (
+      "a1_word_salt_abuela", "a1_word_salt_mama",
+      "a1_word_sugar_abuela", "a1_word_sugar_mama",
+      "a1_tap_stove_abuela", "a1_tap_stove_mama",
+    ):
+      self.assertIn(cid, clips, cid)
+      clip = clips[cid]
+      self.assertNotIn("recordedVoice", clip, cid)
+      self.assertEqual(clip["metadata"].get("wave"), 1, cid)
+      self.assertEqual(clip["style"], "A1 Gentle Slow.", cid)
+
+    a1_rules = [r for r in self.rules if r["criteria"].get("level") == "a1"]
+    touch_items = [ta["itemId"] for ta in self.rooms["family_house_kitchen"]["touchAreas"]]
+    self.assertEqual(len(touch_items), 25)
+    kitchen_items = touch_items + ["item_stove"]
+    self.assertEqual(len(kitchen_items), 26)
+
+    for iid in kitchen_items:
+      slug = iid[5:]
+      lemma = self.items_by_id[iid]["lemma"]
+      for sp in ("abuela", "mama"):
+        self.assertTrue(has_wave1_tap_or_word_for(slug, sp), f"{iid} missing wave-1 tap/word clip for {sp}")
+        intros = [
+          r for r in a1_rules
+          if r["criteria"].get("speaker") == sp
+          and r["criteria"].get("event") == "intro"
+          and r["criteria"].get("itemId") == iid
+          and re.search(r"_v\d+$", r["id"])
+        ]
+        asks = [
+          r for r in a1_rules
+          if r["criteria"].get("speaker") == sp
+          and r["criteria"].get("event") == "prompt"
+          and r["criteria"].get("promptKind") == "listening"
+          and r["criteria"].get("itemId") == iid
+          and re.search(r"_v\d+$", r["id"])
+        ]
+        cheers = [
+          r for r in a1_rules
+          if r["criteria"].get("speaker") == sp
+          and r["criteria"].get("event") == "speech_accepted"
+          and r["criteria"].get("itemId") == iid
+          and re.search(r"_v\d+$", r["id"])
+        ]
+        self.assertGreaterEqual(len(intros), 2, f"{iid} {sp} intros < 2")
+        self.assertGreaterEqual(len(asks), 2, f"{iid} {sp} asks < 2")
+        self.assertGreaterEqual(len(cheers), 1, f"{iid} {sp} cheers < 1")
+        for r in intros + asks + cheers:
+          check_batch3_rule_and_clip(r, sp)
+          self.assertIn(
+            fold_accents(lemma),
+            fold_accents(r["template"]),
+            f"{r['id']} template {r['template']!r} missing target lemma {lemma!r} ({iid})",
+          )
+
+    mama_greets = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_greet_abuela_\d+", r["id"])]
+    abuela_greets = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_greet_\d+", r["id"])]
+    self.assertGreaterEqual(len(mama_greets), 6)
+    self.assertGreaterEqual(len(abuela_greets), 8)
+    for r in mama_greets:
+      check_batch3_rule_and_clip(r, "mama")
+    for r in abuela_greets:
+      check_batch3_rule_and_clip(r, "abuela")
+    self.assertIn("¡Hola, Abuela! ¿Cómo estás?", {r["template"] for r in mama_greets})
+    self.assertIn("¡Hola! Aquí cocinando arroz y habichuelas.", {r["template"] for r in abuela_greets})
+
+    abuela_need_hungry = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_need_hungry_\d+", r["id"])]
+    abuela_need_messy = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_need_messyHome_\d+", r["id"])]
+    self.assertGreaterEqual(len(abuela_need_hungry), 3)
+    self.assertGreaterEqual(len(abuela_need_messy), 3)
+    for r in abuela_need_hungry:
+      self.assertEqual(r["criteria"].get("event"), "need_cue", r["id"])
+      self.assertEqual(r["criteria"].get("activeNeed"), "hungry", r["id"])
+      self.assertFalse(re.search(r"\bsed\b", r["template"], re.I), f"Thirst leaked into hungry rule {r['id']}: {r['template']!r}")
+      check_batch3_rule_and_clip(r, "abuela")
+    for r in abuela_need_messy:
+      self.assertEqual(r["criteria"].get("event"), "need_cue", r["id"])
+      self.assertEqual(r["criteria"].get("activeNeed"), "messyHome", r["id"])
+      check_batch3_rule_and_clip(r, "abuela")
+
+    abuela_resolve_hungry = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_resolve_hungry_\d+", r["id"])]
+    abuela_resolve_messy = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_resolve_messyHome_\d+", r["id"])]
+    mama_resolve_hungry = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_resolve_hungry_\d+", r["id"])]
+    mama_resolve_messy = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_resolve_messyHome_\d+", r["id"])]
+    self.assertGreaterEqual(len(abuela_resolve_hungry), 3)
+    self.assertGreaterEqual(len(abuela_resolve_messy), 3)
+    self.assertGreaterEqual(len(mama_resolve_hungry), 2)
+    self.assertGreaterEqual(len(mama_resolve_messy), 2)
+    for r, sp in (
+      [(r, "abuela") for r in abuela_resolve_hungry]
+      + [(r, "mama") for r in mama_resolve_hungry]
+    ):
+      self.assertEqual(r["criteria"].get("event"), "resolve", r["id"])
+      self.assertEqual(r["criteria"].get("activeNeed"), "hungry", r["id"])
+      self.assertFalse(re.search(r"\bsed\b", r["template"], re.I), f"Thirst leaked into hungry rule {r['id']}: {r['template']!r}")
+      check_batch3_rule_and_clip(r, sp)
+    for r, sp in (
+      [(r, "abuela") for r in abuela_resolve_messy]
+      + [(r, "mama") for r in mama_resolve_messy]
+    ):
+      self.assertEqual(r["criteria"].get("event"), "resolve", r["id"])
+      self.assertEqual(r["criteria"].get("activeNeed"), "messyHome", r["id"])
+      check_batch3_rule_and_clip(r, sp)
+
+    abuela_thirst_cues = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_thirst_cue_\d+", r["id"])]
+    abuela_thirst_resolves = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_thirst_resolve_\d+", r["id"])]
+    mama_thirst_cues = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_thirst_cue_\d+", r["id"])]
+    mama_thirst_resolves = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_thirst_resolve_\d+", r["id"])]
+    self.assertGreaterEqual(len(abuela_thirst_cues), 3)
+    self.assertGreaterEqual(len(abuela_thirst_resolves), 3)
+    self.assertGreaterEqual(len(mama_thirst_cues), 3)
+    self.assertGreaterEqual(len(mama_thirst_resolves), 2)
+    thirst_rules = (
+      abuela_thirst_cues + abuela_thirst_resolves
+      + mama_thirst_cues + mama_thirst_resolves
+    )
+    for r, sp in (
+      [(r, "abuela") for r in abuela_thirst_cues + abuela_thirst_resolves]
+      + [(r, "mama") for r in mama_thirst_cues + mama_thirst_resolves]
+    ):
+      self.assertEqual(r["criteria"].get("event"), "context_cue", r["id"])
+      self.assertNotIn("activeNeed", r["criteria"], r["id"])
+      self.assertEqual(r["criteria"].get("itemTags"), ["drink"], r["id"])
+      self.assertEqual(r["criteria"].get("room"), "family_house_kitchen", r["id"])
+      check_batch3_rule_and_clip(r, sp)
+
+    abuela_contexts = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_context_\d+", r["id"])]
+    mama_contexts = [r for r in a1_rules if re.fullmatch(r"rule_a1_mama_context_kitchen_\d+", r["id"])]
+    self.assertGreaterEqual(len(abuela_contexts), 8)
+    self.assertGreaterEqual(len(mama_contexts), 6)
+    for r in abuela_contexts:
+      check_batch3_rule_and_clip(r, "abuela")
+    for r in mama_contexts:
+      check_batch3_rule_and_clip(r, "mama")
+
+    kitchen_phrases_joined = " \n ".join(
+      r["template"].lower()
+      for r in (
+        mama_greets + abuela_greets
+        + abuela_need_hungry + abuela_need_messy
+        + abuela_resolve_hungry + abuela_resolve_messy
+        + mama_resolve_hungry + mama_resolve_messy
+        + thirst_rules
+        + abuela_contexts + mama_contexts
+      )
+    )
+    for phrase in ("gracias", "por favor", "qué rico", "buen provecho", "más agua", "hambre", "sed"):
+      self.assertRegex(
+        kitchen_phrases_joined,
+        rf"\b{re.escape(phrase)}\b",
+        f"Missing natural phrase {phrase!r} in Batch 3 kitchen pools",
+      )
+
+    abuela_cheers = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_cheer_\d+", r["id"])]
+    abuela_retries = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_retry_\d+", r["id"])]
+    abuela_pokes = [r for r in a1_rules if re.fullmatch(r"rule_a1_abuela_poke_\d+", r["id"])]
+    self.assertGreaterEqual(len(abuela_cheers), 6)
+    self.assertGreaterEqual(len(abuela_retries), 4)
+    self.assertGreaterEqual(len(abuela_pokes), 4)
+    for r in abuela_cheers + abuela_retries + abuela_pokes:
+      check_batch3_rule_and_clip(r, "abuela")
+
+    batch3_rules = self.rules[1068:]
+    self.assertEqual(len(batch3_rules), 324)
+    batch3_ids = {r["id"] for r in batch3_rules}
+    for r in batch3_rules:
+      sp = r["criteria"].get("speaker")
+      self.assertIn(sp, ("abuela", "mama"), r["id"])
+      check_batch3_rule_and_clip(r, sp)
+      if r["criteria"].get("event") in ("need_cue", "resolve"):
+        m = re.search(r"_(?:need|resolve)_(hungry|messyHome)_\d+$", r["id"])
+        self.assertIsNotNone(m, f"Unexpected need_cue/resolve Batch 3 rule ID {r['id']}")
+        self.assertEqual(r["criteria"].get("activeNeed"), m.group(1), r["id"])
+
+    pool_seen: dict[tuple, set[str]] = {}
+    for r in a1_rules:
+      c = r["criteria"]
+      key = (c.get("speaker"), c.get("event"), c.get("promptKind"), c.get("itemId"), c.get("timeBlock"), c.get("activeNeed"), c.get("targetRoom"))
+      nt = norm_text(r["template"])
+      seen = pool_seen.setdefault(key, set())
+      if r["id"] in batch3_ids:
+        self.assertNotIn(nt, seen, f"Duplicate normalized text in pool {key}: {r['id']} ({r['template']!r})")
+      seen.add(nt)
+
   def test_items_have_meanings(self) -> None:
     for item in self.items:
       m = item.get("meaning")
