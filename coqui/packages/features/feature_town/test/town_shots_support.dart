@@ -212,6 +212,7 @@ RenderedRoom renderRoom({
   ({double x, double y})? playerAt,
   bool withCreators = true,
   List<String> listening = const [],
+  StoryFrame? frame,
 }) {
   final pack = content.castPack(
     room,
@@ -243,8 +244,9 @@ RenderedRoom renderRoom({
       'family_house',
     },
   );
+  final f = frame ?? StoryFrame(room.sizeW, room.sizeH, 1);
   final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
-  final display = Uint32List(room.sizeW * room.sizeH);
+  final display = Uint32List(f.w * f.h);
   final spawn = bundle.layout.spots['spawn']!;
   final flags = {
     ...TownVisualFlags.computeFlags(
@@ -255,14 +257,13 @@ RenderedRoom renderRoom({
     ),
     ...extraFlags,
   };
-  final frame = StoryFrame(room.sizeW, room.sizeH, 1);
   final px = playerAt?.x ?? spawn.x;
   final py = playerAt?.y ?? spawn.y;
-  final cam = bundle.cameraAt(px, py, zoom: 1, frame: frame);
+  final cam = bundle.cameraAt(px, py, zoom: 1, frame: f);
   bundle.renderFrame(
     engine: engine,
     display: display,
-    frame: frame,
+    frame: f,
     cam: cam,
     snapshot: snap,
     pack: pack,

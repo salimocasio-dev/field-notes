@@ -573,6 +573,10 @@ abstract final class TownRoomArt {
     int h = 64,
     bool warmReaction = false,
   }) {
+    assert(
+      src.length == w * h,
+      'Expected ${w}x$h (${w * h}) pixels, got ${src.length}',
+    );
     final out = Uint32List(w * h);
     final splitY = (36 * h) ~/ 64;
     final shiftY = (8 * h) ~/ 64;
@@ -689,6 +693,10 @@ abstract final class TownRoomArt {
     int w = 48,
     int h = 64,
   }) {
+    assert(
+      src.length == w * h,
+      'Expected ${w}x$h (${w * h}) pixels, got ${src.length}',
+    );
     final copy = Uint32List.fromList(src);
     if (tier == SlumpTier.heavy || tier == SlumpTier.passedOut) {
       final mul = tier == SlumpTier.passedOut ? 170 : 205;

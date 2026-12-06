@@ -19,6 +19,32 @@ abstract final class TownRoomFx {
 
   static final Map<String, Sprite> _kidCache = {};
 
+  static TownPixels? _cropOpaque(Sprite cell) {
+    var x0 = cell.w, y0 = cell.h, x1 = -1, y1 = -1;
+    for (var y = 0; y < cell.h; y++) {
+      final row = y * cell.w;
+      for (var x = 0; x < cell.w; x++) {
+        if ((cell.px[row + x] >>> 24) == 0) continue;
+        x0 = math.min(x0, x);
+        x1 = math.max(x1, x);
+        y0 = math.min(y0, y);
+        y1 = math.max(y1, y);
+      }
+    }
+    if (x1 < 0) return null;
+    final w = x1 - x0 + 1;
+    final h = y1 - y0 + 1;
+    final crop = Uint32List(w * h);
+    for (var y = 0; y < h; y++) {
+      final srcRow = (y0 + y) * cell.w + x0;
+      final dstRow = y * w;
+      for (var x = 0; x < w; x++) {
+        crop[dstRow + x] = cell.px[srcRow + x];
+      }
+    }
+    return TownPixels(w, h, crop);
+  }
+
   /// Tight-crops the opaque bounding box of [cell] and scales by [factor] with
   /// [TownSpriteScaler.scale], placing feet flush on row `sprite.h - 1`.
   /// Cached by [key] and [cell] pixels, at most 400 figures.
@@ -26,31 +52,69 @@ abstract final class TownRoomFx {
     final k = '$key|$factor|${cell.w}x${cell.h}|${Object.hashAll(cell.px)}';
     final hit = _kidCache[k];
     if (hit != null) return hit;
-    var x0 = cell.w, y0 = cell.h, x1 = -1, y1 = -1;
-    for (var y = 0; y < cell.h; y++) {
-      for (var x = 0; x < cell.w; x++) {
-        if ((cell.px[y * cell.w + x] >> 24) == 0) continue;
-        x0 = math.min(x0, x);
-        x1 = math.max(x1, x);
-        y0 = math.min(y0, y);
-        y1 = math.max(y1, y);
-      }
-    }
-    if (x1 < 0) return cell;
-    final w = x1 - x0 + 1, h = y1 - y0 + 1;
-    final crop = Uint32List(w * h);
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        crop[y * w + x] = cell.px[(y0 + y) * cell.w + x0 + x];
-      }
-    }
-    final tw = math.max(1, (w * factor).round()),
-        th = math.max(1, (h * factor).round());
-    final out = TownSpriteScaler.scale(TownPixels(w, h, crop), tw, th);
+    final cropped = _cropOpaque(cell);
+    if (cropped == null) return cell;
+    final tw = math.max(1, (cropped.w * factor).round());
+    final th = math.max(1, (cropped.h * factor).round());
+    final out = TownSpriteScaler.scale(cropped, tw, th);
     final s = Sprite(out.w, out.h, out.px);
     if (_kidCache.length > 400) _kidCache.clear();
     _kidCache[k] = s;
     return s;
+  }
+
+  /// Tight-crops the non-transparent bounding box of [cell] (feet flush on
+  /// `sprite.h - 1`) and returns it untouched when `factor` is 1.0, or resampled
+  /// cleanly with premultiplied-alpha [TownSpriteScaler.smoothScale] (no EPX,
+  /// no dark outline). Cached up to 400 figures.
+  static Sprite cropAndSmoothScale(
+    Sprite cell,
+    String key, {
+    double factor = 1.0,
+  }) {
+    final k =
+        'smooth|$key|$factor|${cell.w}x${cell.h}|${Object.hashAll(cell.px)}';
+    final hit = _kidCache[k];
+    if (hit != null) return hit;
+    final cropped = _cropOpaque(cell);
+    if (cropped == null) return cell;
+    final TownPixels out;
+    if ((factor - 1.0).abs() < 1e-3) {
+      out = cropped;
+    } else {
+      final tw = math.max(1, (cropped.w * factor).round());
+      final th = math.max(1, (cropped.h * factor).round());
+      out = TownSpriteScaler.smoothScale(cropped, tw, th);
+    }
+    final s = Sprite(out.w, out.h, out.px);
+    if (_kidCache.length > 400) _kidCache.clear();
+    _kidCache[k] = s;
+    return s;
+  }
+
+  /// Integer-scales a tiny UI cue sprite [s] cleanly by [k] (returns [s] when
+  /// `k <= 1`).
+  static Sprite scaleNearest(Sprite s, int k) {
+    if (k <= 1) return s;
+    final nw = s.w * k;
+    final nh = s.h * k;
+    final out = Uint32List(nw * nh);
+    for (var y = 0; y < s.h; y++) {
+      final srcRow = y * s.w;
+      for (var x = 0; x < s.w; x++) {
+        final px = s.px[srcRow + x];
+        if (px == 0) continue;
+        final bx = x * k;
+        final by = y * k;
+        for (var oy = 0; oy < k; oy++) {
+          final dstRow = (by + oy) * nw + bx;
+          for (var ox = 0; ox < k; ox++) {
+            out[dstRow + ox] = px;
+          }
+        }
+      }
+    }
+    return Sprite(nw, nh, out);
   }
 
   /// A child sprite: the opaque bbox of [cell] scaled by [factor] with the scaler, feet at the bottom row. Cached by [key] and by the pixels of [cell], at most 400 figures.
@@ -170,46 +234,67 @@ abstract final class TownRoomFx {
     }
   }
 
-  /// A dotted 1 px rim round a rectangle (the thing has no sprite: a doorway, a window).
+  /// A dotted rim round a rectangle (the thing has no sprite: a doorway, a window).
   static void rectRim(
     PpEngine e,
     double x,
     double y,
     double w,
     double h,
-    int color,
-  ) {
+    int color, {
+    int thickness = 1,
+  }) {
+    final t = math.max(1, thickness);
     final x0 = x.round(),
         y0 = y.round(),
         x1 = (x + w).round() - 1,
         y1 = (y + h).round() - 1;
     void put(int ix, int iy, int n) {
-      if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H || n % 3 == 2) return;
+      if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H || (n ~/ t) % 3 == 2) {
+        return;
+      }
       e.pix[iy * e.W + ix] = color;
     }
 
-    for (var ix = x0; ix <= x1; ix++) {
-      put(ix, y0, ix);
-      put(ix, y1, ix);
-    }
-    for (var iy = y0; iy <= y1; iy++) {
-      put(x0, iy, iy);
-      put(x1, iy, iy);
+    for (var d = 0; d < t; d++) {
+      for (var ix = x0; ix <= x1; ix++) {
+        put(ix, y0 + d, ix);
+        put(ix, y1 - d, ix);
+      }
+      for (var iy = y0; iy <= y1; iy++) {
+        put(x0 + d, iy, iy);
+        put(x1 - d, iy, iy);
+      }
     }
   }
 
   /// Steam rising from ([cx], [topY]): three puffs on a loop of [tick].
-  static void steam(PpEngine e, double cx, double topY, int tick) {
+  static void steam(
+    PpEngine e,
+    double cx,
+    double topY,
+    int tick, {
+    int scale = 1,
+  }) {
+    final s = math.max(1, scale);
     for (var n = 0; n < 3; n++) {
       final t = ((tick + n * 5) % 15) / 15.0;
-      final x = cx + math.sin((tick + n * 3) * .5) * 1.6 + (n - 1) * 3;
-      final y = topY - t * 12;
+      final x = cx + math.sin((tick + n * 3) * .5) * 1.6 * s + (n - 1) * 3 * s;
+      final y = topY - t * 12 * s;
       final a = 1 - t;
       for (final d in const [(0, 0), (1, 0), (0, 1)]) {
-        final ix = (x + d.$1).round(), iy = (y + d.$2).round();
-        if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
-        if (a < e.bayerAt(ix, iy)) continue;
-        e.pix[iy * e.W + ix] = e.rgb(236, 240, 244);
+        final bx = (x + d.$1 * s).round();
+        final by = (y + d.$2 * s).round();
+        for (var oy = 0; oy < s; oy++) {
+          final iy = by + oy;
+          if (iy < 0 || iy >= e.H) continue;
+          for (var ox = 0; ox < s; ox++) {
+            final ix = bx + ox;
+            if (ix < 0 || ix >= e.W) continue;
+            if (a < e.bayerAt(ix, iy)) continue;
+            e.pix[iy * e.W + ix] = e.rgb(236, 240, 244);
+          }
+        }
       }
     }
   }
@@ -289,30 +374,35 @@ abstract final class TownRoomFx {
     double cx,
     double cy,
     int dir,
-    int tick,
-  ) {
+    int tick, {
+    int scale = 1,
+  }) {
+    final s = math.max(1, scale);
     final pulse = 0.5 + 0.5 * math.sin(tick * 0.45);
     const gold = [255, 209, 102];
+    final halfW = 4 * s;
     for (var k = 0; k < 3; k++) {
       final fade =
           (k == 0 ? 0.78 : (k == 1 ? 0.60 : 0.42)) * (0.65 + 0.35 * pulse);
-      for (var j = -4; j <= 4; j++) {
-        final along = (j.abs() * 0.62 - k * 2.6).round();
-        final (ix, iy) = switch (dir) {
-          0 => (cx.round() + j, cy.round() + along),
-          2 => (cx.round() + j, cy.round() - along),
-          1 => (cx.round() - along, cy.round() + j),
-          _ => (cx.round() + along, cy.round() + j),
-        };
-        if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
-        final i = iy * e.W + ix;
-        if (e.ground[i] == 0) continue;
-        final c = e.pix[i];
-        e.pix[i] = e.rgb(
-          (c & 255) * (1 - fade) + gold[0] * fade,
-          (c >> 8 & 255) * (1 - fade) + gold[1] * fade,
-          (c >> 16 & 255) * (1 - fade) + gold[2] * fade,
-        );
+      for (var j = -halfW; j <= halfW; j++) {
+        final along = (j.abs() * 0.62 - k * 2.6 * s).round();
+        for (var t = 0; t < s; t++) {
+          final (ix, iy) = switch (dir) {
+            0 => (cx.round() + j, cy.round() + along + t),
+            2 => (cx.round() + j, cy.round() - along - t),
+            1 => (cx.round() - along - t, cy.round() + j),
+            _ => (cx.round() + along + t, cy.round() + j),
+          };
+          if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) continue;
+          final i = iy * e.W + ix;
+          if (e.ground[i] == 0) continue;
+          final c = e.pix[i];
+          e.pix[i] = e.rgb(
+            (c & 255) * (1 - fade) + gold[0] * fade,
+            (c >> 8 & 255) * (1 - fade) + gold[1] * fade,
+            (c >> 16 & 255) * (1 - fade) + gold[2] * fade,
+          );
+        }
       }
     }
   }
