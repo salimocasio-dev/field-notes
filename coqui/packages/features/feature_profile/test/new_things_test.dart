@@ -118,7 +118,7 @@ void main() {
     );
 
     testWidgets(
-      'the sheet shows Contact, Privacy, Licences, the credit line, and the licence text under it',
+      'the sheet shows Contact, Privacy, Licences, the credit line, the licence text, and the dictionary credit under it',
       (tester) async {
         final f = fixture(seed: 'curso');
         await pumpYo(tester, f, about: true);
@@ -132,10 +132,36 @@ void main() {
           credit,
           licenceParagraphs().first,
         ]);
-        expect(texts.skip(6).toList(), licenceParagraphs());
+        expect(texts.skip(6).toList(), [
+          ...licenceParagraphs(),
+          aboutDictionaryCredit,
+        ]);
         expect(find.byKey(const Key('about-contact')), findsOneWidget);
         expect(find.byKey(const Key('about-privacy')), findsOneWidget);
+        expect(
+          find.byKey(const Key('about-dictionary-credit')),
+          findsOneWidget,
+        );
+        expect(find.text(aboutDictionaryCredit), findsOneWidget);
         expect(texts.length, greaterThan(7));
+      },
+    );
+
+    testWidgets(
+      'the dictionary credit is verbatim and appears after the licence text',
+      (tester) async {
+        expect(
+          aboutDictionaryCredit,
+          'Word meanings: Wiktionary (en.wiktionary.org), by its contributors, under CC BY-SA 4.0 (creativecommons.org/licenses/by-sa/4.0). We shortened them. Extracted with wiktextract by Tatu Ylonen (kaikki.org). Which words, and their order: FrequencyWords by Hermit Dave, from OpenSubtitles, CC BY-SA 4.0. The dictionary file is free to copy under the same licence.',
+        );
+        final f = fixture(seed: 'curso');
+        await pumpYo(tester, f, about: true);
+        expect(find.text(aboutDictionaryCredit), findsOneWidget);
+        final texts = textsOf(tester, find.byKey(const ValueKey('about')));
+        expect(
+          texts.indexOf(aboutDictionaryCredit),
+          greaterThan(texts.indexOf(licenceParagraphs().last)),
+        );
       },
     );
 

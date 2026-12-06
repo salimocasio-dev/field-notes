@@ -61,6 +61,10 @@ const String aboutLicencesHeading = 'Licences';
 const String aboutCredit =
     'Map and scene engine: Pixel Plays by Amir Mushich (MIT)';
 
+/// The offline dictionary credit paragraph (Wiktionary, CC BY-SA 4.0).
+const String aboutDictionaryCredit =
+    'Word meanings: Wiktionary (en.wiktionary.org), by its contributors, under CC BY-SA 4.0 (creativecommons.org/licenses/by-sa/4.0). We shortened them. Extracted with wiktextract by Tatu Ylonen (kaikki.org). Which words, and their order: FrequencyWords by Hermit Dave, from OpenSubtitles, CC BY-SA 4.0. The dictionary file is free to copy under the same licence.';
+
 /// The row at the foot of Yo that opens the About sheet.
 const String aboutRow = 'About';
 

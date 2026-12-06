@@ -50,5 +50,12 @@ Widget aboutSheetBody() => Column(
       Text(p, style: NocheType.bodySmall.copyWith(color: NocheColors.label)),
       const SizedBox(height: 12),
     ],
+    const SizedBox(height: 4),
+    Text(
+      aboutDictionaryCredit,
+      key: const Key('about-dictionary-credit'),
+      style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+    ),
+    const SizedBox(height: 12),
   ],
 );
