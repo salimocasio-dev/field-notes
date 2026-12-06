@@ -100,11 +100,33 @@ final class TownKitchen3dScene {
     floorSpace.obstacleRect(2.09, -1.03, 2.83, -0.33, 'prop_houseplant'),
   ]);
 
+  /// Maximum number of `(timeBlock, corner)` bakes held simultaneously.
+  static const int maxCachedCorners = 4;
+
+  final Map<TownRoomCorner, PpEngine> _engines = {};
   final Map<(TownTimeBlock, TownRoomCorner), Town3dCornerBake> _cache = {};
 
+  /// Number of corner bakes currently retained in the LRU cache.
+  int get cachedBakeCount => _cache.length;
+
   /// Returns the lazily baked 3D corner state for `([block], [corner])`.
-  Town3dCornerBake bakeFor(TownTimeBlock block, TownRoomCorner corner) =>
-      _cache.putIfAbsent((block, corner), () => _bake(block, corner));
+  ///
+  /// Retains at most [maxCachedCorners] LRU entries and reuses one [PpEngine]
+  /// per [TownRoomCorner] across time-block changes.
+  Town3dCornerBake bakeFor(TownTimeBlock block, TownRoomCorner corner) {
+    final key = (block, corner);
+    final existing = _cache.remove(key);
+    if (existing != null) {
+      _cache[key] = existing;
+      return existing;
+    }
+    final baked = _bake(block, corner);
+    _cache[key] = baked;
+    while (_cache.length > maxCachedCorners) {
+      _cache.remove(_cache.keys.first);
+    }
+    return baked;
+  }
 
   /// Projects a canonical layout floor position `(lx, ly)` in [corner] view.
   ({double x, double y, double d}) projectFloor(
@@ -143,13 +165,16 @@ final class TownKitchen3dScene {
   }
 
   Town3dCornerBake _bake(TownTimeBlock block, TownRoomCorner corner) {
-    final e = PpEngine(
-      w: width,
-      h: height,
-      s: scale,
-      originX: originX,
-      originY: originY,
-      yaw: corner.yaw,
+    final e = _engines.putIfAbsent(
+      corner,
+      () => PpEngine(
+        w: width,
+        h: height,
+        s: scale,
+        originX: originX,
+        originY: originY,
+        yaw: corner.yaw,
+      ),
     );
     final b = PpBuild(e);
     final (centerRgb, edgeRgb) = switch (block) {
@@ -1329,7 +1354,7 @@ final class TownKitchen3dScene {
                 (x: 0.72, y: 2.66, z: 0.28),
               ),
         worldCenter: const (x: 0.0, y: 2.42, z: 0.0),
-        standPoint: const (x: 108.0, y: 354.0),
+        standPoint: standAtWorld(0.0, 2.29),
         smallThreshold: smallThreshold,
       ),
     );

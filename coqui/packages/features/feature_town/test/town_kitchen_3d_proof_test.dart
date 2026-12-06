@@ -494,6 +494,42 @@ void main() {
         }
       }
     });
+
+    test('TownKitchen3dScene bounds LRU bake cache to maxCachedCorners (4) and reuses engines across time blocks', () {
+      final scene = TownKitchen3dScene(
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+      );
+      final morningSe = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
+      final doorTarget = morningSe.hitTargets.firstWhere(
+        (t) => t.id == 'door_to_living',
+      );
+      expect(doorTarget.standPoint!.x, closeTo(108.0, 0.5));
+      expect(doorTarget.standPoint!.y, closeTo(354.0, 1.5));
+
+      for (final block in const [
+        TownTimeBlock.morning,
+        TownTimeBlock.afternoon,
+        TownTimeBlock.evening,
+        TownTimeBlock.night,
+      ]) {
+        for (final corner in TownRoomCorner.values) {
+          scene.bakeFor(block, corner);
+          expect(
+            scene.cachedBakeCount,
+            lessThanOrEqualTo(TownKitchen3dScene.maxCachedCorners),
+          );
+        }
+      }
+      expect(scene.cachedBakeCount, TownKitchen3dScene.maxCachedCorners);
+
+      // Reusing a corner across time blocks reuses the same PpEngine.
+      final afternoonSe = scene.bakeFor(
+        TownTimeBlock.afternoon,
+        TownRoomCorner.se,
+      );
+      expect(afternoonSe.engine, same(morningSe.engine));
+    });
   });
 
   group('2. 3D Box Hit-Testing, Floor Unprojection & 8-Direction Character Compositing', () {
@@ -1010,6 +1046,139 @@ void main() {
           engine.commands.whereType<TravelTo>().map((c) => c.roomId),
           contains('family_house_living'),
         );
+      },
+    );
+
+    testWidgets(
+      '3D sign overlay scales non-promoted TownSignAnchor from layout coords into 1260x1080 picture coords in Overview and Play zoom',
+      (tester) async {
+        const viewport = Size(390, 844);
+        const dpr = 2.0;
+        tester.view.physicalSize = Size(
+          viewport.width * dpr,
+          viewport.height * dpr,
+        );
+        tester.view.devicePixelRatio = dpr;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final baseRoom = content.rooms['family_house_kitchen']!;
+        final basePack = content.castPack(baseRoom, const ['abuela', 'mama']);
+        const promotedAnchor = TownSignAnchor(
+          id: 'sign_promoted',
+          textKey: 'sign_kitchen_promoted',
+          x: 12,
+          y: 12,
+          w: 60,
+          h: 16,
+        );
+        const wallMenuAnchor = TownSignAnchor(
+          id: 'sign_wall_menu',
+          textKey: 'sign_wall_menu',
+          x: 112,
+          y: 220,
+          w: 44,
+          h: 16,
+        );
+        final roomWithSign = TownRoomLayout(
+          id: baseRoom.id,
+          buildingId: baseRoom.buildingId,
+          level: baseRoom.level,
+          sizeW: baseRoom.sizeW,
+          sizeH: baseRoom.sizeH,
+          spots: baseRoom.spots,
+          touchAreas: baseRoom.touchAreas,
+          signAnchors: const [promotedAnchor, wallMenuAnchor],
+          walkablePolygon: baseRoom.walkablePolygon,
+          dynamicOverlays: baseRoom.dynamicOverlays,
+          doorways: baseRoom.doorways,
+        );
+        final packWithSign = FakeTownPack(
+          layout: basePack.layout,
+          items: basePack.items,
+          rooms: {...basePack.rooms, 'family_house_kitchen': roomWithSign},
+          npcs: basePack.npcs,
+          signs: const {
+            'sign_kitchen_promoted': 'Cocina',
+            'sign_wall_menu': 'Menú',
+          },
+        );
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_kitchen',
+            learnerLevel: CefrLevel.a1,
+          ),
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            MediaQuery(
+              data: const MediaQueryData(size: viewport, devicePixelRatio: dpr),
+              child: TownRoomScreen(
+                services: makeRoomServices(
+                  engine: engine,
+                  pack: packWithSign,
+                  reduceMotion: false,
+                ),
+                spritePack: creators,
+                angledSpritePack: angledCreators,
+                worldSprites: world,
+                pointPack: pointPack,
+                angledPropPack: angledProps,
+                lifeStage: TownSaveStore.lifeStageKid,
+              ),
+            ),
+            surfaceSize: viewport,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final bundle = state.currentVisualBundle!;
+        final picScaleX = bundle.pictureW / roomWithSign.sizeW;
+        final picScaleY = bundle.pictureH / roomWithSign.sizeH;
+
+        void verifyPlacement({required String mode}) {
+          final frame = state.currentFrame;
+          final cam = state.currentCamera;
+          final sx = frame.w / cam[2];
+          final sy = frame.h / cam[3];
+          final expectedX = (wallMenuAnchor.x * picScaleX - cam[0]) * sx;
+          final expectedY = (wallMenuAnchor.y * picScaleY - cam[1]) * sy;
+          final expectedW = wallMenuAnchor.w * picScaleX * sx;
+          final expectedH = wallMenuAnchor.h * picScaleY * sy;
+
+          final overlay = tester.widget<TownSignOverlay>(
+            find.byType(TownSignOverlay),
+          );
+          final placement = overlay.signs.firstWhere(
+            (s) => s.id == 'sign_wall_menu',
+          );
+          expect(placement.x, closeTo(expectedX, 0.5), reason: '$mode x');
+          expect(placement.y, closeTo(expectedY, 0.5), reason: '$mode y');
+          expect(placement.w, closeTo(expectedW, 0.5), reason: '$mode w');
+          expect(placement.h, closeTo(expectedH, 0.5), reason: '$mode h');
+          expect(
+            placement.w,
+            greaterThan(wallMenuAnchor.w * sx * 2.0),
+            reason: '$mode must use 1260x1080 picture scale, not 216x384',
+          );
+        }
+
+        // Play zoom when in view.
+        expect(state.cameraZoom, 2);
+        verifyPlacement(mode: 'play');
+
+        // Overview zoom.
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
+        expect(state.cameraZoom, 1);
+        verifyPlacement(mode: 'overview');
       },
     );
   });

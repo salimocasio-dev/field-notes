@@ -6086,12 +6086,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
         ? [
             for (final anchor in bundle.layout.signAnchors)
               () {
+                final picScaleX =
+                    bundle.pictureW / math.max(1, bundle.layout.sizeW);
+                final picScaleY =
+                    bundle.pictureH / math.max(1, bundle.layout.sizeH);
                 final sx = _frame.w / _cam[2];
                 final sy = _frame.h / _cam[3];
-                final x = (anchor.x - _cam[0]) * sx;
-                final y = (anchor.y - _cam[1]) * sy;
-                final w = anchor.w * sx;
-                final h = anchor.h * sy;
+                final x = (anchor.x * picScaleX - _cam[0]) * sx;
+                final y = (anchor.y * picScaleY - _cam[1]) * sy;
+                final w = anchor.w * picScaleX * sx;
+                final h = anchor.h * picScaleY * sy;
                 final visible =
                     w > 0 &&
                     h > 0 &&
