@@ -1,0 +1,437 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:feature_town/src/town_sprite_scaler.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+
+/// The four 30°-pitched diagonal viewing corners baked in `town_props_angled`.
+enum TownAngledPropCorner {
+  frontRight('front_right'),
+  backRight('back_right'),
+  backLeft('back_left'),
+  frontLeft('front_left');
+
+  const TownAngledPropCorner(this.id);
+
+  final String id;
+
+  /// Resolves the baked prop corner for a prop facing [propFacingYaw] viewed
+  /// from a diorama camera at [cameraCornerYaw].
+  static TownAngledPropCorner fromWorldYaw({
+    required double propFacingYaw,
+    required double cameraCornerYaw,
+  }) {
+    final relYaw = (math.pi / 4) - (propFacingYaw - cameraCornerYaw);
+    final q = (((relYaw / (math.pi / 2)).floor()) % 4 + 4) % 4;
+    return TownAngledPropCorner.values[q];
+  }
+}
+
+/// Decoded angled prop sprite with its grounded base anchor inside [sprite].
+final class TownAngledPropSprite {
+  const TownAngledPropSprite({
+    required this.sprite,
+    required this.anchorX,
+    required this.anchorY,
+  });
+
+  final Sprite sprite;
+  final int anchorX;
+  final int anchorY;
+}
+
+final class _AngledCornerCell {
+  const _AngledCornerCell({
+    required this.offset,
+    required this.length,
+    required this.ax,
+    required this.ay,
+  });
+
+  final int offset;
+  final int length;
+  final double ax;
+  final double ay;
+}
+
+final class _AngledPropAsset {
+  const _AngledPropAsset({
+    required this.id,
+    required this.cellWidth,
+    required this.cellHeight,
+    required this.rgba,
+    required this.palette,
+    required this.corners,
+  });
+
+  final String id;
+  final int cellWidth;
+  final int cellHeight;
+  final bool rgba;
+  final Uint32List palette;
+  final Map<TownAngledPropCorner, _AngledCornerCell> corners;
+}
+
+final class _CroppedAngledCell {
+  const _CroppedAngledCell({
+    required this.pixels,
+    required this.ax,
+    required this.ay,
+  });
+
+  final TownPixels pixels;
+  final double ax;
+  final double ay;
+}
+
+/// Pure-Dart loader and RLE decoder for the 4-corner 30°-pitched high-res
+/// prop bundle (`town_props_angled_manifest.json` +
+/// `town_props_angled_sprites.bin`).
+class TownAngledPropPack {
+  TownAngledPropPack._(this._bin, this._assets);
+
+  static const String _pkgManifestKey =
+      'packages/feature_town/assets/town_props_angled_manifest.json';
+  static const String _localManifestKey =
+      'assets/town_props_angled_manifest.json';
+  static const String _pkgBinKey =
+      'packages/feature_town/assets/town_props_angled_sprites.bin';
+  static const String _localBinKey = 'assets/town_props_angled_sprites.bin';
+
+  static Future<TownAngledPropPack>? _cachedRootPack;
+  static TownAngledPropPack? _loadedRoot;
+
+  /// The root pack when it has already loaded, else null.
+  static TownAngledPropPack? get loadedOrNull => _loadedRoot;
+
+  final Uint8List _bin;
+  final Map<String, _AngledPropAsset> _assets;
+  final Map<String, _CroppedAngledCell> _cropped = {};
+  final Map<String, TownAngledPropSprite> _scaled = {};
+
+  /// Clears the cached default [rootBundle] pack (for unit tests).
+  @visibleForTesting
+  static void resetCacheForTest() {
+    _cachedRootPack = null;
+    _loadedRoot = null;
+  }
+
+  /// Loads and decodes the pack from [bundle] (or [rootBundle], cached after
+  /// the first load). A failed load is not remembered so the next call retries.
+  static Future<TownAngledPropPack> load({AssetBundle? bundle}) {
+    if (bundle == null || identical(bundle, rootBundle)) {
+      return _cachedLoad(rootBundle);
+    }
+    return _loadFromBundle(bundle);
+  }
+
+  /// Exercises the cached root-bundle loader against [bundle] in tests.
+  @visibleForTesting
+  static Future<TownAngledPropPack> loadCachedForTest(AssetBundle bundle) =>
+      _cachedLoad(bundle);
+
+  static Future<TownAngledPropPack> _cachedLoad(AssetBundle bundle) {
+    return _cachedRootPack ??= _loadFromBundle(bundle).then(
+      (pack) {
+        _loadedRoot = pack;
+        return pack;
+      },
+      onError: (Object err, StackTrace st) {
+        _cachedRootPack = null;
+        Error.throwWithStackTrace(err, st);
+      },
+    );
+  }
+
+  static Future<TownAngledPropPack> _loadFromBundle(AssetBundle bundle) async {
+    String manifest;
+    try {
+      manifest = await bundle.loadString(_pkgManifestKey);
+    } on Object {
+      manifest = await bundle.loadString(_localManifestKey);
+    }
+    ByteData bin;
+    try {
+      bin = await bundle.load(_pkgBinKey);
+    } on Object {
+      bin = await bundle.load(_localBinKey);
+    }
+    return decode(
+      manifest,
+      bin.buffer.asUint8List(bin.offsetInBytes, bin.lengthInBytes),
+    );
+  }
+
+  /// Decodes a pack from manifest JSON text and RLE binary bytes. Only the
+  /// index is parsed here; corner cells decode and crop lazily on demand.
+  static TownAngledPropPack decode(String manifestJson, Uint8List binBytes) {
+    final root = jsonDecode(manifestJson) as Map<String, dynamic>;
+    final raw = root['sprites'] as Map<String, dynamic>?;
+    if (raw == null || raw.isEmpty) {
+      throw const FormatException(
+        'Angled prop manifest must define at least one sprite',
+      );
+    }
+    final assets = <String, _AngledPropAsset>{};
+    for (final entry in raw.entries) {
+      final j = entry.value as Map<String, dynamic>;
+      final encoding = j['encoding'] as String;
+      if (encoding != 'indexed_rle' && encoding != 'rgba_rle') {
+        throw FormatException('Unknown angled prop encoding "$encoding"');
+      }
+      final pal = (j['palette'] as List<dynamic>?) ?? const [];
+      final palette = Uint32List(pal.length);
+      for (var i = 0; i < pal.length; i++) {
+        palette[i] = (pal[i] as num).toInt() & 0xFFFFFFFF;
+      }
+      final defaultAx = (j['ax'] as num?)?.toDouble() ?? 0.0;
+      final defaultAy = (j['ay'] as num?)?.toDouble() ?? 0.0;
+      final poses = j['poses'] as Map<String, dynamic>;
+      final pose =
+          (poses['default'] ?? poses.values.first) as Map<String, dynamic>;
+      final dirsJson = pose['directions'] as Map<String, dynamic>;
+      final corners = <TownAngledPropCorner, _AngledCornerCell>{};
+      for (final corner in TownAngledPropCorner.values) {
+        final list = dirsJson[corner.id] as List<dynamic>?;
+        if (list == null || list.isEmpty) continue;
+        final c = list.first as Map<String, dynamic>;
+        corners[corner] = _AngledCornerCell(
+          offset: (c['offset'] as num).toInt(),
+          length: (c['length'] as num).toInt(),
+          ax: (c['ax'] as num?)?.toDouble() ?? defaultAx,
+          ay: (c['ay'] as num?)?.toDouble() ?? defaultAy,
+        );
+      }
+      if (corners.isEmpty) {
+        throw FormatException(
+          'Angled prop ${entry.key} has no corner directions',
+        );
+      }
+      assets[entry.key] = _AngledPropAsset(
+        id: entry.key,
+        cellWidth: (j['cellWidth'] as num).toInt(),
+        cellHeight: (j['cellHeight'] as num).toInt(),
+        rgba: encoding == 'rgba_rle',
+        palette: palette,
+        corners: Map.unmodifiable(corners),
+      );
+    }
+    return TownAngledPropPack._(binBytes, Map.unmodifiable(assets));
+  }
+
+  /// Whether [id] exists in this pack.
+  bool contains(String id) => _assets.containsKey(id);
+
+  /// Every sprite ID in this pack.
+  Iterable<String> get ids => _assets.keys;
+
+  /// Number of sprite assets in this pack.
+  int get length => _assets.length;
+
+  _CroppedAngledCell? _croppedCell(String id, TownAngledPropCorner corner) {
+    final asset = _assets[id];
+    if (asset == null) return null;
+    final usedCorner = asset.corners.containsKey(corner)
+        ? corner
+        : (asset.corners.containsKey(TownAngledPropCorner.frontRight)
+              ? TownAngledPropCorner.frontRight
+              : asset.corners.keys.first);
+    final cell = asset.corners[usedCorner]!;
+    return _cropped.putIfAbsent('$id|${usedCorner.id}', () {
+      final raw = _decodeCell(asset, cell);
+      final cw = asset.cellWidth;
+      final ch = asset.cellHeight;
+      var x0 = cw;
+      var y0 = ch;
+      var x1 = -1;
+      var y1 = -1;
+      for (var y = 0; y < ch; y++) {
+        final row = y * cw;
+        for (var x = 0; x < cw; x++) {
+          final c = raw[row + x];
+          if (((c >>> 24) & 0xFF) == 0) continue;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+      if (x1 < x0) {
+        return _CroppedAngledCell(
+          pixels: TownPixels(1, 1, Uint32List(1)),
+          ax: 0.0,
+          ay: 0.0,
+        );
+      }
+      final w = x1 - x0 + 1;
+      final h = y1 - y0 + 1;
+      final out = Uint32List(w * h);
+      for (var y = 0; y < h; y++) {
+        final srcRow = (y0 + y) * cw + x0;
+        final dstRow = y * w;
+        for (var x = 0; x < w; x++) {
+          out[dstRow + x] = raw[srcRow + x];
+        }
+      }
+      return _CroppedAngledCell(
+        pixels: TownPixels(w, h, out),
+        ax: cell.ax - x0,
+        ay: cell.ay - y0,
+      );
+    });
+  }
+
+  /// Returns the smooth-resampled, anchor-adjusted sprite for [id] at [corner].
+  ///
+  /// When [xSlice] is provided (e.g., to extract one utensil from
+  /// `prop_cutlery`), horizontal slice bounds are mirrored on `backRight` /
+  /// `backLeft` corners, trimmed to the slice's non-transparent bounding box,
+  /// and assigned local base anchor `(subW * 0.5, subH * 0.86)`.
+  TownAngledPropSprite? sprite(
+    String id, {
+    required TownAngledPropCorner corner,
+    int? height,
+    int? width,
+    (double, double)? xSlice,
+  }) {
+    final sliceKey = xSlice == null ? '' : '${xSlice.$1},${xSlice.$2}';
+    final key = '$id|${corner.id}|${height ?? ''}|${width ?? ''}|$sliceKey';
+    final hit = _scaled[key];
+    if (hit != null) return hit;
+
+    final cropped = _croppedCell(id, corner);
+    if (cropped == null) return null;
+
+    var src = cropped.pixels;
+    var srcAx = cropped.ax;
+    var srcAy = cropped.ay;
+
+    if (xSlice != null) {
+      final (s0, s1) =
+          (corner == TownAngledPropCorner.backRight ||
+              corner == TownAngledPropCorner.backLeft)
+          ? (1.0 - xSlice.$2, 1.0 - xSlice.$1)
+          : xSlice;
+      final sliceX0 = (s0 * src.w).floor().clamp(0, src.w - 1);
+      final sliceX1 = (s1 * src.w).ceil().clamp(sliceX0 + 1, src.w);
+      var sx0 = src.w;
+      var sy0 = src.h;
+      var sx1 = -1;
+      var sy1 = -1;
+      for (var y = 0; y < src.h; y++) {
+        final row = y * src.w;
+        for (var x = sliceX0; x < sliceX1; x++) {
+          if (((src.px[row + x] >>> 24) & 0xFF) == 0) continue;
+          if (x < sx0) sx0 = x;
+          if (x > sx1) sx1 = x;
+          if (y < sy0) sy0 = y;
+          if (y > sy1) sy1 = y;
+        }
+      }
+      if (sx1 >= sx0) {
+        final subW = sx1 - sx0 + 1;
+        final subH = sy1 - sy0 + 1;
+        final subPx = Uint32List(subW * subH);
+        for (var y = 0; y < subH; y++) {
+          final srcRow = (sy0 + y) * src.w + sx0;
+          final dstRow = y * subW;
+          for (var x = 0; x < subW; x++) {
+            subPx[dstRow + x] = src.px[srcRow + x];
+          }
+        }
+        src = TownPixels(subW, subH, subPx);
+        srcAx = subW * 0.5;
+        srcAy = subH * 0.86;
+      }
+    }
+
+    final int tw;
+    final int th;
+    if (height != null && width != null) {
+      tw = math.max(1, width);
+      th = math.max(1, height);
+    } else if (height != null) {
+      th = math.max(1, height);
+      tw = math.max(1, (src.w * th / src.h).round());
+    } else if (width != null) {
+      tw = math.max(1, width);
+      th = math.max(1, (src.h * tw / src.w).round());
+    } else {
+      tw = src.w;
+      th = src.h;
+    }
+
+    final resampled = TownSpriteScaler.smoothScale(src, tw, th);
+    final anchorX = (srcAx * tw / src.w).round().clamp(0, tw - 1);
+    final anchorY = (srcAy * th / src.h).round().clamp(0, th - 1);
+    final result = TownAngledPropSprite(
+      sprite: Sprite(resampled.w, resampled.h, resampled.px),
+      anchorX: anchorX,
+      anchorY: anchorY,
+    );
+    _scaled[key] = result;
+    return result;
+  }
+
+  Uint32List _decodeCell(_AngledPropAsset a, _AngledCornerCell c) {
+    final size = a.cellWidth * a.cellHeight;
+    final bin = _bin;
+    if (c.offset < 0 || c.length < 0 || c.offset + c.length > bin.length) {
+      throw RangeError(
+        'RLE slice [${c.offset}..${c.offset + c.length}) out of bounds (${bin.length})',
+      );
+    }
+    final out = Uint32List(size);
+    var pos = 0;
+    final end = c.offset + c.length;
+    if (a.rgba) {
+      if (c.length % 5 != 0) {
+        throw FormatException(
+          'RGBA RLE slice length ${c.length} at ${c.offset} is not a multiple of 5',
+        );
+      }
+      for (var i = c.offset; i < end; i += 5) {
+        final count = bin[i];
+        if (count == 0 || pos + count > size) {
+          throw FormatException('Invalid RGBA RLE run $count at $pos ($size)');
+        }
+        final v =
+            (bin[i + 4] << 24) |
+            (bin[i + 3] << 16) |
+            (bin[i + 2] << 8) |
+            bin[i + 1];
+        out.fillRange(pos, pos + count, v & 0xFFFFFFFF);
+        pos += count;
+      }
+    } else {
+      if (c.length.isOdd) {
+        throw FormatException(
+          'Odd RLE slice length ${c.length} at ${c.offset}',
+        );
+      }
+      for (var i = c.offset; i < end; i += 2) {
+        final count = bin[i];
+        final index = bin[i + 1];
+        if (count == 0 || pos + count > size) {
+          throw FormatException('Invalid RLE run $count at $pos ($size)');
+        }
+        if (index >= a.palette.length) {
+          throw FormatException(
+            'Palette index $index out of range for ${a.id}',
+          );
+        }
+        out.fillRange(pos, pos + count, a.palette[index]);
+        pos += count;
+      }
+    }
+    if (pos != size) {
+      throw FormatException(
+        'RLE slice at ${c.offset} decoded $pos pixels, expected $size',
+      );
+    }
+    return out;
+  }
+}

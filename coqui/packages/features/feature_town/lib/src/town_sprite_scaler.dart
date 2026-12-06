@@ -139,4 +139,123 @@ abstract final class TownSpriteScaler {
     }
     return TownPixels(w, h, out);
   }
+
+  /// Smooth premultiplied-alpha resampling of [src] to [tw] x [th] preserving
+  /// full 8-bit edge alpha (no EPX and no dark pixel-art outline).
+  ///
+  /// Uses area averaging when downscaling (`tw <= src.w && th <= src.h`) and
+  /// bilinear interpolation when upscaling (`tw > src.w || th > src.h`).
+  static TownPixels smoothScale(TownPixels src, int tw, int th) {
+    if (tw < 1 || th < 1) {
+      throw ArgumentError('Target size must be positive: ${tw}x$th');
+    }
+    if (src.w == tw && src.h == th) return src;
+    if (tw <= src.w && th <= src.h) {
+      return _premulAreaDown(src, tw, th);
+    }
+    return _premulBilinearUp(src, tw, th);
+  }
+
+  static TownPixels _premulAreaDown(TownPixels s, int tw, int th) {
+    final out = Uint32List(tw * th);
+    final sx = s.w / tw;
+    final sy = s.h / th;
+    for (var y = 0; y < th; y++) {
+      final y0 = y * sy;
+      final y1 = (y + 1) * sy;
+      final iy0 = y0.floor();
+      final iy1 = math.min(s.h, y1.ceil());
+      for (var x = 0; x < tw; x++) {
+        final x0 = x * sx;
+        final x1 = (x + 1) * sx;
+        final ix0 = x0.floor();
+        final ix1 = math.min(s.w, x1.ceil());
+        var wr = 0.0;
+        var wg = 0.0;
+        var wb = 0.0;
+        var wa = 0.0;
+        var wt = 0.0;
+        for (var iy = iy0; iy < iy1; iy++) {
+          final fy = math.min(y1, iy + 1) - math.max(y0, iy);
+          if (fy <= 0) continue;
+          final rowOff = iy * s.w;
+          for (var ix = ix0; ix < ix1; ix++) {
+            final fx = math.min(x1, ix + 1) - math.max(x0, ix);
+            if (fx <= 0) continue;
+            final w = fx * fy;
+            wt += w;
+            final c = s.px[rowOff + ix];
+            final a = (c >>> 24) & 0xFF;
+            if (a == 0) continue;
+            final aw = a * w;
+            wa += aw;
+            wr += (c & 0xFF) * aw;
+            wg += ((c >>> 8) & 0xFF) * aw;
+            wb += ((c >>> 16) & 0xFF) * aw;
+          }
+        }
+        if (wt <= 0 || wa <= 0) continue;
+        final outA = (wa / wt).round().clamp(0, 255);
+        if (outA == 0) continue;
+        final outR = (wr / wa).round().clamp(0, 255);
+        final outG = (wg / wa).round().clamp(0, 255);
+        final outB = (wb / wa).round().clamp(0, 255);
+        out[y * tw + x] =
+            ((outA << 24) | (outB << 16) | (outG << 8) | outR) & 0xFFFFFFFF;
+      }
+    }
+    return TownPixels(tw, th, out);
+  }
+
+  static TownPixels _premulBilinearUp(TownPixels s, int tw, int th) {
+    final out = Uint32List(tw * th);
+    final sxScale = s.w / tw;
+    final syScale = s.h / th;
+    for (var y = 0; y < th; y++) {
+      final sy = ((y + 0.5) * syScale - 0.5).clamp(0.0, (s.h - 1).toDouble());
+      final y0 = sy.floor();
+      final y1 = math.min(s.h - 1, y0 + 1);
+      final fy = sy - y0;
+      final invFy = 1.0 - fy;
+      final row0 = y0 * s.w;
+      final row1 = y1 * s.w;
+      for (var x = 0; x < tw; x++) {
+        final sx = ((x + 0.5) * sxScale - 0.5).clamp(0.0, (s.w - 1).toDouble());
+        final x0 = sx.floor();
+        final x1 = math.min(s.w - 1, x0 + 1);
+        final fx = sx - x0;
+        final invFx = 1.0 - fx;
+
+        var wr = 0.0;
+        var wg = 0.0;
+        var wb = 0.0;
+        var wa = 0.0;
+
+        void sample(int c, double weight) {
+          final a = (c >>> 24) & 0xFF;
+          if (a == 0) return;
+          final aw = a * weight;
+          wa += aw;
+          wr += (c & 0xFF) * aw;
+          wg += ((c >>> 8) & 0xFF) * aw;
+          wb += ((c >>> 16) & 0xFF) * aw;
+        }
+
+        sample(s.px[row0 + x0], invFx * invFy);
+        sample(s.px[row0 + x1], fx * invFy);
+        sample(s.px[row1 + x0], invFx * fy);
+        sample(s.px[row1 + x1], fx * fy);
+
+        if (wa <= 1e-6) continue;
+        final outA = wa.round().clamp(0, 255);
+        if (outA == 0) continue;
+        final outR = (wr / wa).round().clamp(0, 255);
+        final outG = (wg / wa).round().clamp(0, 255);
+        final outB = (wb / wa).round().clamp(0, 255);
+        out[y * tw + x] =
+            ((outA << 24) | (outB << 16) | (outG << 8) | outR) & 0xFFFFFFFF;
+      }
+    }
+    return TownPixels(tw, th, out);
+  }
 }
