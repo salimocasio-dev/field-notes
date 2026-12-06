@@ -3,9 +3,12 @@ import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/quests/town_room_quest.dart';
 import 'package:feature_town/src/rooms/shells_generic.dart';
+import 'package:feature_town/src/rooms/town_front_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/rooms/town_room_baker.dart';
@@ -336,20 +339,22 @@ class TownRoomVisualBundle {
 
     final touch = <TownTouchArea>[
       for (final ta in layout.touchAreas)
-        if (plan.touchRects[ta.id] != null && plan.touchRects[ta.id]!.w > 0)
-          () {
-            final r = fit(plan.touchRects[ta.id]!);
-            return TownTouchArea(
-              id: ta.id,
-              itemId: ta.itemId,
-              x: r.x,
-              y: r.y,
-              w: r.w,
-              h: r.h,
-            );
-          }()
-        else
-          ta,
+        if (!(layout.id == 'family_house_front' &&
+            ta.id == 'ta_fh_front_grandparent'))
+          if (plan.touchRects[ta.id] != null && plan.touchRects[ta.id]!.w > 0)
+            () {
+              final r = fit(plan.touchRects[ta.id]!);
+              return TownTouchArea(
+                id: ta.id,
+                itemId: ta.itemId,
+                x: r.x,
+                y: r.y,
+                w: r.w,
+                h: r.h,
+              );
+            }()
+          else
+            ta,
     ];
     final spots = <String, TownPoint>{
       ...layout.spots,
@@ -1052,7 +1057,51 @@ class TownRoomVisualBundle {
     TownLifeStage? lifeStage,
     Map<String, Object?> worldFlags = const {},
     TownRoomCorner corner = TownRoomCorner.se,
+    TownRoomPlaySnapshot? roomPlaySnapshot,
   }) {
+    final effectiveFlags = <String>{...activeFlags};
+    if (roomPlaySnapshot != null) {
+      final doorState = roomPlaySnapshot.fixtures['porch_door']?.state;
+      if (doorState == 'open') {
+        effectiveFlags.add('family_front_door_open');
+      } else {
+        effectiveFlags.remove('family_front_door_open');
+      }
+      final shutterState = roomPlaySnapshot.fixtures['porch_shutters']?.state;
+      if (shutterState == 'closed') {
+        effectiveFlags.add('porch_shutters_closed');
+      } else {
+        effectiveFlags.remove('porch_shutters_closed');
+      }
+      for (final entry in roomPlaySnapshot.fixtures.entries) {
+        if (entry.value.kind == TownFixtureKind.plant &&
+            entry.value.state == 'drooping') {
+          effectiveFlags.add('porch_plant_${entry.key}_drooping');
+        }
+      }
+      for (final entry in roomPlaySnapshot.things.entries) {
+        if (entry.value.isHeld) {
+          effectiveFlags.add('porch_thing_held_${entry.key}');
+        }
+      }
+      final bottle = roomPlaySnapshot.things['porch_water_bottle'];
+      if (bottle != null) {
+        effectiveFlags.add('porch_water_pours_${bottle.poursLeft.clamp(0, 3)}');
+      }
+      final waterGlass = roomPlaySnapshot.things['porch_water_glass'];
+      if (waterGlass?.liquidId == 'water') {
+        effectiveFlags.add('porch_water_glass_water');
+      }
+      final juiceGlass = roomPlaySnapshot.things['porch_mama_juice'];
+      if (juiceGlass != null) {
+        if (juiceGlass.liquidId == 'water') {
+          effectiveFlags.add('porch_mama_juice_water');
+        } else if (juiceGlass.liquidId == null) {
+          effectiveFlags.add('porch_mama_juice_empty');
+        }
+      }
+    }
+
     final actors = <TownSpriteActor>[];
     // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing
     final feedback = <TownSpriteActor>[];
@@ -1099,6 +1148,58 @@ class TownRoomVisualBundle {
       );
     }
 
+    final hasJuiceMoustache =
+        roomPlaySnapshot?.activeCosmetics.contains('juice_moustache') ?? false;
+    final canDrawMoustache =
+        hasJuiceMoustache &&
+        (useAngled3d
+            ? !playerDir8!.isRearFacing
+            : playerDirection != CreatorDirection.back);
+    if (canDrawMoustache) {
+      final cellW = useAngled3d ? angledSpritePack.cellWidth : 48;
+      final cellH = useAngled3d ? angledSpritePack.cellHeight : 64;
+      final bodyFrame = useAngled3d
+          ? CharacterCompositor.resolveBodyFrame8(
+              pack: angledSpritePack,
+              rawAppearance: snapshot.appearance,
+              direction: playerDir8!,
+              pose: playerPose,
+              frameIndex: frameIndex,
+            )
+          : (spritePack != null && spritePack.bodies.isNotEmpty
+                ? CharacterCompositor.resolveBodyFrame(
+                    pack: spritePack,
+                    rawAppearance: snapshot.appearance,
+                    direction: playerDirection,
+                    pose: playerPose,
+                    frameIndex: frameIndex,
+                  )
+                : null);
+      final double bias;
+      if (useAngled3d) {
+        bias = switch (playerDir8!) {
+          CharacterDirection8.right || CharacterDirection8.frontRight => 1.0,
+          CharacterDirection8.left || CharacterDirection8.frontLeft => -1.0,
+          _ => 0.0,
+        };
+      } else {
+        bias = switch (playerDirection) {
+          CreatorDirection.right => 1.0,
+          CreatorDirection.left => -1.0,
+          _ => 0.0,
+        };
+      }
+      TownRoomArt.paintJuiceMoustache(
+        composedPlayer,
+        w: cellW,
+        h: cellH,
+        headX: bodyFrame?.headX ?? (cellW * 0.5),
+        headY: bodyFrame?.headY ?? (cellH * 0.28),
+        headRadiusPx: bodyFrame?.headRadiusPx ?? (cellH * 0.095),
+        horizontalBias: bias,
+      );
+    }
+
     final slumpOffsetY = switch (snapshot.slumpTier) {
       SlumpTier.none => 0,
       SlumpTier.mild => 2,
@@ -1115,16 +1216,17 @@ class TownRoomVisualBundle {
       w: useAngled3d ? angledSpritePack.cellWidth : 48,
       h: useAngled3d ? angledSpritePack.cellHeight : 64,
     );
+    final jmSuffix = canDrawMoustache ? '|jm' : '';
     if (useAngled3d) {
       playerRoomSprite = TownRoomFx.cropAndSmoothScale(
         playerRoomSprite,
-        'p3d|${_appearanceKey(snapshot.appearance)}|${playerDir8!.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}',
+        'p3d|${_appearanceKey(snapshot.appearance)}|${playerDir8!.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}$jmSuffix',
         factor: TownRoomFx.isKidBody(snapshot.appearance.bodyId) ? 1.02 : 1.32,
       );
     } else if (TownRoomFx.isKidBody(snapshot.appearance.bodyId)) {
       playerRoomSprite = TownRoomFx.kidSprite(
         playerRoomSprite,
-        'p|${_appearanceKey(snapshot.appearance)}|${playerDirection.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}',
+        'p|${_appearanceKey(snapshot.appearance)}|${playerDirection.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}$jmSuffix',
       );
     }
     playerRoomSprite = TownRoomFx.lit(playerRoomSprite, light);
@@ -1172,21 +1274,44 @@ class TownRoomVisualBundle {
       isA1KidMode: resolvedKidMode,
       lifeStage: lifeStage,
       worldFlags: worldFlags,
-    );
+    ).toList();
+    final roomPlayGuestById = <String, TownRoomGuestState>{};
+    if (roomPlaySnapshot != null) {
+      for (final g in roomPlaySnapshot.guests.values) {
+        roomPlayGuestById[g.npcId] = g;
+        if (g.visible &&
+            (g.location == 'porch' || g.location == 'holding_door') &&
+            !npcs.any((n) => n.id == g.npcId)) {
+          final guestNpc = pack.npcs[g.npcId];
+          if (guestNpc != null) npcs.add(guestNpc);
+        }
+      }
+    }
     final effectiveCompanionId =
         (companionNpcId != null && npcs.any((n) => n.id == companionNpcId))
         ? companionNpcId
         : null;
 
-    ({double x, double y})? explicitSpotFor(TownNpc npc) =>
-        layout.spots['${npc.id}_spot'] ??
-        (npc.id == effectiveCompanionId
-            ? layout.spots['companion_spot']
-            : null) ??
-        layout.spots[npc.id] ??
-        layout.spots['npc_${npc.id}'] ??
-        layout.spots[npc.role] ??
-        (npc.role == 'clerk' ? layout.spots['clerk'] : null);
+    ({double x, double y})? explicitSpotFor(TownNpc npc) {
+      final guest = roomPlayGuestById[npc.id];
+      if (guest != null) {
+        if (guest.location == 'holding_door') {
+          final doorSpot = layout.spots['abuela_door_spot'];
+          if (doorSpot != null) return doorSpot;
+        }
+        if (guest.spotId != null && layout.spots[guest.spotId!] != null) {
+          return layout.spots[guest.spotId!];
+        }
+      }
+      return layout.spots['${npc.id}_spot'] ??
+          (npc.id == effectiveCompanionId
+              ? layout.spots['companion_spot']
+              : null) ??
+          layout.spots[npc.id] ??
+          layout.spots['npc_${npc.id}'] ??
+          layout.spots[npc.role] ??
+          (npc.role == 'clerk' ? layout.spots['clerk'] : null);
+    }
 
     var fallbackCount = 0;
     for (final npc in npcs) {
@@ -1232,6 +1357,53 @@ class TownRoomVisualBundle {
         d: p3d.d,
         shadowR: 0.45,
       ));
+    }
+
+    // Carried item in kid's hands (3D & 2D).
+    final heldThingId = roomPlaySnapshot?.heldThingId;
+    final heldThingState = heldThingId != null
+        ? roomPlaySnapshot?.things[heldThingId]
+        : null;
+    if (heldThingState != null) {
+      final rawHeld = TownRoomArt.buildPorchHeldThingSprite(
+        itemId: heldThingState.itemId,
+        poursLeft: heldThingState.poursLeft,
+        maxPours: heldThingState.maxPours,
+        liquidId: heldThingState.liquidId,
+      );
+      if (bake3d != null) {
+        final scaledHeld = TownRoomFx.lit(
+          TownRoomFx.scaleNearest(rawHeld, 3),
+          light,
+        );
+        final p3d = bake3d.projectFloor(clampedPlayer.x, clampedPlayer.y);
+        final handSide =
+            (playerDir8 == CharacterDirection8.left ||
+                playerDir8 == CharacterDirection8.frontLeft ||
+                playerDirection == CreatorDirection.left)
+            ? -1.0
+            : 1.0;
+        actors3d.add((
+          sprite: scaledHeld,
+          lx: clampedPlayer.x,
+          ly: clampedPlayer.y,
+          sx: p3d.x + handSide * playerRoomSprite.w * 0.34,
+          sy: p3d.y + effectiveSlumpOffsetY - playerRoomSprite.h * 0.28,
+          d: p3d.d + 0.04,
+          shadowR: 0.0,
+        ));
+      } else {
+        final litHeld = TownRoomFx.lit(rawHeld, light);
+        final handSide = playerDirection == CreatorDirection.left ? -1.0 : 1.0;
+        actors.add(
+          TownSpriteActor(
+            id: 'player_held_thing',
+            sprite: litHeld,
+            x: clampedPlayer.x + handSide * 8.0,
+            y: clampedPlayer.y + slumpOffsetY - playerRoomSprite.h * 0.28,
+          ),
+        );
+      }
     }
 
     TownPicRect hitRectFor(double cx, double cy, double w, double h) => (
@@ -1347,7 +1519,10 @@ class TownRoomVisualBundle {
         final npcWorldYaw = isCompanion
             ? (companionWorldYaw ??
                   math.atan2(playerW.y - npcW.y, playerW.x - npcW.x))
-            : (npcWorldYaws[npc.id] ?? (math.pi / 2));
+            : (npcWorldYaws[npc.id] ??
+                  (roomPlayGuestById.containsKey(npc.id)
+                      ? math.atan2(playerW.y - npcW.y, playerW.x - npcW.x)
+                      : (math.pi / 2)));
         final npcDir8 = CharacterDirection8.fromWorldYaw(
           characterFacingYaw: npcWorldYaw,
           cameraCornerYaw: corner.yaw,
@@ -1475,13 +1650,73 @@ class TownRoomVisualBundle {
       }
     }
 
+    // Window guest (e.g., Abuela behind the open colonial window).
+    Sprite? windowGuestSprite;
+    if (bake3d != null &&
+        scene3d is TownFront3dScene &&
+        roomPlaySnapshot != null) {
+      final abuelaGuest = roomPlaySnapshot.guests['abuela'];
+      final shuttersOpen =
+          roomPlaySnapshot.fixtures['porch_shutters']?.state == 'open';
+      final abuelaNpc = pack.npcs['abuela'];
+      if (abuelaGuest != null &&
+          abuelaGuest.visible &&
+          abuelaGuest.location == 'at_window' &&
+          shuttersOpen &&
+          abuelaNpc != null) {
+        final rawWindowNpc = useAngled3d
+            ? TownRoomArt.composeNpcSprite8(
+                spritePack: angledSpritePack,
+                appearance: abuelaNpc.appearance,
+                frameIndex: (animTick ~/ 5) % 2,
+                direction: CharacterDirection8.fromWorldYaw(
+                  characterFacingYaw: math.pi / 2,
+                  cameraCornerYaw: corner.yaw,
+                ),
+                pose: TownNpcPose.idle,
+              )
+            : TownRoomArt.composeNpcSprite(
+                spritePack: spritePack,
+                appearance: abuelaNpc.appearance,
+                frameIndex: (animTick ~/ 5) % 2,
+                direction: CreatorDirection.front,
+                pose: TownNpcPose.idle,
+              );
+        final croppedWindowNpc = TownRoomFx.cropAndSmoothScale(
+          rawWindowNpc,
+          'win|abuela|${corner.name}|${(animTick ~/ 5) % 2}',
+          factor: 1.0,
+        );
+        windowGuestSprite = TownRoomFx.lit(croppedWindowNpc, light);
+        final winRect = (scene3d as TownFront3dScene).windowOpeningScreenRect(
+          bake3d,
+        );
+        if (winRect != null) {
+          npcHitRects['abuela'] = winRect;
+          npcDrawnOut?['abuela'] = (
+            sprite: windowGuestSprite,
+            x: winRect.x + winRect.w * 0.5,
+            y: winRect.y + winRect.h,
+          );
+        }
+      }
+    }
+
+    final showMamaMusicNote =
+        (roomPlaySnapshot?.mama.mode == TownMamaMode.busy &&
+            roomPlaySnapshot!.mama.showsMusicNote) &&
+        effectiveCompanionId != null;
+    final companionHitRect = effectiveCompanionId != null
+        ? npcHitRects[effectiveCompanionId]
+        : null;
+
     if (bake3d != null) {
       _render3dFrame(
         bake: bake3d,
         display: display,
         frame: frame,
         cam: cam,
-        activeFlags: activeFlags,
+        activeFlags: effectiveFlags,
         animTick: animTick,
         actors3d: actors3d,
         clampedPlayer: clampedPlayer,
@@ -1497,6 +1732,9 @@ class TownRoomVisualBundle {
         primaryNpcRect: primaryNpcRect,
         highlightTouchAreaId: highlightTouchAreaId,
         sparkleTicks: sparkleTicks,
+        npcHitRects: npcHitRects,
+        windowGuestSprite: windowGuestSprite,
+        musicNoteRect: showMamaMusicNote ? companionHitRect : null,
       );
       return npcHitRects;
     }
@@ -1865,6 +2103,18 @@ class TownRoomVisualBundle {
       }
     }
 
+    if (showMamaMusicNote && companionHitRect != null) {
+      final bob = (animTick % 6) < 3 ? -1.0 : 0.0;
+      feedback.add(
+        TownSpriteActor(
+          id: 'mama_busy_music_note',
+          sprite: TownRoomArt.buildMusicNoteSprite(),
+          x: companionHitRect.x + companionHitRect.w * 0.72,
+          y: math.max(12.0, companionHitRect.y - 2.0 + bob),
+        ),
+      );
+    }
+
     blk.baked.restoreInto(engine);
     for (final f in pre) {
       f();
@@ -1937,13 +2187,22 @@ class TownRoomVisualBundle {
     required TownPicRect? primaryNpcRect,
     required String? highlightTouchAreaId,
     required int sparkleTicks,
+    Map<String, TownPicRect> npcHitRects = const {},
+    Sprite? windowGuestSprite,
+    TownPicRect? musicNoteRect,
   }) {
     final e3d = bake.engine;
     bake.baked.restoreInto(e3d);
 
+    final frontScene = scene3d is TownFront3dScene
+        ? scene3d as TownFront3dScene
+        : null;
+    frontScene?.setWindowGuestSprite(windowGuestSprite);
     scene3d!.drawDynamicPreActors(e3d, bake, activeFlags, animTick);
+    frontScene?.setWindowGuestSprite(null);
 
     for (final a in actors3d) {
+      if (a.shadowR <= 0.0) continue;
       final w = bake.floorSpace.toWorld(a.lx, a.ly);
       e3d.castShadow(w.x, w.y, 0.0, a.shadowR);
     }
@@ -1975,8 +2234,21 @@ class TownRoomVisualBundle {
       }
     }
 
-    TownPicRect? rect3d(String key) =>
-        bake.touchRects[key] ?? bake.itemRects[key] ?? bake.doorwayRects[key];
+    TownPicRect? rect3d(String key) {
+      final mapped = switch (key) {
+        'porch_door' => 'ta_fh_front_door',
+        'porch_shutters' => 'ta_fh_front_window',
+        'porch_water_bottle' => 'ta_fh_front_water',
+        'porch_water_glass' => 'ta_fh_front_drinking_glass',
+        'porch_mama_juice' => 'ta_fh_front_juice',
+        'porch_chair_kid' => 'ta_fh_front_chair',
+        _ => key,
+      };
+      return bake.touchRects[mapped] ??
+          bake.itemRects[mapped] ??
+          bake.doorwayRects[mapped] ??
+          npcHitRects[mapped];
+    }
 
     void blitFeedback(Sprite s, double x, double y, {int alpha = 255}) {
       TownRoomFx.blit(
@@ -1985,6 +2257,27 @@ class TownRoomVisualBundle {
         (x + 0.5).floor(),
         (y + 0.5).floor(),
         alpha: alpha,
+      );
+    }
+
+    if (musicNoteRect != null) {
+      final noteSprite = TownRoomFx.scaleNearest(
+        TownRoomArt.buildMusicNoteSprite(),
+        3,
+      );
+      final bob = animTick == 0 ? 0.0 : ((animTick ~/ 3) % 2 == 0 ? -3.0 : 0.0);
+      blitFeedback(
+        noteSprite,
+        TownRoomArt.clampDouble(
+          musicNoteRect.x + musicNoteRect.w * 0.65,
+          3.0,
+          pictureW - noteSprite.w - 3.0,
+        ),
+        TownRoomArt.clampDouble(
+          musicNoteRect.y - noteSprite.h + 6.0 + bob,
+          3.0,
+          pictureH - noteSprite.h - 3.0,
+        ),
       );
     }
 

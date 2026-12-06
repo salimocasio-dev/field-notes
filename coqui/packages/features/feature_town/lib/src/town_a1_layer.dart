@@ -97,7 +97,8 @@ abstract final class TownA1Layer {
   }) {
     final a1Items = [
       for (final item in pack.items.values)
-        if (item.level == CefrLevel.a1) item,
+        if (item.level == CefrLevel.a1 && !item.tags.contains('quest_lookup'))
+          item,
     ];
     final core = [
       for (final item in a1Items)
@@ -126,17 +127,17 @@ abstract final class TownA1Layer {
       }
     }
 
+    const companionRoles = {'companion', 'mother', 'parent', 'guardian'};
     for (final npc in npcs) {
-      final spotKey = '${npc.id}_spot';
-      if (room?.spots.containsKey(spotKey) == true ||
-          pack.rooms.values.any((r) => r.spots.containsKey(spotKey))) {
+      if (companionRoles.contains(npc.role)) {
         return npc;
       }
     }
 
-    const companionRoles = {'companion', 'mother', 'parent', 'guardian'};
     for (final npc in npcs) {
-      if (companionRoles.contains(npc.role)) {
+      final spotKey = '${npc.id}_spot';
+      if (room?.spots.containsKey(spotKey) == true ||
+          pack.rooms.values.any((r) => r.spots.containsKey(spotKey))) {
         return npc;
       }
     }
@@ -667,7 +668,9 @@ abstract final class TownA1Layer {
     var hasExplicitStage = false;
 
     for (final item in pack.items.values) {
-      if (item.level != CefrLevel.a1) continue;
+      if (item.level != CefrLevel.a1 || item.tags.contains('quest_lookup')) {
+        continue;
+      }
       final stageKey = _stageKeyForItem(item);
       if (stageKey == null) continue;
       hasExplicitStage = true;
@@ -986,7 +989,7 @@ abstract final class TownA1Layer {
       final targetRoomIds = <String>[];
       final seenRoomIds = <String>{};
       for (final item in pack.items.values) {
-        if (item.area != area) continue;
+        if (item.area != area || item.tags.contains('quest_lookup')) continue;
         if (item.level.index > snapshot.learnerLevel.index) continue;
         if (!isItemUnlockedForLevel(
           item: item,
@@ -1078,7 +1081,7 @@ abstract final class TownA1Layer {
       for (final key in keys) {
         if (requireSpeaking && !progress.openForSpeaking(key)) continue;
         final item = resolveItem(key);
-        if (item == null) continue;
+        if (item == null || item.tags.contains('quest_lookup')) continue;
         if (allowedItemIds != null && !allowedItemIds.contains(item.id)) {
           continue;
         }
@@ -1157,7 +1160,9 @@ abstract final class TownA1Layer {
     ({TownItem item, String progressKey})? inRoomOther;
     ({TownItem item, String progressKey})? fallback;
     for (final item in pack.items.values) {
-      if (item.level != CefrLevel.a1) continue;
+      if (item.level != CefrLevel.a1 || item.tags.contains('quest_lookup')) {
+        continue;
+      }
       if (allowedItemIds != null && !allowedItemIds.contains(item.id)) {
         continue;
       }
@@ -1227,7 +1232,8 @@ abstract final class TownA1Layer {
 
     final unmet = <TownItem>[
       for (final item in orderedCandidates)
-        if (!isItemMetInProgress(progress, item) &&
+        if (!item.tags.contains('quest_lookup') &&
+            !isItemMetInProgress(progress, item) &&
             isItemUnlockedForLevel(
               item: item,
               snapshot: snapshot,
@@ -1372,7 +1378,11 @@ abstract final class TownA1Layer {
           room.touchAreas.any((ta) => ta.itemId == targetItem.id);
 
       void addCandidate(TownItem? item, {bool fromRoomTouchArea = false}) {
-        if (item == null || seenIds.contains(item.id)) return;
+        if (item == null ||
+            seenIds.contains(item.id) ||
+            item.tags.contains('quest_lookup')) {
+          return;
+        }
         if (distractors.length >= 3) return;
         if (item.level.index > targetItem.level.index) return;
         if (fromRoomTouchArea &&

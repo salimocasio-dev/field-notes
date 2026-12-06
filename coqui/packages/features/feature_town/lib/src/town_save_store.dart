@@ -118,6 +118,36 @@ abstract final class TownSaveStore {
     return updated;
   }
 
+  /// Persists updated [worldFlags] into [store] under [saveKey], preserving all
+  /// other [TownSave] fields from [engine] or [store].
+  static Future<TownSave> persistWorldFlags({
+    required KeyValueStore store,
+    required Map<String, Object?> worldFlags,
+    TownEngine? engine,
+    required Clock clock,
+  }) async {
+    final base = engine?.exportSave() ?? read(store) ?? _defaultSave(clock);
+    final mergedFlags = <String, Object?>{...base.worldFlags, ...worldFlags};
+    final updated = TownSave(
+      schemaVersion: base.schemaVersion,
+      townDay: base.townDay,
+      timeBlock: base.timeBlock,
+      currentBuildingId: base.currentBuildingId,
+      currentRoomId: base.currentRoomId,
+      money: base.money,
+      slumpLevel: base.slumpLevel,
+      ownedHomeItems: base.ownedHomeItems,
+      activePlans: base.activePlans,
+      appearance: base.appearance,
+      dialogueCooldowns: base.dialogueCooldowns,
+      worldFlags: mergedFlags,
+      normalDailyNeedTarget: base.normalDailyNeedTarget,
+      lastRealDayUtc: base.lastRealDayUtc,
+    );
+    await store.write(saveKey, jsonEncode(updated.toJson()));
+    return updated;
+  }
+
   static TownSave _defaultSave(Clock clock) {
     final dt = DateTime.fromMillisecondsSinceEpoch(clock.nowMs(), isUtc: true);
     final mm = dt.month.toString().padLeft(2, '0');

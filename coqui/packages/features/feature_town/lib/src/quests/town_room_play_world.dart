@@ -130,7 +130,11 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
       _applyReturnMamaToWithYou(trace);
     }
 
-    _markWordsMet(reaction.provesWordIds);
+    final isAmbientEntry =
+        reaction.eventKind == TownRoomPlayEventKind.roomEntered;
+    if (!isAmbientEntry) {
+      _markWordsMet(reaction.provesWordIds);
+    }
     if (reaction.lineKey != null) {
       _speak(
         lineKey: reaction.lineKey,
@@ -139,6 +143,7 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
             reaction.actorNpcId ??
             script.companionNpcId,
         provesWordIds: reaction.provesWordIds,
+        markWords: !isAmbientEntry,
         trace: trace,
       );
     }

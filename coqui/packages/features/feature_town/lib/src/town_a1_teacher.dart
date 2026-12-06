@@ -74,7 +74,12 @@ abstract final class TownA1Teacher {
     'item_electricity',
   };
 
-  static const Set<String> _nonPropTags = {'abstract', 'non_prop', 'time'};
+  static const Set<String> _nonPropTags = {
+    'abstract',
+    'non_prop',
+    'time',
+    'quest_lookup',
+  };
 
   static Map<String, bool> _packManifestRecordedMap(TownPack pack) {
     final cached = _manifestRecordedCache[pack];
@@ -464,7 +469,11 @@ abstract final class TownA1Teacher {
       final itemId = ta.itemId;
       if (itemId == null || !seen.add(itemId)) continue;
       final item = pack.items[itemId];
-      if (item == null || item.level != CefrLevel.a1) continue;
+      if (item == null ||
+          item.level != CefrLevel.a1 ||
+          item.tags.contains('quest_lookup')) {
+        continue;
+      }
       ordered.add((
         item: item,
         stageIndex: stageIndexByItemId[itemId] ?? stages.length,
@@ -577,6 +586,7 @@ abstract final class TownA1Teacher {
 
     bool isEligibleNonProp(TownItem item) =>
         item.level == CefrLevel.a1 &&
+        !item.tags.contains('quest_lookup') &&
         !askablePropIds.contains(item.id) &&
         !TownA1Layer.isItemMetInProgress(progress, item) &&
         TownA1Layer.isItemUnlockedForLevel(

@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/quests/town_quest_sheet.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -73,6 +74,12 @@ abstract final class TownRoomKeys {
   static const Key cameraZoomButtonKey = ValueKey<String>(
     'town_room_camera_zoom_button',
   );
+  static const Key heldDrinkActionKey = ValueKey<String>(
+    'town_room_held_drink_action',
+  );
+  static const Key heldPutDownActionKey = ValueKey<String>(
+    'town_room_held_put_down_action',
+  );
 
   static Key needBadgeKey(NeedArea area) =>
       ValueKey<String>('town_room_need_badge_${area.name}');
@@ -110,6 +117,9 @@ class TownRoomHudOverlay extends StatelessWidget {
     this.onTapNeedBadge,
     this.showActiveQuietToggle = false,
     this.onToggleQuietMode,
+    this.showQuestButton = false,
+    this.questHasActive = false,
+    this.onOpenQuests,
   });
 
   final TownSnapshot snapshot;
@@ -122,6 +132,9 @@ class TownRoomHudOverlay extends StatelessWidget {
   final ValueChanged<NeedArea>? onTapNeedBadge;
   final bool showActiveQuietToggle;
   final VoidCallback? onToggleQuietMode;
+  final bool showQuestButton;
+  final bool questHasActive;
+  final VoidCallback? onOpenQuests;
 
   static String buildingLabel(TownBuilding b, TownPack pack) {
     final signKey = 'sign_${b.id}';
@@ -187,8 +200,18 @@ class TownRoomHudOverlay extends StatelessWidget {
                       onPressed: onToggleQuietMode!,
                     ),
                   ],
-                  if (showItemsToggle) ...[
+                  if (showQuestButton && onOpenQuests != null) ...[
                     if (actionableNeeds.isNotEmpty || showQuietHudToggle)
+                      const SizedBox(width: 4),
+                    TownQuestButton(
+                      hasActiveQuests: questHasActive,
+                      onPressed: onOpenQuests!,
+                    ),
+                  ],
+                  if (showItemsToggle) ...[
+                    if (actionableNeeds.isNotEmpty ||
+                        showQuietHudToggle ||
+                        (showQuestButton && onOpenQuests != null))
                       const SizedBox(width: 4),
                     _HudIconButton(
                       buttonKey: TownRoomKeys.itemsDrawerToggleKey,

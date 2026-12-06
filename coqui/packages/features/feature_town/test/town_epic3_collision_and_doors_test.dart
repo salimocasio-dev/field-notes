@@ -7,6 +7,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/quests/town_porch_script.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -369,21 +370,44 @@ void main() {
           );
           final doorRect = state.currentVisualBundle!.doorwayRect(door);
 
-          // First tap opens & names "la puerta" and walks up without entering.
+          // First tap on locked front door stays in family_house_front until call_abuela unlocks it.
           await tapScenePixel(
             tester,
             doorRect.x + doorRect.w / 2,
             doorRect.y + doorRect.h / 2,
           );
           await tester.pump();
-          expect(state.isFrontDoorOpened, isTrue);
-          expect(state.activeGuidanceBeat?.text, 'la puerta');
+          expect(
+            state.roomPlayController?.snapshot.isGatedDoorwayUnlocked,
+            isFalse,
+          );
           expect(engine.state.currentRoomId, 'family_house_front');
 
           await _pumpWalkingTicks(tester);
           expect(engine.state.currentRoomId, 'family_house_front');
 
-          // Walk back onto the porch, then tap the door a second time: sets pendingDoorway and walks before entering.
+          // Completing call_abuela + everyone_thirsty unlocks door_to_living.
+          final ctrl = state.roomPlayController!;
+          ctrl.useFixture(TownPorchScript.shuttersFixtureId);
+          ctrl.useFixture(TownPorchScript.doorFixtureId);
+          ctrl.takeThing(TownPorchScript.waterBottleId);
+          ctrl.pourOntoThing(TownPorchScript.waterGlassId);
+          ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+          ctrl.takeThing(TownPorchScript.waterGlassId);
+          ctrl.drinkHeld();
+          ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+          ctrl.takeThing(TownPorchScript.mamaJuiceId);
+          ctrl.giveHeldToNpc(TownPorchScript.companionMamaId);
+          ctrl.takeThing(TownPorchScript.waterBottleId);
+          ctrl.pourOntoThing(TownPorchScript.waterGlassId);
+          ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+          ctrl.takeThing(TownPorchScript.waterGlassId);
+          ctrl.giveHeldToNpc(TownPorchScript.guestAbuelaId);
+          ctrl.useFixture(TownPorchScript.kidChairFixtureId);
+          await tester.pump();
+          expect(ctrl.snapshot.isGatedDoorwayUnlocked, isTrue);
+
+          // Walk back onto the porch, then tap the unlocked door: sets pendingDoorway and walks before entering.
           final porchPic = state.currentVisualBundle!.projectFloorPoint(
             108,
             300,

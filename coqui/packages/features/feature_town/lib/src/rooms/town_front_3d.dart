@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_room_art.dart';
 
 /// True 3D 4-corner cutaway diorama builder and cache for `family_house_front`.
 final class TownFront3dScene extends Town3dRoomScene {
@@ -13,6 +14,38 @@ final class TownFront3dScene extends Town3dRoomScene {
   static const double wallH = 2.75;
   static const double wallT = 0.18;
   static const double sideTableTopZ = 0.76;
+
+  static const double _wx0 = -2.42;
+  static const double _wx1 = -1.24;
+  static const double _wz0 = 1.05;
+  static const double _wz1 = 2.20;
+
+  Sprite? _windowGuestSprite;
+
+  /// Sets a transient sprite to render behind the open colonial window panes
+  /// during the current frame's `drawDynamicPreActors` pass.
+  void setWindowGuestSprite(Sprite? sprite) {
+    _windowGuestSprite = sprite;
+  }
+
+  /// Projected screen rectangle of the open colonial window pane opening.
+  TownPicRect? windowOpeningScreenRect(Town3dCornerBake bake) {
+    if (bake.corner != TownRoomCorner.se && bake.corner != TownRoomCorner.sw) {
+      return null;
+    }
+    final box = bake.engine.projectBox(
+      const (x: _wx0 + 0.04, y: -halfD - 0.08, z: _wz0 + 0.04),
+      const (x: _wx1 - 0.04, y: -halfD, z: _wz1 - 0.04),
+    );
+    final w = math.max(1.0, box.maxX - box.minX);
+    final h = math.max(1.0, box.maxY - box.minY);
+    return (
+      x: box.minX.clamp(0.0, bake.engine.W - 1.0),
+      y: box.minY.clamp(0.0, bake.engine.H - 1.0),
+      w: w,
+      h: h,
+    );
+  }
 
   static const Town3dFloorSpace floorSpace = Town3dFloorSpace(
     minLx: 20.0,
@@ -25,11 +58,24 @@ final class TownFront3dScene extends Town3dRoomScene {
     maxWy: halfD,
   );
 
-  static const Map<String, TownPoint> safeSpots = {
+  static TownPoint _toLayout(double wx, double wy) {
+    final l = floorSpace.toLayout(wx, wy);
+    return (x: l.x, y: l.y);
+  }
+
+  static final Map<String, TownPoint> safeSpots = Map.unmodifiable({
     'spawn': (x: 108.0, y: 332.0),
     'mama_spot': (x: 68.0, y: 318.0),
     'balcony_chair': (x: 68.0, y: 248.0),
-  };
+    'guest_abuela_spot': _toLayout(-0.34, -1.66),
+    'abuela_door_spot': _toLayout(-0.56, -1.96),
+    'abuela_window_spot': _toLayout(-1.83, -2.30),
+    'mama_rail_spot': _toLayout(-2.12, -1.60),
+    'mama_flowers_spot': _toLayout(-1.55, 0.90),
+    'mama_window_chat_spot': _toLayout(-1.75, -1.62),
+    'chair_mama_spot': _toLayout(0.46, -0.91),
+    'chair_kid_spot': _toLayout(1.36, -2.04),
+  });
 
   @override
   String get roomId => 'family_house_front';
@@ -42,19 +88,14 @@ final class TownFront3dScene extends Town3dRoomScene {
 
   @override
   late final List<TownObstacleRect> obstacles = List.unmodifiable([
-    floorSpace.obstacleRect(-2.78, -2.50, -2.14, -1.88, 'prop_houseplant_nw'),
+    floorSpace.obstacleRect(-2.90, -2.26, -2.38, -1.72, 'plant_small_pot_1'),
     floorSpace.obstacleRect(0.60, -2.52, 0.94, -2.08, 'prop_umbrella_stand'),
-    floorSpace.obstacleRect(
-      0.94,
-      -2.52,
-      1.48,
-      -2.04,
-      'prop_grandparent_console',
-    ),
-    floorSpace.obstacleRect(2.20, -2.50, 2.84, -1.88, 'prop_houseplant_ne'),
-    floorSpace.obstacleRect(-2.36, -1.36, -1.68, -0.74, 'prop_bistro_chair'),
-    floorSpace.obstacleRect(1.22, -1.56, 2.48, -0.34, 'porch_side_table'),
-    floorSpace.obstacleRect(-2.86, 0.35, -2.10, 1.65, 'garden_planter'),
+    floorSpace.obstacleRect(2.20, -2.50, 2.84, -1.88, 'plant_small_pot_2'),
+    floorSpace.obstacleRect(1.59, -2.34, 2.11, -1.82, 'prop_bistro_chair'),
+    floorSpace.obstacleRect(0.64, -1.17, 1.16, -0.65, 'prop_bistro_chair_2'),
+    floorSpace.obstacleRect(1.36, -1.40, 2.34, -0.42, 'porch_side_table'),
+    floorSpace.obstacleRect(-2.36, -2.58, -1.22, -2.32, 'plant_window_box'),
+    floorSpace.obstacleRect(-2.86, 0.35, -2.10, 1.65, 'plant_big_planter'),
     floorSpace.obstacleRect(2.10, 1.38, 2.68, 1.92, 'prop_mailbox'),
   ]);
 
@@ -80,32 +121,540 @@ final class TownFront3dScene extends Town3dRoomScene {
     Set<String> activeFlags,
     int animTick,
   ) {
-    if (!activeFlags.contains('family_front_door_open')) return;
-    if (e.cameraFacing(0, 1) > 0) {
-      // Warm golden open-interior glow inside the North colonial doorway.
-      final b = PpBuild(e);
-      b.planeFace([-0.54, -2.50, 0.04], [1.08, 0.0, 0.0], [0.0, 0.0, 1.96], (
-        u,
-        v,
-        _,
-        _,
-      ) {
-        final glow = 0.86 + 0.14 * (1.0 - v);
-        return e.rgb(252 * glow, 214 * glow, 134 * glow);
-      });
-      b.fastBlock(-0.60, -2.52, 0.04, -0.50, -2.04, 1.98, const [124, 68, 42]);
-    } else {
-      final b = PpBuild(e);
-      b.planeFace([-0.56, -2.54, 0.03], [1.12, 0.0, 0.0], [0.0, 0.40, 0.0], (
-        u,
-        v,
-        _,
-        _,
-      ) {
-        final f = 1.0 - v * 0.4;
-        return e.rgb(248 * f, 206 * f, 122 * f);
-      });
+    final b = PpBuild(e);
+    final northVisible = e.cameraFacing(0, 1) > 0;
+
+    // 1. Open front door warm indoor glow.
+    if (activeFlags.contains('family_front_door_open')) {
+      if (northVisible) {
+        b.planeFace([-0.54, -2.50, 0.04], [1.08, 0.0, 0.0], [0.0, 0.0, 1.96], (
+          u,
+          v,
+          _,
+          _,
+        ) {
+          final glow = 0.86 + 0.14 * (1.0 - v);
+          return e.rgb(252 * glow, 214 * glow, 134 * glow);
+        });
+        b.fastBlock(-0.60, -2.52, 0.04, -0.50, -2.04, 1.98, const [
+          124,
+          68,
+          42,
+        ]);
+      } else {
+        b.planeFace([-0.56, -2.54, 0.03], [1.12, 0.0, 0.0], [0.0, 0.40, 0.0], (
+          u,
+          v,
+          _,
+          _,
+        ) {
+          final f = 1.0 - v * 0.4;
+          return e.rgb(248 * f, 206 * f, 122 * f);
+        });
+      }
     }
+
+    // 2. Colonial window interior, optional Abuela behind glass, and shutters.
+    if (northVisible) {
+      _drawDynamicWindowAndShutters(
+        e,
+        b,
+        bake,
+        shuttersClosed: activeFlags.contains('porch_shutters_closed'),
+      );
+    }
+
+    // 3. Four dynamic plants (drooping olive-yellow vs blooming colorful flowers).
+    _drawDynamicPlantWindowBox(
+      e,
+      drooping: activeFlags.contains('porch_plant_plant_window_box_drooping'),
+    );
+    _drawDynamicPlantBigPlanter(
+      e,
+      drooping: activeFlags.contains('porch_plant_plant_big_planter_drooping'),
+    );
+    _drawDynamicPottedPlant(
+      e,
+      wx: -2.64,
+      wy: -1.98,
+      drooping: activeFlags.contains('porch_plant_plant_small_pot_1_drooping'),
+    );
+    _drawDynamicPottedPlant(
+      e,
+      wx: 2.52,
+      wy: -2.18,
+      drooping: activeFlags.contains('porch_plant_plant_small_pot_2_drooping'),
+    );
+
+    // 4. Three dynamic drink props on porch_side_table.
+    if (!activeFlags.contains('porch_thing_held_porch_water_glass')) {
+      final hasWater = activeFlags.contains('porch_water_glass_water');
+      _drawDynamicGlass(
+        e,
+        b,
+        wx: 1.54,
+        wy: -1.12,
+        z0: sideTableTopZ,
+        liquidRgb: hasWater ? const [64, 166, 236] : null,
+      );
+    }
+    if (!activeFlags.contains('porch_thing_held_porch_mama_juice')) {
+      final List<int>? juiceRgb;
+      if (activeFlags.contains('porch_mama_juice_water')) {
+        juiceRgb = const [64, 166, 236];
+      } else if (activeFlags.contains('porch_mama_juice_empty')) {
+        juiceRgb = null;
+      } else {
+        juiceRgb = const [246, 152, 34];
+      }
+      _drawDynamicGlass(
+        e,
+        b,
+        wx: 1.85,
+        wy: -0.64,
+        z0: sideTableTopZ,
+        liquidRgb: juiceRgb,
+      );
+    }
+    if (!activeFlags.contains('porch_thing_held_porch_water_bottle')) {
+      final int poursLeft;
+      if (activeFlags.contains('porch_water_pours_0')) {
+        poursLeft = 0;
+      } else if (activeFlags.contains('porch_water_pours_1')) {
+        poursLeft = 1;
+      } else if (activeFlags.contains('porch_water_pours_2')) {
+        poursLeft = 2;
+      } else {
+        poursLeft = 3;
+      }
+      _drawDynamicWaterBottle(
+        e,
+        b,
+        wx: 2.16,
+        wy: -1.12,
+        z0: sideTableTopZ,
+        poursLeft: poursLeft,
+      );
+    }
+  }
+
+  void _drawDynamicWindowAndShutters(
+    PpEngine e,
+    PpBuild b,
+    Town3dCornerBake bake, {
+    required bool shuttersClosed,
+  }) {
+    const cream = [242, 232, 212];
+    const teal = [56, 144, 138];
+    const tealDark = [38, 104, 98];
+    const tealLight = [84, 174, 168];
+    const seamDark = [28, 62, 60];
+    final wcx = (_wx0 + _wx1) * 0.5;
+    final wcz = (_wz0 + _wz1) * 0.5;
+    final isNight = bake.block == TownTimeBlock.night;
+    final isEvening = bake.block == TownTimeBlock.evening;
+
+    if (shuttersClosed) {
+      // Two closed teal louvered shutter panels covering the entire window.
+      b.fastBlock(
+        _wx0,
+        -halfD - 0.04,
+        _wz0,
+        wcx - 0.015,
+        -halfD + 0.05,
+        _wz1,
+        teal,
+      );
+      b.fastBlock(
+        wcx + 0.015,
+        -halfD - 0.04,
+        _wz0,
+        _wx1,
+        -halfD + 0.05,
+        _wz1,
+        teal,
+      );
+      // Center seam
+      b.fastBlock(
+        wcx - 0.015,
+        -halfD - 0.03,
+        _wz0,
+        wcx + 0.015,
+        -halfD + 0.06,
+        _wz1,
+        seamDark,
+      );
+      // Crisp horizontal louver slats
+      for (var sz = _wz0 + 0.12; sz <= _wz1 - 0.10; sz += 0.14) {
+        b.fastBlock(
+          _wx0 + 0.06,
+          -halfD - 0.02,
+          sz,
+          wcx - 0.06,
+          -halfD + 0.06,
+          sz + 0.03,
+          tealDark,
+        );
+        b.fastBlock(
+          _wx0 + 0.06,
+          -halfD - 0.02,
+          sz + 0.03,
+          wcx - 0.06,
+          -halfD + 0.06,
+          sz + 0.05,
+          tealLight,
+        );
+        b.fastBlock(
+          wcx + 0.06,
+          -halfD - 0.02,
+          sz,
+          _wx1 - 0.06,
+          -halfD + 0.06,
+          sz + 0.03,
+          tealDark,
+        );
+        b.fastBlock(
+          wcx + 0.06,
+          -halfD - 0.02,
+          sz + 0.03,
+          _wx1 - 0.06,
+          -halfD + 0.06,
+          sz + 0.05,
+          tealLight,
+        );
+      }
+      return;
+    }
+
+    // Open window: warm interior backdrop + optional Abuela behind panes + mullions + swung-open shutters.
+    b.planeFace(
+      [_wx0, -halfD - 0.10, _wz0],
+      [_wx1 - _wx0, 0.0, 0.0],
+      [0.0, 0.0, _wz1 - _wz0],
+      (u, v, _, _) {
+        if (isNight) return e.rgb(198, 154, 96);
+        if (isEvening) return e.rgb(232, 184, 128);
+        final warm = 0.84 + 0.16 * (1.0 - v);
+        return e.rgb(238 * warm, 212 * warm, 166 * warm);
+      },
+    );
+
+    final guest = _windowGuestSprite;
+    final winRect = windowOpeningScreenRect(bake);
+    if (guest != null && winRect != null) {
+      _blitGuestInWindow(e, guest, winRect);
+    }
+
+    // Mullion crossbars in front of Abuela so she sits inside the window.
+    b.fastBlock(
+      wcx - 0.02,
+      -halfD - 0.04,
+      _wz0,
+      wcx + 0.02,
+      -halfD + 0.03,
+      _wz1,
+      cream,
+    );
+    b.fastBlock(
+      _wx0,
+      -halfD - 0.04,
+      wcz - 0.02,
+      _wx1,
+      -halfD + 0.03,
+      wcz + 0.02,
+      cream,
+    );
+
+    // Two teal shutters swung open on the left & right flanks.
+    for (final sx0 in [_wx0 - 0.24, _wx1 + 0.02]) {
+      b.fastBlock(
+        sx0,
+        -halfD - 0.02,
+        _wz0,
+        sx0 + 0.22,
+        -halfD + 0.05,
+        _wz1,
+        teal,
+      );
+      for (var sz = _wz0 + 0.14; sz <= _wz1 - 0.12; sz += 0.16) {
+        b.fastBlock(
+          sx0 + 0.03,
+          -halfD - 0.01,
+          sz,
+          sx0 + 0.19,
+          -halfD + 0.06,
+          sz + 0.03,
+          tealDark,
+        );
+      }
+    }
+  }
+
+  void _blitGuestInWindow(PpEngine e, Sprite guest, TownPicRect winRect) {
+    // Draw Abuela's upper torso + head (top ~65% of her sprite) centered in winRect.
+    final cropH = math.max(1, (guest.h * 0.65).round());
+    final scale = math.min(
+      (winRect.w * 0.88) / math.max(1, guest.w),
+      (winRect.h * 0.94) / cropH,
+    );
+    final dstW = math.max(1, (guest.w * scale).round());
+    final dstH = math.max(1, (cropH * scale).round());
+    final left = (winRect.x + (winRect.w - dstW) * 0.5).round();
+    final top = (winRect.y + winRect.h - dstH).round();
+
+    final minX = math.max(0, winRect.x.floor());
+    final maxX = math.min(e.W - 1, (winRect.x + winRect.w).ceil());
+    final minY = math.max(0, winRect.y.floor());
+    final maxY = math.min(e.H - 1, (winRect.y + winRect.h).ceil());
+
+    for (var dy = 0; dy < dstH; dy++) {
+      final iy = top + dy;
+      if (iy < minY || iy > maxY) continue;
+      final sy = math.min(cropH - 1, (dy / scale).floor());
+      final srcRow = sy * guest.w;
+      final dstRow = iy * e.W;
+      for (var dx = 0; dx < dstW; dx++) {
+        final ix = left + dx;
+        if (ix < minX || ix > maxX) continue;
+        final sx = math.min(guest.w - 1, (dx / scale).floor());
+        final px = guest.px[srcRow + sx];
+        final a = (px >> 24) & 0xFF;
+        if (a < 128) continue;
+        e.pix[dstRow + ix] = (0xFF000000 | (px & 0x00FFFFFF)) & 0xFFFFFFFF;
+      }
+    }
+  }
+
+  void _drawDynamicPlantWindowBox(PpEngine e, {required bool drooping}) {
+    final soil = drooping ? const [166, 146, 114] : const [72, 48, 34];
+    final b = PpBuild(e);
+    b.fastBlock(-2.36, -2.52, 0.34, -1.30, -2.38, 0.40, soil);
+    for (var i = 0; i < 4; i++) {
+      final fx = -2.22 + i * 0.26;
+      if (drooping) {
+        TownRoom3dRenderer.drawFastSphere(e, fx, -2.42, 0.38, 0.10, (
+          nx,
+          ny,
+          nz,
+        ) {
+          final l = 0.65 + 0.35 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
+          return e.rgb(142 * l, 144 * l, 66 * l);
+        });
+      } else {
+        TownRoom3dRenderer.drawFastSphere(e, fx, -2.44, 0.45, 0.12, (
+          nx,
+          ny,
+          nz,
+        ) {
+          final l = 0.65 + 0.35 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
+          return e.rgb(54 * l, 158 * l, 58 * l);
+        });
+        final petal = i.isEven ? const [244, 88, 124] : const [250, 202, 58];
+        TownRoom3dRenderer.drawFastSphere(e, fx, -2.42, 0.56, 0.065, (
+          nx,
+          ny,
+          nz,
+        ) {
+          final l = 0.72 + 0.28 * nz;
+          return e.rgb(petal[0] * l, petal[1] * l, petal[2] * l);
+        });
+      }
+    }
+  }
+
+  void _drawDynamicPlantBigPlanter(PpEngine e, {required bool drooping}) {
+    final soil = drooping ? const [168, 148, 116] : const [70, 46, 32];
+    final b = PpBuild(e);
+    b.fastBlock(-2.76, 0.46, 0.36, -2.20, 1.54, 0.42, soil);
+    for (final gy in const [0.64, 0.98, 1.34]) {
+      if (drooping) {
+        TownRoom3dRenderer.drawFastSphere(e, -2.48, gy, 0.44, 0.18, (
+          nx,
+          ny,
+          nz,
+        ) {
+          final l = 0.62 + 0.38 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
+          return e.rgb(138 * l, 140 * l, 64 * l);
+        });
+      } else {
+        TownRoom3dRenderer.drawFastSphere(e, -2.48, gy, 0.58, 0.22, (
+          nx,
+          ny,
+          nz,
+        ) {
+          final l = 0.62 + 0.38 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
+          return e.rgb(52 * l, 156 * l, 58 * l);
+        });
+        TownRoom3dRenderer.drawFastSphere(e, -2.42, gy - 0.06, 0.76, 0.095, (
+          nx,
+          ny,
+          nz,
+        ) {
+          final l = 0.72 + 0.28 * nz;
+          return e.rgb(246 * l, 82 * l, 112 * l);
+        });
+        TownRoom3dRenderer.drawFastSphere(e, -2.56, gy + 0.08, 0.72, 0.085, (
+          nx,
+          ny,
+          nz,
+        ) {
+          final l = 0.72 + 0.28 * nz;
+          return e.rgb(252 * l, 202 * l, 58 * l);
+        });
+      }
+    }
+  }
+
+  void _drawDynamicPottedPlant(
+    PpEngine e, {
+    required double wx,
+    required double wy,
+    required bool drooping,
+  }) {
+    if (drooping) {
+      TownRoom3dRenderer.drawFastSphere(e, wx, wy, 0.42, 0.15, (nx, ny, nz) {
+        final l = 0.62 + 0.38 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
+        return e.rgb(140 * l, 142 * l, 66 * l);
+      });
+      return;
+    }
+    TownRoom3dRenderer.drawFastSphere(e, wx, wy, 0.52, 0.19, (nx, ny, nz) {
+      final l = 0.62 + 0.38 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
+      return e.rgb(50 * l, 158 * l, 60 * l);
+    });
+    TownRoom3dRenderer.drawFastSphere(e, wx - 0.05, wy - 0.04, 0.68, 0.075, (
+      nx,
+      ny,
+      nz,
+    ) {
+      final l = 0.72 + 0.28 * nz;
+      return e.rgb(232 * l, 84 * l, 176 * l);
+    });
+    TownRoom3dRenderer.drawFastSphere(e, wx + 0.06, wy + 0.05, 0.66, 0.07, (
+      nx,
+      ny,
+      nz,
+    ) {
+      final l = 0.72 + 0.28 * nz;
+      return e.rgb(252 * l, 204 * l, 60 * l);
+    });
+  }
+
+  void _drawDynamicGlass(
+    PpEngine e,
+    PpBuild b, {
+    required double wx,
+    required double wy,
+    required double z0,
+    required List<int>? liquidRgb,
+  }) {
+    const glassShell = [208, 230, 240];
+    const glassBase = [174, 204, 218];
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      wx,
+      wy,
+      z0,
+      z0 + 0.04,
+      0.08,
+      glassBase,
+    );
+    if (liquidRgb != null) {
+      TownRoom3dRenderer.drawFastDrum(
+        e,
+        b,
+        wx,
+        wy,
+        z0 + 0.03,
+        z0 + 0.21,
+        0.075,
+        liquidRgb,
+      );
+      TownRoom3dRenderer.drawFastDrum(
+        e,
+        b,
+        wx,
+        wy,
+        z0 + 0.21,
+        z0 + 0.24,
+        0.082,
+        glassShell,
+      );
+    } else {
+      TownRoom3dRenderer.drawFastDrum(
+        e,
+        b,
+        wx,
+        wy,
+        z0 + 0.04,
+        z0 + 0.24,
+        0.08,
+        glassShell,
+      );
+    }
+  }
+
+  void _drawDynamicWaterBottle(
+    PpEngine e,
+    PpBuild b, {
+    required double wx,
+    required double wy,
+    required double z0,
+    required int poursLeft,
+  }) {
+    const glassShell = [204, 228, 240];
+    const waterBody = [58, 158, 232];
+    const capBlue = [48, 126, 206];
+    final bodyH = 0.24;
+    final fillRatio = (poursLeft / 3.0).clamp(0.0, 1.0);
+    final fillTop = z0 + 0.02 + bodyH * fillRatio;
+
+    if (fillRatio > 0) {
+      TownRoom3dRenderer.drawFastDrum(
+        e,
+        b,
+        wx,
+        wy,
+        z0,
+        fillTop,
+        0.088,
+        waterBody,
+      );
+    }
+    if (fillRatio < 1.0) {
+      TownRoom3dRenderer.drawFastDrum(
+        e,
+        b,
+        wx,
+        wy,
+        fillRatio > 0 ? fillTop : z0,
+        z0 + bodyH,
+        0.086,
+        glassShell,
+      );
+    }
+    // Bottle neck and blue cap
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      wx,
+      wy,
+      z0 + bodyH,
+      z0 + bodyH + 0.07,
+      0.042,
+      glassShell,
+    );
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      wx,
+      wy,
+      z0 + bodyH + 0.07,
+      z0 + bodyH + 0.11,
+      0.046,
+      capBlue,
+    );
   }
 
   @override
@@ -209,7 +758,7 @@ final class TownFront3dScene extends Town3dRoomScene {
           final wx = -halfW + u * (halfW * 2);
           final z = v * wallH;
           if (wx >= -0.64 && wx <= 0.64 && z <= 2.15) return 0;
-          if (wx >= -2.42 && wx <= -1.24 && z >= 1.05 && z <= 2.20) return 0;
+          if (wx >= _wx0 && wx <= _wx1 && z >= _wz0 && z <= _wz1) return 0;
           if (z <= 0.85) {
             return b.shade(cream, 2.5, wx, z, 0.06);
           }
@@ -246,7 +795,6 @@ final class TownFront3dScene extends Town3dRoomScene {
         [0.0, 0.0, 2.13],
         (u, v, _, _) {
           if (v > 0.82) {
-            // Transom fanlight
             final mullion = (u - 0.5).abs() < 0.04 || v > 0.96 || v < 0.85;
             return mullion ? e.rgb(240, 232, 214) : e.rgb(198, 224, 238);
           }
@@ -264,111 +812,51 @@ final class TownFront3dScene extends Town3dRoomScene {
         82,
       ]);
 
-      // West facade colonial window with teal shutters
-      const wx0 = -2.42;
-      const wx1 = -1.24;
-      const wz0 = 1.05;
-      const wz1 = 2.20;
-      final isNight = block == TownTimeBlock.night;
-      final isEvening = block == TownTimeBlock.evening;
-      b.planeFace(
-        [wx0, -halfD - 0.10, wz0],
-        [wx1 - wx0, 0.0, 0.0],
-        [0.0, 0.0, wz1 - wz0],
-        (u, v, _, _) {
-          if (isNight) return e.rgb(34, 48, 76);
-          if (isEvening) return e.rgb(212, 152, 114);
-          final sheen = (u - v).abs() < 0.12;
-          return sheen ? e.rgb(186, 228, 246) : e.rgb(122, 186, 224);
-        },
-      );
+      // Colonial window outer cream frame (glass & shutters drawn dynamically)
       b.fastBlock(
-        wx0 - 0.04,
+        _wx0 - 0.04,
         -halfD - 0.05,
-        wz0 - 0.04,
-        wx1 + 0.04,
+        _wz0 - 0.04,
+        _wx1 + 0.04,
         -halfD + 0.02,
-        wz0 + 0.04,
+        _wz0 + 0.04,
         cream,
       );
       b.fastBlock(
-        wx0 - 0.04,
+        _wx0 - 0.04,
         -halfD - 0.05,
-        wz1 - 0.04,
-        wx1 + 0.04,
+        _wz1 - 0.04,
+        _wx1 + 0.04,
         -halfD + 0.02,
-        wz1 + 0.04,
+        _wz1 + 0.04,
         cream,
       );
       b.fastBlock(
-        wx0 - 0.04,
+        _wx0 - 0.04,
         -halfD - 0.05,
-        wz0,
-        wx0 + 0.04,
+        _wz0,
+        _wx0 + 0.04,
         -halfD + 0.02,
-        wz1,
+        _wz1,
         cream,
       );
       b.fastBlock(
-        wx1 - 0.04,
+        _wx1 - 0.04,
         -halfD - 0.05,
-        wz0,
-        wx1 + 0.04,
+        _wz0,
+        _wx1 + 0.04,
         -halfD + 0.02,
-        wz1,
+        _wz1,
         cream,
       );
-      final wcx = (wx0 + wx1) * 0.5;
-      final wcz = (wz0 + wz1) * 0.5;
-      b.fastBlock(
-        wcx - 0.02,
-        -halfD - 0.04,
-        wz0,
-        wcx + 0.02,
-        -halfD + 0.02,
-        wz1,
-        cream,
-      );
-      b.fastBlock(
-        wx0,
-        -halfD - 0.04,
-        wcz - 0.02,
-        wx1,
-        -halfD + 0.02,
-        wcz + 0.02,
-        cream,
-      );
-      // Teal louvered shutters
-      for (final sx0 in [wx0 - 0.24, wx1 + 0.02]) {
-        b.fastBlock(
-          sx0,
-          -halfD - 0.02,
-          wz0,
-          sx0 + 0.22,
-          -halfD + 0.04,
-          wz1,
-          const [56, 144, 138],
-        );
-      }
     } else {
       // North cutaway plinth split around door_to_living
       b.fastBlock(-outerW, -outerD, 0.0, -0.64, -halfD, 0.14, capColor);
       b.fastBlock(0.64, -outerD, 0.0, outerW, -halfD, 0.14, capColor);
     }
 
-    // Window flower box always visible at North-West porch edge (for all 4 corners)
+    // Window flower box shell at North-West porch edge (foliage drawn dynamically)
     b.fastBlock(-2.42, -2.56, 0.0, -1.24, -2.34, 0.34, const [184, 96, 64]);
-    b.fastBlock(-2.36, -2.52, 0.34, -1.30, -2.38, 0.40, const [82, 58, 42]);
-    for (final fx in const [-2.22, -1.96, -1.70, -1.44]) {
-      TownRoom3dRenderer.drawFastSphere(e, fx, -2.44, 0.42, 0.11, (nx, ny, nz) {
-        final l = 0.65 + 0.35 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
-        return e.rgb(66 * l, 148 * l, 62 * l);
-      });
-      TownRoom3dRenderer.drawFastSphere(e, fx, -2.42, 0.50, 0.06, (nx, ny, nz) {
-        final l = 0.7 + 0.3 * nz;
-        return e.rgb(242 * l, 108 * l, 128 * l);
-      });
-    }
 
     // Welcome mat inside front door (visible in all 4 corners)
     TownRoom3dRenderer.drawDoorwayMat(
@@ -402,7 +890,7 @@ final class TownFront3dScene extends Town3dRoomScene {
     drawPorchRail(-outerW, -halfW, !westVisible);
     drawPorchRail(halfW, outerW, !eastVisible);
 
-    // West & East porch corner posts matching balustrade-post height with terracotta caps.
+    // West & East porch corner posts with terracotta caps.
     const postCap = [186, 98, 66];
     b.fastBlock(-2.98, -0.56, 0.0, -2.74, -0.32, 0.88, cream);
     b.fastBlock(-3.00, -0.58, 0.88, -2.72, -0.30, 0.96, postCap);
@@ -457,7 +945,7 @@ final class TownFront3dScene extends Town3dRoomScene {
   ) {
     final northVisible = e.cameraFacing(0, 1) > 0;
 
-    // 1. Doorway door_to_living (registered before ta_fh_front_door so free-tap triggers doorway flow)
+    // 1. Doorway door_to_living (registered before ta_fh_front_door)
     final doorBox = northVisible
         ? e.projectBox(
             const (x: -0.64, y: -2.64, z: 0.0),
@@ -512,7 +1000,7 @@ final class TownFront3dScene extends Town3dRoomScene {
       ),
     );
 
-    // 3. Colonial window + flower box
+    // 3. Colonial window (plant_window_box sits proud in y in front of the lower sill)
     out.add(
       Town3dHitTarget(
         id: 'ta_fh_front_window',
@@ -520,12 +1008,12 @@ final class TownFront3dScene extends Town3dRoomScene {
         itemId: 'item_window',
         box: northVisible
             ? e.projectBox(
-                const (x: -2.42, y: -2.64, z: 0.0),
-                const (x: -1.24, y: -2.34, z: 2.20),
+                const (x: _wx0, y: -2.64, z: 0.0),
+                const (x: _wx1, y: -2.38, z: 2.20),
               )
             : e.projectBox(
-                const (x: -2.42, y: -2.56, z: 0.0),
-                const (x: -1.24, y: -2.34, z: 0.56),
+                const (x: _wx0, y: -2.64, z: 0.72),
+                const (x: _wx1, y: -2.38, z: 1.35),
               ),
         worldCenter: const (x: -1.83, y: -2.46, z: 0.40),
         standPoint: standAtWorld(-1.82, -1.65),
@@ -533,52 +1021,28 @@ final class TownFront3dScene extends Town3dRoomScene {
       ),
     );
 
-    // 4. Porch console table & freestanding Abuelo/Abuela portrait
-    const woodDark = [126, 82, 48];
-    const woodTop = [168, 118, 72];
-    for (final lx in const [0.94, 1.42]) {
-      for (final ly in const [-2.42, -2.14]) {
-        b.fastBlock(
-          lx - 0.03,
-          ly - 0.03,
-          0.0,
-          lx + 0.03,
-          ly + 0.03,
-          0.72,
-          woodDark,
-        );
-      }
-    }
-    b.fastBlock(0.88, -2.48, 0.72, 1.48, -2.08, 0.78, woodTop);
-    b.shadowBox(0.88, -2.48, 1.48, -2.08, 0.78, 0.18);
-    TownRoom3dRenderer.drawFramedPortrait(
+    // 4. Two porch bistro chairs beside the round wooden side table
+    // Place the secondary chair first so primary `ta_fh_front_chair` owns
+    // `bake.itemRects['item_chair']` for highlight/guidance overlays.
+    placeProp(
       e,
       b,
-      itemId: 'item_grandparent',
-      cx: 1.18,
-      cy: -2.28,
-      z0: 0.78,
-      width: 0.46,
-      height: 0.56,
-      depth: 0.06,
-      freestanding: true,
+      corner,
+      out,
+      id: 'ta_fh_front_chair_2',
+      touchAreaId: 'ta_fh_front_chair_2',
+      itemId: 'item_chair',
+      propId: 'prop_bistro_chair',
+      wx: 0.90,
+      wy: -0.91,
+      floorZ: 0.0,
+      facingYaw: 0.0,
+      propScale: 0.78,
+      angledHeightPx: 118,
+      standPoint: standAtWorld(0.46, -0.91),
+      fallbackSize: (w: 0.54, d: 0.54, h: 0.94),
+      fallbackColor: const [166, 114, 70],
     );
-    out.add(
-      Town3dHitTarget(
-        id: 'ta_fh_front_grandparent',
-        touchAreaId: 'ta_fh_front_grandparent',
-        itemId: 'item_grandparent',
-        box: e.projectBox(
-          const (x: 0.92, y: -2.42, z: 0.76),
-          const (x: 1.44, y: -2.14, z: 1.38),
-        ),
-        worldCenter: const (x: 1.18, y: -2.28, z: 0.78),
-        standPoint: standAtWorld(1.18, -1.52),
-        smallThreshold: smallHitThreshold,
-      ),
-    );
-
-    // 5. Porch bistro chair
     placeProp(
       e,
       b,
@@ -588,23 +1052,23 @@ final class TownFront3dScene extends Town3dRoomScene {
       touchAreaId: 'ta_fh_front_chair',
       itemId: 'item_chair',
       propId: 'prop_bistro_chair',
-      wx: -2.02,
-      wy: -1.05,
+      wx: 1.85,
+      wy: -2.08,
       floorZ: 0.0,
       facingYaw: 0.0,
       propScale: 0.78,
       angledHeightPx: 118,
-      standPoint: standAtWorld(-1.26, -0.95),
+      standPoint: standAtWorld(1.36, -2.04),
       fallbackSize: (w: 0.54, d: 0.54, h: 0.94),
       fallbackColor: const [166, 114, 70],
     );
 
-    // 6. Round wooden porch side table + 3 drink props
+    // 5. Round wooden porch side table + hit targets for table & 3 dynamic drinks
     const legOak = [132, 86, 50];
     const topOak = [184, 130, 82];
     const topSurf = [202, 148, 96];
-    for (final lx in const [1.85 - 0.26, 1.85 + 0.26]) {
-      for (final ly in const [-0.95 - 0.26, -0.95 + 0.26]) {
+    for (final lx in const [1.85 - 0.22, 1.85 + 0.22]) {
+      for (final ly in const [-0.91 - 0.22, -0.91 + 0.22]) {
         TownRoom3dRenderer.drawFastDrum(
           e,
           b,
@@ -612,7 +1076,7 @@ final class TownFront3dScene extends Town3dRoomScene {
           ly,
           0.0,
           sideTableTopZ - 0.06,
-          0.045,
+          0.04,
           legOak,
         );
       }
@@ -621,97 +1085,93 @@ final class TownFront3dScene extends Town3dRoomScene {
       e,
       b,
       1.85,
-      -0.95,
+      -0.91,
       sideTableTopZ - 0.12,
       sideTableTopZ - 0.05,
-      0.50,
+      0.38,
       legOak,
     );
     TownRoom3dRenderer.drawFastDrum(
       e,
       b,
       1.85,
-      -0.95,
+      -0.91,
       sideTableTopZ - 0.05,
       sideTableTopZ,
-      0.62,
+      0.47,
       topOak,
     );
     TownRoom3dRenderer.drawFastDrum(
       e,
       b,
       1.85,
-      -0.95,
+      -0.91,
       sideTableTopZ - 0.014,
       sideTableTopZ,
-      0.58,
+      0.44,
       topSurf,
     );
-    b.shadowBox(1.26, -1.52, 2.44, -0.38, sideTableTopZ, 0.22);
+    b.shadowBox(1.40, -1.36, 2.30, -0.46, sideTableTopZ, 0.22);
 
-    final drinkStand = standAtWorld(1.15, -0.75);
-    placeProp(
-      e,
-      b,
-      corner,
-      out,
-      id: 'ta_fh_front_drinking_glass',
-      touchAreaId: 'ta_fh_front_drinking_glass',
-      itemId: 'item_drinking_glass',
-      propId: 'prop_iced_drink',
-      wx: 1.46,
-      wy: -0.76,
-      floorZ: sideTableTopZ,
-      facingYaw: math.pi / 2,
-      propScale: 0.28,
-      angledHeightPx: 44,
-      castShadow: false,
-      standPoint: drinkStand,
-      fallbackSize: (w: 0.20, d: 0.20, h: 0.28),
-      fallbackColor: const [184, 224, 240],
+    final drinkStand = standAtWorld(1.22, -0.45);
+    out.add(
+      Town3dHitTarget(
+        id: 'porch_side_table',
+        touchAreaId: 'porch_side_table',
+        itemId: 'item_table',
+        box: e.projectBox(
+          const (x: 1.38, y: -1.38, z: 0.0),
+          const (x: 2.32, y: -0.44, z: sideTableTopZ - 0.02),
+        ),
+        worldCenter: const (x: 1.85, y: -0.91, z: sideTableTopZ * 0.5),
+        standPoint: drinkStand,
+        smallThreshold: smallHitThreshold,
+      ),
     );
-    placeProp(
-      e,
-      b,
-      corner,
-      out,
-      id: 'ta_fh_front_juice',
-      touchAreaId: 'ta_fh_front_juice',
-      itemId: 'item_juice',
-      propId: 'prop_glass_juice',
-      wx: 1.84,
-      wy: -1.04,
-      floorZ: sideTableTopZ,
-      facingYaw: math.pi / 2,
-      propScale: 0.28,
-      angledHeightPx: 46,
-      castShadow: false,
-      standPoint: drinkStand,
-      fallbackSize: (w: 0.20, d: 0.20, h: 0.28),
-      fallbackColor: const [242, 168, 62],
+    out.add(
+      Town3dHitTarget(
+        id: 'ta_fh_front_drinking_glass',
+        touchAreaId: 'ta_fh_front_drinking_glass',
+        itemId: 'item_drinking_glass',
+        box: e.projectBox(
+          const (x: 1.44, y: -1.22, z: sideTableTopZ),
+          const (x: 1.64, y: -1.02, z: sideTableTopZ + 0.30),
+        ),
+        worldCenter: const (x: 1.54, y: -1.12, z: sideTableTopZ + 0.14),
+        standPoint: drinkStand,
+        smallThreshold: smallHitThreshold,
+      ),
     );
-    placeProp(
-      e,
-      b,
-      corner,
-      out,
-      id: 'ta_fh_front_water',
-      touchAreaId: 'ta_fh_front_water',
-      itemId: 'item_water',
-      propId: 'prop_water_bottle',
-      wx: 2.24,
-      wy: -1.06,
-      floorZ: sideTableTopZ,
-      facingYaw: math.pi / 2,
-      propScale: 0.28,
-      angledHeightPx: 50,
-      castShadow: false,
-      standPoint: drinkStand,
-      fallbackSize: (w: 0.20, d: 0.20, h: 0.32),
-      fallbackColor: const [148, 206, 238],
+    out.add(
+      Town3dHitTarget(
+        id: 'ta_fh_front_juice',
+        touchAreaId: 'ta_fh_front_juice',
+        itemId: 'item_juice',
+        box: e.projectBox(
+          const (x: 1.75, y: -0.74, z: sideTableTopZ),
+          const (x: 1.95, y: -0.54, z: sideTableTopZ + 0.30),
+        ),
+        worldCenter: const (x: 1.85, y: -0.64, z: sideTableTopZ + 0.14),
+        standPoint: drinkStand,
+        smallThreshold: smallHitThreshold,
+      ),
+    );
+    out.add(
+      Town3dHitTarget(
+        id: 'ta_fh_front_water',
+        touchAreaId: 'ta_fh_front_water',
+        itemId: 'item_water',
+        box: e.projectBox(
+          const (x: 2.06, y: -1.22, z: sideTableTopZ),
+          const (x: 2.26, y: -1.02, z: sideTableTopZ + 0.38),
+        ),
+        worldCenter: const (x: 2.16, y: -1.12, z: sideTableTopZ + 0.18),
+        standPoint: drinkStand,
+        smallThreshold: smallHitThreshold,
+      ),
     );
 
-    // 7. Exit doorway to town map
+    // 6. Exit doorway to town map
     out.add(
       Town3dHitTarget(
         id: 'exit_to_town_map',
@@ -726,7 +1186,7 @@ final class TownFront3dScene extends Town3dRoomScene {
       ),
     );
 
-    // 8. Decor props & sculpted garden planter box
+    // 7. Static decor (mailbox, umbrella stand)
     placeProp(
       e,
       b,
@@ -746,34 +1206,6 @@ final class TownFront3dScene extends Town3dRoomScene {
       b,
       corner,
       out,
-      id: 'decor_plant_nw',
-      propId: 'prop_houseplant',
-      wx: -2.46,
-      wy: -2.18,
-      floorZ: 0.0,
-      facingYaw: math.pi / 2,
-      propScale: 0.78,
-      angledHeightPx: 108,
-    );
-    placeProp(
-      e,
-      b,
-      corner,
-      out,
-      id: 'decor_plant_ne',
-      propId: 'prop_houseplant',
-      wx: 2.52,
-      wy: -2.18,
-      floorZ: 0.0,
-      facingYaw: math.pi / 2,
-      propScale: 0.76,
-      angledHeightPx: 106,
-    );
-    placeProp(
-      e,
-      b,
-      corner,
-      out,
       id: 'decor_umbrella_stand',
       propId: 'prop_umbrella_stand',
       wx: 0.78,
@@ -784,31 +1216,88 @@ final class TownFront3dScene extends Town3dRoomScene {
       angledHeightPx: 86,
     );
 
-    // Flowering garden planter box on West lawn
+    // 8. Four dynamic plants: static pots/planter boxes + hit targets
+    out.add(
+      Town3dHitTarget(
+        id: 'plant_window_box',
+        touchAreaId: 'plant_window_box',
+        itemId: 'item_plant',
+        box: e.projectBox(
+          const (x: -2.42, y: -2.56, z: 0.0),
+          const (x: -1.24, y: -2.30, z: 0.68),
+        ),
+        worldCenter: const (x: -1.83, y: -2.43, z: 0.34),
+        standPoint: standAtWorld(-1.83, -1.75),
+        smallThreshold: smallHitThreshold,
+      ),
+    );
+
     b.fastBlock(-2.82, 0.40, 0.0, -2.14, 1.60, 0.36, const [184, 98, 66]);
-    b.fastBlock(-2.76, 0.46, 0.36, -2.20, 1.54, 0.42, const [84, 58, 40]);
     b.shadowBox(-2.82, 0.40, -2.14, 1.60, 0.42, 0.22);
-    for (final gy in const [0.64, 0.98, 1.34]) {
-      TownRoom3dRenderer.drawFastSphere(e, -2.48, gy, 0.56, 0.22, (nx, ny, nz) {
-        final l = 0.62 + 0.38 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
-        return e.rgb(58 * l, 146 * l, 56 * l);
-      });
-      TownRoom3dRenderer.drawFastSphere(e, -2.42, gy - 0.06, 0.74, 0.09, (
-        nx,
-        ny,
-        nz,
-      ) {
-        final l = 0.72 + 0.28 * nz;
-        return e.rgb(242 * l, 86 * l, 108 * l);
-      });
-      TownRoom3dRenderer.drawFastSphere(e, -2.56, gy + 0.08, 0.70, 0.08, (
-        nx,
-        ny,
-        nz,
-      ) {
-        final l = 0.72 + 0.28 * nz;
-        return e.rgb(248 * l, 198 * l, 62 * l);
-      });
+    out.add(
+      Town3dHitTarget(
+        id: 'plant_big_planter',
+        touchAreaId: 'plant_big_planter',
+        itemId: 'item_plant',
+        box: e.projectBox(
+          const (x: -2.84, y: 0.38, z: 0.0),
+          const (x: -2.12, y: 1.62, z: 0.92),
+        ),
+        worldCenter: const (x: -2.48, y: 1.00, z: 0.45),
+        standPoint: standAtWorld(-1.75, 1.00),
+        smallThreshold: smallHitThreshold,
+      ),
+    );
+
+    // Small terracotta pots NW & NE (foliage drawn dynamically)
+    const potBody = [176, 92, 60];
+    const potRim = [196, 108, 72];
+    for (final pot in const [
+      (id: 'plant_small_pot_1', wx: -2.64, wy: -1.98, sx: -2.04, sy: -1.72),
+      (id: 'plant_small_pot_2', wx: 2.52, wy: -2.18, sx: 2.02, sy: -1.75),
+    ]) {
+      TownRoom3dRenderer.drawFastDrum(
+        e,
+        b,
+        pot.wx,
+        pot.wy,
+        0.0,
+        0.30,
+        0.21,
+        potBody,
+      );
+      TownRoom3dRenderer.drawFastDrum(
+        e,
+        b,
+        pot.wx,
+        pot.wy,
+        0.28,
+        0.35,
+        0.24,
+        potRim,
+      );
+      b.shadowBox(
+        pot.wx - 0.24,
+        pot.wy - 0.24,
+        pot.wx + 0.24,
+        pot.wy + 0.24,
+        0.35,
+        0.16,
+      );
+      out.add(
+        Town3dHitTarget(
+          id: pot.id,
+          touchAreaId: pot.id,
+          itemId: 'item_plant',
+          box: e.projectBox(
+            (x: pot.wx - 0.28, y: pot.wy - 0.28, z: 0.0),
+            (x: pot.wx + 0.28, y: pot.wy + 0.28, z: 0.80),
+          ),
+          worldCenter: (x: pot.wx, y: pot.wy, z: 0.36),
+          standPoint: standAtWorld(pot.sx, pot.sy),
+          smallThreshold: smallHitThreshold,
+        ),
+      );
     }
   }
 }

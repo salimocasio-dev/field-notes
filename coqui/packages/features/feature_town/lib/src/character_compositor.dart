@@ -86,6 +86,40 @@ abstract final class CharacterCompositor {
     return rampFromColor(group.first.color);
   }
 
+  /// Resolves the active [CreatorSpriteCell] body frame for 4-way composition.
+  static CreatorSpriteCell? resolveBodyFrame({
+    required CreatorSpritePack pack,
+    required CharacterAppearance rawAppearance,
+    required CreatorDirection direction,
+    required CreatorPose pose,
+    required int frameIndex,
+  }) {
+    if (pack.bodies.isEmpty) return null;
+    final appearance = CreatorCatalog.normalizeAppearance(rawAppearance);
+    final bodyAsset =
+        pack.bodies[appearance.bodyId] ?? pack.bodies.values.first;
+    final frames = bodyAsset.framesFor(pose, direction);
+    if (frames.isEmpty) return null;
+    return frames[frameIndex % frames.length];
+  }
+
+  /// Resolves the active [CreatorSpriteCell] body frame for 8-way composition.
+  static CreatorSpriteCell? resolveBodyFrame8({
+    required CreatorSpritePack pack,
+    required CharacterAppearance rawAppearance,
+    required CharacterDirection8 direction,
+    required CreatorPose pose,
+    required int frameIndex,
+  }) {
+    if (pack.bodies.isEmpty) return null;
+    final appearance = CreatorCatalog.normalizeAppearance(rawAppearance);
+    final bodyAsset =
+        pack.bodies[appearance.bodyId] ?? pack.bodies.values.first;
+    final frames = bodyAsset.framesFor8(pose, direction);
+    if (frames.isEmpty) return null;
+    return frames[frameIndex % frames.length];
+  }
+
   /// Composites [appearance] at [direction], [pose], and [frameIndex] from
   /// [pack] into [out] (if supplied, must have length `cellWidth * cellHeight`),
   /// returning the resulting `0xAABBGGRR` pixel buffer.

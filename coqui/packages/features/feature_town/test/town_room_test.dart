@@ -1157,6 +1157,12 @@ void main() {
         );
         await tester.pump();
 
+        final frontState = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        frontState.setCameraZoom(1, pin: true);
+        await tester.pump();
+
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');
         expect(
           frontEngine.commands,

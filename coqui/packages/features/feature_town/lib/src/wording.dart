@@ -252,5 +252,13 @@ abstract final class TownWording {
   static const String questSheetButton = 'Quests';
   static const String questSheetTitle = 'Quests';
   static const String questSheetEmpty = 'Nothing to do right now.';
+  static const String questCardDoneLabel = 'Done';
+  static const String questCardActiveLabel = 'Active';
   static String questCardDoneSemantic(String label) => '$label, done';
+
+  // Room-play held action pill
+  static const String drinkActionButton = 'Drink';
+  static const String drinkActionSemantic = 'Drink';
+  static const String putDownActionButton = 'Put down';
+  static const String putDownActionSemantic = 'Put down';
 }

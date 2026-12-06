@@ -784,6 +784,23 @@ class TownRoomPlayController extends ChangeNotifier {
       return _failAttempt(TownPlayActionOutcome.glassEmpty, trace);
     }
 
+    final trouble = _evaluateTroubleRules(
+      verb: TownPlayVerb.drink,
+      targetId: held.id,
+      trace: trace,
+    );
+    if (trouble.caught && trouble.restoreOnCatch) {
+      if (heldSpec.initialSurfaceId != null) {
+        _things[held.id] = held.copyWith(
+          isHeld: false,
+          surfaceId: heldSpec.initialSurfaceId,
+        );
+        _heldThingId = null;
+      }
+      _evaluateWorldAndQuests(trace);
+      return _finish(TownPlayActionOutcome.caughtByMama, trace);
+    }
+
     _things[held.id] = held.copyWith(liquidId: null);
     final cosmetic = heldSpec.drinkCosmeticByLiquid[drankLiquid];
     if (cosmetic != null && cosmetic.isNotEmpty) {
@@ -800,7 +817,7 @@ class TownRoomPlayController extends ChangeNotifier {
       trace: trace,
     );
     _evaluateWorldAndQuests(trace);
-    return _finish(TownPlayActionOutcome.succeeded, trace);
+    return _finish(_troubleOutcome(trouble), trace);
   }
 
   /// Taps Mamá for a one-shot hint on a cosy quest, or a warm laugh for pranks.
