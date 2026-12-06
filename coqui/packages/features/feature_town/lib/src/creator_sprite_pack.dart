@@ -133,8 +133,8 @@ final class CreatorGearAsset {
 
 /// Pure-Dart loader and RLE decoder for the packed Meshy Character Creator
 /// sprite bundle (`creator_manifest.json` + `creator_sprites.bin`) and the
-/// 8-direction 30°-pitched room bundle (`creator_angled_manifest.json` +
-/// `creator_angled_sprites.bin`).
+/// 8-direction 30°-pitched room bundle (`creator_angled_hd_manifest.json` +
+/// `creator_angled_hd_sprites.bin`).
 class CreatorSpritePack {
   CreatorSpritePack._({
     required this.cellWidth,
