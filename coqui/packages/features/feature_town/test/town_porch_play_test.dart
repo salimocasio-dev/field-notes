@@ -32,8 +32,11 @@ import 'repo_root.dart';
 import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
 
-const String _porchProofOutDir =
-    '/Users/salimocasio/.t3/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/3c1a59d9-a414-4062-bb41-352d1b6f9c2e/scratch/porch_proof';
+String get _porchProofOutDir {
+  final override = Platform.environment['COQUI_PORCH_PROOF_DIR']?.trim();
+  if (override != null && override.isNotEmpty) return override;
+  return 'build/porch_proof';
+}
 
 Future<void> _loadNocheFonts() async {
   final dir = '${repoRoot().path}/coqui/packages/core/coqui_ui';
@@ -454,6 +457,147 @@ void main() {
           boundaryKey,
           '03_all_drinks_served_porch.png',
         );
+      },
+    );
+
+    testWidgets(
+      'Quest 2 guard: drinking Mamá juice before serving is caught and cannot soft-lock',
+      (tester) async {
+        _setProofPhoneView(tester);
+        final boundaryKey = GlobalKey();
+        final clips = FakeClipPlayer();
+        final progress = FakeProgressStore();
+        final engine = FakeTownEngine(initialState: _porchSnapshot());
+
+        await tester.pumpWidget(
+          _porchPhoneHarness(
+            boundaryKey: boundaryKey,
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledProps,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final ctrl = state.roomPlayController!;
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
+
+        // Complete Quest 1 so Quest 2 (everyone_thirsty) is active.
+        ctrl.useFixture(TownPorchScript.shuttersFixtureId);
+        ctrl.useFixture(TownPorchScript.doorFixtureId);
+        await tester.pump();
+        expect(
+          ctrl.snapshot.revealedQuestIds,
+          contains(TownPorchScript.questEveryoneThirstyId),
+        );
+
+        // 1. Direct controller call: picking up and drinking Mamá's juice before serving is caught.
+        expect(
+          ctrl.takeThing(TownPorchScript.mamaJuiceId).outcome,
+          TownPlayActionOutcome.succeeded,
+        );
+        final directDrink = ctrl.drinkHeld();
+        expect(directDrink.outcome, TownPlayActionOutcome.caughtByMama);
+        expect(directDrink.spokenBeats.last.lineKey, 'mama_catches_alert');
+        expect(
+          ctrl.snapshot.things[TownPorchScript.mamaJuiceId]?.liquidId,
+          'juice',
+        );
+        expect(ctrl.snapshot.heldThingId, isNull);
+        expect(
+          ctrl.snapshot.things[TownPorchScript.mamaJuiceId]?.surfaceId,
+          TownPorchScript.sideTableSurfaceId,
+        );
+        expect(
+          ctrl.snapshot.activeCosmetics,
+          isNot(contains(TownPorchScript.cosmeticJuiceMoustache)),
+        );
+        expect(ctrl.snapshot.mama.pose, 'scolding_warm');
+
+        // 2. UI tap on kid's own sprite while holding Mamá's juice is also caught with Mamá's warm reaction.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_juice');
+        await tester.pump();
+        expect(ctrl.snapshot.heldThingId, TownPorchScript.mamaJuiceId);
+        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsNothing);
+
+        final clearPorch = state.currentVisualBundle!.projectFloorPoint(
+          108,
+          260,
+          corner: state.activeRoomCorner,
+        );
+        await tapScenePixel(tester, clearPorch.x, clearPorch.y);
+        await tester.pump();
+
+        final kid3d = state.currentVisualBundle!.projectFloorPoint(
+          state.playerPosition.x,
+          state.playerPosition.y,
+          corner: state.activeRoomCorner,
+        );
+        await tapScenePixel(tester, kid3d.x, kid3d.y - 40);
+        await tester.pump();
+
+        expect(
+          ctrl.snapshot.things[TownPorchScript.mamaJuiceId]?.liquidId,
+          'juice',
+        );
+        expect(ctrl.snapshot.heldThingId, isNull);
+        expect(
+          ctrl.snapshot.things[TownPorchScript.mamaJuiceId]?.surfaceId,
+          TownPorchScript.sideTableSurfaceId,
+        );
+        expect(
+          ctrl.snapshot.activeCosmetics,
+          isNot(contains(TownPorchScript.cosmeticJuiceMoustache)),
+        );
+        expect(ctrl.snapshot.mama.pose, 'scolding_warm');
+        expect(state.companionPokeText, '¡Oye! Por aquí.');
+        expect(
+          find.byKey(TownRoomScreen.companionWarmBannerKey),
+          findsOneWidget,
+        );
+
+        // 3. Serving Mamá her juice and completing everyone_thirsty still unlocks door_to_living.
+        ctrl.takeThing(TownPorchScript.waterBottleId);
+        ctrl.pourOntoThing(TownPorchScript.waterGlassId);
+        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+        ctrl.takeThing(TownPorchScript.waterGlassId);
+        ctrl.drinkHeld();
+        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+        ctrl.takeThing(TownPorchScript.mamaJuiceId);
+        expect(
+          ctrl.giveHeldToNpc(TownPorchScript.companionMamaId).outcome,
+          TownPlayActionOutcome.succeeded,
+        );
+        expect(ctrl.snapshot.flags['mama_got_juice'], isTrue);
+        ctrl.takeThing(TownPorchScript.waterBottleId);
+        ctrl.pourOntoThing(TownPorchScript.waterGlassId);
+        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
+        ctrl.takeThing(TownPorchScript.waterGlassId);
+        ctrl.giveHeldToNpc(TownPorchScript.guestAbuelaId);
+        ctrl.useFixture(TownPorchScript.kidChairFixtureId);
+        await tester.pump();
+
+        expect(
+          ctrl.snapshot.doneQuestIds,
+          contains(TownPorchScript.questEveryoneThirstyId),
+        );
+        expect(ctrl.snapshot.isGatedDoorwayUnlocked, isTrue);
       },
     );
 

@@ -2726,11 +2726,14 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final ctrl = _roomPlayController;
     final bundle = _bundle;
     if (ctrl == null || bundle == null) return;
-    ctrl.drinkHeld();
+    final result = ctrl.drinkHeld();
     _persistRoomPlayState();
     _syncCompanionToRoomPlay(bundle);
     setState(() {
-      _sparkleTicks = widget.services.reduceMotion ? 0 : 10;
+      if (result.outcome == TownPlayActionOutcome.succeeded ||
+          result.outcome == TownPlayActionOutcome.splashed) {
+        _sparkleTicks = widget.services.reduceMotion ? 0 : 10;
+      }
       _refreshA1UnlockCache();
       _renderCurrentFrame(notifyPaint: true);
     });

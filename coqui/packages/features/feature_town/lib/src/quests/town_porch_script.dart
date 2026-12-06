@@ -286,6 +286,20 @@ abstract final class TownPorchScript {
     ],
     troubleRules: const [
       TownTroubleRule(
+        id: 'drink_mama_juice_before_serving',
+        verbs: {TownPlayVerb.drink},
+        targetId: mamaJuiceId,
+        when: TownStateCondition.all([
+          TownStateCondition.flagNotSet('mama_got_juice'),
+          TownStateCondition.thingLiquid(mamaJuiceId, 'juice'),
+        ]),
+        caughtWhenWithYou: true,
+        caughtWhenBusy: true,
+        restoreOnCatch: true,
+        catchLineKey: 'mama_catches_alert',
+        provesWordIds: ['item_juice'],
+      ),
+      TownTroubleRule(
         id: 'steal_mama_juice',
         verbs: {TownPlayVerb.take},
         targetId: mamaJuiceId,
