@@ -2305,6 +2305,22 @@ final s = 'value: \${Alignment.centerLeft}';
       ]);
     });
 
+    test('allows an absent generated part and counts its handwritten descendants when present', () async {
+      write(legacy, padded("part 'model.g.dart';\n", 900));
+      expect(await check(), isEmpty);
+      write(
+        'app/lib/model.g.dart',
+        padded("part of 'legacy.dart';\npart 'handwritten.dart';\n", 1800),
+      );
+      write(
+        'app/lib/handwritten.dart',
+        padded("part of 'model.g.dart';\n", 601),
+      );
+      expect(await check(), [
+        contains('$legacy: [j] 1501 combined library lines'),
+      ]);
+    });
+
     test('a library ceiling cannot waive its per-file budget', () async {
       write(legacy, padded("part 'piece.dart';\n", 10));
       write('app/lib/piece.dart', padded("part of 'legacy.dart';\n", 1501));

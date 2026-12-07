@@ -2867,8 +2867,13 @@ class _SizeSnapshot {
       final part = pending.removeLast();
       if (!seen.add(part)) continue;
       final child = unit(part);
-      if (child == null) throw FormatException('$path: cannot find part $part');
-      if (!_fileSizeExempt(part)) lines += child.lines;
+      final exempt = _fileSizeExempt(part);
+      if (child == null) {
+        // Generated sources may be absent before code generation runs.
+        if (exempt) continue;
+        throw FormatException('$path: cannot find part $part');
+      }
+      if (!exempt) lines += child.lines;
       pending.addAll(child.parts);
     }
     return lines;
