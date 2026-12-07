@@ -260,3 +260,41 @@ T? _byKey<T>(Iterable<T> items, String key, String Function(T) wordOf) {
   }
   return null;
 }
+
+/// The offline dictionary when it matches the active course's language, else
+/// null (page 38, section 6).
+WordDictionary? dictionaryForCourse(Services s) {
+  final dict = s.dictionary;
+  if (dict == null || dict.languageCode != s.course.language.code) return null;
+  return dict;
+}
+
+final RegExp _edgeNonWord = RegExp(
+  r'^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$',
+  unicode: true,
+);
+
+/// Formats dictionary [meanings] for the "Add a word" meaning field (page 38,
+/// section 6): joined by ` / `; a result whose headword matches [typedWord]
+/// shows its meaning alone, and any other headword shows `headword: meaning`.
+/// Returns null when there are no non-empty meanings.
+String? formatDictionaryMeanings(
+  String typedWord,
+  List<DictionaryMeaning> meanings,
+) {
+  if (meanings.isEmpty) return null;
+  final cleaned = typedWord.trim().replaceAll(_edgeNonWord, '');
+  final typedKey = addedWordKey(cleaned.isEmpty ? typedWord : cleaned);
+  final parts = <String>[];
+  for (final m in meanings) {
+    final meaning = m.meaning.trim();
+    if (meaning.isEmpty) continue;
+    final headword = m.headword.trim();
+    if (headword.isEmpty || addedWordKey(headword) == typedKey) {
+      parts.add(meaning);
+    } else {
+      parts.add('$headword: $meaning');
+    }
+  }
+  return parts.isEmpty ? null : parts.join(' / ');
+}

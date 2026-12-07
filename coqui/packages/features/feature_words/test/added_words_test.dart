@@ -1,5 +1,7 @@
 // Adding a word and seeing it in Repaso right away: the add sheet, the notice,
 // the counts, and the word sheet of an added word.
+import 'dart:async';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -329,7 +331,9 @@ void main() {
       );
       await _type(tester, _wordField, 'zapato');
       expect(
-        find.bySemanticsLabel(RegExp('^${WordsWording.meaningLabel}')),
+        find.bySemanticsLabel(
+          RegExp('^${RegExp.escape(WordsWording.meaningLabel)}'),
+        ),
         findsOneWidget,
       );
       expect(find.byKey(const Key('add-goal-field')), findsNothing);
@@ -1374,6 +1378,322 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('words-notice')), findsOneWidget);
     });
+  });
+
+  group('offline dictionary in add sheet and word sheet', () {
+    String fieldText(WidgetTester tester, Finder field) => tester
+        .widget<TextField>(
+          find.descendant(of: field, matching: find.byType(TextField)),
+        )
+        .controller!
+        .text;
+
+    Finder wordSheetMeaningField() =>
+        inSheet(find.byKey(const Key('word-sheet-meaning-field')));
+
+    testWidgets(
+      'found headword fills meaning, shows dictionary note, adds, and shows sheet note',
+      (tester) async {
+        final dict = FakeWordDictionary(
+          entries: const {
+            'zapato': [DictionaryMeaning(headword: 'zapato', meaning: 'shoe')],
+          },
+        );
+        final rig = addedRig(dictionary: dict);
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'zapato');
+
+        expect(inSheet(find.text(WordsWording.meaningLabel)), findsOneWidget);
+        expect(fieldText(tester, _meaningField), 'shoe');
+        expect(
+          inSheet(find.text(WordsWording.meaningDictionaryNote)),
+          findsOneWidget,
+        );
+        expect(_enabled(tester, _submit), isTrue);
+
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        expect(rig.progress.addedWord('zapato')?.meaning, 'shoe');
+
+        await tapWordRow(tester, 'zapato');
+        expect(fieldText(tester, wordSheetMeaningField()), 'shoe');
+        expect(
+          inSheet(find.text(WordsWording.sheetMeaningNote)),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'found inflected form and mixed results format headwords properly',
+      (tester) async {
+        final dict = FakeWordDictionary(
+          entries: const {
+            'fue': [
+              DictionaryMeaning(headword: 'ir', meaning: 'to go'),
+              DictionaryMeaning(headword: 'ser', meaning: 'to be'),
+            ],
+            'como': [
+              DictionaryMeaning(headword: 'como', meaning: 'like; as'),
+              DictionaryMeaning(headword: 'comer', meaning: 'to eat'),
+            ],
+          },
+        );
+        final rig = addedRig(dictionary: dict);
+        await pumpTab(tester, rig);
+
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'fue');
+        expect(fieldText(tester, _meaningField), 'ir: to go / ser: to be');
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(
+          rig.progress.addedWord('fue')?.meaning,
+          'ir: to go / ser: to be',
+        );
+        await tapWordRow(tester, 'fue');
+        expect(
+          fieldText(tester, wordSheetMeaningField()),
+          'ir: to go / ser: to be',
+        );
+        await closeSheet(tester);
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('words-add-pill')),
+          -120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'como');
+        expect(fieldText(tester, _meaningField), 'like; as / comer: to eat');
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(
+          rig.progress.addedWord('como')?.meaning,
+          'like; as / comer: to eat',
+        );
+        await tapWordRow(tester, 'como');
+        expect(
+          fieldText(tester, wordSheetMeaningField()),
+          'like; as / comer: to eat',
+        );
+      },
+    );
+
+    testWidgets(
+      'not found in dictionary leaves field empty and disabled until typed',
+      (tester) async {
+        final dict = FakeWordDictionary(
+          entries: const {
+            'zapato': [DictionaryMeaning(headword: 'zapato', meaning: 'shoe')],
+          },
+        );
+        final rig = addedRig(dictionary: dict);
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'inventada');
+
+        expect(fieldText(tester, _meaningField), isEmpty);
+        expect(inSheet(find.text(WordsWording.meaningHint)), findsOneWidget);
+        expect(_enabled(tester, _submit), isFalse);
+        expect(inSheet(find.text(WordsWording.needMeaning)), findsOneWidget);
+
+        await _type(tester, _meaningField, 'made up');
+        expect(inSheet(find.text(WordsWording.needMeaning)), findsNothing);
+        expect(_enabled(tester, _submit), isTrue);
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(rig.progress.addedWord('inventada')?.meaning, 'made up');
+      },
+    );
+
+    testWidgets(
+      'learner edits dictionary-filled meaning in add sheet and later in word sheet',
+      (tester) async {
+        final dict = FakeWordDictionary(
+          entries: const {
+            'zapato': [DictionaryMeaning(headword: 'zapato', meaning: 'shoe')],
+          },
+        );
+        final rig = addedRig(dictionary: dict);
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'zapato');
+        expect(fieldText(tester, _meaningField), 'shoe');
+
+        await _type(tester, _meaningField, 'sneaker');
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        expect(rig.progress.addedWord('zapato')?.meaning, 'sneaker');
+
+        await tapWordRow(tester, 'zapato');
+        expect(fieldText(tester, wordSheetMeaningField()), 'sneaker');
+        expect(
+          inSheet(find.text(WordsWording.sheetMeaningNote)),
+          findsOneWidget,
+        );
+        await tester.enterText(wordSheetMeaningField(), 'boot');
+        await closeSheet(tester);
+        expect(rig.progress.addedWord('zapato')?.meaning, 'boot');
+      },
+    );
+
+    testWidgets(
+      'course word wins over dictionary in both add sheet and word sheet',
+      (tester) async {
+        final dict = FakeWordDictionary(
+          entries: const {
+            'zapato': [
+              DictionaryMeaning(headword: 'zapato', meaning: 'dictionary-shoe'),
+            ],
+          },
+        );
+        final rig = addedRig(zapatoInCourse: true, dictionary: dict);
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'zapato');
+
+        expect(inSheet(find.text('shoe')), findsOneWidget);
+        expect(inSheet(find.byType(WordPicture)), findsOneWidget);
+        expect(
+          inSheet(find.byKey(const ValueKey('speaker:solo-zapato'))),
+          findsOneWidget,
+        );
+        expect(_meaningField, findsNothing);
+        expect(dict.lookedUp, isEmpty);
+
+        await tester.tap(_submit);
+        await tester.pumpAndSettle();
+        await tapWordRow(tester, 'zapato');
+        expect(inSheet(find.text('shoe')), findsOneWidget);
+        expect(inSheet(find.byType(TextField)), findsNothing);
+        expect(inSheet(find.text(WordsWording.sheetMeaningNote)), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'mismatched dictionary language (Arabic course with Spanish dictionary) is not called',
+      (tester) async {
+        final dict = FakeWordDictionary(
+          languageCode: 'es',
+          entries: const {
+            'قطة': [DictionaryMeaning(headword: 'قطة', meaning: 'cat')],
+          },
+        );
+        final rig = Rig(course: FakeCourseCatalog.arabic(), dictionary: dict);
+        await rig.playSampleStories();
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'قطة');
+
+        expect(dict.lookedUp, isEmpty);
+        expect(fieldText(tester, _meaningField), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'editing word from dictionary-filled entry to unknown word clears meaning',
+      (tester) async {
+        final dict = FakeWordDictionary(
+          entries: const {
+            'zapato': [DictionaryMeaning(headword: 'zapato', meaning: 'shoe')],
+          },
+        );
+        final rig = addedRig(dictionary: dict);
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'zapato');
+        expect(fieldText(tester, _meaningField), 'shoe');
+
+        await _type(tester, _wordField, 'zapatilla');
+        expect(fieldText(tester, _meaningField), isEmpty);
+        expect(_enabled(tester, _submit), isFalse);
+      },
+    );
+
+    testWidgets(
+      'slow dictionary lookup does not overwrite learner-typed meaning',
+      (tester) async {
+        final completer = Completer<List<DictionaryMeaning>>();
+        final dict = FakeWordDictionary(onLookup: (_) => completer.future);
+        final rig = addedRig(dictionary: dict);
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+
+        await tester.enterText(_wordField, 'zapato');
+        await tester.pump();
+        await _type(tester, _meaningField, 'my shoe');
+
+        completer.complete(const [
+          DictionaryMeaning(headword: 'zapato', meaning: 'shoe'),
+        ]);
+        await tester.pumpAndSettle();
+
+        expect(fieldText(tester, _meaningField), 'my shoe');
+      },
+    );
+
+    testWidgets(
+      'out-of-order dictionary responses keep the latest word meaning',
+      (tester) async {
+        final fuCompleter = Completer<List<DictionaryMeaning>>();
+        final fueCompleter = Completer<List<DictionaryMeaning>>();
+        final dict = FakeWordDictionary(
+          onLookup: (word) {
+            if (word == 'fu') return fuCompleter.future;
+            if (word == 'fue') return fueCompleter.future;
+            return Future.value(const []);
+          },
+        );
+        final rig = addedRig(dictionary: dict);
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+
+        await tester.enterText(_wordField, 'fu');
+        await tester.pump();
+        await tester.enterText(_wordField, 'fue');
+        await tester.pump();
+
+        fueCompleter.complete(const [
+          DictionaryMeaning(headword: 'ir', meaning: 'to go'),
+          DictionaryMeaning(headword: 'ser', meaning: 'to be'),
+        ]);
+        await tester.pumpAndSettle();
+        expect(fieldText(tester, _meaningField), 'ir: to go / ser: to be');
+
+        fuCompleter.complete(const [
+          DictionaryMeaning(headword: 'fu', meaning: 'stale'),
+        ]);
+        await tester.pumpAndSettle();
+        expect(fieldText(tester, _meaningField), 'ir: to go / ser: to be');
+      },
+    );
+
+    testWidgets(
+      'tapping Use typed instead of suggestion queries dictionary and fills meaning',
+      (tester) async {
+        final dict = FakeWordDictionary(
+          entries: const {
+            'papa': [DictionaryMeaning(headword: 'papa', meaning: 'potato')],
+          },
+        );
+        final rig = addedRig(dictionary: dict);
+        _store(rig, 'papá', meaning: 'dad');
+        await pumpTab(tester, rig);
+        await _openAdd(tester);
+        await _type(tester, _wordField, 'papa');
+
+        expect(dict.lookedUp, isEmpty);
+        await tester.tap(inSheet(find.byKey(const Key('add-use-typed'))));
+        await tester.pumpAndSettle();
+
+        expect(dict.lookedUp, ['papa']);
+        expect(fieldText(tester, _meaningField), 'potato');
+      },
+    );
   });
 }
 

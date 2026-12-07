@@ -258,4 +258,79 @@ void main() {
       expect(lookUpWord(rig.services, 'قطة'), isA<LookupUnknown>());
     },
   );
+
+  group('dictionaryForCourse', () {
+    test('returns null when services.dictionary is null', () {
+      final rig = addedRig();
+      expect(dictionaryForCourse(rig.services), isNull);
+    });
+
+    test('returns dictionary when languageCode matches course language', () {
+      final dict = FakeWordDictionary(languageCode: 'es');
+      final rig = addedRig(dictionary: dict);
+      expect(dictionaryForCourse(rig.services), same(dict));
+    });
+
+    test('returns null when dictionary language does not match course', () {
+      final dict = FakeWordDictionary(languageCode: 'es');
+      final rig = Rig(course: FakeCourseCatalog.arabic(), dictionary: dict);
+      expect(dictionaryForCourse(rig.services), isNull);
+    });
+  });
+
+  group('formatDictionaryMeanings', () {
+    test(
+      'matching headword shows meaning alone across case and edge punctuation',
+      () {
+        const meanings = [
+          DictionaryMeaning(headword: 'casa', meaning: 'house; home'),
+        ];
+        expect(formatDictionaryMeanings('casa', meanings), 'house; home');
+        expect(formatDictionaryMeanings('Casa', meanings), 'house; home');
+        expect(formatDictionaryMeanings('¡casa!', meanings), 'house; home');
+      },
+    );
+
+    test(
+      'form with multiple headwords shows headword: meaning joined by /',
+      () {
+        const meanings = [
+          DictionaryMeaning(headword: 'ir', meaning: 'to go'),
+          DictionaryMeaning(headword: 'ser', meaning: 'to be'),
+        ];
+        expect(
+          formatDictionaryMeanings('fue', meanings),
+          'ir: to go / ser: to be',
+        );
+      },
+    );
+
+    test('mixed same headword and different headword', () {
+      const meanings = [
+        DictionaryMeaning(headword: 'como', meaning: 'like; as'),
+        DictionaryMeaning(headword: 'comer', meaning: 'to eat'),
+      ];
+      expect(
+        formatDictionaryMeanings('como', meanings),
+        'like; as / comer: to eat',
+      );
+    });
+
+    test('accent difference keeps headword label', () {
+      const meanings = [
+        DictionaryMeaning(headword: 'canción', meaning: 'song'),
+      ];
+      expect(formatDictionaryMeanings('cancion', meanings), 'canción: song');
+    });
+
+    test('empty list or blank meaning entries return null', () {
+      expect(formatDictionaryMeanings('casa', const []), isNull);
+      expect(
+        formatDictionaryMeanings('casa', const [
+          DictionaryMeaning(headword: 'casa', meaning: '   '),
+        ]),
+        isNull,
+      );
+    });
+  });
 }

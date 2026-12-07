@@ -26,8 +26,10 @@ abstract final class WordsWording {
   static const String tagNotInCourse = 'Not in the course';
   static const String tagAlready = 'Already in your words';
   static const String unknownNote = 'It goes in with no picture.';
-  static const String meaningLabel = 'Meaning';
+  static const String meaningLabel = 'Meaning (you can change it)';
   static const String meaningHint = 'Type what it means';
+  static const String meaningDictionaryNote =
+      'From the dictionary. If it is wrong or missing, type your own.';
   static const String needMeaning = 'It needs a meaning first.';
   static const String nothingTwice = 'Nothing is added twice.';
   static const String hearWord = 'Hear the word';
@@ -165,7 +167,9 @@ abstract final class WordsWording {
   static const String noPictureYet = 'No picture yet';
   static const String noPicture = 'No picture';
   static const String means = 'Means';
-  static const String yourMeaning = 'Your meaning (you can change it)';
+  static const String yourMeaning = meaningLabel;
+  static const String sheetMeaningNote =
+      'From the dictionary, or the one you typed.';
   static const String notSaidYet = 'Not said yet';
   static String stageSemantic(String skill, int stage, int max) =>
       '$skill: stage $stage of $max';
