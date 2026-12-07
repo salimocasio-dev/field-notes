@@ -1810,6 +1810,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _playerY = dest.y;
       _walkTarget = null;
       _playerPose = CreatorPose.idle;
+      _camera.noteInstantMove();
       _aimPlayerTowardFocusedProp(bundle);
       _rearmExitedDoorways(bundle);
       if (_autoTurnOnArrival) {

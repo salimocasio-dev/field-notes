@@ -327,4 +327,42 @@ void main() {
       reason: 'reduce motion drops the pan at once',
     );
   });
+
+  test('an instant reduced-motion move out of the dead zone drops the pan', () {
+    // A dragged view, then the player jumps (no walk) to a spot outside it.
+    TownPoint? far;
+    for (var y = 0.0; y < bundle.layout.sizeH && far == null; y += 4) {
+      for (var x = 0.0; x < bundle.layout.sizeW && far == null; x += 4) {
+        if (!bundle.runtime.isWalkable(x, y)) continue;
+        final p = (x: x, y: y);
+        final probe = roomCamera();
+        camFor(probe, reduceMotion: true);
+        drag(probe, -60, -20);
+        final panned = camFor(probe, player: p, reduceMotion: true);
+        if (probe.panPicX != 0 && !inDeadZone(probe, panned, p)) far = p;
+      }
+    }
+    expect(far, isNotNull);
+
+    final kept = roomCamera();
+    drag(kept, -60, -20);
+    camFor(kept, player: far, reduceMotion: true);
+    expect(
+      kept.panPicX.abs() + kept.panPicY.abs(),
+      greaterThan(0),
+      reason: 'without a move the pan stays',
+    );
+
+    final jumped = roomCamera();
+    drag(jumped, -60, -20);
+    jumped.noteInstantMove();
+    final cam = camFor(jumped, player: far, reduceMotion: true);
+    expect((jumped.panPicX, jumped.panPicY), (0.0, 0.0));
+    expect(cam, camFor(roomCamera(), player: far, reduceMotion: true));
+
+    // The note is used once: a later drag stays put while the player stands.
+    drag(jumped, -60, -20);
+    camFor(jumped, player: far, reduceMotion: true);
+    expect(jumped.panPicX.abs() + jumped.panPicY.abs(), greaterThan(0));
+  });
 }

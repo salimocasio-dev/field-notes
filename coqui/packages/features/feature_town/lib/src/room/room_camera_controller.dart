@@ -24,6 +24,7 @@ class RoomCameraController {
   double? _focusY;
   double _panPicX = 0.0;
   double _panPicY = 0.0;
+  bool _instantMove = false;
 
   /// Active 3D diorama corner.
   TownRoomCorner get corner => _corner;
@@ -97,6 +98,12 @@ class RoomCameraController {
     if (!bundle.is3dRoom || _cornerPinnedByUser) return null;
     final suggested = bundle.scene3d!.suggestCornerForPlayer(lx, ly, _corner);
     return suggested == _corner ? null : suggested;
+  }
+
+  /// Records an instant (reduced-motion) player move, so the next [computeCam]
+  /// checks the pan against the dead zone as if the player had walked there.
+  void noteInstantMove() {
+    _instantMove = true;
   }
 
   /// Moves the pan by a drag of `(screenDx, screenDy)` on a stage [displayW]
@@ -188,7 +195,9 @@ class RoomCameraController {
       overview: false,
     );
 
-    if (walking && _outsideDeadZone(cam, aimX, aimY)) {
+    final moved = walking || _instantMove;
+    _instantMove = false;
+    if (moved && _outsideDeadZone(cam, aimX, aimY)) {
       if (reduceMotion) {
         _resetPan();
         return base;
