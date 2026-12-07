@@ -44,6 +44,35 @@ class GateClips extends FakeClipPlayer {
   }
 }
 
+/// An offline dictionary for tests, returning configured [entries] or
+/// delegating to [onLookup] while recording every [lookedUp] query.
+class FakeWordDictionary implements WordDictionary {
+  FakeWordDictionary({
+    this.languageCode = 'es',
+    this.entries = const {},
+    this.onLookup,
+  });
+
+  @override
+  final String languageCode;
+  final Map<String, List<DictionaryMeaning>> entries;
+  final Future<List<DictionaryMeaning>> Function(String word)? onLookup;
+  final List<String> lookedUp = [];
+
+  @override
+  Future<List<DictionaryMeaning>> lookup(String word) async {
+    lookedUp.add(word);
+    if (onLookup != null) return onLookup!(word);
+    final key = addedWordKey(word);
+    for (final e in entries.entries) {
+      if (e.key == word || addedWordKey(e.key) == key) {
+        return e.value;
+      }
+    }
+    return const [];
+  }
+}
+
 /// The services of a test, each fake within reach.
 class Rig {
   Rig({
@@ -51,11 +80,12 @@ class Rig {
     FakeClipPlayer? clips,
     FakeClock? clock,
     this.phoneVoice,
+    this.dictionary,
   }) : clock = clock ?? FakeClock(),
        course = course ?? FakeCourseCatalog(),
        clips = clips ?? FakeClipPlayer() {
     progress = FakeProgressStore(clock: this.clock);
-    services = fakeServices(
+    final base = fakeServices(
       clock: this.clock,
       progress: progress,
       course: this.course,
@@ -65,12 +95,42 @@ class Rig {
       pictures: pictures,
       phoneVoice: phoneVoice,
     );
+    services = dictionary == null
+        ? base
+        : Services(
+            progress: base.progress,
+            course: base.course,
+            clips: base.clips,
+            speech: base.speech,
+            call: base.call,
+            nav: base.nav,
+            clock: base.clock,
+            rng: base.rng,
+            haptics: base.haptics,
+            info: base.info,
+            pictures: base.pictures,
+            storage: base.storage,
+            reduceMotion: base.reduceMotion,
+            entitlements: base.entitlements,
+            progressStores: base.progressStores,
+            availableCourses: base.availableCourses,
+            filePicker: base.filePicker,
+            bookFiles: base.bookFiles,
+            scannedPages: base.scannedPages,
+            webPages: base.webPages,
+            shareInbox: base.shareInbox,
+            phoneVoice: base.phoneVoice,
+            dictionary: dictionary,
+            townEngine: base.townEngine,
+            townPack: base.townPack,
+          );
   }
 
   final FakeClock clock;
   final FakeCourseCatalog course;
   final FakeClipPlayer clips;
   final PhoneVoice? phoneVoice;
+  final WordDictionary? dictionary;
   final FakeNavigator nav = FakeNavigator();
   final FakeHaptics haptics = FakeHaptics();
   final FakePictureSource pictures = FakePictureSource();
@@ -360,6 +420,7 @@ Rig addedRig({
   int due = 14,
   FakeClipPlayer? clips,
   PhoneVoice? phoneVoice,
+  WordDictionary? dictionary,
 }) {
   final pairs = [...dueWords, 'casa', 'pájaro', if (zapatoInCourse) 'zapato'];
   final course = madeCourse(
@@ -392,7 +453,12 @@ Rig addedRig({
         RepasoWord(word: 'sol', place: 'casa', scoring: RepasoScoring.none),
     ],
   );
-  final rig = Rig(course: course, clips: clips, phoneVoice: phoneVoice);
+  final rig = Rig(
+    course: course,
+    clips: clips,
+    phoneVoice: phoneVoice,
+    dictionary: dictionary,
+  );
   rig.played('s1');
   for (var i = 0; i < due; i++) {
     rig.word(dueWords[i], ear: 1, due: -1);

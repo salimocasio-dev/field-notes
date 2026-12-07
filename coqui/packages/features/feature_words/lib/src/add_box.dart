@@ -54,6 +54,10 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
   StreamSubscription<void>? _changes;
   bool _asTyped = false;
   bool _adding = false;
+  int _dictRequest = 0;
+  String? _lastDictKey;
+  bool _meaningEdited = false;
+  bool _meaningFromDict = false;
 
   Services get _s => widget.services;
 
@@ -61,7 +65,9 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
   void initState() {
     super.initState();
     _changes = _s.progress.changes.listen((_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      _syncDictionary();
+      setState(() {});
     });
   }
 
@@ -85,9 +91,71 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
     final before = _lastWord.trim().toLowerCase();
     if (now.isEmpty || (before.isNotEmpty && now[0] != before[0])) {
       _meaning.clear();
+      _meaningEdited = false;
+      _meaningFromDict = false;
+    } else if (_meaning.text.trim().isEmpty) {
+      _meaningEdited = false;
     }
     _lastWord = text;
-    setState(() => _asTyped = false);
+    _asTyped = false;
+    _syncDictionary();
+    setState(() {});
+  }
+
+  void _meaningChanged(String _) {
+    _meaningEdited = true;
+    _meaningFromDict = false;
+    _dictRequest++;
+    setState(() {});
+  }
+
+  void _syncDictionary() {
+    final lookup = lookUpWord(_s, _word.text, asTyped: _asTyped);
+    if (lookup is! LookupUnknown) {
+      _dictRequest++;
+      _lastDictKey = null;
+      if (_meaningFromDict) {
+        _meaning.clear();
+        _meaningFromDict = false;
+      }
+      return;
+    }
+    final key = addedWordKey(lookup.word);
+    if (key == _lastDictKey) return;
+    _lastDictKey = key;
+    _dictRequest++;
+    if (_meaningFromDict) {
+      _meaning.clear();
+      _meaningFromDict = false;
+    }
+    if (_meaningEdited) return;
+    final dict = dictionaryForCourse(_s);
+    if (dict == null) return;
+    final req = _dictRequest;
+    final word = lookup.word;
+    unawaited(_fillFromDictionary(dict, word, req));
+  }
+
+  Future<void> _fillFromDictionary(
+    WordDictionary dict,
+    String word,
+    int req,
+  ) async {
+    final List<DictionaryMeaning> results;
+    try {
+      results = await dict.lookup(word);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || _adding || req != _dictRequest || _meaningEdited) return;
+    final formatted = formatDictionaryMeanings(word, results);
+    if (formatted == null) return;
+    _meaning.value = TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+    _meaningFromDict = true;
+    setState(() {});
   }
 
   void _add(WordLookup lookup) {
@@ -180,7 +248,9 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
             onPressed: () {
               _s.haptics.tick();
               if (_loop.isActive) _loop.stopNow();
-              setState(() => _asTyped = true);
+              _asTyped = true;
+              _syncDictionary();
+              setState(() {});
             },
           ),
       ],
@@ -265,11 +335,13 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
                   focusNode: _meaningFocus,
                   hint: WordsWording.meaningHint,
                   textDirection: TextDirection.ltr,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: _meaningChanged,
                   onSubmitted: (_) {
                     if (_meaning.text.trim().isNotEmpty) _add(lookup);
                   },
                 ),
+                const SizedBox(height: 8),
+                const NoteText(WordsWording.meaningDictionaryNote),
               ],
             ),
           ),

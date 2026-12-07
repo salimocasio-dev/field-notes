@@ -465,6 +465,8 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
             textDirection: TextDirection.ltr,
             onSubmitted: (_) => _sheet.commitMeaning(),
           ),
+          const SizedBox(height: 8),
+          const NoteText(WordsWording.sheetMeaningNote),
         ],
       ),
     );
