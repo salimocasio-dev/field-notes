@@ -1,7 +1,7 @@
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/rooms/town_bathroom_3d.dart';
 import 'package:feature_town/src/rooms/town_bedroom_3d.dart';
-import 'package:feature_town/src/rooms/town_front_3d.dart';
 import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
 import 'package:feature_town/src/rooms/town_living_3d.dart';
 import 'package:feature_town/src/rooms/town_patio_3d.dart';
@@ -18,7 +18,8 @@ Town3dRoomScene? createTown3dRoomScene(
     pointPack: pointPack,
     angledPropPack: angledPropPack,
   ),
-  'family_house_front' => TownFront3dScene(
+  'family_house_front' => Town3dSpecRoomScene(
+    spec: familyHouseFront3dSpec,
     pointPack: pointPack,
     angledPropPack: angledPropPack,
   ),
