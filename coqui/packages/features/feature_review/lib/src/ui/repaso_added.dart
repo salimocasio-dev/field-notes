@@ -4,6 +4,7 @@ library;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart' show LanguageLayout;
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -73,8 +74,8 @@ class RepasoStartCardView extends StatelessWidget {
             children: [
               Text(
                 r.word,
-                textDirection: language.textDirection,
-                locale: language.locale,
+                textDirection: language.uiTextDirection,
+                locale: language.uiLocale,
                 style: NocheType.forScript(
                   NocheType.rowTitle,
                   language.script,
@@ -112,7 +113,7 @@ class RepasoStartCardView extends StatelessWidget {
           style: NocheType.labelStrong.copyWith(color: NocheColors.label),
         ),
         Directionality(
-          textDirection: language.textDirection,
+          textDirection: language.uiTextDirection,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

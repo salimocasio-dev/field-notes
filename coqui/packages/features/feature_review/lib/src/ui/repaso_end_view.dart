@@ -1,6 +1,14 @@
-part of 'repaso_screen.dart';
-
-// ---- the end
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart' show LanguageLayout;
+import 'package:feature_review/src/logic/repaso_session.dart'
+    show RepasoEnd, RepasoEndRow;
+import 'package:feature_review/src/motion.dart';
+import 'package:feature_review/src/ui/lesson_parts.dart' show LessonBox;
+import 'package:feature_review/src/ui/noche_lesson_parts.dart';
+import 'package:feature_review/src/ui/repaso_added.dart' show AddedBadge;
+import 'package:feature_review/src/wording.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The end of a session: "Done", how many of its scored words he got right the first time, and every one of them in
 /// one of two lists, "Got it the first time" and "Coming back soon" ("Right" and "Missed" in a practice), each row
@@ -59,7 +67,7 @@ class _RepasoEndViewState extends State<RepasoEndView> {
       key: ValueKey('end_word_${r.word}'),
       delay: wordStart,
       child: Directionality(
-        textDirection: _lang.textDirection,
+        textDirection: _lang.uiTextDirection,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -85,8 +93,8 @@ class _RepasoEndViewState extends State<RepasoEndView> {
                         children: [
                           Text(
                             r.word,
-                            textDirection: _lang.textDirection,
-                            locale: _lang.locale,
+                            textDirection: _lang.uiTextDirection,
+                            locale: _lang.uiLocale,
                             style: NocheType.forScript(
                               NocheType.row,
                               _lang.script,
@@ -96,8 +104,8 @@ class _RepasoEndViewState extends State<RepasoEndView> {
                             const SizedBox(height: 2),
                             Text(
                               r.text,
-                              textDirection: _lang.textDirection,
-                              locale: _lang.locale,
+                              textDirection: _lang.uiTextDirection,
+                              locale: _lang.uiLocale,
                               style: NocheType.forScript(
                                 NocheType.bodyLarge,
                                 _lang.script,

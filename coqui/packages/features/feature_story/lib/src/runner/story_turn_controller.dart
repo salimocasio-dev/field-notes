@@ -5,7 +5,23 @@
 // taps the mic and says the line, the app hears it. Called ONLY from paso() (a plain line), ask() (the target's said
 // clip) and elige() (the options' said clips); never from decide(), say() or playClip(). A turn never costs anything
 // and never blocks.
-part of 'story_runner.dart';
+// ignore_for_file: non_constant_identifier_names
+library;
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' as px show frogBox;
+import 'package:coqui_pixel/coqui_pixel.dart' show Scene, Sfx, jsTruthy;
+import 'package:feature_story/src/runner/bubble_place.dart';
+import 'package:feature_story/src/runner/pending.dart';
+import 'package:feature_story/src/runner/speech_session.dart';
+import 'package:feature_story/src/runner/story_options.dart';
+import 'package:feature_story/src/runner/story_runner_types.dart';
+import 'package:feature_story/src/runner/story_speech_controller.dart';
+import 'package:feature_story/src/runner/story_view.dart';
+import 'package:feature_story/src/runner/timers.dart';
 
 /// The errors that say speaking cannot work here (juego.js: `NODISP`).
 const List<String> _nodisp = [
@@ -40,9 +56,77 @@ bool heardRight(List<String>? alts, List<Target> T, {Language? language}) {
   );
 }
 
-extension _Turns on StoryRunner {
+/// Owns speaking-turn state, mic attempts, and recognition matching for a [StoryRunner] run.
+class StoryTurnController {
+  StoryTurnController({
+    required this.S,
+    required this.E,
+    required this.course,
+    required this.speech,
+    required this.progress,
+    required this.options,
+    required this.timers,
+    required this.session,
+    required this.view,
+    required this.sfx,
+    required this.speechController,
+    required this.getRunId,
+    required this.now,
+    required this.wait,
+    required this.getW,
+    required this.getCam,
+    required this.getPending,
+    required this.getBubbleMetrics,
+    required this.coversCards,
+    required this.senal,
+  });
+
+  final Map<String, dynamic> S;
+  final Scene E;
+  final CourseCatalog course;
+  final SpeechListener speech;
+  final ProgressStore progress;
+  final StoryOptions options;
+  final StoryTimers timers;
+  final SpeechSession session;
+  final StoryView view;
+  final Sfx sfx;
+  final StorySpeechController speechController;
+
+  final int Function() getRunId;
+  final int Function() now;
+  final Future<void> Function(num ms) wait;
+  final Map<String, dynamic> Function() getW;
+  final List<num> Function() getCam;
+  final Pending? Function() getPending;
+  final BubbleMetrics? Function() getBubbleMetrics;
+  final bool Function(
+    BubblePlacement pl,
+    double bw,
+    double bh,
+    double cw,
+    double ch,
+  )
+  coversCards;
+  final void Function(String t, ({int x, int y})? p, bool quieto) senal;
+
+  final Hab HAB = Hab();
+  bool _speechOk = false;
+
+  num get _fast => options.fast;
+
+  bool get _oir => options.listen;
+
+  Future<void> refreshSpeech() async {
+    try {
+      _speechOk = await speech.available();
+    } catch (_) {
+      _speechOk = false;
+    }
+  }
+
   /// Whether the story's turns may use the mic at all: the recogniser's switches (juego.js: `habDisp`).
-  bool _habDisp() =>
+  bool habDisp() =>
       !options.micOff &&
       (options.micStub != null || _speechOk) &&
       !session.unavailable;
@@ -63,10 +147,10 @@ extension _Turns on StoryRunner {
 
   // juego.js: habBase
   bool habBase() =>
-      !OIR &&
+      !_oir &&
       !jsTruthy(S['callado']) &&
       progress.setting('habla') != 0 &&
-      _habDisp();
+      habDisp();
 
   // juego.js: habVivo
   /// [ids]: the clips one turn is made of (one for a plain line or an ask, one per option for an elige). Live: first
@@ -102,18 +186,35 @@ extension _Turns on StoryRunner {
   }
 
   // juego.js: habOcupado
-  bool _habOcupado() => HAB.est == 'listening' || HAB.est == 'processing';
+  bool habOcupado() => HAB.est == 'listening' || HAB.est == 'processing';
 
   // juego.js: habRana
   /// The frog is on screen.
   bool habRana() {
-    final q = W['cq'];
+    final q = getW()['cq'];
     if (q is! Map<String, dynamic> || !jsTruthy(q['vis'])) return false;
+    final cam = getCam();
     final b = px.frogBox(q), x = b.x + b.w / 2, y = b.y + b.h / 2;
     return x >= cam[0] &&
         x <= cam[0] + cam[2] &&
         y >= cam[1] &&
         y <= cam[1] + cam[3];
+  }
+
+  // juego.js: habMarca
+  /// The targets of a marked clip, or null.
+  List<Target>? habMarca(String id) {
+    final cl = speechController.LINES[id];
+    final t = cl is Map ? cl['tu_turno'] : null;
+    if (t is! List || t.isEmpty) return null;
+    final out = <Target>[];
+    for (final x in t) {
+      if (x is! Map) return null;
+      final p = x['palabra'], f = x['formas'];
+      if (p is! String || f is! List || f.isEmpty) return null;
+      out.add((palabra: p, formas: [for (final e in f) e as String]));
+    }
+    return out;
   }
 
   // ---------- the screen of a turn ----------
@@ -131,7 +232,7 @@ extension _Turns on StoryRunner {
   // the turn's bubble agrees with the button: the mic icon (pulsing, in green, while he is listened to), three dots
   // while the app is thinking
   void _habBubE(String s) {
-    if (!MBUB ||
+    if (!speechController.MBUB ||
         (view.bubbleKind != BubbleKind.mic &&
             view.bubbleKind != BubbleKind.dots)) {
       return;
@@ -147,7 +248,7 @@ extension _Turns on StoryRunner {
   // juego.js: habBub
   /// The coquí's bubble with only a mic icon ([k] "mic"), or the green tick ([k] "ok") with his words [txt].
   void habBub(String k, [String? txt]) {
-    timers.clear(_bubT);
+    speechController.clearBubbleTimer();
     view.bubbleKind = k == 'ok'
         ? BubbleKind.tick
         : HAB.est == 'processing'
@@ -155,43 +256,28 @@ extension _Turns on StoryRunner {
         : BubbleKind.mic;
     view.bubbleEstate = HAB.est;
     view.bubbleText = txt ?? '';
-    MBUB = true;
+    speechController.MBUB = true;
     view.bubbleOn = true;
     if (HAB.q.isEmpty) {
       // where it sits is decided once for the whole turn: at the frog if he is on screen and the bubble covers
       // neither a person nor an answer bubble, else just above the mic button
-      BUBQ = habRana() ? 'coqui' : 'mic';
-      HAB.q = BUBQ == 'coqui' && _habCubre() ? 'mic' : BUBQ!;
+      speechController.BUBQ = habRana() ? 'coqui' : 'mic';
+      HAB.q = speechController.BUBQ == 'coqui' && _habCubre()
+          ? 'mic'
+          : speechController.BUBQ!;
     }
-    BUBQ = HAB.q;
-    view.bubbleWho = BUBQ;
+    speechController.BUBQ = HAB.q;
+    view.bubbleWho = speechController.BUBQ;
     view.changed();
-  }
-
-  /// `StoryRunner.bubbleCoversCards`: would the bubble cover one of the answer cards? False when no cards are up.
-  bool _coversCards(
-    BubblePlacement pl,
-    double bw,
-    double bh,
-    double cw,
-    double ch,
-  ) {
-    final resp = W['resp'];
-    if (resp is! List || resp.isEmpty) return false;
-    final r = bubbleRectOf(pl, bw, bh);
-    for (final k in resp) {
-      final b = respBox(k as String);
-      if (b != null && boxesMeet(r, stageBoxOf(b, 3, cam, cw, ch))) return true;
-    }
-    return false;
   }
 
   // juego.js: habCubre
   /// Would the bubble, where it stands beside or above the frog, cover the band of a frame-2 scene, a person or one of
   /// the answer bubbles? With no screen to measure it (`bubbleMetrics` null) it covers nothing.
   bool _habCubre() {
-    final m = bubbleMetrics?.call();
+    final m = getBubbleMetrics();
     if (m == null) return false;
+    final W = getW(), cam = getCam();
     final q = W['cq'] as Map<String, dynamic>, f = px.frogBox(q);
     final pl = placeBubble(
       who: 'coqui',
@@ -202,14 +288,14 @@ extension _Turns on StoryRunner {
       bh: m.bh,
       frog: f,
       frogDy: q['dy'] as num,
-      at: donde('coqui'),
+      at: speechController.donde('coqui'),
     );
     if (pl == null) return false;
     final r = bubbleRectOf(pl, m.bw, m.bh);
     // a frame-2 scene (page 26): the whole band is covered ground. The place above is the one with no clamp to it.
     final band = m.bandTop;
     if (band != null && boxesMeet(r, [0, band, m.cw, m.ch - band])) return true;
-    if (_coversCards(pl, m.bw, m.bh, m.cw, m.ch)) return true;
+    if (coversCards(pl, m.bw, m.bh, m.cw, m.ch)) return true;
     final gente = W['gente'];
     final who = <String>[if (gente is Map) ...gente.keys.cast<String>()];
     if (jsTruthy(W['ab'])) who.add('abuela');
@@ -243,13 +329,13 @@ extension _Turns on StoryRunner {
     view.turnLine = '';
     view.turnPromptPrefix = '';
     view.turnPromptWords = '';
-    _turnReplayClip = null;
+    speechController.setTurnReplayClip(null);
     micEst('');
-    MBUB = false;
+    speechController.MBUB = false;
     view.bubbleOn = false;
     view.bubbleText = '';
     view.bubbleEstate = '';
-    BUBQ = null;
+    speechController.BUBQ = null;
     view.bubbleWho = null;
     view.changed();
   }
@@ -259,7 +345,12 @@ extension _Turns on StoryRunner {
   void habTick(String txt) {
     view.micMissed = false;
     micEst('ok');
-    habBub('ok', TXT != TxtMode.no && !SINLETRAS ? txt : '');
+    habBub(
+      'ok',
+      speechController.txt != TxtMode.no && !speechController.SINLETRAS
+          ? txt
+          : '',
+    );
   }
 
   // juego.js: habOkP
@@ -310,8 +401,8 @@ extension _Turns on StoryRunner {
     micEst('ready');
     if (repite != null) {
       C.idle = timers.setInterval(() {
-        if (HAB.est == 'ready' && speaking == 0) repite();
-      }, 9000 / FAST);
+        if (HAB.est == 'ready' && speechController.speaking == 0) repite();
+      }, 9000 / _fast);
     }
     return C.res.future;
   }
@@ -333,7 +424,7 @@ extension _Turns on StoryRunner {
   // juego.js: habEmpieza
   void habEmpieza(HabAttempt C) {
     timers.clear(C.idle);
-    hush(); // nothing is playing while he is listened to
+    speechController.hush(); // nothing is playing while he is listened to
     HAB.guard = true;
     view.micMissed = false;
     micEst('listening');
@@ -385,7 +476,7 @@ extension _Turns on StoryRunner {
     }
     final turn = speech.listen(
       locale: course.language.recognitionLocale,
-      limit: Duration(milliseconds: (6000 / FAST).floor()),
+      limit: Duration(milliseconds: (6000 / _fast).floor()), // non-motion
       maxAlternatives: 5,
     );
     HAB.rec = turn;
@@ -404,21 +495,29 @@ extension _Turns on StoryRunner {
     );
   }
 
+  // juego.js: `MICB` click
+  /// The mic button. The tap starts the recogniser inside the tap itself (the phone wants that).
+  void tapMic() {
+    final C = HAB.cur;
+    if (C != null && HAB.est == 'ready') habEmpieza(C);
+  }
+
   // ---------- a plain line ----------
 
   // juego.js: habLinea
   /// A plain line (called from paso): his turn, or the line as today. Inside the lead of an ask or decide a touch may
   /// arrive at any time: no turn there.
   Future<void> habLinea(String id, num? gap) async {
-    if (!habVivo([id]) || (pending != null && !pending!.done)) {
-      return say(id, gap);
+    final pending = getPending();
+    if (!habVivo([id]) || (pending != null && !pending.done)) {
+      return speechController.sayPublic(id, gap);
     }
     return turnoLinea(id, habMarca(id)!, gap);
   }
 
   // juego.js: turnoLinea
   Future<void> turnoLinea(String id, List<Target> T, num? gap) async {
-    final my = runId;
+    final my = getRunId();
     HAB.hechos.add(id);
     HAB.n++;
     final reg = <String, dynamic>{
@@ -428,34 +527,44 @@ extension _Turns on StoryRunner {
       'intentos': 0,
     };
     HAB.log.add(reg);
-    final sl = _speakerAndLine(id);
-    view.turnSpeaker = _lastSpeaker.isNotEmpty ? _lastSpeaker : sl.speaker;
-    view.turnLine = _lastLine.isNotEmpty ? _lastLine : sl.line;
-    view.turnPromptPrefix = _promptPrefixFor(id);
-    view.turnPromptWords = _clipText(id);
+    final sl = speechController.speakerAndLine(id);
+    view.turnSpeaker = speechController.lastSpeaker.isNotEmpty
+        ? speechController.lastSpeaker
+        : sl.speaker;
+    view.turnLine = speechController.lastLine.isNotEmpty
+        ? speechController.lastLine
+        : sl.line;
+    view.turnPromptPrefix = speechController.promptPrefixFor(id);
+    view.turnPromptWords = speechController.clipText(id);
     view.micMissed = false;
-    _turnReplayClip = (_lastLineClip != null && _has(_lastLineClip!))
-        ? _lastLineClip
-        : id;
+    final lastClip = speechController.lastLineClip;
+    speechController.setTurnReplayClip(
+      (lastClip != null && speechController.hasClip(lastClip)) ? lastClip : id,
+    );
     micEst('dead');
     if (T.any((x) => habNueva(x.palabra))) {
       // a word he has not said yet: the coquí's recording first, then "Ahora tú."
-      await say(id, gap);
-      await say(course.fixedClip('story_your_turn'), 200);
+      await speechController.sayPublic(id, gap);
+      await speechController.sayPublic(
+        course.fixedClip('story_your_turn'),
+        200,
+      );
     }
     habBub('mic');
     for (var n = 1; ; n++) {
       final r = await habIntento(
-        () => unawaited(playClip(course.fixedClip('story_your_turn'))),
+        () => unawaited(
+          speechController.playClipPublic(course.fixedClip('story_your_turn')),
+        ),
       );
-      if (my != runId) throw const StopSignal();
+      if (my != getRunId()) throw const StopSignal();
       final k = _habClase(r);
       reg['intentos'] = n;
       if (k == 'nodisp') {
         habPon();
         reg['est'] = 'nodisp';
         habFin();
-        return say(
+        return speechController.sayPublic(
           id,
           gap,
         ); // speaking cannot work: the line plays as today, nothing recorded
@@ -472,15 +581,21 @@ extension _Turns on StoryRunner {
       if (n == 1) {
         view.micMissed = true;
         micEst('dead');
-        await say(course.fixedClip('story_your_turn'), 200);
+        await speechController.sayPublic(
+          course.fixedClip('story_your_turn'),
+          200,
+        );
         continue; // first miss: "Ahora tú." again, the mic ready again
       }
       reg['est'] = 'fallo';
       habGraba(T, false, r.ms);
       habFin();
-      SFX.suave();
+      sfx.suave();
       await wait(250);
-      return say(id, gap); // second miss: a soft sound, the model, and on
+      return speechController.sayPublic(
+        id,
+        gap,
+      ); // second miss: a soft sound, the model, and on
     }
   }
 
@@ -502,20 +617,29 @@ extension _Turns on StoryRunner {
     me.turnoOn = true;
     me.lock = true;
     final sl = (line != null && line.isNotEmpty)
-        ? _speakerAndLine(line)
-        : (speaker: _lastSpeaker, line: _lastLine);
-    view.turnSpeaker = sl.speaker.isNotEmpty ? sl.speaker : _lastSpeaker;
-    view.turnLine = sl.line.isNotEmpty ? sl.line : _lastLine;
-    view.turnPromptPrefix = _promptPrefixFor(tu.id!);
-    view.turnPromptWords = _clipText(tu.id!);
+        ? speechController.speakerAndLine(line)
+        : (
+            speaker: speechController.lastSpeaker,
+            line: speechController.lastLine,
+          );
+    view.turnSpeaker = sl.speaker.isNotEmpty
+        ? sl.speaker
+        : speechController.lastSpeaker;
+    view.turnLine = sl.line.isNotEmpty ? sl.line : speechController.lastLine;
+    view.turnPromptPrefix = speechController.promptPrefixFor(tu.id!);
+    view.turnPromptWords = speechController.clipText(tu.id!);
     view.micMissed = false;
-    _turnReplayClip = (line != null && line.isNotEmpty) ? line : tu.id;
+    speechController.setTurnReplayClip(
+      (line != null && line.isNotEmpty) ? line : tu.id,
+    );
     micEst('dead');
-    if (line != null && line.isNotEmpty) await say(line, 0);
+    if (line != null && line.isNotEmpty) {
+      await speechController.sayPublic(line, 0);
+    }
     habBub('mic');
     for (var n = 1; ; n++) {
       final r = await habIntento(me.repite);
-      if (my != runId) throw const StopSignal();
+      if (my != getRunId()) throw const StopSignal();
       final k = _habClase(r);
       reg['intentos'] = n;
       if (k == 'nodisp') {
@@ -526,7 +650,7 @@ extension _Turns on StoryRunner {
       if (k == 'voz' && habCuadra(r.alts, T)) {
         reg['est'] = 'ok';
         habGraba(T, true, r.ms);
-        hush();
+        speechController.hush();
         me.hablado = true;
         me.got = me.live[0];
         me.ms = r.ms;
@@ -568,20 +692,27 @@ extension _Turns on StoryRunner {
     HAB.log.add(me.reg!);
     me.turnoOn = true;
     final sl = (line != null && line.isNotEmpty)
-        ? _speakerAndLine(line)
-        : (speaker: _lastSpeaker, line: _lastLine);
-    view.turnSpeaker = sl.speaker.isNotEmpty ? sl.speaker : _lastSpeaker;
-    view.turnLine = sl.line.isNotEmpty ? sl.line : _lastLine;
+        ? speechController.speakerAndLine(line)
+        : (
+            speaker: speechController.lastSpeaker,
+            line: speechController.lastLine,
+          );
+    view.turnSpeaker = sl.speaker.isNotEmpty
+        ? sl.speaker
+        : speechController.lastSpeaker;
+    view.turnLine = sl.line.isNotEmpty ? sl.line : speechController.lastLine;
     view.turnPromptPrefix = tu.ids.isNotEmpty
-        ? _promptPrefixFor(tu.ids.first)
+        ? speechController.promptPrefixFor(tu.ids.first)
         : '';
-    view.turnPromptWords = [for (final cid in tu.ids) _clipText(cid)]
-        .where((s) => s.isNotEmpty)
-        .join(' / ');
+    view.turnPromptWords = [
+      for (final cid in tu.ids) speechController.clipText(cid),
+    ].where((s) => s.isNotEmpty).join(' / ');
     view.micMissed = false;
-    _turnReplayClip = (line != null && line.isNotEmpty)
-        ? line
-        : (tu.ids.isNotEmpty ? tu.ids.first : null);
+    speechController.setTurnReplayClip(
+      (line != null && line.isNotEmpty)
+          ? line
+          : (tu.ids.isNotEmpty ? tu.ids.first : null),
+    );
     micEst('dead');
     habBub('mic');
   }
@@ -592,7 +723,7 @@ extension _Turns on StoryRunner {
     try {
       for (var n = 1; ; n++) {
         final r = await habIntento(null);
-        if (my != runId || me.done || r.cancel) {
+        if (my != getRunId() || me.done || r.cancel) {
           return; // the question line is repeated by espera's own timer
         }
         final k = _habClase(r);
@@ -611,7 +742,7 @@ extension _Turns on StoryRunner {
           reg['est'] = 'ok';
           reg['op'] = m[0];
           habGraba(tu.Ts[m[0]]!, true, r.ms);
-          hush();
+          speechController.hush();
           me.hablado = true;
           me.got = m[0];
           me.ms = r.ms;
@@ -636,4 +767,22 @@ extension _Turns on StoryRunner {
       return;
     }
   }
+
+  /// `Story.hab`: the turns' state.
+  Map<String, dynamic> habSnapshot() => {
+    'est': HAB.est,
+    'n': HAB.n,
+    'hechos': HAB.hechos.toList(),
+    'log': [for (final r in HAB.log) Map<String, dynamic>.of(r)],
+    'bub': view.bubbleOn
+        ? (view.bubbleKind == BubbleKind.words
+              ? 'texto'
+              : view.bubbleKind == BubbleKind.tick
+              ? 'ok'
+              : 'mic')
+        : '',
+    'at': speechController.BUBQ,
+    'mic': view.mic,
+    'disp': habDisp(),
+  };
 }

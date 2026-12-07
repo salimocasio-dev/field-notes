@@ -1,0 +1,36 @@
+{
+  "default_max_lines": 1500,
+  "exempt_globs": [
+    "packages/core/coqui_scenes/lib/src/**",
+    "**/*.g.dart",
+    "**/*.freezed.dart"
+  ],
+  "ratchet": {
+    "packages/core/coqui_content/lib/src/level_check_loader.dart": 1969,
+    "packages/core/coqui_contracts/lib/src/check.dart": 1530,
+    "packages/core/coqui_contracts/lib/src/town.dart": 2278,
+    "packages/core/coqui_pixel/lib/src/sheet.dart": 3162,
+    "packages/core/coqui_ui/lib/src/noche_controls.dart": 2140,
+    "packages/features/feature_check/lib/src/ui/skill_runner_screen.dart": 2031,
+    "packages/features/feature_library/lib/src/pdf_parser.dart": 2334,
+    "packages/features/feature_library/lib/src/reader_page.dart": 1600,
+    "packages/features/feature_map/lib/src/map_screen.dart": 3128,
+    "packages/features/feature_review/lib/src/logic/repaso_plan.dart": 1566,
+    "packages/features/feature_review/lib/src/logic/repaso_session.dart": 1577,
+    "packages/features/feature_review/lib/src/ui/noche_lesson_parts.dart": 2068,
+    "packages/features/feature_town/lib/src/rooms/town_room_3d.dart": 1869,
+    "packages/features/feature_town/lib/src/town_a1_layer.dart": 2083,
+    "packages/features/feature_town/lib/src/town_a1_teacher.dart": 2000,
+    "packages/features/feature_town/lib/src/town_map_bake.dart": 2282,
+    "packages/features/feature_town/lib/src/town_room_screen.dart": 6964,
+    "packages/features/feature_town/lib/src/town_room_visuals.dart": 2642
+  },
+  "library_ratchet": {
+    "packages/core/coqui_content/lib/src/town_pack_loader.dart": 4667,
+    "packages/core/coqui_progress/lib/src/palabras_store.dart": 1818,
+    "packages/features/feature_review/lib/src/ui/repaso_screen.dart": 1813,
+    "packages/features/feature_story/lib/src/runner/story_runner.dart": 3088,
+    "packages/features/feature_town/lib/src/quests/town_room_play_controller.dart": 1870,
+    "packages/features/feature_town/lib/src/town_room_visuals.dart": 2845
+  }
+}

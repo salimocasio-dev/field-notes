@@ -1,7 +1,102 @@
-part of 'repaso_screen.dart';
+import 'dart:math' as math;
 
-extension _RepasoGameAreas on RepasoScreenState {
-  TileLook _look(_ChoiceSnap c) =>
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart' show LanguageLayout;
+import 'package:feature_review/src/logic/repaso_plan.dart';
+import 'package:feature_review/src/logic/repaso_session.dart' show MicState;
+import 'package:feature_review/src/logic/word_picture.dart';
+import 'package:feature_review/src/motion.dart';
+import 'package:feature_review/src/ui/book_image.dart';
+import 'package:feature_review/src/ui/lesson_parts.dart'
+    show OptionTouch, choiceRing;
+import 'package:feature_review/src/ui/noche_lesson_parts.dart';
+import 'package:feature_review/src/ui/repaso_added.dart' show AddedBadge;
+import 'package:feature_review/src/ui/repaso_layout.dart';
+import 'package:feature_review/src/ui/repaso_snapshot.dart';
+import 'package:feature_review/src/ui/repaso_text.dart';
+import 'package:feature_review/src/wording.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The answer area for the current item, rendered from the captured game state.
+class RepasoGameArea extends StatelessWidget {
+  const RepasoGameArea({
+    super.key,
+    required this.snap,
+    required this.language,
+    required this.still,
+    required this.motion,
+    required this.startIdx,
+    required this.width,
+    required this.budget,
+    required this.dpr,
+    required this.onChoice,
+    required this.onPictureChoice,
+    required this.onSpeaker,
+    required this.onMic,
+    required this.bookProvider,
+    required this.onPictureResolved,
+  });
+
+  final GameSnap snap;
+  final Language language;
+  final bool still;
+  final NocheMotionData motion;
+  final int startIdx;
+  final double width;
+  final double budget;
+  final double dpr;
+  final ValueChanged<int> onChoice;
+  final void Function(QueueEntry entry, int index) onPictureChoice;
+  final ValueChanged<int> onSpeaker;
+  final VoidCallback onMic;
+  final ImageProvider Function(String path) bookProvider;
+  final void Function(QueueEntry entry, String path, bool ok) onPictureResolved;
+
+  static final TextStyle _tileTextStyle = NocheType.row.copyWith(
+    color: NocheColors.text,
+  );
+  static final TextStyle _sayLabelStyle = NocheType.body.copyWith(
+    color: NocheColors.lessonLabel,
+  );
+  static final TextStyle _sayPillStyle = NocheType.rowTitle.copyWith(
+    color: NocheColors.text,
+  );
+  static final TextStyle _saySentenceStyle = NocheType.transcriptNow.copyWith(
+    color: NocheColors.text,
+  );
+  static final TextStyle _meaningPromptStyle = NocheType.pageTitle.copyWith(
+    color: NocheColors.text,
+  );
+  static const int _wordPictureSize = 128;
+
+  TextStyle _courseStyle(TextStyle style) =>
+      NocheType.forScript(style, language.script);
+
+  @override
+  Widget build(BuildContext context) => switch (snap.item) {
+    final CualItem item => _cual(item),
+    HearItem() => _hear(),
+    final MeaningItem item => _meaning(item),
+    final BuildItem item => _buildSentence(context, item),
+    MatchItem() => _match(),
+    WhereItem() => _where(),
+    final SayItem item => _say(item),
+  };
+
+  Widget _scoredPicture(String path, int scale) {
+    final provider = snap.pictureProviders[path];
+    if (provider == null) return const SizedBox.shrink();
+    return BookImage(
+      provider: provider,
+      k: scale,
+      placeholderWidth: _wordPictureSize,
+      placeholderHeight: _wordPictureSize,
+      onResolved: (ok) => onPictureResolved(snap.entry, path, ok),
+    );
+  }
+
+  TileLook _look(ChoiceSnap c) =>
       c.dim ? TileLook.dim : (c.pre ? TileLook.waiting : TileLook.normal);
 
   /// A picture of a picture game with the sign inside its bottom-end corner when it is the one to touch: 12 px from
@@ -16,23 +111,21 @@ extension _RepasoGameAreas on RepasoScreenState {
               PositionedDirectional(
                 end: NocheTouchSign.pictureInset,
                 bottom: NocheTouchSign.pictureInset,
-                child: NocheTouchSign(still: _still),
+                child: NocheTouchSign(still: still),
               ),
             ],
           ),
         )
       : child;
 
-  Widget _choicePicture(_GameSnap snap, int i, Widget picture) {
+  Widget _choicePicture(int i, Widget picture) {
     final c = snap.choices[i];
     return _signed(
       IgnorePointer(
         ignoring: c.pre,
         child: OptionTouch(
           index: i,
-          onTouch: (k) {
-            if (identical(snap.entry, session.entry)) session.touch(k);
-          },
+          onTouch: (k) => onPictureChoice(snap.entry, k),
           child: NochePictureChoice(
             ring: choiceRing(c.ring),
             dim: c.dim
@@ -52,35 +145,21 @@ extension _RepasoGameAreas on RepasoScreenState {
 
   // ¿Cuál?: the word's two dedicated single-word pictures, one above the other, at the largest whole scale that fits.
   // Never falls back to ScenePictures story crops (#10).
-  _Area _cual(
-    BuildContext context,
-    _GameSnap snap,
-    CualItem it,
-    double width,
-    double budget,
-    double dpr,
-    NocheMotionData motion,
-    int startIdx,
-  ) {
+  Widget _cual(CualItem it) {
     final asset = it.asset;
     if (asset == null || !asset.isUsable) {
-      return const _Area(SizedBox.shrink(), 0);
+      return const SizedBox.shrink();
     }
-    final kw = (width * dpr / RepasoScreenState._wordPictureSize).floor();
-    final kh =
-        ((budget - RepasoScreenState._gap) /
-                2 *
-                dpr /
-                RepasoScreenState._wordPictureSize)
-            .floor();
+    final kw = (width * dpr / _wordPictureSize).floor();
+    final kh = ((budget - repasoGap) / 2 * dpr / _wordPictureSize).floor();
     final k = math.max(1, math.min(kw, kh));
-    final side = RepasoScreenState._wordPictureSize * k / dpr;
+    final side = _wordPictureSize * k / dpr;
     Widget pic(int i) {
       final c = snap.choices[i];
       final path = (c.right ? asset.yesAsset : asset.noAsset).trim();
       final picture = SizedBox.square(
         dimension: side,
-        child: _scoredPicture(snap, path, k),
+        child: _scoredPicture(path, k),
       );
       // each item's pictures are their own (a new picture is never an old one handed another pair)
       return NocheRiseIn(
@@ -90,109 +169,66 @@ extension _RepasoGameAreas on RepasoScreenState {
             motion.stagger * math.min(startIdx + i, 4),
         child: KeyedSubtree(
           key: ValueKey((snap.entry, i)),
-          child: _choicePicture(snap, i, picture),
+          child: _choicePicture(i, picture),
         ),
       );
     }
 
-    return _Area(
-      Column(
-        children: [
-          if (snap.choices.length == 2) ...[
-            pic(0),
-            const SizedBox(height: RepasoScreenState._gap),
-            pic(1),
-          ],
+    return Column(
+      children: [
+        if (snap.choices.length == 2) ...[
+          pic(0),
+          const SizedBox(height: repasoGap),
+          pic(1),
         ],
-      ),
-      2 * side + RepasoScreenState._gap,
+      ],
     );
   }
 
   // ¿Qué oyes?: three written tiles, each with its speaker when every tile has the word alone
-  _Area _hear(
-    _GameSnap snap,
-    HearItem it,
-    NocheMotionData motion,
-    int startIdx,
-  ) {
-    final s = session;
-    return _Area(
-      Directionality(
-        textDirection: _lang.textDirection,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var k = 0; k < snap.choices.length; k++) ...[
-              if (k > 0) const SizedBox(height: RepasoScreenState._gap),
-              NocheRiseIn(
-                key: ValueKey('review_item_row_${startIdx + k}'),
-                delay:
-                    ReviewMotion.itemRowsDelay +
-                    motion.stagger * math.min(startIdx + k, 4),
-                child: NocheWordTile(
-                  word: snap.choices[k].label,
-                  language: _lang,
-                  expand: true,
-                  look: _look(snap.choices[k]),
-                  ring: choiceRing(snap.choices[k].ring),
-                  check: snap.choices[k].check,
-                  cross: snap.choices[k].cross,
-                  sign: snap.choices[k].sign,
-                  still: _still,
-                  onTap: () => s.touch(k),
-                  onSpeaker: snap.choices[k].clip == null
-                      ? null
-                      : () => s.touchSpeaker(k),
-                ),
+  Widget _hear() {
+    return Directionality(
+      textDirection: language.uiTextDirection,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var k = 0; k < snap.choices.length; k++) ...[
+            if (k > 0) const SizedBox(height: repasoGap),
+            NocheRiseIn(
+              key: ValueKey('review_item_row_${startIdx + k}'),
+              delay:
+                  ReviewMotion.itemRowsDelay +
+                  motion.stagger * math.min(startIdx + k, 4),
+              child: NocheWordTile(
+                word: snap.choices[k].label,
+                language: language,
+                expand: true,
+                look: _look(snap.choices[k]),
+                ring: choiceRing(snap.choices[k].ring),
+                check: snap.choices[k].check,
+                cross: snap.choices[k].cross,
+                sign: snap.choices[k].sign,
+                still: still,
+                onTap: () => onChoice(k),
+                onSpeaker: snap.choices[k].clip == null
+                    ? null
+                    : () => onSpeaker(k),
               ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
-      3 * 56.0 + 2 * RepasoScreenState._gap,
     );
   }
 
   // ¿Qué significa?: the word shown and spoken alone, with three written English meanings
-  _Area _meaning(
-    BuildContext context,
-    _GameSnap snap,
-    MeaningItem it,
-    double width,
-    NocheMotionData motion,
-    int startIdx,
-  ) {
-    final s = session;
-    final promptStyle = _courseStyle(RepasoScreenState._meaningPromptStyle);
-    final innerW = math.max(0.0, width - 2 * (16 + nocheLessonBorder));
-    final promptTextH = _textH(
-      context,
-      it.word,
-      promptStyle,
-      innerW,
-      textDirection: _lang.textDirection,
-    );
-    // the badge of a word he added, above the word
-    final badgeH = snap.added
-        ? _textH(
-                context,
-                RepasoStrings.youAdded,
-                AddedBadge.style,
-                math.max(
-                  0.0,
-                  innerW - 2 * (AddedBadge.padX + AddedBadge.border),
-                ),
-              ) +
-              2 * (AddedBadge.padY + AddedBadge.border) +
-              8
-        : 0.0;
-    final promptH = badgeH + promptTextH + 2 * (14 + nocheLessonBorder);
+  Widget _meaning(MeaningItem it) {
+    final promptStyle = _courseStyle(_meaningPromptStyle);
     final promptWord = Text(
       it.word,
       textAlign: TextAlign.center,
-      textDirection: _lang.textDirection,
-      locale: _lang.locale,
+      textDirection: language.uiTextDirection,
+      locale: language.uiLocale,
       style: promptStyle,
     );
     Duration delayFor(int idx) =>
@@ -227,44 +263,41 @@ extension _RepasoGameAreas on RepasoScreenState {
             : promptWord,
       ),
     );
-    return _Area(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          prompt,
-          const SizedBox(height: RepasoScreenState._gap),
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var k = 0; k < snap.choices.length; k++) ...[
-                  if (k > 0) const SizedBox(height: RepasoScreenState._gap),
-                  NocheRiseIn(
-                    key: ValueKey('review_item_row_${startIdx + 1 + k}'),
-                    delay: delayFor(startIdx + 1 + k),
-                    child: NocheWordTile(
-                      word: snap.choices[k].label,
-                      language: null,
-                      expand: true,
-                      reserveSignRoom: true,
-                      look: _look(snap.choices[k]),
-                      ring: choiceRing(snap.choices[k].ring),
-                      check: snap.choices[k].check,
-                      cross: snap.choices[k].cross,
-                      sign: snap.choices[k].sign,
-                      still: _still,
-                      onTap: () => s.touch(k),
-                      onSpeaker: null,
-                    ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        prompt,
+        const SizedBox(height: repasoGap),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var k = 0; k < snap.choices.length; k++) ...[
+                if (k > 0) const SizedBox(height: repasoGap),
+                NocheRiseIn(
+                  key: ValueKey('review_item_row_${startIdx + 1 + k}'),
+                  delay: delayFor(startIdx + 1 + k),
+                  child: NocheWordTile(
+                    word: snap.choices[k].label,
+                    language: null,
+                    expand: true,
+                    reserveSignRoom: true,
+                    look: _look(snap.choices[k]),
+                    ring: choiceRing(snap.choices[k].ring),
+                    check: snap.choices[k].check,
+                    cross: snap.choices[k].cross,
+                    sign: snap.choices[k].sign,
+                    still: still,
+                    onTap: () => onChoice(k),
+                    onSpeaker: null,
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
-        ],
-      ),
-      promptH + RepasoScreenState._gap + 3 * 56.0 + 2 * RepasoScreenState._gap,
+        ),
+      ],
     );
   }
 
@@ -273,11 +306,11 @@ extension _RepasoGameAreas on RepasoScreenState {
   /// line never grows and nothing under it moves.
   int _lineRows(BuildContext context, BuildItem it, double width) {
     final scaler = MediaQuery.textScalerOf(context);
-    final tileStyle = _courseStyle(RepasoScreenState._tileTextStyle);
+    final tileStyle = _courseStyle(_tileTextStyle);
     double tileWidth(String word) {
       final tp = TextPainter(
         text: TextSpan(text: word, style: tileStyle),
-        textDirection: _lang.textDirection,
+        textDirection: language.uiTextDirection,
         textScaler: scaler,
       )..layout();
       final w = tp.width + 2 * (16 + nocheLessonBorder);
@@ -303,11 +336,8 @@ extension _RepasoGameAreas on RepasoScreenState {
   /// The height of a word tile at this text size: 56, or more when the word's line is taller than that.
   double _tileHeight(BuildContext context) {
     final tp = TextPainter(
-      text: TextSpan(
-        text: 'x',
-        style: _courseStyle(RepasoScreenState._tileTextStyle),
-      ),
-      textDirection: _lang.textDirection,
+      text: TextSpan(text: 'x', style: _courseStyle(_tileTextStyle)),
+      textDirection: language.uiTextDirection,
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
     final h = tp.height + 24;
@@ -318,13 +348,7 @@ extension _RepasoGameAreas on RepasoScreenState {
   // Arma la frase: an empty line with a baseline (no places: its tiles go onto it one after another from start to end
   // in the course's reading direction, and are green at once), the tiles in their mixed order under it; a tile put on
   // the line leaves an empty place of its size in the bank
-  _Area _build(
-    BuildContext context,
-    _GameSnap snap,
-    BuildItem it,
-    double width,
-  ) {
-    final s = session;
+  Widget _buildSentence(BuildContext context, BuildItem it) {
     final done = snap.showText;
     final rows = _lineRows(context, it, width);
     final tileH = _tileHeight(context);
@@ -337,9 +361,9 @@ extension _RepasoGameAreas on RepasoScreenState {
         for (final k in snap.placed)
           NocheWordTile(
             word: snap.choices[k].label,
-            language: _lang,
+            language: language,
             ring: choiceRing(snap.choices[k].ring),
-            still: _still,
+            still: still,
           ),
         SizedBox(
           key: const ValueKey('check-place'),
@@ -349,142 +373,113 @@ extension _RepasoGameAreas on RepasoScreenState {
         ),
       ],
     );
-    return _Area(
-      Directionality(
-        textDirection: _lang.textDirection,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            line,
-            const SizedBox(height: 24),
-            NocheTileTray(
-              children: [
-                for (var k = 0; k < snap.choices.length; k++)
-                  NocheWordTile(
-                    word: snap.choices[k].label,
-                    language: _lang,
-                    look: snap.choices[k].done
-                        ? TileLook.empty
-                        : _look(snap.choices[k]),
-                    ring: choiceRing(snap.choices[k].ring),
-                    cross: snap.choices[k].cross,
-                    shake: snap.choices[k].shakes,
-                    still: _still,
-                    onTap: snap.choices[k].done ? null : () => s.touch(k),
-                  ),
-              ],
-            ),
-          ],
-        ),
+    return Directionality(
+      textDirection: language.uiTextDirection,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          line,
+          const SizedBox(height: 24),
+          NocheTileTray(
+            children: [
+              for (var k = 0; k < snap.choices.length; k++)
+                NocheWordTile(
+                  word: snap.choices[k].label,
+                  language: language,
+                  look: snap.choices[k].done
+                      ? TileLook.empty
+                      : _look(snap.choices[k]),
+                  ring: choiceRing(snap.choices[k].ring),
+                  cross: snap.choices[k].cross,
+                  shake: snap.choices[k].shakes,
+                  still: still,
+                  onTap: snap.choices[k].done ? null : () => onChoice(k),
+                ),
+            ],
+          ),
+        ],
       ),
-      NocheTileTray.lineHeight(rows, tileHeight: tileH) +
-          24 +
-          3 * 56.0 +
-          2 * RepasoScreenState._gap,
     );
   }
 
   // Parejas: four sounds at the start, four words at the end; a found pair is green on both sides, with its number
-  _Area _match(
-    _GameSnap snap,
-    MatchItem it,
-    NocheMotionData motion,
-    int startIdx,
-  ) {
-    final s = session;
-    return _Area(
-      Directionality(
-        textDirection: _lang.textDirection,
-        child: Column(
-          children: [
-            for (var i = 0; i < snap.speakers.length; i++) ...[
-              if (i > 0) const SizedBox(height: RepasoScreenState._gap),
-              NocheRiseIn(
-                key: ValueKey('review_item_row_${startIdx + i}'),
-                delay:
-                    ReviewMotion.itemRowsDelay +
-                    motion.stagger * math.min(startIdx + i, 4),
-                child: Row(
-                  children: [
-                    NocheSpeakerTile(
-                      onTap: snap.speakers[i].done
-                          ? null
-                          : () => s.touchSpeaker(i),
-                      label: 'Sound ${i + 1}',
-                      ring: choiceRing(snap.speakers[i].ring),
-                      check: snap.speakers[i].check,
-                      cross: snap.speakers[i].cross,
-                      number: snap.speakers[i].number,
-                      playing: snap.selectedSpeaker == i,
-                      still: _still,
+  Widget _match() {
+    return Directionality(
+      textDirection: language.uiTextDirection,
+      child: Column(
+        children: [
+          for (var i = 0; i < snap.speakers.length; i++) ...[
+            if (i > 0) const SizedBox(height: repasoGap),
+            NocheRiseIn(
+              key: ValueKey('review_item_row_${startIdx + i}'),
+              delay:
+                  ReviewMotion.itemRowsDelay +
+                  motion.stagger * math.min(startIdx + i, 4),
+              child: Row(
+                children: [
+                  NocheSpeakerTile(
+                    onTap: snap.speakers[i].done ? null : () => onSpeaker(i),
+                    label: 'Sound ${i + 1}',
+                    ring: choiceRing(snap.speakers[i].ring),
+                    check: snap.speakers[i].check,
+                    cross: snap.speakers[i].cross,
+                    number: snap.speakers[i].number,
+                    playing: snap.selectedSpeaker == i,
+                    still: still,
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: NocheWordTile(
+                      word: snap.choices[i].label,
+                      language: language,
+                      expand: true,
+                      ring: choiceRing(snap.choices[i].ring),
+                      check: snap.choices[i].check,
+                      cross: snap.choices[i].cross,
+                      number: snap.choices[i].number,
+                      shake: snap.choices[i].shakes,
+                      still: still,
+                      onTap: snap.choices[i].done ? null : () => onChoice(i),
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: NocheWordTile(
-                        word: snap.choices[i].label,
-                        language: _lang,
-                        expand: true,
-                        ring: choiceRing(snap.choices[i].ring),
-                        check: snap.choices[i].check,
-                        cross: snap.choices[i].cross,
-                        number: snap.choices[i].number,
-                        shake: snap.choices[i].shakes,
-                        still: _still,
-                        onTap: snap.choices[i].done ? null : () => s.touch(i),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
-      4 * 56.0 + 3 * RepasoScreenState._gap,
     );
   }
 
   // ¿Dónde?: defensive guard against story-book screenshots (#10).
-  _Area _where(
-    BuildContext context,
-    _GameSnap snap,
-    WhereItem it,
-    double width,
-    double budget,
-    double dpr,
-  ) {
+  Widget _where() {
     if (snap.choices.isEmpty ||
         snap.choices.any((c) => !isDedicatedWordAssetPath(c.label))) {
-      return const _Area(SizedBox.shrink(), 0);
+      return const SizedBox.shrink();
     }
     final n = snap.choices.length;
     final k = math.max(
       1,
       whereScaleFor(n: n, width: width, height: budget, dpr: dpr),
     );
-    return _Area(
-      Column(
-        children: [
-          for (var i = 0; i < n; i++) ...[
-            if (i > 0) const SizedBox(height: whereGap),
-            KeyedSubtree(
-              key: ValueKey((snap.entry, i)),
-              child: _choicePicture(
-                snap,
-                i,
-                BookImage(provider: _book(snap.choices[i].label), k: k),
-              ),
+    return Column(
+      children: [
+        for (var i = 0; i < n; i++) ...[
+          if (i > 0) const SizedBox(height: whereGap),
+          KeyedSubtree(
+            key: ValueKey((snap.entry, i)),
+            child: _choicePicture(
+              i,
+              BookImage(provider: bookProvider(snap.choices[i].label), k: k),
             ),
-          ],
+          ),
         ],
-      ),
-      n * bookPictureHeight * k / dpr + (n - 1) * whereGap,
+      ],
     );
   }
 
   // Dilo: the speaking prompt card (target word + sentence with target word highlighted), NocheMic, status, and heard.
-  _Area _say(BuildContext context, _GameSnap snap, SayItem it, double width) {
-    final s = session;
+  Widget _say(SayItem it) {
     final status = switch (snap.mic) {
       MicState.listening => RepasoStrings.listening,
       MicState.ready when snap.notHeard => RepasoStrings.tryAgain,
@@ -532,41 +527,6 @@ extension _RepasoGameAreas on RepasoScreenState {
     const pillBorder = nocheLessonBorder;
     const calloutSpacing = 8.0;
     const calloutRunSpacing = 4.0;
-    final innerW = math.max(0.0, width - 2 * (16 + nocheLessonBorder));
-    final labelSize = _textSize(
-      context,
-      RepasoStrings.sayTargetWord,
-      RepasoScreenState._sayLabelStyle,
-      innerW,
-    );
-    final pillTextMaxW = math.max(0.0, innerW - 2 * (pillPadX + pillBorder));
-    final pillStyle = _courseStyle(RepasoScreenState._sayPillStyle);
-    final pillTextSize = _textSize(
-      context,
-      it.word,
-      pillStyle,
-      pillTextMaxW,
-      textDirection: _lang.textDirection,
-    );
-    final pillW = pillTextSize.width + 2 * (pillPadX + pillBorder);
-    final pillH = pillTextSize.height + 2 * (pillPadY + pillBorder);
-    final fitsOneLine =
-        labelSize.width + calloutSpacing + pillW <= innerW + 0.01;
-    final calloutH = fitsOneLine
-        ? math.max(labelSize.height, pillH)
-        : labelSize.height + calloutRunSpacing + pillH;
-    // a word with no sentence is not written twice
-    final sentenceH = it.wordAlone
-        ? 0.0
-        : 12 +
-              _textH(
-                context,
-                it.line.text,
-                _courseStyle(RepasoScreenState._saySentenceStyle),
-                innerW,
-                textDirection: _lang.textDirection,
-              );
-    final cardH = 2 * (16 + nocheLessonBorder) + calloutH + sentenceH;
     final micState = switch (snap.mic) {
       MicState.dead => NocheMicState.theySpeak,
       MicState.ready =>
@@ -581,108 +541,99 @@ extension _RepasoGameAreas on RepasoScreenState {
             (snap.mic == MicState.dead && snap.sentencePlaying))
         ? 0.6
         : 0.0;
-    final micWordStyle = NocheType.forScript(
-      NocheType.buttonStrong,
-      _lang.script,
-    );
-    final micWordH =
-        (micWordStyle.fontSize ?? 14) * (micWordStyle.height ?? 1.0);
-    final micH = NocheMic.discSize + 12 + micWordH;
-    return _Area(
-      Column(
-        children: [
-          Container(
-            key: const ValueKey('say-prompt'),
-            width: double.infinity,
-            padding: const EdgeInsetsDirectional.all(16),
-            decoration: BoxDecoration(
-              color: NocheColors.lessonPanel,
-              borderRadius: BorderRadius.circular(NocheSize.cardRadius),
-              border: Border.all(
-                color: NocheColors.lessonBorder,
-                width: nocheLessonBorder,
-              ),
+    final pillStyle = _courseStyle(_sayPillStyle);
+    return Column(
+      children: [
+        Container(
+          key: const ValueKey('say-prompt'),
+          width: double.infinity,
+          padding: const EdgeInsetsDirectional.all(16),
+          decoration: BoxDecoration(
+            color: NocheColors.lessonPanel,
+            borderRadius: BorderRadius.circular(NocheSize.cardRadius),
+            border: Border.all(
+              color: NocheColors.lessonBorder,
+              width: nocheLessonBorder,
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Wrap(
-                  key: const ValueKey('say-target-word'),
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: calloutSpacing,
-                  runSpacing: calloutRunSpacing,
-                  children: [
-                    Text(
-                      RepasoStrings.sayTargetWord,
-                      style: RepasoScreenState._sayLabelStyle,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Wrap(
+                key: const ValueKey('say-target-word'),
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: calloutSpacing,
+                runSpacing: calloutRunSpacing,
+                children: [
+                  Text(RepasoStrings.sayTargetWord, style: _sayLabelStyle),
+                  Container(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: pillPadX,
+                      vertical: pillPadY,
                     ),
-                    Container(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: pillPadX,
-                        vertical: pillPadY,
-                      ),
-                      decoration: BoxDecoration(
-                        color: NocheColors.litSentence,
-                        borderRadius: BorderRadius.circular(
-                          NocheSize.chipRadius,
-                        ),
-                        border: Border.all(
-                          color: NocheColors.listening,
-                          width: pillBorder,
-                        ),
-                      ),
-                      child: Text(
-                        it.word,
-                        textDirection: _lang.textDirection,
-                        locale: _lang.locale,
-                        style: pillStyle,
+                    decoration: BoxDecoration(
+                      color: NocheColors.litSentence,
+                      borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                      border: Border.all(
+                        color: NocheColors.listening,
+                        width: pillBorder,
                       ),
                     ),
-                  ],
-                ),
-                if (!it.wordAlone) ...[
-                  const SizedBox(height: 12),
-                  KeyedSubtree(
-                    key: const ValueKey('say-sentence'),
-                    child: _litText(
-                      it.line.text,
+                    child: Text(
                       it.word,
-                      style: RepasoScreenState._saySentenceStyle,
-                      underline: true,
+                      textDirection: language.uiTextDirection,
+                      locale: language.uiLocale,
+                      style: pillStyle,
                     ),
                   ),
                 ],
+              ),
+              if (!it.wordAlone) ...[
+                const SizedBox(height: 12),
+                KeyedSubtree(
+                  key: const ValueKey('say-sentence'),
+                  child: repasoLitText(
+                    it.line.text,
+                    it.word,
+                    language: language,
+                    style: _saySentenceStyle,
+                    underline: true,
+                  ),
+                ),
               ],
-            ),
+            ],
           ),
-          const SizedBox(height: 24),
-          NocheMic(
-            state: micState,
-            language: _lang,
-            level: micLevel,
-            onPressed: snap.mic == MicState.ready ? s.pressMic : null,
-            compactLabel: true,
-            labelGap: 12,
-          ),
-          const SizedBox(height: 8),
-          statusBox(status),
-          heardBox(
-            heardLine,
-            color: snap.heardRight ? NocheColors.right : NocheColors.text,
-            lead: snap.heardRight
-                ? const NocheIcon(
-                    NocheIcons.check,
-                    size: 20,
-                    strokeWidth: 3,
-                    color: NocheColors.right,
-                  )
-                : null,
-          ),
-        ],
-      ),
-      cardH + 24 + micH + 8 + 24 + 28,
+        ),
+        const SizedBox(height: 24),
+        NocheMic.custom(
+          state: micState,
+          micWords: language.micWords,
+          script: language.script,
+          textDirection: language.uiTextDirection,
+          locale: language.uiLocale,
+          a11yWords: language.a11yWords,
+          level: micLevel,
+          onPressed: snap.mic == MicState.ready ? onMic : null,
+          compactLabel: true,
+          labelGap: 12,
+        ),
+        const SizedBox(height: 8),
+        statusBox(status),
+        heardBox(
+          heardLine,
+          color: snap.heardRight ? NocheColors.right : NocheColors.text,
+          lead: snap.heardRight
+              ? const NocheIcon(
+                  NocheIcons.check,
+                  size: 20,
+                  strokeWidth: 3,
+                  color: NocheColors.right,
+                )
+              : null,
+        ),
+      ],
     );
   }
 }
