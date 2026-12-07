@@ -97,8 +97,13 @@ class _UnrecordedClipPlayer extends FakeClipPlayer {
 
   @override
   Future<List<String>> preload(Iterable<String> clipIds) async {
-    preloaded.addAll(clipIds);
-    return const [];
+    final ids = clipIds.toList();
+    preloaded.addAll(ids);
+    // A clip with no recording fails its preload; only that marks it unrecorded.
+    return [
+      for (final id in {...ids})
+        if (unrecordedIds.contains(id)) id,
+    ];
   }
 
   @override
@@ -1289,9 +1294,10 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(clips.played, ['a1_mama_intro_window', 'a1_tap_window']);
-        expect(state.activeGuidanceBeat?.text, 'la ventana');
-        expect(state.companionPokeText, 'la ventana');
+        // The unrecorded clip fails its preload, so the recorded variant plays.
+        expect(clips.played, ['a1_mama_intro_window_v2']);
+        expect(state.activeGuidanceBeat?.text, 'Esta es la ventana.');
+        expect(state.companionPokeText, 'Esta es la ventana.');
       },
     );
 

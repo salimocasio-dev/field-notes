@@ -566,6 +566,10 @@ void main() {
           isNot(contains(TownPorchScript.cosmeticJuiceMoustache)),
         );
         expect(ctrl.snapshot.mama.pose, 'scolding_warm');
+        // The lines play one after another through the audio channel, a gap
+        // apart, so the last one shows after the gaps.
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump();
         expect(state.companionPokeText, '¡Oye! Por aquí.');
         expect(
           find.byKey(TownRoomScreen.companionWarmBannerKey),
