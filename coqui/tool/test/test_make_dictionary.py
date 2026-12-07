@@ -50,7 +50,7 @@ class MakeDictionaryTest(unittest.TestCase):
 
     def test_filters_entries_and_senses_and_uses_last_english_gloss(self):
         headwords, forms = self.build()
-        for word in ("nombre", "signo", "a", "re-", "-ito", "de nada", "dos\tpalabras", "vacío"):
+        for word in ("nombre", "signo", "dios", "re-", "-ito", "de nada", "dos\tpalabras", "vacío"):
             with self.subTest(word=word):
                 self.assertNotIn(word, headwords)
                 self.assertNotIn(word, forms)
@@ -60,11 +60,59 @@ class MakeDictionaryTest(unittest.TestCase):
         self.assertEqual(headwords["árbol"], ["tree"])
         self.assertEqual(headwords["niño"], ["child"])
         self.assertEqual(forms["niños"], ["niño"])
+        self.assertEqual(headwords["a"], ["to", "by"])
+
+    def test_letter_categories_tags_and_gloss_patterns(self):
+        headwords, forms = self.build()
+        self.assertEqual(headwords["de"], ["of", "from"])
+        self.assertEqual(headwords["e"], ["and"])
+        self.assertEqual(headwords["mi"], ["my", "mi (solfège)"])
+        self.assertEqual(headwords["beta"], ["subject"])
+        self.assertEqual(headwords["sábado"], ["Saturday"])
+        for word in ("entradaetiqueta", "entradaraw", "sentidoetiqueta", "sentidoraw", "greca"):
+            with self.subTest(word=word):
+                self.assertNotIn(word, headwords)
+                self.assertNotIn(word, forms)
+
+    def test_form_targets_resolve_by_part_of_speech_in_either_source_order(self):
+        with gzip.open(self.wiktionary, "rt", encoding="utf-8") as packed:
+            source_lines = packed.readlines()
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                if reverse:
+                    with gzip.open(self.wiktionary, "wt", encoding="utf-8") as packed:
+                        packed.writelines(reversed(source_lines))
+                headwords, forms = self.build()
+                self.assertEqual(headwords["e"], ["and"])
+                self.assertEqual(forms["es"], ["ser"])
+                self.assertEqual(forms["ees"], ["casa"])
+                self.assertEqual(forms["evar"], ["e"])
+                self.assertNotIn("míes", forms)
+                self.assertEqual(forms["mis"], ["mi"])
+                self.assertEqual(forms["betas"], ["beta"])
+                self.assertEqual(forms["sábados"], ["sábado"])
+
+    def test_form_glosses_keep_meanings_and_independent_links(self):
+        headwords, forms = self.build()
+        self.assertEqual(headwords["me"], ["me", "a direct object"])
+        self.assertEqual(forms["me"], ["yo"])
+        self.assertEqual(headwords["mi"], ["my", "mi (solfège)"])
+        self.assertEqual(forms["mi"], ["mío"])
+        self.assertEqual(headwords["su"], ["his, her", "whichever; this follows", "their: formal"])
+        self.assertEqual(forms["su"], ["suyo"])
+        self.assertEqual(headwords["nos"], ["us"])
+        self.assertNotIn("nos", forms)
+        self.assertNotIn("os", headwords)
+        self.assertEqual(forms["os"], ["yo"])
 
     def test_region_order_is_stable_across_entries(self):
         headwords, _ = self.build()
         self.assertEqual(headwords["guagua"], ["bus", "a city bus", "a trivial thing"])
         self.assertEqual(headwords["jugo"], ["near", "general", "far"])
+
+    def test_deduplication_respects_region_and_source_order_and_backfills(self):
+        headwords, _ = self.build()
+        self.assertEqual(headwords["y"], ["plus, and", "and", "well"])
 
     def test_sense_count_and_character_limits(self):
         headwords, _ = self.build()
@@ -85,7 +133,10 @@ class MakeDictionaryTest(unittest.TestCase):
         self.assertEqual(list(headwords)[:9], [
             "ir", "ser", "rumbo", "tener", "comer", "como", "árbol", "niño", "perro",
         ])
-        self.assertEqual(list(forms), ["fue", "tengo", "como", "niños", "casas", "comí", "suelto"])
+        self.assertEqual(list(forms), [
+            "fue", "tengo", "como", "niños", "casas", "comí", "suelto", "ees", "es", "evar",
+            "betas", "me", "mi", "mis", "os", "su", "sábados",
+        ])
         self.assertEqual(forms["fue"], ["ir", "ser"])
         self.assertEqual(forms["tengo"], ["tener"])
         self.assertEqual(headwords["como"], ["as"])
@@ -99,7 +150,7 @@ class MakeDictionaryTest(unittest.TestCase):
     def test_headword_cut_precedes_form_target_selection(self):
         headwords, forms = self.build(headword_limit=2)
         self.assertEqual(list(headwords), ["ir", "ser"])
-        self.assertEqual(forms, {"fue": ["ir", "ser"]})
+        self.assertEqual(forms, {"fue": ["ir", "ser"], "es": ["ser"]})
         headwords, forms = self.build(headword_limit=1)
         self.assertEqual(list(headwords), ["ir"])
         self.assertEqual(forms, {"fue": ["ir"]})
@@ -111,7 +162,18 @@ class MakeDictionaryTest(unittest.TestCase):
             (headwords, {**forms, "tengo": ["ir"]}, "tengo"),
             (headwords, {**forms, "fue": ["ir"]}, "fue"),
             ({**headwords, "guagua": ["baby", "bus"]}, forms, "guagua"),
+            ({**headwords, "de": ["offer"]}, forms, "de must start"),
+            ({**headwords, "a": ["toward"]}, forms, "a must start"),
+            ({**headwords, "mi": ["myself"]}, forms, "mi must have"),
+            ({**headwords, "me": ["them"]}, forms, "me must have"),
+            ({**headwords, "casa": ["door"]}, forms, "casa must have"),
+            (headwords, {**forms, "es": ["ser", "e"]}, "es must point"),
+            (headwords, {**forms, "es": []}, "es must point"),
+            ({**headwords, "y": ["and", "and"]}, forms, "y must have"),
+            ({word: senses for word, senses in headwords.items() if word != "y"}, forms, "y must have"),
         ]
+        for phrase in ("ASCII script letter", "a GrEeK LeTtEr", "a Spelling Alphabet"):
+            scenarios.append(({**headwords, "example": [phrase]}, forms, "forbidden letter phrase"))
         for meanings, links, message in scenarios:
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 md.validate(meanings, links, b"")
@@ -147,12 +209,13 @@ class MakeDictionaryTest(unittest.TestCase):
         self.assertIn("shortened by Coquí", lines[2])
         self.assertIn("dump 2026-10-01", lines[3])
         self.assertIn("FrequencyWords (OpenSubtitles 2018)", lines[3])
-        self.assertEqual(lines[4], "# headwords 16 forms 7")
+        self.assertEqual(lines[4], "# headwords 30 forms 17")
         self.assertEqual(lines[5], f"# bytes {len(data)}")
-        self.assertEqual(first.stdout, f"16 headwords, 7 forms, {len(data)} bytes\n")
+        self.assertEqual(first.stdout, f"30 headwords, 17 forms, {len(data)} bytes\n")
         self.assertEqual(lines[6], "L\tir\tto go")
-        self.assertTrue(all(line.startswith("L\t") for line in lines[6:22]))
-        self.assertEqual(lines[22], "F\tfue\tir|ser")
+        self.assertTrue(all(line.startswith("L\t") for line in lines[6:36]))
+        self.assertTrue(all(line.startswith("F\t") for line in lines[36:]))
+        self.assertEqual(lines[36], "F\tfue\tir|ser")
         self.assertTrue(all(line.count("\t") == 2 for line in lines[6:]))
         self.assertNotIn(b"\r", data)
         self.assertTrue(data.endswith(b"\n"))
