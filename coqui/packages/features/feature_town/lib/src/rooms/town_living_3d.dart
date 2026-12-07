@@ -137,7 +137,6 @@ final class TownLiving3dScene extends Town3dRoomScene {
 
   void _drawFloorAndRug(PpEngine e) {
     bPlaneFloor(e);
-    TownRoom3dRenderer.markFloorGround(e);
   }
 
   void bPlaneFloor(PpEngine e) {
@@ -190,6 +189,7 @@ final class TownLiving3dScene extends Town3dRoomScene {
           110 + toneShift * 0.6 + grain * 0.6,
         );
       },
+      markGround: true,
     );
   }
 
@@ -201,12 +201,33 @@ final class TownLiving3dScene extends Town3dRoomScene {
     double shadeBias,
   ) {
     if (z <= 0.18) {
-      return b.shade(const [242, 236, 222], 2.5 + shadeBias, along, z, 0.04);
+      return TownRoom3dRenderer.shade(
+        e,
+        const [242, 236, 222],
+        2.5 + shadeBias,
+        along,
+        z,
+        0.04,
+      );
     }
     if (z <= 2.60) {
-      return b.shade(const [246, 236, 208], 2.5 + shadeBias, along, z, 0.08);
+      return TownRoom3dRenderer.shade(
+        e,
+        const [246, 236, 208],
+        2.5 + shadeBias,
+        along,
+        z,
+        0.08,
+      );
     }
-    return b.shade(const [174, 128, 86], 2.4 + shadeBias, along, z, 0.08);
+    return TownRoom3dRenderer.shade(
+      e,
+      const [174, 128, 86],
+      2.4 + shadeBias,
+      along,
+      z,
+      0.08,
+    );
   }
 
   void _drawWalls(PpEngine e, PpBuild b, TownTimeBlock block) {
@@ -237,7 +258,7 @@ final class TownLiving3dScene extends Town3dRoomScene {
         0.0,
         wallT,
         0.0,
-      ], (u, v, _, _) => b.shade(capColor, 3.0, u, v));
+      ], (u, v, _, _) => TownRoom3dRenderer.shade(e, capColor, 3.0, u, v));
     } else {
       b.fastBlock(-outerW, -outerD, 0.0, 0.86, -halfD, curbH, capColor);
       b.fastBlock(2.10, -outerD, 0.0, outerW, -halfD, curbH, capColor);
@@ -260,7 +281,7 @@ final class TownLiving3dScene extends Town3dRoomScene {
         0.0,
         wallT,
         0.0,
-      ], (u, v, _, _) => b.shade(capColor, 3.0, u, v));
+      ], (u, v, _, _) => TownRoom3dRenderer.shade(e, capColor, 3.0, u, v));
     } else {
       b.fastBlock(-outerW, halfD, 0.0, -0.72, outerD, curbH, capColor);
       b.fastBlock(0.72, halfD, 0.0, outerW, outerD, curbH, capColor);
@@ -283,7 +304,7 @@ final class TownLiving3dScene extends Town3dRoomScene {
         0.0,
         outerD * 2,
         0.0,
-      ], (u, v, _, _) => b.shade(capColor, 2.9, u, v));
+      ], (u, v, _, _) => TownRoom3dRenderer.shade(e, capColor, 2.9, u, v));
     } else {
       b.fastBlock(-outerW, -outerD, 0.0, -halfW, -0.58, curbH, capColor);
       b.fastBlock(-outerW, 0.58, 0.0, -halfW, outerD, curbH, capColor);
@@ -309,7 +330,7 @@ final class TownLiving3dScene extends Town3dRoomScene {
         0.0,
         outerD * 2,
         0.0,
-      ], (u, v, _, _) => b.shade(capColor, 2.9, u, v));
+      ], (u, v, _, _) => TownRoom3dRenderer.shade(e, capColor, 2.9, u, v));
     } else {
       b.fastBlock(halfW, -outerD, 0.0, outerW, -1.78, curbH, capColor);
       b.fastBlock(halfW, -0.70, 0.0, outerW, 0.34, curbH, capColor);

@@ -733,8 +733,8 @@ final class TownFront3dScene extends Town3dRoomScene {
         final tuft = ((wx * 5).floor() + (wy * 5).floor()).isEven ? 4.0 : -4.0;
         return e.rgb(98 + n + tuft, 162 + n + tuft, 74 + n * 0.6);
       },
+      markGround: true,
     );
-    TownRoom3dRenderer.markFloorGround(e);
     // Crisp porch step riser edge along wy = -0.35
     b.fastBlock(-halfW, -0.40, 0.0, halfW, -0.34, 0.04, const [204, 188, 162]);
   }
@@ -760,12 +760,12 @@ final class TownFront3dScene extends Town3dRoomScene {
           if (wx >= -0.64 && wx <= 0.64 && z <= 2.15) return 0;
           if (wx >= _wx0 && wx <= _wx1 && z >= _wz0 && z <= _wz1) return 0;
           if (z <= 0.85) {
-            return b.shade(cream, 2.5, wx, z, 0.06);
+            return TownRoom3dRenderer.shade(e, cream, 2.5, wx, z, 0.06);
           }
           if (z <= 0.92) {
             return e.rgb(218, 206, 184);
           }
-          return b.shade(coral, 2.6, wx, z, 0.10);
+          return TownRoom3dRenderer.shade(e, coral, 2.6, wx, z, 0.10);
         },
       );
       // Terracotta barrel-tile roof eaves along North facade top
@@ -776,7 +776,14 @@ final class TownFront3dScene extends Town3dRoomScene {
         (u, v, _, _) {
           final barrel = ((u * 26).floor() & 1) == 0;
           final tone = barrel ? const [198, 102, 68] : const [174, 84, 54];
-          return b.shade(tone, 2.6 + v * 0.6, u * 10, v * 4, 0.12);
+          return TownRoom3dRenderer.shade(
+            e,
+            tone,
+            2.6 + v * 0.6,
+            u * 10,
+            v * 4,
+            0.12,
+          );
         },
       );
       b.fastBlock(-outerW, -outerD, 2.42, outerW, -halfD, 2.52, const [
@@ -802,7 +809,7 @@ final class TownFront3dScene extends Town3dRoomScene {
               ((u > 0.14 && u < 0.44) || (u > 0.56 && u < 0.86)) &&
               ((v > 0.10 && v < 0.36) || (v > 0.44 && v < 0.74));
           final c = panel ? const [116, 60, 36] : const [140, 74, 44];
-          return b.shade(c, 2.3, u * 4, v * 4, 0.08);
+          return TownRoom3dRenderer.shade(e, c, 2.3, u * 4, v * 4, 0.08);
         },
       );
       // Brass doorknob

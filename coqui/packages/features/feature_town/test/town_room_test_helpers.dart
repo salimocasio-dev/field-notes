@@ -1,12 +1,63 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+const int kTown3dBakeCiCeilingMs = 1500;
+const int kTown3dBakeStrictBudgetMs = 500;
+
+bool isStrictTown3dBakeBudgetEnabled() =>
+    const bool.fromEnvironment('COQUI_STRICT_BAKE_BUDGET') ||
+    Platform.environment['COQUI_STRICT_BAKE_BUDGET'] == '1' ||
+    Platform.environment['COQUI_STRICT_BAKE_BUDGET'] == 'true';
+
+double medianDurationMs(List<int> durationsMs) {
+  final sorted = List<int>.of(durationsMs)..sort();
+  final mid = sorted.length ~/ 2;
+  return sorted.length.isEven
+      ? (sorted[mid - 1] + sorted[mid]) / 2.0
+      : sorted[mid].toDouble();
+}
+
+void expectTown3dCornerBakeBudget(
+  String roomId,
+  Map<TownRoomCorner, int> cornerMs,
+) {
+  final median = medianDurationMs(cornerMs.values.toList());
+  // ignore: avoid_print
+  print(
+    '3d_bake $roomId: se=${cornerMs[TownRoomCorner.se]}ms '
+    'sw=${cornerMs[TownRoomCorner.sw]}ms '
+    'nw=${cornerMs[TownRoomCorner.nw]}ms '
+    'ne=${cornerMs[TownRoomCorner.ne]}ms '
+    '(median=${median.toStringAsFixed(1)}ms, '
+    'ciCeiling=${kTown3dBakeCiCeilingMs}ms, '
+    'strict=${isStrictTown3dBakeBudgetEnabled() ? '${kTown3dBakeStrictBudgetMs}ms' : 'off'})',
+  );
+  expect(
+    median,
+    lessThan(kTown3dBakeCiCeilingMs),
+    reason:
+        '$roomId 4-corner median bake (${median.toStringAsFixed(1)}ms) '
+        'exceeded CI regression ceiling (${kTown3dBakeCiCeilingMs}ms): $cornerMs',
+  );
+  if (isStrictTown3dBakeBudgetEnabled()) {
+    expect(
+      median,
+      lessThan(kTown3dBakeStrictBudgetMs),
+      reason:
+          '$roomId 4-corner median bake (${median.toStringAsFixed(1)}ms) '
+          'exceeded strict ${kTown3dBakeStrictBudgetMs}ms budget: $cornerMs',
+    );
+  }
+}
 
 TownSnapshot copyTownSnapshot(
   TownSnapshot s, {

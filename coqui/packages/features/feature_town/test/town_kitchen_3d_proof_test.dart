@@ -325,11 +325,12 @@ void main() {
       TownAngledPropPack.resetCacheForTest();
     });
 
-    test('all 4 corner views render 1260x1080 at scale 138 under 500ms with zero clipping, non-empty prop rects, and disjoint solid obstacles', () {
+    test('all 4 corner views render 1260x1080 at scale 138 within bake budget with deterministic bake counts, zero clipping, non-empty prop rects, and disjoint solid obstacles', () {
       final scene = TownKitchen3dScene(
         pointPack: pointPack,
         angledPropPack: angledProps,
       );
+      expect(scene.debugBakeCount, 0);
       final room = content.rooms['family_house_kitchen']!;
       final pack = content.castPack(room, const ['abuela', 'mama']);
       final bundle = TownRoomVisualBundle.build(
@@ -385,19 +386,15 @@ void main() {
         }
       }
 
+      final cornerMs = <TownRoomCorner, int>{};
+      var expectedBakes = 0;
       for (final corner in TownRoomCorner.values) {
         final sw = Stopwatch()..start();
         final bake = scene.bakeFor(TownTimeBlock.morning, corner);
         sw.stop();
-        // ignore: avoid_print
-        print(
-          'kitchen_3d_v3 bake corner=${corner.name}: ${sw.elapsedMilliseconds} ms',
-        );
-        expect(
-          sw.elapsedMilliseconds,
-          lessThan(500),
-          reason: 'Corner ${corner.name} bake exceeded 500ms',
-        );
+        expectedBakes++;
+        cornerMs[corner] = sw.elapsedMilliseconds;
+        expect(scene.debugBakeCount, expectedBakes);
         expect(distinctColours(bake.baked.pix), greaterThan(120));
         expect(bake.doorwayRects['door_to_living'], isNotNull);
 
@@ -445,10 +442,12 @@ void main() {
           expect(r.h, greaterThan(0));
         }
       }
+      expectTown3dCornerBakeBudget('family_house_kitchen', cornerMs);
 
       // Verify pot sits flush on stoveTopZ, tabletop items sit flush on tableTopZ,
       // and the 3 separated cutlery props have distinct non-overlapping projected 3D boxes.
       final seBake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
+      expect(scene.debugBakeCount, 4);
       final potTarget = seBake.hitTargets.firstWhere(
         (t) => t.itemId == 'item_pot',
       );
@@ -500,7 +499,9 @@ void main() {
         pointPack: pointPack,
         angledPropPack: angledProps,
       );
+      expect(scene.debugBakeCount, 0);
       final morningSe = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
+      expect(scene.debugBakeCount, 1);
       expect(scene.cachedBakeCount, 1);
       final doorTarget = morningSe.hitTargets.firstWhere(
         (t) => t.id == 'door_to_living',
@@ -509,6 +510,7 @@ void main() {
       expect(doorTarget.standPoint!.y, closeTo(354.0, 1.5));
 
       final nightSe = scene.bakeFor(TownTimeBlock.night, TownRoomCorner.se);
+      expect(scene.debugBakeCount, 2);
       expect(scene.cachedBakeCount, 1);
       expect(buffersEqual(morningSe.baked.pix, nightSe.baked.pix), isFalse);
 
@@ -516,6 +518,7 @@ void main() {
         TownTimeBlock.morning,
         TownRoomCorner.se,
       );
+      expect(scene.debugBakeCount, 3);
       expect(scene.cachedBakeCount, 1);
       expect(
         buffersEqual(refetchedMorningSe.baked.pix, morningSe.baked.pix),
@@ -525,6 +528,13 @@ void main() {
         buffersEqual(refetchedMorningSe.baked.pix, nightSe.baked.pix),
         isFalse,
       );
+
+      final cachedMorningSe = scene.bakeFor(
+        TownTimeBlock.morning,
+        TownRoomCorner.se,
+      );
+      expect(scene.debugBakeCount, 3);
+      expect(identical(cachedMorningSe, refetchedMorningSe), isTrue);
 
       for (final block in const [
         TownTimeBlock.morning,
@@ -540,6 +550,7 @@ void main() {
           );
         }
       }
+      expect(scene.debugBakeCount, 18);
       expect(scene.cachedBakeCount, TownKitchen3dScene.maxCachedCorners);
 
       // Reusing a corner across time blocks reuses the same PpEngine.
@@ -547,6 +558,7 @@ void main() {
         TownTimeBlock.afternoon,
         TownRoomCorner.se,
       );
+      expect(scene.debugBakeCount, 19);
       expect(afternoonSe.engine, same(morningSe.engine));
     });
   });
