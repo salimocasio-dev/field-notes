@@ -19,7 +19,6 @@ import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_walk_step.dart';
-import 'package:feature_town/src/rooms/town_front_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
@@ -1577,9 +1576,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     gatedDoorwayId: () => _roomPlayController?.script.gatedDoorwayId,
     gatedDoorUnlocked: () =>
         _roomPlayController?.snapshot.isGatedDoorwayUnlocked ?? false,
-    spotById: (id) => _bundle?.scene3d is TownFront3dScene
-        ? TownFront3dScene.safeSpots[id]
-        : null,
+    spotById: (id) => _bundle?.scene3d?.roomSafeSpots[id],
     turnCorner: _triggerCornerSwitch,
     requestRender: () => setState(() => _renderCurrentFrame(notifyPaint: true)),
     onTapAck: () =>
@@ -1869,10 +1866,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       bundle,
       ctrl.snapshot.mama.currentSpotId,
       (spotId) =>
-          (bundle.scene3d is TownFront3dScene
-              ? TownFront3dScene.safeSpots[spotId]
-              : null) ??
-          bundle.layout.spots[spotId],
+          bundle.scene3d?.roomSafeSpots[spotId] ?? bundle.layout.spots[spotId],
       snap: snap,
       reduceMotion: widget.services.reduceMotion,
     );

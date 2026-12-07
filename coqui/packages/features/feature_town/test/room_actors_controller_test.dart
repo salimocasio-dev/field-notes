@@ -6,7 +6,7 @@ import 'package:feature_town/src/quests/town_room_quest.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
-import 'package:feature_town/src/rooms/town_front_3d.dart';
+import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,8 +93,8 @@ void main() {
     ctrl.playerX = spawn.x;
     ctrl.playerY = spawn.y;
     far = bundle.runtime.clampToWalkable(
-      TownFront3dScene.safeSpots[TownPorchScript.mamaFlowersSpotId]!.x,
-      TownFront3dScene.safeSpots[TownPorchScript.mamaFlowersSpotId]!.y,
+      familyHouseFront3dSpec.safeSpots[TownPorchScript.mamaFlowersSpotId]!.x,
+      familyHouseFront3dSpec.safeSpots[TownPorchScript.mamaFlowersSpotId]!.y,
     );
   });
 

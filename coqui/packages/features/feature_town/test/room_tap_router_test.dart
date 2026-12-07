@@ -8,7 +8,7 @@ import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/quests/town_porch_script.dart';
 import 'package:feature_town/src/quests/town_room_quest.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
-import 'package:feature_town/src/rooms/town_front_3d.dart';
+import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -221,7 +221,7 @@ void main() {
       ({TownPoint kid, TownPoint at})? bare;
       for (final spot in [
         ...porch.layout.spots.values,
-        ...TownFront3dScene.safeSpots.values,
+        ...familyHouseFront3dSpec.safeSpots.values,
       ]) {
         final feet = porch.projectFloorPoint(spot.x, spot.y);
         final at = (x: feet.x, y: feet.y - 30);

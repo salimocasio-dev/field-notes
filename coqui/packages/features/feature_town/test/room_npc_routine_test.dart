@@ -8,7 +8,7 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/quests/town_porch_script.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
-import 'package:feature_town/src/rooms/town_front_3d.dart';
+import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
@@ -21,7 +21,7 @@ import 'repo_root.dart';
 import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
 
-TownPoint? _spot(String id) => TownFront3dScene.safeSpots[id];
+TownPoint? _spot(String id) => familyHouseFront3dSpec.safeSpots[id];
 
 Future<void> _loadNocheFonts() async {
   final dir = '${repoRoot().path}/coqui/packages/core/coqui_ui';
@@ -354,7 +354,7 @@ void main() {
       final b = state.currentVisualBundle!;
       // a bare floor pixel: no prop, doorway or person there
       ({double x, double y})? p;
-      for (final spot in TownFront3dScene.safeSpots.values) {
+      for (final spot in familyHouseFront3dSpec.safeSpots.values) {
         final c = b.projectFloorPoint(spot.x, spot.y);
         final inBox = state.npcHitRects.values.any(
           (r) => c.x >= r.x && c.x < r.x + r.w && c.y >= r.y && c.y < r.y + r.h,
