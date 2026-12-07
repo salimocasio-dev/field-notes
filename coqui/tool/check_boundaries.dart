@@ -3,6 +3,7 @@
 //   dart run tool/check_boundaries.dart            (at coqui/)
 //   dart run tool/check_boundaries.dart --base REF  compare a lane branch with REF
 //                                                   (default origin/main, else main)
+//   dart run tool/check_boundaries.dart --tighten-ratchet  lower legacy file ceilings
 //
 // It prints one line per problem and exits with 1, or exits with 0.
 //
@@ -31,6 +32,8 @@
 //   [i] added lines in a package or app AGENTS.md (`coqui/**/AGENTS.md`,
 //       excluding `coqui/AGENTS.md`) contain an issue reference (`#<digits>`);
 //       unchanged existing lines are not flagged
+//   [j] production Dart files exceed their line budget, or a restricted
+//       branch relaxes the legacy file-size ratchet
 //
 // The tables below are data. They are copied from the plan, with the
 // orchestrator's changes of Nov 19, 2026 noted where they differ.
@@ -297,6 +300,7 @@ Future<void> main(List<String> args) async {
   var root = Directory.current;
   String? base;
   File? laneMapFile;
+  var tightenRatchet = false;
   for (var i = 0; i < args.length; i++) {
     if (args[i] == '--root' && i + 1 < args.length) {
       root = Directory(args[++i]);
@@ -304,10 +308,12 @@ Future<void> main(List<String> args) async {
       base = args[++i];
     } else if (args[i] == '--lane-map' && i + 1 < args.length) {
       laneMapFile = File(args[++i]);
+    } else if (args[i] == '--tighten-ratchet') {
+      tightenRatchet = true;
     } else {
       stderr.writeln(
         'usage: dart run tool/check_boundaries.dart '
-        '[--root DIR] [--base REF] [--lane-map PATH]',
+        '[--root DIR] [--base REF] [--lane-map PATH] [--tighten-ratchet]',
       );
       exit(64);
     }
@@ -326,6 +332,7 @@ Future<void> main(List<String> args) async {
     branch: branch,
     base: base,
     laneMapFile: laneMapFile,
+    tightenRatchet: tightenRatchet,
   );
   if (problems.isEmpty) {
     stdout.writeln('check_boundaries: ok');
@@ -341,12 +348,15 @@ Future<void> main(List<String> args) async {
 /// one line per problem. [branch] overrides the branch git reports; [base]
 /// overrides the ref the lane check compares against (default `origin/main`,
 /// else `main`); [laneMapFile] overrides `<repoRoot>/tools/lanes.json`.
+/// [tightenRatchet] lowers legacy file ceilings after a successful check.
 Future<List<String>> checkBoundaries(
   Directory root, {
   String? branch,
   String? base,
   File? laneMapFile,
+  bool tightenRatchet = false,
 }) async {
+  branch ??= _git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).out;
   final problems = <String>[];
   final packages = _findPackages(root);
   for (final package in packages) {
@@ -371,6 +381,15 @@ Future<List<String>> checkBoundaries(
   );
   problems.addAll(await _checkDirectional(root, base: base));
   problems.addAll(await _checkAgentsIssueRefs(root, base: base));
+  problems.addAll(
+    _checkFileSizes(
+      root,
+      packages,
+      branch: branch,
+      base: base,
+      tighten: tightenRatchet && problems.isEmpty,
+    ),
+  );
   return problems;
 }
 
@@ -623,15 +642,22 @@ List<String> _checkImports(Directory root, _Package package, PackageRule rule) {
 
 /// Every .dart file of the package, not looking into hidden folders, build
 /// output, or a nested package.
-Iterable<File> _dartFiles(Directory dir) sync* {
+Iterable<File> _dartFiles(
+  Directory dir, {
+  Set<String> skipDirectories = const {},
+}) sync* {
   final entries = dir.listSync(followLinks: false)
     ..sort((a, b) => a.path.compareTo(b.path));
   for (final entity in entries) {
     final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
     if (entity is Directory) {
-      if (name.startsWith('.') || skippedNames.contains(name)) continue;
+      if (name.startsWith('.') ||
+          skippedNames.contains(name) ||
+          skipDirectories.contains(name)) {
+        continue;
+      }
       if (File('${entity.path}/pubspec.yaml').existsSync()) continue;
-      yield* _dartFiles(entity);
+      yield* _dartFiles(entity, skipDirectories: skipDirectories);
     } else if (entity is File && name.endsWith('.dart')) {
       yield entity;
     }
@@ -1916,23 +1942,23 @@ Directory _findRepoRoot(Directory root) {
   return root.parent;
 }
 
+bool _isRestrictedBranchName(String branch) =>
+    branch.startsWith('lane/') ||
+    branch.startsWith('story/') ||
+    branch.startsWith('contracts/');
+
 Future<List<String>> _checkLane(
   Directory root, {
-  String? branch,
+  required String branch,
   String? base,
   File? laneMapFile,
 }) async {
-  branch ??= _git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).out;
   final repoRoot = _findRepoRoot(root);
   final laneFile = laneMapFile ?? File('${repoRoot.path}/tools/lanes.json');
 
   if (!laneFile.existsSync()) {
-    final isRestrictedBranch =
-        branch.startsWith('lane/') ||
-        branch.startsWith('story/') ||
-        branch.startsWith('contracts/');
     final hasBoard = File('${repoRoot.path}/tools/board.py').existsSync();
-    if (laneMapFile != null || isRestrictedBranch || hasBoard) {
+    if (laneMapFile != null || _isRestrictedBranchName(branch) || hasBoard) {
       return ['[d] missing lane map ${laneFile.path}'];
     }
     return const [];
@@ -2657,6 +2683,241 @@ Future<List<String>> _checkAgentsIssueRefs(
     }
   }
   return problems;
+}
+
+// --- [j]: production Dart file-size budgets --------------------------------
+
+const _fileSizePolicyPath = 'tool/file_size_ratchet.json';
+const _defaultMaxLines = 1000;
+const _fileSizeExemptGlobs = [
+  'packages/core/coqui_scenes/lib/src/**',
+  '**/*.g.dart',
+  '**/*.freezed.dart',
+];
+const _fileSizeSkippedDirectories = {'generated', 'work'};
+
+bool _fileSizeExempt(String path) => _fileSizeExemptGlobs.any(
+  (glob) => glob.startsWith('**/')
+      ? _matchSegment(glob.substring(3), path.split('/').last)
+      : _matchLanePattern(glob, path),
+);
+
+Map<String, int> _readFileSizeRatchet(String source) {
+  final policy = jsonDecode(source);
+  if (policy is! Map<String, dynamic> ||
+      policy.length != 3 ||
+      policy['default_max_lines'] is! int ||
+      policy['default_max_lines'] != _defaultMaxLines) {
+    throw const FormatException(
+      'expected default_max_lines (1000), exempt_globs, and ratchet',
+    );
+  }
+  final globs = policy['exempt_globs'];
+  if (globs is! List ||
+      globs.length != _fileSizeExemptGlobs.length ||
+      !_fileSizeExemptGlobs.every(globs.contains)) {
+    throw const FormatException('expected the scene and generated exemptions');
+  }
+  final entries = policy['ratchet'];
+  if (entries is! Map<String, dynamic>) {
+    throw const FormatException('ratchet must be an object of file ceilings');
+  }
+  final ratchet = SplayTreeMap<String, int>();
+  for (final MapEntry(key: path, value: ceiling) in entries.entries) {
+    if ((!path.startsWith('app/lib/') &&
+            !(path.startsWith('packages/') && path.contains('/lib/'))) ||
+        !path.endsWith('.dart') ||
+        path.contains('*') ||
+        _validateLanePattern(path) != null ||
+        _fileSizeExempt(path) ||
+        ceiling is! int ||
+        ceiling <= _defaultMaxLines) {
+      throw FormatException('invalid ratchet entry for $path');
+    }
+    ratchet[path] = ceiling;
+  }
+  return ratchet;
+}
+
+Map<String, int> _productionDartLineCounts(
+  Directory root,
+  List<_Package> packages,
+) {
+  final packagePaths = {
+    for (final package in packages)
+      if (_rel(root, package.dir.path).startsWith('packages/'))
+        _rel(root, package.dir.path),
+  };
+  final libraryPaths = [
+    'app/lib',
+    for (final path in packagePaths)
+      // Ignore packages nested inside production packages, such as examples.
+      if (!packagePaths.any((parent) => path.startsWith('$parent/')) &&
+          !path.split('/').any(_fileSizeSkippedDirectories.contains))
+        '$path/lib',
+  ];
+  final counts = SplayTreeMap<String, int>();
+  for (final lib in libraryPaths) {
+    final dir = Directory('${root.path}/$lib');
+    if (FileSystemEntity.typeSync(dir.parent.path, followLinks: false) !=
+            FileSystemEntityType.directory ||
+        FileSystemEntity.typeSync(dir.path, followLinks: false) !=
+            FileSystemEntityType.directory) {
+      continue;
+    }
+    for (final file in _dartFiles(
+      dir,
+      skipDirectories: _fileSizeSkippedDirectories,
+    )) {
+      final path = _rel(root, file.path);
+      if (!_fileSizeExempt(path)) {
+        counts[path] = _logicalLineCount(file.readAsStringSync());
+      }
+    }
+  }
+  return counts;
+}
+
+int _logicalLineCount(String source) =>
+    const LineSplitter().convert(source).length;
+
+// ls-tree distinguishes an absent path from a Git error or a non-file entry.
+String? _readBaseFile(Directory root, String commit, String gitPath) {
+  final tree = _git(root, [
+    '--literal-pathspecs',
+    'ls-tree',
+    '-z',
+    '--full-tree',
+    commit,
+    '--',
+    gitPath,
+  ]);
+  if (!tree.ok) {
+    throw FormatException('cannot inspect $gitPath at $commit: ${tree.err}');
+  }
+  if (tree.raw.isEmpty) return null;
+  if (!tree.raw.startsWith('100644 blob ') &&
+      !tree.raw.startsWith('100755 blob ')) {
+    throw FormatException('$gitPath at $commit must be a regular file');
+  }
+  final blob = _git(root, ['cat-file', 'blob', '$commit:$gitPath']);
+  if (!blob.ok) {
+    throw FormatException('cannot read $gitPath at $commit: ${blob.err}');
+  }
+  return blob.raw;
+}
+
+List<String> _checkRatchetChanges(
+  Directory root,
+  Map<String, int> ratchet,
+  Map<String, int> counts, {
+  required String branch,
+  String? base,
+}) {
+  final mergeBase = _resolveMergeBase(root, base: base);
+  final commit = mergeBase.commit;
+  if (commit == null) return ['[j] branch $branch: ${mergeBase.error}'];
+  final prefix = _git(root, ['rev-parse', '--show-prefix']);
+  if (!prefix.ok) return ['[j] cannot find workspace in Git: ${prefix.err}'];
+  final basePolicy = _readBaseFile(
+    root,
+    commit,
+    '${prefix.out}$_fileSizePolicyPath',
+  );
+  final problems = <String>[];
+  if (basePolicy != null) {
+    final previous = _readFileSizeRatchet(basePolicy);
+    for (final MapEntry(key: path, value: ceiling) in ratchet.entries) {
+      final oldCeiling = previous[path];
+      if (oldCeiling == null) {
+        problems.add(
+          '$_fileSizePolicyPath: [j] cannot add a ceiling for $path',
+        );
+      } else if (ceiling > oldCeiling) {
+        problems.add(
+          '$_fileSizePolicyPath: [j] cannot raise the ceiling for $path '
+          'from $oldCeiling to $ceiling lines',
+        );
+      }
+    }
+    return problems;
+  }
+
+  // The adoption commit can grandfather only code already over budget at the
+  // merge base, at or below its original line count.
+  for (final MapEntry(key: path, value: ceiling) in ratchet.entries) {
+    final source = counts.containsKey(path)
+        ? _readBaseFile(root, commit, '${prefix.out}$path')
+        : null;
+    final baseLines = source == null ? 0 : _logicalLineCount(source);
+    if (ceiling > baseLines) {
+      problems.add(
+        '$_fileSizePolicyPath: [j] cannot grandfather $path at $ceiling lines '
+        'during adoption (merge-base count: $baseLines)',
+      );
+    }
+  }
+  return problems;
+}
+
+List<String> _checkFileSizes(
+  Directory root,
+  List<_Package> packages, {
+  required String branch,
+  String? base,
+  required bool tighten,
+}) {
+  final file = File('${root.path}/$_fileSizePolicyPath');
+  try {
+    if (FileSystemEntity.typeSync(file.parent.path, followLinks: false) !=
+            FileSystemEntityType.directory ||
+        FileSystemEntity.typeSync(file.path, followLinks: false) !=
+            FileSystemEntityType.file) {
+      return ['$_fileSizePolicyPath: [j] missing or not a regular policy file'];
+    }
+    final source = file.readAsStringSync();
+    final ratchet = _readFileSizeRatchet(source);
+    final counts = _productionDartLineCounts(root, packages);
+    final problems = <String>[];
+    for (final MapEntry(key: path, value: lines) in counts.entries) {
+      final ceiling = ratchet[path] ?? _defaultMaxLines;
+      if (lines > ceiling) {
+        problems.add(
+          '$path: [j] $lines lines exceeds the $ceiling-line budget. '
+          'Extract focused helpers or controllers to reduce the file size.',
+        );
+      }
+    }
+    if (_isRestrictedBranchName(branch)) {
+      problems.addAll(
+        _checkRatchetChanges(root, ratchet, counts, branch: branch, base: base),
+      );
+    }
+    if (tighten && problems.isEmpty) {
+      final reduced = <String, int>{};
+      for (final path in ratchet.keys) {
+        final lines = counts[path];
+        if (lines != null && lines > _defaultMaxLines) reduced[path] = lines;
+      }
+      final updated =
+          '${const JsonEncoder.withIndent('  ').convert({'default_max_lines': _defaultMaxLines, 'exempt_globs': _fileSizeExemptGlobs, 'ratchet': reduced})}\n';
+      if (source != updated) {
+        final temp = file.parent.createTempSync('.file_size_ratchet_');
+        try {
+          File('${temp.path}/policy.json')
+            ..writeAsStringSync(updated, flush: true)
+            ..renameSync(file.path);
+        } finally {
+          temp.deleteSync(recursive: true);
+        }
+      }
+    }
+    return problems;
+  } on FormatException catch (e) {
+    return ['$_fileSizePolicyPath: [j] ${e.message}'];
+  } on FileSystemException catch (e) {
+    return ['$_fileSizePolicyPath: [j] $e'];
+  }
 }
 
 // --- Git helpers -------------------------------------------------------------

@@ -18,6 +18,7 @@ void main() {
   setUp(() {
     repo = Directory.systemTemp.createTempSync('coqui_boundaries_');
     coqui = Directory('${repo.path}/coqui')..createSync();
+    writeFileSizePolicy();
   });
 
   tearDown(() => repo.deleteSync(recursive: true));
@@ -1012,6 +1013,8 @@ import 'package:material_ui/material_ui.dart';
       git.run(['branch', '-D', 'main']);
       expect(await check(branch: null), [
         '[d] branch lane/feature_words/5: neither origin/main nor main '
+            'exists to compare with',
+        '[j] branch lane/feature_words/5: neither origin/main nor main '
             'exists to compare with',
       ]);
     });
@@ -2171,6 +2174,237 @@ final s = 'value: \${Alignment.centerLeft}';
     );
   });
 
+  group('[j] production Dart file-size budget', () {
+    const legacy = 'app/lib/legacy.dart';
+    const newFile = 'packages/features/feature_words/lib/new.dart';
+    final sizeProblem = contains('[j]');
+
+    test(
+      'counts direct and nested files in sorted order, including final lines',
+      () async {
+        package('feature_words', deps: []);
+        write(newFile, '// line\n' * 1001);
+        write('app/lib/src/exact.dart', '// line\r\n' * 999 + '// last');
+        write('app/lib/over.dart', '// line\r\n' * 1000 + '// last');
+        expect(await check(), [
+          allOf(
+            startsWith('app/lib/over.dart: [j] 1001 lines'),
+            contains('Extract focused helpers or controllers'),
+          ),
+          startsWith('$newFile: [j] 1001 lines'),
+        ]);
+      },
+    );
+
+    test('permits a legacy file to stay flat or shrink', () async {
+      writeFileSizePolicy({legacy: 1100});
+      write(legacy, '// line\n' * 1100);
+      expect(await check(), isEmpty);
+      write(legacy, '// line\n' * 1099);
+      expect(await check(), isEmpty);
+    });
+
+    test('rejects one additional line in a legacy file', () async {
+      writeFileSizePolicy({legacy: 1100});
+      write(legacy, '// line\n' * 1100 + '// last');
+      expect(await check(), [
+        startsWith('$legacy: [j] 1101 lines exceeds the 1100-line budget'),
+      ]);
+    });
+
+    test(
+      'excludes generated files, the scene subtree, work and non-lib paths',
+      () async {
+        package('coqui_scenes', deps: []);
+        package('feature_words', deps: []);
+        const words = 'packages/features/feature_words';
+        final oversized = '// line\n' * 1001;
+        for (final path in [
+          'packages/core/coqui_scenes/lib/src/nested/scene.dart',
+          'app/lib/direct.g.dart',
+          'app/lib/nested/deep/model.freezed.dart',
+          '$words/lib/deep/model.g.dart',
+          '$words/lib/model.freezed.dart',
+          '$words/lib/.dart_tool/model.dart',
+          '$words/lib/generated/model.dart',
+          '$words/lib/work/model.dart',
+          '$words/lib/build/model.dart',
+          '$words/test/fixtures/lib/model.dart',
+          'packages/scratch/lib/not_a_package.dart',
+          'app/test/fixtures/lib/model.dart',
+          'tool/model.dart',
+        ]) {
+          write(path, oversized);
+        }
+        Link('${coqui.path}/app/lib/link.dart')
+            .createSync('${coqui.path}/tool/model.dart');
+        Link('${coqui.path}/app/lib/linked_dir')
+            .createSync('${coqui.path}/tool');
+        expect(await check(), isEmpty);
+
+        // Exemptions are exact suffixes or a specific subtree.
+        write('app/lib/example.freezed.dart.copy.dart', oversized);
+        write('packages/core/coqui_scenes/lib/direct.dart', oversized);
+        expect(await check(), [
+          startsWith('app/lib/example.freezed.dart.copy.dart: [j]'),
+          startsWith('packages/core/coqui_scenes/lib/direct.dart: [j]'),
+        ]);
+      },
+    );
+
+    test('reports a missing or malformed policy', () async {
+      fileSizePolicy().deleteSync();
+      expect(await check(), [allOf(sizeProblem, contains('missing'))]);
+      write('tool/file_size_ratchet.json', '{');
+      expect(await check(), [sizeProblem]);
+      writeFileSizePolicy({legacy: 1000});
+      expect(await check(), [
+        allOf(sizeProblem, contains('invalid ratchet entry')),
+      ]);
+      write(
+        'tool/file_size_ratchet.json',
+        '{"default_max_lines":2000,"exempt_globs":[],"ratchet":{}}',
+      );
+      expect(await check(), [sizeProblem]);
+    });
+
+    test(
+      'rejects new entries and raised ceilings on restricted branches',
+      () async {
+        installRealLaneMap();
+        package('feature_words', deps: []);
+        write(legacy, '// line\n' * 1100);
+        write(newFile, '// line\n' * 1100);
+        writeFileSizePolicy({legacy: 1100, newFile: 1100});
+        final git = Git(repo)..init();
+        git.branch('lane/tool/1009');
+        const addedEntry = 'app/lib/another.dart';
+        write(addedEntry, '// line\n' * 1100);
+        writeFileSizePolicy({addedEntry: 1100, legacy: 1101, newFile: 1100});
+        for (final branch in [null, 'story/42', 'contracts/42']) {
+          expect(
+            (await check(branch: branch)).where((p) => p.contains('[j]')),
+            [
+              contains('cannot add a ceiling for $addedEntry'),
+              contains(
+                'cannot raise the ceiling for $legacy from 1100 to 1101',
+              ),
+            ],
+          );
+        }
+        expect(await check(), isEmpty);
+      },
+    );
+
+    test(
+      'uses the explicit merge base and the CI head branch in detached CI',
+      () async {
+        installRealLaneMap();
+        writeFileSizePolicy({legacy: 1200});
+        write(legacy, '// line\n' * 1100);
+        final git = Git(repo)..init();
+        git.branch('baseline');
+        writeFileSizePolicy({legacy: 1100});
+        git.commit('lower the ceiling on baseline');
+        git.branch('lane/tool/1009');
+        git.run(['checkout', '-q', '--detach']);
+        writeFileSizePolicy({legacy: 1200});
+        final environment = {
+          'GITHUB_HEAD_REF': 'lane/tool/1009',
+          'GITHUB_REF_NAME': '1009/merge',
+        };
+        final comparedWithMain = await runBoundaryCli(
+          [],
+          environment: environment,
+        );
+        expect(
+          comparedWithMain.exitCode,
+          0,
+          reason: '${comparedWithMain.stderr}',
+        );
+        final comparedWithBaseline = await runBoundaryCli([
+          '--base',
+          'baseline',
+        ], environment: environment);
+        expect(comparedWithBaseline.exitCode, 1);
+        expect(
+          comparedWithBaseline.stderr,
+          contains('cannot raise the ceiling for $legacy from 1100 to 1200'),
+        );
+      },
+    );
+
+    test('bootstraps only from the line count of the file at merge base', () async {
+      installRealLaneMap();
+      fileSizePolicy().deleteSync();
+      write(legacy, '// line\r\n' * 1099 + '// last');
+      final git = Git(repo)..init();
+      git.branch('lane/tool/1009');
+      writeFileSizePolicy({legacy: 1100});
+      git.commit('adopt the exact base ceiling');
+      expect(await check(branch: null, base: 'main'), isEmpty);
+      write(legacy, '// line\n' * 1099);
+      writeFileSizePolicy({legacy: 1099});
+      expect(await check(branch: null), isEmpty);
+
+      const added = 'app/lib/added.dart';
+      write(added, '// line\n' * 1100);
+      write(legacy, '// line\n' * 1101);
+      writeFileSizePolicy({added: 1100, legacy: 1101});
+      expect(await check(branch: null), [
+        contains(
+          'cannot grandfather $added at 1100 lines during adoption (merge-base count: 0)',
+        ),
+        contains(
+          'cannot grandfather $legacy at 1101 lines during adoption (merge-base count: 1100)',
+        ),
+      ]);
+    });
+
+    test('tightens, removes obsolete entries, and is idempotent through the CLI', () async {
+      const deleted = 'app/lib/deleted.dart';
+      const small = 'app/lib/small.dart';
+      const other = 'app/lib/other.dart';
+      writeFileSizePolicy({
+        other: 1100,
+        small: 1200,
+        legacy: 1200,
+        deleted: 1200,
+      });
+      write(legacy, '// line\n' * 1100);
+      write(other, '// line\n' * 1100);
+      write(small, '// line\n' * 1000);
+
+      final result = await runBoundaryCli(['--tighten-ratchet']);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final updated = fileSizePolicy().readAsStringSync();
+      expect(
+        updated,
+        endsWith(
+          '  "ratchet": {\n    "$legacy": 1100,\n    "$other": 1100\n  }\n}\n',
+        ),
+      );
+      final retry = await runBoundaryCli(['--tighten-ratchet']);
+      expect(retry.exitCode, 0, reason: '${retry.stderr}');
+      expect(fileSizePolicy().readAsStringSync(), updated);
+    });
+
+    test(
+      'tightening leaves policy untouched when any file is over budget',
+      () async {
+        writeFileSizePolicy({legacy: 1200});
+        write(legacy, '// line\n' * 1100);
+        const over = 'app/lib/over.dart';
+        write(over, '// line\n' * 1001);
+        final original = fileSizePolicy().readAsStringSync();
+        final result = await runBoundaryCli(['--tighten-ratchet']);
+        expect(result.exitCode, 1);
+        expect(result.stderr, contains('$over: [j] 1001 lines'));
+        expect(fileSizePolicy().readAsStringSync(), original);
+      },
+    );
+  });
+
   group('coqui_world and feature_town boundaries', () {
     test('coqui_world passes with coqui_contracts, collection, and dev coqui_progress', () async {
       package(
@@ -2629,6 +2863,27 @@ void write(String path, String text) {
     ..createSync(recursive: true)
     ..writeAsStringSync(text);
 }
+
+File fileSizePolicy() => File('${coqui.path}/tool/file_size_ratchet.json');
+
+void writeFileSizePolicy([Map<String, int> ratchet = const {}]) => write(
+  'tool/file_size_ratchet.json',
+  '${const JsonEncoder.withIndent('  ').convert({
+    'default_max_lines': 1000,
+    'exempt_globs': ['packages/core/coqui_scenes/lib/src/**', '**/*.g.dart', '**/*.freezed.dart'],
+    'ratchet': ratchet,
+  })}\n',
+);
+
+Future<ProcessResult> runBoundaryCli(
+  List<String> args, {
+  Map<String, String> environment = const {},
+}) => Process.run(
+  Platform.resolvedExecutable,
+  [File('tool/check_boundaries.dart').absolute.path, ...args],
+  workingDirectory: coqui.path,
+  environment: {'GITHUB_HEAD_REF': '', 'GITHUB_REF_NAME': '', ...environment},
+);
 
 void writeRepo(String path, String text) {
   File('${repo.path}/$path')
