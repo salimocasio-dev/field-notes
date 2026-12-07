@@ -21,6 +21,7 @@ class TownRoomPlayController extends ChangeNotifier {
     this.clock,
     Map<String, Object?>? initialWorldFlags,
     this.onSpeak,
+    this.deferSpeechWordMarks = false,
   }) {
     _initState();
     if (initialWorldFlags != null) {
@@ -40,6 +41,10 @@ class TownRoomPlayController extends ChangeNotifier {
   final ProgressStore? progress;
   final Clock? clock;
   final void Function(TownSpokenBeat beat)? onSpeak;
+
+  /// When true, words proven by spoken lines are marked by the audio channel
+  /// when the line starts playing, not when it is emitted.
+  final bool deferSpeechWordMarks;
 
   late Map<String, TownRoomThingSpec> _thingSpecs;
   late Map<String, TownRoomFixtureSpec> _fixtureSpecs;

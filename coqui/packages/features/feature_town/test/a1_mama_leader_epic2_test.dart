@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -90,6 +91,30 @@ final class _ManifestTownPack extends FakeTownPack {
   final Map<String, Object?> audioManifest;
 }
 
+/// A player whose single-clip preload waits for the test while [hold] is on.
+class _SlowPreloadClipPlayer extends FakeClipPlayer {
+  bool hold = false;
+  final List<Completer<void>> _gates = [];
+
+  void release() {
+    for (final g in _gates) {
+      g.complete();
+    }
+    _gates.clear();
+  }
+
+  @override
+  Future<List<String>> preload(Iterable<String> clipIds) async {
+    final ids = clipIds.toList();
+    if (hold && ids.length == 1) {
+      final gate = Completer<void>();
+      _gates.add(gate);
+      await gate.future;
+    }
+    return super.preload(ids);
+  }
+}
+
 class _UnrecordedClipPlayer extends FakeClipPlayer {
   _UnrecordedClipPlayer({required this.unrecordedIds});
 
@@ -97,8 +122,13 @@ class _UnrecordedClipPlayer extends FakeClipPlayer {
 
   @override
   Future<List<String>> preload(Iterable<String> clipIds) async {
-    preloaded.addAll(clipIds);
-    return const [];
+    final ids = clipIds.toList();
+    preloaded.addAll(ids);
+    // A clip with no recording fails its preload; only that marks it unrecorded.
+    return [
+      for (final id in {...ids})
+        if (unrecordedIds.contains(id)) id,
+    ];
   }
 
   @override
@@ -1289,9 +1319,56 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(clips.played, ['a1_mama_intro_window', 'a1_tap_window']);
-        expect(state.activeGuidanceBeat?.text, 'la ventana');
-        expect(state.companionPokeText, 'la ventana');
+        // The unrecorded clip fails its preload, so the recorded variant plays.
+        expect(clips.played, ['a1_mama_intro_window_v2']);
+        expect(state.activeGuidanceBeat?.text, 'Esta es la ventana.');
+        expect(state.companionPokeText, 'Esta es la ventana.');
+      },
+    );
+
+    testWidgets(
+      'a faded caption shows again when the next line starts after a slow preload',
+      (tester) async {
+        _setPhoneView(tester);
+        final clips = _SlowPreloadClipPlayer();
+        final engine = FakeTownEngine(
+          initialState: _a1Snapshot(roomId: 'family_house_front'),
+        );
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                clips: clips,
+                reduceMotion: false,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final banner = find.byKey(TownRoomScreen.companionWarmBannerKey);
+        // A first line plays; its caption then fades out completely.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(seconds: 1));
+        expect(banner, findsNothing);
+
+        clips.hold = true;
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+        await tester.pump();
+        expect(banner, findsNothing);
+
+        clips.hold = false;
+        clips.release();
+        await tester.pump();
+        await tester.pump();
+        expect(banner, findsOneWidget);
       },
     );
 

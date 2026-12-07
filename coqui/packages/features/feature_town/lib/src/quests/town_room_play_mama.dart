@@ -53,7 +53,7 @@ extension _TownRoomPlayMama on TownRoomPlayController {
           if (entry is String && entry.isNotEmpty) entry,
     ];
     final mergedProves = <String>{...provesWordIds, ...ruleProves}.toList();
-    if (markWords) {
+    if (markWords && !deferSpeechWordMarks) {
       _markWordsMet(mergedProves);
     }
 
@@ -69,6 +69,7 @@ extension _TownRoomPlayMama on TownRoomPlayController {
       clipId: picked.clipId,
       provesWordIds: mergedProves,
       timestampMs: _nowMs(),
+      marksWords: markWords,
     );
     _latestSpeech = beat;
     _spokenHistory.add(beat);

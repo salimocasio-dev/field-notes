@@ -869,10 +869,12 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(clips.played.length, 2);
-        expect(introRuleClips, contains(clips.played[0]));
-        expect(clips.played[1], recordedItemClip);
-        expect(state.unrecordedClipIds, contains(clips.played[0]));
+        // The unrecorded rule clips fail their preload, so none plays.
+        expect(clips.played, [recordedItemClip]);
+        expect(
+          state.unrecordedClipIds.intersection(introRuleClips),
+          isNotEmpty,
+        );
 
         // Mode 2 (Point & Find): listen_prompt rule clip returns false -> caches ID & falls back.
         clips.played.clear();
@@ -881,10 +883,11 @@ void main() {
         await tester.pump();
 
         expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
-        expect(clips.played.length, 2);
-        expect(listenRuleClips, contains(clips.played[0]));
-        expect(clips.played[1], recordedItemClip);
-        expect(state.unrecordedClipIds, contains(clips.played[0]));
+        expect(clips.played, [recordedItemClip]);
+        expect(
+          state.unrecordedClipIds.intersection(listenRuleClips),
+          isNotEmpty,
+        );
 
         // Tapping Mamá uses cached unrecorded ID and skips directly to the recorded item clip.
         expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
@@ -893,6 +896,90 @@ void main() {
         await tester.pump();
 
         expect(clips.played, [recordedItemClip]);
+      },
+    );
+
+    testWidgets(
+      'cheer then intro: an unrecorded intro clip shows the fallback word, not the full sentence',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final room = esPack.rooms['family_house_living']!;
+        // The people in the room are met already, so Mamá starts with a prop.
+        for (final id in const [
+          'item_mom',
+          'item_dad',
+          'item_brother',
+          'item_sister',
+          'item_baby',
+          'item_family',
+        ]) {
+          TownA1Layer.recordWordMetInProgress(progress, id);
+        }
+        final firstItem = TownA1Teacher.nextUnmetRoomItem(
+          pack: esPack,
+          layout: room,
+          progress: progress,
+          avoidDoorwayOverlap: true,
+        )!;
+        final introRuleClips = {
+          for (final r in esPack.dialogueRules)
+            if (r.criteria['event'] == 'intro' &&
+                r.clipId != null &&
+                r.clipId!.isNotEmpty)
+              r.clipId!,
+        };
+        final clips = _UnrecordedRuleClipPlayer(unrecordedIds: introRuleClips);
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: FakeTownEngine(
+                  initialState: _a1Snapshot(roomId: 'family_house_living'),
+                ),
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        // Mamá introduces the first prop; tapping that prop cheers, then
+        // introduces the next one.
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        clips.played.clear();
+        await tapScenePixel(
+          tester,
+          0,
+          0,
+          area: room.touchAreas
+              .firstWhere((ta) => ta.itemId == firstItem.id)
+              .id,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
+
+        final nextId = state.activeGuidanceBeat?.targetItemId;
+        expect(nextId, isNotNull);
+        expect(nextId, isNot(firstItem.id));
+        final nextItem = esPack.items[nextId]!;
+        final label = TownA1Teacher.spokenItemLabel(nextItem);
+        expect(clips.played.last, nextItem.forms['clipId']);
+        expect(state.activeGuidanceBeat?.text, label);
+        expect(state.companionPokeText, label);
       },
     );
 
@@ -1076,7 +1163,8 @@ void main() {
         expect(clips1.played.any(speakingPromptClips1.contains), isFalse);
 
         clips1.completers[playedAccept1]!.complete(true);
-        await tester.pump();
+        // The speaking prompt starts after the channel's gap.
+        await tester.pump(const Duration(milliseconds: 300));
 
         expect(clips1.played.length, 2);
         expect(clips1.played[0], playedAccept1);
@@ -1239,14 +1327,18 @@ void main() {
           0,
           area: room.touchAreas.firstWhere((ta) => ta.itemId == targetId).id,
         );
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.pump();
 
         expect(state.effectiveActivePrompt?.kind, TownPromptKind.speaking);
-        expect(clips.played.length, 2);
-        expect(unrecordedSpeakingClips, contains(clips.played[1]));
+        // Only the celebration plays: the unrecorded speaking rule clips fail
+        // their preload instead of playing.
+        expect(clips.played.length, 1);
         expect(clips.played, isNot(contains(recordedItemClip)));
-        expect(state.unrecordedClipIds, contains(clips.played[1]));
+        expect(
+          state.unrecordedClipIds.intersection(unrecordedSpeakingClips),
+          isNotEmpty,
+        );
 
         // Tapping Mamá during Say It Back also never plays the word clip.
         expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
@@ -1624,9 +1716,10 @@ void main() {
         await tester.pump();
         await tester.pump();
 
+        // The unrecorded clip fails its preload, so the recorded variant plays.
         expect(
           unrecordedClips.played,
-          equals(const ['a1_mama_intro_window', 'a1_tap_window']),
+          equals(const ['a1_mama_intro_window_v2']),
         );
       },
     );
@@ -1638,10 +1731,15 @@ class _UnrecordedRuleClipPlayer extends FakeClipPlayer {
 
   final Set<String> unrecordedIds;
 
+  /// A clip with no recording fails its preload; only that marks it unrecorded.
   @override
   Future<List<String>> preload(Iterable<String> clipIds) async {
-    preloaded.addAll(clipIds);
-    return const [];
+    final ids = clipIds.toList();
+    preloaded.addAll(ids);
+    return [
+      for (final id in {...ids})
+        if (unrecordedIds.contains(id)) id,
+    ];
   }
 
   @override
