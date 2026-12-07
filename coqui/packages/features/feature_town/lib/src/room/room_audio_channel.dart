@@ -67,6 +67,7 @@ final class RoomAudioChannel extends ChangeNotifier {
   final Duration gap;
 
   int _generation = 0;
+  int? _activeGlossGen;
   Timer? _gapTimer;
   Completer<void>? _gapCompleter;
   Future<void>? _pendingVoiceStop;
@@ -130,9 +131,14 @@ final class RoomAudioChannel extends ChangeNotifier {
   /// A tapped word's gloss: interrupts the voice but keeps the caption.
   Future<void> sayWordGloss(String clipId) => playOneShotEffectClip(clipId);
 
-  /// Stops any active offline phone voice playback without interrupting clips.
-  void stopPhoneVoice() {
+  /// Stops any active or pending word-gloss clip or phone-voice playback
+  /// without interrupting unrelated room dialogue.
+  void stopWordGloss() {
     if (_disposed) return;
+    if (_activeGlossGen == _generation) {
+      _interrupt();
+      return;
+    }
     final voiceStop = _stopPhoneVoice();
     _pendingVoiceStop = voiceStop;
     unawaited(voiceStop);
@@ -147,6 +153,7 @@ final class RoomAudioChannel extends ChangeNotifier {
     final trimmed = text.trim();
     if (!_canSpeakPhoneVoice(trimmed, locale)) return;
     final gen = _interrupt();
+    _activeGlossGen = gen;
     await _speakAtGeneration(gen, trimmed, locale);
   }
 
@@ -161,12 +168,14 @@ final class RoomAudioChannel extends ChangeNotifier {
     final id = clipId?.trim();
     if (id != null && id.isNotEmpty && !unrecordedClipIds.contains(id)) {
       final gen = _interrupt();
+      _activeGlossGen = gen;
       final failed = await clips.preload(<String>[id]);
       if (!failed.contains(id)) {
         if (_stale(gen)) return;
         await clips.stop();
         if (_stale(gen)) return;
         await clips.play(id);
+        if (_activeGlossGen == gen) _activeGlossGen = null;
         if (!_stale(gen)) onSequenceEnd?.call();
         return;
       }
@@ -174,6 +183,7 @@ final class RoomAudioChannel extends ChangeNotifier {
       if (_stale(gen)) return;
       final trimmed = fallbackText.trim();
       if (!_canSpeakPhoneVoice(trimmed, locale)) {
+        if (_activeGlossGen == gen) _activeGlossGen = null;
         if (!_stale(gen)) onSequenceEnd?.call();
         return;
       }
@@ -225,6 +235,7 @@ final class RoomAudioChannel extends ChangeNotifier {
 
   int _interrupt() {
     _generation++;
+    _activeGlossGen = null;
     _gapTimer?.cancel();
     _gapTimer = null;
     final waiting = _gapCompleter;
@@ -263,15 +274,23 @@ final class RoomAudioChannel extends ChangeNotifier {
     String locale,
   ) async {
     final voice = phoneVoice;
-    if (voice == null) return;
+    if (voice == null) {
+      if (_activeGlossGen == gen) _activeGlossGen = null;
+      return;
+    }
     await clips.stop();
     await _pendingVoiceStop;
-    if (_stale(gen) || clips.muted) return;
+    if (_stale(gen)) return;
+    if (clips.muted) {
+      if (_activeGlossGen == gen) _activeGlossGen = null;
+      return;
+    }
     try {
       await voice.speak(trimmedText, locale: locale);
     } on Object {
       // Best-effort offline voice playback.
     }
+    if (_activeGlossGen == gen) _activeGlossGen = null;
     if (!_stale(gen)) onSequenceEnd?.call();
   }
 

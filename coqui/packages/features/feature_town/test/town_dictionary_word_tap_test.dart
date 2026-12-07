@@ -19,18 +19,26 @@ final class _FakeWordDictionary implements WordDictionary {
   _FakeWordDictionary({
     this.languageCode = 'es',
     this.entries = const {},
+    this.failingWords = const {},
     Map<String, Completer<List<DictionaryMeaning>>>? pendingLookups,
   }) : pendingLookups = pendingLookups ?? {};
 
   @override
   final String languageCode;
   final Map<String, List<DictionaryMeaning>> entries;
+  final Set<String> failingWords;
   final Map<String, Completer<List<DictionaryMeaning>>> pendingLookups;
   final List<String> queriedWords = [];
 
   @override
   Future<List<DictionaryMeaning>> lookup(String word) {
     queriedWords.add(word);
+    if (failingWords.contains(word) ||
+        failingWords.contains(word.toLowerCase())) {
+      return Future<List<DictionaryMeaning>>.error(
+        StateError('lookup failed for $word'),
+      );
+    }
     final pending = pendingLookups[word];
     if (pending != null) return pending.future;
     final direct = entries[word];
@@ -48,7 +56,7 @@ final class _FakeWordDictionary implements WordDictionary {
 Services _makeDictionaryServices({
   required FakeTownEngine engine,
   required TownPack pack,
-  FakeClipPlayer? clips,
+  ClipPlayer? clips,
   PhoneVoice? phoneVoice,
   WordDictionary? dictionary,
 }) {
@@ -103,6 +111,14 @@ FakeTownPack _makeDictionaryTestPack() {
       meaning: null,
       kind: ItemKind.word,
       level: CefrLevel.a1,
+    )
+    ..['custom_clip_no_meaning'] = TownItem(
+      id: 'custom_clip_no_meaning',
+      lemma: 'alcapurria',
+      meaning: null,
+      kind: ItemKind.word,
+      level: CefrLevel.a1,
+      forms: const {'clipId': 'clip_alcapurria'},
     );
   return FakeTownPack(items: items);
 }
@@ -208,14 +224,14 @@ void main() {
     );
 
     test(
-      'stopPhoneVoice stops phoneVoice without interrupting active clip',
+      'stopWordGloss stops phoneVoice without interrupting active clip',
       () async {
         unawaited(channel.say(const [RoomBeat(clipId: 'c1')]));
         await settle();
         expect(clips.active, 1);
 
         final stopsBefore = voice.stops;
-        channel.stopPhoneVoice();
+        channel.stopWordGloss();
         await settle();
 
         expect(voice.stops, greaterThan(stopsBefore));
@@ -296,6 +312,48 @@ void main() {
         expect(events, ['end', 'end']);
       },
     );
+
+    test('stopWordGloss cancels pending sayWordGlossWithFallback preload and does not interrupt subsequent say beat', () async {
+      clips.slowPreload.add('g_slow');
+      clips.failing.add('g_slow');
+
+      unawaited(
+        channel.sayWordGlossWithFallback(
+          'g_slow',
+          fallbackText: 'guagua',
+          locale: 'es-US',
+        ),
+      );
+      await settle();
+
+      channel.stopWordGloss();
+      clips.releasePreload('g_slow');
+      await settle();
+
+      expect(clips.played, isEmpty);
+      expect(voice.spoken, isEmpty);
+      expect(events, isEmpty);
+
+      // Start a word gloss, then supersede it with an unrelated say(...) beat.
+      unawaited(channel.sayWordWithPhoneVoice('guagua', locale: 'es-US'));
+      await settle();
+      unawaited(channel.say(const [RoomBeat(clipId: 'c_after')]));
+      await settle();
+      expect(clips.active, 1);
+      expect(channel.currentClipId, 'c_after');
+
+      final stopsBefore = voice.stops;
+      channel.stopWordGloss();
+      await settle();
+
+      expect(voice.stops, greaterThan(stopsBefore));
+      expect(clips.active, 1);
+      expect(channel.currentClipId, 'c_after');
+
+      clips.finish('c_after');
+      await settle();
+      expect(events, ['end']);
+    });
   });
 
   group('TownRoomScreen subtitle word tap dictionary fallback', () {
@@ -303,7 +361,7 @@ void main() {
       WidgetTester tester, {
       required String promptText,
       FakeTownPack? pack,
-      FakeClipPlayer? clips,
+      ClipPlayer? clips,
       PhoneVoice? phoneVoice,
       WordDictionary? dictionary,
     }) async {
@@ -628,6 +686,96 @@ void main() {
         expect(find.text('pan — bread'), findsOneWidget);
         expect(find.text('guagua — bus'), findsNothing);
         expect(voice.spoken, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'dictionary lookup error falls back to not-in-dictionary gloss and stays silent',
+      (tester) async {
+        final dict = _FakeWordDictionary(failingWords: const {'guagua'});
+        final voice = FakePhoneVoice(supportedLocales: const {'es-US'});
+
+        await pumpPromptRoom(
+          tester,
+          promptText: 'guagua.',
+          dictionary: dict,
+          phoneVoice: voice,
+        );
+
+        await tester.tap(find.text('guagua.'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(dict.queriedWords, ['guagua']);
+        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+        expect(
+          find.text('guagua — ${TownWording.wordNotInDictionary}'),
+          findsOneWidget,
+        );
+        expect(voice.spoken, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'pack item with null meaning and clipId plays recorded clip, stops clip on toggle off, and falls back to phoneVoice on preload failure',
+      (tester) async {
+        final dict = _FakeWordDictionary(
+          entries: const {
+            'alcapurria': [
+              DictionaryMeaning(headword: 'alcapurria', meaning: 'fritter'),
+            ],
+          },
+        );
+        final clips = ControlledClipPlayer();
+        final voice = FakePhoneVoice(supportedLocales: const {'es-US'});
+
+        await pumpPromptRoom(
+          tester,
+          promptText: 'alcapurria',
+          clips: clips,
+          dictionary: dict,
+          phoneVoice: voice,
+        );
+
+        await tester.tap(find.text('alcapurria'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+        expect(find.text('alcapurria — fritter'), findsOneWidget);
+        expect(clips.played, contains('clip_alcapurria'));
+        expect(clips.active, 1);
+        expect(voice.spoken, isEmpty);
+
+        final stopsBefore = clips.stopCalls;
+        await tester.tap(find.text('alcapurria'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
+        expect(clips.stopCalls, greaterThan(stopsBefore));
+        expect(clips.active, 0);
+
+        final failingClips = ControlledClipPlayer()
+          ..failing.add('clip_alcapurria');
+        final fallbackVoice = FakePhoneVoice(supportedLocales: const {'es-US'});
+
+        await pumpPromptRoom(
+          tester,
+          promptText: 'alcapurria',
+          clips: failingClips,
+          dictionary: dict,
+          phoneVoice: fallbackVoice,
+        );
+
+        await tester.tap(find.text('alcapurria'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+        expect(find.text('alcapurria — fritter'), findsOneWidget);
+        expect(failingClips.played, isNot(contains('clip_alcapurria')));
+        expect(fallbackVoice.spoken, [(text: 'alcapurria', locale: 'es-US')]);
       },
     );
   });

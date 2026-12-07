@@ -4900,7 +4900,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
           ),
         );
       } else {
-        _audio.stopPhoneVoice();
+        _audio.stopWordGloss();
       }
       return;
     }
