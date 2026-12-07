@@ -1,6 +1,11 @@
-part of '../town_pack_loader.dart';
+import 'package:coqui_content/src/town_pack/town_pack_data.dart'
+    show MergedTownPackData, TownPackLayer;
+import 'package:coqui_content/src/town_pack/town_pack_json.dart'
+    show stringKeyMap;
+import 'package:coqui_content/src/town_pack/town_pack_room_schema.dart'
+    show roomSublistFields;
 
-_MergedPackData _mergeLayers(List<_LayerData> layers) {
+MergedTownPackData mergeLayers(List<TownPackLayer> layers) {
   final language = <String, Object?>{};
   final items = <String, Map<String, Object?>>{};
   final dialogueRules = <String, Map<String, Object?>>{};
@@ -93,7 +98,7 @@ _MergedPackData _mergeLayers(List<_LayerData> layers) {
     }
   }
 
-  return _MergedPackData(
+  return MergedTownPackData(
     language: language,
     items: items,
     dialogueRules: dialogueRules,
@@ -117,7 +122,7 @@ void _mergeLanguage(Map<String, Object?> target, Map<String, Object?> overlay) {
       if (value is Map) {
         final baseSub = target[key];
         final mergedSub = baseSub is Map
-            ? _stringKeyMap(baseSub)
+            ? stringKeyMap(baseSub)
             : <String, Object?>{};
         for (final subEntry in value.entries) {
           mergedSub[subEntry.key.toString()] = subEntry.value;
@@ -168,7 +173,7 @@ Map<String, Object?> _mergeWithNullableSubmap(
       if (rawSub is Map) {
         final baseSub = merged[submapKey];
         final nextSub = baseSub is Map
-            ? _stringKeyMap(baseSub)
+            ? stringKeyMap(baseSub)
             : <String, Object?>{};
         for (final subEntry in rawSub.entries) {
           final subKey = subEntry.key.toString();
@@ -207,7 +212,7 @@ Map<String, Object?> _cloneNpcMap(Map<String, Object?> source) {
   final copy = Map<String, Object?>.from(source);
   final rawApp = copy['appearance'];
   if (rawApp is Map) {
-    copy['appearance'] = _stringKeyMap(rawApp);
+    copy['appearance'] = stringKeyMap(rawApp);
   }
   return copy;
 }
@@ -221,7 +226,7 @@ Map<String, Object?> _mergeNpcMap(
     if (entry.key == 'appearance' && entry.value is Map) {
       final baseApp = merged['appearance'];
       final nextApp = baseApp is Map
-          ? _stringKeyMap(baseApp)
+          ? stringKeyMap(baseApp)
           : <String, Object?>{};
       for (final sub in (entry.value as Map).entries) {
         nextApp[sub.key.toString()] = sub.value;
@@ -250,7 +255,7 @@ void _mergeNumbers(
         } else if (rawForms is Map) {
           final existing = targetCounts[countKey];
           final nextForms = existing is Map
-              ? _stringKeyMap(existing)
+              ? stringKeyMap(existing)
               : <String, Object?>{};
           for (final formEntry in rawForms.entries) {
             final formKey = formEntry.key.toString();
@@ -290,13 +295,13 @@ void _mergeNumbers(
 Map<String, Object?> _cloneRoomMap(Map<String, Object?> source) {
   final copy = Map<String, Object?>.from(source);
   if (copy['spots'] is Map) {
-    copy['spots'] = _stringKeyMap(copy['spots'] as Map);
+    copy['spots'] = stringKeyMap(copy['spots'] as Map);
   }
-  for (final listKey in _roomSublistFields) {
+  for (final listKey in roomSublistFields) {
     final rawList = copy[listKey];
     if (rawList is List) {
       copy[listKey] = [
-        for (final item in rawList) item is Map ? _stringKeyMap(item) : item,
+        for (final item in rawList) item is Map ? stringKeyMap(item) : item,
       ];
     }
   }
@@ -314,13 +319,13 @@ Map<String, Object?> _mergeRoomMap(
     if (key == 'spots' && value is Map) {
       final baseSpots = merged['spots'];
       final nextSpots = baseSpots is Map
-          ? _stringKeyMap(baseSpots)
+          ? stringKeyMap(baseSpots)
           : <String, Object?>{};
       for (final spotEntry in value.entries) {
         nextSpots[spotEntry.key.toString()] = spotEntry.value;
       }
       merged['spots'] = nextSpots;
-    } else if (_roomSublistFields.contains(key) && value is List) {
+    } else if (roomSublistFields.contains(key) && value is List) {
       merged[key] = _mergeRoomSublist(merged[key], value);
     } else {
       merged[key] = value;
@@ -335,7 +340,7 @@ List<Object?> _mergeRoomSublist(Object? baseRaw, List<Object?> overlayList) {
   if (baseRaw is List) {
     for (final item in baseRaw) {
       if (item is Map) {
-        final map = _stringKeyMap(item);
+        final map = stringKeyMap(item);
         final id = map['id'];
         if (id is String && id.trim().isNotEmpty) {
           mergedById[id] = map;
@@ -349,7 +354,7 @@ List<Object?> _mergeRoomSublist(Object? baseRaw, List<Object?> overlayList) {
   }
   for (final item in overlayList) {
     if (item is Map) {
-      final map = _stringKeyMap(item);
+      final map = stringKeyMap(item);
       final id = map['id'];
       if (id is String && id.trim().isNotEmpty) {
         final existing = mergedById[id];

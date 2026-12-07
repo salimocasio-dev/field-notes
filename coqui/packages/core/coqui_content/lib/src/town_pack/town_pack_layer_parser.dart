@@ -1,4 +1,15 @@
-part of '../town_pack_loader.dart';
+import 'dart:convert' show jsonDecode;
+
+import 'package:coqui_content/src/content_catalog.dart' show FetchText;
+import 'package:coqui_content/src/split_story.dart' show isSafeSegment;
+import 'package:coqui_content/src/town_pack/town_pack_data.dart'
+    show TownPackLayer, TownPackPlacesLayer;
+import 'package:coqui_content/src/town_pack/town_pack_json.dart'
+    show stringKeyMap;
+import 'package:coqui_content/src/town_pack/town_pack_models.dart'
+    show TownPackValidationIssue;
+import 'package:coqui_content/src/town_pack/town_pack_room_schema.dart'
+    show checkRoomSublistUniqueIds;
 
 const Set<String> _supportedFileKeys = {
   'items',
@@ -20,7 +31,52 @@ const Map<String, String> _defaultFileNames = {
   'audioManifest': 'audio_manifest.json',
 };
 
-extension _TownPackLayerParser on TownPackLoader {
+/// Reads manifest and layer files, reporting diagnostics before inheritance is merged.
+final class TownPackLayerParser {
+  const TownPackLayerParser(this._fetch, {required this._basePath});
+
+  final FetchText _fetch;
+  final String _basePath;
+
+  String _joinPackPath(String packCode, String relativePath) {
+    final prefix = _basePath.replaceAll(RegExp(r'^/+|/+$'), '');
+    return prefix.isEmpty
+        ? '$packCode/$relativePath'
+        : '$prefix/$packCode/$relativePath';
+  }
+
+  Future<TownPackManifest?> loadManifest(
+    String packCode,
+    List<TownPackValidationIssue> issues,
+  ) async {
+    final manifestPath = _joinPackPath(packCode, 'manifest.json');
+    final decoded = await _fetchJson(
+      manifestPath,
+      requiredFile: true,
+      issues: issues,
+    );
+    if (decoded == null) {
+      return null;
+    }
+    if (decoded is! Map) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_json',
+          path: manifestPath,
+          message: 'Manifest must decode to a JSON object.',
+        ),
+      );
+      return null;
+    }
+
+    return _parseManifest(
+      packCode,
+      manifestPath,
+      stringKeyMap(decoded),
+      issues,
+    );
+  }
+
   Future<Object?> _fetchJson(
     String path, {
     required bool requiredFile,
@@ -73,7 +129,7 @@ extension _TownPackLayerParser on TownPackLoader {
     }
   }
 
-  _ParsedManifest? _parseManifest(
+  TownPackManifest? _parseManifest(
     String expectedPackCode,
     String manifestPath,
     Map<String, Object?> raw,
@@ -234,7 +290,7 @@ extension _TownPackLayerParser on TownPackLoader {
           ),
         );
       } else {
-        languageMap = _stringKeyMap(rawLang);
+        languageMap = stringKeyMap(rawLang);
       }
     }
 
@@ -250,7 +306,7 @@ extension _TownPackLayerParser on TownPackLoader {
           ),
         );
       } else {
-        manifestSigns = _stringKeyMap(rawSigns);
+        manifestSigns = stringKeyMap(rawSigns);
       }
     }
 
@@ -258,7 +314,7 @@ extension _TownPackLayerParser on TownPackLoader {
       return null;
     }
 
-    return _ParsedManifest(
+    return TownPackManifest._(
       packCode: expectedPackCode,
       extendsPackCode: extendsCode,
       fileOverrides: fileOverrides,
@@ -268,8 +324,8 @@ extension _TownPackLayerParser on TownPackLoader {
     );
   }
 
-  Future<_LayerData?> _loadLayer(
-    _ParsedManifest manifest,
+  Future<TownPackLayer?> loadLayer(
+    TownPackManifest manifest,
     List<TownPackValidationIssue> issues,
   ) async {
     final isOverlay = manifest.extendsPackCode != null;
@@ -277,14 +333,14 @@ extension _TownPackLayerParser on TownPackLoader {
     final issueCountBefore = issues.length;
 
     bool isFileRequired(String key) {
-      if (manifest.fileOverrides.containsKey(key)) return true;
+      if (manifest._fileOverrides.containsKey(key)) return true;
       if (isOverlay) return false;
       return key != 'signs' && key != 'audioManifest';
     }
 
     String filePath(String key) => _joinPackPath(
       packCode,
-      manifest.fileOverrides[key] ?? _defaultFileNames[key]!,
+      manifest._fileOverrides[key] ?? _defaultFileNames[key]!,
     );
 
     final itemsPath = filePath('items');
@@ -332,7 +388,7 @@ extension _TownPackLayerParser on TownPackLoader {
     );
 
     final rawRoomJsons = <String, Object?>{};
-    for (final relRoomPath in manifest.roomPaths) {
+    for (final relRoomPath in manifest._roomPaths) {
       final fullRoomPath = _joinPackPath(packCode, relRoomPath);
       final roomDecoded = await _fetchJson(
         fullRoomPath,
@@ -382,7 +438,7 @@ extension _TownPackLayerParser on TownPackLoader {
             issues: issues,
           );
 
-    _PlacesLayer? places;
+    TownPackPlacesLayer? places;
     if (rawPlacesJson != null) {
       places = _parsePlacesLayer(rawPlacesJson, placesPath, issues);
     }
@@ -401,7 +457,7 @@ extension _TownPackLayerParser on TownPackLoader {
         );
         continue;
       }
-      final roomMap = _stringKeyMap(decoded);
+      final roomMap = stringKeyMap(decoded);
       final roomId = roomMap['id'];
       if (roomId is! String || roomId.trim().isEmpty) {
         issues.add(
@@ -423,7 +479,7 @@ extension _TownPackLayerParser on TownPackLoader {
         );
         continue;
       }
-      _checkRoomSublistUniqueIds(roomMap, roomPath, issues);
+      checkRoomSublistUniqueIds(roomMap, roomPath, issues);
       rooms[roomId] = roomMap;
     }
 
@@ -439,7 +495,7 @@ extension _TownPackLayerParser on TownPackLoader {
           ),
         );
       } else {
-        numbers = _stringKeyMap(rawNumbersJson);
+        numbers = stringKeyMap(rawNumbersJson);
       }
     }
 
@@ -454,7 +510,7 @@ extension _TownPackLayerParser on TownPackLoader {
           ),
         );
       } else {
-        fileSigns = _stringKeyMap(rawSignsJson);
+        fileSigns = stringKeyMap(rawSignsJson);
       }
     }
 
@@ -463,10 +519,9 @@ extension _TownPackLayerParser on TownPackLoader {
       audioManifest = _parseAudioLayer(rawAudioJson, audioPath, issues);
     }
 
-    return _LayerData(
-      packCode: packCode,
-      language: manifest.language,
-      manifestSigns: manifest.signs,
+    return TownPackLayer(
+      language: manifest._language,
+      manifestSigns: manifest._signs,
       items: items,
       places: places,
       npcs: npcs,
@@ -475,10 +530,6 @@ extension _TownPackLayerParser on TownPackLoader {
       numbers: numbers,
       fileSigns: fileSigns,
       audioManifest: audioManifest,
-      manifestPath: _joinPackPath(packCode, 'manifest.json'),
-      placesPath: placesPath,
-      signsPath: signsPath,
-      numbersPath: numbersPath,
     );
   }
 
@@ -538,7 +589,7 @@ extension _TownPackLayerParser on TownPackLoader {
         );
         continue;
       }
-      final entry = _stringKeyMap(rawEntry);
+      final entry = stringKeyMap(rawEntry);
       final id = entry['id'];
       if (id is! String || id.trim().isEmpty) {
         issues.add(
@@ -565,7 +616,7 @@ extension _TownPackLayerParser on TownPackLoader {
     return result;
   }
 
-  _PlacesLayer? _parsePlacesLayer(
+  TownPackPlacesLayer? _parsePlacesLayer(
     Object decoded,
     String placesPath,
     List<TownPackValidationIssue> issues,
@@ -581,7 +632,7 @@ extension _TownPackLayerParser on TownPackLoader {
       return null;
     }
 
-    final raw = _stringKeyMap(decoded);
+    final raw = stringKeyMap(decoded);
     Map<String, Map<String, Object?>>? nodes;
     Map<String, Map<String, Object?>>? streets;
     Map<String, Map<String, Object?>>? buildings;
@@ -658,11 +709,11 @@ extension _TownPackLayerParser on TownPackLoader {
           ),
         );
       } else {
-        signs = _stringKeyMap(rawSigns);
+        signs = stringKeyMap(rawSigns);
       }
     }
 
-    return _PlacesLayer(
+    return TownPackPlacesLayer(
       nodes: nodes,
       streets: streets,
       buildings: buildings,
@@ -689,7 +740,7 @@ extension _TownPackLayerParser on TownPackLoader {
         );
         continue;
       }
-      final entry = _stringKeyMap(elem);
+      final entry = stringKeyMap(elem);
       final id = entry['id'];
       if (id is! String || id.trim().isEmpty) {
         issues.add(
@@ -736,7 +787,7 @@ extension _TownPackLayerParser on TownPackLoader {
           );
           continue;
         }
-        final entry = _stringKeyMap(rawEntry);
+        final entry = stringKeyMap(rawEntry);
         final rawClipId = entry['clipId'] ?? entry['id'];
         if (rawClipId is! String || rawClipId.trim().isEmpty) {
           issues.add(
@@ -786,7 +837,7 @@ extension _TownPackLayerParser on TownPackLoader {
           );
           continue;
         }
-        final entry = _stringKeyMap(rawEntry);
+        final entry = stringKeyMap(rawEntry);
         final declared = entry['clipId'] ?? entry['id'];
         if (declared != null && declared != key) {
           issues.add(
@@ -820,7 +871,7 @@ extension _TownPackLayerParser on TownPackLoader {
       return null;
     }
 
-    final map = _stringKeyMap(decoded);
+    final map = stringKeyMap(decoded);
     if (map.containsKey('clips')) {
       final clips = map['clips'];
       if (clips is List) {
@@ -828,7 +879,7 @@ extension _TownPackLayerParser on TownPackLoader {
         return result;
       }
       if (clips is Map) {
-        addMapEntries(_stringKeyMap(clips), '$audioPath.clips');
+        addMapEntries(stringKeyMap(clips), '$audioPath.clips');
         return result;
       }
       issues.add(
@@ -868,6 +919,20 @@ String? _resolveRoomEntry(Object? entry) {
   return null;
 }
 
-Map<String, Object?> _stringKeyMap(Map<Object?, Object?> source) => {
-  for (final entry in source.entries) entry.key.toString(): entry.value,
-};
+final class TownPackManifest {
+  const TownPackManifest._({
+    required this.packCode,
+    required this.extendsPackCode,
+    required this._fileOverrides,
+    required this._roomPaths,
+    required this._language,
+    required this._signs,
+  });
+
+  final String packCode;
+  final String? extendsPackCode;
+  final Map<String, String> _fileOverrides;
+  final List<String> _roomPaths;
+  final Map<String, Object?>? _language;
+  final Map<String, Object?>? _signs;
+}

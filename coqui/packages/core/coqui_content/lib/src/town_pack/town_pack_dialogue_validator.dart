@@ -1,4 +1,8 @@
-part of '../town_pack_loader.dart';
+import 'package:coqui_content/src/town_pack/town_pack_json.dart'
+    show stringKeyMap;
+import 'package:coqui_content/src/town_pack/town_pack_models.dart'
+    show TownPackValidationIssue;
+import 'package:coqui_contracts/coqui_contracts.dart';
 
 const Set<String> _contextSlots = {
   'count',
@@ -33,7 +37,7 @@ final RegExp _placeholderInnerRe = RegExp(
 final RegExp _dueSlotDelimiterRe = RegExp(r'[,;|\s]');
 final RegExp _dueSlotSplitRe = RegExp(r'[,;|\s]+');
 
-List<TownDialogueRule> _validateDialogueRules(
+List<TownDialogueRule> validateDialogueRules(
   Map<String, Map<String, Object?>> rawRules, {
   required Map<String, TownItem> items,
   required Map<int, Map<String, String>> countWords,
@@ -134,7 +138,7 @@ List<TownDialogueRule> _validateDialogueRules(
           ),
         );
       } else {
-        criteria = _stringKeyMap(rawCriteria);
+        criteria = stringKeyMap(rawCriteria);
       }
     }
 
@@ -700,4 +704,11 @@ List<TownItem>? _resolveEligibleItems({
           (isCore == null || item.isCore == isCore))
         item,
   ];
+}
+
+final class _TemplatePlaceholder {
+  const _TemplatePlaceholder({required this.root, this.modifier});
+
+  final String root;
+  final String? modifier;
 }

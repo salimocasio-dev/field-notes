@@ -1,4 +1,5 @@
-part of '../town_pack_loader.dart';
+import 'package:collection/collection.dart' show DeepCollectionEquality;
+import 'package:coqui_contracts/coqui_contracts.dart';
 
 const _deepEq = DeepCollectionEquality();
 
@@ -43,7 +44,7 @@ final class TownPackValidationIssue {
   String toString() => '[$code] $path: $message';
 }
 
-/// Exception thrown by [TownPackLoader.load] when a Town pack fails loading or validation.
+/// Exception thrown by `TownPackLoader.load` when a Town pack fails loading or validation.
 final class TownPackValidationException implements FormatException {
   TownPackValidationException(
     this.packCode,
@@ -213,109 +214,4 @@ final class LoadedTownPack implements TownPack {
   String toString() =>
       'LoadedTownPack($packCode, items: ${items.length}, rooms: ${rooms.length}, '
       'npcs: ${npcs.length}, rules: ${dialogueRules.length})';
-}
-
-final class _ParsedManifest {
-  _ParsedManifest({
-    required this.packCode,
-    required this.extendsPackCode,
-    required this.fileOverrides,
-    required this.roomPaths,
-    required this.language,
-    required this.signs,
-  });
-
-  final String packCode;
-  final String? extendsPackCode;
-  final Map<String, String> fileOverrides;
-  final List<String> roomPaths;
-  final Map<String, Object?>? language;
-  final Map<String, Object?>? signs;
-}
-
-final class _PlacesLayer {
-  _PlacesLayer({
-    required this.nodes,
-    required this.streets,
-    required this.buildings,
-    required this.signs,
-  });
-
-  final Map<String, Map<String, Object?>>? nodes;
-  final Map<String, Map<String, Object?>>? streets;
-  final Map<String, Map<String, Object?>>? buildings;
-  final Map<String, Object?>? signs;
-}
-
-final class _LayerData {
-  _LayerData({
-    required this.packCode,
-    required this.language,
-    required this.manifestSigns,
-    required this.items,
-    required this.places,
-    required this.npcs,
-    required this.dialogueRules,
-    required this.rooms,
-    required this.numbers,
-    required this.fileSigns,
-    required this.audioManifest,
-    required this.manifestPath,
-    required this.placesPath,
-    required this.signsPath,
-    required this.numbersPath,
-  });
-
-  final String packCode;
-  final Map<String, Object?>? language;
-  final Map<String, Object?>? manifestSigns;
-  final Map<String, Map<String, Object?>>? items;
-  final _PlacesLayer? places;
-  final Map<String, Map<String, Object?>>? npcs;
-  final Map<String, Map<String, Object?>>? dialogueRules;
-  final Map<String, Map<String, Object?>> rooms;
-  final Map<String, Object?>? numbers;
-  final Map<String, Object?>? fileSigns;
-  final Map<String, Map<String, Object?>>? audioManifest;
-  final String manifestPath;
-  final String placesPath;
-  final String signsPath;
-  final String numbersPath;
-}
-
-final class _MergedPackData {
-  _MergedPackData({
-    required this.language,
-    required this.items,
-    required this.dialogueRules,
-    required this.nodes,
-    required this.streets,
-    required this.buildings,
-    required this.npcs,
-    required this.countWords,
-    required this.digitWords,
-    required this.rooms,
-    required this.signs,
-    required this.audioManifest,
-  });
-
-  final Map<String, Object?> language;
-  final Map<String, Map<String, Object?>> items;
-  final Map<String, Map<String, Object?>> dialogueRules;
-  final Map<String, Map<String, Object?>> nodes;
-  final Map<String, Map<String, Object?>> streets;
-  final Map<String, Map<String, Object?>> buildings;
-  final Map<String, Map<String, Object?>> npcs;
-  final Map<String, Object?> countWords;
-  final Map<String, Object?> digitWords;
-  final Map<String, Map<String, Object?>> rooms;
-  final Map<String, Object?> signs;
-  final Map<String, Map<String, Object?>> audioManifest;
-}
-
-final class _TemplatePlaceholder {
-  const _TemplatePlaceholder({required this.root, this.modifier});
-
-  final String root;
-  final String? modifier;
 }

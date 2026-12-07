@@ -1,9 +1,13 @@
-part of '../town_pack_loader.dart';
+import 'package:coqui_content/src/town_pack/town_pack_json.dart'
+    show parseEnum, readFiniteDouble, readPoint, stringKeyMap;
+import 'package:coqui_content/src/town_pack/town_pack_models.dart'
+    show TownPackValidationIssue;
+import 'package:coqui_contracts/coqui_contracts.dart';
 
-Map<String, TownRoomLayout> _validateRooms(
+Map<String, TownRoomLayout> validateRooms(
   Map<String, Map<String, Object?>> rawRooms, {
-  required Map<String, Map<String, Object?>> buildings,
-  required Map<String, TownItem> items,
+  required Set<String> buildingIds,
+  required Set<String> itemIds,
   required Map<String, String> signs,
   required List<TownPackValidationIssue> issues,
 }) {
@@ -39,7 +43,7 @@ Map<String, TownRoomLayout> _validateRooms(
     final buildingId = raw['buildingId'];
     if (buildingId is! String ||
         buildingId.trim().isEmpty ||
-        !buildings.containsKey(buildingId)) {
+        !buildingIds.contains(buildingId)) {
       issues.add(
         TownPackValidationIssue(
           code: 'invalid_room_layout',
@@ -50,7 +54,7 @@ Map<String, TownRoomLayout> _validateRooms(
       );
     }
 
-    final level = _parseEnum(CefrLevel.values, raw['level']);
+    final level = parseEnum(CefrLevel.values, raw['level']);
     if (level == null) {
       issues.add(
         TownPackValidationIssue(
@@ -90,7 +94,7 @@ Map<String, TownRoomLayout> _validateRooms(
       path: '$path.touchAreas',
       sizeW: sizeW,
       sizeH: sizeH,
-      items: items,
+      itemIds: itemIds,
       issues: issues,
     );
 
@@ -171,11 +175,11 @@ List<TownRoomDoorway> _validateDoorways(
   for (var i = 0; i < rawList.length; i++) {
     final raw = rawList[i];
     if (raw is! Map) continue;
-    final doorway = _stringKeyMap(raw);
+    final doorway = stringKeyMap(raw);
     final doorwayPath = '$path[$i]';
     final issueCountBefore = issues.length;
 
-    final direction = _parseEnum(
+    final direction = parseEnum(
       TownDoorwayDirection.values,
       doorway['direction'],
     );
@@ -189,7 +193,7 @@ List<TownRoomDoorway> _validateDoorways(
       );
     }
 
-    final targetKind = _parseEnum(
+    final targetKind = parseEnum(
       TownDoorwayTargetKind.values,
       doorway['targetKind'],
     );
@@ -295,7 +299,7 @@ List<TownPoint> _validateWalkablePolygon(
   final points = <TownPoint>[];
   var allPointsOk = true;
   for (var i = 0; i < rawPoly.length; i++) {
-    final pt = _readPoint(rawPoly[i]);
+    final pt = readPoint(rawPoly[i]);
     if (pt == null) {
       allPointsOk = false;
       issues.add(
@@ -352,7 +356,7 @@ List<TownTouchArea> _validateTouchAreas(
   required String path,
   required int? sizeW,
   required int? sizeH,
-  required Map<String, TownItem> items,
+  required Set<String> itemIds,
   required List<TownPackValidationIssue> issues,
 }) {
   if (rawList == null) return const [];
@@ -382,7 +386,7 @@ List<TownTouchArea> _validateTouchAreas(
       );
       continue;
     }
-    final map = _stringKeyMap(rawElem);
+    final map = stringKeyMap(rawElem);
     var ok = true;
 
     final id = map['id'];
@@ -411,7 +415,7 @@ List<TownTouchArea> _validateTouchAreas(
       final rawItemId = map['itemId'];
       if (rawItemId is! String ||
           rawItemId.trim().isEmpty ||
-          !items.containsKey(rawItemId)) {
+          !itemIds.contains(rawItemId)) {
         ok = false;
         issues.add(
           TownPackValidationIssue(
@@ -488,7 +492,7 @@ List<TownSignAnchor> _validateSignAnchors(
       );
       continue;
     }
-    final map = _stringKeyMap(rawElem);
+    final map = stringKeyMap(rawElem);
     var ok = true;
 
     final id = map['id'];
@@ -587,7 +591,7 @@ Map<String, TownPoint> _validateSpots(
       );
       continue;
     }
-    final pt = _readPoint(entry.value);
+    final pt = readPoint(entry.value);
     if (pt == null) {
       issues.add(
         TownPackValidationIssue(
@@ -652,7 +656,7 @@ List<TownOverlaySpec> _validateDynamicOverlays(
       );
       continue;
     }
-    final map = _stringKeyMap(rawElem);
+    final map = stringKeyMap(rawElem);
     var ok = true;
 
     final id = map['id'];
@@ -700,7 +704,7 @@ List<TownOverlaySpec> _validateDynamicOverlays(
       );
     }
 
-    final pt = _readPoint(map);
+    final pt = readPoint(map);
     if (pt == null) {
       ok = false;
       issues.add(
@@ -751,10 +755,10 @@ List<TownOverlaySpec> _validateDynamicOverlays(
   required int? sizeH,
   required List<TownPackValidationIssue> issues,
 }) {
-  final x = _readFiniteDouble(raw['x']);
-  final y = _readFiniteDouble(raw['y']);
-  final w = _readFiniteDouble(raw['w']);
-  final h = _readFiniteDouble(raw['h']);
+  final x = readFiniteDouble(raw['x']);
+  final y = readFiniteDouble(raw['y']);
+  final w = readFiniteDouble(raw['w']);
+  final h = readFiniteDouble(raw['h']);
   if (x == null || y == null || w == null || h == null) {
     issues.add(
       TownPackValidationIssue(
@@ -788,15 +792,4 @@ List<TownOverlaySpec> _validateDynamicOverlays(
     return null;
   }
   return (x: x, y: y, w: w, h: h);
-}
-
-double? _readFiniteDouble(Object? raw) =>
-    raw is num && raw.isFinite ? raw.toDouble() : null;
-
-TownPoint? _readPoint(Object? raw) {
-  if (raw is! Map) return null;
-  final x = _readFiniteDouble(raw['x']);
-  final y = _readFiniteDouble(raw['y']);
-  if (x == null || y == null) return null;
-  return (x: x, y: y);
 }
