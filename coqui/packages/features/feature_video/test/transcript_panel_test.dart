@@ -40,6 +40,12 @@ class _Provider implements AutoTranscriptProvider {
   }
 }
 
+class _FailingPicker implements ImportFilePicker {
+  @override
+  Future<PickedImportFile?> pick({required List<String> allowedExtensions}) =>
+      Future.error(StateError('cannot read'));
+}
+
 class _ScriptedTransport implements ScribeTranscriptTransport {
   final List<ScribeTranscribeRequest> requests = [];
   final List<Object> outcomes = [];
@@ -178,15 +184,29 @@ void main() {
       .style
       ?.color;
 
-  testWidgets('no track: a plain line and the add button, no generate button', (
-    t,
-  ) async {
-    await open(t);
-    expect(find.byKey(const Key('transcript-empty')), findsOneWidget);
-    expect(find.byKey(const Key('transcript-add')), findsOneWidget);
-    expect(find.byKey(const Key('transcript-generate')), findsNothing);
-    await close(t);
-  });
+  testWidgets(
+    'no track: none state shows wording, Have your own? Add here, and Generate subtitles only with provider',
+    (t) async {
+      await open(t);
+      expect(find.byKey(const Key('transcript-empty')), findsOneWidget);
+      expect(find.text(VideoWording.noTranscript), findsOneWidget);
+      expect(find.text(VideoWording.haveYourOwn), findsOneWidget);
+      expect(find.text(VideoWording.addHere), findsOneWidget);
+      expect(find.byKey(const Key('transcript-add')), findsOneWidget);
+      expect(find.byKey(const Key('transcript-generate')), findsNothing);
+      expect(find.text(VideoWording.addSubtitles), findsNothing);
+      await close(t);
+
+      await open(t, provider: _Provider(), auto: true);
+      expect(find.text(VideoWording.noTranscript), findsOneWidget);
+      expect(find.byKey(const Key('transcript-generate')), findsOneWidget);
+      expect(find.text(VideoWording.generateSubtitles), findsOneWidget);
+      expect(find.text(VideoWording.haveYourOwn), findsOneWidget);
+      expect(find.text(VideoWording.addHere), findsOneWidget);
+      expect(find.text(VideoWording.addSubtitles), findsNothing);
+      await close(t);
+    },
+  );
 
   testWidgets('the current line follows the playback position', (t) async {
     await seed();
@@ -401,16 +421,37 @@ void main() {
   });
 
   testWidgets(
-    'a generate that ends after the learner pasted keeps their track',
+    'Add here is hidden while generating, and stale generate completion keeps the user track',
     (t) async {
       final provider = _Provider();
       await open(t, provider: provider, auto: true);
       await reveal(t, find.byKey(const Key('transcript-generate')));
       await t.tap(find.byKey(const Key('transcript-generate')));
       await t.pump();
-      await pasteAndSave(t, _srt);
-      await t.pump();
+      expect(find.byKey(const Key('transcript-add')), findsNothing);
+
+      // Switch to another video while the first generate is in flight, save a
+      // user track for _id, switch back, and complete the stale future.
+      await t.pumpWidget(
+        MaterialApp(
+          home: VideoScreen(
+            services: s,
+            videoId: 'bbbbbbbbbbb',
+            autoTranscriptProvider: provider,
+            enableAutoTranscripts: true,
+            player: (id, {required captionLanguage, bool autoPlay = false}) =>
+                FakePlayer(
+                  id,
+                  captionLanguage: captionLanguage,
+                  autoPlay: autoPlay,
+                ),
+          ),
+        ),
+      );
+      await seed();
+      await open(t, provider: provider, auto: true);
       expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+
       provider.pending!.complete('nothing here');
       await t.pump();
       await t.pump();
@@ -492,18 +533,314 @@ void main() {
     await close(t);
   });
 
-  testWidgets('remove track forgets it', (t) async {
+  testWidgets(
+    'remove track opens confirmation sheet below player and forgets only on confirm',
+    (t) async {
+      await seed();
+      await open(t);
+      await reveal(t, find.byKey(const Key('transcript-remove')));
+      await t.tap(find.byKey(const Key('transcript-remove')));
+      await t.pumpAndSettle();
+
+      expect(find.byKey(const Key('transcript-remove-sheet')), findsOneWidget);
+      expect(find.text(VideoWording.removeSubtitlesTitle), findsOneWidget);
+      expect(find.text(VideoWording.removeSubtitlesBody), findsOneWidget);
+
+      final playerRect = t.getRect(find.byKey(const Key('video-player')));
+      final sheetRect = t.getRect(
+        find.byKey(const Key('transcript-remove-sheet')),
+      );
+      final scrimRect = t.getRect(
+        find.byKey(const Key('transcript-remove-scrim')),
+      );
+      expect(sheetRect.top, greaterThanOrEqualTo(playerRect.bottom));
+      expect(scrimRect.top, greaterThanOrEqualTo(playerRect.bottom));
+
+      // Cancel keeps subtitles.
+      await t.tap(find.byKey(const Key('transcript-remove-cancel')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('transcript-remove-sheet')), findsNothing);
+      expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+      expect(TranscriptStore(store).read(_id), _srt);
+
+      // Tapping scrim keeps subtitles.
+      await reveal(t, find.byKey(const Key('transcript-remove')));
+      await t.tap(find.byKey(const Key('transcript-remove')));
+      await t.pumpAndSettle();
+      await t.tapAt(scrimRect.topCenter + const Offset(0, 12));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('transcript-remove-sheet')), findsNothing);
+      expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+      expect(TranscriptStore(store).read(_id), _srt);
+
+      // Confirm removes subtitles.
+      await reveal(t, find.byKey(const Key('transcript-remove')));
+      await t.tap(find.byKey(const Key('transcript-remove')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('transcript-remove-confirm')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('transcript-remove-sheet')), findsNothing);
+      expect(find.byKey(const Key('transcript-list')), findsNothing);
+      expect(find.byKey(const Key('transcript-empty')), findsOneWidget);
+      expect(TranscriptStore(store).read(_id), isNull);
+      await close(t);
+    },
+  );
+
+  testWidgets('removing subtitles keeps words previously added to Repaso', (
+    t,
+  ) async {
     await seed();
     await open(t);
+    await reveal(t, find.byKey(const Key('transcript-word-0-3')));
+    await t.tap(find.byKey(const Key('transcript-word-0-3')));
+    await t.pumpAndSettle();
+    await reveal(t, find.byKey(const Key('transcript-card-keep')));
+    await t.tap(find.byKey(const Key('transcript-card-keep')));
+    await t.pumpAndSettle();
+    expect(progress.addedWords, hasLength(1));
+    expect(progress.addedWords.single.word, 'grande');
+
     await reveal(t, find.byKey(const Key('transcript-remove')));
     await t.tap(find.byKey(const Key('transcript-remove')));
-    await t.pump();
-    await t.pump();
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('transcript-remove-confirm')));
+    await t.pumpAndSettle();
+
     expect(find.byKey(const Key('transcript-list')), findsNothing);
-    expect(find.byKey(const Key('transcript-empty')), findsOneWidget);
     expect(TranscriptStore(store).read(_id), isNull);
+    expect(progress.addedWords, hasLength(1));
+    expect(progress.addedWords.single.word, 'grande');
     await close(t);
   });
+
+  testWidgets('replacing subtitles updates cues and clears open word card', (
+    t,
+  ) async {
+    await seed();
+    await open(t);
+    await reveal(t, find.byKey(const Key('transcript-word-0-3')));
+    await t.tap(find.byKey(const Key('transcript-word-0-3')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('transcript-card')), findsOneWidget);
+
+    await pasteAndSave(t, '1\n00:00:01,000 --> 00:00:03,000\nBuenos días\n');
+    expect(find.byKey(const Key('transcript-card')), findsNothing);
+    expect(find.textContaining('Buenos'), findsOneWidget);
+    expect(find.textContaining('grande'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets(
+    'editor supports Cancel, unreadable file error, and stays below player',
+    (t) async {
+      final picker = FakeImportFilePicker([
+        PickedImportFile(name: 'bad.srt', bytes: Uint8List.fromList([0])),
+      ]);
+      // Override picker to throw so fileUnreadable is exercised.
+      final failingServices = _withPicker(build(), _FailingPicker());
+      await open(t, services: failingServices);
+      await reveal(t, find.byKey(const Key('transcript-add')));
+      await t.tap(find.byKey(const Key('transcript-add')));
+      await t.pump();
+
+      final playerRect = t.getRect(find.byKey(const Key('video-player')));
+      final editorRect = t.getRect(find.byKey(const Key('transcript-text')));
+      expect(editorRect.top, greaterThanOrEqualTo(playerRect.bottom));
+      expect(find.text(VideoWording.addSubtitles), findsOneWidget);
+      expect(find.text(VideoWording.cancel), findsOneWidget);
+
+      await reveal(t, find.byKey(const Key('transcript-file')));
+      await t.tap(find.byKey(const Key('transcript-file')));
+      await t.pump();
+      expect(find.text(VideoWording.fileUnreadable), findsOneWidget);
+
+      await t.enterText(find.byKey(const Key('transcript-text')), 'draft text');
+      await reveal(t, find.byKey(const Key('transcript-cancel')));
+      await t.tap(find.byKey(const Key('transcript-cancel')));
+      await t.pump();
+      expect(find.byKey(const Key('transcript-text')), findsNothing);
+      expect(find.byKey(const Key('transcript-empty')), findsOneWidget);
+
+      // Reopening editor has cleared draft and error note.
+      await reveal(t, find.byKey(const Key('transcript-add')));
+      await t.tap(find.byKey(const Key('transcript-add')));
+      await t.pump();
+      expect(
+        t
+            .widget<TextField>(find.byKey(const Key('transcript-text')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      expect(find.byKey(const Key('transcript-editor-note')), findsNothing);
+      expect(picker.asked, isEmpty);
+      await close(t);
+    },
+  );
+
+  testWidgets('generating state shows loading dots and obeys reduced motion', (
+    t,
+  ) async {
+    final provider = _Provider();
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+
+    await t.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: MaterialApp(
+          home: VideoScreen(
+            services: s,
+            videoId: _id,
+            autoTranscriptProvider: provider,
+            enableAutoTranscripts: true,
+            player: (id, {required captionLanguage, bool autoPlay = false}) =>
+                FakePlayer(
+                  id,
+                  captionLanguage: captionLanguage,
+                  autoPlay: autoPlay,
+                ),
+          ),
+        ),
+      ),
+    );
+
+    await reveal(t, find.byKey(const Key('transcript-generate')));
+    await t.tap(find.byKey(const Key('transcript-generate')));
+    await t.pumpAndSettle();
+
+    final loadingFinder = find.byKey(const Key('transcript-generate-loading'));
+    expect(loadingFinder, findsOneWidget);
+    expect(find.text(VideoWording.generatingSubtitles), findsOneWidget);
+    final opacities = t
+        .widgetList<Opacity>(
+          find.descendant(of: loadingFinder, matching: find.byType(Opacity)),
+        )
+        .toList();
+    expect(opacities, hasLength(3));
+    for (final o in opacities) {
+      expect(o.opacity, 1.0);
+    }
+    provider.pending!.complete(_srt);
+    await t.pumpAndSettle();
+    await close(t);
+  });
+
+  testWidgets(
+    'standalone TranscriptPanel and landscape VideoScreen render inline remove confirmation below player',
+    (t) async {
+      await seed();
+      // Landscape (canPin == false when height < headerHeight + minPlayerSide + 80):
+      // inline sheet in scrollableBody below player.
+      await open(t, size: const Size(844, 320));
+      await reveal(t, find.byKey(const Key('transcript-remove')));
+      await t.tap(find.byKey(const Key('transcript-remove')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('transcript-remove-sheet')), findsOneWidget);
+      expect(find.byKey(const Key('transcript-remove-scrim')), findsNothing);
+      final playerRect = t.getRect(find.byKey(const Key('video-player')));
+      final sheetRect = t.getRect(
+        find.byKey(const Key('transcript-remove-sheet')),
+      );
+      expect(sheetRect.top, greaterThanOrEqualTo(playerRect.bottom));
+      expect(t.takeException(), isNull);
+      await close(t);
+
+      // Standalone TranscriptPanel (confirmRemove == null) renders inline sheet.
+      final pos = ValueNotifier<double>(0);
+      addTearDown(pos.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: SingleChildScrollView(
+              child: TranscriptPanel(
+                services: s,
+                videoId: _id,
+                position: pos,
+                onSeek: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await reveal(t, find.byKey(const Key('transcript-remove')));
+      await t.tap(find.byKey(const Key('transcript-remove')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('transcript-remove-sheet')), findsOneWidget);
+      await reveal(t, find.byKey(const Key('transcript-remove-confirm')));
+      await t.tap(find.byKey(const Key('transcript-remove-confirm')));
+      await t.pumpAndSettle();
+      expect(TranscriptStore(store).read(_id), isNull);
+      expect(find.byKey(const Key('transcript-empty')), findsOneWidget);
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    'no overflow at 390x844 and 320x568 with 2x text across none, failed, add, loaded, and remove states',
+    (t) async {
+      for (final cfg in const [
+        (size: Size(390, 844), scale: 1.0),
+        (size: Size(320, 568), scale: 2.0),
+      ]) {
+        t.platformDispatcher.textScaleFactorTestValue = cfg.scale;
+        final provider = _Provider();
+        await open(t, provider: provider, auto: true, size: cfg.size);
+        // none
+        expect(find.byKey(const Key('transcript-empty')), findsOneWidget);
+        expect(t.takeException(), isNull);
+
+        // failed
+        await reveal(t, find.byKey(const Key('transcript-generate')));
+        await t.tap(find.byKey(const Key('transcript-generate')));
+        await t.pump();
+        provider.pending!.completeError(Exception('offline'));
+        await t.pumpAndSettle();
+        expect(
+          find.byKey(const Key('transcript-generate-error')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('transcript-add')), findsOneWidget);
+        expect(t.takeException(), isNull);
+
+        // add
+        await reveal(t, find.byKey(const Key('transcript-add')));
+        await t.tap(find.byKey(const Key('transcript-add')));
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('transcript-text')), findsOneWidget);
+        expect(t.takeException(), isNull);
+
+        // loaded
+        await t.enterText(find.byKey(const Key('transcript-text')), _srt);
+        await reveal(t, find.byKey(const Key('transcript-save')));
+        await t.tap(find.byKey(const Key('transcript-save')));
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+        expect(find.byKey(const Key('transcript-add')), findsOneWidget);
+        expect(find.byKey(const Key('transcript-remove')), findsOneWidget);
+        expect(t.takeException(), isNull);
+
+        // remove
+        await reveal(t, find.byKey(const Key('transcript-remove')));
+        await t.tap(find.byKey(const Key('transcript-remove')));
+        await t.pumpAndSettle();
+        expect(
+          find.byKey(const Key('transcript-remove-sheet')),
+          findsOneWidget,
+        );
+        expect(t.takeException(), isNull);
+
+        // confirm remove to reset store for next iteration
+        await t.tap(find.byKey(const Key('transcript-remove-confirm')));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        await close(t);
+      }
+      t.platformDispatcher.clearTextScaleFactorTestValue();
+    },
+  );
 
   testWidgets('Load file only with a picker, and it saves the file text', (
     t,
@@ -940,6 +1277,8 @@ void main() {
         await reveal(t, find.byKey(const Key('transcript-remove')));
         await t.tap(find.byKey(const Key('transcript-remove')));
         await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('transcript-remove-confirm')));
+        await t.pumpAndSettle();
         expect(field, findsNothing);
         expect(find.byKey(const Key('transcript-card')), findsNothing);
         await pasteAndSave(t, _srt);
@@ -1122,10 +1461,23 @@ void main() {
     Future<String?> load(String path) async =>
         path == 'assets/fake.srt' ? _srt : null;
 
-    testWidgets('an enabled playlist gives its transcript', (t) async {
-      await open(t, playlistId: 'pl', playlists: [list()], loadAsset: load);
+    testWidgets('an enabled playlist gives its transcript with no buttons', (
+      t,
+    ) async {
+      await open(
+        t,
+        playlistId: 'pl',
+        playlists: [list()],
+        loadAsset: load,
+        provider: _Provider(),
+        auto: true,
+      );
       await t.pump();
       expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+      expect(find.byKey(const Key('transcript-generate')), findsNothing);
+      expect(find.byKey(const Key('transcript-add')), findsNothing);
+      expect(find.byKey(const Key('transcript-remove')), findsNothing);
+      expect(find.text(VideoWording.addSubtitles), findsNothing);
       await close(t);
     });
 

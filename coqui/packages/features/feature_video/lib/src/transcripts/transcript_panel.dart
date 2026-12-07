@@ -29,6 +29,18 @@ const double _listHeight = 260;
 
 enum _Auto { idle, loading, failed, capReached }
 
+final _infoIcon = NocheIconData([
+  NocheIconShape(nocheSvgCircle(12, 12, 9)),
+  const NocheIconShape('M12 7.5v5.5M12 16.5h.01'),
+], strokeWidth: 2);
+
+const _fileIcon = NocheIconData([
+  NocheIconShape(
+    'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
+  ),
+  NocheIconShape('M14 3v5h5'),
+], strokeWidth: 2);
+
 /// What lies between the meaning field's caret and the card's foot, the button
 /// aside: the field's foot (14), the gap above the button (12) and the card's
 /// foot (13).
@@ -56,6 +68,7 @@ class TranscriptPanel extends StatefulWidget {
     this.provider,
     this.autoEnabled = kEnableAutoTranscripts,
     this.autoFetch = false,
+    this.confirmRemove,
   });
 
   final Services services;
@@ -81,6 +94,10 @@ class TranscriptPanel extends StatefulWidget {
   /// file-picker providers always wait for an explicit tap.
   final bool autoFetch;
 
+  /// Optional confirmation prompt before removing user-added subtitles. When
+  /// null, [TranscriptPanel] renders an inline [RemoveSubtitlesSheet].
+  final Future<bool> Function()? confirmRemove;
+
   @override
   State<TranscriptPanel> createState() => _TranscriptPanelState();
 }
@@ -102,6 +119,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   List<Cue> _user = const [];
   int _current = -1;
   bool _editing = false;
+  bool _confirmingRemove = false;
   String? _editorNote;
   _OpenCard? _card;
 
@@ -144,6 +162,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       _card = null;
       _clearMeaning();
       _editing = false;
+      _confirmingRemove = false;
       _editorNote = null;
       _auto = _Auto.idle;
       _load();
@@ -205,6 +224,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
         !widget.autoEnabled ||
         widget.provider == null ||
         _cues.isNotEmpty ||
+        _editing ||
         _auto != _Auto.idle) {
       return;
     }
@@ -216,6 +236,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
             !widget.autoEnabled ||
             widget.provider == null ||
             _cues.isNotEmpty ||
+            _editing ||
             _auto != _Auto.idle) {
           return;
         }
@@ -377,12 +398,34 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       _userRaw = raw;
       _user = cues;
       _editing = false;
+      _confirmingRemove = false;
       _editorNote = null;
       _field.clear();
+      _card = null;
+      _clearMeaning();
       _auto = _Auto.idle;
       _current = _indexAt(widget.position.value);
     });
     return true;
+  }
+
+  Future<void> _requestRemove() async {
+    if (_userRaw == null) return;
+    final confirm = widget.confirmRemove;
+    if (confirm != null) {
+      final id = widget.videoId;
+      final token = _loadToken;
+      final confirmed = await confirm();
+      if (!confirmed ||
+          !mounted ||
+          id != widget.videoId ||
+          token != _loadToken) {
+        return;
+      }
+      await _remove();
+      return;
+    }
+    setState(() => _confirmingRemove = true);
   }
 
   Future<void> _remove() async {
@@ -391,6 +434,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     setState(() {
       _userRaw = null;
       _user = const [];
+      _confirmingRemove = false;
       _card = null;
       _clearMeaning();
       _current = _indexAt(widget.position.value);
@@ -465,92 +509,217 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
         key: const Key('transcript-panel'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            VideoWording.transcript,
-            style: NocheType.row.copyWith(color: NocheColors.text),
+          Semantics(
+            header: true,
+            label: VideoWording.transcript,
+            excludeSemantics: true,
+            child: Text(
+              VideoWording.transcript.toUpperCase(),
+              style: NocheType.label.copyWith(color: NocheColors.label),
+            ),
           ),
           const SizedBox(height: 8),
-          if (cues.isNotEmpty)
-            _list(cues)
-          else
+          if (_editing) ...[
+            _editor(),
+            const SizedBox(height: 16),
+          ] else if (cues.isNotEmpty) ...[
+            _list(cues),
+            if (_card != null)
+              KeyedSubtree(key: _cardKey, child: _wordCard(_card!.info)),
+            if (_userRaw != null) ...[
+              const SizedBox(height: 12),
+              _userTrackActions(),
+              if (widget.confirmRemove == null && _confirmingRemove) ...[
+                const SizedBox(height: 12),
+                RemoveSubtitlesSheet(
+                  inline: true,
+                  onConfirm: () => unawaited(_remove()),
+                  onCancel: () => setState(() => _confirmingRemove = false),
+                ),
+              ],
+            ],
+            const SizedBox(height: 16),
+          ] else if (_auto == _Auto.loading) ...[
+            Semantics(
+              liveRegion: true,
+              container: true,
+              child: ConstrainedBox(
+                key: const Key('transcript-generate-loading'),
+                constraints: const BoxConstraints(minHeight: NocheSize.touch),
+                child: Row(
+                  children: [
+                    const _LoadingDots(),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        VideoWording.generatingSubtitles,
+                        style: NocheType.body.copyWith(color: NocheColors.text),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ] else if (_auto == _Auto.failed) ...[
+            _statusRow(
+              key: const Key('transcript-generate-error'),
+              text: VideoWording.generateFailed,
+            ),
+            if (canGenerate) ...[
+              const SizedBox(height: 14),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _OutlinePill(
+                  key: const Key('transcript-generate-retry'),
+                  label: VideoWording.tryAgain,
+                  icon: NocheIcons.sentenceAgain,
+                  fill: NocheColors.panel,
+                  borderColor: NocheColors.line,
+                  onPressed: () => unawaited(_generate()),
+                ),
+              ),
+            ],
+            const SizedBox(height: 4),
+            _addHereRow(),
+            const SizedBox(height: 16),
+          ] else if (_auto == _Auto.capReached) ...[
+            _statusRow(
+              key: const Key('transcript-generate-cap'),
+              text: VideoWording.generateCapReached,
+            ),
+            const SizedBox(height: 14),
+            const _OutlinePill(
+              key: Key('transcript-generate-cap-button'),
+              label: VideoWording.generateSubtitles,
+              fill: NocheColors.panel,
+              borderColor: NocheColors.line,
+              expand: true,
+              onPressed: null,
+            ),
+            const SizedBox(height: 4),
+            _addHereRow(),
+            const SizedBox(height: 16),
+          ] else ...[
             Text(
               VideoWording.noTranscript,
               key: const Key('transcript-empty'),
-              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+              style: NocheType.body.copyWith(color: NocheColors.text),
             ),
-          if (_card != null)
-            KeyedSubtree(key: _cardKey, child: _wordCard(_card!.info)),
-          const SizedBox(height: 12),
-          if (_editing)
-            _editor()
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _PanelButton(
-                  key: const Key('transcript-add'),
-                  label: _userRaw == null
-                      ? VideoWording.addSubtitles
-                      : VideoWording.replaceSubtitles,
-                  onPressed: () => setState(() {
-                    _editing = true;
-                    _editorNote = null;
-                  }),
-                ),
-                if (_userRaw != null)
-                  _PanelButton(
-                    key: const Key('transcript-remove'),
-                    label: VideoWording.removeSubtitles,
-                    onPressed: () => unawaited(_remove()),
-                  ),
-                if (canGenerate) _generateButton(),
-              ],
-            ),
-          if (canGenerate && _auto == _Auto.failed) ...[
-            const SizedBox(height: 8),
-            Text(
-              VideoWording.generateFailed,
-              key: const Key('transcript-generate-error'),
-              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-            ),
+            if (canGenerate) ...[
+              const SizedBox(height: 14),
+              _OutlinePill(
+                key: const Key('transcript-generate'),
+                label: VideoWording.generateSubtitles,
+                fill: NocheColors.panel,
+                borderColor: NocheColors.line,
+                expand: true,
+                onPressed: () => unawaited(_generate()),
+              ),
+            ],
+            const SizedBox(height: 4),
+            _addHereRow(),
+            const SizedBox(height: 16),
           ],
-          if (canGenerate && _auto == _Auto.capReached) ...[
-            const SizedBox(height: 8),
-            Text(
-              VideoWording.generateCapReached,
-              key: const Key('transcript-generate-cap'),
-              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-            ),
-          ],
-          const SizedBox(height: 16),
         ],
       ),
     );
   }
 
-  Widget _generateButton() => switch (_auto) {
-    _Auto.loading => const _PanelButton(
-      key: Key('transcript-generate-loading'),
-      label: VideoWording.generatingSubtitles,
-      onPressed: null,
+  Widget _statusRow({required Key key, required String text}) => Semantics(
+    liveRegion: true,
+    container: true,
+    child: Row(
+      key: key,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        NocheIcon(_infoIcon, size: 22, color: NocheColors.label),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            text,
+            style: NocheType.body.copyWith(color: NocheColors.text),
+          ),
+        ),
+      ],
     ),
-    _Auto.failed => _PanelButton(
-      key: const Key('transcript-generate-retry'),
-      label: VideoWording.tryAgain,
-      onPressed: () => unawaited(_generate()),
+  );
+
+  Widget _addHereRow() => Center(
+    child: Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 2,
+      children: [
+        Text(
+          VideoWording.haveYourOwn,
+          style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+        ),
+        Pressable(
+          key: const Key('transcript-add'),
+          semanticLabel: VideoWording.addHere,
+          onPressed: () => setState(() {
+            _editing = true;
+            _editorNote = null;
+          }),
+          builder: (context, _) => Container(
+            constraints: const BoxConstraints(minHeight: NocheSize.touch),
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                VideoWording.addHere,
+                style: NocheType.bodySmall.copyWith(
+                  color: NocheColors.text,
+                  fontWeight: FontWeight.w600,
+                  decoration: TextDecoration.underline,
+                  decorationColor: NocheColors.text,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     ),
-    _Auto.capReached => const _PanelButton(
-      key: Key('transcript-generate-cap-button'),
-      label: VideoWording.generateSubtitles,
-      onPressed: null,
-    ),
-    _Auto.idle => _PanelButton(
-      key: const Key('transcript-generate'),
-      label: VideoWording.generateSubtitles,
-      onPressed: () => unawaited(_generate()),
-    ),
-  };
+  );
+
+  Widget _userTrackActions() => LayoutBuilder(
+    builder: (context, constraints) {
+      final replaceButton = _OutlinePill(
+        key: const Key('transcript-add'),
+        label: VideoWording.replaceSubtitles,
+        borderColor: NocheColors.lessonLine,
+        expand: true,
+        onPressed: () => setState(() {
+          _editing = true;
+          _editorNote = null;
+        }),
+      );
+      final removeButton = _OutlinePill(
+        key: const Key('transcript-remove'),
+        label: VideoWording.removeSubtitles,
+        borderColor: NocheColors.lessonLine,
+        expand: true,
+        onPressed: () => unawaited(_requestRemove()),
+      );
+      final stackVertically =
+          constraints.maxWidth < 300 ||
+          MediaQuery.textScalerOf(context).scale(14) > 20;
+      if (stackVertically) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [replaceButton, const SizedBox(height: 8), removeButton],
+        );
+      }
+      return Row(
+        children: [
+          Expanded(child: replaceButton),
+          const SizedBox(width: 8),
+          Expanded(child: removeButton),
+        ],
+      );
+    },
+  );
 
   TextStyle _fieldStyle(TextStyle base, Color color) =>
       base.copyWith(color: color, textBaseline: TextBaseline.alphabetic);
@@ -559,14 +728,17 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   InputDecoration _fieldDecoration({
     required String label,
     required String hint,
+    Color fillColor = NocheColors.panel,
+    Color borderColor = NocheColors.line,
+    Color focusedColor = NocheColors.text,
   }) {
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-      borderSide: const BorderSide(color: NocheColors.line),
+      borderSide: BorderSide(color: borderColor),
     );
     return InputDecoration(
       filled: true,
-      fillColor: NocheColors.panel,
+      fillColor: fillColor,
       labelText: label,
       labelStyle: _fieldStyle(NocheType.body, NocheColors.label),
       floatingLabelStyle: _fieldStyle(NocheType.label, NocheColors.text),
@@ -580,7 +752,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       enabledBorder: border,
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-        borderSide: const BorderSide(color: NocheColors.text),
+        borderSide: BorderSide(color: focusedColor),
       ),
     );
   }
@@ -602,40 +774,100 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
           decoration: _fieldDecoration(
             label: VideoWording.subtitlesLabel,
             hint: VideoWording.subtitlesHint,
+            fillColor: NocheColors.lessonPanel,
+            borderColor: NocheColors.lessonLine,
+            focusedColor: NocheColors.listening,
           ),
         ),
         if (_editorNote != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            _editorNote!,
-            key: const Key('transcript-editor-note'),
-            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+          const SizedBox(height: 10),
+          Semantics(
+            liveRegion: true,
+            container: true,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                NocheIcon(_infoIcon, size: 20, color: NocheColors.label),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _editorNote!,
+                    key: const Key('transcript-editor-note'),
+                    style: NocheType.bodySmall.copyWith(
+                      color: NocheColors.label,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            _PanelButton(
-              key: const Key('transcript-save'),
-              label: VideoWording.save,
-              primary: true,
-              onPressed: () => unawaited(_commit(_field.text)),
-            ),
             if (_s.filePicker != null)
-              _PanelButton(
+              _OutlinePill(
                 key: const Key('transcript-file'),
                 label: VideoWording.loadFile,
+                icon: _fileIcon,
+                borderColor: NocheColors.lessonLine,
                 onPressed: () => unawaited(_loadFile()),
               ),
-            _PanelButton(
+            Pressable(
               key: const Key('transcript-cancel'),
-              label: VideoWording.cancel,
+              semanticLabel: VideoWording.cancel,
               onPressed: () => setState(() {
                 _editing = false;
                 _editorNote = null;
+                _field.clear();
               }),
+              builder: (context, _) => Container(
+                constraints: const BoxConstraints(minHeight: NocheSize.touch),
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    VideoWording.cancel,
+                    style: NocheType.button.copyWith(
+                      color: NocheColors.text,
+                      decoration: TextDecoration.underline,
+                      decorationColor: NocheColors.text,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Pressable(
+              key: const Key('transcript-save'),
+              semanticLabel: VideoWording.addSubtitles,
+              onPressed: () => unawaited(_commit(_field.text)),
+              builder: (context, _) => Container(
+                constraints: const BoxConstraints(minHeight: NocheSize.touch),
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: NocheColors.next,
+                  borderRadius: BorderRadius.circular(NocheSize.pillRadius),
+                ),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    VideoWording.addSubtitles,
+                    textAlign: TextAlign.center,
+                    style: NocheType.buttonStrong.copyWith(
+                      color: NocheColors.onAccent,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -968,43 +1200,238 @@ class _CardPill extends StatelessWidget {
   );
 }
 
-/// A small pill: orange when primary, panel otherwise; grey when off.
-class _PanelButton extends StatelessWidget {
-  const _PanelButton({
+/// Confirmation sheet for removing user-added subtitles.
+class RemoveSubtitlesSheet extends StatelessWidget {
+  const RemoveSubtitlesSheet({
+    super.key,
+    required this.onConfirm,
+    required this.onCancel,
+    this.inline = false,
+  });
+
+  final VoidCallback onConfirm;
+  final VoidCallback onCancel;
+  final bool inline;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    scopesRoute: !inline,
+    explicitChildNodes: true,
+    label: VideoWording.removeSubtitlesTitle,
+    child: Container(
+      key: const Key('transcript-remove-sheet'),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: NocheColors.lessonPanel,
+        border: Border.all(color: NocheColors.lessonLine),
+        borderRadius: inline
+            ? BorderRadius.circular(NocheSize.cardRadius)
+            : const BorderRadius.vertical(
+                top: Radius.circular(NocheSize.primaryRadius),
+              ),
+      ),
+      child: SingleChildScrollView(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          16,
+          inline ? 16 : 8,
+          16,
+          inline ? 16 : 24,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!inline) ...[
+              Center(
+                child: ExcludeSemantics(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: NocheColors.lessonLine,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
+            Semantics(
+              header: true,
+              child: Text(
+                VideoWording.removeSubtitlesTitle,
+                style: NocheType.sheetTitle.copyWith(color: NocheColors.text),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              VideoWording.removeSubtitlesBody,
+              style: NocheType.body.copyWith(color: NocheColors.label),
+            ),
+            const SizedBox(height: 20),
+            NochePrimaryButton.text(
+              key: const Key('transcript-remove-confirm'),
+              label: VideoWording.remove,
+              onPressed: onConfirm,
+            ),
+            const SizedBox(height: 10),
+            Pressable(
+              key: const Key('transcript-remove-cancel'),
+              semanticLabel: VideoWording.cancel,
+              onPressed: onCancel,
+              builder: (context, _) => Container(
+                constraints: const BoxConstraints(
+                  minHeight: NocheSize.primaryHeight,
+                ),
+                width: double.infinity,
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                alignment: AlignmentDirectional.center,
+                decoration: BoxDecoration(
+                  border: Border.all(color: NocheColors.line),
+                  borderRadius: BorderRadius.circular(NocheSize.primaryRadius),
+                ),
+                child: Text(
+                  VideoWording.cancel,
+                  textAlign: TextAlign.center,
+                  style: NocheType.bodyLarge.copyWith(
+                    color: NocheColors.text,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _LoadingDots extends StatefulWidget {
+  const _LoadingDots();
+
+  @override
+  State<_LoadingDots> createState() => _LoadingDotsState();
+}
+
+class _LoadingDotsState extends State<_LoadingDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: NocheMotion.thinkingCycle,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (NocheMotion.of(context).loops) {
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
+    } else if (_controller.isAnimating || _controller.value != 0.0) {
+      _controller.stop();
+      _controller.value = 0.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  double _opacityFor(int index, double phase) {
+    final angle = 2 * math.pi * (phase - index / 3);
+    final wave = 0.5 * (1 + math.cos(angle));
+    return 0.25 + 0.75 * wave;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loops = NocheMotion.of(context).loops;
+    return ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 3; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Opacity(
+                opacity: loops ? _opacityFor(i, _controller.value) : 1.0,
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: NocheColors.text,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OutlinePill extends StatelessWidget {
+  const _OutlinePill({
     super.key,
     required this.label,
     required this.onPressed,
-    this.primary = false,
+    required this.borderColor,
+    this.fill,
+    this.icon,
+    this.expand = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
-  final bool primary;
+  final Color borderColor;
+  final Color? fill;
+  final NocheIconData? icon;
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
-    final on = onPressed != null;
+    final enabled = onPressed != null;
+    final fg = enabled ? NocheColors.text : NocheColors.label;
     return Pressable(
       onPressed: onPressed,
       semanticLabel: label,
       builder: (context, _) => Container(
-        height: math.max(NocheSize.touch, 48),
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 20),
-        alignment: AlignmentDirectional.center,
-        decoration: BoxDecoration(
-          color: primary && on ? NocheColors.next : NocheColors.panel,
-          border: Border.all(color: NocheColors.line),
-          borderRadius: BorderRadius.circular(NocheSize.touch / 2),
+        width: expand ? double.infinity : null,
+        constraints: const BoxConstraints(minHeight: NocheSize.touch),
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 18,
+          vertical: 10,
         ),
-        child: Text(
-          label,
-          style: NocheType.button.copyWith(
-            color: !on
-                ? NocheColors.label
-                : primary
-                ? NocheColors.onAccent
-                : NocheColors.text,
-          ),
+        decoration: BoxDecoration(
+          color: fill,
+          border: Border.all(color: borderColor),
+          borderRadius: BorderRadius.circular(NocheSize.pillRadius),
+        ),
+        child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              NocheIcon(icon!, size: 18, color: fg),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: NocheType.button.copyWith(color: fg),
+              ),
+            ),
+          ],
         ),
       ),
     );
