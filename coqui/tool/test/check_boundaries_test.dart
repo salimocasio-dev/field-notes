@@ -2212,45 +2212,45 @@ final s = 'value: \${Alignment.centerLeft}';
       ]);
     });
 
-    test(
-      'excludes generated files, the scene subtree, work and non-lib paths',
-      () async {
-        package('coqui_scenes', deps: []);
-        package('feature_words', deps: []);
-        const words = 'packages/features/feature_words';
-        final oversized = '// line\n' * 1001;
-        for (final path in [
-          'packages/core/coqui_scenes/lib/src/nested/scene.dart',
-          'app/lib/direct.g.dart',
-          'app/lib/nested/deep/model.freezed.dart',
-          '$words/lib/deep/model.g.dart',
-          '$words/lib/model.freezed.dart',
-          '$words/lib/.dart_tool/model.dart',
-          '$words/lib/generated/model.dart',
-          '$words/lib/work/model.dart',
-          '$words/lib/build/model.dart',
-          '$words/test/fixtures/lib/model.dart',
-          'packages/scratch/lib/not_a_package.dart',
-          'app/test/fixtures/lib/model.dart',
-          'tool/model.dart',
-        ]) {
-          write(path, oversized);
-        }
-        Link('${coqui.path}/app/lib/link.dart')
-            .createSync('${coqui.path}/tool/model.dart');
-        Link('${coqui.path}/app/lib/linked_dir')
-            .createSync('${coqui.path}/tool');
-        expect(await check(), isEmpty);
+    test('excludes generated suffixes, the scene subtree and non-library paths', () async {
+      package('coqui_scenes', deps: []);
+      package('feature_words', deps: []);
+      const words = 'packages/features/feature_words';
+      final oversized = '// line\n' * 1001;
+      for (final path in [
+        'packages/core/coqui_scenes/lib/src/nested/scene.dart',
+        'app/lib/direct.g.dart',
+        'app/lib/nested/deep/model.freezed.dart',
+        '$words/lib/deep/model.g.dart',
+        '$words/lib/model.freezed.dart',
+        'app/test/fixtures/lib/model.dart',
+        'tool/model.dart',
+      ]) {
+        write(path, oversized);
+      }
+      Link('${coqui.path}/app/lib/link.dart')
+          .createSync('${coqui.path}/tool/model.dart');
+      Link('${coqui.path}/app/lib/linked_dir').createSync('${coqui.path}/tool');
+      expect(await check(), isEmpty);
 
-        // Exemptions are exact suffixes or a specific subtree.
-        write('app/lib/example.freezed.dart.copy.dart', oversized);
-        write('packages/core/coqui_scenes/lib/direct.dart', oversized);
-        expect(await check(), [
-          startsWith('app/lib/example.freezed.dart.copy.dart: [j]'),
-          startsWith('packages/core/coqui_scenes/lib/direct.dart: [j]'),
-        ]);
-      },
-    );
+      // Ordinary Dart files anywhere inside the specified library globs count.
+      final checkedPaths = [
+        'app/lib/example.freezed.dart.copy.dart',
+        'packages/core/coqui_scenes/lib/direct.dart',
+        '$words/lib/.dart_tool/model.dart',
+        '$words/lib/generated/model.dart',
+        '$words/lib/work/model.dart',
+        '$words/lib/build/model.dart',
+        '$words/test/fixtures/lib/model.dart',
+        'packages/scratch/lib/not_a_package.dart',
+      ]..sort();
+      for (final path in checkedPaths) {
+        write(path, oversized);
+      }
+      expect(await check(), [
+        for (final path in checkedPaths) startsWith('$path: [j]'),
+      ]);
+    });
 
     test('reports a missing or malformed policy', () async {
       fileSizePolicy().deleteSync();

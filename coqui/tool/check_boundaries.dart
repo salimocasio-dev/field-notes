@@ -384,7 +384,6 @@ Future<List<String>> checkBoundaries(
   problems.addAll(
     _checkFileSizes(
       root,
-      packages,
       branch: branch,
       base: base,
       tighten: tightenRatchet && problems.isEmpty,
@@ -642,22 +641,15 @@ List<String> _checkImports(Directory root, _Package package, PackageRule rule) {
 
 /// Every .dart file of the package, not looking into hidden folders, build
 /// output, or a nested package.
-Iterable<File> _dartFiles(
-  Directory dir, {
-  Set<String> skipDirectories = const {},
-}) sync* {
+Iterable<File> _dartFiles(Directory dir) sync* {
   final entries = dir.listSync(followLinks: false)
     ..sort((a, b) => a.path.compareTo(b.path));
   for (final entity in entries) {
     final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
     if (entity is Directory) {
-      if (name.startsWith('.') ||
-          skippedNames.contains(name) ||
-          skipDirectories.contains(name)) {
-        continue;
-      }
+      if (name.startsWith('.') || skippedNames.contains(name)) continue;
       if (File('${entity.path}/pubspec.yaml').existsSync()) continue;
-      yield* _dartFiles(entity, skipDirectories: skipDirectories);
+      yield* _dartFiles(entity);
     } else if (entity is File && name.endsWith('.dart')) {
       yield entity;
     }
@@ -2694,7 +2686,6 @@ const _fileSizeExemptGlobs = [
   '**/*.g.dart',
   '**/*.freezed.dart',
 ];
-const _fileSizeSkippedDirectories = {'generated', 'work'};
 
 bool _fileSizeExempt(String path) => _fileSizeExemptGlobs.any(
   (glob) => glob.startsWith('**/')
@@ -2739,42 +2730,35 @@ Map<String, int> _readFileSizeRatchet(String source) {
   return ratchet;
 }
 
-Map<String, int> _productionDartLineCounts(
-  Directory root,
-  List<_Package> packages,
-) {
-  final packagePaths = {
-    for (final package in packages)
-      if (_rel(root, package.dir.path).startsWith('packages/'))
-        _rel(root, package.dir.path),
-  };
-  final libraryPaths = [
-    'app/lib',
-    for (final path in packagePaths)
-      // Ignore packages nested inside production packages, such as examples.
-      if (!packagePaths.any((parent) => path.startsWith('$parent/')) &&
-          !path.split('/').any(_fileSizeSkippedDirectories.contains))
-        '$path/lib',
-  ];
+Map<String, int> _productionDartLineCounts(Directory root) {
   final counts = SplayTreeMap<String, int>();
-  for (final lib in libraryPaths) {
-    final dir = Directory('${root.path}/$lib');
-    if (FileSystemEntity.typeSync(dir.parent.path, followLinks: false) !=
-            FileSystemEntityType.directory ||
-        FileSystemEntity.typeSync(dir.path, followLinks: false) !=
-            FileSystemEntityType.directory) {
-      continue;
-    }
-    for (final file in _dartFiles(
-      dir,
-      skipDirectories: _fileSizeSkippedDirectories,
-    )) {
-      final path = _rel(root, file.path);
-      if (!_fileSizeExempt(path)) {
-        counts[path] = _logicalLineCount(file.readAsStringSync());
+  void walk(Directory dir, {required bool inLibrary}) {
+    for (final entry in dir.listSync(followLinks: false)) {
+      final name = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      if (entry is Directory) {
+        // Outside a library these are SDK, dependency and build outputs.
+        if (!inLibrary &&
+            (name.startsWith('.') || skippedNames.contains(name))) {
+          continue;
+        }
+        walk(entry, inLibrary: inLibrary || name == 'lib');
+      } else if (inLibrary && entry is File && name.endsWith('.dart')) {
+        final path = _rel(root, entry.path);
+        if (!_fileSizeExempt(path)) {
+          counts[path] = _logicalLineCount(entry.readAsStringSync());
+        }
       }
     }
   }
+
+  bool isDirectory(Directory dir) =>
+      FileSystemEntity.typeSync(dir.path, followLinks: false) ==
+      FileSystemEntityType.directory;
+  final app = Directory('${root.path}/app');
+  final lib = Directory('${app.path}/lib');
+  if (isDirectory(app) && isDirectory(lib)) walk(lib, inLibrary: true);
+  final packages = Directory('${root.path}/packages');
+  if (isDirectory(packages)) walk(packages, inLibrary: false);
   return counts;
 }
 
@@ -2861,8 +2845,7 @@ List<String> _checkRatchetChanges(
 }
 
 List<String> _checkFileSizes(
-  Directory root,
-  List<_Package> packages, {
+  Directory root, {
   required String branch,
   String? base,
   required bool tighten,
@@ -2877,7 +2860,7 @@ List<String> _checkFileSizes(
     }
     final source = file.readAsStringSync();
     final ratchet = _readFileSizeRatchet(source);
-    final counts = _productionDartLineCounts(root, packages);
+    final counts = _productionDartLineCounts(root);
     final problems = <String>[];
     for (final MapEntry(key: path, value: lines) in counts.entries) {
       final ceiling = ratchet[path] ?? _defaultMaxLines;
