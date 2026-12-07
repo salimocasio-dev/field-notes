@@ -341,6 +341,157 @@ void main() {
       expect(_pixelDiff(seatedSnapDisplay, standingDisplay), greaterThan(100));
     });
 
+    test(
+      'occupied seat does not snap idle player or NPC back after walking away',
+      () {
+        final bundle = buildFrontBundle();
+        final scene = bundle.scene3d!;
+        final kidSeat = scene.seatById('porch_chair_kid')!;
+        final mamaSeat = scene.seatById('porch_chair_mama')!;
+        final room = content.rooms['family_house_front']!;
+        final pack = content.castPack(room, const ['mama']);
+
+        final occupiedCtrl = TownRoomPlayController(
+          script: TownPorchScript.buildPorchPlayScript(),
+          pack: pack,
+          lineDeck: TownA1LineDeck(rng: FakeRng(42)),
+        );
+        occupiedCtrl.useFixture(TownPorchScript.kidChairFixtureId);
+        occupiedCtrl.useFixture(TownPorchScript.mamaChairFixtureId);
+
+        final vacantCtrl = TownRoomPlayController(
+          script: TownPorchScript.buildPorchPlayScript(),
+          pack: pack,
+          lineDeck: TownA1LineDeck(rng: FakeRng(42)),
+        );
+
+        expect(
+          Town3dStagePainter.resolvePlayerSeat(
+            scene3d: scene,
+            playerPose: CreatorPose.idle,
+            roomPlaySnapshot: occupiedCtrl.snapshot,
+            playerPos: kidSeat.standPoint,
+          )?.id,
+          kidSeat.id,
+        );
+        expect(
+          Town3dStagePainter.resolveNpcSeat(
+            scene3d: scene,
+            npcId: 'mama',
+            isWalking: false,
+            roomPlaySnapshot: occupiedCtrl.snapshot,
+            npcPos: mamaSeat.standPoint,
+          )?.id,
+          mamaSeat.id,
+        );
+
+        const spawn = (x: 108.0, y: 332.0);
+        expect(
+          Town3dStagePainter.resolvePlayerSeat(
+            scene3d: scene,
+            playerPose: CreatorPose.idle,
+            roomPlaySnapshot: occupiedCtrl.snapshot,
+            playerPos: spawn,
+          ),
+          isNull,
+        );
+        expect(
+          Town3dStagePainter.resolveNpcSeat(
+            scene3d: scene,
+            npcId: 'mama',
+            isWalking: false,
+            roomPlaySnapshot: occupiedCtrl.snapshot,
+            npcPos: familyHouseFrontSafeSpots['mama_rail_spot'],
+          ),
+          isNull,
+        );
+
+        final snap = TownSnapshot(
+          currentBuildingId: room.buildingId,
+          currentRoomId: room.id,
+          timeBlock: TownTimeBlock.morning,
+          townDay: 1,
+          money: 25,
+          appearance: CreatorCatalog.defaultKidAppearance,
+        );
+        final frame = StoryFrame(scene.width, scene.height, 1);
+        final cam = bundle.cameraAt(spawn.x, spawn.y, zoom: 1, frame: frame);
+        final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
+
+        final occupiedAtSpawn = Uint32List(frame.w * frame.h);
+        bundle.renderFrame(
+          engine: engine,
+          display: occupiedAtSpawn,
+          frame: frame,
+          cam: cam,
+          snapshot: snap,
+          pack: pack,
+          isHomeBuilding: true,
+          activeFlags: const {},
+          activeHomeItemToggles: const {},
+          playerX: spawn.x,
+          playerY: spawn.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: creators,
+          angledSpritePack: angledCreators,
+          companionNpcId: 'mama',
+          companionPosition: familyHouseFrontSafeSpots['mama_rail_spot'],
+          roomPlaySnapshot: occupiedCtrl.snapshot,
+        );
+
+        final vacantAtSpawn = Uint32List(frame.w * frame.h);
+        bundle.renderFrame(
+          engine: engine,
+          display: vacantAtSpawn,
+          frame: frame,
+          cam: cam,
+          snapshot: snap,
+          pack: pack,
+          isHomeBuilding: true,
+          activeFlags: const {},
+          activeHomeItemToggles: const {},
+          playerX: spawn.x,
+          playerY: spawn.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: creators,
+          angledSpritePack: angledCreators,
+          companionNpcId: 'mama',
+          companionPosition: familyHouseFrontSafeSpots['mama_rail_spot'],
+          roomPlaySnapshot: vacantCtrl.snapshot,
+        );
+
+        final seatedAtChairs = Uint32List(frame.w * frame.h);
+        bundle.renderFrame(
+          engine: engine,
+          display: seatedAtChairs,
+          frame: frame,
+          cam: cam,
+          snapshot: snap,
+          pack: pack,
+          isHomeBuilding: true,
+          activeFlags: const {},
+          activeHomeItemToggles: const {},
+          playerX: kidSeat.standPoint.x,
+          playerY: kidSeat.standPoint.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: creators,
+          angledSpritePack: angledCreators,
+          companionNpcId: 'mama',
+          companionPosition: mamaSeat.standPoint,
+          roomPlaySnapshot: occupiedCtrl.snapshot,
+        );
+
+        expect(_pixelDiff(occupiedAtSpawn, vacantAtSpawn), 0);
+        expect(_pixelDiff(occupiedAtSpawn, seatedAtChairs), greaterThan(100));
+      },
+    );
+
     test('window opening + shutter flanks hit-test cleanly in SE and SW with Abuela visible', () {
       final bundle = buildFrontBundle();
       final scene = bundle.scene3d!;
@@ -712,7 +863,7 @@ void main() {
         'lib/src/town_3d_stage_painter.dart': 700,
         'lib/src/rooms/specs/front_parts.dart': 900,
         'lib/src/rooms/specs/front.dart': 900,
-        'lib/src/town_room_visuals.dart': 2150,
+        'lib/src/town_room_visuals.dart': 2250,
       };
       for (final entry in caps.entries) {
         final file = File(entry.key);

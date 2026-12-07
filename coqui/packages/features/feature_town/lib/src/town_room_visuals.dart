@@ -1080,6 +1080,7 @@ class TownRoomVisualBundle {
             playerPose: playerPose,
             explicitSeatId: playerSeatId,
             roomPlaySnapshot: roomPlaySnapshot,
+            playerPos: (x: playerX, y: playerY),
           )
         : null;
     final effectivePlayerYaw = playerSeat?.facingYaw ?? playerWorldYaw;
@@ -1292,13 +1293,6 @@ class TownRoomVisualBundle {
       layout.sizeH - 12.0,
     );
 
-    TownPicRect hitRectFor(double cx, double cy, double w, double h) => (
-      x: TownRoomArt.clampDouble(cx - w / 2, 0.0, pictureW - w),
-      y: TownRoomArt.clampDouble(cy - (h - 2), 0.0, pictureH - h),
-      w: w,
-      h: h,
-    );
-
     final placedActors = <({double x, double y})>[
       (x: clampedPlayer.x, y: clampedPlayer.y),
     ];
@@ -1311,14 +1305,6 @@ class TownRoomVisualBundle {
             seat: playerSeat,
             fallbackYaw: effectivePlayerYaw ?? math.pi / 2,
             shadowR: 0.45,
-          )
-        : null;
-    final playerRect3d = playerPlace != null
-        ? hitRectFor(
-            playerPlace.sx,
-            playerPlace.sy,
-            playerRoomSprite.w.toDouble(),
-            playerRoomSprite.h.toDouble(),
           )
         : null;
     if (playerPlace != null) {
@@ -1388,6 +1374,21 @@ class TownRoomVisualBundle {
       }
     }
 
+    TownPicRect hitRectFor(double cx, double cy, double w, double h) => (
+      x: TownRoomArt.clampDouble(cx - w / 2, 0.0, pictureW - w),
+      y: TownRoomArt.clampDouble(cy - (h - 2), 0.0, pictureH - h),
+      w: w,
+      h: h,
+    );
+    final playerRect3d = playerPlace != null
+        ? hitRectFor(
+            playerPlace.sx,
+            playerPlace.sy,
+            playerRoomSprite.w.toDouble(),
+            playerRoomSprite.h.toDouble(),
+          )
+        : null;
+
     bool rectsOverlap(TownPicRect a, TownPicRect b) =>
         a.x < b.x + b.w &&
         a.x + a.w > b.x &&
@@ -1435,6 +1436,10 @@ class TownRoomVisualBundle {
     for (final npc in npcs) {
       final isCompanion = npc.id == effectiveCompanionId;
       final isWalkingNpc = isCompanion && companionPose == TownNpcPose.walk;
+      final explicitSpot = explicitSpotFor(npc);
+      final npcFloorPos = isCompanion && companionPosition != null
+          ? companionPosition
+          : explicitSpot;
       final npcSeat = bake3d != null
           ? Town3dStagePainter.resolveNpcSeat(
               scene3d: scene3d!,
@@ -1442,9 +1447,9 @@ class TownRoomVisualBundle {
               isWalking: isWalkingNpc,
               explicitNpcSeatIds: npcSeatIds,
               roomPlaySnapshot: roomPlaySnapshot,
+              npcPos: npcFloorPos,
             )
           : null;
-      final explicitSpot = explicitSpotFor(npc);
       final ({double x, double y}) initialSpot;
       if (npcSeat != null) {
         initialSpot = npcSeat.standPoint;
@@ -1802,41 +1807,24 @@ class TownRoomVisualBundle {
       post.add(() => TownRoomFx.dim(engine, .72, .76, .88));
     }
 
-    void addCue(String id, Sprite s, double x, double y, {int alpha = 255}) =>
-        feedback.add(
-          TownSpriteActor(
-            id: id,
-            sprite: s,
-            x: TownRoomArt.clampDouble(
-              x,
-              0.0,
-              math.max(0.0, layout.sizeW - s.w.toDouble()),
-            ),
-            y: TownRoomArt.clampDouble(
-              y,
-              0.0,
-              math.max(0.0, layout.sizeH - s.h.toDouble()),
-            ),
-            anchorX: 0,
-            anchorY: 0,
-            alpha: alpha,
-          ),
-        );
-
     // 2b. Subtle locked dim brackets over A2+ touch areas in A1.
     if (lockedTouchAreaIds.isNotEmpty) {
       for (final ta in layout.touchAreas) {
         if (!lockedTouchAreaIds.contains(ta.id)) continue;
-        addCue(
-          'locked_area_${ta.id}',
-          TownRoomArt.buildHighlightBracketSprite(
-            ta.w.round() + 2,
-            ta.h.round() + 2,
-            color: TownRoomArt.creamShade,
+        feedback.add(
+          TownSpriteActor(
+            id: 'locked_area_${ta.id}',
+            sprite: TownRoomArt.buildHighlightBracketSprite(
+              ta.w.round() + 2,
+              ta.h.round() + 2,
+              color: TownRoomArt.creamShade,
+            ),
+            x: ta.x - 1,
+            y: ta.y - 1,
+            anchorX: 0,
+            anchorY: 0,
+            alpha: 165,
           ),
-          ta.x - 1,
-          ta.y - 1,
-          alpha: 165,
         );
       }
     }
@@ -1853,7 +1841,8 @@ class TownRoomVisualBundle {
       }
     }
 
-    // 3b. Active A1 teacher target item rim, bouncing pip, & guided doorway bracket + floor arrow.
+    // 3b. Active A1 teacher target item rim, bouncing pip, & guided doorway
+    // bracket + floor arrow.
     if (guidedTargetItemId != null &&
         !listeningOptionItemIds.contains(guidedTargetItemId)) {
       final rect = _rectForItemOrTouchArea(guidedTargetItemId);
@@ -1865,18 +1854,27 @@ class TownRoomVisualBundle {
         final bounce = animTick == 0
             ? 0
             : const [0, -1, -2, -1][(animTick ~/ 3) % 4];
-        addCue(
-          'guided_prop_arrow_$guidedTargetItemId',
-          Town3dStagePainter.buildGuidedPipSprite(color),
-          TownRoomArt.clampDouble(
-            rect.x + rect.w / 2 - 3.5,
-            1.0,
-            math.max(1.0, layout.sizeW - 8.0),
-          ),
-          TownRoomArt.clampDouble(
-            rect.y - 7.0 + bounce,
-            1.0,
-            math.max(1.0, layout.sizeH - 6.0),
+        final pip = Buf(7, 5);
+        pip.rect(2, 0, 3, 2, TownRoomArt.amberSoft);
+        pip.rect(1, 2, 5, 1, color);
+        pip.rect(2, 3, 3, 1, color);
+        pip.px(3, 4, TownRoomArt.outline);
+        feedback.add(
+          TownSpriteActor(
+            id: 'guided_prop_arrow_$guidedTargetItemId',
+            sprite: pip.done(),
+            x: TownRoomArt.clampDouble(
+              rect.x + rect.w / 2 - 3.5,
+              1.0,
+              math.max(1.0, layout.sizeW - 8.0),
+            ),
+            y: TownRoomArt.clampDouble(
+              rect.y - 7.0 + bounce,
+              1.0,
+              math.max(1.0, layout.sizeH - 6.0),
+            ),
+            anchorX: 0,
+            anchorY: 0,
           ),
         );
       }
@@ -1908,30 +1906,56 @@ class TownRoomVisualBundle {
         final color = (animTick & 2) == 0
             ? TownRoomArt.amber
             : TownRoomArt.amberSoft;
-        addCue(
-          'guided_doorway_$guidedDoorwayId',
-          TownRoomArt.buildHighlightBracketSprite(bw, bh, color: color),
-          doorRect.x - 1,
-          doorRect.y - 1,
+        feedback.add(
+          TownSpriteActor(
+            id: 'guided_doorway_$guidedDoorwayId',
+            sprite: TownRoomArt.buildHighlightBracketSprite(
+              bw,
+              bh,
+              color: color,
+            ),
+            x: TownRoomArt.clampDouble(
+              doorRect.x - 1,
+              0.0,
+              math.max(0.0, layout.sizeW - bw.toDouble()),
+            ),
+            y: TownRoomArt.clampDouble(
+              doorRect.y - 1,
+              0.0,
+              math.max(0.0, layout.sizeH - bh.toDouble()),
+            ),
+            anchorX: 0,
+            anchorY: 0,
+          ),
         );
         final arrowBounce = animTick == 0
             ? 0
             : const [0, -1, -2, -1][(animTick ~/ 3) % 4];
+        final arrow = Buf(9, 6);
+        arrow.px(4, 0, color);
+        arrow.rect(3, 1, 3, 1, TownRoomArt.amberSoft);
+        arrow.rect(2, 2, 5, 1, color);
+        arrow.rect(3, 3, 3, 2, color);
+        arrow.rect(3, 5, 3, 1, TownRoomArt.outline);
         final arrowY = doorRect.y + doorRect.h + 2.0 <= layout.sizeH - 7.0
             ? doorRect.y + doorRect.h + 2.0 + arrowBounce
             : math.max(2.0, doorRect.y - 8.0 + arrowBounce);
-        addCue(
-          'guided_doorway_arrow_$guidedDoorwayId',
-          Town3dStagePainter.buildGuidedArrowSprite(color),
-          TownRoomArt.clampDouble(
-            doorRect.x + doorRect.w / 2 - 4.5,
-            1.0,
-            math.max(1.0, layout.sizeW - 10.0),
-          ),
-          TownRoomArt.clampDouble(
-            arrowY,
-            1.0,
-            math.max(1.0, layout.sizeH - 7.0),
+        feedback.add(
+          TownSpriteActor(
+            id: 'guided_doorway_arrow_$guidedDoorwayId',
+            sprite: arrow.done(),
+            x: TownRoomArt.clampDouble(
+              doorRect.x + doorRect.w / 2 - 4.5,
+              1.0,
+              math.max(1.0, layout.sizeW - 10.0),
+            ),
+            y: TownRoomArt.clampDouble(
+              arrowY,
+              1.0,
+              math.max(1.0, layout.sizeH - 7.0),
+            ),
+            anchorX: 0,
+            anchorY: 0,
           ),
         );
       }
@@ -1958,11 +1982,15 @@ class TownRoomVisualBundle {
         final hy = primaryNpcRect != null
             ? primaryNpcRect.y + 18
             : layout.sizeH * 0.42;
-        addCue(
-          'held_correction_badge',
-          TownRoomArt.buildHeldItemBadgeSprite(heldSprite),
-          TownRoomArt.clampDouble(hx, 4.0, layout.sizeW - 26.0),
-          TownRoomArt.clampDouble(hy, 4.0, layout.sizeH - 26.0),
+        feedback.add(
+          TownSpriteActor(
+            id: 'held_correction_badge',
+            sprite: TownRoomArt.buildHeldItemBadgeSprite(heldSprite),
+            x: TownRoomArt.clampDouble(hx, 4.0, layout.sizeW - 26.0),
+            y: TownRoomArt.clampDouble(hy, 4.0, layout.sizeH - 26.0),
+            anchorX: 0,
+            anchorY: 0,
+          ),
         );
       }
     }
@@ -1974,11 +2002,23 @@ class TownRoomVisualBundle {
         final counterSpot =
             layout.spots['counter'] ??
             (x: layout.sizeW * 0.5, y: layout.sizeH * 0.55);
-        addCue(
-          'counter_placed_item',
-          TownRoomArt.buildHeldItemBadgeSprite(counterSprite),
-          TownRoomArt.clampDouble(counterSpot.x - 11, 4.0, layout.sizeW - 26.0),
-          TownRoomArt.clampDouble(counterSpot.y - 20, 4.0, layout.sizeH - 26.0),
+        feedback.add(
+          TownSpriteActor(
+            id: 'counter_placed_item',
+            sprite: TownRoomArt.buildHeldItemBadgeSprite(counterSprite),
+            x: TownRoomArt.clampDouble(
+              counterSpot.x - 11,
+              4.0,
+              layout.sizeW - 26.0,
+            ),
+            y: TownRoomArt.clampDouble(
+              counterSpot.y - 20,
+              4.0,
+              layout.sizeH - 26.0,
+            ),
+            anchorX: 0,
+            anchorY: 0,
+          ),
         );
       }
     }
@@ -1989,15 +2029,29 @@ class TownRoomVisualBundle {
           _rectForTouchAreaId(highlightTouchAreaId) ??
           _rectForItemOrTouchArea(highlightTouchAreaId);
       if (rect != null) {
-        addCue(
-          'free_tap_sparkle',
-          TownRoomArt.buildSparkleBurstSprite(
-            rect.w.round() + 8,
-            rect.h.round() + 8,
-            animTick: animTick,
+        final sparkleW = rect.w.round() + 8;
+        final sparkleH = rect.h.round() + 8;
+        feedback.add(
+          TownSpriteActor(
+            id: 'free_tap_sparkle',
+            sprite: TownRoomArt.buildSparkleBurstSprite(
+              sparkleW,
+              sparkleH,
+              animTick: animTick,
+            ),
+            x: TownRoomArt.clampDouble(
+              rect.x - 4,
+              0.0,
+              (layout.sizeW - sparkleW).toDouble(),
+            ),
+            y: TownRoomArt.clampDouble(
+              rect.y - 4,
+              0.0,
+              (layout.sizeH - sparkleH).toDouble(),
+            ),
+            anchorX: 0,
+            anchorY: 0,
           ),
-          rect.x - 4,
-          rect.y - 4,
         );
       }
     }
@@ -2008,11 +2062,27 @@ class TownRoomVisualBundle {
         final rect = placedItemRects[activeId];
         if (rect == null) continue;
         final pulseOffset = (animTick % 4) < 2 ? 0 : -2;
-        addCue(
-          'active_anim_$activeId',
-          TownRoomArt.buildSparkleBurstSprite(16, 16, animTick: animTick + 1),
-          rect.x + rect.w / 2 - 8,
-          rect.y - 12 + pulseOffset,
+        feedback.add(
+          TownSpriteActor(
+            id: 'active_anim_$activeId',
+            sprite: TownRoomArt.buildSparkleBurstSprite(
+              16,
+              16,
+              animTick: animTick + 1,
+            ),
+            x: TownRoomArt.clampDouble(
+              rect.x + rect.w / 2 - 8,
+              0.0,
+              layout.sizeW - 16.0,
+            ),
+            y: TownRoomArt.clampDouble(
+              rect.y - 12 + pulseOffset,
+              0.0,
+              layout.sizeH - 16.0,
+            ),
+            anchorX: 0,
+            anchorY: 0,
+          ),
         );
       }
     }
