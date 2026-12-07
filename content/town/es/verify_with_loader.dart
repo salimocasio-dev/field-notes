@@ -1045,6 +1045,33 @@ Future<void> main() async {
       '${entry.key} staged Porch item fields mismatch',
     );
   }
+  const expectedA1PorchWired = <String, String>{
+    'item_plant': 'a1_tap_plant',
+    'item_mailbox': 'a1_tap_mailbox',
+    'item_umbrella': 'a1_tap_umbrella',
+  };
+  for (final entry in expectedA1PorchWired.entries) {
+    final item = pack.items[entry.key];
+    _assert(item != null, 'missing A1 Porch item ${entry.key}');
+    _assert(
+      item!.forms['clipId'] == entry.value,
+      '${entry.key} forms.clipId must be ${entry.value}, got ${item.forms['clipId']}',
+    );
+    _assert(
+      item.tags.contains('countable') &&
+          item.tags.contains('stage:a1_1') &&
+          !item.tags.contains('quest_lookup'),
+      '${entry.key} tags mismatch: ${item.tags}',
+    );
+  }
+  _assert(
+    pack.items['item_dress']?.forms['clipId'] == 'tap_dress',
+    'item_dress forms.clipId must be tap_dress',
+  );
+  _assert(
+    pack.items['item_glasses']?.forms['clipId'] == 'tap_glasses',
+    'item_glasses forms.clipId must be tap_glasses',
+  );
   const expectedPorchTapClips = <String, String>{
     'a1_tap_plant': 'la mata',
     'a1_tap_mailbox': 'el buzón',
@@ -1054,14 +1081,24 @@ Future<void> main() async {
   };
   for (final entry in expectedPorchTapClips.entries) {
     final clip = pack.audioManifest[entry.key];
-    _assert(clip != null, 'missing staged Wave 1 Porch tap clip ${entry.key}');
+    _assert(clip != null, 'missing Wave 1 Porch tap clip ${entry.key}');
+    final rawClip = rawClips[entry.key] as Map<String, dynamic>?;
+    _assert(
+      rawClip?['recordedVoice'] == 'voice_thlgpp3y3u7y',
+      '${entry.key} recordedVoice mismatch: ${rawClip?['recordedVoice']}',
+    );
     _assert(
       clip!.speakerId == 'mama' &&
           clip.voiceId == 'mama__es-PR' &&
           clip.style == 'A1 Gentle Slow.' &&
           clip.text == entry.value &&
           clip.metadata['wave'] == 1,
-      '${entry.key} staged Wave 1 Porch tap clip mismatch',
+      '${entry.key} Wave 1 Porch tap clip mismatch',
+    );
+    final mp3File = File('${repoRoot.path}/content/town/es/${clip.path}');
+    _assert(
+      mp3File.existsSync() && mp3File.lengthSync() > 0,
+      '${entry.key} missing non-empty mp3 at ${mp3File.path}',
     );
   }
   const familyHouseRooms = <String>[

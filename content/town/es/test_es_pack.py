@@ -2450,6 +2450,22 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertEqual(forms.get("gender"), gender, iid)
       self.assertEqual(forms.get("article"), article, iid)
 
+    expected_a1_porch_wired = {
+      "item_plant": "a1_tap_plant",
+      "item_mailbox": "a1_tap_mailbox",
+      "item_umbrella": "a1_tap_umbrella",
+    }
+    for iid, expected_cid in expected_a1_porch_wired.items():
+      item = self.items_by_id.get(iid)
+      self.assertIsNotNone(item, f"Missing A1 Porch item {iid}")
+      self.assertEqual(item.get("forms", {}).get("clipId"), expected_cid, iid)
+      tags = set(item.get("tags", []))
+      self.assertTrue({"countable", "stage:a1_1"} <= tags, f"{iid} missing countable/stage:a1_1 tags: {tags}")
+      self.assertNotIn("quest_lookup", tags, f"{iid} still has temporary quest_lookup tag")
+
+    self.assertEqual(self.items_by_id["item_dress"].get("forms", {}).get("clipId"), "tap_dress")
+    self.assertEqual(self.items_by_id["item_glasses"].get("forms", {}).get("clipId"), "tap_glasses")
+
     expected_porch_tap_clips = {
       "a1_tap_plant": "la mata",
       "a1_tap_mailbox": "el buzón",
@@ -2459,12 +2475,14 @@ class SpanishTownPackTest(unittest.TestCase):
     }
     for cid, expected_text in expected_porch_tap_clips.items():
       clip = clips.get(cid)
-      self.assertIsNotNone(clip, f"Missing staged Wave 1 Porch tap clip {cid}")
+      self.assertIsNotNone(clip, f"Missing Wave 1 Porch tap clip {cid}")
+      self.assertEqual(clip.get("recordedVoice"), "voice_thlgpp3y3u7y", cid)
       self.assertEqual(clip["speakerId"], "mama", cid)
       self.assertEqual(clip["voiceId"], "mama__es-PR", cid)
       self.assertEqual(clip["style"], "A1 Gentle Slow.", cid)
       self.assertEqual(clip["text"], expected_text, cid)
       self.assertEqual(clip["metadata"].get("wave"), 1, cid)
+      assert_recorded_clip(cid, "porch_tap")
 
     family_house_rooms = (
       "family_house_front",
