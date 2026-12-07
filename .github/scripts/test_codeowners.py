@@ -42,6 +42,7 @@ MUST_MATCH = (
     "coqui/packages/core/coqui_platform/assets/elevenlabs/lib.iife.js",
     "coqui/app/android/app/build.gradle.kts",
     "coqui/tool/check_boundaries.dart",
+    "coqui/tool/file_size_ratchet.json",
 )
 
 KEY_SUMMARY_PATHS = (
