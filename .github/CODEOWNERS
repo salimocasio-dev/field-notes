@@ -35,6 +35,7 @@
 /coqui/packages/core/coqui_platform/lib/src/web/el_conv.dart @salimocasio-dev
 /coqui/packages/core/coqui_platform/assets/elevenlabs/ @salimocasio-dev
 
-# Android release config and boundary guard
+# Android release config, boundary guard, and file-size ratchet ceilings
 /coqui/app/android/app/build.gradle.kts @salimocasio-dev
 /coqui/tool/check_boundaries.dart @salimocasio-dev
+/coqui/tool/file_size_ratchet.json @salimocasio-dev
