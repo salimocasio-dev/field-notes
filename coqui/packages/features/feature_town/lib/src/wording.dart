@@ -266,4 +266,13 @@ abstract final class TownWording {
   static const String drinkActionSemantic = 'Drink';
   static const String putDownActionButton = 'Put down';
   static const String putDownActionSemantic = 'Put down';
+
+  // Subtitle word glosses & offline dictionary fallback
+  static const String wordNotInDictionary = 'Not in the dictionary yet.';
+  static String wordMeaningGloss(String headword, String meaning) =>
+      '$headword — $meaning';
+  static String joinWordMeaningGlosses(Iterable<String> glosses) =>
+      glosses.join(' · ');
+  static String wordNotInDictionaryGloss(String word) =>
+      '$word — $wordNotInDictionary';
 }

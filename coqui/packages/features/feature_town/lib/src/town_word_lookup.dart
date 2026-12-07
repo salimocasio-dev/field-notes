@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
+import 'package:feature_town/src/wording.dart';
 
 /// Accent-aware and punctuation-stripping word lookup index over a [TownPack].
 ///
@@ -80,6 +81,36 @@ final class TownWordLookup {
     final built = TownWordLookup._(pack.language, exactLower, folded);
     _packCache[pack] = built;
     return built;
+  }
+
+  /// Returns [dictionary] when its [WordDictionary.languageCode] matches
+  /// [pack]'s [Language.code], otherwise `null`.
+  static WordDictionary? dictionaryForPack(
+    TownPack pack,
+    WordDictionary? dictionary,
+  ) {
+    if (dictionary != null && dictionary.languageCode == pack.language.code) {
+      return dictionary;
+    }
+    return null;
+  }
+
+  /// Formats up to two distinct non-empty [DictionaryMeaning] entries into a
+  /// single chip gloss, or `null` when no valid entries remain.
+  static String? formatDictionaryGloss(List<DictionaryMeaning> meanings) {
+    final seenHeadwords = <String>{};
+    final parts = <String>[];
+    for (final entry in meanings) {
+      final headword = entry.headword.trim();
+      final meaning = entry.meaning.trim();
+      if (headword.isEmpty || meaning.isEmpty) continue;
+      final dedupeKey = headword.toLowerCase();
+      if (!seenHeadwords.add(dedupeKey)) continue;
+      parts.add(TownWording.wordMeaningGloss(headword, meaning));
+      if (parts.length == 2) break;
+    }
+    if (parts.isEmpty) return null;
+    return TownWording.joinWordMeaningGlosses(parts);
   }
 
   /// Strips leading and trailing punctuation/non-letter/non-digit characters

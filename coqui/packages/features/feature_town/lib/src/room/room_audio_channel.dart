@@ -48,6 +48,7 @@ final class RoomAudioChannel extends ChangeNotifier {
   RoomAudioChannel({
     required this.clips,
     required this.unrecordedClipIds,
+    this.phoneVoice,
     this.onWordsProven,
     this.onBeatStart,
     this.onSequenceEnd,
@@ -55,6 +56,7 @@ final class RoomAudioChannel extends ChangeNotifier {
   });
 
   final ClipPlayer clips;
+  final PhoneVoice? phoneVoice;
 
   /// Shared with the screen. The channel only ever adds to it.
   final Set<String> unrecordedClipIds;
@@ -67,6 +69,7 @@ final class RoomAudioChannel extends ChangeNotifier {
   int _generation = 0;
   Timer? _gapTimer;
   Completer<void>? _gapCompleter;
+  Future<void>? _pendingVoiceStop;
   RoomBeat? _current;
   String? _currentClipId;
   bool _disposed = false;
@@ -127,6 +130,59 @@ final class RoomAudioChannel extends ChangeNotifier {
   /// A tapped word's gloss: interrupts the voice but keeps the caption.
   Future<void> sayWordGloss(String clipId) => playOneShotEffectClip(clipId);
 
+  /// Stops any active offline phone voice playback without interrupting clips.
+  void stopPhoneVoice() {
+    if (_disposed) return;
+    final voiceStop = _stopPhoneVoice();
+    _pendingVoiceStop = voiceStop;
+    unawaited(voiceStop);
+  }
+
+  /// Speaks [text] using the offline [phoneVoice] when available and unmuted.
+  Future<void> sayWordWithPhoneVoice(
+    String text, {
+    required String locale,
+  }) async {
+    if (_disposed) return;
+    final trimmed = text.trim();
+    if (!_canSpeakPhoneVoice(trimmed, locale)) return;
+    final gen = _interrupt();
+    await _speakAtGeneration(gen, trimmed, locale);
+  }
+
+  /// Plays [clipId] if recorded, otherwise falls back to speaking
+  /// [fallbackText] with [phoneVoice].
+  Future<void> sayWordGlossWithFallback(
+    String? clipId, {
+    required String fallbackText,
+    required String locale,
+  }) async {
+    if (_disposed) return;
+    final id = clipId?.trim();
+    if (id != null && id.isNotEmpty && !unrecordedClipIds.contains(id)) {
+      final gen = _interrupt();
+      final failed = await clips.preload(<String>[id]);
+      if (!failed.contains(id)) {
+        if (_stale(gen)) return;
+        await clips.stop();
+        if (_stale(gen)) return;
+        await clips.play(id);
+        if (!_stale(gen)) onSequenceEnd?.call();
+        return;
+      }
+      unrecordedClipIds.add(id);
+      if (_stale(gen)) return;
+      final trimmed = fallbackText.trim();
+      if (!_canSpeakPhoneVoice(trimmed, locale)) {
+        if (!_stale(gen)) onSequenceEnd?.call();
+        return;
+      }
+      await _speakAtGeneration(gen, trimmed, locale);
+      return;
+    }
+    await sayWordWithPhoneVoice(fallbackText, locale: locale);
+  }
+
   /// Plays one clip over nothing else, leaving [current] untouched.
   Future<void> playOneShotEffectClip(String clipId) async {
     if (_disposed) return;
@@ -175,7 +231,48 @@ final class RoomAudioChannel extends ChangeNotifier {
     _gapCompleter = null;
     if (waiting != null && !waiting.isCompleted) waiting.complete();
     unawaited(clips.stop());
+    final voiceStop = _stopPhoneVoice();
+    _pendingVoiceStop = voiceStop;
+    unawaited(voiceStop);
     return _generation;
+  }
+
+  Future<void> _stopPhoneVoice() async {
+    final voice = phoneVoice;
+    if (voice == null) return;
+    try {
+      await voice.stop();
+    } on Object {
+      // Best-effort offline voice stop.
+    }
+  }
+
+  bool _canSpeakPhoneVoice(String trimmedText, String locale) {
+    final voice = phoneVoice;
+    if (trimmedText.isEmpty || voice == null || clips.muted) return false;
+    try {
+      return voice.canSpeak(locale);
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<void> _speakAtGeneration(
+    int gen,
+    String trimmedText,
+    String locale,
+  ) async {
+    final voice = phoneVoice;
+    if (voice == null) return;
+    await clips.stop();
+    await _pendingVoiceStop;
+    if (_stale(gen) || clips.muted) return;
+    try {
+      await voice.speak(trimmedText, locale: locale);
+    } on Object {
+      // Best-effort offline voice playback.
+    }
+    if (!_stale(gen)) onSequenceEnd?.call();
   }
 
   void _clearCurrent() {
