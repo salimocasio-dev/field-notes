@@ -11,7 +11,7 @@ import 'package:feature_town/src/town_room_visuals.dart';
 
 void _noop() {}
 void _noopDoor(TownRoomDoorway d) {}
-void _noopBlocked(TownRoomDoorway d, {required bool react}) {}
+void _noopReached(TownRoomDoorway d, {required bool react}) {}
 
 /// What the screen does for [RoomActorsController]. Everything that is not
 /// the kid's own walking stays on the screen side of this line.
@@ -20,8 +20,7 @@ final class RoomActorsHost {
     required this.reduceMotion,
     required this.canOpenMap,
     required this.timeBlock,
-    this.gatedDoorwayId = _nullId,
-    this.gatedDoorUnlocked = _false,
+    this.isScriptDoorway = _never,
     this.spotById = _nullSpot,
     this.turnCorner = _noopCorner,
     this.requestRender = _noop,
@@ -33,13 +32,11 @@ final class RoomActorsHost {
     this.onDrinkHeld = _noop,
     this.onFloorTap = _noopFloor,
     this.onDoorwayActivated = _noop,
-    this.onGatedDoorBlocked = _noopBlocked,
-    this.onGatedDoorOpened = _noopDoor,
+    this.onScriptDoorReached = _noopReached,
     this.onEnterDoorway = _noopDoor,
   });
 
-  static String? _nullId() => null;
-  static bool _false() => false;
+  static bool _never(String id) => false;
   static TownPoint? _nullSpot(String id) => null;
   static void _noopCorner(TownRoomCorner c) {}
   static void _noopPoint(TownPoint p) {}
@@ -53,9 +50,8 @@ final class RoomActorsHost {
   final bool Function() canOpenMap;
   final TownTimeBlock Function() timeBlock;
 
-  /// The script's gated doorway, and whether it is open.
-  final String? Function() gatedDoorwayId;
-  final bool Function() gatedDoorUnlocked;
+  /// Whether the room script decides what [doorwayId] does.
+  final bool Function(String doorwayId) isScriptDoorway;
 
   final TownPoint? Function(String spotId) spotById;
   final void Function(TownRoomCorner corner) turnCorner;
@@ -73,10 +69,10 @@ final class RoomActorsHost {
   final void Function({required bool is3d, required VoidCallback walk})
   onFloorTap;
   final VoidCallback onDoorwayActivated;
-  final void Function(TownRoomDoorway door, {required bool react})
-  onGatedDoorBlocked;
 
-  final void Function(TownRoomDoorway door) onGatedDoorOpened;
+  /// The kid is at a script doorway; the script may then send them through.
+  final void Function(TownRoomDoorway door, {required bool react})
+  onScriptDoorReached;
   final void Function(TownRoomDoorway door) onEnterDoorway;
 }
 
@@ -303,14 +299,12 @@ class RoomActorsController {
     playerDirection = CreatorDirection.front;
   }
 
-  /// The kid is at [door]: the gated door may stay shut, else they go through.
+  /// The kid is at [door]: a script doorway asks the script, else they go
+  /// through.
   void _arriveAtDoorway(TownRoomDoorway door, {bool react = false}) {
-    if (host.gatedDoorwayId() == door.id) {
-      if (!host.gatedDoorUnlocked()) {
-        host.onGatedDoorBlocked(door, react: react);
-        return;
-      }
-      host.onGatedDoorOpened(door);
+    if (host.isScriptDoorway(door.id)) {
+      host.onScriptDoorReached(door, react: react);
+      return;
     }
     disarmedDoorwayIds.add(door.id);
     _pendingAction = null;
@@ -363,7 +357,7 @@ class RoomActorsController {
       case final RoomTapBound bound:
         _forgetDoorwayWalk();
         facePropKey = bound.touchAreaId;
-        final spotId = bound.binding.standSpotId;
+        final spotId = bound.target.standSpotId;
         final spot = spotId == null ? null : host.spotById(spotId);
         final area = bound.area;
         final dest = area != null
@@ -401,15 +395,14 @@ class RoomActorsController {
   }
 
   void _tapDoor(TownRoomDoorway door, TownRoomVisualBundle bundle) {
-    final gated = host.gatedDoorwayId() == door.id;
-    if (gated && !host.gatedDoorUnlocked()) {
+    if (host.isScriptDoorway(door.id)) {
       pendingDoorway = null;
       walkSuppressDoorwayId = host.reduceMotion() ? null : door.id;
       disarmedDoorwayIds.add(door.id);
       _walkThenAct(
         bundle.doorwayThresholdPoint(door),
         bundle,
-        () => host.onGatedDoorBlocked(door, react: true),
+        () => host.onScriptDoorReached(door, react: true),
       );
       return;
     }

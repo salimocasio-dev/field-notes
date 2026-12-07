@@ -11,5 +11,7 @@ abstract final class TownMotion {
   static final Duration captionAutoFadeDelay = NocheMotion.ms(2500);
   static const Duration captionFade = NocheMotion.quick;
   static const Duration cornerSwitchFade = NocheMotion.quick;
+  static final Duration questToastDisplay = NocheMotion.ms(2500);
+  static const Duration questToastFade = NocheMotion.quick;
   static const Duration idleNudgeDelay = Duration(seconds: 10);
 }

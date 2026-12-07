@@ -6,7 +6,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/quests/town_porch_script.dart';
+import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'repo_root.dart';
+import 'town_porch_helpers.dart';
 import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
 
@@ -107,14 +108,14 @@ void main() {
 
   group('scripted spots', () {
     test('her first placement is direct and remembers the spot', () {
-      final npc = placedAt(TownPorchScript.mamaRailSpotId);
+      final npc = placedAt(PorchRoomScript.mamaRailSpotId);
       expect(npc.position, isNotNull);
       expect(npc.target, isNull);
-      expect(npc.lastSpotId, TownPorchScript.mamaRailSpotId);
+      expect(npc.lastSpotId, PorchRoomScript.mamaRailSpotId);
     });
 
     test('a re-sync of the same spot does not move her', () {
-      final npc = placedAt(TownPorchScript.mamaRailSpotId);
+      final npc = placedAt(PorchRoomScript.mamaRailSpotId);
       final before = npc.position;
       // she has been nudged off the spot, but the spot is still the same one
       npc.x = npc.x! + 40;
@@ -122,7 +123,7 @@ void main() {
       for (var i = 0; i < 3; i++) {
         npc.syncToSpot(
           bundle,
-          TownPorchScript.mamaRailSpotId,
+          PorchRoomScript.mamaRailSpotId,
           _spot,
           snap: false,
           reduceMotion: false,
@@ -134,12 +135,12 @@ void main() {
     });
 
     test('a new spot id starts a calm walk, and she arrives', () {
-      final npc = placedAt(TownPorchScript.mamaRailSpotId);
+      final npc = placedAt(PorchRoomScript.mamaRailSpotId);
       final from = npc.position!;
       expect(
         npc.syncToSpot(
           bundle,
-          TownPorchScript.mamaFlowersSpotId,
+          PorchRoomScript.mamaFlowersSpotId,
           _spot,
           snap: false,
           reduceMotion: false,
@@ -148,7 +149,7 @@ void main() {
       );
       expect(npc.target, isNotNull);
       expect(npc.position, from);
-      expect(npc.lastSpotId, TownPorchScript.mamaFlowersSpotId);
+      expect(npc.lastSpotId, PorchRoomScript.mamaFlowersSpotId);
       var ticks = 0;
       while (npc.target != null && ticks < 600) {
         npc.step(bundle);
@@ -159,10 +160,10 @@ void main() {
     });
 
     test('a walk in progress is redirected by the next new spot', () {
-      final npc = placedAt(TownPorchScript.mamaRailSpotId);
+      final npc = placedAt(PorchRoomScript.mamaRailSpotId);
       npc.syncToSpot(
         bundle,
-        TownPorchScript.mamaFlowersSpotId,
+        PorchRoomScript.mamaFlowersSpotId,
         _spot,
         snap: false,
         reduceMotion: false,
@@ -170,7 +171,7 @@ void main() {
       final first = npc.target;
       npc.syncToSpot(
         bundle,
-        TownPorchScript.mamaWindowChatSpotId,
+        PorchRoomScript.mamaWindowChatSpotId,
         _spot,
         snap: false,
         reduceMotion: false,
@@ -180,23 +181,23 @@ void main() {
 
     test('snap and reduce motion put her there at once', () {
       for (final mode in ['snap', 'reduce']) {
-        final npc = placedAt(TownPorchScript.mamaRailSpotId);
+        final npc = placedAt(PorchRoomScript.mamaRailSpotId);
         npc.syncToSpot(
           bundle,
-          TownPorchScript.mamaFlowersSpotId,
+          PorchRoomScript.mamaFlowersSpotId,
           _spot,
           snap: mode == 'snap',
           reduceMotion: mode == 'reduce',
         );
         expect(npc.target, isNull, reason: mode);
-        final raw = _spot(TownPorchScript.mamaFlowersSpotId)!;
+        final raw = _spot(PorchRoomScript.mamaFlowersSpotId)!;
         final want = bundle.runtime.clampToWalkable(raw.x, raw.y);
         expect(npc.position, (x: want.x, y: want.y), reason: mode);
       }
     });
 
     test('no spot, or one nobody can resolve, leaves her alone', () {
-      final npc = placedAt(TownPorchScript.mamaRailSpotId);
+      final npc = placedAt(PorchRoomScript.mamaRailSpotId);
       final at = npc.position;
       expect(
         npc.syncToSpot(bundle, null, _spot, snap: false, reduceMotion: false),
@@ -214,7 +215,7 @@ void main() {
       );
       expect(npc.position, at);
       expect(npc.target, isNull);
-      expect(npc.lastSpotId, TownPorchScript.mamaRailSpotId);
+      expect(npc.lastSpotId, PorchRoomScript.mamaRailSpotId);
     });
   });
 
@@ -222,7 +223,7 @@ void main() {
     final dest = (x: 150.0, y: 300.0);
 
     test('with a script the kid never sets a trailing target', () {
-      final npc = placedAt(TownPorchScript.mamaRailSpotId);
+      final npc = placedAt(PorchRoomScript.mamaRailSpotId);
       npc.followKid(
         bundle,
         dest,
@@ -244,7 +245,7 @@ void main() {
     });
 
     test('without a script the kid sets the trailing target as before', () {
-      final npc = placedAt(TownPorchScript.mamaRailSpotId);
+      final npc = placedAt(PorchRoomScript.mamaRailSpotId);
       npc.followKid(
         bundle,
         dest,
@@ -254,7 +255,7 @@ void main() {
         reduceMotion: false,
       );
       expect(npc.target, isNotNull);
-      final reduced = placedAt(TownPorchScript.mamaRailSpotId);
+      final reduced = placedAt(PorchRoomScript.mamaRailSpotId);
       reduced.followKid(
         bundle,
         dest,
@@ -268,7 +269,7 @@ void main() {
     });
 
     test('a guided target stops the trailing', () {
-      final npc = placedAt(TownPorchScript.mamaRailSpotId);
+      final npc = placedAt(PorchRoomScript.mamaRailSpotId);
       npc.followKid(
         bundle,
         dest,
@@ -331,7 +332,7 @@ void main() {
       final state = tester.state<TownRoomScreenState>(
         find.byType(TownRoomScreen),
       );
-      expect(state.roomPlayController, isNotNull);
+      expect(state.roomHost, isNotNull);
       for (var i = 0; i < 30; i++) {
         await tester.pump(const Duration(milliseconds: 80));
       }
@@ -379,14 +380,14 @@ void main() {
     ) async {
       final clips = FakeClipPlayer();
       final state = await pumpPorch(tester, clips: clips, reduceMotion: false);
-      final ctrl = state.roomPlayController!;
-      expect(ctrl.snapshot.heldThingId, isNull);
+      final host = state.roomHost!;
+      expect(host.heldId, isNull);
       bool isAck(FakeTone t) => t.hz == 392.0;
       final acksBefore = clips.tones.where(isAck).length;
 
       await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_water');
       expect(state.isWalking, isTrue);
-      expect(ctrl.snapshot.heldThingId, isNull);
+      expect(host.heldId, isNull);
       expect(clips.tones.where(isAck).length, acksBefore + 1);
 
       for (var i = 0; i < 80 && state.isWalking; i++) {
@@ -394,7 +395,7 @@ void main() {
       }
       await tester.pump(const Duration(milliseconds: 80));
       expect(state.isWalking, isFalse);
-      expect(ctrl.snapshot.heldThingId, TownPorchScript.waterBottleId);
+      expect(host.heldId, PorchRoomScript.waterBottleId);
       expect(clips.tones.where(isAck).length, acksBefore + 1);
     });
 
@@ -403,9 +404,9 @@ void main() {
     ) async {
       final clips = FakeClipPlayer();
       final state = await pumpPorch(tester, clips: clips, reduceMotion: true);
-      final ctrl = state.roomPlayController!;
+      final host = state.roomHost!;
       await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_water');
-      expect(ctrl.snapshot.heldThingId, TownPorchScript.waterBottleId);
+      expect(host.heldId, PorchRoomScript.waterBottleId);
       expect(clips.tones.where((t) => t.hz == 392.0), isEmpty);
     });
   });

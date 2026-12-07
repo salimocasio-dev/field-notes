@@ -1,6 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
-import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 
@@ -24,16 +24,11 @@ final class RoomTapHomeItem extends RoomTap {
   final TownPicRect rect;
 }
 
-/// A touch area the room script binds to a fixture, thing, or surface.
+/// A touch area the room script has a target for.
 sealed class RoomTapBound extends RoomTap {
-  const RoomTapBound(
-    this.touchAreaId,
-    this.binding,
-    this.area,
-    this.floorPoint,
-  );
+  const RoomTapBound(this.touchAreaId, this.target, this.area, this.floorPoint);
   final String touchAreaId;
-  final TownRoomTouchBinding binding;
+  final RoomTarget target;
 
   /// The room's touch area for the hit, when it has one.
   final TownTouchArea? area;
@@ -42,21 +37,21 @@ sealed class RoomTapBound extends RoomTap {
   final TownPoint floorPoint;
 }
 
-/// A bound touch area of a chair fixture: a seat.
+/// A target that is a chair: a seat.
 final class RoomTapSeat extends RoomTapBound {
   const RoomTapSeat(
     super.touchAreaId,
-    super.binding,
+    super.target,
     super.area,
     super.floorPoint,
   );
 }
 
-/// A bound touch area of a thing, a surface, or a fixture that is not a chair.
+/// A target that is a prop.
 final class RoomTapScript extends RoomTapBound {
   const RoomTapScript(
     super.touchAreaId,
-    super.binding,
+    super.target,
     super.area,
     super.floorPoint,
   );
@@ -164,7 +159,7 @@ abstract final class RoomTapRouter {
     required Map<String, TownDrawnFigure> npcDrawn,
     required Map<String, TownPicRect> npcHitRects,
     required Set<String>? listeningOptionIds,
-    required TownRoomPlayScript? script,
+    required Map<String, RoomTarget>? targets,
     required bool holdingThing,
     required TownPoint kidPos,
     required bool isHome,
@@ -195,7 +190,7 @@ abstract final class RoomTapRouter {
 
     if (is3d) {
       // 1. Listening: front-to-back hit test restricted to prompt options.
-      if (script == null && listeningOptionIds != null) {
+      if (targets == null && listeningOptionIds != null) {
         final hit = bundle.hitTest3d(
           p.x,
           p.y,
@@ -223,16 +218,16 @@ abstract final class RoomTapRouter {
         if (hitDoor != null) return RoomTapDoor(hitDoor);
         final area = touchAreaForHit(bundle, hit);
         final touchId = hit.touchAreaId;
-        final binding = touchId == null ? null : script?.touchBindings[touchId];
-        if (binding != null) {
-          return _bound(
-            script!,
+        final target = touchId == null ? null : targets?[touchId];
+        if (target != null) {
+          final bound = _bound(
             bundle,
             touchId!,
-            binding,
+            target,
             area,
             bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
           );
+          if (bound != null) return bound;
         }
         if (area != null) return RoomTapProp(area);
       }
@@ -304,28 +299,22 @@ abstract final class RoomTapRouter {
     return RoomTapFloor((x: p.x, y: p.y));
   }
 
-  static RoomTap _bound(
-    TownRoomPlayScript script,
+  /// The tap for [target]; `null` for a door the layout does not have.
+  static RoomTap? _bound(
     TownRoomVisualBundle bundle,
     String touchId,
-    TownRoomTouchBinding binding,
+    RoomTarget target,
     TownTouchArea? area,
     TownPoint floor,
   ) {
-    final fixtureId = binding.kind == TownRoomTouchKind.fixture
-        ? binding.targetId
-        : null;
-    if (fixtureId != null && fixtureId == script.gatedDoorFixtureId) {
-      final door = doorwayById(bundle, script.gatedDoorwayId);
-      if (door != null) return RoomTapDoor(door, facePropKey: touchId);
+    switch (target.kind) {
+      case RoomTargetKind.door:
+        final door = doorwayById(bundle, target.id);
+        return door == null ? null : RoomTapDoor(door, facePropKey: touchId);
+      case RoomTargetKind.chair:
+        return RoomTapSeat(touchId, target, area, floor);
+      case RoomTargetKind.prop:
+        return RoomTapScript(touchId, target, area, floor);
     }
-    final isChair =
-        fixtureId != null &&
-        script.fixtures.any(
-          (f) => f.id == fixtureId && f.kind == TownFixtureKind.chair,
-        );
-    return isChair
-        ? RoomTapSeat(touchId, binding, area, floor)
-        : RoomTapScript(touchId, binding, area, floor);
   }
 }

@@ -8,7 +8,6 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
-import 'package:feature_town/src/quests/town_porch_script.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
@@ -21,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'repo_root.dart';
+import 'town_porch_helpers.dart';
 import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
 
@@ -406,10 +406,7 @@ void main() {
         await tester.pump();
 
         expect(engine.state.currentRoomId, 'family_house_front');
-        expect(
-          state.roomPlayController?.snapshot.isGatedDoorwayUnlocked,
-          isFalse,
-        );
+        expect(state.roomHost?.livingDoorOpen, isFalse);
         expect(state.effectiveActivePrompt, isNull);
 
         // Walking near Mamá after knocking MUST NOT credit verb_come_imp.
@@ -436,25 +433,9 @@ void main() {
         );
 
         // Completing call_abuela + everyone_thirsty unlocks door_to_living.
-        final ctrl = state.roomPlayController!;
-        ctrl.useFixture(TownPorchScript.shuttersFixtureId);
-        ctrl.useFixture(TownPorchScript.doorFixtureId);
-        ctrl.takeThing(TownPorchScript.waterBottleId);
-        ctrl.pourOntoThing(TownPorchScript.waterGlassId);
-        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
-        ctrl.takeThing(TownPorchScript.waterGlassId);
-        ctrl.drinkHeld();
-        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
-        ctrl.takeThing(TownPorchScript.mamaJuiceId);
-        ctrl.giveHeldToNpc(TownPorchScript.companionMamaId);
-        ctrl.takeThing(TownPorchScript.waterBottleId);
-        ctrl.pourOntoThing(TownPorchScript.waterGlassId);
-        ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
-        ctrl.takeThing(TownPorchScript.waterGlassId);
-        ctrl.giveHeldToNpc(TownPorchScript.guestAbuelaId);
-        ctrl.useFixture(TownPorchScript.kidChairFixtureId);
+        playPorchThroughThirst(state.roomHost!);
         await tester.pump();
-        expect(ctrl.snapshot.isGatedDoorwayUnlocked, isTrue);
+        expect(state.roomHost!.livingDoorOpen, isTrue);
 
         // Tapping door_to_living enters family_house_living.
         await tapScenePixel(

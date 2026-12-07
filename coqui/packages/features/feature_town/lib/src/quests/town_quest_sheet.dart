@@ -2,8 +2,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:feature_town/src/quests/town_room_play_controller.dart';
-import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_word_lookup.dart';
 import 'package:feature_town/src/wording.dart';
@@ -114,29 +113,22 @@ final class TownQuestCardItem {
   final bool isDone;
   final bool isCheeky;
 
-  /// Builds revealed [TownQuestCardItem]s in script order from [controller] and
-  /// [pack].
-  static List<TownQuestCardItem> fromController(
-    TownRoomPlayController controller,
+  /// One item per card, in order. A card whose sentence [pack] lacks is left
+  /// out.
+  static List<TownQuestCardItem> fromCards(
+    List<QuestCard> cards,
     TownPack pack,
-  ) {
-    final doneIds = controller.snapshot.doneQuestIds.toSet();
-    final result = <TownQuestCardItem>[];
-    for (final TownRoomQuest quest in controller.revealedQuests) {
-      final sentence = pack.signs[quest.labelKey]?.trim();
-      if (sentence == null || sentence.isEmpty) continue;
-      result.add(
+  ) => List.unmodifiable([
+    for (final card in cards)
+      if ((pack.signs[card.labelKey]?.trim() ?? '').isNotEmpty)
         TownQuestCardItem(
-          id: quest.id,
-          sentence: sentence,
-          iconItemIds: quest.iconItemIds,
-          isDone: doneIds.contains(quest.id),
-          isCheeky: quest.isCheeky,
+          id: card.id,
+          sentence: pack.signs[card.labelKey]!.trim(),
+          iconItemIds: card.iconItemIds,
+          isDone: card.isDone,
+          isCheeky: card.isCheeky,
         ),
-      );
-    }
-    return List.unmodifiable(result);
-  }
+  ]);
 }
 
 /// Minimal Noche Quest Cards bottom sheet with word-tappable target-language

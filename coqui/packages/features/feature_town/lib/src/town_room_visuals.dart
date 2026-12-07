@@ -6,7 +6,8 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/play/room_script.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/rooms/shells_generic.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
@@ -1057,13 +1058,13 @@ class TownRoomVisualBundle {
     TownLifeStage? lifeStage,
     Map<String, Object?> worldFlags = const {},
     TownRoomCorner corner = TownRoomCorner.se,
-    TownRoomPlaySnapshot? roomPlaySnapshot,
+    RoomScript? roomScript,
     String? playerSeatId,
     Map<String, String> npcSeatIds = const {},
     Map<String, String> actorWantItemIds = const {},
   }) {
     final effectiveFlags = <String>{...activeFlags};
-    Town3dStagePainter.applyRoomPlayFlags(effectiveFlags, roomPlaySnapshot);
+    Town3dStagePainter.applyRoomPlayFlags(effectiveFlags, roomScript);
 
     final actors = <TownSpriteActor>[];
     // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing
@@ -1079,7 +1080,7 @@ class TownRoomVisualBundle {
             scene3d: scene3d!,
             playerPose: playerPose,
             explicitSeatId: playerSeatId,
-            roomPlaySnapshot: roomPlaySnapshot,
+            roomScript: roomScript,
             playerPos: (x: playerX, y: playerY),
           )
         : null;
@@ -1122,7 +1123,7 @@ class TownRoomVisualBundle {
     }
 
     final hasJuiceMoustache =
-        roomPlaySnapshot?.activeCosmetics.contains('juice_moustache') ?? false;
+        roomScript?.playerCosmetics.contains('juice_moustache') ?? false;
     final canDrawMoustache =
         hasJuiceMoustache &&
         (useAngled3d
@@ -1250,9 +1251,10 @@ class TownRoomVisualBundle {
       lifeStage: lifeStage,
       worldFlags: worldFlags,
     ).toList();
-    final roomPlayGuestById = <String, TownRoomGuestState>{};
-    if (roomPlaySnapshot != null) {
-      for (final g in roomPlaySnapshot.guests.values) {
+    final roomPlayGuestById = <String, NpcStageView>{};
+    if (roomScript != null) {
+      for (final g in roomScript.npcs.values) {
+        if (g.npcId == roomScript.companionId) continue;
         roomPlayGuestById[g.npcId] = g;
         if (g.visible &&
             (g.location == 'porch' || g.location == 'holding_door') &&
@@ -1323,16 +1325,13 @@ class TownRoomVisualBundle {
     }
 
     // Carried item in kid's hands (3D & 2D).
-    final heldThingId = roomPlaySnapshot?.heldThingId;
-    final heldThingState = heldThingId != null
-        ? roomPlaySnapshot?.things[heldThingId]
-        : null;
-    if (heldThingState != null) {
+    final held = roomScript?.heldItem;
+    if (held != null) {
       final rawHeld = TownRoomArt.buildPorchHeldThingSprite(
-        itemId: heldThingState.itemId,
-        poursLeft: heldThingState.poursLeft,
-        maxPours: heldThingState.maxPours,
-        liquidId: heldThingState.liquidId,
+        itemId: held.itemId,
+        poursLeft: held.poursLeft ?? 0,
+        maxPours: held.maxPours,
+        liquidId: held.liquidId,
       );
       if (playerPlace != null) {
         final scaledHeld = TownRoomFx.lit(
@@ -1446,7 +1445,7 @@ class TownRoomVisualBundle {
               npcId: npc.id,
               isWalking: isWalkingNpc,
               explicitNpcSeatIds: npcSeatIds,
-              roomPlaySnapshot: roomPlaySnapshot,
+              roomScript: roomScript,
               npcPos: npcFloorPos,
             )
           : null;
@@ -1665,7 +1664,7 @@ class TownRoomVisualBundle {
             scene3d: scene3d!,
             bake: bake3d,
             pack: pack,
-            roomPlaySnapshot: roomPlaySnapshot,
+            roomScript: roomScript,
             activeFlags: effectiveFlags,
             corner: corner,
             animTick: animTick,
@@ -1679,9 +1678,8 @@ class TownRoomVisualBundle {
         : null;
 
     final showMamaMusicNote =
-        (roomPlaySnapshot?.mama.mode == TownMamaMode.busy &&
-            roomPlaySnapshot!.mama.showsMusicNote) &&
-        effectiveCompanionId != null;
+        effectiveCompanionId != null &&
+        (roomScript?.npcs[roomScript.companionId]?.showsMusicNote ?? false);
     final companionHitRect = effectiveCompanionId != null
         ? npcHitRects[effectiveCompanionId]
         : null;
@@ -1698,7 +1696,7 @@ class TownRoomVisualBundle {
         frame: frame,
         cam: cam,
         activeFlags: effectiveFlags,
-        propStates: Town3dStagePainter.buildPropStates(roomPlaySnapshot),
+        propStates: Town3dStagePainter.buildPropStates(roomScript),
         animTick: animTick,
         actors3d: actors3d,
         playerProjX: playerPlace!.sx,

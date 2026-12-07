@@ -5,11 +5,10 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/quests/town_porch_script.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
-import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -19,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'repo_root.dart';
+import 'town_porch_helpers.dart';
 import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
 
@@ -377,35 +377,16 @@ void main() {
             doorRect.y + doorRect.h / 2,
           );
           await tester.pump();
-          expect(
-            state.roomPlayController?.snapshot.isGatedDoorwayUnlocked,
-            isFalse,
-          );
+          expect(state.roomHost?.livingDoorOpen, isFalse);
           expect(engine.state.currentRoomId, 'family_house_front');
 
           await _pumpWalkingTicks(tester);
           expect(engine.state.currentRoomId, 'family_house_front');
 
           // Completing call_abuela + everyone_thirsty unlocks door_to_living.
-          final ctrl = state.roomPlayController!;
-          ctrl.useFixture(TownPorchScript.shuttersFixtureId);
-          ctrl.useFixture(TownPorchScript.doorFixtureId);
-          ctrl.takeThing(TownPorchScript.waterBottleId);
-          ctrl.pourOntoThing(TownPorchScript.waterGlassId);
-          ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
-          ctrl.takeThing(TownPorchScript.waterGlassId);
-          ctrl.drinkHeld();
-          ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
-          ctrl.takeThing(TownPorchScript.mamaJuiceId);
-          ctrl.giveHeldToNpc(TownPorchScript.companionMamaId);
-          ctrl.takeThing(TownPorchScript.waterBottleId);
-          ctrl.pourOntoThing(TownPorchScript.waterGlassId);
-          ctrl.putHeldOnSurface(TownPorchScript.sideTableSurfaceId);
-          ctrl.takeThing(TownPorchScript.waterGlassId);
-          ctrl.giveHeldToNpc(TownPorchScript.guestAbuelaId);
-          ctrl.useFixture(TownPorchScript.kidChairFixtureId);
+          playPorchThroughThirst(state.roomHost!);
           await tester.pump();
-          expect(ctrl.snapshot.isGatedDoorwayUnlocked, isTrue);
+          expect(state.roomHost!.livingDoorOpen, isTrue);
 
           // Walk back onto the porch, then tap the unlocked door: sets pendingDoorway and walks before entering.
           final porchPic = state.currentVisualBundle!.projectFloorPoint(
@@ -424,7 +405,9 @@ void main() {
             doorRect.y + doorRect.h / 2,
           );
           await tester.pump();
-          expect(state.pendingDoorway?.id, 'door_to_living');
+          // A script doorway is walked to first; the script decides on arrival.
+          expect(state.pendingDoorway, isNull);
+          expect(state.isWalking, isTrue);
           expect(
             engine.state.currentRoomId,
             'family_house_front',
