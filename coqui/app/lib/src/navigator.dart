@@ -36,8 +36,8 @@ bool isHub(AppRoute route) => route is PlaceRoute || route is VideosRoute;
 ///   for a part puts the part on top of the Town.
 /// - A place or the Videos page ([isHub]) is a step above its part, and a screen opened from it (a story, a call, a
 ///   video) a step above it: [back] from that screen returns to it, and [back] again to the part.
-/// - The add-word sheet (`#/agregar`) is over Palabras wherever it was opened from, so [back] from it returns to
-///   Palabras.
+/// - The add-word sheet (`#/agregar`) is over Palabras wherever it was opened from, so [back] from it, and the browser's own back,
+///   return to Palabras.
 /// - [back] at home does nothing: an in-app back button has nowhere to go there. The phone's own back is the shell's:
 ///   a screen of the Town's own takes it, else it leaves the app.
 ///
@@ -89,6 +89,10 @@ class ShellNavigator implements AppNavigator {
   // the place a lesson was opened from). Whatever address the browser answers
   // with, the shell ends there.
   AppRoute? _pending;
+  // While the add-word sheet shows: the step behind it in the browser's
+  // history (null when there is none, e.g. its address was opened as it
+  // is). The browser's back landing there leaves the sheet for Palabras.
+  AppRoute? _behindSheet;
   Timer? _backGuard;
 
   @override
@@ -171,6 +175,14 @@ class ShellNavigator implements AppNavigator {
       return;
     }
     final prev = _current;
+    final behind = _behindSheet;
+    _behindSheet = null;
+    if (prev is AddWordRoute && behind != null && route == behind) {
+      // the browser's own back from the add-word sheet: it ends on Palabras,
+      // as the sheet's close does
+      _arriveLeaving(route, const TabRoute(NocheTabs.words));
+      return;
+    }
     if (route is TabRoute) {
       _backGuard?.cancel();
       if (route == homeRoute) {
@@ -222,6 +234,9 @@ class ShellNavigator implements AppNavigator {
       _historyDepth += 1;
     }
     if (route is AddWordRoute) {
+      _behindSheet = _historyDepth > 0
+          ? (_originHub ?? TabRoute(_origin))
+          : null;
       // over Palabras, whatever opened it
       _origin = NocheTabs.words;
       _originHub = null;
@@ -232,6 +247,7 @@ class ShellNavigator implements AppNavigator {
   // An address no screen answers: where it was asked from, in its place.
   void _unanswered(AppRoute route) {
     debugPrint('No screen registered for route ${addressOf(route)} ($route).');
+    _behindSheet = null;
     final prev = _current;
     final tab = TabRoute(prev is TabRoute ? prev.tab : _origin);
     _current = tab;
@@ -247,6 +263,7 @@ class ShellNavigator implements AppNavigator {
   // opened from (Plans, an old story, a lesson, nothing at all), so whatever it
   // is, the shell ends on [target].
   void _arriveLeaving(AppRoute route, AppRoute target) {
+    _behindSheet = null;
     _backGuard?.cancel();
     final fromHub = _originHub;
     _historyDepth = _historyDepth > 0 ? _historyDepth - 1 : 0;

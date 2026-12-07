@@ -144,4 +144,74 @@ void main() {
     await app.settle(rounds: 10);
     expectOnWords(app);
   });
+
+  group('the browser\'s own back from the sheet', () {
+    Future<(TestApp, FakeBrowserHistory)> openWeb(WidgetTester tester) async {
+      final app = TestApp(tester);
+      final history = FakeBrowserHistory(tester);
+      app.historyBack = history.back;
+      await app.open(stored: seed('curso'), speechAvailable: false);
+      return (app, history);
+    }
+
+    Future<void> browserBack(TestApp app, FakeBrowserHistory history) async {
+      history.back();
+      await app.settle(rounds: 10);
+      await app.advance(1000);
+      await app.settle(rounds: 5);
+    }
+
+    testWidgets('from the Town: lands on Palabras, Town behind it', (
+      tester,
+    ) async {
+      final (app, history) = await openWeb(tester);
+      await app.openTab('map');
+      app.services.nav.go(add);
+      await app.settle(rounds: 10);
+      expectSheetOverWords(app);
+
+      await browserBack(app, history);
+      expect(history.shown, '/tab/words');
+      expect(history.stack, ['/town', '/tab/words']);
+      expectOnWords(app);
+    });
+
+    testWidgets('from Repaso opened from the Town', (tester) async {
+      final (app, history) = await openWeb(tester);
+      await app.openTab('map');
+      await app.go(const ReviewRoute());
+      app.services.nav.go(add);
+      await app.settle(rounds: 10);
+      expectSheetOverWords(app);
+
+      await browserBack(app, history);
+      expect(history.shown, '/tab/words');
+      expectOnWords(app);
+    });
+
+    testWidgets('from Repaso opened from Palabras', (tester) async {
+      final (app, history) = await openWeb(tester);
+      await app.openTab('words');
+      await app.go(const ReviewRoute());
+      app.services.nav.go(add);
+      await app.settle(rounds: 10);
+      expectSheetOverWords(app);
+
+      await browserBack(app, history);
+      expect(history.shown, '/tab/words');
+      expectOnWords(app);
+    });
+
+    testWidgets('from the Library tab', (tester) async {
+      final (app, history) = await openWeb(tester);
+      await app.openTab('library');
+      app.services.nav.go(add);
+      await app.settle(rounds: 10);
+      expectSheetOverWords(app);
+
+      await browserBack(app, history);
+      expect(history.shown, '/tab/words');
+      expectOnWords(app);
+    });
+  });
 }
