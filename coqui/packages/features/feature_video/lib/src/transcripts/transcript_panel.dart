@@ -11,6 +11,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
 import 'package:feature_video/src/transcripts/cue_parser.dart';
+import 'package:feature_video/src/transcripts/heard_words.dart';
 import 'package:feature_video/src/transcripts/keep_word.dart';
 import 'package:feature_video/src/transcripts/transcript_chrome.dart';
 import 'package:feature_video/src/transcripts/transcript_cue_list.dart';
@@ -38,6 +39,7 @@ class TranscriptPanel extends StatefulWidget {
     required this.services,
     required this.videoId,
     required this.position,
+    this.playback,
     required this.onSeek,
     this.bundledAsset,
     this.loadAsset,
@@ -52,6 +54,9 @@ class TranscriptPanel extends StatefulWidget {
 
   /// Where the video is now, in seconds.
   final ValueListenable<double> position;
+
+  /// Continuous playback samples used to credit heard course words.
+  final ValueListenable<PlaybackSample?>? playback;
 
   /// Seeks the player to a second.
   final ValueChanged<double> onSeek;
@@ -82,6 +87,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   late TranscriptStore _store;
   late WordLookup _lookup;
   late WordKeeper _keeper;
+  late SubtitleHeardTracker _heardTracker;
   final _field = TextEditingController();
   final _meaning = TextEditingController();
   final _meaningFocus = FocusNode();
@@ -122,7 +128,12 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       course: _s.course,
       nowMs: _s.clock.nowMs,
     );
+    _heardTracker = SubtitleHeardTracker(
+      course: _s.course,
+      progress: _s.progress,
+    );
     widget.position.addListener(_onPosition);
+    widget.playback?.addListener(_onPlaybackSample);
     _load();
   }
 
@@ -132,6 +143,23 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     if (old.position != widget.position) {
       old.position.removeListener(_onPosition);
       widget.position.addListener(_onPosition);
+    }
+    if (old.playback != widget.playback) {
+      old.playback?.removeListener(_onPlaybackSample);
+      widget.playback?.addListener(_onPlaybackSample);
+    }
+    if (old.services.course != widget.services.course ||
+        old.services.progress != widget.services.progress) {
+      _lookup = WordLookup.fromServices(_s.progress, _s.course);
+      _keeper = WordKeeper(
+        progress: _s.progress,
+        course: _s.course,
+        nowMs: _s.clock.nowMs,
+      );
+      _heardTracker = SubtitleHeardTracker(
+        course: _s.course,
+        progress: _s.progress,
+      )..reset(_cues);
     }
     if (old.videoId != widget.videoId ||
         old.bundledAsset != widget.bundledAsset) {
@@ -152,6 +180,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
   @override
   void dispose() {
     widget.position.removeListener(_onPosition);
+    widget.playback?.removeListener(_onPlaybackSample);
     _field.dispose();
     _meaning.dispose();
     _meaningFocus.dispose();
@@ -166,6 +195,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     _userRaw = _store.read(widget.videoId);
     _user = _userRaw == null ? const [] : parseSubtitles(_userRaw!);
     _bundled = const [];
+    _heardTracker.reset(_cues);
     _current = _indexAt(widget.position.value);
     final path = widget.bundledAsset;
     final load = widget.loadAsset;
@@ -188,6 +218,9 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
             _bundled = parsed;
             _current = _indexAt(widget.position.value);
           });
+          if (_user.isEmpty) {
+            _heardTracker.setCues(_cues);
+          }
           return;
         }
       }
@@ -238,6 +271,12 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     if (i == _current) return;
     setState(() => _current = i);
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+  }
+
+  void _onPlaybackSample() {
+    final sample = widget.playback?.value;
+    if (sample == null) return;
+    _heardTracker.record(sample);
   }
 
   /// Scrolls only the transcript list, never the page.
@@ -382,6 +421,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       _auto = _Auto.idle;
       _current = _indexAt(widget.position.value);
     });
+    _heardTracker.reset(_cues);
     return true;
   }
 
@@ -415,6 +455,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
       _clearMeaning();
       _current = _indexAt(widget.position.value);
     });
+    _heardTracker.reset(_cues);
   }
 
   Future<void> _loadFile() async {

@@ -44,7 +44,7 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 - Cost-approval rule: changing the paid transcription backend, raising the `$5` testing cap, or turning auto-transcripts back on after a cost-related disable requires Salim's explicit yes on cost.
 - Zero API keys or live HTTP calls live in `feature_video`; network calls go through the injectable `ScribeTranscriptTransport` seam to a server-side proxy configured at build time (`COQUI_SCRIBE_PROXY_URL`).
 - Audio sources are restricted to learner-imported local audio/video files or creator-licensed non-YouTube HTTPS URLs (`ScribeAudioSource`), never YouTube captions or IFrame audio.
-- Watching earns minutes only; a transcript earns no points or streaks.
+- When a subtitle line finishes playing continuously, each course word in it is recorded as heard in ProgressStore once per line per viewing (ProgressStore.heard + flush), with nothing shown on the video screen; seeking past a line does not count it. Watching earns no points.
 
 ## Rules for the player
 
@@ -53,4 +53,4 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 - When YouTube fails to load (`VideoPlayState.failed`, from `PlayerError`, IFrame script load error, or mobile WebView resource error), a recovery card appears below the player (never over it) with `"Try again"` and `"Open in YouTube"`.
 - Coquí's controls sit under the player and drive it through the player API.
 - Subtitles are YouTube's own, in any language it has. Nothing here limits them to one language.
-- Minutes the video plays count as minutes listened in the background; `VideoScreen` does not show a "Counts as listening" UI row. Words do not count.
+- Minutes the video plays count as minutes listened in the background; `VideoScreen` does not show a "Counts as listening" UI row or any heard-word counter, mark, or stage.
