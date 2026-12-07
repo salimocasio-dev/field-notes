@@ -40,6 +40,7 @@ class AppPlatform {
     this.bookFiles,
     this.webPages,
     this.phoneVoice,
+    this.dictionary,
   });
 
   /// A file under `historia/`, by its path, with the old pages' cache rules (`content.dart`).
@@ -116,6 +117,10 @@ class AppPlatform {
   /// The phone's own offline voice (`createPhoneVoice()` in the real app; null where the platform has none). One for
   /// the app's life: `Services.phoneVoice` and Repaso share it, so one text is said at a time.
   final PhoneVoice? phoneVoice;
+
+  /// The offline word dictionary (`bundledDictionary(rootBundle)` in the real app; null in tests and on the fakes). The
+  /// shell warms it after the first frame and passes it as `Services.dictionary`.
+  final WordDictionary? dictionary;
 }
 
 /// The time now, from the system.

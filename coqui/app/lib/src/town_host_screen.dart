@@ -291,6 +291,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
           : loaded.storage.space(space),
       reduceMotion: reduceMotion,
       entitlements: p.entitlements,
+      dictionary: p.dictionary,
       progressStores: loaded.stores,
       townEngine: loaded.engine,
       townPack: loaded.pack,
