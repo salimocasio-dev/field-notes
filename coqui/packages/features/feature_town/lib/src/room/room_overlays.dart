@@ -2,7 +2,6 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/room_views.dart';
-import 'package:feature_town/src/quests/town_quest_sheet.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,9 +20,6 @@ class TownRoomHudOverlay extends StatelessWidget {
     this.onTapNeedBadge,
     this.showActiveQuietToggle = false,
     this.onToggleQuietMode,
-    this.showQuestButton = false,
-    this.questHasActive = false,
-    this.onOpenQuests,
   });
 
   final TownSnapshot snapshot;
@@ -36,9 +32,6 @@ class TownRoomHudOverlay extends StatelessWidget {
   final ValueChanged<NeedArea>? onTapNeedBadge;
   final bool showActiveQuietToggle;
   final VoidCallback? onToggleQuietMode;
-  final bool showQuestButton;
-  final bool questHasActive;
-  final VoidCallback? onOpenQuests;
 
   static String buildingLabel(TownBuilding b, TownPack pack) {
     final signKey = 'sign_${b.id}';
@@ -104,18 +97,8 @@ class TownRoomHudOverlay extends StatelessWidget {
                       onPressed: onToggleQuietMode!,
                     ),
                   ],
-                  if (showQuestButton && onOpenQuests != null) ...[
-                    if (actionableNeeds.isNotEmpty || showQuietHudToggle)
-                      const SizedBox(width: 4),
-                    TownQuestButton(
-                      hasActiveQuests: questHasActive,
-                      onPressed: onOpenQuests!,
-                    ),
-                  ],
                   if (showItemsToggle) ...[
-                    if (actionableNeeds.isNotEmpty ||
-                        showQuietHudToggle ||
-                        (showQuestButton && onOpenQuests != null))
+                    if (actionableNeeds.isNotEmpty || showQuietHudToggle)
                       const SizedBox(width: 4),
                     TownHudIconButton(
                       buttonKey: TownRoomKeys.itemsDrawerToggleKey,

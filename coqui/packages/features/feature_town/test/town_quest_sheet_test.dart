@@ -82,8 +82,18 @@ void _assertZeroRedInTree(WidgetTester tester) {
   }
 }
 
+const _openerKey = ValueKey<String>('open_quests');
+
+/// A plain button that runs [onPressed], to open the modal sheet from.
+Widget _opener(VoidCallback onPressed) => GestureDetector(
+  key: _openerKey,
+  behavior: HitTestBehavior.opaque,
+  onTap: onPressed,
+  child: const SizedBox(width: 44, height: 44),
+);
+
 void main() {
-  group('TownQuestButton & TownQuestSheet', () {
+  group('TownQuestSheet', () {
     test('fromCards keeps order and state, and clamps iconItemIds to 2', () {
       final pack = FakeTownPack(
         signs: const {
@@ -126,7 +136,6 @@ void main() {
 
         final tapped = <({String word, String? full, int? index})>[];
         var closed = false;
-        var buttonTapped = false;
         final sprite = _makeSprite();
 
         final items = [
@@ -149,11 +158,6 @@ void main() {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TownQuestButton(
-                  hasActiveQuests: true,
-                  onPressed: () => buttonTapped = true,
-                ),
-                const SizedBox(height: 8),
                 TownQuestSheet(
                   items: items,
                   script: 'Latn',
@@ -174,11 +178,6 @@ void main() {
 
         expect(tester.takeException(), isNull);
         _assertZeroRedInTree(tester);
-
-        // Quest button works.
-        await tester.tap(find.byKey(TownQuestKeys.questButtonKey));
-        await tester.pump();
-        expect(buttonTapped, isTrue);
 
         // Sheet and word meaning chip visible.
         expect(find.byKey(TownQuestKeys.questSheetKey), findsOneWidget);
@@ -309,24 +308,22 @@ void main() {
           home: Builder(
             builder: (context) => Scaffold(
               body: Center(
-                child: TownQuestButton(
-                  onPressed: () {
-                    showTownQuestSheet(
-                      context,
-                      items: [
-                        TownQuestCardItem(
-                          id: 'modal_q',
-                          sentence: 'Riega la planta.',
-                          isDone: false,
-                        ),
-                      ],
-                      script: 'Latn',
-                      dir: TextDirection.ltr,
-                      locale: const Locale('es'),
-                      onTapWord: (_, {fullSubtitle, wordIndex}) {},
-                    );
-                  },
-                ),
+                child: _opener(() {
+                  showTownQuestSheet(
+                    context,
+                    items: [
+                      TownQuestCardItem(
+                        id: 'modal_q',
+                        sentence: 'Riega la planta.',
+                        isDone: false,
+                      ),
+                    ],
+                    script: 'Latn',
+                    dir: TextDirection.ltr,
+                    locale: const Locale('es'),
+                    onTapWord: (_, {fullSubtitle, wordIndex}) {},
+                  );
+                }),
               ),
             ),
           ),
@@ -334,7 +331,7 @@ void main() {
       );
       await tester.pump();
 
-      await tester.tap(find.byKey(TownQuestKeys.questButtonKey));
+      await tester.tap(find.byKey(_openerKey));
       await tester.pumpAndSettle();
       expect(find.byKey(TownQuestKeys.questSheetKey), findsOneWidget);
 
@@ -381,32 +378,30 @@ void main() {
             home: Builder(
               builder: (context) => Scaffold(
                 body: Center(
-                  child: TownQuestButton(
-                    onPressed: () {
-                      showTownQuestSheet(
-                        context,
-                        items: const [],
-                        itemsListenable: itemsNotifier,
-                        itemsBuilder: () => [
-                          TownQuestCardItem(
-                            id: 'modal_q',
-                            sentence: 'Riega la planta.',
-                            isDone: itemsNotifier.value,
-                          ),
-                        ],
-                        script: 'Latn',
-                        dir: TextDirection.ltr,
-                        locale: const Locale('es'),
-                        selectedWordMeaningListenable: meaningNotifier,
-                        onTapWord: (word, {fullSubtitle, wordIndex}) {
-                          if (word == 'planta') {
-                            meaningNotifier.value = 'planta — plant';
-                            itemsNotifier.value = true;
-                          }
-                        },
-                      );
-                    },
-                  ),
+                  child: _opener(() {
+                    showTownQuestSheet(
+                      context,
+                      items: const [],
+                      itemsListenable: itemsNotifier,
+                      itemsBuilder: () => [
+                        TownQuestCardItem(
+                          id: 'modal_q',
+                          sentence: 'Riega la planta.',
+                          isDone: itemsNotifier.value,
+                        ),
+                      ],
+                      script: 'Latn',
+                      dir: TextDirection.ltr,
+                      locale: const Locale('es'),
+                      selectedWordMeaningListenable: meaningNotifier,
+                      onTapWord: (word, {fullSubtitle, wordIndex}) {
+                        if (word == 'planta') {
+                          meaningNotifier.value = 'planta — plant';
+                          itemsNotifier.value = true;
+                        }
+                      },
+                    );
+                  }),
                 ),
               ),
             ),
@@ -414,7 +409,7 @@ void main() {
         );
         await tester.pump();
 
-        await tester.tap(find.byKey(TownQuestKeys.questButtonKey));
+        await tester.tap(find.byKey(_openerKey));
         await tester.pumpAndSettle();
         expect(find.byKey(TownQuestKeys.questWordMeaningKey), findsNothing);
         expect(
