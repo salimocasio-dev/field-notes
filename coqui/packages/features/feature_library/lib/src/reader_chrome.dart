@@ -553,15 +553,18 @@ class _ReaderLearnWordMeaningSheetState
 Future<void> showReaderChaptersSheet(
   BuildContext context, {
   required ReaderDocument doc,
-  required List<ReaderPage> pages,
+  required List<ReaderPage> Function() currentPages,
   required int pageIndex,
   required Language language,
   required ValueChanged<int> onSelectPage,
 }) async {
+  final initialPages = currentPages();
+  if (initialPages.isEmpty) return;
   final courseDir = language.direction == LanguageDirection.rtl
       ? TextDirection.rtl
       : TextDirection.ltr;
-  final currentChapter = pages[pageIndex].chapterIndex;
+  final currentChapter =
+      initialPages[pageIndex.clamp(0, initialPages.length - 1)].chapterIndex;
   final locale = Locale(language.code);
 
   await showNocheSheet<void>(
@@ -586,7 +589,9 @@ Future<void> showReaderChaptersSheet(
               showTopBorder: i > 0,
               onPressed: () {
                 close();
-                final targetPage = pages.indexWhere((p) => p.chapterIndex == i);
+                final targetPage = currentPages().indexWhere(
+                  (p) => p.chapterIndex == i,
+                );
                 if (targetPage >= 0) {
                   onSelectPage(targetPage);
                 }

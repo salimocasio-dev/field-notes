@@ -667,7 +667,7 @@ class _TextReaderState extends State<TextReader>
     await showReaderChaptersSheet(
       context,
       doc: doc,
-      pages: _pages,
+      currentPages: () => _pages,
       pageIndex: _pageIndex,
       language: _s.course.language,
       onSelectPage: _turnToPage,
