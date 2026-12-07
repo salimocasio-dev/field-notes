@@ -316,6 +316,72 @@ class DiffExcludesTests(unittest.TestCase):
                 reviewed,
             )
 
+    def test_generated_dictionary_tsv_excluded_narrowly(self) -> None:
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        self.assertIn(":(exclude)coqui/app/assets/dictionary/*.tsv", cpr.DIFF_EXCLUDES)
+        self.assertNotIn(":(exclude)coqui/app/assets/dictionary/*", cpr.DIFF_EXCLUDES)
+        self.assertNotIn(":(exclude)coqui/app/assets/dictionary/", cpr.DIFF_EXCLUDES)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, env=env, check=True)
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README.md"], cwd=repo, env=env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=env, check=True)
+            base_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+
+            tsv_marker = "zzgeneratedtsvmarker"
+            dart_marker = "dictionaryLookupMarker"
+            files = {
+                "coqui/app/assets/dictionary/es-en.tsv": f"hola\thello\n{tsv_marker}\tx\n",
+                "coqui/app/assets/dictionary/NOTICE.md": "notice\n",
+                "coqui/app/assets/dictionary/README.txt": "readme\n",
+                "coqui/packages/features/feature_words/lib/src/dictionary_lookup.dart": f"// {dart_marker}\n",
+                "coqui/tool/make_dictionary.py": "# generator\n",
+            }
+            for rel, content in files.items():
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(content, encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=repo, env=env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "head"], cwd=repo, env=env, check=True)
+            head_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(repo)
+                chunks, _ = cpr.get_diff_chunks(base_sha, head_ref=head_sha)
+            finally:
+                os.chdir(old_cwd)
+
+            reviewed = [path for chunk_files, _ in chunks for path in chunk_files]
+            text = "\n".join(chunk_text for _, chunk_text in chunks)
+            self.assertNotIn("coqui/app/assets/dictionary/es-en.tsv", reviewed)
+            for kept in (
+                "coqui/app/assets/dictionary/NOTICE.md",
+                "coqui/app/assets/dictionary/README.txt",
+                "coqui/packages/features/feature_words/lib/src/dictionary_lookup.dart",
+                "coqui/tool/make_dictionary.py",
+            ):
+                self.assertIn(kept, reviewed)
+            self.assertIn(dart_marker, text)
+            self.assertNotIn(tsv_marker, text)
+
     PRUEBA_EXCLUDED = [
         "prueba/main.dart.js",
         "prueba/assets/NOTICES",
