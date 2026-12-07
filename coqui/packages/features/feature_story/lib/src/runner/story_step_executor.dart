@@ -1,6 +1,24 @@
 // The kinds of step, an ask, an elige, a decide, and the wait for a touch: juego.js "reading a story", "an ask", "a
 // decision" and "waiting for a touch".
-part of 'story_runner.dart';
+// ignore_for_file: non_constant_identifier_names
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' show Scene, Sfx, jsTruthy;
+import 'package:feature_story/src/runner/js.dart';
+import 'package:feature_story/src/runner/observer.dart';
+import 'package:feature_story/src/runner/pending.dart';
+import 'package:feature_story/src/runner/split_story.dart';
+import 'package:feature_story/src/runner/story_interaction_controller.dart';
+import 'package:feature_story/src/runner/story_options.dart';
+import 'package:feature_story/src/runner/story_runner_types.dart';
+import 'package:feature_story/src/runner/story_speech_controller.dart';
+import 'package:feature_story/src/runner/story_turn_controller.dart';
+import 'package:feature_story/src/runner/story_view.dart';
+import 'package:feature_story/src/runner/timers.dart';
 
 /// The kind of a step: the key that chooses its branch in `paso` (juego.js lines 319 to 336), in `paso`'s own order. A
 /// bare string is a line. Anything else is "bad".
@@ -25,13 +43,80 @@ String stepKind(Object? st) {
   return 'unknown';
 }
 
-extension _Steps on StoryRunner {
+/// Executes story steps, variable substitution, asks, eliges, decisions, and touch waits.
+class StoryStepExecutor {
+  StoryStepExecutor({
+    required this.storyId,
+    required this.S,
+    this.wordTable = const {},
+    required this.E,
+    required this.course,
+    required this.rng,
+    required this.options,
+    required this.timers,
+    required this.obs,
+    required this.sfx,
+    required this.speechController,
+    required this.turnController,
+    required this.interaction,
+    required this.getRunId,
+    required this.now,
+    required this.sleep,
+    required this.wait,
+    required this.getW,
+    required this.getV,
+    required this.getRonda,
+    required this.getLog,
+    required this.getUlt,
+    required this.getMem,
+    required this.saveMemory,
+    required this.getPending,
+    required this.setPending,
+    required this.step,
+    required this.bx,
+  });
+
+  final String storyId;
+  final Map<String, dynamic> S;
+  final Map<String, String> wordTable;
+  final Scene E;
+  final CourseCatalog course;
+  final Rng rng;
+  final StoryOptions options;
+  final StoryTimers timers;
+  final StoryObserver obs;
+  final Sfx sfx;
+  final StorySpeechController speechController;
+  final StoryTurnController turnController;
+  final StoryInteractionController interaction;
+
+  final int Function() getRunId;
+  final int Function() now;
+  final Future<void> Function(num ms) sleep;
+  final Future<void> Function(num ms) wait;
+  final Map<String, dynamic> Function() getW;
+  final Map<String, dynamic> Function() getV;
+  final List<String> Function() getRonda;
+  final List<Decision> Function() getLog;
+  final Map<String, dynamic> Function() getUlt;
+  final Map<String, dynamic> Function() getMem;
+  final void Function(String key, Map<String, dynamic> value) saveMemory;
+  final Pending? Function() getPending;
+  final void Function(Pending? p) setPending;
+  final void Function(num n) step;
+  final List<num> Function(String k) bx;
+
+  bool get _oir => options.listen;
+
+  num get _fast => options.fast;
+
   // ---------- reading a story ----------
 
   // juego.js: sub
   /// `$name` filled from the story's variables; anything that is not a string as it is.
   Object? sub(Object? s) {
     if (s is! String) return s;
+    final V = getV();
     return s.replaceAllMapped(RegExp(r'\$([a-z]+)'), (m) {
       final v = V[m[1]!];
       return v != null ? jsString(v) : m[0]!;
@@ -45,11 +130,14 @@ extension _Steps on StoryRunner {
   ];
 
   // juego.js: val
-  Object? val(String k) => V[k] ?? W[k];
+  Object? val(String k) => getV()[k] ?? getW()[k];
 
-  String valString(String k) => V[k] != null
-      ? jsString(V[k])
-      : jsString(W[k], missing: !W.containsKey(k));
+  String valString(String k) {
+    final V = getV(), W = getW();
+    return V[k] != null
+        ? jsString(V[k])
+        : jsString(W[k], missing: !W.containsKey(k));
+  }
 
   // juego.js: cond
   bool cond(String e0) {
@@ -94,28 +182,52 @@ extension _Steps on StoryRunner {
     return v;
   }
 
+  // juego.js: pasos
+  Future<void> pasos(List<Object?>? list) async {
+    final L = list ?? const <Object?>[];
+    for (var i = 0; i < L.length; i++) {
+      obs.pasosItem(L, i);
+      await paso(L[i]);
+    }
+  }
+
+  // juego.js: paso
+  Future<void> paso(Object? st) {
+    final kind = stepKind(st);
+    String? id, act;
+    if (kind == 'line') {
+      id = subS(st);
+    } else if (kind == 'say') {
+      id = subS((st as Map)['say']);
+    } else if (kind == 'act') {
+      act = (st as Map)['act'] as String?;
+    }
+    return obs.step(st, kind, id, act, () => paso0(st));
+  }
+
   // juego.js: paso
   /// One step. Every kind of step is a key `paso` looks for, in its order.
   Future<void> paso0(Object? st) async {
     final kind = stepKind(st);
     switch (kind) {
       case 'line':
-        ronda.add(subS(st));
-        return habLinea(subS(st), null);
+        getRonda().add(subS(st));
+        return turnController.habLinea(subS(st), null);
       case 'bad':
         throw StoryError('a step the game does not know: $st');
     }
     final m = st as Map<String, dynamic>;
+    final W = getW(), V = getV();
     switch (kind) {
       case 'say':
-        ronda.add(subS(m['say']));
-        return habLinea(subS(m['say']), m['gap'] as num?);
+        getRonda().add(subS(m['say']));
+        return turnController.habLinea(subS(m['say']), m['gap'] as num?);
       case 'wait':
         return wait(m['wait'] as num);
       case 'cam':
-        return camGo(m['cam'] as String, (m['n'] as num?)?.toInt());
+        return interaction.camGo(m['cam'] as String, (m['n'] as num?)?.toInt());
       case 'dots':
-        ronda.clear();
+        getRonda().clear();
         step(m['dots'] as num);
         return;
       case 'set':
@@ -184,9 +296,10 @@ extension _Steps on StoryRunner {
         return;
       case 'recuerda':
         final k = m['recuerda'] as String;
-        MEM[k] = subS(jsString(m['valor']));
-        V['mem_$k'] = MEM[k];
-        _saveMemory('mem', MEM);
+        final mem = getMem();
+        mem[k] = subS(jsString(m['valor']));
+        V['mem_$k'] = mem[k];
+        saveMemory('mem', mem);
         return;
       case 'cost':
         W['lost'] = (W['lost'] as num).toInt() + 1;
@@ -217,12 +330,12 @@ extension _Steps on StoryRunner {
       st['bien'] is String ? st['bien'] as String : null;
 
   // juego.js: espera, as the recording tool wraps it
-  Future<Pending> _esperaW(
+  Future<Pending> esperaW(
     List<String> liveSet,
     List<Object?>? lead,
     String? line,
     EsperaOpts o,
-  ) => obs.espera(() => _espera(liveSet, lead, line, o), () => pending, line);
+  ) => obs.espera(() => _espera(liveSet, lead, line, o), getPending, line);
 
   bool _quiet(Map<String, dynamic> st) =>
       sub(st['quieto']) == '1' || st['quieto'] == true;
@@ -230,22 +343,25 @@ extension _Steps on StoryRunner {
   // juego.js: ask
   /// An ask, with the big sign. Nothing can go wrong here.
   Future<void> _ask(Map<String, dynamic> st) async {
+    final W = getW();
     final t = subS(st['ask']),
         voz = vmapa(st['voces']),
         said = vmapa(st['said']);
     // an ask can use answer bubbles too: this is where a new kind of bubble is taught, with the big sign
-    if (jsTruthy(st['resp']) && !OIR) {
+    if (jsTruthy(st['resp']) && !_oir) {
       W['resp'] = subList(st['resp']);
-      if (jsTruthy(st['baraja'])) W['resp'] = baraja(W['resp'] as List<String>);
+      if (jsTruthy(st['baraja'])) {
+        W['resp'] = barajaList(W['resp'] as List<String>);
+      }
       W['respVoz'] = voz;
     }
     final sa = said != null ? said[t] : null;
     // the target's said clip is marked "tu_turno": he may say the answer
-    final tu = sa != null && sa.isNotEmpty && habVivo([sa])
-        ? habMarca(sa)
+    final tu = sa != null && sa.isNotEmpty && turnController.habVivo([sa])
+        ? turnController.habMarca(sa)
         : null;
     final line = jsTruthy(st['line']) ? subS(st['line']) : null;
-    final me = await _esperaW(
+    final me = await esperaW(
       [t],
       st['lead'] as List<Object?>?,
       line,
@@ -257,20 +373,20 @@ extension _Steps on StoryRunner {
         turno: tu != null ? Turno.ask(sa!, tu) : null,
       ),
     );
-    if (!me.hablado && !OIR) {
-      _emitTouchFeedback(TouchFeedbackKind.right, t);
+    if (!me.hablado && !_oir) {
+      interaction.emitTouchFeedback(TouchFeedbackKind.right, t);
     }
-    senal(t, me.p, _quiet(st));
+    interaction.senal(t, me.p, _quiet(st));
     if (me.hablado) {
       await me.okP;
     } else if (sa != null && sa.isNotEmpty) {
       await wait(250);
       W['resp'] = null;
-      await say(sa, 200);
+      await speechController.sayPublic(sa, 200);
     }
     W['resp'] = null;
     await pasos(st['after'] as List<Object?>?);
-    await bien(_bienId(st));
+    await interaction.bien(_bienId(st));
     await pasos(st['then'] as List<Object?>?);
   }
 
@@ -278,41 +394,43 @@ extension _Steps on StoryRunner {
 
   // juego.js: elige
   Future<void> _elige(Map<String, dynamic> st) async {
+    final W = getW(), V = getV();
     final ops = [for (final o in st['options'] as List) o as String];
     W['respVoz'] = null;
-    W['resp'] = st['kind'] == 'say' && !OIR ? ops : null;
+    W['resp'] = st['kind'] == 'say' && !_oir ? ops : null;
     final saidMap = st['said'] as Map?;
     final ids = [
       for (final k in ops)
         saidMap != null && jsTruthy(saidMap[k]) ? subS(saidMap[k]) : '',
     ];
     Turno? tu;
-    if (ids.every((s) => s.isNotEmpty) && habVivo(ids)) {
+    if (ids.every((s) => s.isNotEmpty) && turnController.habVivo(ids)) {
       tu = Turno.elige(ids, ops, {
-        for (var i = 0; i < ops.length; i++) ops[i]: habMarca(ids[i])!,
+        for (var i = 0; i < ops.length; i++)
+          ops[i]: turnController.habMarca(ids[i])!,
       });
     }
     final line = jsTruthy(st['line']) ? subS(st['line']) : null;
-    final me = await _esperaW(
+    final me = await esperaW(
       ops,
       st['lead'] as List<Object?>?,
       line,
       EsperaOpts(kind: 'elige', turno: tu),
     );
     V['elegido'] = me.got;
-    LOG.add(Decision(word: null, asked: 'libre', got: me.got, ok: true));
-    if (!me.hablado && !OIR && me.got != null) {
-      _emitTouchFeedback(TouchFeedbackKind.right, me.got!);
+    getLog().add(Decision(word: null, asked: 'libre', got: me.got, ok: true));
+    if (!me.hablado && !_oir && me.got != null) {
+      interaction.emitTouchFeedback(TouchFeedbackKind.right, me.got!);
     }
-    SFX.blip();
-    bounce(5);
+    sfx.blip();
+    interaction.bounce(5);
     final said = saidMap != null && me.got != null ? saidMap[me.got] : null;
     if (me.hablado) {
       await me.okP;
     } else if (jsTruthy(said)) {
       await wait(250);
       W['resp'] = null;
-      await say(subS(said), 300);
+      await speechController.sayPublic(subS(said), 300);
     }
     W['resp'] = null;
     await pasos(st[me.got] as List<Object?>?);
@@ -324,6 +442,7 @@ extension _Steps on StoryRunner {
   // Two things he could do; only the Spanish says which. A wrong one costs a step of the thing at stake, what he did
   // stays done, and then the big sign shows the right one.
   Future<void> _decide(Map<String, dynamic> st) async {
+    final W = getW(), V = getV(), ult = getUlt(), ronda = getRonda();
     var ops = subList(st['options']);
     final asKey = jsTruthy(st['as']) ? st['as'] as String : null;
     final key = '$storyId.${asKey ?? 'x'}',
@@ -331,12 +450,14 @@ extension _Steps on StoryRunner {
         said = vmapa(st['said']);
     late String pick;
     if (jsTruthy(st['baraja'])) {
-      ops = baraja(ops); // which side each answer bubble is on is drawn fresh
+      ops = barajaList(
+        ops,
+      ); // which side each answer bubble is on is drawn fresh
     }
     if (jsTruthy(st['pick'])) {
       pick = subS(st['pick']);
     } else {
-      final forced = options.forced[asKey ?? ''], last = ULT[key];
+      final forced = options.forced[asKey ?? ''], last = ult[key];
       if (forced != null && ops.contains(forced)) {
         pick = forced;
       } else if (jsTruthy(st['alterna']) && ops.contains(last)) {
@@ -344,8 +465,8 @@ extension _Steps on StoryRunner {
       } else {
         pick = ops[(rng.next() * ops.length).floor()];
       }
-      ULT[key] = pick;
-      _saveMemory('ult', ULT);
+      ult[key] = pick;
+      saveMemory('ult', ult);
     }
     if (asKey != null) V[asKey] = pick;
     if (jsTruthy(st['other'])) {
@@ -358,10 +479,10 @@ extension _Steps on StoryRunner {
     // steps run and he chooses again
     final bur = subList(st['burbujas']);
     final gratis = st['gratis'] as Map<String, dynamic>?;
-    if (st['decide'] == 'say' && !OIR) {
+    if (st['decide'] == 'say' && !_oir) {
       W['resp'] = ops;
       W['respVoz'] = voz;
-    } else if (bur.isNotEmpty && !OIR) {
+    } else if (bur.isNotEmpty && !_oir) {
       W['resp'] = bur;
       W['respVoz'] = voz;
     }
@@ -371,7 +492,7 @@ extension _Steps on StoryRunner {
     late Pending me;
     var otra = false;
     for (;;) {
-      me = await _esperaW(
+      me = await esperaW(
         [...ops, ...vale, ...bur],
         otra ? const [] : st['lead'] as List<Object?>?,
         line,
@@ -390,12 +511,12 @@ extension _Steps on StoryRunner {
       if (gratis != null &&
           jsTruthy(gratis[me.got]) &&
           me.got != pick &&
-          !OIR) {
-        SFX.blip();
-        bounce(5);
+          !_oir) {
+        sfx.blip();
+        interaction.bounce(5);
         await wait(200);
         if (said != null && jsTruthy(said[me.got])) {
-          await say(said[me.got]!, 300);
+          await speechController.sayPublic(said[me.got]!, 300);
         }
         await pasos(gratis[me.got] as List<Object?>?);
         otra = true;
@@ -404,15 +525,15 @@ extension _Steps on StoryRunner {
       break;
     }
     final first = me.got == pick || vale.contains(me.got);
-    if (!OIR && me.got != null) {
-      _emitTouchFeedback(
+    if (!_oir && me.got != null) {
+      interaction.emitTouchFeedback(
         first ? TouchFeedbackKind.right : TouchFeedbackKind.miss,
         me.got!,
       );
     }
     V['ok'] = first ? '1' : '';
     V['x'] = me.got;
-    if (!OIR && !jsTruthy(st['libre'])) {
+    if (!_oir && !jsTruthy(st['libre'])) {
       final w0 = subS(jsTruthy(st['tests']) ? st['tests'] : pick);
       final rawPalabras = S['palabras'];
       final storyPalabras = rawPalabras is Map<String, dynamic>
@@ -429,7 +550,7 @@ extension _Steps on StoryRunner {
         wordTable: wordTable,
       );
       if (w != '-') {
-        LOG.add(
+        getLog().add(
           Decision(
             word: w,
             asked: pick,
@@ -441,25 +562,27 @@ extension _Steps on StoryRunner {
       }
     }
     if (said != null && jsTruthy(said[me.got])) {
-      SFX.blip();
-      bounce(5);
+      sfx.blip();
+      interaction.bounce(5);
       await wait(250);
       W['resp'] = null;
-      await say(said[me.got]!, 300);
+      await speechController.sayPublic(said[me.got]!, 300);
     }
     W['resp'] = null;
     if (jsTruthy(st['do'])) await _act(st['do'] as String, {'en': me.got});
     if (!first && jsTruthy(st['libre'])) {
       // Haz esto: a wrong touch costs nothing. "No." and the name of what he touched; then the sign.
       await wait(300);
-      SFX.bonk();
+      sfx.bonk();
       final k = '${course.fixedClip('story_routine_no_prefix')}${me.got}';
       final names = S['names'];
       final nm = names is Map ? names[me.got] as String? : null;
-      if (LINES[k] != null) {
-        await say(k, 300);
-      } else if (nm != null && nm.isNotEmpty && LINES[nm] != null) {
-        await say(nm, 300);
+      if (speechController.LINES[k] != null) {
+        await speechController.sayPublic(k, 300);
+      } else if (nm != null &&
+          nm.isNotEmpty &&
+          speechController.LINES[nm] != null) {
+        await speechController.sayPublic(nm, 300);
       }
     } else if (!first) {
       await wait(500);
@@ -486,7 +609,7 @@ extension _Steps on StoryRunner {
         W['resp'] = bur;
         W['respVoz'] = voz;
       }
-      me = await _esperaW(
+      me = await esperaW(
         [pick],
         const [],
         line,
@@ -499,20 +622,20 @@ extension _Steps on StoryRunner {
           ronda: enRonda,
         ),
       );
-      if (!OIR) {
-        _emitTouchFeedback(TouchFeedbackKind.right, pick);
+      if (!_oir) {
+        interaction.emitTouchFeedback(TouchFeedbackKind.right, pick);
       }
       W['resp'] = null;
       if (jsTruthy(st['do'])) await _act(st['do'] as String, {'en': pick});
       if (habla && said != null && jsTruthy(said[pick])) {
-        SFX.blip();
-        bounce(5);
+        sfx.blip();
+        interaction.bounce(5);
         await wait(200);
-        await say(said[pick]!, 250);
+        await speechController.sayPublic(said[pick]!, 250);
       }
     }
-    senal(pick, st['decide'] == 'say' ? null : me.p, _quiet(st));
-    if (st['bien'] != false) await bien(_bienId(st));
+    interaction.senal(pick, st['decide'] == 'say' ? null : me.p, _quiet(st));
+    if (st['bien'] != false) await interaction.bien(_bienId(st));
     await pasos(st['right'] as List<Object?>?);
   }
 
@@ -532,7 +655,8 @@ extension _Steps on StoryRunner {
     String? line,
     EsperaOpts o,
   ) async {
-    final my = runId;
+    final my = getRunId();
+    final W = getW();
     final me = Pending(
       live: liveSet,
       line: line,
@@ -543,12 +667,12 @@ extension _Steps on StoryRunner {
       pick: o.pick,
       alias: o.alias,
     );
-    pending = me;
+    setPending(me);
     for (final st in lead ?? const <Object?>[]) {
       if (me.done) break;
       if (st is String) {
         W['twinkle'] = me.sign;
-        await say(subS(st));
+        await speechController.sayPublic(subS(st));
       } else {
         W['twinkle'] = null;
         await paso(st);
@@ -561,29 +685,31 @@ extension _Steps on StoryRunner {
     // each speaking bubble says its line in turn, with no words on screen: he picks by ear
     Future<void> voces() async {
       for (var i = 0; i < voz.length; i++) {
-        if (me.done || !identical(pending, me) || my != runId) break;
+        if (me.done || !identical(getPending(), me) || my != getRunId()) break;
         final id = o.voces![voz[i]];
         W['respOn'] = voz[i];
-        SINLETRAS = true;
-        if (id != null && VOICE && _has(id)) {
-          await playClip(id);
+        speechController.SINLETRAS = true;
+        if (id != null &&
+            speechController.VOICE &&
+            speechController.hasClip(id)) {
+          await speechController.playClipPublic(id);
         } else {
-          await sleep(dur(id ?? '') * 1000 / FAST);
+          await sleep(speechController.dur(id ?? '') * 1000 / _fast);
         }
-        SINLETRAS = false;
+        speechController.SINLETRAS = false;
         W['respOn'] = null;
-        if (i < voz.length - 1) await sleep(700 / FAST);
+        if (i < voz.length - 1) await sleep(700 / _fast);
       }
       W['respOn'] = null;
     }
 
     me.repite = () {
-      if (identical(pending, me) &&
+      if (identical(getPending(), me) &&
           !me.done &&
-          my == runId &&
-          speaking == 0 &&
+          my == getRunId() &&
+          speechController.speaking == 0 &&
           !me.rep &&
-          !_habOcupado()) {
+          !turnController.habOcupado()) {
         me.rep = true;
         me.nrep++;
         // a routine: after the second repeat the sign shows what to touch
@@ -607,13 +733,14 @@ extension _Steps on StoryRunner {
         }
         // he may answer, or leave, while a line or the gap after it goes on: the rest of the round then stays unsaid,
         // as `voces` does
-        bool gone() => me.done || !identical(pending, me) || my != runId;
+        bool gone() =>
+            me.done || !identical(getPending(), me) || my != getRunId();
         unawaited(() async {
           try {
             for (final l in again) {
               if (gone()) break;
-              await playClip(l);
-              await sleep(300 / FAST);
+              await speechController.playClipPublic(l);
+              await sleep(300 / _fast);
               if (gone()) break;
             }
             // during a turn the question is repeated, the bubbles do not speak
@@ -624,9 +751,11 @@ extension _Steps on StoryRunner {
         }());
       }
     };
-    if (OIR) {
+    if (_oir) {
       // told straight through: the story answers itself
-      if (line != null && line.isNotEmpty) await say(line, 350);
+      if (line != null && line.isNotEmpty) {
+        await speechController.sayPublic(line, 350);
+      }
       final w = o.pick != null && o.pick!.isNotEmpty
           ? o.pick!
           : (o.sign != null && o.sign!.isNotEmpty ? o.sign! : liveSet[0]);
@@ -635,13 +764,15 @@ extension _Steps on StoryRunner {
       me.got = w;
       me.ms = 0;
       me.p = (x: jsRound(b[0] + b[2] / 2), y: jsRound(b[1] + b[3] / 2));
-      pending = null;
+      setPending(null);
       return me;
     }
     if (!me.done) {
       final bool dijo =
-          o.turno != null && o.turno!.kind == 'ask' && habVivo([o.turno!.id!])
-          ? await turnoAsk(me, o, line, my)
+          o.turno != null &&
+              o.turno!.kind == 'ask' &&
+              turnController.habVivo([o.turno!.id!])
+          ? await turnController.turnoAsk(me, o, line, my)
           : false; // his turn inside a signed ask: true when he said the answer
       if (!dijo) {
         me.sign = o.sign;
@@ -650,30 +781,30 @@ extension _Steps on StoryRunner {
             o.turno != null &&
             o.turno!.kind == 'elige' &&
             !me.done &&
-            habVivo(o.turno!.ids);
-        if (tuE) turnoEligeInicio(me, o, line);
+            turnController.habVivo(o.turno!.ids);
+        if (tuE) turnController.turnoEligeInicio(me, o, line);
         if (!me.voz) me.asked = true;
         if (line != null && line.isNotEmpty && !o.mudo) {
-          await say(line, me.voz ? 300 : 0);
+          await speechController.sayPublic(line, me.voz ? 300 : 0);
         }
         if (!me.done) await voces();
         me.asked = true; // the bubbles are dead until both have spoken once
         me.tEnd = now();
-        if (tuE && !me.done) unawaited(turnoElige(me, o, my));
+        if (tuE && !me.done) unawaited(turnController.turnoElige(me, o, my));
         // he waits: the line plays again. It costs nothing.
         if (!me.done && ((line != null && line.isNotEmpty) || me.voz)) {
-          timer = timers.setInterval(me.repite, 9000 / FAST);
+          timer = timers.setInterval(me.repite, 9000 / _fast);
         }
       }
     }
     await me.gotFuture;
     timers.clear(timer);
-    if (me.turnoOn && !me.hablado) habCorta();
-    if (identical(pending, me)) pending = null;
+    if (me.turnoOn && !me.hablado) turnController.habCorta();
+    if (identical(getPending(), me)) setPending(null);
     W['spot'] = null;
     W['twinkle'] = null;
     W['respOn'] = null;
-    if (my != runId) throw const StopSignal();
+    if (my != getRunId()) throw const StopSignal();
     return me;
   }
 }

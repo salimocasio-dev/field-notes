@@ -1,5 +1,5 @@
 // The names of the old file are kept, Spanish ones and capitals included, so the port reads line for line against it
-// (page 12, sections 4 and 6): the lints on names are off in this file and its parts.
+// (page 12, sections 4 and 6): the lints on names are off in this file and its helpers.
 // ignore_for_file: non_constant_identifier_names
 
 /// The story game: a story file, played step by step. A port of historia/juego.js (everything that orders 12 and 18 did
@@ -12,8 +12,6 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart'
@@ -23,32 +21,26 @@ import 'package:coqui_pixel/coqui_pixel.dart'
     show hand, heart, star, spot, frogBox;
 import 'package:feature_story/src/runner/band_signs.dart';
 import 'package:feature_story/src/runner/bubble_place.dart';
-import 'package:feature_story/src/runner/js.dart';
 import 'package:feature_story/src/runner/observer.dart';
 import 'package:feature_story/src/runner/pending.dart';
 import 'package:feature_story/src/runner/renderer.dart';
 import 'package:feature_story/src/runner/speech_session.dart';
 import 'package:feature_story/src/runner/split_story.dart';
+import 'package:feature_story/src/runner/story_interaction_controller.dart';
+import 'package:feature_story/src/runner/story_lifecycle_controller.dart';
 import 'package:feature_story/src/runner/story_options.dart';
 import 'package:feature_story/src/runner/story_runner_types.dart';
+import 'package:feature_story/src/runner/story_speech_controller.dart';
+import 'package:feature_story/src/runner/story_step_executor.dart';
+import 'package:feature_story/src/runner/story_turn_controller.dart';
 import 'package:feature_story/src/runner/story_view.dart';
 import 'package:feature_story/src/runner/timers.dart';
 
 export 'package:feature_story/src/runner/story_runner_types.dart';
-
-part 'steps.dart';
-part 'story_runner_interaction.dart';
-part 'story_runner_lifecycle.dart';
-part 'story_runner_speech.dart';
-part 'turns.dart';
-
-/// The one camera move in progress (juego.js: `camA`).
-class _CamMove {
-  _CamMove(this.slide) : done = Completer<void>();
-
-  final CamSlide slide;
-  final Completer<void> done;
-}
+export 'package:feature_story/src/runner/story_step_executor.dart'
+    show stepKind;
+export 'package:feature_story/src/runner/story_turn_controller.dart'
+    show heardRight;
 
 /// The story game. One per play of a story. See the library comment.
 class StoryRunner implements SceneHost {
@@ -111,8 +103,168 @@ class StoryRunner implements SceneHost {
       cam = [0, 0, DW, DH];
     }
     _origin = clock.nowMs() - this.timers.now;
+
+    _speech = StorySpeechController(
+      S: S,
+      E: E,
+      course: course,
+      clips: clips,
+      options: options,
+      timers: this.timers,
+      obs: obs,
+      view: this.view,
+      getRunId: () => runId,
+      isRunning: () => running,
+      getW: () => W,
+      getCam: () => cam,
+      bandTopOn: bandTopOn,
+      sleep: sleep,
+      getPendingNow: () => pendingNow,
+      isTurnBusy: () => _turns.habOcupado(),
+      isTurnOk: () => _turns.HAB.est == 'ok',
+      isTurnGuardActive: () => _turns.HAB.guard,
+      activeTurnClipId: () {
+        if (_turns.HAB.log.isEmpty) return null;
+        final id = _turns.HAB.log.last['id'];
+        return id is String && id.isNotEmpty ? id : null;
+      },
+      coversCards: bubbleCoversCards,
+      getMicAnchor: () => micAnchor,
+      frogBox: frogBox,
+      refreshSpeech: () => _turns.refreshSpeech(),
+    );
+
+    _turns = StoryTurnController(
+      S: S,
+      E: E,
+      course: course,
+      speech: speech,
+      progress: progress,
+      options: options,
+      timers: this.timers,
+      session: this.session,
+      view: this.view,
+      sfx: SFX,
+      speechController: _speech,
+      getRunId: () => runId,
+      now: now,
+      wait: wait,
+      getW: () => W,
+      getCam: () => cam,
+      getPending: () => pending,
+      getBubbleMetrics: () => bubbleMetrics?.call(),
+      coversCards: bubbleCoversCards,
+      senal: senal,
+    );
+
+    _interaction = StoryInteractionController(
+      S: S,
+      E: E,
+      course: course,
+      options: options,
+      timers: this.timers,
+      view: this.view,
+      sfx: SFX,
+      spaces: spaces,
+      signs: _signs,
+      band: _band,
+      speechController: _speech,
+      tick: TICK,
+      getFrame: () => _frame,
+      getCardsInBand: () => _cardsInBand,
+      isAnswerCard: _isAnswerCard,
+      getF: () => F,
+      now: now,
+      getW: () => W,
+      getCam: () => cam,
+      setCam: (c) => cam = c,
+      getPending: () => pending,
+      isRunning: () => running,
+      isTurnBusy: () => _turns.habOcupado(),
+      sleep: sleep,
+      wait: wait,
+      fx: fx,
+      respBox: respBox,
+      bx: bx,
+    );
+
+    _steps = StoryStepExecutor(
+      storyId: storyId,
+      S: S,
+      wordTable: wordTable,
+      E: E,
+      course: course,
+      rng: rng,
+      options: options,
+      timers: this.timers,
+      obs: obs,
+      sfx: SFX,
+      speechController: _speech,
+      turnController: _turns,
+      interaction: _interaction,
+      getRunId: () => runId,
+      now: now,
+      sleep: sleep,
+      wait: wait,
+      getW: () => W,
+      getV: () => V,
+      getRonda: () => ronda,
+      getLog: () => LOG,
+      getUlt: () => ULT,
+      getMem: () => MEM,
+      saveMemory: (k, v) => _lifecycle.saveMemory(k, v),
+      getPending: () => pending,
+      setPending: (p) => pending = p,
+      step: step,
+      bx: bx,
+    );
+
+    _lifecycle = StoryLifecycleController(
+      storyId: storyId,
+      S: S,
+      E: E,
+      course: course,
+      clips: clips,
+      progress: progress,
+      memory: memory,
+      options: options,
+      timers: this.timers,
+      view: this.view,
+      sfx: SFX,
+      startFrog: startFrog,
+      spaces: spaces,
+      speechController: _speech,
+      turnController: _turns,
+      interaction: _interaction,
+      steps: _steps,
+      tick: TICK,
+      getRunId: () => runId,
+      incrementRunId: () => ++runId,
+      setRunning: (v) => running = v,
+      now: now,
+      sleep: sleep,
+      loop: _loop,
+      draw: draw,
+      getW: () => W,
+      setW: (v) => W = v,
+      getV: () => V,
+      setV: (v) => V = v,
+      setPending: (p) => pending = p,
+      getRonda: () => ronda,
+      getLog: () => LOG,
+      setLog: (v) => LOG = v,
+      getUlt: () => ULT,
+      setUlt: (v) => ULT = v,
+      getMem: () => MEM,
+      setMem: (v) => MEM = v,
+      step: step,
+      foot: foot,
+      estado: estado,
+      pantalla: _pantalla,
+    );
+
     this.view.txtOn = txtOn;
-    _loadMemory();
+    _lifecycle.loadMemory();
   }
 
   /// The story's id (juego.js: `CUENTO`).
@@ -161,13 +313,16 @@ class StoryRunner implements SceneHost {
   /// juego.js plays it.
   final SheetSpaces? spaces;
 
+  late final StorySpeechController _speech;
+  late final StoryTurnController _turns;
+  late final StoryInteractionController _interaction;
+  late final StoryStepExecutor _steps;
+  late final StoryLifecycleController _lifecycle;
+
   // ---------- the frame, and the view of a frame-2 scene ----------
 
   StoryFrame _frame;
   bool _cardsInBand = true;
-
-  /// The view of a frame-2 scene the camera is at or is going to; null before the first play.
-  SpaceView? _view;
 
   /// The frame of the story screen: today's 196 × 216 for an old scene; for a frame-2 scene the screen's ([setFrame]),
   /// or the largest, 216 × 384, when nothing gives one (the no-screen player).
@@ -190,23 +345,8 @@ class StoryRunner implements SceneHost {
     _frame = f;
     _cardsInBand = nextCards;
     if (frameChanged) {
-      final m = _camA;
-      _camA = null;
-      cam = _camOf(_here);
-      m?.done.complete();
+      _interaction.onFrameChanged();
     }
-  }
-
-  SpaceView get _here => _view ?? spaces!.startView;
-
-  List<num> _camOf(SpaceView v) =>
-      List<num>.of(spaces!.space(v.space).camOf(v, _frame));
-
-  // the story's own `cam` when it names a view (page 26: a story's start view), else the sheet's `start`. A story's map
-  // of old view rectangles is nothing to a frame-2 scene: its old names reach the new views through `old_views`.
-  SpaceView _startView(SheetSpaces s) {
-    final k = S['cam'];
-    return k is String ? s.view(k, inSpace: s.startView.space) : s.startView;
   }
 
   /// Where the band's top is on a stage [ch] high that shows the frame, in the stage's pixels (page 26: speech bubbles
@@ -262,9 +402,9 @@ class StoryRunner implements SceneHost {
   @override
   final int TICK = 70;
   @override
-  int get SW => spaces?.space(_here.space).w ?? E.SW;
+  int get SW => spaces?.space(_interaction.here.space).w ?? E.SW;
   @override
-  int get SH => spaces?.space(_here.space).h ?? E.SH;
+  int get SH => spaces?.space(_interaction.here.space).h ?? E.SH;
   @override
   int get DW => _frame.w;
   @override
@@ -285,9 +425,10 @@ class StoryRunner implements SceneHost {
   @override
   int runId = 0;
   @override
-  final Set<Object> live = {};
+  Set<Object> get live => _speech.live;
   @override
-  String? TALK;
+  String? get TALK => _speech.TALK;
+  set TALK(String? value) => _speech.TALK = value;
   @override
   final Map<String, List<String>> BUBL = newBUBL();
   @override
@@ -298,53 +439,34 @@ class StoryRunner implements SceneHost {
   /// `pending`: the touch the story waits for, if any.
   Pending? pending;
   bool running = false;
-  _CamMove? _camA;
   List<Decision> LOG = [];
   Map<String, dynamic> ULT = {};
   Map<String, dynamic> MEM = {};
-  Map<String, List<num>> _cams = {};
-  int speaking = 0;
-  int _inSay = 0;
-  final Map<Object, void Function(bool)> _ends = {};
-  int _t0 = 0;
-
-  /// A run has started and its minutes are not in the progress store yet: [leave] (or a new [run]) adds them.
-  bool _minutesOwed = false;
+  int get speaking => _speech.speaking;
+  set speaking(int value) => _speech.speaking = value;
 
   // the voice
-  Map<String, dynamic> LINES = {};
-  final Set<String> _have = {};
-  bool VOICE = false;
-  Future<void> voiceReady = Future<void>.value();
-
-  /// The sound being opened by the start disc's tap; [run] waits for it with the voice.
-  Future<void> _unlocked = Future<void>.value();
+  Map<String, dynamic> get LINES => _speech.LINES;
+  set LINES(Map<String, dynamic> value) => _speech.LINES = value;
+  bool get VOICE => _speech.VOICE;
+  set VOICE(bool value) => _speech.VOICE = value;
+  Future<void> get voiceReady => _speech.voiceReady;
+  set voiceReady(Future<void> value) => _speech.voiceReady = value;
 
   // the words on screen
-  bool SINLETRAS = false;
-  String? BUBQ;
-  int? _capT, _bubT;
-  bool MBUB = false;
-  late TxtMode _txt = options.txt;
-  late TxtMode _lastOnTxt = options.txt == TxtMode.no
-      ? TxtMode.con
-      : options.txt;
-  TxtMode get TXT => _txt;
+  bool get SINLETRAS => _speech.SINLETRAS;
+  set SINLETRAS(bool value) => _speech.SINLETRAS = value;
+  String? get BUBQ => _speech.BUBQ;
+  set BUBQ(String? value) => _speech.BUBQ = value;
+  bool get MBUB => _speech.MBUB;
+  set MBUB(bool value) => _speech.MBUB = value;
+  TxtMode get TXT => _speech.txt;
 
   /// Whether captions (TXT) are currently enabled.
-  bool get txtOn => _txt != TxtMode.no;
-
-  // Noche speaker, line, and "hear it again" tracking
-  String? _lastLineClip;
-  String _lastSpeaker = '';
-  String _lastLine = '';
-  String? _turnReplayClip;
-  int _untimedSpeaking = 0;
-  int _touchSeq = 0;
+  bool get txtOn => _speech.txtOn;
 
   // speaking
-  final Hab HAB = Hab();
-  bool _speechOk = false;
+  Hab get HAB => _turns.HAB;
 
   /// Asked by a turn's bubble: the stage's size and the bubble's, and where the mic button is, as the screen has them
   /// (juego.js measured the page's elements). Null: no screen. Then a turn's bubble never counts as covering anyone.
@@ -353,20 +475,17 @@ class StoryRunner implements SceneHost {
   /// Where the mic button is, in the stage's pixels, when the screen knows (a turn's bubble that sits above it).
   MicAnchor? micAnchor;
 
-  /// The line [muestra] showed last.
-  String? _shownLine;
-
   // ---------- starting ----------
 
   /// Gets the story ready to be played: the scene's views, the progress dashes, the tick, and the voice, which loads while
   /// the start disc is shown ([run] waits for it and for the sound to be open, 6 s at most). Call once, before [start].
-  Future<void> init() => _init();
+  Future<void> init() => _lifecycle.init();
 
   /// Reads the story's lines and gets their recordings ready. [VOICE] is true when every line has one.
-  Future<void> loadVoice() => _loadVoice();
+  Future<void> loadVoice() => _speech.loadVoice();
 
   @override
-  void fresh() => _fresh();
+  void fresh() => _lifecycle.fresh();
 
   /// The time, in ms (juego.js: `performance.now()`).
   int now() => timers.now;
@@ -415,15 +534,7 @@ class StoryRunner implements SceneHost {
       overView: _band?.drawCards,
       signs: (c, a) {
         _signs.drawSigns(c, a);
-        final m = _camA;
-        if (m != null) {
-          final r = m.slide.at(F);
-          cam.setAll(0, r.cam);
-          if (r.done) {
-            _camA = null;
-            m.done.complete();
-          }
-        }
+        _interaction.advanceCameraMove(F);
         // the hand is placed with the view as it is after the move
         final h2 = hp == null ? null : _signs.handPoint();
         if (hp != null && h2 != null) {
@@ -456,41 +567,41 @@ class StoryRunner implements SceneHost {
 
   @override
   void tone(num f0, num at, num dur, [String? type, num? vol, num? f1]) =>
-      _tone(f0, at, dur, type, vol, f1);
+      _speech.tone(f0, at, dur, type, vol, f1);
 
   /// The sound button (juego.js: `#snd` click).
-  void toggleMute() => _toggleMute();
+  void toggleMute() => _speech.toggleMute();
 
   /// The Noche TXT captions toggle pill in the story header.
-  void toggleTxt() => _toggleTxt();
+  void toggleTxt() => _speech.toggleTxt();
 
   /// Whether the "hear it again" control can replay a clip right now.
-  bool get canHearAgain => _canHearAgain();
+  bool get canHearAgain => _speech.canHearAgain;
 
   /// Replays the current prompt/question clip when the learner taps "hear it again".
-  void hearAgain() => _hearAgain();
+  void hearAgain() => _speech.hearAgain();
 
   /// How long a line lasts, seconds: its recording's length, or a guess from its words when it has none.
-  double dur(String id) => _dur(id);
+  double dur(String id) => _speech.dur(id);
 
-  Future<bool> playClip(String id) => _playClipPublic(id);
+  Future<bool> playClip(String id) => _speech.playClipPublic(id);
 
   /// Stops what is playing: each line ends, as not heard to its end.
-  void hush() => _hush();
+  void hush() => _speech.hush();
 
   @override
-  Future<void> say(String id, [num? gap]) => _sayPublic(id, gap);
+  Future<void> say(String id, [num? gap]) => _speech.sayPublic(id, gap);
 
   // ---------- the words on screen: speech bubbles and captions ----------
 
-  Partes partes(String id) => _partes(id);
+  Partes partes(String id) => _speech.partes(id);
 
   @override
-  List<num>? donde(String? quien) => _donde(quien);
+  List<num>? donde(String? quien) => _speech.donde(quien);
 
   /// The clip id of the line [muestra] showed last, or the active speaking
   /// turn's clip id while [MBUB] is up; null when none has been shown.
-  String? get activeBubbleClipId => _activeBubbleClipId();
+  String? get activeBubbleClipId => _speech.activeBubbleClipId;
 
   /// Where the speech bubble stands now (juego.js `placeBub`): beside or above
   /// who speaks, or above the mic button. Null: hidden (including when a words
@@ -503,7 +614,7 @@ class StoryRunner implements SceneHost {
     required double bh,
     MicAnchor? mic,
     void Function()? onWordsCoverCards,
-  }) => _placeBubbleFor(
+  }) => _speech.placeBubbleFor(
     cw: cw,
     ch: ch,
     bw: bw,
@@ -520,22 +631,31 @@ class StoryRunner implements SceneHost {
     double bh,
     double cw,
     double ch,
-  ) => _coversCards(pl, bw, bh, cw, ch);
+  ) {
+    final resp = W['resp'];
+    if (resp is! List || resp.isEmpty) return false;
+    final r = bubbleRectOf(pl, bw, bh);
+    for (final k in resp) {
+      final b = respBox(k as String);
+      if (b != null && boxesMeet(r, stageBoxOf(b, 3, cam, cw, ch))) return true;
+    }
+    return false;
+  }
 
   /// The words bubble goes away and the whole line shows in the caption instead (the screen does this when the bubble
   /// would cover the answer cards). Does nothing when no words bubble is up or a turn's bubble is.
-  void wordsToCaption() => _wordsToCaption();
+  void wordsToCaption() => _speech.wordsToCaption();
 
   @override
-  void muestra(String id) => _muestra(id);
+  void muestra(String id) => _speech.muestra(id);
 
-  void borra(num ms) => _borra(ms);
+  void borra(num ms) => _speech.borra(ms);
 
-  void letras(String id) => _letras(id);
+  void letras(String id) => _speech.letras(id);
 
-  void letrasFin(String id, bool done) => _letrasFin(id, done);
+  void letrasFin(String id, bool done) => _speech.letrasFin(id, done);
 
-  void callaLetras() => _callaLetras();
+  void callaLetras() => _speech.callaLetras();
 
   // ---------- the signs ----------
 
@@ -584,68 +704,51 @@ class StoryRunner implements SceneHost {
   // ---------- moving things, touches, and right-move feedback ----------
 
   @override
-  bool at(String k) => _at(k);
+  bool at(String k) => _interaction.at(k);
 
   @override
-  Future<void> camGo(String k, [int? n]) => _camGo(k, n);
+  Future<void> camGo(String k, [int? n]) => _interaction.camGo(k, n);
 
   @override
   Future<void> hopTo(num x, num y, int hops, [num? s1]) =>
-      _hopTo(x, y, hops, s1);
+      _interaction.hopTo(x, y, hops, s1);
 
   @override
-  void bounce([num? h]) => _bounce(h);
+  void bounce([num? h]) => _interaction.bounce(h);
 
   /// A touch that is not an answer: it reacts and gets its name. Poking around is free.
   @override
-  void poke(String what, ({int x, int y}) p) => _poke(what, p);
+  void poke(String what, ({int x, int y}) p) => _interaction.poke(what, p);
 
   /// A touch on the picture at ([x], [y]) in the scene's own pixels (juego.js: `tap`). The screen maps a tap on the
   /// display picture to the scene's picture with `displayToPicture` first.
-  void tap(num x, num y) => _tap(x, y);
+  void tap(num x, num y) => _interaction.tap(x, y);
 
   /// What a touch on [what] counts as while [pn] is waited for: before the door has a name, the door is the house
   /// (`loose`), and a story may let one thing stand for another (`alias`).
-  String touchedAs(Pending pn, String what) => _touchedAs(pn, what);
+  String touchedAs(Pending pn, String what) => _interaction.touchedAs(pn, what);
 
   /// A touch on a named thing, at ([x], [y]). [tap] finds the thing by the hit test; a player with no screen names it.
-  void tapThing(String what, num x, num y) => _tapThing(what, x, y);
+  void tapThing(String what, num x, num y) => _interaction.tapThing(what, x, y);
 
   void senal(String t, ({int x, int y})? p, bool quieto) =>
-      _senal(t, p, quieto);
+      _interaction.senal(t, p, quieto);
 
   @override
-  Future<void> bien([String? id]) => _bien(id);
+  Future<void> bien([String? id]) => _interaction.bien(id);
 
   // ---------- the story ----------
 
   /// `$name` filled from the story's variables (juego.js: `sub`).
-  String fill(String s) => subS(s);
+  String fill(String s) => _steps.subS(s);
 
   // juego.js: pasos
   @override
-  Future<void> pasos(List<Object?>? list) async {
-    final L = list ?? const <Object?>[];
-    for (var i = 0; i < L.length; i++) {
-      obs.pasosItem(L, i);
-      await paso(L[i]);
-    }
-  }
+  Future<void> pasos(List<Object?>? list) => _steps.pasos(list);
 
   // juego.js: paso
   @override
-  Future<void> paso(Object? st) {
-    final kind = stepKind(st);
-    String? id, act;
-    if (kind == 'line') {
-      id = subS(st);
-    } else if (kind == 'say') {
-      id = subS((st as Map)['say']);
-    } else if (kind == 'act') {
-      act = (st as Map)['act'] as String?;
-    }
-    return obs.step(st, kind, id, act, () => paso0(st));
-  }
+  Future<void> paso(Object? st) => _steps.paso(st);
 
   // juego.js: espera
   @override
@@ -654,12 +757,16 @@ class StoryRunner implements SceneHost {
     List<Object?>? lead,
     String? line, [
     Map<String, dynamic>? o,
-  ]) async =>
-      (await _esperaW(liveSet, lead, line, EsperaOpts.fromMap(o))).asMap();
+  ]) async => (await _steps.esperaW(
+    liveSet,
+    lead,
+    line,
+    EsperaOpts.fromMap(o),
+  )).asMap();
 
   // juego.js: baraja
   @override
-  List<T> baraja<T>(List<T> a) => barajaList(a);
+  List<T> baraja<T>(List<T> a) => _steps.barajaList(a);
 
   // ---------- running it ----------
 
@@ -699,16 +806,13 @@ class StoryRunner implements SceneHost {
   // juego.js: the `#go` click (`ac().resume(); run();`)
   /// The start disc. The sound is opened inside the tap (an iPhone opens it only there), and [run] waits for it to be
   /// open, with the voice, before the first beat (6 s at most for both). Unlike juego.js, which did not wait.
-  Future<void> start() {
-    _unlocked = clips.unlock().catchError((Object _) {});
-    return run();
-  }
+  Future<void> start() => _lifecycle.start();
 
   /// Plays the story from its beginning. Completes when the end screen is up, or at once when the play was left.
-  Future<void> run() => _run();
+  Future<void> run() => _lifecycle.run();
 
   /// The X: all sound stops. The caller then goes where he came from.
-  void leave() => _leave();
+  void leave() => _lifecycle.leave();
 
   // ---------- what a test or a player reads (juego.js: window.Story) ----------
 
@@ -724,49 +828,19 @@ class StoryRunner implements SceneHost {
       : '';
 
   /// `Story.hab`: the turns' state.
-  Map<String, dynamic> get hab => {
-    'est': HAB.est,
-    'n': HAB.n,
-    'hechos': HAB.hechos.toList(),
-    'log': [for (final r in HAB.log) Map<String, dynamic>.of(r)],
-    'bub': view.bubbleOn
-        ? (view.bubbleKind == BubbleKind.words
-              ? 'texto'
-              : view.bubbleKind == BubbleKind.tick
-              ? 'ok'
-              : 'mic')
-        : '',
-    'at': BUBQ,
-    'mic': view.mic,
-    'disp': _habDisp(),
-  };
+  Map<String, dynamic> get hab => _turns.habSnapshot();
 
   /// Can this phone take a turn? (juego.js: `habDisp`; also what Yo asks, for its once-a-day note)
-  bool habDisp() => _habDisp();
+  bool habDisp() => _turns.habDisp();
 
   // juego.js: `MICB` click
   /// The mic button. The tap starts the recogniser inside the tap itself (the phone wants that).
-  void tapMic() {
-    final C = HAB.cur;
-    if (C != null && HAB.est == 'ready') habEmpieza(C);
-  }
+  void tapMic() => _turns.tapMic();
 
   // juego.js: habMarca
   /// The targets of a marked clip, or null.
-  List<Target>? habMarca(String id) {
-    final cl = LINES[id];
-    final t = cl is Map ? cl['tu_turno'] : null;
-    if (t is! List || t.isEmpty) return null;
-    final out = <Target>[];
-    for (final x in t) {
-      if (x is! Map) return null;
-      final p = x['palabra'], f = x['formas'];
-      if (p is! String || f is! List || f.isEmpty) return null;
-      out.add((palabra: p, formas: [for (final e in f) e as String]));
-    }
-    return out;
-  }
+  List<Target>? habMarca(String id) => _turns.habMarca(id);
 
   /// The turns' record (juego.js: `HAB.log`).
-  List<Map<String, dynamic>> get habLog => HAB.log;
+  List<Map<String, dynamic>> get habLog => _turns.HAB.log;
 }
