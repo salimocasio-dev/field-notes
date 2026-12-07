@@ -9,9 +9,8 @@ import 'package:feature_town/src/wording.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Shared widget keys for [TownQuestButton] and [TownQuestSheet].
+/// Widget keys for [TownQuestSheet].
 abstract final class TownQuestKeys {
-  static const Key questButtonKey = ValueKey<String>('town_quest_button');
   static const Key questSheetKey = ValueKey<String>('town_quest_sheet');
   static const Key questCloseButtonKey = ValueKey<String>(
     'town_quest_close_button',
@@ -27,74 +26,6 @@ abstract final class TownQuestKeys {
       ValueKey<String>('town_quest_strike_$id');
   static Key questIconKey(String questId, String itemId) =>
       ValueKey<String>('town_quest_icon_${questId}_$itemId');
-}
-
-/// Translucent 44×44 round Noche HUD button that opens the room quest sheet.
-class TownQuestButton extends StatelessWidget {
-  const TownQuestButton({
-    super.key,
-    required this.onPressed,
-    this.active = false,
-    this.hasActiveQuests = false,
-  });
-
-  final VoidCallback onPressed;
-  final bool active;
-  final bool hasActiveQuests;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = active
-        ? NocheColors.chip.withValues(alpha: 0.94)
-        : NocheColors.panel.withValues(alpha: 0.88);
-    final borderColor = active ? NocheColors.next : NocheColors.line;
-    final iconColor = active ? NocheColors.next : NocheColors.text;
-
-    return Semantics(
-      button: true,
-      label: TownWording.questSheetButton,
-      excludeSemantics: true,
-      onTap: onPressed,
-      child: GestureDetector(
-        key: TownQuestKeys.questButtonKey,
-        behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: borderColor, width: 1),
-              ),
-              alignment: AlignmentDirectional.center,
-              child: NocheIcon(
-                NocheIcons.clipboard,
-                size: 18,
-                color: iconColor,
-              ),
-            ),
-            if (hasActiveQuests)
-              PositionedDirectional(
-                top: 6,
-                end: 6,
-                child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(
-                    color: NocheColors.next,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// Display model for one Noche Quest Card inside [TownQuestSheet].

@@ -38,6 +38,20 @@ void main() {
     }
   });
 
+  test('lib/ imports nothing under quests/ but the quest sheet', () {
+    for (final file in _dartFiles('lib')) {
+      for (final match in _directive.allMatches(file.readAsStringSync())) {
+        final uri = match.group(2)!;
+        if (!uri.contains('quests/')) continue;
+        expect(
+          uri,
+          'package:feature_town/src/quests/town_quest_sheet.dart',
+          reason: file.path,
+        );
+      }
+    }
+  });
+
   test('rooms/ imports neither room/ nor play/', () {
     final files = _dartFiles('lib/src/rooms');
     expect(files, isNotEmpty, reason: 'run from the package');

@@ -12,7 +12,7 @@ void main() {
     'family_house_',
     'ta_fh_',
     'porch_',
-    'TownPorchScript',
+    'PorchRoomScript',
     'TownFront3dScene',
   ];
 
