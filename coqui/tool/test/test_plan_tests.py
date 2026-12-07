@@ -322,6 +322,9 @@ class RealWorkspacePlanTests(unittest.TestCase):
             {p.name for p in plan.packages_to_test},
             {
                 "coqui_ui",
+                "coqui_wiring",
+                "coqui_scenes",
+                "coqui_testing",
                 "feature_map",
                 "feature_story",
                 "feature_review",
@@ -347,7 +350,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
             {p.name for p in plan.packages_to_test},
             {
                 "coqui_wiring",
-                "coqui_ui",
                 "coqui_testing",
                 "coqui_scenes",
                 "feature_map",
