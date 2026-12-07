@@ -1,0 +1,420 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/room/room_doorway_signs.dart';
+import 'package:feature_town/src/room/room_sign_placements.dart';
+import 'package:feature_town/src/room/room_tap_router.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/wording.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// How far a 2D room wider than the screen is slid: by hand if the learner has
+/// dragged it, else following the kid.
+double computeRoomPanX({
+  required TownRoomVisualBundle bundle,
+  required double maxPanX,
+  required bool isListeningPrompt,
+  required double playerX,
+  required bool hasManualPan,
+  required double manualPanX,
+}) {
+  if (bundle.is3dRoom) return 0.0;
+  double autoPanX = 0.0;
+  if (maxPanX > 0.5 && !isListeningPrompt) {
+    final roomW = bundle.layout.sizeW.toDouble();
+    double walkMinX = 24.0;
+    double walkMaxX = math.max(walkMinX + 1.0, roomW - 24.0);
+    if (bundle.layout.walkablePolygon.isNotEmpty) {
+      var minX = bundle.layout.walkablePolygon.first.x;
+      var maxX = minX;
+      for (final pt in bundle.layout.walkablePolygon) {
+        if (pt.x < minX) minX = pt.x;
+        if (pt.x > maxX) maxX = pt.x;
+      }
+      if (maxX - minX > 1e-3) {
+        walkMinX = minX;
+        walkMaxX = maxX;
+      }
+    }
+    final centerX = roomW * 0.5;
+    if (playerX <= centerX) {
+      final leftSpan = math.max(1.0, centerX - walkMinX);
+      final frac = ((centerX - playerX) / leftSpan).clamp(0.0, 1.0);
+      autoPanX = frac * maxPanX;
+    } else {
+      final rightSpan = math.max(1.0, walkMaxX - centerX);
+      final frac = ((playerX - centerX) / rightSpan).clamp(0.0, 1.0);
+      autoPanX = -frac * maxPanX;
+    }
+  }
+  return (hasManualPan ? manualPanX : autoPanX).clamp(-maxPanX, maxPanX);
+}
+
+/// The room the stage shows.
+@immutable
+class RoomStageScene {
+  const RoomStageScene({
+    required this.snapshot,
+    required this.pack,
+    required this.bundle,
+    required this.locale,
+    required this.isListeningPrompt,
+    required this.topNeed,
+  });
+
+  final TownSnapshot snapshot;
+  final TownPack pack;
+  final TownRoomVisualBundle bundle;
+  final Locale locale;
+  final bool isListeningPrompt;
+  final NeedArea? topNeed;
+}
+
+/// The stage's size and the room the chrome around it leaves free.
+@immutable
+class RoomStageGeometry {
+  const RoomStageGeometry({
+    required this.availW,
+    required this.availH,
+    required this.displayW,
+    required this.displayH,
+    required this.padTop,
+    required this.bottomOverlayClearY,
+    required this.topHudClearPicY,
+  });
+
+  final double availW;
+  final double availH;
+  final double displayW;
+  final double displayH;
+  final double padTop;
+  final double bottomOverlayClearY;
+  final double topHudClearPicY;
+}
+
+/// The picture as it stands at build time.
+@immutable
+class RoomStagePicture {
+  const RoomStagePicture({
+    required this.pixels,
+    required this.frame,
+    required this.cam,
+    required this.repaint,
+    required this.cornerFadeOpacity,
+    required this.reduceMotion,
+  });
+
+  final Uint32List pixels;
+  final StoryFrame frame;
+  final List<int> cam;
+  final Listenable repaint;
+  final double cornerFadeOpacity;
+  final bool reduceMotion;
+}
+
+/// Reads of what moves between rebuilds. The overlay layer asks for these again
+/// each time the picture is repainted.
+@immutable
+class RoomStageLive {
+  const RoomStageLive({
+    required this.frame,
+    required this.cam,
+    required this.corner,
+    required this.panX,
+    required this.topHudHeight,
+    required this.npcHitRects,
+    required this.npcDrawn,
+    required this.hiddenDoorwayIds,
+    required this.guidedDoorwayId,
+  });
+
+  final StoryFrame Function() frame;
+  final List<int> Function() cam;
+  final TownRoomCorner Function() corner;
+  final double Function(double maxPanX) panX;
+  final double Function() topHudHeight;
+  final Map<String, TownPicRect> Function() npcHitRects;
+  final TownDrawnFigure? Function(String npcId) npcDrawn;
+  final Set<String> Function() hiddenDoorwayIds;
+  final String? Function() guidedDoorwayId;
+}
+
+/// What a tap on the stage does.
+@immutable
+class RoomStageTaps {
+  const RoomStageTaps({
+    required this.onTapPixel,
+    required this.onNpcTapDown,
+    required this.takeNpcTapDown,
+    required this.onRoomTap,
+  });
+
+  final void Function(int dx, int dy) onTapPixel;
+
+  /// Remembers where on a person the finger went down.
+  final ValueChanged<Offset> onNpcTapDown;
+
+  /// The remembered place, which is then forgotten.
+  final Offset? Function() takeNpcTapDown;
+  final ValueChanged<RoomTap> onRoomTap;
+}
+
+/// The room picture with its signs, the tap targets over people and doorways,
+/// and the sleep transition.
+class RoomStageView extends StatelessWidget {
+  const RoomStageView({
+    super.key,
+    required this.scene,
+    required this.geometry,
+    required this.picture,
+    required this.live,
+    required this.taps,
+    required this.canOpenMap,
+    required this.sleepTransitionActive,
+  });
+
+  final RoomStageScene scene;
+  final RoomStageGeometry geometry;
+  final RoomStagePicture picture;
+  final RoomStageLive live;
+  final RoomStageTaps taps;
+  final bool canOpenMap;
+  final bool sleepTransitionActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final RoomStageScene(:snapshot, :pack, :bundle, :locale, :topNeed) = scene;
+    final RoomStageGeometry(:displayW, :displayH) = geometry;
+    final frame = picture.frame;
+    final signPlacements = placeRoomSigns(
+      visibleSigns: visibleRoomSigns(
+        bundle: bundle,
+        cam: picture.cam,
+        frameW: frame.w,
+        frameH: frame.h,
+      ),
+      anchors: bundle.layout.signAnchors,
+      signs: pack.signs,
+      topHudClearPicY: geometry.topHudClearPicY,
+      frameH: frame.h,
+    );
+
+    final building = pack.layout.buildingById(snapshot.currentBuildingId);
+    final buildingLabel = building != null
+        ? TownRoomTopBar.buildingLabel(building, pack)
+        : (pack.signs['sign_${snapshot.currentBuildingId}'] ??
+              TownWording.buildingFallbackLabel(snapshot.currentBuildingId));
+    final statusSemantic = [
+      TownWording.roomSceneSemantic(buildingLabel),
+      TownWording.slumpSemantic(snapshot.slumpTier),
+      if (topNeed != null) TownWording.needVisualSemantic(topNeed),
+    ].join('. ');
+
+    return Semantics(
+      container: true,
+      label: statusSemantic,
+      child: SizedBox(
+        width: displayW,
+        height: displayH,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              TownSignOverlay(
+                key: TownRoomKeys.signOverlayKey,
+                sceneWidth: frame.w,
+                sceneHeight: frame.h,
+                signs: signPlacements,
+                languageDirection: pack.language.direction,
+                script: pack.language.script,
+                locale: locale,
+                child: SizedBox(
+                  key: TownRoomKeys.stagePixelViewKey,
+                  width: displayW,
+                  height: displayH,
+                  child: AnimatedOpacity(
+                    opacity: bundle.is3dRoom ? picture.cornerFadeOpacity : 1.0,
+                    duration: (picture.reduceMotion || !bundle.is3dRoom)
+                        ? Duration.zero
+                        : TownMotion.cornerSwitchFade,
+                    child: FittedBox(
+                      fit: BoxFit.fill,
+                      child: PixelView(
+                        pixels: picture.pixels,
+                        width: frame.w,
+                        height: frame.h,
+                        repaint: picture.repaint,
+                        onTapPixel: taps.onTapPixel,
+                        semanticLabel: TownWording.roomSceneSemantic(
+                          buildingLabel,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              AnimatedBuilder(
+                animation: picture.repaint,
+                builder: (context, _) => _tapLayer(),
+              ),
+              if (sleepTransitionActive) _sleepTransition(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The people and the doorways, where the picture shows them now.
+  Widget _tapLayer() {
+    final RoomStageScene(:snapshot, :pack, :bundle) = scene;
+    final RoomStageGeometry(:availW, :displayW, :displayH) = geometry;
+    final maxPanX = math.max(0.0, (displayW - availW) * 0.5);
+    final panX = live.panX(maxPanX);
+    final cam = live.cam();
+    final camW = cam[2] > 0 ? cam[2].toDouble() : 1.0;
+    final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
+
+    return RoomDoorwaySigns(
+      viewport: RoomDoorwayViewport(
+        availW: availW,
+        availH: geometry.availH,
+        displayW: displayW,
+        displayH: displayH,
+        panX: panX,
+        topClearY: geometry.padTop + 8.0 + live.topHudHeight() + 6.0,
+        bottomOverlayClearY: geometry.bottomOverlayClearY,
+        cam: cam,
+      ),
+      bundle: bundle,
+      pack: pack,
+      locale: scene.locale,
+      corner: live.corner(),
+      block: snapshot.timeBlock,
+      canOpenMap: canOpenMap,
+      hiddenDoorwayIds: live.hiddenDoorwayIds(),
+      guidedDoorwayId: live.guidedDoorwayId(),
+      ignoreTaps: scene.isListeningPrompt,
+      onTapDoorway: (doorway) => taps.onRoomTap(RoomTapDoor(doorway)),
+      under: [
+        for (final entry in live.npcHitRects().entries)
+          if (pack.npcs[entry.key] != null)
+            PositionedDirectional(
+              start: (entry.value.x - cam[0]) * displayW / camW,
+              top: (entry.value.y - cam[1]) * displayH / camH,
+              width: entry.value.w * displayW / camW,
+              height: entry.value.h * displayH / camH,
+              child: IgnorePointer(
+                ignoring: scene.isListeningPrompt,
+                child: Semantics(
+                  button: true,
+                  label: TownWording.tapNpcSemantic(pack.npcs[entry.key]!.name),
+                  child: GestureDetector(
+                    key: TownRoomKeys.npcKey(entry.key),
+                    behavior: HitTestBehavior.translucent,
+                    onTapDown: bundle.is3dRoom
+                        ? (details) => taps.onNpcTapDown(details.localPosition)
+                        : null,
+                    onTap: () => _tapNpc(entry.key, entry.value, camW, camH),
+                  ),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+
+  /// A tap on a person's box. In a 3D room a tap that misses the drawn figure
+  /// and lands on something else goes to that thing.
+  void _tapNpc(String npcId, TownPicRect rect, double camW, double camH) {
+    final bundle = scene.bundle;
+    final localTap = taps.takeNpcTapDown();
+    if (bundle.is3dRoom && localTap != null) {
+      final px = rect.x + localTap.dx * camW / geometry.displayW;
+      final py = rect.y + localTap.dy * camH / geometry.displayH;
+      final drawn = live.npcDrawn(npcId);
+      if (drawn != null &&
+          !townFigureNear(drawn, px, py, pad: bundle.is3dRoom ? 6 : 2) &&
+          bundle.hitTest3d(
+                px,
+                py,
+                corner: live.corner(),
+                block: scene.snapshot.timeBlock,
+              ) !=
+              null) {
+        final cam = live.cam();
+        final frame = live.frame();
+        taps.onTapPixel(
+          ((px - cam[0]) * frame.w / camW).round(),
+          ((py - cam[1]) * frame.h / camH).round(),
+        );
+        return;
+      }
+    }
+    taps.onRoomTap(RoomTapNpc(npcId, rect));
+  }
+
+  Widget _sleepTransition() {
+    final townDay = scene.snapshot.townDay;
+    return PositionedDirectional(
+      start: 0,
+      end: 0,
+      top: 0,
+      bottom: 0,
+      child: Semantics(
+        liveRegion: true,
+        label: TownWording.sleepTransitionSemantic(townDay),
+        child: ColoredBox(
+          key: TownRoomKeys.sleepTransitionKey,
+          color: NocheColors.scrim,
+          child: Center(
+            child: Container(
+              margin: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              decoration: BoxDecoration(
+                color: NocheColors.panel,
+                borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+                border: Border.all(color: NocheColors.line, width: 1),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const NocheIcon(
+                    TownIcons.tired,
+                    size: 24,
+                    color: NocheColors.next,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    TownWording.dayLabel(townDay),
+                    textAlign: TextAlign.center,
+                    style: NocheType.rowTitle.copyWith(color: NocheColors.text),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    TownWording.sleepingMessage,
+                    textAlign: TextAlign.center,
+                    style: NocheType.bodySmall.copyWith(
+                      color: NocheColors.label,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
