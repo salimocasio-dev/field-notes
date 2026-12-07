@@ -162,12 +162,12 @@ class SpanishTownPackTest(unittest.TestCase):
   def test_exact_a1_and_a2_items_and_tier_split(self) -> None:
     a1 = [i for i in self.items if i["level"] == "a1"]
     a2 = [i for i in self.items if i["level"] == "a2"]
-    self.assertEqual(len(self.items), 921)
-    self.assertEqual((len(a2), len(a1)), (426, 495))
+    self.assertEqual(len(self.items), 923)
+    self.assertEqual((len(a2), len(a1)), (426, 497))
     stage_rx = re.compile(r"^stage:a1_(?:[1-9]|10)$")
     for i in a1:
       self.assertNotIn("situationId", i)
-    self.assertEqual(len(self.items[594:]), 327)
+    self.assertEqual(len(self.items[594:]), 329)
     self.assertNotIn("item_the_night", self.items_by_id)
     night = self.items_by_id["item_night"]
     self.assertEqual(night["lemma"], "noche")
@@ -178,7 +178,7 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertEqual(i["level"], "a1")
       self.assertTrue(any(stage_rx.match(t) for t in i.get("tags", [])), f"{i['id']} missing stage:a1_* tag")
     staged_a1 = [i for i in a1 if any(stage_rx.match(t) for t in i.get("tags", []))]
-    self.assertEqual(len(staged_a1), 495)
+    self.assertEqual(len(staged_a1), 497)
     a1_core = [i for i in a1 if i.get("isCore")]
     self.assertEqual(len(a1_core), 281)
     untagged_a1_core = [i["id"] for i in a1_core if not any(stage_rx.match(t) for t in i.get("tags", []))]
@@ -1023,9 +1023,9 @@ class SpanishTownPackTest(unittest.TestCase):
     w1_entries = [(cid, c) for cid, c in clips.items() if c["metadata"].get("wave", 2) == 1]
     recorded = [(cid, c) for cid, c in w1_entries if "recordedVoice" in c]
     unrecorded = [(cid, c) for cid, c in w1_entries if "recordedVoice" not in c]
-    self.assertEqual(len(w1_entries), 2152)
+    self.assertEqual(len(w1_entries), 2157)
     self.assertGreaterEqual(len(recorded), 860)
-    self.assertEqual(len(recorded) + len(unrecorded), 2152)
+    self.assertEqual(len(recorded) + len(unrecorded), 2157)
     self.assertEqual(self.audio["ttsCallsExecuted"], len(recorded))
     spent = self.audio["costEstimate"]["amountSpentUsd"]
     self.assertGreaterEqual(spent, 0.2962225)
@@ -2434,6 +2434,37 @@ class SpanishTownPackTest(unittest.TestCase):
 
     self.assertEqual(self.items_by_id["item_sofa"]["forms"]["clipId"], "a1_tap_sofa_mama")
     self.assertEqual(self.items_by_id["item_stove"]["forms"]["clipId"], "a1_tap_stove_abuela")
+
+    expected_porch_staged_items = {
+      "item_mailbox": ("buzón", "mailbox", "buzones", "m", "el"),
+      "item_umbrella": ("paraguas", "umbrella", "paraguas", "m", "el"),
+    }
+    for iid, (lemma, meaning, plural, gender, article) in expected_porch_staged_items.items():
+      item = self.items_by_id.get(iid)
+      self.assertIsNotNone(item, f"Missing staged Porch item {iid}")
+      self.assertEqual(item["level"], "a1", iid)
+      self.assertEqual(item["lemma"], lemma, iid)
+      self.assertEqual(item["meaning"], meaning, iid)
+      forms = item.get("forms", {})
+      self.assertEqual(forms.get("plural"), plural, iid)
+      self.assertEqual(forms.get("gender"), gender, iid)
+      self.assertEqual(forms.get("article"), article, iid)
+
+    expected_porch_tap_clips = {
+      "a1_tap_plant": "la mata",
+      "a1_tap_mailbox": "el buzón",
+      "a1_tap_umbrella": "el paraguas",
+      "tap_dress": "el traje",
+      "tap_glasses": "los espejuelos",
+    }
+    for cid, expected_text in expected_porch_tap_clips.items():
+      clip = clips.get(cid)
+      self.assertIsNotNone(clip, f"Missing staged Wave 1 Porch tap clip {cid}")
+      self.assertEqual(clip["speakerId"], "mama", cid)
+      self.assertEqual(clip["voiceId"], "mama__es-PR", cid)
+      self.assertEqual(clip["style"], "A1 Gentle Slow.", cid)
+      self.assertEqual(clip["text"], expected_text, cid)
+      self.assertEqual(clip["metadata"].get("wave"), 1, cid)
 
     family_house_rooms = (
       "family_house_front",

@@ -86,8 +86,8 @@ Future<void> main() async {
     'es/es-PR language check',
   );
   _assert(
-    pack.items.length == 921,
-    'expected 921 items, got ${pack.items.length}',
+    pack.items.length == 923,
+    'expected 923 items, got ${pack.items.length}',
   );
   for (final item in pack.items.values) {
     _assert(
@@ -106,7 +106,7 @@ Future<void> main() async {
       if (i.level == CefrLevel.a2) i,
   ];
   _assert(
-    a1Items.length == 495 && a2Items.length == 426,
+    a1Items.length == 497 && a2Items.length == 426,
     'a1=${a1Items.length}, a2=${a2Items.length}',
   );
   _assert(!pack.items.containsKey('item_the_night'), 'item_the_night removed');
@@ -308,8 +308,8 @@ Future<void> main() async {
     }
   }
   _assert(
-    stagedA1ItemCount == 495,
-    'expected 495 stage-tagged A1 items, got $stagedA1ItemCount',
+    stagedA1ItemCount == 497,
+    'expected 497 stage-tagged A1 items, got $stagedA1ItemCount',
   );
   _assert(
     a1CoreCount == 281 && a1CoreStagedCount == 281,
@@ -608,7 +608,7 @@ Future<void> main() async {
   );
   _assert(
     overlayPack.language.code == 'es-419' &&
-        overlayPack.items.length == 921 &&
+        overlayPack.items.length == 923 &&
         overlayPack.rooms.length == 25 &&
         overlayPack.npcs.length == 26 &&
         overlayPack.dialogueRules.length == pack.dialogueRules.length &&
@@ -1006,6 +1006,64 @@ Future<void> main() async {
     pack.items['item_stove']?.forms['clipId'] == 'a1_tap_stove_abuela',
     'item_stove forms.clipId must be a1_tap_stove_abuela',
   );
+  const expectedPorchStagedItems =
+      <
+        String,
+        ({
+          String lemma,
+          String meaning,
+          String plural,
+          String gender,
+          String article,
+        })
+      >{
+        'item_mailbox': (
+          lemma: 'buzón',
+          meaning: 'mailbox',
+          plural: 'buzones',
+          gender: 'm',
+          article: 'el',
+        ),
+        'item_umbrella': (
+          lemma: 'paraguas',
+          meaning: 'umbrella',
+          plural: 'paraguas',
+          gender: 'm',
+          article: 'el',
+        ),
+      };
+  for (final entry in expectedPorchStagedItems.entries) {
+    final item = pack.items[entry.key];
+    _assert(item != null, 'missing staged Porch item ${entry.key}');
+    _assert(
+      item!.level == CefrLevel.a1 &&
+          item.lemma == entry.value.lemma &&
+          item.meaning == entry.value.meaning &&
+          item.forms['plural'] == entry.value.plural &&
+          item.forms['gender'] == entry.value.gender &&
+          item.forms['article'] == entry.value.article,
+      '${entry.key} staged Porch item fields mismatch',
+    );
+  }
+  const expectedPorchTapClips = <String, String>{
+    'a1_tap_plant': 'la mata',
+    'a1_tap_mailbox': 'el buzón',
+    'a1_tap_umbrella': 'el paraguas',
+    'tap_dress': 'el traje',
+    'tap_glasses': 'los espejuelos',
+  };
+  for (final entry in expectedPorchTapClips.entries) {
+    final clip = pack.audioManifest[entry.key];
+    _assert(clip != null, 'missing staged Wave 1 Porch tap clip ${entry.key}');
+    _assert(
+      clip!.speakerId == 'mama' &&
+          clip.voiceId == 'mama__es-PR' &&
+          clip.style == 'A1 Gentle Slow.' &&
+          clip.text == entry.value &&
+          clip.metadata['wave'] == 1,
+      '${entry.key} staged Wave 1 Porch tap clip mismatch',
+    );
+  }
   const familyHouseRooms = <String>[
     'family_house_front',
     'family_house_living',
