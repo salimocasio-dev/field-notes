@@ -230,6 +230,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   String? _selectedWordMeaning;
   final ValueNotifier<String?> _selectedWordMeaningNotifier =
       ValueNotifier<String?>(null);
+  int _wordLookupGeneration = 0;
   bool _lastTappedClosetProp = false;
   String? _lastTappedBedTouchAreaId;
 
@@ -666,9 +667,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
   @override
   void didUpdateWidget(TownRoomScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.services.clips, widget.services.clips)) {
+    if (!identical(oldWidget.services.clips, widget.services.clips) ||
+        !identical(oldWidget.services.phoneVoice, widget.services.phoneVoice)) {
       _audio.dispose();
       _audio = _createAudioChannel();
+    }
+    if (!identical(oldWidget.services.dictionary, widget.services.dictionary)) {
+      _wordLookupGeneration++;
     }
     if (!identical(oldWidget.spritePack, widget.spritePack) &&
         widget.spritePack != null) {
@@ -714,8 +719,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _activeGuidanceBeat = null;
       _lastTappedClosetProp = false;
       _lastTappedBedTouchAreaId = null;
-      _selectedWordMeaning = null;
-      _selectedWordMeaningNotifier.value = null;
+      _clearSelectedWordMeaning();
       _dialogueText = null;
       _speechFeedbackText = null;
       _unrecordedClipIds.clear();
@@ -876,8 +880,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _itemsDrawerOpen = false;
       _lastDialogueSpeakerId = null;
       _lastSpokenClipId = null;
-      _selectedWordMeaning = null;
-      _selectedWordMeaningNotifier.value = null;
+      _clearSelectedWordMeaning();
       _lastTappedClosetProp = false;
       _lastTappedBedTouchAreaId = null;
       _clearLocalA1PromptState();
@@ -920,7 +923,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       }
       if (prev?.activePrompt != next.activePrompt) {
         _speechFeedbackText = null;
-        _selectedWordMeaning = null;
+        _clearSelectedWordMeaning();
         _lastTappedClosetProp = false;
         _previewedQuietOptionId = null;
         _companionWarmActive = false;
@@ -1605,7 +1608,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     onDrinkHeld: () => _actInRoom((h) => h.tapSelf(), sparkle: true),
     onFloorTap: _handleFloorTap,
     onDoorwayActivated: () {
-      _selectedWordMeaning = null;
+      _clearSelectedWordMeaning();
       _lastTappedClosetProp = false;
       _lastTappedBedTouchAreaId = null;
     },
@@ -1700,8 +1703,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   void _handleFloorTap({required bool is3d, required VoidCallback walk}) {
     setState(() {
-      _selectedWordMeaning = null;
-      if (is3d) _selectedWordMeaningNotifier.value = null;
+      _clearSelectedWordMeaning();
       _lastTappedClosetProp = false;
       _lastTappedBedTouchAreaId = null;
       walk();
@@ -1778,6 +1780,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   RoomAudioChannel _createAudioChannel() {
     return RoomAudioChannel(
       clips: widget.services.clips,
+      phoneVoice: widget.services.phoneVoice,
       unrecordedClipIds: _unrecordedClipIds,
       onWordsProven: (ids) {
         for (final id in ids) {
@@ -1848,8 +1851,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   void _showRoomLine(RoomLine line) {
     if (!mounted) return;
     setState(() {
-      _selectedWordMeaning = null;
-      _selectedWordMeaningNotifier.value = null;
+      _clearSelectedWordMeaning();
       _freeTapLabel = null;
       _speechFeedbackText = null;
       _lockedInteractionHint = null;
@@ -1916,8 +1918,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final pack = widget.services.townPack;
     if (host == null || pack == null) return;
     _resetIdleNudgeTimer();
-    _selectedWordMeaning = null;
-    _selectedWordMeaningNotifier.value = null;
+    _clearSelectedWordMeaning();
     List<TownQuestCardItem> items() =>
         TownQuestCardItem.fromCards(host.script.quests, pack);
     await showTownQuestSheet(
@@ -2007,7 +2008,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final pack = widget.services.townPack;
     if (engine == null || snapshot == null || pack == null) return;
 
-    _selectedWordMeaning = null;
+    _clearSelectedWordMeaning();
 
     final prompt = effectiveActivePrompt;
     if (prompt != null &&
@@ -2676,7 +2677,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
     _resetIdleNudgeTimer();
 
-    _selectedWordMeaning = null;
+    _clearSelectedWordMeaning();
     _lastTappedClosetProp = false;
     _lastTappedBedTouchAreaId = null;
     _freeTapLabel = null;
@@ -4300,7 +4301,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _speechFeedbackText = null;
       _lastDialogueSpeakerId = null;
       _lastSpokenClipId = null;
-      _selectedWordMeaning = null;
+      _clearSelectedWordMeaning();
       _lastTappedClosetProp = false;
       _lastTappedBedTouchAreaId = null;
       _heldCorrectionItemId = null;
@@ -4778,8 +4779,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _shopFeedbackText = null;
       _lastDialogueSpeakerId = null;
       _lastSpokenClipId = null;
-      _selectedWordMeaning = null;
-      _selectedWordMeaningNotifier.value = null;
+      _clearSelectedWordMeaning();
       _lastTappedClosetProp = false;
       _lastTappedBedTouchAreaId = null;
       _heldCorrectionItemId = null;
@@ -4801,6 +4801,21 @@ class TownRoomScreenState extends State<TownRoomScreen>
     });
   }
 
+  void _clearSelectedWordMeaning() {
+    _wordLookupGeneration++;
+    _selectedWordMeaning = null;
+    _selectedWordMeaningNotifier.value = null;
+  }
+
+  String? _toggleSelectedWordMeaning(String gloss) {
+    final nextGloss = (_selectedWordMeaning == gloss) ? null : gloss;
+    setState(() {
+      _selectedWordMeaning = nextGloss;
+      _selectedWordMeaningNotifier.value = nextGloss;
+    });
+    return nextGloss;
+  }
+
   void _handleTapSubtitleWord(
     String rawWord, {
     String? fullSubtitle,
@@ -4808,33 +4823,94 @@ class TownRoomScreenState extends State<TownRoomScreen>
   }) {
     final pack = widget.services.townPack;
     if (pack == null) return;
+    final gen = ++_wordLookupGeneration;
     final item = TownWordLookup.forPack(pack)
         .lookup(rawWord, fullSubtitle: fullSubtitle, wordIndex: wordIndex);
-    if (item == null) {
-      setState(() {
-        _selectedWordMeaning = null;
-        _selectedWordMeaningNotifier.value = null;
-      });
+    final packMeaning = item != null
+        ? TownA1Layer.meaningForItem(item)?.trim()
+        : null;
+    final clipId = item?.forms['clipId']?.trim();
+
+    if (item != null && packMeaning != null && packMeaning.isNotEmpty) {
+      if (clipId != null && clipId.isNotEmpty) {
+        unawaited(_audio.sayWordGloss(clipId));
+      }
+      _toggleSelectedWordMeaning(
+        TownWording.wordMeaningGloss(item.lemma, packMeaning),
+      );
       return;
     }
-    final clipId = item.forms['clipId']?.trim();
+
+    final stripped = TownWordLookup.stripSurroundingPunctuation(rawWord);
+    final displayWord = stripped.isNotEmpty ? stripped : rawWord.trim();
+    if (displayWord.isEmpty) {
+      setState(_clearSelectedWordMeaning);
+      return;
+    }
+
+    final dict = TownWordLookup.dictionaryForPack(
+      pack,
+      widget.services.dictionary,
+    );
+    if (dict == null) {
+      if (clipId != null && clipId.isNotEmpty) {
+        unawaited(_audio.sayWordGloss(clipId));
+      }
+      _toggleSelectedWordMeaning(
+        TownWording.wordNotInDictionaryGloss(displayWord),
+      );
+      return;
+    }
+
+    unawaited(
+      _resolveWordFromDictionary(
+        gen: gen,
+        dict: dict,
+        pack: pack,
+        displayWord: displayWord,
+        clipId: clipId,
+      ),
+    );
+  }
+
+  Future<void> _resolveWordFromDictionary({
+    required int gen,
+    required WordDictionary dict,
+    required TownPack pack,
+    required String displayWord,
+    required String? clipId,
+  }) async {
+    List<DictionaryMeaning> meanings;
+    try {
+      meanings = await dict.lookup(displayWord);
+    } on Object {
+      meanings = const <DictionaryMeaning>[];
+    }
+    if (!mounted || _wordLookupGeneration != gen) return;
+
+    final foundGloss = TownWordLookup.formatDictionaryGloss(meanings);
+    if (foundGloss != null) {
+      final nextGloss = _toggleSelectedWordMeaning(foundGloss);
+      if (nextGloss != null) {
+        unawaited(
+          _audio.sayWordGlossWithFallback(
+            clipId,
+            fallbackText: displayWord,
+            locale: pack.language.recognitionLocale,
+          ),
+        );
+      } else {
+        _audio.stopWordGloss();
+      }
+      return;
+    }
+
     if (clipId != null && clipId.isNotEmpty) {
       unawaited(_audio.sayWordGloss(clipId));
     }
-    final meaning = TownA1Layer.meaningForItem(item);
-    if (meaning == null || meaning.isEmpty) {
-      setState(() {
-        _selectedWordMeaning = null;
-        _selectedWordMeaningNotifier.value = null;
-      });
-      return;
-    }
-    final gloss = '${item.lemma} — $meaning';
-    final nextGloss = (_selectedWordMeaning == gloss) ? null : gloss;
-    setState(() {
-      _selectedWordMeaning = nextGloss;
-      _selectedWordMeaningNotifier.value = nextGloss;
-    });
+    _toggleSelectedWordMeaning(
+      TownWording.wordNotInDictionaryGloss(displayWord),
+    );
   }
 
   @override
