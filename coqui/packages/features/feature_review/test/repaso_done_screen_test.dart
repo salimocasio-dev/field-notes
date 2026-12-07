@@ -141,7 +141,7 @@ class _DoneHarness {
       (s.yourTurn && !identical(acted, s.entry));
 
   Future<void> _touchChoice(GameItem it, int k) async {
-    final finder = (it is HearItem || (it is MeaningItem && !it.usePictures))
+    final finder = (it is HearItem || it is MeaningItem)
         ? find.byType(NocheWordTile).at(k)
         : find.byType(NochePictureChoice).at(k);
     await t.ensureVisible(finder);

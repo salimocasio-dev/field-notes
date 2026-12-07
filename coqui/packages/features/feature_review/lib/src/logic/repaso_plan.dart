@@ -167,15 +167,13 @@ class HearItem extends GameItem {
   }
 }
 
-/// ¿Qué significa?: the word shown and spoken alone ([solo]), with three English meanings ([meanings]) or three
-/// dedicated single-word pictures ([pictures]); [answer] is the right one.
+/// ¿Qué significa?: the word shown and spoken alone ([solo]), with three written English [meanings].
 class MeaningItem extends GameItem {
   MeaningItem({
     required String word,
     required this.solo,
     required this.words,
     required this.meanings,
-    this.pictures,
     required this.answer,
   }) : super(GameKind.meaning, word);
 
@@ -188,13 +186,8 @@ class MeaningItem extends GameItem {
   /// The 3 English meanings in choice order.
   final List<String> meanings;
 
-  /// Three distinct `word_assets/...` paths when all 3 words have one, else null for written meanings.
-  final List<String>? pictures;
-
   /// Index (0..2) of the right choice.
   final int answer;
-
-  bool get usePictures => pictures != null;
 
   @override
   String get clip => solo;
@@ -218,7 +211,6 @@ class MeaningItem extends GameItem {
       solo: solo,
       words: [for (final i in o) words[i]],
       meanings: [for (final i in o) meanings[i]],
-      pictures: pictures == null ? null : [for (final i in o) pictures![i]],
       answer: o.indexOf(answer),
     );
   }
@@ -721,22 +713,21 @@ class RepasoPlanner {
 
   List<RepasoWord>? _pickTwoMeaningWrong(
     RepasoWord target,
-    List<RepasoWord> pool, {
-    bool withPicture = false,
-  }) {
+    List<RepasoWord> pool,
+  ) {
     final mixed = shuffled(pool, rng);
     final samePlace = [
       for (final m in mixed)
         if (m.place == target.place) m,
     ];
-    final samePair = _firstFairMeaningPair(samePlace, withPicture: withPicture);
+    final samePair = _firstFairMeaningPair(samePlace);
     if (samePair != null) return samePair;
     final cands = [
       ...samePlace,
       for (final m in mixed)
         if (m.place != target.place) m,
     ];
-    return _firstFairMeaningPair(cands, withPicture: withPicture);
+    return _firstFairMeaningPair(cands);
   }
 
   /// The wrong choices of a written meaning for a word the course does not know: empty when it cannot be asked.
@@ -756,7 +747,7 @@ class RepasoPlanner {
   /// The wrong choices of a written meaning for a course word: the words he has met; for a word he added whose met
   /// words give no fair pair, every course word (as `RepasoServing.canServe` counts it).
   List<RepasoWord> _textMeaningPool(RepasoWord w) {
-    final met = meaningWrongChoices(w, withPicture: false);
+    final met = meaningWrongChoices(w);
     if (_firstFairMeaningPair(met) != null ||
         w.solo == null ||
         w.solo!.isEmpty ||
@@ -770,29 +761,21 @@ class RepasoPlanner {
     ];
   }
 
-  bool canServeMeaningWithPictures(RepasoWord w) =>
-      !isOwn(w) &&
-      w.solo != null &&
-      w.solo!.isNotEmpty &&
-      _meaningText(w) != null &&
-      singlePictureFor(w.word) != null &&
+  // Keep exact-spelling cognates eligible if they could previously be asked
+  // with three dedicated pictures. Their answers still come from the text pool.
+  bool _hadPicturedMeaning(RepasoWord w) =>
       _firstFairMeaningPair(
-            meaningWrongChoices(w, withPicture: true),
-            withPicture: true,
-          ) !=
-          null;
+        meaningWrongChoices(w, withPicture: true),
+        withPicture: true,
+      ) !=
+      null;
 
-  bool canServeMeaningWithText(RepasoWord w) {
+  bool canServeMeaning(RepasoWord w) {
     if (isOwn(w)) return _firstFairMeaningPair(_ownMeaningPool(w)) != null;
-    return w.solo != null &&
-        w.solo!.isNotEmpty &&
-        _meaningText(w) != null &&
-        !_sameMeaningAsWord(w) &&
-        _firstFairMeaningPair(_textMeaningPool(w)) != null;
+    return _sameMeaningAsWord(w)
+        ? _hadPicturedMeaning(w)
+        : _firstFairMeaningPair(_textMeaningPool(w)) != null;
   }
-
-  bool canServeMeaning(RepasoWord w) =>
-      canServeMeaningWithPictures(w) || canServeMeaningWithText(w);
 
   /// The word's ¿Cuál? sentences he may get: only when a usable dedicated single-word asset exists (`#10`).
   List<RepasoPairLine> cualLines(RepasoWord w) {
@@ -1370,20 +1353,9 @@ class RepasoPlanner {
     return hearItem(w, ss[k]);
   }
 
-  /// The ¿Qué significa? item of [w]: all 3 pictures when target and two fair met wrong words all have single
-  /// pictures, else 3 written English meanings.
+  /// The ¿Qué significa? item of [w]: the right meaning and two fair written alternatives.
   MeaningItem meaningItem(RepasoWord w) {
-    var usePictures = false;
-    List<RepasoWord>? wrong;
-    if (!isOwn(w) && singlePictureFor(w.word) != null) {
-      wrong = _pickTwoMeaningWrong(
-        w,
-        meaningWrongChoices(w, withPicture: true),
-        withPicture: true,
-      );
-      if (wrong != null) usePictures = true;
-    }
-    wrong ??= _pickTwoMeaningWrong(
+    final wrong = _pickTwoMeaningWrong(
       w,
       isOwn(w) ? _ownMeaningPool(w) : _textMeaningPool(w),
     )!;
@@ -1395,9 +1367,6 @@ class RepasoPlanner {
       solo: w.solo!,
       words: [for (final c in chosen) c.word],
       meanings: [for (final c in chosen) _meaningText(c)!],
-      pictures: usePictures
-          ? [for (final c in chosen) singlePictureFor(c.word)!]
-          : null,
       answer: at,
     );
   }

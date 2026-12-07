@@ -252,7 +252,7 @@ void main() {
       final first = p.scoredItem(w) as MeaningItem;
       expect(first.words[first.answer], 'zapato');
       expect(first.meanings[first.answer], 'shoe');
-      expect(first.pictures, isNull);
+      expect(first.meanings.toSet(), hasLength(3));
       expect(first.clip, phoneVoiceId('zapato'));
 
       m.store.answer('zapato', Skill.ear, ok: true);
@@ -284,7 +284,7 @@ void main() {
           for (final s in p.hearSentences(w)) {
             expect(p.hearItem(w, s).tiles, isNot(contains('zapato')));
           }
-          if (p.canServeMeaningWithText(w)) {
+          if (p.canServeMeaning(w)) {
             expect(p.meaningItem(w).words, isNot(contains('zapato')));
           }
         }
@@ -803,7 +803,14 @@ void main() {
           await t.ensureVisible(find.byType(NocheWordTile).first);
           await sc.settle();
           final item = sc.s.item! as MeaningItem;
-          await t.ensureVisible(find.byType(NocheWordTile).at(item.answer));
+          final tiles = find.byType(NocheWordTile);
+          expect(tiles, findsNWidgets(3));
+          expect(
+            t.widgetList<NocheWordTile>(tiles).map((tile) => tile.word),
+            item.meanings,
+          );
+          expect(find.byType(NochePictureChoice), findsNothing);
+          await t.ensureVisible(tiles.at(item.answer));
           await sc.settle();
           await t.tap(find.byType(NocheWordTile).at(item.answer));
           await sc.vt.runUntil(() => sc.s.canNext);

@@ -1117,9 +1117,7 @@ void main() {
       ];
       // the pictures or the tiles of the item on screen, whichever it has
       Finder choice(int k) =>
-          ((sc.s.item is HearItem ||
-                      (sc.s.item is MeaningItem &&
-                          !(sc.s.item! as MeaningItem).usePictures))
+          ((sc.s.item is HearItem || sc.s.item is MeaningItem)
                   ? find.byType(NocheWordTile)
                   : find.byType(NochePictureChoice))
               .at(k);

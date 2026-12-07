@@ -84,7 +84,6 @@ void main() {
       await sc.open();
       final w = _data.word('puerta')!;
       final item = sc.s.planner.meaningItem(w);
-      expect(item.usePictures, isFalse);
       expect(item.solo, w.solo);
       expect(item.clip, w.solo);
       expect(item.words, hasLength(3));
@@ -121,108 +120,65 @@ void main() {
     },
   );
 
-  testWidgets(
-    '2. Choice form selection: all 3 pictures when target + >=2 fair met wrong words have single pictures; falls back to 3 written meanings otherwise; never a mix; never uses story crops or ScenePictures',
-    (t) async {
-      final img = await wordAssetStandIn(t, color: NocheColors.right);
-      // Only 2 words total with usable single pictures (target + 1 wrong): must fall back to written meanings.
-      final twoOnly = {
-        'casa': const WordPictureAsset(
-          word: 'casa',
-          yesAsset: 'word_assets/casa.png',
-        ),
-        'puerta': const WordPictureAsset(
-          word: 'puerta',
-          yesAsset: 'word_assets/puerta.png',
-        ),
-        // Unpicturable or story-crop assets must not count.
-        'ventana': const WordPictureAsset(
-          word: 'ventana',
-          yesAsset: 'word_assets/ventana.png',
-          picturable: false,
-        ),
-        'abuela': const WordPictureAsset(
-          word: 'abuela',
-          yesAsset: 'img/la-lluvia-1.png',
-        ),
-      };
-      final p = _learner(everythingJson(_data));
-      final plTwo = RepasoPlanner(
-        data: _data,
-        progress: p,
-        pairs: _course.pairs,
-        rng: Mulberry32(3),
-        wordAssets: twoOnly,
-      );
-      expect(plTwo.canServeMeaningWithPictures(_data.word('casa')!), isFalse);
-      final fallback = plTwo.meaningItem(_data.word('casa')!);
-      expect(fallback.usePictures, isFalse);
-      expect(fallback.pictures, isNull);
+  for (final words in [
+    ['casa', 'puerta', 'ventana'],
+    ['chocolate', 'jugo', 'agua'],
+  ]) {
+    final target = _data.word(words.first)!;
+    testWidgets(
+      '2. ${target.word} scores with three written choices even when all three have drawings',
+      (t) async {
+        final met = RepasoData(
+          sentences: _data.sentences,
+          words: [for (final word in words) _data.word(word)!],
+        );
+        final sc = Screen(
+          t,
+          json: everythingJson(met),
+          pictures: _ForbidPictures(),
+          wordAssets: {
+            for (final word in words)
+              word: WordPictureAsset(
+                word: word,
+                yesAsset: 'word_assets/$word.png',
+              ),
+          },
+        );
+        await sc.open(
+          imageProvider: (url) => fail('Meaning must not request $url'),
+        );
+        final planner = sc.s.planner;
+        expect(planner.servable(target), isTrue);
+        expect(planner.scoredKinds(target), contains(GameKind.meaning));
+        final item = planner.meaningItem(target);
+        expect(item.words, unorderedEquals(words));
+        expect(
+          item.words.map(planner.singlePictureFor),
+          unorderedEquals([for (final word in words) 'word_assets/$word.png']),
+        );
 
-      // Target lacks single picture even when many wrong words have them -> written meanings.
-      final targetLacks = {
-        'puerta': const WordPictureAsset(
-          word: 'puerta',
-          yesAsset: 'word_assets/puerta.png',
-        ),
-        'ventana': const WordPictureAsset(
-          word: 'ventana',
-          yesAsset: 'word_assets/ventana.png',
-        ),
-        'silla': const WordPictureAsset(
-          word: 'silla',
-          yesAsset: 'word_assets/silla.png',
-        ),
-      };
-      final plNoTarget = RepasoPlanner(
-        data: _data,
-        progress: p,
-        pairs: _course.pairs,
-        rng: Mulberry32(3),
-        wordAssets: targetLacks,
-      );
-      final noTargetItem = plNoTarget.meaningItem(_data.word('casa')!);
-      expect(noTargetItem.usePictures, isFalse);
-      expect(noTargetItem.pictures, isNull);
+        sc.s.queue = [QueueEntry.scored(item)];
+        await t.tap(find.byType(NochePlayDisc));
+        await sc.settle();
+        await sc.vt.runUntil(() => sc.s.yourTurn);
+        await sc.settle();
 
-      // 3 fair words with single pictures -> all 3 pictures, never a mix, zero ScenePictures calls.
-      final threePlus = {
-        ...targetLacks,
-        'casa': const WordPictureAsset(
-          word: 'casa',
-          yesAsset: 'word_assets/casa.png',
-        ),
-      };
-      final requested = <String>[];
-      final sc = Screen(
-        t,
-        json: everythingJson(_data),
-        pictures: _ForbidPictures(),
-        wordAssets: threePlus,
-      );
-      await sc.open(
-        imageProvider: (url) {
-          requested.add(url);
-          return img;
-        },
-      );
-      final picItem = sc.s.planner.meaningItem(_data.word('casa')!);
-      expect(picItem.usePictures, isTrue);
-      expect(picItem.pictures, hasLength(3));
-      expect(picItem.pictures!.every(isDedicatedWordAssetPath), isTrue);
-      expect(picItem.pictures!.toSet(), hasLength(3));
-
-      sc.s.queue = [QueueEntry.scored(picItem)];
-      await t.tap(find.byType(NochePlayDisc));
-      await sc.settle();
-      await sc.vt.runUntil(() => sc.s.yourTurn);
-      await sc.settle();
-      expect(find.byType(NochePictureChoice), findsNWidgets(3));
-      expect(find.byType(BookImage), findsNWidgets(3));
-      expect(find.byType(NocheWordTile), findsNothing);
-      expect(requested.every((u) => u.contains('word_assets/')), isTrue);
-    },
-  );
+        final tiles = find.byType(NocheWordTile);
+        expect(tiles, findsNWidgets(3));
+        expect(
+          t.widgetList<NocheWordTile>(tiles).map((tile) => tile.word),
+          item.meanings,
+        );
+        expect(find.byType(NochePictureChoice), findsNothing);
+        expect(find.byType(BookImage), findsNothing);
+        expect([for (final play in sc.clips.plays) play['id']], [target.solo]);
+        await t.tap(tiles.at(item.answer));
+        await sc.vt.runUntil(() => sc.s.canNext);
+        expect(sc.s.answers.single.word, target.word);
+        expect(sc.s.answers.single.ok, isTrue);
+      },
+    );
+  }
 
   test('3. Distractor fairness over ALL 167 words in repaso.json: met only, non-empty meaning, apart/meaningApart respected both ways, 3 distinct meanings (este/esta never together), same-place preference, random answer position', () {
     final all = _learner(everythingJson(_data));
@@ -372,7 +328,7 @@ void main() {
     expect(positions, {0, 1, 2});
   });
 
-  test('4. Exact-spelling cognates (no, chocolate): skipped in written-meaning mode, served in picture mode when 3 pictures exist, allowed as wrong choices for other words', () {
+  test('4. Exact-spelling cognates without a fair picture trio are ineligible as targets and can be distractors', () {
     final p = _learner(everythingJson(_data));
     final plText = RepasoPlanner(
       data: _data,
@@ -382,8 +338,6 @@ void main() {
     );
     final noWord = _data.word('no')!;
     final chocWord = _data.word('chocolate')!;
-    expect(plText.canServeMeaningWithText(noWord), isFalse);
-    expect(plText.canServeMeaningWithText(chocWord), isFalse);
     expect(plText.canServeMeaning(noWord), isFalse);
     expect(plText.canServeMeaning(chocWord), isFalse);
     expect(plText.scoredKinds(noWord), isNot(contains(GameKind.meaning)));
@@ -400,35 +354,6 @@ void main() {
       plText.meaningWrongChoices(casa).map((w) => w.word),
       contains('chocolate'),
     );
-
-    // Picture mode serves chocolate when 3 dedicated pictures exist.
-    final chocAssets = {
-      'chocolate': const WordPictureAsset(
-        word: 'chocolate',
-        yesAsset: 'word_assets/chocolate.png',
-      ),
-      'jugo': const WordPictureAsset(
-        word: 'jugo',
-        yesAsset: 'word_assets/jugo.png',
-      ),
-      'agua': const WordPictureAsset(
-        word: 'agua',
-        yesAsset: 'word_assets/agua.png',
-      ),
-    };
-    final plPic = RepasoPlanner(
-      data: _data,
-      progress: p,
-      pairs: _course.pairs,
-      rng: Mulberry32(2),
-      wordAssets: chocAssets,
-    );
-    expect(plPic.canServeMeaningWithPictures(chocWord), isTrue);
-    expect(plPic.canServeMeaning(chocWord), isTrue);
-    expect(plPic.scoredKinds(chocWord), contains(GameKind.meaning));
-    final item = plPic.meaningItem(chocWord);
-    expect(item.usePictures, isTrue);
-    expect(item.pictures, hasLength(3));
   });
 
   test('5. Miss behavior: wrong tile gets bad ring + cross, right tile gets pointing hand (no green ring until touched), replays solo once, writes Ear miss once, returns 3 items later rearranged & unscored', () async {
@@ -831,125 +756,80 @@ void main() {
     ('412 x 915, text 1.6x', 412.0, 915.0, 2.625, 1.6),
   ]) {
     testWidgets(
-      '11. Layout on $name: zero overflow, zero layout shift on touch/miss/Next, speaker aligned with ¿Qué oyes?, for both written and picture forms',
+      '11. Layout on $name: zero overflow, zero layout shift on touch/miss/Next, speaker aligned with ¿Qué oyes?',
       (t) async {
-        final img = await wordAssetStandIn(t, color: NocheColors.right);
-        final picAssets = {
-          'casa': const WordPictureAsset(
-            word: 'casa',
-            yesAsset: 'word_assets/casa.png',
-          ),
-          'puerta': const WordPictureAsset(
-            word: 'puerta',
-            yesAsset: 'word_assets/puerta.png',
-          ),
-          'ventana': const WordPictureAsset(
-            word: 'ventana',
-            yesAsset: 'word_assets/ventana.png',
-          ),
-        };
-        for (final usePic in [false, true]) {
-          final sc = Screen(
-            t,
-            json: everythingJson(_data),
-            wordAssets: usePic ? picAssets : const {},
-          );
-          await sc.open(
-            w: w,
-            h: h,
-            dpr: dpr,
-            text: text,
-            imageProvider: (_) => img,
-          );
-          final targetWord = _data.word(usePic ? 'casa' : '¿de qué color?')!;
-          final meaningIt = sc.s.planner.meaningItem(targetWord);
-          expect(meaningIt.usePictures, usePic);
-          final hearWord = _data.word('agua')!;
-          final hearIt = sc.s.planner.hearItem(
-            hearWord,
-            sc.s.planner.hearSentences(hearWord).first,
-          );
-          sc.s.queue = [
-            QueueEntry.scored(meaningIt),
-            QueueEntry.scored(hearIt),
-          ];
-          await t.tap(find.byType(NochePlayDisc));
-          await sc.settle();
+        final sc = Screen(t, json: everythingJson(_data));
+        await sc.open(w: w, h: h, dpr: dpr, text: text);
+        final targetWord = _data.word('¿de qué color?')!;
+        final meaningIt = sc.s.planner.meaningItem(targetWord);
+        final hearWord = _data.word('agua')!;
+        final hearIt = sc.s.planner.hearItem(
+          hearWord,
+          sc.s.planner.hearSentences(hearWord).first,
+        );
+        sc.s.queue = [QueueEntry.scored(meaningIt), QueueEntry.scored(hearIt)];
+        await t.tap(find.byType(NochePlayDisc));
+        await sc.settle();
 
-          final asked = geometry(t);
-          final meaningSpeaker = t.getRect(find.byType(NocheRoundSpeaker));
-          void expectSameLayout(String stage) {
-            final nowGeo = geometry(t);
-            expect(nowGeo.length, asked.length, reason: stage);
-            final dy = nowGeo.first.$2.top - asked.first.$2.top;
-            for (var i = 0; i < nowGeo.length; i++) {
-              final fixed = nowGeo[i].$1.startsWith('next');
-              expect(
-                nowGeo[i].$2,
-                fixed ? asked[i].$2 : asked[i].$2.shift(Offset(0, dy)),
-                reason: '$stage: ${nowGeo[i].$1} moved',
-              );
-            }
+        final asked = geometry(t);
+        final meaningSpeaker = t.getRect(find.byType(NocheRoundSpeaker));
+        void expectSameLayout(String stage) {
+          final nowGeo = geometry(t);
+          expect(nowGeo.length, asked.length, reason: stage);
+          final dy = nowGeo.first.$2.top - asked.first.$2.top;
+          for (var i = 0; i < nowGeo.length; i++) {
+            final fixed = nowGeo[i].$1.startsWith('next');
+            expect(
+              nowGeo[i].$2,
+              fixed ? asked[i].$2 : asked[i].$2.shift(Offset(0, dy)),
+              reason: '$stage: ${nowGeo[i].$1} moved',
+            );
           }
-
-          await sc.vt.runUntil(() => sc.s.yourTurn);
-          await sc.settle();
-          expectSameLayout('yourTurn $name pic=$usePic');
-
-          // Wrong touch -> bad ring + hand: zero layout shift!
-          final r = sc.s.choices.indexWhere((c) => c.right);
-          final wrong = r == 0 ? 1 : 0;
-          if (usePic) {
-            final target = find.byType(NochePictureChoice).at(wrong);
-            await t.ensureVisible(target);
-            await sc.settle();
-            await sc.down(target);
-          } else {
-            final target = find.byType(NocheWordTile).at(wrong);
-            await t.ensureVisible(target);
-            await sc.settle();
-            await t.tap(target);
-          }
-          await sc.vt.runUntil(() => sc.s.choices.any((c) => c.sign));
-          await sc.settle();
-          expectSameLayout('after miss $name pic=$usePic');
-
-          // Touch right -> Next: zero layout shift!
-          if (usePic) {
-            final target = find.byType(NochePictureChoice).at(r);
-            await t.ensureVisible(target);
-            await sc.settle();
-            await sc.down(target);
-          } else {
-            final target = find.byType(NocheWordTile).at(r);
-            await t.ensureVisible(target);
-            await sc.settle();
-            await t.tap(target);
-          }
-          await sc.vt.runUntil(() => sc.s.canNext);
-          await sc.settle();
-          expectSameLayout('after right $name pic=$usePic');
-
-          // Advance to ¿Qué oyes? and check speaker alignment.
-          await t.tap(find.text(RepasoStrings.next));
-          await sc.settle();
-          await sc.vt.runUntil(() => sc.s.yourTurn);
-          await sc.settle();
-          expect(
-            t.getRect(find.byType(NocheRoundSpeaker)),
-            meaningSpeaker,
-            reason: 'speaker aligned on $name pic=$usePic',
-          );
-          final hearTile = find.byType(NocheWordTile).at(hearIt.answer);
-          await t.ensureVisible(hearTile);
-          await sc.settle();
-          await t.tap(hearTile);
-          await sc.vt.runUntil(() => sc.s.canNext);
-          await sc.settle();
-          await t.tap(find.text(RepasoStrings.next));
-          await sc.vt.runUntil(() => sc.s.screen == LessonScreen.end);
-          await sc.settle();
         }
+
+        await sc.vt.runUntil(() => sc.s.yourTurn);
+        await sc.settle();
+        expectSameLayout('yourTurn $name');
+
+        // Wrong touch -> bad ring + hand: zero layout shift!
+        final r = sc.s.choices.indexWhere((c) => c.right);
+        final wrong = r == 0 ? 1 : 0;
+        final wrongTile = find.byType(NocheWordTile).at(wrong);
+        await t.ensureVisible(wrongTile);
+        await sc.settle();
+        await t.tap(wrongTile);
+        await sc.vt.runUntil(() => sc.s.choices.any((c) => c.sign));
+        await sc.settle();
+        expectSameLayout('after miss $name');
+
+        // Touch right -> Next: zero layout shift!
+        final rightTile = find.byType(NocheWordTile).at(r);
+        await t.ensureVisible(rightTile);
+        await sc.settle();
+        await t.tap(rightTile);
+        await sc.vt.runUntil(() => sc.s.canNext);
+        await sc.settle();
+        expectSameLayout('after right $name');
+
+        // Advance to ¿Qué oyes? and check speaker alignment.
+        await t.tap(find.text(RepasoStrings.next));
+        await sc.settle();
+        await sc.vt.runUntil(() => sc.s.yourTurn);
+        await sc.settle();
+        expect(
+          t.getRect(find.byType(NocheRoundSpeaker)),
+          meaningSpeaker,
+          reason: 'speaker aligned on $name',
+        );
+        final hearTile = find.byType(NocheWordTile).at(hearIt.answer);
+        await t.ensureVisible(hearTile);
+        await sc.settle();
+        await t.tap(hearTile);
+        await sc.vt.runUntil(() => sc.s.canNext);
+        await sc.settle();
+        await t.tap(find.text(RepasoStrings.next));
+        await sc.vt.runUntil(() => sc.s.screen == LessonScreen.end);
+        await sc.settle();
       },
     );
   }

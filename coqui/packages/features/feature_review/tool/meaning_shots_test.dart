@@ -1,16 +1,15 @@
-// Captures 4 issue #416 (¿Qué significa?) screenshots at 390 x 844, dpr 2 (780 x 1688 PNGs), with real Roboto fonts
-// from coqui_ui and real PNGs from historia/libros/word_assets/.
+// Captures 4 issue #416 (¿Qué significa?) screenshots at 390 x 844, dpr 2 (780 x 1688 PNGs), with the fonts from coqui_ui.
 //
 //   flutter test tool/meaning_shots_test.dart --dart-define=OUT=test/screenshots
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/word_picture.dart';
-import 'package:feature_review/src/ui/book_image.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
@@ -40,12 +39,6 @@ Future<void> _loadFonts() async {
     await load('packages/coqui_ui/${entry.key}', entry.value.values);
     await load(entry.key, entry.value.values);
   }
-}
-
-ImageProvider _realWordAssetProvider(String url) {
-  final clean = url.split('?').first;
-  final file = File('${repoRoot.path}/historia/$clean');
-  return MemoryImage(file.readAsBytesSync());
 }
 
 Future<void> _saveShot(WidgetTester t, Directory? dir, String file) async {
@@ -162,25 +155,23 @@ void main() {
       await _saveShot(t, dir, 'meaning_03_end.png');
     }
 
-    // 4. Picture-choice item using real historia/libros/word_assets/*.png PNGs (casa, puerta, ventana).
+    // 4. Written choices for three words that have dedicated drawings.
     {
+      const words = ['casa', 'puerta', 'ventana'];
+      final met = RepasoData(
+        sentences: realRepaso.sentences,
+        words: [for (final word in words) realRepaso.word(word)!],
+      );
       final sc = Screen(
         t,
-        json: everythingJson(realRepaso),
+        json: everythingJson(met),
         seed: 4,
         wordAssets: {
-          'casa': const WordPictureAsset(
-            word: 'casa',
-            yesAsset: 'word_assets/casa.png',
-          ),
-          'puerta': const WordPictureAsset(
-            word: 'puerta',
-            yesAsset: 'word_assets/puerta.png',
-          ),
-          'ventana': const WordPictureAsset(
-            word: 'ventana',
-            yesAsset: 'word_assets/ventana.png',
-          ),
+          for (final word in words)
+            word: WordPictureAsset(
+              word: word,
+              yesAsset: 'word_assets/$word.png',
+            ),
         },
       );
       await sc.open(
@@ -188,19 +179,18 @@ void main() {
         h: 844,
         dpr: 2,
         text: 1,
-        imageProvider: _realWordAssetProvider,
+        imageProvider: (url) => fail('Meaning must not request $url'),
       );
-      final wCasa = realRepaso.word('casa')!;
-      final item = sc.s.planner.meaningItem(wCasa);
-      expect(item.usePictures, isTrue);
+      final item = sc.s.planner.meaningItem(realRepaso.word('casa')!);
+      expect(item.words, unorderedEquals(words));
       sc.s.queue = [QueueEntry.scored(item)];
       await t.tap(find.byType(NochePlayDisc));
       await sc.settle();
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      expect(find.byType(NochePictureChoice), findsNWidgets(3));
-      expect(find.byType(BookImage), findsNWidgets(3));
-      await _saveShot(t, dir, 'meaning_04_pictures.png');
+      expect(find.byType(NocheWordTile), findsNWidgets(3));
+      expect(find.byType(NochePictureChoice), findsNothing);
+      await _saveShot(t, dir, 'meaning_04_pictured_words.png');
     }
   });
 }
