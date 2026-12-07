@@ -187,6 +187,12 @@ bool isLessonRoute(AppRoute route) => switch (route) {
   VideosRoute() => false,
 };
 
+/// Whether [route] is a sheet drawn over a tab that stays on screen behind
+/// it: the languages sheet (over the tab it was opened from) and the
+/// add-word sheet (over Palabras).
+bool keepsTabBehind(AppRoute route) =>
+    route is LanguagesRoute || route is AddWordRoute;
+
 class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   final Map<String, WidgetBuilder> _tabs = {};
   final Map<AppRoute, Widget> _pageWidgets = {};
@@ -369,7 +375,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       _outgoingTab = null;
       _tabFollowController.value = 1.0;
       _activeTab = newTab;
-    } else if (newHasScreen && _resolvedRoute is! LanguagesRoute) {
+    } else if (newHasScreen && !keepsTabBehind(_resolvedRoute)) {
       _outgoingTab = null;
       _tabFollowController.value = 1.0;
     }
@@ -716,7 +722,9 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                       }
                     } else if (id == tab) {
                       isOffstage =
-                          waiting || (overlayRoute != null && !isSheet);
+                          waiting ||
+                          (overlayRoute != null &&
+                              !keepsTabBehind(overlayRoute));
                       isPassive = false;
                       isTicking = !waiting && overlayRoute == null;
                       if (!isFollowing) {
