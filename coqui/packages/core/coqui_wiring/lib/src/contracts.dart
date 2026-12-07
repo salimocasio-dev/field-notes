@@ -211,6 +211,7 @@ class Services {
     this.webPages,
     this.shareInbox,
     this.phoneVoice,
+    this.dictionary,
     this.townEngine,
     this.townPack,
   });
@@ -254,6 +255,9 @@ class Services {
   /// The phone's own offline voice, for words the course has no recording of.
   /// Null when the shell provides none.
   final PhoneVoice? phoneVoice;
+
+  /// The offline word dictionary; null when the shell gives none.
+  final WordDictionary? dictionary;
 
   /// The Town world state machine. Null when the shell provides none.
   final TownEngine? townEngine;

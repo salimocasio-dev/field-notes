@@ -272,7 +272,7 @@ void main() {
       expect(identical(s.bookFiles, files), isTrue);
     });
 
-    test('scannedPages, webPages, and shareInbox default to null', () {
+    test('import services and dictionary default to null', () {
       final direct = Services(
         progress: _StubProgressStore(),
         course: _StubCourseCatalog(),
@@ -293,6 +293,7 @@ void main() {
       expect(direct.webPages, isNull);
       expect(direct.shareInbox, isNull);
       expect(direct.phoneVoice, isA<_StubPhoneVoice>());
+      expect(direct.dictionary, isNull);
 
       final s = _stubServices(entitlements: _StubEntitlements());
       expect(s.scannedPages, isNull);
@@ -315,6 +316,15 @@ void main() {
       expect(identical(s.webPages, web), isTrue);
       expect(identical(s.shareInbox, inbox), isTrue);
     });
+  });
+
+  test('Services keeps the dictionary it is given', () {
+    final dictionary = _StubWordDictionary();
+    final s = _stubServices(
+      entitlements: _StubEntitlements(),
+      dictionary: dictionary,
+    );
+    expect(s.dictionary, same(dictionary));
   });
 
   group('Services Town seams', () {
@@ -384,6 +394,7 @@ Services _stubServices({
   ScannedPageReader? scannedPages,
   WebPageFetcher? webPages,
   ShareInbox? shareInbox,
+  WordDictionary? dictionary,
   TownEngine? townEngine,
   TownPack? townPack,
 }) => Services(
@@ -407,6 +418,7 @@ Services _stubServices({
   scannedPages: scannedPages,
   webPages: webPages,
   shareInbox: shareInbox,
+  dictionary: dictionary,
   townEngine: townEngine,
   townPack: townPack,
 );
@@ -539,6 +551,8 @@ class _StubShareInbox implements ShareInbox {
 }
 
 class _StubPhoneVoice extends Fake implements PhoneVoice {}
+
+class _StubWordDictionary extends Fake implements WordDictionary {}
 
 class _StubTownEngine implements TownEngine {
   @override
